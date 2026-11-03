@@ -418,6 +418,23 @@ func TestCharacteriseSettlement_GoldenIdempotencyKeys(t *testing.T) {
 	})
 }
 
+// Only an invoice that still owes money may be charged again: collecting on one that is
+// already paid, overpaid, refunded or voided would take the customer's money twice.
+func TestCollectableProrationInvoice(t *testing.T) {
+	cases := map[types.PaymentStatus]bool{
+		types.PaymentStatusPending:           true,
+		types.PaymentStatusFailed:            true,
+		types.PaymentStatusSucceeded:         false,
+		types.PaymentStatusOverpaid:          false,
+		types.PaymentStatusRefunded:          false,
+		types.PaymentStatusPartiallyRefunded: false,
+		types.PaymentStatusVoided:            false,
+	}
+	for status, want := range cases {
+		require.Equal(t, want, collectableProrationInvoice(status), "status %s", status)
+	}
+}
+
 // -----------------------------------------------------------------------------
 // the settlement matrix: Compute + Apply
 // -----------------------------------------------------------------------------
