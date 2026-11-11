@@ -274,7 +274,7 @@ func (r *InMemoryRedis) MaxScore(key, member string) (float64, bool) {
 	return score, ok
 }
 
-// Incr increments an int64 counter, setting ttl on creation.
+// Incr increments counter, sets ttl.
 func (r *InMemoryRedis) Incr(_ context.Context, key string, ttl time.Duration) (int64, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
