@@ -8,6 +8,7 @@ import (
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	"github.com/flexprice/flexprice/internal/ee/service/revenue"
 	"github.com/flexprice/flexprice/internal/ee/service/selfbilling"
+	"github.com/flexprice/flexprice/internal/email"
 	"github.com/flexprice/flexprice/internal/integration/awsmarketplace"
 	"github.com/flexprice/flexprice/internal/integration/azuremarketplace"
 	"github.com/flexprice/flexprice/internal/integration/gcpmarketplace"
@@ -148,6 +149,18 @@ func RegisterWorkflowsAndActivities(
 		params.SubscriptionLineItemRepo,
 		params.RevenueFactRepo,
 		service.NewAnalyticsService(params),
+	)
+
+	deliveryActivity := exportActivities.NewDeliveryActivity(
+		email.NewEmail(
+			email.NewEmailClient(email.Config{Enabled: params.Config.Email.Enabled, APIKey: params.Config.Email.ResendAPIKey, FromAddress: params.Config.Email.FromAddress, ReplyTo: params.Config.Email.ReplyTo}),
+			params.Logger.Desugar(),
+		),
+		params.UserRepo,
+		params.RedisCache,
+		params.TaskRepo,
+		params.Config,
+		params.Logger,
 	)
 
 	entityScope := service.NewBillingEntityService(params)
@@ -386,6 +399,7 @@ func RegisterWorkflowsAndActivities(
 			taskActivity,
 			scheduledTaskActivity,
 			exportActivity,
+			deliveryActivity,
 			hubspotDealSyncActivities,
 			hubspotInvoiceSyncActivities,
 			hubspotQuoteSyncActivities,
@@ -441,6 +455,7 @@ func buildWorkerConfig(
 	taskActivity *exportActivities.TaskActivity,
 	scheduledTaskActivity *exportActivities.ScheduledTaskActivity,
 	exportActivity *exportActivities.ExportActivity,
+	deliveryActivity *exportActivities.DeliveryActivity,
 	hubspotDealSyncActivities *hubspotActivities.DealSyncActivities,
 	hubspotInvoiceSyncActivities *hubspotActivities.InvoiceSyncActivities,
 	hubspotQuoteSyncActivities *hubspotActivities.QuoteSyncActivities,
@@ -579,6 +594,8 @@ func buildWorkerConfig(
 			taskActivity.CompleteTask,
 			scheduledTaskActivity.GetScheduledTaskDetails,
 			exportActivity.ExportData,
+			deliveryActivity.SendExportEmails,
+			deliveryActivity.RecordDeliveries,
 		)
 	case types.TemporalTaskQueueSubscription:
 		workflowsList = append(
