@@ -47,6 +47,8 @@ const (
 	ScheduleIDEventDeletion ScheduleID = "event-deletion"
 	// ScheduleIDMeterUsageOptimize drives MeterUsageOptimizeWorkflow; a no-op unless clickhouse.meter_usage_optimize.enabled.
 	ScheduleIDMeterUsageOptimize ScheduleID = "meter-usage-optimize"
+	// ScheduleIDStaleExportSweep drives StaleExportSweepWorkflow.
+	ScheduleIDStaleExportSweep ScheduleID = "stale-export-sweep"
 )
 
 // String returns the raw schedule id.
@@ -81,6 +83,7 @@ func AllTemporalServerScheduleIDs() []ScheduleID {
 		ScheduleIDEmailDispatch,
 		ScheduleIDMeterUsageOptimize,
 		ScheduleIDEventDeletion,
+		ScheduleIDStaleExportSweep,
 	}
 }
 
