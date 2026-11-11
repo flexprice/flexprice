@@ -28,6 +28,7 @@ type ScheduledTaskService interface {
 	UpdateScheduledTask(ctx context.Context, id string, req dto.UpdateScheduledTaskRequest) (*dto.ScheduledTaskResponse, error)
 	DeleteScheduledTask(ctx context.Context, id string) error
 	TriggerForceRun(ctx context.Context, id string, req dto.TriggerForceRunRequest) (*dto.TriggerForceRunResponse, error)
+	GetCapabilities(ctx context.Context) *dto.ScheduledTaskCapabilitiesResponse
 }
 
 type scheduledTaskService struct {
@@ -636,4 +637,13 @@ func (s *scheduledTaskService) resumeSchedule(ctx context.Context, task *schedul
 	}
 	task.TemporalScheduleID = task.ID
 	return s.repo.Update(ctx, task)
+}
+
+func (s *scheduledTaskService) GetCapabilities(_ context.Context) *dto.ScheduledTaskCapabilitiesResponse {
+	return &dto.ScheduledTaskCapabilitiesResponse{
+		Email: dto.ExportEmailCapability{
+			Available:     s.config.ExportEmailAvailable(),
+			MaxRecipients: types.MaxExportEmailRecipients,
+		},
+	}
 }
