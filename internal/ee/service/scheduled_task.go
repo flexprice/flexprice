@@ -11,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/analytics"
 	"github.com/flexprice/flexprice/internal/domain/connection"
+	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/scheduledtask"
 	domainTask "github.com/flexprice/flexprice/internal/domain/task"
 	"github.com/flexprice/flexprice/internal/domain/user"
@@ -26,7 +27,7 @@ import (
 type ScheduledTaskService interface {
 	CreateScheduledTask(ctx context.Context, req dto.CreateScheduledTaskRequest) (*dto.ScheduledTaskResponse, error)
 	GetScheduledTask(ctx context.Context, id string) (*dto.ScheduledTaskResponse, error)
-	ListScheduledTasks(ctx context.Context, filter *types.QueryFilter, connectionID string, entityType types.ScheduledTaskEntityType, interval types.ScheduledTaskInterval, enabled string) (*dto.ListScheduledTasksResponse, error)
+	ListScheduledTasks(ctx context.Context, filter *types.QueryFilter, connectionID string, entityType types.ScheduledTaskEntityType, interval types.ScheduledTaskInterval, enabled string, origin, excludeOrigin types.ExportOrigin) (*dto.ListScheduledTasksResponse, error)
 	UpdateScheduledTask(ctx context.Context, id string, req dto.UpdateScheduledTaskRequest) (*dto.ScheduledTaskResponse, error)
 	DeleteScheduledTask(ctx context.Context, id string) error
 	TriggerForceRun(ctx context.Context, id string, req dto.TriggerForceRunRequest) (*dto.TriggerForceRunResponse, error)
@@ -44,6 +45,7 @@ type scheduledTaskService struct {
 	rbac            *rbac.RBACService
 	analytics       AnalyticsService
 	userRepo        user.Repository
+	customerRepo    customer.Repository
 }
 
 // NewScheduledTaskService accepts a nil scheduler.
@@ -58,6 +60,7 @@ func NewScheduledTaskService(
 	rbacService *rbac.RBACService,
 	analytics AnalyticsService,
 	userRepo user.Repository,
+	customerRepo customer.Repository,
 ) ScheduledTaskService {
 	return &scheduledTaskService{
 		repo:            repo,
@@ -70,6 +73,7 @@ func NewScheduledTaskService(
 		rbac:            rbacService,
 		analytics:       analytics,
 		userRepo:        userRepo,
+		customerRepo:    customerRepo,
 	}
 }
 
@@ -141,8 +145,62 @@ func (s *scheduledTaskService) validateRecipients(ctx context.Context, interval 
 	return nil
 }
 
+// Denies report exports without analytics read.
+func requireAnalyticsRead(ctx context.Context, rbacService *rbac.RBACService, entity types.ScheduledTaskEntityType) error {
+	if !entity.IsReportSource() {
+		return nil
+	}
+	if rbacService != nil && rbacService.HasPermission(types.GetRoles(ctx), string(types.EntityAnalytics), string(types.ActionRead)) {
+		return nil
+	}
+	return ierr.NewError("analytics read permission required").
+		WithHint("Report exports require analytics read access").
+		Mark(ierr.ErrPermissionDenied)
+}
+
+// Dry-runs the filter and checks the report is per customer.
+func (s *scheduledTaskService) validateCustomerFilter(ctx context.Context, req dto.CreateScheduledTaskRequest) error {
+	cf := req.SourceConfig.GetCustomerFilter()
+	if cf == nil {
+		return nil
+	}
+	if req.EntityType == types.ScheduledTaskEntityTypeReport && !reportHasCustomerDimension(req.SourceConfig.ReportKey) {
+		return ierr.NewError("report has no customer dimension").
+			WithHint("This data can't be limited to customers yet.").
+			Mark(ierr.ErrValidation)
+	}
+	if s.customerRepo == nil {
+		return ierr.NewError("customer repository not configured").Mark(ierr.ErrInternal)
+	}
+	if _, err := s.customerRepo.Count(ctx, cf); err != nil {
+		if ierr.IsValidation(err) {
+			return ierr.WithError(err).
+				WithHint("The customer filter is invalid").
+				Mark(ierr.ErrValidation)
+		}
+		return err
+	}
+	return nil
+}
+
+func reportHasCustomerDimension(key string) bool {
+	entry, ok := analytics.LookupReport(key)
+	if !ok {
+		return false
+	}
+	for _, d := range entry.Dimensions {
+		if d.Key == "customer_id" {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *scheduledTaskService) validateSource(ctx context.Context, req dto.CreateScheduledTaskRequest) error {
-	if !scheduledtask.IsReportSource(req.EntityType) {
+	if err := s.validateCustomerFilter(ctx, req); err != nil {
+		return err
+	}
+	if !req.EntityType.IsReportSource() {
 		return nil
 	}
 	if s.analytics == nil {
@@ -166,7 +224,11 @@ func checkReportGrain(key string, params *types.ReportParams, interval types.Sch
 	if params == nil || params.Shape != string(types.ShapeTimeseries) {
 		return nil
 	}
-	return checkGrain(analytics.ReportGrain(key, types.Grain(params.Grain)), interval)
+	grain := types.Grain(params.Grain)
+	if entry, ok := analytics.LookupReport(key); grain == "" && ok && len(entry.Grains) > 0 {
+		grain = entry.Grains[0]
+	}
+	return checkGrain(grain, interval)
 }
 
 func checkGrain(grain types.Grain, interval types.ScheduledTaskInterval) error {
@@ -195,7 +257,7 @@ func intervalWindowDays(interval types.ScheduledTaskInterval) int {
 
 func (s *scheduledTaskService) checkWindowRange(ctx context.Context, task *scheduledtask.ScheduledTask, days int) error {
 	if task.EntityType != types.ScheduledTaskEntityTypeAnalyticsView {
-		return analytics.CheckReportRange(task.SourceConfig.ReportKey, days)
+		return checkReportRange(task.SourceConfig.ReportKey, days)
 	}
 	if s.analytics == nil {
 		return ierr.NewError("analytics service not configured").Mark(ierr.ErrInternal)
@@ -204,14 +266,32 @@ func (s *scheduledTaskService) checkWindowRange(ctx context.Context, task *sched
 	return err
 }
 
+func checkReportRange(key string, days int) error {
+	entry, ok := analytics.LookupReport(key)
+	if !ok || entry.MaxRangeDays <= 0 || days <= entry.MaxRangeDays {
+		return nil
+	}
+	return ierr.NewErrorf("report covers at most %d days", entry.MaxRangeDays).
+		WithHintf("This report covers at most %d days; choose a shorter interval or window", entry.MaxRangeDays).
+		Mark(ierr.ErrValidation)
+}
+
 // CreateScheduledTask creates a new scheduled task
 func (s *scheduledTaskService) CreateScheduledTask(ctx context.Context, req dto.CreateScheduledTaskRequest) (*dto.ScheduledTaskResponse, error) {
 	// Validate request
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
-	if err := s.rbac.RequireExportSource(types.GetRoles(ctx), req.EntityType); err != nil {
+	if err := requireAnalyticsRead(ctx, s.rbac, req.EntityType); err != nil {
 		return nil, err
+	}
+	if cf := req.SourceConfig.GetCustomerFilter(); cf != nil {
+		sourceConfig := *req.SourceConfig
+		sourceConfig.CustomerFilter = types.SanitizeExportCustomerFilter(cf)
+		req.SourceConfig = &sourceConfig
+	}
+	if req.Origin == "" {
+		req.Origin = types.ExportOriginConsole
 	}
 	if err := s.validateSource(ctx, req); err != nil {
 		return nil, err
@@ -258,6 +338,7 @@ func (s *scheduledTaskService) CreateScheduledTask(ctx context.Context, req dto.
 		Schedule:      req.Schedule,
 		SourceConfig:  req.SourceConfig,
 		EmailConfig:   emailConfigOrNil(req.EmailConfig),
+		Origin:        req.Origin,
 		Status:        types.StatusPublished,
 		CreatedAt:     now,
 		UpdatedAt:     now,
@@ -296,7 +377,31 @@ func (s *scheduledTaskService) CreateScheduledTask(ctx context.Context, req dto.
 		}
 	}
 
-	return dto.ToScheduledTaskResponse(task), nil
+	resp := dto.ToScheduledTaskResponse(task)
+	if req.RunNow {
+		resp.Run = s.runNow(ctx, task, req.ForceRunRequest())
+	}
+	return resp, nil
+}
+
+// runNow starts a run; failure is logged and leaves the export.
+func (s *scheduledTaskService) runNow(ctx context.Context, task *scheduledtask.ScheduledTask, req dto.TriggerForceRunRequest) *dto.TriggerForceRunResponse {
+	if s.temporalClient == nil {
+		s.logger.Error(ctx, "run_now skipped", "error", "temporal client not configured", "scheduled_task_id", task.ID)
+		return nil
+	}
+	workflowID, startTime, endTime, mode, err := s.startForceRun(ctx, task, req)
+	if err != nil {
+		s.logger.Error(ctx, "run_now failed", "error", err, "scheduled_task_id", task.ID)
+		return nil
+	}
+	return &dto.TriggerForceRunResponse{
+		WorkflowID: workflowID,
+		Message:    "Force run triggered successfully",
+		StartTime:  &startTime,
+		EndTime:    &endTime,
+		Mode:       mode,
+	}
 }
 
 // GetScheduledTask retrieves a scheduled task by ID
@@ -308,7 +413,7 @@ func (s *scheduledTaskService) GetScheduledTask(ctx context.Context, id string) 
 			WithHint("Scheduled task not found").
 			Mark(ierr.ErrNotFound)
 	}
-	if err := s.rbac.RequireExportSource(types.GetRoles(ctx), task.EntityType); err != nil {
+	if err := requireAnalyticsRead(ctx, s.rbac, task.EntityType); err != nil {
 		return nil, err
 	}
 
@@ -316,7 +421,7 @@ func (s *scheduledTaskService) GetScheduledTask(ctx context.Context, id string) 
 }
 
 // ListScheduledTasks retrieves a list of scheduled tasks
-func (s *scheduledTaskService) ListScheduledTasks(ctx context.Context, filter *types.QueryFilter, connectionID string, entityType types.ScheduledTaskEntityType, interval types.ScheduledTaskInterval, enabled string) (*dto.ListScheduledTasksResponse, error) {
+func (s *scheduledTaskService) ListScheduledTasks(ctx context.Context, filter *types.QueryFilter, connectionID string, entityType types.ScheduledTaskEntityType, interval types.ScheduledTaskInterval, enabled string, origin, excludeOrigin types.ExportOrigin) (*dto.ListScheduledTasksResponse, error) {
 	if filter == nil {
 		filter = types.NewDefaultQueryFilter()
 	}
@@ -328,6 +433,8 @@ func (s *scheduledTaskService) ListScheduledTasks(ctx context.Context, filter *t
 		ConnectionID:  connectionID,
 		EntityType:    entityType,
 		Interval:      interval,
+		Origin:        origin,
+		ExcludeOrigin: excludeOrigin,
 		Limit:         filter.GetLimit(),
 		Offset:        filter.GetOffset(),
 	}
@@ -363,7 +470,7 @@ func (s *scheduledTaskService) ListScheduledTasks(ctx context.Context, filter *t
 
 	resp := dto.ToScheduledTaskListResponse(tasks, pagination)
 	for _, item := range resp.Items {
-		if s.rbac.RequireExportSource(types.GetRoles(ctx), item.EntityType) != nil {
+		if requireAnalyticsRead(ctx, s.rbac, item.EntityType) != nil {
 			item.SourceConfig = nil
 		}
 	}
@@ -388,7 +495,7 @@ func (s *scheduledTaskService) UpdateScheduledTask(ctx context.Context, id strin
 			Mark(ierr.ErrNotFound)
 	}
 
-	if err := s.rbac.RequireExportSource(types.GetRoles(ctx), task.EntityType); err != nil {
+	if err := requireAnalyticsRead(ctx, s.rbac, task.EntityType); err != nil {
 		return nil, err
 	}
 
@@ -497,10 +604,6 @@ func (s *scheduledTaskService) DeleteScheduledTask(ctx context.Context, id strin
 			Mark(ierr.ErrNotFound)
 	}
 
-	if err := s.rbac.RequireExportSource(types.GetRoles(ctx), task.EntityType); err != nil {
-		return err
-	}
-
 	// Check if already archived
 	if task.Status == types.StatusArchived {
 		s.logger.Info(ctx, "scheduled task already archived", "id", id)
@@ -547,27 +650,81 @@ func (s *scheduledTaskService) DeleteScheduledTask(ctx context.Context, id strin
 	return nil
 }
 
-// TriggerForceRun starts an export run now, bypassing the schedule.
-func (s *scheduledTaskService) TriggerForceRun(ctx context.Context, taskID string, req dto.TriggerForceRunRequest) (*dto.TriggerForceRunResponse, error) {
+// TriggerForceRun triggers a force run export immediately with optional custom time range
+func (s *scheduledTaskService) TriggerForceRun(ctx context.Context, id string, req dto.TriggerForceRunRequest) (*dto.TriggerForceRunResponse, error) {
 	if s.scheduler == nil {
 		return nil, ierr.NewError("temporal client not configured").
 			WithHint("Temporal client is not available").
 			Mark(ierr.ErrInternal)
 	}
 
-	customStart, customEnd := req.StartTime, req.EndTime
-	s.logger.Info(ctx, "triggering force run", "task_id", taskID, "custom_start", customStart, "custom_end", customEnd)
+	workflowID, startTime, endTime, mode, err := s.triggerForceRun(ctx, id, req)
+	if err != nil {
+		s.logger.Error(ctx, "failed to trigger force run", "id", id, "error", err)
+		return nil, err
+	}
 
-	// Get the task
+	s.logger.Info(ctx, "force run triggered",
+		"id", id,
+		"workflow_id", workflowID,
+		"start_time", startTime,
+		"end_time", endTime,
+		"mode", mode)
+
+	resp := &dto.TriggerForceRunResponse{
+		WorkflowID: workflowID,
+		Message:    "Force run triggered successfully",
+		Mode:       mode,
+	}
+	if !startTime.IsZero() && !endTime.IsZero() {
+		resp.StartTime, resp.EndTime = &startTime, &endTime
+	}
+	return resp, nil
+}
+
+// ===== PRIVATE HELPER METHODS =====
+
+// rollbackEnabled restores enabled after a Temporal failure.
+func (s *scheduledTaskService) rollbackEnabled(ctx context.Context, task *scheduledtask.ScheduledTask, wasEnabled bool) {
+	task.Enabled = wasEnabled
+	if err := s.repo.Update(ctx, task); err != nil {
+		s.logger.Error(ctx, "failed to roll back scheduled task", "task_id", task.ID, "error", err)
+	}
+}
+
+// resumeSchedule also records the schedule ID.
+func (s *scheduledTaskService) resumeSchedule(ctx context.Context, task *scheduledtask.ScheduledTask) error {
+	if err := s.scheduler.Resume(ctx, task); err != nil {
+		return err
+	}
+	if task.TemporalScheduleID != "" {
+		return nil
+	}
+	task.TemporalScheduleID = task.ID
+	return s.repo.Update(ctx, task)
+}
+
+// triggerForceRun executes the export workflow immediately (bypasses schedule)
+// If customStart and customEnd are provided, uses those times. Otherwise, calculates automatically.
+// Returns: workflowID, startTime, endTime, mode, error
+func (s *scheduledTaskService) triggerForceRun(ctx context.Context, taskID string, req dto.TriggerForceRunRequest) (string, time.Time, time.Time, string, error) {
 	task, err := s.repo.Get(ctx, taskID)
 	if err != nil {
-		return nil, ierr.WithError(err).
+		return "", time.Time{}, time.Time{}, "", ierr.WithError(err).
 			WithHint("Failed to get scheduled task").
 			Mark(ierr.ErrDatabase)
 	}
+	return s.startForceRun(ctx, task, req)
+}
+
+// startForceRun starts the export workflow for a loaded task.
+func (s *scheduledTaskService) startForceRun(ctx context.Context, task *scheduledtask.ScheduledTask, req dto.TriggerForceRunRequest) (string, time.Time, time.Time, string, error) {
+	taskID := task.ID
+	customStart, customEnd := req.StartTime, req.EndTime
+	s.logger.Info(ctx, "triggering force run", "task_id", taskID, "custom_start", customStart, "custom_end", customEnd)
 
 	if task.Status == types.StatusArchived || task.Status == types.StatusDeleted {
-		return nil, ierr.NewError("cannot run archived or deleted scheduled task").
+		return "", time.Time{}, time.Time{}, "", ierr.NewError("cannot run archived or deleted scheduled task").
 			WithHint("This scheduled task has been archived or deleted and cannot be run").
 			WithReportableDetails(map[string]interface{}{
 				"task_id": taskID,
@@ -577,30 +734,30 @@ func (s *scheduledTaskService) TriggerForceRun(ctx context.Context, taskID strin
 	}
 
 	if err := task.Interval.Validate(); err != nil {
-		return nil, err
+		return "", time.Time{}, time.Time{}, "", err
 	}
 
-	if err := s.rbac.RequireExportSource(types.GetRoles(ctx), task.EntityType); err != nil {
-		return nil, err
+	if err := requireAnalyticsRead(ctx, s.rbac, task.EntityType); err != nil {
+		return "", time.Time{}, time.Time{}, "", err
 	}
 
 	if !task.Enabled && task.Interval != types.ScheduledTaskIntervalManual {
-		return nil, ierr.NewError("export is paused").
+		return "", time.Time{}, time.Time{}, "", ierr.NewError("export is paused").
 			WithHint("Turn the export on to run it.").
 			WithReportableDetails(map[string]interface{}{"task_id": taskID}).
 			Mark(ierr.ErrValidation)
 	}
 
 	if len(req.CustomerExternalIDs) > 0 && task.EntityType != types.ScheduledTaskEntityTypeWalletLedger {
-		return nil, ierr.NewError("customer filter is not supported for this export").
+		return "", time.Time{}, time.Time{}, "", ierr.NewError("customer filter is not supported for this export").
 			WithHintf("customer_external_ids can only be used with %s exports", types.ScheduledTaskEntityTypeWalletLedger).
 			Mark(ierr.ErrValidation)
 	}
 
-	if scheduledtask.IsReportSource(task.EntityType) {
+	if task.EntityType.IsReportSource() {
 		for _, bound := range []*time.Time{customStart, customEnd} {
 			if bound != nil && !bound.UTC().Equal(bound.UTC().Truncate(24*time.Hour)) {
-				return nil, ierr.NewError("report window must be whole UTC days").
+				return "", time.Time{}, time.Time{}, "", ierr.NewError("report window must be whole UTC days").
 					WithHint("start_time and end_time must be midnight UTC for report exports").
 					Mark(ierr.ErrValidation)
 			}
@@ -608,7 +765,7 @@ func (s *scheduledTaskService) TriggerForceRun(ctx context.Context, taskID strin
 		if customStart != nil && customEnd != nil && task.SourceConfig != nil {
 			days := int(customEnd.Sub(*customStart).Hours()+23) / 24
 			if err := s.checkWindowRange(ctx, task, days); err != nil {
-				return nil, err
+				return "", time.Time{}, time.Time{}, "", err
 			}
 		}
 	}
@@ -638,7 +795,7 @@ func (s *scheduledTaskService) TriggerForceRun(ctx context.Context, taskID strin
 
 		// Calculate interval boundaries for force run
 		if startTime, endTime, err = scheduledtask.Bounds(interval, nil, currentTime); err != nil {
-			return nil, err
+			return "", time.Time{}, time.Time{}, "", err
 		}
 		mode = "force run"
 
@@ -673,7 +830,7 @@ func (s *scheduledTaskService) TriggerForceRun(ctx context.Context, taskID strin
 
 	startedID, err := s.scheduler.StartRun(ctx, task, run)
 	if err != nil {
-		return nil, err
+		return "", time.Time{}, time.Time{}, "", err
 	}
 
 	s.logger.Info(ctx, "force run triggered",
@@ -683,37 +840,7 @@ func (s *scheduledTaskService) TriggerForceRun(ctx context.Context, taskID strin
 		"end_time", endTime,
 		"mode", mode)
 
-	resp := &dto.TriggerForceRunResponse{
-		WorkflowID: startedID,
-		Message:    "Force run triggered successfully",
-		Mode:       mode,
-	}
-	if !noWindow {
-		resp.StartTime, resp.EndTime = &startTime, &endTime
-	}
-	return resp, nil
-}
-
-// ===== PRIVATE HELPER METHODS =====
-
-// rollbackEnabled restores enabled after a Temporal failure.
-func (s *scheduledTaskService) rollbackEnabled(ctx context.Context, task *scheduledtask.ScheduledTask, wasEnabled bool) {
-	task.Enabled = wasEnabled
-	if err := s.repo.Update(ctx, task); err != nil {
-		s.logger.Error(ctx, "failed to roll back scheduled task", "task_id", task.ID, "error", err)
-	}
-}
-
-// resumeSchedule also records the schedule ID.
-func (s *scheduledTaskService) resumeSchedule(ctx context.Context, task *scheduledtask.ScheduledTask) error {
-	if err := s.scheduler.Resume(ctx, task); err != nil {
-		return err
-	}
-	if task.TemporalScheduleID != "" {
-		return nil
-	}
-	task.TemporalScheduleID = task.ID
-	return s.repo.Update(ctx, task)
+	return startedID, startTime, endTime, mode, nil
 }
 
 func (s *scheduledTaskService) GetCapabilities(_ context.Context) *dto.ScheduledTaskCapabilitiesResponse {
