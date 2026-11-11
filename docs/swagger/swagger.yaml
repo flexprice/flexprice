@@ -14386,8 +14386,9 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 604800000000000
     - 3600000000000
+    - 5400000000000
+    - 604800000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -14395,8 +14396,9 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - CollectionsPaidWindow
     - EntitlementGrantMinDuration
+    - ExportWorkflowTimeout
+    - CollectionsPaidWindow
   types.DurationUnit:
     enum:
     - second
