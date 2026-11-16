@@ -382,7 +382,7 @@ func RegisterWorkflowsAndActivities(
 		usageCheckpoint:              cronActivities.NewUsageCheckpointActivities(service.NewUsageCheckpointService(params), params.Config, params.Logger),
 		commitment:                   cronActivities.NewCommitmentCronActivities(service.NewCommitmentService(params), params.Logger),
 		emailDispatch:                cronActivities.NewEmailDispatchActivities(service.NewEmailNotificationService(params), params.Logger),
-		staleExportSweep:             cronActivities.NewStaleExportSweepActivities(params.TaskRepo, params.Logger),
+		staleExportSweep:             cronActivities.NewStaleExportSweepActivities(params.TaskRepo, params.ScheduledTaskRepo, params.Logger),
 	}
 
 	// Get all task queues and register workflows/activities for each
