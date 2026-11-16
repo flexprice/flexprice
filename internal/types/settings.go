@@ -47,6 +47,7 @@ const (
 	SettingKeyCollectionsConfig           SettingKey = "collections_config"
 	SettingKeyTransactionsConfig          SettingKey = "transactions_config"
 	SettingKeyFeatureConfigs              SettingKey = "feature_configs"
+	SettingKeyBrandingConfig              SettingKey = "branding_config"
 )
 
 // IsTenantLevel reports whether the setting applies across all environments.
@@ -86,6 +87,7 @@ func (s *SettingKey) Validate() error {
 		SettingKeyCollectionsConfig,
 		SettingKeyTransactionsConfig,
 		SettingKeyFeatureConfigs,
+		SettingKeyBrandingConfig,
 	}
 
 	if !lo.Contains(allowedKeys, *s) {
@@ -1045,6 +1047,11 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 			DefaultValue: map[string]interface{}{"enabled": false},
 			Description:  "Enable Transactions (payments and reconciliation)",
 		},
+		SettingKeyBrandingConfig: {
+			Key:          SettingKeyBrandingConfig,
+			DefaultValue: map[string]interface{}{},
+			Description:  "Logo and icon image keys of the environment; set only by the environment branding endpoints",
+		},
 	}, nil
 }
 
@@ -1256,6 +1263,13 @@ func ValidateSettingValue(key SettingKey, value map[string]interface{}) error {
 
 	case SettingKeyTransactionsConfig:
 		cfg, err := utils.ToStruct[TransactionsConfig](value)
+		if err != nil {
+			return err
+		}
+		return cfg.Validate()
+
+	case SettingKeyBrandingConfig:
+		cfg, err := utils.ToStruct[BrandingConfig](value)
 		if err != nil {
 			return err
 		}
@@ -1545,4 +1559,14 @@ func (c EmailNotificationConfig) Validate() error {
 // AutoSends reports whether finalizing a document of this type emails the customer.
 func (c EmailNotificationConfig) AutoSends(entity SystemEntityType) bool {
 	return c.Enabled && c.AutoSend.Enabled && lo.Contains(c.AutoSend.Entities, entity)
+}
+
+// BrandingConfig holds the environment's branding image keys; nil means not uploaded.
+type BrandingConfig struct {
+	LogoKey *string `json:"logo_key,omitempty"`
+	IconKey *string `json:"icon_key,omitempty"`
+}
+
+func (c BrandingConfig) Validate() error {
+	return nil
 }
