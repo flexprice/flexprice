@@ -75,7 +75,7 @@ type Configuration struct {
 	CustomerPortal         CustomerPortalConfig         `mapstructure:"customer_portal" validate:"required"`
 	Checkout               CheckoutConfig               `mapstructure:"checkout" validate:"omitempty"`
 	HostedInvoice          HostedInvoiceConfig          `mapstructure:"hosted_invoice" validate:"omitempty"`
-	Branding               BrandingConfig               `mapstructure:"branding" validate:"omitempty"`
+	Assets                 AssetsConfig                 `mapstructure:"assets" validate:"omitempty"`
 	BillingEntities        BillingEntitiesConfig        `mapstructure:"billing_entities" validate:"omitempty"`
 	FeatureConfigs         FeatureConfigs               `mapstructure:"feature_configs" validate:"omitempty"`
 	Redis                  RedisConfig                  `mapstructure:"redis" validate:"required"`
@@ -1466,8 +1466,8 @@ type HostedInvoiceConfig struct {
 	BaseURL string `mapstructure:"base_url" validate:"omitempty,url"`
 }
 
-// BrandingConfig holds the public API origin used to build branding image URLs; empty returns no URLs.
-type BrandingConfig struct {
+// AssetsConfig holds the public API origin used to build public asset URLs; empty returns no URLs.
+type AssetsConfig struct {
 	BaseURL string `mapstructure:"base_url" validate:"omitempty,url"`
 }
 
