@@ -407,3 +407,9 @@ func TestRunKeySuffix(t *testing.T) {
 		require.Equal(t, tt.want, runKeySuffix(tt.in), tt.in)
 	}
 }
+
+func TestUploadFailure_TagsOnlyCustomerConnections(t *testing.T) {
+	raw := io.ErrUnexpectedEOF
+	require.ErrorIs(t, uploadFailure(&dto.ExportRequest{}, raw), ErrDestinationWrite)
+	require.NotErrorIs(t, uploadFailure(&dto.ExportRequest{ManagedCopy: true}, raw), ErrDestinationWrite)
+}
