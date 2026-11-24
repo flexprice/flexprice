@@ -3094,6 +3094,7 @@ func (s *subscriptionService) GetUsageBySubscription(ctx context.Context, req *d
 		"distinct_event_names", distinctEventNames)
 
 	meterUsageRequests := make([]*dto.GetUsageByMeterRequest, 0, len(lineItems))
+	requestLineItems := lineItems[:0:0]
 	for _, lineItem := range lineItems {
 		if lineItem.PriceType != types.PRICE_TYPE_USAGE {
 			continue
@@ -3152,6 +3153,7 @@ func (s *subscriptionService) GetUsageBySubscription(ctx context.Context, req *d
 			usageRequest.Filters[filter.Key] = filter.Values
 		}
 		meterUsageRequests = append(meterUsageRequests, usageRequest)
+		requestLineItems = append(requestLineItems, lineItem)
 	}
 
 	s.Logger.Debug(ctx, "performance optimization results",
@@ -3182,7 +3184,7 @@ func (s *subscriptionService) GetUsageBySubscription(ctx context.Context, req *d
 	// as there can be multiple requests for the same meterID with different priceIDs
 	// Ideally this will not be the case and we will have a single request per meterID
 	// TODO: should add validation to ensure that same subscription does not have multiple line items with the same meterID
-	for _, request := range meterUsageRequests {
+	for i, request := range meterUsageRequests {
 		meterID := request.MeterID
 		priceID := request.PriceID
 		usage, ok := usageMap[priceID]
@@ -3215,6 +3217,11 @@ func (s *subscriptionService) GetUsageBySubscription(ctx context.Context, req *d
 
 		// Get meter info
 		meterInfo := meterMap[meterID]
+		priceObj, err = prorateUsageFlatFees(subscription, requestLineItems[i], priceObj, meterInfo.ToMeter(),
+			types.Period{Start: request.StartTime, End: request.EndTime})
+		if err != nil {
+			return nil, err
+		}
 		if priceObj.MeterID != "" && meterInfo != nil && (price.IsBucketedMax(priceObj, meterInfo.ToMeter()) || price.IsBucketedSum(priceObj, meterInfo.ToMeter())) {
 			// For bucketed max, use the array of values
 			bucketedValues := make([]decimal.Decimal, len(usage.Results))
