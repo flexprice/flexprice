@@ -418,6 +418,6 @@ func NewEventDeletionRequestRepository(p RepositoryParams) events.DeletionReques
 	return entRepo.NewEventDeletionRequestRepository(p.EntClient, p.Logger)
 }
 
-func NewEventDeletionLogRepository(p RepositoryParams) events.DeletedEventsLogRepository {
-	return clickhouseRepo.NewEventDeletionLogRepository(p.ClickHouseDB, p.Logger)
+func NewEventDeletionLogRepository(p RepositoryParams, cfg *config.Configuration) events.DeletedEventsLogRepository {
+	return clickhouseRepo.NewEventDeletionLogRepository(p.ClickHouseDB, p.Logger, cfg.ClickHouse)
 }

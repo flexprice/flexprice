@@ -158,6 +158,7 @@ clickhouse:
   password: flexprice123
   database: flexprice
   max_memory_usage: 50
+  cluster: ""
   meter_usage_optimize:
     enabled: false # FLEXPRICE_CLICKHOUSE_METER_USAGE_OPTIMIZE_ENABLED
     lookback_days: 7 # FLEXPRICE_CLICKHOUSE_METER_USAGE_OPTIMIZE_LOOKBACK_DAYS
