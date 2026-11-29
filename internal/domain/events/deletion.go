@@ -32,13 +32,51 @@ type DeletionRequest struct {
 	FailureReason *string    `json:"failure_reason,omitempty"`
 	SkipPayload   bool       `json:"skip_payload"`
 
+	NamedCustomerIDs []string `json:"named_customer_ids,omitempty"`
+	MeterIDs         []string `json:"meter_ids,omitempty"`
+	EventIDs         []string `json:"event_ids,omitempty"`
+
+	Step               types.EventDeletionStep `json:"step,omitempty"`
+	ClaimedAt          *time.Time              `json:"claimed_at,omitempty"`
+	ManifestRecordedAt *time.Time              `json:"manifest_recorded_at,omitempty"`
+	VerifiedAt         *time.Time              `json:"verified_at,omitempty"`
+	RecheckedAt        *time.Time              `json:"rechecked_at,omitempty"`
+
+	ManifestRows          uint64         `json:"manifest_rows"`
+	DeletedEvents         uint64         `json:"deleted_events"`
+	DeletedMeterUsageRows uint64         `json:"deleted_meter_usage_rows"`
+	MutationAttempts      map[string]int `json:"mutation_attempts,omitempty"`
+	Attempts              int            `json:"attempts"`
+	LastError             *string        `json:"last_error,omitempty"`
+
+	RecheckSurvivors  *uint64 `json:"recheck_survivors,omitempty"`
+	RecheckReingested *uint64 `json:"recheck_reingested,omitempty"`
+
 	types.BaseModel
+}
+
+// DeletionProgress is a partial update of a request's progress columns; nil
+// fields are left unchanged.
+type DeletionProgress struct {
+	Step                  *types.EventDeletionStep
+	ManifestRecordedAt    *time.Time
+	ManifestRows          *uint64
+	DeletedEvents         *uint64
+	DeletedMeterUsageRows *uint64
+	MutationAttempts      map[string]int
+	VerifiedAt            *time.Time
+	RecheckedAt           *time.Time
+	RecheckSurvivors      *uint64
+	RecheckReingested     *uint64
+	LastError             *string
+	IncrementAttempts     bool
 }
 
 func DeletionRequestFromEnt(e *ent.EventDeletionRequest) *DeletionRequest {
 	if e == nil {
 		return nil
 	}
+	scope := lo.FromPtr(e.Scope)
 	return &DeletionRequest{
 		ID:                 e.ID,
 		EnvironmentID:      e.EnvironmentID,
@@ -52,6 +90,26 @@ func DeletionRequestFromEnt(e *ent.EventDeletionRequest) *DeletionRequest {
 		FailedAt:           e.FailedAt,
 		FailureReason:      e.FailureReason,
 		SkipPayload:        e.SkipPayload,
+
+		NamedCustomerIDs: scope.NamedCustomerIDs,
+		MeterIDs:         scope.MeterIDs,
+		EventIDs:         scope.EventIDs,
+
+		Step:               e.Step,
+		ClaimedAt:          e.ClaimedAt,
+		ManifestRecordedAt: e.ManifestRecordedAt,
+		VerifiedAt:         e.VerifiedAt,
+		RecheckedAt:        e.RecheckedAt,
+
+		ManifestRows:          e.ManifestRows,
+		DeletedEvents:         e.DeletedEvents,
+		DeletedMeterUsageRows: e.DeletedMeterUsageRows,
+		MutationAttempts:      e.MutationAttempts,
+		Attempts:              e.Attempts,
+		LastError:             e.LastError,
+
+		RecheckSurvivors:  e.RecheckSurvivors,
+		RecheckReingested: e.RecheckReingested,
 		BaseModel: types.BaseModel{
 			TenantID:  e.TenantID,
 			Status:    types.Status(e.Status),
@@ -136,6 +194,15 @@ type DeletionRequestRepository interface {
 	// MarkTerminal closes the given rows. reason is empty for COMPLETED. Keyed on
 	// row ids, not request_id, which is audit correlation and need not be unique.
 	MarkTerminal(ctx context.Context, ids []string, status types.EventDeletionStatus, reason types.EventDeletionFailureReason) error
+
+	// ListByRequestID returns every row of one request, in any status.
+	ListByRequestID(ctx context.Context, requestID string) ([]*DeletionRequest, error)
+
+	// Claim is all rows or none; idempotent.
+	Claim(ctx context.Context, requestID string, notBefore time.Time) (bool, error)
+
+	// UpdateProgress writes the non-nil fields of progress to every row of the request.
+	UpdateProgress(ctx context.Context, requestID string, progress *DeletionProgress) error
 }
 
 // MaxEventsPerRequest caps the id set one deletion request may resolve. The

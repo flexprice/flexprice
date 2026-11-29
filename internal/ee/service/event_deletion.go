@@ -28,9 +28,8 @@ const (
 	// Outer bound on the detached run. Past it the mutations are left to the server
 	// and the state row is closed as failed.
 	deletionRunDeadline = 45 * time.Minute
-	// When a row still DELETING is treated as abandoned. The margin over the run
-	// deadline covers clock skew and the terminal status commit.
-	staleDeletionAge = deletionRunDeadline + 15*time.Minute
+	// How long an unclaimed DELETING row counts as abandoned.
+	abandonAge = 60 * time.Minute
 )
 
 // marketplaceProviderTypes have already reported and billed the usage outside
@@ -210,7 +209,7 @@ func (s *eventDeletionService) openRequest(ctx context.Context, req *dto.DeleteE
 		if len(abandoned) > 0 {
 			abandonedIDs := lo.Map(abandoned, func(row *events.DeletionRequest, _ int) string { return row.ID })
 			s.Logger.Error(txCtx, "closing event deletion requests abandoned by a dead process",
-				"error", "event deletion request still DELETING past staleDeletionAge",
+				"error", "event deletion request still DELETING past abandonAge",
 				"request_count", len(abandonedIDs),
 			)
 			if markErr := s.EventDeletionRequestRepo.MarkTerminal(txCtx, abandonedIDs,
@@ -694,22 +693,23 @@ func deletionLockKey(ctx context.Context, externalCustomerID string) string {
 }
 
 // inProgressDeletionFilter is the fence read: rows still DELETING, optionally
-// narrowed to some customers. Rows past staleDeletionAge are left out, so
+// narrowed to some customers. Rows past abandonAge are left out, so
 // ingestion and invoicing stop honouring an abandoned one at the same moment.
 func inProgressDeletionFilter(externalCustomerIDs []string) *types.EventDeletionRequestFilter {
 	filter := types.NewNoLimitEventDeletionRequestFilter()
 	filter.DeletionStatus = types.EventDeletionStatusDeleting
 	filter.ExternalCustomerIDs = externalCustomerIDs
-	filter.StartedAtGT = lo.ToPtr(clock.Now().Add(-staleDeletionAge))
+	filter.ClaimedOrStartedAtGT = lo.ToPtr(clock.Now().Add(-abandonAge))
 	return filter
 }
 
-// abandonedDeletionFilter is the complement: rows the fence has stopped honouring
-// and which nothing will ever close.
+// abandonedDeletionFilter is the complement: unclaimed rows the fence has stopped
+// honouring and which nothing will ever close.
 func abandonedDeletionFilter(externalCustomerIDs []string) *types.EventDeletionRequestFilter {
 	filter := types.NewNoLimitEventDeletionRequestFilter()
 	filter.DeletionStatus = types.EventDeletionStatusDeleting
 	filter.ExternalCustomerIDs = externalCustomerIDs
-	filter.StartedAtLT = lo.ToPtr(clock.Now().Add(-staleDeletionAge))
+	filter.Claimed = lo.ToPtr(false)
+	filter.StartedAtLT = lo.ToPtr(clock.Now().Add(-abandonAge))
 	return filter
 }

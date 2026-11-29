@@ -45642,30 +45642,50 @@ func (m *EnvironmentMutation) ResetEdge(name string) error {
 // EventDeletionRequestMutation represents an operation that mutates the EventDeletionRequest nodes in the graph.
 type EventDeletionRequestMutation struct {
 	config
-	op                   Op
-	typ                  string
-	id                   *string
-	tenant_id            *string
-	status               *string
-	created_at           *time.Time
-	updated_at           *time.Time
-	created_by           *string
-	updated_by           *string
-	environment_id       *string
-	request_id           *string
-	external_customer_id *string
-	period_start         *time.Time
-	period_end           *time.Time
-	deletion_status      *types.EventDeletionStatus
-	started_at           *time.Time
-	completed_at         *time.Time
-	failed_at            *time.Time
-	failure_reason       *string
-	skip_payload         *bool
-	clearedFields        map[string]struct{}
-	done                 bool
-	oldValue             func(context.Context) (*EventDeletionRequest, error)
-	predicates           []predicate.EventDeletionRequest
+	op                          Op
+	typ                         string
+	id                          *string
+	tenant_id                   *string
+	status                      *string
+	created_at                  *time.Time
+	updated_at                  *time.Time
+	created_by                  *string
+	updated_by                  *string
+	environment_id              *string
+	request_id                  *string
+	external_customer_id        *string
+	period_start                *time.Time
+	period_end                  *time.Time
+	deletion_status             *types.EventDeletionStatus
+	started_at                  *time.Time
+	completed_at                *time.Time
+	failed_at                   *time.Time
+	failure_reason              *string
+	skip_payload                *bool
+	scope                       **types.EventDeletionScope
+	step                        *types.EventDeletionStep
+	claimed_at                  *time.Time
+	manifest_recorded_at        *time.Time
+	verified_at                 *time.Time
+	rechecked_at                *time.Time
+	manifest_rows               *uint64
+	addmanifest_rows            *int64
+	deleted_events              *uint64
+	adddeleted_events           *int64
+	deleted_meter_usage_rows    *uint64
+	adddeleted_meter_usage_rows *int64
+	mutation_attempts           *map[string]int
+	attempts                    *int
+	addattempts                 *int
+	last_error                  *string
+	recheck_survivors           *uint64
+	addrecheck_survivors        *int64
+	recheck_reingested          *uint64
+	addrecheck_reingested       *int64
+	clearedFields               map[string]struct{}
+	done                        bool
+	oldValue                    func(context.Context) (*EventDeletionRequest, error)
+	predicates                  []predicate.EventDeletionRequest
 }
 
 var _ ent.Mutation = (*EventDeletionRequestMutation)(nil)
@@ -46462,6 +46482,762 @@ func (m *EventDeletionRequestMutation) ResetSkipPayload() {
 	m.skip_payload = nil
 }
 
+// SetScope sets the "scope" field.
+func (m *EventDeletionRequestMutation) SetScope(tds *types.EventDeletionScope) {
+	m.scope = &tds
+}
+
+// Scope returns the value of the "scope" field in the mutation.
+func (m *EventDeletionRequestMutation) Scope() (r *types.EventDeletionScope, exists bool) {
+	v := m.scope
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldScope returns the old "scope" field's value of the EventDeletionRequest entity.
+// If the EventDeletionRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EventDeletionRequestMutation) OldScope(ctx context.Context) (v *types.EventDeletionScope, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldScope is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldScope requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldScope: %w", err)
+	}
+	return oldValue.Scope, nil
+}
+
+// ClearScope clears the value of the "scope" field.
+func (m *EventDeletionRequestMutation) ClearScope() {
+	m.scope = nil
+	m.clearedFields[eventdeletionrequest.FieldScope] = struct{}{}
+}
+
+// ScopeCleared returns if the "scope" field was cleared in this mutation.
+func (m *EventDeletionRequestMutation) ScopeCleared() bool {
+	_, ok := m.clearedFields[eventdeletionrequest.FieldScope]
+	return ok
+}
+
+// ResetScope resets all changes to the "scope" field.
+func (m *EventDeletionRequestMutation) ResetScope() {
+	m.scope = nil
+	delete(m.clearedFields, eventdeletionrequest.FieldScope)
+}
+
+// SetStep sets the "step" field.
+func (m *EventDeletionRequestMutation) SetStep(tds types.EventDeletionStep) {
+	m.step = &tds
+}
+
+// Step returns the value of the "step" field in the mutation.
+func (m *EventDeletionRequestMutation) Step() (r types.EventDeletionStep, exists bool) {
+	v := m.step
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStep returns the old "step" field's value of the EventDeletionRequest entity.
+// If the EventDeletionRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EventDeletionRequestMutation) OldStep(ctx context.Context) (v types.EventDeletionStep, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStep is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStep requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStep: %w", err)
+	}
+	return oldValue.Step, nil
+}
+
+// ClearStep clears the value of the "step" field.
+func (m *EventDeletionRequestMutation) ClearStep() {
+	m.step = nil
+	m.clearedFields[eventdeletionrequest.FieldStep] = struct{}{}
+}
+
+// StepCleared returns if the "step" field was cleared in this mutation.
+func (m *EventDeletionRequestMutation) StepCleared() bool {
+	_, ok := m.clearedFields[eventdeletionrequest.FieldStep]
+	return ok
+}
+
+// ResetStep resets all changes to the "step" field.
+func (m *EventDeletionRequestMutation) ResetStep() {
+	m.step = nil
+	delete(m.clearedFields, eventdeletionrequest.FieldStep)
+}
+
+// SetClaimedAt sets the "claimed_at" field.
+func (m *EventDeletionRequestMutation) SetClaimedAt(t time.Time) {
+	m.claimed_at = &t
+}
+
+// ClaimedAt returns the value of the "claimed_at" field in the mutation.
+func (m *EventDeletionRequestMutation) ClaimedAt() (r time.Time, exists bool) {
+	v := m.claimed_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldClaimedAt returns the old "claimed_at" field's value of the EventDeletionRequest entity.
+// If the EventDeletionRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EventDeletionRequestMutation) OldClaimedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldClaimedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldClaimedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldClaimedAt: %w", err)
+	}
+	return oldValue.ClaimedAt, nil
+}
+
+// ClearClaimedAt clears the value of the "claimed_at" field.
+func (m *EventDeletionRequestMutation) ClearClaimedAt() {
+	m.claimed_at = nil
+	m.clearedFields[eventdeletionrequest.FieldClaimedAt] = struct{}{}
+}
+
+// ClaimedAtCleared returns if the "claimed_at" field was cleared in this mutation.
+func (m *EventDeletionRequestMutation) ClaimedAtCleared() bool {
+	_, ok := m.clearedFields[eventdeletionrequest.FieldClaimedAt]
+	return ok
+}
+
+// ResetClaimedAt resets all changes to the "claimed_at" field.
+func (m *EventDeletionRequestMutation) ResetClaimedAt() {
+	m.claimed_at = nil
+	delete(m.clearedFields, eventdeletionrequest.FieldClaimedAt)
+}
+
+// SetManifestRecordedAt sets the "manifest_recorded_at" field.
+func (m *EventDeletionRequestMutation) SetManifestRecordedAt(t time.Time) {
+	m.manifest_recorded_at = &t
+}
+
+// ManifestRecordedAt returns the value of the "manifest_recorded_at" field in the mutation.
+func (m *EventDeletionRequestMutation) ManifestRecordedAt() (r time.Time, exists bool) {
+	v := m.manifest_recorded_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldManifestRecordedAt returns the old "manifest_recorded_at" field's value of the EventDeletionRequest entity.
+// If the EventDeletionRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EventDeletionRequestMutation) OldManifestRecordedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldManifestRecordedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldManifestRecordedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldManifestRecordedAt: %w", err)
+	}
+	return oldValue.ManifestRecordedAt, nil
+}
+
+// ClearManifestRecordedAt clears the value of the "manifest_recorded_at" field.
+func (m *EventDeletionRequestMutation) ClearManifestRecordedAt() {
+	m.manifest_recorded_at = nil
+	m.clearedFields[eventdeletionrequest.FieldManifestRecordedAt] = struct{}{}
+}
+
+// ManifestRecordedAtCleared returns if the "manifest_recorded_at" field was cleared in this mutation.
+func (m *EventDeletionRequestMutation) ManifestRecordedAtCleared() bool {
+	_, ok := m.clearedFields[eventdeletionrequest.FieldManifestRecordedAt]
+	return ok
+}
+
+// ResetManifestRecordedAt resets all changes to the "manifest_recorded_at" field.
+func (m *EventDeletionRequestMutation) ResetManifestRecordedAt() {
+	m.manifest_recorded_at = nil
+	delete(m.clearedFields, eventdeletionrequest.FieldManifestRecordedAt)
+}
+
+// SetVerifiedAt sets the "verified_at" field.
+func (m *EventDeletionRequestMutation) SetVerifiedAt(t time.Time) {
+	m.verified_at = &t
+}
+
+// VerifiedAt returns the value of the "verified_at" field in the mutation.
+func (m *EventDeletionRequestMutation) VerifiedAt() (r time.Time, exists bool) {
+	v := m.verified_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVerifiedAt returns the old "verified_at" field's value of the EventDeletionRequest entity.
+// If the EventDeletionRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EventDeletionRequestMutation) OldVerifiedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVerifiedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVerifiedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVerifiedAt: %w", err)
+	}
+	return oldValue.VerifiedAt, nil
+}
+
+// ClearVerifiedAt clears the value of the "verified_at" field.
+func (m *EventDeletionRequestMutation) ClearVerifiedAt() {
+	m.verified_at = nil
+	m.clearedFields[eventdeletionrequest.FieldVerifiedAt] = struct{}{}
+}
+
+// VerifiedAtCleared returns if the "verified_at" field was cleared in this mutation.
+func (m *EventDeletionRequestMutation) VerifiedAtCleared() bool {
+	_, ok := m.clearedFields[eventdeletionrequest.FieldVerifiedAt]
+	return ok
+}
+
+// ResetVerifiedAt resets all changes to the "verified_at" field.
+func (m *EventDeletionRequestMutation) ResetVerifiedAt() {
+	m.verified_at = nil
+	delete(m.clearedFields, eventdeletionrequest.FieldVerifiedAt)
+}
+
+// SetRecheckedAt sets the "rechecked_at" field.
+func (m *EventDeletionRequestMutation) SetRecheckedAt(t time.Time) {
+	m.rechecked_at = &t
+}
+
+// RecheckedAt returns the value of the "rechecked_at" field in the mutation.
+func (m *EventDeletionRequestMutation) RecheckedAt() (r time.Time, exists bool) {
+	v := m.rechecked_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRecheckedAt returns the old "rechecked_at" field's value of the EventDeletionRequest entity.
+// If the EventDeletionRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EventDeletionRequestMutation) OldRecheckedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRecheckedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRecheckedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRecheckedAt: %w", err)
+	}
+	return oldValue.RecheckedAt, nil
+}
+
+// ClearRecheckedAt clears the value of the "rechecked_at" field.
+func (m *EventDeletionRequestMutation) ClearRecheckedAt() {
+	m.rechecked_at = nil
+	m.clearedFields[eventdeletionrequest.FieldRecheckedAt] = struct{}{}
+}
+
+// RecheckedAtCleared returns if the "rechecked_at" field was cleared in this mutation.
+func (m *EventDeletionRequestMutation) RecheckedAtCleared() bool {
+	_, ok := m.clearedFields[eventdeletionrequest.FieldRecheckedAt]
+	return ok
+}
+
+// ResetRecheckedAt resets all changes to the "rechecked_at" field.
+func (m *EventDeletionRequestMutation) ResetRecheckedAt() {
+	m.rechecked_at = nil
+	delete(m.clearedFields, eventdeletionrequest.FieldRecheckedAt)
+}
+
+// SetManifestRows sets the "manifest_rows" field.
+func (m *EventDeletionRequestMutation) SetManifestRows(u uint64) {
+	m.manifest_rows = &u
+	m.addmanifest_rows = nil
+}
+
+// ManifestRows returns the value of the "manifest_rows" field in the mutation.
+func (m *EventDeletionRequestMutation) ManifestRows() (r uint64, exists bool) {
+	v := m.manifest_rows
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldManifestRows returns the old "manifest_rows" field's value of the EventDeletionRequest entity.
+// If the EventDeletionRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EventDeletionRequestMutation) OldManifestRows(ctx context.Context) (v uint64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldManifestRows is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldManifestRows requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldManifestRows: %w", err)
+	}
+	return oldValue.ManifestRows, nil
+}
+
+// AddManifestRows adds u to the "manifest_rows" field.
+func (m *EventDeletionRequestMutation) AddManifestRows(u int64) {
+	if m.addmanifest_rows != nil {
+		*m.addmanifest_rows += u
+	} else {
+		m.addmanifest_rows = &u
+	}
+}
+
+// AddedManifestRows returns the value that was added to the "manifest_rows" field in this mutation.
+func (m *EventDeletionRequestMutation) AddedManifestRows() (r int64, exists bool) {
+	v := m.addmanifest_rows
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetManifestRows resets all changes to the "manifest_rows" field.
+func (m *EventDeletionRequestMutation) ResetManifestRows() {
+	m.manifest_rows = nil
+	m.addmanifest_rows = nil
+}
+
+// SetDeletedEvents sets the "deleted_events" field.
+func (m *EventDeletionRequestMutation) SetDeletedEvents(u uint64) {
+	m.deleted_events = &u
+	m.adddeleted_events = nil
+}
+
+// DeletedEvents returns the value of the "deleted_events" field in the mutation.
+func (m *EventDeletionRequestMutation) DeletedEvents() (r uint64, exists bool) {
+	v := m.deleted_events
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDeletedEvents returns the old "deleted_events" field's value of the EventDeletionRequest entity.
+// If the EventDeletionRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EventDeletionRequestMutation) OldDeletedEvents(ctx context.Context) (v uint64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDeletedEvents is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDeletedEvents requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDeletedEvents: %w", err)
+	}
+	return oldValue.DeletedEvents, nil
+}
+
+// AddDeletedEvents adds u to the "deleted_events" field.
+func (m *EventDeletionRequestMutation) AddDeletedEvents(u int64) {
+	if m.adddeleted_events != nil {
+		*m.adddeleted_events += u
+	} else {
+		m.adddeleted_events = &u
+	}
+}
+
+// AddedDeletedEvents returns the value that was added to the "deleted_events" field in this mutation.
+func (m *EventDeletionRequestMutation) AddedDeletedEvents() (r int64, exists bool) {
+	v := m.adddeleted_events
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetDeletedEvents resets all changes to the "deleted_events" field.
+func (m *EventDeletionRequestMutation) ResetDeletedEvents() {
+	m.deleted_events = nil
+	m.adddeleted_events = nil
+}
+
+// SetDeletedMeterUsageRows sets the "deleted_meter_usage_rows" field.
+func (m *EventDeletionRequestMutation) SetDeletedMeterUsageRows(u uint64) {
+	m.deleted_meter_usage_rows = &u
+	m.adddeleted_meter_usage_rows = nil
+}
+
+// DeletedMeterUsageRows returns the value of the "deleted_meter_usage_rows" field in the mutation.
+func (m *EventDeletionRequestMutation) DeletedMeterUsageRows() (r uint64, exists bool) {
+	v := m.deleted_meter_usage_rows
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDeletedMeterUsageRows returns the old "deleted_meter_usage_rows" field's value of the EventDeletionRequest entity.
+// If the EventDeletionRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EventDeletionRequestMutation) OldDeletedMeterUsageRows(ctx context.Context) (v uint64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDeletedMeterUsageRows is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDeletedMeterUsageRows requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDeletedMeterUsageRows: %w", err)
+	}
+	return oldValue.DeletedMeterUsageRows, nil
+}
+
+// AddDeletedMeterUsageRows adds u to the "deleted_meter_usage_rows" field.
+func (m *EventDeletionRequestMutation) AddDeletedMeterUsageRows(u int64) {
+	if m.adddeleted_meter_usage_rows != nil {
+		*m.adddeleted_meter_usage_rows += u
+	} else {
+		m.adddeleted_meter_usage_rows = &u
+	}
+}
+
+// AddedDeletedMeterUsageRows returns the value that was added to the "deleted_meter_usage_rows" field in this mutation.
+func (m *EventDeletionRequestMutation) AddedDeletedMeterUsageRows() (r int64, exists bool) {
+	v := m.adddeleted_meter_usage_rows
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetDeletedMeterUsageRows resets all changes to the "deleted_meter_usage_rows" field.
+func (m *EventDeletionRequestMutation) ResetDeletedMeterUsageRows() {
+	m.deleted_meter_usage_rows = nil
+	m.adddeleted_meter_usage_rows = nil
+}
+
+// SetMutationAttempts sets the "mutation_attempts" field.
+func (m *EventDeletionRequestMutation) SetMutationAttempts(value map[string]int) {
+	m.mutation_attempts = &value
+}
+
+// MutationAttempts returns the value of the "mutation_attempts" field in the mutation.
+func (m *EventDeletionRequestMutation) MutationAttempts() (r map[string]int, exists bool) {
+	v := m.mutation_attempts
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMutationAttempts returns the old "mutation_attempts" field's value of the EventDeletionRequest entity.
+// If the EventDeletionRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EventDeletionRequestMutation) OldMutationAttempts(ctx context.Context) (v map[string]int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMutationAttempts is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMutationAttempts requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMutationAttempts: %w", err)
+	}
+	return oldValue.MutationAttempts, nil
+}
+
+// ClearMutationAttempts clears the value of the "mutation_attempts" field.
+func (m *EventDeletionRequestMutation) ClearMutationAttempts() {
+	m.mutation_attempts = nil
+	m.clearedFields[eventdeletionrequest.FieldMutationAttempts] = struct{}{}
+}
+
+// MutationAttemptsCleared returns if the "mutation_attempts" field was cleared in this mutation.
+func (m *EventDeletionRequestMutation) MutationAttemptsCleared() bool {
+	_, ok := m.clearedFields[eventdeletionrequest.FieldMutationAttempts]
+	return ok
+}
+
+// ResetMutationAttempts resets all changes to the "mutation_attempts" field.
+func (m *EventDeletionRequestMutation) ResetMutationAttempts() {
+	m.mutation_attempts = nil
+	delete(m.clearedFields, eventdeletionrequest.FieldMutationAttempts)
+}
+
+// SetAttempts sets the "attempts" field.
+func (m *EventDeletionRequestMutation) SetAttempts(i int) {
+	m.attempts = &i
+	m.addattempts = nil
+}
+
+// Attempts returns the value of the "attempts" field in the mutation.
+func (m *EventDeletionRequestMutation) Attempts() (r int, exists bool) {
+	v := m.attempts
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAttempts returns the old "attempts" field's value of the EventDeletionRequest entity.
+// If the EventDeletionRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EventDeletionRequestMutation) OldAttempts(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAttempts is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAttempts requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAttempts: %w", err)
+	}
+	return oldValue.Attempts, nil
+}
+
+// AddAttempts adds i to the "attempts" field.
+func (m *EventDeletionRequestMutation) AddAttempts(i int) {
+	if m.addattempts != nil {
+		*m.addattempts += i
+	} else {
+		m.addattempts = &i
+	}
+}
+
+// AddedAttempts returns the value that was added to the "attempts" field in this mutation.
+func (m *EventDeletionRequestMutation) AddedAttempts() (r int, exists bool) {
+	v := m.addattempts
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetAttempts resets all changes to the "attempts" field.
+func (m *EventDeletionRequestMutation) ResetAttempts() {
+	m.attempts = nil
+	m.addattempts = nil
+}
+
+// SetLastError sets the "last_error" field.
+func (m *EventDeletionRequestMutation) SetLastError(s string) {
+	m.last_error = &s
+}
+
+// LastError returns the value of the "last_error" field in the mutation.
+func (m *EventDeletionRequestMutation) LastError() (r string, exists bool) {
+	v := m.last_error
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLastError returns the old "last_error" field's value of the EventDeletionRequest entity.
+// If the EventDeletionRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EventDeletionRequestMutation) OldLastError(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLastError is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLastError requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLastError: %w", err)
+	}
+	return oldValue.LastError, nil
+}
+
+// ClearLastError clears the value of the "last_error" field.
+func (m *EventDeletionRequestMutation) ClearLastError() {
+	m.last_error = nil
+	m.clearedFields[eventdeletionrequest.FieldLastError] = struct{}{}
+}
+
+// LastErrorCleared returns if the "last_error" field was cleared in this mutation.
+func (m *EventDeletionRequestMutation) LastErrorCleared() bool {
+	_, ok := m.clearedFields[eventdeletionrequest.FieldLastError]
+	return ok
+}
+
+// ResetLastError resets all changes to the "last_error" field.
+func (m *EventDeletionRequestMutation) ResetLastError() {
+	m.last_error = nil
+	delete(m.clearedFields, eventdeletionrequest.FieldLastError)
+}
+
+// SetRecheckSurvivors sets the "recheck_survivors" field.
+func (m *EventDeletionRequestMutation) SetRecheckSurvivors(u uint64) {
+	m.recheck_survivors = &u
+	m.addrecheck_survivors = nil
+}
+
+// RecheckSurvivors returns the value of the "recheck_survivors" field in the mutation.
+func (m *EventDeletionRequestMutation) RecheckSurvivors() (r uint64, exists bool) {
+	v := m.recheck_survivors
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRecheckSurvivors returns the old "recheck_survivors" field's value of the EventDeletionRequest entity.
+// If the EventDeletionRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EventDeletionRequestMutation) OldRecheckSurvivors(ctx context.Context) (v *uint64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRecheckSurvivors is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRecheckSurvivors requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRecheckSurvivors: %w", err)
+	}
+	return oldValue.RecheckSurvivors, nil
+}
+
+// AddRecheckSurvivors adds u to the "recheck_survivors" field.
+func (m *EventDeletionRequestMutation) AddRecheckSurvivors(u int64) {
+	if m.addrecheck_survivors != nil {
+		*m.addrecheck_survivors += u
+	} else {
+		m.addrecheck_survivors = &u
+	}
+}
+
+// AddedRecheckSurvivors returns the value that was added to the "recheck_survivors" field in this mutation.
+func (m *EventDeletionRequestMutation) AddedRecheckSurvivors() (r int64, exists bool) {
+	v := m.addrecheck_survivors
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearRecheckSurvivors clears the value of the "recheck_survivors" field.
+func (m *EventDeletionRequestMutation) ClearRecheckSurvivors() {
+	m.recheck_survivors = nil
+	m.addrecheck_survivors = nil
+	m.clearedFields[eventdeletionrequest.FieldRecheckSurvivors] = struct{}{}
+}
+
+// RecheckSurvivorsCleared returns if the "recheck_survivors" field was cleared in this mutation.
+func (m *EventDeletionRequestMutation) RecheckSurvivorsCleared() bool {
+	_, ok := m.clearedFields[eventdeletionrequest.FieldRecheckSurvivors]
+	return ok
+}
+
+// ResetRecheckSurvivors resets all changes to the "recheck_survivors" field.
+func (m *EventDeletionRequestMutation) ResetRecheckSurvivors() {
+	m.recheck_survivors = nil
+	m.addrecheck_survivors = nil
+	delete(m.clearedFields, eventdeletionrequest.FieldRecheckSurvivors)
+}
+
+// SetRecheckReingested sets the "recheck_reingested" field.
+func (m *EventDeletionRequestMutation) SetRecheckReingested(u uint64) {
+	m.recheck_reingested = &u
+	m.addrecheck_reingested = nil
+}
+
+// RecheckReingested returns the value of the "recheck_reingested" field in the mutation.
+func (m *EventDeletionRequestMutation) RecheckReingested() (r uint64, exists bool) {
+	v := m.recheck_reingested
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRecheckReingested returns the old "recheck_reingested" field's value of the EventDeletionRequest entity.
+// If the EventDeletionRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EventDeletionRequestMutation) OldRecheckReingested(ctx context.Context) (v *uint64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRecheckReingested is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRecheckReingested requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRecheckReingested: %w", err)
+	}
+	return oldValue.RecheckReingested, nil
+}
+
+// AddRecheckReingested adds u to the "recheck_reingested" field.
+func (m *EventDeletionRequestMutation) AddRecheckReingested(u int64) {
+	if m.addrecheck_reingested != nil {
+		*m.addrecheck_reingested += u
+	} else {
+		m.addrecheck_reingested = &u
+	}
+}
+
+// AddedRecheckReingested returns the value that was added to the "recheck_reingested" field in this mutation.
+func (m *EventDeletionRequestMutation) AddedRecheckReingested() (r int64, exists bool) {
+	v := m.addrecheck_reingested
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearRecheckReingested clears the value of the "recheck_reingested" field.
+func (m *EventDeletionRequestMutation) ClearRecheckReingested() {
+	m.recheck_reingested = nil
+	m.addrecheck_reingested = nil
+	m.clearedFields[eventdeletionrequest.FieldRecheckReingested] = struct{}{}
+}
+
+// RecheckReingestedCleared returns if the "recheck_reingested" field was cleared in this mutation.
+func (m *EventDeletionRequestMutation) RecheckReingestedCleared() bool {
+	_, ok := m.clearedFields[eventdeletionrequest.FieldRecheckReingested]
+	return ok
+}
+
+// ResetRecheckReingested resets all changes to the "recheck_reingested" field.
+func (m *EventDeletionRequestMutation) ResetRecheckReingested() {
+	m.recheck_reingested = nil
+	m.addrecheck_reingested = nil
+	delete(m.clearedFields, eventdeletionrequest.FieldRecheckReingested)
+}
+
 // Where appends a list predicates to the EventDeletionRequestMutation builder.
 func (m *EventDeletionRequestMutation) Where(ps ...predicate.EventDeletionRequest) {
 	m.predicates = append(m.predicates, ps...)
@@ -46496,7 +47272,7 @@ func (m *EventDeletionRequestMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *EventDeletionRequestMutation) Fields() []string {
-	fields := make([]string, 0, 17)
+	fields := make([]string, 0, 31)
 	if m.tenant_id != nil {
 		fields = append(fields, eventdeletionrequest.FieldTenantID)
 	}
@@ -46548,6 +47324,48 @@ func (m *EventDeletionRequestMutation) Fields() []string {
 	if m.skip_payload != nil {
 		fields = append(fields, eventdeletionrequest.FieldSkipPayload)
 	}
+	if m.scope != nil {
+		fields = append(fields, eventdeletionrequest.FieldScope)
+	}
+	if m.step != nil {
+		fields = append(fields, eventdeletionrequest.FieldStep)
+	}
+	if m.claimed_at != nil {
+		fields = append(fields, eventdeletionrequest.FieldClaimedAt)
+	}
+	if m.manifest_recorded_at != nil {
+		fields = append(fields, eventdeletionrequest.FieldManifestRecordedAt)
+	}
+	if m.verified_at != nil {
+		fields = append(fields, eventdeletionrequest.FieldVerifiedAt)
+	}
+	if m.rechecked_at != nil {
+		fields = append(fields, eventdeletionrequest.FieldRecheckedAt)
+	}
+	if m.manifest_rows != nil {
+		fields = append(fields, eventdeletionrequest.FieldManifestRows)
+	}
+	if m.deleted_events != nil {
+		fields = append(fields, eventdeletionrequest.FieldDeletedEvents)
+	}
+	if m.deleted_meter_usage_rows != nil {
+		fields = append(fields, eventdeletionrequest.FieldDeletedMeterUsageRows)
+	}
+	if m.mutation_attempts != nil {
+		fields = append(fields, eventdeletionrequest.FieldMutationAttempts)
+	}
+	if m.attempts != nil {
+		fields = append(fields, eventdeletionrequest.FieldAttempts)
+	}
+	if m.last_error != nil {
+		fields = append(fields, eventdeletionrequest.FieldLastError)
+	}
+	if m.recheck_survivors != nil {
+		fields = append(fields, eventdeletionrequest.FieldRecheckSurvivors)
+	}
+	if m.recheck_reingested != nil {
+		fields = append(fields, eventdeletionrequest.FieldRecheckReingested)
+	}
 	return fields
 }
 
@@ -46590,6 +47408,34 @@ func (m *EventDeletionRequestMutation) Field(name string) (ent.Value, bool) {
 		return m.FailureReason()
 	case eventdeletionrequest.FieldSkipPayload:
 		return m.SkipPayload()
+	case eventdeletionrequest.FieldScope:
+		return m.Scope()
+	case eventdeletionrequest.FieldStep:
+		return m.Step()
+	case eventdeletionrequest.FieldClaimedAt:
+		return m.ClaimedAt()
+	case eventdeletionrequest.FieldManifestRecordedAt:
+		return m.ManifestRecordedAt()
+	case eventdeletionrequest.FieldVerifiedAt:
+		return m.VerifiedAt()
+	case eventdeletionrequest.FieldRecheckedAt:
+		return m.RecheckedAt()
+	case eventdeletionrequest.FieldManifestRows:
+		return m.ManifestRows()
+	case eventdeletionrequest.FieldDeletedEvents:
+		return m.DeletedEvents()
+	case eventdeletionrequest.FieldDeletedMeterUsageRows:
+		return m.DeletedMeterUsageRows()
+	case eventdeletionrequest.FieldMutationAttempts:
+		return m.MutationAttempts()
+	case eventdeletionrequest.FieldAttempts:
+		return m.Attempts()
+	case eventdeletionrequest.FieldLastError:
+		return m.LastError()
+	case eventdeletionrequest.FieldRecheckSurvivors:
+		return m.RecheckSurvivors()
+	case eventdeletionrequest.FieldRecheckReingested:
+		return m.RecheckReingested()
 	}
 	return nil, false
 }
@@ -46633,6 +47479,34 @@ func (m *EventDeletionRequestMutation) OldField(ctx context.Context, name string
 		return m.OldFailureReason(ctx)
 	case eventdeletionrequest.FieldSkipPayload:
 		return m.OldSkipPayload(ctx)
+	case eventdeletionrequest.FieldScope:
+		return m.OldScope(ctx)
+	case eventdeletionrequest.FieldStep:
+		return m.OldStep(ctx)
+	case eventdeletionrequest.FieldClaimedAt:
+		return m.OldClaimedAt(ctx)
+	case eventdeletionrequest.FieldManifestRecordedAt:
+		return m.OldManifestRecordedAt(ctx)
+	case eventdeletionrequest.FieldVerifiedAt:
+		return m.OldVerifiedAt(ctx)
+	case eventdeletionrequest.FieldRecheckedAt:
+		return m.OldRecheckedAt(ctx)
+	case eventdeletionrequest.FieldManifestRows:
+		return m.OldManifestRows(ctx)
+	case eventdeletionrequest.FieldDeletedEvents:
+		return m.OldDeletedEvents(ctx)
+	case eventdeletionrequest.FieldDeletedMeterUsageRows:
+		return m.OldDeletedMeterUsageRows(ctx)
+	case eventdeletionrequest.FieldMutationAttempts:
+		return m.OldMutationAttempts(ctx)
+	case eventdeletionrequest.FieldAttempts:
+		return m.OldAttempts(ctx)
+	case eventdeletionrequest.FieldLastError:
+		return m.OldLastError(ctx)
+	case eventdeletionrequest.FieldRecheckSurvivors:
+		return m.OldRecheckSurvivors(ctx)
+	case eventdeletionrequest.FieldRecheckReingested:
+		return m.OldRecheckReingested(ctx)
 	}
 	return nil, fmt.Errorf("unknown EventDeletionRequest field %s", name)
 }
@@ -46761,6 +47635,104 @@ func (m *EventDeletionRequestMutation) SetField(name string, value ent.Value) er
 		}
 		m.SetSkipPayload(v)
 		return nil
+	case eventdeletionrequest.FieldScope:
+		v, ok := value.(*types.EventDeletionScope)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetScope(v)
+		return nil
+	case eventdeletionrequest.FieldStep:
+		v, ok := value.(types.EventDeletionStep)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStep(v)
+		return nil
+	case eventdeletionrequest.FieldClaimedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetClaimedAt(v)
+		return nil
+	case eventdeletionrequest.FieldManifestRecordedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetManifestRecordedAt(v)
+		return nil
+	case eventdeletionrequest.FieldVerifiedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVerifiedAt(v)
+		return nil
+	case eventdeletionrequest.FieldRecheckedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRecheckedAt(v)
+		return nil
+	case eventdeletionrequest.FieldManifestRows:
+		v, ok := value.(uint64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetManifestRows(v)
+		return nil
+	case eventdeletionrequest.FieldDeletedEvents:
+		v, ok := value.(uint64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDeletedEvents(v)
+		return nil
+	case eventdeletionrequest.FieldDeletedMeterUsageRows:
+		v, ok := value.(uint64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDeletedMeterUsageRows(v)
+		return nil
+	case eventdeletionrequest.FieldMutationAttempts:
+		v, ok := value.(map[string]int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMutationAttempts(v)
+		return nil
+	case eventdeletionrequest.FieldAttempts:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAttempts(v)
+		return nil
+	case eventdeletionrequest.FieldLastError:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLastError(v)
+		return nil
+	case eventdeletionrequest.FieldRecheckSurvivors:
+		v, ok := value.(uint64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRecheckSurvivors(v)
+		return nil
+	case eventdeletionrequest.FieldRecheckReingested:
+		v, ok := value.(uint64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRecheckReingested(v)
+		return nil
 	}
 	return fmt.Errorf("unknown EventDeletionRequest field %s", name)
 }
@@ -46768,13 +47740,46 @@ func (m *EventDeletionRequestMutation) SetField(name string, value ent.Value) er
 // AddedFields returns all numeric fields that were incremented/decremented during
 // this mutation.
 func (m *EventDeletionRequestMutation) AddedFields() []string {
-	return nil
+	var fields []string
+	if m.addmanifest_rows != nil {
+		fields = append(fields, eventdeletionrequest.FieldManifestRows)
+	}
+	if m.adddeleted_events != nil {
+		fields = append(fields, eventdeletionrequest.FieldDeletedEvents)
+	}
+	if m.adddeleted_meter_usage_rows != nil {
+		fields = append(fields, eventdeletionrequest.FieldDeletedMeterUsageRows)
+	}
+	if m.addattempts != nil {
+		fields = append(fields, eventdeletionrequest.FieldAttempts)
+	}
+	if m.addrecheck_survivors != nil {
+		fields = append(fields, eventdeletionrequest.FieldRecheckSurvivors)
+	}
+	if m.addrecheck_reingested != nil {
+		fields = append(fields, eventdeletionrequest.FieldRecheckReingested)
+	}
+	return fields
 }
 
 // AddedField returns the numeric value that was incremented/decremented on a field
 // with the given name. The second boolean return value indicates that this field
 // was not set, or was not defined in the schema.
 func (m *EventDeletionRequestMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case eventdeletionrequest.FieldManifestRows:
+		return m.AddedManifestRows()
+	case eventdeletionrequest.FieldDeletedEvents:
+		return m.AddedDeletedEvents()
+	case eventdeletionrequest.FieldDeletedMeterUsageRows:
+		return m.AddedDeletedMeterUsageRows()
+	case eventdeletionrequest.FieldAttempts:
+		return m.AddedAttempts()
+	case eventdeletionrequest.FieldRecheckSurvivors:
+		return m.AddedRecheckSurvivors()
+	case eventdeletionrequest.FieldRecheckReingested:
+		return m.AddedRecheckReingested()
+	}
 	return nil, false
 }
 
@@ -46783,6 +47788,48 @@ func (m *EventDeletionRequestMutation) AddedField(name string) (ent.Value, bool)
 // type.
 func (m *EventDeletionRequestMutation) AddField(name string, value ent.Value) error {
 	switch name {
+	case eventdeletionrequest.FieldManifestRows:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddManifestRows(v)
+		return nil
+	case eventdeletionrequest.FieldDeletedEvents:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddDeletedEvents(v)
+		return nil
+	case eventdeletionrequest.FieldDeletedMeterUsageRows:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddDeletedMeterUsageRows(v)
+		return nil
+	case eventdeletionrequest.FieldAttempts:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddAttempts(v)
+		return nil
+	case eventdeletionrequest.FieldRecheckSurvivors:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddRecheckSurvivors(v)
+		return nil
+	case eventdeletionrequest.FieldRecheckReingested:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddRecheckReingested(v)
+		return nil
 	}
 	return fmt.Errorf("unknown EventDeletionRequest numeric field %s", name)
 }
@@ -46808,6 +47855,36 @@ func (m *EventDeletionRequestMutation) ClearedFields() []string {
 	}
 	if m.FieldCleared(eventdeletionrequest.FieldFailureReason) {
 		fields = append(fields, eventdeletionrequest.FieldFailureReason)
+	}
+	if m.FieldCleared(eventdeletionrequest.FieldScope) {
+		fields = append(fields, eventdeletionrequest.FieldScope)
+	}
+	if m.FieldCleared(eventdeletionrequest.FieldStep) {
+		fields = append(fields, eventdeletionrequest.FieldStep)
+	}
+	if m.FieldCleared(eventdeletionrequest.FieldClaimedAt) {
+		fields = append(fields, eventdeletionrequest.FieldClaimedAt)
+	}
+	if m.FieldCleared(eventdeletionrequest.FieldManifestRecordedAt) {
+		fields = append(fields, eventdeletionrequest.FieldManifestRecordedAt)
+	}
+	if m.FieldCleared(eventdeletionrequest.FieldVerifiedAt) {
+		fields = append(fields, eventdeletionrequest.FieldVerifiedAt)
+	}
+	if m.FieldCleared(eventdeletionrequest.FieldRecheckedAt) {
+		fields = append(fields, eventdeletionrequest.FieldRecheckedAt)
+	}
+	if m.FieldCleared(eventdeletionrequest.FieldMutationAttempts) {
+		fields = append(fields, eventdeletionrequest.FieldMutationAttempts)
+	}
+	if m.FieldCleared(eventdeletionrequest.FieldLastError) {
+		fields = append(fields, eventdeletionrequest.FieldLastError)
+	}
+	if m.FieldCleared(eventdeletionrequest.FieldRecheckSurvivors) {
+		fields = append(fields, eventdeletionrequest.FieldRecheckSurvivors)
+	}
+	if m.FieldCleared(eventdeletionrequest.FieldRecheckReingested) {
+		fields = append(fields, eventdeletionrequest.FieldRecheckReingested)
 	}
 	return fields
 }
@@ -46840,6 +47917,36 @@ func (m *EventDeletionRequestMutation) ClearField(name string) error {
 		return nil
 	case eventdeletionrequest.FieldFailureReason:
 		m.ClearFailureReason()
+		return nil
+	case eventdeletionrequest.FieldScope:
+		m.ClearScope()
+		return nil
+	case eventdeletionrequest.FieldStep:
+		m.ClearStep()
+		return nil
+	case eventdeletionrequest.FieldClaimedAt:
+		m.ClearClaimedAt()
+		return nil
+	case eventdeletionrequest.FieldManifestRecordedAt:
+		m.ClearManifestRecordedAt()
+		return nil
+	case eventdeletionrequest.FieldVerifiedAt:
+		m.ClearVerifiedAt()
+		return nil
+	case eventdeletionrequest.FieldRecheckedAt:
+		m.ClearRecheckedAt()
+		return nil
+	case eventdeletionrequest.FieldMutationAttempts:
+		m.ClearMutationAttempts()
+		return nil
+	case eventdeletionrequest.FieldLastError:
+		m.ClearLastError()
+		return nil
+	case eventdeletionrequest.FieldRecheckSurvivors:
+		m.ClearRecheckSurvivors()
+		return nil
+	case eventdeletionrequest.FieldRecheckReingested:
+		m.ClearRecheckReingested()
 		return nil
 	}
 	return fmt.Errorf("unknown EventDeletionRequest nullable field %s", name)
@@ -46899,6 +48006,48 @@ func (m *EventDeletionRequestMutation) ResetField(name string) error {
 		return nil
 	case eventdeletionrequest.FieldSkipPayload:
 		m.ResetSkipPayload()
+		return nil
+	case eventdeletionrequest.FieldScope:
+		m.ResetScope()
+		return nil
+	case eventdeletionrequest.FieldStep:
+		m.ResetStep()
+		return nil
+	case eventdeletionrequest.FieldClaimedAt:
+		m.ResetClaimedAt()
+		return nil
+	case eventdeletionrequest.FieldManifestRecordedAt:
+		m.ResetManifestRecordedAt()
+		return nil
+	case eventdeletionrequest.FieldVerifiedAt:
+		m.ResetVerifiedAt()
+		return nil
+	case eventdeletionrequest.FieldRecheckedAt:
+		m.ResetRecheckedAt()
+		return nil
+	case eventdeletionrequest.FieldManifestRows:
+		m.ResetManifestRows()
+		return nil
+	case eventdeletionrequest.FieldDeletedEvents:
+		m.ResetDeletedEvents()
+		return nil
+	case eventdeletionrequest.FieldDeletedMeterUsageRows:
+		m.ResetDeletedMeterUsageRows()
+		return nil
+	case eventdeletionrequest.FieldMutationAttempts:
+		m.ResetMutationAttempts()
+		return nil
+	case eventdeletionrequest.FieldAttempts:
+		m.ResetAttempts()
+		return nil
+	case eventdeletionrequest.FieldLastError:
+		m.ResetLastError()
+		return nil
+	case eventdeletionrequest.FieldRecheckSurvivors:
+		m.ResetRecheckSurvivors()
+		return nil
+	case eventdeletionrequest.FieldRecheckReingested:
+		m.ResetRecheckReingested()
 		return nil
 	}
 	return fmt.Errorf("unknown EventDeletionRequest field %s", name)

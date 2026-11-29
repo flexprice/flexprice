@@ -554,7 +554,7 @@ func (s *EventDeletionServiceSuite) TestDelete_ClosesAnAbandonedRowAndProceeds()
 		PeriodStart:        s.periodStart,
 		PeriodEnd:          s.periodEnd,
 		DeletionStatus:     types.EventDeletionStatusDeleting,
-		StartedAt:          time.Now().UTC().Add(-2 * staleDeletionAge),
+		StartedAt:          time.Now().UTC().Add(-2 * abandonAge),
 	}}))
 
 	_, err := s.svc.Delete(s.GetContext(), s.request())
@@ -1167,4 +1167,56 @@ func (s *EventDeletionServiceSuite) TestDelete_FeatureAndCustomerNarrowTogether(
 	s.Equal(1, resp.DeletedEvents)
 	remaining := lo.Map(s.logRepo.RemainingUsage(), func(u testutil.SeededUsage, _ int) string { return u.EventID })
 	s.ElementsMatch([]string{"evt_1b", "evt_2a", "evt_2b"}, remaining)
+}
+
+func (s *EventDeletionServiceSuite) TestInProgressFilter_ClaimedRowNeverStale() {
+	claimedAt := time.Now().UTC().Add(-3 * time.Hour)
+	s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{
+		{
+			ID:                 "evtdel_claimed",
+			RequestID:          "req_claimed",
+			ExternalCustomerID: "cust_1",
+			PeriodStart:        s.periodStart,
+			PeriodEnd:          s.periodEnd,
+			DeletionStatus:     types.EventDeletionStatusDeleting,
+			StartedAt:          time.Now().UTC().Add(-3 * time.Hour),
+			ClaimedAt:          &claimedAt,
+		},
+	}))
+
+	rows, err := s.requestRepo.ListAll(s.GetContext(), inProgressDeletionFilter([]string{"cust_1"}))
+
+	s.NoError(err)
+	s.Len(rows, 1)
+}
+
+func (s *EventDeletionServiceSuite) TestAbandonedFilter_SkipsClaimedRows() {
+	claimedAt := time.Now().UTC().Add(-3 * time.Hour)
+	s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{
+		{
+			ID:                 "evtdel_claimed",
+			RequestID:          "req_claimed",
+			ExternalCustomerID: "cust_1",
+			PeriodStart:        s.periodStart,
+			PeriodEnd:          s.periodEnd,
+			DeletionStatus:     types.EventDeletionStatusDeleting,
+			StartedAt:          time.Now().UTC().Add(-3 * time.Hour),
+			ClaimedAt:          &claimedAt,
+		},
+		{
+			ID:                 "evtdel_unclaimed",
+			RequestID:          "req_unclaimed",
+			ExternalCustomerID: "cust_2",
+			PeriodStart:        s.periodStart,
+			PeriodEnd:          s.periodEnd,
+			DeletionStatus:     types.EventDeletionStatusDeleting,
+			StartedAt:          time.Now().UTC().Add(-3 * time.Hour),
+		},
+	}))
+
+	rows, err := s.requestRepo.ListAll(s.GetContext(), abandonedDeletionFilter([]string{"cust_1", "cust_2"}))
+
+	s.NoError(err)
+	s.Require().Len(rows, 1)
+	s.Equal("cust_2", rows[0].ExternalCustomerID)
 }

@@ -3,6 +3,7 @@
 package ent
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -51,8 +52,36 @@ type EventDeletionRequest struct {
 	// FailureReason holds the value of the "failure_reason" field.
 	FailureReason *string `json:"failure_reason,omitempty"`
 	// SkipPayload holds the value of the "skip_payload" field.
-	SkipPayload  bool `json:"skip_payload,omitempty"`
-	selectValues sql.SelectValues
+	SkipPayload bool `json:"skip_payload,omitempty"`
+	// Scope holds the value of the "scope" field.
+	Scope *types.EventDeletionScope `json:"scope,omitempty"`
+	// Step holds the value of the "step" field.
+	Step types.EventDeletionStep `json:"step,omitempty"`
+	// ClaimedAt holds the value of the "claimed_at" field.
+	ClaimedAt *time.Time `json:"claimed_at,omitempty"`
+	// ManifestRecordedAt holds the value of the "manifest_recorded_at" field.
+	ManifestRecordedAt *time.Time `json:"manifest_recorded_at,omitempty"`
+	// VerifiedAt holds the value of the "verified_at" field.
+	VerifiedAt *time.Time `json:"verified_at,omitempty"`
+	// RecheckedAt holds the value of the "rechecked_at" field.
+	RecheckedAt *time.Time `json:"rechecked_at,omitempty"`
+	// ManifestRows holds the value of the "manifest_rows" field.
+	ManifestRows uint64 `json:"manifest_rows,omitempty"`
+	// DeletedEvents holds the value of the "deleted_events" field.
+	DeletedEvents uint64 `json:"deleted_events,omitempty"`
+	// DeletedMeterUsageRows holds the value of the "deleted_meter_usage_rows" field.
+	DeletedMeterUsageRows uint64 `json:"deleted_meter_usage_rows,omitempty"`
+	// MutationAttempts holds the value of the "mutation_attempts" field.
+	MutationAttempts map[string]int `json:"mutation_attempts,omitempty"`
+	// Attempts holds the value of the "attempts" field.
+	Attempts int `json:"attempts,omitempty"`
+	// LastError holds the value of the "last_error" field.
+	LastError *string `json:"last_error,omitempty"`
+	// RecheckSurvivors holds the value of the "recheck_survivors" field.
+	RecheckSurvivors *uint64 `json:"recheck_survivors,omitempty"`
+	// RecheckReingested holds the value of the "recheck_reingested" field.
+	RecheckReingested *uint64 `json:"recheck_reingested,omitempty"`
+	selectValues      sql.SelectValues
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -60,11 +89,15 @@ func (*EventDeletionRequest) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
+		case eventdeletionrequest.FieldScope, eventdeletionrequest.FieldMutationAttempts:
+			values[i] = new([]byte)
 		case eventdeletionrequest.FieldSkipPayload:
 			values[i] = new(sql.NullBool)
-		case eventdeletionrequest.FieldID, eventdeletionrequest.FieldTenantID, eventdeletionrequest.FieldStatus, eventdeletionrequest.FieldCreatedBy, eventdeletionrequest.FieldUpdatedBy, eventdeletionrequest.FieldEnvironmentID, eventdeletionrequest.FieldRequestID, eventdeletionrequest.FieldExternalCustomerID, eventdeletionrequest.FieldDeletionStatus, eventdeletionrequest.FieldFailureReason:
+		case eventdeletionrequest.FieldManifestRows, eventdeletionrequest.FieldDeletedEvents, eventdeletionrequest.FieldDeletedMeterUsageRows, eventdeletionrequest.FieldAttempts, eventdeletionrequest.FieldRecheckSurvivors, eventdeletionrequest.FieldRecheckReingested:
+			values[i] = new(sql.NullInt64)
+		case eventdeletionrequest.FieldID, eventdeletionrequest.FieldTenantID, eventdeletionrequest.FieldStatus, eventdeletionrequest.FieldCreatedBy, eventdeletionrequest.FieldUpdatedBy, eventdeletionrequest.FieldEnvironmentID, eventdeletionrequest.FieldRequestID, eventdeletionrequest.FieldExternalCustomerID, eventdeletionrequest.FieldDeletionStatus, eventdeletionrequest.FieldFailureReason, eventdeletionrequest.FieldStep, eventdeletionrequest.FieldLastError:
 			values[i] = new(sql.NullString)
-		case eventdeletionrequest.FieldCreatedAt, eventdeletionrequest.FieldUpdatedAt, eventdeletionrequest.FieldPeriodStart, eventdeletionrequest.FieldPeriodEnd, eventdeletionrequest.FieldStartedAt, eventdeletionrequest.FieldCompletedAt, eventdeletionrequest.FieldFailedAt:
+		case eventdeletionrequest.FieldCreatedAt, eventdeletionrequest.FieldUpdatedAt, eventdeletionrequest.FieldPeriodStart, eventdeletionrequest.FieldPeriodEnd, eventdeletionrequest.FieldStartedAt, eventdeletionrequest.FieldCompletedAt, eventdeletionrequest.FieldFailedAt, eventdeletionrequest.FieldClaimedAt, eventdeletionrequest.FieldManifestRecordedAt, eventdeletionrequest.FieldVerifiedAt, eventdeletionrequest.FieldRecheckedAt:
 			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -192,6 +225,101 @@ func (_m *EventDeletionRequest) assignValues(columns []string, values []any) err
 			} else if value.Valid {
 				_m.SkipPayload = value.Bool
 			}
+		case eventdeletionrequest.FieldScope:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field scope", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.Scope); err != nil {
+					return fmt.Errorf("unmarshal field scope: %w", err)
+				}
+			}
+		case eventdeletionrequest.FieldStep:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field step", values[i])
+			} else if value.Valid {
+				_m.Step = types.EventDeletionStep(value.String)
+			}
+		case eventdeletionrequest.FieldClaimedAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field claimed_at", values[i])
+			} else if value.Valid {
+				_m.ClaimedAt = new(time.Time)
+				*_m.ClaimedAt = value.Time
+			}
+		case eventdeletionrequest.FieldManifestRecordedAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field manifest_recorded_at", values[i])
+			} else if value.Valid {
+				_m.ManifestRecordedAt = new(time.Time)
+				*_m.ManifestRecordedAt = value.Time
+			}
+		case eventdeletionrequest.FieldVerifiedAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field verified_at", values[i])
+			} else if value.Valid {
+				_m.VerifiedAt = new(time.Time)
+				*_m.VerifiedAt = value.Time
+			}
+		case eventdeletionrequest.FieldRecheckedAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field rechecked_at", values[i])
+			} else if value.Valid {
+				_m.RecheckedAt = new(time.Time)
+				*_m.RecheckedAt = value.Time
+			}
+		case eventdeletionrequest.FieldManifestRows:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field manifest_rows", values[i])
+			} else if value.Valid {
+				_m.ManifestRows = uint64(value.Int64)
+			}
+		case eventdeletionrequest.FieldDeletedEvents:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field deleted_events", values[i])
+			} else if value.Valid {
+				_m.DeletedEvents = uint64(value.Int64)
+			}
+		case eventdeletionrequest.FieldDeletedMeterUsageRows:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field deleted_meter_usage_rows", values[i])
+			} else if value.Valid {
+				_m.DeletedMeterUsageRows = uint64(value.Int64)
+			}
+		case eventdeletionrequest.FieldMutationAttempts:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field mutation_attempts", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.MutationAttempts); err != nil {
+					return fmt.Errorf("unmarshal field mutation_attempts: %w", err)
+				}
+			}
+		case eventdeletionrequest.FieldAttempts:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field attempts", values[i])
+			} else if value.Valid {
+				_m.Attempts = int(value.Int64)
+			}
+		case eventdeletionrequest.FieldLastError:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field last_error", values[i])
+			} else if value.Valid {
+				_m.LastError = new(string)
+				*_m.LastError = value.String
+			}
+		case eventdeletionrequest.FieldRecheckSurvivors:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field recheck_survivors", values[i])
+			} else if value.Valid {
+				_m.RecheckSurvivors = new(uint64)
+				*_m.RecheckSurvivors = uint64(value.Int64)
+			}
+		case eventdeletionrequest.FieldRecheckReingested:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field recheck_reingested", values[i])
+			} else if value.Valid {
+				_m.RecheckReingested = new(uint64)
+				*_m.RecheckReingested = uint64(value.Int64)
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -284,6 +412,62 @@ func (_m *EventDeletionRequest) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("skip_payload=")
 	builder.WriteString(fmt.Sprintf("%v", _m.SkipPayload))
+	builder.WriteString(", ")
+	builder.WriteString("scope=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Scope))
+	builder.WriteString(", ")
+	builder.WriteString("step=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Step))
+	builder.WriteString(", ")
+	if v := _m.ClaimedAt; v != nil {
+		builder.WriteString("claimed_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	if v := _m.ManifestRecordedAt; v != nil {
+		builder.WriteString("manifest_recorded_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	if v := _m.VerifiedAt; v != nil {
+		builder.WriteString("verified_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	if v := _m.RecheckedAt; v != nil {
+		builder.WriteString("rechecked_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	builder.WriteString("manifest_rows=")
+	builder.WriteString(fmt.Sprintf("%v", _m.ManifestRows))
+	builder.WriteString(", ")
+	builder.WriteString("deleted_events=")
+	builder.WriteString(fmt.Sprintf("%v", _m.DeletedEvents))
+	builder.WriteString(", ")
+	builder.WriteString("deleted_meter_usage_rows=")
+	builder.WriteString(fmt.Sprintf("%v", _m.DeletedMeterUsageRows))
+	builder.WriteString(", ")
+	builder.WriteString("mutation_attempts=")
+	builder.WriteString(fmt.Sprintf("%v", _m.MutationAttempts))
+	builder.WriteString(", ")
+	builder.WriteString("attempts=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Attempts))
+	builder.WriteString(", ")
+	if v := _m.LastError; v != nil {
+		builder.WriteString("last_error=")
+		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	if v := _m.RecheckSurvivors; v != nil {
+		builder.WriteString("recheck_survivors=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
+	builder.WriteString(", ")
+	if v := _m.RecheckReingested; v != nil {
+		builder.WriteString("recheck_reingested=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
 	builder.WriteByte(')')
 	return builder.String()
 }

@@ -37,6 +37,31 @@ func (s EventDeletionStatus) Validate() error {
 	return nil
 }
 
+// EventDeletionStep is the stage a workflow-driven deletion has reached.
+type EventDeletionStep string
+
+const (
+	EventDeletionStepWaiting            EventDeletionStep = "WAITING"
+	EventDeletionStepClaiming           EventDeletionStep = "CLAIMING"
+	EventDeletionStepRecording          EventDeletionStep = "RECORDING"
+	EventDeletionStepDeletingMeterUsage EventDeletionStep = "DELETING_METER_USAGE"
+	EventDeletionStepDeletingEvents     EventDeletionStep = "DELETING_EVENTS"
+	EventDeletionStepVerifying          EventDeletionStep = "VERIFYING"
+	EventDeletionStepRecomputing        EventDeletionStep = "RECOMPUTING"
+	EventDeletionStepCompleting         EventDeletionStep = "COMPLETING"
+	EventDeletionStepRechecking         EventDeletionStep = "RECHECKING"
+	EventDeletionStepDone               EventDeletionStep = "DONE"
+)
+
+func (s EventDeletionStep) String() string { return string(s) }
+
+// EventDeletionScope is the stored narrowing of a deletion request.
+type EventDeletionScope struct {
+	NamedCustomerIDs []string `json:"named_customer_ids,omitempty"`
+	MeterIDs         []string `json:"meter_ids,omitempty"`
+	EventIDs         []string `json:"event_ids,omitempty"`
+}
+
 // EventDeletionFailureReason is the one reason a refused or failed deletion
 // reports. It is stored on the state row and returned to the caller.
 type EventDeletionFailureReason string
@@ -81,10 +106,13 @@ type EventDeletionRequestFilter struct {
 	PeriodStartLT *time.Time `json:"period_start_lt,omitempty" form:"period_start_lt" validate:"omitempty"`
 	PeriodEndGT   *time.Time `json:"period_end_gt,omitempty" form:"period_end_gt" validate:"omitempty"`
 
-	// StartedAtGT keeps a row that has outlived any honest run out of the fence.
-	// StartedAtLT is its complement, used to find those rows and close them.
-	StartedAtGT *time.Time `json:"started_at_gt,omitempty" form:"started_at_gt" validate:"omitempty"`
-	StartedAtLT *time.Time `json:"started_at_lt,omitempty" form:"started_at_lt" validate:"omitempty"`
+	// Claimed selects rows by whether a workflow has claimed them.
+	Claimed *bool `json:"claimed,omitempty" form:"claimed" validate:"omitempty"`
+
+	// ClaimedOrStartedAtGT keeps a claimed row, or an unclaimed one young enough to
+	// still be running. StartedAtLT finds unclaimed rows older than any honest run.
+	ClaimedOrStartedAtGT *time.Time `json:"claimed_or_started_at_gt,omitempty" form:"claimed_or_started_at_gt" validate:"omitempty"`
+	StartedAtLT          *time.Time `json:"started_at_lt,omitempty" form:"started_at_lt" validate:"omitempty"`
 }
 
 // NewDefaultEventDeletionRequestFilter creates a filter with default pagination.
