@@ -617,6 +617,7 @@ type ClickHouseConfig struct {
 	Database       string `mapstructure:"database" validate:"required"`
 	MaxMemoryUsage int64  `mapstructure:"max_memory_usage" validate:"required"`
 
+	// Empty means single node.
 	Cluster string `mapstructure:"cluster"`
 
 	MeterUsageOptimize MeterUsageOptimizeConfig `mapstructure:"meter_usage_optimize" validate:"omitempty"`
