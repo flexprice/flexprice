@@ -250,8 +250,7 @@ const (
 )
 
 type MutationStatus struct {
-	State        MutationState
-	FailingSince *time.Time
+	State MutationState
 }
 
 type Survivors struct {

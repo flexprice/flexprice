@@ -72,6 +72,11 @@ func (r *EventDeletionLogRepository) replicaCount(ctx context.Context) (uint64, 
 	return count, nil
 }
 
+// Quoted so r:events:1 never matches r:events:10.
+func markerLiteral(marker string) string {
+	return "'" + marker + "'"
+}
+
 func refArgs(ref events.ManifestRef) []interface{} {
 	return []interface{}{ref.TenantID, ref.EnvironmentID, ref.RequestID}
 }
@@ -419,7 +424,7 @@ func (r *EventDeletionLogRepository) CountManifest(ctx context.Context, ref even
 }
 
 func (r *EventDeletionLogRepository) DeleteManifest(ctx context.Context, ref events.ManifestRef) error {
-	query := "ALTER TABLE deleted_events_logs DELETE WHERE tenant_id = ? AND environment_id = ? AND request_id = ? SETTINGS mutations_sync = 2"
+	query := "ALTER TABLE deleted_events_logs DELETE WHERE tenant_id = ? AND environment_id = ? AND request_id = ? SETTINGS mutations_sync = 2, " + maxMemoryUsageSetting
 	if err := r.store.GetConn().Exec(ctx, query, refArgs(ref)...); err != nil {
 		return dbError(err, "Failed to delete the recorded manifest")
 	}
@@ -486,11 +491,11 @@ func (r *EventDeletionLogRepository) SubmitDelete(
 		return ierr.NewError("unknown deletion table").Mark(ierr.ErrValidation)
 	}
 
-	// Lookups match this marker in system.mutations.
+	// Marker is matched in system.mutations.
 	query := fmt.Sprintf(`
 		ALTER TABLE %s DELETE WHERE %s AND id IN (%s) AND ? != ''
-		SETTINGS mutations_sync = 0, allow_nondeterministic_mutations = 1
-	`, table, where, manifestSubquery)
+		SETTINGS mutations_sync = 0, allow_nondeterministic_mutations = 1, %s
+	`, table, where, manifestSubquery, maxMemoryUsageSetting)
 	args = append(args, refArgs(ref)...)
 	args = append(args, marker)
 
@@ -521,25 +526,23 @@ func (r *EventDeletionLogRepository) GetMutationStatus(
 	query := fmt.Sprintf(`
 		SELECT count() AS total,
 			countIf(is_done) AS done,
-			countIf(NOT is_done AND latest_fail_reason != '') AS failing,
-			maxIf(latest_fail_time, NOT is_done AND latest_fail_reason != '') AS failing_since
+			countIf(NOT is_done AND latest_fail_reason != '') AS failing
 		FROM %s
 		WHERE database = currentDatabase() AND table = ? AND is_killed = 0 AND position(command, ?) > 0
 	`, r.allReplicas("system", "mutations"))
 
 	var total, done, failing uint64
-	var failingSince time.Time
-	if err := r.store.GetConn().QueryRow(ctx, query, string(table), marker).Scan(&total, &done, &failing, &failingSince); err != nil {
+	if err := r.store.GetConn().QueryRow(ctx, query, string(table), markerLiteral(marker)).Scan(&total, &done, &failing); err != nil {
 		return nil, dbError(err, "Failed to read the delete mutation status")
 	}
 
 	switch {
 	case total == 0:
 		return &events.MutationStatus{State: events.MutationAbsent}, nil
-	case done == replicas:
+	case done == total && done >= replicas:
 		return &events.MutationStatus{State: events.MutationDone}, nil
 	case failing > 0:
-		return &events.MutationStatus{State: events.MutationFailing, FailingSince: &failingSince}, nil
+		return &events.MutationStatus{State: events.MutationFailing}, nil
 	default:
 		return &events.MutationStatus{State: events.MutationRunning}, nil
 	}
@@ -547,7 +550,7 @@ func (r *EventDeletionLogRepository) GetMutationStatus(
 
 func (r *EventDeletionLogRepository) KillMutation(ctx context.Context, table events.DeletionTable, marker string) error {
 	query := "KILL MUTATION WHERE database = currentDatabase() AND table = ? AND position(command, ?) > 0"
-	if err := r.store.GetConn().Exec(ctx, query, string(table), marker); err != nil {
+	if err := r.store.GetConn().Exec(ctx, query, string(table), markerLiteral(marker)); err != nil {
 		return dbError(err, "Failed to cancel the delete mutation")
 	}
 	return nil
@@ -561,7 +564,7 @@ func (r *EventDeletionLogRepository) OtherDeletionRunning(ctx context.Context, t
 	`, r.allReplicas("system", "mutations"))
 
 	var count uint64
-	if err := r.store.GetConn().QueryRow(ctx, query, string(table), deletionMarkerPrefix, marker).Scan(&count); err != nil {
+	if err := r.store.GetConn().QueryRow(ctx, query, string(table), deletionMarkerPrefix, markerLiteral(marker)).Scan(&count); err != nil {
 		return false, dbError(err, "Failed to look for other running deletions")
 	}
 	return count > 0, nil

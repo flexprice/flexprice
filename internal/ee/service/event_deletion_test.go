@@ -1155,23 +1155,41 @@ func (s *EventDeletionServiceSuite) TestDeleteFrom_ReattachesRunningMutation() {
 func (s *EventDeletionServiceSuite) TestDeleteFrom_ResubmitsAfterFailingGrace() {
 	s.recordedRequest("r1")
 	s.svc.mutationPoll = 0
-	since := clock.Now().Add(-16 * time.Minute)
-	s.logRepo.QueueMutationStatus("r1:meter_usage:0", events.MutationStatus{State: events.MutationFailing, FailingSince: &since})
+	s.svc.mutationPoll = 2 * time.Millisecond
+	s.svc.failingGrace = 20 * time.Millisecond
+	failing := make([]events.MutationStatus, 500)
+	for i := range failing {
+		failing[i] = events.MutationStatus{State: events.MutationFailing}
+	}
+	s.logRepo.QueueMutationStatus("r1:meter_usage:0", failing...)
 
 	err := s.svc.DeleteFrom(s.GetContext(), "r1", events.DeletionTableMeterUsage)
 
 	s.NoError(err)
 	s.Equal([]string{"r1:meter_usage:0"}, s.logRepo.Killed())
 	s.Equal([]string{"r1:meter_usage:1"}, s.logRepo.Submitted())
-	s.Equal(1, s.firstRow("r1").MutationAttempts["meter_usage"])
+	row := s.firstRow("r1")
+	s.Equal(1, row.MutationAttempts["meter_usage"])
+	s.Equal("MUTATION_FAILING", lo.FromPtr(row.LastError))
+	s.Equal(1, row.Attempts)
+}
+
+func (s *EventDeletionServiceSuite) TestDeleteFrom_WaitsAfterSubmitBeforeReadingStatus() {
+	s.recordedRequest("r1")
+	s.svc.mutationPoll = 40 * time.Millisecond
+	started := time.Now()
+
+	err := s.svc.DeleteFrom(s.GetContext(), "r1", events.DeletionTableMeterUsage)
+
+	s.NoError(err)
+	s.GreaterOrEqual(time.Since(started), 40*time.Millisecond)
 }
 
 func (s *EventDeletionServiceSuite) TestDeleteFrom_KeepsPollingWhileFailingInsideGrace() {
 	s.recordedRequest("r1")
 	s.svc.mutationPoll = 0
-	since := clock.Now().Add(-time.Minute)
 	s.logRepo.QueueMutationStatus("r1:meter_usage:0",
-		events.MutationStatus{State: events.MutationFailing, FailingSince: &since},
+		events.MutationStatus{State: events.MutationFailing},
 		events.MutationStatus{State: events.MutationDone},
 	)
 
@@ -1294,6 +1312,21 @@ func (s *EventDeletionServiceSuite) TestVerify_PassesWhenNothingRemains() {
 	s.Zero(appended)
 	s.NotNil(s.firstRow("r1").VerifiedAt)
 	s.Equal(types.EventDeletionStepVerifying, s.firstRow("r1").Step)
+}
+
+func (s *EventDeletionServiceSuite) TestVerify_RetryKeepsFirstVerifiedAt() {
+	s.deletedRequest("r1")
+
+	_, _, err := s.svc.Verify(s.GetContext(), "r1")
+	s.NoError(err)
+	first := *s.firstRow("r1").VerifiedAt
+	time.Sleep(5 * time.Millisecond)
+
+	passed, _, err := s.svc.Verify(s.GetContext(), "r1")
+
+	s.NoError(err)
+	s.True(passed)
+	s.True(first.Equal(*s.firstRow("r1").VerifiedAt))
 }
 
 func (s *EventDeletionServiceSuite) TestVerify_AppendsLateScopeRow() {
