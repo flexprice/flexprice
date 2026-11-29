@@ -602,11 +602,9 @@ func (c *Client) VerifyWebhook(ctx context.Context, webhookID, code string) (*Mo
 		return nil, ierr.NewError("failed to create HTTP request").Mark(ierr.ErrInternal)
 	}
 
-	// Set headers
 	httpReq.SetBasicAuth(config.SecretKey, "")
 	httpReq.Header.Set("Content-Type", "application/json")
 
-	// Execute request
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {
 		c.logger.Error(ctx, "failed to verify webhook in Moyasar", "error", err, "webhook_id", webhookID)
@@ -616,14 +614,13 @@ func (c *Client) VerifyWebhook(ctx context.Context, webhookID, code string) (*Mo
 	}
 	defer resp.Body.Close()
 
-	// Read response body
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, ierr.NewError("failed to read Moyasar response").Mark(ierr.ErrInternal)
 	}
 
-	// Handle non-2xx responses. The error type (webhook_verification_invalid,
-	// _expired, _locked, webhook_already_verified) says what went wrong.
+	// The error type (webhook_verification_invalid, _expired, _locked,
+	// webhook_already_verified) goes in the hint so callers can log why.
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		var errResp ErrorResponse
 		if err := json.Unmarshal(respBody, &errResp); err == nil {
@@ -636,7 +633,6 @@ func (c *Client) VerifyWebhook(ctx context.Context, webhookID, code string) (*Mo
 			Mark(ierr.ErrInternal)
 	}
 
-	// Parse successful response
 	var webhook MoyasarWebhook
 	if err := json.Unmarshal(respBody, &webhook); err != nil {
 		return nil, ierr.NewError("failed to parse Moyasar response").Mark(ierr.ErrInternal)

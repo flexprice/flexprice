@@ -8,9 +8,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cockroachdb/errors"
 	"github.com/flexprice/flexprice/internal/domain/connection"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -23,6 +26,20 @@ type stubConnectionRepo struct {
 
 func (s *stubConnectionRepo) GetByProvider(ctx context.Context, provider types.SecretProvider) (*connection.Connection, error) {
 	return s.conn, nil
+}
+
+// scopedConnectionRepo applies the same billing entity scope as the real repository.
+type scopedConnectionRepo struct {
+	connection.Repository
+	conns []*connection.Connection
+}
+
+func (s *scopedConnectionRepo) GetByProvider(ctx context.Context, provider types.SecretProvider) (*connection.Connection, error) {
+	c, ok := lo.Find(connection.InScope(ctx, s.conns), func(c *connection.Connection) bool { return c.ProviderType == provider })
+	if !ok {
+		return nil, ierr.NewError("connection not found").Mark(ierr.ErrNotFound)
+	}
+	return c, nil
 }
 
 // plainEncryption treats stored values as already decrypted.
@@ -101,4 +118,50 @@ func TestVerifyWebhook_SurfacesMoyasarErrorType(t *testing.T) {
 	_, err := client.VerifyWebhook(context.Background(), "wh_1", "482913")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "Verification code has expired")
+	assert.Contains(t, errors.FlattenHints(err), "webhook_verification_expired")
+}
+
+// With billing entities on, each entity owns its Moyasar connection. The webhook route
+// scopes ctx to the entity named in the URL, and verification must use that entity's key.
+func TestVerifyWebhook_UsesScopedEntityConnection(t *testing.T) {
+	ctx := types.SetTenantID(context.Background(), "tenant_1")
+	ctx = types.SetEnvironmentID(ctx, "env_1")
+
+	store := &scopedConnectionRepo{}
+	for _, owner := range []struct{ id, entity, key string }{
+		{"conn_a", "be_a", "sk_test_a"},
+		{"conn_b", "be_b", "sk_test_b"},
+	} {
+		conn := &connection.Connection{
+			ID:                  owner.id,
+			ProviderType:        types.SecretProviderMoyasar,
+			EnvironmentID:       "env_1",
+			BillingEntityID:     lo.ToPtr(owner.entity),
+			EncryptedSecretData: types.ConnectionMetadata{Moyasar: &types.MoyasarConnectionMetadata{SecretKey: owner.key}},
+			BaseModel:           types.GetDefaultBaseModel(ctx),
+		}
+		conn.TenantID = "tenant_1"
+		store.conns = append(store.conns, conn)
+	}
+
+	var gotKeys []string
+	client := &Client{
+		connectionRepo:    store,
+		encryptionService: plainEncryption{},
+		logger:            mustTestLogger(t),
+		httpClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			user, _, _ := r.BasicAuth()
+			gotKeys = append(gotKeys, user)
+			return jsonResponse(http.StatusOK, `{"id":"wh_1","verified":true}`), nil
+		})},
+	}
+
+	_, err := client.VerifyWebhook(types.SetBillingEntityID(ctx, "be_b"), "wh_1", "482913")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"sk_test_b"}, gotKeys)
+
+	// No entity in ctx with owned connections present: fail closed, nothing is sent.
+	_, err = client.VerifyWebhook(ctx, "wh_1", "482913")
+	require.Error(t, err)
+	assert.Equal(t, []string{"sk_test_b"}, gotKeys)
 }

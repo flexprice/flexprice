@@ -3,6 +3,8 @@ package webhook
 import (
 	"context"
 
+	"github.com/cockroachdb/errors"
+
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 
@@ -134,10 +136,8 @@ func (h *Handler) HandleWebhookEvent(ctx context.Context, event *MoyasarWebhookE
 	return nil
 }
 
-// handleWebhookVerification completes Moyasar's webhook verification by posting
-// the delivered code back. The caller has already matched secret_token against the
-// connection's webhook secret. Moyasar sends this event once and never retries it,
-// so a failure is only logged: the code can be resent from the Moyasar dashboard.
+// handleWebhookVerification posts the code back; the caller has already checked secret_token.
+// Moyasar never retries this event, so a failure is only logged and the code is resent from its dashboard.
 func (h *Handler) handleWebhookVerification(ctx context.Context, event *MoyasarWebhookEvent) {
 	webhookID := event.Data.WebhookID
 	code := event.Data.VerificationCode
@@ -152,6 +152,7 @@ func (h *Handler) handleWebhookVerification(ctx context.Context, event *MoyasarW
 		h.logger.Error(ctx, "failed to verify Moyasar webhook - resend the code from the Moyasar dashboard",
 			"webhook_id", webhookID,
 			"event_id", event.ID,
+			"reason", errors.FlattenHints(err),
 			"error", err,
 		)
 		return
