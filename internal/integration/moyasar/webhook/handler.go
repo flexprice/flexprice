@@ -59,6 +59,11 @@ func (h *Handler) HandleWebhookEvent(ctx context.Context, event *MoyasarWebhookE
 		"created_at", event.CreatedAt,
 	)
 
+	if event.Type == EventWebhookVerification {
+		h.handleWebhookVerification(ctx, event)
+		return nil
+	}
+
 	// Use the webhook payload only as a trigger — fetch the authoritative payment
 	// state from Moyasar before acting so we are never misled by tampered payloads.
 	paymentID := event.Data.ID
@@ -127,6 +132,35 @@ func (h *Handler) HandleWebhookEvent(ctx context.Context, event *MoyasarWebhookE
 
 	h.logger.Info(ctx, "ignoring unhandled event type", "type", event.Type)
 	return nil
+}
+
+// handleWebhookVerification completes Moyasar's webhook verification by posting
+// the delivered code back. The caller has already matched secret_token against the
+// connection's webhook secret. Moyasar sends this event once and never retries it,
+// so a failure is only logged: the code can be resent from the Moyasar dashboard.
+func (h *Handler) handleWebhookVerification(ctx context.Context, event *MoyasarWebhookEvent) {
+	webhookID := event.Data.WebhookID
+	code := event.Data.VerificationCode
+	if webhookID == "" || code == "" {
+		h.logger.Info(ctx, "webhook_verification event missing webhook_id or verification_code, skipping",
+			"event_id", event.ID,
+		)
+		return
+	}
+
+	if _, err := h.client.VerifyWebhook(ctx, webhookID, code); err != nil {
+		h.logger.Error(ctx, "failed to verify Moyasar webhook - resend the code from the Moyasar dashboard",
+			"webhook_id", webhookID,
+			"event_id", event.ID,
+			"error", err,
+		)
+		return
+	}
+
+	h.logger.Info(ctx, "Moyasar webhook verified",
+		"webhook_id", webhookID,
+		"event_id", event.ID,
+	)
 }
 
 // handlePaymentPaid dispatches payment_paid / payment_captured events.
