@@ -2,6 +2,7 @@ package clickhouse
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -375,4 +376,37 @@ func TestCountStrandedMeters(t *testing.T) {
 	unnarrowed, err := f.repo.CountStrandedMeters(context.Background(), f.scope([]string{"c1"}, nil))
 	require.NoError(t, err)
 	require.EqualValues(t, 0, unnarrowed.EventCount)
+}
+
+func TestManifestIDsAfter_PagesWithoutGaps(t *testing.T) {
+	f := newDeletionFixture(t)
+	ctx := context.Background()
+	requestID := newRequestID()
+	ref := f.ref(requestID)
+
+	want := make([]string, 0, 25)
+	for i := 0; i < 25; i++ {
+		id := fmt.Sprintf("evt_%02d", i)
+		want = append(want, id)
+		f.seedLog(requestID, id, "m1", "c1")
+	}
+	f.seedLog(newRequestID(), "evt_other", "m1", "c1")
+
+	var got []string
+	var pages int
+	after := ""
+	for {
+		page, err := f.repo.ManifestIDsAfter(ctx, ref, after, 10)
+		require.NoError(t, err)
+		if len(page) == 0 {
+			break
+		}
+
+		pages++
+		got = append(got, page...)
+		after = page[len(page)-1]
+	}
+
+	require.Equal(t, 3, pages)
+	require.Equal(t, want, got)
 }

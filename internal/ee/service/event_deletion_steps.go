@@ -6,7 +6,9 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/events"
+	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -15,6 +17,7 @@ import (
 const (
 	mutationPollInterval = 5 * time.Second
 	mutationFailingGrace = 15 * time.Minute
+	dedupReleasePageSize = 10_000
 )
 
 // Named customers only, never fenced.
@@ -174,10 +177,7 @@ func (s *eventDeletionService) DeleteFrom(ctx context.Context, requestID string,
 
 	first := rows[0]
 	if first.ManifestRecordedAt == nil {
-		return ierr.NewError("manifest is not recorded yet").
-			WithHint("Record the manifest before deleting").
-			WithReportableDetails(map[string]interface{}{"request_id": requestID}).
-			Mark(ierr.ErrInvalidOperation)
+		return notRecordedError(requestID)
 	}
 
 	step := types.EventDeletionStepDeletingMeterUsage
@@ -195,23 +195,38 @@ func (s *eventDeletionService) DeleteFrom(ctx context.Context, requestID string,
 
 	scope, ref := s.scopeFor(rows)
 
+	if err := s.requireManifestVisible(ctx, first, ref); err != nil {
+		return err
+	}
+
+	return s.driveMutation(ctx, requestID, table, scope, ref, first.MutationAttempts[string(table)])
+}
+
+func (s *eventDeletionService) requireManifestVisible(ctx context.Context, first *events.DeletionRequest, ref events.ManifestRef) error {
 	recorded, err := s.EventDeletionLogRepo.CountManifest(ctx, ref)
 	if err != nil {
 		return err
 	}
 
-	if recorded < first.ManifestRows {
-		return ierr.NewError("manifest rows are not all visible yet").
-			WithHint("Retry once the manifest replicates").
-			WithReportableDetails(map[string]interface{}{
-				"request_id": requestID,
-				"expected":   first.ManifestRows,
-				"found":      recorded,
-			}).
-			Mark(ierr.ErrDatabase)
+	if recorded >= first.ManifestRows {
+		return nil
 	}
 
-	return s.driveMutation(ctx, requestID, table, scope, ref, first.MutationAttempts[string(table)])
+	return ierr.NewError("manifest rows are not all visible yet").
+		WithHint("Retry once the manifest replicates").
+		WithReportableDetails(map[string]interface{}{
+			"request_id": first.RequestID,
+			"expected":   first.ManifestRows,
+			"found":      recorded,
+		}).
+		Mark(ierr.ErrDatabase)
+}
+
+func notRecordedError(requestID string) error {
+	return ierr.NewError("manifest is not recorded yet").
+		WithHint("Record the manifest before deleting").
+		WithReportableDetails(map[string]interface{}{"request_id": requestID}).
+		Mark(ierr.ErrInvalidOperation)
 }
 
 func deletionMarker(requestID string, table events.DeletionTable, attempt int) string {
@@ -333,5 +348,226 @@ func (s *eventDeletionService) NoteFailure(ctx context.Context, requestID string
 	}
 
 	s.Logger.Error(ctx, "event deletion step failed", "error", code, "request_id", requestID, "step", step)
+	return nil
+}
+
+// Verify is one pass. Not passed re-arms both deletes.
+func (s *eventDeletionService) Verify(ctx context.Context, requestID string) (bool, uint64, error) {
+	rows, err := s.loadRows(ctx, requestID)
+	if err != nil {
+		return false, 0, err
+	}
+
+	first := rows[0]
+	if first.ManifestRecordedAt == nil {
+		return false, 0, notRecordedError(requestID)
+	}
+
+	if err := s.setStep(ctx, requestID, types.EventDeletionStepVerifying); err != nil {
+		return false, 0, err
+	}
+
+	scope, ref := s.scopeFor(rows)
+
+	if err := s.requireManifestVisible(ctx, first, ref); err != nil {
+		return false, 0, err
+	}
+
+	survivors, err := s.EventDeletionLogRepo.CountSurvivors(ctx, scope, ref, nil)
+	if err != nil {
+		return false, 0, err
+	}
+
+	remaining := survivors.ManifestMeterUsage + survivors.ManifestEvents + survivors.ScopeMeterUsage + survivors.ScopeEvents
+	if remaining == 0 {
+		progress := &events.DeletionProgress{VerifiedAt: lo.ToPtr(clock.Now())}
+		return true, 0, s.EventDeletionRequestRepo.UpdateProgress(ctx, requestID, progress)
+	}
+
+	var appended uint64
+	if survivors.ScopeMeterUsage+survivors.ScopeEvents > 0 {
+		appended, err = s.appendLateRows(ctx, first, scope, ref)
+		if err != nil {
+			return false, 0, err
+		}
+	}
+
+	if err := s.rearmDeletes(ctx, requestID, first.MutationAttempts); err != nil {
+		return false, 0, err
+	}
+
+	return false, appended, nil
+}
+
+func (s *eventDeletionService) appendLateRows(
+	ctx context.Context,
+	first *events.DeletionRequest,
+	scope *events.MeterUsageQueryParams,
+	ref events.ManifestRef,
+) (uint64, error) {
+	stamp := events.DeletionStamp{
+		RequestID:   first.RequestID,
+		DeletedBy:   first.CreatedBy,
+		DeletedAt:   clock.Now(),
+		SkipPayload: first.SkipPayload,
+	}
+
+	appended, err := s.EventDeletionLogRepo.RecordManifest(ctx, scope, stamp)
+	if err != nil {
+		return 0, err
+	}
+
+	manifestRows, err := s.EventDeletionLogRepo.CountManifest(ctx, ref)
+	if err != nil {
+		return 0, err
+	}
+
+	progress := &events.DeletionProgress{ManifestRows: &manifestRows}
+	return appended, s.EventDeletionRequestRepo.UpdateProgress(ctx, first.RequestID, progress)
+}
+
+func (s *eventDeletionService) rearmDeletes(ctx context.Context, requestID string, attempts map[string]int) error {
+	for _, table := range []events.DeletionTable{events.DeletionTableMeterUsage, events.DeletionTableEvents} {
+		if err := s.saveAttempt(ctx, requestID, table, attempts[string(table)]+1); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (s *eventDeletionService) RecomputeDrafts(ctx context.Context, requestID string) error {
+	rows, err := s.loadRows(ctx, requestID)
+	if err != nil {
+		return err
+	}
+
+	if err := s.setStep(ctx, requestID, types.EventDeletionStepRecomputing); err != nil {
+		return err
+	}
+
+	first := rows[0]
+	scope, _ := s.scopeFor(rows)
+
+	subscriptionIDs, err := s.affectedSubscriptionIDs(ctx, first.NamedCustomerIDs, first.MeterIDs)
+	if err != nil {
+		return err
+	}
+
+	return s.recomputeDrafts(ctx, subscriptionIDs, scope)
+}
+
+func (s *eventDeletionService) affectedSubscriptionIDs(ctx context.Context, externalCustomerIDs, meterIDs []string) ([]string, error) {
+	filter := types.NewCustomerFilter()
+	filter.ExternalIDs = externalCustomerIDs
+
+	customers, err := s.CustomerRepo.ListAll(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+
+	customerIDs := lo.Map(customers, func(c *customer.Customer, _ int) string { return c.ID })
+
+	subs, err := s.resolveSubscriptions(ctx, customerIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	affected := affectedSubscriptions(subs, meterIDs)
+
+	return lo.Map(affected, func(sub *subscription.Subscription, _ int) string { return sub.ID }), nil
+}
+
+func (s *eventDeletionService) Complete(ctx context.Context, requestID string) error {
+	rows, err := s.loadRows(ctx, requestID)
+	if err != nil {
+		return err
+	}
+
+	if rows[0].VerifiedAt == nil {
+		return ierr.NewError("deletion is not verified yet").
+			WithHint("Verify the deletion before completing it").
+			WithReportableDetails(map[string]interface{}{"request_id": requestID}).
+			Mark(ierr.ErrInvalidOperation)
+	}
+
+	if err := s.setStep(ctx, requestID, types.EventDeletionStepCompleting); err != nil {
+		return err
+	}
+
+	_, ref := s.scopeFor(rows)
+
+	after := ""
+	for {
+		ids, err := s.EventDeletionLogRepo.ManifestIDsAfter(ctx, ref, after, dedupReleasePageSize)
+		if err != nil {
+			return err
+		}
+
+		if len(ids) == 0 {
+			break
+		}
+
+		s.releaseDedupLocks(ctx, ids)
+		after = ids[len(ids)-1]
+
+		if len(ids) < dedupReleasePageSize {
+			break
+		}
+	}
+
+	rowIDs := lo.Map(rows, func(row *events.DeletionRequest, _ int) string { return row.ID })
+	if err := s.EventDeletionRequestRepo.MarkTerminal(ctx, rowIDs, types.EventDeletionStatusCompleted, ""); err != nil {
+		return err
+	}
+
+	return s.setStep(ctx, requestID, types.EventDeletionStepRechecking)
+}
+
+func (s *eventDeletionService) Recheck(ctx context.Context, requestID string) error {
+	rows, err := s.loadRows(ctx, requestID)
+	if err != nil {
+		return err
+	}
+
+	verifiedAt := rows[0].VerifiedAt
+	if verifiedAt == nil {
+		return ierr.NewError("deletion is not verified yet").
+			WithHint("Verify the deletion before rechecking it").
+			WithReportableDetails(map[string]interface{}{"request_id": requestID}).
+			Mark(ierr.ErrInvalidOperation)
+	}
+
+	if err := s.setStep(ctx, requestID, types.EventDeletionStepRechecking); err != nil {
+		return err
+	}
+
+	scope, ref := s.scopeFor(rows)
+
+	survivors, err := s.EventDeletionLogRepo.CountSurvivors(ctx, scope, ref, verifiedAt)
+	if err != nil {
+		return err
+	}
+
+	remaining := survivors.ManifestMeterUsage + survivors.ManifestEvents + survivors.ScopeMeterUsage
+
+	progress := &events.DeletionProgress{
+		Step:              lo.ToPtr(types.EventDeletionStepDone),
+		RecheckedAt:       lo.ToPtr(clock.Now()),
+		RecheckSurvivors:  &remaining,
+		RecheckReingested: &survivors.Reingested,
+	}
+	if err := s.EventDeletionRequestRepo.UpdateProgress(ctx, requestID, progress); err != nil {
+		return err
+	}
+
+	if remaining > 0 {
+		s.Logger.Error(ctx, "deleted events reappeared after verification",
+			"error", "deleted events reappeared",
+			"request_id", requestID,
+			"survivors", remaining,
+		)
+	}
+
 	return nil
 }

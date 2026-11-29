@@ -53,6 +53,15 @@ type EventDeletionService interface {
 
 	DeleteFrom(ctx context.Context, requestID string, table events.DeletionTable) error
 
+	// Verify also re-arms deletes when not passed.
+	Verify(ctx context.Context, requestID string) (passed bool, appended uint64, err error)
+
+	RecomputeDrafts(ctx context.Context, requestID string) error
+
+	Complete(ctx context.Context, requestID string) error
+
+	Recheck(ctx context.Context, requestID string) error
+
 	NoteFailure(ctx context.Context, requestID string, step types.EventDeletionStep, code string) error
 }
 
@@ -365,7 +374,12 @@ func (s *eventDeletionService) run(ctx context.Context, p *deletionPlan) (*dto.D
 	// After the mutations: until then a redelivery of a deleted id must stay
 	// dedup-skipped.
 	s.releaseDedupLocks(ctx, eventIDs)
-	s.recomputeDrafts(ctx, p)
+	if err := s.recomputeDrafts(ctx, p.affectedSubscriptionIDs, p.scope); err != nil {
+		s.Logger.Error(ctx, "failed to recompute drafts after deletion",
+			"error", err,
+			"request_id", p.stamp.RequestID,
+		)
+	}
 
 	return &dto.DeleteEventsResponse{
 		DeletedEvents:         len(eventIDs),
@@ -409,47 +423,38 @@ func (s *eventDeletionService) releaseDedupLocks(ctx context.Context, eventIDs [
 
 // recomputeDrafts recomputes the drafts the deletion made stale. The workflow
 // covers only the current period, so older overlapping drafts are computed
-// directly. Best effort: the daily cron picks up whatever is missed.
-func (s *eventDeletionService) recomputeDrafts(ctx context.Context, p *deletionPlan) {
-	if len(p.affectedSubscriptionIDs) == 0 {
-		return
+// directly. Returns the first error so the caller can retry.
+func (s *eventDeletionService) recomputeDrafts(ctx context.Context, subscriptionIDs []string, scope *events.MeterUsageQueryParams) error {
+	if len(subscriptionIDs) == 0 {
+		return nil
 	}
 
 	subscriptionService := NewSubscriptionService(s.ServiceParams)
 	invoiceService := NewInvoiceService(s.ServiceParams)
-	for _, subscriptionID := range p.affectedSubscriptionIDs {
+	for _, subscriptionID := range subscriptionIDs {
 		if _, err := subscriptionService.TriggerSubscriptionDraftAndComputeWorkflow(ctx, subscriptionID); err != nil {
-			s.Logger.Error(ctx, "failed to trigger the draft recompute after deletion",
-				"error", err,
-				"subscription_id", subscriptionID,
-			)
+			return err
 		}
 
 		filter := types.NewNoLimitInvoiceFilter()
 		filter.InvoiceStatus = []types.InvoiceStatus{types.InvoiceStatusDraft}
 		filter.SubscriptionID = subscriptionID
-		filter.PeriodStartLT = lo.ToPtr(p.scope.EndTime)
-		filter.PeriodEndGT = lo.ToPtr(p.scope.StartTime)
+		filter.PeriodStartLT = lo.ToPtr(scope.EndTime)
+		filter.PeriodEndGT = lo.ToPtr(scope.StartTime)
 		filter.SkipLineItems = true
 		drafts, err := s.InvoiceRepo.List(ctx, filter)
 		if err != nil {
-			s.Logger.Error(ctx, "failed to list the drafts to recompute after deletion",
-				"error", err,
-				"subscription_id", subscriptionID,
-			)
-			continue
+			return err
 		}
 
 		for _, draft := range drafts {
 			if _, _, err := invoiceService.ComputeInvoice(ctx, draft.ID, nil); err != nil {
-				s.Logger.Error(ctx, "failed to recompute a draft after deletion",
-					"error", err,
-					"subscription_id", subscriptionID,
-					"invoice_id", draft.ID,
-				)
+				return err
 			}
 		}
 	}
+
+	return nil
 }
 
 // resolveMeterIDs maps the named features to their meters. A request naming only

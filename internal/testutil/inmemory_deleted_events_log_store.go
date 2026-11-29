@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"context"
+	"sort"
 	"sync"
 	"time"
 
@@ -559,6 +560,24 @@ func (s *InMemoryDeletedEventsLogStore) CountManifest(ctx context.Context, ref e
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return uint64(len(s.manifestPairs(ref.RequestID))), nil
+}
+
+func (s *InMemoryDeletedEventsLogStore) ManifestIDsAfter(ctx context.Context, ref events.ManifestRef, after string, limit int) ([]string, error) {
+	if err := s.failure("manifest_ids_after"); err != nil {
+		return nil, err
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	ids := lo.Filter(lo.Keys(s.manifestIDs(ref.RequestID)), func(id string, _ int) bool { return id > after })
+	sort.Strings(ids)
+
+	if len(ids) > limit {
+		ids = ids[:limit]
+	}
+
+	return ids, nil
 }
 
 func (s *InMemoryDeletedEventsLogStore) DeleteManifest(ctx context.Context, ref events.ManifestRef) error {

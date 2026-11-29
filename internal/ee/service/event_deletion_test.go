@@ -1498,3 +1498,170 @@ func (s *EventDeletionServiceSuite) TestClaim_LoserLeavesStepUnchanged() {
 	s.False(ok)
 	s.Equal(types.EventDeletionStepRecording, s.firstRow("r1").Step)
 }
+
+// ---------- phase 2 verify, recompute, complete, recheck ----------
+
+func (s *EventDeletionServiceSuite) deletedRequest(reqID string) {
+	s.recordedRequest(reqID)
+	s.svc.mutationPoll = 0
+	s.NoError(s.svc.DeleteFrom(s.GetContext(), reqID, events.DeletionTableMeterUsage))
+	s.NoError(s.svc.DeleteFrom(s.GetContext(), reqID, events.DeletionTableEvents))
+}
+
+func (s *EventDeletionServiceSuite) verifiedRequest(reqID string) {
+	s.deletedRequest(reqID)
+	passed, _, err := s.svc.Verify(s.GetContext(), reqID)
+	s.NoError(err)
+	s.True(passed)
+}
+
+func (s *EventDeletionServiceSuite) TestVerify_PassesWhenNothingRemains() {
+	s.deletedRequest("r1")
+
+	passed, appended, err := s.svc.Verify(s.GetContext(), "r1")
+
+	s.NoError(err)
+	s.True(passed)
+	s.Zero(appended)
+	s.NotNil(s.firstRow("r1").VerifiedAt)
+	s.Equal(types.EventDeletionStepVerifying, s.firstRow("r1").Step)
+}
+
+func (s *EventDeletionServiceSuite) TestVerify_AppendsLateScopeRow() {
+	s.deletedRequest("r1")
+	prevManifestRows := s.firstRow("r1").ManifestRows
+	s.logRepo.SeedUsage(s.usage("e3", "m1", "c1"))
+
+	passed, appended, err := s.svc.Verify(s.GetContext(), "r1")
+
+	s.NoError(err)
+	s.False(passed)
+	s.EqualValues(1, appended)
+	s.EqualValues(prevManifestRows+1, s.firstRow("r1").ManifestRows)
+	s.Nil(s.firstRow("r1").VerifiedAt)
+	s.Equal(map[string]int{"meter_usage": 1, "events": 1}, s.firstRow("r1").MutationAttempts)
+}
+
+func (s *EventDeletionServiceSuite) TestVerify_NotPassedRearmsDeletes() {
+	s.deletedRequest("r1")
+	s.logRepo.SeedUsage(s.usage("e3", "m1", "c1"))
+
+	passed, _, err := s.svc.Verify(s.GetContext(), "r1")
+	s.NoError(err)
+	s.False(passed)
+
+	s.NoError(s.svc.DeleteFrom(s.GetContext(), "r1", events.DeletionTableMeterUsage))
+
+	submitted := s.logRepo.Submitted()
+	s.Equal("r1:meter_usage:1", submitted[len(submitted)-1])
+	s.Empty(s.logRepo.RemainingUsage())
+}
+
+func (s *EventDeletionServiceSuite) TestVerify_RequiresVisibleManifest() {
+	s.recordedRequest("r1")
+	s.NoError(s.requestRepo.UpdateProgress(s.GetContext(), "r1", &events.DeletionProgress{ManifestRows: lo.ToPtr(uint64(9))}))
+
+	_, _, err := s.svc.Verify(s.GetContext(), "r1")
+
+	s.Error(err)
+	s.Nil(s.firstRow("r1").VerifiedAt)
+}
+
+func (s *EventDeletionServiceSuite) TestVerify_EmptyScopeCompletesWithZero() {
+	s.seedRequest("r1", []string{"c1"}, []string{"m1"}, "c1")
+	s.svc.mutationPoll = 0
+	ctx := s.GetContext()
+
+	refused, err := s.svc.Record(ctx, "r1")
+	s.NoError(err)
+	s.False(refused)
+	s.NoError(s.svc.DeleteFrom(ctx, "r1", events.DeletionTableMeterUsage))
+	s.NoError(s.svc.DeleteFrom(ctx, "r1", events.DeletionTableEvents))
+
+	passed, _, err := s.svc.Verify(ctx, "r1")
+	s.NoError(err)
+	s.True(passed)
+	s.NoError(s.svc.RecomputeDrafts(ctx, "r1"))
+	s.NoError(s.svc.Complete(ctx, "r1"))
+
+	s.Equal(types.EventDeletionStatusCompleted, s.firstRow("r1").DeletionStatus)
+	s.Zero(s.firstRow("r1").DeletedEvents)
+}
+
+func (s *EventDeletionServiceSuite) TestRecomputeDrafts_ErrorIsReturned() {
+	s.seedCustomer("cust_1", "c1")
+	s.seedMeteredFeature("feat_1", "m1", "api_call")
+	s.seedSubscription("sub_1", "cust_1", "m1")
+	s.seedRequest("r1", []string{"c1"}, []string{"m1"}, "c1")
+
+	err := s.svc.RecomputeDrafts(s.GetContext(), "r1")
+
+	s.Error(err)
+	s.Equal(types.EventDeletionStepRecomputing, s.firstRow("r1").Step)
+}
+
+func (s *EventDeletionServiceSuite) TestRecomputeDrafts_NoAffectedSubscriptionsIsNoop() {
+	s.seedCustomer("cust_1", "c1")
+	s.seedRequest("r1", []string{"c1"}, []string{"m1"}, "c1")
+
+	s.NoError(s.svc.RecomputeDrafts(s.GetContext(), "r1"))
+}
+
+func (s *EventDeletionServiceSuite) TestComplete_RequiresVerified() {
+	s.deletedRequest("r1")
+
+	s.Error(s.svc.Complete(s.GetContext(), "r1"))
+
+	s.Equal(types.EventDeletionStatusDeleting, s.firstRow("r1").DeletionStatus)
+}
+
+func (s *EventDeletionServiceSuite) TestComplete_ReleasesLocksAndMovesToRechecking() {
+	s.verifiedRequest("r1")
+	ctx := s.GetContext()
+	key := cache.GenerateKey(ctx, cache.PrefixEvent, "e1")
+	held, err := s.GetLocker().AcquireLock(ctx, key, time.Hour)
+	s.NoError(err)
+	s.True(held.AcquiredSuccessfully())
+
+	s.NoError(s.svc.Complete(ctx, "r1"))
+
+	row := s.firstRow("r1")
+	s.Equal(types.EventDeletionStatusCompleted, row.DeletionStatus)
+	s.Equal(types.EventDeletionStepRechecking, row.Step)
+	reacquired, err := s.GetLocker().AcquireLock(ctx, key, time.Hour)
+	s.NoError(err)
+	s.True(reacquired.AcquiredSuccessfully())
+}
+
+func (s *EventDeletionServiceSuite) TestRecheck_CountsReingestSeparately() {
+	s.verifiedRequest("r1")
+	s.NoError(s.svc.Complete(s.GetContext(), "r1"))
+	verifiedAt := *s.firstRow("r1").VerifiedAt
+	s.logRepo.SeedEvents(testutil.SeededEvent{
+		EventID:            "e1",
+		ExternalCustomerID: "c1",
+		Timestamp:          s.insidePeriod,
+		IngestedAt:         verifiedAt.Add(time.Minute),
+	})
+
+	s.NoError(s.svc.Recheck(s.GetContext(), "r1"))
+
+	row := s.firstRow("r1")
+	s.EqualValues(0, *row.RecheckSurvivors)
+	s.EqualValues(1, *row.RecheckReingested)
+	s.NotNil(row.RecheckedAt)
+	s.Equal(types.EventDeletionStepDone, row.Step)
+}
+
+func (s *EventDeletionServiceSuite) TestRecheck_SurvivorsAreCounted() {
+	s.verifiedRequest("r1")
+	s.NoError(s.svc.Complete(s.GetContext(), "r1"))
+	verifiedAt := *s.firstRow("r1").VerifiedAt
+	late := s.usage("e1", "m1", "c1")
+	late.IngestedAt = verifiedAt.Add(-time.Minute)
+	s.logRepo.SeedUsage(late)
+
+	s.NoError(s.svc.Recheck(s.GetContext(), "r1"))
+
+	s.EqualValues(2, *s.firstRow("r1").RecheckSurvivors)
+}

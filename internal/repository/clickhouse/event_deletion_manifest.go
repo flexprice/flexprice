@@ -426,6 +426,44 @@ func (r *EventDeletionLogRepository) DeleteManifest(ctx context.Context, ref eve
 	return nil
 }
 
+func (r *EventDeletionLogRepository) ManifestIDsAfter(
+	ctx context.Context,
+	ref events.ManifestRef,
+	after string,
+	limit int,
+) ([]string, error) {
+	query := fmt.Sprintf(`
+		SELECT DISTINCT event_id FROM deleted_events_logs
+		WHERE tenant_id = ? AND environment_id = ? AND request_id = ? AND event_id > ?
+		ORDER BY event_id
+		LIMIT ?
+		SETTINGS %s
+	`, r.readSettings())
+
+	args := append(refArgs(ref), after, limit)
+
+	rows, err := r.store.GetConn().Query(ctx, query, args...)
+	if err != nil {
+		return nil, dbError(err, "Failed to page the recorded manifest ids")
+	}
+	defer rows.Close()
+
+	ids := make([]string, 0, limit)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, dbError(err, "Failed to read a recorded manifest id")
+		}
+		ids = append(ids, id)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, dbError(err, "Failed to page the recorded manifest ids")
+	}
+
+	return ids, nil
+}
+
 func (r *EventDeletionLogRepository) SubmitDelete(
 	ctx context.Context,
 	table events.DeletionTable,

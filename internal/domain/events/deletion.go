@@ -235,6 +235,9 @@ type DeletedEventsLogRepository interface {
 
 	CountManifest(ctx context.Context, ref ManifestRef) (uint64, error)
 
+	// ManifestIDsAfter pages the distinct manifest event ids in ascending order.
+	ManifestIDsAfter(ctx context.Context, ref ManifestRef, after string, limit int) ([]string, error)
+
 	DeleteManifest(ctx context.Context, ref ManifestRef) error
 
 	SubmitDelete(ctx context.Context, table DeletionTable, scope *MeterUsageQueryParams, ref ManifestRef, marker string) error
