@@ -376,7 +376,6 @@ func (s *eventDeletionService) NoteFailure(ctx context.Context, requestID string
 	return nil
 }
 
-// Verify is one pass. Not passed re-arms both deletes.
 func (s *eventDeletionService) Verify(ctx context.Context, requestID string) (bool, uint64, error) {
 	rows, err := s.loadRows(ctx, requestID)
 	if err != nil {
