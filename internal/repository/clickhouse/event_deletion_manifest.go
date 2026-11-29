@@ -1,0 +1,652 @@
+package clickhouse
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	clickhouse_go "github.com/ClickHouse/clickhouse-go/v2"
+
+	"github.com/flexprice/flexprice/internal/domain/events"
+	ierr "github.com/flexprice/flexprice/internal/errors"
+)
+
+const (
+	manifestSubquery = "SELECT event_id FROM deleted_events_logs WHERE tenant_id = ? AND environment_id = ? AND request_id = ?"
+
+	// Matches every request id the service generates.
+	deletionMarkerPrefix = "evdrun_"
+
+	manifestColumns = `event_id, meter_id, tenant_id, environment_id, external_customer_id,
+				event_name, source, event_timestamp, event_ingested_at,
+				qty_total, unique_hash, properties, deleted_at, deleted_by, request_id`
+)
+
+// allReplicas reads db.table on every replica, or the plain table on one node.
+func (r *EventDeletionLogRepository) allReplicas(db, table string) string {
+	if r.cluster == "" {
+		if db == "system" {
+			return "system." + table
+		}
+		return table
+	}
+	return fmt.Sprintf("clusterAllReplicas('%s', %s, %s)", r.cluster, db, table)
+}
+
+func (r *EventDeletionLogRepository) readSettings() string {
+	if r.cluster == "" {
+		return maxMemoryUsageSetting
+	}
+	return maxMemoryUsageSetting + ", select_sequential_consistency = 1"
+}
+
+func (r *EventDeletionLogRepository) insertSettings() string {
+	if r.cluster == "" {
+		return maxMemoryUsageSetting
+	}
+	return r.readSettings() + ", insert_quorum = 'auto'"
+}
+
+func (r *EventDeletionLogRepository) globalIn(negate bool) string {
+	keyword := "IN"
+	if negate {
+		keyword = "NOT IN"
+	}
+	if r.cluster != "" {
+		return "GLOBAL " + keyword
+	}
+	return keyword
+}
+
+func (r *EventDeletionLogRepository) replicaCount(ctx context.Context) (uint64, error) {
+	if r.cluster == "" {
+		return 1, nil
+	}
+
+	var count uint64
+	err := r.store.GetConn().QueryRow(ctx, "SELECT count() FROM system.clusters WHERE cluster = ?", r.cluster).Scan(&count)
+	if err != nil {
+		return 0, err
+	}
+	if count == 0 {
+		return 0, fmt.Errorf("cluster %q has no replicas", r.cluster)
+	}
+	return count, nil
+}
+
+func refArgs(ref events.ManifestRef) []interface{} {
+	return []interface{}{ref.TenantID, ref.EnvironmentID, ref.RequestID}
+}
+
+func namedMeters(scope *events.MeterUsageQueryParams) []string {
+	if len(scope.MeterIDs) > 0 {
+		return scope.MeterIDs
+	}
+	if scope.MeterID != "" {
+		return []string{scope.MeterID}
+	}
+	return nil
+}
+
+func hasCustomers(scope *events.MeterUsageQueryParams) bool {
+	return scope.ExternalCustomerID != "" || len(scope.ExternalCustomerIDs) > 0
+}
+
+// customerParams keeps only tenant, environment and customers.
+func customerParams(scope *events.MeterUsageQueryParams) *events.MeterUsageQueryParams {
+	return &events.MeterUsageQueryParams{
+		TenantID:            scope.TenantID,
+		EnvironmentID:       scope.EnvironmentID,
+		ExternalCustomerID:  scope.ExternalCustomerID,
+		ExternalCustomerIDs: scope.ExternalCustomerIDs,
+	}
+}
+
+func (r *EventDeletionLogRepository) requireCustomers(scope *events.MeterUsageQueryParams) error {
+	if hasCustomers(scope) {
+		return nil
+	}
+	return ierr.NewError("deletion scope names no customer").
+		WithHint("A deletion must name the customers it applies to").
+		Mark(ierr.ErrValidation)
+}
+
+func dbError(err error, hint string) error {
+	return ierr.WithError(err).WithHint(hint).Mark(ierr.ErrDatabase)
+}
+
+// foldInPredicate selects ids an earlier request recorded that are still in events
+// with no meter_usage row on any meter.
+func (r *EventDeletionLogRepository) foldInPredicate(scope *events.MeterUsageQueryParams) (string, []interface{}) {
+	logWhere, logArgs := r.qb.BuildWhereClause(customerParams(scope))
+	usageWhere, usageArgs := r.qb.BuildWhereClause(customerParams(scope))
+
+	predicate := "id IN (SELECT event_id FROM deleted_events_logs WHERE " + logWhere
+	args := logArgs
+	if meters := namedMeters(scope); len(meters) > 0 {
+		predicate += " AND meter_id IN (?)"
+		args = append(args, meters)
+	}
+	predicate += ") AND id NOT IN (SELECT id FROM meter_usage WHERE " + usageWhere + ")"
+	args = append(args, usageArgs...)
+	return predicate, args
+}
+
+func (r *EventDeletionLogRepository) CountTargets(
+	ctx context.Context,
+	scope *events.MeterUsageQueryParams,
+	ref events.ManifestRef,
+) (*events.DeletionCounts, error) {
+	if err := r.requireCustomers(scope); err != nil {
+		return nil, err
+	}
+
+	span := StartRepositorySpan(ctx, "event_deletion", "count_targets", map[string]interface{}{"request_id": ref.RequestID})
+	defer FinishSpan(span)
+
+	usageWhere, usageArgs := r.qb.BuildWhereClause(meterUsageParams(scope, nil))
+	eventWhere, eventArgs := r.qb.BuildWhereClause(baseParams(scope, nil))
+	foldIn, foldInArgs := r.foldInPredicate(scope)
+
+	var sources []string
+	var args []interface{}
+
+	sources = append(sources, "SELECT id FROM meter_usage WHERE "+usageWhere)
+	args = append(args, usageArgs...)
+
+	if !isMeterNarrowed(scope) {
+		sources = append(sources, "SELECT id FROM events WHERE "+eventWhere)
+		args = append(args, eventArgs...)
+	}
+
+	sources = append(sources, "SELECT id FROM events WHERE "+eventWhere+" AND "+foldIn)
+	args = append(args, eventArgs...)
+	args = append(args, foldInArgs...)
+
+	sources = append(sources, "SELECT event_id AS id FROM deleted_events_logs WHERE tenant_id = ? AND environment_id = ? AND request_id = ?")
+	args = append(args, refArgs(ref)...)
+
+	query := fmt.Sprintf("SELECT uniqExact(id) FROM (%s) SETTINGS %s", joinUnion(sources), r.readSettings())
+
+	counts := &events.DeletionCounts{}
+	if err := r.store.GetConn().QueryRow(ctx, query, args...).Scan(&counts.Events); err != nil {
+		SetSpanError(span, err)
+		return nil, dbError(err, "Failed to count the events in scope for deletion")
+	}
+
+	rowsQuery := fmt.Sprintf(`
+		SELECT count() FROM meter_usage FINAL WHERE %s
+		SETTINGS do_not_merge_across_partitions_select_final = 1, %s
+	`, usageWhere, r.readSettings())
+	if err := r.store.GetConn().QueryRow(ctx, rowsQuery, usageArgs...).Scan(&counts.MeterUsageRows); err != nil {
+		SetSpanError(span, err)
+		return nil, dbError(err, "Failed to count the meter usage in scope for deletion")
+	}
+
+	SetSpanSuccess(span)
+	return counts, nil
+}
+
+func joinUnion(selects []string) string {
+	query := ""
+	for i, sel := range selects {
+		if i > 0 {
+			query += " UNION ALL "
+		}
+		query += sel
+	}
+	return query
+}
+
+func (r *EventDeletionLogRepository) CountStrandedMeters(
+	ctx context.Context,
+	scope *events.MeterUsageQueryParams,
+) (*events.StrandedMeters, error) {
+	if !isMeterNarrowed(scope) {
+		return &events.StrandedMeters{}, nil
+	}
+	if err := r.requireCustomers(scope); err != nil {
+		return nil, err
+	}
+
+	span := StartRepositorySpan(ctx, "event_deletion", "count_stranded_meters", map[string]interface{}{})
+	defer FinishSpan(span)
+
+	otherWhere, otherArgs := r.qb.BuildWhereClause(baseParams(scope, nil))
+	namedWhere, namedArgs := r.qb.BuildWhereClause(meterUsageParams(scope, nil))
+
+	args := append(otherArgs, namedMeters(scope))
+	args = append(args, namedArgs...)
+
+	query := fmt.Sprintf(`
+		SELECT count(DISTINCT id) AS event_count, groupUniqArray(meter_id) AS meters_involved
+		FROM meter_usage
+		WHERE %s AND meter_id NOT IN (?) AND id IN (SELECT id FROM meter_usage WHERE %s)
+		SETTINGS %s
+	`, otherWhere, namedWhere, r.readSettings())
+
+	var result events.StrandedMeters
+	if err := r.store.GetConn().QueryRow(ctx, query, args...).Scan(&result.EventCount, &result.MetersInvolved); err != nil {
+		SetSpanError(span, err)
+		return nil, dbError(err, "Failed to check whether the deletion would strand usage on another meter")
+	}
+
+	SetSpanSuccess(span)
+	return &result, nil
+}
+
+func (r *EventDeletionLogRepository) RecordManifest(
+	ctx context.Context,
+	scope *events.MeterUsageQueryParams,
+	stamp events.DeletionStamp,
+) (uint64, error) {
+	if err := r.requireCustomers(scope); err != nil {
+		return 0, err
+	}
+
+	span := StartRepositorySpan(ctx, "event_deletion", "record_manifest", map[string]interface{}{"request_id": stamp.RequestID})
+	defer FinishSpan(span)
+
+	ref := events.ManifestRef{TenantID: scope.TenantID, EnvironmentID: scope.EnvironmentID, RequestID: stamp.RequestID}
+
+	before, err := r.CountManifest(ctx, ref)
+	if err != nil {
+		SetSpanError(span, err)
+		return 0, err
+	}
+
+	if err := r.insertMeteredManifest(ctx, scope, stamp, ref); err != nil {
+		SetSpanError(span, err)
+		return 0, err
+	}
+
+	if !isMeterNarrowed(scope) {
+		if err := r.insertUnmeteredManifest(ctx, scope, stamp, ref); err != nil {
+			SetSpanError(span, err)
+			return 0, err
+		}
+	}
+
+	if err := r.insertFoldInManifest(ctx, scope, stamp, ref); err != nil {
+		SetSpanError(span, err)
+		return 0, err
+	}
+
+	after, err := r.CountManifest(ctx, ref)
+	if err != nil {
+		SetSpanError(span, err)
+		return 0, err
+	}
+
+	SetSpanSuccess(span)
+	if after < before {
+		return 0, nil
+	}
+	return after - before, nil
+}
+
+func (r *EventDeletionLogRepository) insertMeteredManifest(
+	ctx context.Context,
+	scope *events.MeterUsageQueryParams,
+	stamp events.DeletionStamp,
+	ref events.ManifestRef,
+) error {
+	usageWhere, usageArgs := r.qb.BuildWhereClause(meterUsageParams(scope, nil))
+	eventWhere, eventArgs := r.qb.BuildWhereClause(baseParams(scope, nil))
+
+	// LIMIT 1 BY keeps one events row per id when a re-ingest moved its timestamp.
+	query := fmt.Sprintf(`
+		INSERT INTO deleted_events_logs (%s)
+		SELECT m.id, m.meter_id, m.tenant_id, m.environment_id, m.external_customer_id,
+			m.event_name, m.source, e.ev_timestamp, e.ev_ingested_at,
+			m.qty_total, m.unique_hash, %s,
+			?, ?, ?
+		FROM meter_usage AS m FINAL
+		LEFT JOIN (
+			SELECT id AS ev_id, timestamp AS ev_timestamp, ingested_at AS ev_ingested_at
+			FROM events FINAL
+			WHERE %s
+			ORDER BY ingested_at DESC
+			LIMIT 1 BY ev_id
+		) AS e ON m.id = e.ev_id
+		WHERE %s AND (m.id, m.meter_id) NOT IN (%s)
+		SETTINGS %s
+	`, manifestColumns, propertiesExpr(stamp.SkipPayload, "m.properties"),
+		eventWhere, usageWhere, manifestPairSubquery, r.insertSettings())
+
+	args := []interface{}{stamp.DeletedAt.UTC(), stamp.DeletedBy, stamp.RequestID}
+	args = append(args, eventArgs...)
+	args = append(args, usageArgs...)
+	args = append(args, refArgs(ref)...)
+
+	return r.execInsert(ctx, query, args, "Failed to record the meter usage about to be deleted", stamp.RequestID)
+}
+
+const manifestPairSubquery = "SELECT event_id, meter_id FROM deleted_events_logs WHERE tenant_id = ? AND environment_id = ? AND request_id = ?"
+
+func (r *EventDeletionLogRepository) insertUnmeteredManifest(
+	ctx context.Context,
+	scope *events.MeterUsageQueryParams,
+	stamp events.DeletionStamp,
+	ref events.ManifestRef,
+) error {
+	eventWhere, eventArgs := r.qb.BuildWhereClause(baseParams(scope, nil))
+	usageWhere, usageArgs := r.qb.BuildWhereClause(baseParams(scope, nil))
+
+	query := fmt.Sprintf(`
+		INSERT INTO deleted_events_logs (%s)
+		SELECT id, '', tenant_id, environment_id, external_customer_id,
+			event_name, ifNull(source, ''), timestamp, ingested_at,
+			CAST(0 AS Decimal(25, 15)), '', %s,
+			?, ?, ?
+		FROM events FINAL
+		WHERE %s
+			AND id NOT IN (SELECT id FROM meter_usage WHERE %s)
+			AND (id, '') NOT IN (%s)
+		ORDER BY ingested_at DESC
+		LIMIT 1 BY id
+		SETTINGS %s
+	`, manifestColumns, propertiesExpr(stamp.SkipPayload, "ifNull(properties, '')"),
+		eventWhere, usageWhere, manifestPairSubquery, r.insertSettings())
+
+	args := []interface{}{stamp.DeletedAt.UTC(), stamp.DeletedBy, stamp.RequestID}
+	args = append(args, eventArgs...)
+	args = append(args, usageArgs...)
+	args = append(args, refArgs(ref)...)
+
+	return r.execInsert(ctx, query, args, "Failed to record the events about to be deleted", stamp.RequestID)
+}
+
+func (r *EventDeletionLogRepository) insertFoldInManifest(
+	ctx context.Context,
+	scope *events.MeterUsageQueryParams,
+	stamp events.DeletionStamp,
+	ref events.ManifestRef,
+) error {
+	eventWhere, eventArgs := r.qb.BuildWhereClause(baseParams(scope, nil))
+	foldIn, foldInArgs := r.foldInPredicate(scope)
+
+	query := fmt.Sprintf(`
+		INSERT INTO deleted_events_logs (%s)
+		SELECT id, '', tenant_id, environment_id, external_customer_id,
+			event_name, ifNull(source, ''), timestamp, ingested_at,
+			CAST(0 AS Decimal(25, 15)), '', %s,
+			?, ?, ?
+		FROM events FINAL
+		WHERE %s AND %s AND id NOT IN (%s)
+		ORDER BY ingested_at DESC
+		LIMIT 1 BY id
+		SETTINGS %s
+	`, manifestColumns, propertiesExpr(stamp.SkipPayload, "ifNull(properties, '')"),
+		eventWhere, foldIn, manifestSubquery, r.insertSettings())
+
+	args := []interface{}{stamp.DeletedAt.UTC(), stamp.DeletedBy, stamp.RequestID}
+	args = append(args, eventArgs...)
+	args = append(args, foldInArgs...)
+	args = append(args, refArgs(ref)...)
+
+	return r.execInsert(ctx, query, args, "Failed to record the earlier leftovers about to be deleted", stamp.RequestID)
+}
+
+func (r *EventDeletionLogRepository) execInsert(ctx context.Context, query string, args []interface{}, hint, requestID string) error {
+	if err := r.store.GetConn().Exec(ctx, query, args...); err != nil {
+		return ierr.WithError(err).
+			WithHint(hint).
+			WithReportableDetails(map[string]interface{}{"request_id": requestID}).
+			Mark(ierr.ErrDatabase)
+	}
+	return nil
+}
+
+// CountManifest takes the smallest per-replica count: a replica missing manifest
+// rows would run the delete against a partial manifest and still report done.
+func (r *EventDeletionLogRepository) CountManifest(ctx context.Context, ref events.ManifestRef) (uint64, error) {
+	query := fmt.Sprintf(`
+		SELECT min(c) FROM (
+			SELECT h, sum(c) AS c FROM (
+				SELECT hostName() AS h, uniqExact((event_id, meter_id)) AS c
+				FROM %s
+				WHERE tenant_id = ? AND environment_id = ? AND request_id = ?
+				GROUP BY h
+				UNION ALL
+				SELECT hostName() AS h, toUInt64(0) AS c FROM %s
+			)
+			GROUP BY h
+		)
+		SETTINGS %s
+	`, r.allReplicas(r.database, "deleted_events_logs"), r.allReplicas("system", "one"), r.readSettings())
+
+	var count uint64
+	if err := r.store.GetConn().QueryRow(ctx, query, refArgs(ref)...).Scan(&count); err != nil {
+		return 0, dbError(err, "Failed to count the recorded manifest")
+	}
+	return count, nil
+}
+
+func (r *EventDeletionLogRepository) DeleteManifest(ctx context.Context, ref events.ManifestRef) error {
+	query := "ALTER TABLE deleted_events_logs DELETE WHERE tenant_id = ? AND environment_id = ? AND request_id = ? SETTINGS mutations_sync = 2"
+	if err := r.store.GetConn().Exec(ctx, query, refArgs(ref)...); err != nil {
+		return dbError(err, "Failed to delete the recorded manifest")
+	}
+	return nil
+}
+
+func (r *EventDeletionLogRepository) SubmitDelete(
+	ctx context.Context,
+	table events.DeletionTable,
+	scope *events.MeterUsageQueryParams,
+	ref events.ManifestRef,
+	marker string,
+) error {
+	if err := r.requireCustomers(scope); err != nil {
+		return err
+	}
+
+	var where string
+	var args []interface{}
+	switch table {
+	case events.DeletionTableMeterUsage:
+		where, args = r.qb.BuildWhereClause(meterUsageParams(scope, nil))
+	case events.DeletionTableEvents:
+		where, args = r.qb.BuildWhereClause(baseParams(scope, nil))
+	default:
+		return ierr.NewError("unknown deletion table").Mark(ierr.ErrValidation)
+	}
+
+	// Marker is a no-op predicate that lands verbatim in system.mutations.command.
+	query := fmt.Sprintf(`
+		ALTER TABLE %s DELETE WHERE %s AND id IN (%s) AND ? != ''
+		SETTINGS mutations_sync = 0, allow_nondeterministic_mutations = 1
+	`, table, where, manifestSubquery)
+	args = append(args, refArgs(ref)...)
+	args = append(args, marker)
+
+	execCtx := clickhouse_go.Context(ctx, clickhouse_go.WithSettings(clickhouse_go.Settings{
+		"max_query_size": maxMutationQuerySize,
+	}))
+	if err := r.store.GetConn().Exec(execCtx, query, args...); err != nil {
+		return ierr.WithError(err).
+			WithHint("Failed to submit the delete mutation").
+			WithReportableDetails(map[string]interface{}{"request_id": ref.RequestID, "table": string(table)}).
+			Mark(ierr.ErrDatabase)
+	}
+
+	r.logger.Info(ctx, "submitted delete mutation", "table", string(table), "request_id", ref.RequestID)
+	return nil
+}
+
+func (r *EventDeletionLogRepository) GetMutationStatus(
+	ctx context.Context,
+	table events.DeletionTable,
+	marker string,
+) (*events.MutationStatus, error) {
+	replicas, err := r.replicaCount(ctx)
+	if err != nil {
+		return nil, dbError(err, "Failed to read the replica count")
+	}
+
+	query := fmt.Sprintf(`
+		SELECT count() AS total,
+			countIf(is_done) AS done,
+			countIf(NOT is_done AND latest_fail_reason != '') AS failing,
+			maxIf(latest_fail_time, NOT is_done AND latest_fail_reason != '') AS failing_since
+		FROM %s
+		WHERE database = currentDatabase() AND table = ? AND is_killed = 0 AND position(command, ?) > 0
+	`, r.allReplicas("system", "mutations"))
+
+	var total, done, failing uint64
+	var failingSince time.Time
+	if err := r.store.GetConn().QueryRow(ctx, query, string(table), marker).Scan(&total, &done, &failing, &failingSince); err != nil {
+		return nil, dbError(err, "Failed to read the delete mutation status")
+	}
+
+	switch {
+	case total == 0:
+		return &events.MutationStatus{State: events.MutationAbsent}, nil
+	case done == replicas:
+		return &events.MutationStatus{State: events.MutationDone}, nil
+	case failing > 0:
+		return &events.MutationStatus{State: events.MutationFailing, FailingSince: &failingSince}, nil
+	default:
+		return &events.MutationStatus{State: events.MutationRunning}, nil
+	}
+}
+
+func (r *EventDeletionLogRepository) KillMutation(ctx context.Context, table events.DeletionTable, marker string) error {
+	query := "KILL MUTATION WHERE database = currentDatabase() AND table = ? AND position(command, ?) > 0"
+	if err := r.store.GetConn().Exec(ctx, query, string(table), marker); err != nil {
+		return dbError(err, "Failed to cancel the delete mutation")
+	}
+	return nil
+}
+
+func (r *EventDeletionLogRepository) OtherDeletionRunning(ctx context.Context, table events.DeletionTable, marker string) (bool, error) {
+	query := fmt.Sprintf(`
+		SELECT count() FROM %s
+		WHERE database = currentDatabase() AND table = ? AND NOT is_done AND is_killed = 0
+			AND position(command, ?) > 0 AND position(command, ?) = 0
+	`, r.allReplicas("system", "mutations"))
+
+	var count uint64
+	if err := r.store.GetConn().QueryRow(ctx, query, string(table), deletionMarkerPrefix, marker).Scan(&count); err != nil {
+		return false, dbError(err, "Failed to look for other running deletions")
+	}
+	return count > 0, nil
+}
+
+func (r *EventDeletionLogRepository) CountSurvivors(
+	ctx context.Context,
+	scope *events.MeterUsageQueryParams,
+	ref events.ManifestRef,
+	ingestedAfter *time.Time,
+) (*events.Survivors, error) {
+	if err := r.requireCustomers(scope); err != nil {
+		return nil, err
+	}
+
+	span := StartRepositorySpan(ctx, "event_deletion", "count_survivors", map[string]interface{}{"request_id": ref.RequestID})
+	defer FinishSpan(span)
+
+	usageWhere, usageArgs := r.qb.BuildWhereClause(meterUsageParams(scope, nil))
+	eventWhere, eventArgs := r.qb.BuildWhereClause(baseParams(scope, nil))
+
+	survivors := &events.Survivors{}
+	var err error
+
+	survivors.ManifestMeterUsage, err = r.survivorCount(ctx, "meter_usage", "(id, meter_id)", usageWhere, usageArgs, ref, false, ingestedAfter)
+	if err == nil {
+		survivors.ScopeMeterUsage, err = r.survivorCount(ctx, "meter_usage", "(id, meter_id)", usageWhere, usageArgs, ref, true, ingestedAfter)
+	}
+	if err == nil {
+		survivors.ManifestEvents, err = r.survivorCount(ctx, "events", "id", eventWhere, eventArgs, ref, false, ingestedAfter)
+	}
+	if err == nil && !isMeterNarrowed(scope) {
+		survivors.ScopeEvents, err = r.survivorCount(ctx, "events", "id", eventWhere, eventArgs, ref, true, ingestedAfter)
+	}
+	if err == nil && ingestedAfter != nil {
+		survivors.Reingested, err = r.reingestedCount(ctx, scope, usageWhere, usageArgs, eventWhere, eventArgs, ref, *ingestedAfter)
+	}
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, dbError(err, "Failed to count what the deletion left behind")
+	}
+
+	SetSpanSuccess(span)
+	return survivors, nil
+}
+
+// survivorCount takes the largest per-replica count: summing across replicas
+// counts every row once per replica.
+func (r *EventDeletionLogRepository) survivorCount(
+	ctx context.Context,
+	table, key, where string,
+	whereArgs []interface{},
+	ref events.ManifestRef,
+	outsideManifest bool,
+	ingestedAfter *time.Time,
+) (uint64, error) {
+	args := append([]interface{}{}, whereArgs...)
+
+	condition := where
+	if ingestedAfter != nil {
+		condition += " AND ingested_at <= ?"
+		args = append(args, ingestedAfter.UTC())
+	}
+	condition += fmt.Sprintf(" AND id %s (%s)", r.globalIn(outsideManifest), manifestSubquery)
+	args = append(args, refArgs(ref)...)
+
+	query := fmt.Sprintf(`
+		SELECT max(c) FROM (
+			SELECT hostName() AS h, uniqExact(%s) AS c
+			FROM %s
+			WHERE %s
+			GROUP BY h
+		)
+		SETTINGS %s
+	`, key, r.allReplicas(r.database, table), condition, r.readSettings())
+
+	var count uint64
+	if err := r.store.GetConn().QueryRow(ctx, query, args...).Scan(&count); err != nil {
+		return 0, err
+	}
+	return count, nil
+}
+
+func (r *EventDeletionLogRepository) reingestedCount(
+	ctx context.Context,
+	scope *events.MeterUsageQueryParams,
+	usageWhere string, usageArgs []interface{},
+	eventWhere string, eventArgs []interface{},
+	ref events.ManifestRef,
+	cutoff time.Time,
+) (uint64, error) {
+	eventCondition := eventWhere + " AND ingested_at > ?"
+	args := append([]interface{}{}, usageArgs...)
+	args = append(args, cutoff.UTC())
+	args = append(args, eventArgs...)
+	args = append(args, cutoff.UTC())
+
+	if isMeterNarrowed(scope) {
+		eventCondition += fmt.Sprintf(" AND id %s (%s)", r.globalIn(false), manifestSubquery)
+		args = append(args, refArgs(ref)...)
+	}
+
+	query := fmt.Sprintf(`
+		SELECT max(c) FROM (
+			SELECT h, uniqExact(id) AS c FROM (
+				SELECT hostName() AS h, id FROM %s WHERE %s AND ingested_at > ?
+				UNION ALL
+				SELECT hostName() AS h, id FROM %s WHERE %s
+			)
+			GROUP BY h
+		)
+		SETTINGS %s
+	`, r.allReplicas(r.database, "meter_usage"), usageWhere,
+		r.allReplicas(r.database, "events"), eventCondition, r.readSettings())
+
+	var count uint64
+	if err := r.store.GetConn().QueryRow(ctx, query, args...).Scan(&count); err != nil {
+		return 0, err
+	}
+	return count, nil
+}

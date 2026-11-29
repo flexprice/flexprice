@@ -12,6 +12,7 @@ import (
 	"github.com/samber/lo"
 
 	"github.com/flexprice/flexprice/internal/clickhouse"
+	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -40,16 +41,20 @@ const (
 // EventDeletionLogRepository hard-deletes events and their meter usage, recording
 // every deleted event first.
 type EventDeletionLogRepository struct {
-	store  *clickhouse.ClickHouseStore
-	logger *logger.Logger
-	qb     *MeterUsageQueryBuilder
+	store    *clickhouse.ClickHouseStore
+	logger   *logger.Logger
+	qb       *MeterUsageQueryBuilder
+	cluster  string
+	database string
 }
 
-func NewEventDeletionLogRepository(store *clickhouse.ClickHouseStore, log *logger.Logger) events.DeletedEventsLogRepository {
+func NewEventDeletionLogRepository(store *clickhouse.ClickHouseStore, log *logger.Logger, cfg config.ClickHouseConfig) events.DeletedEventsLogRepository {
 	return &EventDeletionLogRepository{
-		store:  store,
-		logger: log,
-		qb:     NewMeterUsageQueryBuilder(),
+		store:    store,
+		logger:   log,
+		qb:       NewMeterUsageQueryBuilder(),
+		cluster:  cfg.Cluster,
+		database: cfg.Database,
 	}
 }
 
