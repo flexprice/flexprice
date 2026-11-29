@@ -70,11 +70,12 @@ func (s *eventDeletionService) Claim(ctx context.Context, requestID string) (boo
 		return false, nil
 	}
 
-	if err := s.setStep(ctx, requestID, types.EventDeletionStepClaiming); err != nil {
+	claimed, err := s.EventDeletionRequestRepo.Claim(ctx, requestID, clock.Now().Add(-abandonAge))
+	if err != nil || !claimed {
 		return false, err
 	}
 
-	return s.EventDeletionRequestRepo.Claim(ctx, requestID, clock.Now().Add(-abandonAge))
+	return true, s.setStep(ctx, requestID, types.EventDeletionStepClaiming)
 }
 
 func (s *eventDeletionService) Record(ctx context.Context, requestID string) (bool, error) {

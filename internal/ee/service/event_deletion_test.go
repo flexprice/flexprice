@@ -1442,6 +1442,7 @@ func (s *EventDeletionServiceSuite) TestDeleteFrom_ManifestCountMismatchIsRetrya
 	err := s.svc.DeleteFrom(s.GetContext(), "r1", events.DeletionTableMeterUsage)
 
 	s.Error(err)
+	s.True(ierr.IsDatabase(err))
 	s.Empty(s.logRepo.Submitted())
 }
 
@@ -1465,4 +1466,34 @@ func (s *EventDeletionServiceSuite) TestNoteFailure_RecordsCodeAndAttempt() {
 	s.Equal(types.EventDeletionStepRecording, row.Step)
 	s.Equal("CH_TIMEOUT", *row.LastError)
 	s.Equal(1, row.Attempts)
+}
+
+func (s *EventDeletionServiceSuite) TestRecord_TooManyEventsRefusesAndClearsManifest() {
+	s.seedRequest("r1", []string{"c1"}, []string{"m1"}, "c1")
+	s.logRepo.SeedUsage(s.usage("e1", "m1", "c1"))
+	s.logRepo.CountTargetsOverride = &events.DeletionCounts{Events: events.MaxEventsPerRequest + 1}
+
+	refused, err := s.svc.Record(s.GetContext(), "r1")
+
+	s.NoError(err)
+	s.True(refused)
+	row := s.firstRow("r1")
+	s.Equal(types.EventDeletionStatusFailed, row.DeletionStatus)
+	s.Equal(string(types.EventDeletionReasonTooManyEvents), *row.FailureReason)
+	s.Empty(s.logRepo.Logs())
+	s.Nil(row.ManifestRecordedAt)
+}
+
+func (s *EventDeletionServiceSuite) TestClaim_LoserLeavesStepUnchanged() {
+	s.seedRequest("r1", []string{"c1"}, nil, "c1")
+	old := clock.Now().Add(-2 * abandonAge)
+	rows, _ := s.requestRepo.ListByRequestID(s.GetContext(), "r1")
+	rows[0].StartedAt = old
+	s.NoError(s.requestRepo.UpdateProgress(s.GetContext(), "r1", &events.DeletionProgress{Step: lo.ToPtr(types.EventDeletionStepRecording)}))
+
+	ok, err := s.svc.Claim(s.GetContext(), "r1")
+
+	s.NoError(err)
+	s.False(ok)
+	s.Equal(types.EventDeletionStepRecording, s.firstRow("r1").Step)
 }
