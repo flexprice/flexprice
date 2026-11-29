@@ -10,14 +10,10 @@ import (
 	"github.com/samber/lo"
 )
 
-// DeletionRequest is one customer's leg of a bulk event deletion: the fence
-// invoice finalization reads, the window ingestion reads, and the outcome.
 type DeletionRequest struct {
 	ID            string `json:"id"`
 	EnvironmentID string `json:"environment_id"`
 
-	// RequestID is generated, shared by every row of one request, and stamped on
-	// every audit row.
 	RequestID string `json:"request_id"`
 
 	ExternalCustomerID string    `json:"external_customer_id"`
@@ -128,8 +124,6 @@ func DeletionRequestListFromEnt(list []*ent.EventDeletionRequest) []*DeletionReq
 	})
 }
 
-// IncludesTimestamp reports whether ts falls in the half-open period being
-// deleted. Nil-safe: a customer with no deletion running includes nothing.
 func (r *DeletionRequest) IncludesTimestamp(ts time.Time) bool {
 	if r == nil {
 		return false
@@ -137,8 +131,6 @@ func (r *DeletionRequest) IncludesTimestamp(ts time.Time) bool {
 	return !ts.Before(r.PeriodStart) && ts.Before(r.PeriodEnd)
 }
 
-// Validate checks the fields the state row cannot be written without. request_id
-// is not among them: it comes from the context, not the caller.
 func (r *DeletionRequest) Validate() error {
 	if r.ExternalCustomerID == "" {
 		return ierr.NewError("external_customer_id is required").
@@ -153,8 +145,6 @@ func (r *DeletionRequest) Validate() error {
 	return r.DeletionStatus.Validate()
 }
 
-// DeletionStamp is what every audit row of one request carries. DeletedAt is one
-// value for the whole request, so batches cannot disagree.
 type DeletionStamp struct {
 	RequestID   string
 	DeletedBy   string
@@ -162,24 +152,16 @@ type DeletionStamp struct {
 	SkipPayload bool
 }
 
-// StrandedMeters is the multi-meter guard's answer: matched events that also
-// carry usage on a meter the request did not name.
 type StrandedMeters struct {
 	EventCount     uint64
 	MetersInvolved []string
 }
 
-// DeletionRequestRepository is the Postgres state row for a deletion request.
 type DeletionRequestRepository interface {
-	// CreateBulk inserts one row per customer. Returns ierr.ErrAlreadyExists when
-	// a deletion is already in progress for any of them.
 	CreateBulk(ctx context.Context, requests []*DeletionRequest) error
 
-	// ListAll returns every row matching the filter, without pagination.
 	ListAll(ctx context.Context, filter *types.EventDeletionRequestFilter) ([]*DeletionRequest, error)
 
-	// MarkTerminal closes the given rows. reason is empty for COMPLETED. Keyed on
-	// row ids, not request_id, which is audit correlation and need not be unique.
 	MarkTerminal(ctx context.Context, ids []string, status types.EventDeletionStatus, reason types.EventDeletionFailureReason) error
 
 	ListByRequestID(ctx context.Context, requestID string) ([]*DeletionRequest, error)
@@ -189,14 +171,8 @@ type DeletionRequestRepository interface {
 	UpdateProgress(ctx context.Context, requestID string, progress *DeletionProgress) error
 }
 
-// MaxEventsPerRequest caps the id set one deletion request may resolve. The
-// repository reads one row more than this, so the service reaches the refusal
-// without materialising an unbounded result.
 const MaxEventsPerRequest = 1_000_000
 
-// DeletedEventsLogRepository is the ClickHouse side of a deletion: the manifest
-// of what is in scope, then the deletes. scope carries every dimension a deletion
-// narrows on and builds the WHERE clause for both tables.
 type DeletedEventsLogRepository interface {
 	CountTargets(ctx context.Context, scope *MeterUsageQueryParams, ref ManifestRef) (*DeletionCounts, error)
 
@@ -206,7 +182,6 @@ type DeletedEventsLogRepository interface {
 
 	CountManifest(ctx context.Context, ref ManifestRef) (uint64, error)
 
-	// ManifestIDsAfter pages the distinct manifest event ids in ascending order.
 	ManifestIDsAfter(ctx context.Context, ref ManifestRef, after string, limit int) ([]string, error)
 
 	DeleteManifest(ctx context.Context, ref ManifestRef) error

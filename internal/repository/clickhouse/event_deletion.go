@@ -8,13 +8,9 @@ import (
 )
 
 const (
-	// maxMutationQuerySize fits the inline id list a delete carries. Set on the
-	// connection: the parser reads the limit before any SETTINGS clause.
 	maxMutationQuerySize = 1 << 30
 )
 
-// EventDeletionLogRepository hard-deletes events and their meter usage, recording
-// every deleted event first.
 type EventDeletionLogRepository struct {
 	store    *clickhouse.ClickHouseStore
 	logger   *logger.Logger
@@ -33,7 +29,6 @@ func NewEventDeletionLogRepository(store *clickhouse.ClickHouseStore, log *logge
 	}
 }
 
-// meterUsageParams is the meter_usage clause; ids replace scope.IDs.
 func meterUsageParams(scope *events.MeterUsageQueryParams, ids []string) *events.MeterUsageQueryParams {
 	narrowed := *scope
 	if len(ids) > 0 {
@@ -42,8 +37,6 @@ func meterUsageParams(scope *events.MeterUsageQueryParams, ids []string) *events
 	return &narrowed
 }
 
-// baseParams drops the meter filter. It is the only form the events table can be
-// queried with, since events has no meter column.
 func baseParams(scope *events.MeterUsageQueryParams, ids []string) *events.MeterUsageQueryParams {
 	params := meterUsageParams(scope, ids)
 	params.MeterIDs = nil
@@ -51,12 +44,10 @@ func baseParams(scope *events.MeterUsageQueryParams, ids []string) *events.Meter
 	return params
 }
 
-// isMeterNarrowed reports whether the request named features.
 func isMeterNarrowed(scope *events.MeterUsageQueryParams) bool {
 	return len(scope.MeterIDs) > 0 || scope.MeterID != ""
 }
 
-// propertiesExpr writes ” when the request set skip_payload.
 func propertiesExpr(skipPayload bool, column string) string {
 	if skipPayload {
 		return "''"

@@ -2,17 +2,16 @@ package testutil
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"sync"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/events"
-	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 )
 
-// SeededUsage is one meter_usage row the store starts with.
 type SeededUsage struct {
 	EventID            string
 	MeterID            string
@@ -23,8 +22,6 @@ type SeededUsage struct {
 	IngestedAt         time.Time
 }
 
-// SeededEvent is one events row the store starts with. Rows that also appear in
-// SeededUsage are the metered set; rows that do not are the unmetered set.
 type SeededEvent struct {
 	EventID            string
 	ExternalCustomerID string
@@ -33,7 +30,6 @@ type SeededEvent struct {
 	IngestedAt         time.Time
 }
 
-// DeletedEventLog is one audit row the store wrote.
 type DeletedEventLog struct {
 	EventID            string
 	MeterID            string
@@ -45,9 +41,6 @@ type DeletedEventLog struct {
 	RequestID          string
 }
 
-// InMemoryDeletedEventsLogStore implements events.DeletedEventsLogRepository for
-// tests. It holds the two source tables, applies the same scope the SQL applies,
-// and records what it deleted so a test can assert the audit rows.
 type InMemoryDeletedEventsLogStore struct {
 	mu sync.Mutex
 
@@ -55,8 +48,6 @@ type InMemoryDeletedEventsLogStore struct {
 	stored []SeededEvent
 	logs   []DeletedEventLog
 
-	// MeterUsageMutations and EventMutations count the mutations issued, which is
-	// how a test asserts exactly one per table per request.
 	MeterUsageMutations int
 	EventMutations      int
 
@@ -97,8 +88,6 @@ func (s *InMemoryDeletedEventsLogStore) Clear() {
 	s.statuses = nil
 }
 
-// SeedUsage adds meter_usage rows. Each one also implies an events row unless the
-// test seeded a conflicting one already.
 func (s *InMemoryDeletedEventsLogStore) SeedUsage(rows ...SeededUsage) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -117,7 +106,6 @@ func (s *InMemoryDeletedEventsLogStore) SeedUsage(rows ...SeededUsage) {
 	}
 }
 
-// SeedEvents adds events rows with no meter_usage behind them.
 func (s *InMemoryDeletedEventsLogStore) SeedEvents(rows ...SeededEvent) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -130,21 +118,18 @@ func (s *InMemoryDeletedEventsLogStore) SeedLogs(rows ...DeletedEventLog) {
 	s.logs = append(s.logs, rows...)
 }
 
-// Logs returns the audit rows written so far.
 func (s *InMemoryDeletedEventsLogStore) Logs() []DeletedEventLog {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]DeletedEventLog(nil), s.logs...)
 }
 
-// RemainingUsage returns the meter_usage rows that survived.
 func (s *InMemoryDeletedEventsLogStore) RemainingUsage() []SeededUsage {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]SeededUsage(nil), s.usage...)
 }
 
-// RemainingEvents returns the events rows that survived.
 func (s *InMemoryDeletedEventsLogStore) RemainingEvents() []SeededEvent {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -158,11 +143,9 @@ func (s *InMemoryDeletedEventsLogStore) failure(method string) error {
 	if s.FailWith != nil {
 		return s.FailWith
 	}
-	return types.ErrMutationTimeout
+	return errors.New("injected store failure")
 }
 
-// inScope applies the same predicate the SQL builds: customer, half-open period,
-// the request's own event ids, and the meters when the scope names any.
 func inScope(scope *events.MeterUsageQueryParams, customerID string, ts time.Time, eventID, meterID string) bool {
 	if len(scope.ExternalCustomerIDs) > 0 && !lo.Contains(scope.ExternalCustomerIDs, customerID) {
 		return false

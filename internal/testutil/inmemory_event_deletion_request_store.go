@@ -47,8 +47,6 @@ func eventDeletionRequestFilterFn(ctx context.Context, r *events.DeletionRequest
 	if f.DeletionStatus != "" && r.DeletionStatus != f.DeletionStatus {
 		return false
 	}
-	// The overlap test: period_start < bound AND period_end > bound. Strict, so
-	// two periods that merely touch are not treated as overlapping.
 	if f.PeriodStartLT != nil && !r.PeriodStart.Before(*f.PeriodStartLT) {
 		return false
 	}
@@ -68,7 +66,6 @@ func eventDeletionRequestFilterFn(ctx context.Context, r *events.DeletionRequest
 	return true
 }
 
-// CreateBulk mirrors the partial unique index: at most one DELETING row per customer.
 func (s *InMemoryEventDeletionRequestStore) CreateBulk(ctx context.Context, requests []*events.DeletionRequest) error {
 	for _, req := range requests {
 		if err := req.Validate(); err != nil {

@@ -97,7 +97,6 @@ type DeleteEventsResponse struct {
 	Status    types.EventDeletionStatus `json:"status"`
 }
 
-// EventDeletionStatusResponse is the progress of one deletion request.
 type EventDeletionStatusResponse struct {
 	RequestID             string                    `json:"request_id"`
 	Status                types.EventDeletionStatus `json:"status"`

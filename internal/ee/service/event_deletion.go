@@ -29,16 +29,12 @@ const (
 	guardTransactionDeadline = 60 * time.Second
 )
 
-// marketplaceProviderTypes have already reported and billed the usage outside
-// Flexprice, so there is no invoice to point at.
 var marketplaceProviderTypes = []string{
 	string(types.IntegrationProviderTypeAWSMarketplace),
 	string(types.IntegrationProviderTypeGCPMarketplace),
 	string(types.IntegrationProviderTypeAzureMarketplace),
 }
 
-// EventDeletionService hard-deletes ingested events and the meter usage they
-// produced, recording every deleted event first.
 type EventDeletionService interface {
 	// Delete accepts the request asynchronously.
 	Delete(ctx context.Context, req *dto.DeleteEventsRequest) (*dto.DeleteEventsResponse, error)
@@ -55,7 +51,6 @@ type EventDeletionService interface {
 
 	DeleteFrom(ctx context.Context, requestID string, table events.DeletionTable) error
 
-	// Verify also re-arms deletes when not passed.
 	Verify(ctx context.Context, requestID string) (passed bool, appended uint64, err error)
 
 	RecomputeDrafts(ctx context.Context, requestID string) error
@@ -184,8 +179,6 @@ func (s *eventDeletionService) Resume(ctx context.Context, requestID string) (*d
 	}, nil
 }
 
-// openRequest resolves the request, runs every guard and commits the state rows in
-// one transaction. On return the invoicing hold and the suppression window are live.
 func (s *eventDeletionService) openRequest(ctx context.Context, req *dto.DeleteEventsRequest, requestID string) error {
 	meterIDs, err := s.resolveMeterIDs(ctx, req.FeatureIDs)
 	if err != nil {
@@ -208,9 +201,7 @@ func (s *eventDeletionService) openRequest(ctx context.Context, req *dto.DeleteE
 
 	affected := affectedSubscriptions(subs, meterIDs)
 
-	// The fence must cover the same customers the guard checks. A subscription
-	// owner pulled in by the parent hop is guarded but was not named, so without
-	// this its invoice could finalize while its usage is being deleted.
+	// Fence covers every guarded customer.
 	fenced, err := s.resolveCustomersByID(ctx, customerIDsToCheck)
 	if err != nil {
 		return err
@@ -224,9 +215,7 @@ func (s *eventDeletionService) openRequest(ctx context.Context, req *dto.DeleteE
 	startedAt := clock.Now()
 
 	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		// At READ COMMITTED this guard read and finalization's gate read can both
-		// pass without seeing the other's uncommitted write. Both sides take the
-		// same key; sorted, so two holders cannot wait on each other.
+		// Advisory lock serializes guard and gate.
 		for _, externalCustomerID := range fencedExternalIDs {
 			key := deletionLockKey(txCtx, externalCustomerID)
 			if lockErr := s.DB.LockWithWait(txCtx, postgres.LockRequest{Key: key}); lockErr != nil {
@@ -242,9 +231,7 @@ func (s *eventDeletionService) openRequest(ctx context.Context, req *dto.DeleteE
 		if listErr != nil {
 			return listErr
 		}
-		// The fence ignores an abandoned row, but the unique partial index does not,
-		// so it would refuse the insert below. Closed here rather than by a sweeper:
-		// a tenant retrying the deletion is exactly when the stale row is in the way.
+		// Unique index counts abandoned rows.
 		abandoned, listErr := s.EventDeletionRequestRepo.ListAll(txCtx,
 			abandonedDeletionFilter(fencedExternalIDs))
 		if listErr != nil {
@@ -302,12 +289,8 @@ func (s *eventDeletionService) openRequest(ctx context.Context, req *dto.DeleteE
 	})
 }
 
-// releaseDedupLocks drops the dedup lock for every deleted id, so a
-// re-ingest under the same id lands. Best effort: a surviving lock only
-// delays the re-ingest until its TTL.
 func (s *eventDeletionService) releaseDedupLocks(ctx context.Context, eventIDs []string) {
-	// Also covers a nil Locker, which is how a deployment without Redis arrives
-	// here: dedup is off there, so no lock was ever taken.
+	// Nil locker disables dedup locks.
 	releaser, ok := s.Locker.(cache.KeyReleaser)
 	if !ok {
 		return
@@ -327,9 +310,6 @@ func (s *eventDeletionService) releaseDedupLocks(ctx context.Context, eventIDs [
 	s.Logger.Info(ctx, "released the deduplication locks for the deleted events", "event_count", len(eventIDs))
 }
 
-// recomputeDrafts recomputes the drafts the deletion made stale. The workflow
-// covers only the current period, so older overlapping drafts are computed
-// directly. Returns the first error so the caller can retry.
 func (s *eventDeletionService) recomputeDrafts(ctx context.Context, subscriptionIDs []string, scope *events.MeterUsageQueryParams) error {
 	if len(subscriptionIDs) == 0 {
 		return nil
@@ -363,8 +343,6 @@ func (s *eventDeletionService) recomputeDrafts(ctx context.Context, subscription
 	return nil
 }
 
-// resolveMeterIDs maps the named features to their meters. A request naming only
-// unmetered features is refused rather than silently widening to the customer.
 func (s *eventDeletionService) resolveMeterIDs(ctx context.Context, featureIDs []string) ([]string, error) {
 	if len(featureIDs) == 0 {
 		return nil, nil
@@ -399,8 +377,6 @@ func (s *eventDeletionService) resolveMeterIDs(ctx context.Context, featureIDs [
 	return meterIDs, nil
 }
 
-// resolveCustomers reads the named customers. ListAll, not List: List carries
-// Limit 50, which would truncate a 100-customer request and leave the rest unguarded.
 func (s *eventDeletionService) resolveCustomers(ctx context.Context, externalCustomerIDs []string) ([]*customer.Customer, error) {
 	filter := types.NewCustomerFilter()
 	filter.ExternalIDs = externalCustomerIDs
@@ -425,8 +401,6 @@ func (s *eventDeletionService) resolveCustomers(ctx context.Context, externalCus
 	return customers, nil
 }
 
-// resolveCustomersByID reads customers already known to exist, so no validation
-// is needed. ListAll, not List, for the same pagination reason as above.
 func (s *eventDeletionService) resolveCustomersByID(ctx context.Context, customerIDs []string) ([]*customer.Customer, error) {
 	if len(customerIDs) == 0 {
 		return nil, nil
@@ -436,11 +410,6 @@ func (s *eventDeletionService) resolveCustomersByID(ctx context.Context, custome
 	return s.CustomerRepo.ListAll(ctx, filter)
 }
 
-// resolveSubscriptions reads the customers' subscriptions with line items, then
-// pulls in the parents, because an inherited child owns no line items. Every status,
-// because the repository reads active only otherwise and a cancelled or paused
-// subscription still holds the finalized invoices the guard has to see. Narrowing
-// happens on the invoice, not here.
 func (s *eventDeletionService) resolveSubscriptions(ctx context.Context, customerIDs []string) ([]*subscription.Subscription, error) {
 	filter := types.NewSubscriptionFilter()
 	filter.CustomerIDs = customerIDs
@@ -481,8 +450,6 @@ func (s *eventDeletionService) resolveSubscriptions(ctx context.Context, custome
 	return append(subs, parents...), nil
 }
 
-// affectedSubscriptions narrows to the subscriptions carrying a meter in scope.
-// With no meter set there is nothing to narrow with, so all of them are.
 func affectedSubscriptions(subs []*subscription.Subscription, meterIDs []string) []*subscription.Subscription {
 	if len(meterIDs) == 0 {
 		return subs
@@ -494,8 +461,6 @@ func affectedSubscriptions(subs []*subscription.Subscription, meterIDs []string)
 	})
 }
 
-// guardMarketplace refuses the request when any customer in scope reports usage
-// to a marketplace.
 func (s *eventDeletionService) guardMarketplace(ctx context.Context, customerIDs []string, externalIDByCustomerID map[string]string) error {
 	if len(customerIDs) == 0 {
 		return nil
@@ -525,8 +490,6 @@ func (s *eventDeletionService) guardMarketplace(ctx context.Context, customerIDs
 		Mark(ierr.ErrInvalidOperation)
 }
 
-// guardFinalizedInvoices refuses the request when the period touches a finalized
-// invoice. Subscription-level when features were named, customer-level otherwise.
 func (s *eventDeletionService) guardFinalizedInvoices(
 	ctx context.Context,
 	req *dto.DeleteEventsRequest,
@@ -572,9 +535,7 @@ func (s *eventDeletionService) guardFinalizedInvoices(
 		}
 	}
 
-	// The finalization gate keys on both customer columns, so a delegated-invoicing
-	// invoice billed to another customer must block here too. Without this the
-	// guard is narrower than the gate and such an invoice would not stop the delete.
+	// Gate keys on both customer columns.
 	subscriptionCustomerFilter := s.finalizedInvoiceFilter(req)
 	subscriptionCustomerFilter.SubscriptionCustomerIDs = customerIDs
 	invoices, err := s.InvoiceRepo.List(ctx, subscriptionCustomerFilter)
@@ -592,9 +553,6 @@ func (s *eventDeletionService) guardFinalizedInvoices(
 	return nil
 }
 
-// finalizedInvoiceFilter matches every finalized invoice whose period overlaps the
-// requested one. Strict on both sides, because periods are half-open: [Jan, Feb)
-// does not overlap a [Feb, Mar) deletion.
 func (s *eventDeletionService) finalizedInvoiceFilter(req *dto.DeleteEventsRequest) *types.InvoiceFilter {
 	filter := types.NewNoLimitInvoiceFilter()
 	filter.InvoiceStatus = []types.InvoiceStatus{types.InvoiceStatusFinalized}
@@ -612,8 +570,7 @@ func errFinalizedInvoiceBlocksDeletion(details map[string]interface{}) error {
 		Mark(ierr.ErrInvalidOperation)
 }
 
-// deletionLockKey is taken by both the deletion guard and the invoice finalization
-// gate. It is the only thing that serializes their reads.
+// Shared with invoice finalization gate.
 func deletionLockKey(ctx context.Context, externalCustomerID string) string {
 	return "evtdel:" + types.GetTenantID(ctx) + ":" + types.GetEnvironmentID(ctx) + ":" + externalCustomerID
 }

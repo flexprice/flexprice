@@ -80,8 +80,6 @@ func (r *eventDeletionRequestRepository) CreateBulk(ctx context.Context, request
 
 	if _, err := client.EventDeletionRequest.CreateBulk(builders...).Save(ctx); err != nil {
 		SetSpanError(span, err)
-		// The table carries one unique index, the partial one on DELETING, so any
-		// constraint violation here means a deletion is already in flight.
 		if ent.IsConstraintError(err) {
 			return ierr.WithError(err).
 				WithHint("A deletion is already in progress for one of the customers in this request").
@@ -136,8 +134,6 @@ func (r *eventDeletionRequestRepository) ListAll(
 	return domainEvents.DeletionRequestListFromEnt(rows), nil
 }
 
-// applyFilters narrows the query. PeriodStartLT with PeriodEndGT is the period
-// overlap test, shared by the deletion guard and the finalization gate.
 func (r *eventDeletionRequestRepository) applyFilters(
 	query *ent.EventDeletionRequestQuery,
 	filter *types.EventDeletionRequestFilter,

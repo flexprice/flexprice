@@ -8,10 +8,6 @@ import (
 	"github.com/samber/lo"
 )
 
-// EventDeletionStatus tracks one customer's leg of a bulk event deletion.
-//
-//	DELETING ──► COMPLETED
-//	    └──────► FAILED
 type EventDeletionStatus string
 
 const (
@@ -60,8 +56,6 @@ type EventDeletionScope struct {
 	EventIDs         []string `json:"event_ids,omitempty"`
 }
 
-// EventDeletionFailureReason is the one reason a refused or failed deletion
-// reports. It is stored on the state row and returned to the caller.
 type EventDeletionFailureReason string
 
 const (
@@ -70,37 +64,21 @@ const (
 	EventDeletionReasonMultipleMetersPerEvent EventDeletionFailureReason = "MULTIPLE_METERS_PER_EVENT"
 	EventDeletionReasonTooManyEvents          EventDeletionFailureReason = "TOO_MANY_EVENTS"
 	EventDeletionReasonMutationFailed         EventDeletionFailureReason = "MUTATION_FAILED"
-	EventDeletionReasonMutationTimeout        EventDeletionFailureReason = "MUTATION_TIMEOUT"
 	EventDeletionReasonDeletionInProgress     EventDeletionFailureReason = "DELETION_IN_PROGRESS"
-	// EventDeletionReasonDeadlineExceeded closes a run that outlived its own
-	// deadline. The caller dropping the connection does not cause it: the run is
-	// detached from the request and finishes whether or not anyone is listening.
-	EventDeletionReasonDeadlineExceeded EventDeletionFailureReason = "DEADLINE_EXCEEDED"
-	// EventDeletionReasonAbandoned closes a row left DELETING by a process that
-	// died before it could write a terminal status.
-	EventDeletionReasonAbandoned EventDeletionFailureReason = "ABANDONED"
+	EventDeletionReasonDeadlineExceeded       EventDeletionFailureReason = "DEADLINE_EXCEEDED"
+	EventDeletionReasonAbandoned              EventDeletionFailureReason = "ABANDONED"
 )
 
 func (r EventDeletionFailureReason) String() string { return string(r) }
 
-// ErrMutationTimeout is the cause of a delete that was submitted and is still
-// running when the wait gives up, so what was deleted is unknown.
-var ErrMutationTimeout = errors.New("delete mutation did not finish in time")
-
-// ErrEventDeletionInProgress fails an event that belongs to a running deletion.
-// The router keeps it out of the dead letter queue so Kafka redelivers it.
 var ErrEventDeletionInProgress = errors.New("event belongs to an event deletion in progress")
 
-// EventDeletionRequestFilter filters event_deletion_requests. Every read of that
-// table goes through it: the deletion guard, the ingestion window, the invoice gate.
 type EventDeletionRequestFilter struct {
 	*QueryFilter
 
 	ExternalCustomerIDs []string            `json:"external_customer_ids,omitempty" form:"external_customer_ids" validate:"omitempty"`
 	DeletionStatus      EventDeletionStatus `json:"deletion_status,omitempty" form:"deletion_status" validate:"omitempty"`
 
-	// PeriodStartLT with PeriodEndGT is the period overlap test. Strict, because
-	// periods are half-open: [Jan, Feb) and [Feb, Mar) touch but do not overlap.
 	PeriodStartLT *time.Time `json:"period_start_lt,omitempty" form:"period_start_lt" validate:"omitempty"`
 	PeriodEndGT   *time.Time `json:"period_end_gt,omitempty" form:"period_end_gt" validate:"omitempty"`
 
@@ -110,21 +88,18 @@ type EventDeletionRequestFilter struct {
 	StartedAtLT          *time.Time `json:"started_at_lt,omitempty" form:"started_at_lt" validate:"omitempty"`
 }
 
-// NewDefaultEventDeletionRequestFilter creates a filter with default pagination.
 func NewDefaultEventDeletionRequestFilter() *EventDeletionRequestFilter {
 	return &EventDeletionRequestFilter{
 		QueryFilter: NewDefaultQueryFilter(),
 	}
 }
 
-// NewNoLimitEventDeletionRequestFilter creates a filter with no pagination limits.
 func NewNoLimitEventDeletionRequestFilter() *EventDeletionRequestFilter {
 	return &EventDeletionRequestFilter{
 		QueryFilter: NewNoLimitQueryFilter(),
 	}
 }
 
-// Validate validates the event deletion request filter.
 func (f *EventDeletionRequestFilter) Validate() error {
 	if f.QueryFilter != nil {
 		if err := f.QueryFilter.Validate(); err != nil {

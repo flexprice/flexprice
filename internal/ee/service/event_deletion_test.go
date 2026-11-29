@@ -38,9 +38,6 @@ type EventDeletionServiceSuite struct {
 	insidePeriod time.Time
 }
 
-// recordingSubRepo keeps the filters the service asked with. The in-memory store
-// returns every status regardless, so only the filter itself shows whether the
-// service opted out of the Postgres default of active subscriptions only.
 type recordingSubRepo struct {
 	subscription.Repository
 	filters []*types.SubscriptionFilter
@@ -135,7 +132,6 @@ func (s *EventDeletionServiceSuite) seedMeteredFeature(featureID, meterID, event
 	return feat
 }
 
-// seedSubscription creates a subscription with one usage line item per meter.
 func (s *EventDeletionServiceSuite) seedSubscription(subID, customerID string, meterIDs ...string) *subscription.Subscription {
 	sub := &subscription.Subscription{
 		ID:                 subID,
@@ -213,7 +209,6 @@ func (s *EventDeletionServiceSuite) request() *dto.DeleteEventsRequest {
 	}
 }
 
-// stateRows returns every state row the suite's repo holds.
 func (s *EventDeletionServiceSuite) stateRows() []*events.DeletionRequest {
 	rows, err := s.requestRepo.ListAll(s.GetContext(), types.NewNoLimitEventDeletionRequestFilter())
 	s.NoError(err)
@@ -354,8 +349,6 @@ func (s *EventDeletionServiceSuite) TestDelete_FinalizedInvoiceOverlapShapes() {
 			blocks:      true,
 		},
 		{
-			// Periods are half-open, so an invoice ending where the request begins
-			// shares no instant with it. January must not block a February delete.
 			name:        "invoice ends exactly at period_start",
 			periodStart: s.periodStart.AddDate(0, 0, -10),
 			periodEnd:   s.periodStart,
@@ -434,8 +427,6 @@ func (s *EventDeletionServiceSuite) TestDelete_NonFinalizedInvoiceDoesNotBlock()
 	}
 }
 
-// A finalized invoice on a subscription the deletion cannot touch is no reason to
-// refuse, so the feature-narrowed guard is subscription level.
 func (s *EventDeletionServiceSuite) TestDelete_FeatureNarrowedGuardIgnoresUnrelatedSubscription() {
 	s.seedCustomer("cust_1", "ext_1")
 	s.seedMeteredFeature("feat_a", "meter_a", "event_a")
@@ -474,8 +465,6 @@ func (s *EventDeletionServiceSuite) TestDelete_FeatureNarrowedGuardBlocksOnOwnSu
 	s.assertNoStateRow()
 }
 
-// An inherited child owns no line items, so the meter lives on the parent and the
-// parent's finalized invoice must block.
 func (s *EventDeletionServiceSuite) TestDelete_ParentSubscriptionInvoiceBlocks() {
 	s.seedCustomer("cust_1", "ext_1")
 	s.seedMeteredFeature("feat_a", "meter_a", "event_a")
@@ -537,8 +526,7 @@ func (s *EventDeletionServiceSuite) TestDelete_RefusesWhenAnotherDeletionIsInPro
 	s.Len(s.stateRows(), 1, "the loser must not add a row")
 }
 
-// A process killed mid-deletion leaves a row nothing will ever close. The unique
-// index would refuse every retry, so the retry closes it and proceeds.
+// Abandoned rows must not refuse.
 func (s *EventDeletionServiceSuite) TestDelete_ClosesAnAbandonedRowAndProceeds() {
 	s.seedCustomer("cust_1", "ext_1")
 	s.logRepo.SeedUsage(testutil.SeededUsage{EventID: "evt_1", MeterID: "meter_a",
@@ -566,8 +554,7 @@ func (s *EventDeletionServiceSuite) TestDelete_ClosesAnAbandonedRowAndProceeds()
 	s.Equal(types.EventDeletionReasonAbandoned.String(), *abandoned.FailureReason)
 }
 
-// A deletion still inside its own deadline is slow, not abandoned, and must
-// still refuse a second one.
+// Slow deletions still refuse.
 func (s *EventDeletionServiceSuite) TestDelete_RefusesWhileAnotherIsStillWithinItsDeadline() {
 	s.seedCustomer("cust_1", "ext_1")
 	s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{{
@@ -606,8 +593,7 @@ func (s *EventDeletionServiceSuite) TestDelete_AllowsAfterAPreviousDeletionCompl
 	s.Len(s.stateRows(), 2)
 }
 
-// The finalization gate keys on both customer columns, so the guard must too. A
-// delegated-invoicing invoice is billed to one customer and carries another's usage.
+// Gate keys on both customer columns.
 func (s *EventDeletionServiceSuite) TestDelete_BlockedByAFinalizedDelegatedInvoice() {
 	s.seedCustomer("cust_1", "ext_1")
 	s.seedCustomer("cust_payer", "ext_payer")
@@ -648,7 +634,6 @@ func (s *EventDeletionServiceSuite) TestDelete_WritesOneStateRowPerCustomer() {
 	rows := s.stateRows()
 	s.Len(rows, 2)
 
-	// One request id shared by both rows, distinct row ids.
 	s.Equal(resp.RequestID, rows[0].RequestID)
 	s.Equal(rows[0].RequestID, rows[1].RequestID)
 	s.NotEqual(rows[0].ID, rows[1].ID)
@@ -660,7 +645,6 @@ func (s *EventDeletionServiceSuite) TestDelete_WritesOneStateRowPerCustomer() {
 	}
 }
 
-// One customer already under deletion refuses the whole request.
 func (s *EventDeletionServiceSuite) TestDelete_RefusesWholeRequestWhenOneCustomerIsBusy() {
 	s.seedCustomer("cust_1", "ext_1")
 	s.seedCustomer("cust_2", "ext_2")
@@ -684,8 +668,7 @@ func (s *EventDeletionServiceSuite) TestDelete_RefusesWholeRequestWhenOneCustome
 	s.Len(s.stateRows(), 1, "nothing is started for any customer in the request")
 }
 
-// A customer pulled in by the parent hop is guarded, so it must also be fenced:
-// otherwise its invoice can finalize while the child's usage is being deleted.
+// Parent-hop customers must be fenced too.
 func (s *EventDeletionServiceSuite) TestDelete_FencesSubscriptionOwnersFromTheParentHop() {
 	s.seedCustomer("cust_child", "ext_child")
 	s.seedCustomer("cust_parent", "ext_parent")
@@ -707,8 +690,7 @@ func (s *EventDeletionServiceSuite) TestDelete_FencesSubscriptionOwnersFromThePa
 		"the guard checks the parent's customer, so the fence must cover it too")
 }
 
-// request_id is audit correlation and may repeat across calls, so closing one
-// deletion must never close another's rows.
+// Closing one request spares others.
 func (s *EventDeletionServiceSuite) TestMarkTerminal_ClosesOnlyTheGivenRows() {
 	ctx := s.GetContext()
 	open := func(id, externalCustomerID string) {
@@ -735,9 +717,7 @@ func (s *EventDeletionServiceSuite) TestMarkTerminal_ClosesOnlyTheGivenRows() {
 		"a shared request id must not let one deletion close another's row")
 }
 
-// The Postgres repository narrows to active subscriptions when a filter names no
-// status, which would hide a cancelled subscription's finalized invoices from the
-// guard. Asserted on the filter, because the in-memory store applies no such default.
+// Memory store applies no status default.
 func (s *EventDeletionServiceSuite) TestDelete_AsksForEverySubscriptionStatus() {
 	s.seedCustomer("cust_1", "ext_1")
 	_, err := s.svc.Delete(s.GetContext(), s.request())
