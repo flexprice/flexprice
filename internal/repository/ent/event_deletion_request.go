@@ -222,7 +222,7 @@ func (r *eventDeletionRequestRepository) ListByRequestID(
 	ctx context.Context,
 	requestID string,
 ) ([]*domainEvents.DeletionRequest, error) {
-	rows, err := r.client.Reader(ctx).EventDeletionRequest.Query().
+	rows, err := r.client.Writer(ctx).EventDeletionRequest.Query().
 		Where(
 			entDeletion.TenantID(types.GetTenantID(ctx)),
 			entDeletion.EnvironmentID(types.GetEnvironmentID(ctx)),

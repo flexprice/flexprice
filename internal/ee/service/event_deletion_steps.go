@@ -18,6 +18,8 @@ const (
 	mutationPollInterval = 5 * time.Second
 	mutationFailingGrace = 15 * time.Minute
 	dedupReleasePageSize = 10_000
+
+	mutationFailingCode = "MUTATION_FAILING"
 )
 
 // Named customers only, never fenced.
@@ -180,12 +182,7 @@ func (s *eventDeletionService) DeleteFrom(ctx context.Context, requestID string,
 		return notRecordedError(requestID)
 	}
 
-	step := types.EventDeletionStepDeletingMeterUsage
-	if table == events.DeletionTableEvents {
-		step = types.EventDeletionStepDeletingEvents
-	}
-
-	if err := s.setStep(ctx, requestID, step); err != nil {
+	if err := s.setStep(ctx, requestID, deletionStep(table)); err != nil {
 		return err
 	}
 
@@ -243,6 +240,8 @@ func (s *eventDeletionService) driveMutation(
 ) error {
 	repo := s.EventDeletionLogRepo
 
+	var failingSeen time.Time
+
 	for {
 		marker := deletionMarker(requestID, table, attempt)
 
@@ -256,34 +255,52 @@ func (s *eventDeletionService) driveMutation(
 			return nil
 
 		case events.MutationFailing:
-			stuck := status.FailingSince != nil && clock.Now().Sub(*status.FailingSince) > s.failingGrace
-			if stuck {
+			now := clock.Now()
+			if failingSeen.IsZero() {
+				failingSeen = now
+				if err := s.NoteFailure(ctx, requestID, deletionStep(table), mutationFailingCode); err != nil {
+					return err
+				}
+			}
+
+			if now.Sub(failingSeen) >= s.failingGrace {
 				if err := repo.KillMutation(ctx, table, marker); err != nil {
 					return err
 				}
 
 				attempt++
+				failingSeen = time.Time{}
 				if err := s.saveAttempt(ctx, requestID, table, attempt); err != nil {
 					return err
 				}
 
-				if err := s.submitWhenClear(ctx, table, scope, ref, deletionMarker(requestID, table, attempt)); err != nil {
+				if err := s.submitWhenClear(ctx, requestID, table, scope, ref, deletionMarker(requestID, table, attempt)); err != nil {
 					return err
 				}
-				continue
 			}
 
 		case events.MutationAbsent:
-			if err := s.submitWhenClear(ctx, table, scope, ref, marker); err != nil {
+			failingSeen = time.Time{}
+			if err := s.submitWhenClear(ctx, requestID, table, scope, ref, marker); err != nil {
 				return err
 			}
-			continue
+
+		default:
+			failingSeen = time.Time{}
 		}
 
 		if err := sleepCtx(ctx, s.mutationPoll); err != nil {
 			return err
 		}
 	}
+}
+
+func deletionStep(table events.DeletionTable) types.EventDeletionStep {
+	if table == events.DeletionTableEvents {
+		return types.EventDeletionStepDeletingEvents
+	}
+
+	return types.EventDeletionStepDeletingMeterUsage
 }
 
 func (s *eventDeletionService) saveAttempt(ctx context.Context, requestID string, table events.DeletionTable, attempt int) error {
@@ -303,11 +320,14 @@ func (s *eventDeletionService) saveAttempt(ctx context.Context, requestID string
 
 func (s *eventDeletionService) submitWhenClear(
 	ctx context.Context,
+	requestID string,
 	table events.DeletionTable,
 	scope *events.MeterUsageQueryParams,
 	ref events.ManifestRef,
 	marker string,
 ) error {
+	waiting := false
+
 	for {
 		running, err := s.EventDeletionLogRepo.OtherDeletionRunning(ctx, table, marker)
 		if err != nil {
@@ -316,6 +336,11 @@ func (s *eventDeletionService) submitWhenClear(
 
 		if !running {
 			return s.EventDeletionLogRepo.SubmitDelete(ctx, table, scope, ref, marker)
+		}
+
+		if !waiting {
+			waiting = true
+			s.Logger.Info(ctx, "waiting for another deletion to finish", "request_id", requestID, "table", string(table))
 		}
 
 		if err := sleepCtx(ctx, s.mutationPoll); err != nil {
@@ -380,6 +405,10 @@ func (s *eventDeletionService) Verify(ctx context.Context, requestID string) (bo
 
 	remaining := survivors.ManifestMeterUsage + survivors.ManifestEvents + survivors.ScopeMeterUsage + survivors.ScopeEvents
 	if remaining == 0 {
+		if first.VerifiedAt != nil {
+			return true, 0, nil
+		}
+
 		progress := &events.DeletionProgress{VerifiedAt: lo.ToPtr(clock.Now())}
 		return true, 0, s.EventDeletionRequestRepo.UpdateProgress(ctx, requestID, progress)
 	}

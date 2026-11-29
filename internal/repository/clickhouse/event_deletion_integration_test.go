@@ -335,6 +335,48 @@ func TestGetMutationStatus_AbsentForUnknownMarker(t *testing.T) {
 	require.Equal(t, events.MutationAbsent, status.State)
 }
 
+func TestGetMutationStatus_DuplicateMarkerReportsDone(t *testing.T) {
+	f := newDeletionFixture(t)
+	ctx := context.Background()
+
+	f.seedMetered("e1", "m1", "c1")
+
+	scope := f.scope([]string{"c1"}, nil)
+	requestID := newRequestID()
+	ref := f.ref(requestID)
+
+	_, err := f.repo.RecordManifest(ctx, scope, f.stamp(requestID))
+	require.NoError(t, err)
+
+	marker := requestID + ":meter_usage:0"
+	require.NoError(t, f.repo.SubmitDelete(ctx, events.DeletionTableMeterUsage, scope, ref, marker))
+	require.NoError(t, f.repo.SubmitDelete(ctx, events.DeletionTableMeterUsage, scope, ref, marker))
+
+	require.Eventually(t, func() bool {
+		status, err := f.repo.GetMutationStatus(ctx, events.DeletionTableMeterUsage, marker)
+		require.NoError(t, err)
+		return status.State == events.MutationDone
+	}, 15*time.Second, 200*time.Millisecond)
+}
+
+func TestGetMutationStatus_MarkerDoesNotMatchLongerAttempt(t *testing.T) {
+	f := newDeletionFixture(t)
+
+	f.seedMetered("e1", "m1", "c1")
+
+	scope := f.scope([]string{"c1"}, nil)
+	requestID := newRequestID()
+	ref := f.ref(requestID)
+
+	_, err := f.repo.RecordManifest(context.Background(), scope, f.stamp(requestID))
+	require.NoError(t, err)
+	f.deleteAndWait(events.DeletionTableMeterUsage, scope, ref, "10")
+
+	status, err := f.repo.GetMutationStatus(context.Background(), events.DeletionTableMeterUsage, requestID+":meter_usage:1")
+	require.NoError(t, err)
+	require.Equal(t, events.MutationAbsent, status.State)
+}
+
 func TestSubmitDelete_AcceptedWithSubquery(t *testing.T) {
 	f := newDeletionFixture(t)
 	ctx := context.Background()
