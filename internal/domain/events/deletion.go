@@ -227,37 +227,27 @@ type DeletedEventsLogRepository interface {
 	// DeleteEvents issues one mutation and waits for it.
 	DeleteEvents(ctx context.Context, scope *MeterUsageQueryParams, eventIDs []string) error
 
-	// CountTargets counts what the scope, the fold-in ids and the manifest of ref cover.
 	CountTargets(ctx context.Context, scope *MeterUsageQueryParams, ref ManifestRef) (*DeletionCounts, error)
 
-	// CountStrandedMeters is FindStrandedMeters without an id list.
 	CountStrandedMeters(ctx context.Context, scope *MeterUsageQueryParams) (*StrandedMeters, error)
 
-	// RecordManifest inserts in-scope pairs not yet recorded.
 	RecordManifest(ctx context.Context, scope *MeterUsageQueryParams, stamp DeletionStamp) (uint64, error)
 
-	// CountManifest is the smallest distinct pair count any replica holds.
 	CountManifest(ctx context.Context, ref ManifestRef) (uint64, error)
 
 	DeleteManifest(ctx context.Context, ref ManifestRef) error
 
-	// SubmitDelete starts one mutation without waiting. marker lands in
-	// system.mutations.command and identifies it.
 	SubmitDelete(ctx context.Context, table DeletionTable, scope *MeterUsageQueryParams, ref ManifestRef, marker string) error
 
 	GetMutationStatus(ctx context.Context, table DeletionTable, marker string) (*MutationStatus, error)
 
 	KillMutation(ctx context.Context, table DeletionTable, marker string) error
 
-	// OtherDeletionRunning reports an unfinished deletion mutation whose marker differs.
 	OtherDeletionRunning(ctx context.Context, table DeletionTable, marker string) (bool, error)
 
-	// CountSurvivors counts what a finished delete left behind. Rows ingested
-	// after ingestedAfter are only counted in Reingested.
 	CountSurvivors(ctx context.Context, scope *MeterUsageQueryParams, ref ManifestRef, ingestedAfter *time.Time) (*Survivors, error)
 }
 
-// DeletionTable names a table a deletion mutates.
 type DeletionTable string
 
 const (
@@ -265,14 +255,12 @@ const (
 	DeletionTableEvents     DeletionTable = "events"
 )
 
-// ManifestRef addresses one request's rows in deleted_events_logs.
 type ManifestRef struct {
 	TenantID      string
 	EnvironmentID string
 	RequestID     string
 }
 
-// DeletionCounts is what a deletion would remove.
 type DeletionCounts struct {
 	Events         uint64
 	MeterUsageRows uint64
@@ -292,7 +280,6 @@ type MutationStatus struct {
 	FailingSince *time.Time
 }
 
-// Survivors is what verification found after the deletes.
 type Survivors struct {
 	ManifestMeterUsage uint64
 	ManifestEvents     uint64

@@ -14,7 +14,6 @@ import (
 const (
 	manifestSubquery = "SELECT event_id FROM deleted_events_logs WHERE tenant_id = ? AND environment_id = ? AND request_id = ?"
 
-	// Matches every request id the service generates.
 	deletionMarkerPrefix = "evdrun_"
 
 	manifestColumns = `event_id, meter_id, tenant_id, environment_id, external_customer_id,
@@ -22,7 +21,6 @@ const (
 				qty_total, unique_hash, properties, deleted_at, deleted_by, request_id`
 )
 
-// allReplicas reads db.table on every replica, or the plain table on one node.
 func (r *EventDeletionLogRepository) allReplicas(db, table string) string {
 	if r.cluster == "" {
 		if db == "system" {
@@ -92,7 +90,6 @@ func hasCustomers(scope *events.MeterUsageQueryParams) bool {
 	return scope.ExternalCustomerID != "" || len(scope.ExternalCustomerIDs) > 0
 }
 
-// customerParams keeps only tenant, environment and customers.
 func customerParams(scope *events.MeterUsageQueryParams) *events.MeterUsageQueryParams {
 	return &events.MeterUsageQueryParams{
 		TenantID:            scope.TenantID,
@@ -115,8 +112,6 @@ func dbError(err error, hint string) error {
 	return ierr.WithError(err).WithHint(hint).Mark(ierr.ErrDatabase)
 }
 
-// foldInPredicate selects ids an earlier request recorded that are still in events
-// with no meter_usage row on any meter.
 func (r *EventDeletionLogRepository) foldInPredicate(scope *events.MeterUsageQueryParams) (string, []interface{}) {
 	logWhere, logArgs := r.qb.BuildWhereClause(customerParams(scope))
 	usageWhere, usageArgs := r.qb.BuildWhereClause(customerParams(scope))
@@ -294,7 +289,6 @@ func (r *EventDeletionLogRepository) insertMeteredManifest(
 	usageWhere, usageArgs := r.qb.BuildWhereClause(meterUsageParams(scope, nil))
 	eventWhere, eventArgs := r.qb.BuildWhereClause(baseParams(scope, nil))
 
-	// LIMIT 1 BY keeps one events row per id when a re-ingest moved its timestamp.
 	query := fmt.Sprintf(`
 		INSERT INTO deleted_events_logs (%s)
 		SELECT m.id, m.meter_id, m.tenant_id, m.environment_id, m.external_customer_id,
@@ -398,8 +392,7 @@ func (r *EventDeletionLogRepository) execInsert(ctx context.Context, query strin
 	return nil
 }
 
-// CountManifest takes the smallest per-replica count: a replica missing manifest
-// rows would run the delete against a partial manifest and still report done.
+// Per-replica min catches a stale manifest.
 func (r *EventDeletionLogRepository) CountManifest(ctx context.Context, ref events.ManifestRef) (uint64, error) {
 	query := fmt.Sprintf(`
 		SELECT min(c) FROM (
@@ -453,7 +446,6 @@ func (r *EventDeletionLogRepository) SubmitDelete(
 		return ierr.NewError("unknown deletion table").Mark(ierr.ErrValidation)
 	}
 
-	// Marker is a no-op predicate that lands verbatim in system.mutations.command.
 	query := fmt.Sprintf(`
 		ALTER TABLE %s DELETE WHERE %s AND id IN (%s) AND ? != ''
 		SETTINGS mutations_sync = 0, allow_nondeterministic_mutations = 1
@@ -575,8 +567,6 @@ func (r *EventDeletionLogRepository) CountSurvivors(
 	return survivors, nil
 }
 
-// survivorCount takes the largest per-replica count: summing across replicas
-// counts every row once per replica.
 func (r *EventDeletionLogRepository) survivorCount(
 	ctx context.Context,
 	table, key, where string,
