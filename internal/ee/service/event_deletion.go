@@ -28,7 +28,7 @@ const (
 	// Outer bound on the detached run. Past it the mutations are left to the server
 	// and the state row is closed as failed.
 	deletionRunDeadline = 45 * time.Minute
-	// How long an unclaimed DELETING row counts as abandoned.
+	// Unclaimed DELETING rows past this are abandoned.
 	abandonAge = 60 * time.Minute
 )
 
@@ -692,9 +692,7 @@ func deletionLockKey(ctx context.Context, externalCustomerID string) string {
 	return "evtdel:" + types.GetTenantID(ctx) + ":" + types.GetEnvironmentID(ctx) + ":" + externalCustomerID
 }
 
-// inProgressDeletionFilter is the fence read: rows still DELETING, optionally
-// narrowed to some customers. Rows past abandonAge are left out, so
-// ingestion and invoicing stop honouring an abandoned one at the same moment.
+// inProgressDeletionFilter is the fence read.
 func inProgressDeletionFilter(externalCustomerIDs []string) *types.EventDeletionRequestFilter {
 	filter := types.NewNoLimitEventDeletionRequestFilter()
 	filter.DeletionStatus = types.EventDeletionStatusDeleting
@@ -703,8 +701,7 @@ func inProgressDeletionFilter(externalCustomerIDs []string) *types.EventDeletion
 	return filter
 }
 
-// abandonedDeletionFilter is the complement: unclaimed rows the fence has stopped
-// honouring and which nothing will ever close.
+// abandonedDeletionFilter finds unclaimed stale rows.
 func abandonedDeletionFilter(externalCustomerIDs []string) *types.EventDeletionRequestFilter {
 	filter := types.NewNoLimitEventDeletionRequestFilter()
 	filter.DeletionStatus = types.EventDeletionStatusDeleting
