@@ -75,7 +75,11 @@ func (s *eventDeletionService) Claim(ctx context.Context, requestID string) (boo
 		return false, err
 	}
 
-	return true, s.setStep(ctx, requestID, types.EventDeletionStepClaiming)
+	if err := s.setStep(ctx, requestID, types.EventDeletionStepClaiming); err != nil {
+		return false, err
+	}
+
+	return true, nil
 }
 
 func (s *eventDeletionService) Record(ctx context.Context, requestID string) (bool, error) {
