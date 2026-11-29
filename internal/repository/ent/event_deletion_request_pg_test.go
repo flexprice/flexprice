@@ -21,6 +21,7 @@ import (
 
 type deletionFixture struct {
 	ctx       context.Context
+	client    postgres.IClient
 	repo      events.DeletionRequestRepository
 	requestID string
 }
@@ -46,6 +47,7 @@ func newDeletionFixture(t *testing.T, startedAt time.Time, customers ...string) 
 
 	f := &deletionFixture{
 		ctx:       ctx,
+		client:    client,
 		repo:      entrepo.NewEventDeletionRequestRepository(client, log),
 		requestID: "req_" + run,
 	}
@@ -142,4 +144,22 @@ func TestUpdateProgress_WritesOnlyNonNilFields(t *testing.T) {
 	require.Equal(t, step, got[0].Step)
 	require.Equal(t, rows, got[0].ManifestRows)
 	require.Equal(t, 2, got[0].Attempts)
+}
+
+func TestClaim_ReclaimsWhenAnotherRowIsAlreadyClaimed(t *testing.T) {
+	f := newDeletionFixture(t, time.Now(), "a", "b")
+	rows, err := f.repo.ListByRequestID(f.ctx, f.requestID)
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	_, err = f.client.Writer(f.ctx).ExecContext(f.ctx,
+		"UPDATE event_deletion_requests SET claimed_at = now() WHERE id = $1", rows[0].ID)
+	require.NoError(t, err)
+
+	ok, err := f.repo.Claim(f.ctx, f.requestID, time.Now().Add(-time.Hour))
+
+	require.NoError(t, err)
+	require.True(t, ok)
+	for _, claimed := range f.claimedAt(t) {
+		require.NotNil(t, claimed)
+	}
 }
