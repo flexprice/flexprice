@@ -68,6 +68,9 @@ type InMemoryDeletedEventsLogStore struct {
 
 	OtherRunning bool
 
+	// CountTargetsOverride replaces CountTargets' answer when set.
+	CountTargetsOverride *events.DeletionCounts
+
 	submitted []string
 	killed    []string
 	live      map[string]struct{}
@@ -90,6 +93,7 @@ func (s *InMemoryDeletedEventsLogStore) Clear() {
 	s.FailOn = ""
 	s.FailWith = nil
 	s.OtherRunning = false
+	s.CountTargetsOverride = nil
 	s.submitted = nil
 	s.killed = nil
 	s.live = nil
@@ -429,6 +433,10 @@ func (s *InMemoryDeletedEventsLogStore) CountTargets(
 ) (*events.DeletionCounts, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	if s.CountTargetsOverride != nil {
+		return s.CountTargetsOverride, nil
+	}
 
 	scope = s.narrowed(scope)
 	ids := s.manifestIDs(ref.RequestID)

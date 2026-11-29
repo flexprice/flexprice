@@ -122,7 +122,7 @@ func (r *EventDeletionLogRepository) foldInPredicate(scope *events.MeterUsageQue
 		predicate += " AND meter_id IN (?)"
 		args = append(args, meters)
 	}
-	// Skip ids with live usage.
+	// Any meter's usage row excludes it.
 	predicate += ") AND id NOT IN (SELECT id FROM meter_usage WHERE " + usageWhere + ")"
 	args = append(args, usageArgs...)
 	return predicate, args
@@ -448,7 +448,7 @@ func (r *EventDeletionLogRepository) SubmitDelete(
 		return ierr.NewError("unknown deletion table").Mark(ierr.ErrValidation)
 	}
 
-	// Binds marker into the mutation command.
+	// Lookups match this marker in system.mutations.
 	query := fmt.Sprintf(`
 		ALTER TABLE %s DELETE WHERE %s AND id IN (%s) AND ? != ''
 		SETTINGS mutations_sync = 0, allow_nondeterministic_mutations = 1
