@@ -490,6 +490,8 @@ var exclusiveWorkflowIDKeys = map[types.TemporalWorkflowType]string{
 	types.TemporalRazorpayInvoiceSyncWorkflow: "razorpay_invoice_sync",
 
 	types.TemporalZohoBooksCreditNoteSyncWorkflow: "zoho_credit_note_sync",
+
+	types.TemporalEventDeletionWorkflow: "event_deletion",
 }
 
 func (s *temporalService) generateWorkflowID(workflowType types.TemporalWorkflowType, params interface{}) string {
@@ -656,6 +658,10 @@ func (s *temporalService) extractWorkflowContextID(workflowType types.TemporalWo
 		if input, ok := params.(models.PrepareProcessedEventsWorkflowInput); ok {
 			return input.EventID
 		}
+	case types.TemporalEventDeletionWorkflow:
+		if input, ok := params.(eventsModels.EventDeletionWorkflowInput); ok {
+			return input.RequestID
+		}
 	case types.TemporalReprocessRawEventsWorkflow:
 		// Extract context ID from ReprocessRawEventsWorkflowInput
 		if input, ok := params.(eventsModels.ReprocessRawEventsWorkflowInput); ok {
@@ -777,6 +783,8 @@ func (s *temporalService) buildWorkflowInput(ctx context.Context, workflowType t
 		return s.buildComputeInvoiceInput(ctx, tenantID, environmentID, userID, params)
 	case types.TemporalDraftAndComputeSubscriptionInvoiceWorkflow:
 		return s.buildDraftAndComputeSubscriptionInvoiceInput(ctx, tenantID, environmentID, userID, params)
+	case types.TemporalEventDeletionWorkflow:
+		return s.buildEventDeletionInput(tenantID, environmentID, userID, params)
 	case types.TemporalReprocessRawEventsWorkflow:
 		return s.buildReprocessRawEventsInput(ctx, tenantID, environmentID, userID, params)
 	case types.TemporalEnvironmentCloneWorkflow:
@@ -1734,6 +1742,26 @@ func (s *temporalService) buildProcessSubscriptionBillingWorkflowInput(_ context
 	return nil, errors.NewError("invalid input for process subscription billing workflow").
 		WithHint("Provide ProcessSubscriptionBillingWorkflowInput or map with subscription_id").
 		Mark(errors.ErrValidation)
+}
+
+func (s *temporalService) buildEventDeletionInput(tenantID, environmentID, userID string, params interface{}) (interface{}, error) {
+	input, ok := params.(eventsModels.EventDeletionWorkflowInput)
+	if !ok {
+		return nil, errors.NewError("invalid input for event deletion workflow").
+			WithHint("Provide EventDeletionWorkflowInput").
+			Mark(errors.ErrValidation)
+	}
+
+	input.TenantID = tenantID
+	input.EnvironmentID = environmentID
+	input.UserID = userID
+
+	err := input.Validate()
+	if err != nil {
+		return nil, err
+	}
+
+	return input, nil
 }
 
 // buildReprocessRawEventsInput builds input for reprocess raw events workflow

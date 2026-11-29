@@ -1,0 +1,162 @@
+package events
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	eventsActivities "github.com/flexprice/flexprice/internal/temporal/activities/events"
+	models "github.com/flexprice/flexprice/internal/temporal/models/events"
+	"github.com/flexprice/flexprice/internal/types"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/testsuite"
+)
+
+var eventDeletionInput = models.EventDeletionWorkflowInput{
+	TenantID:      "tenant_1",
+	EnvironmentID: "env_1",
+	UserID:        "user_1",
+	RequestID:     "req_1",
+}
+
+func boolStub(context.Context, models.EventDeletionWorkflowInput) (bool, error) { return false, nil }
+func errStub(context.Context, models.EventDeletionWorkflowInput) error          { return nil }
+func verifyStub(context.Context, models.EventDeletionWorkflowInput) (*eventsActivities.VerifyResult, error) {
+	return nil, nil
+}
+func noteStub(context.Context, eventsActivities.NoteFailureInput) error { return nil }
+
+func newEventDeletionEnv() *testsuite.TestWorkflowEnvironment {
+	env := (&testsuite.WorkflowTestSuite{}).NewTestWorkflowEnvironment()
+	register := func(fn interface{}, name string) {
+		env.RegisterActivityWithOptions(fn, activity.RegisterOptions{Name: name})
+	}
+	register(boolStub, ActivityEventDeletionClaim)
+	register(boolStub, ActivityEventDeletionRecord)
+	register(errStub, ActivityEventDeletionMeterUsage)
+	register(errStub, ActivityEventDeletionEvents)
+	register(verifyStub, ActivityEventDeletionVerify)
+	register(errStub, ActivityEventDeletionRecomputeDrafts)
+	register(errStub, ActivityEventDeletionComplete)
+	register(errStub, ActivityEventDeletionRecheck)
+	register(noteStub, ActivityEventDeletionNoteFailure)
+	return env
+}
+
+// First registered expectation wins; override before calling.
+func stubHappyPath(env *testsuite.TestWorkflowEnvironment) {
+	env.OnActivity(ActivityEventDeletionClaim, mock.Anything, mock.Anything).Return(true, nil)
+	env.OnActivity(ActivityEventDeletionRecord, mock.Anything, mock.Anything).Return(false, nil)
+	env.OnActivity(ActivityEventDeletionMeterUsage, mock.Anything, mock.Anything).Return(nil)
+	env.OnActivity(ActivityEventDeletionEvents, mock.Anything, mock.Anything).Return(nil)
+	env.OnActivity(ActivityEventDeletionVerify, mock.Anything, mock.Anything).Return(&eventsActivities.VerifyResult{Passed: true}, nil)
+	env.OnActivity(ActivityEventDeletionRecomputeDrafts, mock.Anything, mock.Anything).Return(nil)
+	env.OnActivity(ActivityEventDeletionComplete, mock.Anything, mock.Anything).Return(nil)
+	env.OnActivity(ActivityEventDeletionRecheck, mock.Anything, mock.Anything).Return(nil)
+}
+
+func TestEventDeletionWorkflow_HappyPath(t *testing.T) {
+	env := newEventDeletionEnv()
+
+	start := env.Now()
+	var recheckAt time.Time
+	env.OnActivity(ActivityEventDeletionRecheck, mock.Anything, mock.Anything).
+		Run(func(mock.Arguments) { recheckAt = env.Now() }).
+		Return(nil)
+
+	stubHappyPath(env)
+	env.ExecuteWorkflow(EventDeletionWorkflow, eventDeletionInput)
+
+	require.True(t, env.IsWorkflowCompleted())
+	require.NoError(t, env.GetWorkflowError())
+	env.AssertNumberOfCalls(t, ActivityEventDeletionRecheck, 1)
+	require.GreaterOrEqual(t, recheckAt.Sub(start), time.Hour)
+}
+
+func TestEventDeletionWorkflow_ClaimTimesOut(t *testing.T) {
+	env := newEventDeletionEnv()
+	env.OnActivity(ActivityEventDeletionClaim, mock.Anything, mock.Anything).Return(false, nil)
+
+	stubHappyPath(env)
+	env.ExecuteWorkflow(EventDeletionWorkflow, eventDeletionInput)
+
+	require.True(t, env.IsWorkflowCompleted())
+	require.NoError(t, env.GetWorkflowError())
+	env.AssertNumberOfCalls(t, ActivityEventDeletionClaim, 13)
+	env.AssertNumberOfCalls(t, ActivityEventDeletionRecord, 0)
+}
+
+func TestEventDeletionWorkflow_WaitsAfterClaim(t *testing.T) {
+	env := newEventDeletionEnv()
+
+	var claimedAt, recordAt time.Time
+	env.OnActivity(ActivityEventDeletionClaim, mock.Anything, mock.Anything).
+		Run(func(mock.Arguments) { claimedAt = env.Now() }).
+		Return(true, nil)
+	env.OnActivity(ActivityEventDeletionRecord, mock.Anything, mock.Anything).
+		Run(func(mock.Arguments) { recordAt = env.Now() }).
+		Return(false, nil)
+
+	stubHappyPath(env)
+	env.ExecuteWorkflow(EventDeletionWorkflow, eventDeletionInput)
+
+	require.NoError(t, env.GetWorkflowError())
+	require.GreaterOrEqual(t, recordAt.Sub(claimedAt), 30*time.Second)
+}
+
+func TestEventDeletionWorkflow_RecordRefused(t *testing.T) {
+	env := newEventDeletionEnv()
+	env.OnActivity(ActivityEventDeletionRecord, mock.Anything, mock.Anything).Return(true, nil)
+
+	stubHappyPath(env)
+	env.ExecuteWorkflow(EventDeletionWorkflow, eventDeletionInput)
+
+	require.True(t, env.IsWorkflowCompleted())
+	require.NoError(t, env.GetWorkflowError())
+	env.AssertNumberOfCalls(t, ActivityEventDeletionMeterUsage, 0)
+	env.AssertNumberOfCalls(t, ActivityEventDeletionEvents, 0)
+}
+
+func TestEventDeletionWorkflow_VerifyLoopsThenHolds(t *testing.T) {
+	env := newEventDeletionEnv()
+	env.OnActivity(ActivityEventDeletionVerify, mock.Anything, mock.Anything).Return(&eventsActivities.VerifyResult{Passed: false}, nil)
+	env.OnActivity(ActivityEventDeletionNoteFailure, mock.Anything, mock.Anything).Return(nil)
+
+	stubHappyPath(env)
+	env.ExecuteWorkflow(EventDeletionWorkflow, eventDeletionInput)
+
+	require.True(t, env.IsWorkflowCompleted())
+	require.Error(t, env.GetWorkflowError())
+	env.AssertNumberOfCalls(t, ActivityEventDeletionMeterUsage, 3)
+	env.AssertNumberOfCalls(t, ActivityEventDeletionEvents, 3)
+	env.AssertNumberOfCalls(t, ActivityEventDeletionComplete, 0)
+	env.AssertCalled(t, ActivityEventDeletionNoteFailure, mock.Anything, eventsActivities.NoteFailureInput{
+		EventDeletionWorkflowInput: eventDeletionInput,
+		Step:                       types.EventDeletionStepVerifying,
+		Code:                       "VERIFY_EXHAUSTED",
+	})
+}
+
+func TestEventDeletionWorkflow_DeleteRetriesUntilSuccess(t *testing.T) {
+	env := newEventDeletionEnv()
+	attempts := 0
+	env.OnActivity(ActivityEventDeletionEvents, mock.Anything, mock.Anything).
+		Return(func(context.Context, models.EventDeletionWorkflowInput) error {
+			attempts++
+			if attempts <= 2 {
+				return errors.New("transient")
+			}
+			return nil
+		})
+
+	stubHappyPath(env)
+	env.ExecuteWorkflow(EventDeletionWorkflow, eventDeletionInput)
+
+	require.True(t, env.IsWorkflowCompleted())
+	require.NoError(t, env.GetWorkflowError())
+	require.Equal(t, 3, attempts)
+	env.AssertNumberOfCalls(t, ActivityEventDeletionComplete, 1)
+}
