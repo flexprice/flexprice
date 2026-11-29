@@ -1325,6 +1325,7 @@ func (s *EventDeletionServiceSuite) TestRecord_ScopeIsNamedCustomersOnly() {
 func (s *EventDeletionServiceSuite) TestRecord_StrandedMeterRefusesAndClearsManifest() {
 	s.seedRequest("r1", []string{"c1"}, []string{"m1"}, "c1", "parent_1")
 	s.logRepo.SeedUsage(s.usage("e1", "m1", "c1"), s.usage("e1", "m2", "c1"))
+	s.logRepo.FailOn = "record_manifest"
 
 	refused, err := s.svc.Record(s.GetContext(), "r1")
 
@@ -1472,6 +1473,7 @@ func (s *EventDeletionServiceSuite) TestRecord_TooManyEventsRefusesAndClearsMani
 	s.seedRequest("r1", []string{"c1"}, []string{"m1"}, "c1")
 	s.logRepo.SeedUsage(s.usage("e1", "m1", "c1"))
 	s.logRepo.CountTargetsOverride = &events.DeletionCounts{Events: events.MaxEventsPerRequest + 1}
+	s.logRepo.FailOn = "record_manifest"
 
 	refused, err := s.svc.Record(s.GetContext(), "r1")
 
@@ -1480,7 +1482,6 @@ func (s *EventDeletionServiceSuite) TestRecord_TooManyEventsRefusesAndClearsMani
 	row := s.firstRow("r1")
 	s.Equal(types.EventDeletionStatusFailed, row.DeletionStatus)
 	s.Equal(string(types.EventDeletionReasonTooManyEvents), *row.FailureReason)
-	s.Empty(s.logRepo.Logs())
 	s.Nil(row.ManifestRecordedAt)
 }
 
