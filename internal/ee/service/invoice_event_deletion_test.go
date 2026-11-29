@@ -345,7 +345,7 @@ func (s *InvoiceEventDeletionGateSuite) TestGate_ReleasesOnceTheDeletionIsAbando
 	s.Nil(gated)
 }
 
-// A claimed row belongs to a live workflow, so age never releases the hold.
+// Claimed rows never go stale.
 func (s *InvoiceEventDeletionGateSuite) TestGate_HoldsWhileAClaimedDeletionIsOld() {
 	s.seedCustomer("cust_1", "ext_1")
 	claimedAt := time.Now().UTC().Add(-3 * time.Hour)

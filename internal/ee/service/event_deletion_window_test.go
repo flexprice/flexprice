@@ -416,7 +416,7 @@ func (s *EventDeletionWindowSuite) TestBulkCreateEvents_RefusedWhileARowIsDeleti
 	}
 }
 
-// A claimed row belongs to a live workflow, so age never lifts the fence.
+// Claimed rows never go stale.
 func (s *EventDeletionWindowSuite) TestIsSuppressed_TrueWhileAClaimedDeletionIsOld() {
 	claimedAt := time.Now().UTC().Add(-3 * time.Hour)
 	s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{{

@@ -19,10 +19,6 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 )
 
-// Run against the local Postgres only, with the local env file loaded:
-//
-//	set -a; . ./.env.local; set +a; go test -tags pgintegration ./internal/repository/ent -run TestClaim
-
 type deletionFixture struct {
 	ctx       context.Context
 	repo      events.DeletionRequestRepository

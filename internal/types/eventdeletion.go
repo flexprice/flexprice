@@ -37,7 +37,7 @@ func (s EventDeletionStatus) Validate() error {
 	return nil
 }
 
-// EventDeletionStep is the stage a workflow-driven deletion has reached.
+// EventDeletionStep is the workflow stage.
 type EventDeletionStep string
 
 const (
@@ -55,7 +55,7 @@ const (
 
 func (s EventDeletionStep) String() string { return string(s) }
 
-// EventDeletionScope is the stored narrowing of a deletion request.
+// EventDeletionScope is the stored request narrowing.
 type EventDeletionScope struct {
 	NamedCustomerIDs []string `json:"named_customer_ids,omitempty"`
 	MeterIDs         []string `json:"meter_ids,omitempty"`
@@ -106,11 +106,9 @@ type EventDeletionRequestFilter struct {
 	PeriodStartLT *time.Time `json:"period_start_lt,omitempty" form:"period_start_lt" validate:"omitempty"`
 	PeriodEndGT   *time.Time `json:"period_end_gt,omitempty" form:"period_end_gt" validate:"omitempty"`
 
-	// Claimed selects rows by whether a workflow has claimed them.
 	Claimed *bool `json:"claimed,omitempty" form:"claimed" validate:"omitempty"`
 
-	// ClaimedOrStartedAtGT keeps a claimed row, or an unclaimed one young enough to
-	// still be running. StartedAtLT finds unclaimed rows older than any honest run.
+	// Claimed rows, or unclaimed rows newer than this.
 	ClaimedOrStartedAtGT *time.Time `json:"claimed_or_started_at_gt,omitempty" form:"claimed_or_started_at_gt" validate:"omitempty"`
 	StartedAtLT          *time.Time `json:"started_at_lt,omitempty" form:"started_at_lt" validate:"omitempty"`
 }

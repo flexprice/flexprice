@@ -30,8 +30,7 @@ func (EventDeletionRequest) Fields() []ent.Field {
 			Unique().
 			Immutable(),
 
-		// Generated; shared by every row of one request, returned to the caller
-		// and stamped on every audit row.
+		// Generated; shared across request rows.
 		field.String("request_id").
 			SchemaType(map[string]string{"postgres": "varchar(128)"}).
 			NotEmpty().

@@ -19,6 +19,12 @@ import (
 
 var errClaimRefused = errors.New("event deletion claim refused")
 
+func allRowsClaimed(rows []*ent.EventDeletionRequest) bool {
+	return len(rows) > 0 && lo.EveryBy(rows, func(row *ent.EventDeletionRequest) bool {
+		return row.DeletionStatus == types.EventDeletionStatusDeleting && row.ClaimedAt != nil
+	})
+}
+
 type eventDeletionRequestRepository struct {
 	client postgres.IClient
 	log    *logger.Logger
@@ -255,10 +261,7 @@ func (r *eventDeletionRequestRepository) Claim(
 			return errClaimRefused
 		}
 
-		allClaimed := lo.EveryBy(rows, func(row *ent.EventDeletionRequest) bool {
-			return row.DeletionStatus == types.EventDeletionStatusDeleting && row.ClaimedAt != nil
-		})
-		if allClaimed {
+		if allRowsClaimed(rows) {
 			return nil
 		}
 
@@ -279,7 +282,22 @@ func (r *eventDeletionRequestRepository) Claim(
 		if err != nil {
 			return err
 		}
-		if claimed != len(rows) {
+		if claimed == len(rows) {
+			return nil
+		}
+
+		current, err := client.EventDeletionRequest.Query().
+			Where(
+				entDeletion.TenantID(types.GetTenantID(txCtx)),
+				entDeletion.EnvironmentID(types.GetEnvironmentID(txCtx)),
+				entDeletion.Status(string(types.StatusPublished)),
+				entDeletion.RequestID(requestID),
+			).
+			All(txCtx)
+		if err != nil {
+			return err
+		}
+		if !allRowsClaimed(current) {
 			return errClaimRefused
 		}
 
