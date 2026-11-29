@@ -216,6 +216,10 @@ func (s *BillingActivitiesSuite) TestCheckCancellationActivity_TerminatesResourc
 	s.Require().NotEmpty(associationsBefore)
 	s.Equal(types.AddonStatusActive, associationsBefore[0].AddonStatus)
 
+	// The period ends and its scheduled cancellation time passes before the workflow runs.
+	scheduledSub.CancelAt = lo.ToPtr(s.testData.now.Add(-time.Minute))
+	s.NoError(s.GetStores().SubscriptionRepo.Update(ctx, scheduledSub))
+
 	// Drive the Temporal activity directly, as ProcessSubscriptionBillingWorkflow would,
 	// with a period whose End is at/after CancelAt so it decides to cancel.
 	input := subscriptionModels.CheckSubscriptionCancellationActivityInput{
@@ -515,6 +519,47 @@ func (s *BillingActivitiesSuite) TestCheckCancellationActivity_EndDateWhilePause
 	completed, err := s.GetStores().SubscriptionRepo.GetPause(ctx, pause.ID)
 	s.Require().NoError(err)
 	s.Equal(types.PauseStatusCompleted, completed.PauseStatus)
+}
+
+// A backdated fixed-term subscription caught up into its last period: the period ends on the end date, which is
+// still ahead, so the subscription stays active until that date passes.
+func (s *BillingActivitiesSuite) TestCheckCancellationActivity_FutureEndDateKeepsSubscriptionActive() {
+	ctx := types.SetEnvironmentID(s.GetContext(), "env_check_cancellation_future_end")
+	periodStart := s.testData.now.Add(-60 * 24 * time.Hour)
+	endDate := s.testData.now.Add(7 * 24 * time.Hour)
+	sub := &subscription.Subscription{
+		ID:                 "sub_check_cancellation_future_end",
+		CustomerID:         s.testData.customer.ID,
+		PlanID:             s.testData.plan.ID,
+		SubscriptionStatus: types.SubscriptionStatusActive,
+		Currency:           "usd",
+		BillingAnchor:      periodStart,
+		BillingCycle:       types.BillingCycleAnniversary,
+		StartDate:          periodStart.Add(-270 * 24 * time.Hour),
+		EndDate:            lo.ToPtr(endDate),
+		CurrentPeriodStart: periodStart,
+		CurrentPeriodEnd:   endDate,
+		BillingPeriod:      types.BILLING_PERIOD_QUARTER,
+		BillingPeriodCount: 1,
+		BaseModel:          types.GetDefaultBaseModel(ctx),
+		EnvironmentID:      types.GetEnvironmentID(ctx),
+	}
+	s.NoError(s.GetStores().SubscriptionRepo.Create(ctx, sub))
+
+	output, err := s.activities.CheckCancellationActivity(ctx, subscriptionModels.CheckSubscriptionCancellationActivityInput{
+		SubscriptionID: sub.ID,
+		TenantID:       types.GetTenantID(ctx),
+		EnvironmentID:  types.GetEnvironmentID(ctx),
+		UserID:         types.GetUserID(ctx),
+		Period:         dto.Period{Start: periodStart, End: endDate},
+	})
+	s.Require().NoError(err)
+	s.False(output.IsCancelled)
+
+	stored, err := s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Equal(types.SubscriptionStatusActive, stored.SubscriptionStatus)
+	s.Nil(stored.CancelledAt)
 }
 
 func (s *BillingActivitiesSuite) TestUpdateCurrentPeriodActivity_QuietNeverCycleOpensAndEvaluatesOnce() {

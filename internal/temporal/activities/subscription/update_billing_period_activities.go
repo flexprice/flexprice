@@ -393,9 +393,12 @@ func (s *BillingActivities) CheckCancellationActivity(
 
 	shouldCancel := false
 	var cancelledAt *time.Time
+	// The period passed is the new current one and can still be running, so the subscription ends only once that date has passed.
+	// e.g. caught up on Nov 28 into its last quarter ending Jan 10: it stays active until Jan 10.
+	now := clock.Now()
 
 	// Check for cancellation at period end
-	if sub.CancelAtPeriodEnd && sub.CancelAt != nil && !sub.CancelAt.After(input.Period.End) {
+	if sub.CancelAtPeriodEnd && sub.CancelAt != nil && !sub.CancelAt.After(input.Period.End) && !sub.CancelAt.After(now) {
 		shouldCancel = true
 		cancelledAt = sub.CancelAt
 		s.logger.Info(ctx, "subscription should be cancelled at period end",
@@ -405,7 +408,7 @@ func (s *BillingActivities) CheckCancellationActivity(
 	}
 
 	// Check if period end matches the subscription end date
-	if sub.EndDate != nil && input.Period.End.Equal(*sub.EndDate) {
+	if sub.EndDate != nil && input.Period.End.Equal(*sub.EndDate) && !sub.EndDate.After(now) {
 		shouldCancel = true
 		cancelledAt = sub.EndDate
 		s.logger.Info(ctx, "subscription reached end date",
