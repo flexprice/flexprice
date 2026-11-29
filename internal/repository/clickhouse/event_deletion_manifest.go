@@ -122,6 +122,7 @@ func (r *EventDeletionLogRepository) foldInPredicate(scope *events.MeterUsageQue
 		predicate += " AND meter_id IN (?)"
 		args = append(args, meters)
 	}
+	// Skip ids with live usage.
 	predicate += ") AND id NOT IN (SELECT id FROM meter_usage WHERE " + usageWhere + ")"
 	args = append(args, usageArgs...)
 	return predicate, args
@@ -289,6 +290,7 @@ func (r *EventDeletionLogRepository) insertMeteredManifest(
 	usageWhere, usageArgs := r.qb.BuildWhereClause(meterUsageParams(scope, nil))
 	eventWhere, eventArgs := r.qb.BuildWhereClause(baseParams(scope, nil))
 
+	// Dedupe ids re-ingested at new timestamps.
 	query := fmt.Sprintf(`
 		INSERT INTO deleted_events_logs (%s)
 		SELECT m.id, m.meter_id, m.tenant_id, m.environment_id, m.external_customer_id,
@@ -446,6 +448,7 @@ func (r *EventDeletionLogRepository) SubmitDelete(
 		return ierr.NewError("unknown deletion table").Mark(ierr.ErrValidation)
 	}
 
+	// Binds marker into the mutation command.
 	query := fmt.Sprintf(`
 		ALTER TABLE %s DELETE WHERE %s AND id IN (%s) AND ? != ''
 		SETTINGS mutations_sync = 0, allow_nondeterministic_mutations = 1
@@ -567,6 +570,7 @@ func (r *EventDeletionLogRepository) CountSurvivors(
 	return survivors, nil
 }
 
+// Max, not sum: replicas duplicate rows.
 func (r *EventDeletionLogRepository) survivorCount(
 	ctx context.Context,
 	table, key, where string,

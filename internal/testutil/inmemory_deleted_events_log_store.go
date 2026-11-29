@@ -62,10 +62,8 @@ type InMemoryDeletedEventsLogStore struct {
 	MeterUsageMutations int
 	EventMutations      int
 
-	// FailOn names a method that should return an error, for failure-path tests.
-	// One of "resolve", "record", "delete_meter_usage", "delete_events".
-	FailOn string
-	// FailWith is the error FailOn returns. Defaults to a plain database error.
+	// Method name that returns an error.
+	FailOn   string
 	FailWith error
 
 	OtherRunning bool
