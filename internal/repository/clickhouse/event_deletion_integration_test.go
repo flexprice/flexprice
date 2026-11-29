@@ -75,7 +75,6 @@ func (f *deletionFixture) seedUsage(id, meter, customer string, ingestedAt time.
 		id, f.tenant, deletionTestEnv, customer, meter, deletionEventTime, ingestedAt.UTC())
 }
 
-// seedMetered writes the events row and the meter_usage row of one metered event.
 func (f *deletionFixture) seedMetered(id, meter, customer string) {
 	f.seedEvent(id, customer, time.Now().Add(-48*time.Hour))
 	f.seedUsage(id, meter, customer, time.Now().Add(-48*time.Hour))
@@ -335,7 +334,6 @@ func TestGetMutationStatus_AbsentForUnknownMarker(t *testing.T) {
 	require.Equal(t, events.MutationAbsent, status.State)
 }
 
-// Regression: the engine refuses a delete with a subquery unless it is told to allow it.
 func TestSubmitDelete_AcceptedWithSubquery(t *testing.T) {
 	f := newDeletionFixture(t)
 	ctx := context.Background()

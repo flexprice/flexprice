@@ -617,7 +617,6 @@ type ClickHouseConfig struct {
 	Database       string `mapstructure:"database" validate:"required"`
 	MaxMemoryUsage int64  `mapstructure:"max_memory_usage" validate:"required"`
 
-	// Cluster names the replicated cluster; empty means a single node.
 	Cluster string `mapstructure:"cluster"`
 
 	MeterUsageOptimize MeterUsageOptimizeConfig `mapstructure:"meter_usage_optimize" validate:"omitempty"`

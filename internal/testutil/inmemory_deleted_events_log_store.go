@@ -63,18 +63,17 @@ type InMemoryDeletedEventsLogStore struct {
 	EventMutations      int
 
 	// FailOn names a method that should return an error, for failure-path tests.
-	// One of "resolve", "record", "delete_meter_usage", "delete_events",
-	// "record_manifest", "submit_delete".
+	// One of "resolve", "record", "delete_meter_usage", "delete_events".
 	FailOn string
-	// OtherRunning is what OtherDeletionRunning reports.
+	// FailWith is the error FailOn returns. Defaults to a plain database error.
+	FailWith error
+
 	OtherRunning bool
 
 	submitted []string
 	killed    []string
 	live      map[string]struct{}
 	statuses  map[string][]events.MutationStatus
-	// FailWith is the error FailOn returns. Defaults to a plain database error.
-	FailWith error
 }
 
 func NewInMemoryDeletedEventsLogStore() *InMemoryDeletedEventsLogStore {
@@ -126,7 +125,6 @@ func (s *InMemoryDeletedEventsLogStore) SeedEvents(rows ...SeededEvent) {
 	s.stored = append(s.stored, rows...)
 }
 
-// SeedLogs adds audit rows, such as an earlier request's leftovers.
 func (s *InMemoryDeletedEventsLogStore) SeedLogs(rows ...DeletedEventLog) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -371,7 +369,6 @@ func (s *InMemoryDeletedEventsLogStore) namedMeters(scope *events.MeterUsageQuer
 	return nil
 }
 
-// narrowed returns a scope copy whose single meter id is folded into MeterIDs.
 func (s *InMemoryDeletedEventsLogStore) narrowed(scope *events.MeterUsageQueryParams) *events.MeterUsageQueryParams {
 	copied := *scope
 	copied.MeterIDs = s.namedMeters(scope)
@@ -412,7 +409,6 @@ func (s *InMemoryDeletedEventsLogStore) manifestIDs(requestID string) map[string
 	return ids
 }
 
-// foldInEvents are events an earlier request recorded that still have no usage.
 func (s *InMemoryDeletedEventsLogStore) foldInEvents(scope *events.MeterUsageQueryParams) []SeededEvent {
 	meters := s.namedMeters(scope)
 	return lo.Filter(s.eventsInScope(scope), func(row SeededEvent, _ int) bool {
@@ -566,22 +562,18 @@ func (s *InMemoryDeletedEventsLogStore) DeleteManifest(ctx context.Context, ref 
 	return nil
 }
 
-// Submitted returns every marker SubmitDelete received, in order.
 func (s *InMemoryDeletedEventsLogStore) Submitted() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]string(nil), s.submitted...)
 }
 
-// Killed returns every marker KillMutation received, in order.
 func (s *InMemoryDeletedEventsLogStore) Killed() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]string(nil), s.killed...)
 }
 
-// QueueMutationStatus makes GetMutationStatus return these for marker, in order,
-// before falling back to DONE (submitted) or ABSENT.
 func (s *InMemoryDeletedEventsLogStore) QueueMutationStatus(marker string, statuses ...events.MutationStatus) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
