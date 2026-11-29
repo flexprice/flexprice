@@ -21,57 +21,6 @@ const (
 				qty_total, unique_hash, properties, deleted_at, deleted_by, request_id`
 )
 
-func (r *EventDeletionLogRepository) allReplicas(db, table string) string {
-	if r.cluster == "" {
-		if db == "system" {
-			return "system." + table
-		}
-		return table
-	}
-	return fmt.Sprintf("clusterAllReplicas('%s', %s, %s)", r.cluster, db, table)
-}
-
-func (r *EventDeletionLogRepository) readSettings() string {
-	if r.cluster == "" {
-		return maxMemoryUsageSetting
-	}
-	return maxMemoryUsageSetting + ", select_sequential_consistency = 1"
-}
-
-func (r *EventDeletionLogRepository) insertSettings() string {
-	if r.cluster == "" {
-		return maxMemoryUsageSetting
-	}
-	return r.readSettings() + ", insert_quorum = 'auto'"
-}
-
-func (r *EventDeletionLogRepository) globalIn(negate bool) string {
-	keyword := "IN"
-	if negate {
-		keyword = "NOT IN"
-	}
-	if r.cluster != "" {
-		return "GLOBAL " + keyword
-	}
-	return keyword
-}
-
-func (r *EventDeletionLogRepository) replicaCount(ctx context.Context) (uint64, error) {
-	if r.cluster == "" {
-		return 1, nil
-	}
-
-	var count uint64
-	err := r.store.GetConn().QueryRow(ctx, "SELECT count() FROM system.clusters WHERE cluster = ?", r.cluster).Scan(&count)
-	if err != nil {
-		return 0, err
-	}
-	if count == 0 {
-		return 0, fmt.Errorf("cluster %q has no replicas", r.cluster)
-	}
-	return count, nil
-}
-
 // Quoted so r:events:1 never matches r:events:10.
 func markerLiteral(marker string) string {
 	return "'" + marker + "'"
@@ -167,7 +116,7 @@ func (r *EventDeletionLogRepository) CountTargets(
 	sources = append(sources, "SELECT event_id AS id FROM deleted_events_logs WHERE tenant_id = ? AND environment_id = ? AND request_id = ?")
 	args = append(args, refArgs(ref)...)
 
-	query := fmt.Sprintf("SELECT uniqExact(id) FROM (%s) SETTINGS %s", joinUnion(sources), r.readSettings())
+	query := fmt.Sprintf("SELECT uniqExact(id) FROM (%s) SETTINGS %s", joinUnion(sources), maxMemoryUsageSetting)
 
 	counts := &events.DeletionCounts{}
 	if err := r.store.GetConn().QueryRow(ctx, query, args...).Scan(&counts.Events); err != nil {
@@ -178,7 +127,7 @@ func (r *EventDeletionLogRepository) CountTargets(
 	rowsQuery := fmt.Sprintf(`
 		SELECT count() FROM meter_usage FINAL WHERE %s
 		SETTINGS do_not_merge_across_partitions_select_final = 1, %s
-	`, usageWhere, r.readSettings())
+	`, usageWhere, maxMemoryUsageSetting)
 	if err := r.store.GetConn().QueryRow(ctx, rowsQuery, usageArgs...).Scan(&counts.MeterUsageRows); err != nil {
 		SetSpanError(span, err)
 		return nil, dbError(err, "Failed to count the meter usage in scope for deletion")
@@ -224,7 +173,7 @@ func (r *EventDeletionLogRepository) CountStrandedMeters(
 		FROM meter_usage
 		WHERE %s AND meter_id NOT IN (?) AND id IN (SELECT id FROM meter_usage WHERE %s)
 		SETTINGS %s
-	`, otherWhere, namedWhere, r.readSettings())
+	`, otherWhere, namedWhere, maxMemoryUsageSetting)
 
 	var result events.StrandedMeters
 	if err := r.store.GetConn().QueryRow(ctx, query, args...).Scan(&result.EventCount, &result.MetersInvolved); err != nil {
@@ -313,7 +262,7 @@ func (r *EventDeletionLogRepository) insertMeteredManifest(
 		WHERE %s AND (m.id, m.meter_id) NOT IN (%s)
 		SETTINGS %s
 	`, manifestColumns, propertiesExpr(stamp.SkipPayload, "m.properties"),
-		eventWhere, usageWhere, manifestPairSubquery, r.insertSettings())
+		eventWhere, usageWhere, manifestPairSubquery, maxMemoryUsageSetting)
 
 	args := []interface{}{stamp.DeletedAt.UTC(), stamp.DeletedBy, stamp.RequestID}
 	args = append(args, eventArgs...)
@@ -348,7 +297,7 @@ func (r *EventDeletionLogRepository) insertUnmeteredManifest(
 		LIMIT 1 BY id
 		SETTINGS %s
 	`, manifestColumns, propertiesExpr(stamp.SkipPayload, "ifNull(properties, '')"),
-		eventWhere, usageWhere, manifestPairSubquery, r.insertSettings())
+		eventWhere, usageWhere, manifestPairSubquery, maxMemoryUsageSetting)
 
 	args := []interface{}{stamp.DeletedAt.UTC(), stamp.DeletedBy, stamp.RequestID}
 	args = append(args, eventArgs...)
@@ -379,7 +328,7 @@ func (r *EventDeletionLogRepository) insertFoldInManifest(
 		LIMIT 1 BY id
 		SETTINGS %s
 	`, manifestColumns, propertiesExpr(stamp.SkipPayload, "ifNull(properties, '')"),
-		eventWhere, foldIn, manifestSubquery, r.insertSettings())
+		eventWhere, foldIn, manifestSubquery, maxMemoryUsageSetting)
 
 	args := []interface{}{stamp.DeletedAt.UTC(), stamp.DeletedBy, stamp.RequestID}
 	args = append(args, eventArgs...)
@@ -399,22 +348,13 @@ func (r *EventDeletionLogRepository) execInsert(ctx context.Context, query strin
 	return nil
 }
 
-// Per-replica min catches a stale manifest.
 func (r *EventDeletionLogRepository) CountManifest(ctx context.Context, ref events.ManifestRef) (uint64, error) {
 	query := fmt.Sprintf(`
-		SELECT min(c) FROM (
-			SELECT h, sum(c) AS c FROM (
-				SELECT hostName() AS h, uniqExact((event_id, meter_id)) AS c
-				FROM %s
-				WHERE tenant_id = ? AND environment_id = ? AND request_id = ?
-				GROUP BY h
-				UNION ALL
-				SELECT hostName() AS h, toUInt64(0) AS c FROM %s
-			)
-			GROUP BY h
-		)
+		SELECT uniqExact((event_id, meter_id))
+		FROM deleted_events_logs
+		WHERE tenant_id = ? AND environment_id = ? AND request_id = ?
 		SETTINGS %s
-	`, r.allReplicas(r.database, "deleted_events_logs"), r.allReplicas("system", "one"), r.readSettings())
+	`, maxMemoryUsageSetting)
 
 	var count uint64
 	if err := r.store.GetConn().QueryRow(ctx, query, refArgs(ref)...).Scan(&count); err != nil {
@@ -443,7 +383,7 @@ func (r *EventDeletionLogRepository) ManifestIDsAfter(
 		ORDER BY event_id
 		LIMIT ?
 		SETTINGS %s
-	`, r.readSettings())
+	`, maxMemoryUsageSetting)
 
 	args := append(refArgs(ref), after, limit)
 
@@ -518,18 +458,13 @@ func (r *EventDeletionLogRepository) GetMutationStatus(
 	table events.DeletionTable,
 	marker string,
 ) (*events.MutationStatus, error) {
-	replicas, err := r.replicaCount(ctx)
-	if err != nil {
-		return nil, dbError(err, "Failed to read the replica count")
-	}
-
-	query := fmt.Sprintf(`
+	query := `
 		SELECT count() AS total,
 			countIf(is_done) AS done,
 			countIf(NOT is_done AND latest_fail_reason != '') AS failing
-		FROM %s
+		FROM system.mutations
 		WHERE database = currentDatabase() AND table = ? AND is_killed = 0 AND position(command, ?) > 0
-	`, r.allReplicas("system", "mutations"))
+	`
 
 	var total, done, failing uint64
 	if err := r.store.GetConn().QueryRow(ctx, query, string(table), markerLiteral(marker)).Scan(&total, &done, &failing); err != nil {
@@ -539,7 +474,7 @@ func (r *EventDeletionLogRepository) GetMutationStatus(
 	switch {
 	case total == 0:
 		return &events.MutationStatus{State: events.MutationAbsent}, nil
-	case done == total && done >= replicas:
+	case done == total:
 		return &events.MutationStatus{State: events.MutationDone}, nil
 	case failing > 0:
 		return &events.MutationStatus{State: events.MutationFailing}, nil
@@ -557,11 +492,11 @@ func (r *EventDeletionLogRepository) KillMutation(ctx context.Context, table eve
 }
 
 func (r *EventDeletionLogRepository) OtherDeletionRunning(ctx context.Context, table events.DeletionTable, marker string) (bool, error) {
-	query := fmt.Sprintf(`
-		SELECT count() FROM %s
+	query := `
+		SELECT count() FROM system.mutations
 		WHERE database = currentDatabase() AND table = ? AND NOT is_done AND is_killed = 0
 			AND position(command, ?) > 0 AND position(command, ?) = 0
-	`, r.allReplicas("system", "mutations"))
+	`
 
 	var count uint64
 	if err := r.store.GetConn().QueryRow(ctx, query, string(table), deletionMarkerPrefix, markerLiteral(marker)).Scan(&count); err != nil {
@@ -611,7 +546,6 @@ func (r *EventDeletionLogRepository) CountSurvivors(
 	return survivors, nil
 }
 
-// Max, not sum: replicas duplicate rows.
 func (r *EventDeletionLogRepository) survivorCount(
 	ctx context.Context,
 	table, key, where string,
@@ -627,18 +561,17 @@ func (r *EventDeletionLogRepository) survivorCount(
 		condition += " AND ingested_at <= ?"
 		args = append(args, ingestedAfter.UTC())
 	}
-	condition += fmt.Sprintf(" AND id %s (%s)", r.globalIn(outsideManifest), manifestSubquery)
+	membership := "IN"
+	if outsideManifest {
+		membership = "NOT IN"
+	}
+	condition += fmt.Sprintf(" AND id %s (%s)", membership, manifestSubquery)
 	args = append(args, refArgs(ref)...)
 
 	query := fmt.Sprintf(`
-		SELECT max(c) FROM (
-			SELECT hostName() AS h, uniqExact(%s) AS c
-			FROM %s
-			WHERE %s
-			GROUP BY h
-		)
+		SELECT uniqExact(%s) FROM %s WHERE %s
 		SETTINGS %s
-	`, key, r.allReplicas(r.database, table), condition, r.readSettings())
+	`, key, table, condition, maxMemoryUsageSetting)
 
 	var count uint64
 	if err := r.store.GetConn().QueryRow(ctx, query, args...).Scan(&count); err != nil {
@@ -662,22 +595,18 @@ func (r *EventDeletionLogRepository) reingestedCount(
 	args = append(args, cutoff.UTC())
 
 	if isMeterNarrowed(scope) {
-		eventCondition += fmt.Sprintf(" AND id %s (%s)", r.globalIn(false), manifestSubquery)
+		eventCondition += fmt.Sprintf(" AND id IN (%s)", manifestSubquery)
 		args = append(args, refArgs(ref)...)
 	}
 
 	query := fmt.Sprintf(`
-		SELECT max(c) FROM (
-			SELECT h, uniqExact(id) AS c FROM (
-				SELECT hostName() AS h, id FROM %s WHERE %s AND ingested_at > ?
-				UNION ALL
-				SELECT hostName() AS h, id FROM %s WHERE %s
-			)
-			GROUP BY h
+		SELECT uniqExact(id) FROM (
+			SELECT id FROM meter_usage WHERE %s AND ingested_at > ?
+			UNION ALL
+			SELECT id FROM events WHERE %s
 		)
 		SETTINGS %s
-	`, r.allReplicas(r.database, "meter_usage"), usageWhere,
-		r.allReplicas(r.database, "events"), eventCondition, r.readSettings())
+	`, usageWhere, eventCondition, maxMemoryUsageSetting)
 
 	var count uint64
 	if err := r.store.GetConn().QueryRow(ctx, query, args...).Scan(&count); err != nil {
