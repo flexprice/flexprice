@@ -2,7 +2,6 @@ package clickhouse
 
 import (
 	"github.com/flexprice/flexprice/internal/clickhouse"
-	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/logger"
 )
@@ -12,20 +11,16 @@ const (
 )
 
 type EventDeletionLogRepository struct {
-	store    *clickhouse.ClickHouseStore
-	logger   *logger.Logger
-	qb       *MeterUsageQueryBuilder
-	cluster  string
-	database string
+	store  *clickhouse.ClickHouseStore
+	logger *logger.Logger
+	qb     *MeterUsageQueryBuilder
 }
 
-func NewEventDeletionLogRepository(store *clickhouse.ClickHouseStore, log *logger.Logger, cfg config.ClickHouseConfig) events.DeletedEventsLogRepository {
+func NewEventDeletionLogRepository(store *clickhouse.ClickHouseStore, log *logger.Logger) events.DeletedEventsLogRepository {
 	return &EventDeletionLogRepository{
-		store:    store,
-		logger:   log,
-		qb:       NewMeterUsageQueryBuilder(),
-		cluster:  cfg.Cluster,
-		database: cfg.Database,
+		store:  store,
+		logger: log,
+		qb:     NewMeterUsageQueryBuilder(),
 	}
 }
 

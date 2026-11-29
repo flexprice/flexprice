@@ -34,17 +34,13 @@ func newDeletionFixture(t *testing.T) *deletionFixture {
 	t.Helper()
 	store := newRealClickHouseTestStore(t)
 
-	cfg := config.ClickHouseConfig{
-		Database: chEnvOrDefault("FLEXPRICE_TEST_CLICKHOUSE_DATABASE", "flexprice"),
-		Cluster:  chEnvOrDefault("FLEXPRICE_TEST_CLICKHOUSE_CLUSTER", ""),
-	}
 	log, err := logger.NewLogger(&config.Configuration{Logging: config.LoggingConfig{Level: types.LogLevelInfo}})
 	require.NoError(t, err)
 
 	f := &deletionFixture{
 		t:      t,
 		store:  store,
-		repo:   NewEventDeletionLogRepository(store, log, cfg),
+		repo:   NewEventDeletionLogRepository(store, log),
 		tenant: "tenant_" + uuid.NewString(),
 	}
 
