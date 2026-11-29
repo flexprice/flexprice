@@ -23,6 +23,7 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -726,4 +727,23 @@ func (s *BillingActivitiesSuite) TestUpdateCurrentPeriodActivity_DoesNotRefreshC
 		PeriodStart: time.Now().UTC(), PeriodEnd: time.Now().UTC().AddDate(0, 1, 0),
 	})
 	s.NoError(err)
+}
+
+func TestInvoiceStartDelay(t *testing.T) {
+	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name      string
+		periodEnd *time.Time
+		want      time.Duration
+	}{
+		{name: "no period end waits the full hour", periodEnd: nil, want: time.Hour},
+		{name: "a period that ended months ago starts at once", periodEnd: lo.ToPtr(time.Date(2026, 9, 10, 0, 0, 0, 0, time.UTC)), want: 0},
+		{name: "a period that just ended waits out the rest of the hour", periodEnd: lo.ToPtr(now.Add(-20 * time.Minute)), want: 40 * time.Minute},
+		{name: "a period ending later waits an hour past its end", periodEnd: lo.ToPtr(now.Add(time.Hour)), want: 2 * time.Hour},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.want, invoiceStartDelay(tt.periodEnd, now))
+		})
+	}
 }

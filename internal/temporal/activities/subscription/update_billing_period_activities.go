@@ -305,8 +305,17 @@ func (s *BillingActivities) advanceGroupedInvoicingChildrenPeriod(
 	return children, nil
 }
 
-// Lets late-arriving events and pipeline lag settle.
+// Lets late-arriving events and pipeline lag settle after a period ends.
 const processInvoiceStartDelay = 1 * time.Hour
+
+// invoiceStartDelay is how long an invoice waits before it is computed and finalized: until an hour after its period ends.
+// e.g. a period that ended in September starts at once; one that ended 20 minutes ago waits 40 more minutes.
+func invoiceStartDelay(periodEnd *time.Time, now time.Time) time.Duration {
+	if periodEnd == nil {
+		return processInvoiceStartDelay
+	}
+	return max(0, periodEnd.Add(processInvoiceStartDelay).Sub(now))
+}
 
 // TriggerInvoiceWorkflowActivity triggers invoice workflows for each invoice (fire-and-forget)
 // If triggering fails for any invoice, it logs the error and continues with the rest
@@ -331,7 +340,12 @@ func (s *BillingActivities) TriggerInvoiceWorkflowActivity(
 		FailedInvoices: make([]string, 0),
 	}
 
+	now := clock.Now()
 	for _, invoiceID := range input.InvoiceIDs {
+		delay := processInvoiceStartDelay
+		if inv, err := s.serviceParams.InvoiceRepo.Get(ctx, invoiceID); err == nil {
+			delay = invoiceStartDelay(inv.PeriodEnd, now)
+		}
 		_, err := temporalSvc.ExecuteWorkflowWithDelay(
 			ctx,
 			types.TemporalProcessInvoiceWorkflow,
@@ -341,7 +355,7 @@ func (s *BillingActivities) TriggerInvoiceWorkflowActivity(
 				EnvironmentID: input.EnvironmentID,
 				UserID:        input.UserID,
 			},
-			int(processInvoiceStartDelay/time.Second),
+			int(delay/time.Second),
 		)
 		if ierr.IsAlreadyExists(err) {
 			s.logger.Info(ctx, "invoice workflow already scheduled, skipping",
