@@ -11,9 +11,9 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
+	domainRecognition "github.com/flexprice/flexprice/internal/domain/recognition"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/taxapplied"
-	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
 	journalRepo "github.com/flexprice/flexprice/internal/repository/journal"
@@ -204,7 +204,7 @@ func invoiceEarned(inv *invoice.Invoice, nets map[string]decimal.Decimal, asOf t
 		// e.g. a line with no period earns in full when the invoice is finalized
 		start := lo.FromPtrOr(li.PeriodStart, *inv.FinalizedAt)
 		end := lo.FromPtrOr(li.PeriodEnd, start)
-		earned = earned.Add(pobsvc.Earned(nets[li.ID], start, end, types.RecognitionMethodStraightLine, types.AmortizationDaily, asOf, loc))
+		earned = earned.Add(domainRecognition.Earned(nets[li.ID], start, end, types.RecognitionMethodStraightLine, types.AmortizationDaily, asOf, loc))
 	}
 	return earned
 }
