@@ -152,6 +152,7 @@ Rows written by Phase 1 have none of the new columns. They are never claimed, so
 
 - `deleted_events_logs` stays `MergeTree`. The request id is now stable, the manifest is read with `DISTINCT (event_id, meter_id)`, and its size is checked against `manifest_rows`.
 - Its sort key already leads with `(tenant_id, environment_id, request_id)`, which is the manifest lookup.
+- Spike result (local 2-replica cluster, ClickHouse 24.9, 1M ids): the subquery delete needs `allow_nondeterministic_mutations = 1`; each replica evaluates it against its own manifest copy, and a replica with a stale copy reports the mutation done while keeping rows. Deletes therefore run only after every replica holds the full manifest, and completion is proven by survivor counts, never by `is_done`. Prod-scale timing was not measured; staging ClickHouse was unreachable.
 - Manifest inserts use `insert_quorum`. Verification and mutation lookups read every replica. Whether that is `clusterAllReplicas`, `select_sequential_consistency`, or neither on a single-node deployment is confirmed per environment in the spike.
 
 ### 5.7 Delayed recheck
