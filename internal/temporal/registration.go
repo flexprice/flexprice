@@ -327,6 +327,8 @@ func RegisterWorkflowsAndActivities(
 	rawEventsReprocessingService := service.NewRawEventsReprocessingService(params)
 	reprocessRawEventsActivities := eventsActivities.NewReprocessRawEventsActivities(rawEventsReprocessingService, params.Logger)
 
+	eventDeletionActivities := eventsActivities.NewEventDeletionActivities(service.NewEventDeletionService(params), params.Logger)
+
 	// DLQ replay activities
 	dlqReplayService := service.NewDLQReplayService(params)
 	replayDLQActivities := dlqActivities.NewReplayDLQActivities(dlqReplayService)
@@ -412,6 +414,7 @@ func RegisterWorkflowsAndActivities(
 			billingActivities,
 			invoiceActs,
 			reprocessRawEventsActivities,
+			eventDeletionActivities,
 			replayDLQActivities,
 			envActivities,
 			beActivities,
@@ -465,6 +468,7 @@ func buildWorkerConfig(
 	billingActivities *subscriptionActivities.BillingActivities,
 	invoiceActs *invoiceActivities.InvoiceActivities,
 	reprocessRawEventsActivities *eventsActivities.ReprocessRawEventsActivities,
+	eventDeletionActivities *eventsActivities.EventDeletionActivities,
 	replayDLQActivities *dlqActivities.ReplayDLQActivities,
 	envActivities *environmentActivities.EnvironmentActivities,
 	beActivities *billingEntityActivities.BillingEntityActivities,
@@ -651,6 +655,14 @@ func buildWorkerConfig(
 		activitiesList = append(activitiesList,
 			reprocessRawEventsActivities.ReprocessRawEvents,
 			replayDLQActivities.ReplayDLQ,
+		)
+
+	case types.TemporalTaskQueueEventDeletion:
+		workflowsList = append(workflowsList,
+			eventsWorkflows.EventDeletionWorkflow,
+		)
+		activitiesList = append(activitiesList,
+			eventDeletionActivities,
 		)
 
 	case types.TemporalTaskQueueCron:
