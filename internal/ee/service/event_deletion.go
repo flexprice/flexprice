@@ -45,6 +45,15 @@ type EventDeletionService interface {
 	// Delete runs the whole deletion inside the request (Phase 1): guards, record,
 	// both deletes, then the dedup-lock release and the draft recompute.
 	Delete(ctx context.Context, req *dto.DeleteEventsRequest) (*dto.DeleteEventsResponse, error)
+
+	Claim(ctx context.Context, requestID string) (bool, error)
+
+	// Refused means rows closed FAILED.
+	Record(ctx context.Context, requestID string) (refused bool, err error)
+
+	DeleteFrom(ctx context.Context, requestID string, table events.DeletionTable) error
+
+	NoteFailure(ctx context.Context, requestID string, step types.EventDeletionStep, code string) error
 }
 
 type eventDeletionService struct {
@@ -52,10 +61,17 @@ type eventDeletionService struct {
 	// suppressionWait is how long the run waits after committing the state row
 	// before resolving, so no consumer is still holding a stale window.
 	suppressionWait time.Duration
+	mutationPoll    time.Duration
+	failingGrace    time.Duration
 }
 
 func NewEventDeletionService(params ServiceParams) EventDeletionService {
-	return &eventDeletionService{ServiceParams: params, suppressionWait: suppressionCacheTTL}
+	return &eventDeletionService{
+		ServiceParams:   params,
+		suppressionWait: suppressionCacheTTL,
+		mutationPoll:    mutationPollInterval,
+		failingGrace:    mutationFailingGrace,
+	}
 }
 
 // deletionPlan is what the guards resolved, carried into execution.
