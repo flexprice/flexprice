@@ -8,6 +8,7 @@ import (
 	"github.com/samber/lo"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/validator"
 )
 
@@ -90,9 +91,27 @@ func (r *DeleteEventsRequest) Validate() error {
 	return nil
 }
 
-// DeleteEventsResponse reports the counts. The deleted set is never enumerated:
-// it lives in deleted_events_logs, read back by the X-Request-ID of this call.
+// DeleteEventsResponse acknowledges an accepted deletion.
 type DeleteEventsResponse struct {
-	DeletedEvents         int    `json:"deleted_events"`
-	DeletedMeterUsageRows uint64 `json:"deleted_meter_usage_rows"`
+	RequestID string                    `json:"request_id"`
+	Status    types.EventDeletionStatus `json:"status"`
+}
+
+// EventDeletionStatusResponse is the progress of one deletion request.
+type EventDeletionStatusResponse struct {
+	RequestID             string                    `json:"request_id"`
+	Status                types.EventDeletionStatus `json:"status"`
+	Step                  types.EventDeletionStep   `json:"step,omitempty"`
+	FailureReason         *string                   `json:"failure_reason,omitempty"`
+	LastError             *string                   `json:"last_error,omitempty"`
+	Attempts              int                       `json:"attempts"`
+	DeletedEvents         uint64                    `json:"deleted_events"`
+	DeletedMeterUsageRows uint64                    `json:"deleted_meter_usage_rows"`
+	VerifiedAt            *time.Time                `json:"verified_at,omitempty"`
+	RecheckedAt           *time.Time                `json:"rechecked_at,omitempty"`
+	RecheckSurvivors      *uint64                   `json:"recheck_survivors,omitempty"`
+	RecheckReingested     *uint64                   `json:"recheck_reingested,omitempty"`
+	StartedAt             time.Time                 `json:"started_at"`
+	CompletedAt           *time.Time                `json:"completed_at,omitempty"`
+	FailedAt              *time.Time                `json:"failed_at,omitempty"`
 }

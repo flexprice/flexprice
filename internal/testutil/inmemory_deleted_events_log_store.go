@@ -55,9 +55,6 @@ type InMemoryDeletedEventsLogStore struct {
 	stored []SeededEvent
 	logs   []DeletedEventLog
 
-	// RecordCalls counts RecordDeletedEvents calls, so a test can prove the audit
-	// write happened before the deletes.
-	RecordCalls int
 	// MeterUsageMutations and EventMutations count the mutations issued, which is
 	// how a test asserts exactly one per table per request.
 	MeterUsageMutations int
@@ -88,7 +85,6 @@ func (s *InMemoryDeletedEventsLogStore) Clear() {
 	s.usage = nil
 	s.stored = nil
 	s.logs = nil
-	s.RecordCalls = 0
 	s.MeterUsageMutations = 0
 	s.EventMutations = 0
 	s.FailOn = ""
@@ -184,182 +180,6 @@ func inScope(scope *events.MeterUsageQueryParams, customerID string, ts time.Tim
 		return false
 	}
 	return true
-}
-
-func (s *InMemoryDeletedEventsLogStore) ResolveEventIDs(
-	ctx context.Context,
-	scope *events.MeterUsageQueryParams,
-) (*events.DeletionTargets, error) {
-	if err := s.failure("resolve"); err != nil {
-		return nil, err
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	targets := &events.DeletionTargets{Metered: make([]string, 0), Unmetered: make([]string, 0)}
-	for _, row := range s.usage {
-		if !inScope(scope, row.ExternalCustomerID, row.Timestamp, row.EventID, row.MeterID) {
-			continue
-		}
-		if !lo.Contains(targets.Metered, row.EventID) {
-			targets.Metered = append(targets.Metered, row.EventID)
-		}
-		targets.MeterUsageRows++
-	}
-
-	// A meter-narrowed scope never matches an event with no meter usage.
-	if len(scope.MeterIDs) > 0 {
-		return targets, nil
-	}
-
-	for _, row := range s.stored {
-		if !inScope(scope, row.ExternalCustomerID, row.Timestamp, row.EventID, "") {
-			continue
-		}
-		if lo.Contains(targets.Metered, row.EventID) || lo.Contains(targets.Unmetered, row.EventID) {
-			continue
-		}
-		targets.Unmetered = append(targets.Unmetered, row.EventID)
-	}
-
-	return targets, nil
-}
-
-func (s *InMemoryDeletedEventsLogStore) FindStrandedMeters(
-	ctx context.Context,
-	scope *events.MeterUsageQueryParams,
-	eventIDs []string,
-) (*events.StrandedMeters, error) {
-	if len(scope.MeterIDs) == 0 || len(eventIDs) == 0 {
-		return &events.StrandedMeters{}, nil
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	stranded := &events.StrandedMeters{}
-	seen := make(map[string]struct{})
-	for _, row := range s.usage {
-		if !lo.Contains(eventIDs, row.EventID) || lo.Contains(scope.MeterIDs, row.MeterID) {
-			continue
-		}
-		if !inScope(scope, row.ExternalCustomerID, row.Timestamp, row.EventID, "") {
-			continue
-		}
-		if _, ok := seen[row.EventID]; !ok {
-			seen[row.EventID] = struct{}{}
-			stranded.EventCount++
-		}
-		if !lo.Contains(stranded.MetersInvolved, row.MeterID) {
-			stranded.MetersInvolved = append(stranded.MetersInvolved, row.MeterID)
-		}
-	}
-	return stranded, nil
-}
-
-func (s *InMemoryDeletedEventsLogStore) RecordDeletedEvents(
-	ctx context.Context,
-	scope *events.MeterUsageQueryParams,
-	metered, unmetered []string,
-	stamp events.DeletionStamp,
-) error {
-	if err := s.failure("record"); err != nil {
-		return err
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.RecordCalls++
-
-	properties := func(raw string) string {
-		if stamp.SkipPayload {
-			return ""
-		}
-		return raw
-	}
-
-	// One row per (event_id, meter_id).
-	for _, row := range s.usage {
-		if !lo.Contains(metered, row.EventID) {
-			continue
-		}
-		if len(scope.MeterIDs) > 0 && !lo.Contains(scope.MeterIDs, row.MeterID) {
-			continue
-		}
-		s.logs = append(s.logs, DeletedEventLog{
-			EventID:            row.EventID,
-			MeterID:            row.MeterID,
-			ExternalCustomerID: row.ExternalCustomerID,
-			QtyTotal:           row.QtyTotal,
-			Properties:         properties(row.Properties),
-			DeletedAt:          stamp.DeletedAt,
-			DeletedBy:          stamp.DeletedBy,
-			RequestID:          stamp.RequestID,
-		})
-	}
-
-	// One row per unmetered event, meter_id '' and qty 0.
-	for _, row := range s.stored {
-		if !lo.Contains(unmetered, row.EventID) {
-			continue
-		}
-		s.logs = append(s.logs, DeletedEventLog{
-			EventID:            row.EventID,
-			ExternalCustomerID: row.ExternalCustomerID,
-			QtyTotal:           decimal.Zero,
-			Properties:         properties(row.Properties),
-			DeletedAt:          stamp.DeletedAt,
-			DeletedBy:          stamp.DeletedBy,
-			RequestID:          stamp.RequestID,
-		})
-	}
-
-	return nil
-}
-
-func (s *InMemoryDeletedEventsLogStore) DeleteMeterUsage(
-	ctx context.Context,
-	scope *events.MeterUsageQueryParams,
-	eventIDs []string,
-) error {
-	if err := s.failure("delete_meter_usage"); err != nil {
-		return err
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.MeterUsageMutations++
-
-	s.usage = lo.Filter(s.usage, func(row SeededUsage, _ int) bool {
-		if !lo.Contains(eventIDs, row.EventID) {
-			return true
-		}
-		return !inScope(scope, row.ExternalCustomerID, row.Timestamp, row.EventID, row.MeterID)
-	})
-	return nil
-}
-
-func (s *InMemoryDeletedEventsLogStore) DeleteEvents(
-	ctx context.Context,
-	scope *events.MeterUsageQueryParams,
-	eventIDs []string,
-) error {
-	if err := s.failure("delete_events"); err != nil {
-		return err
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.EventMutations++
-
-	s.stored = lo.Filter(s.stored, func(row SeededEvent, _ int) bool {
-		if !lo.Contains(eventIDs, row.EventID) {
-			return true
-		}
-		return !inScope(scope, row.ExternalCustomerID, row.Timestamp, row.EventID, "")
-	})
-	return nil
 }
 
 func (s *InMemoryDeletedEventsLogStore) namedMeters(scope *events.MeterUsageQueryParams) []string {

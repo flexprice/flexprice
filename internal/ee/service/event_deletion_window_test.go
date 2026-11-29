@@ -83,7 +83,7 @@ func (s *EventDeletionWindowSuite) TestIsSuppressed_TrueWhileTheDeletionIsStillW
 		PeriodStart:        s.periodStart,
 		PeriodEnd:          s.periodEnd,
 		DeletionStatus:     types.EventDeletionStatusDeleting,
-		StartedAt:          time.Now().UTC().Add(-deletionRunDeadline),
+		StartedAt:          time.Now().UTC().Add(-abandonAge / 2),
 	}}))
 
 	w := s.window(s.requestRepo)

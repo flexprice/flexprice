@@ -673,8 +673,7 @@ func (h *EventsHandler) ReprocessUnprocessedRawEvents(c *gin.Context) {
 // @Security ApiKeyAuth
 // @x-scope "delete"
 // @Param request body dto.DeleteEventsRequest true "Deletion scope"
-// @Success 200 {object} dto.DeleteEventsResponse
-// @Header 200 {string} X-Request-ID "Identifies this deletion in deleted_events_logs"
+// @Success 202 {object} dto.DeleteEventsResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request, or a guard refused the deletion"
 // @Failure 403 {object} ierr.ErrorResponse "Caller lacks the capability, or is a service account"
 // @Failure 409 {object} ierr.ErrorResponse "A deletion is already in progress for a customer in this request"
@@ -695,5 +694,52 @@ func (h *EventsHandler) DeleteEvents(c *gin.Context) {
 		return
 	}
 
+	c.JSON(http.StatusAccepted, response)
+}
+
+// @Summary Get event deletion status
+// @ID getEventDeletion
+// @Description Returns the progress of an event deletion request.
+// @Tags Events
+// @Produce json
+// @Security ApiKeyAuth
+// @x-scope "read"
+// @Param request_id path string true "Deletion request id"
+// @Success 200 {object} dto.EventDeletionStatusResponse
+// @Failure 403 {object} ierr.ErrorResponse "Caller lacks the capability, or is a service account"
+// @Failure 404 {object} ierr.ErrorResponse "No deletion request with this id"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /events/delete/{request_id} [get]
+func (h *EventsHandler) GetEventDeletion(c *gin.Context) {
+	response, err := h.eventDeletionService.Get(c.Request.Context(), c.Param("request_id"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+
 	c.JSON(http.StatusOK, response)
+}
+
+// @Summary Resume event deletion
+// @ID resumeEventDeletion
+// @Description Restarts the workflow of a deletion request that was claimed and is still deleting. A request that is already running is left alone.
+// @Tags Events
+// @Produce json
+// @Security ApiKeyAuth
+// @x-scope "write"
+// @Param request_id path string true "Deletion request id"
+// @Success 202 {object} dto.DeleteEventsResponse
+// @Failure 400 {object} ierr.ErrorResponse "The request is completed, failed or was never claimed"
+// @Failure 403 {object} ierr.ErrorResponse "Caller lacks the capability, or is a service account"
+// @Failure 404 {object} ierr.ErrorResponse "No deletion request with this id"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /events/delete/{request_id}/resume [post]
+func (h *EventsHandler) ResumeEventDeletion(c *gin.Context) {
+	response, err := h.eventDeletionService.Resume(c.Request.Context(), c.Param("request_id"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+
+	c.JSON(http.StatusAccepted, response)
 }
