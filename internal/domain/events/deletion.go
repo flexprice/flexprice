@@ -162,17 +162,6 @@ type DeletionStamp struct {
 	SkipPayload bool
 }
 
-// DeletionTargets is what the resolve step found in scope.
-type DeletionTargets struct {
-	// Metered are the events that produced meter_usage.
-	Metered []string
-	// Unmetered are the events that produced none. Empty for a feature-narrowed scope.
-	Unmetered []string
-	// MeterUsageRows counts the meter_usage rows behind Metered, which is what the
-	// audit records and the delete removes.
-	MeterUsageRows uint64
-}
-
 // StrandedMeters is the multi-meter guard's answer: matched events that also
 // carry usage on a meter the request did not name.
 type StrandedMeters struct {
@@ -205,28 +194,10 @@ type DeletionRequestRepository interface {
 // without materialising an unbounded result.
 const MaxEventsPerRequest = 1_000_000
 
-// DeletedEventsLogRepository is the ClickHouse side of a deletion: what is in
-// scope, recording it, then deleting it. scope carries every dimension a deletion
+// DeletedEventsLogRepository is the ClickHouse side of a deletion: the manifest
+// of what is in scope, then the deletes. scope carries every dimension a deletion
 // narrows on and builds the WHERE clause for both tables.
 type DeletedEventsLogRepository interface {
-	// ResolveEventIDs returns the ids in scope and the meter_usage rows behind them.
-	ResolveEventIDs(ctx context.Context, scope *MeterUsageQueryParams) (*DeletionTargets, error)
-
-	// FindStrandedMeters reports matched events carrying meter_usage on a meter
-	// outside scope.MeterIDs. Empty for a scope that names no meter.
-	FindStrandedMeters(ctx context.Context, scope *MeterUsageQueryParams, eventIDs []string) (*StrandedMeters, error)
-
-	// RecordDeletedEvents writes deleted_events_logs for both id sets before
-	// anything is deleted: one row per (event_id, meter_id) for metered, one
-	// row with meter_id = '' and qty_total = 0 for unmetered.
-	RecordDeletedEvents(ctx context.Context, scope *MeterUsageQueryParams, metered, unmetered []string, stamp DeletionStamp) error
-
-	// DeleteMeterUsage issues one mutation and waits for it.
-	DeleteMeterUsage(ctx context.Context, scope *MeterUsageQueryParams, eventIDs []string) error
-
-	// DeleteEvents issues one mutation and waits for it.
-	DeleteEvents(ctx context.Context, scope *MeterUsageQueryParams, eventIDs []string) error
-
 	CountTargets(ctx context.Context, scope *MeterUsageQueryParams, ref ManifestRef) (*DeletionCounts, error)
 
 	CountStrandedMeters(ctx context.Context, scope *MeterUsageQueryParams) (*StrandedMeters, error)

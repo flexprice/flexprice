@@ -6398,16 +6398,10 @@ const docTemplate = `{
                     }
                 ],
                 "responses": {
-                    "200": {
-                        "description": "OK",
+                    "202": {
+                        "description": "Accepted",
                         "schema": {
                             "$ref": "#/definitions/DeleteEventsResponse"
-                        },
-                        "headers": {
-                            "X-Request-ID": {
-                                "type": "string",
-                                "description": "Identifies this deletion in deleted_events_logs"
-                            }
                         }
                     },
                     "400": {
@@ -6436,6 +6430,120 @@ const docTemplate = `{
                     }
                 },
                 "x-scope": "delete"
+            }
+        },
+        "/events/delete/{request_id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Returns the progress of an event deletion request.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Events"
+                ],
+                "summary": "Get event deletion status",
+                "operationId": "getEventDeletion",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Deletion request id",
+                        "name": "request_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/EventDeletionStatusResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Caller lacks the capability, or is a service account",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No deletion request with this id",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
+        "/events/delete/{request_id}/resume": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Restarts the workflow of a deletion request that was claimed and is still deleting. A request that is already running is left alone.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Events"
+                ],
+                "summary": "Resume event deletion",
+                "operationId": "resumeEventDeletion",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Deletion request id",
+                        "name": "request_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/DeleteEventsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "The request is completed, failed or was never claimed",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Caller lacks the capability, or is a service account",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No deletion request with this id",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
             }
         },
         "/events/lookup": {
@@ -25149,11 +25257,11 @@ const docTemplate = `{
         "DeleteEventsResponse": {
             "type": "object",
             "properties": {
-                "deleted_events": {
-                    "type": "integer"
+                "request_id": {
+                    "type": "string"
                 },
-                "deleted_meter_usage_rows": {
-                    "type": "integer"
+                "status": {
+                    "$ref": "#/definitions/types.EventDeletionStatus"
                 }
             }
         },
@@ -25585,6 +25693,56 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "timestamp": {
+                    "type": "string"
+                }
+            }
+        },
+        "EventDeletionStatusResponse": {
+            "type": "object",
+            "properties": {
+                "attempts": {
+                    "type": "integer"
+                },
+                "completed_at": {
+                    "type": "string"
+                },
+                "deleted_events": {
+                    "type": "integer"
+                },
+                "deleted_meter_usage_rows": {
+                    "type": "integer"
+                },
+                "failed_at": {
+                    "type": "string"
+                },
+                "failure_reason": {
+                    "type": "string"
+                },
+                "last_error": {
+                    "type": "string"
+                },
+                "recheck_reingested": {
+                    "type": "integer"
+                },
+                "recheck_survivors": {
+                    "type": "integer"
+                },
+                "rechecked_at": {
+                    "type": "string"
+                },
+                "request_id": {
+                    "type": "string"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/types.EventDeletionStatus"
+                },
+                "step": {
+                    "$ref": "#/definitions/types.EventDeletionStep"
+                },
+                "verified_at": {
                     "type": "string"
                 }
             }
@@ -37061,8 +37219,8 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                3600000000000,
-                604800000000000
+                604800000000000,
+                3600000000000
             ],
             "properties": {
                 "unit": {
@@ -37073,8 +37231,8 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "EntitlementGrantMinDuration",
-                "CollectionsPaidWindow"
+                "CollectionsPaidWindow",
+                "EntitlementGrantMinDuration"
             ]
         },
         "types.DurationUnit": {
@@ -38302,7 +38460,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "skip_line_items": {
-                    "description": "SkipLineItems if true, will not include line items in the response",
+                    "description": "SkipLineItems if true, will not include line items in the response.\nPages that include line items are limited to MaxInvoiceListLimitWithLineItems invoices.",
                     "type": "boolean"
                 },
                 "sort": {
@@ -38520,6 +38678,12 @@ const docTemplate = `{
                 "LineItemGroupingPerChargePeriod",
                 "LineItemGroupingPerBillingPeriod"
             ]
+        },
+        "types.Metadata": {
+            "type": "object",
+            "additionalProperties": {
+                "type": "string"
+            }
         },
         "types.MetadataCustomField": {
             "type": "object",
@@ -40121,6 +40285,14 @@ const docTemplate = `{
                     "allOf": [
                         {
                             "$ref": "#/definitions/types.AWSMarketplaceSyncConfig"
+                        }
+                    ]
+                },
+                "credit_note": {
+                    "description": "Credit note sync (Zoho Books only), outbound only",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.EntitySyncConfig"
                         }
                     ]
                 },
@@ -42427,6 +42599,46 @@ const docTemplate = `{
                 "EmailTypeInvoicePaymentReminder"
             ]
         },
+        "types.EventDeletionStatus": {
+            "type": "string",
+            "enum": [
+                "DELETING",
+                "COMPLETED",
+                "FAILED"
+            ],
+            "x-enum-varnames": [
+                "EventDeletionStatusDeleting",
+                "EventDeletionStatusCompleted",
+                "EventDeletionStatusFailed"
+            ]
+        },
+        "types.EventDeletionStep": {
+            "type": "string",
+            "enum": [
+                "WAITING",
+                "CLAIMING",
+                "RECORDING",
+                "DELETING_METER_USAGE",
+                "DELETING_EVENTS",
+                "VERIFYING",
+                "RECOMPUTING",
+                "COMPLETING",
+                "RECHECKING",
+                "DONE"
+            ],
+            "x-enum-varnames": [
+                "EventDeletionStepWaiting",
+                "EventDeletionStepClaiming",
+                "EventDeletionStepRecording",
+                "EventDeletionStepDeletingMeterUsage",
+                "EventDeletionStepDeletingEvents",
+                "EventDeletionStepVerifying",
+                "EventDeletionStepRecomputing",
+                "EventDeletionStepCompleting",
+                "EventDeletionStepRechecking",
+                "EventDeletionStepDone"
+            ]
+        },
         "types.InstrumentDetails": {
             "type": "object",
             "properties": {
@@ -42456,12 +42668,6 @@ const docTemplate = `{
                 "pagination": {
                     "$ref": "#/definitions/types.PaginationResponse"
                 }
-            }
-        },
-        "types.Metadata": {
-            "type": "object",
-            "additionalProperties": {
-                "type": "string"
             }
         },
         "types.PaymentAttemptError": {

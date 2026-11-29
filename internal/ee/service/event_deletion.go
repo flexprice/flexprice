@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"errors"
 	"sort"
 	"time"
 
@@ -18,17 +17,16 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/postgres"
+	eventsModels "github.com/flexprice/flexprice/internal/temporal/models/events"
+	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
 const (
-	// How long a consumer caches the deletions in progress, and so how long the run
-	// waits after committing the state row before it resolves ids.
-	suppressionCacheTTL = 30 * time.Second
-	// Outer bound on the detached run. Past it the mutations are left to the server
-	// and the state row is closed as failed.
-	deletionRunDeadline = 45 * time.Minute
-	abandonAge          = 60 * time.Minute
+	// Consumer cache lifetime.
+	suppressionCacheTTL      = 30 * time.Second
+	abandonAge               = 60 * time.Minute
+	guardTransactionDeadline = 60 * time.Second
 )
 
 // marketplaceProviderTypes have already reported and billed the usage outside
@@ -42,9 +40,13 @@ var marketplaceProviderTypes = []string{
 // EventDeletionService hard-deletes ingested events and the meter usage they
 // produced, recording every deleted event first.
 type EventDeletionService interface {
-	// Delete runs the whole deletion inside the request (Phase 1): guards, record,
-	// both deletes, then the dedup-lock release and the draft recompute.
+	// Delete accepts the request asynchronously.
 	Delete(ctx context.Context, req *dto.DeleteEventsRequest) (*dto.DeleteEventsResponse, error)
+
+	Get(ctx context.Context, requestID string) (*dto.EventDeletionStatusResponse, error)
+
+	// Resume restarts a claimed DELETING request.
+	Resume(ctx context.Context, requestID string) (*dto.DeleteEventsResponse, error)
 
 	Claim(ctx context.Context, requestID string) (bool, error)
 
@@ -67,30 +69,31 @@ type EventDeletionService interface {
 
 type eventDeletionService struct {
 	ServiceParams
-	// suppressionWait is how long the run waits after committing the state row
-	// before resolving, so no consumer is still holding a stale window.
-	suppressionWait time.Duration
-	mutationPoll    time.Duration
-	failingGrace    time.Duration
+	mutationPoll  time.Duration
+	failingGrace  time.Duration
+	startWorkflow func(ctx context.Context, requestID string) error
 }
 
 func NewEventDeletionService(params ServiceParams) EventDeletionService {
 	return &eventDeletionService{
-		ServiceParams:   params,
-		suppressionWait: suppressionCacheTTL,
-		mutationPoll:    mutationPollInterval,
-		failingGrace:    mutationFailingGrace,
+		ServiceParams: params,
+		mutationPoll:  mutationPollInterval,
+		failingGrace:  mutationFailingGrace,
+		startWorkflow: startEventDeletionWorkflow,
 	}
 }
 
-// deletionPlan is what the guards resolved, carried into execution.
-type deletionPlan struct {
-	scope *events.MeterUsageQueryParams
-	stamp events.DeletionStamp
-	// rowIDs are the state rows this request opened, and what closes them.
-	rowIDs []string
-	// affectedSubscriptionIDs own the draft invoices the deletion makes stale.
-	affectedSubscriptionIDs []string
+func startEventDeletionWorkflow(ctx context.Context, requestID string) error {
+	temporalSvc := temporalservice.GetGlobalTemporalService()
+	if temporalSvc == nil {
+		return ierr.NewError("temporal service not available").
+			WithHint("Event deletion needs the workflow engine, which is not running").
+			Mark(ierr.ErrInternal)
+	}
+
+	_, err := temporalSvc.ExecuteWorkflow(ctx, types.TemporalEventDeletionWorkflow,
+		eventsModels.EventDeletionWorkflowInput{RequestID: requestID})
+	return err
 }
 
 func (s *eventDeletionService) Delete(ctx context.Context, req *dto.DeleteEventsRequest) (*dto.DeleteEventsResponse, error) {
@@ -98,80 +101,106 @@ func (s *eventDeletionService) Delete(ctx context.Context, req *dto.DeleteEvents
 		return nil, err
 	}
 
-	p, err := s.openRequest(ctx, req)
-	if err != nil {
+	requestID := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EVENT_DELETION_RUN)
+
+	// Start first: failure leaves no fence.
+	if err := s.startWorkflow(ctx, requestID); err != nil {
+		return nil, err
+	}
+
+	guardCtx, cancel := context.WithTimeout(ctx, guardTransactionDeadline)
+	defer cancel()
+
+	if err := s.openRequest(guardCtx, req, requestID); err != nil {
 		return nil, err
 	}
 
 	s.Logger.Info(ctx, "event deletion started",
-		"request_id", p.stamp.RequestID,
-		"customer_count", len(p.scope.ExternalCustomerIDs),
-		"meter_count", len(p.scope.MeterIDs),
-		"period_start", p.scope.StartTime,
-		"period_end", p.scope.EndTime,
+		"request_id", requestID,
+		"customer_count", len(req.ExternalCustomerIDs),
+		"feature_count", len(req.FeatureIDs),
+		"period_start", req.PeriodStart,
+		"period_end", req.PeriodEnd,
 	)
 
-	// Detached from the caller: a connection dropped between the two mutations would
-	// leave meter_usage deleted and events intact.
-	runCtx, cancelRun := context.WithTimeout(context.WithoutCancel(ctx), deletionRunDeadline)
-	defer cancelRun()
+	return &dto.DeleteEventsResponse{
+		RequestID: requestID,
+		Status:    types.EventDeletionStatusDeleting,
+	}, nil
+}
 
-	response, reason, err := s.run(runCtx, p)
-
-	// Terminal status on every exit path, on an uncancelled context, so a dropped
-	// connection never leaves a customer's invoicing blocked.
-	closeCtx := context.WithoutCancel(ctx)
+func (s *eventDeletionService) Get(ctx context.Context, requestID string) (*dto.EventDeletionStatusResponse, error) {
+	rows, err := s.loadRows(ctx, requestID)
 	if err != nil {
-		if runCtx.Err() != nil {
-			reason = types.EventDeletionReasonDeadlineExceeded
-		}
-		s.Logger.Error(closeCtx, "event deletion failed",
-			"error", err,
-			"request_id", p.stamp.RequestID,
-			"reason", reason,
-		)
-		if closeErr := s.EventDeletionRequestRepo.MarkTerminal(closeCtx, p.rowIDs, types.EventDeletionStatusFailed, reason); closeErr != nil {
-			s.Logger.Error(closeCtx, "failed to close the event deletion request as failed",
-				"error", closeErr,
-				"request_id", p.stamp.RequestID,
-			)
-		}
 		return nil, err
 	}
 
-	if closeErr := s.EventDeletionRequestRepo.MarkTerminal(closeCtx, p.rowIDs, types.EventDeletionStatusCompleted, ""); closeErr != nil {
-		s.Logger.Error(closeCtx, "failed to close the event deletion request as completed",
-			"error", closeErr,
-			"request_id", p.stamp.RequestID,
-		)
-		return nil, closeErr
+	first := rows[0]
+
+	return &dto.EventDeletionStatusResponse{
+		RequestID:             first.RequestID,
+		Status:                first.DeletionStatus,
+		Step:                  first.Step,
+		FailureReason:         first.FailureReason,
+		LastError:             first.LastError,
+		Attempts:              first.Attempts,
+		DeletedEvents:         first.DeletedEvents,
+		DeletedMeterUsageRows: first.DeletedMeterUsageRows,
+		VerifiedAt:            first.VerifiedAt,
+		RecheckedAt:           first.RecheckedAt,
+		RecheckSurvivors:      first.RecheckSurvivors,
+		RecheckReingested:     first.RecheckReingested,
+		StartedAt:             first.StartedAt,
+		CompletedAt:           first.CompletedAt,
+		FailedAt:              first.FailedAt,
+	}, nil
+}
+
+func (s *eventDeletionService) Resume(ctx context.Context, requestID string) (*dto.DeleteEventsResponse, error) {
+	rows, err := s.loadRows(ctx, requestID)
+	if err != nil {
+		return nil, err
 	}
 
-	s.Logger.Info(ctx, "event deletion completed",
-		"request_id", p.stamp.RequestID,
-		"deleted_events", response.DeletedEvents,
-		"deleted_meter_usage_rows", response.DeletedMeterUsageRows,
-	)
-	return response, nil
+	first := rows[0]
+	if first.DeletionStatus != types.EventDeletionStatusDeleting || first.ClaimedAt == nil {
+		return nil, ierr.NewError("event deletion request cannot be resumed").
+			WithHint("Only a request that was claimed and is still deleting can be resumed").
+			WithReportableDetails(map[string]interface{}{
+				"request_id": requestID,
+				"status":     first.DeletionStatus,
+			}).
+			Mark(ierr.ErrInvalidOperation)
+	}
+
+	// Already running counts as success.
+	if err := s.startWorkflow(ctx, requestID); err != nil && !ierr.IsAlreadyExists(err) {
+		return nil, err
+	}
+
+	return &dto.DeleteEventsResponse{
+		RequestID: requestID,
+		Status:    types.EventDeletionStatusDeleting,
+	}, nil
 }
 
 // openRequest resolves the request, runs every guard and commits the state rows in
 // one transaction. On return the invoicing hold and the suppression window are live.
-func (s *eventDeletionService) openRequest(ctx context.Context, req *dto.DeleteEventsRequest) (*deletionPlan, error) {
+func (s *eventDeletionService) openRequest(ctx context.Context, req *dto.DeleteEventsRequest, requestID string) error {
 	meterIDs, err := s.resolveMeterIDs(ctx, req.FeatureIDs)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	customers, err := s.resolveCustomers(ctx, req.ExternalCustomerIDs)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	customerIDs := lo.Map(customers, func(c *customer.Customer, _ int) string { return c.ID })
 
 	subs, err := s.resolveSubscriptions(ctx, customerIDs)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	customerIDsToCheck := lo.Uniq(append(customerIDs,
@@ -184,7 +213,7 @@ func (s *eventDeletionService) openRequest(ctx context.Context, req *dto.DeleteE
 	// this its invoice could finalize while its usage is being deleted.
 	fenced, err := s.resolveCustomersByID(ctx, customerIDsToCheck)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	externalIDByCustomerID := lo.SliceToMap(fenced, func(c *customer.Customer) (string, string) {
 		return c.ID, c.ExternalID
@@ -192,18 +221,9 @@ func (s *eventDeletionService) openRequest(ctx context.Context, req *dto.DeleteE
 	fencedExternalIDs := lo.Uniq(lo.Compact(lo.Values(externalIDByCustomerID)))
 	sort.Strings(fencedExternalIDs)
 
-	// The HTTP request id, so an audit row points back at the call that wrote it.
-	// Generated only when there is none, because an empty request_id would make
-	// MarkTerminal and the audit read match every request at once.
-	requestID := types.GetRequestID(ctx)
-	if requestID == "" {
-		requestID = types.GenerateUUID()
-		ctx = types.WithRequestID(ctx, requestID)
-	}
 	startedAt := clock.Now()
-	var rowIDs []string
 
-	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
+	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		// At READ COMMITTED this guard read and finalization's gate read can both
 		// pass without seeing the other's uncommitted write. Both sides take the
 		// same key; sorted, so two holders cannot wait on each other.
@@ -272,128 +292,14 @@ func (s *eventDeletionService) openRequest(ctx context.Context, req *dto.DeleteE
 				DeletionStatus:     types.EventDeletionStatusDeleting,
 				StartedAt:          startedAt,
 				SkipPayload:        lo.FromPtrOr(req.SkipPayload, true),
+				NamedCustomerIDs:   req.ExternalCustomerIDs,
+				MeterIDs:           meterIDs,
+				EventIDs:           req.EventIDs,
 			})
 		}
-		if createErr := s.EventDeletionRequestRepo.CreateBulk(txCtx, rows); createErr != nil {
-			return createErr
-		}
-		rowIDs = lo.Map(rows, func(row *events.DeletionRequest, _ int) string { return row.ID })
-		return nil
+
+		return s.EventDeletionRequestRepo.CreateBulk(txCtx, rows)
 	})
-	if err != nil {
-		return nil, err
-	}
-
-	return &deletionPlan{
-		scope: &events.MeterUsageQueryParams{
-			TenantID:            types.GetTenantID(ctx),
-			EnvironmentID:       types.GetEnvironmentID(ctx),
-			ExternalCustomerIDs: req.ExternalCustomerIDs,
-			MeterIDs:            meterIDs,
-			IDs:                 req.EventIDs,
-			StartTime:           req.PeriodStart.UTC(),
-			EndTime:             req.PeriodEnd.UTC(),
-		},
-		rowIDs:                  rowIDs,
-		affectedSubscriptionIDs: lo.Map(affected, func(sub *subscription.Subscription, _ int) string { return sub.ID }),
-		stamp: events.DeletionStamp{
-			RequestID:   requestID,
-			DeletedBy:   types.GetUserID(ctx),
-			DeletedAt:   startedAt,
-			SkipPayload: lo.FromPtrOr(req.SkipPayload, true),
-		},
-	}, nil
-}
-
-// run executes past the guards: resolve, record, delete, aftermath. The returned
-// reason is what gets stamped on the state row when it errors.
-func (s *eventDeletionService) run(ctx context.Context, p *deletionPlan) (*dto.DeleteEventsResponse, types.EventDeletionFailureReason, error) {
-	// A consumer whose cache predates the state row can still write an in-period
-	// event that no later step removes. Waiting the interval out closes that.
-	select {
-	case <-ctx.Done():
-		return nil, types.EventDeletionReasonDeadlineExceeded, ctx.Err()
-	case <-time.After(s.suppressionWait):
-	}
-
-	targets, err := s.EventDeletionLogRepo.ResolveEventIDs(ctx, p.scope)
-	if err != nil {
-		return nil, types.EventDeletionReasonMutationFailed, err
-	}
-
-	eventIDs := append(append(make([]string, 0, len(targets.Metered)+len(targets.Unmetered)),
-		targets.Metered...), targets.Unmetered...)
-	if len(eventIDs) == 0 {
-		s.Logger.Info(ctx, "event deletion matched nothing", "request_id", p.stamp.RequestID)
-		return &dto.DeleteEventsResponse{}, "", nil
-	}
-
-	if len(eventIDs) > events.MaxEventsPerRequest {
-		return nil, types.EventDeletionReasonTooManyEvents,
-			ierr.NewError("too many events in scope").
-				WithHint("Narrow the period and retry").
-				WithReportableDetails(map[string]interface{}{
-					"reason":      types.EventDeletionReasonTooManyEvents,
-					"event_count": len(eventIDs),
-					"limit":       events.MaxEventsPerRequest,
-				}).
-				Mark(ierr.ErrInvalidOperation)
-	}
-
-	if len(p.scope.MeterIDs) > 0 {
-		stranded, err := s.EventDeletionLogRepo.FindStrandedMeters(ctx, p.scope, eventIDs)
-		if err != nil {
-			return nil, types.EventDeletionReasonMutationFailed, err
-		}
-		if stranded.EventCount > 0 {
-			return nil, types.EventDeletionReasonMultipleMetersPerEvent,
-				ierr.NewError("the matched events also carry usage on a meter this request did not name").
-					WithHint("Name every feature these events feed, or delete by event id instead").
-					WithReportableDetails(map[string]interface{}{
-						"reason":          types.EventDeletionReasonMultipleMetersPerEvent,
-						"event_count":     stranded.EventCount,
-						"meters_involved": stranded.MetersInvolved,
-					}).
-					Mark(ierr.ErrInvalidOperation)
-		}
-	}
-
-	if err := s.EventDeletionLogRepo.RecordDeletedEvents(ctx, p.scope, targets.Metered, targets.Unmetered, p.stamp); err != nil {
-		return nil, types.EventDeletionReasonMutationFailed, err
-	}
-
-	// meter_usage first. A surviving events row has no reader, a surviving
-	// meter_usage row keeps billing.
-	if err := s.EventDeletionLogRepo.DeleteMeterUsage(ctx, p.scope, eventIDs); err != nil {
-		return nil, mutationReason(err), err
-	}
-	if err := s.EventDeletionLogRepo.DeleteEvents(ctx, p.scope, eventIDs); err != nil {
-		return nil, mutationReason(err), err
-	}
-
-	// After the mutations: until then a redelivery of a deleted id must stay
-	// dedup-skipped.
-	s.releaseDedupLocks(ctx, eventIDs)
-	if err := s.recomputeDrafts(ctx, p.affectedSubscriptionIDs, p.scope); err != nil {
-		s.Logger.Error(ctx, "failed to recompute drafts after deletion",
-			"error", err,
-			"request_id", p.stamp.RequestID,
-		)
-	}
-
-	return &dto.DeleteEventsResponse{
-		DeletedEvents:         len(eventIDs),
-		DeletedMeterUsageRows: targets.MeterUsageRows,
-	}, "", nil
-}
-
-// mutationReason tells the two mutation failures apart: only the timeout is
-// still running server side.
-func mutationReason(err error) types.EventDeletionFailureReason {
-	if errors.Is(err, types.ErrMutationTimeout) {
-		return types.EventDeletionReasonMutationTimeout
-	}
-	return types.EventDeletionReasonMutationFailed
 }
 
 // releaseDedupLocks drops the dedup lock for every deleted id, so a
