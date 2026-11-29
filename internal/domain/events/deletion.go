@@ -55,7 +55,6 @@ type DeletionRequest struct {
 	types.BaseModel
 }
 
-// DeletionProgress sets only non-nil fields.
 type DeletionProgress struct {
 	Step                  *types.EventDeletionStep
 	ManifestRecordedAt    *time.Time
@@ -194,13 +193,10 @@ type DeletionRequestRepository interface {
 	// row ids, not request_id, which is audit correlation and need not be unique.
 	MarkTerminal(ctx context.Context, ids []string, status types.EventDeletionStatus, reason types.EventDeletionFailureReason) error
 
-	// ListByRequestID returns all rows, any status.
 	ListByRequestID(ctx context.Context, requestID string) ([]*DeletionRequest, error)
 
-	// Claim takes all rows or none.
 	Claim(ctx context.Context, requestID string, notBefore time.Time) (bool, error)
 
-	// UpdateProgress applies to every request row.
 	UpdateProgress(ctx context.Context, requestID string, progress *DeletionProgress) error
 }
 

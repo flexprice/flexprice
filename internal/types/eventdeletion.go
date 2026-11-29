@@ -37,7 +37,6 @@ func (s EventDeletionStatus) Validate() error {
 	return nil
 }
 
-// EventDeletionStep is the workflow stage.
 type EventDeletionStep string
 
 const (
@@ -55,7 +54,6 @@ const (
 
 func (s EventDeletionStep) String() string { return string(s) }
 
-// EventDeletionScope is the stored request narrowing.
 type EventDeletionScope struct {
 	NamedCustomerIDs []string `json:"named_customer_ids,omitempty"`
 	MeterIDs         []string `json:"meter_ids,omitempty"`
@@ -108,7 +106,6 @@ type EventDeletionRequestFilter struct {
 
 	Claimed *bool `json:"claimed,omitempty" form:"claimed" validate:"omitempty"`
 
-	// Claimed rows, or unclaimed rows newer than this.
 	ClaimedOrStartedAtGT *time.Time `json:"claimed_or_started_at_gt,omitempty" form:"claimed_or_started_at_gt" validate:"omitempty"`
 	StartedAtLT          *time.Time `json:"started_at_lt,omitempty" form:"started_at_lt" validate:"omitempty"`
 }

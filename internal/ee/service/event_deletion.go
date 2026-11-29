@@ -28,8 +28,7 @@ const (
 	// Outer bound on the detached run. Past it the mutations are left to the server
 	// and the state row is closed as failed.
 	deletionRunDeadline = 45 * time.Minute
-	// Unclaimed DELETING rows past this are abandoned.
-	abandonAge = 60 * time.Minute
+	abandonAge          = 60 * time.Minute
 )
 
 // marketplaceProviderTypes have already reported and billed the usage outside
@@ -692,7 +691,6 @@ func deletionLockKey(ctx context.Context, externalCustomerID string) string {
 	return "evtdel:" + types.GetTenantID(ctx) + ":" + types.GetEnvironmentID(ctx) + ":" + externalCustomerID
 }
 
-// inProgressDeletionFilter is the fence read.
 func inProgressDeletionFilter(externalCustomerIDs []string) *types.EventDeletionRequestFilter {
 	filter := types.NewNoLimitEventDeletionRequestFilter()
 	filter.DeletionStatus = types.EventDeletionStatusDeleting
@@ -701,7 +699,6 @@ func inProgressDeletionFilter(externalCustomerIDs []string) *types.EventDeletion
 	return filter
 }
 
-// abandonedDeletionFilter finds unclaimed stale rows.
 func abandonedDeletionFilter(externalCustomerIDs []string) *types.EventDeletionRequestFilter {
 	filter := types.NewNoLimitEventDeletionRequestFilter()
 	filter.DeletionStatus = types.EventDeletionStatusDeleting
