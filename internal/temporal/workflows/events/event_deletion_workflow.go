@@ -11,8 +11,6 @@ import (
 )
 
 const (
-	WorkflowEventDeletion = "EventDeletionWorkflow"
-
 	ActivityEventDeletionClaim           = "Claim"
 	ActivityEventDeletionRecord          = "Record"
 	ActivityEventDeletionMeterUsage      = "DeleteMeterUsage"
@@ -32,7 +30,6 @@ const (
 	eventDeletionClaimedStartClose = 24 * time.Hour
 )
 
-// EventDeletionWorkflow deletes recorded events durably, then rechecks them later.
 func EventDeletionWorkflow(ctx workflow.Context, input models.EventDeletionWorkflowInput) error {
 	if err := input.Validate(); err != nil {
 		return err

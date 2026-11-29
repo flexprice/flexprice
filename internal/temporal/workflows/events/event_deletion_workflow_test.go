@@ -46,7 +46,7 @@ func newEventDeletionEnv() *testsuite.TestWorkflowEnvironment {
 	return env
 }
 
-// First registered expectation wins; override before calling.
+// Register overrides before calling.
 func stubHappyPath(env *testsuite.TestWorkflowEnvironment) {
 	env.OnActivity(ActivityEventDeletionClaim, mock.Anything, mock.Anything).Return(true, nil)
 	env.OnActivity(ActivityEventDeletionRecord, mock.Anything, mock.Anything).Return(false, nil)
@@ -61,8 +61,10 @@ func stubHappyPath(env *testsuite.TestWorkflowEnvironment) {
 func TestEventDeletionWorkflow_HappyPath(t *testing.T) {
 	env := newEventDeletionEnv()
 
-	start := env.Now()
-	var recheckAt time.Time
+	var completeAt, recheckAt time.Time
+	env.OnActivity(ActivityEventDeletionComplete, mock.Anything, mock.Anything).
+		Run(func(mock.Arguments) { completeAt = env.Now() }).
+		Return(nil)
 	env.OnActivity(ActivityEventDeletionRecheck, mock.Anything, mock.Anything).
 		Run(func(mock.Arguments) { recheckAt = env.Now() }).
 		Return(nil)
@@ -73,7 +75,7 @@ func TestEventDeletionWorkflow_HappyPath(t *testing.T) {
 	require.True(t, env.IsWorkflowCompleted())
 	require.NoError(t, env.GetWorkflowError())
 	env.AssertNumberOfCalls(t, ActivityEventDeletionRecheck, 1)
-	require.GreaterOrEqual(t, recheckAt.Sub(start), time.Hour)
+	require.GreaterOrEqual(t, recheckAt.Sub(completeAt), time.Hour)
 }
 
 func TestEventDeletionWorkflow_ClaimTimesOut(t *testing.T) {
@@ -130,6 +132,7 @@ func TestEventDeletionWorkflow_VerifyLoopsThenHolds(t *testing.T) {
 
 	require.True(t, env.IsWorkflowCompleted())
 	require.Error(t, env.GetWorkflowError())
+	env.AssertNumberOfCalls(t, ActivityEventDeletionVerify, 3)
 	env.AssertNumberOfCalls(t, ActivityEventDeletionMeterUsage, 3)
 	env.AssertNumberOfCalls(t, ActivityEventDeletionEvents, 3)
 	env.AssertNumberOfCalls(t, ActivityEventDeletionComplete, 0)

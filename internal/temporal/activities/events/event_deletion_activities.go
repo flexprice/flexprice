@@ -42,7 +42,6 @@ func (a *EventDeletionActivities) scope(ctx context.Context, in models.EventDele
 	return types.SetUserID(ctx, in.UserID)
 }
 
-// fail records the step failure and returns a driver-message-free error.
 func (a *EventDeletionActivities) fail(ctx context.Context, in models.EventDeletionWorkflowInput, step types.EventDeletionStep, err error) error {
 	_, resolved := ierr.ResolveError(err)
 	code := string(resolved)
@@ -72,6 +71,8 @@ func (a *EventDeletionActivities) Claim(ctx context.Context, in models.EventDele
 
 func (a *EventDeletionActivities) Record(ctx context.Context, in models.EventDeletionWorkflowInput) (bool, error) {
 	ctx = a.scope(ctx, in)
+	stop := heartbeat.Start(ctx, eventDeletionHeartbeatInterval)
+	defer stop()
 
 	refused, err := a.svc.Record(ctx, in.RequestID)
 	if err != nil {
@@ -122,6 +123,8 @@ func (a *EventDeletionActivities) Verify(ctx context.Context, in models.EventDel
 
 func (a *EventDeletionActivities) RecomputeDrafts(ctx context.Context, in models.EventDeletionWorkflowInput) error {
 	ctx = a.scope(ctx, in)
+	stop := heartbeat.Start(ctx, eventDeletionHeartbeatInterval)
+	defer stop()
 
 	err := a.svc.RecomputeDrafts(ctx, in.RequestID)
 	if err != nil {
@@ -133,6 +136,8 @@ func (a *EventDeletionActivities) RecomputeDrafts(ctx context.Context, in models
 
 func (a *EventDeletionActivities) Complete(ctx context.Context, in models.EventDeletionWorkflowInput) error {
 	ctx = a.scope(ctx, in)
+	stop := heartbeat.Start(ctx, eventDeletionHeartbeatInterval)
+	defer stop()
 
 	err := a.svc.Complete(ctx, in.RequestID)
 	if err != nil {
@@ -144,6 +149,8 @@ func (a *EventDeletionActivities) Complete(ctx context.Context, in models.EventD
 
 func (a *EventDeletionActivities) Recheck(ctx context.Context, in models.EventDeletionWorkflowInput) error {
 	ctx = a.scope(ctx, in)
+	stop := heartbeat.Start(ctx, eventDeletionHeartbeatInterval)
+	defer stop()
 
 	err := a.svc.Recheck(ctx, in.RequestID)
 	if err != nil {
