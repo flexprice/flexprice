@@ -203,6 +203,186 @@ func (_c *EventDeletionRequestCreate) SetNillableSkipPayload(v *bool) *EventDele
 	return _c
 }
 
+// SetScope sets the "scope" field.
+func (_c *EventDeletionRequestCreate) SetScope(v *types.EventDeletionScope) *EventDeletionRequestCreate {
+	_c.mutation.SetScope(v)
+	return _c
+}
+
+// SetStep sets the "step" field.
+func (_c *EventDeletionRequestCreate) SetStep(v types.EventDeletionStep) *EventDeletionRequestCreate {
+	_c.mutation.SetStep(v)
+	return _c
+}
+
+// SetNillableStep sets the "step" field if the given value is not nil.
+func (_c *EventDeletionRequestCreate) SetNillableStep(v *types.EventDeletionStep) *EventDeletionRequestCreate {
+	if v != nil {
+		_c.SetStep(*v)
+	}
+	return _c
+}
+
+// SetClaimedAt sets the "claimed_at" field.
+func (_c *EventDeletionRequestCreate) SetClaimedAt(v time.Time) *EventDeletionRequestCreate {
+	_c.mutation.SetClaimedAt(v)
+	return _c
+}
+
+// SetNillableClaimedAt sets the "claimed_at" field if the given value is not nil.
+func (_c *EventDeletionRequestCreate) SetNillableClaimedAt(v *time.Time) *EventDeletionRequestCreate {
+	if v != nil {
+		_c.SetClaimedAt(*v)
+	}
+	return _c
+}
+
+// SetManifestRecordedAt sets the "manifest_recorded_at" field.
+func (_c *EventDeletionRequestCreate) SetManifestRecordedAt(v time.Time) *EventDeletionRequestCreate {
+	_c.mutation.SetManifestRecordedAt(v)
+	return _c
+}
+
+// SetNillableManifestRecordedAt sets the "manifest_recorded_at" field if the given value is not nil.
+func (_c *EventDeletionRequestCreate) SetNillableManifestRecordedAt(v *time.Time) *EventDeletionRequestCreate {
+	if v != nil {
+		_c.SetManifestRecordedAt(*v)
+	}
+	return _c
+}
+
+// SetVerifiedAt sets the "verified_at" field.
+func (_c *EventDeletionRequestCreate) SetVerifiedAt(v time.Time) *EventDeletionRequestCreate {
+	_c.mutation.SetVerifiedAt(v)
+	return _c
+}
+
+// SetNillableVerifiedAt sets the "verified_at" field if the given value is not nil.
+func (_c *EventDeletionRequestCreate) SetNillableVerifiedAt(v *time.Time) *EventDeletionRequestCreate {
+	if v != nil {
+		_c.SetVerifiedAt(*v)
+	}
+	return _c
+}
+
+// SetRecheckedAt sets the "rechecked_at" field.
+func (_c *EventDeletionRequestCreate) SetRecheckedAt(v time.Time) *EventDeletionRequestCreate {
+	_c.mutation.SetRecheckedAt(v)
+	return _c
+}
+
+// SetNillableRecheckedAt sets the "rechecked_at" field if the given value is not nil.
+func (_c *EventDeletionRequestCreate) SetNillableRecheckedAt(v *time.Time) *EventDeletionRequestCreate {
+	if v != nil {
+		_c.SetRecheckedAt(*v)
+	}
+	return _c
+}
+
+// SetManifestRows sets the "manifest_rows" field.
+func (_c *EventDeletionRequestCreate) SetManifestRows(v uint64) *EventDeletionRequestCreate {
+	_c.mutation.SetManifestRows(v)
+	return _c
+}
+
+// SetNillableManifestRows sets the "manifest_rows" field if the given value is not nil.
+func (_c *EventDeletionRequestCreate) SetNillableManifestRows(v *uint64) *EventDeletionRequestCreate {
+	if v != nil {
+		_c.SetManifestRows(*v)
+	}
+	return _c
+}
+
+// SetDeletedEvents sets the "deleted_events" field.
+func (_c *EventDeletionRequestCreate) SetDeletedEvents(v uint64) *EventDeletionRequestCreate {
+	_c.mutation.SetDeletedEvents(v)
+	return _c
+}
+
+// SetNillableDeletedEvents sets the "deleted_events" field if the given value is not nil.
+func (_c *EventDeletionRequestCreate) SetNillableDeletedEvents(v *uint64) *EventDeletionRequestCreate {
+	if v != nil {
+		_c.SetDeletedEvents(*v)
+	}
+	return _c
+}
+
+// SetDeletedMeterUsageRows sets the "deleted_meter_usage_rows" field.
+func (_c *EventDeletionRequestCreate) SetDeletedMeterUsageRows(v uint64) *EventDeletionRequestCreate {
+	_c.mutation.SetDeletedMeterUsageRows(v)
+	return _c
+}
+
+// SetNillableDeletedMeterUsageRows sets the "deleted_meter_usage_rows" field if the given value is not nil.
+func (_c *EventDeletionRequestCreate) SetNillableDeletedMeterUsageRows(v *uint64) *EventDeletionRequestCreate {
+	if v != nil {
+		_c.SetDeletedMeterUsageRows(*v)
+	}
+	return _c
+}
+
+// SetMutationAttempts sets the "mutation_attempts" field.
+func (_c *EventDeletionRequestCreate) SetMutationAttempts(v map[string]int) *EventDeletionRequestCreate {
+	_c.mutation.SetMutationAttempts(v)
+	return _c
+}
+
+// SetAttempts sets the "attempts" field.
+func (_c *EventDeletionRequestCreate) SetAttempts(v int) *EventDeletionRequestCreate {
+	_c.mutation.SetAttempts(v)
+	return _c
+}
+
+// SetNillableAttempts sets the "attempts" field if the given value is not nil.
+func (_c *EventDeletionRequestCreate) SetNillableAttempts(v *int) *EventDeletionRequestCreate {
+	if v != nil {
+		_c.SetAttempts(*v)
+	}
+	return _c
+}
+
+// SetLastError sets the "last_error" field.
+func (_c *EventDeletionRequestCreate) SetLastError(v string) *EventDeletionRequestCreate {
+	_c.mutation.SetLastError(v)
+	return _c
+}
+
+// SetNillableLastError sets the "last_error" field if the given value is not nil.
+func (_c *EventDeletionRequestCreate) SetNillableLastError(v *string) *EventDeletionRequestCreate {
+	if v != nil {
+		_c.SetLastError(*v)
+	}
+	return _c
+}
+
+// SetRecheckSurvivors sets the "recheck_survivors" field.
+func (_c *EventDeletionRequestCreate) SetRecheckSurvivors(v uint64) *EventDeletionRequestCreate {
+	_c.mutation.SetRecheckSurvivors(v)
+	return _c
+}
+
+// SetNillableRecheckSurvivors sets the "recheck_survivors" field if the given value is not nil.
+func (_c *EventDeletionRequestCreate) SetNillableRecheckSurvivors(v *uint64) *EventDeletionRequestCreate {
+	if v != nil {
+		_c.SetRecheckSurvivors(*v)
+	}
+	return _c
+}
+
+// SetRecheckReingested sets the "recheck_reingested" field.
+func (_c *EventDeletionRequestCreate) SetRecheckReingested(v uint64) *EventDeletionRequestCreate {
+	_c.mutation.SetRecheckReingested(v)
+	return _c
+}
+
+// SetNillableRecheckReingested sets the "recheck_reingested" field if the given value is not nil.
+func (_c *EventDeletionRequestCreate) SetNillableRecheckReingested(v *uint64) *EventDeletionRequestCreate {
+	if v != nil {
+		_c.SetRecheckReingested(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *EventDeletionRequestCreate) SetID(v string) *EventDeletionRequestCreate {
 	_c.mutation.SetID(v)
@@ -264,6 +444,22 @@ func (_c *EventDeletionRequestCreate) defaults() {
 		v := eventdeletionrequest.DefaultSkipPayload
 		_c.mutation.SetSkipPayload(v)
 	}
+	if _, ok := _c.mutation.ManifestRows(); !ok {
+		v := eventdeletionrequest.DefaultManifestRows
+		_c.mutation.SetManifestRows(v)
+	}
+	if _, ok := _c.mutation.DeletedEvents(); !ok {
+		v := eventdeletionrequest.DefaultDeletedEvents
+		_c.mutation.SetDeletedEvents(v)
+	}
+	if _, ok := _c.mutation.DeletedMeterUsageRows(); !ok {
+		v := eventdeletionrequest.DefaultDeletedMeterUsageRows
+		_c.mutation.SetDeletedMeterUsageRows(v)
+	}
+	if _, ok := _c.mutation.Attempts(); !ok {
+		v := eventdeletionrequest.DefaultAttempts
+		_c.mutation.SetAttempts(v)
+	}
 }
 
 // check runs all checks and user-defined validators on the builder.
@@ -320,6 +516,18 @@ func (_c *EventDeletionRequestCreate) check() error {
 	}
 	if _, ok := _c.mutation.SkipPayload(); !ok {
 		return &ValidationError{Name: "skip_payload", err: errors.New(`ent: missing required field "EventDeletionRequest.skip_payload"`)}
+	}
+	if _, ok := _c.mutation.ManifestRows(); !ok {
+		return &ValidationError{Name: "manifest_rows", err: errors.New(`ent: missing required field "EventDeletionRequest.manifest_rows"`)}
+	}
+	if _, ok := _c.mutation.DeletedEvents(); !ok {
+		return &ValidationError{Name: "deleted_events", err: errors.New(`ent: missing required field "EventDeletionRequest.deleted_events"`)}
+	}
+	if _, ok := _c.mutation.DeletedMeterUsageRows(); !ok {
+		return &ValidationError{Name: "deleted_meter_usage_rows", err: errors.New(`ent: missing required field "EventDeletionRequest.deleted_meter_usage_rows"`)}
+	}
+	if _, ok := _c.mutation.Attempts(); !ok {
+		return &ValidationError{Name: "attempts", err: errors.New(`ent: missing required field "EventDeletionRequest.attempts"`)}
 	}
 	return nil
 }
@@ -423,6 +631,62 @@ func (_c *EventDeletionRequestCreate) createSpec() (*EventDeletionRequest, *sqlg
 	if value, ok := _c.mutation.SkipPayload(); ok {
 		_spec.SetField(eventdeletionrequest.FieldSkipPayload, field.TypeBool, value)
 		_node.SkipPayload = value
+	}
+	if value, ok := _c.mutation.Scope(); ok {
+		_spec.SetField(eventdeletionrequest.FieldScope, field.TypeJSON, value)
+		_node.Scope = value
+	}
+	if value, ok := _c.mutation.Step(); ok {
+		_spec.SetField(eventdeletionrequest.FieldStep, field.TypeString, value)
+		_node.Step = value
+	}
+	if value, ok := _c.mutation.ClaimedAt(); ok {
+		_spec.SetField(eventdeletionrequest.FieldClaimedAt, field.TypeTime, value)
+		_node.ClaimedAt = &value
+	}
+	if value, ok := _c.mutation.ManifestRecordedAt(); ok {
+		_spec.SetField(eventdeletionrequest.FieldManifestRecordedAt, field.TypeTime, value)
+		_node.ManifestRecordedAt = &value
+	}
+	if value, ok := _c.mutation.VerifiedAt(); ok {
+		_spec.SetField(eventdeletionrequest.FieldVerifiedAt, field.TypeTime, value)
+		_node.VerifiedAt = &value
+	}
+	if value, ok := _c.mutation.RecheckedAt(); ok {
+		_spec.SetField(eventdeletionrequest.FieldRecheckedAt, field.TypeTime, value)
+		_node.RecheckedAt = &value
+	}
+	if value, ok := _c.mutation.ManifestRows(); ok {
+		_spec.SetField(eventdeletionrequest.FieldManifestRows, field.TypeUint64, value)
+		_node.ManifestRows = value
+	}
+	if value, ok := _c.mutation.DeletedEvents(); ok {
+		_spec.SetField(eventdeletionrequest.FieldDeletedEvents, field.TypeUint64, value)
+		_node.DeletedEvents = value
+	}
+	if value, ok := _c.mutation.DeletedMeterUsageRows(); ok {
+		_spec.SetField(eventdeletionrequest.FieldDeletedMeterUsageRows, field.TypeUint64, value)
+		_node.DeletedMeterUsageRows = value
+	}
+	if value, ok := _c.mutation.MutationAttempts(); ok {
+		_spec.SetField(eventdeletionrequest.FieldMutationAttempts, field.TypeJSON, value)
+		_node.MutationAttempts = value
+	}
+	if value, ok := _c.mutation.Attempts(); ok {
+		_spec.SetField(eventdeletionrequest.FieldAttempts, field.TypeInt, value)
+		_node.Attempts = value
+	}
+	if value, ok := _c.mutation.LastError(); ok {
+		_spec.SetField(eventdeletionrequest.FieldLastError, field.TypeString, value)
+		_node.LastError = &value
+	}
+	if value, ok := _c.mutation.RecheckSurvivors(); ok {
+		_spec.SetField(eventdeletionrequest.FieldRecheckSurvivors, field.TypeUint64, value)
+		_node.RecheckSurvivors = &value
+	}
+	if value, ok := _c.mutation.RecheckReingested(); ok {
+		_spec.SetField(eventdeletionrequest.FieldRecheckReingested, field.TypeUint64, value)
+		_node.RecheckReingested = &value
 	}
 	return _node, _spec
 }

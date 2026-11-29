@@ -1511,6 +1511,20 @@ var (
 		{Name: "failed_at", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"postgres": "timestamptz"}},
 		{Name: "failure_reason", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "skip_payload", Type: field.TypeBool, Default: false},
+		{Name: "scope", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "step", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(32)"}},
+		{Name: "claimed_at", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"postgres": "timestamptz"}},
+		{Name: "manifest_recorded_at", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"postgres": "timestamptz"}},
+		{Name: "verified_at", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"postgres": "timestamptz"}},
+		{Name: "rechecked_at", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"postgres": "timestamptz"}},
+		{Name: "manifest_rows", Type: field.TypeUint64, Default: 0},
+		{Name: "deleted_events", Type: field.TypeUint64, Default: 0},
+		{Name: "deleted_meter_usage_rows", Type: field.TypeUint64, Default: 0},
+		{Name: "mutation_attempts", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "attempts", Type: field.TypeInt, Default: 0},
+		{Name: "last_error", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(64)"}},
+		{Name: "recheck_survivors", Type: field.TypeUint64, Nullable: true},
+		{Name: "recheck_reingested", Type: field.TypeUint64, Nullable: true},
 	}
 	// EventDeletionRequestsTable holds the schema information for the "event_deletion_requests" table.
 	EventDeletionRequestsTable = &schema.Table{

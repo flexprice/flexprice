@@ -47,6 +47,34 @@ const (
 	FieldFailureReason = "failure_reason"
 	// FieldSkipPayload holds the string denoting the skip_payload field in the database.
 	FieldSkipPayload = "skip_payload"
+	// FieldScope holds the string denoting the scope field in the database.
+	FieldScope = "scope"
+	// FieldStep holds the string denoting the step field in the database.
+	FieldStep = "step"
+	// FieldClaimedAt holds the string denoting the claimed_at field in the database.
+	FieldClaimedAt = "claimed_at"
+	// FieldManifestRecordedAt holds the string denoting the manifest_recorded_at field in the database.
+	FieldManifestRecordedAt = "manifest_recorded_at"
+	// FieldVerifiedAt holds the string denoting the verified_at field in the database.
+	FieldVerifiedAt = "verified_at"
+	// FieldRecheckedAt holds the string denoting the rechecked_at field in the database.
+	FieldRecheckedAt = "rechecked_at"
+	// FieldManifestRows holds the string denoting the manifest_rows field in the database.
+	FieldManifestRows = "manifest_rows"
+	// FieldDeletedEvents holds the string denoting the deleted_events field in the database.
+	FieldDeletedEvents = "deleted_events"
+	// FieldDeletedMeterUsageRows holds the string denoting the deleted_meter_usage_rows field in the database.
+	FieldDeletedMeterUsageRows = "deleted_meter_usage_rows"
+	// FieldMutationAttempts holds the string denoting the mutation_attempts field in the database.
+	FieldMutationAttempts = "mutation_attempts"
+	// FieldAttempts holds the string denoting the attempts field in the database.
+	FieldAttempts = "attempts"
+	// FieldLastError holds the string denoting the last_error field in the database.
+	FieldLastError = "last_error"
+	// FieldRecheckSurvivors holds the string denoting the recheck_survivors field in the database.
+	FieldRecheckSurvivors = "recheck_survivors"
+	// FieldRecheckReingested holds the string denoting the recheck_reingested field in the database.
+	FieldRecheckReingested = "recheck_reingested"
 	// Table holds the table name of the eventdeletionrequest in the database.
 	Table = "event_deletion_requests"
 )
@@ -71,6 +99,20 @@ var Columns = []string{
 	FieldFailedAt,
 	FieldFailureReason,
 	FieldSkipPayload,
+	FieldScope,
+	FieldStep,
+	FieldClaimedAt,
+	FieldManifestRecordedAt,
+	FieldVerifiedAt,
+	FieldRecheckedAt,
+	FieldManifestRows,
+	FieldDeletedEvents,
+	FieldDeletedMeterUsageRows,
+	FieldMutationAttempts,
+	FieldAttempts,
+	FieldLastError,
+	FieldRecheckSurvivors,
+	FieldRecheckReingested,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -104,6 +146,14 @@ var (
 	DeletionStatusValidator func(string) error
 	// DefaultSkipPayload holds the default value on creation for the "skip_payload" field.
 	DefaultSkipPayload bool
+	// DefaultManifestRows holds the default value on creation for the "manifest_rows" field.
+	DefaultManifestRows uint64
+	// DefaultDeletedEvents holds the default value on creation for the "deleted_events" field.
+	DefaultDeletedEvents uint64
+	// DefaultDeletedMeterUsageRows holds the default value on creation for the "deleted_meter_usage_rows" field.
+	DefaultDeletedMeterUsageRows uint64
+	// DefaultAttempts holds the default value on creation for the "attempts" field.
+	DefaultAttempts int
 )
 
 // OrderOption defines the ordering options for the EventDeletionRequest queries.
@@ -197,4 +247,64 @@ func ByFailureReason(opts ...sql.OrderTermOption) OrderOption {
 // BySkipPayload orders the results by the skip_payload field.
 func BySkipPayload(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldSkipPayload, opts...).ToFunc()
+}
+
+// ByStep orders the results by the step field.
+func ByStep(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldStep, opts...).ToFunc()
+}
+
+// ByClaimedAt orders the results by the claimed_at field.
+func ByClaimedAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldClaimedAt, opts...).ToFunc()
+}
+
+// ByManifestRecordedAt orders the results by the manifest_recorded_at field.
+func ByManifestRecordedAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldManifestRecordedAt, opts...).ToFunc()
+}
+
+// ByVerifiedAt orders the results by the verified_at field.
+func ByVerifiedAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldVerifiedAt, opts...).ToFunc()
+}
+
+// ByRecheckedAt orders the results by the rechecked_at field.
+func ByRecheckedAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldRecheckedAt, opts...).ToFunc()
+}
+
+// ByManifestRows orders the results by the manifest_rows field.
+func ByManifestRows(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldManifestRows, opts...).ToFunc()
+}
+
+// ByDeletedEvents orders the results by the deleted_events field.
+func ByDeletedEvents(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldDeletedEvents, opts...).ToFunc()
+}
+
+// ByDeletedMeterUsageRows orders the results by the deleted_meter_usage_rows field.
+func ByDeletedMeterUsageRows(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldDeletedMeterUsageRows, opts...).ToFunc()
+}
+
+// ByAttempts orders the results by the attempts field.
+func ByAttempts(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldAttempts, opts...).ToFunc()
+}
+
+// ByLastError orders the results by the last_error field.
+func ByLastError(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldLastError, opts...).ToFunc()
+}
+
+// ByRecheckSurvivors orders the results by the recheck_survivors field.
+func ByRecheckSurvivors(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldRecheckSurvivors, opts...).ToFunc()
+}
+
+// ByRecheckReingested orders the results by the recheck_reingested field.
+func ByRecheckReingested(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldRecheckReingested, opts...).ToFunc()
 }

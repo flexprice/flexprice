@@ -65,7 +65,7 @@ func (s *EventDeletionWindowSuite) TestIsSuppressed_FalseOnceTheDeletionIsAbando
 		PeriodStart:        s.periodStart,
 		PeriodEnd:          s.periodEnd,
 		DeletionStatus:     types.EventDeletionStatusDeleting,
-		StartedAt:          time.Now().UTC().Add(-2 * staleDeletionAge),
+		StartedAt:          time.Now().UTC().Add(-2 * abandonAge),
 	}}))
 
 	w := s.window(s.requestRepo)
@@ -258,6 +258,18 @@ func (failingDeletionRequestRepo) MarkTerminal(
 	return ierr.NewError("unavailable").Mark(ierr.ErrDatabase)
 }
 
+func (failingDeletionRequestRepo) ListByRequestID(context.Context, string) ([]*events.DeletionRequest, error) {
+	return nil, ierr.NewError("unavailable").Mark(ierr.ErrDatabase)
+}
+
+func (failingDeletionRequestRepo) Claim(context.Context, string, time.Time) (bool, error) {
+	return false, ierr.NewError("unavailable").Mark(ierr.ErrDatabase)
+}
+
+func (failingDeletionRequestRepo) UpdateProgress(context.Context, string, *events.DeletionProgress) error {
+	return ierr.NewError("unavailable").Mark(ierr.ErrDatabase)
+}
+
 // flakyDeletionRequestRepo serves the real store until fail is set.
 type flakyDeletionRequestRepo struct {
 	inner events.DeletionRequestRepository
@@ -276,6 +288,18 @@ func (r *flakyDeletionRequestRepo) ListAll(
 		return nil, ierr.NewError("unavailable").Mark(ierr.ErrDatabase)
 	}
 	return r.inner.ListAll(ctx, filter)
+}
+
+func (r *flakyDeletionRequestRepo) ListByRequestID(ctx context.Context, requestID string) ([]*events.DeletionRequest, error) {
+	return r.inner.ListByRequestID(ctx, requestID)
+}
+
+func (r *flakyDeletionRequestRepo) Claim(ctx context.Context, requestID string, notBefore time.Time) (bool, error) {
+	return r.inner.Claim(ctx, requestID, notBefore)
+}
+
+func (r *flakyDeletionRequestRepo) UpdateProgress(ctx context.Context, requestID string, progress *events.DeletionProgress) error {
+	return r.inner.UpdateProgress(ctx, requestID, progress)
 }
 
 func (r *flakyDeletionRequestRepo) MarkTerminal(
@@ -366,7 +390,7 @@ func (s *EventDeletionWindowSuite) TestCreateEvent_AcceptedOnceTheDeletionIsAban
 		PeriodStart:        s.periodStart,
 		PeriodEnd:          s.periodEnd,
 		DeletionStatus:     types.EventDeletionStatusDeleting,
-		StartedAt:          time.Now().UTC().Add(-staleDeletionAge - time.Minute),
+		StartedAt:          time.Now().UTC().Add(-abandonAge - time.Minute),
 	}}))
 
 	s.NoError(s.ingestThroughTheRealWindow("evt_past_cutoff", "cust_abandoned", s.periodStart.AddDate(0, 0, 10)))
@@ -390,4 +414,23 @@ func (s *EventDeletionWindowSuite) TestBulkCreateEvents_RefusedWhileARowIsDeleti
 		s.Error(err, "batched=%v", batched)
 		s.False(s.publisher.HasEvent("evt_bulk_deleting"), "batched=%v", batched)
 	}
+}
+
+// A claimed row belongs to a live workflow, so age never lifts the fence.
+func (s *EventDeletionWindowSuite) TestIsSuppressed_TrueWhileAClaimedDeletionIsOld() {
+	claimedAt := time.Now().UTC().Add(-3 * time.Hour)
+	s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{{
+		ID:                 "evtdel_claimed",
+		RequestID:          "req_claimed",
+		ExternalCustomerID: "ext_1",
+		PeriodStart:        s.periodStart,
+		PeriodEnd:          s.periodEnd,
+		DeletionStatus:     types.EventDeletionStatusDeleting,
+		StartedAt:          time.Now().UTC().Add(-3 * time.Hour),
+		ClaimedAt:          &claimedAt,
+	}}))
+
+	w := s.window(s.requestRepo)
+
+	s.True(w.IsSuppressed(s.GetContext(), "ext_1", s.periodStart.AddDate(0, 0, 10)))
 }

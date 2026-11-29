@@ -335,7 +335,7 @@ func (s *InvoiceEventDeletionGateSuite) TestGate_ReleasesOnceTheDeletionIsAbando
 		PeriodStart:        s.periodStart,
 		PeriodEnd:          s.periodEnd,
 		DeletionStatus:     types.EventDeletionStatusDeleting,
-		StartedAt:          time.Now().UTC().Add(-2 * staleDeletionAge),
+		StartedAt:          time.Now().UTC().Add(-2 * abandonAge),
 	}}))
 	inv := s.draftInvoice("inv_1", "cust_1", nil, s.periodStart, s.periodEnd)
 
@@ -343,4 +343,27 @@ func (s *InvoiceEventDeletionGateSuite) TestGate_ReleasesOnceTheDeletionIsAbando
 
 	s.NoError(err)
 	s.Nil(gated)
+}
+
+// A claimed row belongs to a live workflow, so age never releases the hold.
+func (s *InvoiceEventDeletionGateSuite) TestGate_HoldsWhileAClaimedDeletionIsOld() {
+	s.seedCustomer("cust_1", "ext_1")
+	claimedAt := time.Now().UTC().Add(-3 * time.Hour)
+	s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{{
+		ID:                 "evtdel_claimed",
+		RequestID:          "req_claimed",
+		ExternalCustomerID: "ext_1",
+		PeriodStart:        s.periodStart,
+		PeriodEnd:          s.periodEnd,
+		DeletionStatus:     types.EventDeletionStatusDeleting,
+		StartedAt:          time.Now().UTC().Add(-3 * time.Hour),
+		ClaimedAt:          &claimedAt,
+	}}))
+	inv := s.draftInvoice("inv_1", "cust_1", nil, s.periodStart, s.periodEnd)
+
+	gated, err := s.svc.isInvoiceGatedOnEventDeletion(s.GetContext(), inv)
+
+	s.NoError(err)
+	s.Require().NotNil(gated)
+	s.Equal("req_claimed", gated.RequestID)
 }
