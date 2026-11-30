@@ -37,9 +37,10 @@ import (
 
 type webhookTestRazorpayClient struct {
 	razorpay.RazorpayClient
-	refundCalls  []string // razorpayPaymentID per call
-	refundErrors []error
-	refundStatus string
+	refundCalls   []string // razorpayPaymentID per call
+	refundAmounts []int64
+	refundErrors  []error
+	refundStatus  string
 }
 
 func (c *webhookTestRazorpayClient) GetConnection(_ context.Context) (*connection.Connection, error) {
@@ -54,8 +55,9 @@ func (c *webhookTestRazorpayClient) FetchPayment(_ context.Context, _ string) (m
 	return map[string]interface{}{"refund_status": refundStatus}, nil
 }
 
-func (c *webhookTestRazorpayClient) RefundPayment(_ context.Context, paymentID string, _ int64, _ string) (map[string]interface{}, error) {
+func (c *webhookTestRazorpayClient) RefundPayment(_ context.Context, paymentID string, amountPaise int64, _ string) (map[string]interface{}, error) {
 	c.refundCalls = append(c.refundCalls, paymentID)
+	c.refundAmounts = append(c.refundAmounts, amountPaise)
 	if len(c.refundErrors) > 0 {
 		err := c.refundErrors[0]
 		c.refundErrors = c.refundErrors[1:]
@@ -654,16 +656,18 @@ func (s *WebhookCheckoutBranchingSuite) TestPaymentCaptured_NoSessionFound_Falls
 	s.Equal(types.PaymentStatusSucceeded, s.paymentSvc.payment.PaymentStatus)
 }
 
-func (s *WebhookCheckoutBranchingSuite) TestPaymentCaptured_MismatchedCharge_NotSettled() {
+func (s *WebhookCheckoutBranchingSuite) TestPaymentCaptured_MismatchedCharge_RefundedNotSettled() {
 	tests := []struct {
-		name     string
-		amount   int64
-		currency string
-		session  bool
+		name      string
+		amount    int64
+		currency  string
+		session   bool
+		refundErr error
 	}{
 		{name: "short amount with pending checkout", amount: 100, currency: "INR", session: true},
 		{name: "short amount standalone", amount: 100, currency: "INR"},
 		{name: "wrong currency standalone", amount: 50000, currency: "USD"},
+		{name: "refund failure is retried", amount: 100, currency: "INR", refundErr: errors.New("razorpay unavailable")},
 	}
 
 	for _, tt := range tests {
@@ -672,19 +676,25 @@ func (s *WebhookCheckoutBranchingSuite) TestPaymentCaptured_MismatchedCharge_Not
 			if tt.session {
 				s.pendingSession()
 			}
+			if tt.refundErr != nil {
+				s.client.refundErrors = []error{tt.refundErr}
+			}
 			event := &RazorpayWebhookEvent{Event: string(EventPaymentCaptured)}
 			event.Payload.Payment.Entity.ID = "pay_rzp_short"
 			event.Payload.Payment.Entity.Amount = tt.amount
 			event.Payload.Payment.Entity.Currency = tt.currency
 			event.Payload.Payment.Entity.Notes = map[string]interface{}{"flexprice_payment_id": "pay_flex_001"}
 
-			s.NoError(s.handler.handlePaymentCaptured(s.ctx, event, s.services))
+			err := s.handler.handlePaymentCaptured(s.ctx, event, s.services)
+			s.Equal(tt.refundErr != nil, err != nil, "a failed refund is returned so the webhook is redelivered")
 
 			s.Empty(s.checkoutSvc.completeCalls)
 			s.Empty(s.paymentSvc.updateCalls)
 			s.Empty(s.paymentSvc.attempts)
 			s.Equal(types.PaymentStatusInitiated, s.paymentSvc.payment.PaymentStatus)
 			s.True(s.paymentSvc.lastGet.SkipGatewaySync)
+			s.Equal([]string{"pay_rzp_short"}, s.client.refundCalls)
+			s.Equal([]int64{tt.amount}, s.client.refundAmounts)
 		})
 	}
 }
