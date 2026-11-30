@@ -101,11 +101,16 @@ const (
 	EventDeletionReasonDeletionInProgress     EventDeletionFailureReason = "DELETION_IN_PROGRESS"
 	EventDeletionReasonDeadlineExceeded       EventDeletionFailureReason = "DEADLINE_EXCEEDED"
 	EventDeletionReasonAbandoned              EventDeletionFailureReason = "ABANDONED"
+	EventDeletionReasonClaimTimeout           EventDeletionFailureReason = "CLAIM_TIMEOUT"
+	EventDeletionReasonManuallyEditedDraft    EventDeletionFailureReason = "MANUALLY_EDITED_DRAFT"
 )
 
 func (r EventDeletionFailureReason) String() string { return string(r) }
 
 var ErrEventDeletionInProgress = errors.New("event belongs to an event deletion in progress")
+
+// Failure already recorded on rows.
+var ErrEventDeletionFailureNoted = errors.New("event deletion failure already noted")
 
 type EventDeletionRequestFilter struct {
 	*QueryFilter

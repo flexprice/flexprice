@@ -20,6 +20,7 @@ const (
 	dedupReleasePageSize = 10_000
 
 	mutationFailingCode = "MUTATION_FAILING"
+	strandedMeterCode   = "STRANDED_METER"
 )
 
 // Named customers only, never fenced.
@@ -85,6 +86,17 @@ func (s *eventDeletionService) Claim(ctx context.Context, requestID string) (boo
 	}
 
 	return true, nil
+}
+
+func (s *eventDeletionService) FailUnclaimed(ctx context.Context, requestID string) error {
+	rows, err := s.EventDeletionRequestRepo.ListByRequestID(ctx, requestID)
+	if err != nil {
+		return err
+	}
+
+	ids := lo.Map(rows, func(row *events.DeletionRequest, _ int) string { return row.ID })
+
+	return s.EventDeletionRequestRepo.FailUnclaimed(ctx, ids, types.EventDeletionReasonClaimTimeout)
 }
 
 func (s *eventDeletionService) Record(ctx context.Context, requestID string) (bool, error) {
@@ -411,6 +423,10 @@ func (s *eventDeletionService) Verify(ctx context.Context, requestID string) (bo
 
 	var appended uint64
 	if survivors.ScopeMeterUsage+survivors.ScopeEvents > 0 {
+		if err := s.requireNoStrandedMeters(ctx, requestID, scope); err != nil {
+			return false, 0, err
+		}
+
 		appended, err = s.appendLateRows(ctx, first, scope, ref)
 		if err != nil {
 			return false, 0, err
@@ -422,6 +438,30 @@ func (s *eventDeletionService) Verify(ctx context.Context, requestID string) (bo
 	}
 
 	return false, appended, nil
+}
+
+func (s *eventDeletionService) requireNoStrandedMeters(ctx context.Context, requestID string, scope *events.MeterUsageQueryParams) error {
+	stranded, err := s.EventDeletionLogRepo.CountStrandedMeters(ctx, scope)
+	if err != nil {
+		return err
+	}
+
+	if stranded.EventCount == 0 {
+		return nil
+	}
+
+	if err := s.NoteFailure(ctx, requestID, types.EventDeletionStepVerifying, strandedMeterCode); err != nil {
+		return err
+	}
+
+	return ierr.WithError(types.ErrEventDeletionFailureNoted).
+		WithHint("Late rows share an event with usage on a meter outside the request").
+		WithReportableDetails(map[string]interface{}{
+			"request_id": requestID,
+			"events":     stranded.EventCount,
+			"meters":     stranded.MetersInvolved,
+		}).
+		Mark(ierr.ErrInvalidOperation)
 }
 
 func (s *eventDeletionService) appendLateRows(
@@ -472,6 +512,10 @@ func (s *eventDeletionService) RecomputeDrafts(ctx context.Context, requestID st
 	}
 
 	first := rows[0]
+	if first.ManifestRows == 0 {
+		return nil
+	}
+
 	scope, _ := s.scopeFor(rows)
 
 	subscriptionIDs, err := s.affectedSubscriptionIDs(ctx, first.NamedCustomerIDs, first.MeterIDs)
@@ -516,6 +560,10 @@ func (s *eventDeletionService) Complete(ctx context.Context, requestID string) e
 			Mark(ierr.ErrInvalidOperation)
 	}
 
+	if rows[0].DeletionStatus == types.EventDeletionStatusCompleted {
+		return s.setStep(ctx, requestID, types.EventDeletionStepRechecking)
+	}
+
 	if err := s.setStep(ctx, requestID, types.EventDeletionStepCompleting); err != nil {
 		return err
 	}
@@ -533,7 +581,9 @@ func (s *eventDeletionService) Complete(ctx context.Context, requestID string) e
 			break
 		}
 
-		s.releaseDedupLocks(ctx, ids)
+		if err := s.releaseDedupLocks(ctx, ids); err != nil {
+			return err
+		}
 		after = ids[len(ids)-1]
 
 		if len(ids) < dedupReleasePageSize {

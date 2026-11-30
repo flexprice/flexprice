@@ -152,6 +152,31 @@ func (s *InMemoryEventDeletionRequestStore) MarkTerminal(
 	return nil
 }
 
+func (s *InMemoryEventDeletionRequestStore) FailUnclaimed(
+	ctx context.Context,
+	ids []string,
+	reason types.EventDeletionFailureReason,
+) error {
+	rows, err := s.ListAll(ctx, types.NewNoLimitEventDeletionRequestFilter())
+	if err != nil {
+		return err
+	}
+
+	now := clock.Now()
+	for _, row := range rows {
+		if !lo.Contains(ids, row.ID) || row.DeletionStatus != types.EventDeletionStatusDeleting || row.ClaimedAt != nil {
+			continue
+		}
+		row.DeletionStatus = types.EventDeletionStatusFailed
+		row.FailedAt = &now
+		row.FailureReason = lo.ToPtr(reason.String())
+		if err := s.InMemoryStore.Update(ctx, row.ID, row); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *InMemoryEventDeletionRequestStore) ListByRequestID(
 	ctx context.Context,
 	requestID string,
@@ -187,10 +212,13 @@ func (s *InMemoryEventDeletionRequestStore) Claim(
 	}
 
 	claimable := lo.EveryBy(rows, func(row *events.DeletionRequest) bool {
-		return row.DeletionStatus == types.EventDeletionStatusDeleting &&
-			row.ClaimedAt == nil &&
-			row.FailureReason == nil &&
-			row.StartedAt.After(notBefore)
+		if row.DeletionStatus != types.EventDeletionStatusDeleting {
+			return false
+		}
+		if row.ClaimedAt != nil {
+			return true
+		}
+		return row.FailureReason == nil && row.StartedAt.After(notBefore)
 	})
 	if !claimable {
 		return false, nil
@@ -198,6 +226,9 @@ func (s *InMemoryEventDeletionRequestStore) Claim(
 
 	now := clock.Now()
 	for _, row := range rows {
+		if row.ClaimedAt != nil {
+			continue
+		}
 		row.ClaimedAt = &now
 		if err := s.InMemoryStore.Update(ctx, row.ID, row); err != nil {
 			return false, err

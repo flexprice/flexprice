@@ -214,6 +214,45 @@ func (r *eventDeletionRequestRepository) MarkTerminal(
 	return nil
 }
 
+func (r *eventDeletionRequestRepository) FailUnclaimed(
+	ctx context.Context,
+	ids []string,
+	reason types.EventDeletionFailureReason,
+) error {
+	if len(ids) == 0 {
+		return nil
+	}
+
+	span := StartRepositorySpan(ctx, "event_deletion_request", "fail_unclaimed", map[string]interface{}{
+		"row_count": len(ids),
+	})
+	defer FinishSpan(span)
+
+	_, err := r.client.Writer(ctx).EventDeletionRequest.Update().
+		Where(
+			entDeletion.TenantID(types.GetTenantID(ctx)),
+			entDeletion.EnvironmentID(types.GetEnvironmentID(ctx)),
+			entDeletion.IDIn(ids...),
+			entDeletion.DeletionStatus(types.EventDeletionStatusDeleting),
+			entDeletion.ClaimedAtIsNil(),
+		).
+		SetDeletionStatus(types.EventDeletionStatusFailed).
+		SetFailedAt(clock.Now()).
+		SetFailureReason(reason.String()).
+		SetUpdatedBy(types.GetUserID(ctx)).
+		SaveReturning(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return ierr.WithError(err).
+			WithHint("Failed to close the unclaimed event deletion request").
+			WithReportableDetails(map[string]interface{}{"ids": ids}).
+			Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	return nil
+}
+
 func (r *eventDeletionRequestRepository) ListByRequestID(
 	ctx context.Context,
 	requestID string,

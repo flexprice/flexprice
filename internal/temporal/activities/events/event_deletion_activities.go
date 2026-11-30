@@ -2,6 +2,7 @@ package events
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/events"
@@ -46,13 +47,15 @@ func (a *EventDeletionActivities) fail(ctx context.Context, in models.EventDelet
 	_, resolved := ierr.ResolveError(err)
 	code := string(resolved)
 
-	noteErr := a.svc.NoteFailure(ctx, in.RequestID, step, code)
-	if noteErr != nil {
-		a.logger.Error(ctx, "event deletion note failure failed",
-			"error", noteErr,
-			"request_id", in.RequestID,
-			"step", step.String(),
-		)
+	if !errors.Is(err, types.ErrEventDeletionFailureNoted) {
+		noteErr := a.svc.NoteFailure(ctx, in.RequestID, step, code)
+		if noteErr != nil {
+			a.logger.Error(ctx, "event deletion note failure failed",
+				"error", noteErr,
+				"request_id", in.RequestID,
+				"step", step.String(),
+			)
+		}
 	}
 
 	return temporal.NewApplicationError(code, code)
@@ -67,6 +70,19 @@ func (a *EventDeletionActivities) Claim(ctx context.Context, in models.EventDele
 	}
 
 	return claimed, nil
+}
+
+func (a *EventDeletionActivities) FailUnclaimed(ctx context.Context, in models.EventDeletionWorkflowInput) error {
+	ctx = a.scope(ctx, in)
+	stop := heartbeat.Start(ctx, eventDeletionHeartbeatInterval)
+	defer stop()
+
+	err := a.svc.FailUnclaimed(ctx, in.RequestID)
+	if err != nil {
+		return a.fail(ctx, in, types.EventDeletionStepClaiming, err)
+	}
+
+	return nil
 }
 
 func (a *EventDeletionActivities) Record(ctx context.Context, in models.EventDeletionWorkflowInput) (bool, error) {

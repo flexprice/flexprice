@@ -20,6 +20,7 @@ const (
 	ActivityEventDeletionComplete        = "Complete"
 	ActivityEventDeletionRecheck         = "Recheck"
 	ActivityEventDeletionNoteFailure     = "NoteFailure"
+	ActivityEventDeletionFailUnclaimed   = "FailUnclaimed"
 
 	eventDeletionClaimWait         = 2 * time.Minute
 	eventDeletionClaimPoll         = 10 * time.Second
@@ -39,13 +40,6 @@ func EventDeletionWorkflow(ctx workflow.Context, input models.EventDeletionWorkf
 	if err != nil {
 		return err
 	}
-	if !claimed {
-		return nil
-	}
-
-	if err := workflow.Sleep(ctx, eventDeletionSuppressionWait); err != nil {
-		return err
-	}
 
 	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
 		StartToCloseTimeout: eventDeletionClaimedStartClose,
@@ -55,6 +49,14 @@ func EventDeletionWorkflow(ctx workflow.Context, input models.EventDeletionWorkf
 			MaximumInterval: 10 * time.Minute,
 		},
 	})
+
+	if !claimed {
+		return workflow.ExecuteActivity(ctx, ActivityEventDeletionFailUnclaimed, input).Get(ctx, nil)
+	}
+
+	if err := workflow.Sleep(ctx, eventDeletionSuppressionWait); err != nil {
+		return err
+	}
 
 	var refused bool
 	err = workflow.ExecuteActivity(ctx, ActivityEventDeletionRecord, input).Get(ctx, &refused)
@@ -93,6 +95,7 @@ func EventDeletionWorkflow(ctx workflow.Context, input models.EventDeletionWorkf
 	return workflow.ExecuteActivity(ctx, ActivityEventDeletionRecheck, input).Get(ctx, nil)
 }
 
+// Errors poll like misses.
 func claimEventDeletion(ctx workflow.Context, input models.EventDeletionWorkflowInput) (bool, error) {
 	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
 		StartToCloseTimeout:    30 * time.Second,
@@ -104,10 +107,7 @@ func claimEventDeletion(ctx workflow.Context, input models.EventDeletionWorkflow
 	for {
 		var claimed bool
 		err := workflow.ExecuteActivity(ctx, ActivityEventDeletionClaim, input).Get(ctx, &claimed)
-		if err != nil {
-			return false, err
-		}
-		if claimed {
+		if err == nil && claimed {
 			return true, nil
 		}
 

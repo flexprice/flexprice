@@ -43,6 +43,7 @@ func newEventDeletionEnv() *testsuite.TestWorkflowEnvironment {
 	register(errStub, ActivityEventDeletionComplete)
 	register(errStub, ActivityEventDeletionRecheck)
 	register(noteStub, ActivityEventDeletionNoteFailure)
+	register(errStub, ActivityEventDeletionFailUnclaimed)
 	return env
 }
 
@@ -56,6 +57,7 @@ func stubHappyPath(env *testsuite.TestWorkflowEnvironment) {
 	env.OnActivity(ActivityEventDeletionRecomputeDrafts, mock.Anything, mock.Anything).Return(nil)
 	env.OnActivity(ActivityEventDeletionComplete, mock.Anything, mock.Anything).Return(nil)
 	env.OnActivity(ActivityEventDeletionRecheck, mock.Anything, mock.Anything).Return(nil)
+	env.OnActivity(ActivityEventDeletionFailUnclaimed, mock.Anything, mock.Anything).Return(nil)
 }
 
 func TestEventDeletionWorkflow_HappyPath(t *testing.T) {
@@ -88,6 +90,20 @@ func TestEventDeletionWorkflow_ClaimTimesOut(t *testing.T) {
 	require.True(t, env.IsWorkflowCompleted())
 	require.NoError(t, env.GetWorkflowError())
 	env.AssertNumberOfCalls(t, ActivityEventDeletionClaim, 13)
+	env.AssertNumberOfCalls(t, ActivityEventDeletionFailUnclaimed, 1)
+	env.AssertNumberOfCalls(t, ActivityEventDeletionRecord, 0)
+}
+
+func TestEventDeletionWorkflow_ClaimErrorsFailUnclaimed(t *testing.T) {
+	env := newEventDeletionEnv()
+	env.OnActivity(ActivityEventDeletionClaim, mock.Anything, mock.Anything).Return(false, errors.New("worker outage"))
+
+	stubHappyPath(env)
+	env.ExecuteWorkflow(EventDeletionWorkflow, eventDeletionInput)
+
+	require.True(t, env.IsWorkflowCompleted())
+	require.NoError(t, env.GetWorkflowError())
+	env.AssertNumberOfCalls(t, ActivityEventDeletionFailUnclaimed, 1)
 	env.AssertNumberOfCalls(t, ActivityEventDeletionRecord, 0)
 }
 
