@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/assert"
 	"go.opentelemetry.io/otel/attribute"
 	"go.uber.org/zap"
@@ -72,4 +73,34 @@ func TestLoggerDisabledLevelDoesNotAllocateContextFields(t *testing.T) {
 		l.Debug(ctx, "m", "k", "v")
 	})
 	assert.LessOrEqual(t, allocs, float64(2))
+}
+
+func TestLoggerProductionEnvField(t *testing.T) {
+	tests := []struct {
+		name    string
+		envType types.EnvironmentType
+		want    interface{}
+		wantSet bool
+	}{
+		{name: "production", envType: types.EnvironmentProduction, want: true, wantSet: true},
+		{name: "development", envType: types.EnvironmentDevelopment, want: false, wantSet: true},
+		{name: "unknown", wantSet: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			l, logs := newObserved(zapcore.InfoLevel)
+			ctx := context.Background()
+			if tc.envType != "" {
+				ctx = types.SetEnvironmentType(ctx, tc.envType)
+			}
+			l.Info(ctx, "m")
+
+			fields := logs.All()[0].ContextMap()
+			got, found := fields["production_env"]
+			assert.Equal(t, tc.wantSet, found)
+			if tc.wantSet {
+				assert.Equal(t, tc.want, got)
+			}
+		})
+	}
 }
