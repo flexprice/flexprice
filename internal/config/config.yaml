@@ -422,7 +422,10 @@ billing:
   # Every plan a tenant may buy at checkout, the default included (FLEXPRICE_BILLING_PLAN_IDS=plan_a,plan_b)
   plan_ids: []
   dashboard_url: ""
+  # stripe, razorpay, chargebee or moyasar; must be connected on the billing tenant.
   payment_provider: "stripe"
+  # Currency tenants are billed in; the plans' prices must be in it (FLEXPRICE_BILLING_CURRENCY=sar)
+  currency: "usd"
   usage_lookback_hours: 6
   # Zapier catch hook for self-billing Slack alerts (FLEXPRICE_BILLING_ZAPIER_WEBHOOK_URL)
   zapier_webhook_url: ""
