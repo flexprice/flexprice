@@ -69,12 +69,13 @@ export function createCore(config: ResolvedConfig): Core {
 
   async function shutdown(timeoutMs: number = FLUSH_TIMEOUT_MS): Promise<void> {
     const deadline = Date.now() + timeoutMs;
-    // Calls that finish while this flush runs are still sent with it.
-    const sentAll = await queue.flush(timeoutMs);
+    // Calls that finish while this flush runs are still sent with it. While FlexPrice
+    // has asked the SDK to wait before retrying, nothing is sent until that wait ends.
+    const sentAll = await queue.flush(timeoutMs, "shutdown()");
     stopped = true;
     // A call recorded after that flush ended, but before metering stopped, is sent too,
     // within the same deadline. After a timeout, the unsent events were already reported.
-    if (sentAll && queue.size() > 0) await queue.flush(Math.max(0, deadline - Date.now()));
+    if (sentAll && queue.size() > 0) await queue.flush(Math.max(0, deadline - Date.now()), "shutdown()");
   }
 
   return {

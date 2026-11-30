@@ -21,7 +21,11 @@ export type AgentMeter = {
    * most timeoutMs, 10 seconds by default, and reports events still unsent then.
    */
   flush: (timeoutMs?: number) => Promise<void>;
-  /** Sends what is waiting, then stops metering. */
+  /**
+   * Sends what is waiting, then stops metering. Waits at most timeoutMs, 10
+   * seconds by default, also while FlexPrice has asked the SDK to wait before
+   * retrying, and reports the events still unsent then.
+   */
   shutdown: (timeoutMs?: number) => Promise<void>;
 };
 

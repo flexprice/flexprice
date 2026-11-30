@@ -37,9 +37,10 @@ export type EventQueue = {
   /**
    * Sends everything now. Resolves when nothing is left, or when the timeout
    * passes, whichever comes first: true when everything was sent. Never
-   * rejects. Events that could not be sent in time stay in the queue.
+   * rejects. Events that could not be sent in time stay in the queue, and are
+   * reported under `caller`, the method the app called.
    */
-  flush(timeoutMs?: number): Promise<boolean>;
+  flush(timeoutMs?: number, caller?: string): Promise<boolean>;
   /** Events held and not yet accepted, the batch in flight included. */
   size(): number;
 };
@@ -246,8 +247,9 @@ export function createEventQueue(options: QueueOptions): EventQueue {
     );
   }
 
-  function flush(timeoutMs: number = FLUSH_TIMEOUT_MS): Promise<boolean> {
+  function flush(timeoutMs: number = FLUSH_TIMEOUT_MS, caller = "flush()"): Promise<boolean> {
     if (size() === 0) return Promise.resolve(true);
+    const waitMs = Math.min(timeoutMs, MAX_TIMER_MS);
 
     return new Promise<boolean>((resolve) => {
       const done = (sentAll: boolean) => {
@@ -262,13 +264,13 @@ export function createEventQueue(options: QueueOptions): EventQueue {
         // An app that exits after flush() would lose these, so it is told how many there are.
         report(
           new Error(
-            `flush() stopped waiting after ${secondsOf(timeoutMs)}: ${countOf(size(), "event")} not sent yet. ` +
+            `${caller} stopped waiting after ${secondsOf(waitMs)}: ${countOf(size(), "event")} not sent yet. ` +
               "Unsent events are kept and sent later, but are lost if the process exits now.",
           ),
           "send",
         );
         done(false);
-      }, timeoutMs);
+      }, waitMs);
       flushWaiters.add(finished);
 
       // While the queue waits before a retry, the flush waits with it.

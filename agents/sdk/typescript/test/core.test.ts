@@ -157,8 +157,56 @@ describe("the core", () => {
       await vi.advanceTimersByTimeAsync(50);
 
       expect(done).toBe(true);
-      const gaveUp = onError.mock.calls.filter(([error]) => (error as Error).message.startsWith("flush()"));
+      const gaveUp = onError.mock.calls.filter(([error]) => (error as Error).message.startsWith("shutdown()"));
       expect(gaveUp).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("returns at its timeout while FlexPrice has asked it to wait, and reports the unsent events once", async () => {
+    vi.useFakeTimers();
+    try {
+      const onError = vi.fn();
+      const core = createCore(resolveConfig({ sendEvents: scriptedSend([401]).send, onError }));
+      core.record(finishedCall());
+      // The batch is refused, so the queue keeps it and waits 60 s before trying again.
+      await vi.advanceTimersByTimeAsync(1000);
+
+      let done = false;
+      void core.shutdown(50).then(() => {
+        done = true;
+      });
+      await vi.advanceTimersByTimeAsync(50);
+
+      expect(done).toBe(true);
+      const messages = onError.mock.calls.map(([error]) => (error as Error).message);
+      expect(messages.filter((message) => message.startsWith("shutdown()"))).toEqual([
+        expect.stringContaining("1 event was not sent"),
+      ]);
+      expect(messages.filter((message) => message.startsWith("flush()"))).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("waits out a retry that comes before its timeout, and sends the events", async () => {
+    vi.useFakeTimers();
+    try {
+      const scripted = scriptedSend(["no-answer"]);
+      const core = createCore(resolveConfig({ sendEvents: scripted.send, onError: vi.fn() }));
+      core.record(finishedCall());
+      // No answer, so the queue tries again within 1.2 s, jitter included.
+      await vi.advanceTimersByTimeAsync(1000);
+
+      let done = false;
+      void core.shutdown(5000).then(() => {
+        done = true;
+      });
+      await vi.advanceTimersByTimeAsync(1200);
+
+      expect(done).toBe(true);
+      expect(scripted.sent).toHaveLength(2);
     } finally {
       vi.useRealTimers();
     }

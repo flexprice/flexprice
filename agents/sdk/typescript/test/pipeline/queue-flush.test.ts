@@ -92,6 +92,33 @@ describe("flush", () => {
   });
 });
 
+describe("flush, asked to wait longer than a timer can", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("waits the longest timer Node allows", async () => {
+    const stalled = () => new Promise<void>(() => undefined);
+    const queue = createEventQueue({ send: stalled, report: quiet, flushIntervalMs: 1000, random: () => 0 });
+
+    queue.push(makeEvent("a"));
+    let done = false;
+    void queue.flush(Number.POSITIVE_INFINITY).then(() => {
+      done = true;
+    });
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(done).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(2_147_483_647);
+    expect(done).toBe(true);
+  });
+});
+
 describe("flush over HTTP", () => {
   it("delivers events to a FlexPrice server", async () => {
     const server = await startFakeFlexprice();
