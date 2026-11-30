@@ -205,9 +205,27 @@ func setContextValues(c *gin.Context, environmentRepo domainEnvironment.Reposito
 	// zero value meaning "no environment" for anything that does read it.
 	if resolvedEnvironmentID != "" {
 		ctx = context.WithValue(ctx, types.CtxEnvironmentID, resolvedEnvironmentID)
+		if environmentType := lookupEnvironmentType(ctx, environmentRepo, resolvedEnvironmentID); environmentType != "" {
+			ctx = types.SetEnvironmentType(ctx, environmentType)
+		}
 	}
 	c.Request = c.Request.WithContext(ctx)
 	return nil
+}
+
+// lookupEnvironmentType returns the type of the resolved environment so
+// telemetry can tell production traffic apart. It is best effort: the type only
+// labels telemetry, so a failed lookup leaves it unknown instead of failing a
+// request whose environment was already established.
+func lookupEnvironmentType(ctx context.Context, environmentRepo domainEnvironment.Repository, environmentID string) types.EnvironmentType {
+	if environmentRepo == nil {
+		return ""
+	}
+	env, err := environmentRepo.Get(ctx, environmentID)
+	if err != nil || env == nil {
+		return ""
+	}
+	return env.Type
 }
 
 // abortEnvironmentResolution ends a request whose environment could not be

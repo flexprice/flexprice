@@ -708,3 +708,41 @@ func TestAuthenticateMiddleware_ConfigAPIKeyIsSuperAdmin(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Equal(t, []string{types.RoleSuperAdmin.String()}, capturedRoles)
 }
+
+func TestSetContextValues_EnvironmentType(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	tests := []struct {
+		name          string
+		repo          *fakeEnvironmentRepo
+		boundEnvID    string
+		header        string
+		wantEnvID     string
+		wantType      types.EnvironmentType
+		wantProdKnown bool
+		wantProd      bool
+	}{
+		{name: "api key bound to production", repo: newTestEnvironmentRepo(), boundEnvID: "env_prod", wantEnvID: "env_prod", wantType: types.EnvironmentProduction, wantProdKnown: true, wantProd: true},
+		{name: "api key bound to development", repo: newTestEnvironmentRepo(), boundEnvID: "env_dev", wantEnvID: "env_dev", wantType: types.EnvironmentDevelopment, wantProdKnown: true},
+		{name: "header selects production", repo: newTestEnvironmentRepo(), header: "env_prod", wantEnvID: "env_prod", wantType: types.EnvironmentProduction, wantProdKnown: true, wantProd: true},
+		// The type only labels telemetry, so a failed lookup must not refuse a
+		// request whose environment the credential already pins.
+		{name: "bound environment whose type cannot be looked up", repo: &fakeEnvironmentRepo{getErr: ierr.NewError("connection refused").Mark(ierr.ErrDatabase)}, boundEnvID: "env_prod", wantEnvID: "env_prod"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newEnvironmentResolutionContext("t_tenant1", tc.header)
+
+			err := setContextValues(c, tc.repo, "t_tenant1", "usr_1", tc.boundEnvID, "", nil, types.Actor{}, types.SourceAPI)
+
+			require.NoError(t, err)
+			ctx := c.Request.Context()
+			assert.Equal(t, tc.wantEnvID, types.GetEnvironmentID(ctx))
+			assert.Equal(t, tc.wantType, types.GetEnvironmentType(ctx))
+			isProd, known := types.IsProductionEnvironment(ctx)
+			assert.Equal(t, tc.wantProdKnown, known)
+			assert.Equal(t, tc.wantProd, isProd)
+		})
+	}
+}
