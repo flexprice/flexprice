@@ -57,6 +57,40 @@ type RedisCache interface {
 	// fetch those from the DB and Set them back. A disabled cache reports
 	// every key missing.
 	GetBulk(ctx context.Context, keys []string) (found map[string]interface{}, missing []string)
+
+	// The bulk writes below send all their commands in one round trip and ignore the cache-enabled config.
+
+	// IncrementBulk adds each value to its hash field. Not idempotent: a retried pipeline can apply it twice.
+	IncrementBulk(ctx context.Context, items []HashIncrement) error
+	// SetMaxBulk raises each member's sorted-set score to the given score when it is higher.
+	SetMaxBulk(ctx context.Context, items []MaxScore) error
+	// AddToSetBulk adds each member to its set.
+	AddToSetBulk(ctx context.Context, items []SetMember) error
+	// SetMembers returns the members of the set at key; a missing key returns none.
+	SetMembers(ctx context.Context, key string) ([]string, error)
+}
+
+// HashIncrement adds Value, a decimal string, to Field of the hash at Key and sets the key's TTL.
+type HashIncrement struct {
+	Key   string
+	Field string
+	Value string
+	TTL   time.Duration
+}
+
+// MaxScore raises Member's score in the sorted set at Key to Score when higher and sets the key's TTL.
+type MaxScore struct {
+	Key    string
+	Member string
+	Score  float64
+	TTL    time.Duration
+}
+
+// SetMember adds Member to the set at Key and sets the key's TTL.
+type SetMember struct {
+	Key    string
+	Member string
+	TTL    time.Duration
 }
 
 // Predefined cache key prefixes for different entity types
@@ -118,6 +152,10 @@ const (
 	PrefixPublishedConnections = "published_connections:"
 	PrefixMeterFeature         = "meter:feature:v1:"
 	PrefixReportResult         = "report_result:v1:"
+	// Usage rollup: a customer's hourly SUM/COUNT hash and MAX sorted set, and an hour's active customers.
+	PrefixUsageRollupQty    = "usage_rollup_qty:v1:"
+	PrefixUsageRollupMax    = "usage_rollup_max:v1:"
+	PrefixUsageRollupActive = "usage_rollup_active:v1:"
 )
 
 // GenerateKey creates a cache key from a prefix and a set of parameters

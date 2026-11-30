@@ -167,7 +167,7 @@ type UsageCheckpointEnvironment struct {
 type UsageCheckpointEnvironmentInput struct {
 	TenantID      string    `json:"tenant_id"`
 	EnvironmentID string    `json:"environment_id"`
-	Cutoff        time.Time `json:"cutoff"`
+	ScheduledTime time.Time `json:"scheduled_time"`
 }
 
 // ===================== Billing Instalments Due =====================

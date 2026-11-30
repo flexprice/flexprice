@@ -5,61 +5,55 @@ import (
 	"fmt"
 	"time"
 
+	rediscache "github.com/flexprice/flexprice/internal/cache"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/usagerollup"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/redis/go-redis/v9"
+	"github.com/samber/lo"
 )
 
-const (
-	usageRollupHourLayout = "2006010215"
-
-	// activeSetTTL outlives the checkpoint run that reads an hour's active set, which fires 1h + LateWindow
-	// + CutoffGrace after the hour starts; the TTL may date from the hour's first write.
-	activeSetTTL = 2*usagerollup.LateWindow + usagerollup.CutoffGrace + time.Hour
-)
+const usageRollupHourLayout = "2006010215"
 
 type hourlyUsageRepository struct {
-	client    redis.UniversalClient
-	keyPrefix string
+	cache       rediscache.RedisCache
+	usageRollup config.UsageRollupConfig
+}
+
+// activeSetTTL outlives the checkpoint run that reads an hour's active set, which fires 1h + LateWindow
+// + CutoffGrace after the hour starts; the TTL may date from the hour's first write.
+func activeSetTTL(c config.UsageRollupConfig) time.Duration {
+	return 2*c.GetLateWindow() + c.GetCutoffGrace() + time.Hour
 }
 
 // NewHourlyUsageRepository returns the Redis-backed usagerollup.Repository. Without Redis it returns nil,
 // or an error when usage rollup is enabled, since it cannot run without it.
-func NewHourlyUsageRepository(cfg *config.Configuration, cache RedisCache, log *logger.Logger) (usagerollup.Repository, error) {
+func NewHourlyUsageRepository(cfg *config.Configuration, redisCache rediscache.RedisCache, log *logger.Logger) (usagerollup.Repository, error) {
 	if err := cfg.ValidateUsageRollup(); err != nil {
 		return nil, err
 	}
-	impl, _ := cache.(*redisCacheImpl)
-	if impl == nil || impl.client == nil {
+	if redisCache == nil {
 		if cfg.UsageRollup.IsEnabledForAnyTenant() {
 			return nil, fmt.Errorf("usage_rollup is enabled but Redis is not available: fix the redis config or set usage_rollup.enabled=false")
 		}
-		log.Info(context.Background(), "NewHourlyUsageRepository: Redis client is nil, returning nil repository")
+		log.Info(context.Background(), "NewHourlyUsageRepository: Redis is not available, returning nil repository")
 		return nil, nil
 	}
-	return &hourlyUsageRepository{client: impl.client, keyPrefix: impl.config.Redis.KeyPrefix}, nil
+	return &hourlyUsageRepository{cache: redisCache, usageRollup: cfg.UsageRollup}, nil
 }
 
-// usageRollupKeys names the Redis keys for one hour of a customer's usage. The {tenant:env:customer} hash tag
-// keeps all of a customer's keys on one cluster slot so a read is one round trip.
+// usageRollupKeys names the Redis keys for one hour of a customer's usage. GenerateKey adds tenant and
+// environment from ctx; the cache adds its key prefix.
 type usageRollupKeys struct {
 	qty, max, active, field string
 }
 
-func newUsageRollupKeys(keyPrefix, tenantID, environmentID string, b usagerollup.HourlyUsage) usageRollupKeys {
-	prefix := ""
-	if keyPrefix != "" {
-		prefix = keyPrefix + ":"
-	}
+func newUsageRollupKeys(ctx context.Context, b usagerollup.HourlyUsage) usageRollupKeys {
 	hour := b.Hour.UTC().Format(usageRollupHourLayout)
-	customerTag := fmt.Sprintf("{%s:%s:%s}", tenantID, environmentID, b.ExternalCustomerID)
-	environmentTag := fmt.Sprintf("{%s:%s}", tenantID, environmentID)
 	return usageRollupKeys{
-		qty:    prefix + "qty:" + customerTag + ":" + hour,
-		max:    prefix + "max:" + customerTag + ":" + hour,
-		active: prefix + "active:" + environmentTag + ":" + hour,
+		qty:    rediscache.GenerateKey(ctx, rediscache.PrefixUsageRollupQty, b.ExternalCustomerID, hour),
+		max:    rediscache.GenerateKey(ctx, rediscache.PrefixUsageRollupMax, b.ExternalCustomerID, hour),
+		active: rediscache.GenerateKey(ctx, rediscache.PrefixUsageRollupActive, hour),
 		field:  usageRollupField(b),
 	}
 }
@@ -76,31 +70,33 @@ func (s *hourlyUsageRepository) Increment(ctx context.Context, usage []usageroll
 	if len(usage) == 0 {
 		return nil
 	}
-	tenantID, environmentID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
-	if tenantID == "" || environmentID == "" {
+	if types.GetTenantID(ctx) == "" || types.GetEnvironmentID(ctx) == "" {
 		return fmt.Errorf("usage rollup increment: tenant and environment are required")
 	}
 
-	// TODO(FLE-2405): go-redis retries a pipeline whose reply was lost, which can apply HINCRBYFLOAT twice.
+	// TODO(FLE-2405): go-redis retries a pipeline whose reply was lost, which can apply an increment twice.
 	// If Redis usage comes out above ClickHouse, give the repository a client with MaxRetries -1.
-	// Not a TxPipeline: a batch spans many slots and cluster MULTI rejects that. Each write is
-	// followed by its EXPIRE on the same connection, and every later write re-applies it.
-	pipe := s.client.Pipeline()
+	hourlyUsageTTL, activeTTL := s.usageRollup.GetHourlyUsageTTL(), activeSetTTL(s.usageRollup)
+	var increments []rediscache.HashIncrement
+	var maxima []rediscache.MaxScore
+	var activeCustomers []rediscache.SetMember
 	for _, b := range mergeHourlyUsage(usage) {
-		keys := newUsageRollupKeys(s.keyPrefix, tenantID, environmentID, b)
+		keys := newUsageRollupKeys(ctx, b)
 		if b.Aggregation == types.AggregationMax {
-			pipe.ZAddArgs(ctx, keys.max, redis.ZAddArgs{GT: true, Members: []redis.Z{{Score: b.Quantity.InexactFloat64(), Member: b.MeterID}}})
-			pipe.Expire(ctx, keys.max, usagerollup.HourlyUsageTTL)
+			maxima = append(maxima, rediscache.MaxScore{Key: keys.max, Member: b.MeterID, Score: b.Quantity.InexactFloat64(), TTL: hourlyUsageTTL})
 		} else {
-			// Sent as a string so Redis parses the exact decimal instead of a rounded float64.
-			pipe.Do(ctx, "HINCRBYFLOAT", keys.qty, keys.field, b.Quantity.String())
-			pipe.Expire(ctx, keys.qty, usagerollup.HourlyUsageTTL)
+			increments = append(increments, rediscache.HashIncrement{Key: keys.qty, Field: keys.field, Value: b.Quantity.String(), TTL: hourlyUsageTTL})
 		}
-		pipe.SAdd(ctx, keys.active, b.ExternalCustomerID)
-		pipe.Expire(ctx, keys.active, activeSetTTL)
+		activeCustomers = append(activeCustomers, rediscache.SetMember{Key: keys.active, Member: b.ExternalCustomerID, TTL: activeTTL})
 	}
 
-	if _, err := pipe.Exec(ctx); err != nil {
+	if err := s.cache.IncrementBulk(ctx, increments); err != nil {
+		return fmt.Errorf("usage rollup increment: %w", err)
+	}
+	if err := s.cache.SetMaxBulk(ctx, maxima); err != nil {
+		return fmt.Errorf("usage rollup increment: %w", err)
+	}
+	if err := s.cache.AddToSetBulk(ctx, lo.Uniq(activeCustomers)); err != nil {
 		return fmt.Errorf("usage rollup increment: %w", err)
 	}
 	return nil
@@ -138,12 +134,10 @@ func mergeHourlyUsage(usage []usagerollup.HourlyUsage) []usagerollup.HourlyUsage
 }
 
 func (s *hourlyUsageRepository) ListActiveCustomers(ctx context.Context, hour time.Time) ([]string, error) {
-	tenantID, environmentID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
-	if tenantID == "" || environmentID == "" {
+	if types.GetTenantID(ctx) == "" || types.GetEnvironmentID(ctx) == "" {
 		return nil, fmt.Errorf("usage rollup active customers: tenant and environment are required")
 	}
-	key := newUsageRollupKeys(s.keyPrefix, tenantID, environmentID, usagerollup.HourlyUsage{Hour: hour}).active
-	customers, err := s.client.SMembers(ctx, key).Result()
+	customers, err := s.cache.SetMembers(ctx, newUsageRollupKeys(ctx, usagerollup.HourlyUsage{Hour: hour}).active)
 	if err != nil {
 		return nil, fmt.Errorf("usage rollup active customers: %w", err)
 	}

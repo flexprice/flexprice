@@ -51,7 +51,7 @@ func usageRollupCtx() context.Context {
 
 func TestRecordUsageRollup(t *testing.T) {
 	now := time.Now().UTC()
-	cutoff := usagerollup.Cutoff(now)
+	cutoff := config.UsageRollupConfig{}.Cutoff(now)
 	sumMeter := &meter.Meter{ID: "mtr_sum", Aggregation: meter.Aggregation{Type: types.AggregationSum}}
 	countMeter := &meter.Meter{ID: "mtr_count", Aggregation: meter.Aggregation{Type: types.AggregationCount}}
 	uniqueMeter := &meter.Meter{ID: "mtr_unique", Aggregation: meter.Aggregation{Type: types.AggregationCountUnique}}
