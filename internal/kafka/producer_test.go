@@ -22,7 +22,7 @@ func TestParseCompression(t *testing.T) {
 		{"brotli", sarama.CompressionNone, true},
 	}
 	for _, c := range cases {
-		got, err := parseCompression(c.in)
+		got, err := ParseCompression(c.in)
 		if (err != nil) != c.wantErr {
 			t.Fatalf("%q: err = %v, wantErr %v", c.in, err, c.wantErr)
 		}

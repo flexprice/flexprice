@@ -47,7 +47,8 @@ func NewSecondaryProducer(cfg *config.Configuration) (*SecondaryProducer, error)
 	return &SecondaryProducer{Producer: producer}, nil
 }
 
-func parseCompression(s string) (sarama.CompressionCodec, error) {
+// ParseCompression maps a codec name to sarama.
+func ParseCompression(s string) (sarama.CompressionCodec, error) {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "", "none":
 		return sarama.CompressionNone, nil
@@ -78,7 +79,7 @@ func newProducerForCluster(kafkaCfg *config.KafkaConfig, enableDebugLogs bool) (
 	saramaConfig.Producer.Retry.Backoff = 500 * time.Millisecond
 	saramaConfig.Metadata.Retry.Max = 5
 	saramaConfig.Metadata.Retry.Backoff = 500 * time.Millisecond
-	codec, err := parseCompression(kafkaCfg.Compression)
+	codec, err := ParseCompression(kafkaCfg.Compression)
 	if err != nil {
 		return nil, err
 	}

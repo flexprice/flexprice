@@ -109,6 +109,7 @@ type InvoiceService interface {
 	PublishInvoiceSyncWebhook(ctx context.Context, invoiceID string, provider types.SecretProvider, syncErr string)
 	PublishInvoicePaymentFailed(ctx context.Context, event webhookDto.InternalInvoicePaymentFailedEvent)
 	IsFinalizationDue(ctx context.Context, invoiceID string) (bool, error)
+	IsAutoProcessingEnabled(ctx context.Context) (bool, error)
 	IsInvoiceFinalizationDue(ctx context.Context, inv *invoice.Invoice) (bool, error)
 	ListFinalizationCandidates(ctx context.Context, afterID string, limit int) ([]*invoice.Invoice, error)
 
@@ -1714,6 +1715,21 @@ func (s *invoiceService) performFinalizeInvoiceActions(ctx context.Context, inv 
 	return nil
 }
 
+func (s *invoiceService) getInvoiceConfig(ctx context.Context) (types.InvoiceConfig, error) {
+	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+	config, err := GetSetting[types.InvoiceConfig](settingsSvc, ctx, types.SettingKeyInvoiceConfig)
+	if err != nil {
+		return config, ierr.WithError(err).WithHint("failed to load invoice config").Mark(ierr.ErrDatabase)
+	}
+	return config, nil
+}
+
+// IsAutoProcessingEnabled reports whether period-end drafts start ProcessInvoiceWorkflow.
+func (s *invoiceService) IsAutoProcessingEnabled(ctx context.Context) (bool, error) {
+	config, err := s.getInvoiceConfig(ctx)
+	return config.AutoProcess, err
+}
+
 // IsFinalizationDue checks whether a draft invoice's finalization delay has elapsed.
 // Returns true if the invoice should be finalized now (delay elapsed or no delay configured).
 // Returns false if the invoice is not a draft, auto finalization is off, or the delay has not yet elapsed.
@@ -1744,6 +1760,30 @@ func (s *invoiceService) IsInvoiceFinalizationDue(ctx context.Context, inv *invo
 
 	if inv.LastComputedAt != nil && inv.PeriodEnd != nil && inv.LastComputedAt.Before(*inv.PeriodEnd) && inv.BillingReason == string(types.InvoiceBillingReasonSubscriptionCycle) {
 		return false, nil
+	}
+
+	// Fail-closed: if we can't load config, don't finalize — the cron will retry next cycle
+	invoiceConfig, err := s.getInvoiceConfig(ctx)
+	if err != nil {
+		return false, err
+	}
+
+	// Without auto finalization the draft waits for the user to finalize it manually.
+	if !invoiceConfig.AutoFinalize {
+		return false, nil
+	}
+
+	// Cheap check before the gate queries.
+	if invoiceConfig.FinalizationDelaySeconds > 0 {
+		// Cycle delay counts from period close.
+		anchor := *inv.LastComputedAt
+		if inv.BillingReason == string(types.InvoiceBillingReasonSubscriptionCycle) && inv.PeriodEnd != nil {
+			anchor = lo.Latest(inv.CreatedAt, *inv.PeriodEnd)
+		}
+		dueAt := anchor.Add(time.Duration(invoiceConfig.FinalizationDelaySeconds) * time.Second)
+		if !clock.Now().After(dueAt) {
+			return false, nil
+		}
 	}
 
 	// A draft under an open checkout is the customer's to pay, not the cron's to finalize.
@@ -1781,29 +1821,7 @@ func (s *invoiceService) IsInvoiceFinalizationDue(ctx context.Context, inv *invo
 		}
 	}
 
-	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-	invoiceConfig, err := GetSetting[types.InvoiceConfig](settingsSvc, ctx, types.SettingKeyInvoiceConfig)
-	if err != nil {
-		// Fail-closed: if we can't load config, don't finalize — the cron will retry next cycle
-		return false, ierr.WithError(err).WithHint("failed to load invoice config for finalization check").Mark(ierr.ErrDatabase)
-	}
-
-	// Without auto finalization the draft waits for the user to finalize it manually.
-	if !invoiceConfig.AutoFinalize {
-		return false, nil
-	}
-
-	if invoiceConfig.FinalizationDelaySeconds == 0 {
-		return true, nil
-	}
-
-	// Cycle drafts are recomputed daily, so their delay counts from period close instead of the last compute.
-	anchor := *inv.LastComputedAt
-	if inv.BillingReason == string(types.InvoiceBillingReasonSubscriptionCycle) && inv.PeriodEnd != nil {
-		anchor = lo.Latest(inv.CreatedAt, *inv.PeriodEnd)
-	}
-	dueAt := anchor.Add(time.Duration(invoiceConfig.FinalizationDelaySeconds) * time.Second)
-	return clock.Now().After(dueAt), nil
+	return true, nil
 }
 
 // ListFinalizationCandidates pages computed drafts across all tenants by id for the finalization cron.
