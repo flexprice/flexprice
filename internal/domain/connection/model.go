@@ -418,6 +418,11 @@ func (c *Connection) IsInvoiceOutboundEnabled() bool {
 	return config.Invoice != nil && config.Invoice.Outbound
 }
 
+func (c *Connection) IsInvoiceManualOnly() bool {
+	config := c.GetSyncConfig()
+	return config.Invoice != nil && config.Invoice.ManualOnly
+}
+
 // IsCreditNoteOutboundEnabled checks if credit note outbound sync is enabled
 func (c *Connection) IsCreditNoteOutboundEnabled() bool {
 	config := c.GetSyncConfig()

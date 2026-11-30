@@ -75,17 +75,22 @@ func TestProcessMessage_CustomerCreatedDispatchError(t *testing.T) {
 
 type fakeConnectionRepo struct {
 	connection.Repository
+	manualOnly bool
 }
 
-func (fakeConnectionRepo) GetByProvider(_ context.Context, _ types.SecretProvider) (*connection.Connection, error) {
-	return &connection.Connection{SyncConfig: &types.SyncConfig{Invoice: &types.EntitySyncConfig{Outbound: true}}}, nil
+func (r fakeConnectionRepo) GetByProvider(_ context.Context, _ types.SecretProvider) (*connection.Connection, error) {
+	return &connection.Connection{SyncConfig: &types.SyncConfig{Invoice: &types.EntitySyncConfig{Outbound: true, ManualOnly: r.manualOnly}}}, nil
 }
 
 type fakeMappedEIMRepo struct {
 	entityintegrationmapping.Repository
+	unmapped bool
 }
 
-func (fakeMappedEIMRepo) Count(_ context.Context, _ *types.EntityIntegrationMappingFilter) (int, error) {
+func (r fakeMappedEIMRepo) Count(_ context.Context, _ *types.EntityIntegrationMappingFilter) (int, error) {
+	if r.unmapped {
+		return 0, nil
+	}
 	return 1, nil
 }
 
@@ -141,18 +146,32 @@ func TestTriggerZohoBooksIfEnabled_MappedInvoice(t *testing.T) {
 	tests := []struct {
 		name         string
 		resync       bool
+		unmapped     bool
+		manualOnly   bool
+		opts         []DispatchOption
 		wantWorkflow bool
 	}{
 		{name: "automatic sync skips a mapped invoice"},
 		{name: "resync starts the workflow", resync: true, wantWorkflow: true},
+		{name: "automatic sync starts the workflow for an unmapped invoice", unmapped: true, wantWorkflow: true},
+		{name: "manual-only connection skips an automatic sync", unmapped: true, manualOnly: true},
+		{name: "manual-only connection runs a manual push", unmapped: true, manualOnly: true, opts: []DispatchOption{Manual()}, wantWorkflow: true},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			temporalSvc := &fakeTemporalService{}
-			in := invoiceVendorSyncInput{TenantID: "ten_1", EnvironmentID: "env_1", InvoiceID: "inv_1", Resync: tc.resync}
+			in := invoiceVendorSyncInput{
+				TenantID:      "ten_1",
+				EnvironmentID: "env_1",
+				InvoiceID:     "inv_1",
+				Resync:        tc.resync,
+				Manual:        resolveDispatchOptions(tc.opts).manual,
+			}
+			connRepo := fakeConnectionRepo{manualOnly: tc.manualOnly}
+			eimRepo := fakeMappedEIMRepo{unmapped: tc.unmapped}
 
-			err := triggerZohoBooksIfEnabled(context.Background(), fakeConnectionRepo{}, fakeMappedEIMRepo{}, temporalSvc, testLogger(), in)
+			err := triggerZohoBooksIfEnabled(context.Background(), connRepo, eimRepo, temporalSvc, testLogger(), in)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -167,8 +186,8 @@ func TestTriggerZohoBooksIfEnabled_MappedInvoice(t *testing.T) {
 				t.Fatalf("expected one workflow, got %d", len(temporalSvc.inputs))
 			}
 			input, ok := temporalSvc.inputs[0].(*temporalmodels.ZohoBooksInvoiceSyncWorkflowInput)
-			if !ok || !input.Resync {
-				t.Fatalf("expected Zoho input with Resync set, got %#v", temporalSvc.inputs[0])
+			if !ok || input.InvoiceID != "inv_1" || input.Resync != tc.resync {
+				t.Fatalf("expected Zoho input for inv_1 with Resync %v, got %#v", tc.resync, temporalSvc.inputs[0])
 			}
 		})
 	}
