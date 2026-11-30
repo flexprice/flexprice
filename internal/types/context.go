@@ -16,7 +16,7 @@ const (
 	CtxUserID          ContextKey = "ctx_user_id"
 	CtxJWT             ContextKey = "ctx_jwt"
 	CtxEnvironmentID   ContextKey = "ctx_environment_id"
-	CtxEnvironmentType ContextKey = "ctx_environment_type"
+	CtxEnvironmentType ContextKey = "ctx_environment_type" // Type of CtxEnvironmentID, set when known; labels telemetry
 	CtxDBTransaction   ContextKey = "ctx_db_transaction"
 	CtxForceWriter     ContextKey = "ctx_force_writer" // Force DB operations to use writer connection
 	CtxWriterPin       ContextKey = "ctx_writer_pin"   // Mutable read-your-writes pin, installed per unit of work
