@@ -621,8 +621,9 @@ func (s *usageRollupService) PeriodQuantities(ctx context.Context, sub *subscrip
 	// Hours past the checkpoint but before the cutoff (the job hasn't reached this customer yet, or
 	// missed a run) are still in Redis; read them there instead of ClickHouse. The checkpoint replaces
 	// them with ClickHouse's totals when it lands.
-	redisFrom := usagerollup.Cutoff(now)
-	if !snapshot.AggregatedUntil.IsZero() && !snapshot.AggregatedUntil.Before(usagerollup.OldestRedisHour(now)) {
+	usageRollup := s.Config.UsageRollup
+	redisFrom := usageRollup.Cutoff(now)
+	if !snapshot.AggregatedUntil.IsZero() && !snapshot.AggregatedUntil.Before(usageRollup.OldestRedisHour(now)) {
 		redisFrom = lo.Earliest(redisFrom, snapshot.AggregatedUntil)
 	}
 	clickhouseWindows, hours := planUsageReads(from, end, redisFrom, ongoing)

@@ -628,7 +628,7 @@ func (s *meterUsageTrackingService) recordUsageRollup(
 	if s.HourlyUsageRepo == nil || !s.Config.UsageRollup.IsEnabledForTenant(types.GetTenantID(ctx)) {
 		return
 	}
-	cutoff := usagerollup.Cutoff(clock.Now())
+	cutoff := s.Config.UsageRollup.Cutoff(clock.Now())
 	usage := make([]usagerollup.HourlyUsage, 0, len(records))
 	tooOld := 0
 	for _, r := range records {

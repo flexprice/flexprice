@@ -10,30 +10,6 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-const (
-	// LateWindow is how far behind now usage stays in Redis before the checkpoint job finalizes it.
-	LateWindow = 3 * time.Hour
-
-	// CutoffGrace delays the cutoff so events stamped just before an hour boundary
-	// land and replicate in ClickHouse before the checkpoint job reads that hour.
-	CutoffGrace = 10 * time.Minute
-
-	// HourlyUsageTTL is how long an hour's usage lives in Redis; an hour is read for at most ~4h.
-	HourlyUsageTTL = 6 * time.Hour
-)
-
-// Cutoff is the start of the oldest hour still kept in Redis. Usage stamped before it
-// is finalized (or about to be) by the checkpoint job and must not touch Redis.
-func Cutoff(now time.Time) time.Time {
-	return now.UTC().Add(-LateWindow - CutoffGrace).Truncate(time.Hour)
-}
-
-// OldestRedisHour is the oldest hour whose usage is certain to still be in Redis: the TTL runs from
-// the last write, which is no earlier than the hour's start. Older hours may have expired.
-func OldestRedisHour(now time.Time) time.Time {
-	return now.UTC().Truncate(time.Hour).Add(-(HourlyUsageTTL - time.Hour))
-}
-
 // SupportsAggregation reports whether usage with this aggregation can be kept as hourly usage in Redis.
 func SupportsAggregation(aggregation types.AggregationType) bool {
 	switch aggregation {

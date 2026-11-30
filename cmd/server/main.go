@@ -42,6 +42,7 @@ import (
 	"github.com/flexprice/flexprice/internal/pyroscope"
 	"github.com/flexprice/flexprice/internal/rbac"
 	"github.com/flexprice/flexprice/internal/repository"
+	cacheRepo "github.com/flexprice/flexprice/internal/repository/cache"
 	"github.com/flexprice/flexprice/internal/storage"
 	"github.com/flexprice/flexprice/internal/svix"
 	"github.com/flexprice/flexprice/internal/telemetry"
@@ -121,7 +122,7 @@ func main() {
 			cache.InitializeInMemoryCache,
 			cache.NewRedisCache,
 			cache.NewRedisLocker,
-			cache.NewHourlyUsageRepository,
+			cacheRepo.NewHourlyUsageRepository,
 
 			// Postgres
 			postgres.NewEntClients,
