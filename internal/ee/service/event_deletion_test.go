@@ -545,12 +545,15 @@ func (s *EventDeletionServiceSuite) TestDelete_RefusesWhenAnotherDeletionIsInPro
 		PeriodEnd:          s.periodEnd,
 		DeletionStatus:     types.EventDeletionStatusDeleting,
 		StartedAt:          time.Now().UTC(),
+		Step:               types.EventDeletionStepRecording,
 	}}))
 
 	_, err := s.svc.Delete(s.GetContext(), s.request())
 
 	s.Error(err)
 	s.True(ierr.IsAlreadyExists(err))
+	s.Equal("req_existing", s.errorDetails(err)["request_id"])
+	s.Equal(string(types.EventDeletionStepRecording), s.errorDetails(err)["step"])
 	s.assertNothingDeleted()
 	s.Len(s.stateRows(), 1, "the loser must not add a row")
 }
@@ -670,6 +673,7 @@ func (s *EventDeletionServiceSuite) TestDelete_WritesOneStateRowPerCustomer() {
 		lo.Map(rows, func(r *events.DeletionRequest, _ int) string { return r.ExternalCustomerID }))
 	for _, row := range rows {
 		s.Equal(types.EventDeletionStatusDeleting, row.DeletionStatus)
+		s.Equal(types.EventDeletionStepWaiting, row.Step)
 		s.Equal([]string{"ext_1", "ext_2"}, row.NamedCustomerIDs)
 	}
 }
@@ -954,10 +958,13 @@ func (s *EventDeletionServiceSuite) TestResume_RefusesCompletedFailedAndUnclaime
 		return nil
 	}
 
-	for _, id := range []string{"unclaimed", "completed", "failed"} {
+	for _, id := range []string{"completed", "failed"} {
 		_, err := s.svc.Resume(ctx, id)
 		s.True(ierr.IsInvalidOperation(err), id)
 	}
+
+	_, err = s.svc.Resume(ctx, "unclaimed")
+	s.True(ierr.IsAlreadyExists(err), "unclaimed is a 409")
 	s.Zero(calls)
 }
 
@@ -1465,7 +1472,7 @@ func (s *EventDeletionServiceSuite) TestRecomputeDrafts_EmptyManifestDoesNothing
 	s.Equal(types.EventDeletionStepRecomputing, s.firstRow("r1").Step)
 }
 
-func (s *EventDeletionServiceSuite) TestComputeDrafts_SkipsManuallyEditedDraft() {
+func (s *EventDeletionServiceSuite) TestComputeDrafts_RefusesManuallyEditedDraft() {
 	s.seedCustomer("cust_1", "c1")
 	s.seedSubscription("sub_1", "cust_1")
 	edited := s.seedInvoice("inv_edited", "cust_1", lo.ToPtr("sub_1"), types.InvoiceStatusDraft, s.periodStart, s.periodEnd)
@@ -1475,7 +1482,10 @@ func (s *EventDeletionServiceSuite) TestComputeDrafts_SkipsManuallyEditedDraft()
 	scope := &events.MeterUsageQueryParams{StartTime: s.periodStart, EndTime: s.periodEnd}
 	err := s.svc.computeDrafts(s.GetContext(), NewInvoiceService(s.params()), "sub_1", scope)
 
-	s.NoError(err, "an edited draft is left alone, not recomputed into an error")
+	s.Error(err)
+	s.True(ierr.IsValidation(err))
+	s.Equal(string(types.EventDeletionReasonManuallyEditedDraft), s.errorDetails(err)["reason"])
+	s.Equal("inv_edited", s.errorDetails(err)["invoice_id"])
 }
 
 func (s *EventDeletionServiceSuite) TestRecomputeDrafts_NoAffectedSubscriptionsIsNoop() {
@@ -1496,6 +1506,7 @@ func (s *EventDeletionServiceSuite) TestComplete_RequiresVerified() {
 func (s *EventDeletionServiceSuite) TestComplete_ReleasesLocksAndMovesToRechecking() {
 	s.verifiedRequest("r1")
 	ctx := s.GetContext()
+	s.NoError(s.svc.NoteFailure(ctx, "r1", types.EventDeletionStepRecomputing, "CH_TIMEOUT"))
 	key := cache.GenerateKey(ctx, cache.PrefixEvent, "e1")
 	held, err := s.GetLocker().AcquireLock(ctx, key, time.Hour)
 	s.NoError(err)
@@ -1506,6 +1517,7 @@ func (s *EventDeletionServiceSuite) TestComplete_ReleasesLocksAndMovesToRechecki
 	row := s.firstRow("r1")
 	s.Equal(types.EventDeletionStatusCompleted, row.DeletionStatus)
 	s.Equal(types.EventDeletionStepRechecking, row.Step)
+	s.Nil(row.LastError, "completed rows carry no last_error")
 	reacquired, err := s.GetLocker().AcquireLock(ctx, key, time.Hour)
 	s.NoError(err)
 	s.True(reacquired.AcquiredSuccessfully())

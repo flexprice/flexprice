@@ -6519,7 +6519,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "The request is completed, failed or was never claimed",
+                        "description": "The request is completed or failed",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -6532,6 +6532,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "No deletion request with this id",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "The request is still waiting to be claimed",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }

@@ -7813,7 +7813,7 @@
             }
           },
           "400": {
-            "description": "The request is completed, failed or was never claimed",
+            "description": "The request is completed or failed",
             "content": {
               "application/json": {
                 "schema": {
@@ -7834,6 +7834,16 @@
           },
           "404": {
             "description": "No deletion request with this id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is still waiting to be claimed",
             "content": {
               "application/json": {
                 "schema": {
