@@ -3,6 +3,8 @@ package webhook
 import (
 	"context"
 
+	"github.com/cockroachdb/errors"
+
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 
@@ -58,6 +60,11 @@ func (h *Handler) HandleWebhookEvent(ctx context.Context, event *MoyasarWebhookE
 		"environment_id", environmentID,
 		"created_at", event.CreatedAt,
 	)
+
+	if event.Type == EventWebhookVerification {
+		h.handleWebhookVerification(ctx, event)
+		return nil
+	}
 
 	// Use the webhook payload only as a trigger — fetch the authoritative payment
 	// state from Moyasar before acting so we are never misled by tampered payloads.
@@ -127,6 +134,34 @@ func (h *Handler) HandleWebhookEvent(ctx context.Context, event *MoyasarWebhookE
 
 	h.logger.Info(ctx, "ignoring unhandled event type", "type", event.Type)
 	return nil
+}
+
+// handleWebhookVerification posts the code back; the caller has already checked secret_token.
+// Moyasar never retries this event, so a failure is only logged and the code is resent from its dashboard.
+func (h *Handler) handleWebhookVerification(ctx context.Context, event *MoyasarWebhookEvent) {
+	webhookID := event.Data.WebhookID
+	code := event.Data.VerificationCode
+	if webhookID == "" || code == "" {
+		h.logger.Info(ctx, "webhook_verification event missing webhook_id or verification_code, skipping",
+			"event_id", event.ID,
+		)
+		return
+	}
+
+	if _, err := h.client.VerifyWebhook(ctx, webhookID, code); err != nil {
+		h.logger.Error(ctx, "failed to verify Moyasar webhook - resend the code from the Moyasar dashboard",
+			"webhook_id", webhookID,
+			"event_id", event.ID,
+			"reason", errors.FlattenHints(err),
+			"error", err,
+		)
+		return
+	}
+
+	h.logger.Info(ctx, "Moyasar webhook verified",
+		"webhook_id", webhookID,
+		"event_id", event.ID,
+	)
 }
 
 // handlePaymentPaid dispatches payment_paid / payment_captured events.
