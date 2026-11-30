@@ -57,9 +57,6 @@ type InvoiceService interface {
 	UpdatePaymentStatus(ctx context.Context, id string, status types.PaymentStatus, amount *decimal.Decimal) error
 	CreateSubscriptionInvoice(ctx context.Context, req *dto.CreateSubscriptionInvoiceRequest, paymentParams *dto.PaymentParameters, flowType types.InvoiceFlowType, isDraftSubscription bool) (*dto.InvoiceResponse, *subscription.Subscription, error)
 	CreateDraftInvoiceForSubscription(ctx context.Context, req dto.CreateSubscriptionDraftInvoiceRequest) (*dto.InvoiceResponse, error)
-	// CreatePausedPeriodInvoice records a paused stretch of the subscription as a $0 SKIPPED invoice
-	// with no line items. Idempotent per subscription and period.
-	CreatePausedPeriodInvoice(ctx context.Context, sub *subscription.Subscription, periodStart, periodEnd time.Time) (*invoice.Invoice, error)
 	ComputeInvoice(ctx context.Context, invoiceID string, req *dto.InvoiceComputeRequest) (*invoice.Invoice, bool, error)
 	// GetOrComputeCurrentPeriodDraft gets or creates the subscription's cycle draft for its current
 	// period and computes it. skipped is true when the period is already invoiced or has no charges.
@@ -109,6 +106,7 @@ type InvoiceService interface {
 	PublishInvoiceSyncWebhook(ctx context.Context, invoiceID string, provider types.SecretProvider, syncErr string)
 	PublishInvoicePaymentFailed(ctx context.Context, event webhookDto.InternalInvoicePaymentFailedEvent)
 	IsFinalizationDue(ctx context.Context, invoiceID string) (bool, error)
+	IsAutoProcessingEnabled(ctx context.Context) (bool, error)
 	IsInvoiceFinalizationDue(ctx context.Context, inv *invoice.Invoice) (bool, error)
 	ListFinalizationCandidates(ctx context.Context, afterID string, limit int) ([]*invoice.Invoice, error)
 
@@ -497,15 +495,6 @@ func (s *invoiceService) CreateDraftInvoiceForSubscription(ctx context.Context, 
 	if err != nil {
 		return nil, err
 	}
-	// A paused period is recorded by CreatePausedPeriodInvoice and never billed.
-	if sub.SubscriptionStatus == types.SubscriptionStatusPaused {
-		return nil, ierr.NewError("cannot create a billing draft for a paused subscription").
-			WithHint("Resume the subscription before billing its current period").
-			WithReportableDetails(map[string]interface{}{
-				"subscription_id": sub.ID,
-			}).
-			Mark(ierr.ErrValidation)
-	}
 	billingPeriodStr := string(sub.BillingPeriod)
 	invoicingCustomerID := sub.GetInvoicingCustomerID()
 	billingReason := types.InvoiceBillingReasonSubscriptionCycle
@@ -531,30 +520,6 @@ func (s *invoiceService) CreateDraftInvoiceForSubscription(ctx context.Context, 
 	}
 	draftReq.SubscriptionCustomerID = &sub.CustomerID
 	return s.CreateEmptyDraftInvoice(ctx, draftReq)
-}
-
-func (s *invoiceService) CreatePausedPeriodInvoice(ctx context.Context, sub *subscription.Subscription, periodStart, periodEnd time.Time) (*invoice.Invoice, error) {
-	billingPeriod := string(sub.BillingPeriod)
-	draft, err := s.CreateEmptyDraftInvoice(ctx, dto.CreateDraftInvoiceRequest{
-		CustomerID:             sub.GetInvoicingCustomerID(),
-		SubscriptionID:         lo.ToPtr(sub.ID),
-		SubscriptionCustomerID: lo.ToPtr(sub.CustomerID),
-		InvoiceType:            types.InvoiceTypeSubscription,
-		Currency:               sub.Currency,
-		BillingPeriod:          &billingPeriod,
-		PeriodStart:            &periodStart,
-		PeriodEnd:              &periodEnd,
-		BillingReason:          types.InvoiceBillingReasonSubscriptionPaused,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	inv, _, err := s.ComputeInvoice(ctx, draft.ID, nil)
-	if err != nil {
-		return nil, err
-	}
-	return inv, nil
 }
 
 func (s *invoiceService) GetOrComputeCurrentPeriodDraft(ctx context.Context, sub *subscription.Subscription) (*invoice.Invoice, bool, error) {
@@ -861,6 +826,10 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 			now := clock.Now()
 			inv.LastComputedAt = &now
 			inv.InvoiceStatus = types.InvoiceStatusSkipped
+			// A closed period with nothing to bill is never finalized, so its paused advance credit is given here.
+			if err := s.creditPausedAdvanceCharges(txCtx, inv); err != nil {
+				return err
+			}
 			if err := s.InvoiceRepo.Update(txCtx, inv); err != nil {
 				return err
 			}
@@ -1014,13 +983,16 @@ func (s *invoiceService) GetInvoice(ctx context.Context, id string) (*dto.Invoic
 	response := dto.NewInvoiceResponse(inv)
 
 	if inv.InvoiceType == types.InvoiceTypeSubscription {
+		// An abandoned checkout archives its draft subscription; the invoice is still readable without it.
 		subscription, err := subscriptionService.GetSubscription(ctx, *inv.SubscriptionID)
-		if err != nil {
+		if err != nil && !ierr.IsNotFound(err) {
 			return nil, err
 		}
-		response.WithSubscription(subscription)
-		if subscription.Customer != nil {
-			response.WithCustomer(subscription.Customer)
+		if subscription != nil {
+			response.WithSubscription(subscription)
+			if subscription.Customer != nil {
+				response.WithCustomer(subscription.Customer)
+			}
 		}
 	}
 
@@ -1681,6 +1653,9 @@ func (s *invoiceService) performFinalizeInvoiceActions(ctx context.Context, inv 
 		if len(unclaimed) > 0 {
 			return staleDraftError(lockedInv.ID, unclaimed, "Recompute the invoice and finalize again")
 		}
+		if err := s.creditPausedAdvanceCharges(txCtx, lockedInv); err != nil {
+			return err
+		}
 
 		if err := s.InvoiceRepo.Update(txCtx, lockedInv); err != nil {
 			return err
@@ -1709,6 +1684,21 @@ func (s *invoiceService) performFinalizeInvoiceActions(ctx context.Context, inv 
 	}
 
 	return nil
+}
+
+func (s *invoiceService) getInvoiceConfig(ctx context.Context) (types.InvoiceConfig, error) {
+	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+	config, err := GetSetting[types.InvoiceConfig](settingsSvc, ctx, types.SettingKeyInvoiceConfig)
+	if err != nil {
+		return config, ierr.WithError(err).WithHint("failed to load invoice config").Mark(ierr.ErrDatabase)
+	}
+	return config, nil
+}
+
+// IsAutoProcessingEnabled reports whether period-end drafts start ProcessInvoiceWorkflow.
+func (s *invoiceService) IsAutoProcessingEnabled(ctx context.Context) (bool, error) {
+	config, err := s.getInvoiceConfig(ctx)
+	return config.AutoProcess, err
 }
 
 // IsFinalizationDue checks whether a draft invoice's finalization delay has elapsed.
@@ -1741,6 +1731,30 @@ func (s *invoiceService) IsInvoiceFinalizationDue(ctx context.Context, inv *invo
 
 	if inv.LastComputedAt != nil && inv.PeriodEnd != nil && inv.LastComputedAt.Before(*inv.PeriodEnd) && inv.BillingReason == string(types.InvoiceBillingReasonSubscriptionCycle) {
 		return false, nil
+	}
+
+	// Fail-closed: if we can't load config, don't finalize — the cron will retry next cycle
+	invoiceConfig, err := s.getInvoiceConfig(ctx)
+	if err != nil {
+		return false, err
+	}
+
+	// Without auto finalization the draft waits for the user to finalize it manually.
+	if !invoiceConfig.AutoFinalize {
+		return false, nil
+	}
+
+	// Cheap check before the gate queries.
+	if invoiceConfig.FinalizationDelaySeconds > 0 {
+		// Cycle delay counts from period close.
+		anchor := *inv.LastComputedAt
+		if inv.BillingReason == string(types.InvoiceBillingReasonSubscriptionCycle) && inv.PeriodEnd != nil {
+			anchor = lo.Latest(inv.CreatedAt, *inv.PeriodEnd)
+		}
+		dueAt := anchor.Add(time.Duration(invoiceConfig.FinalizationDelaySeconds) * time.Second)
+		if !clock.Now().After(dueAt) {
+			return false, nil
+		}
 	}
 
 	// A draft under an open checkout is the customer's to pay, not the cron's to finalize.
@@ -1778,29 +1792,7 @@ func (s *invoiceService) IsInvoiceFinalizationDue(ctx context.Context, inv *invo
 		}
 	}
 
-	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-	invoiceConfig, err := GetSetting[types.InvoiceConfig](settingsSvc, ctx, types.SettingKeyInvoiceConfig)
-	if err != nil {
-		// Fail-closed: if we can't load config, don't finalize — the cron will retry next cycle
-		return false, ierr.WithError(err).WithHint("failed to load invoice config for finalization check").Mark(ierr.ErrDatabase)
-	}
-
-	// Without auto finalization the draft waits for the user to finalize it manually.
-	if !invoiceConfig.AutoFinalize {
-		return false, nil
-	}
-
-	if invoiceConfig.FinalizationDelaySeconds == 0 {
-		return true, nil
-	}
-
-	// Cycle drafts are recomputed daily, so their delay counts from period close instead of the last compute.
-	anchor := *inv.LastComputedAt
-	if inv.BillingReason == string(types.InvoiceBillingReasonSubscriptionCycle) && inv.PeriodEnd != nil {
-		anchor = lo.Latest(inv.CreatedAt, *inv.PeriodEnd)
-	}
-	dueAt := anchor.Add(time.Duration(invoiceConfig.FinalizationDelaySeconds) * time.Second)
-	return clock.Now().After(dueAt), nil
+	return true, nil
 }
 
 // ListFinalizationCandidates pages computed drafts across all tenants by id for the finalization cron.
@@ -2019,19 +2011,9 @@ func (s *invoiceService) VoidInvoice(ctx context.Context, id string, req dto.Inv
 	}
 	recordInvoiceTransition(ctx, inv)
 
-	// Gateway links are expired only once the void is committed.
-	closeLinksCtx := types.WithoutDBTransaction(ctx)
-	closeLinks := func() {
-		if err := NewPaymentService(s.ServiceParams).(*paymentService).voidOpenPaymentLinks(closeLinksCtx, inv.ID); err != nil {
-			s.Logger.Error(closeLinksCtx, "failed to close payment links on void",
-				"error", err,
-				"invoice_id", inv.ID)
-		}
-	}
-	if !types.RegisterPostCommit(ctx, closeLinks) {
-		closeLinks()
-	}
-	voidOnProviders := func() { s.voidInvoiceOnProviders(closeLinksCtx, inv.ID) }
+	NewPaymentService(s.ServiceParams).VoidOpenPaymentLinks(ctx, inv.ID, linkVoidReasonInvoiceVoided)
+	providerCtx := types.WithoutDBTransaction(ctx)
+	voidOnProviders := func() { s.voidInvoiceOnProviders(providerCtx, inv.ID) }
 	if !types.RegisterPostCommit(ctx, voidOnProviders) {
 		voidOnProviders()
 	}
@@ -2106,6 +2088,18 @@ func (s *invoiceService) ProcessDraftInvoice(ctx context.Context, id string, pay
 	// Recomputing can leave the draft nothing to bill.
 	if inv.InvoiceStatus == types.InvoiceStatusSkipped {
 		return nil
+	}
+
+	// Without auto finalization a subscription invoice stays a draft for the user to finalize.
+	if inv.InvoiceType == types.InvoiceTypeSubscription {
+		settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+		invoiceConfig, err := GetSetting[types.InvoiceConfig](settingsSvc, ctx, types.SettingKeyInvoiceConfig)
+		if err != nil {
+			return err
+		}
+		if !invoiceConfig.AutoFinalize {
+			return nil
+		}
 	}
 
 	// try to finalize the invoice
@@ -2871,6 +2865,7 @@ func (s *invoiceService) UpdatePaymentStatus(ctx context.Context, id string, sta
 	if status == types.PaymentStatusSucceeded {
 		paymentProcessorService := NewPaymentProcessorService(s.ServiceParams)
 		paymentProcessorService.DispatchMarkPaid(ctx, inv.ID)
+		NewPaymentService(s.ServiceParams).VoidOpenPaymentLinks(ctx, inv.ID, linkVoidReasonInvoicePaid)
 	}
 
 	// Publish webhook events
@@ -3005,6 +3000,9 @@ func (s *invoiceService) ReconcilePaymentStatus(ctx context.Context, id string, 
 	if status == types.PaymentStatusSucceeded || status == types.PaymentStatusOverpaid {
 		paymentProcessorService := NewPaymentProcessorService(s.ServiceParams)
 		paymentProcessorService.DispatchMarkPaid(ctx, inv.ID)
+	}
+	if inv.AmountRemaining.IsZero() {
+		NewPaymentService(s.ServiceParams).VoidOpenPaymentLinks(ctx, inv.ID, linkVoidReasonInvoicePaid)
 	}
 
 	// Publish webhook events
@@ -3390,7 +3388,7 @@ func (s *invoiceService) GetCustomerInvoiceSummary(ctx context.Context, customer
 		summary.UnpaidInvoiceCount++
 
 		// Check if invoice is overdue
-		if inv.DueDate != nil && inv.DueDate.Before(now) {
+		if types.IsOverdue(inv.DueDate, now) {
 			summary.TotalOverdueAmount = summary.TotalOverdueAmount.Add(inv.AmountRemaining)
 			summary.OverdueInvoiceCount++
 

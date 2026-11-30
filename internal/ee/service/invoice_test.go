@@ -3524,16 +3524,22 @@ func (s *InvoiceServiceSuite) TestIsFinalizationDue_AutoFinalizeDefaultsOnWhenKe
 	s.invoiceRepo.Clear()
 	s.seedInvoiceFinalizationConfig(true, 1800)
 
-	// Tenants saved invoice_config before auto_finalize existed, so their stored value has no such key.
+	// Rows saved before these keys existed.
 	svc := NewSettingsService(s.service.(*invoiceService).ServiceParams).(*settingsService)
 	stored, err := svc.fetchSetting(ctx, types.SettingKeyInvoiceConfig)
 	s.Require().NoError(err)
 	delete(stored.Value, "auto_finalize")
+	delete(stored.Value, "auto_process")
 	s.Require().NoError(svc.SettingsRepo.Update(ctx, stored))
 
 	cfg, err := GetSetting[types.InvoiceConfig](svc, ctx, types.SettingKeyInvoiceConfig)
 	s.Require().NoError(err)
 	s.True(cfg.AutoFinalize)
+	s.True(cfg.AutoProcess)
+
+	enabled, err := s.service.IsAutoProcessingEnabled(ctx)
+	s.Require().NoError(err)
+	s.True(enabled)
 
 	now := time.Now().UTC()
 	periodEnd := now.Add(-3 * time.Hour)
@@ -3665,6 +3671,10 @@ func (s *InvoiceServiceSuite) TestIsFinalizationDue_AutoFinalize() {
 			due, err := s.service.IsFinalizationDue(ctx, draft.ID)
 			s.Require().NoError(err)
 			s.Equal(tt.wantDue, due)
+
+			enabled, err := s.service.IsAutoProcessingEnabled(ctx)
+			s.Require().NoError(err)
+			s.True(enabled, "auto_finalize must not switch off auto_process")
 		})
 	}
 }
@@ -4393,6 +4403,30 @@ func (s *VoidPaymentLinksSuite) TestGetOrCreatePaymentLink_RejectsVoidedInvoice(
 	s.Require().Error(err)
 	s.True(ierr.IsValidation(err))
 	s.Empty(s.provider.linkRequests)
+}
+
+func (s *InvoiceServiceSuite) TestGetInvoice_SubscriptionNotFound() {
+	ctx := s.GetContext()
+	inv := &invoice.Invoice{
+		ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
+		CustomerID:      s.testData.customer.ID,
+		SubscriptionID:  lo.ToPtr("subs_archived_checkout_draft"),
+		InvoiceType:     types.InvoiceTypeSubscription,
+		InvoiceStatus:   types.InvoiceStatusDraft,
+		PaymentStatus:   types.PaymentStatusPending,
+		Currency:        "usd",
+		AmountDue:       decimal.NewFromInt(50),
+		AmountRemaining: decimal.NewFromInt(50),
+		BaseModel:       types.GetDefaultBaseModel(ctx),
+	}
+	s.NoError(s.GetStores().InvoiceRepo.Create(ctx, inv))
+
+	got, err := s.service.GetInvoice(ctx, inv.ID)
+	s.Require().NoError(err)
+	s.Equal(inv.ID, got.ID)
+	s.Nil(got.Subscription)
+	s.Require().NotNil(got.Customer)
+	s.Equal(s.testData.customer.ID, got.Customer.ID)
 }
 
 func (s *InvoiceServiceSuite) TestGetInvoice_LinkedWalletTransactions() {

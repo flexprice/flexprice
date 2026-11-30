@@ -69,6 +69,10 @@ func (p *lateCapturePayments) UpdatePayment(_ context.Context, _ string, req dto
 	return &dto.PaymentResponse{ID: "pay_fp", PaymentStatus: target}, nil
 }
 
+func (p *lateCapturePayments) RecordAttempt(context.Context, string, dto.RecordAttemptRequest) error {
+	return nil
+}
+
 func TestRefundLateCapturedPayment(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -92,6 +96,11 @@ func TestRefundLateCapturedPayment(t *testing.T) {
 			name:       "failed payment is refunded and stays failed",
 			status:     types.PaymentStatusFailed,
 			wantStatus: types.PaymentStatusFailed,
+		},
+		{
+			name:       "voided payment is refunded and stays voided",
+			status:     types.PaymentStatusVoided,
+			wantStatus: types.PaymentStatusVoided,
 		},
 	}
 

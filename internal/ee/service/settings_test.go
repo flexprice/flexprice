@@ -63,9 +63,11 @@ func partialUpdateCases() []partialUpdateCase {
 				{"prefix": "BILL", "suffix_length": 7},
 				{"include_zero_value_line_items": true},
 				{"auto_finalize": false},
+				{"auto_process": false},
 			},
 			want: map[string]string{
 				"auto_finalize":                 "false",
+				"auto_process":                  "false",
 				"prefix":                        "BILL",
 				"suffix_length":                 "7",
 				"include_zero_value_line_items": "true",
@@ -239,6 +241,7 @@ func (s *SettingsServiceSuite) TestUpdateSettingByKey_PartialUpdateCoversEveryKe
 	covered := map[types.SettingKey]bool{
 		types.SettingKeySAMLConfig:          true, // TestUpdateSettingByKey_SAMLPartialUpdate
 		types.SettingKeyBillingEntityConfig: true, // TestUpdateSettingByKey_BillingEntityConfigRejected
+		types.SettingKeyCollectionsConfig:   true, // TestCollectionsConfig_IsKeptInStepWithEmails
 	}
 	for _, tc := range partialUpdateCases() {
 		covered[tc.key] = true

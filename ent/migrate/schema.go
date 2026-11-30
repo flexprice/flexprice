@@ -1268,7 +1268,7 @@ var (
 				Unique:  true,
 				Columns: []*schema.Column{EmailLogsColumns[1], EmailLogsColumns[7], EmailLogsColumns[9], EmailLogsColumns[11]},
 				Annotation: &entsql.IndexAnnotation{
-					Where: "\"trigger\" = 'auto'",
+					Where: "((trigger)::text = 'auto'::text)",
 				},
 			},
 			{
@@ -1289,7 +1289,7 @@ var (
 				Unique:  false,
 				Columns: []*schema.Column{EmailLogsColumns[1], EmailLogsColumns[7], EmailLogsColumns[3]},
 				Annotation: &entsql.IndexAnnotation{
-					Where: "delivery_status = 'queued'",
+					Where: "((delivery_status)::text = 'queued'::text)",
 				},
 			},
 		},
@@ -1863,6 +1863,47 @@ var (
 				Columns: []*schema.Column{InvoicesColumns[1], InvoicesColumns[7], InvoicesColumns[27]},
 			},
 			{
+				Name:    "idx_invoices_open_receivables",
+				Unique:  false,
+				Columns: []*schema.Column{InvoicesColumns[1], InvoicesColumns[7], InvoicesColumns[29]},
+				Annotation: &entsql.IndexAnnotation{
+					IncludeColumns: []string{
+						InvoicesColumns[0].Name,
+
+						InvoicesColumns[8].Name,
+
+						InvoicesColumns[14].Name,
+
+						InvoicesColumns[17].Name,
+
+						InvoicesColumns[42].Name,
+					},
+					Where: "(((status)::text = 'published'::text) AND ((invoice_status)::text = 'FINALIZED'::text) AND ((payment_status)::text <> 'SUCCEEDED'::text) AND (amount_remaining > (0)::numeric))",
+				},
+			},
+			{
+				Name:    "idx_invoices_paid_recent",
+				Unique:  false,
+				Columns: []*schema.Column{InvoicesColumns[1], InvoicesColumns[7], InvoicesColumns[30]},
+				Annotation: &entsql.IndexAnnotation{
+					DescColumns: map[string]bool{
+						InvoicesColumns[30].Name: true,
+					},
+					IncludeColumns: []string{
+						InvoicesColumns[0].Name,
+
+						InvoicesColumns[8].Name,
+
+						InvoicesColumns[14].Name,
+
+						InvoicesColumns[15].Name,
+
+						InvoicesColumns[42].Name,
+					},
+					Where: "(((status)::text = 'published'::text) AND ((invoice_status)::text = 'FINALIZED'::text) AND ((payment_status)::text = ANY ((ARRAY['SUCCEEDED'::character varying, 'OVERPAID'::character varying])::text[])))",
+				},
+			},
+			{
 				Name:    "idx_subscription_period_unique",
 				Unique:  false,
 				Columns: []*schema.Column{InvoicesColumns[9], InvoicesColumns[36], InvoicesColumns[37]},
@@ -1977,6 +2018,41 @@ var (
 				Columns: []*schema.Column{InvoiceLineItemsColumns[1], InvoiceLineItemsColumns[7], InvoiceLineItemsColumns[33]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "(billing_instalment_id IS NOT NULL)",
+				},
+			},
+		},
+	}
+	// InvoiceRemindersColumns holds the columns for the "invoice_reminders" table.
+	InvoiceRemindersColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by", Type: field.TypeString, Nullable: true},
+		{Name: "updated_by", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "invoice_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "reminder_status", Type: field.TypeString, Default: "pending", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "status_reason", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "approved_at", Type: field.TypeTime, Nullable: true},
+		{Name: "metadata", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "tone", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "subject", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "body", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+	}
+	// InvoiceRemindersTable holds the schema information for the "invoice_reminders" table.
+	InvoiceRemindersTable = &schema.Table{
+		Name:       "invoice_reminders",
+		Columns:    InvoiceRemindersColumns,
+		PrimaryKey: []*schema.Column{InvoiceRemindersColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "idx_invoice_reminder_tenant_env_invoice",
+				Unique:  true,
+				Columns: []*schema.Column{InvoiceRemindersColumns[1], InvoiceRemindersColumns[7], InvoiceRemindersColumns[8]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "((status)::text = 'published'::text)",
 				},
 			},
 		},
@@ -2243,6 +2319,8 @@ var (
 		{Name: "attempt_number", Type: field.TypeInt, Default: 1, SchemaType: map[string]string{"postgres": "integer"}},
 		{Name: "gateway_attempt_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(255)"}},
 		{Name: "error_message", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "payment_method_details", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "error_details", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "metadata", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "payment_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 	}
@@ -2254,7 +2332,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "payment_attempts_payments_attempts",
-				Columns:    []*schema.Column{PaymentAttemptsColumns[13]},
+				Columns:    []*schema.Column{PaymentAttemptsColumns[15]},
 				RefColumns: []*schema.Column{PaymentsColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
@@ -2263,12 +2341,12 @@ var (
 			{
 				Name:    "idx_payment_attempt_number_unique",
 				Unique:  true,
-				Columns: []*schema.Column{PaymentAttemptsColumns[13], PaymentAttemptsColumns[9]},
+				Columns: []*schema.Column{PaymentAttemptsColumns[15], PaymentAttemptsColumns[9]},
 			},
 			{
 				Name:    "idx_payment_attempt_status",
 				Unique:  false,
-				Columns: []*schema.Column{PaymentAttemptsColumns[13], PaymentAttemptsColumns[2]},
+				Columns: []*schema.Column{PaymentAttemptsColumns[15], PaymentAttemptsColumns[2]},
 			},
 			{
 				Name:    "idx_gateway_attempt",
@@ -3069,6 +3147,8 @@ var (
 		{Name: "pause_status", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "pause_mode", Type: field.TypeString, Default: "scheduled", SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "resume_mode", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "proration_behavior", Type: field.TypeString, Default: "none", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "proration_credit_applied", Type: field.TypeBool, Default: false},
 		{Name: "pause_start", Type: field.TypeTime},
 		{Name: "pause_end", Type: field.TypeTime, Nullable: true},
 		{Name: "resumed_at", Type: field.TypeTime, Nullable: true},
@@ -3086,7 +3166,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "subscription_pauses_subscriptions_pauses",
-				Columns:    []*schema.Column{SubscriptionPausesColumns[18]},
+				Columns:    []*schema.Column{SubscriptionPausesColumns[20]},
 				RefColumns: []*schema.Column{SubscriptionsColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
@@ -3095,17 +3175,17 @@ var (
 			{
 				Name:    "subscriptionpause_tenant_id_environment_id_subscription_id_status",
 				Unique:  false,
-				Columns: []*schema.Column{SubscriptionPausesColumns[1], SubscriptionPausesColumns[7], SubscriptionPausesColumns[18], SubscriptionPausesColumns[2]},
+				Columns: []*schema.Column{SubscriptionPausesColumns[1], SubscriptionPausesColumns[7], SubscriptionPausesColumns[20], SubscriptionPausesColumns[2]},
 			},
 			{
 				Name:    "subscriptionpause_tenant_id_environment_id_pause_start_status",
 				Unique:  false,
-				Columns: []*schema.Column{SubscriptionPausesColumns[1], SubscriptionPausesColumns[7], SubscriptionPausesColumns[11], SubscriptionPausesColumns[2]},
+				Columns: []*schema.Column{SubscriptionPausesColumns[1], SubscriptionPausesColumns[7], SubscriptionPausesColumns[13], SubscriptionPausesColumns[2]},
 			},
 			{
 				Name:    "subscriptionpause_tenant_id_environment_id_pause_end_status",
 				Unique:  false,
-				Columns: []*schema.Column{SubscriptionPausesColumns[1], SubscriptionPausesColumns[7], SubscriptionPausesColumns[12], SubscriptionPausesColumns[2]},
+				Columns: []*schema.Column{SubscriptionPausesColumns[1], SubscriptionPausesColumns[7], SubscriptionPausesColumns[14], SubscriptionPausesColumns[2]},
 			},
 		},
 	}
@@ -3785,6 +3865,7 @@ var (
 		IncomingWebhookEventsTable,
 		InvoicesTable,
 		InvoiceLineItemsTable,
+		InvoiceRemindersTable,
 		InvoiceSequencesTable,
 		JournalEntriesTable,
 		JournalLinesTable,
