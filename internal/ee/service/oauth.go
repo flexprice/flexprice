@@ -488,9 +488,23 @@ func (s *oauthService) GetOAuthSession(ctx context.Context, sessionID string) (*
 				}
 			}
 
+			// Parse credit note sync config
+			if creditNoteMap, ok := scMap["credit_note"].(map[string]interface{}); ok {
+				inbound, _ := creditNoteMap["inbound"].(bool)
+				outbound, _ := creditNoteMap["outbound"].(bool)
+				syncConfig.CreditNote = &types.EntitySyncConfig{
+					Inbound:  inbound,
+					Outbound: outbound,
+				}
+			}
+
 			// Parse invoice sync settings
 			if invoiceSyncSettingsMap, ok := scMap["invoice_sync_settings"].(map[string]interface{}); ok {
 				syncConfig.InvoiceSyncSettings = &types.InvoiceSyncSettings{}
+
+				// Parse Zoho deposit account
+				depositToAccountID, _ := invoiceSyncSettingsMap["deposit_to_account_id"].(string)
+				syncConfig.InvoiceSyncSettings.DepositToAccountID = depositToAccountID
 
 				// Parse Zoho payment gateways
 				if paymentGatewaysMap, ok := invoiceSyncSettingsMap["payment_gateways"].(map[string]interface{}); ok {

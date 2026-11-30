@@ -82,3 +82,44 @@ func TestBuildOAuthURLZohoDefaultScopesCoverCreditNoteSync(t *testing.T) {
 		require.Contains(t, scopes, scope)
 	}
 }
+
+func TestGetOAuthSessionKeepsCreditNoteSyncConfig(t *testing.T) {
+	ctx := context.Background()
+	ctx = types.SetTenantID(ctx, "tenant_1")
+	ctx = types.SetEnvironmentID(ctx, "env_1")
+
+	log := logger.NewNoopLogger()
+	params := ServiceParams{Logger: log, DB: testutil.NewMockPostgresClient(log), SettingsRepo: testutil.NewInMemorySettingsStore()}
+	svc := NewOAuthService(testutil.NewInMemoryConnectionStore(), plainEncryption{}, nil, nil, log, params)
+
+	syncConfig := &types.SyncConfig{
+		Invoice:    &types.EntitySyncConfig{Outbound: true},
+		Customer:   &types.EntitySyncConfig{Inbound: true},
+		CreditNote: &types.EntitySyncConfig{Outbound: true},
+		InvoiceSyncSettings: &types.InvoiceSyncSettings{
+			ZohoInvoiceSyncSettings: types.ZohoInvoiceSyncSettings{
+				DepositToAccountID: "4602000000000361",
+				PaymentGateways: &types.ZohoPaymentGatewaySettings{
+					Enabled:  true,
+					Gateways: []types.ZohoPaymentGateway{"razorpay"},
+				},
+			},
+		},
+	}
+	session := &types.OAuthSession{
+		SessionID:     "session_1",
+		Provider:      types.OAuthProviderZohoBooks,
+		TenantID:      "tenant_1",
+		EnvironmentID: "env_1",
+		Name:          "zoho",
+		Credentials:   map[string]string{types.OAuthCredentialClientID: "id", types.OAuthCredentialClientSecret: "secret"},
+		CSRFState:     "csrf_1",
+		ExpiresAt:     clock.Now().Add(10 * time.Minute),
+		SyncConfig:    syncConfig,
+	}
+	require.NoError(t, svc.StoreOAuthSession(ctx, session))
+
+	got, err := svc.GetOAuthSession(ctx, "session_1")
+	require.NoError(t, err)
+	require.Equal(t, syncConfig, got.SyncConfig)
+}
