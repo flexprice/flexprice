@@ -75,7 +75,7 @@ jobs:
         # the GHCR :<sha> this pushes (promoted to :main post-approval), so a GHCR
         # failure on main must fail the build, not slip through silently.
         continue-on-error: ${{ github.ref_name != 'main' }}
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ vars.GHCR_USERNAME || github.actor }}
@@ -102,11 +102,7 @@ jobs:
               echo "${GHCR_IMAGE}:latest"
             elif [ "$IS_DEVELOP" = "true" ]; then
               echo "${GHCR_IMAGE}:develop"
-            # NOTE: on main we intentionally do NOT push :main here. The build job
-            # publishes only the immutable :<sha> tag. The :main tag — which the GCP
-            # ArgoCD image-updater watches — is promoted in the 'promote-main-ghcr'
-            # job AFTER the prod-approval gate, so GCP prod deploys only post-approval
-            # (matching the AWS ECS rollout). See that job below.
+            # :main is promoted after approval.
             fi
             echo "TAGS_EOF"
           } >> $GITHUB_OUTPUT
@@ -142,7 +138,7 @@ jobs:
       # Empty digest = best-effort GHCR login failed, nothing pushed to sign.
       - name: Install cosign
         if: ${{ steps.build.outputs.digest != '' }}
-        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
 
       # Signs the digest; every tag on it inherits the signature.
       - name: Sign image (keyless)
@@ -189,7 +185,7 @@ jobs:
   #
   #   preprod_service (optional): canary ECS service in the SAME cluster/region.
   #   Targets that define it are deployed to preprod first; production rollout
-  #   then waits for manual approval (GitHub Environment: prod-approval).
+  #   then waits for manual approval.
   #
   #   Trigger mapping (staging ECS deprovisioned — production only):
   #     push to main      → production targets
@@ -376,7 +372,7 @@ jobs:
   deploy-preprod:
     name: Deploy Preprod (${{ strategy.job-index }})
     needs: [build, resolve-config, migrate]
-    # `always()` is required so a skipped approval-gate does not block the run, but it
+    # `always()` is required so a skipped dependency does not block the run, but it
     # also cancels the implicit "skip on failed needs" rule — so every dependency this
     # job actually relies on must be asserted explicitly. `needs.build.result` is the
     # one that matters: without it a failed image build still reaches the deploy step,
@@ -430,7 +426,7 @@ jobs:
       packages: write
     steps:
       - name: Login to GitHub Container Registry
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ vars.GHCR_USERNAME || github.actor }}
@@ -487,7 +483,7 @@ jobs:
           aws-region: ${{ fromJson(vars.K8S_PREPROD_CHECK).region }}
 
       - name: Login to GitHub Container Registry
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ vars.GHCR_USERNAME || github.actor }}
@@ -563,52 +559,9 @@ jobs:
             sleep 20
           done
 
-  # ──────────────────────────────────────────────────────────────────────────
-  # Job 4: Manual approval gate (production only).
-  # Bound to the GitHub Environment `prod-approval` whose required-reviewers
-  # protection rule pauses the run here until a reviewer approves.
-  # - Runs only for production, after preprod deploys succeed.
-  # - 'skipped' preprod is also accepted so a prod config with no preprod
-  #   services still gates + deploys instead of silently doing nothing.
-  # - Dry runs bypass the gate (nothing is registered/deployed anyway).
-  # Setup runbook: docs/deployment/preprod-approval-gate.md
-  # ──────────────────────────────────────────────────────────────────────────
-  approval-gate:
-    name: Approve production rollout
-    needs: [resolve-config, deploy-preprod, retag-k8s-preprod, wait-k8s-preprod]
-    if: >-
-      ${{ always() &&
-          needs.resolve-config.result == 'success' &&
-          needs.resolve-config.outputs.environment == 'production' &&
-          needs.resolve-config.outputs.dry_run != 'true' &&
-          (needs.deploy-preprod.result == 'success' || needs.deploy-preprod.result == 'skipped') &&
-          (needs.retag-k8s-preprod.result == 'success' || needs.retag-k8s-preprod.result == 'skipped') &&
-          (needs.wait-k8s-preprod.result == 'success' || needs.wait-k8s-preprod.result == 'skipped') }}
-    runs-on: self-hosted
-    environment: prod-approval
-
-    steps:
-      - name: Production rollout approved
-        run: |
-          echo "Preprod canary validated and production rollout approved."
-          echo "Proceeding to deploy api, consumer and worker services to all production targets."
-
-  # ──────────────────────────────────────────────────────────────────────────
-  # Promote the GHCR :main tag — THIS is what unblocks GCP. It has its OWN
-  # approval gate (GitHub Environment `gcp-prod-approval`), SEPARATE from the AWS
-  # `prod-approval` gate — so AWS and GCP are approved independently (two prompts).
-  # GCP prod (ArgoCD image-updater) watches ghcr.io/<repo>:main. The build job
-  # published only the immutable :<sha>; after a reviewer approves the GCP gate we
-  # retag :<sha> -> :main (manifest-only, no rebuild), so GCP deploys only
-  # post-approval. Runs after the preprod canary (like the AWS gate); production +
-  # non-dry-run only.
-  #
-  # SETUP (required): create the `gcp-prod-approval` Environment in repo Settings →
-  # Environments with required reviewers (mirror `prod-approval`) — otherwise the
-  # gate does not pause. See docs/deployment/preprod-approval-gate.md.
-  # ──────────────────────────────────────────────────────────────────────────
+  # Single prod approval; :main deploys all regions.
   promote-main-ghcr:
-    name: Approve & promote :main to GHCR (GCP prod)
+    name: Approve & promote :main (production)
     needs: [build, resolve-config, deploy-preprod, retag-k8s-preprod, wait-k8s-preprod]
     if: >-
       ${{ always() &&
@@ -626,7 +579,7 @@ jobs:
       packages: write # GHCR imagetools push
     steps:
       - name: Login to GitHub Container Registry
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ vars.GHCR_USERNAME || github.actor }}
@@ -659,7 +612,7 @@ jobs:
   # api, consumer, worker in one CodePipeline run.
   deploy-backend-codepipeline:
     name: Deploy API, Consumer, Worker (CodePipeline)
-    needs: [build, resolve-config, migrate, approval-gate]
+    needs: [build, resolve-config, migrate, promote-main-ghcr]
     if: >-
       ${{ always() &&
           needs.build.result == 'success' &&
@@ -668,7 +621,7 @@ jobs:
           (needs.migrate.result == 'success' || needs.migrate.result == 'skipped') &&
           (needs.resolve-config.outputs.environment != 'production' ||
            needs.resolve-config.outputs.dry_run == 'true' ||
-           needs.approval-gate.result == 'success') }}
+           needs.promote-main-ghcr.result == 'success') }}
     runs-on: self-hosted
     timeout-minutes: 80
 
