@@ -110,6 +110,10 @@ func (s *eventDeletionService) Delete(ctx context.Context, req *dto.DeleteEvents
 	defer cancel()
 
 	if err := s.openRequest(guardCtx, req, requestID); err != nil {
+		s.Logger.Info(ctx, "event deletion refused, workflow will close unclaimed",
+			"request_id", requestID,
+			"reason", err.Error(),
+		)
 		return nil, err
 	}
 
@@ -157,9 +161,16 @@ func (s *eventDeletionService) Resume(ctx context.Context, requestID string) (*d
 	}
 
 	first := rows[0]
-	if first.DeletionStatus != types.EventDeletionStatusDeleting || first.ClaimedAt == nil {
+	if first.DeletionStatus == types.EventDeletionStatusDeleting && first.ClaimedAt == nil {
+		return nil, ierr.NewError("event deletion request is not claimed yet").
+			WithHint("request is still waiting to be claimed").
+			WithReportableDetails(map[string]interface{}{"request_id": requestID}).
+			Mark(ierr.ErrAlreadyExists)
+	}
+
+	if first.DeletionStatus != types.EventDeletionStatusDeleting {
 		return nil, ierr.NewError("event deletion request cannot be resumed").
-			WithHint("Only a request that was claimed and is still deleting can be resumed").
+			WithHint("Only a request that is still deleting can be resumed").
 			WithReportableDetails(map[string]interface{}{
 				"request_id": requestID,
 				"status":     first.DeletionStatus,
@@ -249,11 +260,13 @@ func (s *eventDeletionService) openRequest(ctx context.Context, req *dto.DeleteE
 
 		if len(inProgress) > 0 {
 			return ierr.NewError("a deletion is already in progress for this customer").
-				WithHint("Wait for the running deletion to finish before starting another one").
+				WithHint("Check its status at GET /v1/events/delete/{request_id} and resume it if stuck").
 				WithReportableDetails(map[string]interface{}{
 					"reason":               types.EventDeletionReasonDeletionInProgress,
 					"external_customer_id": inProgress[0].ExternalCustomerID,
 					"request_id":           inProgress[0].RequestID,
+					"step":                 inProgress[0].Step,
+					"last_error":           lo.FromPtr(inProgress[0].LastError),
 				}).
 				Mark(ierr.ErrAlreadyExists)
 		}
@@ -279,6 +292,7 @@ func (s *eventDeletionService) openRequest(ctx context.Context, req *dto.DeleteE
 				PeriodStart:        req.PeriodStart.UTC(),
 				PeriodEnd:          req.PeriodEnd.UTC(),
 				DeletionStatus:     types.EventDeletionStatusDeleting,
+				Step:               types.EventDeletionStepWaiting,
 				StartedAt:          startedAt,
 				SkipPayload:        lo.FromPtrOr(req.SkipPayload, true),
 				NamedCustomerIDs:   req.ExternalCustomerIDs,
@@ -352,8 +366,14 @@ func (s *eventDeletionService) computeDrafts(
 
 	for _, draft := range drafts {
 		if draft.IsManuallyEdited {
-			s.Logger.Info(ctx, "skipping manually edited draft invoice", "invoice_id", draft.ID)
-			continue
+			return ierr.NewError("draft invoice was manually edited during the deletion").
+				WithHint("Void or finalize the draft, then resume the deletion").
+				WithReportableDetails(map[string]interface{}{
+					"reason":          types.EventDeletionReasonManuallyEditedDraft,
+					"subscription_id": subscriptionID,
+					"invoice_id":      draft.ID,
+				}).
+				Mark(ierr.ErrValidation)
 		}
 
 		if _, _, err := invoiceService.ComputeInvoice(ctx, draft.ID, nil); err != nil {

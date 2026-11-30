@@ -729,9 +729,10 @@ func (h *EventsHandler) GetEventDeletion(c *gin.Context) {
 // @x-scope "write"
 // @Param request_id path string true "Deletion request id"
 // @Success 202 {object} dto.DeleteEventsResponse
-// @Failure 400 {object} ierr.ErrorResponse "The request is completed, failed or was never claimed"
+// @Failure 400 {object} ierr.ErrorResponse "The request is completed or failed"
 // @Failure 403 {object} ierr.ErrorResponse "Caller lacks the capability, or is a service account"
 // @Failure 404 {object} ierr.ErrorResponse "No deletion request with this id"
+// @Failure 409 {object} ierr.ErrorResponse "The request is still waiting to be claimed"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /events/delete/{request_id}/resume [post]
 func (h *EventsHandler) ResumeEventDeletion(c *gin.Context) {
