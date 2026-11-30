@@ -126,7 +126,7 @@ func (s *invoiceService) creditPausedAdvanceCharges(ctx context.Context, inv *in
 		return err
 	}
 	// A credited pause is left out, so a voided and recomputed invoice does not credit it again.
-	uncredited := lo.Reject(pauses, func(p *subscription.SubscriptionPause, _ int) bool { return p.ProratedCreditGranted })
+	uncredited := lo.Reject(pauses, func(p *subscription.SubscriptionPause, _ int) bool { return p.ProrationCreditApplied })
 	stretches := lo.Filter(pausedStretches(uncredited, billedPeriod.Start, billedPeriod.End), func(st pausedStretch, _ int) bool {
 		return st.prorated
 	})
@@ -135,7 +135,9 @@ func (s *invoiceService) creditPausedAdvanceCharges(ctx context.Context, inv *in
 	}
 	creditedPauses := lo.Map(stretches, func(st pausedStretch, _ int) *subscription.SubscriptionPause { return st.pause })
 
-	// The period's advance charges sit on earlier invoices: Feb's fee on Jan's invoice, a mid-Feb upgrade on its proration invoice.
+	// The period's advance charges sit on earlier invoices: Feb's fee on Jan's invoice.
+	// TODO: plan changes within the period are not handled. e.g. $100 upgraded to $200 on Feb 15: a pause before Feb 15
+	// should credit only the $100 fee, and one after Feb 15 only the $200 fee.
 	// TODO: longer-cadence advance charges are not credited past their first month. e.g. a quarterly fee for Jan to Mar sits on
 	// December's invoice, which does not touch February, so a February pause gets no credit.
 	billedInvoices, err := s.InvoiceRepo.List(ctx, &types.InvoiceFilter{
@@ -159,6 +161,10 @@ func (s *invoiceService) creditPausedAdvanceCharges(ctx context.Context, inv *in
 			if lo.FromPtr(line.PriceType) != string(types.PRICE_TYPE_FIXED) || line.PeriodStart == nil || line.PeriodEnd == nil {
 				continue
 			}
+			// A grouped-invoicing child's lines sit on the parent's invoice but the child is not paused.
+			if line.SubscriptionID != nil && *line.SubscriptionID != *inv.SubscriptionID {
+				continue
+			}
 			linePeriod := types.Period{Start: *line.PeriodStart, End: *line.PeriodEnd}
 			if !linePeriod.Start.Before(billedPeriod.End) || !linePeriod.End.After(billedPeriod.Start) {
 				continue
@@ -170,6 +176,8 @@ func (s *invoiceService) creditPausedAdvanceCharges(ctx context.Context, inv *in
 			credit = credit.Add(charged.Mul(decimal.NewFromInt(1).Sub(billedFractionOutsidePauses(linePeriod, paused))))
 		}
 	}
+	// TODO: a skipped close is never converted, so with invoice currency conversion the credit is issued in the
+	// subscription's currency. e.g. a fee invoiced as €90 is credited as $90 when the closing invoice is skipped.
 	creditAmount := types.RoundToCurrencyPrecision(credit, inv.Currency)
 	if !creditAmount.IsPositive() {
 		return nil
@@ -183,7 +191,7 @@ func (s *invoiceService) creditPausedAdvanceCharges(ctx context.Context, inv *in
 		return err
 	}
 	for _, p := range creditedPauses {
-		p.ProratedCreditGranted = true
+		p.ProrationCreditApplied = true
 		p.UpdatedBy = types.GetUserID(ctx)
 		if err := s.SubRepo.UpdatePause(ctx, p); err != nil {
 			return err

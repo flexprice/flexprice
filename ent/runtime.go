@@ -3121,10 +3121,10 @@ func init() {
 	subscriptionpause.DefaultProrationBehavior = subscriptionpauseDescProrationBehavior.Default.(string)
 	// subscriptionpause.ProrationBehaviorValidator is a validator for the "proration_behavior" field. It is called by the builders before save.
 	subscriptionpause.ProrationBehaviorValidator = subscriptionpauseDescProrationBehavior.Validators[0].(func(string) error)
-	// subscriptionpauseDescProratedCreditGranted is the schema descriptor for prorated_credit_granted field.
-	subscriptionpauseDescProratedCreditGranted := subscriptionpauseFields[6].Descriptor()
-	// subscriptionpause.DefaultProratedCreditGranted holds the default value on creation for the prorated_credit_granted field.
-	subscriptionpause.DefaultProratedCreditGranted = subscriptionpauseDescProratedCreditGranted.Default.(bool)
+	// subscriptionpauseDescProrationCreditApplied is the schema descriptor for proration_credit_applied field.
+	subscriptionpauseDescProrationCreditApplied := subscriptionpauseFields[6].Descriptor()
+	// subscriptionpause.DefaultProrationCreditApplied holds the default value on creation for the proration_credit_applied field.
+	subscriptionpause.DefaultProrationCreditApplied = subscriptionpauseDescProrationCreditApplied.Default.(bool)
 	// subscriptionpauseDescPauseStart is the schema descriptor for pause_start field.
 	subscriptionpauseDescPauseStart := subscriptionpauseFields[7].Descriptor()
 	// subscriptionpause.DefaultPauseStart holds the default value on creation for the pause_start field.

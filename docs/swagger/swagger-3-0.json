@@ -32535,12 +32535,12 @@
           "pause_status": {
             "$ref": "#/components/schemas/types.PauseStatus"
           },
-          "prorated_credit_granted": {
-            "type": "boolean",
-            "description": "ProratedCreditGranted is set once this pause's paused share of advance fixed charges is credited."
-          },
           "proration_behavior": {
             "$ref": "#/components/schemas/types.ProrationBehavior"
+          },
+          "proration_credit_applied": {
+            "type": "boolean",
+            "description": "ProrationCreditApplied is set once this pause's paused share of advance fixed charges is credited."
           },
           "reason": {
             "type": "string",
@@ -37947,12 +37947,12 @@
           }
         },
         "enum": [
-          "3600000000000",
-          "604800000000000"
+          "604800000000000",
+          "3600000000000"
         ],
         "x-enum-varnames": [
-          "EntitlementGrantMinDuration",
-          "CollectionsPaidWindow"
+          "CollectionsPaidWindow",
+          "EntitlementGrantMinDuration"
         ],
         "x-speakeasy-name-override": "Duration"
       },
@@ -39227,7 +39227,7 @@
           },
           "skip_line_items": {
             "type": "boolean",
-            "description": "SkipLineItems if true, will not include line items in the response"
+            "description": "SkipLineItems if true, will not include line items in the response.\nPages that include line items are limited to MaxInvoiceListLimitWithLineItems invoices."
           },
           "sort": {
             "type": "array",
@@ -41126,6 +41126,9 @@
         "properties": {
           "aws_marketplace": {
             "$ref": "#/components/schemas/types.AWSMarketplaceSyncConfig"
+          },
+          "credit_note": {
+            "$ref": "#/components/schemas/types.EntitySyncConfig"
           },
           "customer": {
             "$ref": "#/components/schemas/types.EntitySyncConfig"
@@ -43189,12 +43192,12 @@
           "pause_status": {
             "$ref": "#/components/schemas/types.PauseStatus"
           },
-          "prorated_credit_granted": {
-            "type": "boolean",
-            "description": "ProratedCreditGranted is set once this pause's paused share of advance fixed charges is credited."
-          },
           "proration_behavior": {
             "$ref": "#/components/schemas/types.ProrationBehavior"
+          },
+          "proration_credit_applied": {
+            "type": "boolean",
+            "description": "ProrationCreditApplied is set once this pause's paused share of advance fixed charges is credited."
           },
           "reason": {
             "type": "string",

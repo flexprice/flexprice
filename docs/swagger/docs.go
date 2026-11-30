@@ -28389,7 +28389,7 @@ const docTemplate = `{
                     "minimum": 1
                 },
                 "proration_behavior": {
-                    "description": "ProrationBehavior decides whether this pause's days are taken off the fixed charges. Defaults to none.\n@Description none bills fixed charges for the paused days. create_prorations takes the paused days off arrear fixed charges and credits them from advance fixed charges to the wallet once the period closes, when its invoice is finalized or, with nothing to bill, skipped.",
+                    "description": "ProrationBehavior decides whether this pause's days are taken off the fixed charges. Defaults to none.\n@Description none bills fixed charges for the paused days. create_prorations takes the paused days off arrear fixed charges and credits them from advance fixed charges to the wallet once the period closes, when its invoice is finalized or, with nothing to bill, skipped. Fixed charges billed less often than the subscription, such as a quarterly fee on a monthly plan, are not fully prorated yet.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/types.ProrationBehavior"
@@ -31537,10 +31537,6 @@ const docTemplate = `{
                 "pause_status": {
                     "$ref": "#/definitions/types.PauseStatus"
                 },
-                "prorated_credit_granted": {
-                    "description": "ProratedCreditGranted is set once this pause's paused share of advance fixed charges is credited.",
-                    "type": "boolean"
-                },
                 "proration_behavior": {
                     "description": "ProrationBehavior decides whether this pause's days are taken off the fixed charges.",
                     "allOf": [
@@ -31548,6 +31544,10 @@ const docTemplate = `{
                             "$ref": "#/definitions/types.ProrationBehavior"
                         }
                     ]
+                },
+                "proration_credit_applied": {
+                    "description": "ProrationCreditApplied is set once this pause's paused share of advance fixed charges is credited.",
+                    "type": "boolean"
                 },
                 "reason": {
                     "description": "Reason is the reason for pausing",
@@ -37070,8 +37070,8 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                3600000000000,
-                604800000000000
+                604800000000000,
+                3600000000000
             ],
             "properties": {
                 "unit": {
@@ -37082,8 +37082,8 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "EntitlementGrantMinDuration",
-                "CollectionsPaidWindow"
+                "CollectionsPaidWindow",
+                "EntitlementGrantMinDuration"
             ]
         },
         "types.DurationUnit": {
@@ -38311,7 +38311,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "skip_line_items": {
-                    "description": "SkipLineItems if true, will not include line items in the response",
+                    "description": "SkipLineItems if true, will not include line items in the response.\nPages that include line items are limited to MaxInvoiceListLimitWithLineItems invoices.",
                     "type": "boolean"
                 },
                 "sort": {
@@ -40130,6 +40130,14 @@ const docTemplate = `{
                     "allOf": [
                         {
                             "$ref": "#/definitions/types.AWSMarketplaceSyncConfig"
+                        }
+                    ]
+                },
+                "credit_note": {
+                    "description": "Credit note sync (Zoho Books only), outbound only",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.EntitySyncConfig"
                         }
                     ]
                 },
@@ -42195,10 +42203,6 @@ const docTemplate = `{
                 "pause_status": {
                     "$ref": "#/definitions/types.PauseStatus"
                 },
-                "prorated_credit_granted": {
-                    "description": "ProratedCreditGranted is set once this pause's paused share of advance fixed charges is credited.",
-                    "type": "boolean"
-                },
                 "proration_behavior": {
                     "description": "ProrationBehavior decides whether this pause's days are taken off the fixed charges.",
                     "allOf": [
@@ -42206,6 +42210,10 @@ const docTemplate = `{
                             "$ref": "#/definitions/types.ProrationBehavior"
                         }
                     ]
+                },
+                "proration_credit_applied": {
+                    "description": "ProrationCreditApplied is set once this pause's paused share of advance fixed charges is credited.",
+                    "type": "boolean"
                 },
                 "reason": {
                     "description": "Reason is the reason for pausing",

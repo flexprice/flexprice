@@ -7246,7 +7246,7 @@ definitions:
         - $ref: '#/definitions/types.ProrationBehavior'
         description: |-
           ProrationBehavior decides whether this pause's days are taken off the fixed charges. Defaults to none.
-          @Description none bills fixed charges for the paused days. create_prorations takes the paused days off arrear fixed charges and credits them from advance fixed charges to the wallet once the period closes, when its invoice is finalized or, with nothing to bill, skipped.
+          @Description none bills fixed charges for the paused days. create_prorations takes the paused days off arrear fixed charges and credits them from advance fixed charges to the wallet once the period closes, when its invoice is finalized or, with nothing to bill, skipped. Fixed charges billed less often than the subscription, such as a quarterly fee on a monthly plan, are not fully prorated yet.
       reason:
         description: |-
           Reason for pausing the subscription
@@ -9450,15 +9450,15 @@ definitions:
         type: string
       pause_status:
         $ref: '#/definitions/types.PauseStatus'
-      prorated_credit_granted:
-        description: ProratedCreditGranted is set once this pause's paused share of
-          advance fixed charges is credited.
-        type: boolean
       proration_behavior:
         allOf:
         - $ref: '#/definitions/types.ProrationBehavior'
         description: ProrationBehavior decides whether this pause's days are taken
           off the fixed charges.
+      proration_credit_applied:
+        description: ProrationCreditApplied is set once this pause's paused share
+          of advance fixed charges is credited.
+        type: boolean
       reason:
         description: Reason is the reason for pausing
         type: string
@@ -13472,8 +13472,8 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 3600000000000
     - 604800000000000
+    - 3600000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -13481,8 +13481,8 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - EntitlementGrantMinDuration
     - CollectionsPaidWindow
+    - EntitlementGrantMinDuration
   types.DurationUnit:
     enum:
     - second
@@ -14421,7 +14421,9 @@ definitions:
         description: period_start_lte filters invoices with period_start <= value
         type: string
       skip_line_items:
-        description: SkipLineItems if true, will not include line items in the response
+        description: |-
+          SkipLineItems if true, will not include line items in the response.
+          Pages that include line items are limited to MaxInvoiceListLimitWithLineItems invoices.
         type: boolean
       sort:
         items:
@@ -15820,6 +15822,10 @@ definitions:
         allOf:
         - $ref: '#/definitions/types.AWSMarketplaceSyncConfig'
         description: AWSMarketplace connection metadata
+      credit_note:
+        allOf:
+        - $ref: '#/definitions/types.EntitySyncConfig'
+        description: Credit note sync (Zoho Books only), outbound only
       customer:
         $ref: '#/definitions/types.EntitySyncConfig'
       deal:
@@ -17395,15 +17401,15 @@ definitions:
         type: string
       pause_status:
         $ref: '#/definitions/types.PauseStatus'
-      prorated_credit_granted:
-        description: ProratedCreditGranted is set once this pause's paused share of
-          advance fixed charges is credited.
-        type: boolean
       proration_behavior:
         allOf:
         - $ref: '#/definitions/types.ProrationBehavior'
         description: ProrationBehavior decides whether this pause's days are taken
           off the fixed charges.
+      proration_credit_applied:
+        description: ProrationCreditApplied is set once this pause's paused share
+          of advance fixed charges is credited.
+        type: boolean
       reason:
         description: Reason is the reason for pausing
         type: string

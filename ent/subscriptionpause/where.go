@@ -125,9 +125,9 @@ func ProrationBehavior(v string) predicate.SubscriptionPause {
 	return predicate.SubscriptionPause(sql.FieldEQ(FieldProrationBehavior, v))
 }
 
-// ProratedCreditGranted applies equality check predicate on the "prorated_credit_granted" field. It's identical to ProratedCreditGrantedEQ.
-func ProratedCreditGranted(v bool) predicate.SubscriptionPause {
-	return predicate.SubscriptionPause(sql.FieldEQ(FieldProratedCreditGranted, v))
+// ProrationCreditApplied applies equality check predicate on the "proration_credit_applied" field. It's identical to ProrationCreditAppliedEQ.
+func ProrationCreditApplied(v bool) predicate.SubscriptionPause {
+	return predicate.SubscriptionPause(sql.FieldEQ(FieldProrationCreditApplied, v))
 }
 
 // PauseStart applies equality check predicate on the "pause_start" field. It's identical to PauseStartEQ.
@@ -930,14 +930,14 @@ func ProrationBehaviorContainsFold(v string) predicate.SubscriptionPause {
 	return predicate.SubscriptionPause(sql.FieldContainsFold(FieldProrationBehavior, v))
 }
 
-// ProratedCreditGrantedEQ applies the EQ predicate on the "prorated_credit_granted" field.
-func ProratedCreditGrantedEQ(v bool) predicate.SubscriptionPause {
-	return predicate.SubscriptionPause(sql.FieldEQ(FieldProratedCreditGranted, v))
+// ProrationCreditAppliedEQ applies the EQ predicate on the "proration_credit_applied" field.
+func ProrationCreditAppliedEQ(v bool) predicate.SubscriptionPause {
+	return predicate.SubscriptionPause(sql.FieldEQ(FieldProrationCreditApplied, v))
 }
 
-// ProratedCreditGrantedNEQ applies the NEQ predicate on the "prorated_credit_granted" field.
-func ProratedCreditGrantedNEQ(v bool) predicate.SubscriptionPause {
-	return predicate.SubscriptionPause(sql.FieldNEQ(FieldProratedCreditGranted, v))
+// ProrationCreditAppliedNEQ applies the NEQ predicate on the "proration_credit_applied" field.
+func ProrationCreditAppliedNEQ(v bool) predicate.SubscriptionPause {
+	return predicate.SubscriptionPause(sql.FieldNEQ(FieldProrationCreditApplied, v))
 }
 
 // PauseStartEQ applies the EQ predicate on the "pause_start" field.

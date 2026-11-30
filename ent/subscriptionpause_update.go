@@ -145,16 +145,16 @@ func (_u *SubscriptionPauseUpdate) SetNillableProrationBehavior(v *string) *Subs
 	return _u
 }
 
-// SetProratedCreditGranted sets the "prorated_credit_granted" field.
-func (_u *SubscriptionPauseUpdate) SetProratedCreditGranted(v bool) *SubscriptionPauseUpdate {
-	_u.mutation.SetProratedCreditGranted(v)
+// SetProrationCreditApplied sets the "proration_credit_applied" field.
+func (_u *SubscriptionPauseUpdate) SetProrationCreditApplied(v bool) *SubscriptionPauseUpdate {
+	_u.mutation.SetProrationCreditApplied(v)
 	return _u
 }
 
-// SetNillableProratedCreditGranted sets the "prorated_credit_granted" field if the given value is not nil.
-func (_u *SubscriptionPauseUpdate) SetNillableProratedCreditGranted(v *bool) *SubscriptionPauseUpdate {
+// SetNillableProrationCreditApplied sets the "proration_credit_applied" field if the given value is not nil.
+func (_u *SubscriptionPauseUpdate) SetNillableProrationCreditApplied(v *bool) *SubscriptionPauseUpdate {
 	if v != nil {
-		_u.SetProratedCreditGranted(*v)
+		_u.SetProrationCreditApplied(*v)
 	}
 	return _u
 }
@@ -398,8 +398,8 @@ func (_u *SubscriptionPauseUpdate) sqlSave(ctx context.Context) (_node int, err 
 	if value, ok := _u.mutation.ProrationBehavior(); ok {
 		_spec.SetField(subscriptionpause.FieldProrationBehavior, field.TypeString, value)
 	}
-	if value, ok := _u.mutation.ProratedCreditGranted(); ok {
-		_spec.SetField(subscriptionpause.FieldProratedCreditGranted, field.TypeBool, value)
+	if value, ok := _u.mutation.ProrationCreditApplied(); ok {
+		_spec.SetField(subscriptionpause.FieldProrationCreditApplied, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.PauseStart(); ok {
 		_spec.SetField(subscriptionpause.FieldPauseStart, field.TypeTime, value)
@@ -599,16 +599,16 @@ func (_u *SubscriptionPauseUpdateOne) SetNillableProrationBehavior(v *string) *S
 	return _u
 }
 
-// SetProratedCreditGranted sets the "prorated_credit_granted" field.
-func (_u *SubscriptionPauseUpdateOne) SetProratedCreditGranted(v bool) *SubscriptionPauseUpdateOne {
-	_u.mutation.SetProratedCreditGranted(v)
+// SetProrationCreditApplied sets the "proration_credit_applied" field.
+func (_u *SubscriptionPauseUpdateOne) SetProrationCreditApplied(v bool) *SubscriptionPauseUpdateOne {
+	_u.mutation.SetProrationCreditApplied(v)
 	return _u
 }
 
-// SetNillableProratedCreditGranted sets the "prorated_credit_granted" field if the given value is not nil.
-func (_u *SubscriptionPauseUpdateOne) SetNillableProratedCreditGranted(v *bool) *SubscriptionPauseUpdateOne {
+// SetNillableProrationCreditApplied sets the "proration_credit_applied" field if the given value is not nil.
+func (_u *SubscriptionPauseUpdateOne) SetNillableProrationCreditApplied(v *bool) *SubscriptionPauseUpdateOne {
 	if v != nil {
-		_u.SetProratedCreditGranted(*v)
+		_u.SetProrationCreditApplied(*v)
 	}
 	return _u
 }
@@ -882,8 +882,8 @@ func (_u *SubscriptionPauseUpdateOne) sqlSave(ctx context.Context) (_node *Subsc
 	if value, ok := _u.mutation.ProrationBehavior(); ok {
 		_spec.SetField(subscriptionpause.FieldProrationBehavior, field.TypeString, value)
 	}
-	if value, ok := _u.mutation.ProratedCreditGranted(); ok {
-		_spec.SetField(subscriptionpause.FieldProratedCreditGranted, field.TypeBool, value)
+	if value, ok := _u.mutation.ProrationCreditApplied(); ok {
+		_spec.SetField(subscriptionpause.FieldProrationCreditApplied, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.PauseStart(); ok {
 		_spec.SetField(subscriptionpause.FieldPauseStart, field.TypeTime, value)

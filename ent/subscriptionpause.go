@@ -43,8 +43,8 @@ type SubscriptionPause struct {
 	ResumeMode string `json:"resume_mode,omitempty"`
 	// ProrationBehavior holds the value of the "proration_behavior" field.
 	ProrationBehavior string `json:"proration_behavior,omitempty"`
-	// ProratedCreditGranted holds the value of the "prorated_credit_granted" field.
-	ProratedCreditGranted bool `json:"prorated_credit_granted,omitempty"`
+	// ProrationCreditApplied holds the value of the "proration_credit_applied" field.
+	ProrationCreditApplied bool `json:"proration_credit_applied,omitempty"`
 	// PauseStart holds the value of the "pause_start" field.
 	PauseStart time.Time `json:"pause_start,omitempty"`
 	// PauseEnd holds the value of the "pause_end" field.
@@ -92,7 +92,7 @@ func (*SubscriptionPause) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case subscriptionpause.FieldMetadata:
 			values[i] = new([]byte)
-		case subscriptionpause.FieldProratedCreditGranted:
+		case subscriptionpause.FieldProrationCreditApplied:
 			values[i] = new(sql.NullBool)
 		case subscriptionpause.FieldID, subscriptionpause.FieldTenantID, subscriptionpause.FieldStatus, subscriptionpause.FieldCreatedBy, subscriptionpause.FieldUpdatedBy, subscriptionpause.FieldEnvironmentID, subscriptionpause.FieldSubscriptionID, subscriptionpause.FieldPauseStatus, subscriptionpause.FieldPauseMode, subscriptionpause.FieldResumeMode, subscriptionpause.FieldProrationBehavior, subscriptionpause.FieldReason:
 			values[i] = new(sql.NullString)
@@ -191,11 +191,11 @@ func (_m *SubscriptionPause) assignValues(columns []string, values []any) error 
 			} else if value.Valid {
 				_m.ProrationBehavior = value.String
 			}
-		case subscriptionpause.FieldProratedCreditGranted:
+		case subscriptionpause.FieldProrationCreditApplied:
 			if value, ok := values[i].(*sql.NullBool); !ok {
-				return fmt.Errorf("unexpected type %T for field prorated_credit_granted", values[i])
+				return fmt.Errorf("unexpected type %T for field proration_credit_applied", values[i])
 			} else if value.Valid {
-				_m.ProratedCreditGranted = value.Bool
+				_m.ProrationCreditApplied = value.Bool
 			}
 		case subscriptionpause.FieldPauseStart:
 			if value, ok := values[i].(*sql.NullTime); !ok {
@@ -320,8 +320,8 @@ func (_m *SubscriptionPause) String() string {
 	builder.WriteString("proration_behavior=")
 	builder.WriteString(_m.ProrationBehavior)
 	builder.WriteString(", ")
-	builder.WriteString("prorated_credit_granted=")
-	builder.WriteString(fmt.Sprintf("%v", _m.ProratedCreditGranted))
+	builder.WriteString("proration_credit_applied=")
+	builder.WriteString(fmt.Sprintf("%v", _m.ProrationCreditApplied))
 	builder.WriteString(", ")
 	builder.WriteString("pause_start=")
 	builder.WriteString(_m.PauseStart.Format(time.ANSIC))

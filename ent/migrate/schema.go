@@ -3148,7 +3148,7 @@ var (
 		{Name: "pause_mode", Type: field.TypeString, Default: "scheduled", SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "resume_mode", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "proration_behavior", Type: field.TypeString, Default: "none", SchemaType: map[string]string{"postgres": "varchar(50)"}},
-		{Name: "prorated_credit_granted", Type: field.TypeBool, Default: false},
+		{Name: "proration_credit_applied", Type: field.TypeBool, Default: false},
 		{Name: "pause_start", Type: field.TypeTime},
 		{Name: "pause_end", Type: field.TypeTime, Nullable: true},
 		{Name: "resumed_at", Type: field.TypeTime, Nullable: true},

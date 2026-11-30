@@ -38,8 +38,8 @@ const (
 	FieldResumeMode = "resume_mode"
 	// FieldProrationBehavior holds the string denoting the proration_behavior field in the database.
 	FieldProrationBehavior = "proration_behavior"
-	// FieldProratedCreditGranted holds the string denoting the prorated_credit_granted field in the database.
-	FieldProratedCreditGranted = "prorated_credit_granted"
+	// FieldProrationCreditApplied holds the string denoting the proration_credit_applied field in the database.
+	FieldProrationCreditApplied = "proration_credit_applied"
 	// FieldPauseStart holds the string denoting the pause_start field in the database.
 	FieldPauseStart = "pause_start"
 	// FieldPauseEnd holds the string denoting the pause_end field in the database.
@@ -82,7 +82,7 @@ var Columns = []string{
 	FieldPauseMode,
 	FieldResumeMode,
 	FieldProrationBehavior,
-	FieldProratedCreditGranted,
+	FieldProrationCreditApplied,
 	FieldPauseStart,
 	FieldPauseEnd,
 	FieldResumedAt,
@@ -127,8 +127,8 @@ var (
 	DefaultProrationBehavior string
 	// ProrationBehaviorValidator is a validator for the "proration_behavior" field. It is called by the builders before save.
 	ProrationBehaviorValidator func(string) error
-	// DefaultProratedCreditGranted holds the default value on creation for the "prorated_credit_granted" field.
-	DefaultProratedCreditGranted bool
+	// DefaultProrationCreditApplied holds the default value on creation for the "proration_credit_applied" field.
+	DefaultProrationCreditApplied bool
 	// DefaultPauseStart holds the default value on creation for the "pause_start" field.
 	DefaultPauseStart func() time.Time
 	// DefaultOriginalPeriodStart holds the default value on creation for the "original_period_start" field.
@@ -205,9 +205,9 @@ func ByProrationBehavior(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldProrationBehavior, opts...).ToFunc()
 }
 
-// ByProratedCreditGranted orders the results by the prorated_credit_granted field.
-func ByProratedCreditGranted(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldProratedCreditGranted, opts...).ToFunc()
+// ByProrationCreditApplied orders the results by the proration_credit_applied field.
+func ByProrationCreditApplied(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldProrationCreditApplied, opts...).ToFunc()
 }
 
 // ByPauseStart orders the results by the pause_start field.

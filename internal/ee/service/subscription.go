@@ -4634,6 +4634,8 @@ func (s *subscriptionService) PauseSubscription(
 			return err
 		}
 
+		// TODO: grouped-invoicing children do not follow the parent's pause. e.g. a parent paused Feb 10 to Feb 20 still
+		// bills its grouped child's usage and fixed fees for those days on the parent's invoice.
 		if lockedSub.SubscriptionType == types.SubscriptionTypeParent {
 			if err := s.CascadeCancelToInheritedSubscriptions(txCtx, lockedSub); err != nil {
 				return err

@@ -165,16 +165,16 @@ func (_c *SubscriptionPauseCreate) SetNillableProrationBehavior(v *string) *Subs
 	return _c
 }
 
-// SetProratedCreditGranted sets the "prorated_credit_granted" field.
-func (_c *SubscriptionPauseCreate) SetProratedCreditGranted(v bool) *SubscriptionPauseCreate {
-	_c.mutation.SetProratedCreditGranted(v)
+// SetProrationCreditApplied sets the "proration_credit_applied" field.
+func (_c *SubscriptionPauseCreate) SetProrationCreditApplied(v bool) *SubscriptionPauseCreate {
+	_c.mutation.SetProrationCreditApplied(v)
 	return _c
 }
 
-// SetNillableProratedCreditGranted sets the "prorated_credit_granted" field if the given value is not nil.
-func (_c *SubscriptionPauseCreate) SetNillableProratedCreditGranted(v *bool) *SubscriptionPauseCreate {
+// SetNillableProrationCreditApplied sets the "proration_credit_applied" field if the given value is not nil.
+func (_c *SubscriptionPauseCreate) SetNillableProrationCreditApplied(v *bool) *SubscriptionPauseCreate {
 	if v != nil {
-		_c.SetProratedCreditGranted(*v)
+		_c.SetProrationCreditApplied(*v)
 	}
 	return _c
 }
@@ -339,9 +339,9 @@ func (_c *SubscriptionPauseCreate) defaults() {
 		v := subscriptionpause.DefaultProrationBehavior
 		_c.mutation.SetProrationBehavior(v)
 	}
-	if _, ok := _c.mutation.ProratedCreditGranted(); !ok {
-		v := subscriptionpause.DefaultProratedCreditGranted
-		_c.mutation.SetProratedCreditGranted(v)
+	if _, ok := _c.mutation.ProrationCreditApplied(); !ok {
+		v := subscriptionpause.DefaultProrationCreditApplied
+		_c.mutation.SetProrationCreditApplied(v)
 	}
 	if _, ok := _c.mutation.PauseStart(); !ok {
 		v := subscriptionpause.DefaultPauseStart()
@@ -408,8 +408,8 @@ func (_c *SubscriptionPauseCreate) check() error {
 			return &ValidationError{Name: "proration_behavior", err: fmt.Errorf(`ent: validator failed for field "SubscriptionPause.proration_behavior": %w`, err)}
 		}
 	}
-	if _, ok := _c.mutation.ProratedCreditGranted(); !ok {
-		return &ValidationError{Name: "prorated_credit_granted", err: errors.New(`ent: missing required field "SubscriptionPause.prorated_credit_granted"`)}
+	if _, ok := _c.mutation.ProrationCreditApplied(); !ok {
+		return &ValidationError{Name: "proration_credit_applied", err: errors.New(`ent: missing required field "SubscriptionPause.proration_credit_applied"`)}
 	}
 	if _, ok := _c.mutation.PauseStart(); !ok {
 		return &ValidationError{Name: "pause_start", err: errors.New(`ent: missing required field "SubscriptionPause.pause_start"`)}
@@ -502,9 +502,9 @@ func (_c *SubscriptionPauseCreate) createSpec() (*SubscriptionPause, *sqlgraph.C
 		_spec.SetField(subscriptionpause.FieldProrationBehavior, field.TypeString, value)
 		_node.ProrationBehavior = value
 	}
-	if value, ok := _c.mutation.ProratedCreditGranted(); ok {
-		_spec.SetField(subscriptionpause.FieldProratedCreditGranted, field.TypeBool, value)
-		_node.ProratedCreditGranted = value
+	if value, ok := _c.mutation.ProrationCreditApplied(); ok {
+		_spec.SetField(subscriptionpause.FieldProrationCreditApplied, field.TypeBool, value)
+		_node.ProrationCreditApplied = value
 	}
 	if value, ok := _c.mutation.PauseStart(); ok {
 		_spec.SetField(subscriptionpause.FieldPauseStart, field.TypeTime, value)

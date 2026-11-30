@@ -1448,6 +1448,50 @@ func (s *SubscriptionPauseSuite) TestClosedPeriod_ConvertedInvoiceCreditsInBilli
 	s.InDelta(want, txs[0].CreditAmount.InexactFloat64(), 0.01, "credit %s", txs[0].CreditAmount)
 }
 
+// A grouped-invoicing child's fee billed on the parent's invoice is not credited with the parent's pause.
+func (s *SubscriptionPauseSuite) TestClosedPeriod_GroupedChildFeeNotCredited() {
+	ctx := s.GetContext()
+	periodStart, periodEnd := s.closedPeriod()
+	sub := s.subscriptionWithCharges("subs_closed_grouped_parent", periodStart, periodEnd, chargeAdvance)
+	pausedFrom, pausedTo := periodStart.AddDate(0, 0, 5), periodStart.AddDate(0, 0, 15)
+	s.completedPause(sub, "pause_closed_grouped_parent", pausedFrom, pausedTo, types.ProrationBehaviorCreateProrations)
+	s.billPeriod(sub.ID, periodStart, periodEnd, types.ReferencePointPeriodStart)
+
+	s.Require().NoError(s.GetStores().InvoiceRepo.CreateWithLineItems(ctx, &invoice.Invoice{
+		ID:             "inv_closed_grouped_child_fee",
+		CustomerID:     s.cust.ID,
+		SubscriptionID: lo.ToPtr(sub.ID),
+		InvoiceType:    types.InvoiceTypeSubscription,
+		InvoiceStatus:  types.InvoiceStatusFinalized,
+		BillingReason:  string(types.InvoiceBillingReasonSubscriptionCreate),
+		Currency:       "usd",
+		PeriodStart:    lo.ToPtr(periodStart),
+		PeriodEnd:      lo.ToPtr(periodEnd),
+		EnvironmentID:  types.GetEnvironmentID(ctx),
+		LineItems: []*invoice.InvoiceLineItem{{
+			ID:             "inv_line_closed_grouped_child_fee",
+			InvoiceID:      "inv_closed_grouped_child_fee",
+			CustomerID:     s.cust.ID,
+			SubscriptionID: lo.ToPtr("subs_closed_grouped_child"),
+			PriceType:      lo.ToPtr(string(types.PRICE_TYPE_FIXED)),
+			Amount:         decimal.NewFromInt(pauseAdvanceFee),
+			Currency:       "usd",
+			PeriodStart:    lo.ToPtr(periodStart),
+			PeriodEnd:      lo.ToPtr(periodEnd),
+			EnvironmentID:  types.GetEnvironmentID(ctx),
+			BaseModel:      types.GetDefaultBaseModel(ctx),
+		}},
+		BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+
+	s.billPeriod(sub.ID, periodStart, periodEnd, types.ReferencePointPeriodEnd)
+
+	credits := s.pauseCredits(sub.ID, "pause_closed_grouped_parent")
+	s.Require().Len(credits, 1)
+	s.InDelta(pauseAdvanceFee*fraction(pausedFrom, pausedTo, periodStart, periodEnd), credits[0].CreditAmount.InexactFloat64(), 0.01,
+		"only the parent's fee is credited, got %s", credits[0].CreditAmount)
+}
+
 // Each pause is credited once: finalizing again, another invoice of the same period, or voiding the
 // invoice and billing the period again credits nothing more.
 func (s *SubscriptionPauseSuite) TestClosedPeriod_PauseCreditedOnce() {
@@ -1461,8 +1505,8 @@ func (s *SubscriptionPauseSuite) TestClosedPeriod_PauseCreditedOnce() {
 	credits := s.pauseCredits(sub.ID, "pause_credit_once_a", "pause_credit_once_b")
 	s.Require().Len(credits, 1)
 	s.InDelta(pauseAdvanceFee*fraction(periodStart, periodStart.AddDate(0, 0, 15), periodStart, periodEnd), credits[0].CreditAmount.InexactFloat64(), 0.01)
-	s.True(s.pauseRecord("pause_credit_once_a").ProratedCreditGranted)
-	s.True(s.pauseRecord("pause_credit_once_b").ProratedCreditGranted)
+	s.True(s.pauseRecord("pause_credit_once_a").ProrationCreditApplied)
+	s.True(s.pauseRecord("pause_credit_once_b").ProrationCreditApplied)
 
 	invoiceService := s.invoiceService.(*invoiceService)
 	s.Require().NoError(invoiceService.creditPausedAdvanceCharges(s.GetContext(), inv))
