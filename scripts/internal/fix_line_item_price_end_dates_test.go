@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/csv"
+	"sort"
 	"testing"
 	"time"
 
@@ -21,7 +22,8 @@ type storeUnendedLineItemFinder struct {
 	lineItems     *testutil.InMemorySubscriptionLineItemStore
 	subscriptions *testutil.InMemorySubscriptionStore
 	findLimits    []int
-	countCalls    []string
+	subPages      [][]string
+	countCalls    [][]string
 }
 
 func (f *storeUnendedLineItemFinder) matching(ctx context.Context, planID, priceID string) ([]*subscription.SubscriptionLineItem, error) {
@@ -59,10 +61,40 @@ func (f *storeUnendedLineItemFinder) Find(ctx context.Context, planID, priceID s
 	return lo.Slice(matched, 0, limit), nil
 }
 
-func (f *storeUnendedLineItemFinder) Count(ctx context.Context, planID, priceID string) (int, error) {
-	f.countCalls = append(f.countCalls, priceID)
-	matched, err := f.matching(ctx, planID, priceID)
-	return len(matched), err
+func (f *storeUnendedLineItemFinder) SubscriptionIDs(ctx context.Context, planID, afterID string, limit int) ([]string, error) {
+	subs, err := f.subscriptions.List(ctx, &types.SubscriptionFilter{QueryFilter: types.NewNoLimitQueryFilter()})
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, sub := range subs {
+		live := sub.SubscriptionStatus == types.SubscriptionStatusActive || sub.SubscriptionStatus == types.SubscriptionStatusTrialing
+		if sub.PlanID == planID && live && sub.ID > afterID {
+			ids = append(ids, sub.ID)
+		}
+	}
+	sort.Strings(ids)
+	page := lo.Slice(ids, 0, limit)
+	f.subPages = append(f.subPages, page)
+	return page, nil
+}
+
+func (f *storeUnendedLineItemFinder) CountBySubscriptions(ctx context.Context, subscriptionIDs, priceIDs []string) (map[string]int, error) {
+	f.countCalls = append(f.countCalls, subscriptionIDs)
+	items, err := f.lineItems.List(ctx, &types.SubscriptionLineItemFilter{
+		QueryFilter: types.NewNoLimitQueryFilter(),
+		PriceIDs:    priceIDs,
+	})
+	if err != nil {
+		return nil, err
+	}
+	counts := make(map[string]int)
+	for _, item := range items {
+		if item.Status == types.StatusPublished && item.EndDate.IsZero() && lo.Contains(subscriptionIDs, item.SubscriptionID) {
+			counts[item.PriceID]++
+		}
+	}
+	return counts, nil
 }
 
 func TestFixLineItemPriceEndDates(t *testing.T) {
@@ -158,7 +190,7 @@ func TestFixLineItemPriceEndDates(t *testing.T) {
 		return item.EndDate
 	}
 
-	t.Run("dry run counts per price and writes nothing", func(t *testing.T) {
+	t.Run("dry run counts per price in subscription batches and writes nothing", func(t *testing.T) {
 		ctx, lineItemStore, finder, script := setup(t)
 
 		rows, err := runReport(t, ctx, script, true)
@@ -166,7 +198,9 @@ func TestFixLineItemPriceEndDates(t *testing.T) {
 		require.Equal(t, [][]string{
 			{"Plan 1", "plan_1", "price_ending", periodStart.Format(time.RFC3339), cutover.Format(time.RFC3339), "3"},
 		}, rows)
-		require.Equal(t, []string{"price_ending"}, finder.countCalls)
+		// Batches of one; empty page ends.
+		require.Equal(t, [][]string{{"sub_active"}, {"sub_trialing"}, nil}, finder.subPages)
+		require.Equal(t, [][]string{{"sub_active"}, {"sub_trialing"}}, finder.countCalls)
 		require.Empty(t, finder.findLimits)
 
 		for _, id := range []string{"li_no_end", "li_future_start", "li_trialing_sub", "li_cancelled_sub", "li_other_plan", "li_open_price"} {
