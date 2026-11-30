@@ -4,6 +4,7 @@ import (
 	"github.com/ThreeDotsLabs/watermill"
 	"github.com/ThreeDotsLabs/watermill-kafka/v2/pkg/kafka"
 	"github.com/flexprice/flexprice/internal/config"
+	mainkafka "github.com/flexprice/flexprice/internal/kafka"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
@@ -24,6 +25,12 @@ func NewProducer(cfg *config.Configuration) (*Producer, error) {
 	// add producer configs
 	saramaConfig.Producer.Return.Successes = true
 	saramaConfig.Producer.Return.Errors = true
+
+	codec, err := mainkafka.ParseCompression(cfg.Kafka.Compression)
+	if err != nil {
+		return nil, err
+	}
+	saramaConfig.Producer.Compression = codec
 
 	publisher, err := kafka.NewPublisher(
 		kafka.PublisherConfig{
