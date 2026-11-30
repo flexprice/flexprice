@@ -2,6 +2,7 @@ package cache
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -209,15 +210,24 @@ func (l *redisLocker) AcquireLocks(ctx context.Context, keys []string, ttl time.
 			tokens = append(tokens, token)
 			cmds = append(cmds, acquireScript.Eval(ctx, pipe, []string{key}, token, ms))
 		}
-		if _, err := pipe.Exec(ctx); err != nil && firstErr == nil {
-			firstErr = err
-		}
+		_, execErr := pipe.Exec(ctx)
 		for i, cmd := range cmds {
 			ok, err := cmd.Bool()
 			if err != nil {
 				ok = true
 			}
 			locks[start+i] = &redisLock{client: l.client, key: keys[start+i], token: tokens[i], success: ok}
+		}
+		if execErr == nil {
+			continue
+		}
+		if firstErr == nil {
+			firstErr = execErr
+		}
+		// Transport failure: later chunks stay nil, fail open.
+		var replyErr redis.Error
+		if !errors.As(execErr, &replyErr) {
+			return locks, firstErr
 		}
 	}
 	return locks, firstErr

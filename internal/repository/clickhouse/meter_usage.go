@@ -47,6 +47,9 @@ const propertyKeysSampleRows = 10000
 // defaultInsertChunk is rows per insert.
 const defaultInsertChunk = 100
 
+// maxInsertChunk caps a mistyped chunk size.
+const maxInsertChunk = 10000
+
 // BulkInsertMeterUsage inserts chunkSize rows per statement.
 func (r *MeterUsageRepository) BulkInsertMeterUsage(ctx context.Context, records []*events.MeterUsage, chunkSize int) error {
 	span := StartRepositorySpan(ctx, "meter_usage", "bulk_insert", map[string]interface{}{
@@ -63,6 +66,7 @@ func (r *MeterUsageRepository) BulkInsertMeterUsage(ctx context.Context, records
 	if chunkSize <= 0 {
 		chunkSize = defaultInsertChunk
 	}
+	chunkSize = min(chunkSize, maxInsertChunk)
 
 	batches := lo.Chunk(records, chunkSize)
 

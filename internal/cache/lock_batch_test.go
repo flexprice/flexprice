@@ -19,6 +19,7 @@ import (
 type pipelineStub struct {
 	held      map[string]string
 	failKeys  map[string]bool
+	failErr   error
 	pipelines int
 	// replays re-send each pipeline once after it applied.
 	replays bool
@@ -38,7 +39,7 @@ func (p *pipelineStub) apply(cmds []redis.Cmder) error {
 		cmd := c.(*redis.Cmd)
 		switch {
 		case p.failKeys[key]:
-			cmd.SetErr(errors.New("boom"))
+			cmd.SetErr(p.failErr)
 			if first == nil {
 				first = cmd.Err()
 			}
@@ -66,8 +67,15 @@ func (p *pipelineStub) ProcessPipelineHook(_ redis.ProcessPipelineHook) redis.Pr
 }
 
 func newPipelineStub() *pipelineStub {
-	return &pipelineStub{held: map[string]string{}, failKeys: map[string]bool{}, tokens: map[string][]string{}}
+	return &pipelineStub{held: map[string]string{}, failKeys: map[string]bool{}, failErr: errors.New("boom"), tokens: map[string][]string{}}
 }
+
+// replyErr is a server reply error.
+type replyErr string
+
+func (e replyErr) Error() string { return string(e) }
+
+func (replyErr) RedisError() {}
 
 func newStubLocker(stub *pipelineStub) *redisLocker {
 	client := redis.NewClient(&redis.Options{Addr: "127.0.0.1:0"})
@@ -118,17 +126,43 @@ func TestRedisLockerAcquireLocks(t *testing.T) {
 }
 
 func TestRedisLockerAcquireLocksChunksPipelines(t *testing.T) {
-	stub := newPipelineStub()
-	keys := make([]string, 0, 2*batchLockChunk+5)
-	for i := 0; i < 2*batchLockChunk+5; i++ {
-		keys = append(keys, fmt.Sprintf("k%d", i))
+	tests := []struct {
+		name      string
+		failErr   error
+		wantErr   bool
+		wantPipes int
+		wantLocks int
+	}{
+		{name: "all chunks succeed", wantPipes: 3, wantLocks: 2*batchLockChunk + 5},
+		{name: "reply error keeps going", failErr: replyErr("ERR script"), wantErr: true, wantPipes: 3, wantLocks: 2*batchLockChunk + 5},
+		{name: "transport error stops", failErr: errors.New("connection refused"), wantErr: true, wantPipes: 1, wantLocks: batchLockChunk},
 	}
-	locks, err := newStubLocker(stub).AcquireLocks(context.Background(), keys, time.Minute)
-	require.NoError(t, err)
-	require.Equal(t, 3, stub.pipelines)
-	for i, l := range locks {
-		require.NotNil(t, l, "key %d", i)
-		require.True(t, l.AcquiredSuccessfully())
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stub := newPipelineStub()
+			if tt.failErr != nil {
+				stub.failKeys["k0"] = true
+				stub.failErr = tt.failErr
+			}
+			keys := make([]string, 0, 2*batchLockChunk+5)
+			for i := 0; i < 2*batchLockChunk+5; i++ {
+				keys = append(keys, fmt.Sprintf("k%d", i))
+			}
+
+			locks, err := newStubLocker(stub).AcquireLocks(context.Background(), keys, time.Minute)
+
+			require.Equal(t, tt.wantErr, err != nil)
+			require.Equal(t, tt.wantPipes, stub.pipelines)
+			require.Len(t, locks, len(keys))
+			for i, l := range locks {
+				if i >= tt.wantLocks {
+					require.Nil(t, l, "key %d fails open", i)
+					continue
+				}
+				require.NotNil(t, l, "key %d", i)
+				require.True(t, l.AcquiredSuccessfully())
+			}
+		})
 	}
 }
 
