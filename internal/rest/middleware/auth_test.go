@@ -734,7 +734,7 @@ func TestSetContextValues_EnvironmentType(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c := newEnvironmentResolutionContext("t_tenant1", tc.header)
 
-			err := setContextValues(c, tc.repo, newEnvironmentTypeCache(time.Minute), "t_tenant1", "usr_1", tc.boundEnvID, "", nil, types.Actor{}, types.SourceAPI)
+			err := setContextValues(c, tc.repo, "t_tenant1", "usr_1", tc.boundEnvID, "", nil, types.Actor{}, types.SourceAPI)
 
 			require.NoError(t, err)
 			ctx := c.Request.Context()
@@ -745,16 +745,4 @@ func TestSetContextValues_EnvironmentType(t *testing.T) {
 			assert.Equal(t, tc.wantProd, isProd)
 		})
 	}
-}
-
-func TestEnvironmentTypeCache_ReusesLookup(t *testing.T) {
-	repo := newTestEnvironmentRepo()
-	envTypes := newEnvironmentTypeCache(time.Minute)
-	ctx := types.SetTenantID(context.Background(), "t_tenant1")
-
-	assert.Equal(t, types.EnvironmentProduction, envTypes.lookup(ctx, repo, "t_tenant1", "env_prod"))
-
-	repo.getErr = ierr.NewError("connection refused").Mark(ierr.ErrDatabase)
-	assert.Equal(t, types.EnvironmentProduction, envTypes.lookup(ctx, repo, "t_tenant1", "env_prod"))
-	assert.Equal(t, types.EnvironmentType(""), envTypes.lookup(ctx, repo, "t_tenant1", "env_dev"))
 }

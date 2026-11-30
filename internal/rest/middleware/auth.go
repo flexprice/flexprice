@@ -49,8 +49,9 @@ func validateAPIKey(ctx context.Context, cfg *config.Configuration, secretServic
 // silently matches nothing instead of failing.
 var errEnvironmentUnresolved = errors.New("environment could not be resolved")
 
-// resolveEnvironmentID determines which environment a request operates on, and
-// its type when the lookup already loaded it.
+// resolveEnvironmentID determines which environment a request operates on and
+// its type. The type only labels telemetry, so a failed type lookup for a bound
+// environment leaves it empty instead of failing the request.
 //
 // Credentials bound to an environment (database-backed API keys) always win —
 // such a key must stay pinned and cannot be redirected by a header. Callers that
@@ -63,7 +64,13 @@ var errEnvironmentUnresolved = errors.New("environment could not be resolved")
 // another tenant resolves to not-found and the request is refused.
 func resolveEnvironmentID(ctx context.Context, c *gin.Context, environmentRepo domainEnvironment.Repository, boundEnvironmentID, tenantID string) (string, types.EnvironmentType, error) {
 	if boundEnvironmentID != "" {
-		return boundEnvironmentID, "", nil
+		var environmentType types.EnvironmentType
+		if environmentRepo != nil {
+			if env, err := environmentRepo.Get(ctx, boundEnvironmentID); err == nil && env != nil {
+				environmentType = env.Type
+			}
+		}
+		return boundEnvironmentID, environmentType, nil
 	}
 
 	if environmentRepo == nil || tenantID == "" {
@@ -179,7 +186,7 @@ func isEnvironmentDiscoveryRoute(c *gin.Context) bool {
 // environment could be established for the caller, and the underlying error
 // when the lookup itself failed; callers pass the error to
 // abortEnvironmentResolution, which distinguishes the two.
-func setContextValues(c *gin.Context, environmentRepo domainEnvironment.Repository, envTypes *environmentTypeCache, tenantID, userID, environmentID, userType string, roles []string, actor types.Actor, source types.Source) error {
+func setContextValues(c *gin.Context, environmentRepo domainEnvironment.Repository, tenantID, userID, environmentID, userType string, roles []string, actor types.Actor, source types.Source) error {
 	ctx := c.Request.Context()
 	ctx = types.SetActor(ctx, actor, source)
 	ctx = context.WithValue(ctx, types.CtxTenantID, tenantID)
@@ -199,11 +206,6 @@ func setContextValues(c *gin.Context, environmentRepo domainEnvironment.Reposito
 	resolvedEnvironmentID, environmentType, err := resolveEnvironmentID(ctx, c, environmentRepo, environmentID, tenantID)
 	if err != nil {
 		return err
-	}
-	if resolvedEnvironmentID != "" && environmentType == "" {
-		// Looked up before the environment is in ctx so the repository caches
-		// the row under the same key the header path uses.
-		environmentType = envTypes.lookup(ctx, environmentRepo, tenantID, resolvedEnvironmentID)
 	}
 
 	// Only discovery routes resolve to an empty environment, and they do not read
@@ -264,7 +266,6 @@ func GuestAuthenticateMiddleware(c *gin.Context) {
 
 // APIKeyAuthMiddleware is a middleware that only allows requests with valid API keys
 func APIKeyAuthMiddleware(cfg *config.Configuration, secretService service.SecretService, environmentRepo domainEnvironment.Repository, logger *logger.Logger) gin.HandlerFunc {
-	envTypes := newEnvironmentTypeCache(environmentTypeCacheTTL)
 	return func(c *gin.Context) {
 		apiKey := c.GetHeader(cfg.Auth.APIKey.Header)
 		tenantID, userID, environmentID, userType, roles, actor, valid := validateAPIKey(c.Request.Context(), cfg, secretService, apiKey)
@@ -275,7 +276,7 @@ func APIKeyAuthMiddleware(cfg *config.Configuration, secretService service.Secre
 			return
 		}
 
-		if err := setContextValues(c, environmentRepo, envTypes, tenantID, userID, environmentID, userType, roles, actor, types.SourceAPI); err != nil {
+		if err := setContextValues(c, environmentRepo, tenantID, userID, environmentID, userType, roles, actor, types.SourceAPI); err != nil {
 			abortEnvironmentResolution(c, logger, err, tenantID, userID)
 			return
 		}
@@ -288,7 +289,6 @@ func APIKeyAuthMiddleware(cfg *config.Configuration, secretService service.Secre
 // 2. API key in the x-api-key header (or configured header name)
 func AuthenticateMiddleware(cfg *config.Configuration, secretService service.SecretService, environmentRepo domainEnvironment.Repository, userRepo domainUser.Repository, logger *logger.Logger) gin.HandlerFunc {
 	authProvider := auth.NewProvider(cfg)
-	envTypes := newEnvironmentTypeCache(environmentTypeCacheTTL)
 
 	// SSO tokens are validated separately from password-login tokens because the
 	// provider handling password login cannot necessarily validate them: a
@@ -306,7 +306,7 @@ func AuthenticateMiddleware(cfg *config.Configuration, secretService service.Sec
 		apiKey := c.GetHeader(cfg.Auth.APIKey.Header)
 		tenantID, userID, environmentID, userType, roles, actor, valid := validateAPIKey(c.Request.Context(), cfg, secretService, apiKey)
 		if valid {
-			if err := setContextValues(c, environmentRepo, envTypes, tenantID, userID, environmentID, userType, roles, actor, types.SourceAPI); err != nil {
+			if err := setContextValues(c, environmentRepo, tenantID, userID, environmentID, userType, roles, actor, types.SourceAPI); err != nil {
 				abortEnvironmentResolution(c, logger, err, tenantID, userID)
 				return
 			}
@@ -393,7 +393,7 @@ func AuthenticateMiddleware(cfg *config.Configuration, secretService service.Sec
 		}
 
 		jwtActor := types.Actor{Type: types.ActorTypeUser, ID: claims.UserID}
-		if err := setContextValues(c, environmentRepo, envTypes, claims.TenantID, claims.UserID, claims.EnvironmentID, "", user.Roles, jwtActor, types.SourceDashboard); err != nil {
+		if err := setContextValues(c, environmentRepo, claims.TenantID, claims.UserID, claims.EnvironmentID, "", user.Roles, jwtActor, types.SourceDashboard); err != nil {
 			abortEnvironmentResolution(c, logger, err, claims.TenantID, claims.UserID)
 			return
 		}
