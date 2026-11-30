@@ -23,7 +23,122 @@ const (
 	suspensionReasonTrialExpired          suspensionReason = "trial_expired"
 	suspensionReasonPaymentIncomplete     suspensionReason = "payment_incomplete"
 	suspensionReasonSubscriptionCancelled suspensionReason = "subscription_cancelled"
+	suspensionReasonAdminSuspended        suspensionReason = "admin_suspended"
 )
+
+// SetTenantStatus updates a tenant's internal status from the admin API, syncing its Flexprice Cloud
+// subscription first inside a transaction so the local status only changes once Cloud succeeds.
+func (s *selfBillingService) SetTenantStatus(ctx context.Context, tenantID string, target types.TenantInternalStatus) (_ *tenant.Tenant, err error) {
+	defer func() { s.logRemoteFailure(ctx, "set_tenant_status", tenantID, err) }()
+
+	if err := target.Validate(); err != nil {
+		return nil, err
+	}
+
+	ctx = types.SetEnvironmentID(types.SetTenantID(ctx, tenantID), "")
+
+	var (
+		prev    types.TenantInternalStatus
+		updated *tenant.Tenant
+	)
+
+	err = s.DB.WithTx(ctx, func(ctx context.Context) error {
+		t, err := s.TenantRepo.GetByID(ctx, tenantID)
+		if err != nil {
+			return err
+		}
+		prev = t.InternalStatus
+		if prev == target {
+			updated = t
+			return nil
+		}
+
+		if err := s.syncRemoteForStatusChange(ctx, tenantID, prev, target); err != nil {
+			return err
+		}
+
+		next := tenant.NewBuilder(t).WithInternalStatus(target).Build()
+		if err := s.TenantRepo.Update(ctx, next); err != nil {
+			return err
+		}
+
+		if target == types.TenantInternalStatusActive {
+			if err := s.raiseProductionLimit(ctx); err != nil {
+				return err
+			}
+			if err := s.ensureProductionEnv(ctx); err != nil {
+				return err
+			}
+		}
+
+		updated = next
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if prev != target {
+		s.Logger.Info(ctx, "admin updated tenant status", "tenant_id", tenantID, "from", prev, "to", target)
+		if event, reason, ok := adminStatusAlert(target); ok {
+			s.notify(ctx, alert{
+				Event:      event,
+				TenantID:   updated.ID,
+				TenantName: updated.Name,
+				Email:      updated.BillingDetails.Email,
+				FromStatus: prev,
+				ToStatus:   target,
+				Reason:     reason,
+			})
+		}
+	}
+
+	return updated, nil
+}
+
+func (s *selfBillingService) syncRemoteForStatusChange(ctx context.Context, tenantID string, from, to types.TenantInternalStatus) error {
+	if !s.enabled() || s.Config.Billing.IsBillingTenant(tenantID) {
+		return nil
+	}
+
+	switch to {
+	case types.TenantInternalStatusActive:
+		if from != types.TenantInternalStatusTrialing && from != types.TenantInternalStatusSuspended {
+			return nil
+		}
+		sub, err := s.client.LatestSubscription(ctx, s.extID(tenantID))
+		if err != nil || sub == nil {
+			return err
+		}
+		if sub.status == types.SubscriptionStatusTrialing {
+			return s.client.ActivateTrial(ctx, sub.id)
+		}
+		return nil
+
+	case types.TenantInternalStatusSuspended:
+		sub, err := s.client.LatestSubscription(ctx, s.extID(tenantID))
+		if err != nil || sub == nil {
+			return err
+		}
+		if sub.status != types.SubscriptionStatusCancelled {
+			return s.client.CancelSubscription(ctx, sub.id, string(suspensionReasonAdminSuspended))
+		}
+		return nil
+	}
+
+	return nil
+}
+
+func adminStatusAlert(target types.TenantInternalStatus) (alertEvent, suspensionReason, bool) {
+	switch target {
+	case types.TenantInternalStatusActive:
+		return alertTenantActivated, "", true
+	case types.TenantInternalStatusSuspended:
+		return alertTenantSuspended, suspensionReasonAdminSuspended, true
+	default:
+		return "", "", false
+	}
+}
 
 // targetStatus is the status a tenant should have for its Flexprice Cloud subscription, and the
 // reason when that is a suspension. A paid subscription activates the tenant; a trial that ended

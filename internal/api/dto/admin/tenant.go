@@ -183,3 +183,16 @@ func NewTenantDetailResponse(t *tenant.Tenant) *TenantDetailResponse {
 	}
 	return resp
 }
+
+type UpdateTenantStatusRequest struct {
+	InternalStatus types.TenantInternalStatus `json:"internal_status"`
+}
+
+func (r *UpdateTenantStatusRequest) Validate() error {
+	if r == nil {
+		return ierr.NewError("request is required").
+			WithHint("Provide a request body").
+			Mark(ierr.ErrValidation)
+	}
+	return r.InternalStatus.Validate()
+}

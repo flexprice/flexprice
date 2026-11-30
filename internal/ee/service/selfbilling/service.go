@@ -9,9 +9,11 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/tenant"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // provisionTimeout bounds the detached provisioning of a new tenant on Flexprice Cloud.
@@ -43,6 +45,9 @@ type Service interface {
 
 	// RunHourly pushes the closed hours' usage to Flexprice Cloud, then syncs every tenant's status from it.
 	RunHourly(ctx context.Context) error
+
+	// SetTenantStatus updates a tenant's internal status and syncs its Flexprice Cloud subscription in a transaction.
+	SetTenantStatus(ctx context.Context, tenantID string, target types.TenantInternalStatus) (*tenant.Tenant, error)
 }
 
 type selfBillingService struct {

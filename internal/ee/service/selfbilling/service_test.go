@@ -54,7 +54,11 @@ type fakeClient struct {
 	// staleAfterTrialEnd leaves the subscription unchanged after a free checkout, as a lagging read would.
 	staleAfterTrialEnd bool
 
-	trialsEnded []string // extIDs passed to EndTrials
+	trialsEnded   []string // extIDs passed to EndTrials
+	activatedSubs []string // subscription IDs passed to ActivateTrial
+	cancelledSubs []string // "subID|reason" passed to CancelSubscription
+	activateErr   error
+	cancelErr     error
 }
 
 func newFakeClient() *fakeClient {
@@ -127,6 +131,44 @@ func (f *fakeClient) EndTrials(_ context.Context, extID string) error {
 
 	f.trialsEnded = append(f.trialsEnded, extID)
 	return f.err
+}
+
+func (f *fakeClient) ActivateTrial(_ context.Context, subscriptionID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.activatedSubs = append(f.activatedSubs, subscriptionID)
+	if f.activateErr != nil {
+		return f.activateErr
+	}
+	if f.err != nil {
+		return f.err
+	}
+	for _, sub := range f.subs {
+		if sub != nil && sub.id == subscriptionID {
+			sub.status = types.SubscriptionStatusActive
+		}
+	}
+	return nil
+}
+
+func (f *fakeClient) CancelSubscription(_ context.Context, subscriptionID, reason string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.cancelledSubs = append(f.cancelledSubs, subscriptionID+"|"+reason)
+	if f.cancelErr != nil {
+		return f.cancelErr
+	}
+	if f.err != nil {
+		return f.err
+	}
+	for _, sub := range f.subs {
+		if sub != nil && sub.id == subscriptionID {
+			sub.status = types.SubscriptionStatusCancelled
+		}
+	}
+	return nil
 }
 
 // open records a checkout of kind and returns its session, keyed by the subscription and kind.
@@ -267,8 +309,10 @@ func newTestService(client billingClient) (*selfBillingService, *testDeps) {
 		usage:    testutil.NewInMemorySelfBillingStore(),
 	}
 
+	log := logger.NewNoopLogger()
 	params := service.ServiceParams{
-		Logger:          logger.NewNoopLogger(),
+		Logger:          log,
+		DB:              testutil.NewMockPostgresClient(log),
 		TenantRepo:      d.tenants,
 		EnvironmentRepo: d.envs,
 		SettingsRepo:    d.settings,
