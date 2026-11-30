@@ -72,10 +72,13 @@ export function createHttpSender(options: {
   };
 }
 
-/** A Retry-After header given in seconds, as milliseconds. Anything else is ignored. */
+/** A Retry-After header, in seconds or as an HTTP date, as milliseconds from now. Anything else is ignored. */
 function readRetryAfter(value: string | null): number | undefined {
   if (value === null || value.trim() === "") return undefined;
 
   const seconds = Number(value);
-  return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : undefined;
+  if (Number.isFinite(seconds)) return seconds >= 0 ? seconds * 1000 : undefined;
+
+  const date = Date.parse(value);
+  return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
 }

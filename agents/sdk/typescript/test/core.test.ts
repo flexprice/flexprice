@@ -96,6 +96,9 @@ describe("the core", () => {
 
     expect(core.labelsForCall()).toBeUndefined();
     expect(onError).toHaveBeenCalledWith(expect.any(Error), "labels");
+    const empty = coreWith({ defaults: { customerId: "" } });
+    expect(empty.core.labelsForCall()).toBeUndefined();
+    expect(empty.onError).toHaveBeenCalledWith(expect.any(Error), "labels");
     const [error] = onError.mock.calls[0] as [Error];
     expect(error.message).toContain("withCustomer()");
     expect(error.message).not.toContain("withLabels");

@@ -1,11 +1,12 @@
 // Makes two real calls through a metered Anthropic client, one not streamed and
 // one streamed, and sends their usage to FlexPrice.
 //
-// Put these three lines in agents/sdk/typescript/.env (git ignores that file):
+// Put these lines in agents/sdk/typescript/.env (git ignores that file):
 //
 //   ANTHROPIC_API_KEY=your Anthropic key
 //   FLEXPRICE_API_KEY=a FlexPrice key for a sandbox environment
-//   FLEXPRICE_BASE_URL=https://us.api.flexprice.io/v1   (India: https://api.cloud.flexprice.io/v1)
+//   # For India, use https://api.cloud.flexprice.io/v1 instead.
+//   FLEXPRICE_BASE_URL=https://us.api.flexprice.io/v1
 //
 // Then, from agents/sdk/typescript:
 //

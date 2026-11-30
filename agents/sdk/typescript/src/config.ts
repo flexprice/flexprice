@@ -110,7 +110,8 @@ function fromEnv(env: Environment | undefined, name: string): string | undefined
 
 /**
  * Every FlexPrice API path starts with /v1, so a URL that does not end in it
- * would get a 404 for every batch. The bad value is never repeated in the
+ * would get a 404 for every batch. Returns the URL without trailing slashes,
+ * ready for a path to be added. The bad value is never repeated in the
  * message, in case the key was passed in the wrong place.
  */
 function checkBaseUrl(value: unknown): string {
@@ -128,11 +129,16 @@ function checkBaseUrl(value: unknown): string {
   if (url.protocol !== "https:" && url.protocol !== "http:") {
     fail(`baseUrl must start with https://, for example ${BASE_URL_EXAMPLE}.`);
   }
-  if (!url.pathname.replace(/\/+$/, "").endsWith("/v1")) {
+  if (url.search !== "" || url.hash !== "") {
+    fail(`baseUrl must not have a query or a fragment, for example ${BASE_URL_EXAMPLE}.`);
+  }
+
+  const path = url.pathname.replace(/\/+$/, "");
+  if (!path.endsWith("/v1")) {
     fail(`baseUrl must end with /v1, for example ${BASE_URL_EXAMPLE}.`);
   }
 
-  return value;
+  return `${url.origin}${path}`;
 }
 
 function positiveWholeNumber(value: unknown, name: string, fallback: number): number {

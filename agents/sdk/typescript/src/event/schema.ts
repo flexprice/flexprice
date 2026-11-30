@@ -18,7 +18,7 @@ export const SDK_LANGUAGE = "typescript";
 /** The provider's own usage numbers are kept under this prefix. */
 export const RAW_PREFIX = "raw_";
 export const RAW_MAX_FIELDS = 32;
-export const RAW_MAX_DEPTH = 2;
+export const RAW_MAX_DEPTH = 1;
 export const RAW_MAX_STRING_LENGTH = 64;
 
 /** Properties that describe the call. */

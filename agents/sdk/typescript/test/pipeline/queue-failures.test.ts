@@ -52,6 +52,19 @@ describe("the queue, when sending fails", () => {
     expect(batches).toHaveLength(2);
   });
 
+  it("waits the longest timer Node allows when Retry-After asks for longer", async () => {
+    const { send, batches } = scriptedSend([{ status: 429, retryAfterMs: 2_592_000_000 }, "ok"]);
+    const queue = createEventQueue({ send, report: vi.fn(), flushIntervalMs: 1000, random: noJitter });
+
+    queue.push(makeEvent("a"));
+    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(batches).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(2_147_483_647);
+    expect(batches).toHaveLength(2);
+  });
+
   it("starts again from 1 second after a batch gets through", async () => {
     const { send, batches } = scriptedSend(["no-answer", "ok", "no-answer", "ok"]);
     const queue = createEventQueue({ send, report: vi.fn(), flushIntervalMs: 1000, random: noJitter });

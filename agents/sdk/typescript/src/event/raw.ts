@@ -9,8 +9,9 @@ import {
  * Turns a provider's usage block into flat `raw_` properties.
  *
  * The block comes from the provider, so its size and shape are not ours to
- * control. Only numbers, true or false, and short strings are kept, at most
- * RAW_MAX_DEPTH levels deep and at most RAW_MAX_FIELDS fields in total.
+ * control. Only numbers, true or false, and short strings are kept, nested at
+ * most RAW_MAX_DEPTH levels below the top one, and at most RAW_MAX_FIELDS
+ * fields in total.
  * Never throws.
  */
 export function flattenRaw(raw: Record<string, unknown> | undefined): Record<string, string> {
@@ -29,7 +30,7 @@ export function flattenRaw(raw: Record<string, unknown> | undefined): Record<str
       if (text !== undefined) {
         flat[`${RAW_PREFIX}${name}`] = text;
         kept++;
-      } else if (depth < RAW_MAX_DEPTH && isPlainObject(value)) {
+      } else if (depth <= RAW_MAX_DEPTH && isPlainObject(value)) {
         walk(value, `${name}_`, depth + 1);
       }
     }

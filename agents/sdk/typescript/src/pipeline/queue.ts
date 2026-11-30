@@ -17,6 +17,9 @@ export const QUEUE_DEFAULTS = {
 /** How long flush() waits by default before it gives up. */
 export const FLUSH_TIMEOUT_MS = 10_000;
 
+/** The longest delay setTimeout keeps, about 24.8 days. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
 export type QueueOptions = {
   send: SendEvents;
   report: Reporter;
@@ -105,11 +108,15 @@ export function createEventQueue(options: QueueOptions): EventQueue {
   /** Sets the queue's one timer. It never keeps the process alive. */
   function startTimer(ms: number): void {
     if (timer) clearTimeout(timer);
-    timer = setTimeout(() => {
-      timer = undefined;
-      pausedForRetry = false;
-      startSending(true);
-    }, ms);
+    timer = setTimeout(
+      () => {
+        timer = undefined;
+        pausedForRetry = false;
+        startSending(true);
+      },
+      // Node fires a longer timer after 1 ms, so a huge Retry-After would mean a burst of retries.
+      Math.min(ms, MAX_TIMER_MS),
+    );
     timer.unref();
   }
 

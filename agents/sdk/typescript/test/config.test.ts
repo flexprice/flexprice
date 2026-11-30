@@ -57,21 +57,23 @@ describe("resolveConfig", () => {
     expect(() => resolveConfig({}, undefined)).toThrow(TypeError);
   });
 
-  it("refuses a base URL that is not an http URL ending in /v1", () => {
+  it("refuses a base URL that is not http or https, has a query or fragment, or does not end in /v1", () => {
     const bad = [
       undefined,
       "us.api.flexprice.io/v1",
       "ftp://us.api.flexprice.io/v1",
       "https://us.api.flexprice.io",
       "https://us.api.flexprice.io/v2",
+      "https://us.api.flexprice.io/v1?region=us",
+      "https://us.api.flexprice.io/v1#region",
     ];
     for (const baseUrl of bad) {
       expect(() => resolveConfig({ apiKey: "sk_test_123", baseUrl })).toThrow(/baseUrl/);
     }
   });
 
-  it("accepts a base URL with or without a trailing slash, and a local one", () => {
-    for (const baseUrl of [BASE_URL, `${BASE_URL}/`, "http://localhost:8080/v1"]) {
+  it("accepts a base URL with or without a trailing slash, over https or http", () => {
+    for (const baseUrl of [BASE_URL, `${BASE_URL}/`, "http://localhost:8080/v1", "http://flexprice-api:8080/v1"]) {
       expect(() => resolveConfig({ apiKey: "sk_test_123", baseUrl })).not.toThrow();
     }
   });
@@ -124,6 +126,14 @@ describe("the built-in sender", () => {
     await config.send([makeEvent("a")]);
 
     expect(server.requests[0]?.headers["x-api-key"]).toBe("sk_test_123");
+  });
+
+  it("posts to /v1/events/bulk however many slashes end the base URL", async () => {
+    const config = resolveConfig({ apiKey: "sk_test_123", baseUrl: `${server.baseUrl}//` });
+
+    await config.send([makeEvent("a")]);
+
+    expect(server.requests[0]?.path).toBe("/v1/events/bulk");
   });
 
   it("reads the key and URL from the environment", async () => {

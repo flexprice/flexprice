@@ -14,12 +14,20 @@ export function resolveLabels(clientLabels?: Partial<Labels>, defaults?: Partial
   return labels;
 }
 
-/** `over` wins over `base`, key by key. Tags are merged key by key too. */
+/**
+ * `over` wins over `base`, key by key. Tags are merged key by key too. Both are
+ * checked the same way, and the result shares no object with either.
+ */
 export function merge(
   base: Partial<Labels> | undefined,
   over: Partial<Labels> | undefined,
 ): Partial<Labels> {
-  const merged: Partial<Labels> = { ...base };
+  return apply(apply({}, base), over);
+}
+
+/** A copy of `labels` with the usable values of `over` put on top. */
+function apply(labels: Partial<Labels>, over: Partial<Labels> | undefined): Partial<Labels> {
+  const merged: Partial<Labels> = { ...labels };
   if (typeof over !== "object" || over === null) return merged;
 
   const customerId = asId(over.customerId);
@@ -29,7 +37,7 @@ export function merge(
   if (agentId !== undefined) merged.agentId = agentId;
 
   if (typeof over.tags === "object" && over.tags !== null) {
-    merged.tags = { ...base?.tags, ...over.tags };
+    merged.tags = { ...labels.tags, ...over.tags };
   }
 
   return merged;

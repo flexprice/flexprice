@@ -89,6 +89,18 @@ describe("createHttpSender", () => {
     expect(error.retryAfterMs).toBe(7000);
   });
 
+  it("reads Retry-After when it is an HTTP date", async () => {
+    server.respondWith(429, { "retry-after": new Date(Date.now() + 7000).toUTCString() });
+    const send = createHttpSender({ apiKey: "sk_test_123", baseUrl: server.baseUrl, timeoutMs: 1000 });
+
+    const error = await failureOf(send([event("a")]));
+
+    expect(error.status).toBe(429);
+    // An HTTP date has whole seconds, so up to a second of the wait is cut off.
+    expect(error.retryAfterMs).toBeGreaterThan(5000);
+    expect(error.retryAfterMs).toBeLessThanOrEqual(7000);
+  });
+
   it("ignores a Retry-After it cannot read", async () => {
     server.respondWith(429, { "retry-after": "soon" });
     const send = createHttpSender({ apiKey: "sk_test_123", baseUrl: server.baseUrl, timeoutMs: 1000 });

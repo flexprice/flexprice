@@ -8,6 +8,7 @@ describe("labels", () => {
     expect(resolveLabels()).toBeUndefined();
     expect(resolveLabels({ agentId: "a" }, { tags: { team: "x" } })).toBeUndefined();
     expect(resolveLabels({ customerId: "" })).toBeUndefined();
+    expect(resolveLabels(undefined, { customerId: "" })).toBeUndefined();
   });
 
   it("turns a numeric customer or agent id into text", () => {
@@ -15,6 +16,7 @@ describe("labels", () => {
     const broken = { customerId: { id: 1 } } as unknown as Partial<Labels>;
 
     expect(resolveLabels(numeric)).toStrictEqual({ customerId: "42", agentId: "7" });
+    expect(resolveLabels(undefined, numeric)).toStrictEqual({ customerId: "42", agentId: "7" });
     expect(resolveLabels(broken)).toBeUndefined();
   });
 
@@ -35,5 +37,14 @@ describe("labels", () => {
       agentId: "default-agent",
       tags: { team: "support", region: "eu" },
     });
+  });
+
+  it("gives each call its own copy of the tags", () => {
+    const defaults = { customerId: "cust_42", tags: { team: "support" } };
+    const labels = resolveLabels(undefined, defaults);
+
+    defaults.tags.team = "sales";
+
+    expect(labels?.tags).toStrictEqual({ team: "support" });
   });
 });
