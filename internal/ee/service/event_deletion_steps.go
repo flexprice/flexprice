@@ -24,14 +24,19 @@ const (
 )
 
 // Named customers only, never fenced.
-func (s *eventDeletionService) scopeFor(rows []*events.DeletionRequest) (*events.MeterUsageQueryParams, events.ManifestRef) {
+func (s *eventDeletionService) scopeFor(ctx context.Context, rows []*events.DeletionRequest) (*events.MeterUsageQueryParams, events.ManifestRef, error) {
 	first := rows[0]
+
+	meterIDs, err := s.resolveMeterIDs(ctx, first.FeatureIDs)
+	if err != nil {
+		return nil, events.ManifestRef{}, err
+	}
 
 	scope := &events.MeterUsageQueryParams{
 		TenantID:            first.TenantID,
 		EnvironmentID:       first.EnvironmentID,
-		ExternalCustomerIDs: first.NamedCustomerIDs,
-		MeterIDs:            first.MeterIDs,
+		ExternalCustomerIDs: first.ExternalCustomerIDs,
+		MeterIDs:            meterIDs,
 		IDs:                 first.EventIDs,
 		StartTime:           first.PeriodStart.UTC(),
 		EndTime:             first.PeriodEnd.UTC(),
@@ -43,7 +48,7 @@ func (s *eventDeletionService) scopeFor(rows []*events.DeletionRequest) (*events
 		RequestID:     first.RequestID,
 	}
 
-	return scope, ref
+	return scope, ref, nil
 }
 
 func (s *eventDeletionService) loadRows(ctx context.Context, requestID string) ([]*events.DeletionRequest, error) {
@@ -114,7 +119,10 @@ func (s *eventDeletionService) Record(ctx context.Context, requestID string) (bo
 		return false, err
 	}
 
-	scope, ref := s.scopeFor(rows)
+	scope, ref, err := s.scopeFor(ctx, rows)
+	if err != nil {
+		return false, err
+	}
 
 	counts, err := s.EventDeletionLogRepo.CountTargets(ctx, scope, ref)
 	if err != nil {
@@ -201,7 +209,10 @@ func (s *eventDeletionService) DeleteFrom(ctx context.Context, requestID string,
 		return nil
 	}
 
-	scope, ref := s.scopeFor(rows)
+	scope, ref, err := s.scopeFor(ctx, rows)
+	if err != nil {
+		return err
+	}
 
 	if err := s.requireManifestVisible(ctx, first, ref); err != nil {
 		return err
@@ -405,7 +416,10 @@ func (s *eventDeletionService) Verify(ctx context.Context, requestID string) (bo
 		return false, 0, err
 	}
 
-	scope, ref := s.scopeFor(rows)
+	scope, ref, err := s.scopeFor(ctx, rows)
+	if err != nil {
+		return false, 0, err
+	}
 
 	if err := s.requireManifestVisible(ctx, first, ref); err != nil {
 		return false, 0, err
@@ -516,9 +530,12 @@ func (s *eventDeletionService) RecomputeDrafts(ctx context.Context, requestID st
 		return nil
 	}
 
-	scope, _ := s.scopeFor(rows)
+	scope, _, err := s.scopeFor(ctx, rows)
+	if err != nil {
+		return err
+	}
 
-	subscriptionIDs, err := s.affectedSubscriptionIDs(ctx, first.NamedCustomerIDs, first.MeterIDs)
+	subscriptionIDs, err := s.affectedSubscriptionIDs(ctx, scope.ExternalCustomerIDs, scope.MeterIDs)
 	if err != nil {
 		return err
 	}
@@ -568,7 +585,10 @@ func (s *eventDeletionService) Complete(ctx context.Context, requestID string) e
 		return err
 	}
 
-	_, ref := s.scopeFor(rows)
+	_, ref, err := s.scopeFor(ctx, rows)
+	if err != nil {
+		return err
+	}
 
 	after := ""
 	for {
@@ -617,7 +637,10 @@ func (s *eventDeletionService) Recheck(ctx context.Context, requestID string) er
 		return err
 	}
 
-	scope, ref := s.scopeFor(rows)
+	scope, ref, err := s.scopeFor(ctx, rows)
+	if err != nil {
+		return err
+	}
 
 	survivors, err := s.EventDeletionLogRepo.CountSurvivors(ctx, scope, ref, completedAt)
 	if err != nil {

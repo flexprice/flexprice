@@ -135,7 +135,7 @@ New columns on `event_deletion_requests`, set identically on every row of one re
 
 | Column | Purpose |
 |---|---|
-| `scope` (jsonb) | Named customer ids, meter ids, event ids. The named customers define the delete scope; `external_customer_id` per row is the fence. Period stays in its existing columns, which the invoice gate and ingestion window read |
+| `scope` (jsonb) | The request's external customer ids, feature ids, event ids, as sent. The named customers define the delete scope; `external_customer_id` per row is the fence. Period stays in its existing columns, which the invoice gate and ingestion window read |
 | `step` | Current step |
 | `claimed_at` | Set by the workflow's compare-and-set |
 | `manifest_rows` | Set once the id set is saved |

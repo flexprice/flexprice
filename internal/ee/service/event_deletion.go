@@ -286,18 +286,18 @@ func (s *eventDeletionService) openRequest(ctx context.Context, req *dto.DeleteE
 		rows := make([]*events.DeletionRequest, 0, len(fencedExternalIDs))
 		for _, externalCustomerID := range fencedExternalIDs {
 			rows = append(rows, &events.DeletionRequest{
-				ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EVENT_DELETION_REQUEST),
-				RequestID:          requestID,
-				ExternalCustomerID: externalCustomerID,
-				PeriodStart:        req.PeriodStart.UTC(),
-				PeriodEnd:          req.PeriodEnd.UTC(),
-				DeletionStatus:     types.EventDeletionStatusDeleting,
-				Step:               types.EventDeletionStepWaiting,
-				StartedAt:          startedAt,
-				SkipPayload:        lo.FromPtrOr(req.SkipPayload, true),
-				NamedCustomerIDs:   req.ExternalCustomerIDs,
-				MeterIDs:           meterIDs,
-				EventIDs:           req.EventIDs,
+				ID:                  types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EVENT_DELETION_REQUEST),
+				RequestID:           requestID,
+				ExternalCustomerID:  externalCustomerID,
+				PeriodStart:         req.PeriodStart.UTC(),
+				PeriodEnd:           req.PeriodEnd.UTC(),
+				DeletionStatus:      types.EventDeletionStatusDeleting,
+				Step:                types.EventDeletionStepWaiting,
+				StartedAt:           startedAt,
+				SkipPayload:         lo.FromPtrOr(req.SkipPayload, true),
+				ExternalCustomerIDs: req.ExternalCustomerIDs,
+				FeatureIDs:          req.FeatureIDs,
+				EventIDs:            req.EventIDs,
 			})
 		}
 
