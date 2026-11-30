@@ -90,6 +90,7 @@ const (
 	PrefixConnection                 = "connection:v1:"
 	PrefixSettings                   = "settings:v1:"
 	PrefixEnvironment                = "environment:v1:"
+	PrefixEnvironmentType            = "environment_type:v1:" // environment type only, for telemetry labels
 	PrefixCreditGrant                = "creditgrant:v1:"
 	PrefixGroup                      = "group:v1:"
 	PrefixSubscriptionLineItem       = "subscription_line_item:v1:"

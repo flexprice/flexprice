@@ -368,6 +368,9 @@ func (l *Logger) WithContext(ctx context.Context) *Logger {
 		"user_id", types.GetUserID(ctx),
 		"environment_id", types.GetEnvironmentID(ctx),
 	}
+	if isProduction, known := types.IsProductionEnvironment(ctx); known {
+		fields = append(fields, "prod_env", isProduction)
+	}
 
 	sc := trace.SpanFromContext(ctx).SpanContext()
 	if sc.IsValid() {

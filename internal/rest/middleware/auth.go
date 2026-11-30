@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/flexprice/flexprice/internal/auth"
+	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/flexprice/flexprice/internal/config"
 	domainEnvironment "github.com/flexprice/flexprice/internal/domain/environment"
 	domainUser "github.com/flexprice/flexprice/internal/domain/user"
@@ -49,7 +50,9 @@ func validateAPIKey(ctx context.Context, cfg *config.Configuration, secretServic
 // silently matches nothing instead of failing.
 var errEnvironmentUnresolved = errors.New("environment could not be resolved")
 
-// resolveEnvironmentID determines which environment a request operates on.
+// resolveEnvironmentID determines which environment a request operates on and
+// its type. The type only labels telemetry, so a failed type lookup for a bound
+// environment leaves it empty instead of failing the request.
 //
 // Credentials bound to an environment (database-backed API keys) always win —
 // such a key must stay pinned and cannot be redirected by a header. Callers that
@@ -60,13 +63,30 @@ var errEnvironmentUnresolved = errors.New("environment could not be resolved")
 // A caller-supplied environment is only honoured after confirming it belongs to
 // the caller's tenant; environmentRepo.Get filters on tenant_id, so an ID from
 // another tenant resolves to not-found and the request is refused.
-func resolveEnvironmentID(ctx context.Context, c *gin.Context, environmentRepo domainEnvironment.Repository, boundEnvironmentID, tenantID string) (string, error) {
+func resolveEnvironmentID(ctx context.Context, c *gin.Context, environmentRepo domainEnvironment.Repository, boundEnvironmentID, tenantID string) (string, types.EnvironmentType, error) {
 	if boundEnvironmentID != "" {
-		return boundEnvironmentID, nil
+		// Force-cached even when the repo cache is off, so env-bound API keys
+		// don't read the environment row on every request.
+		inMemoryCache := cache.GetInMemoryCache()
+		cacheKey := cache.GenerateKey(ctx, cache.PrefixEnvironmentType, boundEnvironmentID)
+		if cached, ok := inMemoryCache.ForceCacheGet(ctx, cacheKey); ok {
+			if environmentType, ok := cached.(types.EnvironmentType); ok {
+				return boundEnvironmentID, environmentType, nil
+			}
+		}
+
+		var environmentType types.EnvironmentType
+		if environmentRepo != nil {
+			if env, err := environmentRepo.Get(ctx, boundEnvironmentID); err == nil && env != nil {
+				environmentType = env.Type
+				inMemoryCache.ForceCacheSet(ctx, cacheKey, environmentType, cache.ExpiryDefaultInMemory)
+			}
+		}
+		return boundEnvironmentID, environmentType, nil
 	}
 
 	if environmentRepo == nil || tenantID == "" {
-		return "", errEnvironmentUnresolved
+		return "", "", errEnvironmentUnresolved
 	}
 
 	requested := c.GetHeader(types.HeaderEnvironment)
@@ -75,9 +95,9 @@ func resolveEnvironmentID(ctx context.Context, c *gin.Context, environmentRepo d
 		// they are how a caller learns which environments exist, so requiring a
 		// selection to reach them would be circular.
 		if isEnvironmentDiscoveryRoute(c) {
-			return "", nil
+			return "", "", nil
 		}
-		return "", errEnvironmentUnresolved
+		return "", "", errEnvironmentUnresolved
 	}
 
 	env, err := environmentRepo.Get(ctx, requested)
@@ -86,14 +106,14 @@ func resolveEnvironmentID(ctx context.Context, c *gin.Context, environmentRepo d
 		// tenant, which is a refusal. Anything else is an infrastructure
 		// failure and must surface as such rather than as an access denial.
 		if ierr.IsNotFound(err) {
-			return "", errEnvironmentUnresolved
+			return "", "", errEnvironmentUnresolved
 		}
-		return "", err
+		return "", "", err
 	}
 	if env == nil {
-		return "", errEnvironmentUnresolved
+		return "", "", errEnvironmentUnresolved
 	}
-	return env.ID, nil
+	return env.ID, env.Type, nil
 }
 
 // environmentDiscoveryRoutes are the routes a caller can reach before it has
@@ -195,7 +215,7 @@ func setContextValues(c *gin.Context, environmentRepo domainEnvironment.Reposito
 
 	// Environment resolution needs the tenant already in context: the repository
 	// scopes its lookups to the tenant taken from ctx.
-	resolvedEnvironmentID, err := resolveEnvironmentID(ctx, c, environmentRepo, environmentID, tenantID)
+	resolvedEnvironmentID, environmentType, err := resolveEnvironmentID(ctx, c, environmentRepo, environmentID, tenantID)
 	if err != nil {
 		return err
 	}
@@ -205,6 +225,9 @@ func setContextValues(c *gin.Context, environmentRepo domainEnvironment.Reposito
 	// zero value meaning "no environment" for anything that does read it.
 	if resolvedEnvironmentID != "" {
 		ctx = context.WithValue(ctx, types.CtxEnvironmentID, resolvedEnvironmentID)
+		if environmentType != "" {
+			ctx = types.SetEnvironmentType(ctx, environmentType)
+		}
 	}
 	c.Request = c.Request.WithContext(ctx)
 	return nil

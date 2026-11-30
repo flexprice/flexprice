@@ -335,7 +335,7 @@ func TestResolveEnvironmentID(t *testing.T) {
 	t.Run("credential-bound environment wins over the header", func(t *testing.T) {
 		c := newEnvironmentResolutionContext("t_tenant1", "env_dev")
 
-		resolved, err := resolveEnvironmentID(c.Request.Context(), c, newTestEnvironmentRepo(), "env_prod", "t_tenant1")
+		resolved, _, err := resolveEnvironmentID(c.Request.Context(), c, newTestEnvironmentRepo(), "env_prod", "t_tenant1")
 
 		require.NoError(t, err)
 		assert.Equal(t, "env_prod", resolved)
@@ -346,7 +346,7 @@ func TestResolveEnvironmentID(t *testing.T) {
 	t.Run("credential-bound environment is used without a repository lookup", func(t *testing.T) {
 		c := newEnvironmentResolutionContext("t_tenant1", "")
 
-		resolved, err := resolveEnvironmentID(c.Request.Context(), c, &fakeEnvironmentRepo{}, "env_bound", "t_tenant1")
+		resolved, _, err := resolveEnvironmentID(c.Request.Context(), c, &fakeEnvironmentRepo{}, "env_bound", "t_tenant1")
 
 		require.NoError(t, err)
 		assert.Equal(t, "env_bound", resolved)
@@ -355,7 +355,7 @@ func TestResolveEnvironmentID(t *testing.T) {
 	t.Run("header is honoured when it names an environment the tenant owns", func(t *testing.T) {
 		c := newEnvironmentResolutionContext("t_tenant1", "env_prod")
 
-		resolved, err := resolveEnvironmentID(c.Request.Context(), c, newTestEnvironmentRepo(), "", "t_tenant1")
+		resolved, _, err := resolveEnvironmentID(c.Request.Context(), c, newTestEnvironmentRepo(), "", "t_tenant1")
 
 		require.NoError(t, err)
 		assert.Equal(t, "env_prod", resolved)
@@ -364,7 +364,7 @@ func TestResolveEnvironmentID(t *testing.T) {
 	t.Run("header naming another tenant's environment is refused", func(t *testing.T) {
 		c := newEnvironmentResolutionContext("t_tenant1", "env_other_tenant")
 
-		_, err := resolveEnvironmentID(c.Request.Context(), c, newTestEnvironmentRepo(), "", "t_tenant1")
+		_, _, err := resolveEnvironmentID(c.Request.Context(), c, newTestEnvironmentRepo(), "", "t_tenant1")
 
 		assert.ErrorIs(t, err, errEnvironmentUnresolved)
 	})
@@ -372,7 +372,7 @@ func TestResolveEnvironmentID(t *testing.T) {
 	t.Run("no header on an ordinary route is refused rather than defaulted", func(t *testing.T) {
 		c := newEnvironmentResolutionContext("t_tenant1", "")
 
-		_, err := resolveEnvironmentID(c.Request.Context(), c, newTestEnvironmentRepo(), "", "t_tenant1")
+		_, _, err := resolveEnvironmentID(c.Request.Context(), c, newTestEnvironmentRepo(), "", "t_tenant1")
 
 		assert.ErrorIs(t, err, errEnvironmentUnresolved)
 	})
@@ -380,7 +380,7 @@ func TestResolveEnvironmentID(t *testing.T) {
 	t.Run("fails when the tenant owns no environments", func(t *testing.T) {
 		c := newEnvironmentResolutionContext("t_tenant_without_envs", "")
 
-		_, err := resolveEnvironmentID(c.Request.Context(), c, newTestEnvironmentRepo(), "", "t_tenant_without_envs")
+		_, _, err := resolveEnvironmentID(c.Request.Context(), c, newTestEnvironmentRepo(), "", "t_tenant_without_envs")
 
 		assert.ErrorIs(t, err, errEnvironmentUnresolved)
 	})
@@ -390,7 +390,7 @@ func TestResolveEnvironmentID(t *testing.T) {
 	t.Run("fails when there is no tenant to scope the lookup", func(t *testing.T) {
 		c := newEnvironmentResolutionContext("", "env_prod")
 
-		_, err := resolveEnvironmentID(c.Request.Context(), c, newTestEnvironmentRepo(), "", "")
+		_, _, err := resolveEnvironmentID(c.Request.Context(), c, newTestEnvironmentRepo(), "", "")
 
 		assert.ErrorIs(t, err, errEnvironmentUnresolved)
 	})
@@ -409,7 +409,7 @@ func TestResolveEnvironmentIDPropagatesRepositoryFailures(t *testing.T) {
 		repo := &fakeEnvironmentRepo{getErr: dbErr}
 		c := newEnvironmentResolutionContext("t_tenant1", "env_prod")
 
-		_, err := resolveEnvironmentID(c.Request.Context(), c, repo, "", "t_tenant1")
+		_, _, err := resolveEnvironmentID(c.Request.Context(), c, repo, "", "t_tenant1")
 
 		require.Error(t, err)
 		assert.NotErrorIs(t, err, errEnvironmentUnresolved)
@@ -707,4 +707,63 @@ func TestAuthenticateMiddleware_ConfigAPIKeyIsSuperAdmin(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Equal(t, []string{types.RoleSuperAdmin.String()}, capturedRoles)
+}
+
+func TestSetContextValues_EnvironmentType(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	tests := []struct {
+		name          string
+		repo          *fakeEnvironmentRepo
+		boundEnvID    string
+		header        string
+		wantEnvID     string
+		wantType      types.EnvironmentType
+		wantProdKnown bool
+		wantProd      bool
+	}{
+		{name: "api key bound to production", repo: newTestEnvironmentRepo(), boundEnvID: "env_prod", wantEnvID: "env_prod", wantType: types.EnvironmentProduction, wantProdKnown: true, wantProd: true},
+		{name: "api key bound to development", repo: newTestEnvironmentRepo(), boundEnvID: "env_dev", wantEnvID: "env_dev", wantType: types.EnvironmentDevelopment, wantProdKnown: true},
+		{name: "header selects production", repo: newTestEnvironmentRepo(), header: "env_prod", wantEnvID: "env_prod", wantType: types.EnvironmentProduction, wantProdKnown: true, wantProd: true},
+		// The type only labels telemetry, so a failed lookup must not refuse a
+		// request whose environment the credential already pins.
+		{name: "bound environment whose type cannot be looked up", repo: &fakeEnvironmentRepo{getErr: ierr.NewError("connection refused").Mark(ierr.ErrDatabase)}, boundEnvID: "env_unreachable", wantEnvID: "env_unreachable"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newEnvironmentResolutionContext("t_tenant1", tc.header)
+
+			err := setContextValues(c, tc.repo, "t_tenant1", "usr_1", tc.boundEnvID, "", nil, types.Actor{}, types.SourceAPI)
+
+			require.NoError(t, err)
+			ctx := c.Request.Context()
+			assert.Equal(t, tc.wantEnvID, types.GetEnvironmentID(ctx))
+			assert.Equal(t, tc.wantType, types.GetEnvironmentType(ctx))
+			isProd, known := types.IsProductionEnvironment(ctx)
+			assert.Equal(t, tc.wantProdKnown, known)
+			assert.Equal(t, tc.wantProd, isProd)
+		})
+	}
+}
+
+func TestResolveEnvironmentID_CachesBoundEnvironmentType(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	tenantID := "t_tenant1"
+	c := newEnvironmentResolutionContext(tenantID, "")
+	ctx := types.SetTenantID(context.Background(), tenantID)
+
+	// An ID no other test uses, so the first call has to fill the cache.
+	const envID = "env_cache_fill"
+	repo := &fakeEnvironmentRepo{environments: []*domainEnvironment.Environment{
+		testEnvironment(envID, tenantID, types.EnvironmentDevelopment),
+	}}
+	_, environmentType, err := resolveEnvironmentID(ctx, c, repo, envID, tenantID)
+	require.NoError(t, err)
+	require.Equal(t, types.EnvironmentDevelopment, environmentType)
+
+	failing := &fakeEnvironmentRepo{getErr: ierr.NewError("connection refused").Mark(ierr.ErrDatabase)}
+	_, environmentType, err = resolveEnvironmentID(ctx, c, failing, envID, tenantID)
+	require.NoError(t, err)
+	assert.Equal(t, types.EnvironmentDevelopment, environmentType)
 }
