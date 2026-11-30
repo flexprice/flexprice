@@ -25,14 +25,14 @@ func (s *InvoiceServiceSuite) signedCycleDraft(id string, usage, positiveUsage i
 	s.Require().NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, []*events.MeterUsage{{
 		Event:   events.Event{ID: types.GenerateUUID(), TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx), ExternalCustomerID: s.testData.customer.ExternalID, Timestamp: draft.PeriodStart.Add(3 * time.Hour)},
 		MeterID: "meter_" + id, QtyTotal: decimal.NewFromInt(usage - 70),
-	}}))
+	}}, 0))
 	if positiveUsage > 0 {
 		positiveMeter := &meter.Meter{ID: "meter_positive_" + id, EventName: "positive_usage", ResetUsage: types.ResetUsageBillingPeriod, Aggregation: meter.Aggregation{Type: types.AggregationSum}, BaseModel: types.GetDefaultBaseModel(ctx)}
 		s.Require().NoError(s.GetStores().MeterRepo.CreateMeter(ctx, positiveMeter))
 		s.Require().NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, []*events.MeterUsage{{
 			Event:   events.Event{ID: types.GenerateUUID(), TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx), ExternalCustomerID: s.testData.customer.ExternalID, Timestamp: draft.PeriodStart.Add(time.Hour)},
 			MeterID: positiveMeter.ID, QtyTotal: decimal.NewFromInt(positiveUsage),
-		}}))
+		}}, 0))
 		p := &price.Price{ID: "positive_" + id, Amount: decimal.NewFromInt(1), Currency: "usd", MeterID: positiveMeter.ID, EntityType: types.PRICE_ENTITY_TYPE_PLAN, EntityID: s.testData.plan.ID, Type: types.PRICE_TYPE_USAGE,
 			BillingPeriod: types.BILLING_PERIOD_MONTHLY, BillingPeriodCount: 1, BillingModel: types.BILLING_MODEL_FLAT_FEE, BillingCadence: types.BILLING_CADENCE_RECURRING, InvoiceCadence: types.InvoiceCadenceArrear, BaseModel: types.GetDefaultBaseModel(ctx)}
 		s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, p))
@@ -153,7 +153,7 @@ func (s *InvoiceServiceSuite) TestSignedInvoice_RecomputePreservesRecordedPaymen
 	s.Require().NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, []*events.MeterUsage{{
 		Event:   events.Event{ID: types.GenerateUUID(), TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx), ExternalCustomerID: s.testData.customer.ExternalID, Timestamp: draft.PeriodStart.Add(4 * time.Hour)},
 		MeterID: "meter_sub_signed_paid", QtyTotal: decimal.NewFromInt(-100),
-	}}))
+	}}, 0))
 	computed, _, err = s.service.ComputeInvoice(ctx, draft.ID, nil)
 	s.Require().NoError(err)
 	s.Equal("0", computed.Total.String())

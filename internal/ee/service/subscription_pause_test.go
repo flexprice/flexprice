@@ -345,7 +345,7 @@ func (s *SubscriptionPauseSuite) usage(sub *subscription.Subscription, at time.T
 		MeterID:    "meter_" + sub.ID,
 		QtyTotal:   decimal.NewFromInt(qty),
 		UniqueHash: id,
-	}}))
+	}}, 0))
 }
 
 func (s *SubscriptionPauseSuite) subscription(id string) *subscription.Subscription {

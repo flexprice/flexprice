@@ -45,7 +45,7 @@ func grantCurveFixture(t *testing.T, ctx context.Context, perDay int64, days int
 			UniqueHash: id,
 		})
 	}
-	require.NoError(t, store.BulkInsertMeterUsage(ctx, records))
+	require.NoError(t, store.BulkInsertMeterUsage(ctx, records, 0))
 
 	svc := &revenueService{ServiceParams: service.ServiceParams{
 		Logger:         logger.NewNoopLogger(),

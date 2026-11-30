@@ -169,6 +169,22 @@ func (grantingLocker) AcquireLock(_ context.Context, _ string, _ time.Duration) 
 	return grantedLock{}, nil
 }
 
+func (l grantingLocker) AcquireLocks(ctx context.Context, keys []string, ttl time.Duration) ([]cache.Lock, error) {
+	locks := make([]cache.Lock, len(keys))
+	var firstErr error
+	for i, key := range keys {
+		lock, err := l.AcquireLock(ctx, key, ttl)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		locks[i] = lock
+	}
+	return locks, firstErr
+}
+
 type grantedLock struct{}
 
 func (grantedLock) AcquiredSuccessfully() bool      { return true }

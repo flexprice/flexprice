@@ -2515,7 +2515,7 @@ func (s *SubscriptionServiceSuite) TestGetMeterUsageBySubscription_ParentAggrega
 	}
 	// apiLI is retained only to prove the parent's usage line item exists for this meter.
 	_ = apiLI
-	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, records))
+	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, records, 0))
 
 	out, err := s.service.GetMeterUsageBySubscription(ctx, &dto.GetUsageBySubscriptionRequest{
 		SubscriptionID: parentSub.ID,

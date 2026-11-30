@@ -222,8 +222,8 @@ type PropertyLookupParams struct {
 
 // MeterUsageRepository defines read/write operations on the meter_usage ClickHouse table
 type MeterUsageRepository interface {
-	// BulkInsertMeterUsage inserts multiple meter usage records in batches
-	BulkInsertMeterUsage(ctx context.Context, records []*MeterUsage) error
+	// BulkInsertMeterUsage inserts chunkSize rows per statement.
+	BulkInsertMeterUsage(ctx context.Context, records []*MeterUsage, chunkSize int) error
 
 	// IsDuplicate checks if a meter usage record with the given unique_hash already exists for the meter
 	IsDuplicate(ctx context.Context, meterID, uniqueHash string) (bool, error)

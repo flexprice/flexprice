@@ -35,7 +35,7 @@ func TestGetEarliestUsageTimestamp_ScopedByTenantAndEnvironment(t *testing.T) {
 		seed("ev_other_env", "tenant_a", "env_2", base.Add(1*time.Hour)), // earlier, wrong env
 		seed("ev_in_scope", "tenant_a", "env_1", base.Add(2*time.Hour)),  // the one that must win
 		seed("ev_in_scope_later", "tenant_a", "env_1", base.Add(3*time.Hour)),
-	}); err != nil {
+	}, 0); err != nil {
 		t.Fatalf("seed failed: %v", err)
 	}
 
@@ -95,7 +95,7 @@ func TestGetCumulativeDailyUsage_HonorsTimezone(t *testing.T) {
 	if err := store.BulkInsertMeterUsage(ctx, []*events.MeterUsage{
 		seed("ev_1", before, 10),
 		seed("ev_2", after, 5),
-	}); err != nil {
+	}, 0); err != nil {
 		t.Fatalf("seed failed: %v", err)
 	}
 
@@ -212,7 +212,7 @@ func TestGroupedMeterUsagePreservesDistinctGroups(t *testing.T) {
 					},
 					MeterID:  "meter",
 					QtyTotal: decimal.NewFromInt(qty),
-				}}))
+				}}, 0))
 			}
 			params := &events.MeterUsageQueryParams{
 				TenantID:        "tenant",
@@ -274,7 +274,7 @@ func TestGroupedMultiMeterUsesRequestedAggregation(t *testing.T) {
 			MeterID:    "meter",
 			QtyTotal:   decimal.NewFromInt(seed.quantity),
 			UniqueHash: seed.hash,
-		}}))
+		}}, 0))
 	}
 	for _, tt := range []struct {
 		aggregation types.AggregationType

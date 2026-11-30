@@ -295,7 +295,7 @@ func (s *RevenueRollupSuite) seedMatrixSubscription(ctx context.Context, lines [
 	}
 	s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(ctx, s.sub, lineItems))
 	s.sub.LineItems = lineItems
-	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, records))
+	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, records, 0))
 }
 
 // TestE2E_PricingMatrixLifecycle drives every metering aggregation and
@@ -553,7 +553,7 @@ func (s *RevenueRollupSuite) TestE2E_GrantsAndWalletLifecycle() {
 	}
 	s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(ctx, s.sub, lineItems))
 	s.sub.LineItems = lineItems
-	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, records))
+	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, records, 0))
 
 	// Quantity grants on two parallel entitlement configs with DISJOINT
 	// crossed windows: [day5, day15) and [day20, day30) each bill their own
@@ -756,7 +756,7 @@ func (s *RevenueRollupSuite) TestE2E_SameMeterAdjacentLineItems() {
 			UniqueHash: fmt.Sprintf("split:%s", id),
 		})
 	}
-	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, records))
+	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, records, 0))
 	s.enableRevenueAnalytics(ctx)
 
 	s.NoError(s.svc.RollupSubscription(ctx, s.sub.ID))
@@ -866,7 +866,7 @@ func (s *RevenueRollupSuite) TestE2E_BucketedPackagePerDay() {
 			UniqueHash: fmt.Sprintf("bkt:%s", id),
 		})
 	}
-	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, records))
+	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, records, 0))
 	s.enableRevenueAnalytics(ctx)
 
 	invReq, err := service.NewBillingService(s.serviceParams()).PrepareSubscriptionInvoiceRequest(ctx, &dto.PrepareSubscriptionInvoiceRequestParams{
@@ -971,7 +971,7 @@ func (s *RevenueRollupSuite) TestE2E_BucketedWindowedCommitmentPerDay() {
 			UniqueHash: fmt.Sprintf("wbkt:%s", id),
 		})
 	}
-	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, records))
+	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, records, 0))
 	s.enableRevenueAnalytics(ctx)
 
 	invReq, err := service.NewBillingService(s.serviceParams()).PrepareSubscriptionInvoiceRequest(ctx, &dto.PrepareSubscriptionInvoiceRequestParams{
@@ -1056,7 +1056,7 @@ func (s *RevenueRollupSuite) TestDecomposeOverageRows_BucketedUsesPerWindowCurve
 			UniqueHash: fmt.Sprintf("obkt:%s", id),
 		})
 	}
-	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, records))
+	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, records, 0))
 
 	sub := &subscription.Subscription{ID: "sub_obkt", BillingAnchor: itemPeriod.exclusiveEnd()}
 	inputs := &rollupInputs{
