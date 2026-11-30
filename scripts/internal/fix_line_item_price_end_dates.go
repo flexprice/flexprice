@@ -32,8 +32,8 @@ type unendedLineItemFinder interface {
 	Find(ctx context.Context, planID, priceID string, limit int) ([]*subscription.SubscriptionLineItem, error)
 	// SubscriptionIDs pages live subscriptions in (afterID, endAt].
 	SubscriptionIDs(ctx context.Context, planID, afterID, endAt string, limit int) ([]string, error)
-	// CountBySubscriptions counts unended items per price.
-	CountBySubscriptions(ctx context.Context, subscriptionIDs, priceIDs []string) (map[string]int, error)
+	// FindBySubscriptions lists unended items.
+	FindBySubscriptions(ctx context.Context, subscriptionIDs, priceIDs []string) ([]*subscription.SubscriptionLineItem, error)
 }
 
 type entUnendedLineItemFinder struct {
@@ -83,12 +83,8 @@ func (f *entUnendedLineItemFinder) SubscriptionIDs(ctx context.Context, planID, 
 		IDs(ctx)
 }
 
-func (f *entUnendedLineItemFinder) CountBySubscriptions(ctx context.Context, subscriptionIDs, priceIDs []string) (map[string]int, error) {
-	var rows []struct {
-		PriceID string `json:"price_id"`
-		Count   int    `json:"count"`
-	}
-	err := f.client.SubscriptionLineItem.Query().
+func (f *entUnendedLineItemFinder) FindBySubscriptions(ctx context.Context, subscriptionIDs, priceIDs []string) ([]*subscription.SubscriptionLineItem, error) {
+	items, err := f.client.SubscriptionLineItem.Query().
 		Where(
 			subscriptionlineitem.TenantID(types.GetTenantID(ctx)),
 			subscriptionlineitem.EnvironmentID(types.GetEnvironmentID(ctx)),
@@ -97,17 +93,11 @@ func (f *entUnendedLineItemFinder) CountBySubscriptions(ctx context.Context, sub
 			subscriptionlineitem.Status(string(types.StatusPublished)),
 			subscriptionlineitem.EndDateIsNil(),
 		).
-		GroupBy(subscriptionlineitem.FieldPriceID).
-		Aggregate(ent.Count()).
-		Scan(ctx, &rows)
+		All(ctx)
 	if err != nil {
 		return nil, err
 	}
-	counts := make(map[string]int, len(rows))
-	for _, row := range rows {
-		counts[row.PriceID] = row.Count
-	}
-	return counts, nil
+	return subscription.GetLineItemFromEntList(items), nil
 }
 
 type fixLineItemPriceEndDatesScript struct {
@@ -183,14 +173,10 @@ func (s *fixLineItemPriceEndDatesScript) run(ctx context.Context, writer *csv.Wr
 	}
 	log.Printf("Found %d published plans\n", len(plans))
 
-	header := []string{
+	if err := writer.Write([]string{
 		"plan_name", "plan_id", "price_id", "subscription_id", "line_item_id",
 		"price_start_date", "price_end_date", "line_item_start_date", "line_item_end_date", "action",
-	}
-	if dryRun {
-		header = []string{"plan_name", "plan_id", "price_id", "price_start_date", "price_end_date", "line_items_to_fix"}
-	}
-	if err := writer.Write(header); err != nil {
+	}); err != nil {
 		return fmt.Errorf("failed to write report header: %w", err)
 	}
 
@@ -234,53 +220,63 @@ func (s *fixLineItemPriceEndDatesScript) run(ctx context.Context, writer *csv.Wr
 	return nil
 }
 
-// count batches subscriptions, tallying unended items.
+// count lists unended items per batch.
 func (s *fixLineItemPriceEndDatesScript) count(ctx context.Context, writer *csv.Writer, p *plan.Plan, pricesWithEndDate []*price.Price) (int, error) {
-	priceIDs := lo.Map(pricesWithEndDate, func(pr *price.Price, _ int) string { return pr.ID })
-	toFix := make(map[string]int)
-	var runningTotal int
+	pricesByID := lo.KeyBy(pricesWithEndDate, func(pr *price.Price) string { return pr.ID })
+	priceIDs := lo.Keys(pricesByID)
+	var toFix int
 	afterID := s.startAfter
 	for checked := 0; ; {
 		subIDs, err := s.finder.SubscriptionIDs(ctx, p.ID, afterID, s.endAt, s.batchSize)
 		if err != nil {
-			return 0, fmt.Errorf("failed to list subscriptions of plan %s: %w", p.ID, err)
+			return toFix, fmt.Errorf("failed to list subscriptions of plan %s: %w", p.ID, err)
 		}
 		if len(subIDs) == 0 {
-			break
+			return toFix, nil
 		}
-		counts, err := s.finder.CountBySubscriptions(ctx, subIDs, priceIDs)
+		items, err := s.finder.FindBySubscriptions(ctx, subIDs, priceIDs)
 		if err != nil {
-			return 0, fmt.Errorf("failed to count line items of plan %s: %w", p.ID, err)
+			return toFix, fmt.Errorf("failed to list line items of plan %s: %w", p.ID, err)
 		}
-		for priceID, n := range counts {
-			toFix[priceID] += n
-			runningTotal += n
+		for _, item := range items {
+			endingPrice := pricesByID[item.PriceID]
+			if err := writeReportRow(writer, p, endingPrice, item, targetEndDate(endingPrice, item), "dry_run"); err != nil {
+				return toFix, err
+			}
 		}
+		writer.Flush()
+		toFix += len(items)
 		checked += len(subIDs)
 		afterID = subIDs[len(subIDs)-1]
-		log.Printf("Plan %s: %d subscriptions checked, %d line items to fix so far, last %s\n", p.ID, checked, runningTotal, afterID) // #nosec G706 -- operator tooling
+		log.Printf("Plan %s: %d subscriptions checked, %d line items to fix so far, last %s\n", p.ID, checked, toFix, afterID) // #nosec G706 -- operator tooling
 		s.pause()
 	}
+}
 
-	var total int
-	for _, endingPrice := range pricesWithEndDate {
-		n := toFix[endingPrice.ID]
-		if n == 0 {
-			continue
-		}
-		total += n
-		if err := writer.Write([]string{
-			p.Name,
-			p.ID,
-			endingPrice.ID,
-			formatOptionalTime(lo.FromPtr(endingPrice.StartDate)),
-			endingPrice.EndDate.Format(time.RFC3339),
-			strconv.Itoa(n),
-		}); err != nil {
-			return total, fmt.Errorf("failed to write report row: %w", err)
-		}
+// targetEndDate clamps to line start.
+func targetEndDate(endingPrice *price.Price, item *subscription.SubscriptionLineItem) time.Time {
+	if endingPrice.EndDate.Before(item.StartDate) {
+		return item.StartDate
 	}
-	return total, nil
+	return *endingPrice.EndDate
+}
+
+func writeReportRow(writer *csv.Writer, p *plan.Plan, endingPrice *price.Price, item *subscription.SubscriptionLineItem, endDate time.Time, action string) error {
+	if err := writer.Write([]string{
+		p.Name,
+		p.ID,
+		endingPrice.ID,
+		item.SubscriptionID,
+		item.ID,
+		formatOptionalTime(lo.FromPtr(endingPrice.StartDate)),
+		endingPrice.EndDate.Format(time.RFC3339),
+		item.StartDate.Format(time.RFC3339),
+		endDate.Format(time.RFC3339),
+		action,
+	}); err != nil {
+		return fmt.Errorf("failed to write report row: %w", err)
+	}
+	return nil
 }
 
 // fix sets the price's end date on its line items a batch at a time. Fixed line items no longer match
@@ -298,11 +294,7 @@ func (s *fixLineItemPriceEndDatesScript) fix(ctx context.Context, writer *csv.Wr
 
 		var failed int
 		for _, item := range items {
-			lineItemEndDate := *endingPrice.EndDate
-			// Same clamp as plan price sync: a price that ended before the line started ends it at its start
-			if lineItemEndDate.Before(item.StartDate) {
-				lineItemEndDate = item.StartDate
-			}
+			lineItemEndDate := targetEndDate(endingPrice, item)
 
 			baseModel := item.BaseModel
 			baseModel.UpdatedBy = userID
@@ -319,19 +311,8 @@ func (s *fixLineItemPriceEndDatesScript) fix(ctx context.Context, writer *csv.Wr
 				fixed++
 			}
 
-			if err := writer.Write([]string{
-				p.Name,
-				p.ID,
-				endingPrice.ID,
-				item.SubscriptionID,
-				item.ID,
-				formatOptionalTime(lo.FromPtr(endingPrice.StartDate)),
-				endingPrice.EndDate.Format(time.RFC3339),
-				item.StartDate.Format(time.RFC3339),
-				lineItemEndDate.Format(time.RFC3339),
-				action,
-			}); err != nil {
-				return fixed, fmt.Errorf("failed to write report row: %w", err)
+			if err := writeReportRow(writer, p, endingPrice, item, lineItemEndDate, action); err != nil {
+				return fixed, err
 			}
 		}
 
