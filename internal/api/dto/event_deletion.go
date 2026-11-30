@@ -21,7 +21,7 @@ type DeleteEventsRequest struct {
 	FeatureIDs []string `json:"feature_ids,omitempty" validate:"omitempty,max=100"`
 	// EventIDs narrows the deletion to exact event ids. Requires exactly one
 	// customer and no feature_ids.
-	EventIDs    []string  `json:"event_ids,omitempty" validate:"omitempty,max=1000"`
+	EventIDs    []string  `json:"event_ids,omitempty" validate:"omitempty,max=1000,dive,max=255"`
 	PeriodStart time.Time `json:"period_start" validate:"required" example:"2026-03-01T00:00:00Z"`
 	PeriodEnd   time.Time `json:"period_end" validate:"required" example:"2026-03-28T00:00:00Z"`
 	// SkipPayload stores the audit row's properties as '' so the deletion leaves
@@ -44,6 +44,16 @@ func (r *DeleteEventsRequest) Validate() error {
 	if len(r.ExternalCustomerIDs) == 0 {
 		return ierr.NewError("external_customer_ids is required").
 			WithHint("Provide at least one external customer id").
+			Mark(ierr.ErrValidation)
+	}
+
+	if r.PeriodStart.Nanosecond() != 0 || r.PeriodEnd.Nanosecond() != 0 {
+		return ierr.NewError("period bounds must be whole seconds").
+			WithHint("period bounds must be whole seconds").
+			WithReportableDetails(map[string]interface{}{
+				"period_start": r.PeriodStart,
+				"period_end":   r.PeriodEnd,
+			}).
 			Mark(ierr.ErrValidation)
 	}
 
