@@ -85,9 +85,9 @@ type EventDeletionRecheck struct {
 }
 
 type EventDeletionScope struct {
-	NamedCustomerIDs []string `json:"named_customer_ids,omitempty"`
-	MeterIDs         []string `json:"meter_ids,omitempty"`
-	EventIDs         []string `json:"event_ids,omitempty"`
+	ExternalCustomerIDs []string `json:"external_customer_ids,omitempty"`
+	FeatureIDs          []string `json:"feature_ids,omitempty"`
+	EventIDs            []string `json:"event_ids,omitempty"`
 }
 
 type EventDeletionFailureReason string

@@ -674,7 +674,7 @@ func (s *EventDeletionServiceSuite) TestDelete_WritesOneStateRowPerCustomer() {
 	for _, row := range rows {
 		s.Equal(types.EventDeletionStatusDeleting, row.DeletionStatus)
 		s.Equal(types.EventDeletionStepWaiting, row.Step)
-		s.Equal([]string{"ext_1", "ext_2"}, row.NamedCustomerIDs)
+		s.Equal([]string{"ext_1", "ext_2"}, row.ExternalCustomerIDs)
 	}
 }
 
@@ -864,8 +864,8 @@ func (s *EventDeletionServiceSuite) TestDelete_StoresNamedScopeOnEveryRow() {
 	rows := s.stateRows()
 	s.Len(rows, 2, "the parent is fenced")
 	for _, row := range rows {
-		s.Equal([]string{"ext_child"}, row.NamedCustomerIDs, "the fenced parent is never a delete target")
-		s.Equal([]string{"meter_a"}, row.MeterIDs)
+		s.Equal([]string{"ext_child"}, row.ExternalCustomerIDs, "the fenced parent is never a delete target")
+		s.Equal([]string{"feat_a"}, row.FeatureIDs)
 	}
 }
 
@@ -1014,20 +1014,20 @@ func (s *EventDeletionServiceSuite) TestResume_UnknownIs404() {
 
 // ---------- phase 2 steps ----------
 
-func (s *EventDeletionServiceSuite) seedRequest(reqID string, named []string, meterIDs []string, fenced ...string) {
+func (s *EventDeletionServiceSuite) seedRequest(reqID string, named []string, featureIDs []string, fenced ...string) {
 	rows := make([]*events.DeletionRequest, 0, len(fenced))
 	for _, ext := range fenced {
 		rows = append(rows, &events.DeletionRequest{
-			ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EVENT_DELETION_REQUEST),
-			RequestID:          reqID,
-			ExternalCustomerID: ext,
-			PeriodStart:        s.periodStart,
-			PeriodEnd:          s.periodEnd,
-			DeletionStatus:     types.EventDeletionStatusDeleting,
-			StartedAt:          clock.Now(),
-			SkipPayload:        true,
-			NamedCustomerIDs:   named,
-			MeterIDs:           meterIDs,
+			ID:                  types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EVENT_DELETION_REQUEST),
+			RequestID:           reqID,
+			ExternalCustomerID:  ext,
+			PeriodStart:         s.periodStart,
+			PeriodEnd:           s.periodEnd,
+			DeletionStatus:      types.EventDeletionStatusDeleting,
+			StartedAt:           clock.Now(),
+			SkipPayload:         true,
+			ExternalCustomerIDs: named,
+			FeatureIDs:          featureIDs,
 		})
 	}
 	s.NoError(s.requestRepo.CreateBulk(s.GetContext(), rows))
@@ -1052,7 +1052,8 @@ func (s *EventDeletionServiceSuite) usage(eventID, meterID, customer string) tes
 }
 
 func (s *EventDeletionServiceSuite) recordedRequest(reqID string) {
-	s.seedRequest(reqID, []string{"c1"}, []string{"m1"}, "c1")
+	s.seedMeteredFeature("feat_m1", "m1", "ev_m1")
+	s.seedRequest(reqID, []string{"c1"}, []string{"feat_m1"}, "c1")
 	s.logRepo.SeedUsage(s.usage("e1", "m1", "c1"), s.usage("e2", "m1", "c1"))
 	refused, err := s.svc.Record(s.GetContext(), reqID)
 	s.NoError(err)
@@ -1099,7 +1100,9 @@ func (s *EventDeletionServiceSuite) TestClaim_UnknownRequest() {
 }
 
 func (s *EventDeletionServiceSuite) TestRecord_StoresCounts() {
-	s.seedRequest("r1", []string{"c1"}, []string{"m1", "m2"}, "c1")
+	s.seedMeteredFeature("feat_m1", "m1", "ev_m1")
+	s.seedMeteredFeature("feat_m2", "m2", "ev_m2")
+	s.seedRequest("r1", []string{"c1"}, []string{"feat_m1", "feat_m2"}, "c1")
 	s.logRepo.SeedUsage(
 		s.usage("e1", "m1", "c1"), s.usage("e1", "m2", "c1"),
 		s.usage("e2", "m1", "c1"), s.usage("e3", "m2", "c1"),
@@ -1117,7 +1120,8 @@ func (s *EventDeletionServiceSuite) TestRecord_StoresCounts() {
 }
 
 func (s *EventDeletionServiceSuite) TestRecord_ScopeIsNamedCustomersOnly() {
-	s.seedRequest("r1", []string{"child_1"}, []string{"m1"}, "child_1", "parent_1")
+	s.seedMeteredFeature("feat_m1", "m1", "ev_m1")
+	s.seedRequest("r1", []string{"child_1"}, []string{"feat_m1"}, "child_1", "parent_1")
 	s.logRepo.SeedUsage(s.usage("e1", "m1", "child_1"), s.usage("e2", "m1", "parent_1"))
 
 	refused, err := s.svc.Record(s.GetContext(), "r1")
@@ -1130,7 +1134,8 @@ func (s *EventDeletionServiceSuite) TestRecord_ScopeIsNamedCustomersOnly() {
 }
 
 func (s *EventDeletionServiceSuite) TestRecord_StrandedMeterRefusesAndClearsManifest() {
-	s.seedRequest("r1", []string{"c1"}, []string{"m1"}, "c1", "parent_1")
+	s.seedMeteredFeature("feat_m1", "m1", "ev_m1")
+	s.seedRequest("r1", []string{"c1"}, []string{"feat_m1"}, "c1", "parent_1")
 	s.logRepo.SeedUsage(s.usage("e1", "m1", "c1"), s.usage("e1", "m2", "c1"))
 	s.logRepo.SeedLogs(
 		testutil.DeletedEventLog{EventID: "partial", MeterID: "m1", ExternalCustomerID: "c1", RequestID: "r1"},
@@ -1278,7 +1283,8 @@ func (s *EventDeletionServiceSuite) TestDeleteFrom_ManifestCountMismatchIsRetrya
 }
 
 func (s *EventDeletionServiceSuite) TestDeleteFrom_EmptyManifestSubmitsNothing() {
-	s.seedRequest("r1", []string{"c1"}, []string{"m1"}, "c1")
+	s.seedMeteredFeature("feat_m1", "m1", "ev_m1")
+	s.seedRequest("r1", []string{"c1"}, []string{"feat_m1"}, "c1")
 	refused, err := s.svc.Record(s.GetContext(), "r1")
 	s.NoError(err)
 	s.False(refused)
@@ -1299,7 +1305,8 @@ func (s *EventDeletionServiceSuite) TestNoteFailure_RecordsCode() {
 }
 
 func (s *EventDeletionServiceSuite) TestRecord_TooManyEventsRefusesAndClearsManifest() {
-	s.seedRequest("r1", []string{"c1"}, []string{"m1"}, "c1")
+	s.seedMeteredFeature("feat_m1", "m1", "ev_m1")
+	s.seedRequest("r1", []string{"c1"}, []string{"feat_m1"}, "c1")
 	s.logRepo.SeedUsage(s.usage("e1", "m1", "c1"))
 	s.logRepo.CountTargetsOverride = &events.DeletionCounts{Events: events.MaxEventsPerRequest + 1}
 	s.logRepo.FailOn = "record_manifest"
@@ -1427,7 +1434,8 @@ func (s *EventDeletionServiceSuite) TestVerify_RequiresVisibleManifest() {
 }
 
 func (s *EventDeletionServiceSuite) TestVerify_EmptyScopeCompletesWithZero() {
-	s.seedRequest("r1", []string{"c1"}, []string{"m1"}, "c1")
+	s.seedMeteredFeature("feat_m1", "m1", "ev_m1")
+	s.seedRequest("r1", []string{"c1"}, []string{"feat_m1"}, "c1")
 	s.svc.mutationPoll = 0
 	ctx := s.GetContext()
 
@@ -1451,7 +1459,7 @@ func (s *EventDeletionServiceSuite) TestRecomputeDrafts_ErrorIsReturned() {
 	s.seedCustomer("cust_1", "c1")
 	s.seedMeteredFeature("feat_1", "m1", "api_call")
 	s.seedSubscription("sub_1", "cust_1", "m1")
-	s.seedRequest("r1", []string{"c1"}, []string{"m1"}, "c1")
+	s.seedRequest("r1", []string{"c1"}, []string{"feat_1"}, "c1")
 	s.NoError(s.requestRepo.UpdateProgress(s.GetContext(), "r1", &events.DeletionProgress{ManifestRows: lo.ToPtr(uint64(2))}))
 
 	err := s.svc.RecomputeDrafts(s.GetContext(), "r1")
@@ -1464,7 +1472,7 @@ func (s *EventDeletionServiceSuite) TestRecomputeDrafts_EmptyManifestDoesNothing
 	s.seedCustomer("cust_1", "c1")
 	s.seedMeteredFeature("feat_1", "m1", "api_call")
 	s.seedSubscription("sub_1", "cust_1", "m1")
-	s.seedRequest("r1", []string{"c1"}, []string{"m1"}, "c1")
+	s.seedRequest("r1", []string{"c1"}, []string{"feat_1"}, "c1")
 
 	err := s.svc.RecomputeDrafts(s.GetContext(), "r1")
 
@@ -1490,7 +1498,8 @@ func (s *EventDeletionServiceSuite) TestComputeDrafts_RefusesManuallyEditedDraft
 
 func (s *EventDeletionServiceSuite) TestRecomputeDrafts_NoAffectedSubscriptionsIsNoop() {
 	s.seedCustomer("cust_1", "c1")
-	s.seedRequest("r1", []string{"c1"}, []string{"m1"}, "c1")
+	s.seedMeteredFeature("feat_m1", "m1", "ev_m1")
+	s.seedRequest("r1", []string{"c1"}, []string{"feat_m1"}, "c1")
 
 	s.NoError(s.svc.RecomputeDrafts(s.GetContext(), "r1"))
 }
@@ -1590,4 +1599,17 @@ func (s *EventDeletionServiceSuite) TestRecheck_SurvivorsAreCounted() {
 	s.NoError(s.svc.Recheck(s.GetContext(), "r1"))
 
 	s.EqualValues(2, s.firstRow("r1").Recheck.Survivors)
+}
+
+func (s *EventDeletionServiceSuite) TestScopeFor_ResolvesMeterIDsFromFeatureIDs() {
+	s.seedMeteredFeature("feat_m1", "m1", "ev_m1")
+	s.seedRequest("r1", []string{"c1"}, []string{"feat_m1"}, "c1")
+	row := s.firstRow("r1")
+	s.Equal([]string{"feat_m1"}, row.FeatureIDs)
+
+	scope, _, err := s.svc.scopeFor(s.GetContext(), []*events.DeletionRequest{row})
+
+	s.NoError(err)
+	s.Equal([]string{"m1"}, scope.MeterIDs)
+	s.Equal([]string{"c1"}, scope.ExternalCustomerIDs)
 }

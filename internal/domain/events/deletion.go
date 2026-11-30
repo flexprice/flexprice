@@ -28,9 +28,9 @@ type DeletionRequest struct {
 	FailureReason *string    `json:"failure_reason,omitempty"`
 	SkipPayload   bool       `json:"skip_payload"`
 
-	NamedCustomerIDs []string `json:"named_customer_ids,omitempty"`
-	MeterIDs         []string `json:"meter_ids,omitempty"`
-	EventIDs         []string `json:"event_ids,omitempty"`
+	ExternalCustomerIDs []string `json:"external_customer_ids,omitempty"`
+	FeatureIDs          []string `json:"feature_ids,omitempty"`
+	EventIDs            []string `json:"event_ids,omitempty"`
 
 	Step      types.EventDeletionStep `json:"step,omitempty"`
 	ClaimedAt *time.Time              `json:"claimed_at,omitempty"`
@@ -72,9 +72,9 @@ func DeletionRequestFromEnt(e *ent.EventDeletionRequest) *DeletionRequest {
 		FailureReason:      e.FailureReason,
 		SkipPayload:        e.SkipPayload,
 
-		NamedCustomerIDs: scope.NamedCustomerIDs,
-		MeterIDs:         scope.MeterIDs,
-		EventIDs:         scope.EventIDs,
+		ExternalCustomerIDs: scope.ExternalCustomerIDs,
+		FeatureIDs:          scope.FeatureIDs,
+		EventIDs:            scope.EventIDs,
 
 		Step:      e.Step,
 		ClaimedAt: e.ClaimedAt,

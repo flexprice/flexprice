@@ -70,9 +70,9 @@ func (r *eventDeletionRequestRepository) CreateBulk(ctx context.Context, request
 			SetSkipPayload(req.SkipPayload).
 			SetNillableStep(lo.EmptyableToPtr(req.Step)).
 			SetScope(&types.EventDeletionScope{
-				NamedCustomerIDs: req.NamedCustomerIDs,
-				MeterIDs:         req.MeterIDs,
-				EventIDs:         req.EventIDs,
+				ExternalCustomerIDs: req.ExternalCustomerIDs,
+				FeatureIDs:          req.FeatureIDs,
+				EventIDs:            req.EventIDs,
 			}).
 			SetStatus(string(types.StatusPublished)).
 			SetCreatedBy(types.GetUserID(ctx)).
