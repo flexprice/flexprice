@@ -1098,14 +1098,25 @@ func (s *PaymentService) RefundLateCapturedPayment(
 	return nil
 }
 
-// EnsureRefunded refunds a Razorpay payment unless already fully refunded.
+// EnsureRefunded refunds what remains of amountPaise on a Razorpay payment.
 func (s *PaymentService) EnsureRefunded(ctx context.Context, razorpayPaymentID string, amountPaise int64) (string, error) {
-	if current, err := s.client.FetchPayment(ctx, razorpayPaymentID); err != nil {
+	current, err := s.client.FetchPayment(ctx, razorpayPaymentID)
+	if err != nil {
 		s.logger.Info(ctx, "failed to check current Razorpay refund status before submitting, proceeding anyway",
 			"razorpay_payment_id", razorpayPaymentID, "error", err)
-	} else if refundStatus, _ := current["refund_status"].(string); refundStatus == "full" {
+	}
+
+	refundStatus, _ := current["refund_status"].(string)
+	if refundStatus == "full" {
 		s.logger.Info(ctx, "payment already fully refunded at Razorpay, skipping duplicate submission",
 			"razorpay_payment_id", razorpayPaymentID)
+		return "", nil
+	}
+	if refundStatus == "partial" {
+		refunded, _ := current["amount_refunded"].(float64)
+		amountPaise -= int64(refunded)
+	}
+	if amountPaise <= 0 {
 		return "", nil
 	}
 

@@ -52,9 +52,10 @@ func (s *fakeInvoiceService) UpdateInvoice(_ context.Context, _ string, _ dto.Up
 
 type fakeMoyasarClient struct {
 	moyasar.MoyasarClient
-	voidErr  error
-	voided   []string
-	refunded []string
+	voidErr   error
+	refundErr error
+	voided    []string
+	refunded  []string
 }
 
 func (c *fakeMoyasarClient) VoidPayment(_ context.Context, paymentID string) (*moyasar.MoyasarPayment, error) {
@@ -67,6 +68,9 @@ func (c *fakeMoyasarClient) VoidPayment(_ context.Context, paymentID string) (*m
 
 func (c *fakeMoyasarClient) RefundPayment(_ context.Context, paymentID string, _ int) (*moyasar.RefundPaymentResponse, error) {
 	c.refunded = append(c.refunded, paymentID)
+	if c.refundErr != nil {
+		return nil, c.refundErr
+	}
 	return &moyasar.RefundPaymentResponse{}, nil
 }
 
@@ -78,6 +82,7 @@ func TestHandlePaymentPaid_AmountCheck(t *testing.T) {
 		amount        int
 		currency      string
 		voidErr       error
+		refundErr     error
 		wantSettled   bool
 		wantReconcile []decimal.Decimal
 		wantVoided    []string
@@ -89,6 +94,10 @@ func TestHandlePaymentPaid_AmountCheck(t *testing.T) {
 		{
 			name: "short payment refunded when void fails", destination: types.PaymentDestinationTypeInvoice, expected: decimal.NewFromInt(500), amount: 100, currency: "SAR",
 			voidErr: errors.New("payment already settled"), wantRefunded: []string{"moy_001"},
+		},
+		{
+			name: "short payment left unsettled when void and refund fail", destination: types.PaymentDestinationTypeInvoice, expected: decimal.NewFromInt(500), amount: 100, currency: "SAR",
+			voidErr: errors.New("payment already settled"), refundErr: errors.New("moyasar unavailable"), wantRefunded: []string{"moy_001"},
 		},
 		{
 			name: "matching invoice payment", destination: types.PaymentDestinationTypeInvoice, expected: decimal.NewFromInt(500), amount: 50000, currency: "SAR",
@@ -112,7 +121,7 @@ func TestHandlePaymentPaid_AmountCheck(t *testing.T) {
 				DestinationID:   "dest_001",
 			}}
 			invoiceSvc := &fakeInvoiceService{}
-			client := &fakeMoyasarClient{voidErr: tt.voidErr}
+			client := &fakeMoyasarClient{voidErr: tt.voidErr, refundErr: tt.refundErr}
 			lifecycle := payments.NewPaymentLifecycle(paymentSvc, invoiceSvc, logger.NewNoopLogger())
 			h := NewHandler(client, nil, nil, nil, lifecycle, logger.NewNoopLogger())
 
