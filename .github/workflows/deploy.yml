@@ -1,4 +1,4 @@
-name: Build, Push & Deploy to AWS ECS
+name: Build, Push & Deploy
 
 on:
   push:
@@ -223,7 +223,8 @@ jobs:
 
           echo "Environment and dry_run configured (values redacted for public logs)"
 
-          TARGETS_JSON="$PROD_TARGETS"
+          # Unset means no ECS targets.
+          TARGETS_JSON="${PROD_TARGETS:-[]}"
 
           # Targets that also define a preprod_service get a canary deploy +
           # manual approval gate before the full production rollout.
@@ -573,7 +574,7 @@ jobs:
           (needs.retag-k8s-preprod.result == 'success' || needs.retag-k8s-preprod.result == 'skipped') &&
           (needs.wait-k8s-preprod.result == 'success' || needs.wait-k8s-preprod.result == 'skipped') }}
     runs-on: self-hosted
-    environment: gcp-prod-approval
+    environment: prod-approval
     permissions:
       contents: read
       packages: write # GHCR imagetools push
