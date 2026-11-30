@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"math/rand" // nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used -- dedup salt, not security-sensitive
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
@@ -63,7 +62,6 @@ type meterUsageTrackingService struct {
 	expressionEvaluator expression.Evaluator
 	analyticsPublisher  analytics.MeterUsageSinkPublisher
 	deletionWindow      EventDeletionWindowService
-	alertsOffLogged     sync.Map
 }
 
 // NewMeterUsageTrackingService creates a new meter usage tracking service

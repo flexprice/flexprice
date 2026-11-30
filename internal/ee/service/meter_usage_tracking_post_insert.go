@@ -92,12 +92,6 @@ func (s *meterUsageTrackingService) runBulkMeterUsagePostInsertSideEffects(ctx c
 	}
 }
 
-// firstAlertsOffLog is true once per tenant.
-func (s *meterUsageTrackingService) firstAlertsOffLog(ctx context.Context) bool {
-	_, seen := s.alertsOffLogged.LoadOrStore(types.GetTenantID(ctx)+"/"+types.GetEnvironmentID(ctx), struct{}{})
-	return !seen
-}
-
 // Throttle TTL when delay is non-positive.
 const defaultUsageAlertThrottleTTL = time.Minute
 
@@ -154,9 +148,7 @@ func (s *meterUsageTrackingService) scheduleUsageAlertWorkflow(ctx context.Conte
 	walletEnabled, spendEnabled, entitlementEnabled := s.effectiveUsageAlertFlags(ctx)
 	if !walletEnabled && !spendEnabled && !entitlementEnabled {
 		// Keep throttle lock; expires via TTL.
-		if s.firstAlertsOffLog(ctx) {
-			s.Logger.Debug(ctx, "usage alerts disabled by tenant settings, skipping", "tenant_id", types.GetTenantID(ctx), "environment_id", types.GetEnvironmentID(ctx))
-		}
+		s.Logger.Debug(ctx, "usage alerts disabled by tenant settings, skipping", "customer_id", cust.ID)
 		return
 	}
 

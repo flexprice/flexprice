@@ -24,9 +24,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
-	"go.uber.org/zap"
-	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
 )
 
 type MeterUsageTrackingSuite struct {
@@ -702,10 +699,9 @@ func (s *MeterUsageTrackingSuite) TestScheduleUsageAlert_TenantFlagsOffKeepsThro
 	s.WithEnvironment("env_usage_alert")
 	ctx := s.GetContext()
 	locker := &recordingLocker{acquire: true}
-	core, logs := observer.New(zapcore.DebugLevel)
 	const delay = 5*time.Minute + 30*time.Second
 	svc := &meterUsageTrackingService{ServiceParams: ServiceParams{
-		Logger:       logger.NewFromSugared(zap.New(core).Sugar()),
+		Logger:       logger.NewNoopLogger(),
 		SettingsRepo: s.GetStores().SettingsRepo,
 		Locker:       locker,
 		Config: &config.Configuration{UsageAlerts: config.UsageAlertsConfig{
@@ -724,21 +720,5 @@ func (s *MeterUsageTrackingSuite) TestScheduleUsageAlert_TenantFlagsOffKeepsThro
 
 	svc.scheduleUsageAlertWorkflow(ctx, &customer.Customer{ID: "cust_2"})
 	s.Equal([]time.Duration{delay, delay}, locker.ttls)
-	s.Equal(1, logs.FilterMessage(alertsOffMsg).Len(), "same tenant logs once")
-	s.Equal(zapcore.DebugLevel, logs.FilterMessage(alertsOffMsg).All()[0].Level)
-
-	otherCtx := types.SetTenantID(ctx, "tenant_other")
-	svc.scheduleUsageAlertWorkflow(otherCtx, &customer.Customer{ID: "cust_3"})
-	s.Equal(2, logs.FilterMessage(alertsOffMsg).Len(), "other tenant logs again")
+	s.Equal(0, locker.releases)
 }
-
-func TestFirstAlertsOffLog(t *testing.T) {
-	svc := &meterUsageTrackingService{}
-	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "t1"), "e1")
-	assert.True(t, svc.firstAlertsOffLog(ctx))
-	assert.False(t, svc.firstAlertsOffLog(ctx))
-	assert.True(t, svc.firstAlertsOffLog(types.SetEnvironmentID(ctx, "e2")))
-	assert.True(t, svc.firstAlertsOffLog(types.SetTenantID(ctx, "t2")))
-}
-
-const alertsOffMsg = "usage alerts disabled by tenant settings, skipping"
