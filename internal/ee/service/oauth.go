@@ -199,6 +199,10 @@ func (s *oauthService) StoreOAuthSession(ctx context.Context, session *types.OAu
 		return err
 	}
 
+	if err := session.SyncConfig.ValidateForProvider(providerType); err != nil {
+		return err
+	}
+
 	beService := NewBillingEntityService(s.params)
 	var incompleteConnection *connection.Connection
 	if err := beService.WithMode(ctx, func(txCtx context.Context, mode types.BillingEntityMode) error {
