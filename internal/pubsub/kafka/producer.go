@@ -1,6 +1,7 @@
 package kafka
 
 import (
+	"github.com/Shopify/sarama"
 	"github.com/ThreeDotsLabs/watermill"
 	"github.com/ThreeDotsLabs/watermill-kafka/v2/pkg/kafka"
 	"github.com/flexprice/flexprice/internal/config"
@@ -17,20 +18,10 @@ func NewProducer(cfg *config.Configuration) (*Producer, error) {
 	// TRACE is never enabled — it logs every individual message sent/received, which is too noisy.
 	enableDebugLogs := cfg.Logging.Level == types.LogLevelDebug
 
-	saramaConfig, err := GetSaramaConfig(cfg)
+	saramaConfig, err := producerSaramaConfig(cfg)
 	if err != nil {
 		return nil, err
 	}
-
-	// add producer configs
-	saramaConfig.Producer.Return.Successes = true
-	saramaConfig.Producer.Return.Errors = true
-
-	codec, err := mainkafka.ParseCompression(cfg.Kafka.Compression)
-	if err != nil {
-		return nil, err
-	}
-	saramaConfig.Producer.Compression = codec
 
 	publisher, err := kafka.NewPublisher(
 		kafka.PublisherConfig{
@@ -45,4 +36,21 @@ func NewProducer(cfg *config.Configuration) (*Producer, error) {
 	}
 
 	return &Producer{Publisher: publisher}, nil
+}
+
+func producerSaramaConfig(cfg *config.Configuration) (*sarama.Config, error) {
+	saramaConfig, err := GetSaramaConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	saramaConfig.Producer.Return.Successes = true
+	saramaConfig.Producer.Return.Errors = true
+
+	codec, err := mainkafka.ParseCompression(cfg.Kafka.Compression)
+	if err != nil {
+		return nil, err
+	}
+	saramaConfig.Producer.Compression = codec
+	return saramaConfig, nil
 }
