@@ -29,6 +29,7 @@ type deletionFixture struct {
 	store  *clickhouse.ClickHouseStore
 	repo   events.DeletedEventsLogRepository
 	tenant string
+	env    string
 }
 
 func newDeletionFixture(t *testing.T) *deletionFixture {
@@ -43,15 +44,30 @@ func newDeletionFixture(t *testing.T) *deletionFixture {
 		store:  store,
 		repo:   NewEventDeletionLogRepository(store, log),
 		tenant: "tenant_" + uuid.NewString(),
+		env:    deletionTestEnv,
 	}
+	f.cleanUpTenant(f.tenant)
+	return f
+}
 
-	t.Cleanup(func() {
+func (f *deletionFixture) cleanUpTenant(tenant string) {
+	f.t.Cleanup(func() {
 		for _, table := range []string{"events", "meter_usage", "deleted_events_logs"} {
-			_ = store.GetConn().Exec(context.Background(),
-				"ALTER TABLE "+table+" DELETE WHERE tenant_id = ? SETTINGS mutations_sync = 0", f.tenant)
+			_ = f.store.GetConn().Exec(context.Background(),
+				"ALTER TABLE "+table+" DELETE WHERE tenant_id = ? SETTINGS mutations_sync = 0", tenant)
 		}
 	})
-	return f
+}
+
+// Same ids, other tenant or environment.
+func (f *deletionFixture) sibling(tenant, env string) *deletionFixture {
+	other := *f
+	other.tenant = tenant
+	other.env = env
+	if tenant != f.tenant {
+		f.cleanUpTenant(tenant)
+	}
+	return &other
 }
 
 func (f *deletionFixture) exec(query string, args ...interface{}) {
@@ -63,14 +79,14 @@ func (f *deletionFixture) seedEvent(id, customer string, ingestedAt time.Time) {
 	f.t.Helper()
 	f.exec(`INSERT INTO events (id, tenant_id, external_customer_id, environment_id, event_name, source, timestamp, ingested_at, properties)
 		SELECT ?, ?, ?, ?, 'api_call', 'test', ?, `+cutoffExpr+`, 'payload'`,
-		id, f.tenant, customer, deletionTestEnv, deletionEventTime, cutoffArg(ingestedAt))
+		id, f.tenant, customer, f.env, deletionEventTime, cutoffArg(ingestedAt))
 }
 
 func (f *deletionFixture) seedUsage(id, meter, customer string, ingestedAt time.Time) {
 	f.t.Helper()
 	f.exec(`INSERT INTO meter_usage (id, tenant_id, environment_id, external_customer_id, meter_id, event_name, timestamp, ingested_at, qty_total, source, properties)
 		SELECT ?, ?, ?, ?, ?, 'api_call', ?, `+cutoffExpr+`, toDecimal128(1, 15), 'test', 'payload'`,
-		id, f.tenant, deletionTestEnv, customer, meter, deletionEventTime, cutoffArg(ingestedAt))
+		id, f.tenant, f.env, customer, meter, deletionEventTime, cutoffArg(ingestedAt))
 }
 
 func (f *deletionFixture) seedMetered(id, meter, customer string) {
@@ -83,13 +99,13 @@ func (f *deletionFixture) seedLog(requestID, eventID, meter, customer string, ev
 	f.exec(`INSERT INTO deleted_events_logs (event_id, meter_id, tenant_id, environment_id, external_customer_id, event_name,
 			event_timestamp, event_ingested_at, qty_total, deleted_at, deleted_by, request_id)
 		SELECT ?, ?, ?, ?, ?, 'api_call', ?, `+cutoffExpr+`, toDecimal128(0, 15), ?, 'tester', ?`,
-		eventID, meter, f.tenant, deletionTestEnv, customer, deletionEventTime, cutoffArg(eventIngestedAt), time.Now().UTC(), requestID)
+		eventID, meter, f.tenant, f.env, customer, deletionEventTime, cutoffArg(eventIngestedAt), time.Now().UTC(), requestID)
 }
 
 func (f *deletionFixture) scope(customers []string, meters []string, ids ...string) *events.MeterUsageQueryParams {
 	return &events.MeterUsageQueryParams{
 		TenantID:            f.tenant,
-		EnvironmentID:       deletionTestEnv,
+		EnvironmentID:       f.env,
 		ExternalCustomerIDs: customers,
 		MeterIDs:            meters,
 		IDs:                 ids,
@@ -99,7 +115,7 @@ func (f *deletionFixture) scope(customers []string, meters []string, ids ...stri
 }
 
 func (f *deletionFixture) ref(requestID string) events.ManifestRef {
-	return events.ManifestRef{TenantID: f.tenant, EnvironmentID: deletionTestEnv, RequestID: requestID}
+	return events.ManifestRef{TenantID: f.tenant, EnvironmentID: f.env, RequestID: requestID}
 }
 
 func (f *deletionFixture) stamp(requestID string) events.DeletionStamp {
@@ -504,4 +520,79 @@ func TestManifestIDsAfter_PagesWithoutGaps(t *testing.T) {
 
 	require.Equal(t, 3, pages)
 	require.Equal(t, want, got)
+}
+
+func TestEventDeletion_OtherTenantAndEnvironmentAreUntouched(t *testing.T) {
+	f := newDeletionFixture(t)
+	ctx := context.Background()
+	requestID := newRequestID()
+	ref := f.ref(requestID)
+	leftoverAt := time.Now().Add(-48 * time.Hour)
+
+	f.seedMetered("e1", "m1", "c1")
+	f.seedEvent("e3", "c1", leftoverAt)
+	f.seedLog("evdrun_old", "e3", "m1", "c1", leftoverAt)
+
+	siblings := []*deletionFixture{
+		f.sibling("tenant_"+uuid.NewString(), f.env),
+		f.sibling(f.tenant, "env_other"),
+	}
+	for _, sibling := range siblings {
+		sibling.seedMetered("e1", "m1", "c1")
+		sibling.seedUsage("e1", "m2", "c1", leftoverAt)
+		sibling.seedEvent("e3", "c1", leftoverAt)
+		sibling.seedEvent("e4", "c1", leftoverAt)
+		sibling.seedLog("evdrun_old", "e3", "m1", "c1", leftoverAt)
+		sibling.seedLog("evdrun_old", "e4", "m1", "c1", leftoverAt)
+		sibling.seedLog(requestID, "e1", "m1", "c1", leftoverAt)
+	}
+
+	scope := f.scope([]string{"c1"}, []string{"m1"})
+
+	stranded, err := f.repo.CountStrandedMeters(ctx, scope)
+	require.NoError(t, err)
+	require.EqualValues(t, 0, stranded.EventCount)
+
+	counts, err := f.repo.CountTargets(ctx, scope, ref)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, counts.Events)
+	require.EqualValues(t, 1, counts.MeterUsageRows)
+
+	added, err := f.repo.RecordManifest(ctx, scope, f.stamp(requestID))
+	require.NoError(t, err)
+	require.EqualValues(t, 2, added)
+
+	manifest, err := f.repo.CountManifest(ctx, ref)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, manifest)
+
+	f.deleteAndWait(events.DeletionTableMeterUsage, scope, ref, "0")
+	f.deleteAndWait(events.DeletionTableEvents, scope, ref, "0")
+
+	survivors, err := f.repo.CountSurvivors(ctx, scope, ref, nil)
+	require.NoError(t, err)
+	require.Equal(t, events.Survivors{}, *survivors)
+
+	for _, sibling := range siblings {
+		require.EqualValues(t, 3, sibling.tableCount("events", "c1"))
+		require.EqualValues(t, 1, sibling.tableCount("meter_usage", "c1"))
+		require.EqualValues(t, 2, sibling.count(
+			"SELECT count() FROM meter_usage WHERE tenant_id = ? AND environment_id = ? AND id = 'e1'", sibling.tenant, sibling.env))
+	}
+
+	require.NoError(t, f.repo.DeleteManifest(ctx, ref))
+	for _, sibling := range siblings {
+		require.EqualValues(t, 1, sibling.count(
+			"SELECT count() FROM deleted_events_logs WHERE tenant_id = ? AND environment_id = ? AND request_id = ?",
+			sibling.tenant, sibling.env, requestID))
+	}
+}
+
+func TestTablesReplicated_FalseOnSingleNode(t *testing.T) {
+	f := newDeletionFixture(t)
+
+	replicated, err := f.repo.TablesReplicated(context.Background())
+
+	require.NoError(t, err)
+	require.False(t, replicated)
 }
