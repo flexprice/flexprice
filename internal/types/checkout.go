@@ -91,6 +91,7 @@ const (
 	CheckoutPaymentProviderRazorpay  CheckoutPaymentProvider = "razorpay"
 	CheckoutPaymentProviderChargebee CheckoutPaymentProvider = "chargebee"
 	CheckoutPaymentProviderStripe    CheckoutPaymentProvider = "stripe"
+	CheckoutPaymentProviderMoyasar   CheckoutPaymentProvider = "moyasar"
 )
 
 func (p CheckoutPaymentProvider) String() string { return string(p) }
@@ -100,10 +101,11 @@ func (p CheckoutPaymentProvider) Validate() error {
 		CheckoutPaymentProviderRazorpay,
 		CheckoutPaymentProviderChargebee,
 		CheckoutPaymentProviderStripe,
+		CheckoutPaymentProviderMoyasar,
 	}
 	if p != "" && !lo.Contains(allowed, p) {
 		return ierr.NewError("invalid checkout payment provider").
-			WithHint("Allowed values: razorpay, chargebee, stripe").
+			WithHint("Allowed values: razorpay, chargebee, stripe, moyasar").
 			WithReportableDetails(map[string]any{"allowed_values": allowed}).
 			Mark(ierr.ErrValidation)
 	}
@@ -119,6 +121,8 @@ func (p CheckoutPaymentProvider) ToPaymentGateway() (PaymentGatewayType, bool) {
 		return PaymentGatewayTypeChargebee, true
 	case CheckoutPaymentProviderStripe:
 		return PaymentGatewayTypeStripe, true
+	case CheckoutPaymentProviderMoyasar:
+		return PaymentGatewayTypeMoyasar, true
 	default:
 		return "", false
 	}
@@ -134,6 +138,8 @@ func CheckoutProviderFromGateway(g PaymentGatewayType) (CheckoutPaymentProvider,
 		return CheckoutPaymentProviderChargebee, true
 	case PaymentGatewayTypeStripe:
 		return CheckoutPaymentProviderStripe, true
+	case PaymentGatewayTypeMoyasar:
+		return CheckoutPaymentProviderMoyasar, true
 	default:
 		return "", false
 	}
