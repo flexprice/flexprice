@@ -44,21 +44,24 @@ const params = {
   messages: [{ role: "user", content: "Say hello in five words." }],
 };
 
-console.log("\n1. A call that is not streamed");
-const message = await claude.messages.create(params);
-console.log(`   Claude said: ${message.content[0]?.text ?? "(no text)"}`);
-console.log(`   Anthropic's usage: ${JSON.stringify(message.usage)}`);
+// flush() runs even if a call fails, so the usage of the calls before it is not lost.
+try {
+  console.log("\n1. A call that is not streamed");
+  const message = await claude.messages.create(params);
+  console.log(`   Claude said: ${message.content[0]?.text ?? "(no text)"}`);
+  console.log(`   Anthropic's usage: ${JSON.stringify(message.usage)}`);
 
-console.log("\n2. A streamed call");
-const stream = await claude.messages.create({ ...params, stream: true });
-let text = "";
-for await (const event of stream) {
-  if (event.type === "content_block_delta" && event.delta.type === "text_delta") text += event.delta.text;
+  console.log("\n2. A streamed call");
+  const stream = await claude.messages.create({ ...params, stream: true });
+  let text = "";
+  for await (const event of stream) {
+    if (event.type === "content_block_delta" && event.delta.type === "text_delta") text += event.delta.text;
+  }
+  console.log(`   Claude said: ${text}`);
+} finally {
+  console.log("\n3. Sending the events to FlexPrice");
+  await meter.flush();
 }
-console.log(`   Claude said: ${text}`);
-
-console.log("\n3. Sending the events to FlexPrice");
-await meter.flush();
 
 if (problems === 0) console.log("   Done. FlexPrice accepted both events.");
 else console.log(`   Done, with ${problems} problem(s) above.`);

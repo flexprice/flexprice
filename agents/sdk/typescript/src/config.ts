@@ -1,6 +1,6 @@
 import type { OnError } from "./errors.js";
 import { EVENT_NAME } from "./event/schema.js";
-import { QUEUE_DEFAULTS } from "./pipeline/queue.js";
+import { MAX_TIMER_MS, QUEUE_DEFAULTS } from "./pipeline/queue.js";
 import { type SendEvents, createHttpSender } from "./pipeline/sender.js";
 import type { Labels } from "./types.js";
 
@@ -64,7 +64,8 @@ export type ResolvedConfig = {
 export function resolveConfig(config: AgentMeterConfig = {}, env?: Environment): ResolvedConfig {
   if (typeof config !== "object" || config === null) fail("the config must be an object.");
 
-  const requestTimeoutMs = positiveWholeNumber(config.requestTimeoutMs, "requestTimeoutMs", REQUEST_TIMEOUT_MS);
+  // A longer timeout would fire after 1 ms, so every request would be cut off at once.
+  const requestTimeoutMs = positiveWholeNumber(config.requestTimeoutMs, "requestTimeoutMs", REQUEST_TIMEOUT_MS, MAX_TIMER_MS);
 
   return {
     send: resolveSender(config, env, requestTimeoutMs),
@@ -127,7 +128,7 @@ function checkBaseUrl(value: unknown): string {
   }
 
   if (url.protocol !== "https:" && url.protocol !== "http:") {
-    fail(`baseUrl must start with https://, for example ${BASE_URL_EXAMPLE}.`);
+    fail(`baseUrl must start with https:// or http://, for example ${BASE_URL_EXAMPLE}.`);
   }
   if (url.search !== "" || url.hash !== "") {
     fail(`baseUrl must not have a query or a fragment, for example ${BASE_URL_EXAMPLE}.`);
@@ -141,10 +142,10 @@ function checkBaseUrl(value: unknown): string {
   return `${url.origin}${path}`;
 }
 
-function positiveWholeNumber(value: unknown, name: string, fallback: number): number {
+function positiveWholeNumber(value: unknown, name: string, fallback: number, max = Number.MAX_SAFE_INTEGER): number {
   if (value === undefined) return fallback;
-  if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) return value;
-  fail(`${name} must be a positive whole number.`);
+  if (typeof value === "number" && Number.isSafeInteger(value) && value > 0 && value <= max) return value;
+  fail(max === Number.MAX_SAFE_INTEGER ? `${name} must be a positive whole number.` : `${name} must be a positive whole number, at most ${max}.`);
 }
 
 function nonEmptyText(value: unknown, name: string): string {

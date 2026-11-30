@@ -70,6 +70,9 @@ describe("resolveConfig", () => {
     for (const baseUrl of bad) {
       expect(() => resolveConfig({ apiKey: "sk_test_123", baseUrl })).toThrow(/baseUrl/);
     }
+    expect(() => resolveConfig({ apiKey: "sk_test_123", baseUrl: "ftp://us.api.flexprice.io/v1" })).toThrow(
+      /https:\/\/ or http:\/\//,
+    );
   });
 
   it("accepts a base URL with or without a trailing slash, over https or http", () => {
@@ -98,6 +101,11 @@ describe("resolveConfig", () => {
       }
     },
   );
+
+  it("refuses a requestTimeoutMs longer than Node's timers can wait", () => {
+    expect(() => resolveConfig({ sendEvents, requestTimeoutMs: 2_147_483_648 })).toThrow(/requestTimeoutMs/);
+    expect(() => resolveConfig({ sendEvents, requestTimeoutMs: 2_147_483_647 })).not.toThrow();
+  });
 
   it("refuses an empty event name", () => {
     expect(() => resolveConfig({ sendEvents, eventName: " " })).toThrow(/eventName/);

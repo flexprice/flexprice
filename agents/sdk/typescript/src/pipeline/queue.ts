@@ -18,7 +18,7 @@ export const QUEUE_DEFAULTS = {
 export const FLUSH_TIMEOUT_MS = 10_000;
 
 /** The longest delay setTimeout keeps, about 24.8 days. */
-const MAX_TIMER_MS = 2 ** 31 - 1;
+export const MAX_TIMER_MS = 2 ** 31 - 1;
 
 export type QueueOptions = {
   send: SendEvents;
@@ -36,10 +36,10 @@ export type EventQueue = {
   push(event: UsageEvent): void;
   /**
    * Sends everything now. Resolves when nothing is left, or when the timeout
-   * passes, whichever comes first. Never rejects. Events that could not be
-   * sent in time stay in the queue.
+   * passes, whichever comes first: true when everything was sent. Never
+   * rejects. Events that could not be sent in time stay in the queue.
    */
-  flush(timeoutMs?: number): Promise<void>;
+  flush(timeoutMs?: number): Promise<boolean>;
   /** Events held and not yet accepted, the batch in flight included. */
   size(): number;
 };
@@ -246,15 +246,16 @@ export function createEventQueue(options: QueueOptions): EventQueue {
     );
   }
 
-  function flush(timeoutMs: number = FLUSH_TIMEOUT_MS): Promise<void> {
-    if (size() === 0) return Promise.resolve();
+  function flush(timeoutMs: number = FLUSH_TIMEOUT_MS): Promise<boolean> {
+    if (size() === 0) return Promise.resolve(true);
 
-    return new Promise<void>((resolve) => {
-      const done = () => {
+    return new Promise<boolean>((resolve) => {
+      const done = (sentAll: boolean) => {
         clearTimeout(giveUp);
-        flushWaiters.delete(done);
-        resolve();
+        flushWaiters.delete(finished);
+        resolve(sentAll);
       };
+      const finished = () => done(true);
       // Not unref'd, unlike the queue's own timer: the app is waiting on this
       // flush, so the process should stay up until it ends.
       const giveUp = setTimeout(() => {
@@ -266,9 +267,9 @@ export function createEventQueue(options: QueueOptions): EventQueue {
           ),
           "send",
         );
-        done();
+        done(false);
       }, timeoutMs);
-      flushWaiters.add(done);
+      flushWaiters.add(finished);
 
       // While the queue waits before a retry, the flush waits with it.
       if (!sending && !pausedForRetry) startSending(true);

@@ -167,11 +167,15 @@ describe("createAnthropicStreamReader", () => {
     });
   });
 
-  it("marks a stream that failed as an error", () => {
+  it("marks a stream that failed as an error, even after its stop reason arrived", () => {
     const reader = createAnthropicStreamReader();
     reader.onEvent(start);
-
     expect(reader.finish(true)?.outcome).toBe("error");
+
+    const stopped = createAnthropicStreamReader();
+    stopped.onEvent(start);
+    stopped.onEvent(delta);
+    expect(stopped.finish(true)?.outcome).toBe("error");
   });
 
   it("finds nothing when the stream never started", () => {

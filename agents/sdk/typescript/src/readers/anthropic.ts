@@ -110,8 +110,9 @@ export function createAnthropicStreamReader(): AnthropicStreamReader {
       if (!started) return undefined;
 
       let outcome: Outcome;
-      if (stopReason !== undefined) outcome = outcomeFromStopReason(stopReason);
-      else outcome = failed ? "error" : "cut_short";
+      if (failed) outcome = "error";
+      else if (stopReason !== undefined) outcome = outcomeFromStopReason(stopReason);
+      else outcome = "cut_short";
 
       return { usage: usageFromAnthropic(usage), raw: { ...usage }, model, responseId, outcome };
     },

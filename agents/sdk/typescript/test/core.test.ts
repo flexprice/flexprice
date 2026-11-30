@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { resolveConfig } from "../src/config.js";
 import { createCore } from "../src/core.js";
+import type { SendEvents } from "../src/pipeline/sender.js";
 import type { Labels, Observation, UsageEvent } from "../src/types.js";
 import { startFakeFlexprice } from "./helpers/fake-flexprice.js";
 import { UUID_PATTERN, scriptedSend } from "./helpers/scripted-send.js";
@@ -129,6 +130,38 @@ describe("the core", () => {
 
     expect(batches.flat()).toHaveLength(1);
     expect(onError).toHaveBeenCalledWith(expect.any(Error), "event");
+  });
+
+  it("sends a call recorded while shutdown() is finishing", async () => {
+    const { core, sent } = coreWith();
+
+    const stopping = core.shutdown();
+    core.record(finishedCall());
+    await stopping;
+
+    expect(sent.flat()).toHaveLength(1);
+  });
+
+  it("waits one timeout in all when FlexPrice never answers, and reports it once", async () => {
+    vi.useFakeTimers();
+    try {
+      const onError = vi.fn();
+      const stalled: SendEvents = () => new Promise<void>(() => undefined);
+      const core = createCore(resolveConfig({ sendEvents: stalled, onError }));
+      core.record(finishedCall());
+
+      let done = false;
+      void core.shutdown(50).then(() => {
+        done = true;
+      });
+      await vi.advanceTimersByTimeAsync(50);
+
+      expect(done).toBe(true);
+      const gaveUp = onError.mock.calls.filter(([error]) => (error as Error).message.startsWith("flush()"));
+      expect(gaveUp).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("delivers an event to FlexPrice over HTTP", async () => {

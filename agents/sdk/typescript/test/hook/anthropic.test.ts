@@ -416,6 +416,18 @@ describe("withCustomer, withAgent and withTags", () => {
     expect(sent[0]?.[0]?.properties.provider).toBe("unknown");
   });
 
+  it("uses the enabled meter's copies on a client a disabled meter wrapped first", async () => {
+    const off = createAgentMeter({ sendEvents: scriptedSend().send, enabled: false });
+    const { meter, client, sent } = setup([{ message: anthropicMessage() }]);
+    off.wrap(client);
+    const claude = meter.wrap(client, { customerId: "cust_wrap" });
+
+    await claude.withCustomer("acme-corp").messages.create(params);
+    await meter.flush();
+
+    expect(sent.flat().map((event) => event.external_customer_id)).toEqual(["acme-corp"]);
+  });
+
   it("gives working methods on a client it cannot meter", async () => {
     const { meter } = setup([]);
     const unknown = meter.wrap({ chat: {} });

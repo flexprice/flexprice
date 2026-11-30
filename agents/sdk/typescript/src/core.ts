@@ -2,7 +2,7 @@ import type { ResolvedConfig } from "./config.js";
 import { type Reporter, createReporter } from "./errors.js";
 import { buildEvent } from "./event/build.js";
 import { resolveLabels } from "./labels.js";
-import { createEventQueue } from "./pipeline/queue.js";
+import { FLUSH_TIMEOUT_MS, createEventQueue } from "./pipeline/queue.js";
 import type { Labels, Observation } from "./types.js";
 
 /** What the hooks use. Not exported from the package. */
@@ -67,17 +67,23 @@ export function createCore(config: ResolvedConfig): Core {
     }
   }
 
-  async function shutdown(timeoutMs?: number): Promise<void> {
+  async function shutdown(timeoutMs: number = FLUSH_TIMEOUT_MS): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
     // Calls that finish while this flush runs are still sent with it.
-    await queue.flush(timeoutMs);
+    const sentAll = await queue.flush(timeoutMs);
     stopped = true;
+    // A call recorded after that flush ended, but before metering stopped, is sent too,
+    // within the same deadline. After a timeout, the unsent events were already reported.
+    if (sentAll && queue.size() > 0) await queue.flush(Math.max(0, deadline - Date.now()));
   }
 
   return {
     report,
     labelsForCall,
     record,
-    flush: (timeoutMs) => queue.flush(timeoutMs),
+    flush: async (timeoutMs) => {
+      await queue.flush(timeoutMs);
+    },
     shutdown,
   };
 }

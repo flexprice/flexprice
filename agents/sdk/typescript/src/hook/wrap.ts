@@ -30,6 +30,9 @@ type Copier = (client: object, options: Record<string, unknown>, labels: Partial
 /** Marks a client whose methods were added, so they are added once. */
 const DECORATED = Symbol.for("flexprice.agent-sdk.decorated");
 
+/** The copier a client's methods use, read when they run, so a meter that wraps it later can supply one. */
+const COPIER = Symbol.for("flexprice.agent-sdk.copier");
+
 /**
  * Hooks the meter into a client and returns the same client, with
  * withCustomer(), withAgent() and withTags() added.
@@ -74,13 +77,17 @@ function anthropicCopier(core: Core): Copier {
  * methods that do not show up when the client is spread or printed.
  */
 function decorate(client: unknown, copier: Copier | undefined): void {
-  if (typeof client !== "object" || client === null || DECORATED in client) return;
-  const target = client;
+  if (typeof client !== "object" || client === null) return;
+  const target = client as { [COPIER]?: Copier };
+  // A metered client's copier replaces none, as from a disabled meter, and is never replaced by none.
+  if (copier) Object.defineProperty(target, COPIER, { value: copier, configurable: true, writable: true });
+  if (DECORATED in target) return;
 
   const relabel = (labels: Partial<Labels>, refused?: boolean): object => {
-    if (!copier) return target;
-    const copy = copier(target, {}, labels, refused);
-    decorate(copy, copier);
+    const active = target[COPIER];
+    if (!active) return target;
+    const copy = active(target, {}, labels, refused);
+    decorate(copy, active);
     return copy;
   };
 
@@ -96,10 +103,11 @@ function decorate(client: unknown, copier: Copier | undefined): void {
   const ownWithOptions: unknown = (target as { withOptions?: unknown }).withOptions;
   if (typeof ownWithOptions === "function") {
     methods.withOptions = (options: unknown) => {
-      const copy: unknown = copier
-        ? copier(target, options as Record<string, unknown>, {})
+      const active = target[COPIER];
+      const copy: unknown = active
+        ? active(target, options as Record<string, unknown>, {})
         : (ownWithOptions as (options: unknown) => unknown).call(target, options);
-      decorate(copy, copier);
+      decorate(copy, active);
       return copy as object;
     };
   }
