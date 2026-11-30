@@ -177,6 +177,19 @@ func (h *Handler) handlePaymentLifecycle(ctx context.Context, payment *moyasar.M
 		return nil
 	}
 
+	if !types.GatewayAmountMatches(int64(payment.Amount), payment.Currency, flexpricePayment.Amount, flexpricePayment.Currency) {
+		h.logger.Error(ctx, "moyasar payment does not match flexprice payment, not recording success",
+			"error", "amount or currency mismatch",
+			"flexprice_payment_id", flexpricePaymentID,
+			"moyasar_payment_id", payment.ID,
+			"moyasar_amount", payment.Amount,
+			"moyasar_currency", payment.Currency,
+			"expected_amount", flexpricePayment.Amount.String(),
+			"expected_currency", flexpricePayment.Currency,
+		)
+		return nil
+	}
+
 	now := clock.Now()
 
 	if err := h.lifecycle.RecordPaymentSuccess(ctx, payments.RecordPaymentSuccessParams{
