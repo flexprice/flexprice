@@ -12,6 +12,7 @@ import (
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -61,15 +62,15 @@ func (f *deletionFixture) exec(query string, args ...interface{}) {
 func (f *deletionFixture) seedEvent(id, customer string, ingestedAt time.Time) {
 	f.t.Helper()
 	f.exec(`INSERT INTO events (id, tenant_id, external_customer_id, environment_id, event_name, source, timestamp, ingested_at, properties)
-		SELECT ?, ?, ?, ?, 'api_call', 'test', ?, ?, 'payload'`,
-		id, f.tenant, customer, deletionTestEnv, deletionEventTime, ingestedAt.UTC())
+		SELECT ?, ?, ?, ?, 'api_call', 'test', ?, `+cutoffExpr+`, 'payload'`,
+		id, f.tenant, customer, deletionTestEnv, deletionEventTime, cutoffArg(ingestedAt))
 }
 
 func (f *deletionFixture) seedUsage(id, meter, customer string, ingestedAt time.Time) {
 	f.t.Helper()
 	f.exec(`INSERT INTO meter_usage (id, tenant_id, environment_id, external_customer_id, meter_id, event_name, timestamp, ingested_at, qty_total, source, properties)
-		SELECT ?, ?, ?, ?, ?, 'api_call', ?, ?, toDecimal128(1, 15), 'test', 'payload'`,
-		id, f.tenant, deletionTestEnv, customer, meter, deletionEventTime, ingestedAt.UTC())
+		SELECT ?, ?, ?, ?, ?, 'api_call', ?, `+cutoffExpr+`, toDecimal128(1, 15), 'test', 'payload'`,
+		id, f.tenant, deletionTestEnv, customer, meter, deletionEventTime, cutoffArg(ingestedAt))
 }
 
 func (f *deletionFixture) seedMetered(id, meter, customer string) {
@@ -77,12 +78,12 @@ func (f *deletionFixture) seedMetered(id, meter, customer string) {
 	f.seedUsage(id, meter, customer, time.Now().Add(-48*time.Hour))
 }
 
-func (f *deletionFixture) seedLog(requestID, eventID, meter, customer string) {
+func (f *deletionFixture) seedLog(requestID, eventID, meter, customer string, eventIngestedAt time.Time) {
 	f.t.Helper()
 	f.exec(`INSERT INTO deleted_events_logs (event_id, meter_id, tenant_id, environment_id, external_customer_id, event_name,
 			event_timestamp, event_ingested_at, qty_total, deleted_at, deleted_by, request_id)
-		SELECT ?, ?, ?, ?, ?, 'api_call', ?, ?, toDecimal128(0, 15), ?, 'tester', ?`,
-		eventID, meter, f.tenant, deletionTestEnv, customer, deletionEventTime, deletionEventTime, time.Now().UTC(), requestID)
+		SELECT ?, ?, ?, ?, ?, 'api_call', ?, `+cutoffExpr+`, toDecimal128(0, 15), ?, 'tester', ?`,
+		eventID, meter, f.tenant, deletionTestEnv, customer, deletionEventTime, cutoffArg(eventIngestedAt), time.Now().UTC(), requestID)
 }
 
 func (f *deletionFixture) scope(customers []string, meters []string, ids ...string) *events.MeterUsageQueryParams {
@@ -124,12 +125,19 @@ func (f *deletionFixture) deleteAndWait(table events.DeletionTable, scope *event
 	marker := ref.RequestID + ":" + string(table) + ":" + attempt
 	require.NoError(f.t, f.repo.SubmitDelete(ctx, table, scope, ref, marker))
 
+	f.waitDone(table, marker, 60*time.Second)
+}
+
+func (f *deletionFixture) waitDone(table events.DeletionTable, marker string, timeout time.Duration) {
+	f.t.Helper()
 	require.Eventually(f.t, func() bool {
-		status, err := f.repo.GetMutationStatus(ctx, table, marker)
-		require.NoError(f.t, err)
-		require.NotEqual(f.t, events.MutationFailing, status.State)
+		status, err := f.repo.GetMutationStatus(context.Background(), table, marker)
+		if !assert.NoError(f.t, err) {
+			return false
+		}
+		assert.NotEqual(f.t, events.MutationFailing, status.State)
 		return status.State == events.MutationDone
-	}, 60*time.Second, 200*time.Millisecond)
+	}, timeout, 200*time.Millisecond)
 }
 
 func TestRecordManifest_FeatureNarrowed_FoldsInPriorLeftovers(t *testing.T) {
@@ -138,8 +146,9 @@ func TestRecordManifest_FeatureNarrowed_FoldsInPriorLeftovers(t *testing.T) {
 
 	f.seedMetered("e1", "m1", "c1")
 	f.seedMetered("e2", "m1", "c1")
-	f.seedEvent("e3", "c1", time.Now().Add(-48*time.Hour))
-	f.seedLog("evdrun_old", "e3", "m1", "c1")
+	leftoverAt := time.Now().Add(-48 * time.Hour)
+	f.seedEvent("e3", "c1", leftoverAt)
+	f.seedLog("evdrun_old", "e3", "m1", "c1", leftoverAt)
 
 	scope := f.scope([]string{"c1"}, []string{"m1"})
 	requestID := newRequestID()
@@ -169,7 +178,7 @@ func TestRecordManifest_FoldInSkipsIdsWithLiveUsage(t *testing.T) {
 
 	f.seedMetered("e1", "m1", "c1")
 	f.seedMetered("e5", "m2", "c1")
-	f.seedLog("evdrun_old", "e5", "m1", "c1")
+	f.seedLog("evdrun_old", "e5", "m1", "c1", time.Now().Add(-48*time.Hour))
 
 	requestID := newRequestID()
 	_, err := f.repo.RecordManifest(ctx, f.scope([]string{"c1"}, []string{"m1"}), f.stamp(requestID))
@@ -177,6 +186,48 @@ func TestRecordManifest_FoldInSkipsIdsWithLiveUsage(t *testing.T) {
 
 	inManifest := f.count("SELECT count() FROM deleted_events_logs WHERE tenant_id = ? AND request_id = ? AND event_id = 'e5'", f.tenant, requestID)
 	require.EqualValues(t, 0, inManifest)
+}
+
+func TestRecordManifest_FoldInSkipsReplacementEvent(t *testing.T) {
+	f := newDeletionFixture(t)
+
+	originalAt := time.Now().Add(-48 * time.Hour)
+	replacementAt := time.Now().Add(-24 * time.Hour)
+	f.seedMetered("e1", "m1", "c1")
+	f.seedEvent("e3", "c1", replacementAt)
+	f.seedLog("evdrun_old", "e3", "m1", "c1", originalAt)
+
+	requestID := newRequestID()
+	_, err := f.repo.RecordManifest(context.Background(), f.scope([]string{"c1"}, []string{"m1"}), f.stamp(requestID))
+	require.NoError(t, err)
+
+	folded := f.count("SELECT count() FROM deleted_events_logs WHERE tenant_id = ? AND request_id = ? AND event_id = 'e3'", f.tenant, requestID)
+	require.EqualValues(t, 0, folded, "a re-ingested event reusing a deleted id is not the leftover")
+}
+
+func TestSubmitDelete_MeterUsageMatchesPairsNotIds(t *testing.T) {
+	f := newDeletionFixture(t)
+	ctx := context.Background()
+
+	at := time.Now().Add(-48 * time.Hour)
+	f.seedEvent("e1", "c1", at)
+	f.seedUsage("e1", "m1", "c1", at)
+	f.seedUsage("e1", "m2", "c1", at)
+
+	requestID := newRequestID()
+	ref := f.ref(requestID)
+	f.seedLog(requestID, "e1", "m1", "c1", at)
+	scope := f.scope([]string{"c1"}, []string{"m1", "m2"})
+
+	before, err := f.repo.CountSurvivors(ctx, scope, ref, nil)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, before.ManifestMeterUsage)
+	require.EqualValues(t, 1, before.ScopeMeterUsage)
+
+	f.deleteAndWait(events.DeletionTableMeterUsage, scope, ref, "0")
+
+	require.EqualValues(t, 0, f.count("SELECT count() FROM meter_usage WHERE tenant_id = ? AND id = 'e1' AND meter_id = 'm1'", f.tenant))
+	require.EqualValues(t, 1, f.count("SELECT count() FROM meter_usage WHERE tenant_id = ? AND id = 'e1' AND meter_id = 'm2'", f.tenant))
 }
 
 func TestCountSurvivors_FeatureNarrowedIgnoresScopeEvents(t *testing.T) {
@@ -195,8 +246,8 @@ func TestCountManifest_DuplicateRowsCountOnce(t *testing.T) {
 	f := newDeletionFixture(t)
 	requestID := newRequestID()
 
-	f.seedLog(requestID, "e1", "m1", "c1")
-	f.seedLog(requestID, "e1", "m1", "c1")
+	f.seedLog(requestID, "e1", "m1", "c1", deletionEventTime)
+	f.seedLog(requestID, "e1", "m1", "c1", deletionEventTime)
 
 	got, err := f.repo.CountManifest(context.Background(), f.ref(requestID))
 	require.NoError(t, err)
@@ -323,6 +374,20 @@ func TestCountSurvivors_ReingestedAfterCutoff(t *testing.T) {
 	require.Equal(t, events.Survivors{Reingested: 1}, *survivors)
 }
 
+func TestCountSurvivors_CutoffKeepsMillisecondPrecision(t *testing.T) {
+	f := newDeletionFixture(t)
+
+	second := time.Now().UTC().Truncate(time.Second).Add(-time.Hour)
+	f.seedEvent("e1", "c1", second.Add(500*time.Millisecond))
+	f.seedUsage("e1", "m1", "c1", second.Add(500*time.Millisecond))
+	cutoff := second.Add(800 * time.Millisecond)
+
+	survivors, err := f.repo.CountSurvivors(context.Background(), f.scope([]string{"c1"}, nil), f.ref(newRequestID()), &cutoff)
+
+	require.NoError(t, err)
+	require.EqualValues(t, 0, survivors.Reingested, "a row ingested 300ms before the cutoff is not reingested")
+}
+
 func TestGetMutationStatus_AbsentForUnknownMarker(t *testing.T) {
 	f := newDeletionFixture(t)
 
@@ -348,11 +413,7 @@ func TestGetMutationStatus_DuplicateMarkerReportsDone(t *testing.T) {
 	require.NoError(t, f.repo.SubmitDelete(ctx, events.DeletionTableMeterUsage, scope, ref, marker))
 	require.NoError(t, f.repo.SubmitDelete(ctx, events.DeletionTableMeterUsage, scope, ref, marker))
 
-	require.Eventually(t, func() bool {
-		status, err := f.repo.GetMutationStatus(ctx, events.DeletionTableMeterUsage, marker)
-		require.NoError(t, err)
-		return status.State == events.MutationDone
-	}, 15*time.Second, 200*time.Millisecond)
+	f.waitDone(events.DeletionTableMeterUsage, marker, 15*time.Second)
 }
 
 func TestGetMutationStatus_MarkerDoesNotMatchLongerAttempt(t *testing.T) {
@@ -388,11 +449,7 @@ func TestSubmitDelete_AcceptedWithSubquery(t *testing.T) {
 
 	marker := requestID + ":meter_usage:0"
 	require.NoError(t, f.repo.SubmitDelete(ctx, events.DeletionTableMeterUsage, scope, ref, marker))
-	require.Eventually(t, func() bool {
-		status, err := f.repo.GetMutationStatus(ctx, events.DeletionTableMeterUsage, marker)
-		require.NoError(t, err)
-		return status.State == events.MutationDone
-	}, 60*time.Second, 200*time.Millisecond)
+	f.waitDone(events.DeletionTableMeterUsage, marker, 60*time.Second)
 
 	other, err := f.repo.OtherDeletionRunning(ctx, events.DeletionTableMeterUsage, marker)
 	require.NoError(t, err)
@@ -426,9 +483,9 @@ func TestManifestIDsAfter_PagesWithoutGaps(t *testing.T) {
 	for i := 0; i < 25; i++ {
 		id := fmt.Sprintf("evt_%02d", i)
 		want = append(want, id)
-		f.seedLog(requestID, id, "m1", "c1")
+		f.seedLog(requestID, id, "m1", "c1", deletionEventTime)
 	}
-	f.seedLog(newRequestID(), "evt_other", "m1", "c1")
+	f.seedLog(newRequestID(), "evt_other", "m1", "c1", deletionEventTime)
 
 	var got []string
 	var pages int
