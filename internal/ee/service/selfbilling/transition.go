@@ -61,6 +61,7 @@ func (s *selfBillingService) SetTenantStatus(ctx context.Context, tenantID strin
 		if err := s.TenantRepo.Update(ctx, next); err != nil {
 			return err
 		}
+		next.UpdatedAt = clock.Now()
 
 		if target == types.TenantInternalStatusActive {
 			if err := s.raiseProductionLimit(ctx); err != nil {

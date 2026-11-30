@@ -250,6 +250,7 @@ func TestSetTenantStatus(t *testing.T) {
 		got, err := s.SetTenantStatus(context.Background(), "t1", active)
 		require.NoError(t, err)
 		assert.Equal(t, active, got.InternalStatus)
+		assert.False(t, got.UpdatedAt.IsZero())
 		assert.Equal(t, []string{"sub_trial"}, fc.activatedSubs)
 		assert.Empty(t, fc.cancelledSubs)
 		assert.Equal(t, types.SubscriptionStatusActive, fc.subs["us:t1"].status)
