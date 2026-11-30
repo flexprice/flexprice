@@ -28,7 +28,7 @@ Which of these hit production is not yet known. The production row's `deletion_s
 - **Async.** `POST /v1/events/delete` returns `202` with a `request_id`, and the workflow starts at once. `GET /v1/events/delete/{request_id}` reports status.
 - **Durable.** The deletion runs as a Temporal workflow and survives worker restarts and deploys.
 - **Resumable.** A deletion that has started always finishes the same set of events. It never re-decides what to delete.
-- **Verified.** A deletion is `COMPLETED` only after a check, on every replica, confirms that nothing in scope remains in `events` or `meter_usage`. A second check an hour later confirms it stayed gone.
+- **Verified.** A deletion is `COMPLETED` only after a check, confirms that nothing in scope remains in `events` or `meter_usage`. A second check an hour later confirms it stayed gone.
 
 ## 3. Non-goals
 
@@ -70,9 +70,9 @@ In the workflow, one step at a time. `WAITING` and `RECHECK_WAIT` are workflow t
 
 | Step | What it does |
 |---|---|
-| `CLAIMING` | Compare-and-set `claimed_at` on the rows where `deletion_status = 'DELETING' AND claimed_at IS NULL AND failure_reason IS NULL`. If no row is claimed within two minutes, the workflow exits without touching data. A claim is refused on rows older than the 60-minute abandon age, and repeating a claim that succeeded returns success |
+| `CLAIMING` | Compare-and-set `claimed_at` on the rows where `deletion_status = 'DELETING' AND claimed_at IS NULL AND failure_reason IS NULL`. If no row is claimed within two minutes (claim errors count as a miss), the workflow closes the still-unclaimed rows `FAILED` with `CLAIM_TIMEOUT` and exits without touching data. A claim is refused on rows older than the 60-minute abandon age, and repeating a claim that succeeded returns success |
 | `WAITING` | Sleep 30s for the ingestion suppression cache, counted from the claim so it always follows the fence commit |
-| `RECORDING` | Run the too-many-events and stranded-meter guards as count queries. Write the manifest with one quorum `INSERT ... SELECT` that runs inside ClickHouse. Store `manifest_rows`, `deleted_events` and `deleted_meter_usage_rows` and set `manifest_recorded_at` |
+| `RECORDING` | Run the too-many-events and stranded-meter guards as count queries. Write the manifest with one quorum `INSERT ... SELECT` that runs inside ClickHouse. Store `manifest_rows` and `deleted_meter_usage_rows` |
 | `DELETING_METER_USAGE` | Delete from `meter_usage` the ids in the manifest |
 | `DELETING_EVENTS` | Delete from `events` the ids in the manifest |
 | `VERIFYING` | See 5.3 |
@@ -82,22 +82,22 @@ In the workflow, one step at a time. `WAITING` and `RECHECK_WAIT` are workflow t
 
 Rules:
 
-- **Resume skips what is done.** A run that finds `manifest_recorded_at` set skips to the deletes. A run that finds `claimed_at` set by an earlier run of the same workflow id continues.
+- **Resume skips what is done.** A run whose `step` is past `RECORDING` skips to the deletes. A run that finds `claimed_at` set by an earlier run of the same workflow id continues.
 - **Every manifest read is checked.** Before a delete or a verify, the activity counts the manifest rows for the request and fails, retryably, unless the count equals `manifest_rows`. A replica that has not yet received the manifest cannot shrink the set.
-- **Prior attempts are folded in.** For the same customer, period and meters, `RECORDING` adds ids that an earlier request already wrote to `deleted_events_logs`, that are still present in `events`, and that have no `meter_usage` row on any meter. This closes failure 1 across requests, including attempts made by Phase 1, and it repairs the production customer.
+- **Prior attempts are folded in.** For the same customer, period and meters, `RECORDING` adds ids that an earlier request already wrote to `deleted_events_logs`, that are still present in `events` with the same `ingested_at`, and that have no `meter_usage` row on any meter. This closes failure 1 across requests, including attempts made by Phase 1, and it repairs the production customer.
 - **Guard failure after a partial manifest write** deletes the manifest rows for the request before marking the rows `FAILED`, so the audit table never lists events that were not deleted.
 - **Order stays `meter_usage` then `events`.** A surviving `meter_usage` row keeps billing; a surviving `events` row has no reader.
 - **`step` is its own column.** `deletion_status` keeps its three values, and the in-progress index is unchanged.
 
 ### 5.2 Mutations
 
-- The delete statement keeps its Phase 1 predicates: tenant, environment, customers, time range, plus meter for `meter_usage`. The id filter is a subquery on the manifest: `id IN (SELECT event_id FROM deleted_events_logs WHERE tenant_id = ? AND environment_id = ? AND request_id = ?)`.
+- The delete statement keeps its Phase 1 predicates: tenant, environment, customers, time range, plus meter for `meter_usage`. The filter is a subquery on the manifest: `id IN (SELECT event_id ...)` for `events`, `(id, meter_id) IN (SELECT event_id, meter_id ...)` for `meter_usage`, scoped by tenant, environment and `request_id`.
 - **Ids never enter Go.** Recording, deleting and verifying are statements that run inside ClickHouse; the worker sends short SQL and reads counts. This keeps worker memory flat at any request size, and keeps the mutation command small enough for Keeper.
 - A delete that verification does not pass is re-armed under a new marker attempt, so the next delete submits a fresh mutation.
 - The mutation marker is a prefix derived from `request_id` and the table, plus an attempt number. The current attempt per table is stored on the rows, because finished mutations are eventually cleaned out of `system.mutations`.
-- On each attempt the activity looks up its marker on every replica:
-  - Running anywhere: heartbeat and keep polling.
-  - Done everywhere: return.
+- On each attempt the activity looks up its marker:
+  - Running: heartbeat and keep polling.
+  - Done: return.
   - Failing: keep polling while ClickHouse retries it. Only after the same failure repeats past a threshold, kill it and submit the next attempt.
   - Absent, and the stored attempt says it was never submitted: submit.
 - **No kill on slowness.** The 10-minute mutation deadline and the 45-minute run deadline are removed.
@@ -105,7 +105,7 @@ Rules:
 
 ### 5.3 Verification
 
-`VERIFYING` passes only when all of these hold, read on every replica:
+`VERIFYING` passes only when all of these hold:
 
 1. No manifest id remains in `meter_usage` or `events`, using the same predicate as the delete.
 2. No `meter_usage` row remains in the request scope. This catches a row that reached ClickHouse after resolution because it passed the suppression check before the fence.
@@ -115,10 +115,11 @@ If check 2 or 3 finds rows that are not in the manifest, they are appended to th
 
 ### 5.4 Failure handling and the fence
 
-- **Before the claim:** nothing has been touched. A row nobody claims within 60 minutes is closed as `ABANDONED` by the next request, as in Phase 1. If a slow workflow arrives after that, its claim fails and it exits.
+- **Before the claim:** nothing has been touched. A row nobody claims within 60 minutes is closed as `ABANDONED` by the next request, as in Phase 1; both closes only touch rows still unclaimed when written. If a slow workflow arrives after that, its claim fails and it exits.
+- **Manually edited drafts:** a request is refused (`MANUALLY_EDITED_DRAFT`) when an affected subscription has an overlapping draft with manual line-item edits. Recompute skips any such draft created later.
 - **After the claim, before the manifest:** a guard failure marks the rows `FAILED`. Any other error retries.
 - **After the manifest:** there is no path to `FAILED`. Activities retry with capped backoff. The rows keep holding the fence, which covers invoice finalization, the payment gates, and ingestion for that customer and period, including the parent and delegated customers the request fenced.
-- **Visibility:** every failed attempt writes `attempts` and a sanitized `last_error` to the rows, and the status endpoint returns them. An alert fires on any claimed row older than a threshold.
+- **Visibility:** every failed attempt writes a sanitized `last_error` to the rows, and the status endpoint returns them. An alert fires on any claimed row older than a threshold.
 - **Accepted risk: Kafka partition stalls.** A consumer that meets an in-window event holds the message: it is not acked and not sent to the DLQ, and it is redelivered until the fence lifts. Phase 1 bounded that hold at 45 minutes; Phase 2 has no bound. One stuck deletion plus one late event for that customer stalls a partition for every tenant on it until the deletion verifies. This is accepted. It is bounded by the stuck-deletion alert and the resume endpoint, and HTTP ingest is unaffected because it returns `409`.
 - **Resume:** `POST /v1/events/delete/{request_id}/resume`, super-admin only, starts the workflow again under the same id. It accepts only rows that are `DELETING` and claimed, and is a no-op while a run is open. There is no force-close.
 
@@ -137,12 +138,11 @@ New columns on `event_deletion_requests`, set identically on every row of one re
 | `scope` (jsonb) | Named customer ids, meter ids, event ids. The named customers define the delete scope; `external_customer_id` per row is the fence. Period stays in its existing columns, which the invoice gate and ingestion window read |
 | `step` | Current step |
 | `claimed_at` | Set by the workflow's compare-and-set |
-| `manifest_recorded_at`, `manifest_rows` | Set once the id set is saved |
-| `deleted_events`, `deleted_meter_usage_rows` | Counted at resolution |
+| `manifest_rows` | Set once the id set is saved |
+| `deleted_meter_usage_rows` | Counted at resolution |
 | `mutation_attempts` (jsonb) | Current marker attempt per table |
-| `attempts`, `last_error` | Retry visibility; `last_error` is a code, never a raw driver message |
-| `verified_at` | Set when verification passes |
-| `rechecked_at`, `recheck_survivors`, `recheck_reingested` | Result of the delayed recheck |
+| `last_error` | Retry visibility; a code, never a raw driver message |
+| `recheck` (jsonb) | Result of the delayed recheck: checked time, survivors, reingested |
 
 `request_id` keeps its column and now holds the generated id. No new table: a request is its set of fence rows. New repository reads: get rows by `request_id`, scoped by tenant and environment.
 
@@ -152,8 +152,7 @@ Rows written by Phase 1 have none of the new columns. They are never claimed, so
 
 - `deleted_events_logs` stays `MergeTree`. The request id is now stable, the manifest is read with `DISTINCT (event_id, meter_id)`, and its size is checked against `manifest_rows`.
 - Its sort key already leads with `(tenant_id, environment_id, request_id)`, which is the manifest lookup.
-- Spike result (local 2-replica cluster, ClickHouse 24.9, 1M ids): the subquery delete needs `allow_nondeterministic_mutations = 1`; each replica evaluates it against its own manifest copy, and a replica with a stale copy reports the mutation done while keeping rows. Deletes therefore run only after every replica holds the full manifest, and completion is proven by survivor counts, never by `is_done`. Prod-scale timing was not measured; staging ClickHouse was unreachable.
-- Manifest inserts use `insert_quorum`. Verification and mutation lookups read every replica. Whether that is `clusterAllReplicas`, `select_sequential_consistency`, or neither on a single-node deployment is confirmed per environment in the spike.
+- ClickHouse support in this phase is single-node. `clusterAllReplicas` reads and replica checks are deferred, so deletes and verification read the local replica only. A replicated deployment needs the spike in section 8 first.
 
 ### 5.7 Delayed recheck
 
@@ -173,7 +172,7 @@ Rows written by Phase 1 have none of the new columns. They are never claimed, so
 
 `GET /v1/events/delete/{request_id}`
 
-- Returns `request_id`, `status`, `step`, `failure_reason`, `last_error`, `attempts`, `deleted_events`, `deleted_meter_usage_rows`, `verified_at`, `rechecked_at`, `recheck_survivors`, `recheck_reingested`, `started_at`, `completed_at`, `failed_at`.
+- Returns `request_id`, `status`, `step`, `failure_reason`, `last_error`, `deleted_events`, `deleted_meter_usage_rows`, `recheck`, `started_at`, `completed_at`, `failed_at`.
 - Same access rule as the delete route. `@x-scope "read"`.
 - `404` when no row matches in the caller's tenant and environment.
 
@@ -206,7 +205,7 @@ Rows written by Phase 1 have none of the new columns. They are never claimed, so
 
 ## 8. Rollout
 
-1. **Spike on the replicated staging cluster:** confirm that a replicated `ALTER TABLE ... DELETE` accepts the manifest subquery and that every replica applies the same set, including whether `allow_nondeterministic_mutations` is needed. Run it at one million ids. Confirm the replica-read mechanism per environment. If the subquery is refused, stop and bring it back to design: the fallback is inlined ids with a lower `MaxEventsPerRequest`.
+1. **Deferred, single-node only in this phase. Spike on the replicated staging cluster:** confirm that a replicated `ALTER TABLE ... DELETE` accepts the manifest subquery and that every replica applies the same set, including whether `allow_nondeterministic_mutations` is needed. Run it at one million ids. Confirm the replica-read mechanism per environment. If the subquery is refused, stop and bring it back to design: the fallback is inlined ids with a lower `MaxEventsPerRequest`.
 2. **Read the production row** for the half-done deletion and record which failure in section 1 it was.
 3. **Deploy.** The route changes in one release. A Phase 1 run on an old pod during the rolling deploy can still be left half done; the prior-attempt fold-in in 5.1 picks up its leftovers on the next request.
 4. **Repair the production customer** by submitting the same deletion again. The fold-in finds the events their first attempt recorded.
