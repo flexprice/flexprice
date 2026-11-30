@@ -542,6 +542,7 @@ type KafkaConfig struct {
 	// when a private CA issues a certificate whose SAN does not match that name
 	// — a broker behind an SNI-mismatched load balancer, typically.
 	TLSServerName string               `mapstructure:"tls_server_name"`
+	Compression   string               `mapstructure:"compression"`
 	UseSASL       bool                 `mapstructure:"use_sasl"`
 	SASLMechanism sarama.SASLMechanism `mapstructure:"sasl_mechanism"`
 	SASLUser      string               `mapstructure:"sasl_user"`
