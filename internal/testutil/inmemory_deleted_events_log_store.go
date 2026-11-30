@@ -147,7 +147,11 @@ func (s *InMemoryDeletedEventsLogStore) failure(method string) error {
 }
 
 func inScope(scope *events.MeterUsageQueryParams, customerID string, ts time.Time, eventID, meterID string) bool {
-	if len(scope.ExternalCustomerIDs) > 0 && !lo.Contains(scope.ExternalCustomerIDs, customerID) {
+	if scope.ExternalCustomerID != "" {
+		if customerID != scope.ExternalCustomerID {
+			return false
+		}
+	} else if len(scope.ExternalCustomerIDs) > 0 && !lo.Contains(scope.ExternalCustomerIDs, customerID) {
 		return false
 	}
 	if !scope.StartTime.IsZero() && ts.Before(scope.StartTime) {
@@ -427,6 +431,7 @@ func (s *InMemoryDeletedEventsLogStore) SubmitDelete(
 
 	scope = s.narrowed(scope)
 	manifest := s.manifestIDs(ref.RequestID)
+	manifestPairs := s.manifestPairs(ref.RequestID)
 
 	s.submitted = append(s.submitted, marker)
 	if s.live == nil {
@@ -438,7 +443,7 @@ func (s *InMemoryDeletedEventsLogStore) SubmitDelete(
 	case events.DeletionTableMeterUsage:
 		s.MeterUsageMutations++
 		s.usage = lo.Filter(s.usage, func(row SeededUsage, _ int) bool {
-			if _, ok := manifest[row.EventID]; !ok {
+			if _, ok := manifestPairs[[2]string{row.EventID, row.MeterID}]; !ok {
 				return true
 			}
 			return !inScope(scope, row.ExternalCustomerID, row.Timestamp, row.EventID, row.MeterID)
@@ -500,6 +505,7 @@ func (s *InMemoryDeletedEventsLogStore) CountSurvivors(
 
 	scope = s.narrowed(scope)
 	manifest := s.manifestIDs(ref.RequestID)
+	manifestPairs := s.manifestPairs(ref.RequestID)
 	narrowed := len(scope.MeterIDs) > 0
 
 	reingested := func(at time.Time) bool {
@@ -520,7 +526,7 @@ func (s *InMemoryDeletedEventsLogStore) CountSurvivors(
 			continue
 		}
 		usagePairs[pair] = struct{}{}
-		if _, ok := manifest[row.EventID]; ok {
+		if _, ok := manifestPairs[pair]; ok {
 			survivors.ManifestMeterUsage++
 		} else {
 			survivors.ScopeMeterUsage++

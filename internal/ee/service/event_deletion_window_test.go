@@ -247,6 +247,10 @@ func (failingDeletionRequestRepo) MarkTerminal(
 	return ierr.NewError("unavailable").Mark(ierr.ErrDatabase)
 }
 
+func (failingDeletionRequestRepo) FailUnclaimed(context.Context, []string, types.EventDeletionFailureReason) error {
+	return ierr.NewError("unavailable").Mark(ierr.ErrDatabase)
+}
+
 func (failingDeletionRequestRepo) ListByRequestID(context.Context, string) ([]*events.DeletionRequest, error) {
 	return nil, ierr.NewError("unavailable").Mark(ierr.ErrDatabase)
 }
@@ -276,6 +280,10 @@ func (r *flakyDeletionRequestRepo) ListAll(
 		return nil, ierr.NewError("unavailable").Mark(ierr.ErrDatabase)
 	}
 	return r.inner.ListAll(ctx, filter)
+}
+
+func (r *flakyDeletionRequestRepo) FailUnclaimed(ctx context.Context, ids []string, reason types.EventDeletionFailureReason) error {
+	return r.inner.FailUnclaimed(ctx, ids, reason)
 }
 
 func (r *flakyDeletionRequestRepo) ListByRequestID(ctx context.Context, requestID string) ([]*events.DeletionRequest, error) {

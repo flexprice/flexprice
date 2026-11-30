@@ -126,6 +126,29 @@ func TestClaim_RefusesRowsOlderThanAbandonAge(t *testing.T) {
 	}
 }
 
+func TestFailUnclaimed_SkipsClaimedRows(t *testing.T) {
+	f := newDeletionFixture(t, time.Now(), "a", "b")
+	rows, err := f.repo.ListByRequestID(f.ctx, f.requestID)
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	_, err = f.client.Writer(f.ctx).ExecContext(f.ctx,
+		"UPDATE event_deletion_requests SET claimed_at = now() WHERE id = $1", rows[0].ID)
+	require.NoError(t, err)
+
+	ids := []string{rows[0].ID, rows[1].ID}
+	require.NoError(t, f.repo.FailUnclaimed(f.ctx, ids, types.EventDeletionReasonClaimTimeout))
+
+	after, err := f.repo.ListByRequestID(f.ctx, f.requestID)
+	require.NoError(t, err)
+	byID := map[string]*events.DeletionRequest{}
+	for _, row := range after {
+		byID[row.ID] = row
+	}
+	require.Equal(t, types.EventDeletionStatusDeleting, byID[rows[0].ID].DeletionStatus)
+	require.Equal(t, types.EventDeletionStatusFailed, byID[rows[1].ID].DeletionStatus)
+	require.Equal(t, string(types.EventDeletionReasonClaimTimeout), *byID[rows[1].ID].FailureReason)
+}
+
 func TestUpdateProgress_WritesOnlyNonNilFields(t *testing.T) {
 	f := newDeletionFixture(t, time.Now(), "a")
 	step := types.EventDeletionStepRecording

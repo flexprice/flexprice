@@ -405,6 +405,35 @@ func (s *EventDeletionServiceSuite) TestDelete_FinalizedInvoiceOverlapShapes() {
 	}
 }
 
+func (s *EventDeletionServiceSuite) TestDelete_RefusesManuallyEditedDraft() {
+	s.seedCustomer("cust_1", "ext_1")
+	s.seedMeteredFeature("feat_a", "meter_a", "event_a")
+	s.seedSubscription("subs_1", "cust_1", "meter_a")
+	edited := s.seedInvoice("inv_edited", "cust_1", lo.ToPtr("subs_1"), types.InvoiceStatusDraft, s.periodStart, s.periodEnd)
+	edited.IsManuallyEdited = true
+	s.NoError(s.GetStores().InvoiceRepo.Update(s.GetContext(), edited))
+
+	_, err := s.svc.Delete(s.GetContext(), s.request())
+
+	s.Error(err)
+	s.True(ierr.IsValidation(err))
+	s.Equal("inv_edited", s.errorDetails(err)["invoice_id"])
+	s.Equal(string(types.EventDeletionReasonManuallyEditedDraft), s.errorDetails(err)["reason"])
+	s.assertNoStateRow()
+}
+
+func (s *EventDeletionServiceSuite) TestDelete_AllowsUneditedDraftOnAffectedSubscription() {
+	s.seedCustomer("cust_1", "ext_1")
+	s.seedMeteredFeature("feat_a", "meter_a", "event_a")
+	s.seedSubscription("subs_1", "cust_1", "meter_a")
+	s.seedInvoice("inv_plain", "cust_1", lo.ToPtr("subs_1"), types.InvoiceStatusDraft, s.periodStart, s.periodEnd)
+
+	_, err := s.svc.Delete(s.GetContext(), s.request())
+
+	s.NoError(err)
+	s.assertRowOpened()
+}
+
 func (s *EventDeletionServiceSuite) TestDelete_NonFinalizedInvoiceDoesNotBlock() {
 	for _, status := range []types.InvoiceStatus{
 		types.InvoiceStatusDraft,
@@ -791,6 +820,11 @@ func (s *EventDeletionServiceSuite) TestDelete_StartsWorkflowThenCommits() {
 	var started string
 	s.svc.startWorkflow = func(_ context.Context, id string) error {
 		started = id
+
+		fenced, listErr := s.requestRepo.ListByRequestID(ctx, id)
+		s.NoError(listErr)
+		s.Empty(fenced, "the workflow must start before the fence exists")
+
 		return nil
 	}
 
@@ -1032,6 +1066,24 @@ func (s *EventDeletionServiceSuite) TestClaim_MultiCustomerRequest() {
 	s.Equal(types.EventDeletionStepClaiming, rows[0].Step)
 }
 
+func (s *EventDeletionServiceSuite) TestFailUnclaimed_ClosesUnclaimedOnly() {
+	ctx := s.GetContext()
+	s.seedRequest("unclaimed", []string{"ext_1"}, nil, "ext_1")
+	s.seedRequest("claimed", []string{"ext_2"}, nil, "ext_2")
+	claimed, err := s.requestRepo.Claim(ctx, "claimed", clock.Now().Add(-abandonAge))
+	s.NoError(err)
+	s.True(claimed)
+
+	s.NoError(s.svc.FailUnclaimed(ctx, "unclaimed"))
+	s.NoError(s.svc.FailUnclaimed(ctx, "claimed"))
+
+	failed := s.firstRow("unclaimed")
+	s.Equal(types.EventDeletionStatusFailed, failed.DeletionStatus)
+	s.Equal(string(types.EventDeletionReasonClaimTimeout), lo.FromPtr(failed.FailureReason))
+	s.Equal(types.EventDeletionStatusDeleting, s.firstRow("claimed").DeletionStatus,
+		"a row claimed in the meantime must survive")
+}
+
 func (s *EventDeletionServiceSuite) TestClaim_UnknownRequest() {
 	ok, err := s.svc.Claim(s.GetContext(), "missing")
 
@@ -1073,6 +1125,10 @@ func (s *EventDeletionServiceSuite) TestRecord_ScopeIsNamedCustomersOnly() {
 func (s *EventDeletionServiceSuite) TestRecord_StrandedMeterRefusesAndClearsManifest() {
 	s.seedRequest("r1", []string{"c1"}, []string{"m1"}, "c1", "parent_1")
 	s.logRepo.SeedUsage(s.usage("e1", "m1", "c1"), s.usage("e1", "m2", "c1"))
+	s.logRepo.SeedLogs(
+		testutil.DeletedEventLog{EventID: "partial", MeterID: "m1", ExternalCustomerID: "c1", RequestID: "r1"},
+		testutil.DeletedEventLog{EventID: "other", MeterID: "m1", ExternalCustomerID: "c9", RequestID: "r2"},
+	)
 	s.logRepo.FailOn = "record_manifest"
 
 	refused, err := s.svc.Record(s.GetContext(), "r1")
@@ -1085,7 +1141,9 @@ func (s *EventDeletionServiceSuite) TestRecord_StrandedMeterRefusesAndClearsMani
 		s.Equal(types.EventDeletionStatusFailed, row.DeletionStatus)
 		s.Equal(string(types.EventDeletionReasonMultipleMetersPerEvent), *row.FailureReason)
 	}
-	s.Empty(s.logRepo.Logs())
+	logs := s.logRepo.Logs()
+	s.Require().Len(logs, 1, "refusal removes only this request's partial manifest")
+	s.Equal("r2", logs[0].RequestID)
 }
 
 func (s *EventDeletionServiceSuite) TestRecord_SkipsWhenManifestRecorded() {
@@ -1319,6 +1377,23 @@ func (s *EventDeletionServiceSuite) TestVerify_AppendsLateScopeRow() {
 	s.Equal(map[string]int{"meter_usage": 1, "events": 1}, s.firstRow("r1").MutationAttempts)
 }
 
+func (s *EventDeletionServiceSuite) TestVerify_StrandedLateRowIsNotAppended() {
+	s.deletedRequest("r1")
+	manifestRows := s.firstRow("r1").ManifestRows
+	s.logRepo.SeedUsage(s.usage("e3", "m1", "c1"), s.usage("e3", "m2", "c1"))
+
+	passed, appended, err := s.svc.Verify(s.GetContext(), "r1")
+
+	s.Error(err)
+	s.ErrorIs(err, types.ErrEventDeletionFailureNoted)
+	s.False(passed)
+	s.Zero(appended)
+	row := s.firstRow("r1")
+	s.Equal("STRANDED_METER", lo.FromPtr(row.LastError))
+	s.Equal(manifestRows, row.ManifestRows)
+	s.Len(s.logRepo.Logs(), int(manifestRows), "the stranded row never joins the manifest")
+}
+
 func (s *EventDeletionServiceSuite) TestVerify_NotPassedRearmsDeletes() {
 	s.deletedRequest("r1")
 	s.logRepo.SeedUsage(s.usage("e3", "m1", "c1"))
@@ -1370,11 +1445,37 @@ func (s *EventDeletionServiceSuite) TestRecomputeDrafts_ErrorIsReturned() {
 	s.seedMeteredFeature("feat_1", "m1", "api_call")
 	s.seedSubscription("sub_1", "cust_1", "m1")
 	s.seedRequest("r1", []string{"c1"}, []string{"m1"}, "c1")
+	s.NoError(s.requestRepo.UpdateProgress(s.GetContext(), "r1", &events.DeletionProgress{ManifestRows: lo.ToPtr(uint64(2))}))
 
 	err := s.svc.RecomputeDrafts(s.GetContext(), "r1")
 
 	s.Error(err)
 	s.Equal(types.EventDeletionStepRecomputing, s.firstRow("r1").Step)
+}
+
+func (s *EventDeletionServiceSuite) TestRecomputeDrafts_EmptyManifestDoesNothing() {
+	s.seedCustomer("cust_1", "c1")
+	s.seedMeteredFeature("feat_1", "m1", "api_call")
+	s.seedSubscription("sub_1", "cust_1", "m1")
+	s.seedRequest("r1", []string{"c1"}, []string{"m1"}, "c1")
+
+	err := s.svc.RecomputeDrafts(s.GetContext(), "r1")
+
+	s.NoError(err, "a deletion that removed nothing must not recompute")
+	s.Equal(types.EventDeletionStepRecomputing, s.firstRow("r1").Step)
+}
+
+func (s *EventDeletionServiceSuite) TestComputeDrafts_SkipsManuallyEditedDraft() {
+	s.seedCustomer("cust_1", "c1")
+	s.seedSubscription("sub_1", "cust_1")
+	edited := s.seedInvoice("inv_edited", "cust_1", lo.ToPtr("sub_1"), types.InvoiceStatusDraft, s.periodStart, s.periodEnd)
+	edited.IsManuallyEdited = true
+	s.NoError(s.GetStores().InvoiceRepo.Update(s.GetContext(), edited))
+
+	scope := &events.MeterUsageQueryParams{StartTime: s.periodStart, EndTime: s.periodEnd}
+	err := s.svc.computeDrafts(s.GetContext(), NewInvoiceService(s.params()), "sub_1", scope)
+
+	s.NoError(err, "an edited draft is left alone, not recomputed into an error")
 }
 
 func (s *EventDeletionServiceSuite) TestRecomputeDrafts_NoAffectedSubscriptionsIsNoop() {
@@ -1408,6 +1509,42 @@ func (s *EventDeletionServiceSuite) TestComplete_ReleasesLocksAndMovesToRechecki
 	reacquired, err := s.GetLocker().AcquireLock(ctx, key, time.Hour)
 	s.NoError(err)
 	s.True(reacquired.AcquiredSuccessfully())
+}
+
+type failingReleaseLocker struct {
+	cache.Locker
+}
+
+func (failingReleaseLocker) ReleaseKeys(context.Context, ...string) error {
+	return errors.New("redis unavailable")
+}
+
+func (s *EventDeletionServiceSuite) TestComplete_ReleaseErrorFailsAndLeavesRequestOpen() {
+	s.verifiedRequest("r1")
+	s.svc.Locker = failingReleaseLocker{Locker: s.GetLocker()}
+
+	err := s.svc.Complete(s.GetContext(), "r1")
+
+	s.Error(err)
+	s.Equal(types.EventDeletionStatusDeleting, s.firstRow("r1").DeletionStatus)
+}
+
+func (s *EventDeletionServiceSuite) TestComplete_RetryAfterCompletedKeepsFreshLocks() {
+	s.verifiedRequest("r1")
+	ctx := s.GetContext()
+	s.NoError(s.svc.Complete(ctx, "r1"))
+	s.NoError(s.requestRepo.UpdateProgress(ctx, "r1", &events.DeletionProgress{Step: lo.ToPtr(types.EventDeletionStepCompleting)}))
+	key := cache.GenerateKey(ctx, cache.PrefixEvent, "e1")
+	fresh, err := s.GetLocker().AcquireLock(ctx, key, time.Hour)
+	s.NoError(err)
+	s.True(fresh.AcquiredSuccessfully())
+
+	s.NoError(s.svc.Complete(ctx, "r1"))
+
+	s.Equal(types.EventDeletionStepRechecking, s.firstRow("r1").Step)
+	contender, err := s.GetLocker().AcquireLock(ctx, key, time.Hour)
+	s.NoError(err)
+	s.False(contender.AcquiredSuccessfully(), "the re-ingest's lock must not be released by a retry")
 }
 
 func (s *EventDeletionServiceSuite) TestRecheck_CountsReingestSeparately() {

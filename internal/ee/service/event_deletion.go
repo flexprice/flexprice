@@ -46,6 +46,9 @@ type EventDeletionService interface {
 
 	Claim(ctx context.Context, requestID string) (bool, error)
 
+	// Closes a request nobody claimed.
+	FailUnclaimed(ctx context.Context, requestID string) error
+
 	// Refused means rows closed FAILED.
 	Record(ctx context.Context, requestID string) (refused bool, err error)
 
@@ -239,8 +242,7 @@ func (s *eventDeletionService) openRequest(ctx context.Context, req *dto.DeleteE
 				"error", "event deletion request still DELETING past abandonAge",
 				"request_count", len(abandonedIDs),
 			)
-			if markErr := s.EventDeletionRequestRepo.MarkTerminal(txCtx, abandonedIDs,
-				types.EventDeletionStatusFailed, types.EventDeletionReasonAbandoned); markErr != nil {
+			if markErr := s.EventDeletionRequestRepo.FailUnclaimed(txCtx, abandonedIDs, types.EventDeletionReasonAbandoned); markErr != nil {
 				return markErr
 			}
 		}
@@ -261,6 +263,10 @@ func (s *eventDeletionService) openRequest(ctx context.Context, req *dto.DeleteE
 		}
 
 		if guardErr := s.guardFinalizedInvoices(txCtx, req, meterIDs, customerIDsToCheck, affected); guardErr != nil {
+			return guardErr
+		}
+
+		if guardErr := s.guardManuallyEditedDrafts(txCtx, req, affected); guardErr != nil {
 			return guardErr
 		}
 
@@ -285,11 +291,11 @@ func (s *eventDeletionService) openRequest(ctx context.Context, req *dto.DeleteE
 	})
 }
 
-func (s *eventDeletionService) releaseDedupLocks(ctx context.Context, eventIDs []string) {
+func (s *eventDeletionService) releaseDedupLocks(ctx context.Context, eventIDs []string) error {
 	// Nil locker disables dedup locks.
 	releaser, ok := s.Locker.(cache.KeyReleaser)
 	if !ok {
-		return
+		return nil
 	}
 
 	keys := lo.Map(eventIDs, func(id string, _ int) string {
@@ -300,10 +306,11 @@ func (s *eventDeletionService) releaseDedupLocks(ctx context.Context, eventIDs [
 			"error", err,
 			"event_count", len(eventIDs),
 		)
-		return
+		return err
 	}
 
 	s.Logger.Info(ctx, "released the deduplication locks for the deleted events", "event_count", len(eventIDs))
+	return nil
 }
 
 func (s *eventDeletionService) recomputeDrafts(ctx context.Context, subscriptionIDs []string, scope *events.MeterUsageQueryParams) error {
@@ -318,21 +325,39 @@ func (s *eventDeletionService) recomputeDrafts(ctx context.Context, subscription
 			return err
 		}
 
-		filter := types.NewNoLimitInvoiceFilter()
-		filter.InvoiceStatus = []types.InvoiceStatus{types.InvoiceStatusDraft}
-		filter.SubscriptionID = subscriptionID
-		filter.PeriodStartLT = lo.ToPtr(scope.EndTime)
-		filter.PeriodEndGT = lo.ToPtr(scope.StartTime)
-		filter.SkipLineItems = true
-		drafts, err := s.InvoiceRepo.List(ctx, filter)
-		if err != nil {
+		if err := s.computeDrafts(ctx, invoiceService, subscriptionID, scope); err != nil {
 			return err
 		}
+	}
 
-		for _, draft := range drafts {
-			if _, _, err := invoiceService.ComputeInvoice(ctx, draft.ID, nil); err != nil {
-				return err
-			}
+	return nil
+}
+
+func (s *eventDeletionService) computeDrafts(
+	ctx context.Context,
+	invoiceService InvoiceService,
+	subscriptionID string,
+	scope *events.MeterUsageQueryParams,
+) error {
+	filter := types.NewNoLimitInvoiceFilter()
+	filter.InvoiceStatus = []types.InvoiceStatus{types.InvoiceStatusDraft}
+	filter.SubscriptionID = subscriptionID
+	filter.PeriodStartLT = lo.ToPtr(scope.EndTime)
+	filter.PeriodEndGT = lo.ToPtr(scope.StartTime)
+	filter.SkipLineItems = true
+	drafts, err := s.InvoiceRepo.List(ctx, filter)
+	if err != nil {
+		return err
+	}
+
+	for _, draft := range drafts {
+		if draft.IsManuallyEdited {
+			s.Logger.Info(ctx, "skipping manually edited draft invoice", "invoice_id", draft.ID)
+			continue
+		}
+
+		if _, _, err := invoiceService.ComputeInvoice(ctx, draft.ID, nil); err != nil {
+			return err
 		}
 	}
 
@@ -546,6 +571,42 @@ func (s *eventDeletionService) guardFinalizedInvoices(
 			"period_end":   invoices[0].PeriodEnd,
 		})
 	}
+	return nil
+}
+
+func (s *eventDeletionService) guardManuallyEditedDrafts(
+	ctx context.Context,
+	req *dto.DeleteEventsRequest,
+	affected []*subscription.Subscription,
+) error {
+	for _, sub := range affected {
+		filter := s.finalizedInvoiceFilter(req)
+		filter.InvoiceStatus = []types.InvoiceStatus{types.InvoiceStatusDraft}
+		filter.SubscriptionID = sub.ID
+		drafts, err := s.InvoiceRepo.List(ctx, filter)
+		if err != nil {
+			return err
+		}
+
+		for _, draft := range drafts {
+			if !draft.IsManuallyEdited {
+				continue
+			}
+
+			return ierr.NewError("manually edited draft invoice exists in the requested period").
+				WithHint("Draft invoices with manual edits cannot be recomputed; void or finalize the draft first").
+				WithReportableDetails(map[string]interface{}{
+					"reason":          types.EventDeletionReasonManuallyEditedDraft,
+					"subscription_id": sub.ID,
+					"customer_id":     sub.CustomerID,
+					"invoice_id":      draft.ID,
+					"period_start":    draft.PeriodStart,
+					"period_end":      draft.PeriodEnd,
+				}).
+				Mark(ierr.ErrValidation)
+		}
+	}
+
 	return nil
 }
 
