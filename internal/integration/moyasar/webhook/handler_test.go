@@ -8,6 +8,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/integration/moyasar"
 	"github.com/flexprice/flexprice/internal/integration/payments"
 	"github.com/flexprice/flexprice/internal/interfaces"
@@ -123,18 +124,46 @@ func (s *fakeInvoiceService) ReconcilePaymentStatus(_ context.Context, _ string,
 	return nil
 }
 
+func (s *fakeInvoiceService) GetInvoice(_ context.Context, id string) (*dto.InvoiceResponse, error) {
+	return &dto.InvoiceResponse{Invoice: invoice.Invoice{ID: id}}, nil
+}
+
+func (s *fakeInvoiceService) UpdateInvoice(_ context.Context, _ string, _ dto.UpdateInvoiceRequest) (*dto.InvoiceResponse, error) {
+	return &dto.InvoiceResponse{}, nil
+}
+
+type fakeMoyasarClient struct {
+	moyasar.MoyasarClient
+	voided []string
+}
+
+func (c *fakeMoyasarClient) VoidPayment(_ context.Context, paymentID string) (*moyasar.MoyasarPayment, error) {
+	c.voided = append(c.voided, paymentID)
+	return &moyasar.MoyasarPayment{ID: paymentID, Status: "voided"}, nil
+}
+
 func TestHandlePaymentPaid_AmountCheck(t *testing.T) {
 	tests := []struct {
-		name        string
-		destination types.PaymentDestinationType
-		amount      int
-		currency    string
-		wantSettled bool
+		name          string
+		destination   types.PaymentDestinationType
+		expected      decimal.Decimal
+		amount        int
+		currency      string
+		wantSettled   bool
+		wantReconcile []decimal.Decimal
+		wantVoided    []string
 	}{
-		{name: "short invoice payment", destination: types.PaymentDestinationTypeInvoice, amount: 100, currency: "SAR"},
-		{name: "wrong currency invoice payment", destination: types.PaymentDestinationTypeInvoice, amount: 50000, currency: "USD"},
-		{name: "short tokenization payment", destination: types.PaymentDestinationTypeCustomer, amount: 1, currency: "SAR"},
-		{name: "matching payment", amount: 50000, currency: "SAR", wantSettled: true},
+		{name: "short invoice payment", destination: types.PaymentDestinationTypeInvoice, expected: decimal.NewFromInt(500), amount: 100, currency: "SAR"},
+		{name: "wrong currency invoice payment", destination: types.PaymentDestinationTypeInvoice, expected: decimal.NewFromInt(500), amount: 50000, currency: "USD"},
+		{name: "short tokenization payment", destination: types.PaymentDestinationTypeCustomer, expected: decimal.NewFromInt(1), amount: 1, currency: "SAR"},
+		{
+			name: "matching invoice payment", destination: types.PaymentDestinationTypeInvoice, expected: decimal.NewFromInt(500), amount: 50000, currency: "SAR",
+			wantSettled: true, wantReconcile: []decimal.Decimal{decimal.NewFromInt(500)},
+		},
+		{
+			name: "matching tokenization payment", destination: types.PaymentDestinationTypeCustomer, expected: decimal.NewFromInt(1), amount: 100, currency: "SAR",
+			wantSettled: true, wantVoided: []string{"moy_001"},
+		},
 	}
 
 	for _, tt := range tests {
@@ -142,15 +171,16 @@ func TestHandlePaymentPaid_AmountCheck(t *testing.T) {
 			ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_test"), "env_test")
 			paymentSvc := &fakePaymentService{payment: &dto.PaymentResponse{
 				ID:              "pay_flex_001",
-				Amount:          decimal.NewFromInt(500),
+				Amount:          tt.expected,
 				Currency:        "SAR",
 				PaymentStatus:   types.PaymentStatusPending,
 				DestinationType: tt.destination,
-				DestinationID:   "inv_001",
+				DestinationID:   "dest_001",
 			}}
 			invoiceSvc := &fakeInvoiceService{}
+			client := &fakeMoyasarClient{}
 			lifecycle := payments.NewPaymentLifecycle(paymentSvc, invoiceSvc, logger.NewNoopLogger())
-			h := NewHandler(nil, nil, nil, nil, lifecycle, logger.NewNoopLogger())
+			h := NewHandler(client, nil, nil, nil, lifecycle, logger.NewNoopLogger())
 
 			payment := &moyasar.MoyasarPayment{
 				ID:       "moy_001",
@@ -163,12 +193,13 @@ func TestHandlePaymentPaid_AmountCheck(t *testing.T) {
 			err := h.handlePaymentPaid(ctx, payment, "env_test", &ServiceDependencies{PaymentService: paymentSvc, InvoiceService: invoiceSvc})
 			require.NoError(t, err)
 
+			assert.Equal(t, tt.wantReconcile, invoiceSvc.reconciled)
+			assert.Equal(t, tt.wantVoided, client.voided)
 			if !tt.wantSettled {
 				assert.Empty(t, paymentSvc.updateCalls)
-				assert.Empty(t, invoiceSvc.reconciled)
 				return
 			}
-			require.Len(t, paymentSvc.updateCalls, 1)
+			require.NotEmpty(t, paymentSvc.updateCalls)
 			assert.Equal(t, string(types.PaymentStatusSucceeded), *paymentSvc.updateCalls[0].PaymentStatus)
 			assert.Equal(t, "moy_001", *paymentSvc.updateCalls[0].GatewayPaymentID)
 		})

@@ -167,7 +167,7 @@ func (h *Handler) handlePaymentCaptured(ctx context.Context, event *RazorpayWebh
 		"flexprice_payment_id", flexpricePaymentID)
 
 	// Get payment record
-	paymentRecord, err := services.PaymentService.GetPayment(ctx, dto.GetPaymentRequest{ID: flexpricePaymentID})
+	paymentRecord, err := services.PaymentService.GetPayment(ctx, dto.GetPaymentRequest{ID: flexpricePaymentID, SkipGatewaySync: true})
 	if err != nil {
 		h.logger.Error(ctx, "failed to get payment record",
 			"error", err,
