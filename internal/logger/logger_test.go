@@ -60,7 +60,7 @@ func TestLoggerEmittedEntryCarriesContextFields(t *testing.T) {
 		wantProductionEnv interface{}
 		wantProductionSet bool
 	}{
-		{name: "unknown environment type omits production_env"},
+		{name: "unknown environment type omits prod_env"},
 		{name: "production", envType: types.EnvironmentProduction, wantProductionEnv: true, wantProductionSet: true},
 		{name: "development", envType: types.EnvironmentDevelopment, wantProductionEnv: false, wantProductionSet: true},
 	}
@@ -80,7 +80,7 @@ func TestLoggerEmittedEntryCarriesContextFields(t *testing.T) {
 			assert.Contains(t, fields, "tenant_id")
 			assert.Equal(t, "v", fields["k"])
 
-			got, found := fields["production_env"]
+			got, found := fields["prod_env"]
 			assert.Equal(t, tc.wantProductionSet, found)
 			if tc.wantProductionSet {
 				assert.Equal(t, tc.wantProductionEnv, got)
