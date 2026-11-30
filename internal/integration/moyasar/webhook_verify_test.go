@@ -165,3 +165,35 @@ func TestVerifyWebhook_UsesScopedEntityConnection(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, []string{"sk_test_b"}, gotKeys)
 }
+
+func TestVerifyWebhook_Failures(t *testing.T) {
+	tests := []struct {
+		name string
+		rt   roundTripFunc
+	}{
+		{
+			name: "network error",
+			rt: func(r *http.Request) (*http.Response, error) {
+				return nil, errors.New("connection reset")
+			},
+		},
+		{
+			name: "non-JSON error response",
+			rt: func(r *http.Request) (*http.Response, error) {
+				return jsonResponse(http.StatusBadGateway, `<html>bad gateway</html>`), nil
+			},
+		},
+		{
+			name: "unparseable success response",
+			rt: func(r *http.Request) (*http.Response, error) {
+				return jsonResponse(http.StatusOK, `not json`), nil
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := newVerifyTestClient(t, tt.rt).VerifyWebhook(context.Background(), "wh_1", "482913")
+			require.Error(t, err)
+		})
+	}
+}
