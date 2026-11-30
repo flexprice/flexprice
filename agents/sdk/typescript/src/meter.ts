@@ -1,7 +1,6 @@
 import { type AgentMeterConfig, resolveConfig } from "./config.js";
 import { createCore } from "./core.js";
 import { type WrapOptions, wrapClient } from "./hook/wrap.js";
-import { withLabels } from "./labels.js";
 import type { Labels } from "./types.js";
 
 /**
@@ -17,7 +16,7 @@ export type AgentMeter = {
    * returned untouched, with a "wrap" problem reported.
    */
   wrap: <T>(client: T, options?: WrapOptions) => T;
-  /** Runs fn. Every call that starts inside it is billed to these labels. */
+  /** Runs fn. Calls through this meter's clients that start inside it are billed to these labels. */
   withLabels: <T>(labels: Partial<Labels>, fn: () => T) => T;
   /** Sends everything now. For serverless functions, before they return. */
   flush: (timeoutMs?: number) => Promise<void>;
@@ -37,7 +36,7 @@ export function createAgentMeter(config: AgentMeterConfig): AgentMeter {
 
   return {
     wrap: (client, options) => wrapClient(client, core, resolved.enabled, options),
-    withLabels,
+    withLabels: (labels, fn) => core.withLabels(labels, fn),
     flush: (timeoutMs) => core.flush(timeoutMs),
     shutdown: (timeoutMs) => core.shutdown(timeoutMs),
   };

@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { resolveConfig } from "../src/config.js";
 import { createCore } from "../src/core.js";
-import { withLabels } from "../src/labels.js";
 import type { Labels, Observation, UsageEvent } from "../src/types.js";
 import { startFakeFlexprice } from "./helpers/fake-flexprice.js";
 import { scriptedSend } from "./helpers/scripted-send.js";
@@ -90,7 +89,7 @@ describe("the core", () => {
       customerId: "cust_client",
       agentId: "default-agent",
     });
-    withLabels({ customerId: "cust_block" }, () => {
+    core.withLabels({ customerId: "cust_block" }, () => {
       expect(core.labelsForCall({ customerId: "cust_client" })?.customerId).toBe("cust_block");
     });
   });

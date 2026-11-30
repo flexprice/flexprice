@@ -1,5 +1,6 @@
 import type { Core } from "../core.js";
 import { providerFromBaseUrl } from "../detect/hosts.js";
+import { merge } from "../labels.js";
 import { createAnthropicStreamReader, readAnthropicMessage } from "../readers/anthropic.js";
 import type { CallInfo, Labels, ReadResult } from "../types.js";
 import { createSseDecoder } from "./sse.js";
@@ -59,6 +60,8 @@ type Destination = {
  */
 const METER = Symbol.for("flexprice.agent-sdk.meter");
 
+type MeterMiddleware = Middleware & { [METER]: { core: Core; settings: AnthropicHookSettings } };
+
 export function isAnthropicClient(client: unknown): client is AnthropicLikeClient {
   if (typeof client !== "object" || client === null) return false;
   const messages = (client as { messages?: unknown }).messages;
@@ -69,7 +72,7 @@ export function isAnthropicClient(client: unknown): client is AnthropicLikeClien
   );
 }
 
-/** Adds the meter's middleware to the client, unless it is already there. Reports why not, when it cannot. */
+/** Installs the meter's middleware or updates its settings on this client. */
 export function attachToAnthropic(client: AnthropicLikeClient, core: Core, settings: AnthropicHookSettings): void {
   const list: unknown = client.middleware;
   if (!Array.isArray(list)) {
@@ -83,25 +86,34 @@ export function attachToAnthropic(client: AnthropicLikeClient, core: Core, setti
     return;
   }
 
-  // A copy made with withOptions() inherits the list, so the marker is looked for there.
-  const owners = list.map(ownerOf);
-  if (owners.includes(core)) return;
-  if (owners.some((owner) => owner !== undefined)) {
+  const middlewares: unknown[] = list;
+  const existing = middlewares.find(isMeterMiddleware);
+  if (existing && existing[METER].core !== core) {
     core.report(new Error("This client is already metered by another meter, so it was not wrapped again."), "wrap");
     return;
   }
 
-  const detected = providerFromBaseUrl(client.baseURL);
-  const destination: Destination = {
-    provider: settings.provider ?? detected ?? "unknown",
-    gateway: settings.gateway,
-    trustIds: settings.provider !== undefined || detected !== undefined,
+  const inherited = existing?.[METER].settings;
+  const merged: AnthropicHookSettings = {
+    clientLabels: merge(inherited?.clientLabels, settings.clientLabels),
+    provider: settings.provider ?? inherited?.provider,
+    gateway: settings.gateway ?? inherited?.gateway,
   };
 
-  client.middleware = [...(list as unknown[]), createMiddleware(core, destination, settings.clientLabels)];
+  const middleware = createMiddleware(core, providerFromBaseUrl(client.baseURL), merged);
+  // withOptions() copies the list but shares its middleware functions.
+  client.middleware = existing
+    ? middlewares.map((entry) => (entry === existing ? middleware : entry))
+    : [...middlewares, middleware];
 }
 
-function createMiddleware(core: Core, destination: Destination, clientLabels: Partial<Labels>): Middleware {
+function createMiddleware(core: Core, detectedProvider: string | undefined, settings: AnthropicHookSettings): Middleware {
+  const { clientLabels, provider, gateway } = settings;
+  const destination: Destination = {
+    provider: provider ?? detectedProvider ?? "unknown",
+    gateway,
+    trustIds: provider !== undefined || detectedProvider !== undefined,
+  };
   const middleware: Middleware = async (request, next, ctx) => {
     // The client's own call. What it throws belongs to the app, so it is not caught here.
     const response = await next(request);
@@ -116,7 +128,7 @@ function createMiddleware(core: Core, destination: Destination, clientLabels: Pa
     }
   };
 
-  Object.defineProperty(middleware, METER, { value: core });
+  Object.defineProperty(middleware, METER, { value: { core, settings } });
   return middleware;
 }
 
@@ -309,6 +321,6 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function ownerOf(middleware: unknown): unknown {
-  return typeof middleware === "function" ? (middleware as { [METER]?: unknown })[METER] : undefined;
+function isMeterMiddleware(middleware: unknown): middleware is MeterMiddleware {
+  return typeof middleware === "function" && METER in middleware;
 }

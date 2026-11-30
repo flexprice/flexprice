@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { resolveLabels, withLabels } from "../src/labels.js";
+import { createLabelScope } from "../src/labels.js";
 import type { Labels } from "../src/types.js";
 
+const { withLabels, resolveLabels } = createLabelScope();
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("labels", () => {

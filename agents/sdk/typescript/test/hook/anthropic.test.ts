@@ -95,15 +95,25 @@ describe("wrapping the Anthropic client", () => {
     expect(sent.flat()).toHaveLength(2);
   });
 
-  it("bills the customer from the block first, then the client's labels", async () => {
-    const { meter, client, sent } = setup([{ message: anthropicMessage() }, { message: anthropicMessage() }]);
+  it("bills the customer from this meter's block first, then the client's labels", async () => {
+    const { meter, client, sent } = setup([
+      { message: anthropicMessage() },
+      { message: anthropicMessage() },
+      { message: anthropicMessage() },
+    ]);
     const claude = meter.wrap(client, { customerId: "cust_client" });
+    const other = createAgentMeter({ sendEvents: scriptedSend().send });
 
     await claude.messages.create(params);
     await meter.withLabels({ customerId: "cust_block" }, () => claude.messages.create(params));
+    await other.withLabels({ customerId: "cust_other" }, () => claude.messages.create(params));
     await meter.flush();
 
-    expect(sent.flat().map((event) => event.external_customer_id)).toEqual(["cust_client", "cust_block"]);
+    expect(sent.flat().map((event) => event.external_customer_id)).toEqual([
+      "cust_client",
+      "cust_block",
+      "cust_client",
+    ]);
   });
 
   it("does not meter a call with no customer, and reports it", async () => {
@@ -194,17 +204,68 @@ describe("wrapping the Anthropic client", () => {
     ]);
   });
 
-  it("adds the middleware once, also to a copy made with withOptions", async () => {
-    const { meter, client, sent } = setup([{ message: anthropicMessage() }, { message: anthropicMessage() }]);
-    const claude = meter.wrap(meter.wrap(client, { customerId: "cust_42" }));
-    const copy = meter.wrap(claude.withOptions({ timeout: 30_000 }));
+  it.each([
+    {
+      name: "inherits the labels",
+      copyOptions: { timeout: 30_000 },
+      options: undefined,
+      customerId: "cust_original",
+      team: "original",
+      provider: "anthropic",
+      eventId: "msg_copy",
+    },
+    {
+      name: "overrides the labels",
+      copyOptions: { timeout: 30_000 },
+      options: { customerId: "cust_copy", tags: { team: "copy" } },
+      customerId: "cust_copy",
+      team: "copy",
+      provider: "anthropic",
+      eventId: "msg_copy",
+    },
+    {
+      name: "points at another host",
+      copyOptions: { baseURL: "https://llm-proxy.example.com" },
+      options: undefined,
+      customerId: "cust_original",
+      team: "original",
+      provider: "unknown",
+      eventId: expect.not.stringMatching("msg_copy") as unknown,
+    },
+  ])(
+    "meters a withOptions copy once when it $name",
+    async ({ copyOptions, options, customerId, team, provider, eventId }) => {
+      const { meter, client, sent } = setup([
+        { message: anthropicMessage({ id: "msg_original" }) },
+        { message: anthropicMessage({ id: "msg_copy" }) },
+      ]);
+      const claude = meter.wrap(client, {
+        customerId: "cust_original",
+        agentId: "agent_shared",
+        gateway: "gateway_shared",
+        tags: { team: "original", region: "eu" },
+      });
+      meter.wrap(claude);
+      const copy = meter.wrap(claude.withOptions(copyOptions), options);
 
-    await claude.messages.create(params);
-    await copy.messages.create(params);
-    await meter.flush();
+      await claude.messages.create(params);
+      await copy.messages.create(params);
+      await meter.flush();
 
-    expect(sent.flat()).toHaveLength(2);
-  });
+      expect(sent.flat()).toMatchObject([
+        {
+          event_id: "msg_original",
+          external_customer_id: "cust_original",
+          properties: { agent_id: "agent_shared", gateway: "gateway_shared", team: "original" },
+        },
+        {
+          event_id: eventId,
+          external_customer_id: customerId,
+          properties: { agent_id: "agent_shared", gateway: "gateway_shared", provider, team, region: "eu" },
+        },
+      ]);
+    },
+  );
 
   it("does nothing when metering is off", async () => {
     const { meter, client, sent } = setup([{ message: anthropicMessage() }], { enabled: false });
