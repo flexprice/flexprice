@@ -1029,7 +1029,7 @@ func (s *PaymentService) RefundLateCapturedPayment(
 			"razorpay_payment_id", razorpayPaymentID)
 	}
 
-	refundID, err := s.ensureRefunded(ctx, razorpayPaymentID, toPaise(existingPayment.Amount))
+	refundID, err := s.EnsureRefunded(ctx, razorpayPaymentID, toPaise(existingPayment.Amount))
 	if err != nil {
 		return ierr.WithError(err).
 			WithMessage("failed to refund late-captured payment at Razorpay").
@@ -1098,10 +1098,8 @@ func (s *PaymentService) RefundLateCapturedPayment(
 	return nil
 }
 
-// Skip if Razorpay already shows this payment as fully refunded. Razorpay's Payment
-// entity has no boolean "refunded" field — refund state is reported via
-// "refund_status" (null/"partial"/"full").
-func (s *PaymentService) ensureRefunded(ctx context.Context, razorpayPaymentID string, amountPaise int64) (string, error) {
+// EnsureRefunded refunds a Razorpay payment unless already fully refunded.
+func (s *PaymentService) EnsureRefunded(ctx context.Context, razorpayPaymentID string, amountPaise int64) (string, error) {
 	if current, err := s.client.FetchPayment(ctx, razorpayPaymentID); err != nil {
 		s.logger.Info(ctx, "failed to check current Razorpay refund status before submitting, proceeding anyway",
 			"razorpay_payment_id", razorpayPaymentID, "error", err)

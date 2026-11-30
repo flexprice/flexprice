@@ -192,6 +192,13 @@ func (h *Handler) handlePaymentCaptured(ctx context.Context, event *RazorpayWebh
 			"razorpay_currency", payment.Currency,
 			"expected_amount", paymentRecord.Amount.String(),
 			"expected_currency", paymentRecord.Currency)
+		if _, err := h.paymentSvc.EnsureRefunded(ctx, payment.ID, payment.Amount); err != nil {
+			h.logger.Error(ctx, "failed to refund mismatched razorpay capture",
+				"error", err,
+				"flexprice_payment_id", flexpricePaymentID,
+				"razorpay_payment_id", payment.ID)
+			return err
+		}
 		return nil
 	}
 

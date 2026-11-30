@@ -2,6 +2,7 @@ package webhook
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -51,12 +52,22 @@ func (s *fakeInvoiceService) UpdateInvoice(_ context.Context, _ string, _ dto.Up
 
 type fakeMoyasarClient struct {
 	moyasar.MoyasarClient
-	voided []string
+	voidErr  error
+	voided   []string
+	refunded []string
 }
 
 func (c *fakeMoyasarClient) VoidPayment(_ context.Context, paymentID string) (*moyasar.MoyasarPayment, error) {
+	if c.voidErr != nil {
+		return nil, c.voidErr
+	}
 	c.voided = append(c.voided, paymentID)
 	return &moyasar.MoyasarPayment{ID: paymentID, Status: "voided"}, nil
+}
+
+func (c *fakeMoyasarClient) RefundPayment(_ context.Context, paymentID string, _ int) (*moyasar.RefundPaymentResponse, error) {
+	c.refunded = append(c.refunded, paymentID)
+	return &moyasar.RefundPaymentResponse{}, nil
 }
 
 func TestHandlePaymentPaid_AmountCheck(t *testing.T) {
@@ -66,13 +77,19 @@ func TestHandlePaymentPaid_AmountCheck(t *testing.T) {
 		expected      decimal.Decimal
 		amount        int
 		currency      string
+		voidErr       error
 		wantSettled   bool
 		wantReconcile []decimal.Decimal
 		wantVoided    []string
+		wantRefunded  []string
 	}{
-		{name: "short invoice payment", destination: types.PaymentDestinationTypeInvoice, expected: decimal.NewFromInt(500), amount: 100, currency: "SAR"},
-		{name: "wrong currency invoice payment", destination: types.PaymentDestinationTypeInvoice, expected: decimal.NewFromInt(500), amount: 50000, currency: "USD"},
-		{name: "short tokenization payment", destination: types.PaymentDestinationTypeCustomer, expected: decimal.NewFromInt(1), amount: 1, currency: "SAR"},
+		{name: "short invoice payment", destination: types.PaymentDestinationTypeInvoice, expected: decimal.NewFromInt(500), amount: 100, currency: "SAR", wantVoided: []string{"moy_001"}},
+		{name: "wrong currency invoice payment", destination: types.PaymentDestinationTypeInvoice, expected: decimal.NewFromInt(500), amount: 50000, currency: "USD", wantVoided: []string{"moy_001"}},
+		{name: "short tokenization payment", destination: types.PaymentDestinationTypeCustomer, expected: decimal.NewFromInt(1), amount: 1, currency: "SAR", wantVoided: []string{"moy_001"}},
+		{
+			name: "short payment refunded when void fails", destination: types.PaymentDestinationTypeInvoice, expected: decimal.NewFromInt(500), amount: 100, currency: "SAR",
+			voidErr: errors.New("payment already settled"), wantRefunded: []string{"moy_001"},
+		},
 		{
 			name: "matching invoice payment", destination: types.PaymentDestinationTypeInvoice, expected: decimal.NewFromInt(500), amount: 50000, currency: "SAR",
 			wantSettled: true, wantReconcile: []decimal.Decimal{decimal.NewFromInt(500)},
@@ -95,7 +112,7 @@ func TestHandlePaymentPaid_AmountCheck(t *testing.T) {
 				DestinationID:   "dest_001",
 			}}
 			invoiceSvc := &fakeInvoiceService{}
-			client := &fakeMoyasarClient{}
+			client := &fakeMoyasarClient{voidErr: tt.voidErr}
 			lifecycle := payments.NewPaymentLifecycle(paymentSvc, invoiceSvc, logger.NewNoopLogger())
 			h := NewHandler(client, nil, nil, nil, lifecycle, logger.NewNoopLogger())
 
@@ -112,6 +129,7 @@ func TestHandlePaymentPaid_AmountCheck(t *testing.T) {
 
 			assert.Equal(t, tt.wantReconcile, invoiceSvc.reconciled)
 			assert.Equal(t, tt.wantVoided, client.voided)
+			assert.Equal(t, tt.wantRefunded, client.refunded)
 			if !tt.wantSettled {
 				assert.Empty(t, paymentSvc.updateCalls)
 				return
