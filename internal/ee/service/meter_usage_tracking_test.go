@@ -670,7 +670,7 @@ func (failingSettingsRepo) GetByKey(context.Context, types.SettingKey) (*setting
 	return nil, errors.New("settings unavailable")
 }
 
-func (s *MeterUsageTrackingSuite) TestScheduleUsageAlert_SettingsReadErrorReleasesThrottleLock() {
+func (s *MeterUsageTrackingSuite) TestScheduleUsageAlert_SettingsReadErrorKeepsThrottleLock() {
 	orig := usageAlertTemporalService
 	usageAlertTemporalService = func() temporalservice.TemporalService { return stubTemporalService{} }
 	defer func() { usageAlertTemporalService = orig }()
@@ -690,7 +690,8 @@ func (s *MeterUsageTrackingSuite) TestScheduleUsageAlert_SettingsReadErrorReleas
 
 	svc.scheduleUsageAlertWorkflow(ctx, &customer.Customer{ID: "cust_err"})
 
-	s.Equal(1, locker.releases, "read error must release throttle lock")
+	s.Equal([]time.Duration{time.Minute}, locker.ttls)
+	s.Equal(0, locker.releases, "read error must keep throttle lock")
 }
 
 func (s *MeterUsageTrackingSuite) TestScheduleUsageAlert_TenantFlagsOffKeepsThrottleLock() {
