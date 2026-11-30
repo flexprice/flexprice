@@ -257,7 +257,17 @@ export function createEventQueue(options: QueueOptions): EventQueue {
       };
       // Not unref'd, unlike the queue's own timer: the app is waiting on this
       // flush, so the process should stay up until it ends.
-      const giveUp = setTimeout(done, timeoutMs);
+      const giveUp = setTimeout(() => {
+        // An app that exits after flush() would lose these, so it is told how many there are.
+        report(
+          new Error(
+            `flush() stopped waiting after ${secondsOf(timeoutMs)}: ${countOf(size(), "event")} not sent yet. ` +
+              "Unsent events are kept and sent later, but are lost if the process exits now.",
+          ),
+          "send",
+        );
+        done();
+      }, timeoutMs);
       flushWaiters.add(done);
 
       // While the queue waits before a retry, the flush waits with it.

@@ -39,18 +39,24 @@ describe("usageFromAnthropic", () => {
     expect(total(usage)).toBe(9 + 3962 + 100 + 20);
   });
 
-  it("splits cache writes into 5 minute and 1 hour, without counting them twice", () => {
+  it.each([
+    { name: "a split that matches the total", writes: 300, fiveMinutes: 100, oneHour: 200, want: [100, 200] },
+    // A stream restates the total at its end without the split, so the total wins.
+    { name: "a total that grew after the split", writes: 5000, fiveMinutes: 2000, oneHour: 0, want: [5000, 0] },
+    { name: "a total that grew, with a 1 hour part", writes: 5000, fiveMinutes: 1000, oneHour: 1000, want: [4000, 1000] },
+    { name: "a split with no total", writes: undefined, fiveMinutes: 100, oneHour: 200, want: [100, 200] },
+  ])("splits cache writes into 5 minute and 1 hour from $name", ({ writes, fiveMinutes, oneHour, want }) => {
     const block = {
       input_tokens: 10,
       cache_read_input_tokens: 0,
-      cache_creation_input_tokens: 300,
-      cache_creation: { ephemeral_5m_input_tokens: 100, ephemeral_1h_input_tokens: 200 },
+      cache_creation_input_tokens: writes,
+      cache_creation: { ephemeral_5m_input_tokens: fiveMinutes, ephemeral_1h_input_tokens: oneHour },
       output_tokens: 5,
     };
     const usage = usageFromAnthropic(block);
 
-    expect(usage).toMatchObject({ cacheWriteTokens: 100, cacheWrite1hTokens: 200 });
-    expect(total(usage)).toBe(10 + 0 + 300 + 5);
+    expect([usage.cacheWriteTokens, usage.cacheWrite1hTokens]).toEqual(want);
+    expect(total(usage)).toBe(10 + 0 + (writes ?? fiveMinutes + oneHour) + 5);
   });
 
   it("never drops a value it cannot read", () => {
@@ -131,6 +137,16 @@ describe("createAnthropicStreamReader", () => {
       responseId: "msg_01",
       outcome: "completed",
     });
+  });
+
+  it("counts cache writes from the final total, when the end restates it without the split", () => {
+    const reader = createAnthropicStreamReader();
+    const writes = { cache_creation_input_tokens: 2000 };
+    const split = { ephemeral_5m_input_tokens: 2000, ephemeral_1h_input_tokens: 0 };
+    reader.onEvent({ ...start, message: { ...start.message, usage: { ...start.message.usage, ...writes, cache_creation: split } } });
+    reader.onEvent({ ...delta, usage: { ...delta.usage, cache_creation_input_tokens: 5000 } });
+
+    expect(reader.finish(false)?.usage).toMatchObject({ cacheWriteTokens: 5000 });
   });
 
   it("does not add up counts that a later event restates", () => {

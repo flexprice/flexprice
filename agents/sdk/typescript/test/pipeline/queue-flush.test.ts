@@ -69,9 +69,10 @@ describe("flush", () => {
     expect(queue.size()).toBe(0);
   });
 
-  it("gives up when its timeout passes, and keeps the events", async () => {
+  it("gives up when its timeout passes, keeps the events, and reports how many were not sent", async () => {
     const { send } = scriptedSend(Array.from({ length: 10 }, () => "no-answer" as const));
-    const queue = createEventQueue({ send, report: quiet, flushIntervalMs: 1000, random: () => 0 });
+    const report = vi.fn();
+    const queue = createEventQueue({ send, report, flushIntervalMs: 1000, random: () => 0 });
 
     queue.push(makeEvent("a"));
     let done = false;
@@ -85,6 +86,9 @@ describe("flush", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(done).toBe(true);
     expect(queue.size()).toBe(1);
+    const gaveUp = report.mock.calls.find(([error]) => (error as Error).message.startsWith("flush()"));
+    expect(gaveUp?.[1]).toBe("send");
+    expect((gaveUp?.[0] as Error).message).toContain("1 event was not sent");
   });
 });
 

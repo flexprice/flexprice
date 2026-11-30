@@ -33,7 +33,7 @@ const message = await claude.withCustomer("acme-corp").messages.create({
 
 Set `FLEXPRICE_API_KEY` to your FlexPrice API key and `FLEXPRICE_BASE_URL` to your region's API URL: `https://us.api.flexprice.io/v1`, or `https://api.cloud.flexprice.io/v1` for India. There is no default region. Passing `apiKey` or `baseUrl` to `createAgentMeter` wins over the variable, and a missing one throws when the app starts.
 
-Events are sent in batches in the background. In a serverless function, or before the process exits, call `await meter.flush()` so that nothing still waiting is lost.
+Events are sent in batches in the background. In a serverless function, or before the process exits, call `await meter.flush()` to send what is waiting. It waits up to 10 seconds, or the timeout you pass, such as `meter.flush(5000)`. Events it could not send by then are reported as a problem, and are lost if the process exits.
 
 ## What is metered
 

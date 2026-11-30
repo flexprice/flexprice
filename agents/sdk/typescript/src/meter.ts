@@ -16,7 +16,10 @@ export type AgentMeter = {
    * with a "wrap" problem reported.
    */
   wrap: <T>(client: T, options?: WrapOptions) => MeteredClient<T>;
-  /** Sends everything now. For serverless functions, before they return. */
+  /**
+   * Sends what is waiting, for serverless functions before they return. Waits at
+   * most timeoutMs, 10 seconds by default, and reports events still unsent then.
+   */
   flush: (timeoutMs?: number) => Promise<void>;
   /** Sends what is waiting, then stops metering. */
   shutdown: (timeoutMs?: number) => Promise<void>;

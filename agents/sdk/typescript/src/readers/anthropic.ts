@@ -11,17 +11,33 @@ import type { Outcome, ReadResult, Usage } from "../types.js";
 /** Turns Anthropic's usage block into our counts. */
 export function usageFromAnthropic(block: unknown): Usage {
   const usage = isObject(block) ? block : {};
-  const split = isObject(usage.cache_creation) ? usage.cache_creation : undefined;
 
   return {
     inputTokens: count(usage.input_tokens),
     cacheReadTokens: count(usage.cache_read_input_tokens),
-    // When Anthropic splits cache writes by how long the cache is kept, the two
-    // parts add up to cache_creation_input_tokens. The 1 hour part costs more.
-    cacheWriteTokens: split ? count(split.ephemeral_5m_input_tokens) : count(usage.cache_creation_input_tokens),
-    cacheWrite1hTokens: split ? count(split.ephemeral_1h_input_tokens) : undefined,
+    ...cacheWrites(usage),
     outputTokens: count(usage.output_tokens),
   };
+}
+
+/**
+ * Cache writes, split by how long the cache is kept; the 1 hour part costs more.
+ * cache_creation_input_tokens is the total Anthropic bills. A stream restates it
+ * at its end without the split, so the split's 1 hour part is kept and the rest
+ * of the total counts as 5 minute writes.
+ */
+function cacheWrites(usage: Record<string, unknown>): Pick<Usage, "cacheWriteTokens" | "cacheWrite1hTokens"> {
+  const total = count(usage.cache_creation_input_tokens);
+  const split = isObject(usage.cache_creation) ? usage.cache_creation : undefined;
+  if (!split) return { cacheWriteTokens: total, cacheWrite1hTokens: undefined };
+
+  const oneHour = count(split.ephemeral_1h_input_tokens);
+  if (total === undefined) {
+    return { cacheWriteTokens: count(split.ephemeral_5m_input_tokens), cacheWrite1hTokens: oneHour };
+  }
+
+  const keptOneHour = Math.min(oneHour ?? 0, total);
+  return { cacheWriteTokens: total - keptOneHour, cacheWrite1hTokens: oneHour === undefined ? undefined : keptOneHour };
 }
 
 /** How a call ended, from Anthropic's stop reason. */
