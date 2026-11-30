@@ -883,8 +883,8 @@ func (s *EventDeletionServiceSuite) TestGet_ReportsProgress() {
 	deleted := uint64(7)
 	step := types.EventDeletionStepVerifying
 	s.NoError(s.requestRepo.UpdateProgress(ctx, "r1", &events.DeletionProgress{
-		Step:          &step,
-		DeletedEvents: &deleted,
+		Step:         &step,
+		ManifestRows: &deleted,
 	}))
 
 	resp, err := s.svc.Get(ctx, "r1")
@@ -1052,10 +1052,9 @@ func (s *EventDeletionServiceSuite) TestRecord_StoresCounts() {
 	s.False(refused)
 	row := s.firstRow("r1")
 	s.EqualValues(4, row.ManifestRows)
-	s.EqualValues(3, row.DeletedEvents)
 	s.EqualValues(4, row.DeletedMeterUsageRows)
-	s.NotNil(row.ManifestRecordedAt)
-	s.Equal(types.EventDeletionStepRecording, row.Step)
+	s.True(row.Step.Recorded())
+	s.Equal(types.EventDeletionStepDeletingMeterUsage, row.Step)
 }
 
 func (s *EventDeletionServiceSuite) TestRecord_ScopeIsNamedCustomersOnly() {
@@ -1151,7 +1150,6 @@ func (s *EventDeletionServiceSuite) TestDeleteFrom_ResubmitsAfterFailingGrace() 
 	row := s.firstRow("r1")
 	s.Equal(1, row.MutationAttempts["meter_usage"])
 	s.Equal("MUTATION_FAILING", lo.FromPtr(row.LastError))
-	s.Equal(1, row.Attempts)
 }
 
 func (s *EventDeletionServiceSuite) TestDeleteFrom_WaitsAfterSubmitBeforeReadingStatus() {
@@ -1225,7 +1223,7 @@ func (s *EventDeletionServiceSuite) TestDeleteFrom_EmptyManifestSubmitsNothing()
 	s.Empty(s.logRepo.Submitted())
 }
 
-func (s *EventDeletionServiceSuite) TestNoteFailure_RecordsCodeAndAttempt() {
+func (s *EventDeletionServiceSuite) TestNoteFailure_RecordsCode() {
 	s.seedRequest("r1", []string{"c1"}, nil, "c1")
 
 	s.NoError(s.svc.NoteFailure(s.GetContext(), "r1", types.EventDeletionStepRecording, "CH_TIMEOUT"))
@@ -1233,7 +1231,6 @@ func (s *EventDeletionServiceSuite) TestNoteFailure_RecordsCodeAndAttempt() {
 	row := s.firstRow("r1")
 	s.Equal(types.EventDeletionStepRecording, row.Step)
 	s.Equal("CH_TIMEOUT", *row.LastError)
-	s.Equal(1, row.Attempts)
 }
 
 func (s *EventDeletionServiceSuite) TestRecord_TooManyEventsRefusesAndClearsManifest() {
@@ -1249,7 +1246,7 @@ func (s *EventDeletionServiceSuite) TestRecord_TooManyEventsRefusesAndClearsMani
 	row := s.firstRow("r1")
 	s.Equal(types.EventDeletionStatusFailed, row.DeletionStatus)
 	s.Equal(string(types.EventDeletionReasonTooManyEvents), *row.FailureReason)
-	s.Nil(row.ManifestRecordedAt)
+	s.False(row.Step.Recorded())
 }
 
 func (s *EventDeletionServiceSuite) TestClaim_LoserLeavesStepUnchanged() {
@@ -1280,6 +1277,7 @@ func (s *EventDeletionServiceSuite) verifiedRequest(reqID string) {
 	passed, _, err := s.svc.Verify(s.GetContext(), reqID)
 	s.NoError(err)
 	s.True(passed)
+	s.NoError(s.svc.RecomputeDrafts(s.GetContext(), reqID))
 }
 
 func (s *EventDeletionServiceSuite) TestVerify_PassesWhenNothingRemains() {
@@ -1290,23 +1288,20 @@ func (s *EventDeletionServiceSuite) TestVerify_PassesWhenNothingRemains() {
 	s.NoError(err)
 	s.True(passed)
 	s.Zero(appended)
-	s.NotNil(s.firstRow("r1").VerifiedAt)
 	s.Equal(types.EventDeletionStepVerifying, s.firstRow("r1").Step)
 }
 
-func (s *EventDeletionServiceSuite) TestVerify_RetryKeepsFirstVerifiedAt() {
+func (s *EventDeletionServiceSuite) TestVerify_PastVerifyingShortCircuits() {
 	s.deletedRequest("r1")
+	s.NoError(s.requestRepo.UpdateProgress(s.GetContext(), "r1", &events.DeletionProgress{Step: lo.ToPtr(types.EventDeletionStepRecomputing)}))
+	s.logRepo.SeedUsage(s.usage("e3", "m1", "c1"))
 
-	_, _, err := s.svc.Verify(s.GetContext(), "r1")
-	s.NoError(err)
-	first := *s.firstRow("r1").VerifiedAt
-	time.Sleep(5 * time.Millisecond)
-
-	passed, _, err := s.svc.Verify(s.GetContext(), "r1")
+	passed, appended, err := s.svc.Verify(s.GetContext(), "r1")
 
 	s.NoError(err)
 	s.True(passed)
-	s.True(first.Equal(*s.firstRow("r1").VerifiedAt))
+	s.Zero(appended)
+	s.Equal(types.EventDeletionStepRecomputing, s.firstRow("r1").Step)
 }
 
 func (s *EventDeletionServiceSuite) TestVerify_AppendsLateScopeRow() {
@@ -1320,7 +1315,7 @@ func (s *EventDeletionServiceSuite) TestVerify_AppendsLateScopeRow() {
 	s.False(passed)
 	s.EqualValues(1, appended)
 	s.EqualValues(prevManifestRows+1, s.firstRow("r1").ManifestRows)
-	s.Nil(s.firstRow("r1").VerifiedAt)
+	s.False(s.firstRow("r1").Step.Verified())
 	s.Equal(map[string]int{"meter_usage": 1, "events": 1}, s.firstRow("r1").MutationAttempts)
 }
 
@@ -1346,7 +1341,7 @@ func (s *EventDeletionServiceSuite) TestVerify_RequiresVisibleManifest() {
 	_, _, err := s.svc.Verify(s.GetContext(), "r1")
 
 	s.Error(err)
-	s.Nil(s.firstRow("r1").VerifiedAt)
+	s.False(s.firstRow("r1").Step.Verified())
 }
 
 func (s *EventDeletionServiceSuite) TestVerify_EmptyScopeCompletesWithZero() {
@@ -1367,7 +1362,7 @@ func (s *EventDeletionServiceSuite) TestVerify_EmptyScopeCompletesWithZero() {
 	s.NoError(s.svc.Complete(ctx, "r1"))
 
 	s.Equal(types.EventDeletionStatusCompleted, s.firstRow("r1").DeletionStatus)
-	s.Zero(s.firstRow("r1").DeletedEvents)
+	s.Zero(s.firstRow("r1").ManifestRows)
 }
 
 func (s *EventDeletionServiceSuite) TestRecomputeDrafts_ErrorIsReturned() {
@@ -1418,32 +1413,32 @@ func (s *EventDeletionServiceSuite) TestComplete_ReleasesLocksAndMovesToRechecki
 func (s *EventDeletionServiceSuite) TestRecheck_CountsReingestSeparately() {
 	s.verifiedRequest("r1")
 	s.NoError(s.svc.Complete(s.GetContext(), "r1"))
-	verifiedAt := *s.firstRow("r1").VerifiedAt
+	completedAt := *s.firstRow("r1").CompletedAt
 	s.logRepo.SeedEvents(testutil.SeededEvent{
 		EventID:            "e1",
 		ExternalCustomerID: "c1",
 		Timestamp:          s.insidePeriod,
-		IngestedAt:         verifiedAt.Add(time.Minute),
+		IngestedAt:         completedAt.Add(time.Minute),
 	})
 
 	s.NoError(s.svc.Recheck(s.GetContext(), "r1"))
 
 	row := s.firstRow("r1")
-	s.EqualValues(0, *row.RecheckSurvivors)
-	s.EqualValues(1, *row.RecheckReingested)
-	s.NotNil(row.RecheckedAt)
+	s.EqualValues(0, row.Recheck.Survivors)
+	s.EqualValues(1, row.Recheck.Reingested)
+	s.False(row.Recheck.CheckedAt.IsZero())
 	s.Equal(types.EventDeletionStepDone, row.Step)
 }
 
 func (s *EventDeletionServiceSuite) TestRecheck_SurvivorsAreCounted() {
 	s.verifiedRequest("r1")
 	s.NoError(s.svc.Complete(s.GetContext(), "r1"))
-	verifiedAt := *s.firstRow("r1").VerifiedAt
+	completedAt := *s.firstRow("r1").CompletedAt
 	late := s.usage("e1", "m1", "c1")
-	late.IngestedAt = verifiedAt.Add(-time.Minute)
+	late.IngestedAt = completedAt.Add(-time.Minute)
 	s.logRepo.SeedUsage(late)
 
 	s.NoError(s.svc.Recheck(s.GetContext(), "r1"))
 
-	s.EqualValues(2, *s.firstRow("r1").RecheckSurvivors)
+	s.EqualValues(2, s.firstRow("r1").Recheck.Survivors)
 }

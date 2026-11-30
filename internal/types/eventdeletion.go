@@ -50,6 +50,40 @@ const (
 
 func (s EventDeletionStep) String() string { return string(s) }
 
+// Recorded reports whether the manifest has been stored.
+func (s EventDeletionStep) Recorded() bool {
+	switch s {
+	case EventDeletionStepDeletingMeterUsage,
+		EventDeletionStepDeletingEvents,
+		EventDeletionStepVerifying,
+		EventDeletionStepRecomputing,
+		EventDeletionStepCompleting,
+		EventDeletionStepRechecking,
+		EventDeletionStepDone:
+		return true
+	}
+	return false
+}
+
+// Verified reports whether verification has passed.
+func (s EventDeletionStep) Verified() bool {
+	switch s {
+	case EventDeletionStepRecomputing,
+		EventDeletionStepCompleting,
+		EventDeletionStepRechecking,
+		EventDeletionStepDone:
+		return true
+	}
+	return false
+}
+
+// EventDeletionRecheck is the post-completion survivor check.
+type EventDeletionRecheck struct {
+	CheckedAt  time.Time `json:"checked_at"`
+	Survivors  uint64    `json:"survivors"`
+	Reingested uint64    `json:"reingested"`
+}
+
 type EventDeletionScope struct {
 	NamedCustomerIDs []string `json:"named_customer_ids,omitempty"`
 	MeterIDs         []string `json:"meter_ids,omitempty"`

@@ -25700,9 +25700,6 @@ const docTemplate = `{
         "EventDeletionStatusResponse": {
             "type": "object",
             "properties": {
-                "attempts": {
-                    "type": "integer"
-                },
                 "completed_at": {
                     "type": "string"
                 },
@@ -25721,14 +25718,8 @@ const docTemplate = `{
                 "last_error": {
                     "type": "string"
                 },
-                "recheck_reingested": {
-                    "type": "integer"
-                },
-                "recheck_survivors": {
-                    "type": "integer"
-                },
-                "rechecked_at": {
-                    "type": "string"
+                "recheck": {
+                    "$ref": "#/definitions/types.EventDeletionRecheck"
                 },
                 "request_id": {
                     "type": "string"
@@ -25741,9 +25732,6 @@ const docTemplate = `{
                 },
                 "step": {
                     "$ref": "#/definitions/types.EventDeletionStep"
-                },
-                "verified_at": {
-                    "type": "string"
                 }
             }
         },
@@ -37219,8 +37207,8 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                604800000000000,
-                3600000000000
+                3600000000000,
+                604800000000000
             ],
             "properties": {
                 "unit": {
@@ -37231,8 +37219,8 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "CollectionsPaidWindow",
-                "EntitlementGrantMinDuration"
+                "EntitlementGrantMinDuration",
+                "CollectionsPaidWindow"
             ]
         },
         "types.DurationUnit": {
@@ -42598,6 +42586,20 @@ const docTemplate = `{
                 "EmailTypeInvoice",
                 "EmailTypeInvoicePaymentReminder"
             ]
+        },
+        "types.EventDeletionRecheck": {
+            "type": "object",
+            "properties": {
+                "checked_at": {
+                    "type": "string"
+                },
+                "reingested": {
+                    "type": "integer"
+                },
+                "survivors": {
+                    "type": "integer"
+                }
+            }
         },
         "types.EventDeletionStatus": {
             "type": "string",

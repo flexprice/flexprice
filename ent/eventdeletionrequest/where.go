@@ -162,29 +162,9 @@ func ClaimedAt(v time.Time) predicate.EventDeletionRequest {
 	return predicate.EventDeletionRequest(sql.FieldEQ(FieldClaimedAt, v))
 }
 
-// ManifestRecordedAt applies equality check predicate on the "manifest_recorded_at" field. It's identical to ManifestRecordedAtEQ.
-func ManifestRecordedAt(v time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldEQ(FieldManifestRecordedAt, v))
-}
-
-// VerifiedAt applies equality check predicate on the "verified_at" field. It's identical to VerifiedAtEQ.
-func VerifiedAt(v time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldEQ(FieldVerifiedAt, v))
-}
-
-// RecheckedAt applies equality check predicate on the "rechecked_at" field. It's identical to RecheckedAtEQ.
-func RecheckedAt(v time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldEQ(FieldRecheckedAt, v))
-}
-
 // ManifestRows applies equality check predicate on the "manifest_rows" field. It's identical to ManifestRowsEQ.
 func ManifestRows(v uint64) predicate.EventDeletionRequest {
 	return predicate.EventDeletionRequest(sql.FieldEQ(FieldManifestRows, v))
-}
-
-// DeletedEvents applies equality check predicate on the "deleted_events" field. It's identical to DeletedEventsEQ.
-func DeletedEvents(v uint64) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldEQ(FieldDeletedEvents, v))
 }
 
 // DeletedMeterUsageRows applies equality check predicate on the "deleted_meter_usage_rows" field. It's identical to DeletedMeterUsageRowsEQ.
@@ -192,24 +172,9 @@ func DeletedMeterUsageRows(v uint64) predicate.EventDeletionRequest {
 	return predicate.EventDeletionRequest(sql.FieldEQ(FieldDeletedMeterUsageRows, v))
 }
 
-// Attempts applies equality check predicate on the "attempts" field. It's identical to AttemptsEQ.
-func Attempts(v int) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldEQ(FieldAttempts, v))
-}
-
 // LastError applies equality check predicate on the "last_error" field. It's identical to LastErrorEQ.
 func LastError(v string) predicate.EventDeletionRequest {
 	return predicate.EventDeletionRequest(sql.FieldEQ(FieldLastError, v))
-}
-
-// RecheckSurvivors applies equality check predicate on the "recheck_survivors" field. It's identical to RecheckSurvivorsEQ.
-func RecheckSurvivors(v uint64) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldEQ(FieldRecheckSurvivors, v))
-}
-
-// RecheckReingested applies equality check predicate on the "recheck_reingested" field. It's identical to RecheckReingestedEQ.
-func RecheckReingested(v uint64) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldEQ(FieldRecheckReingested, v))
 }
 
 // TenantIDEQ applies the EQ predicate on the "tenant_id" field.
@@ -1320,156 +1285,6 @@ func ClaimedAtNotNil() predicate.EventDeletionRequest {
 	return predicate.EventDeletionRequest(sql.FieldNotNull(FieldClaimedAt))
 }
 
-// ManifestRecordedAtEQ applies the EQ predicate on the "manifest_recorded_at" field.
-func ManifestRecordedAtEQ(v time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldEQ(FieldManifestRecordedAt, v))
-}
-
-// ManifestRecordedAtNEQ applies the NEQ predicate on the "manifest_recorded_at" field.
-func ManifestRecordedAtNEQ(v time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldNEQ(FieldManifestRecordedAt, v))
-}
-
-// ManifestRecordedAtIn applies the In predicate on the "manifest_recorded_at" field.
-func ManifestRecordedAtIn(vs ...time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldIn(FieldManifestRecordedAt, vs...))
-}
-
-// ManifestRecordedAtNotIn applies the NotIn predicate on the "manifest_recorded_at" field.
-func ManifestRecordedAtNotIn(vs ...time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldNotIn(FieldManifestRecordedAt, vs...))
-}
-
-// ManifestRecordedAtGT applies the GT predicate on the "manifest_recorded_at" field.
-func ManifestRecordedAtGT(v time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldGT(FieldManifestRecordedAt, v))
-}
-
-// ManifestRecordedAtGTE applies the GTE predicate on the "manifest_recorded_at" field.
-func ManifestRecordedAtGTE(v time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldGTE(FieldManifestRecordedAt, v))
-}
-
-// ManifestRecordedAtLT applies the LT predicate on the "manifest_recorded_at" field.
-func ManifestRecordedAtLT(v time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldLT(FieldManifestRecordedAt, v))
-}
-
-// ManifestRecordedAtLTE applies the LTE predicate on the "manifest_recorded_at" field.
-func ManifestRecordedAtLTE(v time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldLTE(FieldManifestRecordedAt, v))
-}
-
-// ManifestRecordedAtIsNil applies the IsNil predicate on the "manifest_recorded_at" field.
-func ManifestRecordedAtIsNil() predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldIsNull(FieldManifestRecordedAt))
-}
-
-// ManifestRecordedAtNotNil applies the NotNil predicate on the "manifest_recorded_at" field.
-func ManifestRecordedAtNotNil() predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldNotNull(FieldManifestRecordedAt))
-}
-
-// VerifiedAtEQ applies the EQ predicate on the "verified_at" field.
-func VerifiedAtEQ(v time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldEQ(FieldVerifiedAt, v))
-}
-
-// VerifiedAtNEQ applies the NEQ predicate on the "verified_at" field.
-func VerifiedAtNEQ(v time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldNEQ(FieldVerifiedAt, v))
-}
-
-// VerifiedAtIn applies the In predicate on the "verified_at" field.
-func VerifiedAtIn(vs ...time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldIn(FieldVerifiedAt, vs...))
-}
-
-// VerifiedAtNotIn applies the NotIn predicate on the "verified_at" field.
-func VerifiedAtNotIn(vs ...time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldNotIn(FieldVerifiedAt, vs...))
-}
-
-// VerifiedAtGT applies the GT predicate on the "verified_at" field.
-func VerifiedAtGT(v time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldGT(FieldVerifiedAt, v))
-}
-
-// VerifiedAtGTE applies the GTE predicate on the "verified_at" field.
-func VerifiedAtGTE(v time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldGTE(FieldVerifiedAt, v))
-}
-
-// VerifiedAtLT applies the LT predicate on the "verified_at" field.
-func VerifiedAtLT(v time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldLT(FieldVerifiedAt, v))
-}
-
-// VerifiedAtLTE applies the LTE predicate on the "verified_at" field.
-func VerifiedAtLTE(v time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldLTE(FieldVerifiedAt, v))
-}
-
-// VerifiedAtIsNil applies the IsNil predicate on the "verified_at" field.
-func VerifiedAtIsNil() predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldIsNull(FieldVerifiedAt))
-}
-
-// VerifiedAtNotNil applies the NotNil predicate on the "verified_at" field.
-func VerifiedAtNotNil() predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldNotNull(FieldVerifiedAt))
-}
-
-// RecheckedAtEQ applies the EQ predicate on the "rechecked_at" field.
-func RecheckedAtEQ(v time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldEQ(FieldRecheckedAt, v))
-}
-
-// RecheckedAtNEQ applies the NEQ predicate on the "rechecked_at" field.
-func RecheckedAtNEQ(v time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldNEQ(FieldRecheckedAt, v))
-}
-
-// RecheckedAtIn applies the In predicate on the "rechecked_at" field.
-func RecheckedAtIn(vs ...time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldIn(FieldRecheckedAt, vs...))
-}
-
-// RecheckedAtNotIn applies the NotIn predicate on the "rechecked_at" field.
-func RecheckedAtNotIn(vs ...time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldNotIn(FieldRecheckedAt, vs...))
-}
-
-// RecheckedAtGT applies the GT predicate on the "rechecked_at" field.
-func RecheckedAtGT(v time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldGT(FieldRecheckedAt, v))
-}
-
-// RecheckedAtGTE applies the GTE predicate on the "rechecked_at" field.
-func RecheckedAtGTE(v time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldGTE(FieldRecheckedAt, v))
-}
-
-// RecheckedAtLT applies the LT predicate on the "rechecked_at" field.
-func RecheckedAtLT(v time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldLT(FieldRecheckedAt, v))
-}
-
-// RecheckedAtLTE applies the LTE predicate on the "rechecked_at" field.
-func RecheckedAtLTE(v time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldLTE(FieldRecheckedAt, v))
-}
-
-// RecheckedAtIsNil applies the IsNil predicate on the "rechecked_at" field.
-func RecheckedAtIsNil() predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldIsNull(FieldRecheckedAt))
-}
-
-// RecheckedAtNotNil applies the NotNil predicate on the "rechecked_at" field.
-func RecheckedAtNotNil() predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldNotNull(FieldRecheckedAt))
-}
-
 // ManifestRowsEQ applies the EQ predicate on the "manifest_rows" field.
 func ManifestRowsEQ(v uint64) predicate.EventDeletionRequest {
 	return predicate.EventDeletionRequest(sql.FieldEQ(FieldManifestRows, v))
@@ -1508,46 +1323,6 @@ func ManifestRowsLT(v uint64) predicate.EventDeletionRequest {
 // ManifestRowsLTE applies the LTE predicate on the "manifest_rows" field.
 func ManifestRowsLTE(v uint64) predicate.EventDeletionRequest {
 	return predicate.EventDeletionRequest(sql.FieldLTE(FieldManifestRows, v))
-}
-
-// DeletedEventsEQ applies the EQ predicate on the "deleted_events" field.
-func DeletedEventsEQ(v uint64) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldEQ(FieldDeletedEvents, v))
-}
-
-// DeletedEventsNEQ applies the NEQ predicate on the "deleted_events" field.
-func DeletedEventsNEQ(v uint64) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldNEQ(FieldDeletedEvents, v))
-}
-
-// DeletedEventsIn applies the In predicate on the "deleted_events" field.
-func DeletedEventsIn(vs ...uint64) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldIn(FieldDeletedEvents, vs...))
-}
-
-// DeletedEventsNotIn applies the NotIn predicate on the "deleted_events" field.
-func DeletedEventsNotIn(vs ...uint64) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldNotIn(FieldDeletedEvents, vs...))
-}
-
-// DeletedEventsGT applies the GT predicate on the "deleted_events" field.
-func DeletedEventsGT(v uint64) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldGT(FieldDeletedEvents, v))
-}
-
-// DeletedEventsGTE applies the GTE predicate on the "deleted_events" field.
-func DeletedEventsGTE(v uint64) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldGTE(FieldDeletedEvents, v))
-}
-
-// DeletedEventsLT applies the LT predicate on the "deleted_events" field.
-func DeletedEventsLT(v uint64) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldLT(FieldDeletedEvents, v))
-}
-
-// DeletedEventsLTE applies the LTE predicate on the "deleted_events" field.
-func DeletedEventsLTE(v uint64) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldLTE(FieldDeletedEvents, v))
 }
 
 // DeletedMeterUsageRowsEQ applies the EQ predicate on the "deleted_meter_usage_rows" field.
@@ -1598,46 +1373,6 @@ func MutationAttemptsIsNil() predicate.EventDeletionRequest {
 // MutationAttemptsNotNil applies the NotNil predicate on the "mutation_attempts" field.
 func MutationAttemptsNotNil() predicate.EventDeletionRequest {
 	return predicate.EventDeletionRequest(sql.FieldNotNull(FieldMutationAttempts))
-}
-
-// AttemptsEQ applies the EQ predicate on the "attempts" field.
-func AttemptsEQ(v int) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldEQ(FieldAttempts, v))
-}
-
-// AttemptsNEQ applies the NEQ predicate on the "attempts" field.
-func AttemptsNEQ(v int) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldNEQ(FieldAttempts, v))
-}
-
-// AttemptsIn applies the In predicate on the "attempts" field.
-func AttemptsIn(vs ...int) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldIn(FieldAttempts, vs...))
-}
-
-// AttemptsNotIn applies the NotIn predicate on the "attempts" field.
-func AttemptsNotIn(vs ...int) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldNotIn(FieldAttempts, vs...))
-}
-
-// AttemptsGT applies the GT predicate on the "attempts" field.
-func AttemptsGT(v int) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldGT(FieldAttempts, v))
-}
-
-// AttemptsGTE applies the GTE predicate on the "attempts" field.
-func AttemptsGTE(v int) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldGTE(FieldAttempts, v))
-}
-
-// AttemptsLT applies the LT predicate on the "attempts" field.
-func AttemptsLT(v int) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldLT(FieldAttempts, v))
-}
-
-// AttemptsLTE applies the LTE predicate on the "attempts" field.
-func AttemptsLTE(v int) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldLTE(FieldAttempts, v))
 }
 
 // LastErrorEQ applies the EQ predicate on the "last_error" field.
@@ -1715,104 +1450,14 @@ func LastErrorContainsFold(v string) predicate.EventDeletionRequest {
 	return predicate.EventDeletionRequest(sql.FieldContainsFold(FieldLastError, v))
 }
 
-// RecheckSurvivorsEQ applies the EQ predicate on the "recheck_survivors" field.
-func RecheckSurvivorsEQ(v uint64) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldEQ(FieldRecheckSurvivors, v))
+// RecheckIsNil applies the IsNil predicate on the "recheck" field.
+func RecheckIsNil() predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldIsNull(FieldRecheck))
 }
 
-// RecheckSurvivorsNEQ applies the NEQ predicate on the "recheck_survivors" field.
-func RecheckSurvivorsNEQ(v uint64) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldNEQ(FieldRecheckSurvivors, v))
-}
-
-// RecheckSurvivorsIn applies the In predicate on the "recheck_survivors" field.
-func RecheckSurvivorsIn(vs ...uint64) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldIn(FieldRecheckSurvivors, vs...))
-}
-
-// RecheckSurvivorsNotIn applies the NotIn predicate on the "recheck_survivors" field.
-func RecheckSurvivorsNotIn(vs ...uint64) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldNotIn(FieldRecheckSurvivors, vs...))
-}
-
-// RecheckSurvivorsGT applies the GT predicate on the "recheck_survivors" field.
-func RecheckSurvivorsGT(v uint64) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldGT(FieldRecheckSurvivors, v))
-}
-
-// RecheckSurvivorsGTE applies the GTE predicate on the "recheck_survivors" field.
-func RecheckSurvivorsGTE(v uint64) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldGTE(FieldRecheckSurvivors, v))
-}
-
-// RecheckSurvivorsLT applies the LT predicate on the "recheck_survivors" field.
-func RecheckSurvivorsLT(v uint64) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldLT(FieldRecheckSurvivors, v))
-}
-
-// RecheckSurvivorsLTE applies the LTE predicate on the "recheck_survivors" field.
-func RecheckSurvivorsLTE(v uint64) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldLTE(FieldRecheckSurvivors, v))
-}
-
-// RecheckSurvivorsIsNil applies the IsNil predicate on the "recheck_survivors" field.
-func RecheckSurvivorsIsNil() predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldIsNull(FieldRecheckSurvivors))
-}
-
-// RecheckSurvivorsNotNil applies the NotNil predicate on the "recheck_survivors" field.
-func RecheckSurvivorsNotNil() predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldNotNull(FieldRecheckSurvivors))
-}
-
-// RecheckReingestedEQ applies the EQ predicate on the "recheck_reingested" field.
-func RecheckReingestedEQ(v uint64) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldEQ(FieldRecheckReingested, v))
-}
-
-// RecheckReingestedNEQ applies the NEQ predicate on the "recheck_reingested" field.
-func RecheckReingestedNEQ(v uint64) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldNEQ(FieldRecheckReingested, v))
-}
-
-// RecheckReingestedIn applies the In predicate on the "recheck_reingested" field.
-func RecheckReingestedIn(vs ...uint64) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldIn(FieldRecheckReingested, vs...))
-}
-
-// RecheckReingestedNotIn applies the NotIn predicate on the "recheck_reingested" field.
-func RecheckReingestedNotIn(vs ...uint64) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldNotIn(FieldRecheckReingested, vs...))
-}
-
-// RecheckReingestedGT applies the GT predicate on the "recheck_reingested" field.
-func RecheckReingestedGT(v uint64) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldGT(FieldRecheckReingested, v))
-}
-
-// RecheckReingestedGTE applies the GTE predicate on the "recheck_reingested" field.
-func RecheckReingestedGTE(v uint64) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldGTE(FieldRecheckReingested, v))
-}
-
-// RecheckReingestedLT applies the LT predicate on the "recheck_reingested" field.
-func RecheckReingestedLT(v uint64) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldLT(FieldRecheckReingested, v))
-}
-
-// RecheckReingestedLTE applies the LTE predicate on the "recheck_reingested" field.
-func RecheckReingestedLTE(v uint64) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldLTE(FieldRecheckReingested, v))
-}
-
-// RecheckReingestedIsNil applies the IsNil predicate on the "recheck_reingested" field.
-func RecheckReingestedIsNil() predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldIsNull(FieldRecheckReingested))
-}
-
-// RecheckReingestedNotNil applies the NotNil predicate on the "recheck_reingested" field.
-func RecheckReingestedNotNil() predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldNotNull(FieldRecheckReingested))
+// RecheckNotNil applies the NotNil predicate on the "recheck" field.
+func RecheckNotNil() predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldNotNull(FieldRecheck))
 }
 
 // And groups predicates with the AND operator between them.

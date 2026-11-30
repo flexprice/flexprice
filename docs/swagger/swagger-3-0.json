@@ -26998,9 +26998,6 @@
       "EventDeletionStatusResponse": {
         "type": "object",
         "properties": {
-          "attempts": {
-            "type": "integer"
-          },
           "completed_at": {
             "type": "string",
             "format": "date-time"
@@ -27021,15 +27018,8 @@
           "last_error": {
             "type": "string"
           },
-          "recheck_reingested": {
-            "type": "integer"
-          },
-          "recheck_survivors": {
-            "type": "integer"
-          },
-          "rechecked_at": {
-            "type": "string",
-            "format": "date-time"
+          "recheck": {
+            "$ref": "#/components/schemas/types.EventDeletionRecheck"
           },
           "request_id": {
             "type": "string"
@@ -27043,10 +27033,6 @@
           },
           "step": {
             "$ref": "#/components/schemas/types.EventDeletionStep"
-          },
-          "verified_at": {
-            "type": "string",
-            "format": "date-time"
           }
         }
       },
@@ -38133,12 +38119,12 @@
           }
         },
         "enum": [
-          "604800000000000",
-          "3600000000000"
+          "3600000000000",
+          "604800000000000"
         ],
         "x-enum-varnames": [
-          "CollectionsPaidWindow",
-          "EntitlementGrantMinDuration"
+          "EntitlementGrantMinDuration",
+          "CollectionsPaidWindow"
         ],
         "x-speakeasy-name-override": "Duration"
       },
@@ -43632,6 +43618,22 @@
           "EmailTypeInvoicePaymentReminder"
         ],
         "x-speakeasy-name-override": "EmailType"
+      },
+      "types.EventDeletionRecheck": {
+        "type": "object",
+        "properties": {
+          "checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reingested": {
+            "type": "integer"
+          },
+          "survivors": {
+            "type": "integer"
+          }
+        },
+        "x-speakeasy-name-override": "EventDeletionRecheck"
       },
       "types.EventDeletionStatus": {
         "type": "string",

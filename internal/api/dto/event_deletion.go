@@ -98,19 +98,15 @@ type DeleteEventsResponse struct {
 }
 
 type EventDeletionStatusResponse struct {
-	RequestID             string                    `json:"request_id"`
-	Status                types.EventDeletionStatus `json:"status"`
-	Step                  types.EventDeletionStep   `json:"step,omitempty"`
-	FailureReason         *string                   `json:"failure_reason,omitempty"`
-	LastError             *string                   `json:"last_error,omitempty"`
-	Attempts              int                       `json:"attempts"`
-	DeletedEvents         uint64                    `json:"deleted_events"`
-	DeletedMeterUsageRows uint64                    `json:"deleted_meter_usage_rows"`
-	VerifiedAt            *time.Time                `json:"verified_at,omitempty"`
-	RecheckedAt           *time.Time                `json:"rechecked_at,omitempty"`
-	RecheckSurvivors      *uint64                   `json:"recheck_survivors,omitempty"`
-	RecheckReingested     *uint64                   `json:"recheck_reingested,omitempty"`
-	StartedAt             time.Time                 `json:"started_at"`
-	CompletedAt           *time.Time                `json:"completed_at,omitempty"`
-	FailedAt              *time.Time                `json:"failed_at,omitempty"`
+	RequestID             string                      `json:"request_id"`
+	Status                types.EventDeletionStatus   `json:"status"`
+	Step                  types.EventDeletionStep     `json:"step,omitempty"`
+	FailureReason         *string                     `json:"failure_reason,omitempty"`
+	LastError             *string                     `json:"last_error,omitempty"`
+	DeletedEvents         uint64                      `json:"deleted_events"`
+	DeletedMeterUsageRows uint64                      `json:"deleted_meter_usage_rows"`
+	Recheck               *types.EventDeletionRecheck `json:"recheck,omitempty"`
+	StartedAt             time.Time                   `json:"started_at"`
+	CompletedAt           *time.Time                  `json:"completed_at,omitempty"`
+	FailedAt              *time.Time                  `json:"failed_at,omitempty"`
 }
