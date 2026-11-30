@@ -61,7 +61,7 @@ func (f *storeUnendedLineItemFinder) Find(ctx context.Context, planID, priceID s
 	return lo.Slice(matched, 0, limit), nil
 }
 
-func (f *storeUnendedLineItemFinder) SubscriptionIDs(ctx context.Context, planID, afterID string, limit int) ([]string, error) {
+func (f *storeUnendedLineItemFinder) SubscriptionIDs(ctx context.Context, planID, afterID, endAt string, limit int) ([]string, error) {
 	subs, err := f.subscriptions.List(ctx, &types.SubscriptionFilter{QueryFilter: types.NewNoLimitQueryFilter()})
 	if err != nil {
 		return nil, err
@@ -69,7 +69,8 @@ func (f *storeUnendedLineItemFinder) SubscriptionIDs(ctx context.Context, planID
 	var ids []string
 	for _, sub := range subs {
 		live := sub.SubscriptionStatus == types.SubscriptionStatusActive || sub.SubscriptionStatus == types.SubscriptionStatusTrialing
-		if sub.PlanID == planID && live && sub.ID > afterID {
+		inRange := sub.ID > afterID && (endAt == "" || sub.ID <= endAt)
+		if sub.PlanID == planID && live && inRange {
 			ids = append(ids, sub.ID)
 		}
 	}
@@ -207,6 +208,20 @@ func TestFixLineItemPriceEndDates(t *testing.T) {
 			require.True(t, stored(t, ctx, lineItemStore, id).IsZero(), id)
 		}
 		require.Equal(t, ownEnd, stored(t, ctx, lineItemStore, "li_has_end"))
+	})
+
+	t.Run("dry run shards by subscription id range", func(t *testing.T) {
+		ctx, _, _, script := setup(t)
+		count := func(startAfter, endAt string) string {
+			script.startAfter, script.endAt = startAfter, endAt
+			rows, err := runReport(t, ctx, script, true)
+			require.NoError(t, err)
+			require.Len(t, rows, 1)
+			return rows[0][5]
+		}
+
+		require.Equal(t, "2", count("", "sub_active"))
+		require.Equal(t, "1", count("sub_active", ""))
 	})
 
 	t.Run("apply fixes batch by batch until none are left", func(t *testing.T) {

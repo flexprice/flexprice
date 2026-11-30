@@ -30,8 +30,8 @@ import (
 // active or trialing subscription of that plan.
 type unendedLineItemFinder interface {
 	Find(ctx context.Context, planID, priceID string, limit int) ([]*subscription.SubscriptionLineItem, error)
-	// SubscriptionIDs pages live subscriptions by id.
-	SubscriptionIDs(ctx context.Context, planID, afterID string, limit int) ([]string, error)
+	// SubscriptionIDs pages live subscriptions in (afterID, endAt].
+	SubscriptionIDs(ctx context.Context, planID, afterID, endAt string, limit int) ([]string, error)
 	// CountBySubscriptions counts unended items per price.
 	CountBySubscriptions(ctx context.Context, subscriptionIDs, priceIDs []string) (map[string]int, error)
 }
@@ -64,8 +64,8 @@ func (f *entUnendedLineItemFinder) Find(ctx context.Context, planID, priceID str
 	return subscription.GetLineItemFromEntList(items), nil
 }
 
-func (f *entUnendedLineItemFinder) SubscriptionIDs(ctx context.Context, planID, afterID string, limit int) ([]string, error) {
-	return f.client.Subscription.Query().
+func (f *entUnendedLineItemFinder) SubscriptionIDs(ctx context.Context, planID, afterID, endAt string, limit int) ([]string, error) {
+	query := f.client.Subscription.Query().
 		Where(
 			entsubscription.TenantID(types.GetTenantID(ctx)),
 			entsubscription.EnvironmentID(types.GetEnvironmentID(ctx)),
@@ -73,7 +73,11 @@ func (f *entUnendedLineItemFinder) SubscriptionIDs(ctx context.Context, planID, 
 			entsubscription.Status(string(types.StatusPublished)),
 			entsubscription.SubscriptionStatusIn(types.SubscriptionStatusActive, types.SubscriptionStatusTrialing),
 			entsubscription.IDGT(afterID),
-		).
+		)
+	if endAt != "" {
+		query = query.Where(entsubscription.IDLTE(endAt))
+	}
+	return query.
 		Order(ent.Asc(entsubscription.FieldID)).
 		Limit(limit).
 		IDs(ctx)
@@ -114,6 +118,9 @@ type fixLineItemPriceEndDatesScript struct {
 
 	batchSize  int
 	batchSleep time.Duration
+	// Subscription id range, for sharding a dry run.
+	startAfter string
+	endAt      string
 }
 
 // pause throttles load between batches.
@@ -231,9 +238,9 @@ func (s *fixLineItemPriceEndDatesScript) run(ctx context.Context, writer *csv.Wr
 func (s *fixLineItemPriceEndDatesScript) count(ctx context.Context, writer *csv.Writer, p *plan.Plan, pricesWithEndDate []*price.Price) (int, error) {
 	priceIDs := lo.Map(pricesWithEndDate, func(pr *price.Price, _ int) string { return pr.ID })
 	toFix := make(map[string]int)
-	var afterID string
+	afterID := s.startAfter
 	for checked := 0; ; {
-		subIDs, err := s.finder.SubscriptionIDs(ctx, p.ID, afterID, s.batchSize)
+		subIDs, err := s.finder.SubscriptionIDs(ctx, p.ID, afterID, s.endAt, s.batchSize)
 		if err != nil {
 			return 0, fmt.Errorf("failed to list subscriptions of plan %s: %w", p.ID, err)
 		}
@@ -249,7 +256,7 @@ func (s *fixLineItemPriceEndDatesScript) count(ctx context.Context, writer *csv.
 		}
 		checked += len(subIDs)
 		afterID = subIDs[len(subIDs)-1]
-		log.Printf("Plan %s: %d subscriptions checked, %d line items to fix so far\n", p.ID, checked, lo.Sum(lo.Values(toFix))) // #nosec G706 -- operator tooling
+		log.Printf("Plan %s: %d subscriptions checked, %d line items to fix so far, last %s\n", p.ID, checked, lo.Sum(lo.Values(toFix)), afterID) // #nosec G706 -- operator tooling
 		s.pause()
 	}
 
@@ -358,6 +365,10 @@ func newFixLineItemPriceEndDatesScript(dryRun bool) (*fixLineItemPriceEndDatesSc
 		}
 		batchSleep = d
 	}
+	startAfter, endAt := os.Getenv("START_AFTER"), os.Getenv("END_AT")
+	if (startAfter != "" || endAt != "") && !dryRun {
+		return nil, fmt.Errorf("START_AFTER and END_AT only apply to a dry run")
+	}
 
 	cfg, err := config.NewConfig()
 	if err != nil {
@@ -389,5 +400,7 @@ func newFixLineItemPriceEndDatesScript(dryRun bool) (*fixLineItemPriceEndDatesSc
 		finder:       &entUnendedLineItemFinder{client: finderClient},
 		batchSize:    batchSize,
 		batchSleep:   batchSleep,
+		startAfter:   startAfter,
+		endAt:        endAt,
 	}, nil
 }
