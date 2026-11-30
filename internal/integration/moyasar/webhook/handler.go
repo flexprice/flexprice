@@ -543,7 +543,12 @@ func (h *Handler) handleCheckoutSessionForPayment(
 
 	switch session.CheckoutStatus {
 	case types.CheckoutStatusExpired, types.CheckoutStatusFailed:
-		h.refundLatePayment(ctx, flexpricePaymentID, payment)
+		if err := h.paymentSvc.RefundLateCapturedPayment(ctx, flexpricePaymentID, payment, services.PaymentService); err != nil {
+			h.logger.Error(ctx, "failed to refund payment on an ended checkout, manual reconciliation required",
+				"error", err,
+				"flexprice_payment_id", flexpricePaymentID,
+				"moyasar_payment_id", payment.ID)
+		}
 	default:
 		h.logger.Info(ctx, "checkout session in non-actionable status, ignoring webhook",
 			"session_id", session.ID,
@@ -571,21 +576,4 @@ func (h *Handler) findCheckoutSessionForPayment(
 		return nil, nil
 	}
 	return sessions.Items[0], nil
-}
-
-// refundLatePayment returns money taken after its checkout ended, since nothing was delivered for it.
-func (h *Handler) refundLatePayment(ctx context.Context, flexpricePaymentID string, payment *moyasar.MoyasarPayment) {
-	if payment.Status == string(moyasar.MoyasarPaymentStatusRefunded) {
-		return
-	}
-	if _, err := h.client.RefundPayment(ctx, payment.ID, 0); err != nil {
-		h.logger.Error(ctx, "failed to refund payment on an ended checkout, manual reconciliation required",
-			"error", err,
-			"flexprice_payment_id", flexpricePaymentID,
-			"moyasar_payment_id", payment.ID)
-		return
-	}
-	h.logger.Info(ctx, "refunded payment on an ended checkout",
-		"flexprice_payment_id", flexpricePaymentID,
-		"moyasar_payment_id", payment.ID)
 }

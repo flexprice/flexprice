@@ -615,6 +615,7 @@ func (f *Factory) GetMoyasarIntegration(ctx context.Context) (*MoyasarIntegratio
 		moyasarClient,
 		customerSvc,
 		invoiceSyncSvc,
+		f.locker,
 		f.logger,
 	)
 

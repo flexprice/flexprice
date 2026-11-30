@@ -3,8 +3,10 @@ package webhook
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/flexprice/flexprice/internal/domain/entityintegrationmapping"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/integration/moyasar"
@@ -46,7 +48,39 @@ func (c *checkoutClient) GetPayment(_ context.Context, _ string) (*moyasar.Moyas
 
 func (c *checkoutClient) RefundPayment(_ context.Context, paymentID string, _ int) (*moyasar.RefundPaymentResponse, error) {
 	c.refunds = append(c.refunds, paymentID)
-	return &moyasar.RefundPaymentResponse{}, nil
+	return &moyasar.RefundPaymentResponse{ID: "rfnd_1"}, nil
+}
+
+type grantedLock struct{}
+
+func (grantedLock) AcquiredSuccessfully() bool    { return true }
+func (grantedLock) Release(context.Context) error { return nil }
+
+type grantingLocker struct{}
+
+func (grantingLocker) AcquireLock(context.Context, string, time.Duration) (cache.Lock, error) {
+	return grantedLock{}, nil
+}
+
+// checkoutPayments is the FlexPrice payment a checkout created; the late refund records onto it.
+type checkoutPayments struct {
+	interfaces.PaymentService
+	status types.PaymentStatus
+}
+
+func (p *checkoutPayments) GetPayment(context.Context, dto.GetPaymentRequest) (*dto.PaymentResponse, error) {
+	return &dto.PaymentResponse{ID: checkoutPaymentID, PaymentStatus: p.status}, nil
+}
+
+func (p *checkoutPayments) RecordAttempt(context.Context, string, dto.RecordAttemptRequest) error {
+	return nil
+}
+
+func (p *checkoutPayments) UpdatePayment(_ context.Context, _ string, req dto.UpdatePaymentRequest) (*dto.PaymentResponse, error) {
+	if req.PaymentStatus != nil {
+		p.status = types.PaymentStatus(*req.PaymentStatus)
+	}
+	return &dto.PaymentResponse{ID: checkoutPaymentID, PaymentStatus: p.status}, nil
 }
 
 type checkoutSessions struct {
@@ -144,12 +178,14 @@ func TestHandleWebhookEvent_CheckoutInvoice(t *testing.T) {
 				Metadata:  map[string]string{"flexprice_payment_id": checkoutPaymentID},
 			}}
 			sessions := &checkoutSessions{status: tt.sessionStatus, completeErr: tt.completeErr, afterStatus: tt.afterStatus}
-			h := NewHandler(client, nil, checkoutMappings{}, nil, nil, logger.NewNoopLogger())
+			payments := &checkoutPayments{status: types.PaymentStatusPending}
+			paymentSvc := moyasar.NewPaymentService(client, nil, nil, grantingLocker{}, logger.NewNoopLogger())
+			h := NewHandler(client, paymentSvc, checkoutMappings{}, nil, nil, logger.NewNoopLogger())
 
 			err := h.HandleWebhookEvent(context.Background(),
 				&MoyasarWebhookEvent{ID: "evt_1", Type: tt.event, Data: PaymentEventData{ID: "mpay_1"}},
 				"env_1",
-				&ServiceDependencies{CheckoutSessionService: sessions},
+				&ServiceDependencies{CheckoutSessionService: sessions, PaymentService: payments},
 			)
 			require.NoError(t, err)
 
@@ -161,8 +197,10 @@ func TestHandleWebhookEvent_CheckoutInvoice(t *testing.T) {
 			}
 			if tt.wantRefunded {
 				assert.Equal(t, []string{"mpay_1"}, client.refunds)
+				assert.Equal(t, types.PaymentStatusRefunded, payments.status)
 			} else {
 				assert.Empty(t, client.refunds)
+				assert.Equal(t, types.PaymentStatusPending, payments.status)
 			}
 		})
 	}
