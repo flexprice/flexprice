@@ -67,6 +67,7 @@ One `model.usage` event per call. Its properties include:
 | `cache_read_tokens` | Input tokens read from the prompt cache |
 | `cache_write_tokens`, `cache_write_1h_tokens` | Input tokens written to the prompt cache. Writes kept for 1 hour are counted apart, since they cost more |
 | `provider`, `model`, `streamed` | Where the call went, and whether it was streamed |
+| `response_id` | The provider's id for the response, such as Anthropic's `msg_...`, to trace a call back to the provider. The event's own id is always a new one the SDK makes |
 | `outcome` | How it ended: `completed`, `max_tokens`, `refused`, `cut_short` or `error` |
 | `raw_*` | The provider's usage block, as it arrived |
 

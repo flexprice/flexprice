@@ -36,10 +36,7 @@ export type CallInfo = {
   model?: string;
   /** The model the app asked for. */
   requestedModel?: string;
-  /**
-   * The provider's id for the response. Set only when the host is one the SDK
-   * recognizes, because other hosts can repeat ids.
-   */
+  /** The provider's id for the response, sent so a call can be traced. Never the event id. */
   responseId?: string;
   streamed: boolean;
 };

@@ -29,6 +29,7 @@ export const CALL_PROPERTIES = {
   type: "type",
   model: "model",
   requestedModel: "requested_model",
+  responseId: "response_id",
   streamed: "streamed",
   outcome: "outcome",
   agentId: "agent_id",

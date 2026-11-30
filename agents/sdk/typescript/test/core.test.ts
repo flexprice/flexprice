@@ -3,7 +3,7 @@ import { resolveConfig } from "../src/config.js";
 import { createCore } from "../src/core.js";
 import type { Labels, Observation, UsageEvent } from "../src/types.js";
 import { startFakeFlexprice } from "./helpers/fake-flexprice.js";
-import { scriptedSend } from "./helpers/scripted-send.js";
+import { UUID_PATTERN, scriptedSend } from "./helpers/scripted-send.js";
 
 /** A call to Anthropic that finished normally. */
 function finishedCall(overrides: Partial<Observation> = {}): Observation {
@@ -14,7 +14,6 @@ function finishedCall(overrides: Partial<Observation> = {}): Observation {
       api: "anthropic.messages",
       type: "chat",
       model: "claude-sonnet-5-5",
-      responseId: "msg_1",
       streamed: false,
     },
     usage: { inputTokens: 10, outputTokens: 20 },
@@ -43,7 +42,7 @@ describe("the core", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]?.[0]).toMatchObject({
       event_name: "model.usage",
-      event_id: "msg_1",
+      event_id: expect.stringMatching(UUID_PATTERN) as unknown,
       external_customer_id: "cust_42",
       properties: { input_tokens: "10", output_tokens: "20" },
     });
@@ -112,7 +111,7 @@ describe("the core", () => {
       core.record(finishedCall());
 
       expect(debug).toHaveBeenCalledTimes(1);
-      expect(debug.mock.calls[0]?.[0]).toMatch(/^\[flexprice-agent-sdk\] event .*msg_1/);
+      expect(debug.mock.calls[0]?.[0]).toMatch(/^\[flexprice-agent-sdk\] event .*"external_customer_id":"cust_42"/);
     } finally {
       debug.mockRestore();
     }
@@ -123,12 +122,12 @@ describe("the core", () => {
 
     core.record(finishedCall());
     await core.shutdown();
-    expect(batches).toEqual([["msg_1"]]);
+    expect(batches.flat()).toHaveLength(1);
 
-    core.record(finishedCall({ info: { ...finishedCall().info, responseId: "msg_2" } }));
+    core.record(finishedCall());
     await core.flush();
 
-    expect(batches).toEqual([["msg_1"]]);
+    expect(batches.flat()).toHaveLength(1);
     expect(onError).toHaveBeenCalledWith(expect.any(Error), "event");
   });
 
@@ -145,7 +144,7 @@ describe("the core", () => {
       expect(server.requests).toHaveLength(1);
       expect(server.requests[0]?.headers["x-api-key"]).toBe("sk_test_123");
       const body = server.requests[0]?.body as { events: UsageEvent[] };
-      expect(body.events[0]?.event_id).toBe("msg_1");
+      expect(body.events[0]?.event_id).toMatch(UUID_PATTERN);
     } finally {
       await server.close();
     }

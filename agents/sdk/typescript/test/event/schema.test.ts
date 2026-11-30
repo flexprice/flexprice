@@ -12,7 +12,7 @@ import {
 // change SCHEMA_VERSION, on purpose.
 const VERSION_1_PROPERTIES = [
   // about the call
-  "provider", "gateway", "api", "type", "model", "requested_model", "streamed", "outcome",
+  "provider", "gateway", "api", "type", "model", "requested_model", "response_id", "streamed", "outcome",
   // labels
   "agent_id",
   // counts filled in version 1
@@ -35,7 +35,7 @@ describe("the event schema", () => {
 
   it("pins the property names of schema version 1", () => {
     expect(SCHEMA_VERSION).toBe("1");
-    expect(FIXED_PROPERTIES).toHaveLength(28);
+    expect(FIXED_PROPERTIES).toHaveLength(29);
     expect([...FIXED_PROPERTIES].sort()).toEqual([...VERSION_1_PROPERTIES].sort());
   });
 

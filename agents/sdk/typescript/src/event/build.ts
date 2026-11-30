@@ -18,7 +18,7 @@ import {
 export type BuildOptions = {
   /** The event name to send. Defaults to EVENT_NAME. */
   eventName?: string;
-  /** Makes an event id when the call has no response id. Defaults to a random id. */
+  /** Makes the event id. Defaults to a random UUID. */
   newId?: () => string;
 };
 
@@ -51,6 +51,7 @@ export function buildEvent(observation: Observation, options: BuildOptions = {})
   if (info.requestedModel && info.requestedModel !== info.model) {
     properties[CALL_PROPERTIES.requestedModel] = info.requestedModel;
   }
+  if (info.responseId) properties[CALL_PROPERTIES.responseId] = info.responseId;
   properties[CALL_PROPERTIES.streamed] = String(info.streamed);
   if (observation.outcome) properties[CALL_PROPERTIES.outcome] = observation.outcome;
   if (labels.agentId) properties[CALL_PROPERTIES.agentId] = labels.agentId;
@@ -79,7 +80,7 @@ export function buildEvent(observation: Observation, options: BuildOptions = {})
   return {
     event: {
       event_name: options.eventName ?? EVENT_NAME,
-      event_id: info.responseId || makeId(),
+      event_id: makeId(),
       external_customer_id: labels.customerId,
       timestamp: toTimestamp(observation.endedAt),
       source: EVENT_SOURCE,

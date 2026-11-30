@@ -3,7 +3,7 @@ import { betaTool } from "@anthropic-ai/sdk/helpers/beta/json-schema";
 import { describe, expect, it, vi } from "vitest";
 import { createAgentMeter } from "../../src/meter.js";
 import { type AnthropicStep, anthropicMessage, fakeAnthropic } from "../helpers/fake-anthropic.js";
-import { rawProperties, scriptedSend } from "../helpers/scripted-send.js";
+import { UUID_PATTERN, rawProperties, scriptedSend } from "../helpers/scripted-send.js";
 import type { Labels } from "../../src/types.js";
 
 const params = {
@@ -46,12 +46,13 @@ describe("wrapping the Anthropic client", () => {
     expect(message).toEqual(unwrapped);
     expect(sent.flat()).toHaveLength(1);
     expect(sent[0]?.[0]).toMatchObject({
-      event_id: "msg_01",
+      event_id: expect.stringMatching(UUID_PATTERN) as unknown,
       external_customer_id: "cust_42",
       properties: {
         provider: "anthropic",
         api: "anthropic.messages",
         model: "claude-sonnet-5-5",
+        response_id: "msg_01",
         streamed: "false",
         outcome: "completed",
         input_tokens: "1200",
@@ -184,10 +185,8 @@ describe("wrapping the Anthropic client", () => {
 
     expect(final.id).toBe("msg_02");
     expect(JSON.stringify(fake.requests[1])).toContain("Sunny in Paris");
-    expect(sent.flat().map((event) => [event.event_id, event.external_customer_id])).toEqual([
-      ["msg_01", "cust_block"],
-      ["msg_02", "cust_block"],
-    ]);
+    expect(sent.flat().map((event) => event.external_customer_id)).toEqual(["cust_block", "cust_block"]);
+    expect(new Set(sent.flat().map((event) => event.event_id)).size).toBe(2);
   });
 
   it.each([
@@ -198,7 +197,6 @@ describe("wrapping the Anthropic client", () => {
       customerId: "cust_original",
       team: "original",
       provider: "anthropic",
-      eventId: "msg_copy",
     },
     {
       name: "overrides the labels",
@@ -207,7 +205,6 @@ describe("wrapping the Anthropic client", () => {
       customerId: "cust_copy",
       team: "copy",
       provider: "anthropic",
-      eventId: "msg_copy",
     },
     {
       name: "points at another host",
@@ -216,11 +213,10 @@ describe("wrapping the Anthropic client", () => {
       customerId: "cust_original",
       team: "original",
       provider: "unknown",
-      eventId: expect.not.stringMatching("msg_copy") as unknown,
     },
   ])(
     "meters a withOptions copy once when it $name",
-    async ({ copyOptions, options, customerId, team, provider, eventId }) => {
+    async ({ copyOptions, options, customerId, team, provider }) => {
       const { meter, client, sent } = setup([
         { message: anthropicMessage({ id: "msg_original" }) },
         { message: anthropicMessage({ id: "msg_copy" }) },
@@ -240,12 +236,10 @@ describe("wrapping the Anthropic client", () => {
 
       expect(sent.flat()).toMatchObject([
         {
-          event_id: "msg_original",
           external_customer_id: "cust_original",
           properties: { agent_id: "agent_shared", gateway: "gateway_shared", team: "original" },
         },
         {
-          event_id: eventId,
           external_customer_id: customerId,
           properties: { agent_id: "agent_shared", gateway: "gateway_shared", provider, team, region: "eu" },
         },
@@ -265,23 +259,37 @@ describe("wrapping the Anthropic client", () => {
     expect(sent).toEqual([]);
   });
 
-  it("trusts the response id only from Anthropic's own host, or when the provider is named", async () => {
-    const steps: AnthropicStep[] = [{ message: anthropicMessage() }];
+  it("gives each call its own event id, even when a gateway repeats response ids", async () => {
+    const repeated: AnthropicStep[] = [
+      { message: anthropicMessage({ id: "msg_dup" }) },
+      { message: anthropicMessage({ id: "msg_dup" }) },
+    ];
+    const { meter, client, sent } = setup(repeated, { baseURL: "https://llm-proxy.example.com" });
+    const claude = meter.wrap(client, { customerId: "cust_42", provider: "anthropic" });
 
-    const proxied = setup(steps, { baseURL: "https://llm-proxy.example.com" });
-    const unknown = proxied.meter.wrap(proxied.client, { customerId: "cust_42" });
-    await unknown.messages.create(params);
-    await proxied.meter.flush();
+    await claude.messages.create(params);
+    await claude.messages.create(params);
+    await meter.flush();
 
-    const named = setup(steps, { baseURL: "https://llm-proxy.example.com" });
-    const known = named.meter.wrap(named.client, { customerId: "cust_42", provider: "anthropic" });
-    await known.messages.create(params);
-    await named.meter.flush();
+    const ids = sent.flat().map((event) => event.event_id);
+    expect(ids).toHaveLength(2);
+    expect(new Set(ids).size).toBe(2);
+    for (const id of ids) expect(id).toMatch(UUID_PATTERN);
+    expect(sent.flat().map((event) => event.properties.provider)).toEqual(["anthropic", "anthropic"]);
+    expect(sent.flat().map((event) => event.properties.response_id)).toEqual(["msg_dup", "msg_dup"]);
+  });
 
-    expect(proxied.sent[0]?.[0]?.properties.provider).toBe("unknown");
-    expect(proxied.sent[0]?.[0]?.event_id).not.toBe("msg_01");
-    expect(named.sent[0]?.[0]?.properties.provider).toBe("anthropic");
-    expect(named.sent[0]?.[0]?.event_id).toBe("msg_01");
+  it("detects the provider from the URL each call goes to, not the one the client had when wrapped", async () => {
+    const { meter, client, sent } = setup([{ message: anthropicMessage() }, { message: anthropicMessage() }]);
+    const claude = meter.wrap(client, { customerId: "cust_42" });
+
+    await claude.messages.create(params);
+    // The client's host can change after wrap(), as when it is read from a profile on the first call.
+    client.baseURL = "https://llm-proxy.example.com";
+    await claude.messages.create(params);
+    await meter.flush();
+
+    expect(sent.flat().map((event) => event.properties.provider)).toEqual(["anthropic", "unknown"]);
   });
 
   it("reports a client too old to have middleware, and leaves it alone", () => {
@@ -317,12 +325,10 @@ describe("withCustomer, withAgent and withTags", () => {
 
     const [copied, original] = sent.flat();
     expect(copied).toMatchObject({
-      event_id: "msg_copy",
       external_customer_id: "acme-corp",
       properties: { agent_id: "support-bot", team: "core", region: "eu" },
     });
     expect(original).toMatchObject({
-      event_id: "msg_original",
       external_customer_id: "cust_original",
       properties: { agent_id: "agent_original", team: "core" },
     });
@@ -331,8 +337,8 @@ describe("withCustomer, withAgent and withTags", () => {
 
   it("bills two calls running at the same time to their own customers", async () => {
     const { meter, client, sent } = setup([
-      { message: anthropicMessage({ id: "msg_a" }) },
-      { message: anthropicMessage({ id: "msg_b" }) },
+      { message: anthropicMessage({ usage: { input_tokens: 111, output_tokens: 1 } }) },
+      { message: anthropicMessage({ usage: { input_tokens: 222, output_tokens: 1 } }) },
     ]);
     const claude = meter.wrap(client);
 
@@ -342,10 +348,11 @@ describe("withCustomer, withAgent and withTags", () => {
     ]);
     await meter.flush();
 
-    // Either call may reach the fake first, so each event is matched by the id its caller received.
-    const customerOf = (id: string) => sent.flat().find((event) => event.event_id === id)?.external_customer_id;
-    expect(customerOf(a.id)).toBe("cust_a");
-    expect(customerOf(b.id)).toBe("cust_b");
+    // Either call may reach the fake first, so each event is matched by the usage its caller received.
+    const customerOf = (inputTokens: number) =>
+      sent.flat().find((event) => event.properties.input_tokens === String(inputTokens))?.external_customer_id;
+    expect(customerOf(a.usage.input_tokens)).toBe("cust_a");
+    expect(customerOf(b.usage.input_tokens)).toBe("cust_b");
   });
 
   it("returns a real client copy, and hides the methods from Object.keys", () => {
@@ -377,9 +384,7 @@ describe("withCustomer, withAgent and withTags", () => {
     await claude.messages.create(params);
     await meter.flush();
 
-    expect(sent.flat().map((event) => [event.event_id, event.external_customer_id])).toEqual([
-      ["msg_original", "cust_original"],
-    ]);
+    expect(sent.flat().map((event) => event.external_customer_id)).toEqual(["cust_original"]);
     expect(onError).toHaveBeenCalledWith(expect.any(Error), "labels");
     const [error] = onError.mock.calls[0] as [Error];
     expect(error.message).toContain("withCustomer()");
@@ -409,7 +414,6 @@ describe("withCustomer, withAgent and withTags", () => {
     await meter.flush();
 
     expect(sent[0]?.[0]?.properties.provider).toBe("unknown");
-    expect(sent[0]?.[0]?.event_id).not.toBe("msg_01");
   });
 
   it("gives working methods on a client it cannot meter", async () => {

@@ -3,6 +3,7 @@ import { buildEvent } from "../../src/event/build.js";
 import { FIXED_PROPERTIES, RESERVED_COUNT_PROPERTIES } from "../../src/event/schema.js";
 import type { Observation } from "../../src/types.js";
 import { SDK_VERSION } from "../../src/version.js";
+import { UUID_PATTERN } from "../helpers/scripted-send.js";
 
 /** A call to OpenAI that was not streamed and read 50,000 tokens from the cache. */
 function openAiCall(): Observation {
@@ -33,11 +34,11 @@ function openAiCall(): Observation {
 
 describe("buildEvent", () => {
   it("builds the complete event for an OpenAI call", () => {
-    const { event, problems } = buildEvent(openAiCall());
+    const { event, problems } = buildEvent(openAiCall(), { newId: () => "evt-1" });
 
     expect(event).toEqual({
       event_name: "model.usage",
-      event_id: "chatcmpl-AbC123",
+      event_id: "evt-1",
       external_customer_id: "cust_42",
       timestamp: "2026-11-23T09:15:02Z",
       source: "flexprice-agent-sdk",
@@ -47,6 +48,7 @@ describe("buildEvent", () => {
         type: "chat",
         model: "gpt-4o-2024-08-06",
         requested_model: "gpt-4o",
+        response_id: "chatcmpl-AbC123",
         streamed: "false",
         outcome: "completed",
         agent_id: "researcher",
@@ -81,20 +83,13 @@ describe("buildEvent", () => {
     expect(event.properties.cost_usd).toBe("0.0123");
   });
 
-  it("makes an event id only when the call has no response id", () => {
+  it("makes its own event id for every call, a random UUID by default", () => {
     let made = 0;
-    const newId = () => {
-      made++;
-      return "generated-id";
-    };
+    const newId = () => `evt-${++made}`;
 
-    expect(buildEvent(openAiCall(), { newId }).event.event_id).toBe("chatcmpl-AbC123");
-    expect(made).toBe(0);
-
-    const call = openAiCall();
-    delete call.info.responseId;
-    expect(buildEvent(call, { newId }).event.event_id).toBe("generated-id");
-    expect(made).toBe(1);
+    expect(buildEvent(openAiCall(), { newId }).event.event_id).toBe("evt-1");
+    expect(buildEvent(openAiCall(), { newId }).event.event_id).toBe("evt-2");
+    expect(buildEvent(openAiCall()).event.event_id).toMatch(UUID_PATTERN);
   });
 
   it("cuts the timestamp to whole seconds in UTC", () => {
@@ -243,6 +238,7 @@ describe("buildEvent", () => {
       type: "chat",
       model: "claude-sonnet-5-5",
       requested_model: "claude-sonnet",
+      response_id: "msg_1",
       streamed: "true",
       outcome: "max_tokens",
       agent_id: "researcher",

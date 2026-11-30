@@ -70,3 +70,6 @@ export function makeEvent(id: string): UsageEvent {
     properties: { input_tokens: "1200" },
   };
 }
+
+/** The shape of an event id the SDK makes itself: a random UUID. */
+export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

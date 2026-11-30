@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { describe, expect, it, vi } from "vitest";
 import { createAgentMeter } from "../../src/meter.js";
 import { type AnthropicStep, anthropicStreamEvents, fakeAnthropic } from "../helpers/fake-anthropic.js";
-import { rawProperties, scriptedSend } from "../helpers/scripted-send.js";
+import { UUID_PATTERN, rawProperties, scriptedSend } from "../helpers/scripted-send.js";
 
 const params = {
   model: "claude-sonnet-5-5",
@@ -13,10 +13,11 @@ const params = {
 function setup(steps: AnthropicStep[]) {
   const fake = fakeAnthropic(steps);
   const scripted = scriptedSend();
-  const meter = createAgentMeter({ sendEvents: scripted.send, onError: vi.fn() });
+  const onError = vi.fn();
+  const meter = createAgentMeter({ sendEvents: scripted.send, onError });
   const client = new Anthropic({ apiKey: "sk-ant-test", fetch: fake.fetch, maxRetries: 0 });
   const claude = meter.wrap(client, { customerId: "cust_42" });
-  return { meter, claude, sent: scripted.sent, fake };
+  return { meter, claude, onError, sent: scripted.sent, fake };
 }
 
 /** Reads a stream to the end, the way an app's for await loop does. */
@@ -39,8 +40,9 @@ describe("streamed calls on the Anthropic client", () => {
     expect(seen).toEqual(expected);
     expect(sent.flat()).toHaveLength(1);
     expect(sent[0]?.[0]).toMatchObject({
-      event_id: "msg_01",
+      event_id: expect.stringMatching(UUID_PATTERN) as unknown,
       properties: {
+        response_id: "msg_01",
         streamed: "true",
         outcome: "completed",
         input_tokens: "1200",
@@ -170,5 +172,22 @@ describe("streamed calls on the Anthropic client", () => {
     await meter.flush();
 
     expect(sent[0]?.[0]?.external_customer_id).toBe("cust_block");
+  });
+
+  it("still meters a stream with an event too large to read, and reports that event", async () => {
+    const events = anthropicStreamEvents();
+    const huge = { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "x".repeat(1_100_000) } };
+    events.splice(3, 0, huge);
+    const { meter, claude, onError, sent } = setup([{ events }]);
+
+    await readAll(await claude.messages.create({ ...params, stream: true }));
+    await meter.flush();
+
+    expect(sent[0]?.[0]?.properties).toMatchObject({
+      input_tokens: "1200",
+      cache_read_tokens: "50000",
+      outcome: "completed",
+    });
+    expect(onError).toHaveBeenCalledWith(expect.any(Error), "reader");
   });
 });

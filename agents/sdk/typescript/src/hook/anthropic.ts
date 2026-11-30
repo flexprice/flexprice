@@ -48,12 +48,10 @@ export type AnthropicHookSettings = {
   customerRefused?: boolean;
 };
 
-/** What every event from this client says about where the call went. */
+/** What an event says about where its call went. */
 type Destination = {
   provider: string;
   gateway: string | undefined;
-  /** The response id is used as the event id only when the provider is known. */
-  trustIds: boolean;
 };
 
 /**
@@ -100,7 +98,7 @@ export function attachToAnthropic(client: AnthropicLikeClient, core: Core, setti
   }
 
   const merged = mergeSettings(existing?.[METER].settings, settings);
-  const middleware = createMiddleware(core, providerFromBaseUrl(client.baseURL), merged);
+  const middleware = createMiddleware(core, merged);
   // withOptions() copies the list but shares its middleware functions.
   client.middleware = existing
     ? middlewares.map((entry) => (entry === existing ? middleware : entry))
@@ -145,13 +143,8 @@ function mergeSettings(
   };
 }
 
-function createMiddleware(core: Core, detectedProvider: string | undefined, settings: AnthropicHookSettings): Middleware {
+function createMiddleware(core: Core, settings: AnthropicHookSettings): Middleware {
   const { clientLabels, provider, gateway, customerRefused } = settings;
-  const destination: Destination = {
-    provider: provider ?? detectedProvider ?? "unknown",
-    gateway,
-    trustIds: provider !== undefined || detectedProvider !== undefined,
-  };
   const middleware: Middleware = async (request, next, ctx) => {
     // The client's own call. What it throws belongs to the app, so it is not caught here.
     const response = await next(request);
@@ -165,6 +158,8 @@ function createMiddleware(core: Core, detectedProvider: string | undefined, sett
       return response;
     }
 
+    // From the URL this call went to, since the client's host can change after it was wrapped.
+    const destination: Destination = { provider: provider ?? providerFromBaseUrl(urlOf(request)) ?? "unknown", gateway };
     try {
       return await observe(response, ctx, core, destination, clientLabels);
     } catch (error) {
@@ -238,7 +233,15 @@ function watchStream(response: Response, core: Core, onRead: (read: ReadResult) 
   const source = response.body as ReadableStream<Uint8Array> | null;
   if (source === null) return response;
 
-  const decoder = createSseDecoder();
+  const decoder = createSseDecoder(() =>
+    core.report(
+      new Error(
+        "An event in a stream from Anthropic was larger than 1 MB, so it was not read. " +
+          "If it carried usage, the call's counts may be incomplete.",
+      ),
+      "reader",
+    ),
+  );
   const reader = createAnthropicStreamReader();
   let sawError = false;
   let reportedUnreadable = false;
@@ -340,7 +343,7 @@ function callInfo(
     type: "chat",
     model: read.model,
     requestedModel: requestedModelOf(options?.body),
-    responseId: destination.trustIds ? read.responseId : undefined,
+    responseId: read.responseId,
     streamed,
   };
 }
@@ -369,4 +372,9 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 function isMeterMiddleware(middleware: unknown): middleware is MeterMiddleware {
   return typeof middleware === "function" && METER in middleware;
+}
+
+/** The URL of a request the client is about to send. */
+function urlOf(request: unknown): string | undefined {
+  return isObject(request) && typeof request.url === "string" ? request.url : undefined;
 }

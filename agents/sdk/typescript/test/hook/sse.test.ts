@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createSseDecoder } from "../../src/hook/sse.js";
 
 const bytes = (text: string) => new TextEncoder().encode(text);
@@ -45,5 +45,28 @@ describe("createSseDecoder", () => {
     const decoder = createSseDecoder();
 
     expect(decoder.push(bytes("event: empty\n\n"))).toEqual([]);
+  });
+
+  it("skips an event larger than the limit, says so, and reads the next one", () => {
+    const skipped = vi.fn();
+    const decoder = createSseDecoder(skipped);
+    const big = `event: content_block_delta\ndata: ${"x".repeat(1_100_000)}\n\n`;
+
+    expect(decoder.push(bytes(`${big}event: message_stop\ndata: {}\n\n`))).toEqual([
+      { event: "message_stop", data: "{}" },
+    ]);
+    expect(skipped).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops a line that grows past the limit without ending, and reads on after it", () => {
+    const skipped = vi.fn();
+    const decoder = createSseDecoder(skipped);
+
+    expect(decoder.push(bytes(`data: ${"x".repeat(600_000)}`))).toEqual([]);
+    expect(decoder.push(bytes("x".repeat(600_000)))).toEqual([]);
+    expect(decoder.push(bytes("\n\nevent: message_stop\ndata: {}\n\n"))).toEqual([
+      { event: "message_stop", data: "{}" },
+    ]);
+    expect(skipped).toHaveBeenCalledTimes(1);
   });
 });

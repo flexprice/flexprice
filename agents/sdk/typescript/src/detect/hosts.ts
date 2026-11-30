@@ -4,7 +4,7 @@ const PROVIDER_HOSTS: ReadonlyArray<readonly [host: string, provider: string]> =
 ];
 
 /**
- * The provider a client's base URL belongs to, when the SDK knows the host.
+ * The provider a URL belongs to, when the SDK knows its host.
  *
  * It compares the exact host, or a subdomain of it, and never checks whether
  * the URL merely contains the name: api.anthropic.com.evil.net contains it and
