@@ -424,6 +424,8 @@ func TestCollectableProrationInvoice(t *testing.T) {
 	cases := map[types.PaymentStatus]bool{
 		types.PaymentStatusPending:           true,
 		types.PaymentStatusFailed:            true,
+		types.PaymentStatusInitiated:         false,
+		types.PaymentStatusProcessing:        false,
 		types.PaymentStatusSucceeded:         false,
 		types.PaymentStatusOverpaid:          false,
 		types.PaymentStatusRefunded:          false,
