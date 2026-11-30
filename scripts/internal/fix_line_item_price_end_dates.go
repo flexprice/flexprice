@@ -238,6 +238,7 @@ func (s *fixLineItemPriceEndDatesScript) run(ctx context.Context, writer *csv.Wr
 func (s *fixLineItemPriceEndDatesScript) count(ctx context.Context, writer *csv.Writer, p *plan.Plan, pricesWithEndDate []*price.Price) (int, error) {
 	priceIDs := lo.Map(pricesWithEndDate, func(pr *price.Price, _ int) string { return pr.ID })
 	toFix := make(map[string]int)
+	var runningTotal int
 	afterID := s.startAfter
 	for checked := 0; ; {
 		subIDs, err := s.finder.SubscriptionIDs(ctx, p.ID, afterID, s.endAt, s.batchSize)
@@ -253,10 +254,11 @@ func (s *fixLineItemPriceEndDatesScript) count(ctx context.Context, writer *csv.
 		}
 		for priceID, n := range counts {
 			toFix[priceID] += n
+			runningTotal += n
 		}
 		checked += len(subIDs)
 		afterID = subIDs[len(subIDs)-1]
-		log.Printf("Plan %s: %d subscriptions checked, %d line items to fix so far, last %s\n", p.ID, checked, lo.Sum(lo.Values(toFix)), afterID) // #nosec G706 -- operator tooling
+		log.Printf("Plan %s: %d subscriptions checked, %d line items to fix so far, last %s\n", p.ID, checked, runningTotal, afterID) // #nosec G706 -- operator tooling
 		s.pause()
 	}
 

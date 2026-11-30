@@ -120,6 +120,7 @@ func TestFixLineItemPriceEndDates(t *testing.T) {
 		}
 		for _, p := range []*price.Price{
 			{ID: "price_ending", StartDate: &periodStart, EndDate: &cutover},
+			{ID: "price_ending_2", StartDate: &periodStart, EndDate: &cutover},
 			{ID: "price_open", StartDate: &periodStart},
 		} {
 			p.EntityType = types.PRICE_ENTITY_TYPE_PLAN
@@ -148,6 +149,7 @@ func TestFixLineItemPriceEndDates(t *testing.T) {
 			{ID: "li_future_start", SubscriptionID: "sub_active", PriceID: "price_ending", StartDate: futureStart},
 			{ID: "li_trialing_sub", SubscriptionID: "sub_trialing", PriceID: "price_ending"},
 			{ID: "li_open_price", SubscriptionID: "sub_active", PriceID: "price_open"},
+			{ID: "li_second_price", SubscriptionID: "sub_trialing", PriceID: "price_ending_2"},
 			{ID: "li_cancelled_sub", SubscriptionID: "sub_cancelled", PriceID: "price_ending"},
 			{ID: "li_other_plan", SubscriptionID: "sub_other_plan", PriceID: "price_ending"},
 		} {
@@ -196,8 +198,9 @@ func TestFixLineItemPriceEndDates(t *testing.T) {
 
 		rows, err := runReport(t, ctx, script, true)
 		require.NoError(t, err)
-		require.Equal(t, [][]string{
+		require.ElementsMatch(t, [][]string{
 			{"Plan 1", "plan_1", "price_ending", periodStart.Format(time.RFC3339), cutover.Format(time.RFC3339), "3"},
+			{"Plan 1", "plan_1", "price_ending_2", periodStart.Format(time.RFC3339), cutover.Format(time.RFC3339), "1"},
 		}, rows)
 		// Batches of one; empty page ends.
 		require.Equal(t, [][]string{{"sub_active"}, {"sub_trialing"}, nil}, finder.subPages)
@@ -212,16 +215,19 @@ func TestFixLineItemPriceEndDates(t *testing.T) {
 
 	t.Run("dry run shards by subscription id range", func(t *testing.T) {
 		ctx, _, _, script := setup(t)
-		count := func(startAfter, endAt string) string {
+		count := func(startAfter, endAt string) map[string]string {
 			script.startAfter, script.endAt = startAfter, endAt
 			rows, err := runReport(t, ctx, script, true)
 			require.NoError(t, err)
-			require.Len(t, rows, 1)
-			return rows[0][5]
+			totals := make(map[string]string)
+			for _, row := range rows {
+				totals[row[2]] = row[5]
+			}
+			return totals
 		}
 
-		require.Equal(t, "2", count("", "sub_active"))
-		require.Equal(t, "1", count("sub_active", ""))
+		require.Equal(t, map[string]string{"price_ending": "2"}, count("", "sub_active"))
+		require.Equal(t, map[string]string{"price_ending": "1", "price_ending_2": "1"}, count("sub_active", ""))
 	})
 
 	t.Run("apply fixes batch by batch until none are left", func(t *testing.T) {
@@ -233,14 +239,15 @@ func TestFixLineItemPriceEndDates(t *testing.T) {
 		for _, row := range rows {
 			actions[row[4]] = row[9]
 		}
-		require.Len(t, rows, 3)
+		require.Len(t, rows, 4)
 		require.Equal(t, map[string]string{
 			"li_no_end":       "updated",
 			"li_trialing_sub": "updated",
 			"li_future_start": "updated",
+			"li_second_price": "updated",
 		}, actions)
-		// Three batches of one, then an empty read that ends the loop
-		require.Equal(t, []int{1, 1, 1, 1}, finder.findLimits)
+		// Per price: batches of one, then an empty read
+		require.Equal(t, []int{1, 1, 1, 1, 1, 1}, finder.findLimits)
 		require.Empty(t, finder.countCalls)
 
 		require.Equal(t, cutover, stored(t, ctx, lineItemStore, "li_no_end"))
