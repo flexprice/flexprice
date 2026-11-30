@@ -462,11 +462,16 @@ func (s *oauthService) GetOAuthSession(ctx context.Context, sessionID string) (*
 			if invoiceMap, ok := scMap["invoice"].(map[string]interface{}); ok {
 				inbound, _ := invoiceMap["inbound"].(bool)
 				outbound, _ := invoiceMap["outbound"].(bool)
-				manualOnly, _ := invoiceMap["manual_only"].(bool)
 				syncConfig.Invoice = &types.EntitySyncConfig{
-					Inbound:    inbound,
-					Outbound:   outbound,
-					ManualOnly: manualOnly,
+					Inbound:  inbound,
+					Outbound: outbound,
+				}
+				if optionsMap, ok := invoiceMap["outbound_options"].(map[string]interface{}); ok {
+					options := &types.OutboundOptions{}
+					if syncAutomatically, ok := optionsMap["sync_automatically"].(bool); ok {
+						options.SyncAutomatically = &syncAutomatically
+					}
+					syncConfig.Invoice.OutboundOptions = options
 				}
 			}
 

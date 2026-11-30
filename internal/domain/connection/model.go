@@ -418,9 +418,9 @@ func (c *Connection) IsInvoiceOutboundEnabled() bool {
 	return config.Invoice != nil && config.Invoice.Outbound
 }
 
-func (c *Connection) IsInvoiceManualOnly() bool {
+func (c *Connection) IsInvoiceSyncAutomatic() bool {
 	config := c.GetSyncConfig()
-	return config.Invoice != nil && config.Invoice.ManualOnly
+	return config.Invoice == nil || config.Invoice.OutboundOptions.IsSyncAutomatic()
 }
 
 // IsCreditNoteOutboundEnabled checks if credit note outbound sync is enabled

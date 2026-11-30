@@ -75,11 +75,11 @@ func TestProcessMessage_CustomerCreatedDispatchError(t *testing.T) {
 
 type fakeConnectionRepo struct {
 	connection.Repository
-	manualOnly bool
+	options *types.OutboundOptions
 }
 
 func (r fakeConnectionRepo) GetByProvider(_ context.Context, _ types.SecretProvider) (*connection.Connection, error) {
-	return &connection.Connection{SyncConfig: &types.SyncConfig{Invoice: &types.EntitySyncConfig{Outbound: true, ManualOnly: r.manualOnly}}}, nil
+	return &connection.Connection{SyncConfig: &types.SyncConfig{Invoice: &types.EntitySyncConfig{Outbound: true, OutboundOptions: r.options}}}, nil
 }
 
 type fakeMappedEIMRepo struct {
@@ -147,15 +147,17 @@ func TestTriggerZohoBooksIfEnabled_MappedInvoice(t *testing.T) {
 		name         string
 		resync       bool
 		unmapped     bool
-		manualOnly   bool
+		options      *types.OutboundOptions
 		opts         []DispatchOption
 		wantWorkflow bool
 	}{
 		{name: "automatic sync skips a mapped invoice"},
 		{name: "resync starts the workflow", resync: true, wantWorkflow: true},
 		{name: "automatic sync starts the workflow for an unmapped invoice", unmapped: true, wantWorkflow: true},
-		{name: "manual-only connection skips an automatic sync", unmapped: true, manualOnly: true},
-		{name: "manual-only connection runs a manual push", unmapped: true, manualOnly: true, opts: []DispatchOption{Manual()}, wantWorkflow: true},
+		{name: "sync automatically on starts the workflow", unmapped: true, options: &types.OutboundOptions{SyncAutomatically: lo.ToPtr(true)}, wantWorkflow: true},
+		{name: "sync automatically unset starts the workflow", unmapped: true, options: &types.OutboundOptions{}, wantWorkflow: true},
+		{name: "sync automatically off skips an automatic sync", unmapped: true, options: &types.OutboundOptions{SyncAutomatically: lo.ToPtr(false)}},
+		{name: "sync automatically off runs a manual push", unmapped: true, options: &types.OutboundOptions{SyncAutomatically: lo.ToPtr(false)}, opts: []DispatchOption{Manual()}, wantWorkflow: true},
 	}
 
 	for _, tc := range tests {
@@ -168,7 +170,7 @@ func TestTriggerZohoBooksIfEnabled_MappedInvoice(t *testing.T) {
 				Resync:        tc.resync,
 				Manual:        resolveDispatchOptions(tc.opts).manual,
 			}
-			connRepo := fakeConnectionRepo{manualOnly: tc.manualOnly}
+			connRepo := fakeConnectionRepo{options: tc.options}
 			eimRepo := fakeMappedEIMRepo{unmapped: tc.unmapped}
 
 			err := triggerZohoBooksIfEnabled(context.Background(), connRepo, eimRepo, temporalSvc, testLogger(), in)

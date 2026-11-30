@@ -501,7 +501,7 @@ func triggerStripeIfEnabled(
 	if err != nil {
 		return err
 	}
-	if conn == nil || !conn.IsInvoiceOutboundEnabled() || (!in.Manual && conn.IsInvoiceManualOnly()) {
+	if conn == nil || !conn.IsInvoiceOutboundEnabled() || (!in.Manual && !conn.IsInvoiceSyncAutomatic()) {
 		return nil
 	}
 	if invoiceAlreadySynced(ctx, eimRepo, in.InvoiceID, conn) {
@@ -557,7 +557,7 @@ func triggerChargebeeIfEnabled(
 	if err != nil {
 		return err
 	}
-	if conn == nil || !conn.IsInvoiceOutboundEnabled() || (!in.Manual && conn.IsInvoiceManualOnly()) {
+	if conn == nil || !conn.IsInvoiceOutboundEnabled() || (!in.Manual && !conn.IsInvoiceSyncAutomatic()) {
 		return nil
 	}
 	if invoiceAlreadySynced(ctx, eimRepo, in.InvoiceID, conn) {
@@ -585,7 +585,7 @@ func triggerQuickBooksIfEnabled(
 	if err != nil {
 		return err
 	}
-	if conn == nil || !conn.IsInvoiceOutboundEnabled() || (!in.Manual && conn.IsInvoiceManualOnly()) {
+	if conn == nil || !conn.IsInvoiceOutboundEnabled() || (!in.Manual && !conn.IsInvoiceSyncAutomatic()) {
 		return nil
 	}
 	if invoiceAlreadySynced(ctx, eimRepo, in.InvoiceID, conn) {
@@ -613,7 +613,7 @@ func triggerHubSpotIfEnabled(
 	if err != nil {
 		return err
 	}
-	if conn == nil || !conn.IsInvoiceOutboundEnabled() || (!in.Manual && conn.IsInvoiceManualOnly()) {
+	if conn == nil || !conn.IsInvoiceOutboundEnabled() || (!in.Manual && !conn.IsInvoiceSyncAutomatic()) {
 		return nil
 	}
 	if invoiceAlreadySynced(ctx, eimRepo, in.InvoiceID, conn) {
@@ -641,7 +641,7 @@ func triggerMoyasarIfEnabled(
 	if err != nil {
 		return err
 	}
-	if conn == nil || !conn.IsInvoiceOutboundEnabled() || (!in.Manual && conn.IsInvoiceManualOnly()) {
+	if conn == nil || !conn.IsInvoiceOutboundEnabled() || (!in.Manual && !conn.IsInvoiceSyncAutomatic()) {
 		return nil
 	}
 	if invoiceAlreadySynced(ctx, eimRepo, in.InvoiceID, conn) {
@@ -669,7 +669,7 @@ func triggerNomodIfEnabled(
 	if err != nil {
 		return err
 	}
-	if conn == nil || !conn.IsInvoiceOutboundEnabled() || (!in.Manual && conn.IsInvoiceManualOnly()) {
+	if conn == nil || !conn.IsInvoiceOutboundEnabled() || (!in.Manual && !conn.IsInvoiceSyncAutomatic()) {
 		return nil
 	}
 	if invoiceAlreadySynced(ctx, eimRepo, in.InvoiceID, conn) {
@@ -697,7 +697,7 @@ func triggerPaddleIfEnabled(
 	if err != nil {
 		return err
 	}
-	if conn == nil || !conn.IsInvoiceOutboundEnabled() || (!in.Manual && conn.IsInvoiceManualOnly()) {
+	if conn == nil || !conn.IsInvoiceOutboundEnabled() || (!in.Manual && !conn.IsInvoiceSyncAutomatic()) {
 		return nil
 	}
 	if invoiceAlreadySynced(ctx, eimRepo, in.InvoiceID, conn) {
@@ -725,7 +725,7 @@ func triggerZohoBooksIfEnabled(
 	if err != nil {
 		return err
 	}
-	if conn == nil || !conn.IsInvoiceOutboundEnabled() || (!in.Manual && conn.IsInvoiceManualOnly()) {
+	if conn == nil || !conn.IsInvoiceOutboundEnabled() || (!in.Manual && !conn.IsInvoiceSyncAutomatic()) {
 		return nil
 	}
 	if !in.Resync && invoiceAlreadySynced(ctx, eimRepo, in.InvoiceID, conn) {
@@ -753,7 +753,7 @@ func triggerTabsIfEnabled(
 	if err != nil {
 		return err
 	}
-	if conn == nil || !conn.IsInvoiceOutboundEnabled() || (!in.Manual && conn.IsInvoiceManualOnly()) {
+	if conn == nil || !conn.IsInvoiceOutboundEnabled() || (!in.Manual && !conn.IsInvoiceSyncAutomatic()) {
 		return nil
 	}
 	input := &temporalmodels.TabsInvoiceSyncWorkflowInput{
@@ -1009,7 +1009,7 @@ func triggerWhopIfEnabled(
 	if err != nil {
 		return err
 	}
-	if conn == nil || !conn.IsInvoiceOutboundEnabled() || (!in.Manual && conn.IsInvoiceManualOnly()) {
+	if conn == nil || !conn.IsInvoiceOutboundEnabled() || (!in.Manual && !conn.IsInvoiceSyncAutomatic()) {
 		return nil
 	}
 	if invoiceAlreadySynced(ctx, eimRepo, in.InvoiceID, conn) {
