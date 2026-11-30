@@ -178,7 +178,7 @@ func (p CheckoutPaymentProvider) SessionGrace() time.Duration {
 // ClosesLinkOnSessionEnd reports whether a session that ends unpaid closes its provider link,
 // so the customer cannot pay after the session is gone.
 func (p CheckoutPaymentProvider) ClosesLinkOnSessionEnd() bool {
-	return p == CheckoutPaymentProviderStripe
+	return p == CheckoutPaymentProviderStripe || p == CheckoutPaymentProviderMoyasar
 }
 
 // SavedMethodSettlement is how long a charge on a saved method can take to settle.
