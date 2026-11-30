@@ -188,7 +188,7 @@ func (r *tenantRepository) Update(ctx context.Context, tenant *domainTenant.Tena
 	}
 
 	SetSpanSuccess(span)
-	r.DeleteCache(ctx, tenant.ID)
+	afterCommit(ctx, func() { r.DeleteCache(ctx, tenant.ID) })
 	return nil
 }
 
