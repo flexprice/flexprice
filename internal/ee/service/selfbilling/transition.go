@@ -35,7 +35,9 @@ func (s *selfBillingService) SetTenantStatus(ctx context.Context, tenantID strin
 		return nil, err
 	}
 
-	ctx = types.SetEnvironmentID(types.SetTenantID(ctx, tenantID), "")
+	if types.GetTenantID(ctx) == "" {
+		ctx = types.SetTenantID(ctx, tenantID)
+	}
 
 	var (
 		prev    types.TenantInternalStatus

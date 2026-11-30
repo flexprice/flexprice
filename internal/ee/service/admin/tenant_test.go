@@ -653,13 +653,15 @@ func TestGetTenant(t *testing.T) {
 
 type stubSelfBillingService struct {
 	selfbilling.Service
+	ctx      context.Context
 	tenantID string
 	target   types.TenantInternalStatus
 	resp     *tenant.Tenant
 	err      error
 }
 
-func (s *stubSelfBillingService) SetTenantStatus(_ context.Context, tenantID string, target types.TenantInternalStatus) (*tenant.Tenant, error) {
+func (s *stubSelfBillingService) SetTenantStatus(ctx context.Context, tenantID string, target types.TenantInternalStatus) (*tenant.Tenant, error) {
+	s.ctx = ctx
 	s.tenantID = tenantID
 	s.target = target
 	return s.resp, s.err
@@ -685,6 +687,8 @@ func TestUpdateTenantStatus(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, resp)
 		assert.Equal(t, "tenant_acme", stub.tenantID)
+		assert.Equal(t, "tenant_acme", types.GetTenantID(stub.ctx))
+		assert.Empty(t, types.GetEnvironmentID(stub.ctx))
 		assert.Equal(t, types.TenantInternalStatusActive, stub.target)
 		assert.Equal(t, types.TenantInternalStatusActive, resp.InternalStatus)
 	})

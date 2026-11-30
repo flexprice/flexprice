@@ -183,6 +183,7 @@ func (s *tenantService) UpdateTenantStatus(ctx context.Context, tenantID string,
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
+	ctx = types.SetEnvironmentID(types.SetTenantID(ctx, tenantID), "")
 	t, err := s.selfBilling.SetTenantStatus(ctx, tenantID, req.InternalStatus)
 	if err != nil {
 		return nil, err
