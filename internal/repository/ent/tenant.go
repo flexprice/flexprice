@@ -84,7 +84,7 @@ func (r *tenantRepository) GetByID(ctx context.Context, id string) (*domainTenan
 	})
 	defer FinishSpan(span)
 
-	cacheKey := cache.GenerateKey(ctx, cache.PrefixTenant, id)
+	cacheKey := tenantCacheKey(id)
 
 	// L1: in-memory (always checked regardless of cache.enabled)
 	if value, found := r.inMemoryCache.ForceCacheGet(ctx, cacheKey); found {
@@ -197,7 +197,7 @@ func (r *tenantRepository) SetCache(ctx context.Context, tenant *domainTenant.Te
 		"tenant_id": tenant.ID,
 	})
 	defer cache.FinishSpan(span)
-	cacheKey := cache.GenerateKey(ctx, cache.PrefixTenant, tenant.ID)
+	cacheKey := tenantCacheKey(tenant.ID)
 	r.inMemoryCache.ForceCacheSet(ctx, cacheKey, tenant, cache.ExpiryDefaultInMemory)
 	r.redisCache.Set(ctx, cacheKey, tenant, cache.ExpiryDefaultRedis)
 }
@@ -208,7 +208,7 @@ func (r *tenantRepository) GetCache(ctx context.Context, key string) *domainTena
 	})
 	defer cache.FinishSpan(span)
 
-	cacheKey := cache.GenerateKey(ctx, cache.PrefixTenant, key)
+	cacheKey := tenantCacheKey(key)
 	// L1 first
 	if value, found := r.inMemoryCache.ForceCacheGet(ctx, cacheKey); found {
 		if t, ok := cache.UnmarshalCacheValue[domainTenant.Tenant](value); ok {
@@ -230,7 +230,11 @@ func (r *tenantRepository) DeleteCache(ctx context.Context, key string) {
 	})
 	defer cache.FinishSpan(span)
 
-	cacheKey := cache.GenerateKey(ctx, cache.PrefixTenant, key)
+	cacheKey := tenantCacheKey(key)
 	r.inMemoryCache.ForceCacheDelete(ctx, cacheKey)
 	r.redisCache.Delete(ctx, cacheKey)
+}
+
+func tenantCacheKey(id string) string {
+	return cache.GenerateKey(nil, cache.PrefixTenant, id)
 }
