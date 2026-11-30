@@ -150,6 +150,13 @@ func (h *Handler) handlePaymentPaid(ctx context.Context, payment *moyasar.Moyasa
 		return err
 	}
 	if checkoutPaymentID != "" {
+		// The event type is only a trigger: act on a checkout payment only once Moyasar reports it settled.
+		if payment.Status != string(moyasar.MoyasarPaymentStatusPaid) && payment.Status != string(moyasar.MoyasarPaymentStatusCaptured) {
+			h.logger.Info(ctx, "checkout payment is not settled, ignoring payment_paid webhook",
+				"moyasar_payment_id", payment.ID,
+				"status", payment.Status)
+			return nil
+		}
 		handled, err := h.handleCheckoutSessionForPayment(ctx, checkoutPaymentID, payment, services)
 		if err != nil || handled {
 			return err

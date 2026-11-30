@@ -111,6 +111,18 @@ func TestHandleWebhookEvent_CheckoutInvoice(t *testing.T) {
 			wantRefunded:  true,
 		},
 		{
+			name:          "paid_event_for_unsettled_payment_is_ignored",
+			event:         EventPaymentPaid,
+			paymentStatus: "failed",
+			sessionStatus: types.CheckoutStatusPending,
+		},
+		{
+			name:          "paid_event_for_unsettled_payment_on_ended_session_is_not_refunded",
+			event:         EventPaymentPaid,
+			paymentStatus: "initiated",
+			sessionStatus: types.CheckoutStatusExpired,
+		},
+		{
 			name:          "duplicate_paid_on_completed_session_is_ignored",
 			event:         EventPaymentPaid,
 			paymentStatus: "paid",
