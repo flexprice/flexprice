@@ -85,7 +85,7 @@ func TestTenantContextMiddleware_ProductionEnvAttribute(t *testing.T) {
 			var got attribute.Value
 			var found bool
 			for _, kv := range ended[0].Attributes() {
-				if kv.Key == "app.production_env" {
+				if kv.Key == "app.prod_env" {
 					got, found = kv.Value, true
 				}
 			}

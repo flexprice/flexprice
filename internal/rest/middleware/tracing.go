@@ -120,7 +120,7 @@ func SpanEnrichmentMiddleware() gin.HandlerFunc {
 }
 
 // TenantContextMiddleware enriches the active OTel span with tenant_id,
-// environment_id, user_id, and production_env. Mount this after AuthenticateMiddleware
+// environment_id, user_id, and prod_env. Mount this after AuthenticateMiddleware
 // and EnvAccessMiddleware so the request context already has these set.
 func TenantContextMiddleware(c *gin.Context) {
 	ctx := c.Request.Context()
@@ -145,7 +145,7 @@ func TenantContextMiddleware(c *gin.Context) {
 			attrs = append(attrs, attribute.String("app.user_id", userID))
 		}
 		if isProduction, known := types.IsProductionEnvironment(ctx); known {
-			attrs = append(attrs, attribute.Bool("app.production_env", isProduction))
+			attrs = append(attrs, attribute.Bool("app.prod_env", isProduction))
 		}
 		if len(attrs) > 0 {
 			span.SetAttributes(attrs...)
