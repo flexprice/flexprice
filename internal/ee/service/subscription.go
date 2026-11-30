@@ -735,16 +735,28 @@ func (s *subscriptionService) CreateSubscription(ctx context.Context, req dto.Cr
 
 		if skipped || !invResp.AmountDue.GreaterThan(decimal.Zero) {
 			if !skipped {
-				invSvc := NewInvoiceService(s.ServiceParams)
-
-				if err := invSvc.FinalizeInvoice(ctx, invResp.ID, dto.FinalizeInvoiceRequest{}); err != nil {
+				settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+				invoiceConfig, err := GetSetting[types.InvoiceConfig](settingsSvc, ctx, types.SettingKeyInvoiceConfig)
+				if err != nil {
 					if archErr := s.archiveDraftCheckoutSubscription(ctx, response.ID); archErr != nil {
 						s.Logger.Error(ctx, "failed to archive draft checkout subscription", "error", archErr, "subscription_id", response.ID)
 					}
 					return nil, err
 				}
-				if refreshed, err := invSvc.GetInvoice(ctx, invResp.ID); err == nil {
-					invResp = refreshed
+
+				// Without auto finalization the opening invoice stays a draft for the user to finalize.
+				if invoiceConfig.AutoFinalize {
+					invSvc := NewInvoiceService(s.ServiceParams)
+
+					if err := invSvc.FinalizeInvoice(ctx, invResp.ID, dto.FinalizeInvoiceRequest{}); err != nil {
+						if archErr := s.archiveDraftCheckoutSubscription(ctx, response.ID); archErr != nil {
+							s.Logger.Error(ctx, "failed to archive draft checkout subscription", "error", archErr, "subscription_id", response.ID)
+						}
+						return nil, err
+					}
+					if refreshed, err := invSvc.GetInvoice(ctx, invResp.ID); err == nil {
+						invResp = refreshed
+					}
 				}
 				response.LatestInvoice = invResp
 			}
@@ -2125,6 +2137,11 @@ func (s *subscriptionService) UpdateSubscription(ctx context.Context, subscripti
 
 	if req.Settings != nil {
 		subscription.Settings = dto.MergeSettingsOverride(subscription.Settings, req.Settings)
+	}
+
+	// req.Validate has checked the payment terms.
+	if paymentTerms, _ := types.ResolvePaymentTerms(nil, req.PaymentTermsType, req.PaymentTermsDays); paymentTerms != nil {
+		subscription.PaymentTermsType, subscription.PaymentTermsDays = paymentTerms.Parts()
 	}
 
 	if req.CancelAtPeriodEnd != nil {
@@ -8494,7 +8511,8 @@ func (s *subscriptionService) createInheritedSubscriptions(ctx context.Context, 
 		ProrationBehavior:      parent.ProrationBehavior,
 		ParentSubscriptionID:   &parent.ID,
 		SubscriptionType:       types.SubscriptionTypeInherited,
-		PaymentTerms:           parent.PaymentTerms,
+		PaymentTermsType:       parent.PaymentTermsType,
+		PaymentTermsDays:       parent.PaymentTermsDays,
 		EnableTrueUp:           parent.EnableTrueUp,
 		SyncedPriceSequence:    parent.SyncedPriceSequence,
 		BaseModel:              types.GetDefaultBaseModel(ctx),
