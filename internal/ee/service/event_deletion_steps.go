@@ -94,7 +94,7 @@ func (s *eventDeletionService) Record(ctx context.Context, requestID string) (bo
 	}
 
 	first := rows[0]
-	if first.ManifestRecordedAt != nil {
+	if first.Step.Recorded() {
 		return false, nil
 	}
 
@@ -142,9 +142,8 @@ func (s *eventDeletionService) Record(ctx context.Context, requestID string) (bo
 	}
 
 	progress := &events.DeletionProgress{
-		ManifestRecordedAt:    lo.ToPtr(now),
+		Step:                  lo.ToPtr(types.EventDeletionStepDeletingMeterUsage),
 		ManifestRows:          &manifestRows,
-		DeletedEvents:         &counts.Events,
 		DeletedMeterUsageRows: &counts.MeterUsageRows,
 	}
 
@@ -178,7 +177,7 @@ func (s *eventDeletionService) DeleteFrom(ctx context.Context, requestID string,
 	}
 
 	first := rows[0]
-	if first.ManifestRecordedAt == nil {
+	if !first.Step.Recorded() {
 		return notRecordedError(requestID)
 	}
 
@@ -363,9 +362,8 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 
 func (s *eventDeletionService) NoteFailure(ctx context.Context, requestID string, step types.EventDeletionStep, code string) error {
 	progress := &events.DeletionProgress{
-		Step:              &step,
-		LastError:         &code,
-		IncrementAttempts: true,
+		Step:      &step,
+		LastError: &code,
 	}
 
 	if err := s.EventDeletionRequestRepo.UpdateProgress(ctx, requestID, progress); err != nil {
@@ -383,8 +381,12 @@ func (s *eventDeletionService) Verify(ctx context.Context, requestID string) (bo
 	}
 
 	first := rows[0]
-	if first.ManifestRecordedAt == nil {
+	if !first.Step.Recorded() {
 		return false, 0, notRecordedError(requestID)
+	}
+
+	if first.Step.Verified() {
+		return true, 0, nil
 	}
 
 	if err := s.setStep(ctx, requestID, types.EventDeletionStepVerifying); err != nil {
@@ -404,12 +406,7 @@ func (s *eventDeletionService) Verify(ctx context.Context, requestID string) (bo
 
 	remaining := survivors.ManifestMeterUsage + survivors.ManifestEvents + survivors.ScopeMeterUsage + survivors.ScopeEvents
 	if remaining == 0 {
-		if first.VerifiedAt != nil {
-			return true, 0, nil
-		}
-
-		progress := &events.DeletionProgress{VerifiedAt: lo.ToPtr(clock.Now())}
-		return true, 0, s.EventDeletionRequestRepo.UpdateProgress(ctx, requestID, progress)
+		return true, 0, nil
 	}
 
 	var appended uint64
@@ -512,7 +509,7 @@ func (s *eventDeletionService) Complete(ctx context.Context, requestID string) e
 		return err
 	}
 
-	if rows[0].VerifiedAt == nil {
+	if !rows[0].Step.Verified() {
 		return ierr.NewError("deletion is not verified yet").
 			WithHint("Verify the deletion before completing it").
 			WithReportableDetails(map[string]interface{}{"request_id": requestID}).
@@ -558,10 +555,10 @@ func (s *eventDeletionService) Recheck(ctx context.Context, requestID string) er
 		return err
 	}
 
-	verifiedAt := rows[0].VerifiedAt
-	if verifiedAt == nil {
-		return ierr.NewError("deletion is not verified yet").
-			WithHint("Verify the deletion before rechecking it").
+	completedAt := rows[0].CompletedAt
+	if completedAt == nil {
+		return ierr.NewError("deletion is not completed yet").
+			WithHint("Complete the deletion before rechecking it").
 			WithReportableDetails(map[string]interface{}{"request_id": requestID}).
 			Mark(ierr.ErrInvalidOperation)
 	}
@@ -572,7 +569,7 @@ func (s *eventDeletionService) Recheck(ctx context.Context, requestID string) er
 
 	scope, ref := s.scopeFor(rows)
 
-	survivors, err := s.EventDeletionLogRepo.CountSurvivors(ctx, scope, ref, verifiedAt)
+	survivors, err := s.EventDeletionLogRepo.CountSurvivors(ctx, scope, ref, completedAt)
 	if err != nil {
 		return err
 	}
@@ -580,10 +577,12 @@ func (s *eventDeletionService) Recheck(ctx context.Context, requestID string) er
 	remaining := survivors.ManifestMeterUsage + survivors.ManifestEvents + survivors.ScopeMeterUsage
 
 	progress := &events.DeletionProgress{
-		Step:              lo.ToPtr(types.EventDeletionStepDone),
-		RecheckedAt:       lo.ToPtr(clock.Now()),
-		RecheckSurvivors:  &remaining,
-		RecheckReingested: &survivors.Reingested,
+		Step: lo.ToPtr(types.EventDeletionStepDone),
+		Recheck: &types.EventDeletionRecheck{
+			CheckedAt:  clock.Now(),
+			Survivors:  remaining,
+			Reingested: survivors.Reingested,
+		},
 	}
 	if err := s.EventDeletionRequestRepo.UpdateProgress(ctx, requestID, progress); err != nil {
 		return err

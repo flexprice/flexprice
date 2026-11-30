@@ -1653,21 +1653,13 @@ func init() {
 	// eventdeletionrequest.DefaultSkipPayload holds the default value on creation for the skip_payload field.
 	eventdeletionrequest.DefaultSkipPayload = eventdeletionrequestDescSkipPayload.Default.(bool)
 	// eventdeletionrequestDescManifestRows is the schema descriptor for manifest_rows field.
-	eventdeletionrequestDescManifestRows := eventdeletionrequestFields[17].Descriptor()
+	eventdeletionrequestDescManifestRows := eventdeletionrequestFields[14].Descriptor()
 	// eventdeletionrequest.DefaultManifestRows holds the default value on creation for the manifest_rows field.
 	eventdeletionrequest.DefaultManifestRows = eventdeletionrequestDescManifestRows.Default.(uint64)
-	// eventdeletionrequestDescDeletedEvents is the schema descriptor for deleted_events field.
-	eventdeletionrequestDescDeletedEvents := eventdeletionrequestFields[18].Descriptor()
-	// eventdeletionrequest.DefaultDeletedEvents holds the default value on creation for the deleted_events field.
-	eventdeletionrequest.DefaultDeletedEvents = eventdeletionrequestDescDeletedEvents.Default.(uint64)
 	// eventdeletionrequestDescDeletedMeterUsageRows is the schema descriptor for deleted_meter_usage_rows field.
-	eventdeletionrequestDescDeletedMeterUsageRows := eventdeletionrequestFields[19].Descriptor()
+	eventdeletionrequestDescDeletedMeterUsageRows := eventdeletionrequestFields[15].Descriptor()
 	// eventdeletionrequest.DefaultDeletedMeterUsageRows holds the default value on creation for the deleted_meter_usage_rows field.
 	eventdeletionrequest.DefaultDeletedMeterUsageRows = eventdeletionrequestDescDeletedMeterUsageRows.Default.(uint64)
-	// eventdeletionrequestDescAttempts is the schema descriptor for attempts field.
-	eventdeletionrequestDescAttempts := eventdeletionrequestFields[21].Descriptor()
-	// eventdeletionrequest.DefaultAttempts holds the default value on creation for the attempts field.
-	eventdeletionrequest.DefaultAttempts = eventdeletionrequestDescAttempts.Default.(int)
 	fxrateMixin := schema.FXRate{}.Mixin()
 	fxrateMixinFields0 := fxrateMixin[0].Fields()
 	_ = fxrateMixinFields0

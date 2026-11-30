@@ -195,66 +195,6 @@ func (_u *EventDeletionRequestUpdate) ClearClaimedAt() *EventDeletionRequestUpda
 	return _u
 }
 
-// SetManifestRecordedAt sets the "manifest_recorded_at" field.
-func (_u *EventDeletionRequestUpdate) SetManifestRecordedAt(v time.Time) *EventDeletionRequestUpdate {
-	_u.mutation.SetManifestRecordedAt(v)
-	return _u
-}
-
-// SetNillableManifestRecordedAt sets the "manifest_recorded_at" field if the given value is not nil.
-func (_u *EventDeletionRequestUpdate) SetNillableManifestRecordedAt(v *time.Time) *EventDeletionRequestUpdate {
-	if v != nil {
-		_u.SetManifestRecordedAt(*v)
-	}
-	return _u
-}
-
-// ClearManifestRecordedAt clears the value of the "manifest_recorded_at" field.
-func (_u *EventDeletionRequestUpdate) ClearManifestRecordedAt() *EventDeletionRequestUpdate {
-	_u.mutation.ClearManifestRecordedAt()
-	return _u
-}
-
-// SetVerifiedAt sets the "verified_at" field.
-func (_u *EventDeletionRequestUpdate) SetVerifiedAt(v time.Time) *EventDeletionRequestUpdate {
-	_u.mutation.SetVerifiedAt(v)
-	return _u
-}
-
-// SetNillableVerifiedAt sets the "verified_at" field if the given value is not nil.
-func (_u *EventDeletionRequestUpdate) SetNillableVerifiedAt(v *time.Time) *EventDeletionRequestUpdate {
-	if v != nil {
-		_u.SetVerifiedAt(*v)
-	}
-	return _u
-}
-
-// ClearVerifiedAt clears the value of the "verified_at" field.
-func (_u *EventDeletionRequestUpdate) ClearVerifiedAt() *EventDeletionRequestUpdate {
-	_u.mutation.ClearVerifiedAt()
-	return _u
-}
-
-// SetRecheckedAt sets the "rechecked_at" field.
-func (_u *EventDeletionRequestUpdate) SetRecheckedAt(v time.Time) *EventDeletionRequestUpdate {
-	_u.mutation.SetRecheckedAt(v)
-	return _u
-}
-
-// SetNillableRecheckedAt sets the "rechecked_at" field if the given value is not nil.
-func (_u *EventDeletionRequestUpdate) SetNillableRecheckedAt(v *time.Time) *EventDeletionRequestUpdate {
-	if v != nil {
-		_u.SetRecheckedAt(*v)
-	}
-	return _u
-}
-
-// ClearRecheckedAt clears the value of the "rechecked_at" field.
-func (_u *EventDeletionRequestUpdate) ClearRecheckedAt() *EventDeletionRequestUpdate {
-	_u.mutation.ClearRecheckedAt()
-	return _u
-}
-
 // SetManifestRows sets the "manifest_rows" field.
 func (_u *EventDeletionRequestUpdate) SetManifestRows(v uint64) *EventDeletionRequestUpdate {
 	_u.mutation.ResetManifestRows()
@@ -273,27 +213,6 @@ func (_u *EventDeletionRequestUpdate) SetNillableManifestRows(v *uint64) *EventD
 // AddManifestRows adds value to the "manifest_rows" field.
 func (_u *EventDeletionRequestUpdate) AddManifestRows(v int64) *EventDeletionRequestUpdate {
 	_u.mutation.AddManifestRows(v)
-	return _u
-}
-
-// SetDeletedEvents sets the "deleted_events" field.
-func (_u *EventDeletionRequestUpdate) SetDeletedEvents(v uint64) *EventDeletionRequestUpdate {
-	_u.mutation.ResetDeletedEvents()
-	_u.mutation.SetDeletedEvents(v)
-	return _u
-}
-
-// SetNillableDeletedEvents sets the "deleted_events" field if the given value is not nil.
-func (_u *EventDeletionRequestUpdate) SetNillableDeletedEvents(v *uint64) *EventDeletionRequestUpdate {
-	if v != nil {
-		_u.SetDeletedEvents(*v)
-	}
-	return _u
-}
-
-// AddDeletedEvents adds value to the "deleted_events" field.
-func (_u *EventDeletionRequestUpdate) AddDeletedEvents(v int64) *EventDeletionRequestUpdate {
-	_u.mutation.AddDeletedEvents(v)
 	return _u
 }
 
@@ -330,27 +249,6 @@ func (_u *EventDeletionRequestUpdate) ClearMutationAttempts() *EventDeletionRequ
 	return _u
 }
 
-// SetAttempts sets the "attempts" field.
-func (_u *EventDeletionRequestUpdate) SetAttempts(v int) *EventDeletionRequestUpdate {
-	_u.mutation.ResetAttempts()
-	_u.mutation.SetAttempts(v)
-	return _u
-}
-
-// SetNillableAttempts sets the "attempts" field if the given value is not nil.
-func (_u *EventDeletionRequestUpdate) SetNillableAttempts(v *int) *EventDeletionRequestUpdate {
-	if v != nil {
-		_u.SetAttempts(*v)
-	}
-	return _u
-}
-
-// AddAttempts adds value to the "attempts" field.
-func (_u *EventDeletionRequestUpdate) AddAttempts(v int) *EventDeletionRequestUpdate {
-	_u.mutation.AddAttempts(v)
-	return _u
-}
-
 // SetLastError sets the "last_error" field.
 func (_u *EventDeletionRequestUpdate) SetLastError(v string) *EventDeletionRequestUpdate {
 	_u.mutation.SetLastError(v)
@@ -371,57 +269,15 @@ func (_u *EventDeletionRequestUpdate) ClearLastError() *EventDeletionRequestUpda
 	return _u
 }
 
-// SetRecheckSurvivors sets the "recheck_survivors" field.
-func (_u *EventDeletionRequestUpdate) SetRecheckSurvivors(v uint64) *EventDeletionRequestUpdate {
-	_u.mutation.ResetRecheckSurvivors()
-	_u.mutation.SetRecheckSurvivors(v)
+// SetRecheck sets the "recheck" field.
+func (_u *EventDeletionRequestUpdate) SetRecheck(v *types.EventDeletionRecheck) *EventDeletionRequestUpdate {
+	_u.mutation.SetRecheck(v)
 	return _u
 }
 
-// SetNillableRecheckSurvivors sets the "recheck_survivors" field if the given value is not nil.
-func (_u *EventDeletionRequestUpdate) SetNillableRecheckSurvivors(v *uint64) *EventDeletionRequestUpdate {
-	if v != nil {
-		_u.SetRecheckSurvivors(*v)
-	}
-	return _u
-}
-
-// AddRecheckSurvivors adds value to the "recheck_survivors" field.
-func (_u *EventDeletionRequestUpdate) AddRecheckSurvivors(v int64) *EventDeletionRequestUpdate {
-	_u.mutation.AddRecheckSurvivors(v)
-	return _u
-}
-
-// ClearRecheckSurvivors clears the value of the "recheck_survivors" field.
-func (_u *EventDeletionRequestUpdate) ClearRecheckSurvivors() *EventDeletionRequestUpdate {
-	_u.mutation.ClearRecheckSurvivors()
-	return _u
-}
-
-// SetRecheckReingested sets the "recheck_reingested" field.
-func (_u *EventDeletionRequestUpdate) SetRecheckReingested(v uint64) *EventDeletionRequestUpdate {
-	_u.mutation.ResetRecheckReingested()
-	_u.mutation.SetRecheckReingested(v)
-	return _u
-}
-
-// SetNillableRecheckReingested sets the "recheck_reingested" field if the given value is not nil.
-func (_u *EventDeletionRequestUpdate) SetNillableRecheckReingested(v *uint64) *EventDeletionRequestUpdate {
-	if v != nil {
-		_u.SetRecheckReingested(*v)
-	}
-	return _u
-}
-
-// AddRecheckReingested adds value to the "recheck_reingested" field.
-func (_u *EventDeletionRequestUpdate) AddRecheckReingested(v int64) *EventDeletionRequestUpdate {
-	_u.mutation.AddRecheckReingested(v)
-	return _u
-}
-
-// ClearRecheckReingested clears the value of the "recheck_reingested" field.
-func (_u *EventDeletionRequestUpdate) ClearRecheckReingested() *EventDeletionRequestUpdate {
-	_u.mutation.ClearRecheckReingested()
+// ClearRecheck clears the value of the "recheck" field.
+func (_u *EventDeletionRequestUpdate) ClearRecheck() *EventDeletionRequestUpdate {
+	_u.mutation.ClearRecheck()
 	return _u
 }
 
@@ -545,35 +401,11 @@ func (_u *EventDeletionRequestUpdate) sqlSave(ctx context.Context) (_node int, e
 	if _u.mutation.ClaimedAtCleared() {
 		_spec.ClearField(eventdeletionrequest.FieldClaimedAt, field.TypeTime)
 	}
-	if value, ok := _u.mutation.ManifestRecordedAt(); ok {
-		_spec.SetField(eventdeletionrequest.FieldManifestRecordedAt, field.TypeTime, value)
-	}
-	if _u.mutation.ManifestRecordedAtCleared() {
-		_spec.ClearField(eventdeletionrequest.FieldManifestRecordedAt, field.TypeTime)
-	}
-	if value, ok := _u.mutation.VerifiedAt(); ok {
-		_spec.SetField(eventdeletionrequest.FieldVerifiedAt, field.TypeTime, value)
-	}
-	if _u.mutation.VerifiedAtCleared() {
-		_spec.ClearField(eventdeletionrequest.FieldVerifiedAt, field.TypeTime)
-	}
-	if value, ok := _u.mutation.RecheckedAt(); ok {
-		_spec.SetField(eventdeletionrequest.FieldRecheckedAt, field.TypeTime, value)
-	}
-	if _u.mutation.RecheckedAtCleared() {
-		_spec.ClearField(eventdeletionrequest.FieldRecheckedAt, field.TypeTime)
-	}
 	if value, ok := _u.mutation.ManifestRows(); ok {
 		_spec.SetField(eventdeletionrequest.FieldManifestRows, field.TypeUint64, value)
 	}
 	if value, ok := _u.mutation.AddedManifestRows(); ok {
 		_spec.AddField(eventdeletionrequest.FieldManifestRows, field.TypeUint64, value)
-	}
-	if value, ok := _u.mutation.DeletedEvents(); ok {
-		_spec.SetField(eventdeletionrequest.FieldDeletedEvents, field.TypeUint64, value)
-	}
-	if value, ok := _u.mutation.AddedDeletedEvents(); ok {
-		_spec.AddField(eventdeletionrequest.FieldDeletedEvents, field.TypeUint64, value)
 	}
 	if value, ok := _u.mutation.DeletedMeterUsageRows(); ok {
 		_spec.SetField(eventdeletionrequest.FieldDeletedMeterUsageRows, field.TypeUint64, value)
@@ -587,35 +419,17 @@ func (_u *EventDeletionRequestUpdate) sqlSave(ctx context.Context) (_node int, e
 	if _u.mutation.MutationAttemptsCleared() {
 		_spec.ClearField(eventdeletionrequest.FieldMutationAttempts, field.TypeJSON)
 	}
-	if value, ok := _u.mutation.Attempts(); ok {
-		_spec.SetField(eventdeletionrequest.FieldAttempts, field.TypeInt, value)
-	}
-	if value, ok := _u.mutation.AddedAttempts(); ok {
-		_spec.AddField(eventdeletionrequest.FieldAttempts, field.TypeInt, value)
-	}
 	if value, ok := _u.mutation.LastError(); ok {
 		_spec.SetField(eventdeletionrequest.FieldLastError, field.TypeString, value)
 	}
 	if _u.mutation.LastErrorCleared() {
 		_spec.ClearField(eventdeletionrequest.FieldLastError, field.TypeString)
 	}
-	if value, ok := _u.mutation.RecheckSurvivors(); ok {
-		_spec.SetField(eventdeletionrequest.FieldRecheckSurvivors, field.TypeUint64, value)
+	if value, ok := _u.mutation.Recheck(); ok {
+		_spec.SetField(eventdeletionrequest.FieldRecheck, field.TypeJSON, value)
 	}
-	if value, ok := _u.mutation.AddedRecheckSurvivors(); ok {
-		_spec.AddField(eventdeletionrequest.FieldRecheckSurvivors, field.TypeUint64, value)
-	}
-	if _u.mutation.RecheckSurvivorsCleared() {
-		_spec.ClearField(eventdeletionrequest.FieldRecheckSurvivors, field.TypeUint64)
-	}
-	if value, ok := _u.mutation.RecheckReingested(); ok {
-		_spec.SetField(eventdeletionrequest.FieldRecheckReingested, field.TypeUint64, value)
-	}
-	if value, ok := _u.mutation.AddedRecheckReingested(); ok {
-		_spec.AddField(eventdeletionrequest.FieldRecheckReingested, field.TypeUint64, value)
-	}
-	if _u.mutation.RecheckReingestedCleared() {
-		_spec.ClearField(eventdeletionrequest.FieldRecheckReingested, field.TypeUint64)
+	if _u.mutation.RecheckCleared() {
+		_spec.ClearField(eventdeletionrequest.FieldRecheck, field.TypeJSON)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -803,66 +617,6 @@ func (_u *EventDeletionRequestUpdateOne) ClearClaimedAt() *EventDeletionRequestU
 	return _u
 }
 
-// SetManifestRecordedAt sets the "manifest_recorded_at" field.
-func (_u *EventDeletionRequestUpdateOne) SetManifestRecordedAt(v time.Time) *EventDeletionRequestUpdateOne {
-	_u.mutation.SetManifestRecordedAt(v)
-	return _u
-}
-
-// SetNillableManifestRecordedAt sets the "manifest_recorded_at" field if the given value is not nil.
-func (_u *EventDeletionRequestUpdateOne) SetNillableManifestRecordedAt(v *time.Time) *EventDeletionRequestUpdateOne {
-	if v != nil {
-		_u.SetManifestRecordedAt(*v)
-	}
-	return _u
-}
-
-// ClearManifestRecordedAt clears the value of the "manifest_recorded_at" field.
-func (_u *EventDeletionRequestUpdateOne) ClearManifestRecordedAt() *EventDeletionRequestUpdateOne {
-	_u.mutation.ClearManifestRecordedAt()
-	return _u
-}
-
-// SetVerifiedAt sets the "verified_at" field.
-func (_u *EventDeletionRequestUpdateOne) SetVerifiedAt(v time.Time) *EventDeletionRequestUpdateOne {
-	_u.mutation.SetVerifiedAt(v)
-	return _u
-}
-
-// SetNillableVerifiedAt sets the "verified_at" field if the given value is not nil.
-func (_u *EventDeletionRequestUpdateOne) SetNillableVerifiedAt(v *time.Time) *EventDeletionRequestUpdateOne {
-	if v != nil {
-		_u.SetVerifiedAt(*v)
-	}
-	return _u
-}
-
-// ClearVerifiedAt clears the value of the "verified_at" field.
-func (_u *EventDeletionRequestUpdateOne) ClearVerifiedAt() *EventDeletionRequestUpdateOne {
-	_u.mutation.ClearVerifiedAt()
-	return _u
-}
-
-// SetRecheckedAt sets the "rechecked_at" field.
-func (_u *EventDeletionRequestUpdateOne) SetRecheckedAt(v time.Time) *EventDeletionRequestUpdateOne {
-	_u.mutation.SetRecheckedAt(v)
-	return _u
-}
-
-// SetNillableRecheckedAt sets the "rechecked_at" field if the given value is not nil.
-func (_u *EventDeletionRequestUpdateOne) SetNillableRecheckedAt(v *time.Time) *EventDeletionRequestUpdateOne {
-	if v != nil {
-		_u.SetRecheckedAt(*v)
-	}
-	return _u
-}
-
-// ClearRecheckedAt clears the value of the "rechecked_at" field.
-func (_u *EventDeletionRequestUpdateOne) ClearRecheckedAt() *EventDeletionRequestUpdateOne {
-	_u.mutation.ClearRecheckedAt()
-	return _u
-}
-
 // SetManifestRows sets the "manifest_rows" field.
 func (_u *EventDeletionRequestUpdateOne) SetManifestRows(v uint64) *EventDeletionRequestUpdateOne {
 	_u.mutation.ResetManifestRows()
@@ -881,27 +635,6 @@ func (_u *EventDeletionRequestUpdateOne) SetNillableManifestRows(v *uint64) *Eve
 // AddManifestRows adds value to the "manifest_rows" field.
 func (_u *EventDeletionRequestUpdateOne) AddManifestRows(v int64) *EventDeletionRequestUpdateOne {
 	_u.mutation.AddManifestRows(v)
-	return _u
-}
-
-// SetDeletedEvents sets the "deleted_events" field.
-func (_u *EventDeletionRequestUpdateOne) SetDeletedEvents(v uint64) *EventDeletionRequestUpdateOne {
-	_u.mutation.ResetDeletedEvents()
-	_u.mutation.SetDeletedEvents(v)
-	return _u
-}
-
-// SetNillableDeletedEvents sets the "deleted_events" field if the given value is not nil.
-func (_u *EventDeletionRequestUpdateOne) SetNillableDeletedEvents(v *uint64) *EventDeletionRequestUpdateOne {
-	if v != nil {
-		_u.SetDeletedEvents(*v)
-	}
-	return _u
-}
-
-// AddDeletedEvents adds value to the "deleted_events" field.
-func (_u *EventDeletionRequestUpdateOne) AddDeletedEvents(v int64) *EventDeletionRequestUpdateOne {
-	_u.mutation.AddDeletedEvents(v)
 	return _u
 }
 
@@ -938,27 +671,6 @@ func (_u *EventDeletionRequestUpdateOne) ClearMutationAttempts() *EventDeletionR
 	return _u
 }
 
-// SetAttempts sets the "attempts" field.
-func (_u *EventDeletionRequestUpdateOne) SetAttempts(v int) *EventDeletionRequestUpdateOne {
-	_u.mutation.ResetAttempts()
-	_u.mutation.SetAttempts(v)
-	return _u
-}
-
-// SetNillableAttempts sets the "attempts" field if the given value is not nil.
-func (_u *EventDeletionRequestUpdateOne) SetNillableAttempts(v *int) *EventDeletionRequestUpdateOne {
-	if v != nil {
-		_u.SetAttempts(*v)
-	}
-	return _u
-}
-
-// AddAttempts adds value to the "attempts" field.
-func (_u *EventDeletionRequestUpdateOne) AddAttempts(v int) *EventDeletionRequestUpdateOne {
-	_u.mutation.AddAttempts(v)
-	return _u
-}
-
 // SetLastError sets the "last_error" field.
 func (_u *EventDeletionRequestUpdateOne) SetLastError(v string) *EventDeletionRequestUpdateOne {
 	_u.mutation.SetLastError(v)
@@ -979,57 +691,15 @@ func (_u *EventDeletionRequestUpdateOne) ClearLastError() *EventDeletionRequestU
 	return _u
 }
 
-// SetRecheckSurvivors sets the "recheck_survivors" field.
-func (_u *EventDeletionRequestUpdateOne) SetRecheckSurvivors(v uint64) *EventDeletionRequestUpdateOne {
-	_u.mutation.ResetRecheckSurvivors()
-	_u.mutation.SetRecheckSurvivors(v)
+// SetRecheck sets the "recheck" field.
+func (_u *EventDeletionRequestUpdateOne) SetRecheck(v *types.EventDeletionRecheck) *EventDeletionRequestUpdateOne {
+	_u.mutation.SetRecheck(v)
 	return _u
 }
 
-// SetNillableRecheckSurvivors sets the "recheck_survivors" field if the given value is not nil.
-func (_u *EventDeletionRequestUpdateOne) SetNillableRecheckSurvivors(v *uint64) *EventDeletionRequestUpdateOne {
-	if v != nil {
-		_u.SetRecheckSurvivors(*v)
-	}
-	return _u
-}
-
-// AddRecheckSurvivors adds value to the "recheck_survivors" field.
-func (_u *EventDeletionRequestUpdateOne) AddRecheckSurvivors(v int64) *EventDeletionRequestUpdateOne {
-	_u.mutation.AddRecheckSurvivors(v)
-	return _u
-}
-
-// ClearRecheckSurvivors clears the value of the "recheck_survivors" field.
-func (_u *EventDeletionRequestUpdateOne) ClearRecheckSurvivors() *EventDeletionRequestUpdateOne {
-	_u.mutation.ClearRecheckSurvivors()
-	return _u
-}
-
-// SetRecheckReingested sets the "recheck_reingested" field.
-func (_u *EventDeletionRequestUpdateOne) SetRecheckReingested(v uint64) *EventDeletionRequestUpdateOne {
-	_u.mutation.ResetRecheckReingested()
-	_u.mutation.SetRecheckReingested(v)
-	return _u
-}
-
-// SetNillableRecheckReingested sets the "recheck_reingested" field if the given value is not nil.
-func (_u *EventDeletionRequestUpdateOne) SetNillableRecheckReingested(v *uint64) *EventDeletionRequestUpdateOne {
-	if v != nil {
-		_u.SetRecheckReingested(*v)
-	}
-	return _u
-}
-
-// AddRecheckReingested adds value to the "recheck_reingested" field.
-func (_u *EventDeletionRequestUpdateOne) AddRecheckReingested(v int64) *EventDeletionRequestUpdateOne {
-	_u.mutation.AddRecheckReingested(v)
-	return _u
-}
-
-// ClearRecheckReingested clears the value of the "recheck_reingested" field.
-func (_u *EventDeletionRequestUpdateOne) ClearRecheckReingested() *EventDeletionRequestUpdateOne {
-	_u.mutation.ClearRecheckReingested()
+// ClearRecheck clears the value of the "recheck" field.
+func (_u *EventDeletionRequestUpdateOne) ClearRecheck() *EventDeletionRequestUpdateOne {
+	_u.mutation.ClearRecheck()
 	return _u
 }
 
@@ -1183,35 +853,11 @@ func (_u *EventDeletionRequestUpdateOne) sqlSave(ctx context.Context) (_node *Ev
 	if _u.mutation.ClaimedAtCleared() {
 		_spec.ClearField(eventdeletionrequest.FieldClaimedAt, field.TypeTime)
 	}
-	if value, ok := _u.mutation.ManifestRecordedAt(); ok {
-		_spec.SetField(eventdeletionrequest.FieldManifestRecordedAt, field.TypeTime, value)
-	}
-	if _u.mutation.ManifestRecordedAtCleared() {
-		_spec.ClearField(eventdeletionrequest.FieldManifestRecordedAt, field.TypeTime)
-	}
-	if value, ok := _u.mutation.VerifiedAt(); ok {
-		_spec.SetField(eventdeletionrequest.FieldVerifiedAt, field.TypeTime, value)
-	}
-	if _u.mutation.VerifiedAtCleared() {
-		_spec.ClearField(eventdeletionrequest.FieldVerifiedAt, field.TypeTime)
-	}
-	if value, ok := _u.mutation.RecheckedAt(); ok {
-		_spec.SetField(eventdeletionrequest.FieldRecheckedAt, field.TypeTime, value)
-	}
-	if _u.mutation.RecheckedAtCleared() {
-		_spec.ClearField(eventdeletionrequest.FieldRecheckedAt, field.TypeTime)
-	}
 	if value, ok := _u.mutation.ManifestRows(); ok {
 		_spec.SetField(eventdeletionrequest.FieldManifestRows, field.TypeUint64, value)
 	}
 	if value, ok := _u.mutation.AddedManifestRows(); ok {
 		_spec.AddField(eventdeletionrequest.FieldManifestRows, field.TypeUint64, value)
-	}
-	if value, ok := _u.mutation.DeletedEvents(); ok {
-		_spec.SetField(eventdeletionrequest.FieldDeletedEvents, field.TypeUint64, value)
-	}
-	if value, ok := _u.mutation.AddedDeletedEvents(); ok {
-		_spec.AddField(eventdeletionrequest.FieldDeletedEvents, field.TypeUint64, value)
 	}
 	if value, ok := _u.mutation.DeletedMeterUsageRows(); ok {
 		_spec.SetField(eventdeletionrequest.FieldDeletedMeterUsageRows, field.TypeUint64, value)
@@ -1225,35 +871,17 @@ func (_u *EventDeletionRequestUpdateOne) sqlSave(ctx context.Context) (_node *Ev
 	if _u.mutation.MutationAttemptsCleared() {
 		_spec.ClearField(eventdeletionrequest.FieldMutationAttempts, field.TypeJSON)
 	}
-	if value, ok := _u.mutation.Attempts(); ok {
-		_spec.SetField(eventdeletionrequest.FieldAttempts, field.TypeInt, value)
-	}
-	if value, ok := _u.mutation.AddedAttempts(); ok {
-		_spec.AddField(eventdeletionrequest.FieldAttempts, field.TypeInt, value)
-	}
 	if value, ok := _u.mutation.LastError(); ok {
 		_spec.SetField(eventdeletionrequest.FieldLastError, field.TypeString, value)
 	}
 	if _u.mutation.LastErrorCleared() {
 		_spec.ClearField(eventdeletionrequest.FieldLastError, field.TypeString)
 	}
-	if value, ok := _u.mutation.RecheckSurvivors(); ok {
-		_spec.SetField(eventdeletionrequest.FieldRecheckSurvivors, field.TypeUint64, value)
+	if value, ok := _u.mutation.Recheck(); ok {
+		_spec.SetField(eventdeletionrequest.FieldRecheck, field.TypeJSON, value)
 	}
-	if value, ok := _u.mutation.AddedRecheckSurvivors(); ok {
-		_spec.AddField(eventdeletionrequest.FieldRecheckSurvivors, field.TypeUint64, value)
-	}
-	if _u.mutation.RecheckSurvivorsCleared() {
-		_spec.ClearField(eventdeletionrequest.FieldRecheckSurvivors, field.TypeUint64)
-	}
-	if value, ok := _u.mutation.RecheckReingested(); ok {
-		_spec.SetField(eventdeletionrequest.FieldRecheckReingested, field.TypeUint64, value)
-	}
-	if value, ok := _u.mutation.AddedRecheckReingested(); ok {
-		_spec.AddField(eventdeletionrequest.FieldRecheckReingested, field.TypeUint64, value)
-	}
-	if _u.mutation.RecheckReingestedCleared() {
-		_spec.ClearField(eventdeletionrequest.FieldRecheckReingested, field.TypeUint64)
+	if _u.mutation.RecheckCleared() {
+		_spec.ClearField(eventdeletionrequest.FieldRecheck, field.TypeJSON)
 	}
 	_node = &EventDeletionRequest{config: _u.config}
 	_spec.Assign = _node.assignValues

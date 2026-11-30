@@ -329,14 +329,8 @@ func (r *eventDeletionRequestRepository) UpdateProgress(
 	if progress.Step != nil {
 		update = update.SetStep(*progress.Step)
 	}
-	if progress.ManifestRecordedAt != nil {
-		update = update.SetManifestRecordedAt(*progress.ManifestRecordedAt)
-	}
 	if progress.ManifestRows != nil {
 		update = update.SetManifestRows(*progress.ManifestRows)
-	}
-	if progress.DeletedEvents != nil {
-		update = update.SetDeletedEvents(*progress.DeletedEvents)
 	}
 	if progress.DeletedMeterUsageRows != nil {
 		update = update.SetDeletedMeterUsageRows(*progress.DeletedMeterUsageRows)
@@ -344,23 +338,11 @@ func (r *eventDeletionRequestRepository) UpdateProgress(
 	if progress.MutationAttempts != nil {
 		update = update.SetMutationAttempts(progress.MutationAttempts)
 	}
-	if progress.VerifiedAt != nil {
-		update = update.SetVerifiedAt(*progress.VerifiedAt)
-	}
-	if progress.RecheckedAt != nil {
-		update = update.SetRecheckedAt(*progress.RecheckedAt)
-	}
-	if progress.RecheckSurvivors != nil {
-		update = update.SetRecheckSurvivors(*progress.RecheckSurvivors)
-	}
-	if progress.RecheckReingested != nil {
-		update = update.SetRecheckReingested(*progress.RecheckReingested)
+	if progress.Recheck != nil {
+		update = update.SetRecheck(progress.Recheck)
 	}
 	if progress.LastError != nil {
 		update = update.SetLastError(*progress.LastError)
-	}
-	if progress.IncrementAttempts {
-		update = update.AddAttempts(1)
 	}
 
 	if _, err := update.Save(ctx); err != nil {

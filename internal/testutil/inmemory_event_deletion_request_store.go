@@ -221,14 +221,8 @@ func (s *InMemoryEventDeletionRequestStore) UpdateProgress(
 		if progress.Step != nil {
 			row.Step = *progress.Step
 		}
-		if progress.ManifestRecordedAt != nil {
-			row.ManifestRecordedAt = progress.ManifestRecordedAt
-		}
 		if progress.ManifestRows != nil {
 			row.ManifestRows = *progress.ManifestRows
-		}
-		if progress.DeletedEvents != nil {
-			row.DeletedEvents = *progress.DeletedEvents
 		}
 		if progress.DeletedMeterUsageRows != nil {
 			row.DeletedMeterUsageRows = *progress.DeletedMeterUsageRows
@@ -236,23 +230,11 @@ func (s *InMemoryEventDeletionRequestStore) UpdateProgress(
 		if progress.MutationAttempts != nil {
 			row.MutationAttempts = progress.MutationAttempts
 		}
-		if progress.VerifiedAt != nil {
-			row.VerifiedAt = progress.VerifiedAt
-		}
-		if progress.RecheckedAt != nil {
-			row.RecheckedAt = progress.RecheckedAt
-		}
-		if progress.RecheckSurvivors != nil {
-			row.RecheckSurvivors = progress.RecheckSurvivors
-		}
-		if progress.RecheckReingested != nil {
-			row.RecheckReingested = progress.RecheckReingested
+		if progress.Recheck != nil {
+			row.Recheck = progress.Recheck
 		}
 		if progress.LastError != nil {
 			row.LastError = progress.LastError
-		}
-		if progress.IncrementAttempts {
-			row.Attempts++
 		}
 		if err := s.InMemoryStore.Update(ctx, row.ID, row); err != nil {
 			return err

@@ -130,20 +130,20 @@ func TestUpdateProgress_WritesOnlyNonNilFields(t *testing.T) {
 	f := newDeletionFixture(t, time.Now(), "a")
 	step := types.EventDeletionStepRecording
 	rows := uint64(7)
+	lastError := "X"
 
 	require.NoError(t, f.repo.UpdateProgress(f.ctx, f.requestID, &events.DeletionProgress{
-		Step:              &step,
-		ManifestRows:      &rows,
-		IncrementAttempts: true,
+		Step:         &step,
+		ManifestRows: &rows,
 	}))
-	require.NoError(t, f.repo.UpdateProgress(f.ctx, f.requestID, &events.DeletionProgress{IncrementAttempts: true}))
+	require.NoError(t, f.repo.UpdateProgress(f.ctx, f.requestID, &events.DeletionProgress{LastError: &lastError}))
 
 	got, err := f.repo.ListByRequestID(f.ctx, f.requestID)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 	require.Equal(t, step, got[0].Step)
 	require.Equal(t, rows, got[0].ManifestRows)
-	require.Equal(t, 2, got[0].Attempts)
+	require.Equal(t, "X", *got[0].LastError)
 }
 
 func TestClaim_ReclaimsWhenAnotherRowIsAlreadyClaimed(t *testing.T) {

@@ -91,38 +91,21 @@ func (EventDeletionRequest) Fields() []ent.Field {
 			Optional().
 			Nillable(),
 
-		field.Time("manifest_recorded_at").
-			SchemaType(map[string]string{"postgres": "timestamptz"}).
-			Optional().
-			Nillable(),
-
-		field.Time("verified_at").
-			SchemaType(map[string]string{"postgres": "timestamptz"}).
-			Optional().
-			Nillable(),
-
-		field.Time("rechecked_at").
-			SchemaType(map[string]string{"postgres": "timestamptz"}).
-			Optional().
-			Nillable(),
-
 		field.Uint64("manifest_rows").Default(0),
-		field.Uint64("deleted_events").Default(0),
 		field.Uint64("deleted_meter_usage_rows").Default(0),
 
 		field.JSON("mutation_attempts", map[string]int{}).
 			SchemaType(map[string]string{"postgres": "jsonb"}).
 			Optional(),
 
-		field.Int("attempts").Default(0),
-
 		field.String("last_error").
 			SchemaType(map[string]string{"postgres": "varchar(64)"}).
 			Optional().
 			Nillable(),
 
-		field.Uint64("recheck_survivors").Optional().Nillable(),
-		field.Uint64("recheck_reingested").Optional().Nillable(),
+		field.JSON("recheck", &types.EventDeletionRecheck{}).
+			SchemaType(map[string]string{"postgres": "jsonb"}).
+			Optional(),
 	}
 }
 

@@ -32,38 +32,25 @@ type DeletionRequest struct {
 	MeterIDs         []string `json:"meter_ids,omitempty"`
 	EventIDs         []string `json:"event_ids,omitempty"`
 
-	Step               types.EventDeletionStep `json:"step,omitempty"`
-	ClaimedAt          *time.Time              `json:"claimed_at,omitempty"`
-	ManifestRecordedAt *time.Time              `json:"manifest_recorded_at,omitempty"`
-	VerifiedAt         *time.Time              `json:"verified_at,omitempty"`
-	RecheckedAt        *time.Time              `json:"rechecked_at,omitempty"`
+	Step      types.EventDeletionStep `json:"step,omitempty"`
+	ClaimedAt *time.Time              `json:"claimed_at,omitempty"`
 
-	ManifestRows          uint64         `json:"manifest_rows"`
-	DeletedEvents         uint64         `json:"deleted_events"`
-	DeletedMeterUsageRows uint64         `json:"deleted_meter_usage_rows"`
-	MutationAttempts      map[string]int `json:"mutation_attempts,omitempty"`
-	Attempts              int            `json:"attempts"`
-	LastError             *string        `json:"last_error,omitempty"`
-
-	RecheckSurvivors  *uint64 `json:"recheck_survivors,omitempty"`
-	RecheckReingested *uint64 `json:"recheck_reingested,omitempty"`
+	ManifestRows          uint64                      `json:"manifest_rows"`
+	DeletedMeterUsageRows uint64                      `json:"deleted_meter_usage_rows"`
+	MutationAttempts      map[string]int              `json:"mutation_attempts,omitempty"`
+	LastError             *string                     `json:"last_error,omitempty"`
+	Recheck               *types.EventDeletionRecheck `json:"recheck,omitempty"`
 
 	types.BaseModel
 }
 
 type DeletionProgress struct {
 	Step                  *types.EventDeletionStep
-	ManifestRecordedAt    *time.Time
 	ManifestRows          *uint64
-	DeletedEvents         *uint64
 	DeletedMeterUsageRows *uint64
 	MutationAttempts      map[string]int
-	VerifiedAt            *time.Time
-	RecheckedAt           *time.Time
-	RecheckSurvivors      *uint64
-	RecheckReingested     *uint64
 	LastError             *string
-	IncrementAttempts     bool
+	Recheck               *types.EventDeletionRecheck
 }
 
 func DeletionRequestFromEnt(e *ent.EventDeletionRequest) *DeletionRequest {
@@ -89,21 +76,14 @@ func DeletionRequestFromEnt(e *ent.EventDeletionRequest) *DeletionRequest {
 		MeterIDs:         scope.MeterIDs,
 		EventIDs:         scope.EventIDs,
 
-		Step:               e.Step,
-		ClaimedAt:          e.ClaimedAt,
-		ManifestRecordedAt: e.ManifestRecordedAt,
-		VerifiedAt:         e.VerifiedAt,
-		RecheckedAt:        e.RecheckedAt,
+		Step:      e.Step,
+		ClaimedAt: e.ClaimedAt,
 
 		ManifestRows:          e.ManifestRows,
-		DeletedEvents:         e.DeletedEvents,
 		DeletedMeterUsageRows: e.DeletedMeterUsageRows,
 		MutationAttempts:      e.MutationAttempts,
-		Attempts:              e.Attempts,
 		LastError:             e.LastError,
-
-		RecheckSurvivors:  e.RecheckSurvivors,
-		RecheckReingested: e.RecheckReingested,
+		Recheck:               e.Recheck,
 		BaseModel: types.BaseModel{
 			TenantID:  e.TenantID,
 			Status:    types.Status(e.Status),
