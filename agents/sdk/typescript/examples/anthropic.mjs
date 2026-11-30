@@ -25,9 +25,8 @@ for (const name of ["ANTHROPIC_API_KEY", "FLEXPRICE_API_KEY", "FLEXPRICE_BASE_UR
 }
 
 let problems = 0;
+// It reads FLEXPRICE_API_KEY and FLEXPRICE_BASE_URL from the environment.
 const meter = createAgentMeter({
-  apiKey: process.env.FLEXPRICE_API_KEY,
-  baseUrl: process.env.FLEXPRICE_BASE_URL,
   debug: true, // prints each event as it is built
   onError: (error, where) => {
     problems++;
@@ -36,7 +35,7 @@ const meter = createAgentMeter({
 });
 
 // The client reads ANTHROPIC_API_KEY from the environment itself.
-const claude = meter.wrap(new Anthropic());
+const claude = meter.wrap(new Anthropic()).withCustomer("agent-sdk-test").withAgent("first-real-call");
 
 const params = {
   model: "claude-haiku-5-5",
@@ -44,20 +43,18 @@ const params = {
   messages: [{ role: "user", content: "Say hello in five words." }],
 };
 
-await meter.withLabels({ customerId: "agent-sdk-test", agentId: "first-real-call" }, async () => {
-  console.log("\n1. A call that is not streamed");
-  const message = await claude.messages.create(params);
-  console.log(`   Claude said: ${message.content[0]?.text ?? "(no text)"}`);
-  console.log(`   Anthropic's usage: ${JSON.stringify(message.usage)}`);
+console.log("\n1. A call that is not streamed");
+const message = await claude.messages.create(params);
+console.log(`   Claude said: ${message.content[0]?.text ?? "(no text)"}`);
+console.log(`   Anthropic's usage: ${JSON.stringify(message.usage)}`);
 
-  console.log("\n2. A streamed call");
-  const stream = await claude.messages.create({ ...params, stream: true });
-  let text = "";
-  for await (const event of stream) {
-    if (event.type === "content_block_delta" && event.delta.type === "text_delta") text += event.delta.text;
-  }
-  console.log(`   Claude said: ${text}`);
-});
+console.log("\n2. A streamed call");
+const stream = await claude.messages.create({ ...params, stream: true });
+let text = "";
+for await (const event of stream) {
+  if (event.type === "content_block_delta" && event.delta.type === "text_delta") text += event.delta.text;
+}
+console.log(`   Claude said: ${text}`);
 
 console.log("\n3. Sending the events to FlexPrice");
 await meter.flush();

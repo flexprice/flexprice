@@ -1,18 +1,33 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAgentMeter } from "../src/meter.js";
 import type { SendEvents } from "../src/pipeline/sender.js";
 
 const sendEvents: SendEvents = () => Promise.resolve();
 
 describe("createAgentMeter", () => {
+  // The FlexPrice CLI reads FLEXPRICE_API_KEY too, so a developer's shell may set it.
+  beforeEach(() => {
+    vi.stubEnv("FLEXPRICE_API_KEY", undefined);
+    vi.stubEnv("FLEXPRICE_BASE_URL", undefined);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("refuses a bad config when it is created", () => {
     expect(() => createAgentMeter({})).toThrow(/apiKey/);
   });
 
-  it("runs a function with labels and returns what it returns", () => {
-    const meter = createAgentMeter({ sendEvents });
+  it("reads its key and URL from the environment when created with no config", () => {
+    vi.stubEnv("FLEXPRICE_API_KEY", "sk_env");
+    vi.stubEnv("FLEXPRICE_BASE_URL", "https://us.api.flexprice.io/v1");
 
-    expect(meter.withLabels({ customerId: "cust_42" }, () => 42)).toBe(42);
+    expect(() => createAgentMeter()).not.toThrow();
+  });
+
+  it("has no withLabels", () => {
+    expect("withLabels" in createAgentMeter({ sendEvents })).toBe(false);
   });
 
   it("flushes and shuts down", async () => {

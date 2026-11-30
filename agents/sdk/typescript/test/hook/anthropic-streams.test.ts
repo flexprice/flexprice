@@ -162,12 +162,10 @@ describe("streamed calls on the Anthropic client", () => {
     await Promise.all([expected.body?.cancel(), response.body?.cancel()]);
   });
 
-  it("bills a stream to the customer of the block it started in", async () => {
+  it("bills a stream to the customer of a withCustomer copy", async () => {
     const { meter, claude, sent } = setup([{ events: anthropicStreamEvents() }]);
 
-    const stream = await meter.withLabels({ customerId: "cust_block" }, () =>
-      claude.messages.create({ ...params, stream: true }),
-    );
+    const stream = await claude.withCustomer("cust_block").messages.create({ ...params, stream: true });
     for await (const event of stream) void event;
     await meter.flush();
 

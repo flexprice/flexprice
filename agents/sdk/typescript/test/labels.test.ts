@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { createLabelScope } from "../src/labels.js";
+import { resolveLabels } from "../src/labels.js";
 import type { Labels } from "../src/types.js";
 
-const { withLabels, resolveLabels } = createLabelScope();
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("labels", () => {
   it("resolves to nothing when no customer is set anywhere", () => {
@@ -37,55 +35,5 @@ describe("labels", () => {
       agentId: "default-agent",
       tags: { team: "support", region: "eu" },
     });
-  });
-
-  it("lets a block win over the client's labels", () => {
-    const labels = withLabels({ customerId: "cust_block" }, () =>
-      resolveLabels({ customerId: "cust_client", agentId: "client-agent" }),
-    );
-
-    expect(labels).toStrictEqual({ customerId: "cust_block", agentId: "client-agent" });
-  });
-
-  it("lets an inner block win over an outer one, and restores the outer one afterwards", () => {
-    withLabels({ customerId: "outer", agentId: "outer-agent" }, () => {
-      withLabels({ customerId: "inner" }, () => {
-        expect(resolveLabels()).toStrictEqual({ customerId: "inner", agentId: "outer-agent" });
-      });
-      expect(resolveLabels()).toStrictEqual({ customerId: "outer", agentId: "outer-agent" });
-    });
-
-    expect(resolveLabels()).toBeUndefined();
-  });
-
-  it("keeps the labels across an await", async () => {
-    const labels = await withLabels({ customerId: "cust_42" }, async () => {
-      await wait(5);
-      return resolveLabels();
-    });
-
-    expect(labels).toStrictEqual({ customerId: "cust_42" });
-  });
-
-  it("keeps two blocks that run at the same time apart", async () => {
-    const run = (customerId: string, ms: number) =>
-      withLabels({ customerId }, async () => {
-        await wait(ms);
-        return resolveLabels()?.customerId;
-      });
-
-    const [slow, fast] = await Promise.all([run("cust_slow", 15), run("cust_fast", 5)]);
-
-    expect(slow).toBe("cust_slow");
-    expect(fast).toBe("cust_fast");
-  });
-
-  it("returns what the function returns, and lets its error through", () => {
-    expect(withLabels({ customerId: "c" }, () => 42)).toBe(42);
-    expect(() =>
-      withLabels({ customerId: "c" }, () => {
-        throw new Error("app error");
-      }),
-    ).toThrow("app error");
   });
 });

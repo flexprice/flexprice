@@ -10,9 +10,9 @@ export const REQUEST_TIMEOUT_MS = 10_000;
 const BASE_URL_EXAMPLE = "https://us.api.flexprice.io/v1";
 
 export type AgentMeterConfig = {
-  /** Your FlexPrice API key. Required unless sendEvents is given. */
+  /** Your FlexPrice API key. Defaults to FLEXPRICE_API_KEY. Required unless sendEvents is given. */
   apiKey?: string;
-  /** Your region's API URL, ending in /v1. Required unless sendEvents is given. */
+  /** Your region's API URL, ending in /v1. Defaults to FLEXPRICE_BASE_URL. Required unless sendEvents is given. */
   baseUrl?: string;
   /** Sends a batch of events, in place of the built-in sender. */
   sendEvents?: SendEvents;
@@ -61,13 +61,13 @@ export type ResolvedConfig = {
  * option. A setup mistake is then found when the app starts, never during a
  * model call. It makes no network request.
  */
-export function resolveConfig(config: AgentMeterConfig): ResolvedConfig {
+export function resolveConfig(config: AgentMeterConfig = {}, env?: Environment): ResolvedConfig {
   if (typeof config !== "object" || config === null) fail("the config must be an object.");
 
   const requestTimeoutMs = positiveWholeNumber(config.requestTimeoutMs, "requestTimeoutMs", REQUEST_TIMEOUT_MS);
 
   return {
-    send: resolveSender(config, requestTimeoutMs),
+    send: resolveSender(config, env, requestTimeoutMs),
     defaults: config.defaults,
     onError: optionalFunction(config.onError, "onError"),
     flushIntervalMs: positiveWholeNumber(config.flushIntervalMs, "flushIntervalMs", QUEUE_DEFAULTS.flushIntervalMs),
@@ -80,18 +80,32 @@ export function resolveConfig(config: AgentMeterConfig): ResolvedConfig {
 }
 
 /** The app's own send function, or the built-in sender made from the key and URL. */
-function resolveSender(config: AgentMeterConfig, timeoutMs: number): SendEvents {
+function resolveSender(config: AgentMeterConfig, env: Environment | undefined, timeoutMs: number): SendEvents {
   if (config.sendEvents !== undefined) {
     if (typeof config.sendEvents !== "function") fail("sendEvents must be a function.");
     return config.sendEvents;
   }
 
+  // A passed value always wins, so an empty apiKey fails instead of falling back.
+  const rawKey: unknown = config.apiKey ?? fromEnv(env, "FLEXPRICE_API_KEY");
   // Trimmed, so a key made only of spaces or a newline counts as missing and
   // fails at startup.
-  const apiKey = typeof config.apiKey === "string" ? config.apiKey.trim() : "";
-  if (apiKey === "") fail("apiKey is required. Pass your FlexPrice API key, or a sendEvents function.");
+  const apiKey = typeof rawKey === "string" ? rawKey.trim() : "";
+  if (apiKey === "") {
+    fail("apiKey is required. Pass your FlexPrice API key, set FLEXPRICE_API_KEY, or pass a sendEvents function.");
+  }
 
-  return createHttpSender({ apiKey, baseUrl: checkBaseUrl(config.baseUrl), timeoutMs });
+  const baseUrl = checkBaseUrl(config.baseUrl ?? fromEnv(env, "FLEXPRICE_BASE_URL"));
+  return createHttpSender({ apiKey, baseUrl, timeoutMs });
+}
+
+/** The process environment, as far as the config reads it. */
+export type Environment = Readonly<Record<string, string | undefined>>;
+
+/** A variable's value, or undefined when it is unset or empty. */
+function fromEnv(env: Environment | undefined, name: string): string | undefined {
+  const value = env?.[name];
+  return value === undefined || value === "" ? undefined : value;
 }
 
 /**
@@ -100,7 +114,9 @@ function resolveSender(config: AgentMeterConfig, timeoutMs: number): SendEvents 
  * message, in case the key was passed in the wrong place.
  */
 function checkBaseUrl(value: unknown): string {
-  if (typeof value !== "string") fail(`baseUrl is required, for example ${BASE_URL_EXAMPLE}.`);
+  if (typeof value !== "string") {
+    fail(`baseUrl is required. Pass your region's API URL or set FLEXPRICE_BASE_URL, for example ${BASE_URL_EXAMPLE}.`);
+  }
 
   let url: URL;
   try {

@@ -1,14 +1,13 @@
 import type { ResolvedConfig } from "./config.js";
 import { type Reporter, createReporter } from "./errors.js";
 import { buildEvent } from "./event/build.js";
-import { createLabelScope } from "./labels.js";
+import { resolveLabels } from "./labels.js";
 import { createEventQueue } from "./pipeline/queue.js";
 import type { Labels, Observation } from "./types.js";
 
 /** What the hooks use. Not exported from the package. */
 export type Core = {
   report: Reporter;
-  withLabels: <T>(labels: Partial<Labels>, fn: () => T) => T;
   /** The labels for a call that starts now. Undefined, and reported, when no customer is set. */
   labelsForCall: (clientLabels?: Partial<Labels>) => Labels | undefined;
   /** Builds the event for one finished call and queues it. Never throws. */
@@ -28,7 +27,6 @@ export type Core = {
  */
 export function createCore(config: ResolvedConfig): Core {
   const report = createReporter(config.onError);
-  const scope = createLabelScope();
   const queue = createEventQueue({
     send: config.send,
     report,
@@ -39,12 +37,12 @@ export function createCore(config: ResolvedConfig): Core {
   let stopped = false;
 
   function labelsForCall(clientLabels?: Partial<Labels>): Labels | undefined {
-    const labels = scope.resolveLabels(clientLabels, config.defaults);
+    const labels = resolveLabels(clientLabels, config.defaults);
     if (!labels) {
       report(
         new Error(
           "A call had no customer id, so it was not metered. " +
-            "Set customerId with withLabels(), on wrap(), or in the meter's defaults.",
+            "Set customerId with withCustomer(), in wrap() options, or in the meter's defaults.",
         ),
         "labels",
       );
@@ -77,7 +75,6 @@ export function createCore(config: ResolvedConfig): Core {
 
   return {
     report,
-    withLabels: scope.withLabels,
     labelsForCall,
     record,
     flush: (timeoutMs) => queue.flush(timeoutMs),

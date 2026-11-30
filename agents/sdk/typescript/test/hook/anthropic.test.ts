@@ -1,9 +1,10 @@
-import Anthropic from "@anthropic-ai/sdk";
+import Anthropic, { type ClientOptions, type Middleware } from "@anthropic-ai/sdk";
 import { betaTool } from "@anthropic-ai/sdk/helpers/beta/json-schema";
 import { describe, expect, it, vi } from "vitest";
 import { createAgentMeter } from "../../src/meter.js";
 import { type AnthropicStep, anthropicMessage, fakeAnthropic } from "../helpers/fake-anthropic.js";
 import { rawProperties, scriptedSend } from "../helpers/scripted-send.js";
+import type { Labels } from "../../src/types.js";
 
 const params = {
   model: "claude-sonnet-5-5",
@@ -13,12 +14,17 @@ const params = {
 
 function setup(
   steps: AnthropicStep[],
-  options: { maxRetries?: number; baseURL?: string; enabled?: boolean } = {},
+  options: { maxRetries?: number; baseURL?: string; enabled?: boolean; defaults?: Partial<Labels> } = {},
 ) {
   const fake = fakeAnthropic(steps);
   const scripted = scriptedSend();
   const onError = vi.fn();
-  const meter = createAgentMeter({ sendEvents: scripted.send, onError, enabled: options.enabled });
+  const meter = createAgentMeter({
+    sendEvents: scripted.send,
+    onError,
+    enabled: options.enabled,
+    defaults: options.defaults,
+  });
   const client = new Anthropic({
     apiKey: "sk-ant-test",
     fetch: fake.fetch,
@@ -34,7 +40,7 @@ describe("wrapping the Anthropic client", () => {
     const unwrapped = await client.messages.create(params);
 
     const claude = meter.wrap(client);
-    const message = await meter.withLabels({ customerId: "cust_42" }, () => claude.messages.create(params));
+    const message = await claude.withCustomer("cust_42").messages.create(params);
     await meter.flush();
 
     expect(message).toEqual(unwrapped);
@@ -95,27 +101,6 @@ describe("wrapping the Anthropic client", () => {
     expect(sent.flat()).toHaveLength(2);
   });
 
-  it("bills the customer from this meter's block first, then the client's labels", async () => {
-    const { meter, client, sent } = setup([
-      { message: anthropicMessage() },
-      { message: anthropicMessage() },
-      { message: anthropicMessage() },
-    ]);
-    const claude = meter.wrap(client, { customerId: "cust_client" });
-    const other = createAgentMeter({ sendEvents: scriptedSend().send });
-
-    await claude.messages.create(params);
-    await meter.withLabels({ customerId: "cust_block" }, () => claude.messages.create(params));
-    await other.withLabels({ customerId: "cust_other" }, () => claude.messages.create(params));
-    await meter.flush();
-
-    expect(sent.flat().map((event) => event.external_customer_id)).toEqual([
-      "cust_client",
-      "cust_block",
-      "cust_client",
-    ]);
-  });
-
   it("does not meter a call with no customer, and reports it", async () => {
     const { meter, client, onError, sent } = setup([{ message: anthropicMessage() }]);
     const claude = meter.wrap(client);
@@ -173,7 +158,7 @@ describe("wrapping the Anthropic client", () => {
     expect(sent.flat()).toHaveLength(1);
   });
 
-  it("meters every call the tool runner makes, and bills them all to the block's customer", async () => {
+  it("meters every call the tool runner makes, and bills them all to the copy's customer", async () => {
     const askForTool = anthropicMessage({
       id: "msg_01",
       stop_reason: "tool_use",
@@ -191,9 +176,10 @@ describe("wrapping the Anthropic client", () => {
       run: ({ city }) => `Sunny in ${city}`,
     });
 
-    const final = await meter.withLabels({ customerId: "cust_block" }, () =>
-      claude.beta.messages.toolRunner({ ...params, tools: [getWeather] }).runUntilDone(),
-    );
+    const final = await claude
+      .withCustomer("cust_block")
+      .beta.messages.toolRunner({ ...params, tools: [getWeather] })
+      .runUntilDone();
     await meter.flush();
 
     expect(final.id).toBe("msg_02");
@@ -314,5 +300,132 @@ describe("wrapping the Anthropic client", () => {
 
     expect(meter.wrap(other)).toBe(other);
     expect(onError).toHaveBeenCalledWith(expect.any(Error), "wrap");
+  });
+});
+
+describe("withCustomer, withAgent and withTags", () => {
+  it("bills a chained copy to its labels, and keeps the original's", async () => {
+    const { meter, client, sent } = setup([
+      { message: anthropicMessage({ id: "msg_copy" }) },
+      { message: anthropicMessage({ id: "msg_original" }) },
+    ]);
+    const claude = meter.wrap(client, { customerId: "cust_original", agentId: "agent_original", tags: { team: "core" } });
+
+    await claude.withCustomer("acme-corp").withAgent("support-bot").withTags({ region: "eu" }).messages.create(params);
+    await claude.messages.create(params);
+    await meter.flush();
+
+    const [copied, original] = sent.flat();
+    expect(copied).toMatchObject({
+      event_id: "msg_copy",
+      external_customer_id: "acme-corp",
+      properties: { agent_id: "support-bot", team: "core", region: "eu" },
+    });
+    expect(original).toMatchObject({
+      event_id: "msg_original",
+      external_customer_id: "cust_original",
+      properties: { agent_id: "agent_original", team: "core" },
+    });
+    expect(original?.properties).not.toHaveProperty("region");
+  });
+
+  it("bills two calls running at the same time to their own customers", async () => {
+    const { meter, client, sent } = setup([
+      { message: anthropicMessage({ id: "msg_a" }) },
+      { message: anthropicMessage({ id: "msg_b" }) },
+    ]);
+    const claude = meter.wrap(client);
+
+    const [a, b] = await Promise.all([
+      claude.withCustomer("cust_a").messages.create(params),
+      claude.withCustomer("cust_b").messages.create(params),
+    ]);
+    await meter.flush();
+
+    // Either call may reach the fake first, so each event is matched by the id its caller received.
+    const customerOf = (id: string) => sent.flat().find((event) => event.event_id === id)?.external_customer_id;
+    expect(customerOf(a.id)).toBe("cust_a");
+    expect(customerOf(b.id)).toBe("cust_b");
+  });
+
+  it("returns a real client copy, and hides the methods from Object.keys", () => {
+    const { meter, client } = setup([]);
+    const claude = meter.wrap(client);
+    const copy = claude.withCustomer("acme-corp");
+
+    expect(copy).not.toBe(claude);
+    expect(copy).toBeInstanceOf(Anthropic);
+    for (const name of ["withCustomer", "withAgent", "withTags"]) {
+      expect(Object.keys(claude)).not.toContain(name);
+      expect(Object.keys(copy)).not.toContain(name);
+    }
+  });
+
+  it.each([
+    ["an empty id", "", undefined],
+    ["no id", undefined as unknown as string, undefined],
+    ["an empty id, on a withOptions copy that replaces the middleware", "", { middleware: [] }],
+  ])("never bills a fallback customer when withCustomer gets %s", async (_case, badId, copyOptions?: ClientOptions) => {
+    const { meter, client, onError, sent } = setup(
+      [{ message: anthropicMessage({ id: "msg_refused" }) }, { message: anthropicMessage({ id: "msg_original" }) }],
+      { defaults: { customerId: "cust_default" } },
+    );
+    const claude = meter.wrap(client, { customerId: "cust_original" });
+
+    const refused = claude.withCustomer(badId);
+    await (copyOptions ? refused.withOptions(copyOptions) : refused).withAgent("support-bot").messages.create(params);
+    await claude.messages.create(params);
+    await meter.flush();
+
+    expect(sent.flat().map((event) => [event.event_id, event.external_customer_id])).toEqual([
+      ["msg_original", "cust_original"],
+    ]);
+    expect(onError).toHaveBeenCalledWith(expect.any(Error), "labels");
+    const [error] = onError.mock.calls[0] as [Error];
+    expect(error.message).toContain("withCustomer()");
+  });
+
+  const ownMiddleware: Middleware = (request, next) => next(request);
+
+  it.each([
+    ["a timeout", { timeout: 30_000 }],
+    ["its own middleware", { middleware: [ownMiddleware] }],
+    ["a middleware key left unset, as from a spread", { middleware: undefined }],
+  ])("keeps the methods and the labels on a withOptions copy with %s", async (_case, copyOptions: ClientOptions) => {
+    const { meter, client, sent } = setup([{ message: anthropicMessage() }], { defaults: { customerId: "cust_default" } });
+    const claude = meter.wrap(client, { customerId: "cust_wrap" });
+
+    await claude.withCustomer("acme-corp").withOptions(copyOptions).withAgent("agent_x").messages.create(params);
+    await meter.flush();
+
+    expect(sent.flat()).toMatchObject([{ external_customer_id: "acme-corp", properties: { agent_id: "agent_x" } }]);
+  });
+
+  it("detects the provider again for a withOptions copy on another host", async () => {
+    const { meter, client, sent } = setup([{ message: anthropicMessage() }]);
+    const claude = meter.wrap(client, { customerId: "cust_42" });
+
+    await claude.withOptions({ baseURL: "https://llm-proxy.example.com" }).messages.create(params);
+    await meter.flush();
+
+    expect(sent[0]?.[0]?.properties.provider).toBe("unknown");
+    expect(sent[0]?.[0]?.event_id).not.toBe("msg_01");
+  });
+
+  it("gives working methods on a client it cannot meter", async () => {
+    const { meter } = setup([]);
+    const unknown = meter.wrap({ chat: {} });
+    const old = meter.wrap({ baseURL: "https://api.anthropic.com", messages: { create: () => undefined } });
+    for (const client of [unknown, old]) {
+      expect(client.withCustomer("acme-corp").withAgent("a").withTags({})).toBe(client);
+    }
+
+    const off = setup([{ message: anthropicMessage() }], { enabled: false });
+    const claude = off.meter.wrap(off.client);
+    expect(claude.withCustomer("acme-corp")).toBe(claude);
+    await claude.withOptions({ timeout: 1000 }).withCustomer("acme-corp").messages.create(params);
+    await off.meter.flush();
+
+    expect(off.sent).toEqual([]);
   });
 });

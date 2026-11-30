@@ -35,6 +35,7 @@ export type AnthropicLikeClient = {
   baseURL?: unknown;
   messages: { create: unknown };
   middleware?: unknown;
+  withOptions?: unknown;
 };
 
 /** How this client's calls are labelled and described. */
@@ -43,6 +44,8 @@ export type AnthropicHookSettings = {
   /** Named by the app, when the client's URL does not show it. */
   provider: string | undefined;
   gateway: string | undefined;
+  /** Set by withCustomer() with an unusable id, so no other customer is billed in its place. */
+  customerRefused?: boolean;
 };
 
 /** What every event from this client says about where the call went. */
@@ -72,43 +75,78 @@ export function isAnthropicClient(client: unknown): client is AnthropicLikeClien
   );
 }
 
-/** Installs the meter's middleware or updates its settings on this client. */
-export function attachToAnthropic(client: AnthropicLikeClient, core: Core, settings: AnthropicHookSettings): void {
+/**
+ * Installs the meter's middleware or updates its settings on this client.
+ * Returns true when the client is metered by this meter afterwards.
+ */
+export function attachToAnthropic(client: AnthropicLikeClient, core: Core, settings: AnthropicHookSettings): boolean {
   const list: unknown = client.middleware;
-  if (!Array.isArray(list)) {
+  if (!Array.isArray(list) || typeof client.withOptions !== "function") {
     core.report(
       new Error(
-        "This Anthropic client has no middleware, so its calls are not metered. " +
+        "This Anthropic client has no middleware or withOptions(), so its calls are not metered. " +
           "Upgrade @anthropic-ai/sdk to 0.101.0 or newer.",
       ),
       "wrap",
     );
-    return;
+    return false;
   }
 
   const middlewares: unknown[] = list;
   const existing = middlewares.find(isMeterMiddleware);
   if (existing && existing[METER].core !== core) {
     core.report(new Error("This client is already metered by another meter, so it was not wrapped again."), "wrap");
-    return;
+    return false;
   }
 
-  const inherited = existing?.[METER].settings;
-  const merged: AnthropicHookSettings = {
-    clientLabels: merge(inherited?.clientLabels, settings.clientLabels),
-    provider: settings.provider ?? inherited?.provider,
-    gateway: settings.gateway ?? inherited?.gateway,
-  };
-
+  const merged = mergeSettings(existing?.[METER].settings, settings);
   const middleware = createMiddleware(core, providerFromBaseUrl(client.baseURL), merged);
   // withOptions() copies the list but shares its middleware functions.
   client.middleware = existing
     ? middlewares.map((entry) => (entry === existing ? middleware : entry))
     : [...middlewares, middleware];
+  return true;
+}
+
+/**
+ * A copy of a metered client, made with the client's own withOptions(), whose
+ * middleware carries these settings merged over the client's.
+ */
+export function copyAnthropic(
+  client: AnthropicLikeClient,
+  core: Core,
+  options: Record<string, unknown>,
+  settings: AnthropicHookSettings,
+): AnthropicLikeClient {
+  // The prototype's withOptions, since the instance's own one is the meter's override.
+  const withOptions = (Object.getPrototypeOf(client) as { withOptions: (options: unknown) => AnthropicLikeClient })
+    .withOptions;
+  const copy = withOptions.call(client, options);
+  // From the parent, since options with a middleware key replace the list the copy inherits.
+  const parent = Array.isArray(client.middleware)
+    ? (client.middleware as unknown[]).find((entry) => isMeterMiddleware(entry) && entry[METER].core === core)
+    : undefined;
+  attachToAnthropic(copy, core, mergeSettings(isMeterMiddleware(parent) ? parent[METER].settings : undefined, settings));
+  return copy;
+}
+
+/** `settings` over `inherited`, key by key. */
+function mergeSettings(
+  inherited: AnthropicHookSettings | undefined,
+  settings: AnthropicHookSettings,
+): AnthropicHookSettings {
+  // A customer named here ends a refusal inherited from withCustomer().
+  const namesCustomer = merge(undefined, settings.clientLabels).customerId !== undefined;
+  return {
+    clientLabels: merge(inherited?.clientLabels, settings.clientLabels),
+    provider: settings.provider ?? inherited?.provider,
+    gateway: settings.gateway ?? inherited?.gateway,
+    customerRefused: settings.customerRefused ?? (namesCustomer ? false : inherited?.customerRefused),
+  };
 }
 
 function createMiddleware(core: Core, detectedProvider: string | undefined, settings: AnthropicHookSettings): Middleware {
-  const { clientLabels, provider, gateway } = settings;
+  const { clientLabels, provider, gateway, customerRefused } = settings;
   const destination: Destination = {
     provider: provider ?? detectedProvider ?? "unknown",
     gateway,
@@ -118,6 +156,14 @@ function createMiddleware(core: Core, detectedProvider: string | undefined, sett
     // The client's own call. What it throws belongs to the app, so it is not caught here.
     const response = await next(request);
     if (!response.ok || !isCreateMessage(ctx?.options)) return response;
+
+    if (customerRefused) {
+      core.report(
+        new Error("A call went through withCustomer() with no usable customer id, so it was not metered."),
+        "labels",
+      );
+      return response;
+    }
 
     try {
       return await observe(response, ctx, core, destination, clientLabels);
@@ -143,7 +189,7 @@ async function observe(
   destination: Destination,
   clientLabels: Partial<Labels>,
 ): Promise<Response> {
-  // Read here, inside the call, so the labels of the app's withLabels() block apply.
+  // Read per call, so each call without a customer is reported.
   const labels = core.labelsForCall(clientLabels);
   if (!labels) return response;
 

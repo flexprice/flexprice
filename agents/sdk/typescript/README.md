@@ -17,24 +17,21 @@ Meters calls to LLM providers and sends one usage event per call to FlexPrice, s
 import Anthropic from "@anthropic-ai/sdk";
 import { createAgentMeter } from "@flexprice/agent-sdk";
 
-// One meter per app.
-const meter = createAgentMeter({
-  apiKey: process.env.FLEXPRICE_API_KEY,
-  baseUrl: "https://us.api.flexprice.io/v1", // India: https://api.cloud.flexprice.io/v1
-});
+// One meter per app. It reads FLEXPRICE_API_KEY and FLEXPRICE_BASE_URL.
+const meter = createAgentMeter();
 
 // The same client, now metered.
 const claude = meter.wrap(new Anthropic());
 
-// Every call that starts inside the block is billed to this customer.
-const message = await meter.withLabels({ customerId: "cust_42" }, () =>
-  claude.messages.create({
-    model: "claude-sonnet-5-5",
-    max_tokens: 1024,
-    messages: [{ role: "user", content: "Hello" }],
-  }),
-);
+// The call is billed to this customer: your own id for them in FlexPrice.
+const message = await claude.withCustomer("acme-corp").messages.create({
+  model: "claude-sonnet-5-5",
+  max_tokens: 1024,
+  messages: [{ role: "user", content: "Hello" }],
+});
 ```
+
+Set `FLEXPRICE_API_KEY` to your FlexPrice API key and `FLEXPRICE_BASE_URL` to your region's API URL: `https://us.api.flexprice.io/v1`, or `https://api.cloud.flexprice.io/v1` for India. There is no default region. Passing `apiKey` or `baseUrl` to `createAgentMeter` wins over the variable, and a missing one throws when the app starts.
 
 Events are sent in batches in the background. In a serverless function, or before the process exits, call `await meter.flush()` so that nothing still waiting is lost.
 
@@ -46,13 +43,19 @@ A stream is metered when it ends, with the tokens that had arrived by then. That
 
 ## Who is billed
 
-Each call needs a customer. The SDK looks for one in this order:
+Each call needs a customer: your own id for them, which FlexPrice keeps as the customer's external id. The SDK looks for one in this order:
 
-1. The innermost `meter.withLabels({ customerId })` block the call started in.
-2. The client's labels: `meter.wrap(client, { customerId })`.
-3. The meter's defaults: `createAgentMeter({ defaults: { customerId } })`.
+1. The client the call was made on: `claude.withCustomer(id)`, and the options given to `meter.wrap(client, { customerId })`.
+2. The meter's defaults: `createAgentMeter({ defaults: { customerId } })`.
 
-A call with no customer is not metered, and is reported as a problem. Labels can also carry an `agentId`, sent as `agent_id`, and `tags`, each sent as a property of its own.
+`withCustomer(id)`, `withAgent(id)` and `withTags(tags)` each return a copy of the client with that label added, and leave the client itself as it was. `withAgent` sets `agent_id` on the event, and each tag is sent as a property of its own. The copy is a full client, so an app that calls the model in many places can name the customer once per request and pass the copy down:
+
+```ts
+const claude = llm.withCustomer(user.id).withAgent("support-bot");
+const summary = await summarize(claude, history); // the helper's own code does not change
+```
+
+A call with no customer is not metered, and is reported as a problem. So is a call through `withCustomer()` with an empty or missing id, such as a `user.id` that is not set: it is never billed to another customer in its place.
 
 ## The event
 
@@ -75,8 +78,6 @@ A metering problem never fails your app's call, and the SDK never throws into it
 
 ```ts
 const meter = createAgentMeter({
-  apiKey: process.env.FLEXPRICE_API_KEY,
-  baseUrl: "https://us.api.flexprice.io/v1",
   onError: (error, where) => console.error(`[metering, ${where}] ${error.message}`),
 });
 ```

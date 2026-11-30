@@ -81,16 +81,13 @@ describe("the core", () => {
     expect(sent).toEqual([]);
   });
 
-  it("gives the labels for a call from the block first, then the client, then the defaults", () => {
+  it("gives the labels for a call from the client first, then the defaults", () => {
     const { core } = coreWith({ defaults: { customerId: "cust_default", agentId: "default-agent" } });
 
     expect(core.labelsForCall()).toStrictEqual({ customerId: "cust_default", agentId: "default-agent" });
     expect(core.labelsForCall({ customerId: "cust_client" })).toStrictEqual({
       customerId: "cust_client",
       agentId: "default-agent",
-    });
-    core.withLabels({ customerId: "cust_block" }, () => {
-      expect(core.labelsForCall({ customerId: "cust_client" })?.customerId).toBe("cust_block");
     });
   });
 
@@ -99,6 +96,9 @@ describe("the core", () => {
 
     expect(core.labelsForCall()).toBeUndefined();
     expect(onError).toHaveBeenCalledWith(expect.any(Error), "labels");
+    const [error] = onError.mock.calls[0] as [Error];
+    expect(error.message).toContain("withCustomer()");
+    expect(error.message).not.toContain("withLabels");
   });
 
   it("logs each event when debug is on", () => {

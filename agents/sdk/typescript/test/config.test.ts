@@ -39,6 +39,24 @@ describe("resolveConfig", () => {
     }
   });
 
+  it("refuses a passed empty key even when the environment has one", () => {
+    expect(() => resolveConfig({ apiKey: "", baseUrl: BASE_URL }, { FLEXPRICE_API_KEY: "sk_env" })).toThrow(/apiKey/);
+  });
+
+  it("names the environment variable when a value is missing", () => {
+    expect(() => resolveConfig({}, {})).toThrow(/FLEXPRICE_API_KEY/);
+    expect(() => resolveConfig({ apiKey: "sk_test_123" }, {})).toThrow(/FLEXPRICE_BASE_URL/);
+  });
+
+  it("treats an empty variable as missing", () => {
+    expect(() => resolveConfig({}, { FLEXPRICE_API_KEY: "", FLEXPRICE_BASE_URL: BASE_URL })).toThrow(/apiKey/);
+    expect(() => resolveConfig({}, { FLEXPRICE_API_KEY: "sk_env", FLEXPRICE_BASE_URL: "" })).toThrow(/baseUrl/);
+  });
+
+  it("works where there is no process object", () => {
+    expect(() => resolveConfig({}, undefined)).toThrow(TypeError);
+  });
+
   it("refuses a base URL that is not an http URL ending in /v1", () => {
     const bad = [
       undefined,
@@ -106,5 +124,22 @@ describe("the built-in sender", () => {
     await config.send([makeEvent("a")]);
 
     expect(server.requests[0]?.headers["x-api-key"]).toBe("sk_test_123");
+  });
+
+  it("reads the key and URL from the environment", async () => {
+    const config = resolveConfig({}, { FLEXPRICE_API_KEY: "sk_env", FLEXPRICE_BASE_URL: server.baseUrl });
+
+    await config.send([makeEvent("a")]);
+
+    expect(server.requests[0]?.headers["x-api-key"]).toBe("sk_env");
+  });
+
+  it("lets a passed key and URL win over the environment", async () => {
+    const env = { FLEXPRICE_API_KEY: "sk_env", FLEXPRICE_BASE_URL: "https://other.example.com/v1" };
+    const config = resolveConfig({ apiKey: "sk_option", baseUrl: server.baseUrl }, env);
+
+    await config.send([makeEvent("a")]);
+
+    expect(server.requests[0]?.headers["x-api-key"]).toBe("sk_option");
   });
 });
