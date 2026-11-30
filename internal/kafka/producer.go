@@ -47,6 +47,7 @@ func NewSecondaryProducer(cfg *config.Configuration) (*SecondaryProducer, error)
 	return &SecondaryProducer{Producer: producer}, nil
 }
 
+// ParseCompression maps a codec name to sarama.
 func ParseCompression(s string) (sarama.CompressionCodec, error) {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "", "none":
