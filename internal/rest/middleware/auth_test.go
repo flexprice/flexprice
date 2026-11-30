@@ -753,12 +753,17 @@ func TestResolveEnvironmentID_CachesBoundEnvironmentType(t *testing.T) {
 	c := newEnvironmentResolutionContext(tenantID, "")
 	ctx := types.SetTenantID(context.Background(), tenantID)
 
-	_, environmentType, err := resolveEnvironmentID(ctx, c, newTestEnvironmentRepo(), "env_dev", tenantID)
+	// An ID no other test uses, so the first call has to fill the cache.
+	const envID = "env_cache_fill"
+	repo := &fakeEnvironmentRepo{environments: []*domainEnvironment.Environment{
+		testEnvironment(envID, tenantID, types.EnvironmentDevelopment),
+	}}
+	_, environmentType, err := resolveEnvironmentID(ctx, c, repo, envID, tenantID)
 	require.NoError(t, err)
 	require.Equal(t, types.EnvironmentDevelopment, environmentType)
 
 	failing := &fakeEnvironmentRepo{getErr: ierr.NewError("connection refused").Mark(ierr.ErrDatabase)}
-	_, environmentType, err = resolveEnvironmentID(ctx, c, failing, "env_dev", tenantID)
+	_, environmentType, err = resolveEnvironmentID(ctx, c, failing, envID, tenantID)
 	require.NoError(t, err)
 	assert.Equal(t, types.EnvironmentDevelopment, environmentType)
 }
