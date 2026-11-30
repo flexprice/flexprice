@@ -16,6 +16,8 @@ const (
 
 	deletionMarkerPrefix = "evdrun_"
 
+	cutoffExpr = "toDateTime64(?, 3, 'UTC')"
+
 	manifestColumns = `event_id, meter_id, tenant_id, environment_id, external_customer_id,
 				event_name, source, event_timestamp, event_ingested_at,
 				qty_total, unique_hash, properties, deleted_at, deleted_by, request_id`
@@ -24,6 +26,10 @@ const (
 // Quoted so r:events:1 never matches r:events:10.
 func markerLiteral(marker string) string {
 	return "'" + marker + "'"
+}
+
+func cutoffArg(cutoff time.Time) string {
+	return cutoff.UTC().Format("2006-01-02 15:04:05.000")
 }
 
 func refArgs(ref events.ManifestRef) []interface{} {
@@ -70,7 +76,7 @@ func (r *EventDeletionLogRepository) foldInPredicate(scope *events.MeterUsageQue
 	logWhere, logArgs := r.qb.BuildWhereClause(customerParams(scope))
 	usageWhere, usageArgs := r.qb.BuildWhereClause(customerParams(scope))
 
-	predicate := "id IN (SELECT event_id FROM deleted_events_logs WHERE " + logWhere
+	predicate := "(id, ingested_at) IN (SELECT event_id, event_ingested_at FROM deleted_events_logs WHERE " + logWhere
 	args := logArgs
 	if meters := namedMeters(scope); len(meters) > 0 {
 		predicate += " AND meter_id IN (?)"
@@ -420,22 +426,24 @@ func (r *EventDeletionLogRepository) SubmitDelete(
 		return err
 	}
 
-	var where string
+	var where, membership string
 	var args []interface{}
 	switch table {
 	case events.DeletionTableMeterUsage:
 		where, args = r.qb.BuildWhereClause(meterUsageParams(scope, nil))
+		membership = "(id, meter_id) IN (" + manifestPairSubquery + ")"
 	case events.DeletionTableEvents:
 		where, args = r.qb.BuildWhereClause(baseParams(scope, nil))
+		membership = "id IN (" + manifestSubquery + ")"
 	default:
 		return ierr.NewError("unknown deletion table").Mark(ierr.ErrValidation)
 	}
 
 	// Marker is matched in system.mutations.
 	query := fmt.Sprintf(`
-		ALTER TABLE %s DELETE WHERE %s AND id IN (%s) AND ? != ''
+		ALTER TABLE %s DELETE WHERE %s AND %s AND ? != ''
 		SETTINGS mutations_sync = 0, allow_nondeterministic_mutations = 1, %s
-	`, table, where, manifestSubquery, maxMemoryUsageSetting)
+	`, table, where, membership, maxMemoryUsageSetting)
 	args = append(args, refArgs(ref)...)
 	args = append(args, marker)
 
@@ -464,6 +472,7 @@ func (r *EventDeletionLogRepository) GetMutationStatus(
 			countIf(NOT is_done AND latest_fail_reason != '') AS failing
 		FROM system.mutations
 		WHERE database = currentDatabase() AND table = ? AND is_killed = 0 AND position(command, ?) > 0
+		SETTINGS ` + maxMemoryUsageSetting + `
 	`
 
 	var total, done, failing uint64
@@ -485,7 +494,10 @@ func (r *EventDeletionLogRepository) GetMutationStatus(
 
 func (r *EventDeletionLogRepository) KillMutation(ctx context.Context, table events.DeletionTable, marker string) error {
 	query := "KILL MUTATION WHERE database = currentDatabase() AND table = ? AND position(command, ?) > 0"
-	if err := r.store.GetConn().Exec(ctx, query, string(table), markerLiteral(marker)); err != nil {
+	execCtx := clickhouse_go.Context(ctx, clickhouse_go.WithSettings(clickhouse_go.Settings{
+		"max_memory_usage": maxMemoryUsageValue,
+	}))
+	if err := r.store.GetConn().Exec(execCtx, query, string(table), markerLiteral(marker)); err != nil {
 		return dbError(err, "Failed to cancel the delete mutation")
 	}
 	return nil
@@ -496,6 +508,7 @@ func (r *EventDeletionLogRepository) OtherDeletionRunning(ctx context.Context, t
 		SELECT count() FROM system.mutations
 		WHERE database = currentDatabase() AND table = ? AND NOT is_done AND is_killed = 0
 			AND position(command, ?) > 0 AND position(command, ?) = 0
+		SETTINGS ` + maxMemoryUsageSetting + `
 	`
 
 	var count uint64
@@ -558,14 +571,18 @@ func (r *EventDeletionLogRepository) survivorCount(
 
 	condition := where
 	if ingestedAfter != nil {
-		condition += " AND ingested_at <= ?"
-		args = append(args, ingestedAfter.UTC())
+		condition += " AND ingested_at <= " + cutoffExpr
+		args = append(args, cutoffArg(*ingestedAfter))
 	}
 	membership := "IN"
 	if outsideManifest {
 		membership = "NOT IN"
 	}
-	condition += fmt.Sprintf(" AND id %s (%s)", membership, manifestSubquery)
+	manifest := manifestSubquery
+	if table == "meter_usage" {
+		manifest = manifestPairSubquery
+	}
+	condition += fmt.Sprintf(" AND %s %s (%s)", key, membership, manifest)
 	args = append(args, refArgs(ref)...)
 
 	query := fmt.Sprintf(`
@@ -588,11 +605,11 @@ func (r *EventDeletionLogRepository) reingestedCount(
 	ref events.ManifestRef,
 	cutoff time.Time,
 ) (uint64, error) {
-	eventCondition := eventWhere + " AND ingested_at > ?"
+	eventCondition := eventWhere + " AND ingested_at > " + cutoffExpr
 	args := append([]interface{}{}, usageArgs...)
-	args = append(args, cutoff.UTC())
+	args = append(args, cutoffArg(cutoff))
 	args = append(args, eventArgs...)
-	args = append(args, cutoff.UTC())
+	args = append(args, cutoffArg(cutoff))
 
 	if isMeterNarrowed(scope) {
 		eventCondition += fmt.Sprintf(" AND id IN (%s)", manifestSubquery)
@@ -601,12 +618,12 @@ func (r *EventDeletionLogRepository) reingestedCount(
 
 	query := fmt.Sprintf(`
 		SELECT uniqExact(id) FROM (
-			SELECT id FROM meter_usage WHERE %s AND ingested_at > ?
+			SELECT id FROM meter_usage WHERE %s AND ingested_at > %s
 			UNION ALL
 			SELECT id FROM events WHERE %s
 		)
 		SETTINGS %s
-	`, usageWhere, eventCondition, maxMemoryUsageSetting)
+	`, usageWhere, cutoffExpr, eventCondition, maxMemoryUsageSetting)
 
 	var count uint64
 	if err := r.store.GetConn().QueryRow(ctx, query, args...).Scan(&count); err != nil {
