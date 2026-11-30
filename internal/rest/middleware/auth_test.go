@@ -727,7 +727,9 @@ func TestSetContextValues_EnvironmentType(t *testing.T) {
 		{name: "header selects production", repo: newTestEnvironmentRepo(), header: "env_prod", wantEnvID: "env_prod", wantType: types.EnvironmentProduction, wantProdKnown: true, wantProd: true},
 		// The type only labels telemetry, so a failed lookup must not refuse a
 		// request whose environment the credential already pins.
-		{name: "bound environment whose type cannot be looked up", repo: &fakeEnvironmentRepo{getErr: ierr.NewError("connection refused").Mark(ierr.ErrDatabase)}, boundEnvID: "env_prod", wantEnvID: "env_prod"},
+		{name: "bound environment whose type cannot be looked up", repo: &fakeEnvironmentRepo{getErr: ierr.NewError("connection refused").Mark(ierr.ErrDatabase)}, boundEnvID: "env_unreachable", wantEnvID: "env_unreachable"},
+		// Earlier cases cached env_dev's type, so a failing repo still yields it.
+		{name: "bound environment type is reused from cache", repo: &fakeEnvironmentRepo{getErr: ierr.NewError("connection refused").Mark(ierr.ErrDatabase)}, boundEnvID: "env_dev", wantEnvID: "env_dev", wantType: types.EnvironmentDevelopment, wantProdKnown: true},
 	}
 
 	for _, tc := range tests {

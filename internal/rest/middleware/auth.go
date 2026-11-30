@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/flexprice/flexprice/internal/auth"
+	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/flexprice/flexprice/internal/config"
 	domainEnvironment "github.com/flexprice/flexprice/internal/domain/environment"
 	domainUser "github.com/flexprice/flexprice/internal/domain/user"
@@ -64,10 +65,21 @@ var errEnvironmentUnresolved = errors.New("environment could not be resolved")
 // another tenant resolves to not-found and the request is refused.
 func resolveEnvironmentID(ctx context.Context, c *gin.Context, environmentRepo domainEnvironment.Repository, boundEnvironmentID, tenantID string) (string, types.EnvironmentType, error) {
 	if boundEnvironmentID != "" {
+		// Force-cached even when the repo cache is off, so env-bound API keys
+		// don't read the environment row on every request.
+		inMemoryCache := cache.GetInMemoryCache()
+		cacheKey := cache.GenerateKey(ctx, cache.PrefixEnvironmentType, boundEnvironmentID)
+		if cached, ok := inMemoryCache.ForceCacheGet(ctx, cacheKey); ok {
+			if environmentType, ok := cached.(types.EnvironmentType); ok {
+				return boundEnvironmentID, environmentType, nil
+			}
+		}
+
 		var environmentType types.EnvironmentType
 		if environmentRepo != nil {
 			if env, err := environmentRepo.Get(ctx, boundEnvironmentID); err == nil && env != nil {
 				environmentType = env.Type
+				inMemoryCache.ForceCacheSet(ctx, cacheKey, environmentType, cache.ExpiryDefaultInMemory)
 			}
 		}
 		return boundEnvironmentID, environmentType, nil
