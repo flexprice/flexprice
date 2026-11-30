@@ -129,19 +129,12 @@ func TestRemoteSummary_OfferedPlanFiltersPrices(t *testing.T) {
 	assert.Equal(t, "Events", got.plan.Charges[1].MeterDisplayName)
 	assert.Empty(t, got.plan.Charges[0].LineItemID)
 	assert.Nil(t, got.subscription)
-}
 
-func TestRemoteSummary_OfferedPlanUsesConfiguredCurrency(t *testing.T) {
-	f := newFakeCloud(map[string]string{"in:t1": "cust_1"})
-	sar := cloudPrice("sar")
-	sar["currency"], sar["amount"] = "SAR", "189"
-	f.plans["plan_1"]["prices"] = []any{cloudPrice("usd"), sar}
-
-	got, err := newTestRemoteClientWith(t, f, config.BillingConfig{Currency: "sar"}).Summary(context.Background(), "in:t1")
+	got, err = newTestRemoteClientWith(t, f, config.BillingConfig{Currency: "EUR"}).Summary(context.Background(), "in:t1")
 	require.NoError(t, err)
 	require.NotNil(t, got.plan)
 	require.Len(t, got.plan.Charges, 1)
-	assert.Equal(t, "189", got.plan.Charges[0].Amount.String())
+	assert.Equal(t, "other_currency", got.plan.Charges[0].PriceID)
 }
 
 func TestRemoteSummary_SubscriptionOverrides(t *testing.T) {
