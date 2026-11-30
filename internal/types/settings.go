@@ -646,6 +646,7 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 		FinalizationDelaySeconds:               7200, // 2 hours
 		AutoFinalize:                           true,
 		IncludeZeroValueLineItems:              false,
+		AutoProcess:                            true,
 	}
 
 	defaultSubscriptionConfig := SubscriptionConfig{

@@ -1721,10 +1721,10 @@ func (s *invoiceService) getInvoiceConfig(ctx context.Context) (types.InvoiceCon
 	return config, nil
 }
 
-// IsAutoProcessingEnabled reports whether the environment auto-processes invoices; when false nothing runs until triggered manually.
+// IsAutoProcessingEnabled reports whether period-end drafts start ProcessInvoiceWorkflow.
 func (s *invoiceService) IsAutoProcessingEnabled(ctx context.Context) (bool, error) {
 	config, err := s.getInvoiceConfig(ctx)
-	return config.AutoFinalize, err
+	return config.AutoProcess, err
 }
 
 // IsFinalizationDue checks whether a draft invoice's finalization delay has elapsed.

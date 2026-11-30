@@ -328,7 +328,7 @@ func (s *BillingActivities) TriggerInvoiceWorkflowActivity(
 		return nil, err
 	}
 	if !autoProcess {
-		s.logger.Info(ctx, "auto processing off, invoice workflows not triggered",
+		s.logger.Info(ctx, "auto_process off, invoice workflows not triggered",
 			"invoice_count", len(input.InvoiceIDs))
 		return &invoiceModels.TriggerInvoiceWorkflowActivityOutput{FailedInvoices: []string{}}, nil
 	}
