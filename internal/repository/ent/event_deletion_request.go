@@ -68,6 +68,7 @@ func (r *eventDeletionRequestRepository) CreateBulk(ctx context.Context, request
 			SetNillableFailedAt(req.FailedAt).
 			SetNillableFailureReason(req.FailureReason).
 			SetSkipPayload(req.SkipPayload).
+			SetNillableStep(lo.EmptyableToPtr(req.Step)).
 			SetScope(&types.EventDeletionScope{
 				NamedCustomerIDs: req.NamedCustomerIDs,
 				MeterIDs:         req.MeterIDs,
@@ -197,12 +198,12 @@ func (r *eventDeletionRequestRepository) MarkTerminal(
 		SetUpdatedBy(types.GetUserID(ctx))
 
 	if status == types.EventDeletionStatusCompleted {
-		update = update.SetCompletedAt(now)
+		update = update.SetCompletedAt(now).ClearLastError()
 	} else {
 		update = update.SetFailedAt(now).SetFailureReason(reason.String())
 	}
 
-	if _, err := update.Save(ctx); err != nil {
+	if _, err := update.SaveReturning(ctx); err != nil {
 		SetSpanError(span, err)
 		return ierr.WithError(err).
 			WithHint("Failed to close the event deletion request").

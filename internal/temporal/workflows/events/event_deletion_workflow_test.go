@@ -6,6 +6,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/domain/events"
+	"github.com/flexprice/flexprice/internal/ee/service"
+	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/logger"
 	eventsActivities "github.com/flexprice/flexprice/internal/temporal/activities/events"
 	models "github.com/flexprice/flexprice/internal/temporal/models/events"
 	"github.com/flexprice/flexprice/internal/types"
@@ -178,4 +182,38 @@ func TestEventDeletionWorkflow_DeleteRetriesUntilSuccess(t *testing.T) {
 	require.NoError(t, env.GetWorkflowError())
 	require.Equal(t, 3, attempts)
 	env.AssertNumberOfCalls(t, ActivityEventDeletionComplete, 1)
+}
+
+type validationFailingService struct {
+	service.EventDeletionService
+	deleteCalls int
+	noted       []string
+}
+
+func (f *validationFailingService) Claim(context.Context, string) (bool, error) { return true, nil }
+
+func (f *validationFailingService) Record(context.Context, string) (bool, error) { return false, nil }
+
+func (f *validationFailingService) DeleteFrom(context.Context, string, events.DeletionTable) error {
+	f.deleteCalls++
+	return ierr.NewError("draft edited").Mark(ierr.ErrValidation)
+}
+
+func (f *validationFailingService) NoteFailure(_ context.Context, _ string, _ types.EventDeletionStep, code string) error {
+	f.noted = append(f.noted, code)
+	return nil
+}
+
+func TestEventDeletionWorkflow_PermanentErrorStopsAfterOneAttempt(t *testing.T) {
+	svc := &validationFailingService{}
+	acts := eventsActivities.NewEventDeletionActivities(svc, logger.NewNoopLogger())
+
+	env := (&testsuite.WorkflowTestSuite{}).NewTestWorkflowEnvironment()
+	env.RegisterActivity(acts)
+	env.ExecuteWorkflow(EventDeletionWorkflow, eventDeletionInput)
+
+	require.True(t, env.IsWorkflowCompleted())
+	require.Error(t, env.GetWorkflowError())
+	require.Equal(t, 1, svc.deleteCalls)
+	require.Equal(t, []string{string(ierr.ErrCodeValidation)}, svc.noted)
 }

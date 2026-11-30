@@ -58,6 +58,10 @@ func (a *EventDeletionActivities) fail(ctx context.Context, in models.EventDelet
 		}
 	}
 
+	if ierr.IsValidation(err) || ierr.IsInvalidOperation(err) || ierr.IsNotFound(err) {
+		return temporal.NewNonRetryableApplicationError(code, code, nil)
+	}
+
 	return temporal.NewApplicationError(code, code)
 }
 

@@ -236,7 +236,7 @@ func (s *InvoiceEventDeletionGateSuite) TestGate_ReleasesOnceTheDeletionIsTermin
 			inv := s.draftInvoice("inv_1", "cust_1", nil, s.periodStart, s.periodEnd)
 
 			s.NoError(s.requestRepo.MarkTerminal(s.GetContext(), []string{"evtdel_ext_1"}, status,
-				types.EventDeletionReasonMutationFailed))
+				types.EventDeletionReasonAbandoned))
 
 			gated, err := s.svc.isInvoiceGatedOnEventDeletion(s.GetContext(), inv)
 			s.NoError(err)
