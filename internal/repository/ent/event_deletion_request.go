@@ -384,6 +384,9 @@ func (r *eventDeletionRequestRepository) UpdateProgress(
 	if progress.LastError != nil {
 		update = update.SetLastError(*progress.LastError)
 	}
+	if progress.ClearLastError {
+		update = update.ClearLastError()
+	}
 
 	if _, err := update.Save(ctx); err != nil {
 		return ierr.WithError(err).

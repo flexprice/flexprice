@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"time"
 
@@ -178,18 +179,39 @@ func (s *eventDeletionService) Resume(ctx context.Context, requestID string) (*d
 			Mark(ierr.ErrInvalidOperation)
 	}
 
+	response := &dto.DeleteEventsResponse{
+		RequestID: requestID,
+		Status:    types.EventDeletionStatusDeleting,
+	}
+
 	// Already running counts as success.
-	if err := s.startWorkflow(ctx, requestID); err != nil && !ierr.IsAlreadyExists(err) {
+	err = s.startWorkflow(ctx, requestID)
+	if ierr.IsAlreadyExists(err) {
+		return response, nil
+	}
+	if err != nil {
 		return nil, err
 	}
 
-	return &dto.DeleteEventsResponse{
-		RequestID: requestID,
-		Status:    types.EventDeletionStatusDeleting,
-	}, nil
+	progress := &events.DeletionProgress{ClearLastError: true}
+	if err := s.EventDeletionRequestRepo.UpdateProgress(ctx, requestID, progress); err != nil {
+		return nil, err
+	}
+
+	return response, nil
 }
 
 func (s *eventDeletionService) openRequest(ctx context.Context, req *dto.DeleteEventsRequest, requestID string) error {
+	replicated, err := s.EventDeletionLogRepo.TablesReplicated(ctx)
+	if err != nil {
+		return err
+	}
+	if replicated {
+		return ierr.NewError("event deletion does not support replicated ClickHouse").
+			WithHint("Replicated ClickHouse is not supported for event deletion in this phase").
+			Mark(ierr.ErrInvalidOperation)
+	}
+
 	meterIDs, err := s.resolveMeterIDs(ctx, req.FeatureIDs)
 	if err != nil {
 		return err
@@ -332,13 +354,8 @@ func (s *eventDeletionService) recomputeDrafts(ctx context.Context, subscription
 		return nil
 	}
 
-	subscriptionService := NewSubscriptionService(s.ServiceParams)
 	invoiceService := NewInvoiceService(s.ServiceParams)
 	for _, subscriptionID := range subscriptionIDs {
-		if _, err := subscriptionService.TriggerSubscriptionDraftAndComputeWorkflow(ctx, subscriptionID); err != nil {
-			return err
-		}
-
 		if err := s.computeDrafts(ctx, invoiceService, subscriptionID, scope); err != nil {
 			return err
 		}
@@ -367,7 +384,7 @@ func (s *eventDeletionService) computeDrafts(
 	for _, draft := range drafts {
 		if draft.IsManuallyEdited {
 			return ierr.NewError("draft invoice was manually edited during the deletion").
-				WithHint("Void or finalize the draft, then resume the deletion").
+				WithHint("Void the draft, then resume the deletion").
 				WithReportableDetails(map[string]interface{}{
 					"reason":          types.EventDeletionReasonManuallyEditedDraft,
 					"subscription_id": subscriptionID,
@@ -377,7 +394,7 @@ func (s *eventDeletionService) computeDrafts(
 		}
 
 		if _, _, err := invoiceService.ComputeInvoice(ctx, draft.ID, nil); err != nil {
-			return err
+			return fmt.Errorf("%w: %w", types.ErrEventDeletionRetryable, err)
 		}
 	}
 

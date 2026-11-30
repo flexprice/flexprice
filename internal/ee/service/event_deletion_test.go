@@ -87,6 +87,7 @@ func (s *EventDeletionServiceSuite) params() ServiceParams {
 		EntityIntegrationMappingRepo: s.GetStores().EntityIntegrationMappingRepo,
 		PlanRepo:                     s.GetStores().PlanRepo,
 		PriceRepo:                    s.GetStores().PriceRepo,
+		SettingsRepo:                 s.GetStores().SettingsRepo,
 		EnvironmentRepo:              s.GetStores().EnvironmentRepo,
 		TenantRepo:                   s.GetStores().TenantRepo,
 		EventDeletionRequestRepo:     s.requestRepo,
@@ -879,6 +880,17 @@ func (s *EventDeletionServiceSuite) TestDelete_StartFailureWritesNothing() {
 	s.assertNoStateRow()
 }
 
+func (s *EventDeletionServiceSuite) TestDelete_RefusesReplicatedClickHouse() {
+	s.seedCustomer("cust_1", "ext_1")
+	s.logRepo.Replicated = true
+
+	_, err := s.svc.Delete(s.GetContext(), s.request())
+
+	s.Error(err)
+	s.True(ierr.IsInvalidOperation(err))
+	s.assertNoStateRow()
+}
+
 func (s *EventDeletionServiceSuite) TestDelete_OverlappingRequestConflicts() {
 	s.seedCustomer("cust_1", "ext_1")
 
@@ -1004,6 +1016,39 @@ func (s *EventDeletionServiceSuite) TestResume_AlreadyRunningIsNoop() {
 
 	s.NoError(err)
 	s.Equal("r1", resp.RequestID)
+}
+
+func (s *EventDeletionServiceSuite) TestResume_ClearsLastErrorOnStart() {
+	ctx := s.GetContext()
+	s.seedRequest("r1", []string{"ext_1"}, nil, "ext_1")
+	claimed, err := s.requestRepo.Claim(ctx, "r1", clock.Now().Add(-abandonAge))
+	s.NoError(err)
+	s.True(claimed)
+	s.NoError(s.svc.NoteFailure(ctx, "r1", types.EventDeletionStepRecomputing, "VALIDATION_ERROR"))
+	s.NotNil(s.firstRow("r1").LastError)
+
+	_, err = s.svc.Resume(ctx, "r1")
+
+	s.NoError(err)
+	s.Nil(s.firstRow("r1").LastError)
+	s.Equal(types.EventDeletionStepRecomputing, s.firstRow("r1").Step)
+}
+
+func (s *EventDeletionServiceSuite) TestResume_AlreadyRunningKeepsLastError() {
+	ctx := s.GetContext()
+	s.seedRequest("r1", []string{"ext_1"}, nil, "ext_1")
+	claimed, err := s.requestRepo.Claim(ctx, "r1", clock.Now().Add(-abandonAge))
+	s.NoError(err)
+	s.True(claimed)
+	s.NoError(s.svc.NoteFailure(ctx, "r1", types.EventDeletionStepRecomputing, "VALIDATION_ERROR"))
+	s.svc.startWorkflow = func(context.Context, string) error {
+		return ierr.NewError("running").Mark(ierr.ErrAlreadyExists)
+	}
+
+	_, err = s.svc.Resume(ctx, "r1")
+
+	s.NoError(err)
+	s.NotNil(s.firstRow("r1").LastError)
 }
 
 func (s *EventDeletionServiceSuite) TestResume_UnknownIs404() {
@@ -1335,6 +1380,35 @@ func (s *EventDeletionServiceSuite) TestClaim_LoserLeavesStepUnchanged() {
 	s.Equal(types.EventDeletionStepRecording, s.firstRow("r1").Step)
 }
 
+func (s *EventDeletionServiceSuite) TestClaim_ResumeKeepsSavedStepAndManifest() {
+	ctx := s.GetContext()
+	s.seedRequest("r1", []string{"c1"}, nil, "c1")
+	progress := &events.DeletionProgress{
+		Step:                  lo.ToPtr(types.EventDeletionStepDeletingEvents),
+		ManifestRows:          lo.ToPtr(uint64(7)),
+		DeletedMeterUsageRows: lo.ToPtr(uint64(3)),
+	}
+	s.NoError(s.requestRepo.UpdateProgress(ctx, "r1", progress))
+	claimed, err := s.requestRepo.Claim(ctx, "r1", clock.Now().Add(-abandonAge))
+	s.NoError(err)
+	s.True(claimed)
+
+	ok, err := s.svc.Claim(ctx, "r1")
+
+	s.NoError(err)
+	s.True(ok)
+	s.Equal(types.EventDeletionStepDeletingEvents, s.firstRow("r1").Step)
+
+	refused, err := s.svc.Record(ctx, "r1")
+
+	s.NoError(err)
+	s.False(refused)
+	row := s.firstRow("r1")
+	s.Equal(uint64(7), row.ManifestRows)
+	s.Equal(uint64(3), row.DeletedMeterUsageRows)
+	s.Equal(types.EventDeletionStepDeletingEvents, row.Step)
+}
+
 // ---------- phase 2 verify, recompute, complete, recheck ----------
 
 func (s *EventDeletionServiceSuite) deletedRequest(reqID string) {
@@ -1459,13 +1533,29 @@ func (s *EventDeletionServiceSuite) TestRecomputeDrafts_ErrorIsReturned() {
 	s.seedCustomer("cust_1", "c1")
 	s.seedMeteredFeature("feat_1", "m1", "api_call")
 	s.seedSubscription("sub_1", "cust_1", "m1")
+	edited := s.seedInvoice("inv_edited", "cust_1", lo.ToPtr("sub_1"), types.InvoiceStatusDraft, s.periodStart, s.periodEnd)
+	edited.IsManuallyEdited = true
+	s.NoError(s.GetStores().InvoiceRepo.Update(s.GetContext(), edited))
 	s.seedRequest("r1", []string{"c1"}, []string{"feat_1"}, "c1")
 	s.NoError(s.requestRepo.UpdateProgress(s.GetContext(), "r1", &events.DeletionProgress{ManifestRows: lo.ToPtr(uint64(2))}))
 
 	err := s.svc.RecomputeDrafts(s.GetContext(), "r1")
 
 	s.Error(err)
+	s.NotErrorIs(err, types.ErrEventDeletionRetryable, "an edited draft refusal is permanent")
 	s.Equal(types.EventDeletionStepRecomputing, s.firstRow("r1").Step)
+}
+
+func (s *EventDeletionServiceSuite) TestComputeDrafts_ComputeFailureStaysRetryable() {
+	s.seedCustomer("cust_1", "c1")
+	s.seedInvoice("inv_draft", "cust_1", lo.ToPtr("sub_gone"), types.InvoiceStatusDraft, s.periodStart, s.periodEnd)
+
+	scope := &events.MeterUsageQueryParams{StartTime: s.periodStart, EndTime: s.periodEnd}
+	err := s.svc.computeDrafts(s.GetContext(), NewInvoiceService(s.params()), "sub_gone", scope)
+
+	s.Require().Error(err)
+	s.ErrorIs(err, types.ErrEventDeletionRetryable)
+	s.True(ierr.IsNotFound(err), "the underlying cause stays visible")
 }
 
 func (s *EventDeletionServiceSuite) TestRecomputeDrafts_EmptyManifestDoesNothing() {
@@ -1492,6 +1582,7 @@ func (s *EventDeletionServiceSuite) TestComputeDrafts_RefusesManuallyEditedDraft
 
 	s.Error(err)
 	s.True(ierr.IsValidation(err))
+	s.NotErrorIs(err, types.ErrEventDeletionRetryable)
 	s.Equal(string(types.EventDeletionReasonManuallyEditedDraft), s.errorDetails(err)["reason"])
 	s.Equal("inv_edited", s.errorDetails(err)["invoice_id"])
 }

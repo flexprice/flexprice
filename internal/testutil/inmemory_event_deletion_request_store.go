@@ -268,6 +268,9 @@ func (s *InMemoryEventDeletionRequestStore) UpdateProgress(
 		if progress.LastError != nil {
 			row.LastError = progress.LastError
 		}
+		if progress.ClearLastError {
+			row.LastError = nil
+		}
 		if err := s.InMemoryStore.Update(ctx, row.ID, row); err != nil {
 			return err
 		}

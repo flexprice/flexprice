@@ -518,6 +518,20 @@ func (r *EventDeletionLogRepository) OtherDeletionRunning(ctx context.Context, t
 	return count > 0, nil
 }
 
+func (r *EventDeletionLogRepository) TablesReplicated(ctx context.Context) (bool, error) {
+	query := `
+		SELECT count() FROM system.replicas
+		WHERE database = currentDatabase() AND table IN ('events', 'meter_usage')
+		SETTINGS ` + maxMemoryUsageSetting + `
+	`
+
+	var count uint64
+	if err := r.store.GetConn().QueryRow(ctx, query).Scan(&count); err != nil {
+		return false, dbError(err, "Failed to check whether the event tables are replicated")
+	}
+	return count > 0, nil
+}
+
 func (r *EventDeletionLogRepository) CountSurvivors(
 	ctx context.Context,
 	scope *events.MeterUsageQueryParams,

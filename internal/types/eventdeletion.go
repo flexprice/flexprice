@@ -110,6 +110,9 @@ var ErrEventDeletionInProgress = errors.New("event belongs to an event deletion 
 // Failure already recorded on rows.
 var ErrEventDeletionFailureNoted = errors.New("event deletion failure already noted")
 
+// Failure the activity must retry.
+var ErrEventDeletionRetryable = errors.New("event deletion step failed, retryable")
+
 type EventDeletionRequestFilter struct {
 	*QueryFilter
 

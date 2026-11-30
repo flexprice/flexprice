@@ -86,6 +86,11 @@ func (s *eventDeletionService) Claim(ctx context.Context, requestID string) (boo
 		return false, err
 	}
 
+	step := rows[0].Step
+	if step != "" && step != types.EventDeletionStepWaiting {
+		return true, nil
+	}
+
 	if err := s.setStep(ctx, requestID, types.EventDeletionStepClaiming); err != nil {
 		return false, err
 	}
@@ -283,6 +288,12 @@ func (s *eventDeletionService) driveMutation(
 				if err := s.NoteFailure(ctx, requestID, deletionStep(table), mutationFailingCode); err != nil {
 					return err
 				}
+
+				s.Logger.Error(ctx, "event deletion mutation is failing",
+					"error", mutationFailingCode,
+					"request_id", requestID,
+					"table", string(table),
+				)
 			}
 
 			if now.Sub(failingSeen) >= s.failingGrace {
@@ -389,12 +400,7 @@ func (s *eventDeletionService) NoteFailure(ctx context.Context, requestID string
 		LastError: &code,
 	}
 
-	if err := s.EventDeletionRequestRepo.UpdateProgress(ctx, requestID, progress); err != nil {
-		return err
-	}
-
-	s.Logger.Error(ctx, "event deletion step failed", "error", code, "request_id", requestID, "step", step)
-	return nil
+	return s.EventDeletionRequestRepo.UpdateProgress(ctx, requestID, progress)
 }
 
 func (s *eventDeletionService) Verify(ctx context.Context, requestID string) (bool, uint64, error) {

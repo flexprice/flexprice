@@ -56,6 +56,7 @@ type InMemoryDeletedEventsLogStore struct {
 	FailWith error
 
 	OtherRunning bool
+	Replicated   bool
 
 	// CountTargetsOverride replaces CountTargets' answer when set.
 	CountTargetsOverride *events.DeletionCounts
@@ -492,6 +493,12 @@ func (s *InMemoryDeletedEventsLogStore) OtherDeletionRunning(ctx context.Context
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.OtherRunning, nil
+}
+
+func (s *InMemoryDeletedEventsLogStore) TablesReplicated(ctx context.Context) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.Replicated, nil
 }
 
 func (s *InMemoryDeletedEventsLogStore) CountSurvivors(

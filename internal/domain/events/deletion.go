@@ -50,6 +50,7 @@ type DeletionProgress struct {
 	DeletedMeterUsageRows *uint64
 	MutationAttempts      map[string]int
 	LastError             *string
+	ClearLastError        bool
 	Recheck               *types.EventDeletionRecheck
 }
 
@@ -176,6 +177,9 @@ type DeletedEventsLogRepository interface {
 	KillMutation(ctx context.Context, table DeletionTable, marker string) error
 
 	OtherDeletionRunning(ctx context.Context, table DeletionTable, marker string) (bool, error)
+
+	// Replicated events or meter_usage.
+	TablesReplicated(ctx context.Context) (bool, error)
 
 	CountSurvivors(ctx context.Context, scope *MeterUsageQueryParams, ref ManifestRef, ingestedAfter *time.Time) (*Survivors, error)
 }

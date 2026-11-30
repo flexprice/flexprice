@@ -44,8 +44,19 @@ func (a *EventDeletionActivities) scope(ctx context.Context, in models.EventDele
 }
 
 func (a *EventDeletionActivities) fail(ctx context.Context, in models.EventDeletionWorkflowInput, step types.EventDeletionStep, err error) error {
+	retryable := errors.Is(err, types.ErrEventDeletionRetryable)
+
 	_, resolved := ierr.ResolveError(err)
 	code := string(resolved)
+	if retryable {
+		code = string(ierr.ErrCodeInternalError)
+	}
+
+	a.logger.Error(ctx, "event deletion activity failed",
+		"error", err,
+		"request_id", in.RequestID,
+		"step", step.String(),
+	)
 
 	if !errors.Is(err, types.ErrEventDeletionFailureNoted) {
 		noteErr := a.svc.NoteFailure(ctx, in.RequestID, step, code)
@@ -56,6 +67,10 @@ func (a *EventDeletionActivities) fail(ctx context.Context, in models.EventDelet
 				"step", step.String(),
 			)
 		}
+	}
+
+	if retryable {
+		return temporal.NewApplicationError(code, code)
 	}
 
 	if ierr.IsValidation(err) || ierr.IsInvalidOperation(err) || ierr.IsNotFound(err) {

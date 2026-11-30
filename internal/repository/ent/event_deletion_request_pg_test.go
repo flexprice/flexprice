@@ -167,6 +167,13 @@ func TestUpdateProgress_WritesOnlyNonNilFields(t *testing.T) {
 	require.Equal(t, step, got[0].Step)
 	require.Equal(t, rows, got[0].ManifestRows)
 	require.Equal(t, "X", *got[0].LastError)
+
+	require.NoError(t, f.repo.UpdateProgress(f.ctx, f.requestID, &events.DeletionProgress{ClearLastError: true}))
+
+	cleared, err := f.repo.ListByRequestID(f.ctx, f.requestID)
+	require.NoError(t, err)
+	require.Nil(t, cleared[0].LastError)
+	require.Equal(t, step, cleared[0].Step)
 }
 
 func TestClaim_ReclaimsWhenAnotherRowIsAlreadyClaimed(t *testing.T) {
