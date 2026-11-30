@@ -354,3 +354,90 @@ func (s *InvoiceEventDeletionGateSuite) TestGate_HoldsWhileAClaimedDeletionIsOld
 	s.Require().NotNil(gated)
 	s.Equal("req_claimed", gated.RequestID)
 }
+
+func (s *InvoiceEventDeletionGateSuite) TestLineItemEdits_RefusedWhileADeletionCoversTheInvoicePeriod() {
+	s.seedCustomer("cust_1", "ext_1")
+	s.seedDeleting("ext_1", s.periodStart, s.periodEnd)
+	ctx := s.GetContext()
+
+	tests := []struct {
+		name      string
+		status    types.InvoiceStatus
+		invoiceID string
+		call      func(id string) error
+	}{
+		{
+			name:      "update_line_item",
+			status:    types.InvoiceStatusDraft,
+			invoiceID: "inv_update",
+			call: func(id string) error {
+				_, err := s.svc.UpdateLineItem(ctx, id, "li_1", dto.UpdateLineItemRequest{DisplayName: lo.ToPtr("x")})
+				return err
+			},
+		},
+		{
+			name:      "add_line_items",
+			status:    types.InvoiceStatusDraft,
+			invoiceID: "inv_add",
+			call: func(id string) error {
+				_, err := s.svc.AddBulkLineItem(ctx, id, dto.AddBulkLineItemRequest{Items: []dto.AddLineItemRequest{{
+					DisplayName: "extra",
+					Amount:      decimal.NewFromInt(5),
+					Quantity:    decimal.NewFromInt(1),
+				}}})
+				return err
+			},
+		},
+		{
+			name:      "remove_line_items",
+			status:    types.InvoiceStatusDraft,
+			invoiceID: "inv_remove",
+			call: func(id string) error {
+				_, err := s.svc.RemoveBulkLineItem(ctx, id, dto.RemoveBulkLineItemRequest{LineItemIDs: []string{"li_1"}})
+				return err
+			},
+		},
+		{
+			name:      "modify_invoice",
+			status:    types.InvoiceStatusFinalized,
+			invoiceID: "inv_modify",
+			call: func(id string) error {
+				_, err := s.svc.ModifyInvoice(ctx, id, dto.ExecuteInvoiceModifyRequest{
+					Type: dto.InvoiceModifyTypeLineItem,
+					LineItemParams: &dto.InvoiceModifyLineItemParams{
+						Action:      dto.InvoiceModifyLineItemActionRemove,
+						LineItemIDs: []string{"li_1"},
+					},
+				})
+				return err
+			},
+		},
+		{
+			name:      "apply_discount_on_finalized",
+			status:    types.InvoiceStatusFinalized,
+			invoiceID: "inv_discount",
+			call: func(id string) error {
+				_, err := s.svc.UpdateInvoice(ctx, id, dto.UpdateInvoiceRequest{ApplyDiscount: true})
+				return err
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			inv := s.draftInvoice(tt.invoiceID, "cust_1", nil, s.periodStart, s.periodEnd)
+			inv.InvoiceStatus = tt.status
+			s.NoError(s.GetStores().InvoiceRepo.Update(ctx, inv))
+
+			err := tt.call(tt.invoiceID)
+
+			s.Require().Error(err)
+			s.True(ierr.IsAlreadyExists(err))
+
+			stored, getErr := s.GetStores().InvoiceRepo.Get(ctx, tt.invoiceID)
+			s.NoError(getErr)
+			s.False(stored.IsManuallyEdited)
+			s.Equal(tt.status, stored.InvoiceStatus)
+		})
+	}
+}

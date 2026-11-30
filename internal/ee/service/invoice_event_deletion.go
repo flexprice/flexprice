@@ -89,9 +89,25 @@ func (s *invoiceService) lockInvoiceCustomersForEventDeletion(ctx context.Contex
 	return nil
 }
 
+// Run inside the invoice row lock.
+func (s *invoiceService) rejectIfGatedOnEventDeletion(ctx context.Context, inv *invoice.Invoice) error {
+	if err := s.lockInvoiceCustomersForEventDeletion(ctx, inv); err != nil {
+		return err
+	}
+
+	gatedDeletion, err := s.isInvoiceGatedOnEventDeletion(ctx, inv)
+	if err != nil {
+		return err
+	}
+	if gatedDeletion != nil {
+		return errInvoiceEventDeletionGated(inv.ID, gatedDeletion.RequestID)
+	}
+	return nil
+}
+
 func errInvoiceEventDeletionGated(invoiceID, requestID string) error {
 	return ierr.NewError("an event deletion is in progress for this customer and period").
-		WithHint("Wait for the running event deletion to finish before finalizing this invoice").
+		WithHint("Wait for the running event deletion to finish before changing this invoice").
 		WithReportableDetails(map[string]interface{}{
 			"invoice_id": invoiceID,
 			"request_id": requestID,

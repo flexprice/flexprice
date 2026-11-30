@@ -5416,6 +5416,9 @@ func (s *invoiceService) UpdateInvoice(ctx context.Context, id string, req dto.U
 			}
 		}
 		if locked.InvoiceStatus == types.InvoiceStatusFinalized && req.ApplyDiscount {
+			if err := s.rejectIfGatedOnEventDeletion(txCtx, locked); err != nil {
+				return err
+			}
 			draft, err := s.voidAndRecreateDraftForEdit(txCtx, locked)
 			if err != nil {
 				return err
