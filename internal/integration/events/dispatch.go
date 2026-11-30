@@ -81,7 +81,6 @@ func getConnectionIfExists(ctx context.Context, connRepo connection.Repository, 
 	return conn, nil
 }
 
-// shouldPushInvoice reports whether an invoice push may run on conn; with automatic sync off only a manual push runs.
 func shouldPushInvoice(conn *connection.Connection, in invoiceVendorSyncInput) bool {
 	if conn == nil {
 		return false

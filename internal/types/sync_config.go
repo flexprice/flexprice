@@ -60,13 +60,10 @@ type EntitySyncConfig struct {
 	OutboundOptions *OutboundOptions `json:"outbound_options,omitempty"`
 }
 
-// OutboundOptions tunes outbound sync; nil keeps the defaults.
 type OutboundOptions struct {
-	// SyncAutomatically pushes on each change; only an explicit false leaves manual pushes.
 	SyncAutomatically *bool `json:"sync_automatically,omitempty"`
 }
 
-// IsSyncAutomatic reports whether outbound sync runs on its own; true unless set to false.
 func (o *OutboundOptions) IsSyncAutomatic() bool {
 	return o == nil || lo.FromPtrOr(o.SyncAutomatically, true)
 }
