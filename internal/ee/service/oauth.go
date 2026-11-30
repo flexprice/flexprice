@@ -466,6 +466,13 @@ func (s *oauthService) GetOAuthSession(ctx context.Context, sessionID string) (*
 					Inbound:  inbound,
 					Outbound: outbound,
 				}
+				if optionsMap, ok := invoiceMap["outbound_options"].(map[string]interface{}); ok {
+					options := &types.OutboundOptions{}
+					if syncAutomatically, ok := optionsMap["sync_automatically"].(bool); ok {
+						options.SyncAutomatically = &syncAutomatically
+					}
+					syncConfig.Invoice.OutboundOptions = options
+				}
 			}
 
 			// Parse payment sync config
