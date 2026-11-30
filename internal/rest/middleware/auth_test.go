@@ -728,8 +728,6 @@ func TestSetContextValues_EnvironmentType(t *testing.T) {
 		// The type only labels telemetry, so a failed lookup must not refuse a
 		// request whose environment the credential already pins.
 		{name: "bound environment whose type cannot be looked up", repo: &fakeEnvironmentRepo{getErr: ierr.NewError("connection refused").Mark(ierr.ErrDatabase)}, boundEnvID: "env_unreachable", wantEnvID: "env_unreachable"},
-		// Earlier cases cached env_dev's type, so a failing repo still yields it.
-		{name: "bound environment type is reused from cache", repo: &fakeEnvironmentRepo{getErr: ierr.NewError("connection refused").Mark(ierr.ErrDatabase)}, boundEnvID: "env_dev", wantEnvID: "env_dev", wantType: types.EnvironmentDevelopment, wantProdKnown: true},
 	}
 
 	for _, tc := range tests {
@@ -747,4 +745,20 @@ func TestSetContextValues_EnvironmentType(t *testing.T) {
 			assert.Equal(t, tc.wantProd, isProd)
 		})
 	}
+}
+
+func TestResolveEnvironmentID_CachesBoundEnvironmentType(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	tenantID := "t_tenant1"
+	c := newEnvironmentResolutionContext(tenantID, "")
+	ctx := types.SetTenantID(context.Background(), tenantID)
+
+	_, environmentType, err := resolveEnvironmentID(ctx, c, newTestEnvironmentRepo(), "env_dev", tenantID)
+	require.NoError(t, err)
+	require.Equal(t, types.EnvironmentDevelopment, environmentType)
+
+	failing := &fakeEnvironmentRepo{getErr: ierr.NewError("connection refused").Mark(ierr.ErrDatabase)}
+	_, environmentType, err = resolveEnvironmentID(ctx, c, failing, "env_dev", tenantID)
+	require.NoError(t, err)
+	assert.Equal(t, types.EnvironmentDevelopment, environmentType)
 }
