@@ -68,8 +68,8 @@ func TestUsageCheckpointWorkflow(t *testing.T) {
 			ids := map[string]bool{}
 			for _, input := range inputs {
 				ids[input.EnvironmentID] = true
-				require.True(t, input.Cutoff.Equal(inputs[0].Cutoff))
-				require.Zero(t, input.Cutoff.Minute()+input.Cutoff.Second()+input.Cutoff.Nanosecond(), "cutoff is an hour boundary")
+				require.False(t, input.ScheduledTime.IsZero())
+				require.True(t, input.ScheduledTime.Equal(inputs[0].ScheduledTime), "every environment gets the same window")
 			}
 			require.Len(t, ids, tt.wantCalls, "every environment ran once its activity attempts finished")
 		})

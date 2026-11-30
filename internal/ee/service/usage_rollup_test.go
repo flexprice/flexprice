@@ -486,7 +486,7 @@ func (s *UsageRollupSuite) periodQuantitiesWithCheckpointAt(aggregatedUntil func
 	s.clearEligibility(UsageRollupSubscription, sub.ID)
 
 	now := time.Now().UTC()
-	cutoff := usagerollup.Cutoff(now)
+	cutoff := config.UsageRollupConfig{}.Cutoff(now)
 	_, err := s.svc.MeterUsageCheckpointRepo.UpdateCustomerCheckpoints(ctx, []*meterusagecheckpoint.CustomerCheckpointUpdate{{
 		CustomerID: sub.CustomerID, To: aggregatedUntil(cutoff),
 		Totals: []meterusagecheckpoint.PeriodTotal{{PeriodStart: s.periodStart, MeterID: "mtr_rt", AggregationType: types.AggregationSum, Quantity: decimal.NewFromInt(10)}},
@@ -520,7 +520,7 @@ func (s *UsageRollupSuite) TestPeriodQuantitiesReadsUncheckpointedHoursFromRedis
 
 func (s *UsageRollupSuite) TestPeriodQuantitiesReadsClickHouseBeforeOldestRedisHour() {
 	first, _ := s.periodQuantitiesWithCheckpointAt(func(time.Time) time.Time {
-		return usagerollup.OldestRedisHour(time.Now()).Add(-time.Hour)
+		return config.UsageRollupConfig{}.OldestRedisHour(time.Now()).Add(-time.Hour)
 	})
 	s.Equal("18", first.String(), "10 + 3 (ClickHouse; hours this old may have expired in Redis) + 4 + 1")
 }

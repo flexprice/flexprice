@@ -1030,6 +1030,51 @@ type UsageRollupConfig struct {
 	// Enabled is the master switch; usage rollup runs only for the tenants in EnabledTenants.
 	Enabled        bool     `mapstructure:"enabled" default:"false"`
 	EnabledTenants []string `mapstructure:"enabled_tenants"`
+	// LateWindow is how far behind now usage stays in Redis before the checkpoint job finalizes it.
+	LateWindow time.Duration `mapstructure:"late_window" default:"3h"`
+	// CutoffGrace delays the cutoff so events stamped just before an hour boundary
+	// land and replicate in ClickHouse before the checkpoint job reads that hour.
+	CutoffGrace time.Duration `mapstructure:"cutoff_grace" default:"10m"`
+	// HourlyUsageTTL is how long an hour's usage lives in Redis after its last write.
+	HourlyUsageTTL time.Duration `mapstructure:"hourly_usage_ttl" default:"6h"`
+}
+
+// Usage rollup window defaults, used when a setting is unset.
+const (
+	DefaultUsageRollupLateWindow     = 3 * time.Hour
+	DefaultUsageRollupCutoffGrace    = 10 * time.Minute
+	DefaultUsageRollupHourlyUsageTTL = 6 * time.Hour
+)
+
+func durationOrDefault(d, fallback time.Duration) time.Duration {
+	if d <= 0 {
+		return fallback
+	}
+	return d
+}
+
+func (c UsageRollupConfig) GetLateWindow() time.Duration {
+	return durationOrDefault(c.LateWindow, DefaultUsageRollupLateWindow)
+}
+
+func (c UsageRollupConfig) GetCutoffGrace() time.Duration {
+	return durationOrDefault(c.CutoffGrace, DefaultUsageRollupCutoffGrace)
+}
+
+func (c UsageRollupConfig) GetHourlyUsageTTL() time.Duration {
+	return durationOrDefault(c.HourlyUsageTTL, DefaultUsageRollupHourlyUsageTTL)
+}
+
+// OldestRedisHour is the oldest hour whose usage is certain to still be in Redis: the TTL runs from
+// the last write, which is no earlier than the hour's start. Older hours may have expired.
+func (c UsageRollupConfig) OldestRedisHour(now time.Time) time.Time {
+	return now.UTC().Truncate(time.Hour).Add(-(c.GetHourlyUsageTTL() - time.Hour))
+}
+
+// Cutoff is the start of the oldest hour still kept in Redis. Usage stamped before it
+// is finalized (or about to be) by the checkpoint job and must not touch Redis.
+func (c UsageRollupConfig) Cutoff(now time.Time) time.Time {
+	return now.UTC().Add(-c.GetLateWindow() - c.GetCutoffGrace()).Truncate(time.Hour)
 }
 
 // IsEnabledForTenant reports whether ingestion writes usage rollup for tenantID.
@@ -1050,6 +1095,11 @@ func (c *Configuration) ValidateUsageRollup() error {
 	}
 	if !c.MeterUsageTracking.RedisDeduplicationEnabled || !c.BulkMeterUsageTracking.RedisDeduplicationEnabled {
 		return fmt.Errorf("usage_rollup is enabled but Redis event dedup is off: set meter_usage_tracking.redis_deduplication_enabled=true and bulk_meter_usage_tracking.redis_deduplication_enabled=true, or disable usage_rollup")
+	}
+	// The oldest hour still read from Redis started up to LateWindow + CutoffGrace + 1h ago.
+	usageRollup := c.UsageRollup
+	if oldestRead := usageRollup.GetLateWindow() + usageRollup.GetCutoffGrace() + time.Hour; usageRollup.GetHourlyUsageTTL() <= oldestRead {
+		return fmt.Errorf("usage_rollup.hourly_usage_ttl (%s) must be longer than late_window + cutoff_grace + 1h (%s), or Redis drops hours before the checkpoint job reads them", usageRollup.GetHourlyUsageTTL(), oldestRead)
 	}
 	return nil
 }
