@@ -666,7 +666,7 @@ func (h *EventsHandler) ReprocessUnprocessedRawEvents(c *gin.Context) {
 
 // @Summary Delete events
 // @ID deleteEvents
-// @Description Hard-deletes ingested events and the meter usage they produced for the named customers and period, optionally narrowed by feature or by exact event id. Refused when anything in scope has already been invoiced. Irreversible.
+// @Description Hard-deletes ingested events and the meter usage they produced for the named customers and period, optionally narrowed by feature or by exact event id. Irreversible. The deletion is asynchronous: a 202 only means the request was accepted, so poll GET /events/delete/{request_id} for the outcome. Synchronous refusals are an invalid request, a marketplace customer, an already invoiced period, a manually edited draft invoice in the period, a deletion already in progress, and replicated ClickHouse. A request with more than 1,000,000 events (TOO_MANY_EVENTS) or an event shared with a meter outside the request (MULTIPLE_METERS_PER_EVENT) is accepted, then surfaces as FAILED with a failure_reason.
 // @Tags Events
 // @Accept json
 // @Produce json
@@ -674,7 +674,7 @@ func (h *EventsHandler) ReprocessUnprocessedRawEvents(c *gin.Context) {
 // @x-scope "delete"
 // @Param request body dto.DeleteEventsRequest true "Deletion scope"
 // @Success 202 {object} dto.DeleteEventsResponse
-// @Failure 400 {object} ierr.ErrorResponse "Invalid request, or a guard refused the deletion"
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request, or a synchronous guard refused it (marketplace customer, invoiced period, manually edited draft, replicated ClickHouse)"
 // @Failure 403 {object} ierr.ErrorResponse "Caller lacks the capability, or is a service account"
 // @Failure 409 {object} ierr.ErrorResponse "A deletion is already in progress for a customer in this request"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
@@ -699,7 +699,7 @@ func (h *EventsHandler) DeleteEvents(c *gin.Context) {
 
 // @Summary Get event deletion status
 // @ID getEventDeletion
-// @Description Returns the progress of an event deletion request.
+// @Description Returns the progress of an event deletion request. A FAILED request carries a failure_reason: TOO_MANY_EVENTS, MULTIPLE_METERS_PER_EVENT, ABANDONED (a dead process never claimed it) or CLAIM_TIMEOUT (the workflow never claimed it).
 // @Tags Events
 // @Produce json
 // @Security ApiKeyAuth

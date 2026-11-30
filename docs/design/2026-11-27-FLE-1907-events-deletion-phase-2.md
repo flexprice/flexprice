@@ -21,7 +21,7 @@ Phase 1 runs the whole deletion inside the HTTP request. Tracing the code shows 
 | 7 | The mutation reports done but rows remain | Nothing checks. Reported counts come from the resolve step, not from what was removed |
 | 8 | The client times out | The caller cannot find out what happened. The request id is the HTTP header id and is not returned |
 
-Which of these hit production is not yet known. The production row's `deletion_status` and timestamps decide it, and they are read before the repair in section 8.
+A timed-out phase-1 delete leaves partial state, so any of these can leave a customer half deleted until the same deletion is submitted again.
 
 ## 2. Goals
 
@@ -46,7 +46,7 @@ Anti-goals:
 
 **A. The audit log is the manifest (chosen).** The workflow writes the full id set to `deleted_events_logs` under a stable request id. The deletes and the verification both read that set back. One mechanism gives resume, replay safety and proof.
 
-**B. Delete by predicate, no id list.** Deleting by tenant, customer, meter and time range is naturally repeatable. But `events` has no meter column, so a feature-narrowed delete cannot be expressed against it. This is the case that failed in production.
+**B. Delete by predicate, no id list.** Deleting by tenant, customer, meter and time range is naturally repeatable. But `events` has no meter column, so a feature-narrowed delete cannot be expressed against it. This is the case where a timed-out phase-1 delete leaves partial state.
 
 **C. Store the id set in Postgres or object storage.** Works, but it is a second copy of what the audit log already holds.
 
@@ -84,7 +84,7 @@ Rules:
 
 - **Resume skips what is done.** A run whose `step` is past `RECORDING` skips to the deletes. A run that finds `claimed_at` set by an earlier run of the same workflow id continues.
 - **Every manifest read is checked.** Before a delete or a verify, the activity counts the manifest rows for the request and fails, retryably, unless the count equals `manifest_rows`. A replica that has not yet received the manifest cannot shrink the set.
-- **Prior attempts are folded in.** For the same customer, period and meters, `RECORDING` adds ids that an earlier request already wrote to `deleted_events_logs`, that are still present in `events` with the same `ingested_at`, and that have no `meter_usage` row on any meter. This closes failure 1 across requests, including attempts made by Phase 1, and it repairs the production customer.
+- **Prior attempts are folded in.** For the same customer, period and meters, `RECORDING` adds ids that an earlier request already wrote to `deleted_events_logs`, that are still present in `events` with the same `ingested_at`, and that have no `meter_usage` row on any meter. This closes failure 1 across requests, including attempts made by Phase 1, so resubmitting the same deletion repairs a half-deleted customer.
 - **Guard failure after a partial manifest write** deletes the manifest rows for the request before marking the rows `FAILED`, so the audit table never lists events that were not deleted.
 - **Order stays `meter_usage` then `events`.** A surviving `meter_usage` row keeps billing; a surviving `events` row has no reader.
 - **`step` is its own column.** `deletion_status` keeps its three values, and the in-progress index is unchanged.
@@ -152,7 +152,7 @@ Rows written by Phase 1 have none of the new columns. They are never claimed, so
 
 - `deleted_events_logs` stays `MergeTree`. The request id is now stable, the manifest is read with `DISTINCT (event_id, meter_id)`, and its size is checked against `manifest_rows`.
 - Its sort key already leads with `(tenant_id, environment_id, request_id)`, which is the manifest lookup.
-- ClickHouse support in this phase is single-node. `clusterAllReplicas` reads and replica checks are deferred, so deletes and verification read the local replica only. A replicated deployment needs the spike in section 8 first.
+- ClickHouse support in this phase is single-node. `clusterAllReplicas` reads and replica checks are deferred, so deletes and verification read the local replica only. `POST /v1/events/delete` refuses with an invalid-operation error when `events` or `meter_usage` is replicated. A replicated deployment needs the spike in section 8 first.
 
 ### 5.7 Delayed recheck
 
@@ -206,9 +206,8 @@ Rows written by Phase 1 have none of the new columns. They are never claimed, so
 ## 8. Rollout
 
 1. **Deferred, single-node only in this phase. Spike on the replicated staging cluster:** confirm that a replicated `ALTER TABLE ... DELETE` accepts the manifest subquery and that every replica applies the same set, including whether `allow_nondeterministic_mutations` is needed. Run it at one million ids. Confirm the replica-read mechanism per environment. If the subquery is refused, stop and bring it back to design: the fallback is inlined ids with a lower `MaxEventsPerRequest`.
-2. **Read the production row** for the half-done deletion and record which failure in section 1 it was.
-3. **Deploy.** The route changes in one release. A Phase 1 run on an old pod during the rolling deploy can still be left half done; the prior-attempt fold-in in 5.1 picks up its leftovers on the next request.
-4. **Repair the production customer** by submitting the same deletion again. The fold-in finds the events their first attempt recorded.
+2. **Deploy.** The route changes in one release. A Phase 1 run on an old pod during the rolling deploy can still be left half done; the prior-attempt fold-in in 5.1 picks up its leftovers on the next request.
+3. **Repair half-deleted customers** by submitting the same deletion again. The fold-in finds the events their first attempt recorded.
 
 ## 9. Left to the builder
 
