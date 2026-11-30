@@ -107,12 +107,14 @@ type webhookTestPaymentService struct {
 	interfaces.PaymentService
 	payment     *dto.PaymentResponse
 	getCalls    int
+	lastGet     dto.GetPaymentRequest
 	updateCalls []dto.UpdatePaymentRequest
 	attempts    []dto.RecordAttemptRequest
 }
 
-func (s *webhookTestPaymentService) GetPayment(_ context.Context, _ dto.GetPaymentRequest) (*dto.PaymentResponse, error) {
+func (s *webhookTestPaymentService) GetPayment(_ context.Context, req dto.GetPaymentRequest) (*dto.PaymentResponse, error) {
 	s.getCalls++
+	s.lastGet = req
 	return s.payment, nil
 }
 
@@ -682,6 +684,7 @@ func (s *WebhookCheckoutBranchingSuite) TestPaymentCaptured_MismatchedCharge_Not
 			s.Empty(s.paymentSvc.updateCalls)
 			s.Empty(s.paymentSvc.attempts)
 			s.Equal(types.PaymentStatusInitiated, s.paymentSvc.payment.PaymentStatus)
+			s.True(s.paymentSvc.lastGet.SkipGatewaySync)
 		})
 	}
 }

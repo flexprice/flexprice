@@ -243,7 +243,8 @@ func GatewayAmountMatches(smallestUnitAmount int64, currency string, expected de
 		return false
 	}
 	charged := FromSmallestUnit(smallestUnitAmount, currency)
-	return charged.Equal(RoundToCurrencyPrecision(expected, expectedCurrency))
+	// Accepts truncated or rounded submissions.
+	return charged.Sub(expected).Abs().LessThan(FromSmallestUnit(1, currency))
 }
 
 // RoundToCurrencyPrecision rounds a decimal amount to the appropriate currency precision.
