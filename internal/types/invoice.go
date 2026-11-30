@@ -451,6 +451,8 @@ type InvoiceConfig struct {
 	FinalizationDelaySeconds               int                 `json:"finalization_delay_seconds,omitempty" validate:"omitempty,min=0"` // Seconds to wait after invoice creation before finalization. 0 = immediate.
 	AutoFinalize                           bool                `json:"auto_finalize"`                                                   // When false, drafts are not finalized at period end and wait for a manual finalize. Defaults to true.
 	IncludeZeroValueLineItems              bool                `json:"include_zero_value_line_items"`                                   // Keep usage line items with zero quantity and zero amount on the invoice. Skipped by default.
+	// When false, period-end drafts are not computed.
+	AutoProcess bool `json:"auto_process"`
 }
 
 // Validate implements SettingConfig interface

@@ -3524,16 +3524,22 @@ func (s *InvoiceServiceSuite) TestIsFinalizationDue_AutoFinalizeDefaultsOnWhenKe
 	s.invoiceRepo.Clear()
 	s.seedInvoiceFinalizationConfig(true, 1800)
 
-	// Tenants saved invoice_config before auto_finalize existed, so their stored value has no such key.
+	// Rows saved before these keys existed.
 	svc := NewSettingsService(s.service.(*invoiceService).ServiceParams).(*settingsService)
 	stored, err := svc.fetchSetting(ctx, types.SettingKeyInvoiceConfig)
 	s.Require().NoError(err)
 	delete(stored.Value, "auto_finalize")
+	delete(stored.Value, "auto_process")
 	s.Require().NoError(svc.SettingsRepo.Update(ctx, stored))
 
 	cfg, err := GetSetting[types.InvoiceConfig](svc, ctx, types.SettingKeyInvoiceConfig)
 	s.Require().NoError(err)
 	s.True(cfg.AutoFinalize)
+	s.True(cfg.AutoProcess)
+
+	enabled, err := s.service.IsAutoProcessingEnabled(ctx)
+	s.Require().NoError(err)
+	s.True(enabled)
 
 	now := time.Now().UTC()
 	periodEnd := now.Add(-3 * time.Hour)
@@ -3665,6 +3671,10 @@ func (s *InvoiceServiceSuite) TestIsFinalizationDue_AutoFinalize() {
 			due, err := s.service.IsFinalizationDue(ctx, draft.ID)
 			s.Require().NoError(err)
 			s.Equal(tt.wantDue, due)
+
+			enabled, err := s.service.IsAutoProcessingEnabled(ctx)
+			s.Require().NoError(err)
+			s.True(enabled, "auto_finalize must not switch off auto_process")
 		})
 	}
 }

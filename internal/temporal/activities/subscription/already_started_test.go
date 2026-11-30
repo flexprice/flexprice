@@ -8,7 +8,9 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
 	temporalclient "github.com/flexprice/flexprice/internal/temporal/client"
@@ -16,6 +18,7 @@ import (
 	invoiceModels "github.com/flexprice/flexprice/internal/temporal/models/invoice"
 	subscriptionModels "github.com/flexprice/flexprice/internal/temporal/models/subscription"
 	temporalService "github.com/flexprice/flexprice/internal/temporal/service"
+	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/require"
 	"go.temporal.io/api/serviceerror"
@@ -45,17 +48,30 @@ var errAlreadyStarted = serviceerror.NewWorkflowExecutionAlreadyStarted("running
 
 func TestTriggerInvoiceWorkflowActivityAlreadyStarted(t *testing.T) {
 	tests := []struct {
-		name       string
-		err        error
-		wantFailed int
+		name               string
+		err                error
+		invoiceConfig      map[string]interface{}
+		wantFailedInvoices []string
 	}{
-		{"already started is skipped", errAlreadyStarted, 0},
-		{"other error fails", errors.New("boom"), 1},
+		{"already started is skipped", errAlreadyStarted, nil, []string{}},
+		{"other error fails", errors.New("boom"), nil, []string{"inv_1"}},
+		{"auto_process off starts nothing", errors.New("must not start"), map[string]interface{}{"auto_process": false}, []string{}},
+		{"auto_finalize off still starts", errors.New("boom"), map[string]interface{}{"auto_finalize": false}, []string{"inv_1"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			useStartErr(t, tt.err)
-			a := &BillingActivities{logger: logger.NewNoopLogger()}
+			store := testutil.NewInMemorySettingsStore()
+			if tt.invoiceConfig != nil {
+				require.NoError(t, store.Create(context.Background(), &settings.Setting{
+					ID:            "setting_1",
+					Key:           types.SettingKeyInvoiceConfig,
+					Value:         tt.invoiceConfig,
+					EnvironmentID: "env_1",
+					BaseModel:     types.BaseModel{TenantID: "tenant_1", Status: types.StatusPublished},
+				}))
+			}
+			a := &BillingActivities{logger: logger.NewNoopLogger(), serviceParams: service.ServiceParams{SettingsRepo: store, Logger: logger.NewNoopLogger()}}
 
 			out, err := a.TriggerInvoiceWorkflowActivity(context.Background(), invoiceModels.TriggerInvoiceWorkflowActivityInput{
 				InvoiceIDs:    []string{"inv_1"},
@@ -63,7 +79,8 @@ func TestTriggerInvoiceWorkflowActivityAlreadyStarted(t *testing.T) {
 				EnvironmentID: "env_1",
 			})
 			require.NoError(t, err)
-			require.Equal(t, tt.wantFailed, out.FailedCount)
+			require.Equal(t, tt.wantFailedInvoices, out.FailedInvoices)
+			require.Equal(t, len(tt.wantFailedInvoices), out.FailedCount)
 			require.Equal(t, 0, out.TriggeredCount)
 		})
 	}
