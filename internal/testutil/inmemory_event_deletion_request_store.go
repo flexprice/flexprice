@@ -141,6 +141,7 @@ func (s *InMemoryEventDeletionRequestStore) MarkTerminal(
 		row.DeletionStatus = status
 		if status == types.EventDeletionStatusCompleted {
 			row.CompletedAt = &now
+			row.LastError = nil
 		} else {
 			row.FailedAt = &now
 			row.FailureReason = lo.ToPtr(reason.String())

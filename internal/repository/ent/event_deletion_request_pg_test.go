@@ -88,7 +88,7 @@ func TestClaim_AllOrNothing(t *testing.T) {
 	rows, err := f.repo.ListByRequestID(f.ctx, f.requestID)
 	require.NoError(t, err)
 	require.Len(t, rows, 2)
-	require.NoError(t, f.repo.MarkTerminal(f.ctx, []string{rows[0].ID}, types.EventDeletionStatusFailed, types.EventDeletionReasonMutationFailed))
+	require.NoError(t, f.repo.MarkTerminal(f.ctx, []string{rows[0].ID}, types.EventDeletionStatusFailed, types.EventDeletionReasonAbandoned))
 
 	ok, err := f.repo.Claim(f.ctx, f.requestID, time.Now().Add(-time.Hour))
 
@@ -185,4 +185,24 @@ func TestClaim_ReclaimsWhenAnotherRowIsAlreadyClaimed(t *testing.T) {
 	for _, claimed := range f.claimedAt(t) {
 		require.NotNil(t, claimed)
 	}
+}
+
+func TestMarkTerminal_CompletedClearsLastError(t *testing.T) {
+	f := newDeletionFixture(t, time.Now(), "a")
+	rows, err := f.repo.ListByRequestID(f.ctx, f.requestID)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+
+	code := "CH_TIMEOUT"
+	require.NoError(t, f.repo.UpdateProgress(f.ctx, f.requestID, &events.DeletionProgress{LastError: &code}))
+	withError, err := f.repo.ListByRequestID(f.ctx, f.requestID)
+	require.NoError(t, err)
+	require.NotNil(t, withError[0].LastError)
+
+	require.NoError(t, f.repo.MarkTerminal(f.ctx, []string{rows[0].ID}, types.EventDeletionStatusCompleted, ""))
+
+	done, err := f.repo.ListByRequestID(f.ctx, f.requestID)
+	require.NoError(t, err)
+	require.Equal(t, types.EventDeletionStatusCompleted, done[0].DeletionStatus)
+	require.Nil(t, done[0].LastError)
 }
