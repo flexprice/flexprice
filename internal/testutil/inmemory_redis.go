@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/cache"
+	"github.com/shopspring/decimal"
 )
 
 // InMemoryRedis is a test fake of a Redis-like cache backend. It implements
@@ -20,6 +21,11 @@ import (
 type InMemoryRedis struct {
 	mu     sync.RWMutex
 	values map[string]inMemoryRedisEntry
+
+	// Hashes, sorted-set maxima and sets written by the bulk methods. TTLs are not modelled.
+	hashes map[string]map[string]decimal.Decimal
+	maxima map[string]map[string]float64
+	sets   map[string]map[string]struct{}
 }
 
 type inMemoryRedisEntry struct {
@@ -185,4 +191,78 @@ func (r *InMemoryRedis) GetBulk(ctx context.Context, keys []string) (map[string]
 		missing = append(missing, k)
 	}
 	return found, missing
+}
+
+func (r *InMemoryRedis) IncrementBulk(_ context.Context, items []cache.HashIncrement) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, item := range items {
+		value, err := decimal.NewFromString(item.Value)
+		if err != nil {
+			return err
+		}
+		if r.hashes == nil {
+			r.hashes = make(map[string]map[string]decimal.Decimal)
+		}
+		if r.hashes[item.Key] == nil {
+			r.hashes[item.Key] = make(map[string]decimal.Decimal)
+		}
+		r.hashes[item.Key][item.Field] = r.hashes[item.Key][item.Field].Add(value)
+	}
+	return nil
+}
+
+func (r *InMemoryRedis) SetMaxBulk(_ context.Context, items []cache.MaxScore) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, item := range items {
+		if r.maxima == nil {
+			r.maxima = make(map[string]map[string]float64)
+		}
+		if r.maxima[item.Key] == nil {
+			r.maxima[item.Key] = make(map[string]float64)
+		}
+		if current, ok := r.maxima[item.Key][item.Member]; !ok || item.Score > current {
+			r.maxima[item.Key][item.Member] = item.Score
+		}
+	}
+	return nil
+}
+
+func (r *InMemoryRedis) AddToSetBulk(_ context.Context, items []cache.SetMember) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, item := range items {
+		if r.sets == nil {
+			r.sets = make(map[string]map[string]struct{})
+		}
+		if r.sets[item.Key] == nil {
+			r.sets[item.Key] = make(map[string]struct{})
+		}
+		r.sets[item.Key][item.Member] = struct{}{}
+	}
+	return nil
+}
+
+// HashField returns a field written by IncrementBulk, for assertions.
+func (r *InMemoryRedis) HashField(key, field string) decimal.Decimal {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.hashes[key][field]
+}
+
+// MaxScore returns a score written by SetMaxBulk, for assertions.
+func (r *InMemoryRedis) MaxScore(key, member string) (float64, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	score, ok := r.maxima[key][member]
+	return score, ok
+}
+
+// SetHas reports whether AddToSetBulk added member to the set at key, for assertions.
+func (r *InMemoryRedis) SetHas(key, member string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	_, ok := r.sets[key][member]
+	return ok
 }
