@@ -67,7 +67,7 @@ func (s *tenantService) CreateTenant(ctx context.Context, req admindto.CreateTen
 
 	newTenant := (&dto.CreateTenantRequest{ID: tenantID, Name: req.TenantName}).ToTenant(ctx)
 	if req.CreateProduction {
-		newTenant.InternalStatus = types.TenantInternalStatusActive
+		newTenant = tenant.NewBuilder(newTenant).WithInternalStatus(types.TenantInternalStatusActive).Build()
 	}
 	owner := newOwner(ctx, userID, req.Email)
 	envs := newEnvironments(ctx, req.CreateProduction)
