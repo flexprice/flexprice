@@ -583,7 +583,7 @@ type InvoiceFilter struct {
 }
 
 // MaxInvoiceListLimitWithLineItems caps page size when line items are loaded, since each invoice can carry many lines.
-const MaxInvoiceListLimitWithLineItems = 50
+const MaxInvoiceListLimitWithLineItems = 100
 
 // NewInvoiceFilter creates a new invoice filter with default options
 func NewInvoiceFilter() *InvoiceFilter {
