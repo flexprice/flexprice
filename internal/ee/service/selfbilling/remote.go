@@ -101,6 +101,14 @@ func (c *remoteClient) StartTrial(ctx context.Context, extID string) (bool, erro
 		return false, err
 	}
 
+	if err := c.CreateTrial(ctx, extID); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// CreateTrial creates a new default-plan trial subscription for the customer.
+func (c *remoteClient) CreateTrial(ctx context.Context, extID string) error {
 	req := sdktypes.CreateSubscriptionRequest{
 		ExternalCustomerID: lo.ToPtr(extID),
 		PlanID:             c.defaultPlanID,
@@ -109,9 +117,9 @@ func (c *remoteClient) StartTrial(ctx context.Context, extID string) (bool, erro
 		PaymentBehavior:    lo.ToPtr(trialPaymentBehavior),
 	}
 	if _, err := c.sdk.Subscriptions.CreateSubscription(ctx, req); err != nil {
-		return false, cloudErr(err)
+		return cloudErr(err)
 	}
-	return true, nil
+	return nil
 }
 
 // StartPlanCheckout creates a subscription on in.planID behind a checkout: Cloud keeps it draft until paid and archives it
@@ -198,16 +206,30 @@ func (c *remoteClient) EndTrials(ctx context.Context, extID string) error {
 			}
 		}
 
-		_, err := c.sdk.Subscriptions.CancelSubscription(ctx, id, sdktypes.CancelSubscriptionRequest{
-			CancellationType:               sdktypes.CancellationTypeImmediate,
-			CancelImmediatelyInvoicePolicy: lo.ToPtr(sdktypes.CancelImmediatelyInvoicePolicySkip),
-			Reason:                         lo.ToPtr("self_billing_plan_purchased"),
-		})
-		if err != nil {
-			return cloudErr(err)
+		if err := c.CancelSubscription(ctx, id, "self_billing_plan_purchased"); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// ActivateTrial ends a trialing subscription immediately on its current plan without a checkout.
+func (c *remoteClient) ActivateTrial(ctx context.Context, subscriptionID string) error {
+	_, err := c.sdk.Subscriptions.ExecuteSubscriptionModify(ctx, subscriptionID, sdktypes.ExecuteSubscriptionModifyRequest{
+		Type:           sdktypes.SubscriptionModifyTypeTrialEnd,
+		TrialEndParams: &sdktypes.SubModifyTrialEndRequest{Action: sdktypes.TrialEndActionImmediate},
+	})
+	return cloudErr(err)
+}
+
+// CancelSubscription immediately cancels a subscription without generating a final invoice.
+func (c *remoteClient) CancelSubscription(ctx context.Context, subscriptionID, reason string) error {
+	_, err := c.sdk.Subscriptions.CancelSubscription(ctx, subscriptionID, sdktypes.CancelSubscriptionRequest{
+		CancellationType:               sdktypes.CancellationTypeImmediate,
+		CancelImmediatelyInvoicePolicy: lo.ToPtr(sdktypes.CancelImmediatelyInvoicePolicySkip),
+		Reason:                         lo.EmptyableToPtr(reason),
+	})
+	return cloudErr(err)
 }
 
 func (c *remoteClient) LatestSubscription(ctx context.Context, extID string) (*remoteSubscription, error) {

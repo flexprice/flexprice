@@ -9,6 +9,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/environment"
 	"github.com/flexprice/flexprice/internal/domain/tenant"
 	"github.com/flexprice/flexprice/internal/ee/service"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -234,4 +235,276 @@ func TestUpdateTenantStatus_Alerts(t *testing.T) {
 			}, got[0])
 		})
 	}
+}
+
+func TestSetTenantStatus(t *testing.T) {
+	trialing, active, suspended := types.TenantInternalStatusTrialing, types.TenantInternalStatusActive, types.TenantInternalStatusSuspended
+
+	t.Run("trialing to active activates remote trial and unlocks production", func(t *testing.T) {
+		fc := newFakeClient()
+		fc.subs["us:t1"] = &remoteSubscription{id: "sub_trial", planID: "plan_1", status: types.SubscriptionStatusTrialing}
+		s, d := newTestService(fc)
+		sink := newAlertSink(t, s)
+		seedTenant(t, d, "t1", trialing)
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", active)
+		require.NoError(t, err)
+		assert.Equal(t, active, got.InternalStatus)
+		assert.False(t, got.UpdatedAt.IsZero())
+		assert.Equal(t, []string{"sub_trial"}, fc.activatedSubs)
+		assert.Empty(t, fc.cancelledSubs)
+		assert.Equal(t, types.SubscriptionStatusActive, fc.subs["us:t1"].status)
+		assert.Equal(t, 1, productionEnvs(t, d, "t1"))
+
+		stored, err := d.tenants.GetByID(context.Background(), "t1")
+		require.NoError(t, err)
+		assert.Equal(t, active, stored.InternalStatus)
+
+		alerts := sink.waitFor(t, 1)
+		assert.Equal(t, alertTenantActivated, alerts[0].Event)
+		assert.Equal(t, trialing, alerts[0].FromStatus)
+		assert.Equal(t, active, alerts[0].ToStatus)
+	})
+
+	t.Run("trialing to active leaves tenant unchanged when remote fails", func(t *testing.T) {
+		fc := newFakeClient()
+		fc.subs["us:t1"] = &remoteSubscription{id: "sub_trial", planID: "plan_1", status: types.SubscriptionStatusTrialing}
+		fc.activateErr = ierr.NewError("cloud down").Mark(ierr.ErrHTTPClient)
+		s, d := newTestService(fc)
+		sink := newAlertSink(t, s)
+		seedTenant(t, d, "t1", trialing)
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", active)
+		require.Error(t, err)
+		assert.Nil(t, got)
+		assert.Equal(t, []string{"sub_trial"}, fc.activatedSubs)
+		assert.Equal(t, 0, productionEnvs(t, d, "t1"))
+
+		stored, err := d.tenants.GetByID(context.Background(), "t1")
+		require.NoError(t, err)
+		assert.Equal(t, trialing, stored.InternalStatus)
+		assert.Empty(t, sink.waitFor(t, 0))
+	})
+
+	t.Run("active to suspended cancels remote subscription", func(t *testing.T) {
+		fc := newFakeClient()
+		fc.subs["us:t1"] = &remoteSubscription{id: "sub_active", planID: "plan_1", status: types.SubscriptionStatusActive}
+		s, d := newTestService(fc)
+		sink := newAlertSink(t, s)
+		seedTenant(t, d, "t1", active)
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", suspended)
+		require.NoError(t, err)
+		assert.Equal(t, suspended, got.InternalStatus)
+		assert.Equal(t, []string{"sub_active|admin_suspended"}, fc.cancelledSubs)
+		assert.Empty(t, fc.activatedSubs)
+		assert.Equal(t, types.SubscriptionStatusCancelled, fc.subs["us:t1"].status)
+
+		alerts := sink.waitFor(t, 1)
+		assert.Equal(t, alertTenantSuspended, alerts[0].Event)
+		assert.Equal(t, suspensionReasonAdminSuspended, alerts[0].Reason)
+	})
+
+	t.Run("trialing to suspended cancels remote trial", func(t *testing.T) {
+		fc := newFakeClient()
+		fc.subs["us:t1"] = &remoteSubscription{id: "sub_trial", planID: "plan_1", status: types.SubscriptionStatusTrialing}
+		s, d := newTestService(fc)
+		seedTenant(t, d, "t1", trialing)
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", suspended)
+		require.NoError(t, err)
+		assert.Equal(t, suspended, got.InternalStatus)
+		assert.Equal(t, []string{"sub_trial|admin_suspended"}, fc.cancelledSubs)
+	})
+
+	t.Run("suspend leaves tenant unchanged when remote cancel fails", func(t *testing.T) {
+		fc := newFakeClient()
+		fc.subs["us:t1"] = &remoteSubscription{id: "sub_active", planID: "plan_1", status: types.SubscriptionStatusActive}
+		fc.cancelErr = ierr.NewError("cloud down").Mark(ierr.ErrHTTPClient)
+		s, d := newTestService(fc)
+		seedTenant(t, d, "t1", active)
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", suspended)
+		require.Error(t, err)
+		assert.Nil(t, got)
+
+		stored, err := d.tenants.GetByID(context.Background(), "t1")
+		require.NoError(t, err)
+		assert.Equal(t, active, stored.InternalStatus)
+	})
+
+	t.Run("suspend skips remote cancel when already cancelled", func(t *testing.T) {
+		fc := newFakeClient()
+		fc.subs["us:t1"] = &remoteSubscription{id: "sub_done", planID: "plan_1", status: types.SubscriptionStatusCancelled}
+		s, d := newTestService(fc)
+		seedTenant(t, d, "t1", active)
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", suspended)
+		require.NoError(t, err)
+		assert.Equal(t, suspended, got.InternalStatus)
+		assert.Empty(t, fc.cancelledSubs)
+	})
+
+	t.Run("active to trialing is rejected", func(t *testing.T) {
+		fc := newFakeClient()
+		fc.subs["us:t1"] = &remoteSubscription{id: "sub_active", planID: "plan_1", status: types.SubscriptionStatusActive}
+		s, d := newTestService(fc)
+		sink := newAlertSink(t, s)
+		seedTenant(t, d, "t1", active)
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", trialing)
+		require.Error(t, err)
+		assert.True(t, ierr.IsValidation(err))
+		assert.Nil(t, got)
+		assert.Empty(t, fc.activatedSubs)
+		assert.Empty(t, fc.cancelledSubs)
+		assert.Zero(t, fc.trialsStarted)
+		assert.Empty(t, sink.waitFor(t, 0))
+
+		stored, err := d.tenants.GetByID(context.Background(), "t1")
+		require.NoError(t, err)
+		assert.Equal(t, active, stored.InternalStatus)
+	})
+
+	t.Run("suspended to trialing creates a fresh remote trial when prior subscription is cancelled", func(t *testing.T) {
+		fc := newFakeClient()
+		fc.subs["us:t1"] = &remoteSubscription{id: "sub_old", planID: "plan_1", status: types.SubscriptionStatusCancelled}
+		s, d := newTestService(fc)
+		seedTenant(t, d, "t1", suspended)
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", trialing)
+		require.NoError(t, err)
+		assert.Equal(t, trialing, got.InternalStatus)
+		assert.Equal(t, 1, fc.trialsStarted)
+		assert.Empty(t, fc.cancelledSubs)
+		assert.Equal(t, types.SubscriptionStatusTrialing, fc.subs["us:t1"].status)
+	})
+
+	t.Run("suspended to trialing ends incomplete trial before creating a fresh trial", func(t *testing.T) {
+		fc := newFakeClient()
+		fc.subs["us:t1"] = &remoteSubscription{id: "sub_inc", planID: "plan_1", status: types.SubscriptionStatusIncomplete}
+		s, d := newTestService(fc)
+		seedTenant(t, d, "t1", suspended)
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", trialing)
+		require.NoError(t, err)
+		assert.Equal(t, trialing, got.InternalStatus)
+		assert.Equal(t, []string{"us:t1"}, fc.trialsEnded)
+		assert.Equal(t, 1, fc.trialsStarted)
+		assert.Equal(t, types.SubscriptionStatusTrialing, fc.subs["us:t1"].status)
+	})
+
+	t.Run("suspended to trialing replaces an expired trial subscription", func(t *testing.T) {
+		expired := time.Now().Add(-2 * time.Hour)
+		fc := newFakeClient()
+		fc.subs["us:t1"] = &remoteSubscription{id: "sub_expired", planID: "plan_1", status: types.SubscriptionStatusTrialing, trialEnd: &expired}
+		s, d := newTestService(fc)
+		seedTenant(t, d, "t1", suspended)
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", trialing)
+		require.NoError(t, err)
+		assert.Equal(t, trialing, got.InternalStatus)
+		assert.Equal(t, []string{"us:t1"}, fc.trialsEnded)
+		assert.Equal(t, 1, fc.trialsStarted)
+		assert.Equal(t, "sub_new_us:t1", fc.subs["us:t1"].id)
+	})
+
+	t.Run("suspended to trialing cancels existing live subscription discovered after legacy customer rekey", func(t *testing.T) {
+		fc := newFakeClient()
+		fc.onEnsure = func(extID string) {
+			fc.subs[extID] = &remoteSubscription{id: "sub_legacy", planID: "plan_1", status: types.SubscriptionStatusActive}
+		}
+		s, d := newTestService(fc)
+		seedTenant(t, d, "t1", suspended)
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", trialing)
+		require.NoError(t, err)
+		assert.Equal(t, trialing, got.InternalStatus)
+		assert.Equal(t, []string{"sub_legacy|admin_suspended"}, fc.cancelledSubs)
+		assert.Equal(t, 1, fc.trialsStarted)
+	})
+
+	t.Run("suspended to trialing ensures customer when no remote subscription exists", func(t *testing.T) {
+		fc := newFakeClient()
+		s, d := newTestService(fc)
+		seedTenant(t, d, "t1", suspended)
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", trialing)
+		require.NoError(t, err)
+		assert.Equal(t, trialing, got.InternalStatus)
+		assert.Contains(t, fc.customers, "us:t1")
+		assert.Equal(t, 1, fc.trialsStarted)
+	})
+
+	t.Run("suspended to trialing leaves tenant suspended when remote trial creation fails", func(t *testing.T) {
+		fc := newFakeClient()
+		fc.subs["us:t1"] = &remoteSubscription{id: "sub_old", planID: "plan_1", status: types.SubscriptionStatusCancelled}
+		fc.createTrialErr = ierr.NewError("cloud down").Mark(ierr.ErrHTTPClient)
+		s, d := newTestService(fc)
+		seedTenant(t, d, "t1", suspended)
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", trialing)
+		require.Error(t, err)
+		assert.Nil(t, got)
+		assert.Equal(t, 1, fc.trialsStarted)
+
+		stored, err := d.tenants.GetByID(context.Background(), "t1")
+		require.NoError(t, err)
+		assert.Equal(t, suspended, stored.InternalStatus)
+	})
+
+	t.Run("same status is a no-op", func(t *testing.T) {
+		fc := newFakeClient()
+		fc.subs["us:t1"] = &remoteSubscription{id: "sub_trial", planID: "plan_1", status: types.SubscriptionStatusTrialing}
+		s, d := newTestService(fc)
+		seedTenant(t, d, "t1", trialing)
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", trialing)
+		require.NoError(t, err)
+		assert.Equal(t, trialing, got.InternalStatus)
+		assert.Empty(t, fc.activatedSubs)
+		assert.Empty(t, fc.cancelledSubs)
+	})
+
+	t.Run("self-billing disabled updates local status only", func(t *testing.T) {
+		s, d := newTestService(nil)
+		seedTenant(t, d, "t1", trialing)
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", active)
+		require.NoError(t, err)
+		assert.Equal(t, active, got.InternalStatus)
+		assert.Equal(t, 1, productionEnvs(t, d, "t1"))
+	})
+
+	t.Run("billing tenant skips remote sync", func(t *testing.T) {
+		fc := newFakeClient()
+		fc.subs["us:t1"] = &remoteSubscription{id: "sub_trial", planID: "plan_1", status: types.SubscriptionStatusTrialing}
+		s, d := newTestService(fc)
+		s.Config.Billing.TenantID = "t1"
+		seedTenant(t, d, "t1", trialing)
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", active)
+		require.NoError(t, err)
+		assert.Equal(t, active, got.InternalStatus)
+		assert.Empty(t, fc.activatedSubs)
+	})
+
+	t.Run("invalid target status fails validation", func(t *testing.T) {
+		s, _ := newTestService(newFakeClient())
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", "deleted")
+		require.Error(t, err)
+		assert.True(t, ierr.IsValidation(err))
+		assert.Nil(t, got)
+	})
+
+	t.Run("missing tenant returns error without calling remote", func(t *testing.T) {
+		fc := newFakeClient()
+		s, _ := newTestService(fc)
+
+		got, err := s.SetTenantStatus(context.Background(), "tenant_missing", active)
+		require.Error(t, err)
+		assert.Nil(t, got)
+		assert.Empty(t, fc.activatedSubs)
+	})
 }
