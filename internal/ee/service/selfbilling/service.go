@@ -48,6 +48,10 @@ type Service interface {
 
 	// SetTenantStatus updates a tenant's internal status and syncs its Flexprice Cloud subscription in a transaction.
 	SetTenantStatus(ctx context.Context, tenantID string, target types.TenantInternalStatus) (*tenant.Tenant, error)
+
+	// OnActiveTenantCreated provisions an admin-created active tenant on Flexprice Cloud in the background
+	// and activates its default-plan trial immediately.
+	OnActiveTenantCreated(ctx context.Context, tenantID, name, email string)
 }
 
 type selfBillingService struct {
@@ -100,6 +104,18 @@ func (s *selfBillingService) OnTenantCreated(ctx context.Context, tenantID, name
 
 	s.runDetached(ctx, "provisioning", tenantID, func(ctx context.Context) error {
 		return s.provision(ctx, tenantID, name, email)
+	})
+}
+
+// OnActiveTenantCreated provisions an admin-created active tenant in the background and activates its
+// default-plan trial immediately so Flexprice Cloud stays in sync with the tenant's active status.
+func (s *selfBillingService) OnActiveTenantCreated(ctx context.Context, tenantID, name, email string) {
+	if !s.enabled() || s.Config.Billing.IsBillingTenant(tenantID) {
+		return
+	}
+
+	s.runDetached(ctx, "active provisioning", tenantID, func(ctx context.Context) error {
+		return s.provisionActive(ctx, tenantID, name, email)
 	})
 }
 
@@ -160,23 +176,7 @@ func (s *selfBillingService) runDetached(ctx context.Context, op, tenantID strin
 
 // provision ensures the Flexprice Cloud customer and starts a self-serve trial when it has no subscription on any plan yet.
 func (s *selfBillingService) provision(ctx context.Context, tenantID, name, email string) error {
-	in := customerInput{
-		extID:    s.extID(tenantID),
-		name:     name,
-		email:    email,
-		tenantID: tenantID,
-	}
-
-	// Customers made by the removed in-process path are keyed by the bare tenant ID.
-	if s.Config.Billing.TenantID != "" {
-		in.legacyExtID = tenantID
-	}
-
-	if err := s.client.EnsureCustomer(ctx, in); err != nil {
-		return err
-	}
-
-	created, err := s.client.StartTrial(ctx, in.extID)
+	created, err := s.ensureCustomerAndTrial(ctx, tenantID, name, email)
 	if err != nil {
 		return err
 	}
@@ -190,6 +190,52 @@ func (s *selfBillingService) provision(ctx context.Context, tenantID, name, emai
 		})
 	}
 	return nil
+}
+
+// provisionActive ensures the Flexprice Cloud customer and trial, then activates the trial immediately.
+func (s *selfBillingService) provisionActive(ctx context.Context, tenantID, name, email string) error {
+	if _, err := s.ensureCustomerAndTrial(ctx, tenantID, name, email); err != nil {
+		return err
+	}
+
+	sub, err := s.client.LatestSubscription(ctx, s.extID(tenantID))
+	if err != nil || sub == nil {
+		return err
+	}
+	if sub.status == types.SubscriptionStatusTrialing {
+		if err := s.client.ActivateTrial(ctx, sub.id); err != nil {
+			return err
+		}
+		s.notify(ctx, alert{
+			Event:      alertTenantActivated,
+			TenantID:   tenantID,
+			TenantName: name,
+			Email:      email,
+			FromStatus: types.TenantInternalStatusTrialing,
+			ToStatus:   types.TenantInternalStatusActive,
+		})
+	}
+	return nil
+}
+
+func (s *selfBillingService) ensureCustomerAndTrial(ctx context.Context, tenantID, name, email string) (bool, error) {
+	in := customerInput{
+		extID:    s.extID(tenantID),
+		name:     name,
+		email:    email,
+		tenantID: tenantID,
+	}
+
+	// Customers made by the removed in-process path are keyed by the bare tenant ID.
+	if s.Config.Billing.TenantID != "" {
+		in.legacyExtID = tenantID
+	}
+
+	if err := s.client.EnsureCustomer(ctx, in); err != nil {
+		return false, err
+	}
+
+	return s.client.StartTrial(ctx, in.extID)
 }
 
 // RunHourly syncs statuses even when the usage push fails, and returns both errors joined.
