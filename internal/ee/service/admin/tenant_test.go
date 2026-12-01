@@ -242,7 +242,7 @@ func TestCreateTenant(t *testing.T) {
 
 		req := acme
 		req.CreateProduction = true
-		resp, err := NewTenantService(d.params, stub).CreateTenant(ctx, req)
+		resp, err := NewTenantService(d.params, stub, service.NewSettingsService(d.params)).CreateTenant(ctx, req)
 		require.NoError(t, err)
 
 		stored, err := d.tenants.GetByID(ctx, resp.TenantID)
@@ -444,7 +444,7 @@ func TestCreateTenantValidation(t *testing.T) {
 }
 
 func newTestTenantService(params service.ServiceParams) TenantService {
-	return NewTenantService(params, selfbilling.New(params))
+	return NewTenantService(params, selfbilling.New(params), service.NewSettingsService(params))
 }
 
 // cleanupFailingSupabase creates users but cannot delete them, like an outage right after the login is made.
@@ -699,7 +699,7 @@ func TestUpdateTenantStatus(t *testing.T) {
 				InternalStatus: types.TenantInternalStatusActive,
 			},
 		}
-		svc := NewTenantService(d.params, stub)
+		svc := NewTenantService(d.params, stub, service.NewSettingsService(d.params))
 
 		resp, err := svc.UpdateTenantStatus(context.Background(), "tenant_acme", admindto.UpdateTenantStatusRequest{
 			InternalStatus: types.TenantInternalStatusActive,
@@ -717,7 +717,7 @@ func TestUpdateTenantStatus(t *testing.T) {
 	t.Run("rejects invalid status before calling self-billing", func(t *testing.T) {
 		d := newTenantTestDeps(t)
 		stub := &stubSelfBillingService{}
-		svc := NewTenantService(d.params, stub)
+		svc := NewTenantService(d.params, stub, service.NewSettingsService(d.params))
 
 		resp, err := svc.UpdateTenantStatus(context.Background(), "tenant_acme", admindto.UpdateTenantStatusRequest{
 			InternalStatus: "invalid",
@@ -734,7 +734,7 @@ func TestUpdateTenantStatus(t *testing.T) {
 		stub := &stubSelfBillingService{
 			err: ierr.NewError("cloud unavailable").Mark(ierr.ErrHTTPClient),
 		}
-		svc := NewTenantService(d.params, stub)
+		svc := NewTenantService(d.params, stub, service.NewSettingsService(d.params))
 
 		resp, err := svc.UpdateTenantStatus(context.Background(), "tenant_acme", admindto.UpdateTenantStatusRequest{
 			InternalStatus: types.TenantInternalStatusSuspended,

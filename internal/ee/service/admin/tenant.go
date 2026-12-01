@@ -35,11 +35,11 @@ type tenantService struct {
 	settings    service.SettingsService
 }
 
-func NewTenantService(params service.ServiceParams, selfBilling selfbilling.Service) TenantService {
+func NewTenantService(params service.ServiceParams, selfBilling selfbilling.Service, settings service.SettingsService) TenantService {
 	return &tenantService{
 		ServiceParams: params,
 		selfBilling:   selfBilling,
-		settings:      service.NewSettingsService(params),
+		settings:      settings,
 	}
 }
 
