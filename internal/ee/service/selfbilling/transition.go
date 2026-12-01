@@ -8,6 +8,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/tenant"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
 )
@@ -53,6 +54,11 @@ func (s *selfBillingService) SetTenantStatus(ctx context.Context, tenantID strin
 		if prev == target {
 			updated = t
 			return nil
+		}
+		if target == types.TenantInternalStatusTrialing {
+			return ierr.NewError("cannot transition tenant back to trialing").
+				WithHint("Only transitions to active or suspended are allowed").
+				Mark(ierr.ErrValidation)
 		}
 
 		if err := s.syncRemoteForStatusChange(ctx, tenantID, prev, target); err != nil {

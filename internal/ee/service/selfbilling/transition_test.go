@@ -345,19 +345,28 @@ func TestSetTenantStatus(t *testing.T) {
 		assert.Empty(t, fc.cancelledSubs)
 	})
 
-	t.Run("active to trialing updates local status without remote call", func(t *testing.T) {
-		fc := newFakeClient()
-		fc.subs["us:t1"] = &remoteSubscription{id: "sub_active", planID: "plan_1", status: types.SubscriptionStatusActive}
-		s, d := newTestService(fc)
-		sink := newAlertSink(t, s)
-		seedTenant(t, d, "t1", active)
+	t.Run("transition back to trialing is rejected from active or suspended", func(t *testing.T) {
+		for _, from := range []types.TenantInternalStatus{active, suspended} {
+			t.Run(string(from), func(t *testing.T) {
+				fc := newFakeClient()
+				fc.subs["us:t1"] = &remoteSubscription{id: "sub_active", planID: "plan_1", status: types.SubscriptionStatusActive}
+				s, d := newTestService(fc)
+				sink := newAlertSink(t, s)
+				seedTenant(t, d, "t1", from)
 
-		got, err := s.SetTenantStatus(context.Background(), "t1", trialing)
-		require.NoError(t, err)
-		assert.Equal(t, trialing, got.InternalStatus)
-		assert.Empty(t, fc.activatedSubs)
-		assert.Empty(t, fc.cancelledSubs)
-		assert.Empty(t, sink.waitFor(t, 0))
+				got, err := s.SetTenantStatus(context.Background(), "t1", trialing)
+				require.Error(t, err)
+				assert.True(t, ierr.IsValidation(err))
+				assert.Nil(t, got)
+				assert.Empty(t, fc.activatedSubs)
+				assert.Empty(t, fc.cancelledSubs)
+				assert.Empty(t, sink.waitFor(t, 0))
+
+				stored, err := d.tenants.GetByID(context.Background(), "t1")
+				require.NoError(t, err)
+				assert.Equal(t, from, stored.InternalStatus)
+			})
+		}
 	})
 
 	t.Run("same status is a no-op", func(t *testing.T) {
