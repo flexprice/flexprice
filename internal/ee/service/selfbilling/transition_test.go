@@ -345,28 +345,81 @@ func TestSetTenantStatus(t *testing.T) {
 		assert.Empty(t, fc.cancelledSubs)
 	})
 
-	t.Run("transition back to trialing is rejected from active or suspended", func(t *testing.T) {
-		for _, from := range []types.TenantInternalStatus{active, suspended} {
-			t.Run(string(from), func(t *testing.T) {
-				fc := newFakeClient()
-				fc.subs["us:t1"] = &remoteSubscription{id: "sub_active", planID: "plan_1", status: types.SubscriptionStatusActive}
-				s, d := newTestService(fc)
-				sink := newAlertSink(t, s)
-				seedTenant(t, d, "t1", from)
+	t.Run("active to trialing is rejected", func(t *testing.T) {
+		fc := newFakeClient()
+		fc.subs["us:t1"] = &remoteSubscription{id: "sub_active", planID: "plan_1", status: types.SubscriptionStatusActive}
+		s, d := newTestService(fc)
+		sink := newAlertSink(t, s)
+		seedTenant(t, d, "t1", active)
 
-				got, err := s.SetTenantStatus(context.Background(), "t1", trialing)
-				require.Error(t, err)
-				assert.True(t, ierr.IsValidation(err))
-				assert.Nil(t, got)
-				assert.Empty(t, fc.activatedSubs)
-				assert.Empty(t, fc.cancelledSubs)
-				assert.Empty(t, sink.waitFor(t, 0))
+		got, err := s.SetTenantStatus(context.Background(), "t1", trialing)
+		require.Error(t, err)
+		assert.True(t, ierr.IsValidation(err))
+		assert.Nil(t, got)
+		assert.Empty(t, fc.activatedSubs)
+		assert.Empty(t, fc.cancelledSubs)
+		assert.Zero(t, fc.trialsStarted)
+		assert.Empty(t, sink.waitFor(t, 0))
 
-				stored, err := d.tenants.GetByID(context.Background(), "t1")
-				require.NoError(t, err)
-				assert.Equal(t, from, stored.InternalStatus)
-			})
-		}
+		stored, err := d.tenants.GetByID(context.Background(), "t1")
+		require.NoError(t, err)
+		assert.Equal(t, active, stored.InternalStatus)
+	})
+
+	t.Run("suspended to trialing creates a fresh remote trial when prior subscription is cancelled", func(t *testing.T) {
+		fc := newFakeClient()
+		fc.subs["us:t1"] = &remoteSubscription{id: "sub_old", planID: "plan_1", status: types.SubscriptionStatusCancelled}
+		s, d := newTestService(fc)
+		seedTenant(t, d, "t1", suspended)
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", trialing)
+		require.NoError(t, err)
+		assert.Equal(t, trialing, got.InternalStatus)
+		assert.Equal(t, 1, fc.trialsStarted)
+		assert.Empty(t, fc.cancelledSubs)
+		assert.Equal(t, types.SubscriptionStatusTrialing, fc.subs["us:t1"].status)
+	})
+
+	t.Run("suspended to trialing cancels incomplete subscription before creating a fresh trial", func(t *testing.T) {
+		fc := newFakeClient()
+		fc.subs["us:t1"] = &remoteSubscription{id: "sub_inc", planID: "plan_1", status: types.SubscriptionStatusIncomplete}
+		s, d := newTestService(fc)
+		seedTenant(t, d, "t1", suspended)
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", trialing)
+		require.NoError(t, err)
+		assert.Equal(t, trialing, got.InternalStatus)
+		assert.Equal(t, []string{"sub_inc|admin_suspended"}, fc.cancelledSubs)
+		assert.Equal(t, 1, fc.trialsStarted)
+		assert.Equal(t, types.SubscriptionStatusTrialing, fc.subs["us:t1"].status)
+	})
+
+	t.Run("suspended to trialing ensures customer when no remote subscription exists", func(t *testing.T) {
+		fc := newFakeClient()
+		s, d := newTestService(fc)
+		seedTenant(t, d, "t1", suspended)
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", trialing)
+		require.NoError(t, err)
+		assert.Equal(t, trialing, got.InternalStatus)
+		assert.Contains(t, fc.customers, "us:t1")
+		assert.Equal(t, 1, fc.trialsStarted)
+	})
+
+	t.Run("suspended to trialing leaves tenant suspended when remote trial creation fails", func(t *testing.T) {
+		fc := newFakeClient()
+		fc.subs["us:t1"] = &remoteSubscription{id: "sub_old", planID: "plan_1", status: types.SubscriptionStatusCancelled}
+		fc.err = ierr.NewError("cloud down").Mark(ierr.ErrHTTPClient)
+		s, d := newTestService(fc)
+		seedTenant(t, d, "t1", suspended)
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", trialing)
+		require.Error(t, err)
+		assert.Nil(t, got)
+
+		stored, err := d.tenants.GetByID(context.Background(), "t1")
+		require.NoError(t, err)
+		assert.Equal(t, suspended, stored.InternalStatus)
 	})
 
 	t.Run("same status is a no-op", func(t *testing.T) {

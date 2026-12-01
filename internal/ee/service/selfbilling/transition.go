@@ -55,13 +55,13 @@ func (s *selfBillingService) SetTenantStatus(ctx context.Context, tenantID strin
 			updated = t
 			return nil
 		}
-		if target == types.TenantInternalStatusTrialing {
-			return ierr.NewError("cannot transition tenant back to trialing").
-				WithHint("Only transitions to active or suspended are allowed").
+		if prev == types.TenantInternalStatusActive && target == types.TenantInternalStatusTrialing {
+			return ierr.NewError("cannot transition active tenant back to trialing").
+				WithHint("Only transitions to suspended are allowed from active").
 				Mark(ierr.ErrValidation)
 		}
 
-		if err := s.syncRemoteForStatusChange(ctx, tenantID, prev, target); err != nil {
+		if err := s.syncRemoteForStatusChange(ctx, t, prev, target); err != nil {
 			return err
 		}
 
@@ -105,17 +105,20 @@ func (s *selfBillingService) SetTenantStatus(ctx context.Context, tenantID strin
 	return updated, nil
 }
 
-func (s *selfBillingService) syncRemoteForStatusChange(ctx context.Context, tenantID string, from, to types.TenantInternalStatus) error {
+func (s *selfBillingService) syncRemoteForStatusChange(ctx context.Context, t *tenant.Tenant, from, to types.TenantInternalStatus) error {
+	tenantID := t.ID
 	if !s.enabled() || s.Config.Billing.IsBillingTenant(tenantID) {
 		return nil
 	}
+
+	extID := s.extID(tenantID)
 
 	switch to {
 	case types.TenantInternalStatusActive:
 		if from != types.TenantInternalStatusTrialing && from != types.TenantInternalStatusSuspended {
 			return nil
 		}
-		sub, err := s.client.LatestSubscription(ctx, s.extID(tenantID))
+		sub, err := s.client.LatestSubscription(ctx, extID)
 		if err != nil || sub == nil {
 			return err
 		}
@@ -125,7 +128,7 @@ func (s *selfBillingService) syncRemoteForStatusChange(ctx context.Context, tena
 		return nil
 
 	case types.TenantInternalStatusSuspended:
-		sub, err := s.client.LatestSubscription(ctx, s.extID(tenantID))
+		sub, err := s.client.LatestSubscription(ctx, extID)
 		if err != nil || sub == nil {
 			return err
 		}
@@ -133,6 +136,37 @@ func (s *selfBillingService) syncRemoteForStatusChange(ctx context.Context, tena
 			return s.client.CancelSubscription(ctx, sub.id, string(suspensionReasonAdminSuspended))
 		}
 		return nil
+
+	case types.TenantInternalStatusTrialing:
+		if from != types.TenantInternalStatusSuspended {
+			return nil
+		}
+		sub, err := s.client.LatestSubscription(ctx, extID)
+		if err != nil {
+			return err
+		}
+		if sub != nil && sub.status == types.SubscriptionStatusTrialing {
+			return nil
+		}
+		if sub == nil {
+			in := customerInput{
+				extID:    extID,
+				name:     t.Name,
+				email:    t.BillingDetails.Email,
+				tenantID: tenantID,
+			}
+			if s.Config.Billing.TenantID != "" {
+				in.legacyExtID = tenantID
+			}
+			if err := s.client.EnsureCustomer(ctx, in); err != nil {
+				return err
+			}
+		} else if sub.status != types.SubscriptionStatusCancelled {
+			if err := s.client.CancelSubscription(ctx, sub.id, string(suspensionReasonAdminSuspended)); err != nil {
+				return err
+			}
+		}
+		return s.client.CreateTrial(ctx, extID)
 	}
 
 	return nil

@@ -102,6 +102,18 @@ func (f *fakeClient) StartTrial(_ context.Context, extID string) (bool, error) {
 	return f.err == nil, f.err
 }
 
+func (f *fakeClient) CreateTrial(_ context.Context, extID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.trialsStarted++
+	if f.err != nil {
+		return f.err
+	}
+	f.subs[extID] = &remoteSubscription{id: "sub_new_" + extID, planID: "plan_1", status: types.SubscriptionStatusTrialing}
+	return nil
+}
+
 func (f *fakeClient) LatestSubscription(_ context.Context, extID string) (*remoteSubscription, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

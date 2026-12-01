@@ -18,6 +18,9 @@ type billingClient interface {
 	// StartTrial subscribes the customer to the self-serve plan unless it already has a subscription on any plan; created reports a new subscription.
 	StartTrial(ctx context.Context, extID string) (created bool, err error)
 
+	// CreateTrial creates a new default-plan trial subscription for the customer.
+	CreateTrial(ctx context.Context, extID string) error
+
 	// LatestSubscription returns the newest live (not draft or cancelled) subscription on any plan, else the newest cancelled one, else nil.
 	LatestSubscription(ctx context.Context, extID string) (*remoteSubscription, error)
 
