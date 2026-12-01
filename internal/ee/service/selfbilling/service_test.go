@@ -54,11 +54,13 @@ type fakeClient struct {
 	// staleAfterTrialEnd leaves the subscription unchanged after a free checkout, as a lagging read would.
 	staleAfterTrialEnd bool
 
-	trialsEnded   []string // extIDs passed to EndTrials
-	activatedSubs []string // subscription IDs passed to ActivateTrial
-	cancelledSubs []string // "subID|reason" passed to CancelSubscription
-	activateErr   error
-	cancelErr     error
+	trialsEnded    []string // extIDs passed to EndTrials
+	activatedSubs  []string // subscription IDs passed to ActivateTrial
+	cancelledSubs  []string // "subID|reason" passed to CancelSubscription
+	activateErr    error
+	cancelErr      error
+	createTrialErr error
+	onEnsure       func(extID string)
 }
 
 func newFakeClient() *fakeClient {
@@ -87,6 +89,9 @@ func (f *fakeClient) EnsureCustomer(_ context.Context, in customerInput) error {
 
 	f.customers[in.extID] = true
 	f.legacyExtIDs[in.extID] = in.legacyExtID
+	if f.onEnsure != nil {
+		f.onEnsure(in.extID)
+	}
 	return f.err
 }
 
@@ -107,6 +112,9 @@ func (f *fakeClient) CreateTrial(_ context.Context, extID string) error {
 	defer f.mu.Unlock()
 
 	f.trialsStarted++
+	if f.createTrialErr != nil {
+		return f.createTrialErr
+	}
 	if f.err != nil {
 		return f.err
 	}

@@ -145,9 +145,6 @@ func (s *selfBillingService) syncRemoteForStatusChange(ctx context.Context, t *t
 		if err != nil {
 			return err
 		}
-		if sub != nil && sub.status == types.SubscriptionStatusTrialing {
-			return nil
-		}
 		if sub == nil {
 			in := customerInput{
 				extID:    extID,
@@ -161,7 +158,25 @@ func (s *selfBillingService) syncRemoteForStatusChange(ctx context.Context, t *t
 			if err := s.client.EnsureCustomer(ctx, in); err != nil {
 				return err
 			}
-		} else if sub.status != types.SubscriptionStatusCancelled {
+			// Re-check after EnsureCustomer in case a legacy customer was rekeyed and already has a subscription.
+			sub, err = s.client.LatestSubscription(ctx, extID)
+			if err != nil {
+				return err
+			}
+		}
+		if sub != nil && sub.status == types.SubscriptionStatusTrialing && (sub.trialEnd == nil || sub.trialEnd.After(clock.Now())) {
+			return nil
+		}
+		if sub != nil && (sub.status == types.SubscriptionStatusIncomplete || sub.status == types.SubscriptionStatusTrialing) {
+			if err := s.client.EndTrials(ctx, extID); err != nil {
+				return err
+			}
+			sub, err = s.client.LatestSubscription(ctx, extID)
+			if err != nil {
+				return err
+			}
+		}
+		if sub != nil && sub.status != types.SubscriptionStatusCancelled {
 			if err := s.client.CancelSubscription(ctx, sub.id, string(suspensionReasonAdminSuspended)); err != nil {
 				return err
 			}
