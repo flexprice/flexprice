@@ -44,7 +44,7 @@ func TestInvoiceRecognizerDue(t *testing.T) {
 		require.NoError(t, invoices.CreateWithLineItems(ctx, inv))
 	}
 
-	r := NewInvoiceRecognizer(invoices, testutil.NewInMemoryTaxAppliedStore(), contracts, nil, subs, testutil.NewInMemoryCustomerStore())
+	r := NewInvoiceRecognizer(invoices, testutil.NewInMemoryTaxAppliedStore(), contracts, nil, nil, subs, testutil.NewInMemoryCustomerStore())
 	// After every invoice's last update, so only the recent-period rule selects.
 	unchangedSince := time.Now().Add(time.Hour)
 	tests := []struct {
@@ -73,7 +73,7 @@ func TestContractRecognizerDueScope(t *testing.T) {
 		require.NoError(t, contracts.Create(ctx, domainContract.NewBuilder(nil).WithID(id).WithCustomerID(customerID).
 			WithContractStatus(types.ContractStatusActive).WithStatus(types.StatusPublished).Build()))
 	}
-	r := NewContractRecognizer(contracts, nil, nil, nil, testutil.NewInMemoryInvoiceStore(), nil, nil)
+	r := NewContractRecognizer(contracts, nil, nil, nil, nil, testutil.NewInMemoryInvoiceStore(), nil, nil)
 
 	due, err := r.Due(ctx, time.Time{}, time.Now(), Scope{ContractID: "contract_c"})
 	require.NoError(t, err)

@@ -724,8 +724,8 @@ func newTestService(t *testing.T, ctx context.Context, src testSources) (Journal
 	}
 
 	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, subs, invoices, taxes, testutil.NewInMemoryRevenueFactStore(), prices)
-	contractRecognizer := recognition.NewContractRecognizer(contracts, pobs, pobService, store, invoices, subs, customers)
-	invoiceRecognizer := recognition.NewInvoiceRecognizer(invoices, taxes, contracts, store, subs, customers)
+	contractRecognizer := recognition.NewContractRecognizer(contracts, pobs, pobService, periods, store, invoices, subs, customers)
+	invoiceRecognizer := recognition.NewInvoiceRecognizer(invoices, taxes, contracts, store, periods, subs, customers)
 	return NewJournalService(testutil.NewMockPostgresClient(nil), store, periods, pobService, contractRecognizer, invoiceRecognizer,
 		contractsvc.NewContractService(contracts), contracts, subs, customers, invoices, creditNotes, payments, refunds, taxes, testutil.NewInMemorySettingsStore()), store
 }

@@ -621,9 +621,10 @@ func newE2EStack(t *testing.T, pobs ...e2ePOB) *e2eStack {
 	}
 
 	pobService := pobsvc.NewPerformanceObligationService(pobStore, contracts, subs, invoices, taxes, testutil.NewInMemoryRevenueFactStore(), prices)
-	journal := journalsvc.NewJournalService(testutil.NewMockPostgresClient(nil), store, accountingperiodsvc.NewAccountingPeriodService(periodStore),
-		pobService, recognitionsvc.NewContractRecognizer(contracts, pobStore, pobService, store, invoices, subs, customers),
-		recognitionsvc.NewInvoiceRecognizer(invoices, taxes, contracts, store, subs, customers),
+	periods := accountingperiodsvc.NewAccountingPeriodService(periodStore)
+	journal := journalsvc.NewJournalService(testutil.NewMockPostgresClient(nil), store, periods,
+		pobService, recognitionsvc.NewContractRecognizer(contracts, pobStore, pobService, periods, store, invoices, subs, customers),
+		recognitionsvc.NewInvoiceRecognizer(invoices, taxes, contracts, store, periods, subs, customers),
 		contractsvc.NewContractService(contracts), contracts, subs, customers, invoices, testutil.NewInMemoryCreditNoteStore(),
 		testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes, testutil.NewInMemorySettingsStore())
 	return &e2eStack{t: t, ctx: ctx, journal: journal, reports: NewRevenueReportService(store, journal, contracts),

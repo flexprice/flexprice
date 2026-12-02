@@ -4,13 +4,10 @@ import (
 	"context"
 	"time"
 
-	"github.com/samber/lo"
-
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/flexprice/flexprice/internal/utils"
 )
 
 // Recognizer computes the recognition entries the journal is missing for one kind of unit; it never posts them.
@@ -36,17 +33,6 @@ type ContractRecognizer interface{ Recognizer }
 
 // InvoiceRecognizer recognizes the invoices of subscriptions with no contract.
 type InvoiceRecognizer interface{ Recognizer }
-
-// monthEnds is the local month ends from first's month to today's; with openMonth the open month ends at today, unless
-// today is its first day.
-// e.g. Jan 15 to Apr 2 → Feb 1, Mar 1, Apr 1: the ends of January, February and March; with openMonth also Apr 2.
-func monthEnds(first, today time.Time, openMonth bool) []time.Time {
-	ends := lo.Drop(utils.Months(first, today), 1)
-	if openMonth && today.Day() != 1 && today.After(first) {
-		ends = append(ends, today)
-	}
-	return ends
-}
 
 // localMidnight is the local midnight of a month end, as the earning functions read it.
 func localMidnight(monthEnd time.Time, loc *time.Location) time.Time {
