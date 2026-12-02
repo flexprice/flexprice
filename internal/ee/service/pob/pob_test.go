@@ -11,6 +11,7 @@ import (
 	domainPOB "github.com/flexprice/flexprice/internal/domain/pob"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/revenuefact"
+	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/taxapplied"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -101,6 +102,49 @@ func (s *POBServiceSuite) TestCreateForContract() {
 	s.Equal("60000", got.AllocatedAmount().String())
 	s.Equal(types.PerformanceObligationStatusDraft, got.POBStatus(), "a draft contract's POBs are drafts")
 	s.True(pobs[1].AllocatedAmount().IsZero())
+}
+
+func TestCreateForContract_AmortizationConfig(t *testing.T) {
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name       string
+		configured types.AmortizationMethod
+		want       types.AmortizationMethod
+	}{
+		{name: "unset defaults to period_even_prorated", want: types.AmortizationPeriodEvenProrated},
+		{name: "daily override", configured: types.AmortizationDaily, want: types.AmortizationDaily},
+		{name: "period_even override", configured: types.AmortizationPeriodEven, want: types.AmortizationPeriodEven},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := testutil.SetupContext()
+			contracts := testutil.NewInMemoryContractStore()
+			pobs := testutil.NewInMemoryPOBStore(contracts)
+			settingsStore := testutil.NewInMemorySettingsStore()
+			if tt.configured != "" {
+				require.NoError(t, settingsStore.Create(ctx, &settings.Setting{
+					ID:            "setting_revrec",
+					Key:           types.SettingKeyRevenueRecognitionConfig,
+					Value:         map[string]any{"enabled": true, "amortization_method": string(tt.configured)},
+					EnvironmentID: types.GetEnvironmentID(ctx),
+					BaseModel:     types.GetDefaultBaseModel(ctx),
+				}))
+			}
+
+			svc := NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil, nil, settingsStore)
+			c := domainContract.NewBuilder(nil).WithID("contract_1").WithContractStatus(types.ContractStatusDraft).WithStatus(types.StatusPublished).Build()
+
+			created, err := svc.CreateForContract(ctx, c, []dto.CreatePOBRequest{
+				{Name: "Platform", ProductID: "prod_platform", RecognitionMethod: types.RecognitionMethodStraightLine, ServiceStart: start, ServiceEnd: end, AllocatedAmount: decimal.NewFromInt(1200)},
+			})
+			require.NoError(t, err)
+			require.Len(t, created, 1)
+			require.Equal(t, tt.want, created[0].AmortizationMethod())
+		})
+	}
 }
 
 func (s *POBServiceSuite) TestSyncForContractFollowsContract() {
