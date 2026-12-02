@@ -1327,11 +1327,26 @@ func (c SAMLConfig) Validate() error { return nil }
 
 // RevenueRecognitionConfig gates every revenue recognition write per environment.
 type RevenueRecognitionConfig struct {
-	Enabled bool `json:"enabled"`
+	Enabled            bool               `json:"enabled"`
+	AmortizationMethod AmortizationMethod `json:"amortization_method,omitempty"`
+}
+
+func (c RevenueRecognitionConfig) EffectiveAmortizationMethod() AmortizationMethod {
+	if c.AmortizationMethod == "" {
+		return AmortizationPeriodEvenProrated
+	}
+	return c.AmortizationMethod
 }
 
 func (c RevenueRecognitionConfig) Validate() error {
-	return nil
+	if c.AmortizationMethod == "" {
+		return nil
+	}
+	return validateEnum("amortization_method", c.AmortizationMethod, []AmortizationMethod{
+		AmortizationDaily,
+		AmortizationPeriodEven,
+		AmortizationPeriodEvenProrated,
+	})
 }
 
 // BillingEntityConfig holds the environment's billing entities mode.

@@ -44,7 +44,7 @@ func TestInvoiceRecognizerDue(t *testing.T) {
 		require.NoError(t, invoices.CreateWithLineItems(ctx, inv))
 	}
 
-	r := NewInvoiceRecognizer(invoices, testutil.NewInMemoryTaxAppliedStore(), contracts, nil, nil, subs, testutil.NewInMemoryCustomerStore())
+	r := NewInvoiceRecognizer(invoices, testutil.NewInMemoryTaxAppliedStore(), contracts, nil, nil, subs, testutil.NewInMemoryCustomerStore(), nil)
 	// After every invoice's last update, so only the recent-period rule selects.
 	unchangedSince := time.Now().Add(time.Hour)
 	tests := []struct {

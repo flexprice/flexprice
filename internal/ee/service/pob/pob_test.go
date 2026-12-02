@@ -71,7 +71,7 @@ func (s *POBServiceSuite) SetupTest() {
 	s.ctx = testutil.SetupContext()
 	contracts := testutil.NewInMemoryContractStore()
 	s.pobRepo = testutil.NewInMemoryPOBStore(contracts)
-	s.pobService = NewPerformanceObligationService(s.pobRepo, contracts, nil, nil, nil, nil, nil)
+	s.pobService = NewPerformanceObligationService(s.pobRepo, contracts, nil, nil, nil, nil, nil, testutil.NewInMemorySettingsStore())
 	s.contract = domainContract.NewBuilder(nil).
 		WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CONTRACT)).
 		WithContractStatus(types.ContractStatusDraft).
@@ -229,7 +229,7 @@ func TestEarnedToDate(t *testing.T) {
 	invoices := testutil.NewInMemoryInvoiceStore()
 	facts := testutil.NewInMemoryRevenueFactStore()
 	prices := testutil.NewInMemoryPriceStore()
-	service := NewPerformanceObligationService(pobs, contracts, subs, invoices, testutil.NewInMemoryTaxAppliedStore(), facts, prices)
+	service := NewPerformanceObligationService(pobs, contracts, subs, invoices, testutil.NewInMemoryTaxAppliedStore(), facts, prices, nil)
 
 	sub := &subscription.Subscription{ID: "subs_1", Timezone: "UTC", BaseModel: types.GetDefaultBaseModel(ctx)}
 	require.NoError(t, subs.Create(ctx, sub))
@@ -292,7 +292,7 @@ func TestReconcileAndRead(t *testing.T) {
 	ctx := testutil.SetupContext()
 	contracts := testutil.NewInMemoryContractStore()
 	pobs := testutil.NewInMemoryPOBStore(contracts)
-	service := NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil, nil)
+	service := NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil, nil, nil)
 
 	c := domainContract.NewBuilder(nil).WithID("contract_1").WithCustomerID("cust_1").WithContractStatus(types.ContractStatusActive).WithStatus(types.StatusPublished).Build()
 	require.NoError(t, contracts.Create(ctx, c))
@@ -333,7 +333,7 @@ func TestPOBIDForInvoiceLine(t *testing.T) {
 	contracts := testutil.NewInMemoryContractStore()
 	pobs := testutil.NewInMemoryPOBStore(contracts)
 	prices := testutil.NewInMemoryPriceStore()
-	service := NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil, prices)
+	service := NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil, prices, nil)
 
 	for id, pr := range map[string]*price.Price{
 		"price_monthly": {ProductID: "prod_platform", Type: types.PRICE_TYPE_FIXED, BillingPeriod: types.BILLING_PERIOD_MONTHLY},
