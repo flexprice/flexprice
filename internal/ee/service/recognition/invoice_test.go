@@ -176,3 +176,55 @@ func TestInvoiceRecognizer_AmortizationConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestRecognizerMatch(t *testing.T) {
+	ctx := testutil.SetupContext()
+	invoices := testutil.NewInMemoryInvoiceStore()
+	subs := testutil.NewInMemorySubscriptionStore()
+	contracts := testutil.NewInMemoryContractStore()
+
+	for _, id := range []string{"subs_standalone", "subs_contract"} {
+		require.NoError(t, subs.Create(ctx, &subscription.Subscription{ID: id, BaseModel: types.GetDefaultBaseModel(ctx)}))
+	}
+	require.NoError(t, contracts.CreateWithAssociation(ctx,
+		domainContract.NewBuilder(nil).WithID("contract_usd").WithCustomerID("cust_1").WithCurrency("usd").
+			WithContractStatus(types.ContractStatusActive).WithStatus(types.StatusPublished).Build(),
+		domainContract.NewAssociationBuilder(nil).WithID("assoc_1").WithEntityType(types.RevRecEntityTypeSubscription).
+			WithEntityID("subs_contract").WithStatus(types.StatusPublished).Build()))
+	require.NoError(t, contracts.Create(ctx, domainContract.NewBuilder(nil).WithID("contract_eur").WithCustomerID("cust_2").WithCurrency("eur").
+		WithContractStatus(types.ContractStatusEnded).WithStatus(types.StatusPublished).Build()))
+	require.NoError(t, contracts.Create(ctx, domainContract.NewBuilder(nil).WithID("contract_draft").WithCustomerID("cust_1").WithCurrency("usd").
+		WithContractStatus(types.ContractStatusDraft).WithStatus(types.StatusPublished).Build()))
+
+	for _, inv := range []*invoice.Invoice{
+		{ID: "inv_usd_1", CustomerID: "cust_1", SubscriptionID: lo.ToPtr("subs_standalone"), InvoiceStatus: types.InvoiceStatusFinalized, Currency: "usd", EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)},
+		{ID: "inv_usd_2", CustomerID: "cust_2", SubscriptionID: lo.ToPtr("subs_standalone"), InvoiceStatus: types.InvoiceStatusFinalized, Currency: "usd", EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)},
+		{ID: "inv_eur", CustomerID: "cust_1", SubscriptionID: lo.ToPtr("subs_standalone"), InvoiceStatus: types.InvoiceStatusFinalized, Currency: "eur", EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)},
+		{ID: "inv_contract", CustomerID: "cust_1", SubscriptionID: lo.ToPtr("subs_contract"), InvoiceStatus: types.InvoiceStatusFinalized, Currency: "usd", EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)},
+		{ID: "inv_void", CustomerID: "cust_1", SubscriptionID: lo.ToPtr("subs_standalone"), InvoiceStatus: types.InvoiceStatusVoided, Currency: "usd", EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)},
+	} {
+		require.NoError(t, invoices.CreateWithLineItems(ctx, inv))
+	}
+
+	cRec := NewContractRecognizer(contracts, nil, nil, nil, nil, invoices, subs, nil)
+	iRec := NewInvoiceRecognizer(invoices, testutil.NewInMemoryTaxAppliedStore(), contracts, nil, nil, subs, nil, nil)
+
+	require.Equal(t, RecognizerKindContract, cRec.Kind())
+	require.Equal(t, RecognizerKindInvoice, iRec.Kind())
+
+	cIDs, err := cRec.Match(ctx, ForecastFilter{Currency: "usd"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"contract_usd"}, cIDs)
+
+	iIDs, err := iRec.Match(ctx, ForecastFilter{Currency: "usd"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"inv_usd_1", "inv_usd_2"}, iIDs)
+
+	iCust, err := iRec.Match(ctx, ForecastFilter{Currency: "usd", CustomerIDs: []string{"cust_1"}})
+	require.NoError(t, err)
+	require.Equal(t, []string{"inv_usd_1"}, iCust)
+
+	iScopedContract, err := iRec.Match(ctx, ForecastFilter{Currency: "usd", ContractIDs: []string{"contract_usd"}})
+	require.NoError(t, err)
+	require.Empty(t, iScopedContract)
+}
