@@ -205,12 +205,57 @@ func (s *billingJournalService) PostInvoice(ctx context.Context, inv *invoice.In
 		return nil
 	}
 
+	reversed, err := s.voidRevenuePostings(ctx, revenuePostings, utils.LocalDay(*inv.VoidedAt, loc))
+	if err != nil {
+		return err
+	}
 	void := append([]domainJournal.Posting{
 		{Account: types.LedgerAccountReceivable, Amount: inv.Total.Add(inv.TotalPrepaidCreditsApplied)},
-	}, domainJournal.Reversed(revenuePostings)...)
+	}, reversed...)
 
 	_, err = s.ledger.post(ctx, entry(types.JournalEventInvoiceVoided, *inv.VoidedAt, void, finalizeID))
 	return err
+}
+
+// voidRevenuePostings reverses an invoice's revenue postings. A POB's deferred is taken back only up to what it still
+// holds on the void day; the rest was earned and is no longer billed, so it moves to unbilled.
+// e.g. 30 billed to deferred and all of it earned: Dr unbilled 30 rather than Dr deferred 30.
+func (s *billingJournalService) voidRevenuePostings(ctx context.Context, revenuePostings []domainJournal.Posting, voidDay time.Time) ([]domainJournal.Posting, error) {
+	pobIDs := lo.Uniq(lo.FilterMap(revenuePostings, func(p domainJournal.Posting, _ int) (string, bool) {
+		return p.POBID, p.Account == types.LedgerAccountDeferredRevenue && p.POBID != ""
+	}))
+	deferred := make(map[string]decimal.Decimal, len(pobIDs))
+	if len(pobIDs) > 0 {
+		entries, err := s.ledger.journalRepo.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(), POBIDs: pobIDs})
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range entries {
+			if e.BusinessDate().After(voidDay) {
+				continue
+			}
+			for _, l := range e.Lines() {
+				if l.Account() == types.LedgerAccountDeferredRevenue && l.POBID() != "" {
+					deferred[l.POBID()] = deferred[l.POBID()].Add(l.Net())
+				}
+			}
+		}
+	}
+
+	var out []domainJournal.Posting
+	for _, p := range domainJournal.Reversed(revenuePostings) {
+		if p.Account != types.LedgerAccountDeferredRevenue || p.POBID == "" || !p.Amount.IsNegative() {
+			out = append(out, p)
+			continue
+		}
+		fromDeferred := decimal.Min(p.Amount.Neg(), decimal.Max(deferred[p.POBID], decimal.Zero))
+		deferred[p.POBID] = deferred[p.POBID].Sub(fromDeferred)
+		out = append(out,
+			domainJournal.Posting{Account: types.LedgerAccountDeferredRevenue, Amount: fromDeferred.Neg(), POBID: p.POBID},
+			domainJournal.Posting{Account: types.LedgerAccountUnbilledReceivable, Amount: p.Amount.Add(fromDeferred), POBID: p.POBID},
+		)
+	}
+	return out, nil
 }
 
 func (s *billingJournalService) invoiceRevenuePostings(ctx context.Context, inv *invoice.Invoice, pobFor func(context.Context, *invoice.InvoiceLineItem) (string, error)) ([]domainJournal.Posting, error) {
