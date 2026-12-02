@@ -6,7 +6,9 @@ import (
 
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
+	accountingperiodsvc "github.com/flexprice/flexprice/internal/ee/service/accountingperiod"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -82,4 +84,95 @@ func TestContractRecognizerDueScope(t *testing.T) {
 	due, err = r.Due(ctx, time.Time{}, time.Now(), Scope{CustomerID: "cust_1"})
 	require.NoError(t, err)
 	require.Equal(t, []string{"contract_a", "contract_b"}, due, "every contract of the customer")
+}
+
+func TestInvoiceRecognizer_AmortizationConfig(t *testing.T) {
+	d := func(y int, m time.Month, day int) time.Time {
+		return time.Date(y, m, day, 0, 0, 0, 0, time.UTC)
+	}
+
+	tests := []struct {
+		name       string
+		configured types.AmortizationMethod
+		want       map[string]string
+	}{
+		{
+			name: "unset defaults to period_even_prorated",
+			want: map[string]string{"2026-01-31": "54.56", "2026-02-28": "99.51", "2026-03-31": "99.5", "2026-04-30": "46.43"},
+		},
+		{
+			name:       "daily override",
+			configured: types.AmortizationDaily,
+			want:       map[string]string{"2026-01-31": "56.67", "2026-02-28": "93.33", "2026-03-31": "103.33", "2026-04-30": "46.67"},
+		},
+		{
+			name:       "period_even override",
+			configured: types.AmortizationPeriodEven,
+			want:       map[string]string{"2026-01-31": "100", "2026-02-28": "100", "2026-03-31": "100"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := testutil.SetupContext()
+			invoices := testutil.NewInMemoryInvoiceStore()
+			subs := testutil.NewInMemorySubscriptionStore()
+			settingsStore := testutil.NewInMemorySettingsStore()
+			if tt.configured != "" {
+				require.NoError(t, settingsStore.Create(ctx, &settings.Setting{
+					ID:            "setting_revrec",
+					Key:           types.SettingKeyRevenueRecognitionConfig,
+					Value:         map[string]any{"enabled": true, "amortization_method": string(tt.configured)},
+					EnvironmentID: types.GetEnvironmentID(ctx),
+					BaseModel:     types.GetDefaultBaseModel(ctx),
+				}))
+			}
+
+			require.NoError(t, subs.Create(ctx, &subscription.Subscription{
+				ID:        "subs_1",
+				Timezone:  "UTC",
+				BaseModel: types.GetDefaultBaseModel(ctx),
+			}))
+			inv := &invoice.Invoice{
+				ID:            "inv_1",
+				CustomerID:    "cust_1",
+				SubscriptionID: lo.ToPtr("subs_1"),
+				InvoiceStatus: types.InvoiceStatusFinalized,
+				Currency:      "usd",
+				Subtotal:      decimal.NewFromInt(300),
+				Total:         decimal.NewFromInt(300),
+				FinalizedAt:   lo.ToPtr(d(2026, 1, 15)),
+				EnvironmentID: types.GetEnvironmentID(ctx),
+				BaseModel:     types.GetDefaultBaseModel(ctx),
+				LineItems: []*invoice.InvoiceLineItem{{
+					ID:                     "li_1",
+					SubscriptionLineItemID: lo.ToPtr("sli_1"),
+					Amount:                 decimal.NewFromInt(300),
+					PeriodStart:            lo.ToPtr(d(2026, 1, 15)),
+					PeriodEnd:              lo.ToPtr(d(2026, 4, 15)),
+					EnvironmentID:          types.GetEnvironmentID(ctx),
+					BaseModel:              types.GetDefaultBaseModel(ctx),
+				}},
+			}
+			require.NoError(t, invoices.CreateWithLineItems(ctx, inv))
+
+			periodStore := testutil.NewInMemoryAccountingPeriodStore()
+			periods := accountingperiodsvc.NewAccountingPeriodService(periodStore)
+			r := NewInvoiceRecognizer(invoices, testutil.NewInMemoryTaxAppliedStore(), testutil.NewInMemoryContractStore(),
+				testutil.NewInMemoryJournalStore(periodStore), periods, subs, testutil.NewInMemoryCustomerStore(), settingsStore)
+
+			entries, err := r.Recognize(ctx, inv.ID, d(2026, 5, 1), false)
+			require.NoError(t, err)
+
+			got := map[string]string{}
+			for _, e := range entries {
+				for _, l := range e.Lines() {
+					if l.Account() == types.LedgerAccountRevenue {
+						got[e.BusinessDate().Format("2006-01-02")] = l.Net().String()
+					}
+				}
+			}
+			require.Equal(t, tt.want, got)
+		})
+	}
 }
