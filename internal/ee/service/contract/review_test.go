@@ -9,7 +9,6 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
-	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 )
 
@@ -319,19 +318,6 @@ func TestReview_SurvivesALaterMatch(t *testing.T) {
 	require.Equal(t, 1, got.Version)
 	require.Equal(t, "24", got.Result.Term.TermMonths.Value)
 	require.Equal(t, CustomerMatchNew, got.Result.CustomerMatch.Status, "the review shows the latest match")
-}
-
-func TestDeriveTerms_StartsFromTheSavedReview(t *testing.T) {
-	ctx := testutil.SetupContext()
-	f := newIngestFixture()
-	id := extractedContract(t, ctx, f)
-	_, err := f.svc.SaveReviewStep(ctx, id, stepTerms, &dto.SaveContractReviewRequest{Values: map[string]string{"term.term_months": "24"}})
-	require.NoError(t, err)
-
-	got, err := f.svc.DeriveTerms(ctx, id, &dto.DeriveContractTermsRequest{Term: &dto.DeriveTermInputs{NoticeDays: lo.ToPtr("30")}})
-	require.NoError(t, err)
-	require.Equal(t, "2028-10-31", got.EndDate.Value)
-	require.Equal(t, "2028-10-01", got.NoticeDeadline.Value)
 }
 
 func TestGetReview_BeforeExtraction(t *testing.T) {

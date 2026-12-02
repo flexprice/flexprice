@@ -88,30 +88,6 @@ func (r *ContractResponse) WithoutExtraction() *ContractResponse {
 // ListContractsResponse represents the response for listing contracts
 type ListContractsResponse = types.ListResponse[*ContractResponse] // @name ListContractsResponse
 
-// DeriveContractTermsRequest holds a reviewer's edits to the inputs of the derived contract values.
-// An omitted field keeps the extracted value; charges line up with extraction.result.charges by position.
-type DeriveContractTermsRequest struct {
-	Term    *DeriveTermInputs    `json:"term,omitempty"`
-	Charges []DeriveChargeInputs `json:"charges,omitempty"`
-}
-
-type DeriveTermInputs struct {
-	EffectiveDate *string `json:"effective_date,omitempty"`
-	TermMonths    *string `json:"term_months,omitempty"`
-	NoticeDays    *string `json:"notice_days,omitempty"`
-}
-
-type DeriveChargeInputs struct {
-	Amount        *string `json:"amount,omitempty"`
-	AmountPeriod  *string `json:"amount_period,omitempty"`
-	BillingPeriod *string `json:"billing_period,omitempty"`
-	BillingTiming *string `json:"billing_timing,omitempty"`
-}
-
-type DeriveContractTermsResponse struct {
-	Derived *extraction.Derived `json:"derived"`
-}
-
 // SaveContractReviewRequest saves one review step. Version is the review_version the edits were made on.
 type SaveContractReviewRequest struct {
 	Version int `json:"version" validate:"min=0"`

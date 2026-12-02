@@ -39,7 +39,6 @@ type ContractIngestService interface {
 	MarkFailed(ctx context.Context, contractID, reason string) error
 	MatchCustomer(ctx context.Context, contractID string) error
 	MarkCustomerMatchUnavailable(ctx context.Context, contractID, reason string) error
-	DeriveTerms(ctx context.Context, contractID string, req *dto.DeriveContractTermsRequest) (*extraction.Derived, error)
 	GetReview(ctx context.Context, contractID string) (*dto.ContractReviewResponse, error)
 	SaveReviewStep(ctx context.Context, contractID, step string, req *dto.SaveContractReviewRequest) (*dto.ContractReviewResponse, error)
 }

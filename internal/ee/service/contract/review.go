@@ -669,3 +669,30 @@ func (c *contractIngestService) invalidValue(path, value string) error {
 		WithReportableDetails(map[string]any{"field": path, "value": value}).
 		Mark(ierr.ErrValidation)
 }
+
+func (c *contractIngestService) validDate(v string) bool {
+	_, ok := c.parseDate(v)
+	return ok
+}
+
+func (c *contractIngestService) validCount(v string) bool {
+	n, ok := c.parseInt(v)
+	return ok && n >= 0
+}
+
+func (c *contractIngestService) validAmount(v string) bool {
+	d, err := decimal.NewFromString(v)
+	return err == nil && !d.IsNegative()
+}
+
+func (c *contractIngestService) validPeriod(v string) bool {
+	return lo.Contains([]string{
+		contractagent.BillingPeriodMonthly, contractagent.BillingPeriodQuarterly, contractagent.BillingPeriodHalfYearly,
+		contractagent.BillingPeriodAnnual, contractagent.BillingPeriodWeekly, contractagent.BillingPeriodDaily,
+		contractagent.BillingPeriodOneTime,
+	}, v)
+}
+
+func (c *contractIngestService) validTiming(v string) bool {
+	return v == contractagent.BillingTimingAdvance || v == contractagent.BillingTimingArrears
+}

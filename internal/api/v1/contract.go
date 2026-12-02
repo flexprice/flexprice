@@ -131,39 +131,6 @@ func (h *ContractHandler) QueryContracts(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
-// @Summary Recompute derived contract terms
-// @ID deriveContractTerms
-// @Description Use while reviewing an uploaded contract to see the end date, notice deadline and invoice schedules that follow from edited terms. Omitted fields keep the extracted value; charges line up with extraction.result.charges by position. Nothing is saved.
-// @Tags Contracts
-// @Accept json
-// @Produce json
-// @Security ApiKeyAuth
-// @x-scope "read"
-// @Param id path string true "Contract ID"
-// @Param request body dto.DeriveContractTermsRequest true "Edited terms"
-// @Success 200 {object} dto.DeriveContractTermsResponse
-// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
-// @Failure 404 {object} ierr.ErrorResponse "Resource not found"
-// @Failure 500 {object} ierr.ErrorResponse "Server error"
-// @Router /contracts/{id}/derive [post]
-func (h *ContractHandler) DeriveContractTerms(c *gin.Context) {
-	var req dto.DeriveContractTermsRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.Error(ierr.WithError(err).
-			WithHint("Invalid request body").
-			Mark(ierr.ErrValidation))
-		return
-	}
-
-	derived, err := h.ingest.DeriveTerms(c.Request.Context(), c.Param("id"), &req)
-	if err != nil {
-		c.Error(err)
-		return
-	}
-
-	c.JSON(http.StatusOK, dto.DeriveContractTermsResponse{Derived: derived})
-}
-
 // @Summary Get contract review
 // @ID getContractReview
 // @Description Use to load the reviewer's working copy of an uploaded contract's terms, with derived values and what is left to check. Before the first save it is the extraction, at version 0.

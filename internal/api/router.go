@@ -405,7 +405,6 @@ func NewRouter(
 			contract.POST("/upload", write(types.EntityAI, types.ActionWrite), handlers.Contract.UploadContract)
 			contract.POST("/search", handlers.Contract.QueryContracts)
 			contract.GET("/:id", handlers.Contract.GetContract)
-			contract.POST("/:id/derive", handlers.Contract.DeriveContractTerms)
 			contract.GET("/:id/review", handlers.Contract.GetContractReview)
 			contract.PUT("/:id/review/:step", write(types.EntityAI, types.ActionWrite), handlers.Contract.SaveContractReviewStep)
 		}
