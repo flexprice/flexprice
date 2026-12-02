@@ -367,6 +367,7 @@ func main() {
 			recognitionsvc.NewContractRecognizer,
 			recognitionsvc.NewInvoiceRecognizer,
 			recognitionsvc.NewRunService,
+			journalsvc.NewBillingJournalService,
 			journalsvc.NewJournalService,
 			revenuereportsvc.NewRevenueReportService,
 			service.NewSettingsService,
