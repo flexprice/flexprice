@@ -6,6 +6,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
+	domainRecognition "github.com/flexprice/flexprice/internal/domain/recognition"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -33,10 +34,7 @@ type Recognizer interface {
 	LockKey(id string) string
 }
 
-type Scope struct {
-	ContractID string
-	CustomerID string
-}
+type Scope = domainRecognition.Scope
 
 type RecognitionCursor struct {
 	EnvironmentID string         `json:"environment_id"`
