@@ -54,8 +54,33 @@ func NewContractRecognizer(
 	}
 }
 
+func (r *contractRecognizer) Kind() RecognizerKind {
+	return RecognizerKindContract
+}
+
 func (r *contractRecognizer) LockKey(id string) string {
 	return "revrec:contract:" + id
+}
+
+func (r *contractRecognizer) Prepare(ctx context.Context, id string) error {
+	return r.pobService.Reconcile(ctx, id)
+}
+
+func (r *contractRecognizer) Match(ctx context.Context, filter ForecastFilter) ([]string, error) {
+	contracts, err := r.contractRepo.List(ctx, &contractRepo.Filter{
+		QueryFilter:      types.NewNoLimitQueryFilter(),
+		ContractIDs:      filter.ContractIDs,
+		CustomerIDs:      filter.CustomerIDs,
+		ContractStatuses: []types.ContractStatus{types.ContractStatusActive, types.ContractStatusEnded},
+	})
+	if err != nil {
+		return nil, err
+	}
+	ids := lo.FilterMap(contracts, func(c *domainContract.Contract, _ int) (string, bool) {
+		return c.ID(), filter.Currency == "" || c.Currency() == filter.Currency
+	})
+	sort.Strings(ids)
+	return ids, nil
 }
 
 // Due is the scoped contract, or every contract of the scoped customer; else every active contract, every contract

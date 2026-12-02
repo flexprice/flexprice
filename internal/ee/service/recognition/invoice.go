@@ -54,8 +54,60 @@ func NewInvoiceRecognizer(
 	}
 }
 
+func (r *invoiceRecognizer) Kind() RecognizerKind {
+	return RecognizerKindInvoice
+}
+
 func (r *invoiceRecognizer) LockKey(id string) string {
 	return "revrec:invoice:" + id
+}
+
+func (r *invoiceRecognizer) Prepare(_ context.Context, _ string) error {
+	return nil
+}
+
+func (r *invoiceRecognizer) Match(ctx context.Context, filter ForecastFilter) ([]string, error) {
+	if len(filter.ContractIDs) > 0 {
+		return nil, nil
+	}
+	f := types.NewNoLimitInvoiceFilter()
+	f.InvoiceStatus = []types.InvoiceStatus{types.InvoiceStatusFinalized}
+	f.Currency = filter.Currency
+	if len(filter.CustomerIDs) == 1 {
+		f.CustomerID = filter.CustomerIDs[0]
+	}
+	candidates, err := r.invoiceRepo.List(ctx, f)
+	if err != nil {
+		return nil, err
+	}
+
+	standalone := make(map[string]bool)
+	var ids []string
+	for _, inv := range candidates {
+		if filter.Currency != "" && inv.Currency != filter.Currency {
+			continue
+		}
+		if len(filter.CustomerIDs) > 0 && !lo.Contains(filter.CustomerIDs, inv.CustomerID) {
+			continue
+		}
+		if inv.Metadata["wallet_transaction_id"] != "" {
+			continue
+		}
+		subID := lo.FromPtr(inv.SubscriptionID)
+		if subID == "" {
+			continue
+		}
+		if _, ok := standalone[subID]; !ok {
+			if standalone[subID], err = r.isStandalone(ctx, subID); err != nil {
+				return nil, err
+			}
+		}
+		if standalone[subID] {
+			ids = append(ids, inv.ID)
+		}
+	}
+	sort.Strings(ids)
+	return ids, nil
 }
 
 // Due is every finalized or voided invoice of a subscription with no contract: all of the scoped customer's, none for a
