@@ -166,6 +166,7 @@ type ServiceParams struct {
 	POBService                   pobsvc.PerformanceObligationService
 	JournalRepo                  journalRepo.Repository
 	JournalService               journalsvc.JournalService
+	BillingJournalService        journalsvc.BillingJournalService
 	BillingEntityRepo            billingentity.Repository
 	EventDeletionRequestRepo     events.DeletionRequestRepository
 	EventDeletionLogRepo         events.DeletedEventsLogRepository
@@ -298,6 +299,7 @@ func NewServiceParams(
 	pobService pobsvc.PerformanceObligationService,
 	journalRepo journalRepo.Repository,
 	journalService journalsvc.JournalService,
+	billingJournalService journalsvc.BillingJournalService,
 	billingEntityRepo billingentity.Repository,
 	eventDeletionRequestRepo events.DeletionRequestRepository,
 	eventDeletionLogRepo events.DeletedEventsLogRepository,
@@ -393,6 +395,7 @@ func NewServiceParams(
 		POBService:                   pobService,
 		JournalRepo:                  journalRepo,
 		JournalService:               journalService,
+		BillingJournalService:        billingJournalService,
 		BillingEntityRepo:            billingEntityRepo,
 		EventDeletionRequestRepo:     eventDeletionRequestRepo,
 		EventDeletionLogRepo:         eventDeletionLogRepo,
