@@ -575,6 +575,7 @@ type e2eStack struct {
 	t        *testing.T
 	ctx      context.Context
 	journal  journalsvc.JournalService
+	billing  journalsvc.BillingJournalService
 	reports  RevenueReportService
 	store    *testutil.InMemoryJournalStore
 	invoices *testutil.InMemoryInvoiceStore
@@ -623,12 +624,13 @@ func newE2EStack(t *testing.T, pobs ...e2ePOB) *e2eStack {
 	settingsStore := testutil.NewInMemorySettingsStore()
 	pobService := pobsvc.NewPerformanceObligationService(pobStore, contracts, subs, invoices, taxes, testutil.NewInMemoryRevenueFactStore(), prices, settingsStore)
 	periods := accountingperiodsvc.NewAccountingPeriodService(periodStore)
-	journal := journalsvc.NewJournalService(testutil.NewMockPostgresClient(nil), store, periods,
+	billing := journalsvc.NewBillingJournalService(store, periods, pobService, contracts, subs, customers, invoices,
+		testutil.NewInMemoryCreditNoteStore(), testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes)
+	journal := journalsvc.NewJournalService(testutil.NewMockPostgresClient(nil), store, periods, billing,
 		pobService, recognitionsvc.NewContractRecognizer(contracts, pobStore, pobService, periods, store, invoices, subs, customers),
 		recognitionsvc.NewInvoiceRecognizer(invoices, taxes, contracts, store, periods, subs, customers, settingsStore),
-		contractsvc.NewContractService(contracts), contracts, subs, customers, invoices, testutil.NewInMemoryCreditNoteStore(),
-		testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes, settingsStore)
-	return &e2eStack{t: t, ctx: ctx, journal: journal, reports: NewRevenueReportService(store, journal, contracts),
+		contractsvc.NewContractService(contracts), subs, settingsStore)
+	return &e2eStack{t: t, ctx: ctx, journal: journal, billing: billing, reports: NewRevenueReportService(store, journal, contracts),
 		store: store, invoices: invoices, taxes: taxes}
 }
 
@@ -643,7 +645,7 @@ func (e *e2eStack) invoice(id, sli string, amount int64, finalized, start, end t
 		edit(inv)
 	}
 	require.NoError(e.t, e.invoices.CreateWithLineItems(e.ctx, inv))
-	require.NoError(e.t, e.journal.PostInvoice(e.ctx, inv))
+	require.NoError(e.t, e.billing.PostInvoice(e.ctx, inv))
 	return inv
 }
 
@@ -781,7 +783,7 @@ func TestReportsStripeWaterfallExamples(t *testing.T) {
 
 		inv.InvoiceStatus, inv.VoidedAt = types.InvoiceStatusVoided, lo.ToPtr(utc(time.September, 12))
 		require.NoError(t, e.invoices.Update(e.ctx, inv))
-		require.NoError(t, e.journal.PostInvoice(e.ctx, inv))
+		require.NoError(t, e.billing.PostInvoice(e.ctx, inv))
 		e.recognize(utc(time.October, 1).Add(2 * time.Hour))
 		require.Equal(t, []string{}, report(e))
 

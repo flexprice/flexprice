@@ -58,12 +58,13 @@ func TestReportsAtScale(t *testing.T) {
 	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, subs, invoices, taxes, entRepo.NewRevenueFactRepository(client, log),
 		entRepo.NewPriceRepository(client, log, redis), settingsStore)
 	periods := accountingperiodsvc.NewAccountingPeriodService(accountingPeriodRepo.NewRepository(client, log))
-	journal := journalsvc.NewJournalService(client, journals, periods,
-		pobService, recognitionsvc.NewContractRecognizer(contracts, pobs, pobService, periods, journals, invoices, subs, entRepo.NewCustomerRepository(client, log, redis)),
-		recognitionsvc.NewInvoiceRecognizer(invoices, taxes, contracts, journals, periods, subs, entRepo.NewCustomerRepository(client, log, redis), settingsStore),
-		contractsvc.NewContractService(contracts), contracts, subs, entRepo.NewCustomerRepository(client, log, redis), invoices,
-		entRepo.NewCreditNoteRepository(client, log, redis), entRepo.NewPaymentRepository(client, log, redis), entRepo.NewRefundRepository(client, log),
-		taxes, settingsStore)
+	customers := entRepo.NewCustomerRepository(client, log, redis)
+	billing := journalsvc.NewBillingJournalService(journals, periods, pobService, contracts, subs, customers, invoices,
+		entRepo.NewCreditNoteRepository(client, log, redis), entRepo.NewPaymentRepository(client, log, redis), entRepo.NewRefundRepository(client, log), taxes)
+	journal := journalsvc.NewJournalService(client, journals, periods, billing,
+		pobService, recognitionsvc.NewContractRecognizer(contracts, pobs, pobService, periods, journals, invoices, subs, customers),
+		recognitionsvc.NewInvoiceRecognizer(invoices, taxes, contracts, journals, periods, subs, customers, settingsStore),
+		contractsvc.NewContractService(contracts), subs, settingsStore)
 	reports := NewRevenueReportService(journals, journal, contracts)
 
 	n, err := contracts.Count(ctx, &contractRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter()})
