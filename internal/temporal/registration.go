@@ -14,6 +14,7 @@ import (
 	alertActivities "github.com/flexprice/flexprice/internal/temporal/activities/alerts"
 	billingEntityActivities "github.com/flexprice/flexprice/internal/temporal/activities/billingentity"
 	chargebeeActivities "github.com/flexprice/flexprice/internal/temporal/activities/chargebee"
+	contractActivities "github.com/flexprice/flexprice/internal/temporal/activities/contract"
 	cronActivities "github.com/flexprice/flexprice/internal/temporal/activities/cron"
 	customerActivities "github.com/flexprice/flexprice/internal/temporal/activities/customer"
 	dlqActivities "github.com/flexprice/flexprice/internal/temporal/activities/dlq"
@@ -306,6 +307,10 @@ func RegisterWorkflowsAndActivities(
 		entityScope,
 		params.Logger,
 	)
+	contractExtractionActivities := contractActivities.NewExtractionActivities(
+		params.ContractIngestService,
+		params.Logger,
+	)
 
 	// Customer activities
 	customerActivities := customerActivities.NewCustomerActivities(
@@ -407,6 +412,7 @@ func RegisterWorkflowsAndActivities(
 			qbCustomerSyncActivities,
 			zohoInvoiceSyncActivities,
 			tabsInvoiceSyncActivities,
+			contractExtractionActivities,
 			customerActivities,
 			scheduleBillingActivities,
 			billingActivities,
@@ -460,6 +466,7 @@ func buildWorkerConfig(
 	qbCustomerSyncActivities *qbActivities.QuickBooksCustomerSyncActivities,
 	zohoInvoiceSyncActivities *zohoActivities.InvoiceSyncActivities,
 	tabsInvoiceSyncActivities *tabsActivities.InvoiceSyncActivities,
+	contractExtractionActivities *contractActivities.ExtractionActivities,
 	customerActivities *customerActivities.CustomerActivities,
 	scheduleBillingActivities *subscriptionActivities.SubscriptionActivities,
 	billingActivities *subscriptionActivities.BillingActivities,
@@ -501,6 +508,7 @@ func buildWorkerConfig(
 			workflows.ZohoBooksInvoiceMarkPaidWorkflow,
 			workflows.ZohoBooksCreditNoteSyncWorkflow,
 			workflows.TabsInvoiceSyncWorkflow,
+			workflows.ContractExtractionWorkflow,
 			workflows.StripeCustomerSyncWorkflow,
 			workflows.RazorpayCustomerSyncWorkflow,
 			workflows.ChargebeeCustomerSyncWorkflow,
@@ -530,6 +538,8 @@ func buildWorkerConfig(
 			zohoInvoiceSyncActivities.MarkZohoBooksInvoicePaid,
 			zohoCreditNoteSyncActivities.SyncCreditNoteToZoho,
 			tabsInvoiceSyncActivities.SyncInvoiceToTabs,
+			contractExtractionActivities.ExtractContract,
+			contractExtractionActivities.MarkContractExtractionFailed,
 			invoiceActs.PublishInvoiceSyncWebhookActivity,
 			stripeCustomerSyncActivities.SyncCustomerToStripe,
 			razorpayCustomerSyncActivities.SyncCustomerToRazorpay,
