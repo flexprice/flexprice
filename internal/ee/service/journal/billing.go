@@ -3,9 +3,9 @@ package journal
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
-	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 
@@ -14,15 +14,13 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
 	"github.com/flexprice/flexprice/internal/domain/payment"
+	domainRecognition "github.com/flexprice/flexprice/internal/domain/recognition"
 	"github.com/flexprice/flexprice/internal/domain/refund"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/taxapplied"
-	accountingperiodsvc "github.com/flexprice/flexprice/internal/ee/service/accountingperiod"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
-	"github.com/flexprice/flexprice/internal/ee/service/recognition"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
-	journalRepo "github.com/flexprice/flexprice/internal/repository/journal"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
 )
@@ -32,57 +30,7 @@ type BillingJournalService interface {
 	PostCreditNote(ctx context.Context, cn *creditnote.CreditNote) error
 	PostPayment(ctx context.Context, p *payment.Payment) error
 	PostRefund(ctx context.Context, r *refund.Refund) error
-	Reconcile(ctx context.Context, since time.Time, scope recognition.Scope) error
-}
-
-type subledger struct {
-	journalRepo   journalRepo.Repository
-	periodService accountingperiodsvc.AccountingPeriodService
-}
-
-func (l subledger) post(ctx context.Context, e *domainJournal.Entry) (string, error) {
-	if len(e.Lines()) == 0 {
-		return "", nil
-	}
-	if err := domainJournal.ValidateEntry(e.Lines()); err != nil {
-		return "", err
-	}
-
-	period, err := l.periodService.PeriodFor(ctx, e.BusinessDate())
-	if err != nil {
-		return "", err
-	}
-
-	b := domainJournal.NewBuilder(e).
-		WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_JOURNAL_ENTRY)).
-		WithAccountingPeriodID(period.ID()).
-		WithLines(lo.Map(e.Lines(), func(line *domainJournal.Line, _ int) *domainJournal.Line {
-			return domainJournal.NewLineBuilder(line).WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_JOURNAL_LINE)).Build()
-		})).
-		WithCreatedAt(clock.Now())
-	if e.EventType() != types.JournalEventRevenueEarned && e.EventType() != types.JournalEventRevenueOffset {
-		b = b.WithIdempotencyKey(string(e.EventType()) + ":" + e.SourceEntityID())
-	}
-
-	entry := b.Build()
-	err = l.journalRepo.CreateWithLines(ctx, entry)
-	if ierr.IsAlreadyExists(err) {
-		return l.journalRepo.GetIDByIdempotencyKey(ctx, entry.IdempotencyKey())
-	}
-	if err != nil {
-		return "", err
-	}
-
-	return entry.ID(), nil
-}
-
-func (l subledger) postBatch(ctx context.Context, entries []*domainJournal.Entry) error {
-	for _, e := range entries {
-		if _, err := l.post(ctx, e); err != nil {
-			return err
-		}
-	}
-	return nil
+	Reconcile(ctx context.Context, since time.Time, scope domainRecognition.Scope) error
 }
 
 type sourceResolver struct {
@@ -123,7 +71,7 @@ func (r sourceResolver) pobFor(contractID string) func(context.Context, *invoice
 }
 
 type billingJournalService struct {
-	ledger         subledger
+	journal        JournalService
 	resolver       sourceResolver
 	contractRepo   contractRepo.Repository
 	invoiceRepo    invoice.Repository
@@ -134,8 +82,7 @@ type billingJournalService struct {
 }
 
 func NewBillingJournalService(
-	journalRepo journalRepo.Repository,
-	periodService accountingperiodsvc.AccountingPeriodService,
+	journal JournalService,
 	pobService pobsvc.PerformanceObligationService,
 	contractRepo contractRepo.Repository,
 	subRepo subscription.Repository,
@@ -147,7 +94,7 @@ func NewBillingJournalService(
 	taxAppliedRepo taxapplied.Repository,
 ) BillingJournalService {
 	return &billingJournalService{
-		ledger: subledger{journalRepo: journalRepo, periodService: periodService},
+		journal: journal,
 		resolver: sourceResolver{
 			subRepo:      subRepo,
 			customerRepo: customerRepo,
@@ -196,7 +143,7 @@ func (s *billingJournalService) PostInvoice(ctx context.Context, inv *invoice.In
 		{Account: types.LedgerAccountCustomerCredit, Amount: inv.TotalPrepaidCreditsApplied.Neg()},
 	}, revenuePostings...)
 
-	finalizeID, err := s.ledger.post(ctx, entry(types.JournalEventInvoiceFinalized, lo.FromPtrOr(inv.IssueDate, *inv.FinalizedAt), finalizePostings, ""))
+	finalizeID, err := s.journal.Post(ctx, entry(types.JournalEventInvoiceFinalized, lo.FromPtrOr(inv.IssueDate, *inv.FinalizedAt), finalizePostings, ""))
 	if err != nil {
 		return err
 	}
@@ -213,7 +160,7 @@ func (s *billingJournalService) PostInvoice(ctx context.Context, inv *invoice.In
 		{Account: types.LedgerAccountReceivable, Amount: inv.Total.Add(inv.TotalPrepaidCreditsApplied)},
 	}, reversed...)
 
-	_, err = s.ledger.post(ctx, entry(types.JournalEventInvoiceVoided, *inv.VoidedAt, void, finalizeID))
+	_, err = s.journal.Post(ctx, entry(types.JournalEventInvoiceVoided, *inv.VoidedAt, void, finalizeID))
 	return err
 }
 
@@ -342,7 +289,7 @@ func (s *billingJournalService) PostCreditNote(ctx context.Context, cn *creditno
 		{Account: types.LedgerAccountTaxPayable, Amount: tax.Neg()},
 	}, contraPostings...)
 
-	finalizeID, err := s.ledger.post(ctx, entry(types.JournalEventCreditNoteFinalized, *cn.FinalizedAt, finalizePostings, ""))
+	finalizeID, err := s.journal.Post(ctx, entry(types.JournalEventCreditNoteFinalized, *cn.FinalizedAt, finalizePostings, ""))
 	if err != nil {
 		return err
 	}
@@ -351,7 +298,7 @@ func (s *billingJournalService) PostCreditNote(ctx context.Context, cn *creditno
 		return nil
 	}
 
-	_, err = s.ledger.post(ctx, entry(types.JournalEventCreditNoteVoided, *cn.VoidedAt, domainJournal.Reversed(finalizePostings), finalizeID))
+	_, err = s.journal.Post(ctx, entry(types.JournalEventCreditNoteVoided, *cn.VoidedAt, domainJournal.Reversed(finalizePostings), finalizeID))
 	return err
 }
 
@@ -410,7 +357,7 @@ func (s *billingJournalService) PostPayment(ctx context.Context, p *payment.Paym
 		{Account: types.LedgerAccountReceivable, Amount: p.Amount},
 	}
 
-	succeededID, err := s.ledger.post(ctx, entry(types.JournalEventPaymentSucceeded, *p.SucceededAt, succeededPostings, ""))
+	succeededID, err := s.journal.Post(ctx, entry(types.JournalEventPaymentSucceeded, *p.SucceededAt, succeededPostings, ""))
 	if err != nil {
 		return err
 	}
@@ -420,7 +367,7 @@ func (s *billingJournalService) PostPayment(ctx context.Context, p *payment.Paym
 		return nil
 	}
 
-	_, err = s.ledger.post(ctx, entry(types.JournalEventPaymentReversed, *reversedAt, domainJournal.Reversed(succeededPostings), succeededID))
+	_, err = s.journal.Post(ctx, entry(types.JournalEventPaymentReversed, *reversedAt, domainJournal.Reversed(succeededPostings), succeededID))
 	return err
 }
 
@@ -444,7 +391,7 @@ func (s *billingJournalService) PostRefund(ctx context.Context, r *refund.Refund
 		{Account: credit, Amount: r.SettledAmount},
 	}
 
-	_, err = s.ledger.post(ctx, domainJournal.NewBuilder(nil).
+	_, err = s.journal.Post(ctx, domainJournal.NewBuilder(nil).
 		WithEventType(types.JournalEventRefundSucceeded).
 		WithSource(types.RevRecEntityTypeRefund, r.ID).
 		WithBusinessDate(utils.LocalDay(*r.SucceededAt, loc)).
@@ -458,8 +405,8 @@ func (s *billingJournalService) PostRefund(ctx context.Context, r *refund.Refund
 
 // Reconcile posts missed billing entries since `since`; when scope is set, only that customer's
 // (or contract's customer's) invoices are reconciled so unrelated failures do not fail the run.
-func (s *billingJournalService) Reconcile(ctx context.Context, since time.Time, scope recognition.Scope) error {
-	if scope != (recognition.Scope{}) {
+func (s *billingJournalService) Reconcile(ctx context.Context, since time.Time, scope domainRecognition.Scope) error {
+	if scope != (domainRecognition.Scope{}) {
 		customerID := scope.CustomerID
 		if scope.ContractID != "" {
 			c, err := s.contractRepo.GetByID(ctx, scope.ContractID)
@@ -505,4 +452,30 @@ func (s *billingJournalService) Reconcile(ctx context.Context, since time.Time, 
 			return s.refundRepo.List(ctx, f)
 		}, func(r *refund.Refund) error { return sourceError("refund", r.ID, s.PostRefund(ctx, r)) }),
 	)
+}
+
+func postChanged[T any](list func(page *types.QueryFilter) ([]T, error), post func(T) error) error {
+	const pageSize = 500
+	var errs []error
+	for offset := 0; ; offset += pageSize {
+		page := types.NewDefaultQueryFilter()
+		page.Limit, page.Offset = lo.ToPtr(pageSize), lo.ToPtr(offset)
+		sources, err := list(page)
+		if err != nil {
+			return errors.Join(append(errs, err)...)
+		}
+		for _, src := range sources {
+			errs = append(errs, post(src))
+		}
+		if len(sources) < pageSize {
+			return errors.Join(errs...)
+		}
+	}
+}
+
+func sourceError(kind, id string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("%s %s: %w", kind, id, err)
 }
