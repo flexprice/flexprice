@@ -19,7 +19,7 @@ func (c *contractIngestService) DeriveTerms(ctx context.Context, contractID stri
 	if err != nil {
 		return nil, err
 	}
-	r, err := c.reviewed(out.Result, doc.Values)
+	r, err := c.reviewed(out.Result, doc)
 	if err != nil {
 		return nil, err
 	}

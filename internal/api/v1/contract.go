@@ -189,14 +189,14 @@ func (h *ContractHandler) GetContractReview(c *gin.Context) {
 
 // @Summary Save contract review step
 // @ID saveContractReviewStep
-// @Description Use to save one review step (overview, customer, charges or terms) of an uploaded contract: edited term values, confirmed terms and, on the customer step, the customer decision. Send the version you loaded; a 409 means the review changed since.
+// @Description Use to save one review step (overview, customer, charges, promises or terms) of an uploaded contract: edited term values, confirmed terms, on the customer step the customer decision, on the charges step added and removed charges, and on the promises step the performance obligations. Send the version you loaded; a 409 means the review changed since.
 // @Tags Contracts
 // @Accept json
 // @Produce json
 // @Security ApiKeyAuth
 // @x-scope "write"
 // @Param id path string true "Contract ID"
-// @Param step path string true "Review step" Enums(overview, customer, charges, terms)
+// @Param step path string true "Review step" Enums(overview, customer, charges, promises, terms)
 // @Param request body dto.SaveContractReviewRequest true "Step edits"
 // @Success 200 {object} dto.ContractReviewResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"

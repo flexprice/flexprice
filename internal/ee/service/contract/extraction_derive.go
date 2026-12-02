@@ -31,6 +31,9 @@ func (c *contractIngestService) derive(r *extraction.Result) *extraction.Derived
 	}
 
 	for i, ch := range r.Charges {
+		if ch.Removed {
+			continue
+		}
 		if s, ok := c.invoiceSchedule(i, ch, start, months); ok {
 			d.InvoiceSchedules = append(d.InvoiceSchedules, s)
 		}

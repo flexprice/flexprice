@@ -120,6 +120,39 @@ type SaveContractReviewRequest struct {
 	// Products replaces the product decisions by charge path, e.g. "charges[0]"; charges step only.
 	// Omit it to keep them.
 	Products map[string]ContractReviewProduct `json:"products,omitempty" validate:"omitempty,dive"`
+	// AddCharges appends a blank charge of each kind after the existing ones; charges step only.
+	AddCharges []string `json:"add_charges,omitempty" validate:"omitempty,dive,oneof=recurring_fixed one_time"`
+	// RemovedCharges replaces the removed charge paths, e.g. "charges[1]"; charges step only. Omit it to keep them.
+	RemovedCharges []string `json:"removed_charges,omitempty"`
+	// Promises replaces the performance obligations; promises step only. Omit it to keep them.
+	Promises []ContractReviewPromise `json:"promises,omitempty" validate:"omitempty,dive"`
+}
+
+// ContractReviewPromise is one performance obligation: the product it is reported against and its value.
+type ContractReviewPromise struct {
+	// Name is what the promise is called; Ferry AI names it after its product.
+	Name string `json:"name,omitempty"`
+	// Source is the charge Ferry AI proposed the promise from, e.g. charges[0]; empty for one added by hand.
+	Source string `json:"source,omitempty"`
+	// ProductID is an existing product; leave it empty for a new product named ProductName.
+	ProductID   string `json:"product_id,omitempty"`
+	ProductName string `json:"product_name,omitempty"`
+	// Value is a plain decimal in the contract's currency.
+	Value string `json:"value" validate:"required"`
+	// Kind is fixed; only fixed promises count towards the contract value.
+	Kind string `json:"kind" validate:"required,oneof=fixed"`
+	// Recognition is straight_line (over ServiceDuration, or from ServiceStart to ServiceEnd) or point_in_time
+	// (on DeliveryDate).
+	Recognition string `json:"recognition" validate:"required,oneof=straight_line point_in_time"`
+	// ServiceDuration is a straight_line duration in ServiceDurationUnit (day, month or year), counted from the
+	// contract's effective date; set it or the period, never both.
+	ServiceDuration     int    `json:"service_duration,omitempty"`
+	ServiceDurationUnit string `json:"service_duration_unit,omitempty" validate:"omitempty,oneof=day month year"`
+	// ServiceStart and ServiceEnd are a straight_line period, YYYY-MM-DD.
+	ServiceStart string `json:"service_start,omitempty"`
+	ServiceEnd   string `json:"service_end,omitempty"`
+	// DeliveryDate is YYYY-MM-DD, point_in_time only.
+	DeliveryDate string `json:"delivery_date,omitempty"`
 }
 
 type ContractReviewCustomer struct {
@@ -162,6 +195,10 @@ type ContractReviewResponse struct {
 	Products map[string]ContractReviewProduct `json:"products"`
 	// ProductMatches suggests existing products for every charge, by charge path.
 	ProductMatches map[string]*ContractProductMatch `json:"product_matches"`
+	// Promises are the performance obligations: the saved ones, or one per charge until saved.
+	Promises []ContractReviewPromise `json:"promises"`
+	// SuggestedPromises are Ferry AI's promises, one per charge, whatever has been saved.
+	SuggestedPromises []ContractReviewPromise `json:"suggested_promises"`
 }
 
 func (r *SaveContractReviewRequest) Validate() error {

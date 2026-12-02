@@ -3,6 +3,7 @@ package contract
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -12,21 +13,32 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
 	contractagent "github.com/flexprice/flexprice/internal/ee/agents/services/extraction/contract"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
 )
 
 const (
 	reviewChoiceExisting = "existing"
 	reviewChoiceNew      = "new"
+	promiseKindFixed     = "fixed"
+	durationDay          = "day"
+	durationMonth        = "month"
+	durationYear         = "year"
 )
 
 // reviewDoc is the stored review: only the reviewer's changes to the extraction. Values holds the
 // edited term values by path; the reviewed terms are the extraction with Values applied.
+// Charges are only appended (AddedCharges, by kind) or marked removed, so a charge keeps its path.
 type reviewDoc struct {
-	Values    map[string]string                    `json:"values,omitempty"`
-	Confirmed []string                             `json:"confirmed,omitempty"`
-	Customer  *dto.ContractReviewCustomer          `json:"customer,omitempty"`
-	Products  map[string]dto.ContractReviewProduct `json:"products,omitempty"`
+	Values         map[string]string                    `json:"values,omitempty"`
+	Confirmed      []string                             `json:"confirmed,omitempty"`
+	Customer       *dto.ContractReviewCustomer          `json:"customer,omitempty"`
+	Products       map[string]dto.ContractReviewProduct `json:"products,omitempty"`
+	AddedCharges   []string                             `json:"added_charges,omitempty"`
+	RemovedCharges []string                             `json:"removed_charges,omitempty"`
+	// Promises are the saved performance obligations; nil means one per charge.
+	Promises *[]dto.ContractReviewPromise `json:"promises,omitempty"`
 }
 
 // GetReview returns the working copy of the contract terms; before the first save it is the extraction.
@@ -51,8 +63,16 @@ func (c *contractIngestService) SaveReviewStep(ctx context.Context, contractID, 
 	if err != nil {
 		return nil, err
 	}
+	if err := c.applyChargeChanges(step, doc, len(out.Result.Charges), req); err != nil {
+		return nil, err
+	}
 
-	terms := c.termsByPath(out.Result)
+	// The extracted values with the added charges: a value set back to one of these undoes its edit.
+	current, err := c.reviewed(out.Result, &reviewDoc{AddedCharges: doc.AddedCharges})
+	if err != nil {
+		return nil, err
+	}
+	terms := c.termsByPath(current)
 	for path, value := range req.Values {
 		t, err := c.stepTerm(terms, step, path)
 		if err != nil {
@@ -85,7 +105,12 @@ func (c *contractIngestService) SaveReviewStep(ctx context.Context, contractID, 
 		}
 	}
 	if req.Products != nil {
-		if err := c.applyProductChoices(ctx, step, doc, len(out.Result.Charges), req.Products); err != nil {
+		if err := c.applyProductChoices(ctx, step, doc, len(current.Charges), req.Products); err != nil {
+			return nil, err
+		}
+	}
+	if req.Promises != nil {
+		if err := c.applyPromises(ctx, step, doc, req.Promises); err != nil {
 			return nil, err
 		}
 	}
@@ -136,9 +161,9 @@ func (c *contractIngestService) loadReview(ctx context.Context, contractID strin
 	return contract, out, &doc, nil
 }
 
-// reviewed returns a copy of the extracted terms with the reviewer's values applied. A saved value
-// for a term the extraction no longer has is ignored.
-func (c *contractIngestService) reviewed(extracted *extraction.Result, values map[string]string) (*extraction.Result, error) {
+// reviewed returns a copy of the extracted terms with the reviewer's charges added and removed and
+// values applied. A saved value for a term the result does not have is ignored.
+func (c *contractIngestService) reviewed(extracted *extraction.Result, doc *reviewDoc) (*extraction.Result, error) {
 	raw, err := json.Marshal(extracted)
 	if err != nil {
 		return nil, ierr.WithError(err).Mark(ierr.ErrInternal)
@@ -148,19 +173,70 @@ func (c *contractIngestService) reviewed(extracted *extraction.Result, values ma
 		return nil, ierr.WithError(err).Mark(ierr.ErrInternal)
 	}
 	r.CustomerMatch, r.Derived, r.ToCheck = nil, nil, nil
+	for _, kind := range doc.AddedCharges {
+		r.Charges = append(r.Charges, c.blankCharge(kind))
+	}
 	terms := c.termsByPath(&r)
-	for path, value := range values {
+	for path, value := range doc.Values {
 		if t, ok := terms[path]; ok {
 			t.Value = value
+		}
+	}
+	for _, path := range doc.RemovedCharges {
+		if i, ok := c.chargeIndex(path, len(r.Charges)); ok {
+			r.Charges[i].Removed = true
 		}
 	}
 	return &r, nil
 }
 
+func (c *contractIngestService) blankCharge(kind string) extraction.Charge {
+	empty := extraction.Term{Options: []string{}}
+	return extraction.Charge{
+		Kind: kind, Name: empty, Amount: empty, AmountPeriod: empty, BillingPeriod: empty, BillingTiming: empty,
+		IncludedQuantity: empty, Unit: empty, Tiers: []extraction.Tier{}, Trigger: empty, RevenueRecognition: empty,
+		PromiseName: empty, ServiceStart: empty, ServiceEnd: empty, ServiceMonths: empty, DeliveryDate: empty,
+		Added: true,
+	}
+}
+
+// applyChargeChanges appends the charges asked for and replaces the removed ones; charges step only.
+func (c *contractIngestService) applyChargeChanges(step string, doc *reviewDoc, extracted int, req *dto.SaveContractReviewRequest) error {
+	if len(req.AddCharges) == 0 && req.RemovedCharges == nil {
+		return nil
+	}
+	if step != stepCharges {
+		return ierr.NewError("charges changed on the wrong step").
+			WithHint("Add and remove charges on the charges step").
+			Mark(ierr.ErrValidation)
+	}
+	doc.AddedCharges = append(doc.AddedCharges, req.AddCharges...)
+	if req.RemovedCharges == nil {
+		return nil
+	}
+	total := extracted + len(doc.AddedCharges)
+	for _, path := range req.RemovedCharges {
+		if _, ok := c.chargeIndex(path, total); !ok {
+			return ierr.NewError("unknown charge to remove").
+				WithHintf("%s is not a charge of this contract", path).
+				WithReportableDetails(map[string]any{"path": path}).
+				Mark(ierr.ErrValidation)
+		}
+	}
+	doc.RemovedCharges = lo.Uniq(req.RemovedCharges)
+	sort.Strings(doc.RemovedCharges)
+	return nil
+}
+
+// isRemoved reports whether a term or charge path belongs to a removed charge.
+func (c *contractIngestService) isRemoved(doc *reviewDoc, path string) bool {
+	return lo.SomeBy(doc.RemovedCharges, func(charge string) bool { return path == charge || strings.HasPrefix(path, charge+".") })
+}
+
 // reviewView adds the current customer and product matches, the derived values and the counts left
 // to check. A term the reviewer changed or confirmed is no longer left to check.
 func (c *contractIngestService) reviewView(ctx context.Context, contract *domainContract.Contract, out *extraction.Extraction, doc *reviewDoc) (*dto.ContractReviewResponse, error) {
-	reviewed, err := c.reviewed(out.Result, doc.Values)
+	reviewed, err := c.reviewed(out.Result, doc)
 	if err != nil {
 		return nil, err
 	}
@@ -173,19 +249,35 @@ func (c *contractIngestService) reviewView(ctx context.Context, contract *domain
 	result := *reviewed
 	result.CustomerMatch = out.Result.CustomerMatch
 	result.Derived = c.derive(&result)
-	result.ToCheck = c.countToCheck(&result, c.reviewThreshold, func(path string) bool { return settled[path] })
+	result.ToCheck = c.countToCheck(&result, c.reviewThreshold, func(path string) bool { return settled[path] || c.isRemoved(doc, path) })
 	matches := c.productMatches(ctx, contract.ID(), result.Charges)
+	for path := range matches {
+		if c.isRemoved(doc, path) {
+			delete(matches, path)
+		}
+	}
 	c.countProductsToCheck(result.ToCheck, matches, doc.Products)
+	suggested := c.chargePromises(&result, matches, doc.Products)
+	promises := suggested
+	if doc.Promises != nil {
+		promises = *doc.Promises
+	}
+	if !c.promisesMatchValue(result.ContractValue.Value, promises) {
+		result.ToCheck.Promises++
+		result.ToCheck.Total++
+	}
 
 	return &dto.ContractReviewResponse{
-		ContractID:     contract.ID(),
-		Version:        contract.ReviewVersion(),
-		Result:         &result,
-		Confirmed:      doc.Confirmed,
-		Edited:         edited,
-		Customer:       doc.Customer,
-		Products:       doc.Products,
-		ProductMatches: matches,
+		ContractID:        contract.ID(),
+		Version:           contract.ReviewVersion(),
+		Result:            &result,
+		Confirmed:         doc.Confirmed,
+		Edited:            edited,
+		Customer:          doc.Customer,
+		Products:          doc.Products,
+		ProductMatches:    matches,
+		Promises:          promises,
+		SuggestedPromises: suggested,
 	}, nil
 }
 
@@ -233,6 +325,193 @@ func (c *contractIngestService) applyProductChoices(ctx context.Context, step st
 	return nil
 }
 
+// applyPromises replaces the performance obligations; promises step only.
+func (c *contractIngestService) applyPromises(ctx context.Context, step string, doc *reviewDoc, promises []dto.ContractReviewPromise) error {
+	if step != stepPromises {
+		return ierr.NewError("promises saved on the wrong step").
+			WithHint("Save promises on the promises step").
+			Mark(ierr.ErrValidation)
+	}
+	for i, p := range promises {
+		path := "promises[" + strconv.Itoa(i) + "]"
+		if !c.validAmount(p.Value) {
+			return c.invalidValue(path+".value", p.Value)
+		}
+		if err := c.validPromiseDates(path, p); err != nil {
+			return err
+		}
+		if _, ok := c.chargeIndex(p.Source, math.MaxInt32); p.Source != "" && !ok {
+			return c.invalidValue(path+".source", p.Source)
+		}
+		if p.ProductID != "" {
+			if err := c.validProductChoice(ctx, path, dto.ContractReviewProduct{Choice: reviewChoiceExisting, ProductID: p.ProductID}); err != nil {
+				return err
+			}
+			continue
+		}
+		if strings.TrimSpace(p.ProductName) == "" {
+			return ierr.NewError("promise has no product").
+				WithHintf("Choose a product or name a new one for %s", path).
+				WithReportableDetails(map[string]any{"path": path}).
+				Mark(ierr.ErrValidation)
+		}
+	}
+	doc.Promises = &promises
+	return nil
+}
+
+// validPromiseDates checks a point-in-time promise has only a delivery date, and a straight-line one either
+// a duration in months or a start and an end on or after it, never both.
+func (c *contractIngestService) validPromiseDates(path string, p dto.ContractReviewPromise) error {
+	if p.Recognition != string(types.RecognitionMethodStraightLine) {
+		if _, ok := c.parseDate(p.DeliveryDate); !ok {
+			return c.invalidValue(path+".delivery_date", p.DeliveryDate)
+		}
+		if p.ServiceStart != "" {
+			return c.invalidValue(path+".service_start", p.ServiceStart)
+		}
+		if p.ServiceEnd != "" {
+			return c.invalidValue(path+".service_end", p.ServiceEnd)
+		}
+		if p.ServiceDuration != 0 || p.ServiceDurationUnit != "" {
+			return c.invalidValue(path+".service_duration", strconv.Itoa(p.ServiceDuration))
+		}
+		return nil
+	}
+	if p.DeliveryDate != "" {
+		return c.invalidValue(path+".delivery_date", p.DeliveryDate)
+	}
+	if p.ServiceDuration != 0 || p.ServiceDurationUnit != "" {
+		if longest, ok := maxDuration[p.ServiceDurationUnit]; !ok || p.ServiceDuration <= 0 || p.ServiceDuration > longest {
+			return c.invalidValue(path+".service_duration", strconv.Itoa(p.ServiceDuration))
+		}
+		if p.ServiceStart != "" {
+			return c.invalidValue(path+".service_start", p.ServiceStart)
+		}
+		if p.ServiceEnd != "" {
+			return c.invalidValue(path+".service_end", p.ServiceEnd)
+		}
+		return nil
+	}
+	start, ok := c.parseDate(p.ServiceStart)
+	if !ok {
+		return c.invalidValue(path+".service_start", p.ServiceStart)
+	}
+	if end, ok := c.parseDate(p.ServiceEnd); !ok || end.Before(start) {
+		return c.invalidValue(path+".service_end", p.ServiceEnd)
+	}
+	return nil
+}
+
+// maxDuration is the longest promise duration accepted per unit: ten years.
+var maxDuration = map[string]int{durationDay: 3660, durationMonth: maxTermMonths, durationYear: maxTermMonths / 12}
+
+// chargePromises proposes one fixed promise per charge, for the charge's product and its value over the term:
+// a one-time charge on its delivery date (else the contract start), any other straight-line over the period it
+// states (a start with an end or months), else over the months it states or the term, counted from the contract
+// start. Each is named for what the charge promises, else its product.
+func (c *contractIngestService) chargePromises(r *extraction.Result, matches map[string]*dto.ContractProductMatch, decisions map[string]dto.ContractReviewProduct) []dto.ContractReviewPromise {
+	months, _ := c.parseInt(r.Term.TermMonths.Value)
+	contractStart, contractEnd := r.Term.EffectiveDate.Value, ""
+	if r.Derived != nil {
+		contractEnd = r.Derived.EndDate.Value
+	}
+	validMonths := func(v string) (int, bool) {
+		n, ok := c.parseInt(v)
+		return n, ok && n > 0 && n <= maxTermMonths
+	}
+	date := func(t extraction.Term, fallback string) string {
+		if _, ok := c.parseDate(t.Value); ok {
+			return t.Value
+		}
+		return fallback
+	}
+	promises := []dto.ContractReviewPromise{}
+	for i, ch := range r.Charges {
+		if ch.Removed {
+			continue
+		}
+		path := "charges[" + strconv.Itoa(i) + "]"
+		p := dto.ContractReviewPromise{Source: path, ProductName: ch.Name.Value, Value: c.chargeValue(ch, months), Kind: promiseKindFixed,
+			Recognition: string(types.RecognitionMethodPointInTime), DeliveryDate: date(ch.DeliveryDate, contractStart)}
+		if ch.Kind != contractagent.ChargeKindOneTime {
+			p.Recognition, p.DeliveryDate = string(types.RecognitionMethodStraightLine), ""
+			start, startOK := c.parseDate(ch.ServiceStart.Value)
+			n, monthsOK := validMonths(ch.ServiceMonths.Value)
+			termMonths, termOK := validMonths(r.Term.TermMonths.Value)
+			switch {
+			case startOK && date(ch.ServiceEnd, "") != "":
+				p.ServiceStart, p.ServiceEnd = ch.ServiceStart.Value, ch.ServiceEnd.Value
+			case startOK && monthsOK:
+				p.ServiceStart, p.ServiceEnd = ch.ServiceStart.Value, c.addMonths(start, n).AddDate(0, 0, -1).Format(dateLayout)
+			case monthsOK:
+				p.ServiceDuration, p.ServiceDurationUnit = c.duration(n)
+			case termOK:
+				p.ServiceDuration, p.ServiceDurationUnit = c.duration(termMonths)
+			default:
+				p.ServiceStart, p.ServiceEnd = date(ch.ServiceStart, contractStart), date(ch.ServiceEnd, contractEnd)
+			}
+		}
+		match := matches[path]
+		decision, decided := decisions[path]
+		switch {
+		case decided && decision.Choice == reviewChoiceExisting:
+			p.ProductID = decision.ProductID
+		case !decided && match != nil && match.Status == ProductMatchMatched:
+			p.ProductID = match.ProductID
+		}
+		if match != nil && p.ProductID != "" {
+			if candidate, ok := lo.Find(match.Candidates, func(m dto.ContractProductCandidate) bool { return m.ProductID == p.ProductID }); ok {
+				p.ProductName = candidate.Name
+			}
+		}
+		p.Name = lo.CoalesceOrEmpty(strings.TrimSpace(ch.PromiseName.Value), p.ProductName)
+		promises = append(promises, p)
+	}
+	return promises
+}
+
+// duration states months in whole years when it can, e.g. 24 months as 2 years.
+func (c *contractIngestService) duration(months int) (int, string) {
+	if months%12 == 0 {
+		return months / 12, durationYear
+	}
+	return months, durationMonth
+}
+
+// chargeValue is what a charge comes to over the term: a recurring fee for every period, a one-time fee once.
+func (c *contractIngestService) chargeValue(ch extraction.Charge, termMonths int) string {
+	amount, err := decimal.NewFromString(ch.Amount.Value)
+	if err != nil {
+		return "0"
+	}
+	quotedOver, ok := c.periodMonths(ch.AmountPeriod.Value)
+	if ch.Kind == contractagent.ChargeKindRecurringFixed && ok && termMonths > 0 {
+		amount = amount.Mul(decimal.NewFromInt(int64(termMonths))).Div(decimal.NewFromInt(int64(quotedOver)))
+	}
+	return amount.Round(2).String()
+}
+
+// promisesMatchValue reports whether the fixed promises add up to the contract value.
+func (c *contractIngestService) promisesMatchValue(value string, promises []dto.ContractReviewPromise) bool {
+	want, err := decimal.NewFromString(value)
+	if err != nil {
+		return false
+	}
+	total := decimal.Zero
+	for _, p := range promises {
+		if p.Kind != promiseKindFixed {
+			continue
+		}
+		v, err := decimal.NewFromString(p.Value)
+		if err != nil {
+			return false
+		}
+		total = total.Add(v)
+	}
+	return total.Equal(want)
+}
+
 func (c *contractIngestService) validProductChoice(ctx context.Context, path string, choice dto.ContractReviewProduct) error {
 	switch choice.Choice {
 	case reviewChoiceNew:
@@ -264,16 +543,22 @@ func (c *contractIngestService) validProductChoice(ctx context.Context, path str
 }
 
 func (c *contractIngestService) isChargePath(path string, charges int) bool {
+	_, ok := c.chargeIndex(path, charges)
+	return ok
+}
+
+// chargeIndex reads i from "charges[i]" when it is one of the first `charges` charges.
+func (c *contractIngestService) chargeIndex(path string, charges int) (int, bool) {
 	index, ok := strings.CutPrefix(path, "charges[")
 	if !ok {
-		return false
+		return 0, false
 	}
 	index, ok = strings.CutSuffix(index, "]")
 	if !ok {
-		return false
+		return 0, false
 	}
 	i, err := strconv.Atoi(index)
-	return err == nil && i >= 0 && i < charges && strconv.Itoa(i) == index
+	return i, err == nil && i >= 0 && i < charges && strconv.Itoa(i) == index
 }
 
 func (c *contractIngestService) applyCustomerChoice(ctx context.Context, step string, doc *reviewDoc, choice *dto.ContractReviewCustomer) error {
@@ -342,11 +627,11 @@ func (c *contractIngestService) editedPaths(extracted, reviewed *extraction.Resu
 
 func (c *contractIngestService) validStep(step string) error {
 	switch step {
-	case stepOverview, stepCustomer, stepCharges, stepTerms:
+	case stepOverview, stepCustomer, stepCharges, stepPromises, stepTerms:
 		return nil
 	}
 	return ierr.NewError("unknown review step").
-		WithHint("The step must be overview, customer, charges or terms").
+		WithHint("The step must be overview, customer, charges, promises or terms").
 		WithReportableDetails(map[string]any{"step": step}).
 		Mark(ierr.ErrValidation)
 }
