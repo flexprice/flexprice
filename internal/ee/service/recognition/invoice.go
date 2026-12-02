@@ -14,6 +14,7 @@ import (
 	domainRecognition "github.com/flexprice/flexprice/internal/domain/recognition"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/taxapplied"
+	accountingperiodsvc "github.com/flexprice/flexprice/internal/ee/service/accountingperiod"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
 	journalRepo "github.com/flexprice/flexprice/internal/repository/journal"
@@ -26,6 +27,7 @@ type invoiceRecognizer struct {
 	taxAppliedRepo taxapplied.Repository
 	contractRepo   contractRepo.Repository
 	journalRepo    journalRepo.Repository
+	periodService  accountingperiodsvc.AccountingPeriodService
 	timezones      timezones
 }
 
@@ -34,6 +36,7 @@ func NewInvoiceRecognizer(
 	taxAppliedRepo taxapplied.Repository,
 	contractRepo contractRepo.Repository,
 	journalRepo journalRepo.Repository,
+	periodService accountingperiodsvc.AccountingPeriodService,
 	subRepo subscription.Repository,
 	customerRepo customer.Repository,
 ) InvoiceRecognizer {
@@ -42,6 +45,7 @@ func NewInvoiceRecognizer(
 		taxAppliedRepo: taxAppliedRepo,
 		contractRepo:   contractRepo,
 		journalRepo:    journalRepo,
+		periodService:  periodService,
 		timezones:      timezones{subRepo: subRepo, customerRepo: customerRepo},
 	}
 }
@@ -144,9 +148,9 @@ func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.
 	}
 	nets := inv.LineNets(taxes)
 
-	ends := monthEnds(utils.LocalDay(lo.FromPtrOr(inv.IssueDate, *inv.FinalizedAt), loc), utils.LocalDay(asOf, loc), openMonth)
-	if len(ends) == 0 {
-		return nil, nil
+	ends, err := r.periodService.PeriodEnds(ctx, utils.LocalDay(lo.FromPtrOr(inv.IssueDate, *inv.FinalizedAt), loc), utils.LocalDay(asOf, loc), openMonth)
+	if err != nil || len(ends) == 0 {
+		return nil, err
 	}
 
 	entries, err := r.journalRepo.List(ctx, &journalRepo.Filter{

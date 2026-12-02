@@ -14,6 +14,7 @@ import (
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
 	domainPOB "github.com/flexprice/flexprice/internal/domain/pob"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
+	accountingperiodsvc "github.com/flexprice/flexprice/internal/ee/service/accountingperiod"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
 	journalRepo "github.com/flexprice/flexprice/internal/repository/journal"
@@ -23,30 +24,33 @@ import (
 )
 
 type contractRecognizer struct {
-	contractRepo contractRepo.Repository
-	pobRepo      pobRepo.Repository
-	pobService   pobsvc.PerformanceObligationService
-	journalRepo  journalRepo.Repository
-	invoiceRepo  invoice.Repository
-	timezones    timezones
+	contractRepo  contractRepo.Repository
+	pobRepo       pobRepo.Repository
+	pobService    pobsvc.PerformanceObligationService
+	periodService accountingperiodsvc.AccountingPeriodService
+	journalRepo   journalRepo.Repository
+	invoiceRepo   invoice.Repository
+	timezones     timezones
 }
 
 func NewContractRecognizer(
 	contractRepo contractRepo.Repository,
 	pobRepo pobRepo.Repository,
 	pobService pobsvc.PerformanceObligationService,
+	periodService accountingperiodsvc.AccountingPeriodService,
 	journalRepo journalRepo.Repository,
 	invoiceRepo invoice.Repository,
 	subRepo subscription.Repository,
 	customerRepo customer.Repository,
 ) ContractRecognizer {
 	return &contractRecognizer{
-		contractRepo: contractRepo,
-		pobRepo:      pobRepo,
-		pobService:   pobService,
-		journalRepo:  journalRepo,
-		invoiceRepo:  invoiceRepo,
-		timezones:    timezones{subRepo: subRepo, customerRepo: customerRepo},
+		contractRepo:  contractRepo,
+		pobRepo:       pobRepo,
+		pobService:    pobService,
+		periodService: periodService,
+		journalRepo:   journalRepo,
+		invoiceRepo:   invoiceRepo,
+		timezones:     timezones{subRepo: subRepo, customerRepo: customerRepo},
 	}
 }
 
@@ -141,9 +145,9 @@ func (r *contractRecognizer) Recognize(ctx context.Context, id string, asOf time
 	}
 
 	first := utils.LocalDay(lo.Earliest(lo.Map(pobs, func(p *domainPOB.PerformanceObligation, _ int) time.Time { return p.ServiceStart() })...), loc)
-	ends := monthEnds(first, utils.LocalDay(asOf, loc), openMonth)
-	if len(ends) == 0 {
-		return nil, nil
+	ends, err := r.periodService.PeriodEnds(ctx, first, utils.LocalDay(asOf, loc), openMonth)
+	if err != nil || len(ends) == 0 {
+		return nil, err
 	}
 
 	earned, err := r.pobService.EarnedToDate(ctx, id, lo.Map(ends, func(m time.Time, _ int) time.Time { return localMidnight(m, loc) }))

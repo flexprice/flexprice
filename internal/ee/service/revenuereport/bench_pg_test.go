@@ -56,9 +56,10 @@ func TestReportsAtScale(t *testing.T) {
 	pobs := pobRepo.NewRepository(client, log)
 	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, subs, invoices, taxes, entRepo.NewRevenueFactRepository(client, log),
 		entRepo.NewPriceRepository(client, log, redis))
-	journal := journalsvc.NewJournalService(client, journals, accountingperiodsvc.NewAccountingPeriodService(accountingPeriodRepo.NewRepository(client, log)),
-		pobService, recognitionsvc.NewContractRecognizer(contracts, pobs, pobService, journals, invoices, subs, entRepo.NewCustomerRepository(client, log, redis)),
-		recognitionsvc.NewInvoiceRecognizer(invoices, taxes, contracts, journals, subs, entRepo.NewCustomerRepository(client, log, redis)),
+	periods := accountingperiodsvc.NewAccountingPeriodService(accountingPeriodRepo.NewRepository(client, log))
+	journal := journalsvc.NewJournalService(client, journals, periods,
+		pobService, recognitionsvc.NewContractRecognizer(contracts, pobs, pobService, periods, journals, invoices, subs, entRepo.NewCustomerRepository(client, log, redis)),
+		recognitionsvc.NewInvoiceRecognizer(invoices, taxes, contracts, journals, periods, subs, entRepo.NewCustomerRepository(client, log, redis)),
 		contractsvc.NewContractService(contracts), contracts, subs, entRepo.NewCustomerRepository(client, log, redis), invoices,
 		entRepo.NewCreditNoteRepository(client, log, redis), entRepo.NewPaymentRepository(client, log, redis), entRepo.NewRefundRepository(client, log),
 		taxes, entRepo.NewSettingsRepository(client, log, cache.NewInMemoryCache()))
