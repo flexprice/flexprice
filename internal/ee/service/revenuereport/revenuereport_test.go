@@ -637,13 +637,13 @@ func newE2EStack(t *testing.T, pobs ...e2ePOB) *e2eStack {
 	}
 
 	settingsStore := testutil.NewInMemorySettingsStore()
-	pobService := pobsvc.NewPerformanceObligationService(pobStore, contracts, subs, invoices, taxes, testutil.NewInMemoryRevenueFactStore(), prices, settingsStore)
+	pobService := pobsvc.NewPerformanceObligationService(pobStore, contracts, subs, invoices, taxes, testutil.NewInMemoryRevenueFactStore(), prices, settingsStore, store)
 	periods := accountingperiodsvc.NewAccountingPeriodService(periodStore)
 	journal := journalsvc.NewJournalService(store, periods)
 	billing := journalsvc.NewBillingJournalService(journal, store, pobService, contracts, subs, customers, invoices,
 		testutil.NewInMemoryCreditNoteStore(), testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes)
 	cRec := recognitionsvc.NewContractRecognizer(contracts, pobStore, pobService, periods, store, invoices, subs, customers)
-	iRec := recognitionsvc.NewInvoiceRecognizer(invoices, taxes, contracts, store, periods, subs, customers, settingsStore)
+	iRec := recognitionsvc.NewInvoiceRecognizer(invoices, testutil.NewInMemoryCreditNoteStore(), taxes, contracts, store, periods, subs, customers, settingsStore)
 	recService := recognitionsvc.NewRecognitionService(testutil.NewMockPostgresClient(nil), []recognitionsvc.Recognizer{cRec, iRec},
 		journal, billing, contractsvc.NewContractService(contracts), pobService, subs, settingsStore)
 	return &e2eStack{t: t, ctx: ctx, journal: journal, billing: billing, recognition: recService, reports: NewRevenueReportService(store, recService),
@@ -858,12 +858,12 @@ func TestWaterfall_ContractAndStandalone(t *testing.T) {
 	require.NoError(t, invoices.CreateWithLineItems(ctx, standaloneInv))
 
 	periods := accountingperiodsvc.NewAccountingPeriodService(periodStore)
-	pobService := pobsvc.NewPerformanceObligationService(pobStore, contracts, subs, invoices, taxes, testutil.NewInMemoryRevenueFactStore(), prices, settingsStore)
+	pobService := pobsvc.NewPerformanceObligationService(pobStore, contracts, subs, invoices, taxes, testutil.NewInMemoryRevenueFactStore(), prices, settingsStore, store)
 	journal := journalsvc.NewJournalService(store, periods)
 	billing := journalsvc.NewBillingJournalService(journal, store, pobService, contracts, subs, customers, invoices,
 		testutil.NewInMemoryCreditNoteStore(), testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes)
 	cRec := recognitionsvc.NewContractRecognizer(contracts, pobStore, pobService, periods, store, invoices, subs, customers)
-	iRec := recognitionsvc.NewInvoiceRecognizer(invoices, taxes, contracts, store, periods, subs, customers, settingsStore)
+	iRec := recognitionsvc.NewInvoiceRecognizer(invoices, testutil.NewInMemoryCreditNoteStore(), taxes, contracts, store, periods, subs, customers, settingsStore)
 	recService := recognitionsvc.NewRecognitionService(testutil.NewMockPostgresClient(nil), []recognitionsvc.Recognizer{cRec, iRec},
 		journal, billing, contractsvc.NewContractService(contracts), pobService, subs, settingsStore)
 

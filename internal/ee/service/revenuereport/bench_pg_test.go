@@ -56,14 +56,15 @@ func TestReportsAtScale(t *testing.T) {
 	pobs := pobRepo.NewRepository(client, log)
 	settingsStore := entRepo.NewSettingsRepository(client, log, cache.NewInMemoryCache())
 	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, subs, invoices, taxes, entRepo.NewRevenueFactRepository(client, log),
-		entRepo.NewPriceRepository(client, log, redis), settingsStore)
+		entRepo.NewPriceRepository(client, log, redis), settingsStore, journals)
 	periods := accountingperiodsvc.NewAccountingPeriodService(accountingPeriodRepo.NewRepository(client, log))
 	customers := entRepo.NewCustomerRepository(client, log, redis)
+	creditNotes := entRepo.NewCreditNoteRepository(client, log, redis)
 	journal := journalsvc.NewJournalService(journals, periods)
 	billing := journalsvc.NewBillingJournalService(journal, journals, pobService, contracts, subs, customers, invoices,
-		entRepo.NewCreditNoteRepository(client, log, redis), entRepo.NewPaymentRepository(client, log, redis), entRepo.NewRefundRepository(client, log), taxes)
+		creditNotes, entRepo.NewPaymentRepository(client, log, redis), entRepo.NewRefundRepository(client, log), taxes)
 	cRec := recognitionsvc.NewContractRecognizer(contracts, pobs, pobService, periods, journals, invoices, subs, customers)
-	iRec := recognitionsvc.NewInvoiceRecognizer(invoices, taxes, contracts, journals, periods, subs, customers, settingsStore)
+	iRec := recognitionsvc.NewInvoiceRecognizer(invoices, creditNotes, taxes, contracts, journals, periods, subs, customers, settingsStore)
 	recService := recognitionsvc.NewRecognitionService(client, []recognitionsvc.Recognizer{cRec, iRec},
 		journal, billing, contractsvc.NewContractService(contracts), pobService, subs, settingsStore)
 	reports := NewRevenueReportService(journals, recService)

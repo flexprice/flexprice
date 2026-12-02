@@ -250,7 +250,7 @@ func newTestService(t *testing.T, ctx context.Context, src testSources) (Journal
 	}
 
 	settingsStore := testutil.NewInMemorySettingsStore()
-	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, subs, invoices, taxes, testutil.NewInMemoryRevenueFactStore(), prices, settingsStore)
+	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, subs, invoices, taxes, testutil.NewInMemoryRevenueFactStore(), prices, settingsStore, store)
 	journal := NewJournalService(store, periods)
 	billing := NewBillingJournalService(journal, store, pobService, contracts, subs, customers, invoices, creditNotes, payments, refunds, taxes)
 	return journal, billing, store

@@ -8,6 +8,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 
+	"github.com/flexprice/flexprice/internal/domain/creditnote"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
@@ -25,6 +26,7 @@ import (
 
 type invoiceRecognizer struct {
 	invoiceRepo    invoice.Repository
+	creditNoteRepo creditnote.Repository
 	taxAppliedRepo taxapplied.Repository
 	contractRepo   contractRepo.Repository
 	journalRepo    journalRepo.Repository
@@ -35,6 +37,7 @@ type invoiceRecognizer struct {
 
 func NewInvoiceRecognizer(
 	invoiceRepo invoice.Repository,
+	creditNoteRepo creditnote.Repository,
 	taxAppliedRepo taxapplied.Repository,
 	contractRepo contractRepo.Repository,
 	journalRepo journalRepo.Repository,
@@ -45,6 +48,7 @@ func NewInvoiceRecognizer(
 ) InvoiceRecognizer {
 	return &invoiceRecognizer{
 		invoiceRepo:    invoiceRepo,
+		creditNoteRepo: creditNoteRepo,
 		taxAppliedRepo: taxAppliedRepo,
 		contractRepo:   contractRepo,
 		journalRepo:    journalRepo,
@@ -219,6 +223,11 @@ func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.
 		return nil, err
 	}
 
+	cnEntries, err := r.creditNoteDeferredEntries(ctx, inv.ID)
+	if err != nil {
+		return nil, err
+	}
+
 	// TODO: snapshot amortization_method on standalone invoices at finalization (or lock changes once JEs exist)
 	// so changing the tenant setting mid-term does not emit per-period true-up deltas for already-recognized periods.
 	cfg, err := settings.GetRevenueRecognitionConfig(ctx, r.settingsRepo)
@@ -231,7 +240,9 @@ func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.
 	var missing []*domainJournal.Entry
 	for _, monthEnd := range ends {
 		lastDay := monthEnd.AddDate(0, 0, -1)
-		delta := invoiceEarned(inv, nets, localMidnight(monthEnd, loc), loc, amortization).Round(precision).Sub(recognizedBy(entries, lastDay))
+		prior := recognizedBy(entries, lastDay)
+		cnDeferred := creditNoteDeferredDebit(cnEntries, lastDay)
+		delta := invoiceEarned(inv, nets, localMidnight(monthEnd, loc), loc, amortization, cnDeferred, prior).Round(precision).Sub(prior)
 
 		e := domainJournal.NewBuilder(nil).
 			WithEventType(types.JournalEventRevenueEarned).
@@ -256,7 +267,41 @@ func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.
 // invoiceEarned is what the invoice's subscription lines earned before asOf's local day, each line's net ratably over
 // its service period; a top-up earns nothing here, and a voided invoice nothing from its void on.
 // e.g. a $300 line over [Jan 1, Apr 1) before Feb 1 → 103.33; voided Jan 20 → 0 at Jan 31.
-func invoiceEarned(inv *invoice.Invoice, nets map[string]decimal.Decimal, asOf time.Time, loc *time.Location, amortization types.AmortizationMethod) decimal.Decimal {
+func (r *invoiceRecognizer) creditNoteDeferredEntries(ctx context.Context, invoiceID string) ([]*domainJournal.Entry, error) {
+	if r.creditNoteRepo == nil {
+		return nil, nil
+	}
+	cnFilter := types.NewNoLimitCreditNoteFilter()
+	cnFilter.InvoiceID = invoiceID
+	cns, err := r.creditNoteRepo.List(ctx, cnFilter)
+	if err != nil || len(cns) == 0 {
+		return nil, err
+	}
+	cnIDs := lo.Map(cns, func(cn *creditnote.CreditNote, _ int) string { return cn.ID })
+	return r.journalRepo.List(ctx, &journalRepo.Filter{
+		QueryFilter:      types.NewNoLimitQueryFilter(),
+		SourceEntityType: types.RevRecEntityTypeCreditNote,
+		SourceEntityIDs:  cnIDs,
+		Accounts:         []types.LedgerAccountKey{types.LedgerAccountDeferredRevenue},
+	})
+}
+
+func creditNoteDeferredDebit(entries []*domainJournal.Entry, lastDay time.Time) decimal.Decimal {
+	total := decimal.Zero
+	for _, e := range entries {
+		if e.BusinessDate().After(lastDay) {
+			continue
+		}
+		for _, l := range e.Lines() {
+			if l.Account() == types.LedgerAccountDeferredRevenue {
+				total = total.Sub(l.Net())
+			}
+		}
+	}
+	return total
+}
+
+func invoiceEarned(inv *invoice.Invoice, nets map[string]decimal.Decimal, asOf time.Time, loc *time.Location, amortization types.AmortizationMethod, cnDeferredDebit, priorRecognized decimal.Decimal) decimal.Decimal {
 	if inv.Metadata["wallet_transaction_id"] != "" {
 		return decimal.Zero
 	}
@@ -265,14 +310,22 @@ func invoiceEarned(inv *invoice.Invoice, nets map[string]decimal.Decimal, asOf t
 	}
 
 	earned := decimal.Zero
+	totalNet := decimal.Zero
 	for _, li := range inv.LineItems {
 		if lo.FromPtr(li.SubscriptionLineItemID) == "" {
 			continue
 		}
-		// e.g. a line with no period earns in full when the invoice is finalized
 		start := lo.FromPtrOr(li.PeriodStart, *inv.FinalizedAt)
 		end := lo.FromPtrOr(li.PeriodEnd, start)
-		earned = earned.Add(domainRecognition.Earned(nets[li.ID], start, end, types.RecognitionMethodStraightLine, amortization, asOf, loc))
+		lineNet := nets[li.ID]
+		totalNet = totalNet.Add(lineNet)
+		earned = earned.Add(domainRecognition.Earned(lineNet, start, end, types.RecognitionMethodStraightLine, amortization, asOf, loc))
+	}
+
+	if cnDeferredDebit.IsPositive() && totalNet.IsPositive() {
+		reduced := decimal.Max(totalNet.Sub(cnDeferredDebit), decimal.Zero)
+		scaled := earned.Mul(reduced).Div(totalNet)
+		return decimal.Max(priorRecognized, scaled)
 	}
 	return earned
 }
