@@ -247,6 +247,10 @@ func (c *contractIngestService) reviewView(ctx context.Context, contract *domain
 	}
 
 	result := *reviewed
+	// The name is built from the customer, type and start, until the reviewer names the contract themselves.
+	if strings.TrimSpace(doc.Values[contractNamePath]) == "" {
+		result.ContractName = extraction.Term{Value: suggestedContractName(&result), Confidence: 100}
+	}
 	result.CustomerMatch = out.Result.CustomerMatch
 	result.Derived = c.derive(&result)
 	result.ToCheck = c.countToCheck(&result, c.reviewThreshold, func(path string) bool { return settled[path] || c.isRemoved(doc, path) })

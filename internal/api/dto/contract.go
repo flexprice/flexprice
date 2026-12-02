@@ -12,10 +12,14 @@ import (
 )
 
 type ContractResponse struct {
-	ID               string                         `json:"id"`
-	TenantID         string                         `json:"tenant_id"`
-	EnvironmentID    string                         `json:"environment_id"`
-	CustomerID       string                         `json:"customer_id"`
+	ID            string `json:"id"`
+	TenantID      string `json:"tenant_id"`
+	EnvironmentID string `json:"environment_id"`
+	CustomerID    string `json:"customer_id"`
+	// Name is the contract's name: the reviewer's, else "Customer · Contract type · Start month".
+	Name string `json:"name,omitempty"`
+	// DocumentTitle is the title printed on the contract's main document, as read.
+	DocumentTitle    string                         `json:"document_title,omitempty"`
 	Currency         string                         `json:"currency"`
 	TermStart        *time.Time                     `json:"term_start,omitempty"`
 	TermEnd          *time.Time                     `json:"term_end,omitempty"`

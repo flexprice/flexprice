@@ -8,6 +8,7 @@ import (
 
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
+	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -209,6 +210,61 @@ func (s *ContractServiceSuite) TestGetContractsFilters() {
 			}
 			s.ElementsMatch(tt.wantIDs, gotIDs)
 			s.Equal(len(tt.wantIDs), resp.Pagination.Total)
+		})
+	}
+}
+
+func (s *ContractServiceSuite) TestContractName() {
+	now := time.Now().UTC()
+	newContract := func(extraction, review string) string {
+		b := domainContract.NewBuilder(nil).
+			WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CONTRACT)).
+			WithTenantID(types.GetTenantID(s.ctx)).
+			WithEnvironmentID(types.GetEnvironmentID(s.ctx)).
+			WithContractStatus(types.ContractStatusDraft).
+			WithStatus(types.StatusPublished).
+			WithExtractionStatus(types.ContractExtractionStatusCompleted).
+			WithExtraction(json.RawMessage(extraction)).
+			WithCreatedAt(now).
+			WithUpdatedAt(now)
+		if review != "" {
+			b = b.WithReview(json.RawMessage(review))
+		}
+		c := b.Build()
+		s.Require().NoError(s.contractRepo.Create(s.ctx, c))
+		return c.ID()
+	}
+	harbor := `{"result":{"contract_type":{"value":"new"},"documents":[{"type":"msa","title":"Hosted Services Agreement"},{"type":"order_form","title":"PLATFORM LICENSE & MASTER SERVICES AGREEMENT ORDER FORM"}],` +
+		`"customer":{"legal_name":{"value":"Harbor Labs Ltd. D/B/A Beacon.AI"}},"term":{"effective_date":{"value":"2026-06-10"}}}}`
+	tests := []struct {
+		name       string
+		extraction string
+		review     string
+		want       string
+		wantTitle  string
+	}{
+		{name: "customer, order form and start month", extraction: harbor, want: "Beacon.AI · Order Form · Jun 2026", wantTitle: "PLATFORM LICENSE & MASTER SERVICES AGREEMENT ORDER FORM"},
+		{name: "a renewal, the company form dropped",
+			extraction: `{"result":{"contract_type":{"value":"renewal"},"documents":[{"type":"order_form"}],` +
+				`"customer":{"legal_name":{"value":"Northwind, Inc"}},"term":{"effective_date":{"value":"2025-07-10"}}}}`,
+			want: "Northwind · Renewal · Jul 2025"},
+		{name: "corrections are used", extraction: harbor, review: `{"values":{"term.effective_date":"2026-07-01"}}`, want: "Beacon.AI · Order Form · Jul 2026", wantTitle: "PLATFORM LICENSE & MASTER SERVICES AGREEMENT ORDER FORM"},
+		{name: "the reviewer's name wins", extraction: harbor, review: `{"values":{"contract_name":"Beacon MSA"}}`, want: "Beacon MSA", wantTitle: "PLATFORM LICENSE & MASTER SERVICES AGREEMENT ORDER FORM"},
+		{name: "no customer read", extraction: `{"result":{}}`, want: ""},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			id := newContract(tt.extraction, tt.review)
+			resp, err := s.contractService.GetContract(s.ctx, id)
+			s.Require().NoError(err)
+			s.Equal(tt.want, resp.Name)
+			s.Equal(tt.wantTitle, resp.DocumentTitle)
+			// An extraction read before contracts were named carries the name too, so Overview shows it.
+			if tt.want != "" {
+				var out extraction.Extraction
+				s.Require().NoError(json.Unmarshal(resp.Extraction, &out))
+				s.Equal(tt.want, out.Result.ContractName.Value)
+			}
 		})
 	}
 }

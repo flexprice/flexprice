@@ -1,6 +1,7 @@
 package contract
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -111,4 +112,65 @@ func (c *contractIngestService) parseDate(v string) (time.Time, bool) {
 func (c *contractIngestService) parseInt(v string) (int, bool) {
 	n, err := strconv.Atoi(strings.TrimSpace(v))
 	return n, err == nil
+}
+
+// documentTypeLabel names a document type in a contract's name.
+var documentTypeLabel = map[string]string{
+	contractagent.DocumentTypeOrderForm:       "Order Form",
+	contractagent.DocumentTypeMSA:             "MSA",
+	contractagent.DocumentTypePurchaseOrder:   "Purchase Order",
+	contractagent.DocumentTypeStatementOfWork: "Statement of Work",
+	contractagent.DocumentTypeAmendment:       "Amendment",
+	contractagent.DocumentTypeRenewal:         "Renewal",
+}
+
+// tradingNamePattern splits a legal name at "d/b/a", "dba", "doing business as" or "t/a".
+var tradingNamePattern = regexp.MustCompile(`(?i)\s+(?:d/?b/?a|doing business as|t/a)\.?\s+`)
+
+// legalSuffixPattern is a company form at the end of a name: ", Inc.", " LLC", " Pvt Ltd".
+var legalSuffixPattern = regexp.MustCompile(`(?i)[,\s]+(?:inc|incorporated|llc|l\.l\.c|ltd|limited|pvt\.?\s*ltd|private limited|corp|corporation|co|gmbh|plc|pte\.?\s*ltd|s\.?a|b\.?v)\.?$`)
+
+// suggestedContractName is "Customer · Contract type · Start month", from what was read and corrected.
+// e.g. "Harbor Labs Ltd. D/B/A Beacon.AI", a new order form effective 2026-06-10 → "Beacon.AI · Order Form · Jun 2026".
+// Empty when no customer was read: a name without one says nothing.
+func suggestedContractName(r *extraction.Result) string {
+	name := tradingName(r.Customer.LegalName.Value)
+	if name == "" {
+		return ""
+	}
+	parts := []string{name, contractKind(r)}
+	if start, err := time.Parse(dateLayout, strings.TrimSpace(r.Term.EffectiveDate.Value)); err == nil {
+		parts = append(parts, start.Format("Jan 2006"))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// tradingName is the name a company trades under: what follows "d/b/a", else the legal name without its company form.
+func tradingName(legal string) string {
+	name := strings.TrimSpace(legal)
+	if split := tradingNamePattern.Split(name, 2); len(split) == 2 {
+		return strings.TrimSpace(split[1])
+	}
+	return strings.TrimSpace(legalSuffixPattern.ReplaceAllString(name, ""))
+}
+
+// contractKind is "Amendment" or "Renewal" for those contracts, else the main document's type ("Order Form" first).
+func contractKind(r *extraction.Result) string {
+	switch r.ContractType.Value {
+	case contractagent.ContractTypeAmendment:
+		return documentTypeLabel[contractagent.DocumentTypeAmendment]
+	case contractagent.ContractTypeRenewal:
+		return documentTypeLabel[contractagent.DocumentTypeRenewal]
+	}
+	for _, doc := range r.Documents {
+		if doc.Type == contractagent.DocumentTypeOrderForm {
+			return documentTypeLabel[doc.Type]
+		}
+	}
+	for _, doc := range r.Documents {
+		if label, ok := documentTypeLabel[doc.Type]; ok {
+			return label
+		}
+	}
+	return "Contract"
 }
