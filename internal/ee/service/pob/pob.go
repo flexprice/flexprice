@@ -16,6 +16,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/price"
 	domainRecognition "github.com/flexprice/flexprice/internal/domain/recognition"
 	"github.com/flexprice/flexprice/internal/domain/revenuefact"
+	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/taxapplied"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -48,6 +49,7 @@ type performanceObligationService struct {
 	taxAppliedRepo  taxapplied.Repository
 	revenueFactRepo revenuefact.Repository
 	priceRepo       price.Repository
+	settingsRepo    settings.Repository
 }
 
 func NewPerformanceObligationService(
@@ -58,6 +60,7 @@ func NewPerformanceObligationService(
 	taxAppliedRepo taxapplied.Repository,
 	revenueFactRepo revenuefact.Repository,
 	priceRepo price.Repository,
+	settingsRepo settings.Repository,
 ) PerformanceObligationService {
 	return &performanceObligationService{
 		pobRepo:         pobRepo,
@@ -67,11 +70,18 @@ func NewPerformanceObligationService(
 		taxAppliedRepo:  taxAppliedRepo,
 		revenueFactRepo: revenueFactRepo,
 		priceRepo:       priceRepo,
+		settingsRepo:    settingsRepo,
 	}
 }
 
 // CreateForContract creates the requested POBs of the contract, each with its status derived from the contract.
 func (s *performanceObligationService) CreateForContract(ctx context.Context, c *domainContract.Contract, reqs []dto.CreatePOBRequest) ([]*domainPOB.PerformanceObligation, error) {
+	cfg, err := settings.GetRevenueRecognitionConfig(ctx, s.settingsRepo)
+	if err != nil {
+		return nil, err
+	}
+	amortization := cfg.EffectiveAmortizationMethod()
+
 	now := clock.Now()
 	pobs := make([]*domainPOB.PerformanceObligation, 0, len(reqs))
 	for _, req := range reqs {
@@ -82,7 +92,7 @@ func (s *performanceObligationService) CreateForContract(ctx context.Context, c 
 			WithAllocatedAmount(req.AllocatedAmount).
 			WithName(req.Name).
 			WithRecognitionMethod(req.RecognitionMethod).
-			WithAmortizationMethod(types.AmortizationPeriodEvenProrated).
+			WithAmortizationMethod(amortization).
 			WithServiceStart(req.ServiceStart).
 			WithServiceEnd(lo.ToPtr(req.ServiceEnd)).
 			WithStatus(types.StatusPublished).

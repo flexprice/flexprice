@@ -723,11 +723,12 @@ func newTestService(t *testing.T, ctx context.Context, src testSources) (Journal
 		require.NoError(t, refunds.Create(ctx, r))
 	}
 
-	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, subs, invoices, taxes, testutil.NewInMemoryRevenueFactStore(), prices)
+	settingsStore := testutil.NewInMemorySettingsStore()
+	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, subs, invoices, taxes, testutil.NewInMemoryRevenueFactStore(), prices, settingsStore)
 	contractRecognizer := recognition.NewContractRecognizer(contracts, pobs, pobService, periods, store, invoices, subs, customers)
-	invoiceRecognizer := recognition.NewInvoiceRecognizer(invoices, taxes, contracts, store, periods, subs, customers)
+	invoiceRecognizer := recognition.NewInvoiceRecognizer(invoices, taxes, contracts, store, periods, subs, customers, settingsStore)
 	return NewJournalService(testutil.NewMockPostgresClient(nil), store, periods, pobService, contractRecognizer, invoiceRecognizer,
-		contractsvc.NewContractService(contracts), contracts, subs, customers, invoices, creditNotes, payments, refunds, taxes, testutil.NewInMemorySettingsStore()), store
+		contractsvc.NewContractService(contracts), contracts, subs, customers, invoices, creditNotes, payments, refunds, taxes, settingsStore), store
 }
 
 func lineSummary(e *domainJournal.Entry) []string {
@@ -1131,12 +1132,11 @@ func TestRecognizeStandaloneInvoices(t *testing.T) {
 		wantRevenue map[string]string
 	}{
 		{
-			name: "annual prepaid earns daily from January",
+			name: "annual prepaid earns period_even_prorated by default from January",
 			invoice: func(ctx context.Context) *invoice.Invoice {
 				return standaloneInvoice(ctx, "inv_annual", 1200, inIST(time.January, 1), inIST(time.January, 1), inIST(time.January, 1).AddDate(1, 0, 0))
 			},
-			// 31, 59 and 90 of 365 days: 101.92, 193.97 and 295.89 to date
-			wantRevenue: map[string]string{"2026-01-31": "101.92", "2026-02-28": "92.05", "2026-03-31": "101.92"},
+			wantRevenue: map[string]string{"2026-01-31": "100", "2026-02-28": "100", "2026-03-31": "100"},
 		},
 		{
 			name: "arrears catch up in the month billed",
@@ -1152,7 +1152,7 @@ func TestRecognizeStandaloneInvoices(t *testing.T) {
 				inv.InvoiceStatus, inv.VoidedAt = types.InvoiceStatusVoided, lo.ToPtr(inIST(time.February, 10))
 				return inv
 			},
-			wantRevenue: map[string]string{"2026-01-31": "101.92", "2026-02-28": "-101.92"},
+			wantRevenue: map[string]string{"2026-01-31": "100", "2026-02-28": "-100"},
 		},
 	}
 	for _, tt := range tests {
