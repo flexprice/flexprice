@@ -1,0 +1,667 @@
+package recognition
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
+	"github.com/flexprice/flexprice/internal/domain/customer"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
+	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
+	domainPOB "github.com/flexprice/flexprice/internal/domain/pob"
+	"github.com/flexprice/flexprice/internal/domain/price"
+	"github.com/flexprice/flexprice/internal/domain/settings"
+	"github.com/flexprice/flexprice/internal/domain/subscription"
+	"github.com/flexprice/flexprice/internal/domain/taxapplied"
+	accountingperiodsvc "github.com/flexprice/flexprice/internal/ee/service/accountingperiod"
+	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
+	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
+	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
+	journalRepo "github.com/flexprice/flexprice/internal/repository/journal"
+	"github.com/flexprice/flexprice/internal/testutil"
+	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
+	"github.com/stretchr/testify/require"
+)
+
+const testSubscriptionID = "subs_1"
+
+type testSources struct {
+	taxes    []*taxapplied.TaxApplied
+	invoices []*invoice.Invoice
+	pob1     *domainPOB.PerformanceObligation
+	pobs     []*domainPOB.PerformanceObligation
+	prices   []*price.Price
+}
+
+type testStack struct {
+	svc           *recognitionService
+	billing       journalsvc.BillingJournalService
+	store         *testutil.InMemoryJournalStore
+	contracts     *testutil.InMemoryContractStore
+	invoices      *testutil.InMemoryInvoiceStore
+	subs          *testutil.InMemorySubscriptionStore
+	customers     *testutil.InMemoryCustomerStore
+	settingsStore *testutil.InMemorySettingsStore
+	contractRec   ContractRecognizer
+}
+
+func newTestStack(t *testing.T, ctx context.Context, src testSources) *testStack {
+	periodStore := testutil.NewInMemoryAccountingPeriodStore()
+	store := testutil.NewInMemoryJournalStore(periodStore)
+	periods := accountingperiodsvc.NewAccountingPeriodService(periodStore)
+	contracts := testutil.NewInMemoryContractStore()
+	pobs := testutil.NewInMemoryPOBStore(contracts)
+	subs := testutil.NewInMemorySubscriptionStore()
+	customers := testutil.NewInMemoryCustomerStore()
+
+	ist := "Asia/Kolkata"
+	require.NoError(t, subs.Create(ctx, &subscription.Subscription{ID: testSubscriptionID, Timezone: ist, BaseModel: types.GetDefaultBaseModel(ctx)}))
+	require.NoError(t, customers.Create(ctx, &customer.Customer{ID: "cust_1", Timezone: ist, BaseModel: types.GetDefaultBaseModel(ctx)}))
+	c := domainContract.NewBuilder(nil).WithID("contract_1").WithCustomerID("cust_1").WithCurrency("usd").
+		WithContractStatus(types.ContractStatusActive).WithStatus(types.StatusPublished).Build()
+	require.NoError(t, contracts.CreateWithAssociation(ctx, c, domainContract.NewAssociationBuilder(nil).
+		WithID("contract_assoc_1").WithEntityType(types.RevRecEntityTypeSubscription).WithEntityID(testSubscriptionID).WithStatus(types.StatusPublished).Build()))
+	prices := testutil.NewInMemoryPriceStore()
+	require.NoError(t, prices.Create(ctx, &price.Price{ID: "price_sli_1", ProductID: "prod_1", Type: types.PRICE_TYPE_FIXED,
+		BillingPeriod: types.BILLING_PERIOD_MONTHLY, BaseModel: types.GetDefaultBaseModel(ctx)}))
+	pob1 := src.pob1
+	if pob1 == nil {
+		pob1 = testPOB1(decimal.NewFromInt(1200), inIST(time.January, 1).AddDate(1, 0, 0))
+	}
+	require.NoError(t, pobs.Create(ctx, pob1))
+	for _, p := range src.pobs {
+		require.NoError(t, pobs.Create(ctx, p))
+	}
+	for _, pr := range src.prices {
+		require.NoError(t, prices.Create(ctx, pr))
+	}
+
+	taxes := testutil.NewInMemoryTaxAppliedStore()
+	for _, ta := range src.taxes {
+		require.NoError(t, taxes.Create(ctx, ta))
+	}
+	invoices := testutil.NewInMemoryInvoiceStore()
+	for _, inv := range src.invoices {
+		require.NoError(t, invoices.CreateWithLineItems(ctx, inv))
+	}
+
+	settingsStore := testutil.NewInMemorySettingsStore()
+	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, subs, invoices, taxes, testutil.NewInMemoryRevenueFactStore(), prices, settingsStore)
+	journal := journalsvc.NewJournalService(store, periods)
+	billing := journalsvc.NewBillingJournalService(journal, pobService, contracts, subs, customers, invoices,
+		testutil.NewInMemoryCreditNoteStore(), testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes)
+	cRec := NewContractRecognizer(contracts, pobs, pobService, periods, store, invoices, subs, customers)
+	iRec := NewInvoiceRecognizer(invoices, taxes, contracts, store, periods, subs, customers, settingsStore)
+	svc := NewRecognitionService(testutil.NewMockPostgresClient(nil), []Recognizer{cRec, iRec},
+		journal, billing, contractsvc.NewContractService(contracts), pobService, subs, settingsStore).(*recognitionService)
+
+	return &testStack{
+		svc:           svc,
+		billing:       billing,
+		store:         store,
+		contracts:     contracts,
+		invoices:      invoices,
+		subs:          subs,
+		customers:     customers,
+		settingsStore: settingsStore,
+		contractRec:   cRec,
+	}
+}
+
+func testPOB1(amount decimal.Decimal, end time.Time) *domainPOB.PerformanceObligation {
+	return domainPOB.NewBuilder(nil).WithID("pob_1").WithContractID("contract_1").WithProductID("prod_1").
+		WithRecognitionMethod(types.RecognitionMethodStraightLine).WithAmortizationMethod(types.AmortizationPeriodEven).
+		WithAllocatedAmount(amount).WithServiceStart(inIST(time.January, 1)).WithServiceEnd(lo.ToPtr(end)).
+		WithPOBStatus(types.PerformanceObligationStatusActive).WithStatus(types.StatusPublished).Build()
+}
+
+func linePrice(sli *string) *string {
+	if sli == nil {
+		return nil
+	}
+	return lo.ToPtr("price_" + *sli)
+}
+
+func lineSummary(e *domainJournal.Entry) []string {
+	return lo.Map(e.Lines(), func(l *domainJournal.Line, _ int) string {
+		return strings.TrimSpace(fmt.Sprintf("%s %s %s %s", l.Direction(), l.Account(), l.Amount(), l.POBID()))
+	})
+}
+
+func inIST(m time.Month, day int) time.Time {
+	ist, _ := time.LoadLocation("Asia/Kolkata")
+	return time.Date(2026, m, day, 0, 0, 0, 0, ist)
+}
+
+func pobBalances(t *testing.T, ctx context.Context, store *testutil.InMemoryJournalStore, m time.Month, day int) map[types.LedgerAccountKey]string {
+	saved, err := store.InMemoryStore.List(ctx, nil, nil, nil)
+	require.NoError(t, err)
+
+	balances := map[types.LedgerAccountKey]decimal.Decimal{
+		types.LedgerAccountDeferredRevenue: decimal.Zero, types.LedgerAccountUnbilledReceivable: decimal.Zero, types.LedgerAccountRevenue: decimal.Zero,
+	}
+	for _, e := range saved {
+		if e.BusinessDate().After(time.Date(2026, m, day, 0, 0, 0, 0, time.UTC)) {
+			continue
+		}
+		for _, l := range e.Lines() {
+			if l.POBID() == "pob_1" {
+				balances[l.Account()] = balances[l.Account()].Add(l.Account().NormalBalance(l.Net()))
+			}
+		}
+	}
+	return lo.MapValues(balances, func(v decimal.Decimal, _ types.LedgerAccountKey) string { return v.String() })
+}
+
+func subscriptionInvoice(ctx context.Context, id string, invoiceType types.InvoiceType, amount int64, finalizedAt, periodStart, periodEnd time.Time) *invoice.Invoice {
+	return &invoice.Invoice{ID: id, CustomerID: "cust_1", SubscriptionID: lo.ToPtr(testSubscriptionID), InvoiceType: invoiceType,
+		InvoiceStatus: types.InvoiceStatusFinalized, Currency: "usd", Subtotal: decimal.NewFromInt(amount), Total: decimal.NewFromInt(amount),
+		FinalizedAt: lo.ToPtr(finalizedAt), EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+		LineItems: []*invoice.InvoiceLineItem{{ID: id + "_line", SubscriptionLineItemID: lo.ToPtr("sli_1"), PriceID: linePrice(lo.ToPtr("sli_1")), Amount: decimal.NewFromInt(amount),
+			PeriodStart: lo.ToPtr(periodStart), PeriodEnd: lo.ToPtr(periodEnd), EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)}}}
+}
+
+func TestRecognizeExample1(t *testing.T) {
+	ctx := testutil.SetupContext()
+	annual := subscriptionInvoice(ctx, "inv_annual", types.InvoiceTypeSubscription, 1200, inIST(time.January, 1), inIST(time.January, 1), inIST(time.January, 1).AddDate(1, 0, 0))
+	st := newTestStack(t, ctx, testSources{invoices: []*invoice.Invoice{annual}})
+	require.NoError(t, st.billing.PostInvoice(ctx, annual))
+
+	recognize := func(m time.Month, day int) []*domainJournal.Entry {
+		_, err := st.svc.Recognize(ctx, RecognizeRequest{ContractID: "contract_1", AsOf: inIST(m, day).Add(2 * time.Hour)})
+		require.NoError(t, err)
+		saved, err := st.store.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(),
+			EventTypes: []types.JournalEventType{types.JournalEventRevenueEarned, types.JournalEventRevenueOffset}})
+		require.NoError(t, err)
+		return saved
+	}
+
+	require.Empty(t, recognize(time.January, 20), "January has not ended")
+
+	saved := recognize(time.February, 1)
+	require.Len(t, saved, 1)
+	require.Equal(t, types.JournalEventRevenueEarned, saved[0].EventType())
+	require.Equal(t, "2026-01-31", saved[0].BusinessDate().Format(time.DateOnly))
+	require.Equal(t, types.RevRecEntityTypePOB, saved[0].SourceEntityType())
+	require.Empty(t, saved[0].IdempotencyKey())
+	require.ElementsMatch(t, []string{"debit deferred_revenue 100 pob_1", "credit revenue 100 pob_1"}, lineSummary(saved[0]))
+
+	require.Len(t, recognize(time.February, 2), 1, "a rerun posts nothing")
+	require.Len(t, recognize(time.March, 1), 2, "February posts its entry")
+
+	require.Equal(t, map[types.LedgerAccountKey]string{types.LedgerAccountDeferredRevenue: "1100", types.LedgerAccountUnbilledReceivable: "0", types.LedgerAccountRevenue: "100"},
+		pobBalances(t, ctx, st.store, time.January, 31))
+	require.Equal(t, map[types.LedgerAccountKey]string{types.LedgerAccountDeferredRevenue: "1000", types.LedgerAccountUnbilledReceivable: "0", types.LedgerAccountRevenue: "200"},
+		pobBalances(t, ctx, st.store, time.February, 28))
+
+	t.Run("a backdated billing cut lowers what is billed, not what is earned", func(t *testing.T) {
+		cut := subscriptionInvoice(ctx, "inv_cut", types.InvoiceTypeOneOff, -10, inIST(time.March, 1), inIST(time.January, 1), inIST(time.February, 1))
+		require.NoError(t, st.invoices.CreateWithLineItems(ctx, cut))
+		require.NoError(t, st.billing.PostInvoice(ctx, cut))
+
+		require.Len(t, recognize(time.March, 2), 2, "no correction: the allocation still earns 100 a month")
+		require.Equal(t, map[types.LedgerAccountKey]string{types.LedgerAccountDeferredRevenue: "990", types.LedgerAccountUnbilledReceivable: "0", types.LedgerAccountRevenue: "200"},
+			pobBalances(t, ctx, st.store, time.March, 1))
+	})
+}
+
+func TestRecognizeDryRun(t *testing.T) {
+	tests := []struct {
+		name       string
+		recognized *time.Time
+		previewAt  time.Time
+		want       []string
+	}{
+		{
+			name:      "nothing posted: January and February to date",
+			previewAt: inIST(time.February, 15),
+			want:      []string{"2026-01-31 revenue_earned 100", "2026-02-14 revenue_earned 50"},
+		},
+		{
+			name:       "January posted: February to date only",
+			recognized: lo.ToPtr(inIST(time.February, 1)),
+			previewAt:  inIST(time.February, 15),
+			want:       []string{"2026-02-14 revenue_earned 50"},
+		},
+		{
+			name:      "on the 1st the open month has no days",
+			previewAt: inIST(time.March, 1),
+			want:      []string{"2026-01-31 revenue_earned 100", "2026-02-28 revenue_earned 100"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := testutil.SetupContext()
+			annual := subscriptionInvoice(ctx, "inv_annual", types.InvoiceTypeSubscription, 1200, inIST(time.January, 1), inIST(time.January, 1), inIST(time.January, 1).AddDate(1, 0, 0))
+			st := newTestStack(t, ctx, testSources{invoices: []*invoice.Invoice{annual}})
+			require.NoError(t, st.billing.PostInvoice(ctx, annual))
+			if tt.recognized != nil {
+				_, err := st.svc.Recognize(ctx, RecognizeRequest{ContractID: "contract_1", AsOf: tt.recognized.Add(2 * time.Hour)})
+				require.NoError(t, err)
+			}
+			before, err := st.store.Count(ctx, journalRepo.NewFilter())
+			require.NoError(t, err)
+
+			preview, err := st.svc.Recognize(ctx, RecognizeRequest{ContractID: "contract_1", AsOf: tt.previewAt.Add(2 * time.Hour), DryRun: true})
+			require.NoError(t, err)
+
+			require.ElementsMatch(t, tt.want, lo.Map(preview, func(e *domainJournal.Entry, _ int) string {
+				return fmt.Sprintf("%s %s %s", e.BusinessDate().Format(time.DateOnly), e.EventType(), e.Lines()[0].Amount())
+			}))
+			after, err := st.store.Count(ctx, journalRepo.NewFilter())
+			require.NoError(t, err)
+			require.Equal(t, before, after, "a dry run saves nothing")
+		})
+	}
+}
+
+func TestRecognizeExample2(t *testing.T) {
+	for _, invoicesFirst := range []bool{true, false} {
+		t.Run(fmt.Sprintf("invoices posted first: %v", invoicesFirst), func(t *testing.T) {
+			ctx := testutil.SetupContext()
+			january := subscriptionInvoice(ctx, "inv_jan", types.InvoiceTypeSubscription, 300, inIST(time.February, 1).Add(5*time.Minute), inIST(time.January, 1), inIST(time.February, 1))
+			february := subscriptionInvoice(ctx, "inv_feb", types.InvoiceTypeSubscription, 250, inIST(time.March, 1).Add(5*time.Minute), inIST(time.February, 1), inIST(time.March, 1))
+			st := newTestStack(t, ctx, testSources{invoices: []*invoice.Invoice{january, february}, pob1: testPOB1(decimal.NewFromInt(550), inIST(time.March, 1))})
+
+			postInvoices := func() {
+				require.NoError(t, st.billing.PostInvoice(ctx, january))
+				require.NoError(t, st.billing.PostInvoice(ctx, february))
+			}
+			if invoicesFirst {
+				postInvoices()
+			}
+			_, err := st.svc.Recognize(ctx, RecognizeRequest{ContractID: "contract_1", AsOf: inIST(time.February, 1).Add(2 * time.Hour)})
+			require.NoError(t, err)
+			_, err = st.svc.Recognize(ctx, RecognizeRequest{ContractID: "contract_1", AsOf: inIST(time.March, 1).Add(2 * time.Hour)})
+			require.NoError(t, err)
+			if !invoicesFirst {
+				postInvoices()
+				_, err := st.svc.Recognize(ctx, RecognizeRequest{ContractID: "contract_1", AsOf: inIST(time.March, 2).Add(2 * time.Hour)})
+				require.NoError(t, err)
+			}
+
+			require.Equal(t, map[types.LedgerAccountKey]string{types.LedgerAccountDeferredRevenue: "0", types.LedgerAccountUnbilledReceivable: "275", types.LedgerAccountRevenue: "275"},
+				pobBalances(t, ctx, st.store, time.January, 31), "nothing billed by Jan 31")
+			require.Equal(t, map[types.LedgerAccountKey]string{types.LedgerAccountDeferredRevenue: "0", types.LedgerAccountUnbilledReceivable: "250", types.LedgerAccountRevenue: "550"},
+				pobBalances(t, ctx, st.store, time.February, 28))
+		})
+	}
+}
+
+func TestRunRecognition(t *testing.T) {
+	ctx := testutil.SetupContext()
+	annual := subscriptionInvoice(ctx, "inv_annual", types.InvoiceTypeSubscription, 1200, inIST(time.January, 1), inIST(time.January, 1), inIST(time.January, 1).AddDate(1, 0, 0))
+
+	newRun := func(t *testing.T, enabled bool) *testStack {
+		st := newTestStack(t, ctx, testSources{invoices: []*invoice.Invoice{annual}})
+		require.NoError(t, st.settingsStore.Create(ctx, &settings.Setting{ID: "setting_revrec", Key: types.SettingKeyRevenueRecognitionConfig,
+			Value: map[string]interface{}{"enabled": enabled}, EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)}))
+		return st
+	}
+	recognized := func(t *testing.T, store *testutil.InMemoryJournalStore) []string {
+		saved, err := store.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(), EventTypes: []types.JournalEventType{types.JournalEventRevenueEarned}})
+		require.NoError(t, err)
+		return lo.Map(saved, func(e *domainJournal.Entry, _ int) string { return e.BusinessDate().Format(time.DateOnly) })
+	}
+	feb1, mar1 := inIST(time.February, 1).Add(2*time.Hour), inIST(time.March, 1).Add(2*time.Hour)
+
+	t.Run("posts missed billing, then recognizes; progress per unit", func(t *testing.T) {
+		st := newRun(t, true)
+		var cursors []RecognitionCursor
+		require.NoError(t, st.svc.RunRecognition(ctx, RecognitionRunRequest{AsOf: feb1, OnProgress: func(c RecognitionCursor) { cursors = append(cursors, c) }}))
+
+		require.Equal(t, []string{"2026-01-31"}, recognized(t, st.store))
+		env := types.GetEnvironmentID(ctx)
+		require.Equal(t, []RecognitionCursor{{EnvironmentID: env}, {EnvironmentID: env, Kind: RecognizerKindContract, UnitID: "contract_1"}}, cursors)
+		billing, err := st.store.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(), EventTypes: []types.JournalEventType{types.JournalEventInvoiceFinalized}})
+		require.NoError(t, err)
+		require.Len(t, billing, 1, "Reconcile posted the invoice the hook missed")
+	})
+
+	t.Run("a resumed run skips contracts up to the cursor", func(t *testing.T) {
+		st := newRun(t, true)
+		resume := &RecognitionCursor{EnvironmentID: types.GetEnvironmentID(ctx), Kind: RecognizerKindContract, UnitID: "contract_1"}
+		require.NoError(t, st.svc.RunRecognition(ctx, RecognitionRunRequest{AsOf: mar1, Resume: resume, OnProgress: func(RecognitionCursor) { t.Fatal("no contract left") }}))
+		require.Empty(t, recognized(t, st.store))
+	})
+
+	t.Run("a cursor of an environment no longer enabled restarts from the top", func(t *testing.T) {
+		st := newRun(t, true)
+		resume := &RecognitionCursor{EnvironmentID: "env_gone", Kind: RecognizerKindContract, UnitID: "contract_9"}
+		require.NoError(t, st.svc.RunRecognition(ctx, RecognitionRunRequest{AsOf: feb1, Resume: resume}))
+		require.Equal(t, []string{"2026-01-31"}, recognized(t, st.store))
+	})
+
+	t.Run("a scoped run covers only its tenant and environment", func(t *testing.T) {
+		st := newRun(t, true)
+		require.NoError(t, st.svc.RunRecognition(ctx, RecognitionRunRequest{AsOf: feb1, EnvironmentID: "env_other", OnProgress: func(RecognitionCursor) { t.Fatal("other environment") }}))
+		require.NoError(t, st.svc.RunRecognition(ctx, RecognitionRunRequest{AsOf: feb1, TenantID: "tenant_other", OnProgress: func(RecognitionCursor) { t.Fatal("other tenant") }}))
+		require.Empty(t, recognized(t, st.store))
+
+		require.NoError(t, st.svc.RunRecognition(ctx, RecognitionRunRequest{AsOf: feb1, TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx)}))
+		require.Equal(t, []string{"2026-01-31"}, recognized(t, st.store))
+	})
+
+	t.Run("a disabled environment is skipped", func(t *testing.T) {
+		st := newRun(t, false)
+		require.NoError(t, st.svc.RunRecognition(ctx, RecognitionRunRequest{AsOf: feb1, OnProgress: func(RecognitionCursor) { t.Fatal("disabled") }}))
+		require.Empty(t, recognized(t, st.store))
+	})
+}
+
+func TestRecognitionContracts(t *testing.T) {
+	ctx := testutil.SetupContext()
+	asOf := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	st := newTestStack(t, ctx, testSources{})
+
+	add := func(id string, status types.ContractStatus, endedAt *time.Time) {
+		require.NoError(t, st.contracts.CreateWithAssociation(ctx,
+			domainContract.NewBuilder(nil).WithID(id).WithContractStatus(status).WithEndedAt(endedAt).WithStatus(types.StatusPublished).Build(),
+			domainContract.NewAssociationBuilder(nil).WithID(id+"_assoc").WithEntityType(types.RevRecEntityTypeSubscription).WithEntityID("subs_"+id).WithStatus(types.StatusPublished).Build()))
+	}
+	add("contract_ended_march", types.ContractStatusEnded, lo.ToPtr(time.Date(2026, 3, 20, 0, 0, 0, 0, time.UTC)))
+	add("contract_ended_2025", types.ContractStatusEnded, lo.ToPtr(time.Date(2025, 6, 30, 0, 0, 0, 0, time.UTC)))
+	add("contract_invoiced", types.ContractStatusEnded, lo.ToPtr(time.Date(2025, 6, 30, 0, 0, 0, 0, time.UTC)))
+	add("contract_draft", types.ContractStatusDraft, nil)
+
+	since := asOf.AddDate(0, 0, -1)
+	changed := subscriptionInvoice(ctx, "inv_late_void", types.InvoiceTypeSubscription, 50, since, since, asOf)
+	changed.SubscriptionID = lo.ToPtr("subs_contract_invoiced")
+	require.NoError(t, st.invoices.CreateWithLineItems(ctx, changed))
+
+	ids, err := st.contractRec.Due(ctx, since, asOf, Scope{})
+	require.NoError(t, err)
+	require.Equal(t, []string{"contract_1", "contract_ended_march", "contract_invoiced"}, ids)
+}
+
+func TestBackfill(t *testing.T) {
+	ctx := testutil.SetupContext()
+	st := newTestStack(t, ctx, testSources{
+		pobs: []*domainPOB.PerformanceObligation{domainPOB.NewBuilder(nil).WithID("pob_2").WithContractID("contract_2").WithProductID("prod_2").WithName("Annual").
+			WithRecognitionMethod(types.RecognitionMethodStraightLine).WithAmortizationMethod(types.AmortizationPeriodEvenProrated).WithServiceStart(inIST(time.January, 1)).
+			WithAllocatedAmount(decimal.NewFromInt(1200)).WithServiceEnd(lo.ToPtr(inIST(time.January, 1).AddDate(1, 0, 0))).
+			WithPOBStatus(types.PerformanceObligationStatusActive).WithStatus(types.StatusPublished).Build()},
+		prices: []*price.Price{{ID: "price_sli_2", ProductID: "prod_2", Type: types.PRICE_TYPE_FIXED, BillingPeriod: types.BILLING_PERIOD_ANNUAL, BaseModel: types.GetDefaultBaseModel(ctx)}},
+	})
+
+	require.NoError(t, st.subs.CreateWithLineItems(ctx, &subscription.Subscription{ID: "subs_2", CustomerID: "cust_1", Currency: "usd",
+		Timezone: "Asia/Kolkata", SubscriptionStatus: types.SubscriptionStatusActive, StartDate: inIST(time.January, 1), BaseModel: types.GetDefaultBaseModel(ctx)},
+		[]*subscription.SubscriptionLineItem{{ID: "sli_2", SubscriptionID: "subs_2", PriceID: "price_2", PriceType: types.PRICE_TYPE_FIXED,
+			BillingPeriod: types.BILLING_PERIOD_ANNUAL, StartDate: inIST(time.January, 1), BaseModel: types.GetDefaultBaseModel(ctx)}}))
+	annual := subscriptionInvoice(ctx, "inv_2", types.InvoiceTypeSubscription, 1200, inIST(time.January, 1), inIST(time.January, 1), inIST(time.January, 1).AddDate(1, 0, 0))
+	annual.SubscriptionID = lo.ToPtr("subs_2")
+	annual.LineItems[0].SubscriptionLineItemID, annual.LineItems[0].PriceID = lo.ToPtr("sli_2"), linePrice(lo.ToPtr("sli_2"))
+	require.NoError(t, st.invoices.CreateWithLineItems(ctx, annual))
+	require.NoError(t, st.contracts.CreateWithAssociation(ctx,
+		domainContract.NewBuilder(nil).WithID("contract_2").WithContractStatus(types.ContractStatusActive).WithStatus(types.StatusPublished).Build(),
+		domainContract.NewAssociationBuilder(nil).WithID("contract_assoc_2").WithEntityType(types.RevRecEntityTypeSubscription).WithEntityID("subs_2").WithStatus(types.StatusPublished).Build()))
+
+	saved := func() []*domainJournal.Entry {
+		entries, err := st.store.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter()})
+		require.NoError(t, err)
+		return entries
+	}
+	backfill := func() {
+		require.NoError(t, st.svc.Backfill(ctx, BackfillRequest{AsOf: inIST(time.March, 1).Add(2 * time.Hour)}))
+	}
+
+	backfill()
+	c, err := st.contracts.GetBySubscriptionID(ctx, "subs_2")
+	require.NoError(t, err)
+	p, err := st.svc.pobService.POBIDForInvoiceLine(ctx, c.ID(), annual.LineItems[0])
+	require.NoError(t, err)
+
+	balances := map[types.LedgerAccountKey]decimal.Decimal{}
+	for _, e := range saved() {
+		require.True(t, e.ContractID() == c.ID() || e.ContractID() == "contract_1")
+		for _, l := range e.Lines() {
+			if l.POBID() == p && !e.BusinessDate().After(time.Date(2026, 2, 28, 0, 0, 0, 0, time.UTC)) {
+				balances[l.Account()] = balances[l.Account()].Add(l.Account().NormalBalance(l.Net()))
+			}
+		}
+	}
+	require.Equal(t, "1000", balances[types.LedgerAccountDeferredRevenue].String(), "billing posted, two months offset")
+	require.Equal(t, "200", balances[types.LedgerAccountRevenue].String(), "January and February recognized")
+	require.True(t, balances[types.LedgerAccountUnbilledReceivable].IsZero())
+
+	count := len(saved())
+	backfill()
+	require.Len(t, saved(), count, "a rerun posts nothing")
+}
+
+type activeByDefault struct{ subscription.Repository }
+
+func (r activeByDefault) List(ctx context.Context, f *types.SubscriptionFilter) ([]*subscription.Subscription, error) {
+	if len(f.SubscriptionStatus) == 0 {
+		f.SubscriptionStatus = []types.SubscriptionStatus{types.SubscriptionStatusActive}
+	}
+	return r.Repository.List(ctx, f)
+}
+
+func TestBackfillCoversEverySubscriptionStatus(t *testing.T) {
+	ctx := testutil.SetupContext()
+	st := newTestStack(t, ctx, testSources{})
+	st.svc.subRepo = activeByDefault{st.svc.subRepo}
+
+	tests := []struct {
+		status      types.SubscriptionStatus
+		cancelledAt *time.Time
+		want        types.ContractStatus
+	}{
+		{types.SubscriptionStatusCancelled, lo.ToPtr(inIST(time.February, 1)), types.ContractStatusEnded},
+		{types.SubscriptionStatusPaused, nil, types.ContractStatusActive},
+	}
+	for _, tt := range tests {
+		subID := "subs_" + string(tt.status)
+		require.NoError(t, st.subs.CreateWithLineItems(ctx, &subscription.Subscription{ID: subID, CustomerID: "cust_1", Currency: "usd",
+			Timezone: "Asia/Kolkata", SubscriptionStatus: tt.status, StartDate: inIST(time.January, 1), CancelledAt: tt.cancelledAt,
+			BaseModel: types.GetDefaultBaseModel(ctx)}, nil))
+		require.NoError(t, st.contracts.CreateWithAssociation(ctx,
+			domainContract.NewBuilder(nil).WithID("contract_"+string(tt.status)).WithContractStatus(types.ContractStatusDraft).WithStatus(types.StatusPublished).Build(),
+			domainContract.NewAssociationBuilder(nil).WithID("assoc_"+string(tt.status)).WithEntityType(types.RevRecEntityTypeSubscription).
+				WithEntityID(subID).WithStatus(types.StatusPublished).Build()))
+	}
+
+	require.NoError(t, st.svc.Backfill(ctx, BackfillRequest{AsOf: inIST(time.March, 1)}))
+	for _, tt := range tests {
+		t.Run(string(tt.status), func(t *testing.T) {
+			c, err := st.contracts.GetBySubscriptionID(ctx, "subs_"+string(tt.status))
+			require.NoError(t, err)
+			require.Equal(t, tt.want, c.ContractStatus(), "backfill synced the contract")
+		})
+	}
+}
+
+func TestRecognizeStandaloneInvoices(t *testing.T) {
+	asOf := inIST(time.April, 2).Add(2 * time.Hour)
+	standaloneInvoice := func(ctx context.Context, id string, amount int64, finalizedAt, start, end time.Time) *invoice.Invoice {
+		inv := subscriptionInvoice(ctx, id, types.InvoiceTypeSubscription, amount, finalizedAt, start, end)
+		inv.SubscriptionID = lo.ToPtr("subs_standalone")
+		inv.LineItems[0].SubscriptionLineItemID = lo.ToPtr("sli_standalone")
+		return inv
+	}
+	byDate := func(entries []*domainJournal.Entry, account types.LedgerAccountKey) map[string]string {
+		amounts := map[string]decimal.Decimal{}
+		for _, e := range entries {
+			for _, l := range e.Lines() {
+				if l.Account() == account {
+					day := e.BusinessDate().Format("2006-01-02")
+					amounts[day] = amounts[day].Add(l.Net())
+				}
+			}
+		}
+		return lo.MapValues(amounts, func(d decimal.Decimal, _ string) string { return d.String() })
+	}
+
+	tests := []struct {
+		name        string
+		invoice     func(context.Context) *invoice.Invoice
+		wantRevenue map[string]string
+	}{
+		{
+			name: "annual prepaid earns period_even_prorated by default from January",
+			invoice: func(ctx context.Context) *invoice.Invoice {
+				return standaloneInvoice(ctx, "inv_annual", 1200, inIST(time.January, 1), inIST(time.January, 1), inIST(time.January, 1).AddDate(1, 0, 0))
+			},
+			wantRevenue: map[string]string{"2026-01-31": "100", "2026-02-28": "100", "2026-03-31": "100"},
+		},
+		{
+			name: "arrears catch up in the month billed",
+			invoice: func(ctx context.Context) *invoice.Invoice {
+				return standaloneInvoice(ctx, "inv_arrears", 590, inIST(time.March, 1), inIST(time.January, 1), inIST(time.March, 1))
+			},
+			wantRevenue: map[string]string{"2026-03-31": "590"},
+		},
+		{
+			name: "a void reverses what was recognized",
+			invoice: func(ctx context.Context) *invoice.Invoice {
+				inv := standaloneInvoice(ctx, "inv_voided", 1200, inIST(time.January, 1), inIST(time.January, 1), inIST(time.January, 1).AddDate(1, 0, 0))
+				inv.InvoiceStatus, inv.VoidedAt = types.InvoiceStatusVoided, lo.ToPtr(inIST(time.February, 10))
+				return inv
+			},
+			wantRevenue: map[string]string{"2026-01-31": "100", "2026-02-28": "-100"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := testutil.SetupContext()
+			inv := tt.invoice(ctx)
+			st := newTestStack(t, ctx, testSources{invoices: []*invoice.Invoice{inv}})
+			require.NoError(t, st.subs.Create(ctx, &subscription.Subscription{ID: "subs_standalone", Timezone: "Asia/Kolkata", BaseModel: types.GetDefaultBaseModel(ctx)}))
+
+			run := func() []*domainJournal.Entry {
+				require.NoError(t, st.svc.recognizeEnvironment(ctx, RecognitionRunRequest{AsOf: asOf}, nil))
+				entries, err := st.store.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(),
+					SourceEntityType: types.RevRecEntityTypeInvoice, SourceEntityIDs: []string{inv.ID}})
+				require.NoError(t, err)
+				return entries
+			}
+			entries := run()
+
+			billing := lo.Filter(entries, func(e *domainJournal.Entry, _ int) bool { return e.EventType() == types.JournalEventInvoiceFinalized })
+			require.Len(t, billing, 1)
+			require.Empty(t, billing[0].ContractID())
+			for _, l := range billing[0].Lines() {
+				require.Empty(t, l.POBID(), "a standalone line defers without a POB")
+			}
+			earned := lo.Filter(entries, func(e *domainJournal.Entry, _ int) bool { return e.EventType() == types.JournalEventRevenueEarned })
+			require.Equal(t, tt.wantRevenue, byDate(earned, types.LedgerAccountRevenue))
+
+			deferred := decimal.Zero
+			for _, e := range entries {
+				for _, l := range e.Lines() {
+					if l.Account() == types.LedgerAccountDeferredRevenue {
+						deferred = deferred.Add(l.Net())
+					}
+				}
+			}
+			recognized := decimal.Zero
+			for _, amount := range byDate(earned, types.LedgerAccountRevenue) {
+				recognized = recognized.Add(decimal.RequireFromString(amount))
+			}
+			if inv.InvoiceStatus == types.InvoiceStatusVoided {
+				require.True(t, deferred.IsZero(), "the void and its reversal clear deferred, got %s", deferred)
+			} else {
+				require.Equal(t, decimal.NewFromInt(inv.Total.IntPart()).Sub(recognized).String(), deferred.String(), "deferred is what is left to earn")
+			}
+
+			require.Len(t, run(), len(entries), "a rerun posts nothing")
+		})
+	}
+}
+
+func TestRecognizeAllocationNotBilling(t *testing.T) {
+	ctx := testutil.SetupContext()
+	yearEnd := inIST(time.January, 1).AddDate(1, 0, 0)
+	q1 := subscriptionInvoice(ctx, "inv_q1", types.InvoiceTypeSubscription, 30000, inIST(time.April, 1), inIST(time.January, 1), inIST(time.April, 1))
+	q1.LineItems[0].Amount = decimal.NewFromInt(18000)
+	q1.LineItems = append(q1.LineItems, &invoice.InvoiceLineItem{ID: "inv_q1_usage_line", SubscriptionLineItemID: lo.ToPtr("sli_b"), PriceID: linePrice(lo.ToPtr("sli_b")),
+		Amount: decimal.NewFromInt(12000), PeriodStart: lo.ToPtr(inIST(time.January, 1)), PeriodEnd: lo.ToPtr(inIST(time.April, 1)),
+		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)})
+
+	st := newTestStack(t, ctx, testSources{
+		invoices: []*invoice.Invoice{q1},
+		pob1:     testPOB1(decimal.NewFromInt(60000), yearEnd),
+		pobs: []*domainPOB.PerformanceObligation{domainPOB.NewBuilder(nil).WithID("pob_b").WithContractID("contract_1").WithProductID("prod_b").
+			WithRecognitionMethod(types.RecognitionMethodStraightLine).WithAmortizationMethod(types.AmortizationPeriodEven).
+			WithAllocatedAmount(decimal.NewFromInt(60000)).WithServiceStart(inIST(time.January, 1)).WithServiceEnd(lo.ToPtr(yearEnd)).
+			WithPOBStatus(types.PerformanceObligationStatusActive).WithStatus(types.StatusPublished).Build()},
+		prices: []*price.Price{{ID: "price_sli_b", ProductID: "prod_b", Type: types.PRICE_TYPE_FIXED, BillingPeriod: types.BILLING_PERIOD_QUARTER, BaseModel: types.GetDefaultBaseModel(ctx)}},
+	})
+	require.NoError(t, st.billing.PostInvoice(ctx, q1))
+	_, err := st.svc.Recognize(ctx, RecognizeRequest{ContractID: "contract_1", AsOf: inIST(time.May, 1).Add(2 * time.Hour)})
+	require.NoError(t, err)
+
+	balances := func(pobID string) map[types.LedgerAccountKey]string {
+		saved, err := st.store.InMemoryStore.List(ctx, nil, nil, nil)
+		require.NoError(t, err)
+		sums := map[types.LedgerAccountKey]decimal.Decimal{
+			types.LedgerAccountDeferredRevenue: decimal.Zero, types.LedgerAccountUnbilledReceivable: decimal.Zero, types.LedgerAccountRevenue: decimal.Zero,
+		}
+		for _, e := range saved {
+			for _, l := range e.Lines() {
+				if l.POBID() == pobID {
+					sums[l.Account()] = sums[l.Account()].Add(l.Account().NormalBalance(l.Net()))
+				}
+			}
+		}
+		return lo.MapValues(sums, func(v decimal.Decimal, _ types.LedgerAccountKey) string { return v.String() })
+	}
+	require.Equal(t, map[types.LedgerAccountKey]string{types.LedgerAccountDeferredRevenue: "0", types.LedgerAccountUnbilledReceivable: "2000", types.LedgerAccountRevenue: "20000"},
+		balances("pob_1"), "billed 18,000 against 20,000 earned")
+	require.Equal(t, map[types.LedgerAccountKey]string{types.LedgerAccountDeferredRevenue: "0", types.LedgerAccountUnbilledReceivable: "8000", types.LedgerAccountRevenue: "20000"},
+		balances("pob_b"), "billed 12,000 against 20,000 earned")
+}
+
+func TestRecognizeScoped(t *testing.T) {
+	asOf := inIST(time.March, 2).Add(2 * time.Hour)
+	tests := []struct {
+		name            string
+		scope           Scope
+		wantPOB         bool
+		wantInvoicesFor []string
+	}{
+		{name: "a contract: its POBs, no standalone invoices", scope: Scope{ContractID: "contract_1"}, wantPOB: true},
+		{name: "a customer: only that customer's standalone invoices", scope: Scope{CustomerID: "cust_2"}, wantInvoicesFor: []string{"inv_cust_2"}},
+		{name: "the environment: everything due", wantPOB: true, wantInvoicesFor: []string{"inv_cust_1", "inv_cust_2"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := testutil.SetupContext()
+			annual := subscriptionInvoice(ctx, "inv_annual", types.InvoiceTypeSubscription, 1200, inIST(time.January, 1), inIST(time.January, 1), inIST(time.January, 1).AddDate(1, 0, 0))
+			standalone := func(id, customerID string) *invoice.Invoice {
+				inv := subscriptionInvoice(ctx, id, types.InvoiceTypeSubscription, 300, inIST(time.January, 1), inIST(time.January, 1), inIST(time.April, 1))
+				inv.CustomerID, inv.SubscriptionID = customerID, lo.ToPtr("subs_standalone")
+				return inv
+			}
+			broken := standalone("inv_broken", "cust_3")
+			broken.SubscriptionID = lo.ToPtr("subs_missing")
+			st := newTestStack(t, ctx, testSources{invoices: []*invoice.Invoice{annual, standalone("inv_cust_1", "cust_1"), standalone("inv_cust_2", "cust_2"), broken}})
+			require.NoError(t, st.subs.Create(ctx, &subscription.Subscription{ID: "subs_standalone", Timezone: "Asia/Kolkata", BaseModel: types.GetDefaultBaseModel(ctx)}))
+			require.NoError(t, st.customers.Create(ctx, &customer.Customer{ID: "cust_2", Timezone: "Asia/Kolkata", BaseModel: types.GetDefaultBaseModel(ctx)}))
+
+			err := st.svc.recognizeEnvironment(ctx, RecognitionRunRequest{AsOf: asOf, Scope: tt.scope}, nil)
+			if tt.scope == (Scope{}) {
+				require.ErrorContains(t, err, "invoice inv_broken")
+			} else {
+				require.NoError(t, err, "a scoped run posts only its customer's billing")
+			}
+
+			earned, err := st.store.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(), EventTypes: []types.JournalEventType{types.JournalEventRevenueEarned}})
+			require.NoError(t, err)
+			recognizedPOB := lo.ContainsBy(earned, func(e *domainJournal.Entry) bool { return e.SourceEntityType() == types.RevRecEntityTypePOB })
+			invoices := lo.Uniq(lo.FilterMap(earned, func(e *domainJournal.Entry, _ int) (string, bool) {
+				return e.SourceEntityID(), e.SourceEntityType() == types.RevRecEntityTypeInvoice
+			}))
+			sort.Strings(invoices)
+			require.Equal(t, tt.wantPOB, recognizedPOB, "contract_1's POB recognized")
+			require.Equal(t, tt.wantInvoicesFor, lo.Ternary(len(invoices) == 0, nil, invoices))
+		})
+	}
+}

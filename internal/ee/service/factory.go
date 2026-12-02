@@ -63,6 +63,7 @@ import (
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
+	recognitionsvc "github.com/flexprice/flexprice/internal/ee/service/recognition"
 	"github.com/flexprice/flexprice/internal/email"
 	"github.com/flexprice/flexprice/internal/httpclient"
 	"github.com/flexprice/flexprice/internal/integration"
@@ -167,6 +168,7 @@ type ServiceParams struct {
 	JournalRepo                  journalRepo.Repository
 	JournalService               journalsvc.JournalService
 	BillingJournalService        journalsvc.BillingJournalService
+	RecognitionService           recognitionsvc.RecognitionService
 	BillingEntityRepo            billingentity.Repository
 	EventDeletionRequestRepo     events.DeletionRequestRepository
 	EventDeletionLogRepo         events.DeletedEventsLogRepository
@@ -300,6 +302,7 @@ func NewServiceParams(
 	journalRepo journalRepo.Repository,
 	journalService journalsvc.JournalService,
 	billingJournalService journalsvc.BillingJournalService,
+	recognitionService recognitionsvc.RecognitionService,
 	billingEntityRepo billingentity.Repository,
 	eventDeletionRequestRepo events.DeletionRequestRepository,
 	eventDeletionLogRepo events.DeletedEventsLogRepository,
@@ -396,6 +399,7 @@ func NewServiceParams(
 		JournalRepo:                  journalRepo,
 		JournalService:               journalService,
 		BillingJournalService:        billingJournalService,
+		RecognitionService:           recognitionService,
 		BillingEntityRepo:            billingEntityRepo,
 		EventDeletionRequestRepo:     eventDeletionRequestRepo,
 		EventDeletionLogRepo:         eventDeletionLogRepo,

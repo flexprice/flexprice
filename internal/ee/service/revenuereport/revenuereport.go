@@ -11,10 +11,8 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
-	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
-	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
-	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
+	recognitionsvc "github.com/flexprice/flexprice/internal/ee/service/recognition"
 	journalRepo "github.com/flexprice/flexprice/internal/repository/journal"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
@@ -29,13 +27,12 @@ type RevenueReportService interface {
 }
 
 type revenueReportService struct {
-	journalRepo    journalRepo.Repository
-	journalService journalsvc.JournalService
-	contractRepo   contractRepo.Repository
+	journalRepo        journalRepo.Repository
+	recognitionService recognitionsvc.RecognitionService
 }
 
-func NewRevenueReportService(journalRepo journalRepo.Repository, journalService journalsvc.JournalService, contractRepo contractRepo.Repository) RevenueReportService {
-	return &revenueReportService{journalRepo: journalRepo, journalService: journalService, contractRepo: contractRepo}
+func NewRevenueReportService(journalRepo journalRepo.Repository, recognitionService recognitionsvc.RecognitionService) RevenueReportService {
+	return &revenueReportService{journalRepo: journalRepo, recognitionService: recognitionService}
 }
 
 // groupKey is one account's rollforward line across periods; a key that is not grouped by stays empty.
@@ -312,12 +309,13 @@ func (s *revenueReportService) actualRevenue(ctx context.Context, req *dto.Water
 // when the range has no open month.
 // e.g. on Mar 15, annual 1,200 from Jan 1: now → Mar 45.16; at the range end → Mar–Dec 100 each; scheduled Mar 54.84.
 func (s *revenueReportService) forecastRevenue(ctx context.Context, req *dto.WaterfallRequest, groupBy types.RevenueReportGroupBy, periods []string, end, now time.Time) (pending, scheduled map[cellKey]decimal.Decimal, err error) {
-	contracts, err := s.waterfallContracts(ctx, req)
-	if err != nil {
-		return nil, nil, err
+	filter := recognitionsvc.ForecastFilter{
+		Currency:    req.Currency,
+		CustomerIDs: req.CustomerIDs,
+		ContractIDs: req.ContractIDs,
 	}
 
-	nowEntries, err := s.dryRun(ctx, contracts, now)
+	nowEntries, err := s.recognitionService.Forecast(ctx, recognitionsvc.ForecastRequest{Filter: filter, AsOf: now})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -329,7 +327,10 @@ func (s *revenueReportService) forecastRevenue(ctx context.Context, req *dto.Wat
 	}
 
 	// Noon UTC on the 1st after the range is the 1st in every timezone, so no partial month is added.
-	endEntries, err := s.dryRun(ctx, contracts, end.AddDate(0, 1, 0).Add(12*time.Hour))
+	endEntries, err := s.recognitionService.Forecast(ctx, recognitionsvc.ForecastRequest{
+		Filter: filter,
+		AsOf:   end.AddDate(0, 1, 0).Add(12 * time.Hour),
+	})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -376,35 +377,6 @@ func (s *revenueReportService) monthEndBalances(ctx context.Context, req *dto.Wa
 		balances[key] = b
 	}
 	return balances, detailsEnd.Format(periodLayout), nil
-}
-
-// waterfallContracts is the request's active and ended contracts in its currency, the ones a dry run can recognize.
-func (s *revenueReportService) waterfallContracts(ctx context.Context, req *dto.WaterfallRequest) ([]string, error) {
-	contracts, err := s.contractRepo.List(ctx, &contractRepo.Filter{
-		QueryFilter:      types.NewNoLimitQueryFilter(),
-		ContractIDs:      req.ContractIDs,
-		CustomerIDs:      req.CustomerIDs,
-		ContractStatuses: []types.ContractStatus{types.ContractStatusActive, types.ContractStatusEnded},
-	})
-	if err != nil {
-		return nil, err
-	}
-	return lo.FilterMap(contracts, func(c *domainContract.Contract, _ int) (string, bool) {
-		return c.ID(), c.Currency() == req.Currency
-	}), nil
-}
-
-// dryRun is what recognition would post for the contracts as of asOf, without saving anything.
-func (s *revenueReportService) dryRun(ctx context.Context, contractIDs []string, asOf time.Time) ([]*domainJournal.Entry, error) {
-	var entries []*domainJournal.Entry
-	for _, id := range contractIDs {
-		recognized, err := s.journalService.Recognize(ctx, journalsvc.RecognizeRequest{ContractID: id, AsOf: asOf, DryRun: true})
-		if err != nil {
-			return nil, err
-		}
-		entries = append(entries, recognized...)
-	}
-	return entries, nil
 }
 
 // revenueByCell sums the revenue lines of earned entries per cell, for months in range and the POB filter.
