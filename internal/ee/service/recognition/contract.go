@@ -268,6 +268,9 @@ func positionAt(entries []*domainJournal.Entry, pobID string, monthEnd time.Time
 				case types.LedgerAccountDeferredRevenue:
 					pos.offset = pos.offset.Sub(credit)
 				}
+			case e.EventType() == types.JournalEventInvoiceVoided && l.Account() == types.LedgerAccountUnbilledReceivable:
+				pos.billed = pos.billed.Add(credit)
+				pos.offset = pos.offset.Add(credit)
 			case l.Account() == types.LedgerAccountDeferredRevenue:
 				pos.billed = pos.billed.Add(credit)
 			}
