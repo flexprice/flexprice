@@ -94,7 +94,7 @@ func newTestStack(t *testing.T, ctx context.Context, src testSources) *testStack
 	settingsStore := testutil.NewInMemorySettingsStore()
 	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, subs, invoices, taxes, testutil.NewInMemoryRevenueFactStore(), prices, settingsStore)
 	journal := journalsvc.NewJournalService(store, periods)
-	billing := journalsvc.NewBillingJournalService(journal, pobService, contracts, subs, customers, invoices,
+	billing := journalsvc.NewBillingJournalService(journal, store, pobService, contracts, subs, customers, invoices,
 		testutil.NewInMemoryCreditNoteStore(), testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes)
 	cRec := NewContractRecognizer(contracts, pobs, pobService, periods, store, invoices, subs, customers)
 	iRec := NewInvoiceRecognizer(invoices, taxes, contracts, store, periods, subs, customers, settingsStore)

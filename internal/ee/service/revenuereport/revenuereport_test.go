@@ -640,7 +640,7 @@ func newE2EStack(t *testing.T, pobs ...e2ePOB) *e2eStack {
 	pobService := pobsvc.NewPerformanceObligationService(pobStore, contracts, subs, invoices, taxes, testutil.NewInMemoryRevenueFactStore(), prices, settingsStore)
 	periods := accountingperiodsvc.NewAccountingPeriodService(periodStore)
 	journal := journalsvc.NewJournalService(store, periods)
-	billing := journalsvc.NewBillingJournalService(journal, pobService, contracts, subs, customers, invoices,
+	billing := journalsvc.NewBillingJournalService(journal, store, pobService, contracts, subs, customers, invoices,
 		testutil.NewInMemoryCreditNoteStore(), testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes)
 	cRec := recognitionsvc.NewContractRecognizer(contracts, pobStore, pobService, periods, store, invoices, subs, customers)
 	iRec := recognitionsvc.NewInvoiceRecognizer(invoices, taxes, contracts, store, periods, subs, customers, settingsStore)
@@ -860,7 +860,7 @@ func TestWaterfall_ContractAndStandalone(t *testing.T) {
 	periods := accountingperiodsvc.NewAccountingPeriodService(periodStore)
 	pobService := pobsvc.NewPerformanceObligationService(pobStore, contracts, subs, invoices, taxes, testutil.NewInMemoryRevenueFactStore(), prices, settingsStore)
 	journal := journalsvc.NewJournalService(store, periods)
-	billing := journalsvc.NewBillingJournalService(journal, pobService, contracts, subs, customers, invoices,
+	billing := journalsvc.NewBillingJournalService(journal, store, pobService, contracts, subs, customers, invoices,
 		testutil.NewInMemoryCreditNoteStore(), testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes)
 	cRec := recognitionsvc.NewContractRecognizer(contracts, pobStore, pobService, periods, store, invoices, subs, customers)
 	iRec := recognitionsvc.NewInvoiceRecognizer(invoices, taxes, contracts, store, periods, subs, customers, settingsStore)
