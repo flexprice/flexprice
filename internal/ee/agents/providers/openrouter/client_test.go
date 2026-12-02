@@ -66,7 +66,7 @@ func TestComplete_Success(t *testing.T) {
 
 func TestComplete_NoPluginWhenEngineUnset(t *testing.T) {
 	var got Request
-	c := newTestClient(t, config.OpenRouterConfig{APIKey: "sk-test"}, func(w http.ResponseWriter, r *http.Request) {
+	c := newTestClient(t, config.OpenRouterConfig{APIKey: "sk-test", DataCollection: "allow"}, func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		require.NoError(t, json.Unmarshal(body, &got))
 		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{}"}}]}`))
@@ -76,6 +76,7 @@ func TestComplete_NoPluginWhenEngineUnset(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, got.Plugins)
 	require.Nil(t, got.Provider.ZDR)
+	require.Equal(t, "allow", got.Provider.DataCollection, "the configured data policy is sent")
 }
 
 func TestComplete_Errors(t *testing.T) {

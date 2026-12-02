@@ -145,6 +145,8 @@ type OpenRouterConfig struct {
 	PDFEngine      string `mapstructure:"pdf_engine" validate:"omitempty"`
 	TimeoutSeconds int    `mapstructure:"timeout_seconds" validate:"omitempty"`
 	ZDR            bool   `mapstructure:"zdr"`
+	// DataCollection is OpenRouter's provider data policy: "deny" (default) or "allow", which free models need.
+	DataCollection string `mapstructure:"data_collection" validate:"omitempty,oneof=allow deny"`
 }
 
 type ReductoConfig struct {

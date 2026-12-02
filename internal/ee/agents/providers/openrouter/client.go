@@ -68,7 +68,7 @@ func (c *Client) IsConfigured() bool {
 
 func (c *Client) applyDefaults(req *Request) {
 	if req.Provider == nil {
-		req.Provider = c.privacyProvider(c.config.ZDR)
+		req.Provider = c.privacyProvider(c.config.ZDR, c.config.DataCollection)
 	}
 	engine := strings.TrimSpace(c.config.PDFEngine)
 	if engine != "" && len(req.Plugins) == 0 && req.hasFilePart() {
@@ -128,8 +128,11 @@ func (c *Client) doRequest(ctx context.Context, method, endpoint string, body an
 	return nil
 }
 
-func (c *Client) privacyProvider(zdr bool) *Provider {
-	p := &Provider{DataCollection: dataCollectionDeny, RequireParameters: true}
+func (c *Client) privacyProvider(zdr bool, dataCollection string) *Provider {
+	if dataCollection == "" {
+		dataCollection = dataCollectionDeny
+	}
+	p := &Provider{DataCollection: dataCollection, RequireParameters: true}
 	if zdr {
 		p.ZDR = &zdr
 	}

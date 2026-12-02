@@ -615,6 +615,7 @@ openrouter:
   pdf_engine: ""
   timeout_seconds: 300
   zdr: true
+  data_collection: "deny" # "allow" only for free models in local testing: they log prompts
 
 customer_match:
   enabled: true
