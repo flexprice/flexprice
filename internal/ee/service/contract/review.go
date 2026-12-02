@@ -342,11 +342,11 @@ func (c *contractIngestService) editedPaths(extracted, reviewed *extraction.Resu
 
 func (c *contractIngestService) validStep(step string) error {
 	switch step {
-	case stepCustomer, stepCharges, stepBilling:
+	case stepOverview, stepCustomer, stepCharges, stepTerms:
 		return nil
 	}
 	return ierr.NewError("unknown review step").
-		WithHint("The step must be customer, charges or billing").
+		WithHint("The step must be overview, customer, charges or terms").
 		WithReportableDetails(map[string]any{"step": step}).
 		Mark(ierr.ErrValidation)
 }
@@ -354,13 +354,13 @@ func (c *contractIngestService) validStep(step string) error {
 // validValue checks a term value against the format the extraction uses for that field.
 func (c *contractIngestService) validValue(path, value string) bool {
 	switch path[strings.LastIndex(path, ".")+1:] {
-	case "signed_date", "effective_date", "expiry":
+	case "signed_date", "effective_date", "end_date", "expiry":
 		return c.validDate(value)
 	case "term_months", "renewal_term_months", "notice_days":
 		return c.validCount(value)
 	case "auto_renew":
 		return value == "true" || value == "false"
-	case "amount", "included_quantity":
+	case "amount", "included_quantity", "contract_value":
 		return c.validAmount(value)
 	case "amount_period", "billing_period", "period":
 		return c.validPeriod(value)
@@ -368,8 +368,6 @@ func (c *contractIngestService) validValue(path, value string) bool {
 		return c.validTiming(value)
 	case "contract_type":
 		return value == contractagent.ContractTypeNew || value == contractagent.ContractTypeAmendment || value == contractagent.ContractTypeRenewal
-	case "tier_mode":
-		return value == contractagent.TierModeGraduated || value == contractagent.TierModeVolume
 	case "currency":
 		return len(value) == 3 && strings.Trim(value, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") == ""
 	}

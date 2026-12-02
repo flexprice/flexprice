@@ -34,7 +34,6 @@ const (
 
 const (
 	ChargeKindRecurringFixed = "recurring_fixed"
-	ChargeKindUsage          = "usage"
 	ChargeKindOneTime        = "one_time"
 )
 
@@ -53,19 +52,12 @@ const (
 	BillingPeriodOneTime    = "ONETIME"
 )
 
-const (
-	TierModeGraduated = "graduated"
-	TierModeVolume    = "volume"
-	TierModeUnknown   = "unknown"
-)
-
 var (
 	documentTypes = []string{DocumentTypeMSA, DocumentTypeOrderForm, DocumentTypePurchaseOrder,
 		DocumentTypeAmendment, DocumentTypeStatementOfWork, DocumentTypeRenewal, DocumentTypeOther}
 	contractTypes  = []string{ContractTypeNew, ContractTypeAmendment, ContractTypeRenewal}
-	chargeKinds    = []string{ChargeKindRecurringFixed, ChargeKindUsage, ChargeKindOneTime}
+	chargeKinds    = []string{ChargeKindRecurringFixed, ChargeKindOneTime}
 	billingTimings = []string{BillingTimingAdvance, BillingTimingArrears}
-	tierModes      = []string{TierModeGraduated, TierModeVolume, TierModeUnknown}
 
 	billingPeriods = []string{BillingPeriodMonthly, BillingPeriodQuarterly, BillingPeriodHalfYearly, BillingPeriodAnnual,
 		BillingPeriodWeekly, BillingPeriodDaily, BillingPeriodOneTime}

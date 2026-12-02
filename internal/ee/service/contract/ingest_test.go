@@ -287,7 +287,7 @@ func TestProcess_StoresExtraction(t *testing.T) {
 	require.Equal(t, "test/model", got.Model)
 	require.Equal(t, 4, got.Usage.Pages)
 	require.Equal(t, "Northwind Health, Inc.", got.Result.Customer.LegalName.Value)
-	require.Equal(t, &extraction.ToCheck{Total: 12, Customer: 0, Charges: 7, Billing: 5}, got.Result.ToCheck)
+	require.Equal(t, &extraction.ToCheck{Total: 9, Customer: 0, Charges: 9}, got.Result.ToCheck)
 	require.Equal(t, &extraction.CustomerMatch{Status: CustomerMatchPending}, got.Result.CustomerMatch)
 	require.Equal(t, "2027-10-31", got.Result.Derived.EndDate.Value)
 

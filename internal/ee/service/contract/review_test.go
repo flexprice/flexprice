@@ -44,12 +44,12 @@ func TestSaveReviewStep_EditsAndConfirmations(t *testing.T) {
 	got, err := f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{
 		Version:   0,
 		Values:    map[string]string{"charges[0].amount": "200000", "charges[2].name": "Implementation Fee"},
-		Confirmed: []string{"charges[1].tier_mode"},
+		Confirmed: []string{"charges[1].name"},
 	})
 	require.NoError(t, err)
 	require.Equal(t, 1, got.Version)
 	require.Equal(t, []string{"charges[0].amount"}, got.Edited, "a value saved unchanged is not an edit")
-	require.Equal(t, []string{"charges[1].tier_mode"}, got.Confirmed)
+	require.Equal(t, []string{"charges[1].name"}, got.Confirmed)
 	require.Equal(t, "200000", got.Result.Charges[0].Amount.Value)
 	require.Equal(t, 9, got.Result.Charges[0].Amount.Page, "an edited term keeps where it was found")
 	require.Equal(t, "50000.00", got.Result.Derived.InvoiceSchedules[0].AmountPerInvoice)
@@ -64,7 +64,7 @@ func TestSaveReviewStep_EditsAndConfirmations(t *testing.T) {
 	var out extraction.Extraction
 	require.NoError(t, json.Unmarshal(stored.Extraction(), &out))
 	require.Equal(t, "184000", out.Result.Charges[0].Amount.Value, "the extraction is never changed")
-	require.JSONEq(t, `{"values":{"charges[0].amount":"200000"},"confirmed":["charges[1].tier_mode"]}`, string(stored.Review()),
+	require.JSONEq(t, `{"values":{"charges[0].amount":"200000"},"confirmed":["charges[1].name"]}`, string(stored.Review()),
 		"only the changes are stored")
 
 	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Version: 1, Values: map[string]string{"charges[0].amount": "184000"}})
@@ -72,7 +72,7 @@ func TestSaveReviewStep_EditsAndConfirmations(t *testing.T) {
 	require.Empty(t, got.Edited, "setting the extracted value back undoes the edit")
 	stored, err = f.contracts.GetByID(ctx, id)
 	require.NoError(t, err)
-	require.JSONEq(t, `{"confirmed":["charges[1].tier_mode"]}`, string(stored.Review()))
+	require.JSONEq(t, `{"confirmed":["charges[1].name"]}`, string(stored.Review()))
 }
 
 func TestSaveReviewStep_UnchangedValueIsNotRevalidated(t *testing.T) {
@@ -94,17 +94,17 @@ func TestSaveReviewStep_ConfirmedIsReplacedPerStep(t *testing.T) {
 	f := newIngestFixture()
 	id := extractedContract(t, ctx, f)
 
-	_, err := f.svc.SaveReviewStep(ctx, id, stepBilling, &dto.SaveContractReviewRequest{Version: 0, Confirmed: []string{"term.notice_days"}})
+	_, err := f.svc.SaveReviewStep(ctx, id, stepOverview, &dto.SaveContractReviewRequest{Version: 0, Confirmed: []string{"billing.currency"}})
 	require.NoError(t, err)
-	_, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Version: 1, Confirmed: []string{"charges[1].tier_mode"}})
+	_, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Version: 1, Confirmed: []string{"charges[1].name"}})
 	require.NoError(t, err)
 	got, err := f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Version: 2, Confirmed: []string{}})
 	require.NoError(t, err)
-	require.Equal(t, []string{"term.notice_days"}, got.Confirmed)
+	require.Equal(t, []string{"billing.currency"}, got.Confirmed)
 
-	got, err = f.svc.SaveReviewStep(ctx, id, stepBilling, &dto.SaveContractReviewRequest{Version: 3})
+	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Version: 3})
 	require.NoError(t, err)
-	require.Equal(t, []string{"term.notice_days"}, got.Confirmed, "omitting confirmed keeps it")
+	require.Equal(t, []string{"billing.currency"}, got.Confirmed, "omitting confirmed keeps it")
 }
 
 func TestSaveReviewStep_StaleVersionConflicts(t *testing.T) {
@@ -113,9 +113,9 @@ func TestSaveReviewStep_StaleVersionConflicts(t *testing.T) {
 	id := extractedContract(t, ctx, f)
 	req := &dto.SaveContractReviewRequest{Version: 0, Values: map[string]string{"term.term_months": "24"}}
 
-	_, err := f.svc.SaveReviewStep(ctx, id, stepBilling, req)
+	_, err := f.svc.SaveReviewStep(ctx, id, stepTerms, req)
 	require.NoError(t, err)
-	_, err = f.svc.SaveReviewStep(ctx, id, stepBilling, req)
+	_, err = f.svc.SaveReviewStep(ctx, id, stepTerms, req)
 	require.True(t, ierr.IsVersionConflict(err), "got %v", err)
 }
 
@@ -126,20 +126,22 @@ func TestSaveReviewStep_Rejects(t *testing.T) {
 		req  *dto.SaveContractReviewRequest
 	}{
 		{"unknown step", "review", &dto.SaveContractReviewRequest{}},
-		{"term of another step", stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"term.term_months": "24"}}},
+		{"term of another step", stepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"term.term_months": "24"}}},
 		{"unknown path", stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[9].amount": "1"}}},
-		{"confirmed term of another step", stepBilling, &dto.SaveContractReviewRequest{Confirmed: []string{"customer.legal_name"}}},
-		{"bad date", stepBilling, &dto.SaveContractReviewRequest{Values: map[string]string{"term.effective_date": "Nov 1"}}},
-		{"bad currency", stepBilling, &dto.SaveContractReviewRequest{Values: map[string]string{"billing.currency": "usd"}}},
-		{"bad tier mode", stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[1].tier_mode": "unknown"}}},
+		{"confirmed term of another step", stepCharges, &dto.SaveContractReviewRequest{Confirmed: []string{"customer.legal_name"}}},
+		{"bad date", stepTerms, &dto.SaveContractReviewRequest{Values: map[string]string{"term.effective_date": "Nov 1"}}},
+		{"bad currency", stepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"billing.currency": "usd"}}},
+		{"bad billing timing", stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[1].billing_timing": "monthly"}}},
+		{"currency on the charges step", stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"billing.currency": "EUR"}}},
+		{"contract type on the customer step", stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_type": "renewal"}}},
 		{"contract type on the charges step", stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_type": "renewal"}}},
-		{"unknown contract type", stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_type": "addendum"}}},
+		{"unknown contract type", stepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_type": "addendum"}}},
 		{"customer on the charges step", stepCharges, &dto.SaveContractReviewRequest{Customer: &dto.ContractReviewCustomer{Choice: reviewChoiceNew}}},
 		{"existing customer without id", stepCustomer, &dto.SaveContractReviewRequest{Customer: &dto.ContractReviewCustomer{Choice: reviewChoiceExisting}}},
 		{"existing customer not found", stepCustomer, &dto.SaveContractReviewRequest{Customer: &dto.ContractReviewCustomer{Choice: reviewChoiceExisting, CustomerID: "cust_missing"}}},
 		{"new customer with id", stepCustomer, &dto.SaveContractReviewRequest{Customer: &dto.ContractReviewCustomer{Choice: reviewChoiceNew, CustomerID: "cust_nw"}}},
 		{"unknown choice", stepCustomer, &dto.SaveContractReviewRequest{Customer: &dto.ContractReviewCustomer{Choice: "maybe"}}},
-		{"products on the billing step", stepBilling, productReq("charges[0]", reviewChoiceNew, "")},
+		{"products on the overview step", stepOverview, productReq("charges[0]", reviewChoiceNew, "")},
 		{"product for a charge past the last", stepCharges, productReq("charges[3]", reviewChoiceNew, "")},
 		{"product for a term path", stepCharges, productReq("charges[0].name", reviewChoiceNew, "")},
 		{"product for a padded index", stepCharges, productReq("charges[01]", reviewChoiceNew, "")},
@@ -148,6 +150,7 @@ func TestSaveReviewStep_Rejects(t *testing.T) {
 		{"archived product", stepCharges, productReq("charges[2]", reviewChoiceExisting, "prod_impl_old")},
 		{"new product with id", stepCharges, productReq("charges[0]", reviewChoiceNew, "prod_platform")},
 		{"unknown product choice", stepCharges, productReq("charges[0]", "maybe", "")},
+		{"contract value that is not a number", stepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_value": "196k"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -197,7 +200,7 @@ func TestReview_SurvivesALaterMatch(t *testing.T) {
 	f.matcher.result = &customermatch.MatchResult{Candidates: []customermatch.Candidate{}}
 	id := extractedContract(t, ctx, f)
 
-	_, err := f.svc.SaveReviewStep(ctx, id, stepBilling, &dto.SaveContractReviewRequest{Values: map[string]string{"term.term_months": "24"}})
+	_, err := f.svc.SaveReviewStep(ctx, id, stepTerms, &dto.SaveContractReviewRequest{Values: map[string]string{"term.term_months": "24"}})
 	require.NoError(t, err)
 	require.NoError(t, f.svc.MatchCustomer(ctx, id))
 
@@ -212,7 +215,7 @@ func TestDeriveTerms_StartsFromTheSavedReview(t *testing.T) {
 	ctx := testutil.SetupContext()
 	f := newIngestFixture()
 	id := extractedContract(t, ctx, f)
-	_, err := f.svc.SaveReviewStep(ctx, id, stepBilling, &dto.SaveContractReviewRequest{Values: map[string]string{"term.term_months": "24"}})
+	_, err := f.svc.SaveReviewStep(ctx, id, stepTerms, &dto.SaveContractReviewRequest{Values: map[string]string{"term.term_months": "24"}})
 	require.NoError(t, err)
 
 	got, err := f.svc.DeriveTerms(ctx, id, &dto.DeriveContractTermsRequest{Term: &dto.DeriveTermInputs{NoticeDays: lo.ToPtr("30")}})
@@ -240,12 +243,12 @@ func TestSaveReviewStep_ContractType(t *testing.T) {
 	f := newIngestFixture()
 	id := extractedContract(t, ctx, f)
 
-	got, err := f.svc.SaveReviewStep(ctx, id, stepCustomer, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_type": "renewal"}})
+	got, err := f.svc.SaveReviewStep(ctx, id, stepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_type": "renewal"}})
 	require.NoError(t, err)
 	require.Equal(t, "renewal", got.Result.ContractType.Value)
 	require.Equal(t, []string{"contract_type"}, got.Edited)
 
-	got, err = f.svc.SaveReviewStep(ctx, id, stepCustomer, &dto.SaveContractReviewRequest{Version: 1, Confirmed: []string{"contract_type"}})
+	got, err = f.svc.SaveReviewStep(ctx, id, stepOverview, &dto.SaveContractReviewRequest{Version: 1, Confirmed: []string{"contract_type"}})
 	require.NoError(t, err)
 	require.Equal(t, []string{"contract_type"}, got.Confirmed)
 }
