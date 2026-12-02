@@ -46,7 +46,7 @@ func TestInvoiceRecognizerDue(t *testing.T) {
 		require.NoError(t, invoices.CreateWithLineItems(ctx, inv))
 	}
 
-	r := NewInvoiceRecognizer(invoices, testutil.NewInMemoryTaxAppliedStore(), contracts, nil, nil, subs, testutil.NewInMemoryCustomerStore(), nil)
+	r := NewInvoiceRecognizer(invoices, nil, testutil.NewInMemoryTaxAppliedStore(), contracts, nil, nil, subs, testutil.NewInMemoryCustomerStore(), nil)
 	// After every invoice's last update, so only the recent-period rule selects.
 	unchangedSince := time.Now().Add(time.Hour)
 	tests := []struct {
@@ -158,7 +158,7 @@ func TestInvoiceRecognizer_AmortizationConfig(t *testing.T) {
 
 			periodStore := testutil.NewInMemoryAccountingPeriodStore()
 			periods := accountingperiodsvc.NewAccountingPeriodService(periodStore)
-			r := NewInvoiceRecognizer(invoices, testutil.NewInMemoryTaxAppliedStore(), testutil.NewInMemoryContractStore(),
+			r := NewInvoiceRecognizer(invoices, nil, testutil.NewInMemoryTaxAppliedStore(), testutil.NewInMemoryContractStore(),
 				testutil.NewInMemoryJournalStore(periodStore), periods, subs, testutil.NewInMemoryCustomerStore(), settingsStore)
 
 			entries, err := r.Recognize(ctx, inv.ID, d(2026, 5, 1), false)
@@ -207,7 +207,7 @@ func TestRecognizerMatch(t *testing.T) {
 	}
 
 	cRec := NewContractRecognizer(contracts, nil, nil, nil, nil, invoices, subs, nil)
-	iRec := NewInvoiceRecognizer(invoices, testutil.NewInMemoryTaxAppliedStore(), contracts, nil, nil, subs, nil, nil)
+	iRec := NewInvoiceRecognizer(invoices, nil, testutil.NewInMemoryTaxAppliedStore(), contracts, nil, nil, subs, nil, nil)
 
 	require.Equal(t, RecognizerKindContract, cRec.Kind())
 	require.Equal(t, RecognizerKindInvoice, iRec.Kind())
