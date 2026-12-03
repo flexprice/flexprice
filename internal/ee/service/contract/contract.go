@@ -2,6 +2,8 @@ package contract
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
@@ -11,6 +13,8 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
+	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
+	contractagent "github.com/flexprice/flexprice/internal/ee/agents/services/extraction/contract"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
 	"github.com/flexprice/flexprice/internal/types"
@@ -76,7 +80,11 @@ func (s *contractService) GetContract(ctx context.Context, id string) (*dto.Cont
 	if err != nil {
 		return nil, err
 	}
-	return dto.NewContractResponse(c).WithAssociations(associations), nil
+	resp := dto.NewContractResponse(c).WithAssociations(associations)
+	resp.Name = s.contractName(c)
+	resp.DocumentTitle = s.documentTitle(c)
+	resp.Extraction = s.withContractName(resp.Extraction, resp.Name)
+	return resp, nil
 }
 
 func (s *contractService) GetContracts(ctx context.Context, filter *contractRepo.Filter) (*dto.ListContractsResponse, error) {
@@ -102,7 +110,10 @@ func (s *contractService) GetContracts(ctx context.Context, filter *contractRepo
 
 	return &dto.ListContractsResponse{
 		Items: lo.Map(contracts, func(c *domainContract.Contract, _ int) *dto.ContractResponse {
-			return dto.NewContractResponse(c).WithoutExtraction()
+			resp := dto.NewContractResponse(c).WithoutExtraction()
+			resp.Name = s.contractName(c)
+			resp.DocumentTitle = s.documentTitle(c)
+			return resp
 		}),
 		Pagination: types.NewPaginationResponse(count, filter.GetLimit(), filter.GetOffset()),
 	}, nil
@@ -138,6 +149,80 @@ func (s *contractService) createForSubscription(ctx context.Context, sub *subscr
 		return nil, err
 	}
 	return c, nil
+}
+
+// contractName is the name the reviewer gave the contract, else "Customer · Contract type · Start month"; empty for none read.
+func (s *contractService) contractName(c *domainContract.Contract) string {
+	var doc reviewDoc
+	if raw := c.Review(); len(raw) > 0 && json.Unmarshal(raw, &doc) == nil {
+		if name := strings.TrimSpace(doc.Values[contractNamePath]); name != "" {
+			return name
+		}
+	}
+	var out extraction.Extraction
+	if raw := c.Extraction(); len(raw) > 0 && json.Unmarshal(raw, &out) == nil && out.Result != nil {
+		r := *out.Result
+		// The reviewer's corrections to what the name is built from.
+		for path, term := range map[string]*extraction.Term{
+			"customer.legal_name": &r.Customer.LegalName,
+			"term.effective_date": &r.Term.EffectiveDate,
+			"contract_type":       &r.ContractType,
+		} {
+			if v, ok := doc.Values[path]; ok {
+				term.Value = v
+			}
+		}
+		return suggestedContractName(&r)
+	}
+	return ""
+}
+
+const contractNamePath = "contract_name"
+
+// withContractName gives an extraction read before contracts were named the name they now carry, so the
+// review shows it; one that already has a name, or anything that is not an extraction, is returned as is.
+func (s *contractService) withContractName(raw json.RawMessage, name string) json.RawMessage {
+	var out map[string]json.RawMessage
+	if name == "" || len(raw) == 0 || json.Unmarshal(raw, &out) != nil || out["result"] == nil {
+		return raw
+	}
+	var result map[string]json.RawMessage
+	if json.Unmarshal(out["result"], &result) != nil {
+		return raw
+	}
+	var current extraction.Term
+	if t, ok := result[contractNamePath]; ok && json.Unmarshal(t, &current) == nil && strings.TrimSpace(current.Value) != "" {
+		return raw
+	}
+	term, err := json.Marshal(extraction.Term{Value: name, Confidence: 100})
+	if err != nil {
+		return raw
+	}
+	result[contractNamePath] = term
+	if out["result"], err = json.Marshal(result); err != nil {
+		return raw
+	}
+	patched, err := json.Marshal(out)
+	if err != nil {
+		return raw
+	}
+	return patched
+}
+
+// documentTitle is the title printed on the order form, else on the first document read; empty for none.
+func (s *contractService) documentTitle(c *domainContract.Contract) string {
+	var out extraction.Extraction
+	if raw := c.Extraction(); len(raw) == 0 || json.Unmarshal(raw, &out) != nil || out.Result == nil {
+		return ""
+	}
+	docs := out.Result.Documents
+	if doc, ok := lo.Find(docs, func(d extraction.Document) bool { return d.Type == contractagent.DocumentTypeOrderForm }); ok {
+		return strings.TrimSpace(doc.Title)
+	}
+	if len(docs) > 0 {
+		return strings.TrimSpace(docs[0].Title)
+	}
+	return ""
 }
 
 // deriveContractStatus returns the contract after applying the subscription's current state.

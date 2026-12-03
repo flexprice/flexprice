@@ -130,3 +130,61 @@ func (h *ContractHandler) QueryContracts(c *gin.Context) {
 
 	c.JSON(http.StatusOK, resp)
 }
+
+// @Summary Get contract review
+// @ID getContractReview
+// @Description Use to load the reviewer's working copy of an uploaded contract's terms, with derived values and what is left to check. Before the first save it is the extraction, at version 0.
+// @Tags Contracts
+// @Produce json
+// @Security ApiKeyAuth
+// @x-scope "read"
+// @Param id path string true "Contract ID"
+// @Success 200 {object} dto.ContractReviewResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 404 {object} ierr.ErrorResponse "Resource not found"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /contracts/{id}/review [get]
+func (h *ContractHandler) GetContractReview(c *gin.Context) {
+	resp, err := h.ingest.GetReview(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+
+	c.JSON(http.StatusOK, resp)
+}
+
+// @Summary Save contract review step
+// @ID saveContractReviewStep
+// @Description Use to save one review step (overview, customer, charges, promises or terms) of an uploaded contract: edited term values, confirmed terms, on the customer step the customer decision, on the charges step added and removed charges, and on the promises step the performance obligations. Send the version you loaded; a 409 means the review changed since.
+// @Tags Contracts
+// @Accept json
+// @Produce json
+// @Security ApiKeyAuth
+// @x-scope "write"
+// @Param id path string true "Contract ID"
+// @Param step path string true "Review step" Enums(overview, customer, charges, promises, terms)
+// @Param request body dto.SaveContractReviewRequest true "Step edits"
+// @Success 200 {object} dto.ContractReviewResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 404 {object} ierr.ErrorResponse "Resource not found"
+// @Failure 409 {object} ierr.ErrorResponse "Review changed since it was loaded"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /contracts/{id}/review/{step} [put]
+func (h *ContractHandler) SaveContractReviewStep(c *gin.Context) {
+	var req dto.SaveContractReviewRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(ierr.WithError(err).
+			WithHint("Invalid request body").
+			Mark(ierr.ErrValidation))
+		return
+	}
+
+	resp, err := h.ingest.SaveReviewStep(c.Request.Context(), c.Param("id"), c.Param("step"), &req)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+
+	c.JSON(http.StatusOK, resp)
+}

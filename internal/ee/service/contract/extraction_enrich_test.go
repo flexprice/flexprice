@@ -23,7 +23,8 @@ func northwind() *extraction.Result {
 			{Type: contractagent.DocumentTypeMSA, Title: "Master Services Agreement", PageStart: 1, PageEnd: 14},
 			{Type: contractagent.DocumentTypeOrderForm, Title: "Order Form", PageStart: 9, PageEnd: 10},
 		},
-		ContractType: read("new", 95, 1, "Master Services Agreement"),
+		ContractType:  read("new", 95, 1, "Master Services Agreement"),
+		ContractValue: read("196000", 95, 9, "Total fees US$196,000"),
 		Customer: extraction.Customer{
 			LegalName:      read("Northwind Health, Inc.", 99, 1, "Northwind Health, Inc."),
 			BillingAddress: read("1200 Harbor Boulevard, Seattle, WA 98101", 96, 1, "1200 Harbor Boulevard, Seattle, WA 98101"),
@@ -34,6 +35,7 @@ func northwind() *extraction.Result {
 			SignedDate:         read("2026-10-24", 98, 14, "Date: October 24, 2026"),
 			EffectiveDate:      read("2026-11-01", 97, 3, "November 1, 2026"),
 			TermMonths:         read("12", 92, 3, "twelve (12) months"),
+			EndDate:            missing(),
 			AutoRenew:          read("true", 84, 12, "renews automatically"),
 			RenewalTermMonths:  read("12", 84, 12, "successive twelve-month terms"),
 			NoticeDays:         read("60", 84, 12, "sixty (60) days’ written notice"),
@@ -53,23 +55,24 @@ func northwind() *extraction.Result {
 				Kind: contractagent.ChargeKindRecurringFixed, Name: read("Platform Fee", 95, 9, "Platform Fee"),
 				Amount: read("184000", 95, 9, "US$184,000 per year"), AmountPeriod: read("ANNUAL", 95, 9, "per year"),
 				BillingPeriod: read("QUARTERLY", 88, 9, "invoiced quarterly in advance"), BillingTiming: read("advance", 88, 9, "in advance"),
-				IncludedQuantity: missing(), Unit: missing(), TierMode: missing(), Tiers: []extraction.Tier{}, Trigger: missing(),
+				IncludedQuantity: missing(), Unit: missing(), Tiers: []extraction.Tier{}, Trigger: missing(),
 				RevenueRecognition: read("Evenly over the term", 80, 9, "Platform Fee"),
+				PromiseName:        missing(), ServiceStart: read("2026-11-01", 90, 9, "from November 1, 2026"), ServiceEnd: read("2027-10-31", 90, 9, "through October 31, 2027"), ServiceMonths: missing(), DeliveryDate: missing(),
 			},
 			{
-				Kind: contractagent.ChargeKindUsage, Name: read("API calls", 93, 9, "Additional calls"),
+				Kind: contractagent.ChargeKindRecurringFixed, Name: read("API calls", 72, 9, "Additional calls"),
 				Amount: missing(), AmountPeriod: missing(),
 				BillingPeriod: read("MONTHLY", 93, 9, "invoiced monthly in arrears"), BillingTiming: read("arrears", 93, 9, "in arrears"),
-				IncludedQuantity: read("5000000", 94, 9, "5,000,000 API calls per month"), Unit: read("API call", 94, 9, "API calls"),
-				TierMode: extraction.Term{Confidence: 72, Page: 9, Quote: "tiered basis", Options: []string{"Graduated", "Volume"}, Note: "Tiered without saying which kind."},
-				Tiers:    []extraction.Tier{{UpTo: "10000000", UnitAmount: "0.002"}, {UnitAmount: "0.0015"}},
-				Trigger:  missing(), RevenueRecognition: read("As used", 90, 9, "Usage Fees"),
+				IncludedQuantity: missing(), Unit: missing(), Tiers: []extraction.Tier{},
+				Trigger: missing(), RevenueRecognition: read("Evenly over the term", 90, 9, "support"),
+				PromiseName: missing(), ServiceStart: missing(), ServiceEnd: missing(), ServiceMonths: read("6", 70, 9, "for six (6) months"), DeliveryDate: missing(),
 			},
 			{
 				Kind: contractagent.ChargeKindOneTime, Name: read("Implementation Fee", 82, 9, "Implementation Fee"),
 				Amount: read("12000", 82, 9, "US$12,000"), AmountPeriod: read("ONETIME", 82, 9, "one-time"),
-				BillingPeriod: missing(), BillingTiming: missing(), IncludedQuantity: missing(), Unit: missing(), TierMode: missing(),
+				BillingPeriod: missing(), BillingTiming: missing(), IncludedQuantity: missing(), Unit: missing(),
 				Tiers: []extraction.Tier{}, Trigger: read("Go-live", 82, 9, "invoiced on Go-Live"), RevenueRecognition: read("At go-live", 82, 9, "Go-Live"),
+				PromiseName: read("Implementation services", 85, 9, "implementation services"), ServiceStart: missing(), ServiceEnd: missing(), ServiceMonths: missing(), DeliveryDate: read("2026-12-15", 60, 9, "Go-Live by December 15, 2026"),
 			},
 		},
 		Commitments: []extraction.Commitment{{
@@ -80,8 +83,7 @@ func northwind() *extraction.Result {
 			Amount: read("10000", 97, 10, "US$10,000"), Kind: read("onboarding", 97, 10, "onboarding credit"),
 			Expiry: read("2027-01-31", 97, 10, "expires January 31, 2027"),
 		}},
-		ServiceLevels: []extraction.ServiceLevel{{Description: read("5% of monthly fee per 0.1% under 99.9%, up to 20%", 90, 11, "credit of 5%")}},
-		Doubts:        []string{},
+		Doubts: []string{},
 	}
 }
 
@@ -97,6 +99,11 @@ func TestDerive(t *testing.T) {
 		require.Equal(t, "2028-01-14", d.EndDate.Value)
 		require.Equal(t, 92, d.EndDate.Confidence)
 		require.False(t, d.NoticeDeadline.IsSet())
+	})
+	t.Run("the end date always follows the term length", func(t *testing.T) {
+		r := base()
+		r.Term.EndDate = read("2028-06-30", 80, 1, "q")
+		require.Equal(t, "2028-01-14", enricher().derive(r).EndDate.Value)
 	})
 	t.Run("missing inputs derive nothing", func(t *testing.T) {
 		r := base()
@@ -198,7 +205,7 @@ func TestEnrich_Northwind(t *testing.T) {
 	require.Equal(t, "46000.00", r.Derived.InvoiceSchedules[0].AmountPerInvoice)
 	require.Equal(t, []string{"2026-11-01", "2027-02-01", "2027-05-01", "2027-08-01"}, r.Derived.InvoiceSchedules[0].Dates)
 
-	require.Equal(t, &extraction.ToCheck{Total: 12, Customer: 0, Charges: 7, Billing: 5}, r.ToCheck)
+	require.Equal(t, &extraction.ToCheck{Total: 9, Customer: 0, Charges: 9}, r.ToCheck)
 }
 
 func TestEnrich_ResultSurvivesJSONRoundTrip(t *testing.T) {
