@@ -297,6 +297,14 @@ func (r *repository) Update(ctx context.Context, c *domainContract.Contract) err
 		SetStatus(string(c.Status())).
 		SetUpdatedAt(clock.Now()).
 		SetUpdatedBy(types.GetUserID(ctx))
+	if c.CustomerID() == "" {
+		update.ClearCustomerID()
+	} else {
+		update.SetCustomerID(c.CustomerID())
+	}
+	if c.Currency() != "" {
+		update.SetCurrency(c.Currency())
+	}
 	if c.TermStart() == nil {
 		update.ClearTermStart()
 	} else {

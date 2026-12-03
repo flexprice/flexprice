@@ -251,6 +251,7 @@ func (r *repository) Update(ctx context.Context, p *domainPOB.PerformanceObligat
 			entPOB.TenantID(types.GetTenantID(ctx)),
 			entPOB.EnvironmentID(types.GetEnvironmentID(ctx)),
 		).
+		SetAllocatedAmount(p.AllocatedAmount()).
 		SetName(p.Name()).
 		SetRecognitionMethod(string(p.RecognitionMethod())).
 		SetAmortizationMethod(string(p.AmortizationMethod())).
