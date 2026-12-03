@@ -141,8 +141,9 @@ func (s *invoiceService) creditPausedAdvanceCharges(ctx context.Context, inv *in
 	}
 	// Under proration none a period cut short by a cancel keeps its full fee, as the arrear fee does, so the paused
 	// share is taken of the time up to the cancel. e.g. $30 for [Apr 1, May 1), paused Apr 5, cancelled Apr 11: 30 × 6/10 = $18.
-	pauseEndedByCancel := lo.SomeBy(creditedPauses, func(p *subscription.SubscriptionPause) bool {
-		return p.ResumedAt == nil && billedPeriod.End.Before(p.OriginalPeriodEnd)
+	// Every pause is checked: the one that ran into the cancel may be a none pause, which is never credited.
+	pauseEndedByCancel := lo.SomeBy(pausedStretches(pauses, billedPeriod.Start, billedPeriod.End), func(st pausedStretch) bool {
+		return st.pause.ResumedAt == nil && billedPeriod.End.Before(st.pause.OriginalPeriodEnd)
 	})
 	creditUpToCancel := sub.ProrationBehavior == types.ProrationBehaviorNone && pauseEndedByCancel
 

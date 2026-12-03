@@ -1612,16 +1612,44 @@ func (s *SubscriptionPauseSuite) TestClosedPeriod_AutoCancelCreditFollowsSubscri
 			cancelAt:     day(15),
 			wantArrear:   lo.ToPtr(1.0),
 		},
+		{
+			name:         "a resumed create_prorations pause, then a none pause ended by the grace",
+			subID:        "subs_auto_cancel_mixed_none_last",
+			subProration: types.ProrationBehaviorNone,
+			charges:      []string{chargeAdvance, chargeArrear},
+			pauses: []pauseSpec{
+				{from: day(2), resumed: lo.ToPtr(day(4)), behavior: types.ProrationBehaviorCreateProrations},
+				{from: day(10), behavior: types.ProrationBehaviorNone},
+			},
+			cancelAt:   day(15),
+			wantCredit: fraction(day(2), day(4), periodStart, day(15)),
+			wantArrear: lo.ToPtr(fraction(periodStart, day(2), periodStart, day(15)) + fraction(day(4), day(15), periodStart, day(15))),
+		},
+		{
+			name:         "a resumed none pause, then a create_prorations pause ended by the grace",
+			subID:        "subs_auto_cancel_mixed_prorated_last",
+			subProration: types.ProrationBehaviorNone,
+			charges:      []string{chargeAdvance, chargeArrear},
+			pauses: []pauseSpec{
+				{from: day(2), resumed: lo.ToPtr(day(4)), behavior: types.ProrationBehaviorNone},
+				{from: day(10), behavior: types.ProrationBehaviorCreateProrations},
+			},
+			cancelAt:   day(15),
+			wantCredit: fraction(day(10), day(15), periodStart, day(15)),
+			wantArrear: lo.ToPtr(fraction(periodStart, day(10), periodStart, day(15))),
+		},
 	}
 
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			ctx := s.GetContext()
 			sub := s.subscriptionWithCharges(tt.subID, periodStart, periodEnd, tt.charges...)
-			pauseIDs := make([]string, 0, len(tt.pauses))
+			proratedPauseIDs := make([]string, 0, len(tt.pauses))
 			for i, p := range tt.pauses {
 				id := fmt.Sprintf("pause_%s_%d", tt.subID, i)
-				pauseIDs = append(pauseIDs, id)
+				if p.behavior == types.ProrationBehaviorCreateProrations {
+					proratedPauseIDs = append(proratedPauseIDs, id)
+				}
 				s.Require().NoError(s.GetStores().SubscriptionRepo.CreatePause(ctx, &subscription.SubscriptionPause{
 					ID:                  id,
 					SubscriptionID:      sub.ID,
@@ -1647,7 +1675,7 @@ func (s *SubscriptionPauseSuite) TestClosedPeriod_AutoCancelCreditFollowsSubscri
 			s.billPeriod(sub.ID, periodStart, periodEnd, types.ReferencePointPeriodStart)
 			inv := s.billPeriod(sub.ID, periodStart, tt.cancelAt, types.ReferencePointPeriodEnd)
 
-			credits := s.pauseCredits(sub.ID, pauseIDs...)
+			credits := s.pauseCredits(sub.ID, proratedPauseIDs...)
 			if tt.wantCredit == 0 {
 				s.Empty(credits)
 			} else {
