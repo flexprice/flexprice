@@ -23012,7 +23012,12 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "usage_reset_period": {
-                    "$ref": "#/definitions/types.EntitlementUsageResetPeriod"
+                    "description": "Deprecated: ignored by grant-based entitlements; cadence comes from grant_duration_unit and the meter's reset_usage.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.EntitlementUsageResetPeriod"
+                        }
+                    ]
                 }
             }
         },
@@ -25857,6 +25862,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "next_usage_reset_at": {
+                    "description": "Deprecated: derived from usage_reset_period, which grants ignore; use grant_state allowances' valid_to.",
                     "type": "string"
                 },
                 "sources": {
@@ -33450,7 +33456,12 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "usage_reset_period": {
-                    "$ref": "#/definitions/types.EntitlementUsageResetPeriod"
+                    "description": "Deprecated: ignored by grant-based entitlements; cadence comes from grant_duration_unit and the meter's reset_usage.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.EntitlementUsageResetPeriod"
+                        }
+                    ]
                 }
             }
         },
@@ -37074,8 +37085,8 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                604800000000000,
-                3600000000000
+                3600000000000,
+                604800000000000
             ],
             "properties": {
                 "unit": {
@@ -37086,8 +37097,8 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "CollectionsPaidWindow",
-                "EntitlementGrantMinDuration"
+                "EntitlementGrantMinDuration",
+                "CollectionsPaidWindow"
             ]
         },
         "types.DurationUnit": {
@@ -37452,6 +37463,9 @@ const docTemplate = `{
                 "outbound": {
                     "description": "Outbound from FlexPrice to external provider",
                     "type": "boolean"
+                },
+                "outbound_options": {
+                    "$ref": "#/definitions/types.OutboundOptions"
                 }
             }
         },
@@ -38533,6 +38547,12 @@ const docTemplate = `{
                 "LineItemGroupingPerChargePeriod",
                 "LineItemGroupingPerBillingPeriod"
             ]
+        },
+        "types.Metadata": {
+            "type": "object",
+            "additionalProperties": {
+                "type": "string"
+            }
         },
         "types.MetadataCustomField": {
             "type": "object",
@@ -42491,10 +42511,12 @@ const docTemplate = `{
                 }
             }
         },
-        "types.Metadata": {
+        "types.OutboundOptions": {
             "type": "object",
-            "additionalProperties": {
-                "type": "string"
+            "properties": {
+                "sync_automatically": {
+                    "type": "boolean"
+                }
             }
         },
         "types.PaymentAttemptError": {

@@ -22,7 +22,8 @@ type CreateEntitlementRequest struct {
 	FeatureType types.FeatureType `json:"feature_type"`
 	IsEnabled   bool              `json:"is_enabled"`
 	// Deprecated: use grant_quota; a metered usage_limit is converted to a grant on create.
-	UsageLimit          *int64                            `json:"usage_limit"`
+	UsageLimit *int64 `json:"usage_limit"`
+	// Deprecated: ignored by grant-based entitlements; cadence comes from grant_duration_unit and the meter's reset_usage.
 	UsageResetPeriod    types.EntitlementUsageResetPeriod `json:"usage_reset_period"`
 	IsSoftLimit         bool                              `json:"is_soft_limit"`
 	StaticValue         string                            `json:"static_value"`
@@ -174,7 +175,8 @@ func (r *CreateEntitlementRequest) ToEntitlement(ctx context.Context) *entitleme
 type UpdateEntitlementRequest struct {
 	IsEnabled *bool `json:"is_enabled"`
 	// Deprecated: use grant_quota.
-	UsageLimit       *int64                            `json:"usage_limit"`
+	UsageLimit *int64 `json:"usage_limit"`
+	// Deprecated: ignored by grant-based entitlements; cadence comes from grant_duration_unit and the meter's reset_usage.
 	UsageResetPeriod types.EntitlementUsageResetPeriod `json:"usage_reset_period"`
 	IsSoftLimit      *bool                             `json:"is_soft_limit"`
 	StaticValue      string                            `json:"static_value"`

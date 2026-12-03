@@ -22776,6 +22776,7 @@
                     "type": "integer"
                 },
                 "usage_reset_period": {
+                    "description": "Deprecated: ignored by grant-based entitlements; cadence comes from grant_duration_unit and the meter's reset_usage.",
                     "$ref": "#/definitions/types.EntitlementUsageResetPeriod"
                 }
             }
@@ -25445,6 +25446,7 @@
                     "type": "boolean"
                 },
                 "next_usage_reset_at": {
+                    "description": "Deprecated: derived from usage_reset_period, which grants ignore; use grant_state allowances' valid_to.",
                     "type": "string"
                 },
                 "sources": {
@@ -32590,6 +32592,7 @@
                     "type": "integer"
                 },
                 "usage_reset_period": {
+                    "description": "Deprecated: ignored by grant-based entitlements; cadence comes from grant_duration_unit and the meter's reset_usage.",
                     "$ref": "#/definitions/types.EntitlementUsageResetPeriod"
                 }
             }
@@ -36070,8 +36073,8 @@
         "types.Duration": {
             "type": "object",
             "enum": [
-                604800000000000,
-                3600000000000
+                3600000000000,
+                604800000000000
             ],
             "properties": {
                 "unit": {
@@ -36082,8 +36085,8 @@
                 }
             },
             "x-enum-varnames": [
-                "CollectionsPaidWindow",
-                "EntitlementGrantMinDuration"
+                "EntitlementGrantMinDuration",
+                "CollectionsPaidWindow"
             ]
         },
         "types.DurationUnit": {
@@ -36448,6 +36451,9 @@
                 "outbound": {
                     "description": "Outbound from FlexPrice to external provider",
                     "type": "boolean"
+                },
+                "outbound_options": {
+                    "$ref": "#/definitions/types.OutboundOptions"
                 }
             }
         },
@@ -37493,6 +37499,12 @@
                 "LineItemGroupingPerChargePeriod",
                 "LineItemGroupingPerBillingPeriod"
             ]
+        },
+        "types.Metadata": {
+            "type": "object",
+            "additionalProperties": {
+                "type": "string"
+            }
         },
         "types.MetadataCustomField": {
             "type": "object",
@@ -41343,10 +41355,12 @@
                 }
             }
         },
-        "types.Metadata": {
+        "types.OutboundOptions": {
             "type": "object",
-            "additionalProperties": {
-                "type": "string"
+            "properties": {
+                "sync_automatically": {
+                    "type": "boolean"
+                }
             }
         },
         "types.PaymentAttemptError": {

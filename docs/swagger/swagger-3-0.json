@@ -27126,6 +27126,7 @@
           },
           "next_usage_reset_at": {
             "type": "string",
+            "description": "Deprecated: derived from usage_reset_period, which grants ignore; use grant_state allowances' valid_to.",
             "format": "date-time"
           },
           "sources": {
@@ -37951,12 +37952,12 @@
           }
         },
         "enum": [
-          "604800000000000",
-          "3600000000000"
+          "3600000000000",
+          "604800000000000"
         ],
         "x-enum-varnames": [
-          "CollectionsPaidWindow",
-          "EntitlementGrantMinDuration"
+          "EntitlementGrantMinDuration",
+          "CollectionsPaidWindow"
         ],
         "x-speakeasy-name-override": "Duration"
       },
@@ -38345,6 +38346,9 @@
           "outbound": {
             "type": "boolean",
             "description": "Outbound from FlexPrice to external provider"
+          },
+          "outbound_options": {
+            "$ref": "#/components/schemas/types.OutboundOptions"
           }
         },
         "x-speakeasy-name-override": "EntitySyncConfig"
@@ -39449,6 +39453,13 @@
           "LineItemGroupingPerBillingPeriod"
         ],
         "x-speakeasy-name-override": "LineItemGrouping"
+      },
+      "types.Metadata": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        },
+        "x-speakeasy-name-override": "Metadata"
       },
       "types.MetadataCustomField": {
         "type": "object",
@@ -43484,12 +43495,14 @@
         },
         "x-speakeasy-name-override": "ListResponse-dto_WalletResponse"
       },
-      "types.Metadata": {
+      "types.OutboundOptions": {
         "type": "object",
-        "additionalProperties": {
-          "type": "string"
+        "properties": {
+          "sync_automatically": {
+            "type": "boolean"
+          }
         },
-        "x-speakeasy-name-override": "Metadata"
+        "x-speakeasy-name-override": "OutboundOptions"
       },
       "types.PaymentAttemptError": {
         "type": "object",
