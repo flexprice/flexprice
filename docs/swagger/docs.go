@@ -23012,7 +23012,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "usage_reset_period": {
-                    "description": "Deprecated: ignored by grant-based entitlements; cadence comes from grant_duration_unit and the meter's reset_usage.",
+                    "description": "Deprecated: applies to legacy usage_limit entitlements only. Leave it empty on grant-based entitlements, which renew on grant_duration_unit; a grant sharing a feature with a legacy entitlement must still match that entitlement's period.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/types.EntitlementUsageResetPeriod"
@@ -25862,7 +25862,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "next_usage_reset_at": {
-                    "description": "Deprecated: derived from usage_reset_period, which grants ignore; use grant_state allowances' valid_to.",
+                    "description": "Deprecated for grant-based features: use grant_state allowances' valid_to. Still the next reset time for legacy metered features.",
                     "type": "string"
                 },
                 "sources": {
@@ -33456,7 +33456,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "usage_reset_period": {
-                    "description": "Deprecated: ignored by grant-based entitlements; cadence comes from grant_duration_unit and the meter's reset_usage.",
+                    "description": "Deprecated: applies to legacy usage_limit entitlements only. Leave it empty on grant-based entitlements, which renew on grant_duration_unit; a grant sharing a feature with a legacy entitlement must still match that entitlement's period.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/types.EntitlementUsageResetPeriod"
@@ -37085,8 +37085,8 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                3600000000000,
-                604800000000000
+                604800000000000,
+                3600000000000
             ],
             "properties": {
                 "unit": {
@@ -37097,8 +37097,8 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "EntitlementGrantMinDuration",
-                "CollectionsPaidWindow"
+                "CollectionsPaidWindow",
+                "EntitlementGrantMinDuration"
             ]
         },
         "types.DurationUnit": {

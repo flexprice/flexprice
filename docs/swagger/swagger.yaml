@@ -3273,8 +3273,10 @@ definitions:
       usage_reset_period:
         allOf:
         - $ref: '#/definitions/types.EntitlementUsageResetPeriod'
-        description: 'Deprecated: ignored by grant-based entitlements; cadence comes
-          from grant_duration_unit and the meter''s reset_usage.'
+        description: 'Deprecated: applies to legacy usage_limit entitlements only.
+          Leave it empty on grant-based entitlements, which renew on grant_duration_unit;
+          a grant sharing a feature with a legacy entitlement must still match that
+          entitlement''s period.'
     type: object
   CreateEntityIntegrationMappingRequest:
     properties:
@@ -5367,8 +5369,8 @@ definitions:
       is_unlimited:
         type: boolean
       next_usage_reset_at:
-        description: 'Deprecated: derived from usage_reset_period, which grants ignore;
-          use grant_state allowances'' valid_to.'
+        description: 'Deprecated for grant-based features: use grant_state allowances''
+          valid_to. Still the next reset time for legacy metered features.'
         type: string
       sources:
         items:
@@ -10882,8 +10884,10 @@ definitions:
       usage_reset_period:
         allOf:
         - $ref: '#/definitions/types.EntitlementUsageResetPeriod'
-        description: 'Deprecated: ignored by grant-based entitlements; cadence comes
-          from grant_duration_unit and the meter''s reset_usage.'
+        description: 'Deprecated: applies to legacy usage_limit entitlements only.
+          Leave it empty on grant-based entitlements, which renew on grant_duration_unit;
+          a grant sharing a feature with a legacy entitlement must still match that
+          entitlement''s period.'
     type: object
   UpdateFXRateRequest:
     properties:
@@ -13484,8 +13488,8 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 3600000000000
     - 604800000000000
+    - 3600000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -13493,8 +13497,8 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - EntitlementGrantMinDuration
     - CollectionsPaidWindow
+    - EntitlementGrantMinDuration
   types.DurationUnit:
     enum:
     - second

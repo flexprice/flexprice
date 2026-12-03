@@ -186,7 +186,7 @@ type FeatureUsageSummary struct {
 	UsagePercent decimal.Decimal  `json:"usage_percent" swaggertype:"string"`
 	IsEnabled    bool             `json:"is_enabled"`
 	IsSoftLimit  bool             `json:"is_soft_limit"`
-	// Deprecated: derived from usage_reset_period, which grants ignore; use grant_state allowances' valid_to.
+	// Deprecated for grant-based features: use grant_state allowances' valid_to. Still the next reset time for legacy metered features.
 	NextUsageResetAt *time.Time           `json:"next_usage_reset_at"`
 	Sources          []*EntitlementSource `json:"sources"`
 	GrantState       *GrantState          `json:"grant_state,omitempty"`

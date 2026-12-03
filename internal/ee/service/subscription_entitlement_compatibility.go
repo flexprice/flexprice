@@ -85,7 +85,7 @@ func (s *subscriptionGrantService) validateResetPeriods(
 			}
 
 			featuredEntitlmentHoldersMap[incomingEntitlement.FeatureID] = append(featuredEntitlmentHoldersMap[incomingEntitlement.FeatureID],
-				holderOf(incomingEntitlement))
+				featureHolder{reset: incomingEntitlement.UsageResetPeriod, grant: incomingEntitlement.Entitlement.HasGrantConfig()})
 		}
 	}
 
@@ -164,7 +164,7 @@ func (s *subscriptionGrantService) meteredFeatureHolders(
 			continue
 		}
 
-		held := holderOf(ent)
+		held := featureHolder{reset: ent.UsageResetPeriod, grant: ent.Entitlement.HasGrantConfig()}
 		if ent.EntityType == types.ENTITLEMENT_ENTITY_TYPE_ADDON {
 			if at, leaving := addonRemovalDatesMap[ent.EntityID]; leaving {
 				held.departsAt = lo.ToPtr(at)
@@ -194,7 +194,7 @@ func (s *subscriptionGrantService) meteredFeatureHolders(
 				continue
 			}
 			featuredEntitlmentHolderMap[ent.FeatureID] = append(featuredEntitlmentHolderMap[ent.FeatureID],
-				holderOf(ent))
+				featureHolder{reset: ent.UsageResetPeriod, grant: ent.Entitlement.HasGrantConfig()})
 		}
 	}
 
@@ -230,10 +230,6 @@ func (s *subscriptionGrantService) getMeteredFeaturesEntitlementsByAddon(
 	}
 
 	return byAddon, nil
-}
-
-func holderOf(ent *dto.EntitlementResponse) featureHolder {
-	return featureHolder{reset: ent.UsageResetPeriod, grant: ent.Entitlement.HasGrantConfig()}
 }
 
 func addonIDsOf(sources []GrantSource) []string {

@@ -23,7 +23,7 @@ type CreateEntitlementRequest struct {
 	IsEnabled   bool              `json:"is_enabled"`
 	// Deprecated: use grant_quota; a metered usage_limit is converted to a grant on create.
 	UsageLimit *int64 `json:"usage_limit"`
-	// Deprecated: ignored by grant-based entitlements; cadence comes from grant_duration_unit and the meter's reset_usage.
+	// Deprecated: applies to legacy usage_limit entitlements only. Leave it empty on grant-based entitlements, which renew on grant_duration_unit; a grant sharing a feature with a legacy entitlement must still match that entitlement's period.
 	UsageResetPeriod    types.EntitlementUsageResetPeriod `json:"usage_reset_period"`
 	IsSoftLimit         bool                              `json:"is_soft_limit"`
 	StaticValue         string                            `json:"static_value"`
@@ -176,7 +176,7 @@ type UpdateEntitlementRequest struct {
 	IsEnabled *bool `json:"is_enabled"`
 	// Deprecated: use grant_quota.
 	UsageLimit *int64 `json:"usage_limit"`
-	// Deprecated: ignored by grant-based entitlements; cadence comes from grant_duration_unit and the meter's reset_usage.
+	// Deprecated: applies to legacy usage_limit entitlements only. Leave it empty on grant-based entitlements, which renew on grant_duration_unit; a grant sharing a feature with a legacy entitlement must still match that entitlement's period.
 	UsageResetPeriod types.EntitlementUsageResetPeriod `json:"usage_reset_period"`
 	IsSoftLimit      *bool                             `json:"is_soft_limit"`
 	StaticValue      string                            `json:"static_value"`
