@@ -3,6 +3,7 @@ package testutil
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync"
 
 	"github.com/flexprice/flexprice/internal/domain/contract"
@@ -135,6 +136,11 @@ func (s *InMemoryContractStore) filterFn(ctx context.Context, c *contract.Contra
 		return false
 	}
 	if f.EndedAtGTE != nil && (c.EndedAt() == nil || c.EndedAt().Before(*f.EndedAtGTE)) {
+		return false
+	}
+	// The store has no customers to join, so a search matches the document's file name only.
+	if term := strings.ToLower(strings.TrimSpace(f.Search)); term != "" &&
+		(c.Document() == nil || !strings.Contains(strings.ToLower(c.Document().FileName), term)) {
 		return false
 	}
 	if len(f.SubscriptionIDs) > 0 {

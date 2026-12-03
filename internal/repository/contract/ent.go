@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/flexprice/flexprice/internal/clock"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/flexprice/flexprice/ent"
 	entContract "github.com/flexprice/flexprice/ent/contract"
 	entContractAssociation "github.com/flexprice/flexprice/ent/contractassociation"
+	entCustomer "github.com/flexprice/flexprice/ent/customer"
 	"github.com/flexprice/flexprice/ent/predicate"
 	"github.com/flexprice/flexprice/ent/schema"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
@@ -477,6 +479,9 @@ func (o queryOptions) applyEntityQueryOptions(ctx context.Context, f *Filter, qu
 	if f.EndedAtGTE != nil {
 		query = query.Where(entContract.EndedAtGTE(*f.EndedAtGTE))
 	}
+	if term := strings.TrimSpace(f.Search); term != "" {
+		query = query.Where(searchPredicate(ctx, term))
+	}
 	if f.TimeRangeFilter != nil {
 		if f.StartTime != nil {
 			query = query.Where(entContract.CreatedAtGTE(*f.StartTime))
@@ -512,6 +517,33 @@ func (o queryOptions) applyEntityQueryOptions(ctx context.Context, f *Filter, qu
 
 	return query, nil
 }
+
+// searchPredicate matches contracts whose document file name or customer's name contains term, ignoring case.
+func searchPredicate(ctx context.Context, term string) predicate.Contract {
+	pattern := "%" + likeEscaper.Replace(term) + "%"
+	return func(s *sql.Selector) {
+		customers := sql.Table(entCustomer.Table)
+		s.Where(sql.Or(
+			sql.P(func(b *sql.Builder) {
+				b.WriteString(s.C(entContract.FieldDocument) + "->>'file_name' ILIKE ").Arg(pattern)
+			}),
+			sql.In(s.C(entContract.FieldCustomerID),
+				sql.Select(customers.C(entCustomer.FieldID)).
+					From(customers).
+					Where(sql.And(
+						sql.EQ(customers.C(entCustomer.FieldTenantID), types.GetTenantID(ctx)),
+						sql.EQ(customers.C(entCustomer.FieldEnvironmentID), types.GetEnvironmentID(ctx)),
+						sql.P(func(b *sql.Builder) {
+							b.WriteString(customers.C(entCustomer.FieldName) + " ILIKE ").Arg(pattern)
+						}),
+					)),
+			),
+		))
+	}
+}
+
+// likeEscaper escapes LIKE wildcards so a search term matches literally.
+var likeEscaper = strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`)
 
 // subscriptionsPredicate matches contracts with a published association to any of the subscriptions.
 func subscriptionsPredicate(ctx context.Context, subscriptionIDs []string) predicate.Contract {

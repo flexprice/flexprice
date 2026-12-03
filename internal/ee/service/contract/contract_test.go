@@ -3,12 +3,14 @@ package contract
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -194,15 +196,23 @@ func (s *ContractServiceSuite) TestGetContractsFilters() {
 		name    string
 		filter  *contractRepo.Filter
 		wantIDs []string
+		wantErr bool
 	}{
 		{name: "no filter", filter: contractRepo.NewFilter(), wantIDs: []string{activeContract.ID(), draftContract.ID()}},
 		{name: "by subscription", filter: &contractRepo.Filter{SubscriptionIDs: []string{draft.ID}}, wantIDs: []string{draftContract.ID()}},
 		{name: "by contract status", filter: &contractRepo.Filter{ContractStatuses: []types.ContractStatus{types.ContractStatusActive}}, wantIDs: []string{activeContract.ID()}},
 		{name: "by customer", filter: &contractRepo.Filter{CustomerIDs: []string{"cust_other"}}, wantIDs: []string{}},
+		{name: "by search with no document matching", filter: &contractRepo.Filter{Search: "msa"}, wantIDs: []string{}},
+		{name: "search of 255 characters", filter: &contractRepo.Filter{Search: strings.Repeat("é", 255)}, wantIDs: []string{}},
+		{name: "search over 255 characters", filter: &contractRepo.Filter{Search: strings.Repeat("é", 256)}, wantErr: true},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			resp, err := s.contractService.GetContracts(s.ctx, tt.filter)
+			if tt.wantErr {
+				s.True(ierr.IsValidation(err), "got %v", err)
+				return
+			}
 			s.Require().NoError(err)
 			gotIDs := make([]string, 0, len(resp.Items))
 			for _, item := range resp.Items {
