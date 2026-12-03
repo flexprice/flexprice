@@ -135,6 +135,17 @@ func (s *invoiceService) creditPausedAdvanceCharges(ctx context.Context, inv *in
 	}
 	creditedPauses := lo.Map(stretches, func(st pausedStretch, _ int) *subscription.SubscriptionPause { return st.pause })
 
+	sub, err := s.SubRepo.Get(ctx, *inv.SubscriptionID)
+	if err != nil {
+		return err
+	}
+	// Under proration none a period cut short by a cancel keeps its full fee, as the arrear fee does, so the paused
+	// share is taken of the time up to the cancel. e.g. $30 for [Apr 1, May 1), paused Apr 5, cancelled Apr 11: 30 × 6/10 = $18.
+	pauseEndedByCancel := lo.SomeBy(creditedPauses, func(p *subscription.SubscriptionPause) bool {
+		return p.ResumedAt == nil && billedPeriod.End.Before(p.OriginalPeriodEnd)
+	})
+	creditUpToCancel := sub.ProrationBehavior == types.ProrationBehaviorNone && pauseEndedByCancel
+
 	// The period's advance charges sit on earlier invoices: Feb's fee on Jan's invoice.
 	// TODO: plan changes within the period are not handled. e.g. $100 upgraded to $200 on Feb 15: a pause before Feb 15
 	// should credit only the $100 fee, and one after Feb 15 only the $200 fee.
@@ -169,11 +180,16 @@ func (s *invoiceService) creditPausedAdvanceCharges(ctx context.Context, inv *in
 			if !linePeriod.Start.Before(billedPeriod.End) || !linePeriod.End.After(billedPeriod.Start) {
 				continue
 			}
-			// Paused time runs to the line's end, so a pause ended by a cancel also credits the days after the cancel.
+			creditWindow := linePeriod
+			if creditUpToCancel && billedPeriod.End.Before(creditWindow.End) {
+				creditWindow.End = billedPeriod.End
+			}
+			// With create_prorations on the subscription, paused time runs to the line's end, so a pause ended by a cancel
+			// also credits the days after the cancel.
 			// e.g. $28 charged for [Feb 1, Mar 1), paused Feb 10 and cancelled Feb 20: 28 × 19/28 = $19 credit.
-			paused := proratedPausedPeriods(pausedStretches(creditedPauses, billedPeriod.Start, linePeriod.End))
+			paused := proratedPausedPeriods(pausedStretches(creditedPauses, billedPeriod.Start, creditWindow.End))
 			charged := line.Amount.Sub(line.LineItemDiscount).Sub(line.InvoiceLevelDiscount)
-			credit = credit.Add(charged.Mul(decimal.NewFromInt(1).Sub(billedFractionOutsidePauses(linePeriod, paused))))
+			credit = credit.Add(charged.Mul(decimal.NewFromInt(1).Sub(billedFractionOutsidePauses(creditWindow, paused))))
 		}
 	}
 	// TODO: a skipped close is never converted, so with invoice currency conversion the credit is issued in the
