@@ -18,6 +18,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/tenant"
 	"github.com/flexprice/flexprice/internal/domain/user"
 	"github.com/flexprice/flexprice/internal/ee/service"
+	"github.com/flexprice/flexprice/internal/ee/service/selfbilling"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/testutil"
@@ -427,7 +428,7 @@ func TestCreateTenantValidation(t *testing.T) {
 }
 
 func newTestTenantService(params service.ServiceParams) TenantService {
-	return NewTenantService(params)
+	return NewTenantService(params, selfbilling.New(params))
 }
 
 // cleanupFailingSupabase creates users but cannot delete them, like an outage right after the login is made.
@@ -646,6 +647,80 @@ func TestGetTenant(t *testing.T) {
 
 		require.Error(t, err)
 		assert.True(t, ierr.IsNotFound(err))
+		assert.Nil(t, resp)
+	})
+}
+
+type stubSelfBillingService struct {
+	selfbilling.Service
+	ctx      context.Context
+	tenantID string
+	target   types.TenantInternalStatus
+	resp     *tenant.Tenant
+	err      error
+}
+
+func (s *stubSelfBillingService) SetTenantStatus(ctx context.Context, tenantID string, target types.TenantInternalStatus) (*tenant.Tenant, error) {
+	s.ctx = ctx
+	s.tenantID = tenantID
+	s.target = target
+	return s.resp, s.err
+}
+
+func TestUpdateTenantStatus(t *testing.T) {
+	t.Run("delegates to self-billing and returns detail response", func(t *testing.T) {
+		d := newTenantTestDeps(t)
+		stub := &stubSelfBillingService{
+			resp: &tenant.Tenant{
+				ID:             "tenant_acme",
+				Name:           "Acme Inc",
+				Status:         types.StatusPublished,
+				InternalStatus: types.TenantInternalStatusActive,
+			},
+		}
+		svc := NewTenantService(d.params, stub)
+
+		resp, err := svc.UpdateTenantStatus(context.Background(), "tenant_acme", admindto.UpdateTenantStatusRequest{
+			InternalStatus: types.TenantInternalStatusActive,
+		})
+
+		require.NoError(t, err)
+		require.NotNil(t, resp)
+		assert.Equal(t, "tenant_acme", stub.tenantID)
+		assert.Equal(t, "tenant_acme", types.GetTenantID(stub.ctx))
+		assert.Empty(t, types.GetEnvironmentID(stub.ctx))
+		assert.Equal(t, types.TenantInternalStatusActive, stub.target)
+		assert.Equal(t, types.TenantInternalStatusActive, resp.InternalStatus)
+	})
+
+	t.Run("rejects invalid status before calling self-billing", func(t *testing.T) {
+		d := newTenantTestDeps(t)
+		stub := &stubSelfBillingService{}
+		svc := NewTenantService(d.params, stub)
+
+		resp, err := svc.UpdateTenantStatus(context.Background(), "tenant_acme", admindto.UpdateTenantStatusRequest{
+			InternalStatus: "invalid",
+		})
+
+		require.Error(t, err)
+		assert.True(t, ierr.IsValidation(err))
+		assert.Nil(t, resp)
+		assert.Empty(t, stub.tenantID)
+	})
+
+	t.Run("propagates self-billing errors", func(t *testing.T) {
+		d := newTenantTestDeps(t)
+		stub := &stubSelfBillingService{
+			err: ierr.NewError("cloud unavailable").Mark(ierr.ErrHTTPClient),
+		}
+		svc := NewTenantService(d.params, stub)
+
+		resp, err := svc.UpdateTenantStatus(context.Background(), "tenant_acme", admindto.UpdateTenantStatusRequest{
+			InternalStatus: types.TenantInternalStatusSuspended,
+		})
+
+		require.Error(t, err)
+		assert.True(t, ierr.IsHTTPClient(err))
 		assert.Nil(t, resp)
 	})
 }

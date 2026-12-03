@@ -11,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/tenant"
 	"github.com/flexprice/flexprice/internal/domain/user"
 	"github.com/flexprice/flexprice/internal/ee/service"
+	"github.com/flexprice/flexprice/internal/ee/service/selfbilling"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -24,14 +25,17 @@ type TenantService interface {
 	ListTenants(ctx context.Context, req admindto.ListTenantsRequest) (*admindto.ListTenantsResponse, error)
 	// GetTenant returns one tenant with its billing details and metadata.
 	GetTenant(ctx context.Context, tenantID string) (*admindto.TenantDetailResponse, error)
+	// UpdateTenantStatus changes a tenant's internal status and syncs its Flexprice Cloud subscription.
+	UpdateTenantStatus(ctx context.Context, tenantID string, req admindto.UpdateTenantStatusRequest) (*admindto.TenantDetailResponse, error)
 }
 
 type tenantService struct {
 	service.ServiceParams
+	selfBilling selfbilling.Service
 }
 
-func NewTenantService(params service.ServiceParams) TenantService {
-	return &tenantService{ServiceParams: params}
+func NewTenantService(params service.ServiceParams, selfBilling selfbilling.Service) TenantService {
+	return &tenantService{ServiceParams: params, selfBilling: selfBilling}
 }
 
 func (s *tenantService) CreateTenant(ctx context.Context, req admindto.CreateTenantRequest) (*admindto.CreateTenantResponse, error) {
@@ -169,6 +173,18 @@ func (s *tenantService) tenantIDByEmail(ctx context.Context, search string) (str
 
 func (s *tenantService) GetTenant(ctx context.Context, tenantID string) (*admindto.TenantDetailResponse, error) {
 	t, err := s.TenantRepo.GetByID(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	return admindto.NewTenantDetailResponse(t), nil
+}
+
+func (s *tenantService) UpdateTenantStatus(ctx context.Context, tenantID string, req admindto.UpdateTenantStatusRequest) (*admindto.TenantDetailResponse, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	ctx = types.SetEnvironmentID(types.SetTenantID(ctx, tenantID), "")
+	t, err := s.selfBilling.SetTenantStatus(ctx, tenantID, req.InternalStatus)
 	if err != nil {
 		return nil, err
 	}
