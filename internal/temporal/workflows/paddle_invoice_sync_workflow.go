@@ -103,6 +103,11 @@ func PaddleInvoiceSyncWorkflow(ctx workflow.Context, input models.PaddleInvoiceS
 		return err
 	}
 
+	if subSyncResult.Status == "invoice_sync_disabled" {
+		logger.Info("Paddle invoice sync is turned off for this invoice's customer or subscription", "invoice_id", input.InvoiceID)
+		return nil
+	}
+
 	if subSyncResult.Status == "not_synced" {
 		logger.Info("Subscription not synced to Paddle — firing PaddleSubscriptionSyncWorkflow",
 			"invoice_id", input.InvoiceID, "subscription_id", subSyncResult.SubscriptionID)

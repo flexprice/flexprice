@@ -18,6 +18,7 @@ import (
 // SubscriptionSyncActivities handles Paddle subscription sync activities.
 type SubscriptionSyncActivities struct {
 	integrationFactory *integration.Factory
+	invoiceService     interfaces.InvoiceService
 	entityScope        interfaces.BillingEntityScope
 	logger             *logger.Logger
 }
@@ -25,11 +26,13 @@ type SubscriptionSyncActivities struct {
 // NewSubscriptionSyncActivities creates a new SubscriptionSyncActivities.
 func NewSubscriptionSyncActivities(
 	integrationFactory *integration.Factory,
+	invoiceService interfaces.InvoiceService,
 	entityScope interfaces.BillingEntityScope,
 	log *logger.Logger,
 ) *SubscriptionSyncActivities {
 	return &SubscriptionSyncActivities{
 		integrationFactory: integrationFactory,
+		invoiceService:     invoiceService,
 		entityScope:        entityScope,
 		logger:             log,
 	}
@@ -158,6 +161,15 @@ func (a *SubscriptionSyncActivities) CheckSubscriptionSyncStatus(
 	ctx, err := billingentity.ScopeActivity(ctx, a.entityScope, input.CustomerID, input.InvoiceID, input.SubscriptionID)
 	if err != nil {
 		return nil, err
+	}
+
+	// Checked before any Paddle setup, so a turned-off invoice does not start subscription sync.
+	disabled, err := a.invoiceService.IsInvoiceSyncDisabled(ctx, input.InvoiceID, types.SecretProviderPaddle)
+	if err != nil {
+		return nil, err
+	}
+	if disabled {
+		return &models.SubscriptionSyncStatusResult{Status: "invoice_sync_disabled"}, nil
 	}
 
 	paddleIntegration, err := a.integrationFactory.GetPaddleIntegration(ctx)

@@ -2145,29 +2145,31 @@ func (s *invoiceService) IsInvoiceSyncDisabled(ctx context.Context, invoiceID st
 		return false, err
 	}
 
-	customerID := inv.CustomerID
-	var subSettings *types.SettingsOverride
+	disabled := false
 	if inv.SubscriptionID != nil {
+		// A deleted subscription is archived and not found; it has no override to apply.
 		sub, err := s.SubRepo.Get(ctx, *inv.SubscriptionID)
+		if err != nil && !ierr.IsNotFound(err) {
+			return false, err
+		}
+		disabled = sub != nil && sub.Settings.DisablesInvoiceSync(provider)
+	}
+
+	// The invoice's customer is the one billed, which is who the provider receives the invoice for.
+	if !disabled {
+		cust, err := s.CustomerRepo.Get(ctx, inv.CustomerID)
 		if err != nil {
 			return false, err
 		}
-		customerID = sub.CustomerID
-		subSettings = sub.Settings
+		disabled = cust.Settings.DisablesInvoiceSync(provider)
 	}
-
-	cust, err := s.CustomerRepo.Get(ctx, customerID)
-	if err != nil {
-		return false, err
-	}
-
-	if !subSettings.DisablesInvoiceSync(provider) && !cust.Settings.DisablesInvoiceSync(provider) {
+	if !disabled {
 		return false, nil
 	}
 
-	s.Logger.Info(ctx, "invoice sync turned off for the customer or subscription, skipping provider",
+	s.Logger.Info(ctx, "invoice sync to the provider is turned off for the customer or subscription",
 		"invoice_id", inv.ID,
-		"customer_id", customerID,
+		"customer_id", inv.CustomerID,
 		"subscription_id", lo.FromPtr(inv.SubscriptionID),
 		"provider", provider)
 	return true, nil
@@ -4567,6 +4569,20 @@ func (s *invoiceService) PublishInvoiceSyncWebhook(ctx context.Context, invoiceI
 		internal.Error = syncErr
 	} else if !s.hasInvoiceMapping(ctx, invoiceID, provider) {
 		return
+	}
+
+	// An invoice synced before its provider was turned off keeps the mapping, so a skipped resync must not report success.
+	if syncErr == "" {
+		disabled, err := s.IsInvoiceSyncDisabled(ctx, invoiceID, provider)
+		if err != nil {
+			s.Logger.Error(ctx, "failed to check invoice sync opt-out for the sync webhook",
+				"error", err,
+				"invoice_id", invoiceID,
+				"provider", provider)
+		}
+		if disabled {
+			return
+		}
 	}
 
 	event, err := types.NewWebhookEvent(eventName).

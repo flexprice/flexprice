@@ -1,6 +1,9 @@
 package types
 
 import (
+	"bytes"
+	"encoding/json"
+	"reflect"
 	"strings"
 	"time"
 
@@ -106,6 +109,47 @@ type SubscriptionConfig struct {
 type SettingsOverride struct {
 	SubscriptionConfig *SubscriptionConfigOverride `json:"subscription_config,omitempty"`
 	IntegrationSync    *IntegrationSyncOverride    `json:"integration_sync,omitempty"`
+
+	unknownKeys []string
+}
+
+// settingsOverrideKeys are the JSON keys SettingsOverride accepts.
+var settingsOverrideKeys = func() []string {
+	t := reflect.TypeOf(SettingsOverride{})
+	keys := make([]string, 0, t.NumField())
+	for i := 0; i < t.NumField(); i++ {
+		if name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ","); name != "" && name != "-" {
+			keys = append(keys, name)
+		}
+	}
+	return keys
+}()
+
+// UnmarshalJSON keeps unknown keys for Validate to reject, so a misspelt key is not read as
+// an empty update that clears every override. A key sent as null clears only that key.
+func (s *SettingsOverride) UnmarshalJSON(data []byte) error {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+
+	s.unknownKeys = nil
+	for key, value := range raw {
+		if !lo.Contains(settingsOverrideKeys, key) {
+			s.unknownKeys = append(s.unknownKeys, key)
+			continue
+		}
+		if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+			raw[key] = json.RawMessage("{}")
+		}
+	}
+
+	known, err := json.Marshal(raw)
+	if err != nil {
+		return err
+	}
+	type plain SettingsOverride
+	return json.Unmarshal(known, (*plain)(s))
 }
 
 // IntegrationSyncOverride turns off syncing to chosen providers.
@@ -120,8 +164,8 @@ type EntitySyncOverride struct {
 	DisabledProviders []SecretProvider `json:"disabled_providers"`
 }
 
-// invoiceSyncProviders are the providers a finalized invoice is pushed to.
-var invoiceSyncProviders = []SecretProvider{
+// InvoiceSyncProviders are the providers a finalized invoice is pushed to; the invoice sync dispatch starts one sync per provider here.
+var InvoiceSyncProviders = []SecretProvider{
 	SecretProviderStripe,
 	SecretProviderRazorpay,
 	SecretProviderChargebee,
@@ -137,16 +181,24 @@ var invoiceSyncProviders = []SecretProvider{
 
 // Validate checks the override values that struct tags cannot.
 func (s *SettingsOverride) Validate() error {
-	if s == nil || s.IntegrationSync == nil || s.IntegrationSync.Invoice == nil {
+	if s == nil {
+		return nil
+	}
+	if len(s.unknownKeys) > 0 {
+		return ierr.NewErrorf("unknown settings key: %s", strings.Join(s.unknownKeys, ", ")).
+			WithHintf("Settings accept only %s", strings.Join(settingsOverrideKeys, ", ")).
+			Mark(ierr.ErrValidation)
+	}
+	if s.IntegrationSync == nil || s.IntegrationSync.Invoice == nil {
 		return nil
 	}
 	for _, provider := range s.IntegrationSync.Invoice.DisabledProviders {
-		if lo.Contains(invoiceSyncProviders, provider) {
+		if lo.Contains(InvoiceSyncProviders, provider) {
 			continue
 		}
 
-		allowed := make([]string, 0, len(invoiceSyncProviders))
-		for _, p := range invoiceSyncProviders {
+		allowed := make([]string, 0, len(InvoiceSyncProviders))
+		for _, p := range InvoiceSyncProviders {
 			allowed = append(allowed, string(p))
 		}
 		return ierr.NewErrorf("invalid invoice sync provider: %s", provider).

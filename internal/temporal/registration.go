@@ -232,7 +232,6 @@ func RegisterWorkflowsAndActivities(
 	paddleInvoiceSyncActivities := paddleActivities.NewInvoiceSyncActivities(
 		params.IntegrationFactory,
 		customerService,
-		invoiceService,
 		entityScope,
 		params.Logger,
 	)
@@ -245,6 +244,7 @@ func RegisterWorkflowsAndActivities(
 	)
 	paddleSubscriptionSyncActivities := paddleActivities.NewSubscriptionSyncActivities(
 		params.IntegrationFactory,
+		invoiceService,
 		entityScope,
 		params.Logger,
 	)

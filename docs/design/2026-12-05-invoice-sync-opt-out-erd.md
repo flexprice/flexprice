@@ -78,14 +78,15 @@ Variation: a manual sync with no connection named reaches every provider except 
 | FR-1 | Customer and subscription create and update accept a list of providers that do not receive invoices, and return it | UC1, UC2 | Create a customer with `["stripe","razorpay"]`; the response and a later GET return the same list |
 | FR-2 | Only providers with invoice sync are accepted | UC1 | A list containing `s3` is rejected with 400 and a message naming the allowed providers |
 | FR-3 | A finalized invoice is not pushed to a provider listed on its subscription or on its customer | UC1, UC2 | With Stripe and Zoho Books connected and Stripe listed on the customer, finalizing an invoice creates a Zoho Books invoice and no Stripe invoice |
-| FR-4 | The customer is the subscription's customer for subscription invoices and the invoice's customer for one-off invoices | UC1, UC2 | A one-off invoice for a customer listing Stripe is not pushed to Stripe |
+| FR-4 | The customer whose list applies is the invoice's customer, the one billed and pushed to the provider, also when a subscription bills a different customer than its owner; a deleted subscription has no list | UC1, UC2 | A subscription owned by A and billed to B, with Stripe listed only on B: its invoice is not pushed to Stripe |
 | FR-5 | The customer's and the subscription's lists combine: a provider is skipped if either lists it | UC2 | Customer lists Stripe, subscription lists Razorpay; the subscription's invoice reaches neither |
 | FR-6 | A skipped Razorpay sync does not auto-charge the customer's saved mandate | UC1, UC2 | With Razorpay listed, finalizing a charge-automatically invoice creates no Razorpay payment |
-| FR-7 | A skipped provider sends no invoice sync success or failure webhook | UC1, UC2 | No `invoice.sync.*` webhook for the skipped provider after finalize |
+| FR-7 | A skipped provider sends no invoice sync success or failure webhook, also when the invoice reached that provider before it was turned off | UC1, UC2 | No `invoice.sync.*` webhook for the skipped provider after finalize or after a resync |
 | FR-8 | A manual sync naming a connection whose provider is skipped is refused | UC4 | 400 with a message saying invoice sync to that provider is turned off for the customer or subscription |
 | FR-9 | A manual sync naming no connection skips listed providers and syncs the rest | UC4 | Only unlisted providers receive the invoice |
-| FR-10 | An update merges into stored overrides: a sent field replaces the stored one, an empty list clears the list, a key sent as an empty object clears that key, `{}` clears everything, and an omitted `settings` changes nothing | UC3, UC5 | Each rule shown on a customer and a subscription by GET after PUT |
+| FR-10 | An update merges into stored overrides: a sent field replaces the stored one, an empty list clears the list, an object sent with nothing set (or a key sent as null) clears that object, `{}` clears everything, and an omitted `settings` changes nothing | UC3, UC5 | Each rule shown on a customer and a subscription by GET after PUT |
 | FR-11 | Overrides that end up empty are stored as nothing, as today | UC3 | After clearing the only list, the customer's `settings` is absent from the response |
+| FR-12 | An unknown key inside `settings` is rejected instead of being read as an empty update | UC5 | `{"integration_syncs": {...}}` returns 400 naming the key; stored overrides are unchanged |
 
 ## 5. Non-functional requirements
 <!-- erd:draft -->
@@ -106,7 +107,9 @@ Variation: a manual sync with no connection named reaches every provider except 
 | Each provider has its own sync workflow; eleven providers have invoice sync | Existing integrations | One shared check is called from all eleven sync steps (FR-3, FR-6) |
 | Customer and subscription overrides are already stored as typed JSON on their rows | Scoped settings ERD | No schema change or migration |
 | A JSON field marked to omit empty values drops an empty list before an update can see it | Go JSON encoding | The provider list is always written, so an empty list can clear it (FR-10) |
-| An override field cannot be reset to inherit on its own; a sent value replaces, an absent one keeps | Existing update behaviour | Unchanged; a whole key can now be cleared by sending it as an empty object (FR-10) |
+| A field cannot be reset to inherit on its own; a sent value replaces, an absent or null one keeps | Existing update behaviour | Unchanged for fields; an object (such as a whole key) can now be cleared on its own (FR-10) |
+| JSON decoding drops unknown keys, so a misspelt key would read as an empty update that clears everything | Go JSON decoding | Unknown keys are recorded while decoding and rejected on create and update (FR-12); stored rows still read |
+| A deleted subscription is archived and reads as not found | Existing subscription reads | Treated as having no list, so its invoices still sync (FR-4) |
 
 ## 7. Current state – what we reuse
 <!-- erd:draft -->
@@ -198,11 +201,14 @@ Update rules (FR-10), shown for a stored `grace_period_days: 10` and `disabled_p
 | `{"integration_sync":{"invoice":{"disabled_providers":["razorpay","stripe"]}}}` | grace 10, `["razorpay","stripe"]` (a list is replaced whole) |
 | `{"integration_sync":{"invoice":{"disabled_providers":[]}}}` | grace 10 |
 | `{"integration_sync":{}}` | grace 10 |
+| `{"integration_sync":{"invoice":{}}}` or `{"integration_sync":null}` | grace 10 |
 | `{"subscription_config":{}}` | `["stripe"]` |
 | `{}` | nothing |
+| `{"integration_syncs":{...}}` (unknown key) | 400, unchanged |
 
 Errors:
 - A provider outside the allowed list: 400, `Invoice sync can be turned off only for stripe, razorpay, chargebee, quickbooks, hubspot, moyasar, nomod, paddle, zoho_books, whop, tabs`.
+- An unknown key inside `settings`: 400, `Settings accept only subscription_config, integration_sync`.
 - `POST /integrations/sync` for an invoice with `connection_id` whose provider is listed: 400,
   `Invoice sync to <provider> is turned off for this invoice's customer or subscription`.
 
@@ -230,6 +236,12 @@ sequenceDiagram
     end
 ```
 
+**Paddle** runs the check before its subscription setup step, so a turned-off invoice never starts
+Paddle subscription sync; its customer pre-check, which runs first, is unchanged.
+
+**Sync outcome webhook**: a success webhook is sent only when the provider is not turned off, so a
+skipped resync of an invoice synced earlier does not report success (FR-7).
+
 **Manual sync**: when `connection_id` is given, the same check runs for that connection's provider
 before the sync is dispatched and refuses as in 9.2. Without `connection_id` the dispatch runs as
 today and each provider's sync step applies the check.
@@ -240,7 +252,7 @@ today and each provider's sync step applies the check.
 | Concern | How the design handles it | NFR |
 |---|---|---|
 | Backward compatibility | Stored overrides keep their shape; the generic merge reproduces today's results for the grace period key, including `{}` and `{"subscription_config":{}}` clearing it | NFR-1 |
-| Failure modes | Reading the invoice, subscription or customer fails → the sync step returns the error and the workflow's retries apply; nothing is pushed until the check succeeds | NFR-3 |
+| Failure modes | Reading the invoice or customer fails → the sync step returns the error and the workflow's retries apply; nothing is pushed until the check succeeds. A deleted subscription is read as having no list | NFR-3 |
 | Idempotency | The check only reads; a retried step decides the same way unless the lists changed in between | — |
 | Observability | One info log per skipped provider with the invoice, customer, subscription and provider | — |
 | Performance | Three reads by id inside the sync step, which already reads the invoice; nothing added to the consumer | NFR-2 |
@@ -252,9 +264,10 @@ today and each provider's sync step applies the check.
 
 | Risk | Likelihood / Impact | Mitigation |
 |---|---|---|
-| A provider gains invoice sync later and cannot be listed until the allowed list is updated | Low / Low | The allowed list sits next to the provider list in one place; adding a provider is a one-line change |
+| A provider gains invoice sync later but is missing from the allowed list, or its sync step lacks the check | Low / Medium | A unit test fails when the dispatch's providers and the allowed list differ; the per-step check is a review item |
 | Skipped workflows still start and finish empty, adding entries in Temporal | High / Low | Each finishes in one short step; same as the existing marketplace skip |
-| Unknown keys inside `settings` are silently dropped by JSON decoding | Medium / Low | Existing behaviour; not changed here |
+| The Paddle customer pre-check still runs for a turned-off invoice and can create the customer in Paddle | Low / Low | Customer sync is out of scope; customers are normally created in Paddle on customer creation already |
+| A settings update read back from a lagging replica (and cached) can apply the old list for a sync started right after the update | Low / Medium | Same for every customer and subscription read today; not changed here |
 
 | Question | Owner | Blocks |
 |---|---|---|

@@ -259,8 +259,8 @@ func NormalizeSettingsOverride(s *types.SettingsOverride) (*types.SettingsOverri
 	return settingsOverrideFromMap(values)
 }
 
-// MergeSettingsOverride lays update over existing field by field. A key sent as {} is cleared,
-// and an update with no keys clears every override.
+// MergeSettingsOverride lays update over existing field by field. An object sent with nothing set
+// clears that object, and an update with no keys clears every override.
 func MergeSettingsOverride(existing, update *types.SettingsOverride) (*types.SettingsOverride, error) {
 	patch, err := utils.ToMap(update)
 	if err != nil {
@@ -277,39 +277,43 @@ func MergeSettingsOverride(existing, update *types.SettingsOverride) (*types.Set
 	if merged == nil {
 		merged = map[string]interface{}{}
 	}
-
-	for key, value := range patch {
-		fields, _ := value.(map[string]interface{})
-		if len(fields) == 0 {
-			delete(merged, key)
-			delete(patch, key)
-		}
-	}
 	overlaySettings(merged, patch)
 
 	return settingsOverrideFromMap(merged)
 }
 
-// overlaySettings copies src onto dst, recursing into objects; a null in src keeps dst's value.
+// overlaySettings copies src onto dst, recursing into objects. A null keeps dst's value and an
+// object with nothing set clears dst's.
 func overlaySettings(dst, src map[string]interface{}) {
 	for key, value := range src {
-		if value == nil {
-			continue
-		}
-
 		fields, isObject := value.(map[string]interface{})
-		if !isObject {
-			dst[key] = value
+		switch {
+		case value == nil:
 			continue
+		case !isObject:
+			dst[key] = value
+		case !hasSettings(fields):
+			delete(dst, key)
+		default:
+			stored, _ := dst[key].(map[string]interface{})
+			if stored == nil {
+				stored = map[string]interface{}{}
+			}
+			overlaySettings(stored, fields)
+			dst[key] = stored
 		}
-
-		stored, _ := dst[key].(map[string]interface{})
-		if stored == nil {
-			stored = map[string]interface{}{}
-		}
-		overlaySettings(stored, fields)
-		dst[key] = stored
 	}
+}
+
+// hasSettings reports whether an object sets anything: a value that is not null, including an empty list.
+func hasSettings(values map[string]interface{}) bool {
+	for _, value := range values {
+		fields, isObject := value.(map[string]interface{})
+		if value != nil && (!isObject || hasSettings(fields)) {
+			return true
+		}
+	}
+	return false
 }
 
 func settingsOverrideFromMap(values map[string]interface{}) (*types.SettingsOverride, error) {

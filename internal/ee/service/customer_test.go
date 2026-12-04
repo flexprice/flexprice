@@ -3,6 +3,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -554,6 +555,37 @@ func (s *CustomerServiceSuite) TestUpdateCustomer() {
 			wantSettings: invoiceSyncOff(types.SecretProviderRazorpay, types.SecretProviderZohoBooks),
 		},
 		{
+			name:          "settings_unknown_key_rejected",
+			id:            "cust-1",
+			request:       dto.UpdateCustomerRequest{Settings: settingsJSON(`{"integration_syncs": {"invoice": {"disabled_providers": []}}}`)},
+			expectedError: true,
+			errorCode:     ierr.ErrCodeValidation,
+		},
+		{
+			name:          "settings_nested_empty_object_clears_it",
+			id:            "cust-1",
+			request:       dto.UpdateCustomerRequest{Settings: settingsJSON(`{"integration_sync": {"invoice": {}}}`)},
+			wantNoSetting: true,
+		},
+		{
+			name: "settings_restored",
+			id:   "cust-1",
+			request: dto.UpdateCustomerRequest{Settings: settingsJSON(
+				`{"subscription_config": {"grace_period_days": 3}, "integration_sync": {"invoice": {"disabled_providers": ["stripe"]}}}`)},
+			wantSettings: &types.SettingsOverride{
+				SubscriptionConfig: &types.SubscriptionConfigOverride{GracePeriodDays: lo.ToPtr(3)},
+				IntegrationSync:    invoiceSyncOff(types.SecretProviderStripe).IntegrationSync,
+			},
+		},
+		{
+			name:    "settings_null_key_clears_only_that_key",
+			id:      "cust-1",
+			request: dto.UpdateCustomerRequest{Settings: settingsJSON(`{"integration_sync": null}`)},
+			wantSettings: &types.SettingsOverride{
+				SubscriptionConfig: &types.SubscriptionConfigOverride{GracePeriodDays: lo.ToPtr(3)},
+			},
+		},
+		{
 			name:          "settings_cleared",
 			id:            "cust-1",
 			request:       dto.UpdateCustomerRequest{Settings: &types.SettingsOverride{}},
@@ -1047,4 +1079,12 @@ func invoiceSyncOff(providers ...types.SecretProvider) *types.SettingsOverride {
 	return &types.SettingsOverride{IntegrationSync: &types.IntegrationSyncOverride{
 		Invoice: &types.EntitySyncOverride{DisabledProviders: providers},
 	}}
+}
+
+func settingsJSON(raw string) *types.SettingsOverride {
+	var settings types.SettingsOverride
+	if err := json.Unmarshal([]byte(raw), &settings); err != nil {
+		panic(err)
+	}
+	return &settings
 }

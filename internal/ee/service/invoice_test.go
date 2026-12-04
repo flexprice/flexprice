@@ -946,11 +946,14 @@ func (s *InvoiceServiceSuite) TestIsInvoiceSyncDisabled() {
 	ctx := s.GetContext()
 
 	tests := []struct {
-		name         string
-		customer     *types.SettingsOverride
-		subscription *types.SettingsOverride
-		oneOff       bool
-		want         bool
+		name          string
+		customer      *types.SettingsOverride // the billed customer
+		owner         *types.SettingsOverride // set with separatePayer: the subscription's own customer
+		subscription  *types.SettingsOverride
+		separatePayer bool
+		missingSub    bool
+		oneOff        bool
+		want          bool
 	}{
 		{name: "no_overrides"},
 		{name: "customer_turns_provider_off", customer: invoiceSyncOff(types.SecretProviderStripe), want: true},
@@ -961,33 +964,47 @@ func (s *InvoiceServiceSuite) TestIsInvoiceSyncDisabled() {
 			subscription: invoiceSyncOff(types.SecretProviderZohoBooks),
 		},
 		{name: "one_off_invoice_customer_turns_provider_off", customer: invoiceSyncOff(types.SecretProviderStripe), oneOff: true, want: true},
+		{name: "payer_turns_provider_off", customer: invoiceSyncOff(types.SecretProviderStripe), separatePayer: true, want: true},
+		{name: "only_subscription_owner_turns_provider_off", owner: invoiceSyncOff(types.SecretProviderStripe), separatePayer: true},
+		// Deleted subscriptions are archived, which the repository reads as not found.
+		{name: "missing_subscription_has_no_override", subscription: invoiceSyncOff(types.SecretProviderStripe), missingSub: true},
 	}
 
 	for i, tc := range tests {
 		s.Run(tc.name, func() {
 			id := fmt.Sprintf("sync_off_%d", i)
-			cust := &customer.Customer{
-				ID:         "cust_" + id,
-				ExternalID: "ext_" + id,
-				Name:       id,
-				Settings:   tc.customer,
-				BaseModel:  types.GetDefaultBaseModel(ctx),
+			newCustomer := func(suffix string, settings *types.SettingsOverride) *customer.Customer {
+				cust := &customer.Customer{
+					ID:         "cust_" + id + suffix,
+					ExternalID: "ext_" + id + suffix,
+					Name:       id + suffix,
+					Settings:   settings,
+					BaseModel:  types.GetDefaultBaseModel(ctx),
+				}
+				s.Require().NoError(s.GetStores().CustomerRepo.Create(ctx, cust))
+				return cust
 			}
-			s.Require().NoError(s.GetStores().CustomerRepo.Create(ctx, cust))
+			payer := newCustomer("", tc.customer)
 
 			inv := &invoice.Invoice{
 				ID:         "inv_" + id,
-				CustomerID: cust.ID,
+				CustomerID: payer.ID,
 				BaseModel:  types.GetDefaultBaseModel(ctx),
 			}
 			if !tc.oneOff {
 				sub := &subscription.Subscription{
 					ID:         "sub_" + id,
-					CustomerID: cust.ID,
+					CustomerID: payer.ID,
 					Settings:   tc.subscription,
 					BaseModel:  types.GetDefaultBaseModel(ctx),
 				}
-				s.Require().NoError(s.GetStores().SubscriptionRepo.Create(ctx, sub))
+				if tc.separatePayer {
+					sub.CustomerID = newCustomer("_owner", tc.owner).ID
+					sub.InvoicingCustomerID = lo.ToPtr(payer.ID)
+				}
+				if !tc.missingSub {
+					s.Require().NoError(s.GetStores().SubscriptionRepo.Create(ctx, sub))
+				}
 				inv.SubscriptionID = &sub.ID
 			}
 			s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, inv))
