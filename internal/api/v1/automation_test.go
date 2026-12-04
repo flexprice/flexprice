@@ -9,6 +9,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/automation"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/email/render"
+	"github.com/flexprice/flexprice/internal/rest/middleware"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
@@ -63,6 +64,7 @@ func TestAutomationEmailPreviewRequest(t *testing.T) {
 	svc := &automationEmailPreviewService{}
 	h := NewAutomationHandler(svc)
 	r := gin.New()
+	r.Use(middleware.ErrorHandler())
 	r.POST("/automations/:id/email-preview", h.EmailPreview)
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest("POST", "/automations/mine/email-preview", strings.NewReader(`{"subject":"Unsaved subject","body":"Unsaved body"}`))
