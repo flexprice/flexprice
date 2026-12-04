@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
@@ -17,6 +18,40 @@ import (
 // RunPlaybooks rejects the retired scheduler rather than running a second engine.
 func (s *playbookService) RunPlaybooks(context.Context) error {
 	return ierr.NewError("legacy playbook execution is retired; use central automations").Mark(ierr.ErrInvalidOperation)
+}
+
+// advanceLegacyRun updates compatibility metadata; it never dispatches an action.
+func (s *playbookService) advanceLegacyRun(ctx context.Context, run *collections.PlaybookRun) error {
+	steps, err := s.PlaybookRunRepo.ListStepRuns(ctx, []string{run.ID})
+	if err != nil {
+		return err
+	}
+	cur, err := s.PlaybookRunRepo.GetRun(ctx, run.ID)
+	if err != nil {
+		return err
+	}
+	if !cur.IsLive() {
+		return nil
+	}
+	next := *cur
+	if step := collections.NextStepByRun(steps)[run.ID]; step != nil {
+		if next.NextStepAt != nil && next.NextStepAt.Equal(step.DueAt) {
+			return nil
+		}
+		next.NextStepAt = lo.ToPtr(step.DueAt)
+	} else {
+		now := clock.Now()
+		if failed := collections.NextVisibleStepByRun(steps)[run.ID]; failed != nil {
+			next.NextStepAt = nil
+		} else {
+			next.State, next.NextStepAt, next.EndedAt = types.PlaybookRunCompleted, nil, &now
+		}
+	}
+	err = s.PlaybookRunRepo.UpdateRun(ctx, &next)
+	if ierr.IsVersionConflict(err) {
+		return nil
+	}
+	return err
 }
 
 // RunEnvironment preserves the legacy service contract without executing legacy rules.

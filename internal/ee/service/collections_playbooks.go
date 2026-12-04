@@ -302,7 +302,7 @@ func (s *playbookService) syncPendingSteps(ctx context.Context, before, after *c
 		return err
 	}
 	for _, run := range runs {
-		if err := s.advanceRun(ctx, run); err != nil {
+		if err := s.advanceLegacyRun(ctx, run); err != nil {
 			return err
 		}
 	}
