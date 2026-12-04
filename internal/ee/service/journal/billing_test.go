@@ -154,7 +154,7 @@ func TestPostInvoice(t *testing.T) {
 			if tt.earned > 0 {
 				earned := decimal.NewFromInt(tt.earned)
 				require.NoError(t, store.CreateWithLines(ctx, domainJournal.NewBuilder(nil).WithID("je_earned").
-					WithEventType(types.JournalEventRevenueEarned).WithSource(types.RevRecEntityTypePOB, "pob_1").
+					WithEventType(types.JournalEventRevenueEarned).WithEntryStatus(types.JournalEntryStatusDraft).WithSource(types.RevRecEntityTypePOB, "pob_1").
 					WithBusinessDate(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)).WithCustomerID("cust_1").WithContractID("contract_1").
 					WithCurrency("usd").WithLines(domainJournal.LinesFrom([]domainJournal.Posting{
 					{Account: types.LedgerAccountDeferredRevenue, Amount: earned.Neg(), POBID: "pob_1"},
