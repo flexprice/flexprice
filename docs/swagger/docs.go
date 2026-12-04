@@ -42532,6 +42532,14 @@ const docTemplate = `{
         "types.SettingsOverride": {
             "type": "object",
             "properties": {
+                "branding_config": {
+                    "description": "BrandingConfig is set only on billing entities, through their branding endpoints.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.BrandingConfig"
+                        }
+                    ]
+                },
                 "subscription_config": {
                     "$ref": "#/definitions/types.SubscriptionConfigOverride"
                 }
@@ -45169,6 +45177,17 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "last4": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.BrandingConfig": {
+            "type": "object",
+            "properties": {
+                "icon_key": {
+                    "type": "string"
+                },
+                "logo_key": {
                     "type": "string"
                 }
             }
