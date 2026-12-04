@@ -68,8 +68,9 @@ flowchart LR
  S0 --> K[K 3642: final specifications and API contracts]
 ```
 
-PRs #3646–#3649 are closed as superseded; their code is retained in integration
-and K, not an alternative implementation. B retains legacy history storage. The
+PRs #3646–#3648 are absorbed into integration #3644 (GitHub marks them merged
+into that branch); #3649 is closed as superseded. Their code is retained in
+integration and K. No integration merge into develop was performed. B retains legacy history storage. The
 redundant runner introduced earlier in F is removed by integration; existing
 reminder approval and delivery services are reused. Full financial-policy rules,
 assignments, exceptions and contract/payment/accounting adapters remain separate
