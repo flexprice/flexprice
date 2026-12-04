@@ -30,7 +30,7 @@ var playbookToneCopy = map[types.ReminderTone][2]string{
 	},
 	types.ReminderToneFinal: {
 		"Final notice: {{invoice}}",
-		"Hello {{customer}},\n\nThis is our final reminder for invoice {{invoice}} ({{amount}}), due {{due_date}}. If we do not receive payment or hear from you within 5 business days, we will pause your account as set out in our terms.\n\nPay now: {{pay_link}}",
+		"Hello {{customer}},\n\nThis is our final reminder for invoice {{invoice}} ({{amount}}), due {{due_date}}. Please arrange payment or contact us within 5 business days to discuss the outstanding balance.\n\nPay now: {{pay_link}}",
 	},
 }
 
@@ -103,7 +103,7 @@ var playbookTemplates = []playbookTemplate{
 		Trigger:     types.PlaybookTriggerOverdue,
 		Audience:    types.PlaybookAudience{Kind: types.PlaybookAudienceDaysOverdueOver, Days: 30},
 		Steps: []types.PlaybookStep{
-			emailStep("firm", 30, types.ReminderToneFirm, false),
+			emailStep("firm", 31, types.ReminderToneFirm, false),
 			emailStep("final", 40, types.ReminderToneFinal, false),
 			{ID: "lead-decision", Kind: types.PlaybookStepTask, Day: 45, Note: "Decide whether to pause service for {{customer}}."},
 		},

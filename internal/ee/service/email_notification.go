@@ -254,6 +254,9 @@ func (s *emailNotificationService) ListInvoiceEmails(ctx context.Context, invoic
 }
 
 func (s *emailNotificationService) ListEmails(ctx context.Context, filter *types.EmailLogFilter) (*dto.ListEmailLogsResponse, error) {
+	copy := *filter
+	filter = &copy
+	filter.ExcludeTemplateKeys = append(append([]types.EmailTemplateKey(nil), filter.ExcludeTemplateKeys...), types.EmailTemplateCollectionsTeamNotice)
 	if filter.QueryFilter == nil {
 		filter.QueryFilter = types.NewDefaultQueryFilter()
 	}

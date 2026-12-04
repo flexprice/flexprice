@@ -19,6 +19,17 @@ import (
 	"github.com/flexprice/flexprice/ent/alertsettings"
 	"github.com/flexprice/flexprice/ent/analyticsview"
 	"github.com/flexprice/flexprice/ent/auth"
+	"github.com/flexprice/flexprice/ent/automation"
+	"github.com/flexprice/flexprice/ent/automationaction"
+	"github.com/flexprice/flexprice/ent/automationactionexecution"
+	"github.com/flexprice/flexprice/ent/automationcondition"
+	"github.com/flexprice/flexprice/ent/automationemailconfig"
+	"github.com/flexprice/flexprice/ent/automationexecution"
+	"github.com/flexprice/flexprice/ent/automationexecutionevent"
+	"github.com/flexprice/flexprice/ent/automationoutbox"
+	"github.com/flexprice/flexprice/ent/automationresourceclaim"
+	"github.com/flexprice/flexprice/ent/automationrevision"
+	"github.com/flexprice/flexprice/ent/automationtrigger"
 	"github.com/flexprice/flexprice/ent/billingentity"
 	"github.com/flexprice/flexprice/ent/billinginstalment"
 	"github.com/flexprice/flexprice/ent/billingsequence"
@@ -157,6 +168,17 @@ func checkColumn(t, c string) error {
 			alertsettings.Table:                    alertsettings.ValidColumn,
 			analyticsview.Table:                    analyticsview.ValidColumn,
 			auth.Table:                             auth.ValidColumn,
+			automation.Table:                       automation.ValidColumn,
+			automationaction.Table:                 automationaction.ValidColumn,
+			automationactionexecution.Table:        automationactionexecution.ValidColumn,
+			automationcondition.Table:              automationcondition.ValidColumn,
+			automationemailconfig.Table:            automationemailconfig.ValidColumn,
+			automationexecution.Table:              automationexecution.ValidColumn,
+			automationexecutionevent.Table:         automationexecutionevent.ValidColumn,
+			automationoutbox.Table:                 automationoutbox.ValidColumn,
+			automationresourceclaim.Table:          automationresourceclaim.ValidColumn,
+			automationrevision.Table:               automationrevision.ValidColumn,
+			automationtrigger.Table:                automationtrigger.ValidColumn,
 			billingentity.Table:                    billingentity.ValidColumn,
 			billinginstalment.Table:                billinginstalment.ValidColumn,
 			billingsequence.Table:                  billingsequence.ValidColumn,

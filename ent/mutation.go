@@ -4,6 +4,7 @@ package ent
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"sync"
@@ -18,6 +19,17 @@ import (
 	"github.com/flexprice/flexprice/ent/alertsettings"
 	"github.com/flexprice/flexprice/ent/analyticsview"
 	"github.com/flexprice/flexprice/ent/auth"
+	"github.com/flexprice/flexprice/ent/automation"
+	"github.com/flexprice/flexprice/ent/automationaction"
+	"github.com/flexprice/flexprice/ent/automationactionexecution"
+	"github.com/flexprice/flexprice/ent/automationcondition"
+	"github.com/flexprice/flexprice/ent/automationemailconfig"
+	"github.com/flexprice/flexprice/ent/automationexecution"
+	"github.com/flexprice/flexprice/ent/automationexecutionevent"
+	"github.com/flexprice/flexprice/ent/automationoutbox"
+	"github.com/flexprice/flexprice/ent/automationresourceclaim"
+	"github.com/flexprice/flexprice/ent/automationrevision"
+	"github.com/flexprice/flexprice/ent/automationtrigger"
 	"github.com/flexprice/flexprice/ent/billingentity"
 	"github.com/flexprice/flexprice/ent/billinginstalment"
 	"github.com/flexprice/flexprice/ent/billingsequence"
@@ -112,6 +124,17 @@ const (
 	TypeAlertSettings                    = "AlertSettings"
 	TypeAnalyticsView                    = "AnalyticsView"
 	TypeAuth                             = "Auth"
+	TypeAutomation                       = "Automation"
+	TypeAutomationAction                 = "AutomationAction"
+	TypeAutomationActionExecution        = "AutomationActionExecution"
+	TypeAutomationCondition              = "AutomationCondition"
+	TypeAutomationEmailConfig            = "AutomationEmailConfig"
+	TypeAutomationExecution              = "AutomationExecution"
+	TypeAutomationExecutionEvent         = "AutomationExecutionEvent"
+	TypeAutomationOutbox                 = "AutomationOutbox"
+	TypeAutomationResourceClaim          = "AutomationResourceClaim"
+	TypeAutomationRevision               = "AutomationRevision"
+	TypeAutomationTrigger                = "AutomationTrigger"
 	TypeBillingEntity                    = "BillingEntity"
 	TypeBillingInstalment                = "BillingInstalment"
 	TypeBillingSequence                  = "BillingSequence"
@@ -7387,6 +7410,13184 @@ func (m *AuthMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *AuthMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown Auth edge %s", name)
+}
+
+// AutomationMutation represents an operation that mutates the Automation nodes in the graph.
+type AutomationMutation struct {
+	config
+	op                    Op
+	typ                   string
+	id                    *string
+	tenant_id             *string
+	status                *string
+	created_at            *time.Time
+	updated_at            *time.Time
+	created_by            *string
+	updated_by            *string
+	environment_id        *string
+	name                  *string
+	description           *string
+	kind                  *string
+	resource_type         *string
+	state                 *string
+	priority              *int
+	addpriority           *int
+	version               *int
+	addversion            *int
+	published_revision_id *string
+	clearedFields         map[string]struct{}
+	done                  bool
+	oldValue              func(context.Context) (*Automation, error)
+	predicates            []predicate.Automation
+}
+
+var _ ent.Mutation = (*AutomationMutation)(nil)
+
+// automationOption allows management of the mutation configuration using functional options.
+type automationOption func(*AutomationMutation)
+
+// newAutomationMutation creates new mutation for the Automation entity.
+func newAutomationMutation(c config, op Op, opts ...automationOption) *AutomationMutation {
+	m := &AutomationMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeAutomation,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withAutomationID sets the ID field of the mutation.
+func withAutomationID(id string) automationOption {
+	return func(m *AutomationMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *Automation
+		)
+		m.oldValue = func(ctx context.Context) (*Automation, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().Automation.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withAutomation sets the old Automation of the mutation.
+func withAutomation(node *Automation) automationOption {
+	return func(m *AutomationMutation) {
+		m.oldValue = func(context.Context) (*Automation, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m AutomationMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m AutomationMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of Automation entities.
+func (m *AutomationMutation) SetID(id string) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *AutomationMutation) ID() (id string, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *AutomationMutation) IDs(ctx context.Context) ([]string, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []string{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().Automation.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetTenantID sets the "tenant_id" field.
+func (m *AutomationMutation) SetTenantID(s string) {
+	m.tenant_id = &s
+}
+
+// TenantID returns the value of the "tenant_id" field in the mutation.
+func (m *AutomationMutation) TenantID() (r string, exists bool) {
+	v := m.tenant_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantID returns the old "tenant_id" field's value of the Automation entity.
+// If the Automation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationMutation) OldTenantID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantID: %w", err)
+	}
+	return oldValue.TenantID, nil
+}
+
+// ResetTenantID resets all changes to the "tenant_id" field.
+func (m *AutomationMutation) ResetTenantID() {
+	m.tenant_id = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *AutomationMutation) SetStatus(s string) {
+	m.status = &s
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *AutomationMutation) Status() (r string, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the Automation entity.
+// If the Automation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationMutation) OldStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *AutomationMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *AutomationMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *AutomationMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the Automation entity.
+// If the Automation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *AutomationMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *AutomationMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *AutomationMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the Automation entity.
+// If the Automation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *AutomationMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetCreatedBy sets the "created_by" field.
+func (m *AutomationMutation) SetCreatedBy(s string) {
+	m.created_by = &s
+}
+
+// CreatedBy returns the value of the "created_by" field in the mutation.
+func (m *AutomationMutation) CreatedBy() (r string, exists bool) {
+	v := m.created_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedBy returns the old "created_by" field's value of the Automation entity.
+// If the Automation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationMutation) OldCreatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedBy: %w", err)
+	}
+	return oldValue.CreatedBy, nil
+}
+
+// ClearCreatedBy clears the value of the "created_by" field.
+func (m *AutomationMutation) ClearCreatedBy() {
+	m.created_by = nil
+	m.clearedFields[automation.FieldCreatedBy] = struct{}{}
+}
+
+// CreatedByCleared returns if the "created_by" field was cleared in this mutation.
+func (m *AutomationMutation) CreatedByCleared() bool {
+	_, ok := m.clearedFields[automation.FieldCreatedBy]
+	return ok
+}
+
+// ResetCreatedBy resets all changes to the "created_by" field.
+func (m *AutomationMutation) ResetCreatedBy() {
+	m.created_by = nil
+	delete(m.clearedFields, automation.FieldCreatedBy)
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (m *AutomationMutation) SetUpdatedBy(s string) {
+	m.updated_by = &s
+}
+
+// UpdatedBy returns the value of the "updated_by" field in the mutation.
+func (m *AutomationMutation) UpdatedBy() (r string, exists bool) {
+	v := m.updated_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedBy returns the old "updated_by" field's value of the Automation entity.
+// If the Automation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationMutation) OldUpdatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedBy: %w", err)
+	}
+	return oldValue.UpdatedBy, nil
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (m *AutomationMutation) ClearUpdatedBy() {
+	m.updated_by = nil
+	m.clearedFields[automation.FieldUpdatedBy] = struct{}{}
+}
+
+// UpdatedByCleared returns if the "updated_by" field was cleared in this mutation.
+func (m *AutomationMutation) UpdatedByCleared() bool {
+	_, ok := m.clearedFields[automation.FieldUpdatedBy]
+	return ok
+}
+
+// ResetUpdatedBy resets all changes to the "updated_by" field.
+func (m *AutomationMutation) ResetUpdatedBy() {
+	m.updated_by = nil
+	delete(m.clearedFields, automation.FieldUpdatedBy)
+}
+
+// SetEnvironmentID sets the "environment_id" field.
+func (m *AutomationMutation) SetEnvironmentID(s string) {
+	m.environment_id = &s
+}
+
+// EnvironmentID returns the value of the "environment_id" field in the mutation.
+func (m *AutomationMutation) EnvironmentID() (r string, exists bool) {
+	v := m.environment_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEnvironmentID returns the old "environment_id" field's value of the Automation entity.
+// If the Automation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationMutation) OldEnvironmentID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEnvironmentID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEnvironmentID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEnvironmentID: %w", err)
+	}
+	return oldValue.EnvironmentID, nil
+}
+
+// ClearEnvironmentID clears the value of the "environment_id" field.
+func (m *AutomationMutation) ClearEnvironmentID() {
+	m.environment_id = nil
+	m.clearedFields[automation.FieldEnvironmentID] = struct{}{}
+}
+
+// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
+func (m *AutomationMutation) EnvironmentIDCleared() bool {
+	_, ok := m.clearedFields[automation.FieldEnvironmentID]
+	return ok
+}
+
+// ResetEnvironmentID resets all changes to the "environment_id" field.
+func (m *AutomationMutation) ResetEnvironmentID() {
+	m.environment_id = nil
+	delete(m.clearedFields, automation.FieldEnvironmentID)
+}
+
+// SetName sets the "name" field.
+func (m *AutomationMutation) SetName(s string) {
+	m.name = &s
+}
+
+// Name returns the value of the "name" field in the mutation.
+func (m *AutomationMutation) Name() (r string, exists bool) {
+	v := m.name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldName returns the old "name" field's value of the Automation entity.
+// If the Automation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationMutation) OldName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldName: %w", err)
+	}
+	return oldValue.Name, nil
+}
+
+// ResetName resets all changes to the "name" field.
+func (m *AutomationMutation) ResetName() {
+	m.name = nil
+}
+
+// SetDescription sets the "description" field.
+func (m *AutomationMutation) SetDescription(s string) {
+	m.description = &s
+}
+
+// Description returns the value of the "description" field in the mutation.
+func (m *AutomationMutation) Description() (r string, exists bool) {
+	v := m.description
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDescription returns the old "description" field's value of the Automation entity.
+// If the Automation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationMutation) OldDescription(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDescription is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDescription requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDescription: %w", err)
+	}
+	return oldValue.Description, nil
+}
+
+// ClearDescription clears the value of the "description" field.
+func (m *AutomationMutation) ClearDescription() {
+	m.description = nil
+	m.clearedFields[automation.FieldDescription] = struct{}{}
+}
+
+// DescriptionCleared returns if the "description" field was cleared in this mutation.
+func (m *AutomationMutation) DescriptionCleared() bool {
+	_, ok := m.clearedFields[automation.FieldDescription]
+	return ok
+}
+
+// ResetDescription resets all changes to the "description" field.
+func (m *AutomationMutation) ResetDescription() {
+	m.description = nil
+	delete(m.clearedFields, automation.FieldDescription)
+}
+
+// SetKind sets the "kind" field.
+func (m *AutomationMutation) SetKind(s string) {
+	m.kind = &s
+}
+
+// Kind returns the value of the "kind" field in the mutation.
+func (m *AutomationMutation) Kind() (r string, exists bool) {
+	v := m.kind
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldKind returns the old "kind" field's value of the Automation entity.
+// If the Automation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationMutation) OldKind(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldKind is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldKind requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldKind: %w", err)
+	}
+	return oldValue.Kind, nil
+}
+
+// ResetKind resets all changes to the "kind" field.
+func (m *AutomationMutation) ResetKind() {
+	m.kind = nil
+}
+
+// SetResourceType sets the "resource_type" field.
+func (m *AutomationMutation) SetResourceType(s string) {
+	m.resource_type = &s
+}
+
+// ResourceType returns the value of the "resource_type" field in the mutation.
+func (m *AutomationMutation) ResourceType() (r string, exists bool) {
+	v := m.resource_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldResourceType returns the old "resource_type" field's value of the Automation entity.
+// If the Automation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationMutation) OldResourceType(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldResourceType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldResourceType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldResourceType: %w", err)
+	}
+	return oldValue.ResourceType, nil
+}
+
+// ResetResourceType resets all changes to the "resource_type" field.
+func (m *AutomationMutation) ResetResourceType() {
+	m.resource_type = nil
+}
+
+// SetState sets the "state" field.
+func (m *AutomationMutation) SetState(s string) {
+	m.state = &s
+}
+
+// State returns the value of the "state" field in the mutation.
+func (m *AutomationMutation) State() (r string, exists bool) {
+	v := m.state
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldState returns the old "state" field's value of the Automation entity.
+// If the Automation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationMutation) OldState(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldState is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldState requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldState: %w", err)
+	}
+	return oldValue.State, nil
+}
+
+// ResetState resets all changes to the "state" field.
+func (m *AutomationMutation) ResetState() {
+	m.state = nil
+}
+
+// SetPriority sets the "priority" field.
+func (m *AutomationMutation) SetPriority(i int) {
+	m.priority = &i
+	m.addpriority = nil
+}
+
+// Priority returns the value of the "priority" field in the mutation.
+func (m *AutomationMutation) Priority() (r int, exists bool) {
+	v := m.priority
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPriority returns the old "priority" field's value of the Automation entity.
+// If the Automation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationMutation) OldPriority(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPriority is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPriority requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPriority: %w", err)
+	}
+	return oldValue.Priority, nil
+}
+
+// AddPriority adds i to the "priority" field.
+func (m *AutomationMutation) AddPriority(i int) {
+	if m.addpriority != nil {
+		*m.addpriority += i
+	} else {
+		m.addpriority = &i
+	}
+}
+
+// AddedPriority returns the value that was added to the "priority" field in this mutation.
+func (m *AutomationMutation) AddedPriority() (r int, exists bool) {
+	v := m.addpriority
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetPriority resets all changes to the "priority" field.
+func (m *AutomationMutation) ResetPriority() {
+	m.priority = nil
+	m.addpriority = nil
+}
+
+// SetVersion sets the "version" field.
+func (m *AutomationMutation) SetVersion(i int) {
+	m.version = &i
+	m.addversion = nil
+}
+
+// Version returns the value of the "version" field in the mutation.
+func (m *AutomationMutation) Version() (r int, exists bool) {
+	v := m.version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVersion returns the old "version" field's value of the Automation entity.
+// If the Automation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationMutation) OldVersion(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVersion is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVersion requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVersion: %w", err)
+	}
+	return oldValue.Version, nil
+}
+
+// AddVersion adds i to the "version" field.
+func (m *AutomationMutation) AddVersion(i int) {
+	if m.addversion != nil {
+		*m.addversion += i
+	} else {
+		m.addversion = &i
+	}
+}
+
+// AddedVersion returns the value that was added to the "version" field in this mutation.
+func (m *AutomationMutation) AddedVersion() (r int, exists bool) {
+	v := m.addversion
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetVersion resets all changes to the "version" field.
+func (m *AutomationMutation) ResetVersion() {
+	m.version = nil
+	m.addversion = nil
+}
+
+// SetPublishedRevisionID sets the "published_revision_id" field.
+func (m *AutomationMutation) SetPublishedRevisionID(s string) {
+	m.published_revision_id = &s
+}
+
+// PublishedRevisionID returns the value of the "published_revision_id" field in the mutation.
+func (m *AutomationMutation) PublishedRevisionID() (r string, exists bool) {
+	v := m.published_revision_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPublishedRevisionID returns the old "published_revision_id" field's value of the Automation entity.
+// If the Automation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationMutation) OldPublishedRevisionID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPublishedRevisionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPublishedRevisionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPublishedRevisionID: %w", err)
+	}
+	return oldValue.PublishedRevisionID, nil
+}
+
+// ClearPublishedRevisionID clears the value of the "published_revision_id" field.
+func (m *AutomationMutation) ClearPublishedRevisionID() {
+	m.published_revision_id = nil
+	m.clearedFields[automation.FieldPublishedRevisionID] = struct{}{}
+}
+
+// PublishedRevisionIDCleared returns if the "published_revision_id" field was cleared in this mutation.
+func (m *AutomationMutation) PublishedRevisionIDCleared() bool {
+	_, ok := m.clearedFields[automation.FieldPublishedRevisionID]
+	return ok
+}
+
+// ResetPublishedRevisionID resets all changes to the "published_revision_id" field.
+func (m *AutomationMutation) ResetPublishedRevisionID() {
+	m.published_revision_id = nil
+	delete(m.clearedFields, automation.FieldPublishedRevisionID)
+}
+
+// Where appends a list predicates to the AutomationMutation builder.
+func (m *AutomationMutation) Where(ps ...predicate.Automation) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the AutomationMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *AutomationMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.Automation, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *AutomationMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *AutomationMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (Automation).
+func (m *AutomationMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *AutomationMutation) Fields() []string {
+	fields := make([]string, 0, 15)
+	if m.tenant_id != nil {
+		fields = append(fields, automation.FieldTenantID)
+	}
+	if m.status != nil {
+		fields = append(fields, automation.FieldStatus)
+	}
+	if m.created_at != nil {
+		fields = append(fields, automation.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, automation.FieldUpdatedAt)
+	}
+	if m.created_by != nil {
+		fields = append(fields, automation.FieldCreatedBy)
+	}
+	if m.updated_by != nil {
+		fields = append(fields, automation.FieldUpdatedBy)
+	}
+	if m.environment_id != nil {
+		fields = append(fields, automation.FieldEnvironmentID)
+	}
+	if m.name != nil {
+		fields = append(fields, automation.FieldName)
+	}
+	if m.description != nil {
+		fields = append(fields, automation.FieldDescription)
+	}
+	if m.kind != nil {
+		fields = append(fields, automation.FieldKind)
+	}
+	if m.resource_type != nil {
+		fields = append(fields, automation.FieldResourceType)
+	}
+	if m.state != nil {
+		fields = append(fields, automation.FieldState)
+	}
+	if m.priority != nil {
+		fields = append(fields, automation.FieldPriority)
+	}
+	if m.version != nil {
+		fields = append(fields, automation.FieldVersion)
+	}
+	if m.published_revision_id != nil {
+		fields = append(fields, automation.FieldPublishedRevisionID)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *AutomationMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case automation.FieldTenantID:
+		return m.TenantID()
+	case automation.FieldStatus:
+		return m.Status()
+	case automation.FieldCreatedAt:
+		return m.CreatedAt()
+	case automation.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case automation.FieldCreatedBy:
+		return m.CreatedBy()
+	case automation.FieldUpdatedBy:
+		return m.UpdatedBy()
+	case automation.FieldEnvironmentID:
+		return m.EnvironmentID()
+	case automation.FieldName:
+		return m.Name()
+	case automation.FieldDescription:
+		return m.Description()
+	case automation.FieldKind:
+		return m.Kind()
+	case automation.FieldResourceType:
+		return m.ResourceType()
+	case automation.FieldState:
+		return m.State()
+	case automation.FieldPriority:
+		return m.Priority()
+	case automation.FieldVersion:
+		return m.Version()
+	case automation.FieldPublishedRevisionID:
+		return m.PublishedRevisionID()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *AutomationMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case automation.FieldTenantID:
+		return m.OldTenantID(ctx)
+	case automation.FieldStatus:
+		return m.OldStatus(ctx)
+	case automation.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case automation.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case automation.FieldCreatedBy:
+		return m.OldCreatedBy(ctx)
+	case automation.FieldUpdatedBy:
+		return m.OldUpdatedBy(ctx)
+	case automation.FieldEnvironmentID:
+		return m.OldEnvironmentID(ctx)
+	case automation.FieldName:
+		return m.OldName(ctx)
+	case automation.FieldDescription:
+		return m.OldDescription(ctx)
+	case automation.FieldKind:
+		return m.OldKind(ctx)
+	case automation.FieldResourceType:
+		return m.OldResourceType(ctx)
+	case automation.FieldState:
+		return m.OldState(ctx)
+	case automation.FieldPriority:
+		return m.OldPriority(ctx)
+	case automation.FieldVersion:
+		return m.OldVersion(ctx)
+	case automation.FieldPublishedRevisionID:
+		return m.OldPublishedRevisionID(ctx)
+	}
+	return nil, fmt.Errorf("unknown Automation field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AutomationMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case automation.FieldTenantID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantID(v)
+		return nil
+	case automation.FieldStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case automation.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case automation.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case automation.FieldCreatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedBy(v)
+		return nil
+	case automation.FieldUpdatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedBy(v)
+		return nil
+	case automation.FieldEnvironmentID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEnvironmentID(v)
+		return nil
+	case automation.FieldName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetName(v)
+		return nil
+	case automation.FieldDescription:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDescription(v)
+		return nil
+	case automation.FieldKind:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetKind(v)
+		return nil
+	case automation.FieldResourceType:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetResourceType(v)
+		return nil
+	case automation.FieldState:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetState(v)
+		return nil
+	case automation.FieldPriority:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPriority(v)
+		return nil
+	case automation.FieldVersion:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVersion(v)
+		return nil
+	case automation.FieldPublishedRevisionID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPublishedRevisionID(v)
+		return nil
+	}
+	return fmt.Errorf("unknown Automation field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *AutomationMutation) AddedFields() []string {
+	var fields []string
+	if m.addpriority != nil {
+		fields = append(fields, automation.FieldPriority)
+	}
+	if m.addversion != nil {
+		fields = append(fields, automation.FieldVersion)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *AutomationMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case automation.FieldPriority:
+		return m.AddedPriority()
+	case automation.FieldVersion:
+		return m.AddedVersion()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AutomationMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case automation.FieldPriority:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddPriority(v)
+		return nil
+	case automation.FieldVersion:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddVersion(v)
+		return nil
+	}
+	return fmt.Errorf("unknown Automation numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *AutomationMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(automation.FieldCreatedBy) {
+		fields = append(fields, automation.FieldCreatedBy)
+	}
+	if m.FieldCleared(automation.FieldUpdatedBy) {
+		fields = append(fields, automation.FieldUpdatedBy)
+	}
+	if m.FieldCleared(automation.FieldEnvironmentID) {
+		fields = append(fields, automation.FieldEnvironmentID)
+	}
+	if m.FieldCleared(automation.FieldDescription) {
+		fields = append(fields, automation.FieldDescription)
+	}
+	if m.FieldCleared(automation.FieldPublishedRevisionID) {
+		fields = append(fields, automation.FieldPublishedRevisionID)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *AutomationMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *AutomationMutation) ClearField(name string) error {
+	switch name {
+	case automation.FieldCreatedBy:
+		m.ClearCreatedBy()
+		return nil
+	case automation.FieldUpdatedBy:
+		m.ClearUpdatedBy()
+		return nil
+	case automation.FieldEnvironmentID:
+		m.ClearEnvironmentID()
+		return nil
+	case automation.FieldDescription:
+		m.ClearDescription()
+		return nil
+	case automation.FieldPublishedRevisionID:
+		m.ClearPublishedRevisionID()
+		return nil
+	}
+	return fmt.Errorf("unknown Automation nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *AutomationMutation) ResetField(name string) error {
+	switch name {
+	case automation.FieldTenantID:
+		m.ResetTenantID()
+		return nil
+	case automation.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case automation.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case automation.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case automation.FieldCreatedBy:
+		m.ResetCreatedBy()
+		return nil
+	case automation.FieldUpdatedBy:
+		m.ResetUpdatedBy()
+		return nil
+	case automation.FieldEnvironmentID:
+		m.ResetEnvironmentID()
+		return nil
+	case automation.FieldName:
+		m.ResetName()
+		return nil
+	case automation.FieldDescription:
+		m.ResetDescription()
+		return nil
+	case automation.FieldKind:
+		m.ResetKind()
+		return nil
+	case automation.FieldResourceType:
+		m.ResetResourceType()
+		return nil
+	case automation.FieldState:
+		m.ResetState()
+		return nil
+	case automation.FieldPriority:
+		m.ResetPriority()
+		return nil
+	case automation.FieldVersion:
+		m.ResetVersion()
+		return nil
+	case automation.FieldPublishedRevisionID:
+		m.ResetPublishedRevisionID()
+		return nil
+	}
+	return fmt.Errorf("unknown Automation field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *AutomationMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *AutomationMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *AutomationMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *AutomationMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *AutomationMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *AutomationMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *AutomationMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown Automation unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *AutomationMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown Automation edge %s", name)
+}
+
+// AutomationActionMutation represents an operation that mutates the AutomationAction nodes in the graph.
+type AutomationActionMutation struct {
+	config
+	op             Op
+	typ            string
+	id             *string
+	tenant_id      *string
+	status         *string
+	created_at     *time.Time
+	updated_at     *time.Time
+	created_by     *string
+	updated_by     *string
+	environment_id *string
+	automation_id  *string
+	revision_id    *string
+	action_key     *string
+	action_type    *string
+	position       *int
+	addposition    *int
+	anchor         *string
+	offset_days    *int
+	addoffset_days *int
+	clearedFields  map[string]struct{}
+	done           bool
+	oldValue       func(context.Context) (*AutomationAction, error)
+	predicates     []predicate.AutomationAction
+}
+
+var _ ent.Mutation = (*AutomationActionMutation)(nil)
+
+// automationactionOption allows management of the mutation configuration using functional options.
+type automationactionOption func(*AutomationActionMutation)
+
+// newAutomationActionMutation creates new mutation for the AutomationAction entity.
+func newAutomationActionMutation(c config, op Op, opts ...automationactionOption) *AutomationActionMutation {
+	m := &AutomationActionMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeAutomationAction,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withAutomationActionID sets the ID field of the mutation.
+func withAutomationActionID(id string) automationactionOption {
+	return func(m *AutomationActionMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *AutomationAction
+		)
+		m.oldValue = func(ctx context.Context) (*AutomationAction, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().AutomationAction.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withAutomationAction sets the old AutomationAction of the mutation.
+func withAutomationAction(node *AutomationAction) automationactionOption {
+	return func(m *AutomationActionMutation) {
+		m.oldValue = func(context.Context) (*AutomationAction, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m AutomationActionMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m AutomationActionMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of AutomationAction entities.
+func (m *AutomationActionMutation) SetID(id string) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *AutomationActionMutation) ID() (id string, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *AutomationActionMutation) IDs(ctx context.Context) ([]string, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []string{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().AutomationAction.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetTenantID sets the "tenant_id" field.
+func (m *AutomationActionMutation) SetTenantID(s string) {
+	m.tenant_id = &s
+}
+
+// TenantID returns the value of the "tenant_id" field in the mutation.
+func (m *AutomationActionMutation) TenantID() (r string, exists bool) {
+	v := m.tenant_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantID returns the old "tenant_id" field's value of the AutomationAction entity.
+// If the AutomationAction object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionMutation) OldTenantID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantID: %w", err)
+	}
+	return oldValue.TenantID, nil
+}
+
+// ResetTenantID resets all changes to the "tenant_id" field.
+func (m *AutomationActionMutation) ResetTenantID() {
+	m.tenant_id = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *AutomationActionMutation) SetStatus(s string) {
+	m.status = &s
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *AutomationActionMutation) Status() (r string, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the AutomationAction entity.
+// If the AutomationAction object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionMutation) OldStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *AutomationActionMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *AutomationActionMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *AutomationActionMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the AutomationAction entity.
+// If the AutomationAction object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *AutomationActionMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *AutomationActionMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *AutomationActionMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the AutomationAction entity.
+// If the AutomationAction object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *AutomationActionMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetCreatedBy sets the "created_by" field.
+func (m *AutomationActionMutation) SetCreatedBy(s string) {
+	m.created_by = &s
+}
+
+// CreatedBy returns the value of the "created_by" field in the mutation.
+func (m *AutomationActionMutation) CreatedBy() (r string, exists bool) {
+	v := m.created_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedBy returns the old "created_by" field's value of the AutomationAction entity.
+// If the AutomationAction object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionMutation) OldCreatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedBy: %w", err)
+	}
+	return oldValue.CreatedBy, nil
+}
+
+// ClearCreatedBy clears the value of the "created_by" field.
+func (m *AutomationActionMutation) ClearCreatedBy() {
+	m.created_by = nil
+	m.clearedFields[automationaction.FieldCreatedBy] = struct{}{}
+}
+
+// CreatedByCleared returns if the "created_by" field was cleared in this mutation.
+func (m *AutomationActionMutation) CreatedByCleared() bool {
+	_, ok := m.clearedFields[automationaction.FieldCreatedBy]
+	return ok
+}
+
+// ResetCreatedBy resets all changes to the "created_by" field.
+func (m *AutomationActionMutation) ResetCreatedBy() {
+	m.created_by = nil
+	delete(m.clearedFields, automationaction.FieldCreatedBy)
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (m *AutomationActionMutation) SetUpdatedBy(s string) {
+	m.updated_by = &s
+}
+
+// UpdatedBy returns the value of the "updated_by" field in the mutation.
+func (m *AutomationActionMutation) UpdatedBy() (r string, exists bool) {
+	v := m.updated_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedBy returns the old "updated_by" field's value of the AutomationAction entity.
+// If the AutomationAction object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionMutation) OldUpdatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedBy: %w", err)
+	}
+	return oldValue.UpdatedBy, nil
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (m *AutomationActionMutation) ClearUpdatedBy() {
+	m.updated_by = nil
+	m.clearedFields[automationaction.FieldUpdatedBy] = struct{}{}
+}
+
+// UpdatedByCleared returns if the "updated_by" field was cleared in this mutation.
+func (m *AutomationActionMutation) UpdatedByCleared() bool {
+	_, ok := m.clearedFields[automationaction.FieldUpdatedBy]
+	return ok
+}
+
+// ResetUpdatedBy resets all changes to the "updated_by" field.
+func (m *AutomationActionMutation) ResetUpdatedBy() {
+	m.updated_by = nil
+	delete(m.clearedFields, automationaction.FieldUpdatedBy)
+}
+
+// SetEnvironmentID sets the "environment_id" field.
+func (m *AutomationActionMutation) SetEnvironmentID(s string) {
+	m.environment_id = &s
+}
+
+// EnvironmentID returns the value of the "environment_id" field in the mutation.
+func (m *AutomationActionMutation) EnvironmentID() (r string, exists bool) {
+	v := m.environment_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEnvironmentID returns the old "environment_id" field's value of the AutomationAction entity.
+// If the AutomationAction object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionMutation) OldEnvironmentID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEnvironmentID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEnvironmentID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEnvironmentID: %w", err)
+	}
+	return oldValue.EnvironmentID, nil
+}
+
+// ClearEnvironmentID clears the value of the "environment_id" field.
+func (m *AutomationActionMutation) ClearEnvironmentID() {
+	m.environment_id = nil
+	m.clearedFields[automationaction.FieldEnvironmentID] = struct{}{}
+}
+
+// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
+func (m *AutomationActionMutation) EnvironmentIDCleared() bool {
+	_, ok := m.clearedFields[automationaction.FieldEnvironmentID]
+	return ok
+}
+
+// ResetEnvironmentID resets all changes to the "environment_id" field.
+func (m *AutomationActionMutation) ResetEnvironmentID() {
+	m.environment_id = nil
+	delete(m.clearedFields, automationaction.FieldEnvironmentID)
+}
+
+// SetAutomationID sets the "automation_id" field.
+func (m *AutomationActionMutation) SetAutomationID(s string) {
+	m.automation_id = &s
+}
+
+// AutomationID returns the value of the "automation_id" field in the mutation.
+func (m *AutomationActionMutation) AutomationID() (r string, exists bool) {
+	v := m.automation_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAutomationID returns the old "automation_id" field's value of the AutomationAction entity.
+// If the AutomationAction object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionMutation) OldAutomationID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAutomationID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAutomationID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAutomationID: %w", err)
+	}
+	return oldValue.AutomationID, nil
+}
+
+// ResetAutomationID resets all changes to the "automation_id" field.
+func (m *AutomationActionMutation) ResetAutomationID() {
+	m.automation_id = nil
+}
+
+// SetRevisionID sets the "revision_id" field.
+func (m *AutomationActionMutation) SetRevisionID(s string) {
+	m.revision_id = &s
+}
+
+// RevisionID returns the value of the "revision_id" field in the mutation.
+func (m *AutomationActionMutation) RevisionID() (r string, exists bool) {
+	v := m.revision_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRevisionID returns the old "revision_id" field's value of the AutomationAction entity.
+// If the AutomationAction object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionMutation) OldRevisionID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRevisionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRevisionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRevisionID: %w", err)
+	}
+	return oldValue.RevisionID, nil
+}
+
+// ResetRevisionID resets all changes to the "revision_id" field.
+func (m *AutomationActionMutation) ResetRevisionID() {
+	m.revision_id = nil
+}
+
+// SetActionKey sets the "action_key" field.
+func (m *AutomationActionMutation) SetActionKey(s string) {
+	m.action_key = &s
+}
+
+// ActionKey returns the value of the "action_key" field in the mutation.
+func (m *AutomationActionMutation) ActionKey() (r string, exists bool) {
+	v := m.action_key
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldActionKey returns the old "action_key" field's value of the AutomationAction entity.
+// If the AutomationAction object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionMutation) OldActionKey(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldActionKey is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldActionKey requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldActionKey: %w", err)
+	}
+	return oldValue.ActionKey, nil
+}
+
+// ResetActionKey resets all changes to the "action_key" field.
+func (m *AutomationActionMutation) ResetActionKey() {
+	m.action_key = nil
+}
+
+// SetActionType sets the "action_type" field.
+func (m *AutomationActionMutation) SetActionType(s string) {
+	m.action_type = &s
+}
+
+// ActionType returns the value of the "action_type" field in the mutation.
+func (m *AutomationActionMutation) ActionType() (r string, exists bool) {
+	v := m.action_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldActionType returns the old "action_type" field's value of the AutomationAction entity.
+// If the AutomationAction object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionMutation) OldActionType(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldActionType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldActionType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldActionType: %w", err)
+	}
+	return oldValue.ActionType, nil
+}
+
+// ResetActionType resets all changes to the "action_type" field.
+func (m *AutomationActionMutation) ResetActionType() {
+	m.action_type = nil
+}
+
+// SetPosition sets the "position" field.
+func (m *AutomationActionMutation) SetPosition(i int) {
+	m.position = &i
+	m.addposition = nil
+}
+
+// Position returns the value of the "position" field in the mutation.
+func (m *AutomationActionMutation) Position() (r int, exists bool) {
+	v := m.position
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPosition returns the old "position" field's value of the AutomationAction entity.
+// If the AutomationAction object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionMutation) OldPosition(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPosition is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPosition requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPosition: %w", err)
+	}
+	return oldValue.Position, nil
+}
+
+// AddPosition adds i to the "position" field.
+func (m *AutomationActionMutation) AddPosition(i int) {
+	if m.addposition != nil {
+		*m.addposition += i
+	} else {
+		m.addposition = &i
+	}
+}
+
+// AddedPosition returns the value that was added to the "position" field in this mutation.
+func (m *AutomationActionMutation) AddedPosition() (r int, exists bool) {
+	v := m.addposition
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetPosition resets all changes to the "position" field.
+func (m *AutomationActionMutation) ResetPosition() {
+	m.position = nil
+	m.addposition = nil
+}
+
+// SetAnchor sets the "anchor" field.
+func (m *AutomationActionMutation) SetAnchor(s string) {
+	m.anchor = &s
+}
+
+// Anchor returns the value of the "anchor" field in the mutation.
+func (m *AutomationActionMutation) Anchor() (r string, exists bool) {
+	v := m.anchor
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAnchor returns the old "anchor" field's value of the AutomationAction entity.
+// If the AutomationAction object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionMutation) OldAnchor(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAnchor is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAnchor requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAnchor: %w", err)
+	}
+	return oldValue.Anchor, nil
+}
+
+// ResetAnchor resets all changes to the "anchor" field.
+func (m *AutomationActionMutation) ResetAnchor() {
+	m.anchor = nil
+}
+
+// SetOffsetDays sets the "offset_days" field.
+func (m *AutomationActionMutation) SetOffsetDays(i int) {
+	m.offset_days = &i
+	m.addoffset_days = nil
+}
+
+// OffsetDays returns the value of the "offset_days" field in the mutation.
+func (m *AutomationActionMutation) OffsetDays() (r int, exists bool) {
+	v := m.offset_days
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOffsetDays returns the old "offset_days" field's value of the AutomationAction entity.
+// If the AutomationAction object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionMutation) OldOffsetDays(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOffsetDays is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOffsetDays requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOffsetDays: %w", err)
+	}
+	return oldValue.OffsetDays, nil
+}
+
+// AddOffsetDays adds i to the "offset_days" field.
+func (m *AutomationActionMutation) AddOffsetDays(i int) {
+	if m.addoffset_days != nil {
+		*m.addoffset_days += i
+	} else {
+		m.addoffset_days = &i
+	}
+}
+
+// AddedOffsetDays returns the value that was added to the "offset_days" field in this mutation.
+func (m *AutomationActionMutation) AddedOffsetDays() (r int, exists bool) {
+	v := m.addoffset_days
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetOffsetDays resets all changes to the "offset_days" field.
+func (m *AutomationActionMutation) ResetOffsetDays() {
+	m.offset_days = nil
+	m.addoffset_days = nil
+}
+
+// Where appends a list predicates to the AutomationActionMutation builder.
+func (m *AutomationActionMutation) Where(ps ...predicate.AutomationAction) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the AutomationActionMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *AutomationActionMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.AutomationAction, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *AutomationActionMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *AutomationActionMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (AutomationAction).
+func (m *AutomationActionMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *AutomationActionMutation) Fields() []string {
+	fields := make([]string, 0, 14)
+	if m.tenant_id != nil {
+		fields = append(fields, automationaction.FieldTenantID)
+	}
+	if m.status != nil {
+		fields = append(fields, automationaction.FieldStatus)
+	}
+	if m.created_at != nil {
+		fields = append(fields, automationaction.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, automationaction.FieldUpdatedAt)
+	}
+	if m.created_by != nil {
+		fields = append(fields, automationaction.FieldCreatedBy)
+	}
+	if m.updated_by != nil {
+		fields = append(fields, automationaction.FieldUpdatedBy)
+	}
+	if m.environment_id != nil {
+		fields = append(fields, automationaction.FieldEnvironmentID)
+	}
+	if m.automation_id != nil {
+		fields = append(fields, automationaction.FieldAutomationID)
+	}
+	if m.revision_id != nil {
+		fields = append(fields, automationaction.FieldRevisionID)
+	}
+	if m.action_key != nil {
+		fields = append(fields, automationaction.FieldActionKey)
+	}
+	if m.action_type != nil {
+		fields = append(fields, automationaction.FieldActionType)
+	}
+	if m.position != nil {
+		fields = append(fields, automationaction.FieldPosition)
+	}
+	if m.anchor != nil {
+		fields = append(fields, automationaction.FieldAnchor)
+	}
+	if m.offset_days != nil {
+		fields = append(fields, automationaction.FieldOffsetDays)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *AutomationActionMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case automationaction.FieldTenantID:
+		return m.TenantID()
+	case automationaction.FieldStatus:
+		return m.Status()
+	case automationaction.FieldCreatedAt:
+		return m.CreatedAt()
+	case automationaction.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case automationaction.FieldCreatedBy:
+		return m.CreatedBy()
+	case automationaction.FieldUpdatedBy:
+		return m.UpdatedBy()
+	case automationaction.FieldEnvironmentID:
+		return m.EnvironmentID()
+	case automationaction.FieldAutomationID:
+		return m.AutomationID()
+	case automationaction.FieldRevisionID:
+		return m.RevisionID()
+	case automationaction.FieldActionKey:
+		return m.ActionKey()
+	case automationaction.FieldActionType:
+		return m.ActionType()
+	case automationaction.FieldPosition:
+		return m.Position()
+	case automationaction.FieldAnchor:
+		return m.Anchor()
+	case automationaction.FieldOffsetDays:
+		return m.OffsetDays()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *AutomationActionMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case automationaction.FieldTenantID:
+		return m.OldTenantID(ctx)
+	case automationaction.FieldStatus:
+		return m.OldStatus(ctx)
+	case automationaction.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case automationaction.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case automationaction.FieldCreatedBy:
+		return m.OldCreatedBy(ctx)
+	case automationaction.FieldUpdatedBy:
+		return m.OldUpdatedBy(ctx)
+	case automationaction.FieldEnvironmentID:
+		return m.OldEnvironmentID(ctx)
+	case automationaction.FieldAutomationID:
+		return m.OldAutomationID(ctx)
+	case automationaction.FieldRevisionID:
+		return m.OldRevisionID(ctx)
+	case automationaction.FieldActionKey:
+		return m.OldActionKey(ctx)
+	case automationaction.FieldActionType:
+		return m.OldActionType(ctx)
+	case automationaction.FieldPosition:
+		return m.OldPosition(ctx)
+	case automationaction.FieldAnchor:
+		return m.OldAnchor(ctx)
+	case automationaction.FieldOffsetDays:
+		return m.OldOffsetDays(ctx)
+	}
+	return nil, fmt.Errorf("unknown AutomationAction field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AutomationActionMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case automationaction.FieldTenantID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantID(v)
+		return nil
+	case automationaction.FieldStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case automationaction.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case automationaction.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case automationaction.FieldCreatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedBy(v)
+		return nil
+	case automationaction.FieldUpdatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedBy(v)
+		return nil
+	case automationaction.FieldEnvironmentID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEnvironmentID(v)
+		return nil
+	case automationaction.FieldAutomationID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAutomationID(v)
+		return nil
+	case automationaction.FieldRevisionID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRevisionID(v)
+		return nil
+	case automationaction.FieldActionKey:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetActionKey(v)
+		return nil
+	case automationaction.FieldActionType:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetActionType(v)
+		return nil
+	case automationaction.FieldPosition:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPosition(v)
+		return nil
+	case automationaction.FieldAnchor:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAnchor(v)
+		return nil
+	case automationaction.FieldOffsetDays:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOffsetDays(v)
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationAction field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *AutomationActionMutation) AddedFields() []string {
+	var fields []string
+	if m.addposition != nil {
+		fields = append(fields, automationaction.FieldPosition)
+	}
+	if m.addoffset_days != nil {
+		fields = append(fields, automationaction.FieldOffsetDays)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *AutomationActionMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case automationaction.FieldPosition:
+		return m.AddedPosition()
+	case automationaction.FieldOffsetDays:
+		return m.AddedOffsetDays()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AutomationActionMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case automationaction.FieldPosition:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddPosition(v)
+		return nil
+	case automationaction.FieldOffsetDays:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddOffsetDays(v)
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationAction numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *AutomationActionMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(automationaction.FieldCreatedBy) {
+		fields = append(fields, automationaction.FieldCreatedBy)
+	}
+	if m.FieldCleared(automationaction.FieldUpdatedBy) {
+		fields = append(fields, automationaction.FieldUpdatedBy)
+	}
+	if m.FieldCleared(automationaction.FieldEnvironmentID) {
+		fields = append(fields, automationaction.FieldEnvironmentID)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *AutomationActionMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *AutomationActionMutation) ClearField(name string) error {
+	switch name {
+	case automationaction.FieldCreatedBy:
+		m.ClearCreatedBy()
+		return nil
+	case automationaction.FieldUpdatedBy:
+		m.ClearUpdatedBy()
+		return nil
+	case automationaction.FieldEnvironmentID:
+		m.ClearEnvironmentID()
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationAction nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *AutomationActionMutation) ResetField(name string) error {
+	switch name {
+	case automationaction.FieldTenantID:
+		m.ResetTenantID()
+		return nil
+	case automationaction.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case automationaction.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case automationaction.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case automationaction.FieldCreatedBy:
+		m.ResetCreatedBy()
+		return nil
+	case automationaction.FieldUpdatedBy:
+		m.ResetUpdatedBy()
+		return nil
+	case automationaction.FieldEnvironmentID:
+		m.ResetEnvironmentID()
+		return nil
+	case automationaction.FieldAutomationID:
+		m.ResetAutomationID()
+		return nil
+	case automationaction.FieldRevisionID:
+		m.ResetRevisionID()
+		return nil
+	case automationaction.FieldActionKey:
+		m.ResetActionKey()
+		return nil
+	case automationaction.FieldActionType:
+		m.ResetActionType()
+		return nil
+	case automationaction.FieldPosition:
+		m.ResetPosition()
+		return nil
+	case automationaction.FieldAnchor:
+		m.ResetAnchor()
+		return nil
+	case automationaction.FieldOffsetDays:
+		m.ResetOffsetDays()
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationAction field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *AutomationActionMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *AutomationActionMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *AutomationActionMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *AutomationActionMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *AutomationActionMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *AutomationActionMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *AutomationActionMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown AutomationAction unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *AutomationActionMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown AutomationAction edge %s", name)
+}
+
+// AutomationActionExecutionMutation represents an operation that mutates the AutomationActionExecution nodes in the graph.
+type AutomationActionExecutionMutation struct {
+	config
+	op               Op
+	typ              string
+	id               *string
+	tenant_id        *string
+	status           *string
+	created_at       *time.Time
+	updated_at       *time.Time
+	created_by       *string
+	updated_by       *string
+	environment_id   *string
+	automation_id    *string
+	execution_id     *string
+	action_id        *string
+	action_key       *string
+	state            *string
+	due_at           *time.Time
+	attempts         *int
+	addattempts      *int
+	result_ref       *jsontext.Value
+	appendresult_ref jsontext.Value
+	error_code       *string
+	started_at       *time.Time
+	ended_at         *time.Time
+	clearedFields    map[string]struct{}
+	done             bool
+	oldValue         func(context.Context) (*AutomationActionExecution, error)
+	predicates       []predicate.AutomationActionExecution
+}
+
+var _ ent.Mutation = (*AutomationActionExecutionMutation)(nil)
+
+// automationactionexecutionOption allows management of the mutation configuration using functional options.
+type automationactionexecutionOption func(*AutomationActionExecutionMutation)
+
+// newAutomationActionExecutionMutation creates new mutation for the AutomationActionExecution entity.
+func newAutomationActionExecutionMutation(c config, op Op, opts ...automationactionexecutionOption) *AutomationActionExecutionMutation {
+	m := &AutomationActionExecutionMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeAutomationActionExecution,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withAutomationActionExecutionID sets the ID field of the mutation.
+func withAutomationActionExecutionID(id string) automationactionexecutionOption {
+	return func(m *AutomationActionExecutionMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *AutomationActionExecution
+		)
+		m.oldValue = func(ctx context.Context) (*AutomationActionExecution, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().AutomationActionExecution.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withAutomationActionExecution sets the old AutomationActionExecution of the mutation.
+func withAutomationActionExecution(node *AutomationActionExecution) automationactionexecutionOption {
+	return func(m *AutomationActionExecutionMutation) {
+		m.oldValue = func(context.Context) (*AutomationActionExecution, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m AutomationActionExecutionMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m AutomationActionExecutionMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of AutomationActionExecution entities.
+func (m *AutomationActionExecutionMutation) SetID(id string) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *AutomationActionExecutionMutation) ID() (id string, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *AutomationActionExecutionMutation) IDs(ctx context.Context) ([]string, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []string{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().AutomationActionExecution.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetTenantID sets the "tenant_id" field.
+func (m *AutomationActionExecutionMutation) SetTenantID(s string) {
+	m.tenant_id = &s
+}
+
+// TenantID returns the value of the "tenant_id" field in the mutation.
+func (m *AutomationActionExecutionMutation) TenantID() (r string, exists bool) {
+	v := m.tenant_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantID returns the old "tenant_id" field's value of the AutomationActionExecution entity.
+// If the AutomationActionExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionExecutionMutation) OldTenantID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantID: %w", err)
+	}
+	return oldValue.TenantID, nil
+}
+
+// ResetTenantID resets all changes to the "tenant_id" field.
+func (m *AutomationActionExecutionMutation) ResetTenantID() {
+	m.tenant_id = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *AutomationActionExecutionMutation) SetStatus(s string) {
+	m.status = &s
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *AutomationActionExecutionMutation) Status() (r string, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the AutomationActionExecution entity.
+// If the AutomationActionExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionExecutionMutation) OldStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *AutomationActionExecutionMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *AutomationActionExecutionMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *AutomationActionExecutionMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the AutomationActionExecution entity.
+// If the AutomationActionExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionExecutionMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *AutomationActionExecutionMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *AutomationActionExecutionMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *AutomationActionExecutionMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the AutomationActionExecution entity.
+// If the AutomationActionExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionExecutionMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *AutomationActionExecutionMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetCreatedBy sets the "created_by" field.
+func (m *AutomationActionExecutionMutation) SetCreatedBy(s string) {
+	m.created_by = &s
+}
+
+// CreatedBy returns the value of the "created_by" field in the mutation.
+func (m *AutomationActionExecutionMutation) CreatedBy() (r string, exists bool) {
+	v := m.created_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedBy returns the old "created_by" field's value of the AutomationActionExecution entity.
+// If the AutomationActionExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionExecutionMutation) OldCreatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedBy: %w", err)
+	}
+	return oldValue.CreatedBy, nil
+}
+
+// ClearCreatedBy clears the value of the "created_by" field.
+func (m *AutomationActionExecutionMutation) ClearCreatedBy() {
+	m.created_by = nil
+	m.clearedFields[automationactionexecution.FieldCreatedBy] = struct{}{}
+}
+
+// CreatedByCleared returns if the "created_by" field was cleared in this mutation.
+func (m *AutomationActionExecutionMutation) CreatedByCleared() bool {
+	_, ok := m.clearedFields[automationactionexecution.FieldCreatedBy]
+	return ok
+}
+
+// ResetCreatedBy resets all changes to the "created_by" field.
+func (m *AutomationActionExecutionMutation) ResetCreatedBy() {
+	m.created_by = nil
+	delete(m.clearedFields, automationactionexecution.FieldCreatedBy)
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (m *AutomationActionExecutionMutation) SetUpdatedBy(s string) {
+	m.updated_by = &s
+}
+
+// UpdatedBy returns the value of the "updated_by" field in the mutation.
+func (m *AutomationActionExecutionMutation) UpdatedBy() (r string, exists bool) {
+	v := m.updated_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedBy returns the old "updated_by" field's value of the AutomationActionExecution entity.
+// If the AutomationActionExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionExecutionMutation) OldUpdatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedBy: %w", err)
+	}
+	return oldValue.UpdatedBy, nil
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (m *AutomationActionExecutionMutation) ClearUpdatedBy() {
+	m.updated_by = nil
+	m.clearedFields[automationactionexecution.FieldUpdatedBy] = struct{}{}
+}
+
+// UpdatedByCleared returns if the "updated_by" field was cleared in this mutation.
+func (m *AutomationActionExecutionMutation) UpdatedByCleared() bool {
+	_, ok := m.clearedFields[automationactionexecution.FieldUpdatedBy]
+	return ok
+}
+
+// ResetUpdatedBy resets all changes to the "updated_by" field.
+func (m *AutomationActionExecutionMutation) ResetUpdatedBy() {
+	m.updated_by = nil
+	delete(m.clearedFields, automationactionexecution.FieldUpdatedBy)
+}
+
+// SetEnvironmentID sets the "environment_id" field.
+func (m *AutomationActionExecutionMutation) SetEnvironmentID(s string) {
+	m.environment_id = &s
+}
+
+// EnvironmentID returns the value of the "environment_id" field in the mutation.
+func (m *AutomationActionExecutionMutation) EnvironmentID() (r string, exists bool) {
+	v := m.environment_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEnvironmentID returns the old "environment_id" field's value of the AutomationActionExecution entity.
+// If the AutomationActionExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionExecutionMutation) OldEnvironmentID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEnvironmentID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEnvironmentID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEnvironmentID: %w", err)
+	}
+	return oldValue.EnvironmentID, nil
+}
+
+// ClearEnvironmentID clears the value of the "environment_id" field.
+func (m *AutomationActionExecutionMutation) ClearEnvironmentID() {
+	m.environment_id = nil
+	m.clearedFields[automationactionexecution.FieldEnvironmentID] = struct{}{}
+}
+
+// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
+func (m *AutomationActionExecutionMutation) EnvironmentIDCleared() bool {
+	_, ok := m.clearedFields[automationactionexecution.FieldEnvironmentID]
+	return ok
+}
+
+// ResetEnvironmentID resets all changes to the "environment_id" field.
+func (m *AutomationActionExecutionMutation) ResetEnvironmentID() {
+	m.environment_id = nil
+	delete(m.clearedFields, automationactionexecution.FieldEnvironmentID)
+}
+
+// SetAutomationID sets the "automation_id" field.
+func (m *AutomationActionExecutionMutation) SetAutomationID(s string) {
+	m.automation_id = &s
+}
+
+// AutomationID returns the value of the "automation_id" field in the mutation.
+func (m *AutomationActionExecutionMutation) AutomationID() (r string, exists bool) {
+	v := m.automation_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAutomationID returns the old "automation_id" field's value of the AutomationActionExecution entity.
+// If the AutomationActionExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionExecutionMutation) OldAutomationID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAutomationID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAutomationID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAutomationID: %w", err)
+	}
+	return oldValue.AutomationID, nil
+}
+
+// ResetAutomationID resets all changes to the "automation_id" field.
+func (m *AutomationActionExecutionMutation) ResetAutomationID() {
+	m.automation_id = nil
+}
+
+// SetExecutionID sets the "execution_id" field.
+func (m *AutomationActionExecutionMutation) SetExecutionID(s string) {
+	m.execution_id = &s
+}
+
+// ExecutionID returns the value of the "execution_id" field in the mutation.
+func (m *AutomationActionExecutionMutation) ExecutionID() (r string, exists bool) {
+	v := m.execution_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldExecutionID returns the old "execution_id" field's value of the AutomationActionExecution entity.
+// If the AutomationActionExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionExecutionMutation) OldExecutionID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldExecutionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldExecutionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldExecutionID: %w", err)
+	}
+	return oldValue.ExecutionID, nil
+}
+
+// ResetExecutionID resets all changes to the "execution_id" field.
+func (m *AutomationActionExecutionMutation) ResetExecutionID() {
+	m.execution_id = nil
+}
+
+// SetActionID sets the "action_id" field.
+func (m *AutomationActionExecutionMutation) SetActionID(s string) {
+	m.action_id = &s
+}
+
+// ActionID returns the value of the "action_id" field in the mutation.
+func (m *AutomationActionExecutionMutation) ActionID() (r string, exists bool) {
+	v := m.action_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldActionID returns the old "action_id" field's value of the AutomationActionExecution entity.
+// If the AutomationActionExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionExecutionMutation) OldActionID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldActionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldActionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldActionID: %w", err)
+	}
+	return oldValue.ActionID, nil
+}
+
+// ResetActionID resets all changes to the "action_id" field.
+func (m *AutomationActionExecutionMutation) ResetActionID() {
+	m.action_id = nil
+}
+
+// SetActionKey sets the "action_key" field.
+func (m *AutomationActionExecutionMutation) SetActionKey(s string) {
+	m.action_key = &s
+}
+
+// ActionKey returns the value of the "action_key" field in the mutation.
+func (m *AutomationActionExecutionMutation) ActionKey() (r string, exists bool) {
+	v := m.action_key
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldActionKey returns the old "action_key" field's value of the AutomationActionExecution entity.
+// If the AutomationActionExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionExecutionMutation) OldActionKey(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldActionKey is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldActionKey requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldActionKey: %w", err)
+	}
+	return oldValue.ActionKey, nil
+}
+
+// ResetActionKey resets all changes to the "action_key" field.
+func (m *AutomationActionExecutionMutation) ResetActionKey() {
+	m.action_key = nil
+}
+
+// SetState sets the "state" field.
+func (m *AutomationActionExecutionMutation) SetState(s string) {
+	m.state = &s
+}
+
+// State returns the value of the "state" field in the mutation.
+func (m *AutomationActionExecutionMutation) State() (r string, exists bool) {
+	v := m.state
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldState returns the old "state" field's value of the AutomationActionExecution entity.
+// If the AutomationActionExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionExecutionMutation) OldState(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldState is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldState requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldState: %w", err)
+	}
+	return oldValue.State, nil
+}
+
+// ResetState resets all changes to the "state" field.
+func (m *AutomationActionExecutionMutation) ResetState() {
+	m.state = nil
+}
+
+// SetDueAt sets the "due_at" field.
+func (m *AutomationActionExecutionMutation) SetDueAt(t time.Time) {
+	m.due_at = &t
+}
+
+// DueAt returns the value of the "due_at" field in the mutation.
+func (m *AutomationActionExecutionMutation) DueAt() (r time.Time, exists bool) {
+	v := m.due_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDueAt returns the old "due_at" field's value of the AutomationActionExecution entity.
+// If the AutomationActionExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionExecutionMutation) OldDueAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDueAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDueAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDueAt: %w", err)
+	}
+	return oldValue.DueAt, nil
+}
+
+// ResetDueAt resets all changes to the "due_at" field.
+func (m *AutomationActionExecutionMutation) ResetDueAt() {
+	m.due_at = nil
+}
+
+// SetAttempts sets the "attempts" field.
+func (m *AutomationActionExecutionMutation) SetAttempts(i int) {
+	m.attempts = &i
+	m.addattempts = nil
+}
+
+// Attempts returns the value of the "attempts" field in the mutation.
+func (m *AutomationActionExecutionMutation) Attempts() (r int, exists bool) {
+	v := m.attempts
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAttempts returns the old "attempts" field's value of the AutomationActionExecution entity.
+// If the AutomationActionExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionExecutionMutation) OldAttempts(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAttempts is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAttempts requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAttempts: %w", err)
+	}
+	return oldValue.Attempts, nil
+}
+
+// AddAttempts adds i to the "attempts" field.
+func (m *AutomationActionExecutionMutation) AddAttempts(i int) {
+	if m.addattempts != nil {
+		*m.addattempts += i
+	} else {
+		m.addattempts = &i
+	}
+}
+
+// AddedAttempts returns the value that was added to the "attempts" field in this mutation.
+func (m *AutomationActionExecutionMutation) AddedAttempts() (r int, exists bool) {
+	v := m.addattempts
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetAttempts resets all changes to the "attempts" field.
+func (m *AutomationActionExecutionMutation) ResetAttempts() {
+	m.attempts = nil
+	m.addattempts = nil
+}
+
+// SetResultRef sets the "result_ref" field.
+func (m *AutomationActionExecutionMutation) SetResultRef(j jsontext.Value) {
+	m.result_ref = &j
+	m.appendresult_ref = nil
+}
+
+// ResultRef returns the value of the "result_ref" field in the mutation.
+func (m *AutomationActionExecutionMutation) ResultRef() (r jsontext.Value, exists bool) {
+	v := m.result_ref
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldResultRef returns the old "result_ref" field's value of the AutomationActionExecution entity.
+// If the AutomationActionExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionExecutionMutation) OldResultRef(ctx context.Context) (v jsontext.Value, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldResultRef is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldResultRef requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldResultRef: %w", err)
+	}
+	return oldValue.ResultRef, nil
+}
+
+// AppendResultRef adds j to the "result_ref" field.
+func (m *AutomationActionExecutionMutation) AppendResultRef(j jsontext.Value) {
+	m.appendresult_ref = append(m.appendresult_ref, j...)
+}
+
+// AppendedResultRef returns the list of values that were appended to the "result_ref" field in this mutation.
+func (m *AutomationActionExecutionMutation) AppendedResultRef() (jsontext.Value, bool) {
+	if len(m.appendresult_ref) == 0 {
+		return nil, false
+	}
+	return m.appendresult_ref, true
+}
+
+// ClearResultRef clears the value of the "result_ref" field.
+func (m *AutomationActionExecutionMutation) ClearResultRef() {
+	m.result_ref = nil
+	m.appendresult_ref = nil
+	m.clearedFields[automationactionexecution.FieldResultRef] = struct{}{}
+}
+
+// ResultRefCleared returns if the "result_ref" field was cleared in this mutation.
+func (m *AutomationActionExecutionMutation) ResultRefCleared() bool {
+	_, ok := m.clearedFields[automationactionexecution.FieldResultRef]
+	return ok
+}
+
+// ResetResultRef resets all changes to the "result_ref" field.
+func (m *AutomationActionExecutionMutation) ResetResultRef() {
+	m.result_ref = nil
+	m.appendresult_ref = nil
+	delete(m.clearedFields, automationactionexecution.FieldResultRef)
+}
+
+// SetErrorCode sets the "error_code" field.
+func (m *AutomationActionExecutionMutation) SetErrorCode(s string) {
+	m.error_code = &s
+}
+
+// ErrorCode returns the value of the "error_code" field in the mutation.
+func (m *AutomationActionExecutionMutation) ErrorCode() (r string, exists bool) {
+	v := m.error_code
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldErrorCode returns the old "error_code" field's value of the AutomationActionExecution entity.
+// If the AutomationActionExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionExecutionMutation) OldErrorCode(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldErrorCode is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldErrorCode requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldErrorCode: %w", err)
+	}
+	return oldValue.ErrorCode, nil
+}
+
+// ClearErrorCode clears the value of the "error_code" field.
+func (m *AutomationActionExecutionMutation) ClearErrorCode() {
+	m.error_code = nil
+	m.clearedFields[automationactionexecution.FieldErrorCode] = struct{}{}
+}
+
+// ErrorCodeCleared returns if the "error_code" field was cleared in this mutation.
+func (m *AutomationActionExecutionMutation) ErrorCodeCleared() bool {
+	_, ok := m.clearedFields[automationactionexecution.FieldErrorCode]
+	return ok
+}
+
+// ResetErrorCode resets all changes to the "error_code" field.
+func (m *AutomationActionExecutionMutation) ResetErrorCode() {
+	m.error_code = nil
+	delete(m.clearedFields, automationactionexecution.FieldErrorCode)
+}
+
+// SetStartedAt sets the "started_at" field.
+func (m *AutomationActionExecutionMutation) SetStartedAt(t time.Time) {
+	m.started_at = &t
+}
+
+// StartedAt returns the value of the "started_at" field in the mutation.
+func (m *AutomationActionExecutionMutation) StartedAt() (r time.Time, exists bool) {
+	v := m.started_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStartedAt returns the old "started_at" field's value of the AutomationActionExecution entity.
+// If the AutomationActionExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionExecutionMutation) OldStartedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStartedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStartedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStartedAt: %w", err)
+	}
+	return oldValue.StartedAt, nil
+}
+
+// ClearStartedAt clears the value of the "started_at" field.
+func (m *AutomationActionExecutionMutation) ClearStartedAt() {
+	m.started_at = nil
+	m.clearedFields[automationactionexecution.FieldStartedAt] = struct{}{}
+}
+
+// StartedAtCleared returns if the "started_at" field was cleared in this mutation.
+func (m *AutomationActionExecutionMutation) StartedAtCleared() bool {
+	_, ok := m.clearedFields[automationactionexecution.FieldStartedAt]
+	return ok
+}
+
+// ResetStartedAt resets all changes to the "started_at" field.
+func (m *AutomationActionExecutionMutation) ResetStartedAt() {
+	m.started_at = nil
+	delete(m.clearedFields, automationactionexecution.FieldStartedAt)
+}
+
+// SetEndedAt sets the "ended_at" field.
+func (m *AutomationActionExecutionMutation) SetEndedAt(t time.Time) {
+	m.ended_at = &t
+}
+
+// EndedAt returns the value of the "ended_at" field in the mutation.
+func (m *AutomationActionExecutionMutation) EndedAt() (r time.Time, exists bool) {
+	v := m.ended_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEndedAt returns the old "ended_at" field's value of the AutomationActionExecution entity.
+// If the AutomationActionExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionExecutionMutation) OldEndedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEndedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEndedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEndedAt: %w", err)
+	}
+	return oldValue.EndedAt, nil
+}
+
+// ClearEndedAt clears the value of the "ended_at" field.
+func (m *AutomationActionExecutionMutation) ClearEndedAt() {
+	m.ended_at = nil
+	m.clearedFields[automationactionexecution.FieldEndedAt] = struct{}{}
+}
+
+// EndedAtCleared returns if the "ended_at" field was cleared in this mutation.
+func (m *AutomationActionExecutionMutation) EndedAtCleared() bool {
+	_, ok := m.clearedFields[automationactionexecution.FieldEndedAt]
+	return ok
+}
+
+// ResetEndedAt resets all changes to the "ended_at" field.
+func (m *AutomationActionExecutionMutation) ResetEndedAt() {
+	m.ended_at = nil
+	delete(m.clearedFields, automationactionexecution.FieldEndedAt)
+}
+
+// Where appends a list predicates to the AutomationActionExecutionMutation builder.
+func (m *AutomationActionExecutionMutation) Where(ps ...predicate.AutomationActionExecution) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the AutomationActionExecutionMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *AutomationActionExecutionMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.AutomationActionExecution, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *AutomationActionExecutionMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *AutomationActionExecutionMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (AutomationActionExecution).
+func (m *AutomationActionExecutionMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *AutomationActionExecutionMutation) Fields() []string {
+	fields := make([]string, 0, 18)
+	if m.tenant_id != nil {
+		fields = append(fields, automationactionexecution.FieldTenantID)
+	}
+	if m.status != nil {
+		fields = append(fields, automationactionexecution.FieldStatus)
+	}
+	if m.created_at != nil {
+		fields = append(fields, automationactionexecution.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, automationactionexecution.FieldUpdatedAt)
+	}
+	if m.created_by != nil {
+		fields = append(fields, automationactionexecution.FieldCreatedBy)
+	}
+	if m.updated_by != nil {
+		fields = append(fields, automationactionexecution.FieldUpdatedBy)
+	}
+	if m.environment_id != nil {
+		fields = append(fields, automationactionexecution.FieldEnvironmentID)
+	}
+	if m.automation_id != nil {
+		fields = append(fields, automationactionexecution.FieldAutomationID)
+	}
+	if m.execution_id != nil {
+		fields = append(fields, automationactionexecution.FieldExecutionID)
+	}
+	if m.action_id != nil {
+		fields = append(fields, automationactionexecution.FieldActionID)
+	}
+	if m.action_key != nil {
+		fields = append(fields, automationactionexecution.FieldActionKey)
+	}
+	if m.state != nil {
+		fields = append(fields, automationactionexecution.FieldState)
+	}
+	if m.due_at != nil {
+		fields = append(fields, automationactionexecution.FieldDueAt)
+	}
+	if m.attempts != nil {
+		fields = append(fields, automationactionexecution.FieldAttempts)
+	}
+	if m.result_ref != nil {
+		fields = append(fields, automationactionexecution.FieldResultRef)
+	}
+	if m.error_code != nil {
+		fields = append(fields, automationactionexecution.FieldErrorCode)
+	}
+	if m.started_at != nil {
+		fields = append(fields, automationactionexecution.FieldStartedAt)
+	}
+	if m.ended_at != nil {
+		fields = append(fields, automationactionexecution.FieldEndedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *AutomationActionExecutionMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case automationactionexecution.FieldTenantID:
+		return m.TenantID()
+	case automationactionexecution.FieldStatus:
+		return m.Status()
+	case automationactionexecution.FieldCreatedAt:
+		return m.CreatedAt()
+	case automationactionexecution.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case automationactionexecution.FieldCreatedBy:
+		return m.CreatedBy()
+	case automationactionexecution.FieldUpdatedBy:
+		return m.UpdatedBy()
+	case automationactionexecution.FieldEnvironmentID:
+		return m.EnvironmentID()
+	case automationactionexecution.FieldAutomationID:
+		return m.AutomationID()
+	case automationactionexecution.FieldExecutionID:
+		return m.ExecutionID()
+	case automationactionexecution.FieldActionID:
+		return m.ActionID()
+	case automationactionexecution.FieldActionKey:
+		return m.ActionKey()
+	case automationactionexecution.FieldState:
+		return m.State()
+	case automationactionexecution.FieldDueAt:
+		return m.DueAt()
+	case automationactionexecution.FieldAttempts:
+		return m.Attempts()
+	case automationactionexecution.FieldResultRef:
+		return m.ResultRef()
+	case automationactionexecution.FieldErrorCode:
+		return m.ErrorCode()
+	case automationactionexecution.FieldStartedAt:
+		return m.StartedAt()
+	case automationactionexecution.FieldEndedAt:
+		return m.EndedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *AutomationActionExecutionMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case automationactionexecution.FieldTenantID:
+		return m.OldTenantID(ctx)
+	case automationactionexecution.FieldStatus:
+		return m.OldStatus(ctx)
+	case automationactionexecution.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case automationactionexecution.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case automationactionexecution.FieldCreatedBy:
+		return m.OldCreatedBy(ctx)
+	case automationactionexecution.FieldUpdatedBy:
+		return m.OldUpdatedBy(ctx)
+	case automationactionexecution.FieldEnvironmentID:
+		return m.OldEnvironmentID(ctx)
+	case automationactionexecution.FieldAutomationID:
+		return m.OldAutomationID(ctx)
+	case automationactionexecution.FieldExecutionID:
+		return m.OldExecutionID(ctx)
+	case automationactionexecution.FieldActionID:
+		return m.OldActionID(ctx)
+	case automationactionexecution.FieldActionKey:
+		return m.OldActionKey(ctx)
+	case automationactionexecution.FieldState:
+		return m.OldState(ctx)
+	case automationactionexecution.FieldDueAt:
+		return m.OldDueAt(ctx)
+	case automationactionexecution.FieldAttempts:
+		return m.OldAttempts(ctx)
+	case automationactionexecution.FieldResultRef:
+		return m.OldResultRef(ctx)
+	case automationactionexecution.FieldErrorCode:
+		return m.OldErrorCode(ctx)
+	case automationactionexecution.FieldStartedAt:
+		return m.OldStartedAt(ctx)
+	case automationactionexecution.FieldEndedAt:
+		return m.OldEndedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown AutomationActionExecution field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AutomationActionExecutionMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case automationactionexecution.FieldTenantID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantID(v)
+		return nil
+	case automationactionexecution.FieldStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case automationactionexecution.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case automationactionexecution.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case automationactionexecution.FieldCreatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedBy(v)
+		return nil
+	case automationactionexecution.FieldUpdatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedBy(v)
+		return nil
+	case automationactionexecution.FieldEnvironmentID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEnvironmentID(v)
+		return nil
+	case automationactionexecution.FieldAutomationID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAutomationID(v)
+		return nil
+	case automationactionexecution.FieldExecutionID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetExecutionID(v)
+		return nil
+	case automationactionexecution.FieldActionID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetActionID(v)
+		return nil
+	case automationactionexecution.FieldActionKey:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetActionKey(v)
+		return nil
+	case automationactionexecution.FieldState:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetState(v)
+		return nil
+	case automationactionexecution.FieldDueAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDueAt(v)
+		return nil
+	case automationactionexecution.FieldAttempts:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAttempts(v)
+		return nil
+	case automationactionexecution.FieldResultRef:
+		v, ok := value.(jsontext.Value)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetResultRef(v)
+		return nil
+	case automationactionexecution.FieldErrorCode:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetErrorCode(v)
+		return nil
+	case automationactionexecution.FieldStartedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStartedAt(v)
+		return nil
+	case automationactionexecution.FieldEndedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEndedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationActionExecution field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *AutomationActionExecutionMutation) AddedFields() []string {
+	var fields []string
+	if m.addattempts != nil {
+		fields = append(fields, automationactionexecution.FieldAttempts)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *AutomationActionExecutionMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case automationactionexecution.FieldAttempts:
+		return m.AddedAttempts()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AutomationActionExecutionMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case automationactionexecution.FieldAttempts:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddAttempts(v)
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationActionExecution numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *AutomationActionExecutionMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(automationactionexecution.FieldCreatedBy) {
+		fields = append(fields, automationactionexecution.FieldCreatedBy)
+	}
+	if m.FieldCleared(automationactionexecution.FieldUpdatedBy) {
+		fields = append(fields, automationactionexecution.FieldUpdatedBy)
+	}
+	if m.FieldCleared(automationactionexecution.FieldEnvironmentID) {
+		fields = append(fields, automationactionexecution.FieldEnvironmentID)
+	}
+	if m.FieldCleared(automationactionexecution.FieldResultRef) {
+		fields = append(fields, automationactionexecution.FieldResultRef)
+	}
+	if m.FieldCleared(automationactionexecution.FieldErrorCode) {
+		fields = append(fields, automationactionexecution.FieldErrorCode)
+	}
+	if m.FieldCleared(automationactionexecution.FieldStartedAt) {
+		fields = append(fields, automationactionexecution.FieldStartedAt)
+	}
+	if m.FieldCleared(automationactionexecution.FieldEndedAt) {
+		fields = append(fields, automationactionexecution.FieldEndedAt)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *AutomationActionExecutionMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *AutomationActionExecutionMutation) ClearField(name string) error {
+	switch name {
+	case automationactionexecution.FieldCreatedBy:
+		m.ClearCreatedBy()
+		return nil
+	case automationactionexecution.FieldUpdatedBy:
+		m.ClearUpdatedBy()
+		return nil
+	case automationactionexecution.FieldEnvironmentID:
+		m.ClearEnvironmentID()
+		return nil
+	case automationactionexecution.FieldResultRef:
+		m.ClearResultRef()
+		return nil
+	case automationactionexecution.FieldErrorCode:
+		m.ClearErrorCode()
+		return nil
+	case automationactionexecution.FieldStartedAt:
+		m.ClearStartedAt()
+		return nil
+	case automationactionexecution.FieldEndedAt:
+		m.ClearEndedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationActionExecution nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *AutomationActionExecutionMutation) ResetField(name string) error {
+	switch name {
+	case automationactionexecution.FieldTenantID:
+		m.ResetTenantID()
+		return nil
+	case automationactionexecution.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case automationactionexecution.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case automationactionexecution.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case automationactionexecution.FieldCreatedBy:
+		m.ResetCreatedBy()
+		return nil
+	case automationactionexecution.FieldUpdatedBy:
+		m.ResetUpdatedBy()
+		return nil
+	case automationactionexecution.FieldEnvironmentID:
+		m.ResetEnvironmentID()
+		return nil
+	case automationactionexecution.FieldAutomationID:
+		m.ResetAutomationID()
+		return nil
+	case automationactionexecution.FieldExecutionID:
+		m.ResetExecutionID()
+		return nil
+	case automationactionexecution.FieldActionID:
+		m.ResetActionID()
+		return nil
+	case automationactionexecution.FieldActionKey:
+		m.ResetActionKey()
+		return nil
+	case automationactionexecution.FieldState:
+		m.ResetState()
+		return nil
+	case automationactionexecution.FieldDueAt:
+		m.ResetDueAt()
+		return nil
+	case automationactionexecution.FieldAttempts:
+		m.ResetAttempts()
+		return nil
+	case automationactionexecution.FieldResultRef:
+		m.ResetResultRef()
+		return nil
+	case automationactionexecution.FieldErrorCode:
+		m.ResetErrorCode()
+		return nil
+	case automationactionexecution.FieldStartedAt:
+		m.ResetStartedAt()
+		return nil
+	case automationactionexecution.FieldEndedAt:
+		m.ResetEndedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationActionExecution field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *AutomationActionExecutionMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *AutomationActionExecutionMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *AutomationActionExecutionMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *AutomationActionExecutionMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *AutomationActionExecutionMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *AutomationActionExecutionMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *AutomationActionExecutionMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown AutomationActionExecution unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *AutomationActionExecutionMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown AutomationActionExecution edge %s", name)
+}
+
+// AutomationConditionMutation represents an operation that mutates the AutomationCondition nodes in the graph.
+type AutomationConditionMutation struct {
+	config
+	op             Op
+	typ            string
+	id             *string
+	tenant_id      *string
+	status         *string
+	created_at     *time.Time
+	updated_at     *time.Time
+	created_by     *string
+	updated_by     *string
+	environment_id *string
+	automation_id  *string
+	revision_id    *string
+	field          *string
+	operator       *string
+	value          *jsontext.Value
+	appendvalue    jsontext.Value
+	position       *int
+	addposition    *int
+	clearedFields  map[string]struct{}
+	done           bool
+	oldValue       func(context.Context) (*AutomationCondition, error)
+	predicates     []predicate.AutomationCondition
+}
+
+var _ ent.Mutation = (*AutomationConditionMutation)(nil)
+
+// automationconditionOption allows management of the mutation configuration using functional options.
+type automationconditionOption func(*AutomationConditionMutation)
+
+// newAutomationConditionMutation creates new mutation for the AutomationCondition entity.
+func newAutomationConditionMutation(c config, op Op, opts ...automationconditionOption) *AutomationConditionMutation {
+	m := &AutomationConditionMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeAutomationCondition,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withAutomationConditionID sets the ID field of the mutation.
+func withAutomationConditionID(id string) automationconditionOption {
+	return func(m *AutomationConditionMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *AutomationCondition
+		)
+		m.oldValue = func(ctx context.Context) (*AutomationCondition, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().AutomationCondition.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withAutomationCondition sets the old AutomationCondition of the mutation.
+func withAutomationCondition(node *AutomationCondition) automationconditionOption {
+	return func(m *AutomationConditionMutation) {
+		m.oldValue = func(context.Context) (*AutomationCondition, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m AutomationConditionMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m AutomationConditionMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of AutomationCondition entities.
+func (m *AutomationConditionMutation) SetID(id string) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *AutomationConditionMutation) ID() (id string, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *AutomationConditionMutation) IDs(ctx context.Context) ([]string, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []string{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().AutomationCondition.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetTenantID sets the "tenant_id" field.
+func (m *AutomationConditionMutation) SetTenantID(s string) {
+	m.tenant_id = &s
+}
+
+// TenantID returns the value of the "tenant_id" field in the mutation.
+func (m *AutomationConditionMutation) TenantID() (r string, exists bool) {
+	v := m.tenant_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantID returns the old "tenant_id" field's value of the AutomationCondition entity.
+// If the AutomationCondition object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationConditionMutation) OldTenantID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantID: %w", err)
+	}
+	return oldValue.TenantID, nil
+}
+
+// ResetTenantID resets all changes to the "tenant_id" field.
+func (m *AutomationConditionMutation) ResetTenantID() {
+	m.tenant_id = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *AutomationConditionMutation) SetStatus(s string) {
+	m.status = &s
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *AutomationConditionMutation) Status() (r string, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the AutomationCondition entity.
+// If the AutomationCondition object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationConditionMutation) OldStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *AutomationConditionMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *AutomationConditionMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *AutomationConditionMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the AutomationCondition entity.
+// If the AutomationCondition object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationConditionMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *AutomationConditionMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *AutomationConditionMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *AutomationConditionMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the AutomationCondition entity.
+// If the AutomationCondition object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationConditionMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *AutomationConditionMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetCreatedBy sets the "created_by" field.
+func (m *AutomationConditionMutation) SetCreatedBy(s string) {
+	m.created_by = &s
+}
+
+// CreatedBy returns the value of the "created_by" field in the mutation.
+func (m *AutomationConditionMutation) CreatedBy() (r string, exists bool) {
+	v := m.created_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedBy returns the old "created_by" field's value of the AutomationCondition entity.
+// If the AutomationCondition object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationConditionMutation) OldCreatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedBy: %w", err)
+	}
+	return oldValue.CreatedBy, nil
+}
+
+// ClearCreatedBy clears the value of the "created_by" field.
+func (m *AutomationConditionMutation) ClearCreatedBy() {
+	m.created_by = nil
+	m.clearedFields[automationcondition.FieldCreatedBy] = struct{}{}
+}
+
+// CreatedByCleared returns if the "created_by" field was cleared in this mutation.
+func (m *AutomationConditionMutation) CreatedByCleared() bool {
+	_, ok := m.clearedFields[automationcondition.FieldCreatedBy]
+	return ok
+}
+
+// ResetCreatedBy resets all changes to the "created_by" field.
+func (m *AutomationConditionMutation) ResetCreatedBy() {
+	m.created_by = nil
+	delete(m.clearedFields, automationcondition.FieldCreatedBy)
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (m *AutomationConditionMutation) SetUpdatedBy(s string) {
+	m.updated_by = &s
+}
+
+// UpdatedBy returns the value of the "updated_by" field in the mutation.
+func (m *AutomationConditionMutation) UpdatedBy() (r string, exists bool) {
+	v := m.updated_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedBy returns the old "updated_by" field's value of the AutomationCondition entity.
+// If the AutomationCondition object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationConditionMutation) OldUpdatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedBy: %w", err)
+	}
+	return oldValue.UpdatedBy, nil
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (m *AutomationConditionMutation) ClearUpdatedBy() {
+	m.updated_by = nil
+	m.clearedFields[automationcondition.FieldUpdatedBy] = struct{}{}
+}
+
+// UpdatedByCleared returns if the "updated_by" field was cleared in this mutation.
+func (m *AutomationConditionMutation) UpdatedByCleared() bool {
+	_, ok := m.clearedFields[automationcondition.FieldUpdatedBy]
+	return ok
+}
+
+// ResetUpdatedBy resets all changes to the "updated_by" field.
+func (m *AutomationConditionMutation) ResetUpdatedBy() {
+	m.updated_by = nil
+	delete(m.clearedFields, automationcondition.FieldUpdatedBy)
+}
+
+// SetEnvironmentID sets the "environment_id" field.
+func (m *AutomationConditionMutation) SetEnvironmentID(s string) {
+	m.environment_id = &s
+}
+
+// EnvironmentID returns the value of the "environment_id" field in the mutation.
+func (m *AutomationConditionMutation) EnvironmentID() (r string, exists bool) {
+	v := m.environment_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEnvironmentID returns the old "environment_id" field's value of the AutomationCondition entity.
+// If the AutomationCondition object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationConditionMutation) OldEnvironmentID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEnvironmentID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEnvironmentID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEnvironmentID: %w", err)
+	}
+	return oldValue.EnvironmentID, nil
+}
+
+// ClearEnvironmentID clears the value of the "environment_id" field.
+func (m *AutomationConditionMutation) ClearEnvironmentID() {
+	m.environment_id = nil
+	m.clearedFields[automationcondition.FieldEnvironmentID] = struct{}{}
+}
+
+// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
+func (m *AutomationConditionMutation) EnvironmentIDCleared() bool {
+	_, ok := m.clearedFields[automationcondition.FieldEnvironmentID]
+	return ok
+}
+
+// ResetEnvironmentID resets all changes to the "environment_id" field.
+func (m *AutomationConditionMutation) ResetEnvironmentID() {
+	m.environment_id = nil
+	delete(m.clearedFields, automationcondition.FieldEnvironmentID)
+}
+
+// SetAutomationID sets the "automation_id" field.
+func (m *AutomationConditionMutation) SetAutomationID(s string) {
+	m.automation_id = &s
+}
+
+// AutomationID returns the value of the "automation_id" field in the mutation.
+func (m *AutomationConditionMutation) AutomationID() (r string, exists bool) {
+	v := m.automation_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAutomationID returns the old "automation_id" field's value of the AutomationCondition entity.
+// If the AutomationCondition object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationConditionMutation) OldAutomationID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAutomationID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAutomationID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAutomationID: %w", err)
+	}
+	return oldValue.AutomationID, nil
+}
+
+// ResetAutomationID resets all changes to the "automation_id" field.
+func (m *AutomationConditionMutation) ResetAutomationID() {
+	m.automation_id = nil
+}
+
+// SetRevisionID sets the "revision_id" field.
+func (m *AutomationConditionMutation) SetRevisionID(s string) {
+	m.revision_id = &s
+}
+
+// RevisionID returns the value of the "revision_id" field in the mutation.
+func (m *AutomationConditionMutation) RevisionID() (r string, exists bool) {
+	v := m.revision_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRevisionID returns the old "revision_id" field's value of the AutomationCondition entity.
+// If the AutomationCondition object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationConditionMutation) OldRevisionID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRevisionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRevisionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRevisionID: %w", err)
+	}
+	return oldValue.RevisionID, nil
+}
+
+// ResetRevisionID resets all changes to the "revision_id" field.
+func (m *AutomationConditionMutation) ResetRevisionID() {
+	m.revision_id = nil
+}
+
+// SetFieldField sets the "field" field.
+func (m *AutomationConditionMutation) SetFieldField(s string) {
+	m.field = &s
+}
+
+// GetField returns the value of the "field" field in the mutation.
+func (m *AutomationConditionMutation) GetField() (r string, exists bool) {
+	v := m.field
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// GetOldField returns the old "field" field's value of the AutomationCondition entity.
+// If the AutomationCondition object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationConditionMutation) GetOldField(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("GetOldField is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("GetOldField requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for GetOldField: %w", err)
+	}
+	return oldValue.Field, nil
+}
+
+// ResetFieldField resets all changes to the "field" field.
+func (m *AutomationConditionMutation) ResetFieldField() {
+	m.field = nil
+}
+
+// SetOperator sets the "operator" field.
+func (m *AutomationConditionMutation) SetOperator(s string) {
+	m.operator = &s
+}
+
+// Operator returns the value of the "operator" field in the mutation.
+func (m *AutomationConditionMutation) Operator() (r string, exists bool) {
+	v := m.operator
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOperator returns the old "operator" field's value of the AutomationCondition entity.
+// If the AutomationCondition object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationConditionMutation) OldOperator(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOperator is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOperator requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOperator: %w", err)
+	}
+	return oldValue.Operator, nil
+}
+
+// ResetOperator resets all changes to the "operator" field.
+func (m *AutomationConditionMutation) ResetOperator() {
+	m.operator = nil
+}
+
+// SetValue sets the "value" field.
+func (m *AutomationConditionMutation) SetValue(j jsontext.Value) {
+	m.value = &j
+	m.appendvalue = nil
+}
+
+// Value returns the value of the "value" field in the mutation.
+func (m *AutomationConditionMutation) Value() (r jsontext.Value, exists bool) {
+	v := m.value
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldValue returns the old "value" field's value of the AutomationCondition entity.
+// If the AutomationCondition object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationConditionMutation) OldValue(ctx context.Context) (v jsontext.Value, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldValue is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldValue requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldValue: %w", err)
+	}
+	return oldValue.Value, nil
+}
+
+// AppendValue adds j to the "value" field.
+func (m *AutomationConditionMutation) AppendValue(j jsontext.Value) {
+	m.appendvalue = append(m.appendvalue, j...)
+}
+
+// AppendedValue returns the list of values that were appended to the "value" field in this mutation.
+func (m *AutomationConditionMutation) AppendedValue() (jsontext.Value, bool) {
+	if len(m.appendvalue) == 0 {
+		return nil, false
+	}
+	return m.appendvalue, true
+}
+
+// ClearValue clears the value of the "value" field.
+func (m *AutomationConditionMutation) ClearValue() {
+	m.value = nil
+	m.appendvalue = nil
+	m.clearedFields[automationcondition.FieldValue] = struct{}{}
+}
+
+// ValueCleared returns if the "value" field was cleared in this mutation.
+func (m *AutomationConditionMutation) ValueCleared() bool {
+	_, ok := m.clearedFields[automationcondition.FieldValue]
+	return ok
+}
+
+// ResetValue resets all changes to the "value" field.
+func (m *AutomationConditionMutation) ResetValue() {
+	m.value = nil
+	m.appendvalue = nil
+	delete(m.clearedFields, automationcondition.FieldValue)
+}
+
+// SetPosition sets the "position" field.
+func (m *AutomationConditionMutation) SetPosition(i int) {
+	m.position = &i
+	m.addposition = nil
+}
+
+// Position returns the value of the "position" field in the mutation.
+func (m *AutomationConditionMutation) Position() (r int, exists bool) {
+	v := m.position
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPosition returns the old "position" field's value of the AutomationCondition entity.
+// If the AutomationCondition object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationConditionMutation) OldPosition(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPosition is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPosition requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPosition: %w", err)
+	}
+	return oldValue.Position, nil
+}
+
+// AddPosition adds i to the "position" field.
+func (m *AutomationConditionMutation) AddPosition(i int) {
+	if m.addposition != nil {
+		*m.addposition += i
+	} else {
+		m.addposition = &i
+	}
+}
+
+// AddedPosition returns the value that was added to the "position" field in this mutation.
+func (m *AutomationConditionMutation) AddedPosition() (r int, exists bool) {
+	v := m.addposition
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetPosition resets all changes to the "position" field.
+func (m *AutomationConditionMutation) ResetPosition() {
+	m.position = nil
+	m.addposition = nil
+}
+
+// Where appends a list predicates to the AutomationConditionMutation builder.
+func (m *AutomationConditionMutation) Where(ps ...predicate.AutomationCondition) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the AutomationConditionMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *AutomationConditionMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.AutomationCondition, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *AutomationConditionMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *AutomationConditionMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (AutomationCondition).
+func (m *AutomationConditionMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *AutomationConditionMutation) Fields() []string {
+	fields := make([]string, 0, 13)
+	if m.tenant_id != nil {
+		fields = append(fields, automationcondition.FieldTenantID)
+	}
+	if m.status != nil {
+		fields = append(fields, automationcondition.FieldStatus)
+	}
+	if m.created_at != nil {
+		fields = append(fields, automationcondition.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, automationcondition.FieldUpdatedAt)
+	}
+	if m.created_by != nil {
+		fields = append(fields, automationcondition.FieldCreatedBy)
+	}
+	if m.updated_by != nil {
+		fields = append(fields, automationcondition.FieldUpdatedBy)
+	}
+	if m.environment_id != nil {
+		fields = append(fields, automationcondition.FieldEnvironmentID)
+	}
+	if m.automation_id != nil {
+		fields = append(fields, automationcondition.FieldAutomationID)
+	}
+	if m.revision_id != nil {
+		fields = append(fields, automationcondition.FieldRevisionID)
+	}
+	if m.field != nil {
+		fields = append(fields, automationcondition.FieldField)
+	}
+	if m.operator != nil {
+		fields = append(fields, automationcondition.FieldOperator)
+	}
+	if m.value != nil {
+		fields = append(fields, automationcondition.FieldValue)
+	}
+	if m.position != nil {
+		fields = append(fields, automationcondition.FieldPosition)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *AutomationConditionMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case automationcondition.FieldTenantID:
+		return m.TenantID()
+	case automationcondition.FieldStatus:
+		return m.Status()
+	case automationcondition.FieldCreatedAt:
+		return m.CreatedAt()
+	case automationcondition.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case automationcondition.FieldCreatedBy:
+		return m.CreatedBy()
+	case automationcondition.FieldUpdatedBy:
+		return m.UpdatedBy()
+	case automationcondition.FieldEnvironmentID:
+		return m.EnvironmentID()
+	case automationcondition.FieldAutomationID:
+		return m.AutomationID()
+	case automationcondition.FieldRevisionID:
+		return m.RevisionID()
+	case automationcondition.FieldField:
+		return m.GetField()
+	case automationcondition.FieldOperator:
+		return m.Operator()
+	case automationcondition.FieldValue:
+		return m.Value()
+	case automationcondition.FieldPosition:
+		return m.Position()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *AutomationConditionMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case automationcondition.FieldTenantID:
+		return m.OldTenantID(ctx)
+	case automationcondition.FieldStatus:
+		return m.OldStatus(ctx)
+	case automationcondition.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case automationcondition.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case automationcondition.FieldCreatedBy:
+		return m.OldCreatedBy(ctx)
+	case automationcondition.FieldUpdatedBy:
+		return m.OldUpdatedBy(ctx)
+	case automationcondition.FieldEnvironmentID:
+		return m.OldEnvironmentID(ctx)
+	case automationcondition.FieldAutomationID:
+		return m.OldAutomationID(ctx)
+	case automationcondition.FieldRevisionID:
+		return m.OldRevisionID(ctx)
+	case automationcondition.FieldField:
+		return m.GetOldField(ctx)
+	case automationcondition.FieldOperator:
+		return m.OldOperator(ctx)
+	case automationcondition.FieldValue:
+		return m.OldValue(ctx)
+	case automationcondition.FieldPosition:
+		return m.OldPosition(ctx)
+	}
+	return nil, fmt.Errorf("unknown AutomationCondition field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AutomationConditionMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case automationcondition.FieldTenantID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantID(v)
+		return nil
+	case automationcondition.FieldStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case automationcondition.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case automationcondition.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case automationcondition.FieldCreatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedBy(v)
+		return nil
+	case automationcondition.FieldUpdatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedBy(v)
+		return nil
+	case automationcondition.FieldEnvironmentID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEnvironmentID(v)
+		return nil
+	case automationcondition.FieldAutomationID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAutomationID(v)
+		return nil
+	case automationcondition.FieldRevisionID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRevisionID(v)
+		return nil
+	case automationcondition.FieldField:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFieldField(v)
+		return nil
+	case automationcondition.FieldOperator:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOperator(v)
+		return nil
+	case automationcondition.FieldValue:
+		v, ok := value.(jsontext.Value)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetValue(v)
+		return nil
+	case automationcondition.FieldPosition:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPosition(v)
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationCondition field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *AutomationConditionMutation) AddedFields() []string {
+	var fields []string
+	if m.addposition != nil {
+		fields = append(fields, automationcondition.FieldPosition)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *AutomationConditionMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case automationcondition.FieldPosition:
+		return m.AddedPosition()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AutomationConditionMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case automationcondition.FieldPosition:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddPosition(v)
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationCondition numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *AutomationConditionMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(automationcondition.FieldCreatedBy) {
+		fields = append(fields, automationcondition.FieldCreatedBy)
+	}
+	if m.FieldCleared(automationcondition.FieldUpdatedBy) {
+		fields = append(fields, automationcondition.FieldUpdatedBy)
+	}
+	if m.FieldCleared(automationcondition.FieldEnvironmentID) {
+		fields = append(fields, automationcondition.FieldEnvironmentID)
+	}
+	if m.FieldCleared(automationcondition.FieldValue) {
+		fields = append(fields, automationcondition.FieldValue)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *AutomationConditionMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *AutomationConditionMutation) ClearField(name string) error {
+	switch name {
+	case automationcondition.FieldCreatedBy:
+		m.ClearCreatedBy()
+		return nil
+	case automationcondition.FieldUpdatedBy:
+		m.ClearUpdatedBy()
+		return nil
+	case automationcondition.FieldEnvironmentID:
+		m.ClearEnvironmentID()
+		return nil
+	case automationcondition.FieldValue:
+		m.ClearValue()
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationCondition nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *AutomationConditionMutation) ResetField(name string) error {
+	switch name {
+	case automationcondition.FieldTenantID:
+		m.ResetTenantID()
+		return nil
+	case automationcondition.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case automationcondition.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case automationcondition.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case automationcondition.FieldCreatedBy:
+		m.ResetCreatedBy()
+		return nil
+	case automationcondition.FieldUpdatedBy:
+		m.ResetUpdatedBy()
+		return nil
+	case automationcondition.FieldEnvironmentID:
+		m.ResetEnvironmentID()
+		return nil
+	case automationcondition.FieldAutomationID:
+		m.ResetAutomationID()
+		return nil
+	case automationcondition.FieldRevisionID:
+		m.ResetRevisionID()
+		return nil
+	case automationcondition.FieldField:
+		m.ResetFieldField()
+		return nil
+	case automationcondition.FieldOperator:
+		m.ResetOperator()
+		return nil
+	case automationcondition.FieldValue:
+		m.ResetValue()
+		return nil
+	case automationcondition.FieldPosition:
+		m.ResetPosition()
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationCondition field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *AutomationConditionMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *AutomationConditionMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *AutomationConditionMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *AutomationConditionMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *AutomationConditionMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *AutomationConditionMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *AutomationConditionMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown AutomationCondition unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *AutomationConditionMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown AutomationCondition edge %s", name)
+}
+
+// AutomationEmailConfigMutation represents an operation that mutates the AutomationEmailConfig nodes in the graph.
+type AutomationEmailConfigMutation struct {
+	config
+	op                 Op
+	typ                string
+	id                 *string
+	tenant_id          *string
+	status             *string
+	created_at         *time.Time
+	updated_at         *time.Time
+	created_by         *string
+	updated_by         *string
+	environment_id     *string
+	automation_id      *string
+	revision_id        *string
+	action_id          *string
+	recipient_strategy *string
+	subject            *string
+	body               *string
+	review_policy      *string
+	clearedFields      map[string]struct{}
+	done               bool
+	oldValue           func(context.Context) (*AutomationEmailConfig, error)
+	predicates         []predicate.AutomationEmailConfig
+}
+
+var _ ent.Mutation = (*AutomationEmailConfigMutation)(nil)
+
+// automationemailconfigOption allows management of the mutation configuration using functional options.
+type automationemailconfigOption func(*AutomationEmailConfigMutation)
+
+// newAutomationEmailConfigMutation creates new mutation for the AutomationEmailConfig entity.
+func newAutomationEmailConfigMutation(c config, op Op, opts ...automationemailconfigOption) *AutomationEmailConfigMutation {
+	m := &AutomationEmailConfigMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeAutomationEmailConfig,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withAutomationEmailConfigID sets the ID field of the mutation.
+func withAutomationEmailConfigID(id string) automationemailconfigOption {
+	return func(m *AutomationEmailConfigMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *AutomationEmailConfig
+		)
+		m.oldValue = func(ctx context.Context) (*AutomationEmailConfig, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().AutomationEmailConfig.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withAutomationEmailConfig sets the old AutomationEmailConfig of the mutation.
+func withAutomationEmailConfig(node *AutomationEmailConfig) automationemailconfigOption {
+	return func(m *AutomationEmailConfigMutation) {
+		m.oldValue = func(context.Context) (*AutomationEmailConfig, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m AutomationEmailConfigMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m AutomationEmailConfigMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of AutomationEmailConfig entities.
+func (m *AutomationEmailConfigMutation) SetID(id string) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *AutomationEmailConfigMutation) ID() (id string, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *AutomationEmailConfigMutation) IDs(ctx context.Context) ([]string, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []string{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().AutomationEmailConfig.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetTenantID sets the "tenant_id" field.
+func (m *AutomationEmailConfigMutation) SetTenantID(s string) {
+	m.tenant_id = &s
+}
+
+// TenantID returns the value of the "tenant_id" field in the mutation.
+func (m *AutomationEmailConfigMutation) TenantID() (r string, exists bool) {
+	v := m.tenant_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantID returns the old "tenant_id" field's value of the AutomationEmailConfig entity.
+// If the AutomationEmailConfig object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationEmailConfigMutation) OldTenantID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantID: %w", err)
+	}
+	return oldValue.TenantID, nil
+}
+
+// ResetTenantID resets all changes to the "tenant_id" field.
+func (m *AutomationEmailConfigMutation) ResetTenantID() {
+	m.tenant_id = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *AutomationEmailConfigMutation) SetStatus(s string) {
+	m.status = &s
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *AutomationEmailConfigMutation) Status() (r string, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the AutomationEmailConfig entity.
+// If the AutomationEmailConfig object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationEmailConfigMutation) OldStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *AutomationEmailConfigMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *AutomationEmailConfigMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *AutomationEmailConfigMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the AutomationEmailConfig entity.
+// If the AutomationEmailConfig object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationEmailConfigMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *AutomationEmailConfigMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *AutomationEmailConfigMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *AutomationEmailConfigMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the AutomationEmailConfig entity.
+// If the AutomationEmailConfig object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationEmailConfigMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *AutomationEmailConfigMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetCreatedBy sets the "created_by" field.
+func (m *AutomationEmailConfigMutation) SetCreatedBy(s string) {
+	m.created_by = &s
+}
+
+// CreatedBy returns the value of the "created_by" field in the mutation.
+func (m *AutomationEmailConfigMutation) CreatedBy() (r string, exists bool) {
+	v := m.created_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedBy returns the old "created_by" field's value of the AutomationEmailConfig entity.
+// If the AutomationEmailConfig object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationEmailConfigMutation) OldCreatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedBy: %w", err)
+	}
+	return oldValue.CreatedBy, nil
+}
+
+// ClearCreatedBy clears the value of the "created_by" field.
+func (m *AutomationEmailConfigMutation) ClearCreatedBy() {
+	m.created_by = nil
+	m.clearedFields[automationemailconfig.FieldCreatedBy] = struct{}{}
+}
+
+// CreatedByCleared returns if the "created_by" field was cleared in this mutation.
+func (m *AutomationEmailConfigMutation) CreatedByCleared() bool {
+	_, ok := m.clearedFields[automationemailconfig.FieldCreatedBy]
+	return ok
+}
+
+// ResetCreatedBy resets all changes to the "created_by" field.
+func (m *AutomationEmailConfigMutation) ResetCreatedBy() {
+	m.created_by = nil
+	delete(m.clearedFields, automationemailconfig.FieldCreatedBy)
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (m *AutomationEmailConfigMutation) SetUpdatedBy(s string) {
+	m.updated_by = &s
+}
+
+// UpdatedBy returns the value of the "updated_by" field in the mutation.
+func (m *AutomationEmailConfigMutation) UpdatedBy() (r string, exists bool) {
+	v := m.updated_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedBy returns the old "updated_by" field's value of the AutomationEmailConfig entity.
+// If the AutomationEmailConfig object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationEmailConfigMutation) OldUpdatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedBy: %w", err)
+	}
+	return oldValue.UpdatedBy, nil
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (m *AutomationEmailConfigMutation) ClearUpdatedBy() {
+	m.updated_by = nil
+	m.clearedFields[automationemailconfig.FieldUpdatedBy] = struct{}{}
+}
+
+// UpdatedByCleared returns if the "updated_by" field was cleared in this mutation.
+func (m *AutomationEmailConfigMutation) UpdatedByCleared() bool {
+	_, ok := m.clearedFields[automationemailconfig.FieldUpdatedBy]
+	return ok
+}
+
+// ResetUpdatedBy resets all changes to the "updated_by" field.
+func (m *AutomationEmailConfigMutation) ResetUpdatedBy() {
+	m.updated_by = nil
+	delete(m.clearedFields, automationemailconfig.FieldUpdatedBy)
+}
+
+// SetEnvironmentID sets the "environment_id" field.
+func (m *AutomationEmailConfigMutation) SetEnvironmentID(s string) {
+	m.environment_id = &s
+}
+
+// EnvironmentID returns the value of the "environment_id" field in the mutation.
+func (m *AutomationEmailConfigMutation) EnvironmentID() (r string, exists bool) {
+	v := m.environment_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEnvironmentID returns the old "environment_id" field's value of the AutomationEmailConfig entity.
+// If the AutomationEmailConfig object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationEmailConfigMutation) OldEnvironmentID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEnvironmentID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEnvironmentID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEnvironmentID: %w", err)
+	}
+	return oldValue.EnvironmentID, nil
+}
+
+// ClearEnvironmentID clears the value of the "environment_id" field.
+func (m *AutomationEmailConfigMutation) ClearEnvironmentID() {
+	m.environment_id = nil
+	m.clearedFields[automationemailconfig.FieldEnvironmentID] = struct{}{}
+}
+
+// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
+func (m *AutomationEmailConfigMutation) EnvironmentIDCleared() bool {
+	_, ok := m.clearedFields[automationemailconfig.FieldEnvironmentID]
+	return ok
+}
+
+// ResetEnvironmentID resets all changes to the "environment_id" field.
+func (m *AutomationEmailConfigMutation) ResetEnvironmentID() {
+	m.environment_id = nil
+	delete(m.clearedFields, automationemailconfig.FieldEnvironmentID)
+}
+
+// SetAutomationID sets the "automation_id" field.
+func (m *AutomationEmailConfigMutation) SetAutomationID(s string) {
+	m.automation_id = &s
+}
+
+// AutomationID returns the value of the "automation_id" field in the mutation.
+func (m *AutomationEmailConfigMutation) AutomationID() (r string, exists bool) {
+	v := m.automation_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAutomationID returns the old "automation_id" field's value of the AutomationEmailConfig entity.
+// If the AutomationEmailConfig object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationEmailConfigMutation) OldAutomationID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAutomationID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAutomationID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAutomationID: %w", err)
+	}
+	return oldValue.AutomationID, nil
+}
+
+// ResetAutomationID resets all changes to the "automation_id" field.
+func (m *AutomationEmailConfigMutation) ResetAutomationID() {
+	m.automation_id = nil
+}
+
+// SetRevisionID sets the "revision_id" field.
+func (m *AutomationEmailConfigMutation) SetRevisionID(s string) {
+	m.revision_id = &s
+}
+
+// RevisionID returns the value of the "revision_id" field in the mutation.
+func (m *AutomationEmailConfigMutation) RevisionID() (r string, exists bool) {
+	v := m.revision_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRevisionID returns the old "revision_id" field's value of the AutomationEmailConfig entity.
+// If the AutomationEmailConfig object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationEmailConfigMutation) OldRevisionID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRevisionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRevisionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRevisionID: %w", err)
+	}
+	return oldValue.RevisionID, nil
+}
+
+// ResetRevisionID resets all changes to the "revision_id" field.
+func (m *AutomationEmailConfigMutation) ResetRevisionID() {
+	m.revision_id = nil
+}
+
+// SetActionID sets the "action_id" field.
+func (m *AutomationEmailConfigMutation) SetActionID(s string) {
+	m.action_id = &s
+}
+
+// ActionID returns the value of the "action_id" field in the mutation.
+func (m *AutomationEmailConfigMutation) ActionID() (r string, exists bool) {
+	v := m.action_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldActionID returns the old "action_id" field's value of the AutomationEmailConfig entity.
+// If the AutomationEmailConfig object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationEmailConfigMutation) OldActionID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldActionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldActionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldActionID: %w", err)
+	}
+	return oldValue.ActionID, nil
+}
+
+// ResetActionID resets all changes to the "action_id" field.
+func (m *AutomationEmailConfigMutation) ResetActionID() {
+	m.action_id = nil
+}
+
+// SetRecipientStrategy sets the "recipient_strategy" field.
+func (m *AutomationEmailConfigMutation) SetRecipientStrategy(s string) {
+	m.recipient_strategy = &s
+}
+
+// RecipientStrategy returns the value of the "recipient_strategy" field in the mutation.
+func (m *AutomationEmailConfigMutation) RecipientStrategy() (r string, exists bool) {
+	v := m.recipient_strategy
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRecipientStrategy returns the old "recipient_strategy" field's value of the AutomationEmailConfig entity.
+// If the AutomationEmailConfig object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationEmailConfigMutation) OldRecipientStrategy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRecipientStrategy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRecipientStrategy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRecipientStrategy: %w", err)
+	}
+	return oldValue.RecipientStrategy, nil
+}
+
+// ResetRecipientStrategy resets all changes to the "recipient_strategy" field.
+func (m *AutomationEmailConfigMutation) ResetRecipientStrategy() {
+	m.recipient_strategy = nil
+}
+
+// SetSubject sets the "subject" field.
+func (m *AutomationEmailConfigMutation) SetSubject(s string) {
+	m.subject = &s
+}
+
+// Subject returns the value of the "subject" field in the mutation.
+func (m *AutomationEmailConfigMutation) Subject() (r string, exists bool) {
+	v := m.subject
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSubject returns the old "subject" field's value of the AutomationEmailConfig entity.
+// If the AutomationEmailConfig object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationEmailConfigMutation) OldSubject(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSubject is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSubject requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSubject: %w", err)
+	}
+	return oldValue.Subject, nil
+}
+
+// ResetSubject resets all changes to the "subject" field.
+func (m *AutomationEmailConfigMutation) ResetSubject() {
+	m.subject = nil
+}
+
+// SetBody sets the "body" field.
+func (m *AutomationEmailConfigMutation) SetBody(s string) {
+	m.body = &s
+}
+
+// Body returns the value of the "body" field in the mutation.
+func (m *AutomationEmailConfigMutation) Body() (r string, exists bool) {
+	v := m.body
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBody returns the old "body" field's value of the AutomationEmailConfig entity.
+// If the AutomationEmailConfig object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationEmailConfigMutation) OldBody(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBody is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBody requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBody: %w", err)
+	}
+	return oldValue.Body, nil
+}
+
+// ResetBody resets all changes to the "body" field.
+func (m *AutomationEmailConfigMutation) ResetBody() {
+	m.body = nil
+}
+
+// SetReviewPolicy sets the "review_policy" field.
+func (m *AutomationEmailConfigMutation) SetReviewPolicy(s string) {
+	m.review_policy = &s
+}
+
+// ReviewPolicy returns the value of the "review_policy" field in the mutation.
+func (m *AutomationEmailConfigMutation) ReviewPolicy() (r string, exists bool) {
+	v := m.review_policy
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldReviewPolicy returns the old "review_policy" field's value of the AutomationEmailConfig entity.
+// If the AutomationEmailConfig object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationEmailConfigMutation) OldReviewPolicy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldReviewPolicy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldReviewPolicy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldReviewPolicy: %w", err)
+	}
+	return oldValue.ReviewPolicy, nil
+}
+
+// ResetReviewPolicy resets all changes to the "review_policy" field.
+func (m *AutomationEmailConfigMutation) ResetReviewPolicy() {
+	m.review_policy = nil
+}
+
+// Where appends a list predicates to the AutomationEmailConfigMutation builder.
+func (m *AutomationEmailConfigMutation) Where(ps ...predicate.AutomationEmailConfig) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the AutomationEmailConfigMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *AutomationEmailConfigMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.AutomationEmailConfig, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *AutomationEmailConfigMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *AutomationEmailConfigMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (AutomationEmailConfig).
+func (m *AutomationEmailConfigMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *AutomationEmailConfigMutation) Fields() []string {
+	fields := make([]string, 0, 14)
+	if m.tenant_id != nil {
+		fields = append(fields, automationemailconfig.FieldTenantID)
+	}
+	if m.status != nil {
+		fields = append(fields, automationemailconfig.FieldStatus)
+	}
+	if m.created_at != nil {
+		fields = append(fields, automationemailconfig.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, automationemailconfig.FieldUpdatedAt)
+	}
+	if m.created_by != nil {
+		fields = append(fields, automationemailconfig.FieldCreatedBy)
+	}
+	if m.updated_by != nil {
+		fields = append(fields, automationemailconfig.FieldUpdatedBy)
+	}
+	if m.environment_id != nil {
+		fields = append(fields, automationemailconfig.FieldEnvironmentID)
+	}
+	if m.automation_id != nil {
+		fields = append(fields, automationemailconfig.FieldAutomationID)
+	}
+	if m.revision_id != nil {
+		fields = append(fields, automationemailconfig.FieldRevisionID)
+	}
+	if m.action_id != nil {
+		fields = append(fields, automationemailconfig.FieldActionID)
+	}
+	if m.recipient_strategy != nil {
+		fields = append(fields, automationemailconfig.FieldRecipientStrategy)
+	}
+	if m.subject != nil {
+		fields = append(fields, automationemailconfig.FieldSubject)
+	}
+	if m.body != nil {
+		fields = append(fields, automationemailconfig.FieldBody)
+	}
+	if m.review_policy != nil {
+		fields = append(fields, automationemailconfig.FieldReviewPolicy)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *AutomationEmailConfigMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case automationemailconfig.FieldTenantID:
+		return m.TenantID()
+	case automationemailconfig.FieldStatus:
+		return m.Status()
+	case automationemailconfig.FieldCreatedAt:
+		return m.CreatedAt()
+	case automationemailconfig.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case automationemailconfig.FieldCreatedBy:
+		return m.CreatedBy()
+	case automationemailconfig.FieldUpdatedBy:
+		return m.UpdatedBy()
+	case automationemailconfig.FieldEnvironmentID:
+		return m.EnvironmentID()
+	case automationemailconfig.FieldAutomationID:
+		return m.AutomationID()
+	case automationemailconfig.FieldRevisionID:
+		return m.RevisionID()
+	case automationemailconfig.FieldActionID:
+		return m.ActionID()
+	case automationemailconfig.FieldRecipientStrategy:
+		return m.RecipientStrategy()
+	case automationemailconfig.FieldSubject:
+		return m.Subject()
+	case automationemailconfig.FieldBody:
+		return m.Body()
+	case automationemailconfig.FieldReviewPolicy:
+		return m.ReviewPolicy()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *AutomationEmailConfigMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case automationemailconfig.FieldTenantID:
+		return m.OldTenantID(ctx)
+	case automationemailconfig.FieldStatus:
+		return m.OldStatus(ctx)
+	case automationemailconfig.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case automationemailconfig.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case automationemailconfig.FieldCreatedBy:
+		return m.OldCreatedBy(ctx)
+	case automationemailconfig.FieldUpdatedBy:
+		return m.OldUpdatedBy(ctx)
+	case automationemailconfig.FieldEnvironmentID:
+		return m.OldEnvironmentID(ctx)
+	case automationemailconfig.FieldAutomationID:
+		return m.OldAutomationID(ctx)
+	case automationemailconfig.FieldRevisionID:
+		return m.OldRevisionID(ctx)
+	case automationemailconfig.FieldActionID:
+		return m.OldActionID(ctx)
+	case automationemailconfig.FieldRecipientStrategy:
+		return m.OldRecipientStrategy(ctx)
+	case automationemailconfig.FieldSubject:
+		return m.OldSubject(ctx)
+	case automationemailconfig.FieldBody:
+		return m.OldBody(ctx)
+	case automationemailconfig.FieldReviewPolicy:
+		return m.OldReviewPolicy(ctx)
+	}
+	return nil, fmt.Errorf("unknown AutomationEmailConfig field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AutomationEmailConfigMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case automationemailconfig.FieldTenantID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantID(v)
+		return nil
+	case automationemailconfig.FieldStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case automationemailconfig.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case automationemailconfig.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case automationemailconfig.FieldCreatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedBy(v)
+		return nil
+	case automationemailconfig.FieldUpdatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedBy(v)
+		return nil
+	case automationemailconfig.FieldEnvironmentID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEnvironmentID(v)
+		return nil
+	case automationemailconfig.FieldAutomationID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAutomationID(v)
+		return nil
+	case automationemailconfig.FieldRevisionID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRevisionID(v)
+		return nil
+	case automationemailconfig.FieldActionID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetActionID(v)
+		return nil
+	case automationemailconfig.FieldRecipientStrategy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRecipientStrategy(v)
+		return nil
+	case automationemailconfig.FieldSubject:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSubject(v)
+		return nil
+	case automationemailconfig.FieldBody:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBody(v)
+		return nil
+	case automationemailconfig.FieldReviewPolicy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetReviewPolicy(v)
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationEmailConfig field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *AutomationEmailConfigMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *AutomationEmailConfigMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AutomationEmailConfigMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown AutomationEmailConfig numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *AutomationEmailConfigMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(automationemailconfig.FieldCreatedBy) {
+		fields = append(fields, automationemailconfig.FieldCreatedBy)
+	}
+	if m.FieldCleared(automationemailconfig.FieldUpdatedBy) {
+		fields = append(fields, automationemailconfig.FieldUpdatedBy)
+	}
+	if m.FieldCleared(automationemailconfig.FieldEnvironmentID) {
+		fields = append(fields, automationemailconfig.FieldEnvironmentID)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *AutomationEmailConfigMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *AutomationEmailConfigMutation) ClearField(name string) error {
+	switch name {
+	case automationemailconfig.FieldCreatedBy:
+		m.ClearCreatedBy()
+		return nil
+	case automationemailconfig.FieldUpdatedBy:
+		m.ClearUpdatedBy()
+		return nil
+	case automationemailconfig.FieldEnvironmentID:
+		m.ClearEnvironmentID()
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationEmailConfig nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *AutomationEmailConfigMutation) ResetField(name string) error {
+	switch name {
+	case automationemailconfig.FieldTenantID:
+		m.ResetTenantID()
+		return nil
+	case automationemailconfig.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case automationemailconfig.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case automationemailconfig.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case automationemailconfig.FieldCreatedBy:
+		m.ResetCreatedBy()
+		return nil
+	case automationemailconfig.FieldUpdatedBy:
+		m.ResetUpdatedBy()
+		return nil
+	case automationemailconfig.FieldEnvironmentID:
+		m.ResetEnvironmentID()
+		return nil
+	case automationemailconfig.FieldAutomationID:
+		m.ResetAutomationID()
+		return nil
+	case automationemailconfig.FieldRevisionID:
+		m.ResetRevisionID()
+		return nil
+	case automationemailconfig.FieldActionID:
+		m.ResetActionID()
+		return nil
+	case automationemailconfig.FieldRecipientStrategy:
+		m.ResetRecipientStrategy()
+		return nil
+	case automationemailconfig.FieldSubject:
+		m.ResetSubject()
+		return nil
+	case automationemailconfig.FieldBody:
+		m.ResetBody()
+		return nil
+	case automationemailconfig.FieldReviewPolicy:
+		m.ResetReviewPolicy()
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationEmailConfig field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *AutomationEmailConfigMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *AutomationEmailConfigMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *AutomationEmailConfigMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *AutomationEmailConfigMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *AutomationEmailConfigMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *AutomationEmailConfigMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *AutomationEmailConfigMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown AutomationEmailConfig unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *AutomationEmailConfigMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown AutomationEmailConfig edge %s", name)
+}
+
+// AutomationExecutionMutation represents an operation that mutates the AutomationExecution nodes in the graph.
+type AutomationExecutionMutation struct {
+	config
+	op                     Op
+	typ                    string
+	id                     *string
+	tenant_id              *string
+	status                 *string
+	created_at             *time.Time
+	updated_at             *time.Time
+	created_by             *string
+	updated_by             *string
+	environment_id         *string
+	automation_id          *string
+	revision_id            *string
+	resource_type          *string
+	resource_id            *string
+	occurrence_key         *string
+	state                  *string
+	next_action_at         *time.Time
+	started_at             *time.Time
+	ended_at               *time.Time
+	stop_reason            *string
+	workflow_execution_ref *string
+	clearedFields          map[string]struct{}
+	done                   bool
+	oldValue               func(context.Context) (*AutomationExecution, error)
+	predicates             []predicate.AutomationExecution
+}
+
+var _ ent.Mutation = (*AutomationExecutionMutation)(nil)
+
+// automationexecutionOption allows management of the mutation configuration using functional options.
+type automationexecutionOption func(*AutomationExecutionMutation)
+
+// newAutomationExecutionMutation creates new mutation for the AutomationExecution entity.
+func newAutomationExecutionMutation(c config, op Op, opts ...automationexecutionOption) *AutomationExecutionMutation {
+	m := &AutomationExecutionMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeAutomationExecution,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withAutomationExecutionID sets the ID field of the mutation.
+func withAutomationExecutionID(id string) automationexecutionOption {
+	return func(m *AutomationExecutionMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *AutomationExecution
+		)
+		m.oldValue = func(ctx context.Context) (*AutomationExecution, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().AutomationExecution.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withAutomationExecution sets the old AutomationExecution of the mutation.
+func withAutomationExecution(node *AutomationExecution) automationexecutionOption {
+	return func(m *AutomationExecutionMutation) {
+		m.oldValue = func(context.Context) (*AutomationExecution, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m AutomationExecutionMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m AutomationExecutionMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of AutomationExecution entities.
+func (m *AutomationExecutionMutation) SetID(id string) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *AutomationExecutionMutation) ID() (id string, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *AutomationExecutionMutation) IDs(ctx context.Context) ([]string, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []string{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().AutomationExecution.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetTenantID sets the "tenant_id" field.
+func (m *AutomationExecutionMutation) SetTenantID(s string) {
+	m.tenant_id = &s
+}
+
+// TenantID returns the value of the "tenant_id" field in the mutation.
+func (m *AutomationExecutionMutation) TenantID() (r string, exists bool) {
+	v := m.tenant_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantID returns the old "tenant_id" field's value of the AutomationExecution entity.
+// If the AutomationExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionMutation) OldTenantID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantID: %w", err)
+	}
+	return oldValue.TenantID, nil
+}
+
+// ResetTenantID resets all changes to the "tenant_id" field.
+func (m *AutomationExecutionMutation) ResetTenantID() {
+	m.tenant_id = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *AutomationExecutionMutation) SetStatus(s string) {
+	m.status = &s
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *AutomationExecutionMutation) Status() (r string, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the AutomationExecution entity.
+// If the AutomationExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionMutation) OldStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *AutomationExecutionMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *AutomationExecutionMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *AutomationExecutionMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the AutomationExecution entity.
+// If the AutomationExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *AutomationExecutionMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *AutomationExecutionMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *AutomationExecutionMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the AutomationExecution entity.
+// If the AutomationExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *AutomationExecutionMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetCreatedBy sets the "created_by" field.
+func (m *AutomationExecutionMutation) SetCreatedBy(s string) {
+	m.created_by = &s
+}
+
+// CreatedBy returns the value of the "created_by" field in the mutation.
+func (m *AutomationExecutionMutation) CreatedBy() (r string, exists bool) {
+	v := m.created_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedBy returns the old "created_by" field's value of the AutomationExecution entity.
+// If the AutomationExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionMutation) OldCreatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedBy: %w", err)
+	}
+	return oldValue.CreatedBy, nil
+}
+
+// ClearCreatedBy clears the value of the "created_by" field.
+func (m *AutomationExecutionMutation) ClearCreatedBy() {
+	m.created_by = nil
+	m.clearedFields[automationexecution.FieldCreatedBy] = struct{}{}
+}
+
+// CreatedByCleared returns if the "created_by" field was cleared in this mutation.
+func (m *AutomationExecutionMutation) CreatedByCleared() bool {
+	_, ok := m.clearedFields[automationexecution.FieldCreatedBy]
+	return ok
+}
+
+// ResetCreatedBy resets all changes to the "created_by" field.
+func (m *AutomationExecutionMutation) ResetCreatedBy() {
+	m.created_by = nil
+	delete(m.clearedFields, automationexecution.FieldCreatedBy)
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (m *AutomationExecutionMutation) SetUpdatedBy(s string) {
+	m.updated_by = &s
+}
+
+// UpdatedBy returns the value of the "updated_by" field in the mutation.
+func (m *AutomationExecutionMutation) UpdatedBy() (r string, exists bool) {
+	v := m.updated_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedBy returns the old "updated_by" field's value of the AutomationExecution entity.
+// If the AutomationExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionMutation) OldUpdatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedBy: %w", err)
+	}
+	return oldValue.UpdatedBy, nil
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (m *AutomationExecutionMutation) ClearUpdatedBy() {
+	m.updated_by = nil
+	m.clearedFields[automationexecution.FieldUpdatedBy] = struct{}{}
+}
+
+// UpdatedByCleared returns if the "updated_by" field was cleared in this mutation.
+func (m *AutomationExecutionMutation) UpdatedByCleared() bool {
+	_, ok := m.clearedFields[automationexecution.FieldUpdatedBy]
+	return ok
+}
+
+// ResetUpdatedBy resets all changes to the "updated_by" field.
+func (m *AutomationExecutionMutation) ResetUpdatedBy() {
+	m.updated_by = nil
+	delete(m.clearedFields, automationexecution.FieldUpdatedBy)
+}
+
+// SetEnvironmentID sets the "environment_id" field.
+func (m *AutomationExecutionMutation) SetEnvironmentID(s string) {
+	m.environment_id = &s
+}
+
+// EnvironmentID returns the value of the "environment_id" field in the mutation.
+func (m *AutomationExecutionMutation) EnvironmentID() (r string, exists bool) {
+	v := m.environment_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEnvironmentID returns the old "environment_id" field's value of the AutomationExecution entity.
+// If the AutomationExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionMutation) OldEnvironmentID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEnvironmentID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEnvironmentID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEnvironmentID: %w", err)
+	}
+	return oldValue.EnvironmentID, nil
+}
+
+// ClearEnvironmentID clears the value of the "environment_id" field.
+func (m *AutomationExecutionMutation) ClearEnvironmentID() {
+	m.environment_id = nil
+	m.clearedFields[automationexecution.FieldEnvironmentID] = struct{}{}
+}
+
+// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
+func (m *AutomationExecutionMutation) EnvironmentIDCleared() bool {
+	_, ok := m.clearedFields[automationexecution.FieldEnvironmentID]
+	return ok
+}
+
+// ResetEnvironmentID resets all changes to the "environment_id" field.
+func (m *AutomationExecutionMutation) ResetEnvironmentID() {
+	m.environment_id = nil
+	delete(m.clearedFields, automationexecution.FieldEnvironmentID)
+}
+
+// SetAutomationID sets the "automation_id" field.
+func (m *AutomationExecutionMutation) SetAutomationID(s string) {
+	m.automation_id = &s
+}
+
+// AutomationID returns the value of the "automation_id" field in the mutation.
+func (m *AutomationExecutionMutation) AutomationID() (r string, exists bool) {
+	v := m.automation_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAutomationID returns the old "automation_id" field's value of the AutomationExecution entity.
+// If the AutomationExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionMutation) OldAutomationID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAutomationID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAutomationID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAutomationID: %w", err)
+	}
+	return oldValue.AutomationID, nil
+}
+
+// ResetAutomationID resets all changes to the "automation_id" field.
+func (m *AutomationExecutionMutation) ResetAutomationID() {
+	m.automation_id = nil
+}
+
+// SetRevisionID sets the "revision_id" field.
+func (m *AutomationExecutionMutation) SetRevisionID(s string) {
+	m.revision_id = &s
+}
+
+// RevisionID returns the value of the "revision_id" field in the mutation.
+func (m *AutomationExecutionMutation) RevisionID() (r string, exists bool) {
+	v := m.revision_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRevisionID returns the old "revision_id" field's value of the AutomationExecution entity.
+// If the AutomationExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionMutation) OldRevisionID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRevisionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRevisionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRevisionID: %w", err)
+	}
+	return oldValue.RevisionID, nil
+}
+
+// ResetRevisionID resets all changes to the "revision_id" field.
+func (m *AutomationExecutionMutation) ResetRevisionID() {
+	m.revision_id = nil
+}
+
+// SetResourceType sets the "resource_type" field.
+func (m *AutomationExecutionMutation) SetResourceType(s string) {
+	m.resource_type = &s
+}
+
+// ResourceType returns the value of the "resource_type" field in the mutation.
+func (m *AutomationExecutionMutation) ResourceType() (r string, exists bool) {
+	v := m.resource_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldResourceType returns the old "resource_type" field's value of the AutomationExecution entity.
+// If the AutomationExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionMutation) OldResourceType(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldResourceType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldResourceType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldResourceType: %w", err)
+	}
+	return oldValue.ResourceType, nil
+}
+
+// ResetResourceType resets all changes to the "resource_type" field.
+func (m *AutomationExecutionMutation) ResetResourceType() {
+	m.resource_type = nil
+}
+
+// SetResourceID sets the "resource_id" field.
+func (m *AutomationExecutionMutation) SetResourceID(s string) {
+	m.resource_id = &s
+}
+
+// ResourceID returns the value of the "resource_id" field in the mutation.
+func (m *AutomationExecutionMutation) ResourceID() (r string, exists bool) {
+	v := m.resource_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldResourceID returns the old "resource_id" field's value of the AutomationExecution entity.
+// If the AutomationExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionMutation) OldResourceID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldResourceID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldResourceID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldResourceID: %w", err)
+	}
+	return oldValue.ResourceID, nil
+}
+
+// ResetResourceID resets all changes to the "resource_id" field.
+func (m *AutomationExecutionMutation) ResetResourceID() {
+	m.resource_id = nil
+}
+
+// SetOccurrenceKey sets the "occurrence_key" field.
+func (m *AutomationExecutionMutation) SetOccurrenceKey(s string) {
+	m.occurrence_key = &s
+}
+
+// OccurrenceKey returns the value of the "occurrence_key" field in the mutation.
+func (m *AutomationExecutionMutation) OccurrenceKey() (r string, exists bool) {
+	v := m.occurrence_key
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOccurrenceKey returns the old "occurrence_key" field's value of the AutomationExecution entity.
+// If the AutomationExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionMutation) OldOccurrenceKey(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOccurrenceKey is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOccurrenceKey requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOccurrenceKey: %w", err)
+	}
+	return oldValue.OccurrenceKey, nil
+}
+
+// ResetOccurrenceKey resets all changes to the "occurrence_key" field.
+func (m *AutomationExecutionMutation) ResetOccurrenceKey() {
+	m.occurrence_key = nil
+}
+
+// SetState sets the "state" field.
+func (m *AutomationExecutionMutation) SetState(s string) {
+	m.state = &s
+}
+
+// State returns the value of the "state" field in the mutation.
+func (m *AutomationExecutionMutation) State() (r string, exists bool) {
+	v := m.state
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldState returns the old "state" field's value of the AutomationExecution entity.
+// If the AutomationExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionMutation) OldState(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldState is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldState requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldState: %w", err)
+	}
+	return oldValue.State, nil
+}
+
+// ResetState resets all changes to the "state" field.
+func (m *AutomationExecutionMutation) ResetState() {
+	m.state = nil
+}
+
+// SetNextActionAt sets the "next_action_at" field.
+func (m *AutomationExecutionMutation) SetNextActionAt(t time.Time) {
+	m.next_action_at = &t
+}
+
+// NextActionAt returns the value of the "next_action_at" field in the mutation.
+func (m *AutomationExecutionMutation) NextActionAt() (r time.Time, exists bool) {
+	v := m.next_action_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldNextActionAt returns the old "next_action_at" field's value of the AutomationExecution entity.
+// If the AutomationExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionMutation) OldNextActionAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldNextActionAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldNextActionAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldNextActionAt: %w", err)
+	}
+	return oldValue.NextActionAt, nil
+}
+
+// ClearNextActionAt clears the value of the "next_action_at" field.
+func (m *AutomationExecutionMutation) ClearNextActionAt() {
+	m.next_action_at = nil
+	m.clearedFields[automationexecution.FieldNextActionAt] = struct{}{}
+}
+
+// NextActionAtCleared returns if the "next_action_at" field was cleared in this mutation.
+func (m *AutomationExecutionMutation) NextActionAtCleared() bool {
+	_, ok := m.clearedFields[automationexecution.FieldNextActionAt]
+	return ok
+}
+
+// ResetNextActionAt resets all changes to the "next_action_at" field.
+func (m *AutomationExecutionMutation) ResetNextActionAt() {
+	m.next_action_at = nil
+	delete(m.clearedFields, automationexecution.FieldNextActionAt)
+}
+
+// SetStartedAt sets the "started_at" field.
+func (m *AutomationExecutionMutation) SetStartedAt(t time.Time) {
+	m.started_at = &t
+}
+
+// StartedAt returns the value of the "started_at" field in the mutation.
+func (m *AutomationExecutionMutation) StartedAt() (r time.Time, exists bool) {
+	v := m.started_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStartedAt returns the old "started_at" field's value of the AutomationExecution entity.
+// If the AutomationExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionMutation) OldStartedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStartedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStartedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStartedAt: %w", err)
+	}
+	return oldValue.StartedAt, nil
+}
+
+// ClearStartedAt clears the value of the "started_at" field.
+func (m *AutomationExecutionMutation) ClearStartedAt() {
+	m.started_at = nil
+	m.clearedFields[automationexecution.FieldStartedAt] = struct{}{}
+}
+
+// StartedAtCleared returns if the "started_at" field was cleared in this mutation.
+func (m *AutomationExecutionMutation) StartedAtCleared() bool {
+	_, ok := m.clearedFields[automationexecution.FieldStartedAt]
+	return ok
+}
+
+// ResetStartedAt resets all changes to the "started_at" field.
+func (m *AutomationExecutionMutation) ResetStartedAt() {
+	m.started_at = nil
+	delete(m.clearedFields, automationexecution.FieldStartedAt)
+}
+
+// SetEndedAt sets the "ended_at" field.
+func (m *AutomationExecutionMutation) SetEndedAt(t time.Time) {
+	m.ended_at = &t
+}
+
+// EndedAt returns the value of the "ended_at" field in the mutation.
+func (m *AutomationExecutionMutation) EndedAt() (r time.Time, exists bool) {
+	v := m.ended_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEndedAt returns the old "ended_at" field's value of the AutomationExecution entity.
+// If the AutomationExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionMutation) OldEndedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEndedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEndedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEndedAt: %w", err)
+	}
+	return oldValue.EndedAt, nil
+}
+
+// ClearEndedAt clears the value of the "ended_at" field.
+func (m *AutomationExecutionMutation) ClearEndedAt() {
+	m.ended_at = nil
+	m.clearedFields[automationexecution.FieldEndedAt] = struct{}{}
+}
+
+// EndedAtCleared returns if the "ended_at" field was cleared in this mutation.
+func (m *AutomationExecutionMutation) EndedAtCleared() bool {
+	_, ok := m.clearedFields[automationexecution.FieldEndedAt]
+	return ok
+}
+
+// ResetEndedAt resets all changes to the "ended_at" field.
+func (m *AutomationExecutionMutation) ResetEndedAt() {
+	m.ended_at = nil
+	delete(m.clearedFields, automationexecution.FieldEndedAt)
+}
+
+// SetStopReason sets the "stop_reason" field.
+func (m *AutomationExecutionMutation) SetStopReason(s string) {
+	m.stop_reason = &s
+}
+
+// StopReason returns the value of the "stop_reason" field in the mutation.
+func (m *AutomationExecutionMutation) StopReason() (r string, exists bool) {
+	v := m.stop_reason
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStopReason returns the old "stop_reason" field's value of the AutomationExecution entity.
+// If the AutomationExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionMutation) OldStopReason(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStopReason is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStopReason requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStopReason: %w", err)
+	}
+	return oldValue.StopReason, nil
+}
+
+// ClearStopReason clears the value of the "stop_reason" field.
+func (m *AutomationExecutionMutation) ClearStopReason() {
+	m.stop_reason = nil
+	m.clearedFields[automationexecution.FieldStopReason] = struct{}{}
+}
+
+// StopReasonCleared returns if the "stop_reason" field was cleared in this mutation.
+func (m *AutomationExecutionMutation) StopReasonCleared() bool {
+	_, ok := m.clearedFields[automationexecution.FieldStopReason]
+	return ok
+}
+
+// ResetStopReason resets all changes to the "stop_reason" field.
+func (m *AutomationExecutionMutation) ResetStopReason() {
+	m.stop_reason = nil
+	delete(m.clearedFields, automationexecution.FieldStopReason)
+}
+
+// SetWorkflowExecutionRef sets the "workflow_execution_ref" field.
+func (m *AutomationExecutionMutation) SetWorkflowExecutionRef(s string) {
+	m.workflow_execution_ref = &s
+}
+
+// WorkflowExecutionRef returns the value of the "workflow_execution_ref" field in the mutation.
+func (m *AutomationExecutionMutation) WorkflowExecutionRef() (r string, exists bool) {
+	v := m.workflow_execution_ref
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldWorkflowExecutionRef returns the old "workflow_execution_ref" field's value of the AutomationExecution entity.
+// If the AutomationExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionMutation) OldWorkflowExecutionRef(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldWorkflowExecutionRef is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldWorkflowExecutionRef requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldWorkflowExecutionRef: %w", err)
+	}
+	return oldValue.WorkflowExecutionRef, nil
+}
+
+// ClearWorkflowExecutionRef clears the value of the "workflow_execution_ref" field.
+func (m *AutomationExecutionMutation) ClearWorkflowExecutionRef() {
+	m.workflow_execution_ref = nil
+	m.clearedFields[automationexecution.FieldWorkflowExecutionRef] = struct{}{}
+}
+
+// WorkflowExecutionRefCleared returns if the "workflow_execution_ref" field was cleared in this mutation.
+func (m *AutomationExecutionMutation) WorkflowExecutionRefCleared() bool {
+	_, ok := m.clearedFields[automationexecution.FieldWorkflowExecutionRef]
+	return ok
+}
+
+// ResetWorkflowExecutionRef resets all changes to the "workflow_execution_ref" field.
+func (m *AutomationExecutionMutation) ResetWorkflowExecutionRef() {
+	m.workflow_execution_ref = nil
+	delete(m.clearedFields, automationexecution.FieldWorkflowExecutionRef)
+}
+
+// Where appends a list predicates to the AutomationExecutionMutation builder.
+func (m *AutomationExecutionMutation) Where(ps ...predicate.AutomationExecution) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the AutomationExecutionMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *AutomationExecutionMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.AutomationExecution, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *AutomationExecutionMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *AutomationExecutionMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (AutomationExecution).
+func (m *AutomationExecutionMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *AutomationExecutionMutation) Fields() []string {
+	fields := make([]string, 0, 18)
+	if m.tenant_id != nil {
+		fields = append(fields, automationexecution.FieldTenantID)
+	}
+	if m.status != nil {
+		fields = append(fields, automationexecution.FieldStatus)
+	}
+	if m.created_at != nil {
+		fields = append(fields, automationexecution.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, automationexecution.FieldUpdatedAt)
+	}
+	if m.created_by != nil {
+		fields = append(fields, automationexecution.FieldCreatedBy)
+	}
+	if m.updated_by != nil {
+		fields = append(fields, automationexecution.FieldUpdatedBy)
+	}
+	if m.environment_id != nil {
+		fields = append(fields, automationexecution.FieldEnvironmentID)
+	}
+	if m.automation_id != nil {
+		fields = append(fields, automationexecution.FieldAutomationID)
+	}
+	if m.revision_id != nil {
+		fields = append(fields, automationexecution.FieldRevisionID)
+	}
+	if m.resource_type != nil {
+		fields = append(fields, automationexecution.FieldResourceType)
+	}
+	if m.resource_id != nil {
+		fields = append(fields, automationexecution.FieldResourceID)
+	}
+	if m.occurrence_key != nil {
+		fields = append(fields, automationexecution.FieldOccurrenceKey)
+	}
+	if m.state != nil {
+		fields = append(fields, automationexecution.FieldState)
+	}
+	if m.next_action_at != nil {
+		fields = append(fields, automationexecution.FieldNextActionAt)
+	}
+	if m.started_at != nil {
+		fields = append(fields, automationexecution.FieldStartedAt)
+	}
+	if m.ended_at != nil {
+		fields = append(fields, automationexecution.FieldEndedAt)
+	}
+	if m.stop_reason != nil {
+		fields = append(fields, automationexecution.FieldStopReason)
+	}
+	if m.workflow_execution_ref != nil {
+		fields = append(fields, automationexecution.FieldWorkflowExecutionRef)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *AutomationExecutionMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case automationexecution.FieldTenantID:
+		return m.TenantID()
+	case automationexecution.FieldStatus:
+		return m.Status()
+	case automationexecution.FieldCreatedAt:
+		return m.CreatedAt()
+	case automationexecution.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case automationexecution.FieldCreatedBy:
+		return m.CreatedBy()
+	case automationexecution.FieldUpdatedBy:
+		return m.UpdatedBy()
+	case automationexecution.FieldEnvironmentID:
+		return m.EnvironmentID()
+	case automationexecution.FieldAutomationID:
+		return m.AutomationID()
+	case automationexecution.FieldRevisionID:
+		return m.RevisionID()
+	case automationexecution.FieldResourceType:
+		return m.ResourceType()
+	case automationexecution.FieldResourceID:
+		return m.ResourceID()
+	case automationexecution.FieldOccurrenceKey:
+		return m.OccurrenceKey()
+	case automationexecution.FieldState:
+		return m.State()
+	case automationexecution.FieldNextActionAt:
+		return m.NextActionAt()
+	case automationexecution.FieldStartedAt:
+		return m.StartedAt()
+	case automationexecution.FieldEndedAt:
+		return m.EndedAt()
+	case automationexecution.FieldStopReason:
+		return m.StopReason()
+	case automationexecution.FieldWorkflowExecutionRef:
+		return m.WorkflowExecutionRef()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *AutomationExecutionMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case automationexecution.FieldTenantID:
+		return m.OldTenantID(ctx)
+	case automationexecution.FieldStatus:
+		return m.OldStatus(ctx)
+	case automationexecution.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case automationexecution.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case automationexecution.FieldCreatedBy:
+		return m.OldCreatedBy(ctx)
+	case automationexecution.FieldUpdatedBy:
+		return m.OldUpdatedBy(ctx)
+	case automationexecution.FieldEnvironmentID:
+		return m.OldEnvironmentID(ctx)
+	case automationexecution.FieldAutomationID:
+		return m.OldAutomationID(ctx)
+	case automationexecution.FieldRevisionID:
+		return m.OldRevisionID(ctx)
+	case automationexecution.FieldResourceType:
+		return m.OldResourceType(ctx)
+	case automationexecution.FieldResourceID:
+		return m.OldResourceID(ctx)
+	case automationexecution.FieldOccurrenceKey:
+		return m.OldOccurrenceKey(ctx)
+	case automationexecution.FieldState:
+		return m.OldState(ctx)
+	case automationexecution.FieldNextActionAt:
+		return m.OldNextActionAt(ctx)
+	case automationexecution.FieldStartedAt:
+		return m.OldStartedAt(ctx)
+	case automationexecution.FieldEndedAt:
+		return m.OldEndedAt(ctx)
+	case automationexecution.FieldStopReason:
+		return m.OldStopReason(ctx)
+	case automationexecution.FieldWorkflowExecutionRef:
+		return m.OldWorkflowExecutionRef(ctx)
+	}
+	return nil, fmt.Errorf("unknown AutomationExecution field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AutomationExecutionMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case automationexecution.FieldTenantID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantID(v)
+		return nil
+	case automationexecution.FieldStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case automationexecution.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case automationexecution.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case automationexecution.FieldCreatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedBy(v)
+		return nil
+	case automationexecution.FieldUpdatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedBy(v)
+		return nil
+	case automationexecution.FieldEnvironmentID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEnvironmentID(v)
+		return nil
+	case automationexecution.FieldAutomationID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAutomationID(v)
+		return nil
+	case automationexecution.FieldRevisionID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRevisionID(v)
+		return nil
+	case automationexecution.FieldResourceType:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetResourceType(v)
+		return nil
+	case automationexecution.FieldResourceID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetResourceID(v)
+		return nil
+	case automationexecution.FieldOccurrenceKey:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOccurrenceKey(v)
+		return nil
+	case automationexecution.FieldState:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetState(v)
+		return nil
+	case automationexecution.FieldNextActionAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetNextActionAt(v)
+		return nil
+	case automationexecution.FieldStartedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStartedAt(v)
+		return nil
+	case automationexecution.FieldEndedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEndedAt(v)
+		return nil
+	case automationexecution.FieldStopReason:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStopReason(v)
+		return nil
+	case automationexecution.FieldWorkflowExecutionRef:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetWorkflowExecutionRef(v)
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationExecution field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *AutomationExecutionMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *AutomationExecutionMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AutomationExecutionMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown AutomationExecution numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *AutomationExecutionMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(automationexecution.FieldCreatedBy) {
+		fields = append(fields, automationexecution.FieldCreatedBy)
+	}
+	if m.FieldCleared(automationexecution.FieldUpdatedBy) {
+		fields = append(fields, automationexecution.FieldUpdatedBy)
+	}
+	if m.FieldCleared(automationexecution.FieldEnvironmentID) {
+		fields = append(fields, automationexecution.FieldEnvironmentID)
+	}
+	if m.FieldCleared(automationexecution.FieldNextActionAt) {
+		fields = append(fields, automationexecution.FieldNextActionAt)
+	}
+	if m.FieldCleared(automationexecution.FieldStartedAt) {
+		fields = append(fields, automationexecution.FieldStartedAt)
+	}
+	if m.FieldCleared(automationexecution.FieldEndedAt) {
+		fields = append(fields, automationexecution.FieldEndedAt)
+	}
+	if m.FieldCleared(automationexecution.FieldStopReason) {
+		fields = append(fields, automationexecution.FieldStopReason)
+	}
+	if m.FieldCleared(automationexecution.FieldWorkflowExecutionRef) {
+		fields = append(fields, automationexecution.FieldWorkflowExecutionRef)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *AutomationExecutionMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *AutomationExecutionMutation) ClearField(name string) error {
+	switch name {
+	case automationexecution.FieldCreatedBy:
+		m.ClearCreatedBy()
+		return nil
+	case automationexecution.FieldUpdatedBy:
+		m.ClearUpdatedBy()
+		return nil
+	case automationexecution.FieldEnvironmentID:
+		m.ClearEnvironmentID()
+		return nil
+	case automationexecution.FieldNextActionAt:
+		m.ClearNextActionAt()
+		return nil
+	case automationexecution.FieldStartedAt:
+		m.ClearStartedAt()
+		return nil
+	case automationexecution.FieldEndedAt:
+		m.ClearEndedAt()
+		return nil
+	case automationexecution.FieldStopReason:
+		m.ClearStopReason()
+		return nil
+	case automationexecution.FieldWorkflowExecutionRef:
+		m.ClearWorkflowExecutionRef()
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationExecution nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *AutomationExecutionMutation) ResetField(name string) error {
+	switch name {
+	case automationexecution.FieldTenantID:
+		m.ResetTenantID()
+		return nil
+	case automationexecution.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case automationexecution.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case automationexecution.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case automationexecution.FieldCreatedBy:
+		m.ResetCreatedBy()
+		return nil
+	case automationexecution.FieldUpdatedBy:
+		m.ResetUpdatedBy()
+		return nil
+	case automationexecution.FieldEnvironmentID:
+		m.ResetEnvironmentID()
+		return nil
+	case automationexecution.FieldAutomationID:
+		m.ResetAutomationID()
+		return nil
+	case automationexecution.FieldRevisionID:
+		m.ResetRevisionID()
+		return nil
+	case automationexecution.FieldResourceType:
+		m.ResetResourceType()
+		return nil
+	case automationexecution.FieldResourceID:
+		m.ResetResourceID()
+		return nil
+	case automationexecution.FieldOccurrenceKey:
+		m.ResetOccurrenceKey()
+		return nil
+	case automationexecution.FieldState:
+		m.ResetState()
+		return nil
+	case automationexecution.FieldNextActionAt:
+		m.ResetNextActionAt()
+		return nil
+	case automationexecution.FieldStartedAt:
+		m.ResetStartedAt()
+		return nil
+	case automationexecution.FieldEndedAt:
+		m.ResetEndedAt()
+		return nil
+	case automationexecution.FieldStopReason:
+		m.ResetStopReason()
+		return nil
+	case automationexecution.FieldWorkflowExecutionRef:
+		m.ResetWorkflowExecutionRef()
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationExecution field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *AutomationExecutionMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *AutomationExecutionMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *AutomationExecutionMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *AutomationExecutionMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *AutomationExecutionMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *AutomationExecutionMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *AutomationExecutionMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown AutomationExecution unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *AutomationExecutionMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown AutomationExecution edge %s", name)
+}
+
+// AutomationExecutionEventMutation represents an operation that mutates the AutomationExecutionEvent nodes in the graph.
+type AutomationExecutionEventMutation struct {
+	config
+	op                  Op
+	typ                 string
+	id                  *string
+	tenant_id           *string
+	status              *string
+	created_at          *time.Time
+	updated_at          *time.Time
+	created_by          *string
+	updated_by          *string
+	environment_id      *string
+	automation_id       *string
+	execution_id        *string
+	action_execution_id *string
+	event_type          *string
+	from_state          *string
+	to_state            *string
+	occurred_at         *time.Time
+	details             *jsontext.Value
+	appenddetails       jsontext.Value
+	correlation_id      *string
+	clearedFields       map[string]struct{}
+	done                bool
+	oldValue            func(context.Context) (*AutomationExecutionEvent, error)
+	predicates          []predicate.AutomationExecutionEvent
+}
+
+var _ ent.Mutation = (*AutomationExecutionEventMutation)(nil)
+
+// automationexecutioneventOption allows management of the mutation configuration using functional options.
+type automationexecutioneventOption func(*AutomationExecutionEventMutation)
+
+// newAutomationExecutionEventMutation creates new mutation for the AutomationExecutionEvent entity.
+func newAutomationExecutionEventMutation(c config, op Op, opts ...automationexecutioneventOption) *AutomationExecutionEventMutation {
+	m := &AutomationExecutionEventMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeAutomationExecutionEvent,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withAutomationExecutionEventID sets the ID field of the mutation.
+func withAutomationExecutionEventID(id string) automationexecutioneventOption {
+	return func(m *AutomationExecutionEventMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *AutomationExecutionEvent
+		)
+		m.oldValue = func(ctx context.Context) (*AutomationExecutionEvent, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().AutomationExecutionEvent.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withAutomationExecutionEvent sets the old AutomationExecutionEvent of the mutation.
+func withAutomationExecutionEvent(node *AutomationExecutionEvent) automationexecutioneventOption {
+	return func(m *AutomationExecutionEventMutation) {
+		m.oldValue = func(context.Context) (*AutomationExecutionEvent, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m AutomationExecutionEventMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m AutomationExecutionEventMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of AutomationExecutionEvent entities.
+func (m *AutomationExecutionEventMutation) SetID(id string) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *AutomationExecutionEventMutation) ID() (id string, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *AutomationExecutionEventMutation) IDs(ctx context.Context) ([]string, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []string{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().AutomationExecutionEvent.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetTenantID sets the "tenant_id" field.
+func (m *AutomationExecutionEventMutation) SetTenantID(s string) {
+	m.tenant_id = &s
+}
+
+// TenantID returns the value of the "tenant_id" field in the mutation.
+func (m *AutomationExecutionEventMutation) TenantID() (r string, exists bool) {
+	v := m.tenant_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantID returns the old "tenant_id" field's value of the AutomationExecutionEvent entity.
+// If the AutomationExecutionEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionEventMutation) OldTenantID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantID: %w", err)
+	}
+	return oldValue.TenantID, nil
+}
+
+// ResetTenantID resets all changes to the "tenant_id" field.
+func (m *AutomationExecutionEventMutation) ResetTenantID() {
+	m.tenant_id = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *AutomationExecutionEventMutation) SetStatus(s string) {
+	m.status = &s
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *AutomationExecutionEventMutation) Status() (r string, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the AutomationExecutionEvent entity.
+// If the AutomationExecutionEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionEventMutation) OldStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *AutomationExecutionEventMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *AutomationExecutionEventMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *AutomationExecutionEventMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the AutomationExecutionEvent entity.
+// If the AutomationExecutionEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionEventMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *AutomationExecutionEventMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *AutomationExecutionEventMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *AutomationExecutionEventMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the AutomationExecutionEvent entity.
+// If the AutomationExecutionEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionEventMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *AutomationExecutionEventMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetCreatedBy sets the "created_by" field.
+func (m *AutomationExecutionEventMutation) SetCreatedBy(s string) {
+	m.created_by = &s
+}
+
+// CreatedBy returns the value of the "created_by" field in the mutation.
+func (m *AutomationExecutionEventMutation) CreatedBy() (r string, exists bool) {
+	v := m.created_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedBy returns the old "created_by" field's value of the AutomationExecutionEvent entity.
+// If the AutomationExecutionEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionEventMutation) OldCreatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedBy: %w", err)
+	}
+	return oldValue.CreatedBy, nil
+}
+
+// ClearCreatedBy clears the value of the "created_by" field.
+func (m *AutomationExecutionEventMutation) ClearCreatedBy() {
+	m.created_by = nil
+	m.clearedFields[automationexecutionevent.FieldCreatedBy] = struct{}{}
+}
+
+// CreatedByCleared returns if the "created_by" field was cleared in this mutation.
+func (m *AutomationExecutionEventMutation) CreatedByCleared() bool {
+	_, ok := m.clearedFields[automationexecutionevent.FieldCreatedBy]
+	return ok
+}
+
+// ResetCreatedBy resets all changes to the "created_by" field.
+func (m *AutomationExecutionEventMutation) ResetCreatedBy() {
+	m.created_by = nil
+	delete(m.clearedFields, automationexecutionevent.FieldCreatedBy)
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (m *AutomationExecutionEventMutation) SetUpdatedBy(s string) {
+	m.updated_by = &s
+}
+
+// UpdatedBy returns the value of the "updated_by" field in the mutation.
+func (m *AutomationExecutionEventMutation) UpdatedBy() (r string, exists bool) {
+	v := m.updated_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedBy returns the old "updated_by" field's value of the AutomationExecutionEvent entity.
+// If the AutomationExecutionEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionEventMutation) OldUpdatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedBy: %w", err)
+	}
+	return oldValue.UpdatedBy, nil
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (m *AutomationExecutionEventMutation) ClearUpdatedBy() {
+	m.updated_by = nil
+	m.clearedFields[automationexecutionevent.FieldUpdatedBy] = struct{}{}
+}
+
+// UpdatedByCleared returns if the "updated_by" field was cleared in this mutation.
+func (m *AutomationExecutionEventMutation) UpdatedByCleared() bool {
+	_, ok := m.clearedFields[automationexecutionevent.FieldUpdatedBy]
+	return ok
+}
+
+// ResetUpdatedBy resets all changes to the "updated_by" field.
+func (m *AutomationExecutionEventMutation) ResetUpdatedBy() {
+	m.updated_by = nil
+	delete(m.clearedFields, automationexecutionevent.FieldUpdatedBy)
+}
+
+// SetEnvironmentID sets the "environment_id" field.
+func (m *AutomationExecutionEventMutation) SetEnvironmentID(s string) {
+	m.environment_id = &s
+}
+
+// EnvironmentID returns the value of the "environment_id" field in the mutation.
+func (m *AutomationExecutionEventMutation) EnvironmentID() (r string, exists bool) {
+	v := m.environment_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEnvironmentID returns the old "environment_id" field's value of the AutomationExecutionEvent entity.
+// If the AutomationExecutionEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionEventMutation) OldEnvironmentID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEnvironmentID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEnvironmentID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEnvironmentID: %w", err)
+	}
+	return oldValue.EnvironmentID, nil
+}
+
+// ClearEnvironmentID clears the value of the "environment_id" field.
+func (m *AutomationExecutionEventMutation) ClearEnvironmentID() {
+	m.environment_id = nil
+	m.clearedFields[automationexecutionevent.FieldEnvironmentID] = struct{}{}
+}
+
+// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
+func (m *AutomationExecutionEventMutation) EnvironmentIDCleared() bool {
+	_, ok := m.clearedFields[automationexecutionevent.FieldEnvironmentID]
+	return ok
+}
+
+// ResetEnvironmentID resets all changes to the "environment_id" field.
+func (m *AutomationExecutionEventMutation) ResetEnvironmentID() {
+	m.environment_id = nil
+	delete(m.clearedFields, automationexecutionevent.FieldEnvironmentID)
+}
+
+// SetAutomationID sets the "automation_id" field.
+func (m *AutomationExecutionEventMutation) SetAutomationID(s string) {
+	m.automation_id = &s
+}
+
+// AutomationID returns the value of the "automation_id" field in the mutation.
+func (m *AutomationExecutionEventMutation) AutomationID() (r string, exists bool) {
+	v := m.automation_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAutomationID returns the old "automation_id" field's value of the AutomationExecutionEvent entity.
+// If the AutomationExecutionEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionEventMutation) OldAutomationID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAutomationID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAutomationID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAutomationID: %w", err)
+	}
+	return oldValue.AutomationID, nil
+}
+
+// ResetAutomationID resets all changes to the "automation_id" field.
+func (m *AutomationExecutionEventMutation) ResetAutomationID() {
+	m.automation_id = nil
+}
+
+// SetExecutionID sets the "execution_id" field.
+func (m *AutomationExecutionEventMutation) SetExecutionID(s string) {
+	m.execution_id = &s
+}
+
+// ExecutionID returns the value of the "execution_id" field in the mutation.
+func (m *AutomationExecutionEventMutation) ExecutionID() (r string, exists bool) {
+	v := m.execution_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldExecutionID returns the old "execution_id" field's value of the AutomationExecutionEvent entity.
+// If the AutomationExecutionEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionEventMutation) OldExecutionID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldExecutionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldExecutionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldExecutionID: %w", err)
+	}
+	return oldValue.ExecutionID, nil
+}
+
+// ResetExecutionID resets all changes to the "execution_id" field.
+func (m *AutomationExecutionEventMutation) ResetExecutionID() {
+	m.execution_id = nil
+}
+
+// SetActionExecutionID sets the "action_execution_id" field.
+func (m *AutomationExecutionEventMutation) SetActionExecutionID(s string) {
+	m.action_execution_id = &s
+}
+
+// ActionExecutionID returns the value of the "action_execution_id" field in the mutation.
+func (m *AutomationExecutionEventMutation) ActionExecutionID() (r string, exists bool) {
+	v := m.action_execution_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldActionExecutionID returns the old "action_execution_id" field's value of the AutomationExecutionEvent entity.
+// If the AutomationExecutionEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionEventMutation) OldActionExecutionID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldActionExecutionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldActionExecutionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldActionExecutionID: %w", err)
+	}
+	return oldValue.ActionExecutionID, nil
+}
+
+// ClearActionExecutionID clears the value of the "action_execution_id" field.
+func (m *AutomationExecutionEventMutation) ClearActionExecutionID() {
+	m.action_execution_id = nil
+	m.clearedFields[automationexecutionevent.FieldActionExecutionID] = struct{}{}
+}
+
+// ActionExecutionIDCleared returns if the "action_execution_id" field was cleared in this mutation.
+func (m *AutomationExecutionEventMutation) ActionExecutionIDCleared() bool {
+	_, ok := m.clearedFields[automationexecutionevent.FieldActionExecutionID]
+	return ok
+}
+
+// ResetActionExecutionID resets all changes to the "action_execution_id" field.
+func (m *AutomationExecutionEventMutation) ResetActionExecutionID() {
+	m.action_execution_id = nil
+	delete(m.clearedFields, automationexecutionevent.FieldActionExecutionID)
+}
+
+// SetEventType sets the "event_type" field.
+func (m *AutomationExecutionEventMutation) SetEventType(s string) {
+	m.event_type = &s
+}
+
+// EventType returns the value of the "event_type" field in the mutation.
+func (m *AutomationExecutionEventMutation) EventType() (r string, exists bool) {
+	v := m.event_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEventType returns the old "event_type" field's value of the AutomationExecutionEvent entity.
+// If the AutomationExecutionEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionEventMutation) OldEventType(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEventType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEventType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEventType: %w", err)
+	}
+	return oldValue.EventType, nil
+}
+
+// ResetEventType resets all changes to the "event_type" field.
+func (m *AutomationExecutionEventMutation) ResetEventType() {
+	m.event_type = nil
+}
+
+// SetFromState sets the "from_state" field.
+func (m *AutomationExecutionEventMutation) SetFromState(s string) {
+	m.from_state = &s
+}
+
+// FromState returns the value of the "from_state" field in the mutation.
+func (m *AutomationExecutionEventMutation) FromState() (r string, exists bool) {
+	v := m.from_state
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldFromState returns the old "from_state" field's value of the AutomationExecutionEvent entity.
+// If the AutomationExecutionEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionEventMutation) OldFromState(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldFromState is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldFromState requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldFromState: %w", err)
+	}
+	return oldValue.FromState, nil
+}
+
+// ClearFromState clears the value of the "from_state" field.
+func (m *AutomationExecutionEventMutation) ClearFromState() {
+	m.from_state = nil
+	m.clearedFields[automationexecutionevent.FieldFromState] = struct{}{}
+}
+
+// FromStateCleared returns if the "from_state" field was cleared in this mutation.
+func (m *AutomationExecutionEventMutation) FromStateCleared() bool {
+	_, ok := m.clearedFields[automationexecutionevent.FieldFromState]
+	return ok
+}
+
+// ResetFromState resets all changes to the "from_state" field.
+func (m *AutomationExecutionEventMutation) ResetFromState() {
+	m.from_state = nil
+	delete(m.clearedFields, automationexecutionevent.FieldFromState)
+}
+
+// SetToState sets the "to_state" field.
+func (m *AutomationExecutionEventMutation) SetToState(s string) {
+	m.to_state = &s
+}
+
+// ToState returns the value of the "to_state" field in the mutation.
+func (m *AutomationExecutionEventMutation) ToState() (r string, exists bool) {
+	v := m.to_state
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldToState returns the old "to_state" field's value of the AutomationExecutionEvent entity.
+// If the AutomationExecutionEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionEventMutation) OldToState(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldToState is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldToState requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldToState: %w", err)
+	}
+	return oldValue.ToState, nil
+}
+
+// ClearToState clears the value of the "to_state" field.
+func (m *AutomationExecutionEventMutation) ClearToState() {
+	m.to_state = nil
+	m.clearedFields[automationexecutionevent.FieldToState] = struct{}{}
+}
+
+// ToStateCleared returns if the "to_state" field was cleared in this mutation.
+func (m *AutomationExecutionEventMutation) ToStateCleared() bool {
+	_, ok := m.clearedFields[automationexecutionevent.FieldToState]
+	return ok
+}
+
+// ResetToState resets all changes to the "to_state" field.
+func (m *AutomationExecutionEventMutation) ResetToState() {
+	m.to_state = nil
+	delete(m.clearedFields, automationexecutionevent.FieldToState)
+}
+
+// SetOccurredAt sets the "occurred_at" field.
+func (m *AutomationExecutionEventMutation) SetOccurredAt(t time.Time) {
+	m.occurred_at = &t
+}
+
+// OccurredAt returns the value of the "occurred_at" field in the mutation.
+func (m *AutomationExecutionEventMutation) OccurredAt() (r time.Time, exists bool) {
+	v := m.occurred_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOccurredAt returns the old "occurred_at" field's value of the AutomationExecutionEvent entity.
+// If the AutomationExecutionEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionEventMutation) OldOccurredAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOccurredAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOccurredAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOccurredAt: %w", err)
+	}
+	return oldValue.OccurredAt, nil
+}
+
+// ResetOccurredAt resets all changes to the "occurred_at" field.
+func (m *AutomationExecutionEventMutation) ResetOccurredAt() {
+	m.occurred_at = nil
+}
+
+// SetDetails sets the "details" field.
+func (m *AutomationExecutionEventMutation) SetDetails(j jsontext.Value) {
+	m.details = &j
+	m.appenddetails = nil
+}
+
+// Details returns the value of the "details" field in the mutation.
+func (m *AutomationExecutionEventMutation) Details() (r jsontext.Value, exists bool) {
+	v := m.details
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDetails returns the old "details" field's value of the AutomationExecutionEvent entity.
+// If the AutomationExecutionEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionEventMutation) OldDetails(ctx context.Context) (v jsontext.Value, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDetails is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDetails requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDetails: %w", err)
+	}
+	return oldValue.Details, nil
+}
+
+// AppendDetails adds j to the "details" field.
+func (m *AutomationExecutionEventMutation) AppendDetails(j jsontext.Value) {
+	m.appenddetails = append(m.appenddetails, j...)
+}
+
+// AppendedDetails returns the list of values that were appended to the "details" field in this mutation.
+func (m *AutomationExecutionEventMutation) AppendedDetails() (jsontext.Value, bool) {
+	if len(m.appenddetails) == 0 {
+		return nil, false
+	}
+	return m.appenddetails, true
+}
+
+// ClearDetails clears the value of the "details" field.
+func (m *AutomationExecutionEventMutation) ClearDetails() {
+	m.details = nil
+	m.appenddetails = nil
+	m.clearedFields[automationexecutionevent.FieldDetails] = struct{}{}
+}
+
+// DetailsCleared returns if the "details" field was cleared in this mutation.
+func (m *AutomationExecutionEventMutation) DetailsCleared() bool {
+	_, ok := m.clearedFields[automationexecutionevent.FieldDetails]
+	return ok
+}
+
+// ResetDetails resets all changes to the "details" field.
+func (m *AutomationExecutionEventMutation) ResetDetails() {
+	m.details = nil
+	m.appenddetails = nil
+	delete(m.clearedFields, automationexecutionevent.FieldDetails)
+}
+
+// SetCorrelationID sets the "correlation_id" field.
+func (m *AutomationExecutionEventMutation) SetCorrelationID(s string) {
+	m.correlation_id = &s
+}
+
+// CorrelationID returns the value of the "correlation_id" field in the mutation.
+func (m *AutomationExecutionEventMutation) CorrelationID() (r string, exists bool) {
+	v := m.correlation_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCorrelationID returns the old "correlation_id" field's value of the AutomationExecutionEvent entity.
+// If the AutomationExecutionEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationExecutionEventMutation) OldCorrelationID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCorrelationID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCorrelationID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCorrelationID: %w", err)
+	}
+	return oldValue.CorrelationID, nil
+}
+
+// ResetCorrelationID resets all changes to the "correlation_id" field.
+func (m *AutomationExecutionEventMutation) ResetCorrelationID() {
+	m.correlation_id = nil
+}
+
+// Where appends a list predicates to the AutomationExecutionEventMutation builder.
+func (m *AutomationExecutionEventMutation) Where(ps ...predicate.AutomationExecutionEvent) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the AutomationExecutionEventMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *AutomationExecutionEventMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.AutomationExecutionEvent, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *AutomationExecutionEventMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *AutomationExecutionEventMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (AutomationExecutionEvent).
+func (m *AutomationExecutionEventMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *AutomationExecutionEventMutation) Fields() []string {
+	fields := make([]string, 0, 16)
+	if m.tenant_id != nil {
+		fields = append(fields, automationexecutionevent.FieldTenantID)
+	}
+	if m.status != nil {
+		fields = append(fields, automationexecutionevent.FieldStatus)
+	}
+	if m.created_at != nil {
+		fields = append(fields, automationexecutionevent.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, automationexecutionevent.FieldUpdatedAt)
+	}
+	if m.created_by != nil {
+		fields = append(fields, automationexecutionevent.FieldCreatedBy)
+	}
+	if m.updated_by != nil {
+		fields = append(fields, automationexecutionevent.FieldUpdatedBy)
+	}
+	if m.environment_id != nil {
+		fields = append(fields, automationexecutionevent.FieldEnvironmentID)
+	}
+	if m.automation_id != nil {
+		fields = append(fields, automationexecutionevent.FieldAutomationID)
+	}
+	if m.execution_id != nil {
+		fields = append(fields, automationexecutionevent.FieldExecutionID)
+	}
+	if m.action_execution_id != nil {
+		fields = append(fields, automationexecutionevent.FieldActionExecutionID)
+	}
+	if m.event_type != nil {
+		fields = append(fields, automationexecutionevent.FieldEventType)
+	}
+	if m.from_state != nil {
+		fields = append(fields, automationexecutionevent.FieldFromState)
+	}
+	if m.to_state != nil {
+		fields = append(fields, automationexecutionevent.FieldToState)
+	}
+	if m.occurred_at != nil {
+		fields = append(fields, automationexecutionevent.FieldOccurredAt)
+	}
+	if m.details != nil {
+		fields = append(fields, automationexecutionevent.FieldDetails)
+	}
+	if m.correlation_id != nil {
+		fields = append(fields, automationexecutionevent.FieldCorrelationID)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *AutomationExecutionEventMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case automationexecutionevent.FieldTenantID:
+		return m.TenantID()
+	case automationexecutionevent.FieldStatus:
+		return m.Status()
+	case automationexecutionevent.FieldCreatedAt:
+		return m.CreatedAt()
+	case automationexecutionevent.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case automationexecutionevent.FieldCreatedBy:
+		return m.CreatedBy()
+	case automationexecutionevent.FieldUpdatedBy:
+		return m.UpdatedBy()
+	case automationexecutionevent.FieldEnvironmentID:
+		return m.EnvironmentID()
+	case automationexecutionevent.FieldAutomationID:
+		return m.AutomationID()
+	case automationexecutionevent.FieldExecutionID:
+		return m.ExecutionID()
+	case automationexecutionevent.FieldActionExecutionID:
+		return m.ActionExecutionID()
+	case automationexecutionevent.FieldEventType:
+		return m.EventType()
+	case automationexecutionevent.FieldFromState:
+		return m.FromState()
+	case automationexecutionevent.FieldToState:
+		return m.ToState()
+	case automationexecutionevent.FieldOccurredAt:
+		return m.OccurredAt()
+	case automationexecutionevent.FieldDetails:
+		return m.Details()
+	case automationexecutionevent.FieldCorrelationID:
+		return m.CorrelationID()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *AutomationExecutionEventMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case automationexecutionevent.FieldTenantID:
+		return m.OldTenantID(ctx)
+	case automationexecutionevent.FieldStatus:
+		return m.OldStatus(ctx)
+	case automationexecutionevent.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case automationexecutionevent.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case automationexecutionevent.FieldCreatedBy:
+		return m.OldCreatedBy(ctx)
+	case automationexecutionevent.FieldUpdatedBy:
+		return m.OldUpdatedBy(ctx)
+	case automationexecutionevent.FieldEnvironmentID:
+		return m.OldEnvironmentID(ctx)
+	case automationexecutionevent.FieldAutomationID:
+		return m.OldAutomationID(ctx)
+	case automationexecutionevent.FieldExecutionID:
+		return m.OldExecutionID(ctx)
+	case automationexecutionevent.FieldActionExecutionID:
+		return m.OldActionExecutionID(ctx)
+	case automationexecutionevent.FieldEventType:
+		return m.OldEventType(ctx)
+	case automationexecutionevent.FieldFromState:
+		return m.OldFromState(ctx)
+	case automationexecutionevent.FieldToState:
+		return m.OldToState(ctx)
+	case automationexecutionevent.FieldOccurredAt:
+		return m.OldOccurredAt(ctx)
+	case automationexecutionevent.FieldDetails:
+		return m.OldDetails(ctx)
+	case automationexecutionevent.FieldCorrelationID:
+		return m.OldCorrelationID(ctx)
+	}
+	return nil, fmt.Errorf("unknown AutomationExecutionEvent field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AutomationExecutionEventMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case automationexecutionevent.FieldTenantID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantID(v)
+		return nil
+	case automationexecutionevent.FieldStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case automationexecutionevent.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case automationexecutionevent.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case automationexecutionevent.FieldCreatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedBy(v)
+		return nil
+	case automationexecutionevent.FieldUpdatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedBy(v)
+		return nil
+	case automationexecutionevent.FieldEnvironmentID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEnvironmentID(v)
+		return nil
+	case automationexecutionevent.FieldAutomationID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAutomationID(v)
+		return nil
+	case automationexecutionevent.FieldExecutionID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetExecutionID(v)
+		return nil
+	case automationexecutionevent.FieldActionExecutionID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetActionExecutionID(v)
+		return nil
+	case automationexecutionevent.FieldEventType:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEventType(v)
+		return nil
+	case automationexecutionevent.FieldFromState:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFromState(v)
+		return nil
+	case automationexecutionevent.FieldToState:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetToState(v)
+		return nil
+	case automationexecutionevent.FieldOccurredAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOccurredAt(v)
+		return nil
+	case automationexecutionevent.FieldDetails:
+		v, ok := value.(jsontext.Value)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDetails(v)
+		return nil
+	case automationexecutionevent.FieldCorrelationID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCorrelationID(v)
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationExecutionEvent field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *AutomationExecutionEventMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *AutomationExecutionEventMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AutomationExecutionEventMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown AutomationExecutionEvent numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *AutomationExecutionEventMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(automationexecutionevent.FieldCreatedBy) {
+		fields = append(fields, automationexecutionevent.FieldCreatedBy)
+	}
+	if m.FieldCleared(automationexecutionevent.FieldUpdatedBy) {
+		fields = append(fields, automationexecutionevent.FieldUpdatedBy)
+	}
+	if m.FieldCleared(automationexecutionevent.FieldEnvironmentID) {
+		fields = append(fields, automationexecutionevent.FieldEnvironmentID)
+	}
+	if m.FieldCleared(automationexecutionevent.FieldActionExecutionID) {
+		fields = append(fields, automationexecutionevent.FieldActionExecutionID)
+	}
+	if m.FieldCleared(automationexecutionevent.FieldFromState) {
+		fields = append(fields, automationexecutionevent.FieldFromState)
+	}
+	if m.FieldCleared(automationexecutionevent.FieldToState) {
+		fields = append(fields, automationexecutionevent.FieldToState)
+	}
+	if m.FieldCleared(automationexecutionevent.FieldDetails) {
+		fields = append(fields, automationexecutionevent.FieldDetails)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *AutomationExecutionEventMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *AutomationExecutionEventMutation) ClearField(name string) error {
+	switch name {
+	case automationexecutionevent.FieldCreatedBy:
+		m.ClearCreatedBy()
+		return nil
+	case automationexecutionevent.FieldUpdatedBy:
+		m.ClearUpdatedBy()
+		return nil
+	case automationexecutionevent.FieldEnvironmentID:
+		m.ClearEnvironmentID()
+		return nil
+	case automationexecutionevent.FieldActionExecutionID:
+		m.ClearActionExecutionID()
+		return nil
+	case automationexecutionevent.FieldFromState:
+		m.ClearFromState()
+		return nil
+	case automationexecutionevent.FieldToState:
+		m.ClearToState()
+		return nil
+	case automationexecutionevent.FieldDetails:
+		m.ClearDetails()
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationExecutionEvent nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *AutomationExecutionEventMutation) ResetField(name string) error {
+	switch name {
+	case automationexecutionevent.FieldTenantID:
+		m.ResetTenantID()
+		return nil
+	case automationexecutionevent.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case automationexecutionevent.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case automationexecutionevent.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case automationexecutionevent.FieldCreatedBy:
+		m.ResetCreatedBy()
+		return nil
+	case automationexecutionevent.FieldUpdatedBy:
+		m.ResetUpdatedBy()
+		return nil
+	case automationexecutionevent.FieldEnvironmentID:
+		m.ResetEnvironmentID()
+		return nil
+	case automationexecutionevent.FieldAutomationID:
+		m.ResetAutomationID()
+		return nil
+	case automationexecutionevent.FieldExecutionID:
+		m.ResetExecutionID()
+		return nil
+	case automationexecutionevent.FieldActionExecutionID:
+		m.ResetActionExecutionID()
+		return nil
+	case automationexecutionevent.FieldEventType:
+		m.ResetEventType()
+		return nil
+	case automationexecutionevent.FieldFromState:
+		m.ResetFromState()
+		return nil
+	case automationexecutionevent.FieldToState:
+		m.ResetToState()
+		return nil
+	case automationexecutionevent.FieldOccurredAt:
+		m.ResetOccurredAt()
+		return nil
+	case automationexecutionevent.FieldDetails:
+		m.ResetDetails()
+		return nil
+	case automationexecutionevent.FieldCorrelationID:
+		m.ResetCorrelationID()
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationExecutionEvent field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *AutomationExecutionEventMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *AutomationExecutionEventMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *AutomationExecutionEventMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *AutomationExecutionEventMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *AutomationExecutionEventMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *AutomationExecutionEventMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *AutomationExecutionEventMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown AutomationExecutionEvent unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *AutomationExecutionEventMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown AutomationExecutionEvent edge %s", name)
+}
+
+// AutomationOutboxMutation represents an operation that mutates the AutomationOutbox nodes in the graph.
+type AutomationOutboxMutation struct {
+	config
+	op                Op
+	typ               string
+	id                *string
+	tenant_id         *string
+	status            *string
+	created_at        *time.Time
+	updated_at        *time.Time
+	created_by        *string
+	updated_by        *string
+	environment_id    *string
+	automation_id     *string
+	execution_id      *string
+	command_type      *string
+	deduplication_key *string
+	payload           *jsontext.Value
+	appendpayload     jsontext.Value
+	state             *string
+	attempts          *int
+	addattempts       *int
+	available_at      *time.Time
+	processed_at      *time.Time
+	clearedFields     map[string]struct{}
+	done              bool
+	oldValue          func(context.Context) (*AutomationOutbox, error)
+	predicates        []predicate.AutomationOutbox
+}
+
+var _ ent.Mutation = (*AutomationOutboxMutation)(nil)
+
+// automationoutboxOption allows management of the mutation configuration using functional options.
+type automationoutboxOption func(*AutomationOutboxMutation)
+
+// newAutomationOutboxMutation creates new mutation for the AutomationOutbox entity.
+func newAutomationOutboxMutation(c config, op Op, opts ...automationoutboxOption) *AutomationOutboxMutation {
+	m := &AutomationOutboxMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeAutomationOutbox,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withAutomationOutboxID sets the ID field of the mutation.
+func withAutomationOutboxID(id string) automationoutboxOption {
+	return func(m *AutomationOutboxMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *AutomationOutbox
+		)
+		m.oldValue = func(ctx context.Context) (*AutomationOutbox, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().AutomationOutbox.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withAutomationOutbox sets the old AutomationOutbox of the mutation.
+func withAutomationOutbox(node *AutomationOutbox) automationoutboxOption {
+	return func(m *AutomationOutboxMutation) {
+		m.oldValue = func(context.Context) (*AutomationOutbox, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m AutomationOutboxMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m AutomationOutboxMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of AutomationOutbox entities.
+func (m *AutomationOutboxMutation) SetID(id string) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *AutomationOutboxMutation) ID() (id string, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *AutomationOutboxMutation) IDs(ctx context.Context) ([]string, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []string{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().AutomationOutbox.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetTenantID sets the "tenant_id" field.
+func (m *AutomationOutboxMutation) SetTenantID(s string) {
+	m.tenant_id = &s
+}
+
+// TenantID returns the value of the "tenant_id" field in the mutation.
+func (m *AutomationOutboxMutation) TenantID() (r string, exists bool) {
+	v := m.tenant_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantID returns the old "tenant_id" field's value of the AutomationOutbox entity.
+// If the AutomationOutbox object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationOutboxMutation) OldTenantID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantID: %w", err)
+	}
+	return oldValue.TenantID, nil
+}
+
+// ResetTenantID resets all changes to the "tenant_id" field.
+func (m *AutomationOutboxMutation) ResetTenantID() {
+	m.tenant_id = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *AutomationOutboxMutation) SetStatus(s string) {
+	m.status = &s
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *AutomationOutboxMutation) Status() (r string, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the AutomationOutbox entity.
+// If the AutomationOutbox object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationOutboxMutation) OldStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *AutomationOutboxMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *AutomationOutboxMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *AutomationOutboxMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the AutomationOutbox entity.
+// If the AutomationOutbox object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationOutboxMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *AutomationOutboxMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *AutomationOutboxMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *AutomationOutboxMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the AutomationOutbox entity.
+// If the AutomationOutbox object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationOutboxMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *AutomationOutboxMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetCreatedBy sets the "created_by" field.
+func (m *AutomationOutboxMutation) SetCreatedBy(s string) {
+	m.created_by = &s
+}
+
+// CreatedBy returns the value of the "created_by" field in the mutation.
+func (m *AutomationOutboxMutation) CreatedBy() (r string, exists bool) {
+	v := m.created_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedBy returns the old "created_by" field's value of the AutomationOutbox entity.
+// If the AutomationOutbox object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationOutboxMutation) OldCreatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedBy: %w", err)
+	}
+	return oldValue.CreatedBy, nil
+}
+
+// ClearCreatedBy clears the value of the "created_by" field.
+func (m *AutomationOutboxMutation) ClearCreatedBy() {
+	m.created_by = nil
+	m.clearedFields[automationoutbox.FieldCreatedBy] = struct{}{}
+}
+
+// CreatedByCleared returns if the "created_by" field was cleared in this mutation.
+func (m *AutomationOutboxMutation) CreatedByCleared() bool {
+	_, ok := m.clearedFields[automationoutbox.FieldCreatedBy]
+	return ok
+}
+
+// ResetCreatedBy resets all changes to the "created_by" field.
+func (m *AutomationOutboxMutation) ResetCreatedBy() {
+	m.created_by = nil
+	delete(m.clearedFields, automationoutbox.FieldCreatedBy)
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (m *AutomationOutboxMutation) SetUpdatedBy(s string) {
+	m.updated_by = &s
+}
+
+// UpdatedBy returns the value of the "updated_by" field in the mutation.
+func (m *AutomationOutboxMutation) UpdatedBy() (r string, exists bool) {
+	v := m.updated_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedBy returns the old "updated_by" field's value of the AutomationOutbox entity.
+// If the AutomationOutbox object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationOutboxMutation) OldUpdatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedBy: %w", err)
+	}
+	return oldValue.UpdatedBy, nil
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (m *AutomationOutboxMutation) ClearUpdatedBy() {
+	m.updated_by = nil
+	m.clearedFields[automationoutbox.FieldUpdatedBy] = struct{}{}
+}
+
+// UpdatedByCleared returns if the "updated_by" field was cleared in this mutation.
+func (m *AutomationOutboxMutation) UpdatedByCleared() bool {
+	_, ok := m.clearedFields[automationoutbox.FieldUpdatedBy]
+	return ok
+}
+
+// ResetUpdatedBy resets all changes to the "updated_by" field.
+func (m *AutomationOutboxMutation) ResetUpdatedBy() {
+	m.updated_by = nil
+	delete(m.clearedFields, automationoutbox.FieldUpdatedBy)
+}
+
+// SetEnvironmentID sets the "environment_id" field.
+func (m *AutomationOutboxMutation) SetEnvironmentID(s string) {
+	m.environment_id = &s
+}
+
+// EnvironmentID returns the value of the "environment_id" field in the mutation.
+func (m *AutomationOutboxMutation) EnvironmentID() (r string, exists bool) {
+	v := m.environment_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEnvironmentID returns the old "environment_id" field's value of the AutomationOutbox entity.
+// If the AutomationOutbox object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationOutboxMutation) OldEnvironmentID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEnvironmentID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEnvironmentID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEnvironmentID: %w", err)
+	}
+	return oldValue.EnvironmentID, nil
+}
+
+// ClearEnvironmentID clears the value of the "environment_id" field.
+func (m *AutomationOutboxMutation) ClearEnvironmentID() {
+	m.environment_id = nil
+	m.clearedFields[automationoutbox.FieldEnvironmentID] = struct{}{}
+}
+
+// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
+func (m *AutomationOutboxMutation) EnvironmentIDCleared() bool {
+	_, ok := m.clearedFields[automationoutbox.FieldEnvironmentID]
+	return ok
+}
+
+// ResetEnvironmentID resets all changes to the "environment_id" field.
+func (m *AutomationOutboxMutation) ResetEnvironmentID() {
+	m.environment_id = nil
+	delete(m.clearedFields, automationoutbox.FieldEnvironmentID)
+}
+
+// SetAutomationID sets the "automation_id" field.
+func (m *AutomationOutboxMutation) SetAutomationID(s string) {
+	m.automation_id = &s
+}
+
+// AutomationID returns the value of the "automation_id" field in the mutation.
+func (m *AutomationOutboxMutation) AutomationID() (r string, exists bool) {
+	v := m.automation_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAutomationID returns the old "automation_id" field's value of the AutomationOutbox entity.
+// If the AutomationOutbox object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationOutboxMutation) OldAutomationID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAutomationID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAutomationID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAutomationID: %w", err)
+	}
+	return oldValue.AutomationID, nil
+}
+
+// ResetAutomationID resets all changes to the "automation_id" field.
+func (m *AutomationOutboxMutation) ResetAutomationID() {
+	m.automation_id = nil
+}
+
+// SetExecutionID sets the "execution_id" field.
+func (m *AutomationOutboxMutation) SetExecutionID(s string) {
+	m.execution_id = &s
+}
+
+// ExecutionID returns the value of the "execution_id" field in the mutation.
+func (m *AutomationOutboxMutation) ExecutionID() (r string, exists bool) {
+	v := m.execution_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldExecutionID returns the old "execution_id" field's value of the AutomationOutbox entity.
+// If the AutomationOutbox object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationOutboxMutation) OldExecutionID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldExecutionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldExecutionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldExecutionID: %w", err)
+	}
+	return oldValue.ExecutionID, nil
+}
+
+// ResetExecutionID resets all changes to the "execution_id" field.
+func (m *AutomationOutboxMutation) ResetExecutionID() {
+	m.execution_id = nil
+}
+
+// SetCommandType sets the "command_type" field.
+func (m *AutomationOutboxMutation) SetCommandType(s string) {
+	m.command_type = &s
+}
+
+// CommandType returns the value of the "command_type" field in the mutation.
+func (m *AutomationOutboxMutation) CommandType() (r string, exists bool) {
+	v := m.command_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCommandType returns the old "command_type" field's value of the AutomationOutbox entity.
+// If the AutomationOutbox object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationOutboxMutation) OldCommandType(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCommandType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCommandType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCommandType: %w", err)
+	}
+	return oldValue.CommandType, nil
+}
+
+// ResetCommandType resets all changes to the "command_type" field.
+func (m *AutomationOutboxMutation) ResetCommandType() {
+	m.command_type = nil
+}
+
+// SetDeduplicationKey sets the "deduplication_key" field.
+func (m *AutomationOutboxMutation) SetDeduplicationKey(s string) {
+	m.deduplication_key = &s
+}
+
+// DeduplicationKey returns the value of the "deduplication_key" field in the mutation.
+func (m *AutomationOutboxMutation) DeduplicationKey() (r string, exists bool) {
+	v := m.deduplication_key
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDeduplicationKey returns the old "deduplication_key" field's value of the AutomationOutbox entity.
+// If the AutomationOutbox object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationOutboxMutation) OldDeduplicationKey(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDeduplicationKey is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDeduplicationKey requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDeduplicationKey: %w", err)
+	}
+	return oldValue.DeduplicationKey, nil
+}
+
+// ResetDeduplicationKey resets all changes to the "deduplication_key" field.
+func (m *AutomationOutboxMutation) ResetDeduplicationKey() {
+	m.deduplication_key = nil
+}
+
+// SetPayload sets the "payload" field.
+func (m *AutomationOutboxMutation) SetPayload(j jsontext.Value) {
+	m.payload = &j
+	m.appendpayload = nil
+}
+
+// Payload returns the value of the "payload" field in the mutation.
+func (m *AutomationOutboxMutation) Payload() (r jsontext.Value, exists bool) {
+	v := m.payload
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPayload returns the old "payload" field's value of the AutomationOutbox entity.
+// If the AutomationOutbox object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationOutboxMutation) OldPayload(ctx context.Context) (v jsontext.Value, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPayload is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPayload requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPayload: %w", err)
+	}
+	return oldValue.Payload, nil
+}
+
+// AppendPayload adds j to the "payload" field.
+func (m *AutomationOutboxMutation) AppendPayload(j jsontext.Value) {
+	m.appendpayload = append(m.appendpayload, j...)
+}
+
+// AppendedPayload returns the list of values that were appended to the "payload" field in this mutation.
+func (m *AutomationOutboxMutation) AppendedPayload() (jsontext.Value, bool) {
+	if len(m.appendpayload) == 0 {
+		return nil, false
+	}
+	return m.appendpayload, true
+}
+
+// ClearPayload clears the value of the "payload" field.
+func (m *AutomationOutboxMutation) ClearPayload() {
+	m.payload = nil
+	m.appendpayload = nil
+	m.clearedFields[automationoutbox.FieldPayload] = struct{}{}
+}
+
+// PayloadCleared returns if the "payload" field was cleared in this mutation.
+func (m *AutomationOutboxMutation) PayloadCleared() bool {
+	_, ok := m.clearedFields[automationoutbox.FieldPayload]
+	return ok
+}
+
+// ResetPayload resets all changes to the "payload" field.
+func (m *AutomationOutboxMutation) ResetPayload() {
+	m.payload = nil
+	m.appendpayload = nil
+	delete(m.clearedFields, automationoutbox.FieldPayload)
+}
+
+// SetState sets the "state" field.
+func (m *AutomationOutboxMutation) SetState(s string) {
+	m.state = &s
+}
+
+// State returns the value of the "state" field in the mutation.
+func (m *AutomationOutboxMutation) State() (r string, exists bool) {
+	v := m.state
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldState returns the old "state" field's value of the AutomationOutbox entity.
+// If the AutomationOutbox object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationOutboxMutation) OldState(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldState is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldState requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldState: %w", err)
+	}
+	return oldValue.State, nil
+}
+
+// ResetState resets all changes to the "state" field.
+func (m *AutomationOutboxMutation) ResetState() {
+	m.state = nil
+}
+
+// SetAttempts sets the "attempts" field.
+func (m *AutomationOutboxMutation) SetAttempts(i int) {
+	m.attempts = &i
+	m.addattempts = nil
+}
+
+// Attempts returns the value of the "attempts" field in the mutation.
+func (m *AutomationOutboxMutation) Attempts() (r int, exists bool) {
+	v := m.attempts
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAttempts returns the old "attempts" field's value of the AutomationOutbox entity.
+// If the AutomationOutbox object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationOutboxMutation) OldAttempts(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAttempts is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAttempts requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAttempts: %w", err)
+	}
+	return oldValue.Attempts, nil
+}
+
+// AddAttempts adds i to the "attempts" field.
+func (m *AutomationOutboxMutation) AddAttempts(i int) {
+	if m.addattempts != nil {
+		*m.addattempts += i
+	} else {
+		m.addattempts = &i
+	}
+}
+
+// AddedAttempts returns the value that was added to the "attempts" field in this mutation.
+func (m *AutomationOutboxMutation) AddedAttempts() (r int, exists bool) {
+	v := m.addattempts
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetAttempts resets all changes to the "attempts" field.
+func (m *AutomationOutboxMutation) ResetAttempts() {
+	m.attempts = nil
+	m.addattempts = nil
+}
+
+// SetAvailableAt sets the "available_at" field.
+func (m *AutomationOutboxMutation) SetAvailableAt(t time.Time) {
+	m.available_at = &t
+}
+
+// AvailableAt returns the value of the "available_at" field in the mutation.
+func (m *AutomationOutboxMutation) AvailableAt() (r time.Time, exists bool) {
+	v := m.available_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAvailableAt returns the old "available_at" field's value of the AutomationOutbox entity.
+// If the AutomationOutbox object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationOutboxMutation) OldAvailableAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAvailableAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAvailableAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAvailableAt: %w", err)
+	}
+	return oldValue.AvailableAt, nil
+}
+
+// ResetAvailableAt resets all changes to the "available_at" field.
+func (m *AutomationOutboxMutation) ResetAvailableAt() {
+	m.available_at = nil
+}
+
+// SetProcessedAt sets the "processed_at" field.
+func (m *AutomationOutboxMutation) SetProcessedAt(t time.Time) {
+	m.processed_at = &t
+}
+
+// ProcessedAt returns the value of the "processed_at" field in the mutation.
+func (m *AutomationOutboxMutation) ProcessedAt() (r time.Time, exists bool) {
+	v := m.processed_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProcessedAt returns the old "processed_at" field's value of the AutomationOutbox entity.
+// If the AutomationOutbox object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationOutboxMutation) OldProcessedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProcessedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProcessedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProcessedAt: %w", err)
+	}
+	return oldValue.ProcessedAt, nil
+}
+
+// ClearProcessedAt clears the value of the "processed_at" field.
+func (m *AutomationOutboxMutation) ClearProcessedAt() {
+	m.processed_at = nil
+	m.clearedFields[automationoutbox.FieldProcessedAt] = struct{}{}
+}
+
+// ProcessedAtCleared returns if the "processed_at" field was cleared in this mutation.
+func (m *AutomationOutboxMutation) ProcessedAtCleared() bool {
+	_, ok := m.clearedFields[automationoutbox.FieldProcessedAt]
+	return ok
+}
+
+// ResetProcessedAt resets all changes to the "processed_at" field.
+func (m *AutomationOutboxMutation) ResetProcessedAt() {
+	m.processed_at = nil
+	delete(m.clearedFields, automationoutbox.FieldProcessedAt)
+}
+
+// Where appends a list predicates to the AutomationOutboxMutation builder.
+func (m *AutomationOutboxMutation) Where(ps ...predicate.AutomationOutbox) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the AutomationOutboxMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *AutomationOutboxMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.AutomationOutbox, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *AutomationOutboxMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *AutomationOutboxMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (AutomationOutbox).
+func (m *AutomationOutboxMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *AutomationOutboxMutation) Fields() []string {
+	fields := make([]string, 0, 16)
+	if m.tenant_id != nil {
+		fields = append(fields, automationoutbox.FieldTenantID)
+	}
+	if m.status != nil {
+		fields = append(fields, automationoutbox.FieldStatus)
+	}
+	if m.created_at != nil {
+		fields = append(fields, automationoutbox.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, automationoutbox.FieldUpdatedAt)
+	}
+	if m.created_by != nil {
+		fields = append(fields, automationoutbox.FieldCreatedBy)
+	}
+	if m.updated_by != nil {
+		fields = append(fields, automationoutbox.FieldUpdatedBy)
+	}
+	if m.environment_id != nil {
+		fields = append(fields, automationoutbox.FieldEnvironmentID)
+	}
+	if m.automation_id != nil {
+		fields = append(fields, automationoutbox.FieldAutomationID)
+	}
+	if m.execution_id != nil {
+		fields = append(fields, automationoutbox.FieldExecutionID)
+	}
+	if m.command_type != nil {
+		fields = append(fields, automationoutbox.FieldCommandType)
+	}
+	if m.deduplication_key != nil {
+		fields = append(fields, automationoutbox.FieldDeduplicationKey)
+	}
+	if m.payload != nil {
+		fields = append(fields, automationoutbox.FieldPayload)
+	}
+	if m.state != nil {
+		fields = append(fields, automationoutbox.FieldState)
+	}
+	if m.attempts != nil {
+		fields = append(fields, automationoutbox.FieldAttempts)
+	}
+	if m.available_at != nil {
+		fields = append(fields, automationoutbox.FieldAvailableAt)
+	}
+	if m.processed_at != nil {
+		fields = append(fields, automationoutbox.FieldProcessedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *AutomationOutboxMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case automationoutbox.FieldTenantID:
+		return m.TenantID()
+	case automationoutbox.FieldStatus:
+		return m.Status()
+	case automationoutbox.FieldCreatedAt:
+		return m.CreatedAt()
+	case automationoutbox.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case automationoutbox.FieldCreatedBy:
+		return m.CreatedBy()
+	case automationoutbox.FieldUpdatedBy:
+		return m.UpdatedBy()
+	case automationoutbox.FieldEnvironmentID:
+		return m.EnvironmentID()
+	case automationoutbox.FieldAutomationID:
+		return m.AutomationID()
+	case automationoutbox.FieldExecutionID:
+		return m.ExecutionID()
+	case automationoutbox.FieldCommandType:
+		return m.CommandType()
+	case automationoutbox.FieldDeduplicationKey:
+		return m.DeduplicationKey()
+	case automationoutbox.FieldPayload:
+		return m.Payload()
+	case automationoutbox.FieldState:
+		return m.State()
+	case automationoutbox.FieldAttempts:
+		return m.Attempts()
+	case automationoutbox.FieldAvailableAt:
+		return m.AvailableAt()
+	case automationoutbox.FieldProcessedAt:
+		return m.ProcessedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *AutomationOutboxMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case automationoutbox.FieldTenantID:
+		return m.OldTenantID(ctx)
+	case automationoutbox.FieldStatus:
+		return m.OldStatus(ctx)
+	case automationoutbox.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case automationoutbox.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case automationoutbox.FieldCreatedBy:
+		return m.OldCreatedBy(ctx)
+	case automationoutbox.FieldUpdatedBy:
+		return m.OldUpdatedBy(ctx)
+	case automationoutbox.FieldEnvironmentID:
+		return m.OldEnvironmentID(ctx)
+	case automationoutbox.FieldAutomationID:
+		return m.OldAutomationID(ctx)
+	case automationoutbox.FieldExecutionID:
+		return m.OldExecutionID(ctx)
+	case automationoutbox.FieldCommandType:
+		return m.OldCommandType(ctx)
+	case automationoutbox.FieldDeduplicationKey:
+		return m.OldDeduplicationKey(ctx)
+	case automationoutbox.FieldPayload:
+		return m.OldPayload(ctx)
+	case automationoutbox.FieldState:
+		return m.OldState(ctx)
+	case automationoutbox.FieldAttempts:
+		return m.OldAttempts(ctx)
+	case automationoutbox.FieldAvailableAt:
+		return m.OldAvailableAt(ctx)
+	case automationoutbox.FieldProcessedAt:
+		return m.OldProcessedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown AutomationOutbox field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AutomationOutboxMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case automationoutbox.FieldTenantID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantID(v)
+		return nil
+	case automationoutbox.FieldStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case automationoutbox.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case automationoutbox.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case automationoutbox.FieldCreatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedBy(v)
+		return nil
+	case automationoutbox.FieldUpdatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedBy(v)
+		return nil
+	case automationoutbox.FieldEnvironmentID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEnvironmentID(v)
+		return nil
+	case automationoutbox.FieldAutomationID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAutomationID(v)
+		return nil
+	case automationoutbox.FieldExecutionID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetExecutionID(v)
+		return nil
+	case automationoutbox.FieldCommandType:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCommandType(v)
+		return nil
+	case automationoutbox.FieldDeduplicationKey:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDeduplicationKey(v)
+		return nil
+	case automationoutbox.FieldPayload:
+		v, ok := value.(jsontext.Value)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPayload(v)
+		return nil
+	case automationoutbox.FieldState:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetState(v)
+		return nil
+	case automationoutbox.FieldAttempts:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAttempts(v)
+		return nil
+	case automationoutbox.FieldAvailableAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAvailableAt(v)
+		return nil
+	case automationoutbox.FieldProcessedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProcessedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationOutbox field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *AutomationOutboxMutation) AddedFields() []string {
+	var fields []string
+	if m.addattempts != nil {
+		fields = append(fields, automationoutbox.FieldAttempts)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *AutomationOutboxMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case automationoutbox.FieldAttempts:
+		return m.AddedAttempts()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AutomationOutboxMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case automationoutbox.FieldAttempts:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddAttempts(v)
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationOutbox numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *AutomationOutboxMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(automationoutbox.FieldCreatedBy) {
+		fields = append(fields, automationoutbox.FieldCreatedBy)
+	}
+	if m.FieldCleared(automationoutbox.FieldUpdatedBy) {
+		fields = append(fields, automationoutbox.FieldUpdatedBy)
+	}
+	if m.FieldCleared(automationoutbox.FieldEnvironmentID) {
+		fields = append(fields, automationoutbox.FieldEnvironmentID)
+	}
+	if m.FieldCleared(automationoutbox.FieldPayload) {
+		fields = append(fields, automationoutbox.FieldPayload)
+	}
+	if m.FieldCleared(automationoutbox.FieldProcessedAt) {
+		fields = append(fields, automationoutbox.FieldProcessedAt)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *AutomationOutboxMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *AutomationOutboxMutation) ClearField(name string) error {
+	switch name {
+	case automationoutbox.FieldCreatedBy:
+		m.ClearCreatedBy()
+		return nil
+	case automationoutbox.FieldUpdatedBy:
+		m.ClearUpdatedBy()
+		return nil
+	case automationoutbox.FieldEnvironmentID:
+		m.ClearEnvironmentID()
+		return nil
+	case automationoutbox.FieldPayload:
+		m.ClearPayload()
+		return nil
+	case automationoutbox.FieldProcessedAt:
+		m.ClearProcessedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationOutbox nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *AutomationOutboxMutation) ResetField(name string) error {
+	switch name {
+	case automationoutbox.FieldTenantID:
+		m.ResetTenantID()
+		return nil
+	case automationoutbox.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case automationoutbox.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case automationoutbox.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case automationoutbox.FieldCreatedBy:
+		m.ResetCreatedBy()
+		return nil
+	case automationoutbox.FieldUpdatedBy:
+		m.ResetUpdatedBy()
+		return nil
+	case automationoutbox.FieldEnvironmentID:
+		m.ResetEnvironmentID()
+		return nil
+	case automationoutbox.FieldAutomationID:
+		m.ResetAutomationID()
+		return nil
+	case automationoutbox.FieldExecutionID:
+		m.ResetExecutionID()
+		return nil
+	case automationoutbox.FieldCommandType:
+		m.ResetCommandType()
+		return nil
+	case automationoutbox.FieldDeduplicationKey:
+		m.ResetDeduplicationKey()
+		return nil
+	case automationoutbox.FieldPayload:
+		m.ResetPayload()
+		return nil
+	case automationoutbox.FieldState:
+		m.ResetState()
+		return nil
+	case automationoutbox.FieldAttempts:
+		m.ResetAttempts()
+		return nil
+	case automationoutbox.FieldAvailableAt:
+		m.ResetAvailableAt()
+		return nil
+	case automationoutbox.FieldProcessedAt:
+		m.ResetProcessedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationOutbox field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *AutomationOutboxMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *AutomationOutboxMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *AutomationOutboxMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *AutomationOutboxMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *AutomationOutboxMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *AutomationOutboxMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *AutomationOutboxMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown AutomationOutbox unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *AutomationOutboxMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown AutomationOutbox edge %s", name)
+}
+
+// AutomationResourceClaimMutation represents an operation that mutates the AutomationResourceClaim nodes in the graph.
+type AutomationResourceClaimMutation struct {
+	config
+	op               Op
+	typ              string
+	id               *string
+	tenant_id        *string
+	status           *string
+	created_at       *time.Time
+	updated_at       *time.Time
+	created_by       *string
+	updated_by       *string
+	environment_id   *string
+	automation_id    *string
+	execution_id     *string
+	collection_group *string
+	resource_type    *string
+	resource_id      *string
+	claimed_at       *time.Time
+	clearedFields    map[string]struct{}
+	done             bool
+	oldValue         func(context.Context) (*AutomationResourceClaim, error)
+	predicates       []predicate.AutomationResourceClaim
+}
+
+var _ ent.Mutation = (*AutomationResourceClaimMutation)(nil)
+
+// automationresourceclaimOption allows management of the mutation configuration using functional options.
+type automationresourceclaimOption func(*AutomationResourceClaimMutation)
+
+// newAutomationResourceClaimMutation creates new mutation for the AutomationResourceClaim entity.
+func newAutomationResourceClaimMutation(c config, op Op, opts ...automationresourceclaimOption) *AutomationResourceClaimMutation {
+	m := &AutomationResourceClaimMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeAutomationResourceClaim,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withAutomationResourceClaimID sets the ID field of the mutation.
+func withAutomationResourceClaimID(id string) automationresourceclaimOption {
+	return func(m *AutomationResourceClaimMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *AutomationResourceClaim
+		)
+		m.oldValue = func(ctx context.Context) (*AutomationResourceClaim, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().AutomationResourceClaim.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withAutomationResourceClaim sets the old AutomationResourceClaim of the mutation.
+func withAutomationResourceClaim(node *AutomationResourceClaim) automationresourceclaimOption {
+	return func(m *AutomationResourceClaimMutation) {
+		m.oldValue = func(context.Context) (*AutomationResourceClaim, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m AutomationResourceClaimMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m AutomationResourceClaimMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of AutomationResourceClaim entities.
+func (m *AutomationResourceClaimMutation) SetID(id string) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *AutomationResourceClaimMutation) ID() (id string, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *AutomationResourceClaimMutation) IDs(ctx context.Context) ([]string, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []string{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().AutomationResourceClaim.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetTenantID sets the "tenant_id" field.
+func (m *AutomationResourceClaimMutation) SetTenantID(s string) {
+	m.tenant_id = &s
+}
+
+// TenantID returns the value of the "tenant_id" field in the mutation.
+func (m *AutomationResourceClaimMutation) TenantID() (r string, exists bool) {
+	v := m.tenant_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantID returns the old "tenant_id" field's value of the AutomationResourceClaim entity.
+// If the AutomationResourceClaim object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationResourceClaimMutation) OldTenantID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantID: %w", err)
+	}
+	return oldValue.TenantID, nil
+}
+
+// ResetTenantID resets all changes to the "tenant_id" field.
+func (m *AutomationResourceClaimMutation) ResetTenantID() {
+	m.tenant_id = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *AutomationResourceClaimMutation) SetStatus(s string) {
+	m.status = &s
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *AutomationResourceClaimMutation) Status() (r string, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the AutomationResourceClaim entity.
+// If the AutomationResourceClaim object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationResourceClaimMutation) OldStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *AutomationResourceClaimMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *AutomationResourceClaimMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *AutomationResourceClaimMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the AutomationResourceClaim entity.
+// If the AutomationResourceClaim object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationResourceClaimMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *AutomationResourceClaimMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *AutomationResourceClaimMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *AutomationResourceClaimMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the AutomationResourceClaim entity.
+// If the AutomationResourceClaim object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationResourceClaimMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *AutomationResourceClaimMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetCreatedBy sets the "created_by" field.
+func (m *AutomationResourceClaimMutation) SetCreatedBy(s string) {
+	m.created_by = &s
+}
+
+// CreatedBy returns the value of the "created_by" field in the mutation.
+func (m *AutomationResourceClaimMutation) CreatedBy() (r string, exists bool) {
+	v := m.created_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedBy returns the old "created_by" field's value of the AutomationResourceClaim entity.
+// If the AutomationResourceClaim object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationResourceClaimMutation) OldCreatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedBy: %w", err)
+	}
+	return oldValue.CreatedBy, nil
+}
+
+// ClearCreatedBy clears the value of the "created_by" field.
+func (m *AutomationResourceClaimMutation) ClearCreatedBy() {
+	m.created_by = nil
+	m.clearedFields[automationresourceclaim.FieldCreatedBy] = struct{}{}
+}
+
+// CreatedByCleared returns if the "created_by" field was cleared in this mutation.
+func (m *AutomationResourceClaimMutation) CreatedByCleared() bool {
+	_, ok := m.clearedFields[automationresourceclaim.FieldCreatedBy]
+	return ok
+}
+
+// ResetCreatedBy resets all changes to the "created_by" field.
+func (m *AutomationResourceClaimMutation) ResetCreatedBy() {
+	m.created_by = nil
+	delete(m.clearedFields, automationresourceclaim.FieldCreatedBy)
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (m *AutomationResourceClaimMutation) SetUpdatedBy(s string) {
+	m.updated_by = &s
+}
+
+// UpdatedBy returns the value of the "updated_by" field in the mutation.
+func (m *AutomationResourceClaimMutation) UpdatedBy() (r string, exists bool) {
+	v := m.updated_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedBy returns the old "updated_by" field's value of the AutomationResourceClaim entity.
+// If the AutomationResourceClaim object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationResourceClaimMutation) OldUpdatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedBy: %w", err)
+	}
+	return oldValue.UpdatedBy, nil
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (m *AutomationResourceClaimMutation) ClearUpdatedBy() {
+	m.updated_by = nil
+	m.clearedFields[automationresourceclaim.FieldUpdatedBy] = struct{}{}
+}
+
+// UpdatedByCleared returns if the "updated_by" field was cleared in this mutation.
+func (m *AutomationResourceClaimMutation) UpdatedByCleared() bool {
+	_, ok := m.clearedFields[automationresourceclaim.FieldUpdatedBy]
+	return ok
+}
+
+// ResetUpdatedBy resets all changes to the "updated_by" field.
+func (m *AutomationResourceClaimMutation) ResetUpdatedBy() {
+	m.updated_by = nil
+	delete(m.clearedFields, automationresourceclaim.FieldUpdatedBy)
+}
+
+// SetEnvironmentID sets the "environment_id" field.
+func (m *AutomationResourceClaimMutation) SetEnvironmentID(s string) {
+	m.environment_id = &s
+}
+
+// EnvironmentID returns the value of the "environment_id" field in the mutation.
+func (m *AutomationResourceClaimMutation) EnvironmentID() (r string, exists bool) {
+	v := m.environment_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEnvironmentID returns the old "environment_id" field's value of the AutomationResourceClaim entity.
+// If the AutomationResourceClaim object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationResourceClaimMutation) OldEnvironmentID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEnvironmentID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEnvironmentID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEnvironmentID: %w", err)
+	}
+	return oldValue.EnvironmentID, nil
+}
+
+// ClearEnvironmentID clears the value of the "environment_id" field.
+func (m *AutomationResourceClaimMutation) ClearEnvironmentID() {
+	m.environment_id = nil
+	m.clearedFields[automationresourceclaim.FieldEnvironmentID] = struct{}{}
+}
+
+// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
+func (m *AutomationResourceClaimMutation) EnvironmentIDCleared() bool {
+	_, ok := m.clearedFields[automationresourceclaim.FieldEnvironmentID]
+	return ok
+}
+
+// ResetEnvironmentID resets all changes to the "environment_id" field.
+func (m *AutomationResourceClaimMutation) ResetEnvironmentID() {
+	m.environment_id = nil
+	delete(m.clearedFields, automationresourceclaim.FieldEnvironmentID)
+}
+
+// SetAutomationID sets the "automation_id" field.
+func (m *AutomationResourceClaimMutation) SetAutomationID(s string) {
+	m.automation_id = &s
+}
+
+// AutomationID returns the value of the "automation_id" field in the mutation.
+func (m *AutomationResourceClaimMutation) AutomationID() (r string, exists bool) {
+	v := m.automation_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAutomationID returns the old "automation_id" field's value of the AutomationResourceClaim entity.
+// If the AutomationResourceClaim object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationResourceClaimMutation) OldAutomationID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAutomationID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAutomationID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAutomationID: %w", err)
+	}
+	return oldValue.AutomationID, nil
+}
+
+// ResetAutomationID resets all changes to the "automation_id" field.
+func (m *AutomationResourceClaimMutation) ResetAutomationID() {
+	m.automation_id = nil
+}
+
+// SetExecutionID sets the "execution_id" field.
+func (m *AutomationResourceClaimMutation) SetExecutionID(s string) {
+	m.execution_id = &s
+}
+
+// ExecutionID returns the value of the "execution_id" field in the mutation.
+func (m *AutomationResourceClaimMutation) ExecutionID() (r string, exists bool) {
+	v := m.execution_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldExecutionID returns the old "execution_id" field's value of the AutomationResourceClaim entity.
+// If the AutomationResourceClaim object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationResourceClaimMutation) OldExecutionID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldExecutionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldExecutionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldExecutionID: %w", err)
+	}
+	return oldValue.ExecutionID, nil
+}
+
+// ResetExecutionID resets all changes to the "execution_id" field.
+func (m *AutomationResourceClaimMutation) ResetExecutionID() {
+	m.execution_id = nil
+}
+
+// SetCollectionGroup sets the "collection_group" field.
+func (m *AutomationResourceClaimMutation) SetCollectionGroup(s string) {
+	m.collection_group = &s
+}
+
+// CollectionGroup returns the value of the "collection_group" field in the mutation.
+func (m *AutomationResourceClaimMutation) CollectionGroup() (r string, exists bool) {
+	v := m.collection_group
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCollectionGroup returns the old "collection_group" field's value of the AutomationResourceClaim entity.
+// If the AutomationResourceClaim object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationResourceClaimMutation) OldCollectionGroup(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCollectionGroup is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCollectionGroup requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCollectionGroup: %w", err)
+	}
+	return oldValue.CollectionGroup, nil
+}
+
+// ResetCollectionGroup resets all changes to the "collection_group" field.
+func (m *AutomationResourceClaimMutation) ResetCollectionGroup() {
+	m.collection_group = nil
+}
+
+// SetResourceType sets the "resource_type" field.
+func (m *AutomationResourceClaimMutation) SetResourceType(s string) {
+	m.resource_type = &s
+}
+
+// ResourceType returns the value of the "resource_type" field in the mutation.
+func (m *AutomationResourceClaimMutation) ResourceType() (r string, exists bool) {
+	v := m.resource_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldResourceType returns the old "resource_type" field's value of the AutomationResourceClaim entity.
+// If the AutomationResourceClaim object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationResourceClaimMutation) OldResourceType(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldResourceType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldResourceType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldResourceType: %w", err)
+	}
+	return oldValue.ResourceType, nil
+}
+
+// ResetResourceType resets all changes to the "resource_type" field.
+func (m *AutomationResourceClaimMutation) ResetResourceType() {
+	m.resource_type = nil
+}
+
+// SetResourceID sets the "resource_id" field.
+func (m *AutomationResourceClaimMutation) SetResourceID(s string) {
+	m.resource_id = &s
+}
+
+// ResourceID returns the value of the "resource_id" field in the mutation.
+func (m *AutomationResourceClaimMutation) ResourceID() (r string, exists bool) {
+	v := m.resource_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldResourceID returns the old "resource_id" field's value of the AutomationResourceClaim entity.
+// If the AutomationResourceClaim object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationResourceClaimMutation) OldResourceID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldResourceID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldResourceID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldResourceID: %w", err)
+	}
+	return oldValue.ResourceID, nil
+}
+
+// ResetResourceID resets all changes to the "resource_id" field.
+func (m *AutomationResourceClaimMutation) ResetResourceID() {
+	m.resource_id = nil
+}
+
+// SetClaimedAt sets the "claimed_at" field.
+func (m *AutomationResourceClaimMutation) SetClaimedAt(t time.Time) {
+	m.claimed_at = &t
+}
+
+// ClaimedAt returns the value of the "claimed_at" field in the mutation.
+func (m *AutomationResourceClaimMutation) ClaimedAt() (r time.Time, exists bool) {
+	v := m.claimed_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldClaimedAt returns the old "claimed_at" field's value of the AutomationResourceClaim entity.
+// If the AutomationResourceClaim object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationResourceClaimMutation) OldClaimedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldClaimedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldClaimedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldClaimedAt: %w", err)
+	}
+	return oldValue.ClaimedAt, nil
+}
+
+// ResetClaimedAt resets all changes to the "claimed_at" field.
+func (m *AutomationResourceClaimMutation) ResetClaimedAt() {
+	m.claimed_at = nil
+}
+
+// Where appends a list predicates to the AutomationResourceClaimMutation builder.
+func (m *AutomationResourceClaimMutation) Where(ps ...predicate.AutomationResourceClaim) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the AutomationResourceClaimMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *AutomationResourceClaimMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.AutomationResourceClaim, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *AutomationResourceClaimMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *AutomationResourceClaimMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (AutomationResourceClaim).
+func (m *AutomationResourceClaimMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *AutomationResourceClaimMutation) Fields() []string {
+	fields := make([]string, 0, 13)
+	if m.tenant_id != nil {
+		fields = append(fields, automationresourceclaim.FieldTenantID)
+	}
+	if m.status != nil {
+		fields = append(fields, automationresourceclaim.FieldStatus)
+	}
+	if m.created_at != nil {
+		fields = append(fields, automationresourceclaim.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, automationresourceclaim.FieldUpdatedAt)
+	}
+	if m.created_by != nil {
+		fields = append(fields, automationresourceclaim.FieldCreatedBy)
+	}
+	if m.updated_by != nil {
+		fields = append(fields, automationresourceclaim.FieldUpdatedBy)
+	}
+	if m.environment_id != nil {
+		fields = append(fields, automationresourceclaim.FieldEnvironmentID)
+	}
+	if m.automation_id != nil {
+		fields = append(fields, automationresourceclaim.FieldAutomationID)
+	}
+	if m.execution_id != nil {
+		fields = append(fields, automationresourceclaim.FieldExecutionID)
+	}
+	if m.collection_group != nil {
+		fields = append(fields, automationresourceclaim.FieldCollectionGroup)
+	}
+	if m.resource_type != nil {
+		fields = append(fields, automationresourceclaim.FieldResourceType)
+	}
+	if m.resource_id != nil {
+		fields = append(fields, automationresourceclaim.FieldResourceID)
+	}
+	if m.claimed_at != nil {
+		fields = append(fields, automationresourceclaim.FieldClaimedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *AutomationResourceClaimMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case automationresourceclaim.FieldTenantID:
+		return m.TenantID()
+	case automationresourceclaim.FieldStatus:
+		return m.Status()
+	case automationresourceclaim.FieldCreatedAt:
+		return m.CreatedAt()
+	case automationresourceclaim.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case automationresourceclaim.FieldCreatedBy:
+		return m.CreatedBy()
+	case automationresourceclaim.FieldUpdatedBy:
+		return m.UpdatedBy()
+	case automationresourceclaim.FieldEnvironmentID:
+		return m.EnvironmentID()
+	case automationresourceclaim.FieldAutomationID:
+		return m.AutomationID()
+	case automationresourceclaim.FieldExecutionID:
+		return m.ExecutionID()
+	case automationresourceclaim.FieldCollectionGroup:
+		return m.CollectionGroup()
+	case automationresourceclaim.FieldResourceType:
+		return m.ResourceType()
+	case automationresourceclaim.FieldResourceID:
+		return m.ResourceID()
+	case automationresourceclaim.FieldClaimedAt:
+		return m.ClaimedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *AutomationResourceClaimMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case automationresourceclaim.FieldTenantID:
+		return m.OldTenantID(ctx)
+	case automationresourceclaim.FieldStatus:
+		return m.OldStatus(ctx)
+	case automationresourceclaim.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case automationresourceclaim.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case automationresourceclaim.FieldCreatedBy:
+		return m.OldCreatedBy(ctx)
+	case automationresourceclaim.FieldUpdatedBy:
+		return m.OldUpdatedBy(ctx)
+	case automationresourceclaim.FieldEnvironmentID:
+		return m.OldEnvironmentID(ctx)
+	case automationresourceclaim.FieldAutomationID:
+		return m.OldAutomationID(ctx)
+	case automationresourceclaim.FieldExecutionID:
+		return m.OldExecutionID(ctx)
+	case automationresourceclaim.FieldCollectionGroup:
+		return m.OldCollectionGroup(ctx)
+	case automationresourceclaim.FieldResourceType:
+		return m.OldResourceType(ctx)
+	case automationresourceclaim.FieldResourceID:
+		return m.OldResourceID(ctx)
+	case automationresourceclaim.FieldClaimedAt:
+		return m.OldClaimedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown AutomationResourceClaim field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AutomationResourceClaimMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case automationresourceclaim.FieldTenantID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantID(v)
+		return nil
+	case automationresourceclaim.FieldStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case automationresourceclaim.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case automationresourceclaim.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case automationresourceclaim.FieldCreatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedBy(v)
+		return nil
+	case automationresourceclaim.FieldUpdatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedBy(v)
+		return nil
+	case automationresourceclaim.FieldEnvironmentID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEnvironmentID(v)
+		return nil
+	case automationresourceclaim.FieldAutomationID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAutomationID(v)
+		return nil
+	case automationresourceclaim.FieldExecutionID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetExecutionID(v)
+		return nil
+	case automationresourceclaim.FieldCollectionGroup:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCollectionGroup(v)
+		return nil
+	case automationresourceclaim.FieldResourceType:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetResourceType(v)
+		return nil
+	case automationresourceclaim.FieldResourceID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetResourceID(v)
+		return nil
+	case automationresourceclaim.FieldClaimedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetClaimedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationResourceClaim field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *AutomationResourceClaimMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *AutomationResourceClaimMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AutomationResourceClaimMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown AutomationResourceClaim numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *AutomationResourceClaimMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(automationresourceclaim.FieldCreatedBy) {
+		fields = append(fields, automationresourceclaim.FieldCreatedBy)
+	}
+	if m.FieldCleared(automationresourceclaim.FieldUpdatedBy) {
+		fields = append(fields, automationresourceclaim.FieldUpdatedBy)
+	}
+	if m.FieldCleared(automationresourceclaim.FieldEnvironmentID) {
+		fields = append(fields, automationresourceclaim.FieldEnvironmentID)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *AutomationResourceClaimMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *AutomationResourceClaimMutation) ClearField(name string) error {
+	switch name {
+	case automationresourceclaim.FieldCreatedBy:
+		m.ClearCreatedBy()
+		return nil
+	case automationresourceclaim.FieldUpdatedBy:
+		m.ClearUpdatedBy()
+		return nil
+	case automationresourceclaim.FieldEnvironmentID:
+		m.ClearEnvironmentID()
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationResourceClaim nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *AutomationResourceClaimMutation) ResetField(name string) error {
+	switch name {
+	case automationresourceclaim.FieldTenantID:
+		m.ResetTenantID()
+		return nil
+	case automationresourceclaim.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case automationresourceclaim.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case automationresourceclaim.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case automationresourceclaim.FieldCreatedBy:
+		m.ResetCreatedBy()
+		return nil
+	case automationresourceclaim.FieldUpdatedBy:
+		m.ResetUpdatedBy()
+		return nil
+	case automationresourceclaim.FieldEnvironmentID:
+		m.ResetEnvironmentID()
+		return nil
+	case automationresourceclaim.FieldAutomationID:
+		m.ResetAutomationID()
+		return nil
+	case automationresourceclaim.FieldExecutionID:
+		m.ResetExecutionID()
+		return nil
+	case automationresourceclaim.FieldCollectionGroup:
+		m.ResetCollectionGroup()
+		return nil
+	case automationresourceclaim.FieldResourceType:
+		m.ResetResourceType()
+		return nil
+	case automationresourceclaim.FieldResourceID:
+		m.ResetResourceID()
+		return nil
+	case automationresourceclaim.FieldClaimedAt:
+		m.ResetClaimedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationResourceClaim field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *AutomationResourceClaimMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *AutomationResourceClaimMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *AutomationResourceClaimMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *AutomationResourceClaimMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *AutomationResourceClaimMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *AutomationResourceClaimMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *AutomationResourceClaimMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown AutomationResourceClaim unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *AutomationResourceClaimMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown AutomationResourceClaim edge %s", name)
+}
+
+// AutomationRevisionMutation represents an operation that mutates the AutomationRevision nodes in the graph.
+type AutomationRevisionMutation struct {
+	config
+	op                 Op
+	typ                string
+	id                 *string
+	tenant_id          *string
+	status             *string
+	created_at         *time.Time
+	updated_at         *time.Time
+	created_by         *string
+	updated_by         *string
+	environment_id     *string
+	automation_id      *string
+	revision_number    *int
+	addrevision_number *int
+	state              *string
+	published_at       *time.Time
+	clearedFields      map[string]struct{}
+	done               bool
+	oldValue           func(context.Context) (*AutomationRevision, error)
+	predicates         []predicate.AutomationRevision
+}
+
+var _ ent.Mutation = (*AutomationRevisionMutation)(nil)
+
+// automationrevisionOption allows management of the mutation configuration using functional options.
+type automationrevisionOption func(*AutomationRevisionMutation)
+
+// newAutomationRevisionMutation creates new mutation for the AutomationRevision entity.
+func newAutomationRevisionMutation(c config, op Op, opts ...automationrevisionOption) *AutomationRevisionMutation {
+	m := &AutomationRevisionMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeAutomationRevision,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withAutomationRevisionID sets the ID field of the mutation.
+func withAutomationRevisionID(id string) automationrevisionOption {
+	return func(m *AutomationRevisionMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *AutomationRevision
+		)
+		m.oldValue = func(ctx context.Context) (*AutomationRevision, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().AutomationRevision.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withAutomationRevision sets the old AutomationRevision of the mutation.
+func withAutomationRevision(node *AutomationRevision) automationrevisionOption {
+	return func(m *AutomationRevisionMutation) {
+		m.oldValue = func(context.Context) (*AutomationRevision, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m AutomationRevisionMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m AutomationRevisionMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of AutomationRevision entities.
+func (m *AutomationRevisionMutation) SetID(id string) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *AutomationRevisionMutation) ID() (id string, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *AutomationRevisionMutation) IDs(ctx context.Context) ([]string, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []string{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().AutomationRevision.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetTenantID sets the "tenant_id" field.
+func (m *AutomationRevisionMutation) SetTenantID(s string) {
+	m.tenant_id = &s
+}
+
+// TenantID returns the value of the "tenant_id" field in the mutation.
+func (m *AutomationRevisionMutation) TenantID() (r string, exists bool) {
+	v := m.tenant_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantID returns the old "tenant_id" field's value of the AutomationRevision entity.
+// If the AutomationRevision object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationRevisionMutation) OldTenantID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantID: %w", err)
+	}
+	return oldValue.TenantID, nil
+}
+
+// ResetTenantID resets all changes to the "tenant_id" field.
+func (m *AutomationRevisionMutation) ResetTenantID() {
+	m.tenant_id = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *AutomationRevisionMutation) SetStatus(s string) {
+	m.status = &s
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *AutomationRevisionMutation) Status() (r string, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the AutomationRevision entity.
+// If the AutomationRevision object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationRevisionMutation) OldStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *AutomationRevisionMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *AutomationRevisionMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *AutomationRevisionMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the AutomationRevision entity.
+// If the AutomationRevision object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationRevisionMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *AutomationRevisionMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *AutomationRevisionMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *AutomationRevisionMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the AutomationRevision entity.
+// If the AutomationRevision object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationRevisionMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *AutomationRevisionMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetCreatedBy sets the "created_by" field.
+func (m *AutomationRevisionMutation) SetCreatedBy(s string) {
+	m.created_by = &s
+}
+
+// CreatedBy returns the value of the "created_by" field in the mutation.
+func (m *AutomationRevisionMutation) CreatedBy() (r string, exists bool) {
+	v := m.created_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedBy returns the old "created_by" field's value of the AutomationRevision entity.
+// If the AutomationRevision object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationRevisionMutation) OldCreatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedBy: %w", err)
+	}
+	return oldValue.CreatedBy, nil
+}
+
+// ClearCreatedBy clears the value of the "created_by" field.
+func (m *AutomationRevisionMutation) ClearCreatedBy() {
+	m.created_by = nil
+	m.clearedFields[automationrevision.FieldCreatedBy] = struct{}{}
+}
+
+// CreatedByCleared returns if the "created_by" field was cleared in this mutation.
+func (m *AutomationRevisionMutation) CreatedByCleared() bool {
+	_, ok := m.clearedFields[automationrevision.FieldCreatedBy]
+	return ok
+}
+
+// ResetCreatedBy resets all changes to the "created_by" field.
+func (m *AutomationRevisionMutation) ResetCreatedBy() {
+	m.created_by = nil
+	delete(m.clearedFields, automationrevision.FieldCreatedBy)
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (m *AutomationRevisionMutation) SetUpdatedBy(s string) {
+	m.updated_by = &s
+}
+
+// UpdatedBy returns the value of the "updated_by" field in the mutation.
+func (m *AutomationRevisionMutation) UpdatedBy() (r string, exists bool) {
+	v := m.updated_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedBy returns the old "updated_by" field's value of the AutomationRevision entity.
+// If the AutomationRevision object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationRevisionMutation) OldUpdatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedBy: %w", err)
+	}
+	return oldValue.UpdatedBy, nil
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (m *AutomationRevisionMutation) ClearUpdatedBy() {
+	m.updated_by = nil
+	m.clearedFields[automationrevision.FieldUpdatedBy] = struct{}{}
+}
+
+// UpdatedByCleared returns if the "updated_by" field was cleared in this mutation.
+func (m *AutomationRevisionMutation) UpdatedByCleared() bool {
+	_, ok := m.clearedFields[automationrevision.FieldUpdatedBy]
+	return ok
+}
+
+// ResetUpdatedBy resets all changes to the "updated_by" field.
+func (m *AutomationRevisionMutation) ResetUpdatedBy() {
+	m.updated_by = nil
+	delete(m.clearedFields, automationrevision.FieldUpdatedBy)
+}
+
+// SetEnvironmentID sets the "environment_id" field.
+func (m *AutomationRevisionMutation) SetEnvironmentID(s string) {
+	m.environment_id = &s
+}
+
+// EnvironmentID returns the value of the "environment_id" field in the mutation.
+func (m *AutomationRevisionMutation) EnvironmentID() (r string, exists bool) {
+	v := m.environment_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEnvironmentID returns the old "environment_id" field's value of the AutomationRevision entity.
+// If the AutomationRevision object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationRevisionMutation) OldEnvironmentID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEnvironmentID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEnvironmentID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEnvironmentID: %w", err)
+	}
+	return oldValue.EnvironmentID, nil
+}
+
+// ClearEnvironmentID clears the value of the "environment_id" field.
+func (m *AutomationRevisionMutation) ClearEnvironmentID() {
+	m.environment_id = nil
+	m.clearedFields[automationrevision.FieldEnvironmentID] = struct{}{}
+}
+
+// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
+func (m *AutomationRevisionMutation) EnvironmentIDCleared() bool {
+	_, ok := m.clearedFields[automationrevision.FieldEnvironmentID]
+	return ok
+}
+
+// ResetEnvironmentID resets all changes to the "environment_id" field.
+func (m *AutomationRevisionMutation) ResetEnvironmentID() {
+	m.environment_id = nil
+	delete(m.clearedFields, automationrevision.FieldEnvironmentID)
+}
+
+// SetAutomationID sets the "automation_id" field.
+func (m *AutomationRevisionMutation) SetAutomationID(s string) {
+	m.automation_id = &s
+}
+
+// AutomationID returns the value of the "automation_id" field in the mutation.
+func (m *AutomationRevisionMutation) AutomationID() (r string, exists bool) {
+	v := m.automation_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAutomationID returns the old "automation_id" field's value of the AutomationRevision entity.
+// If the AutomationRevision object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationRevisionMutation) OldAutomationID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAutomationID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAutomationID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAutomationID: %w", err)
+	}
+	return oldValue.AutomationID, nil
+}
+
+// ResetAutomationID resets all changes to the "automation_id" field.
+func (m *AutomationRevisionMutation) ResetAutomationID() {
+	m.automation_id = nil
+}
+
+// SetRevisionNumber sets the "revision_number" field.
+func (m *AutomationRevisionMutation) SetRevisionNumber(i int) {
+	m.revision_number = &i
+	m.addrevision_number = nil
+}
+
+// RevisionNumber returns the value of the "revision_number" field in the mutation.
+func (m *AutomationRevisionMutation) RevisionNumber() (r int, exists bool) {
+	v := m.revision_number
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRevisionNumber returns the old "revision_number" field's value of the AutomationRevision entity.
+// If the AutomationRevision object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationRevisionMutation) OldRevisionNumber(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRevisionNumber is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRevisionNumber requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRevisionNumber: %w", err)
+	}
+	return oldValue.RevisionNumber, nil
+}
+
+// AddRevisionNumber adds i to the "revision_number" field.
+func (m *AutomationRevisionMutation) AddRevisionNumber(i int) {
+	if m.addrevision_number != nil {
+		*m.addrevision_number += i
+	} else {
+		m.addrevision_number = &i
+	}
+}
+
+// AddedRevisionNumber returns the value that was added to the "revision_number" field in this mutation.
+func (m *AutomationRevisionMutation) AddedRevisionNumber() (r int, exists bool) {
+	v := m.addrevision_number
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetRevisionNumber resets all changes to the "revision_number" field.
+func (m *AutomationRevisionMutation) ResetRevisionNumber() {
+	m.revision_number = nil
+	m.addrevision_number = nil
+}
+
+// SetState sets the "state" field.
+func (m *AutomationRevisionMutation) SetState(s string) {
+	m.state = &s
+}
+
+// State returns the value of the "state" field in the mutation.
+func (m *AutomationRevisionMutation) State() (r string, exists bool) {
+	v := m.state
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldState returns the old "state" field's value of the AutomationRevision entity.
+// If the AutomationRevision object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationRevisionMutation) OldState(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldState is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldState requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldState: %w", err)
+	}
+	return oldValue.State, nil
+}
+
+// ResetState resets all changes to the "state" field.
+func (m *AutomationRevisionMutation) ResetState() {
+	m.state = nil
+}
+
+// SetPublishedAt sets the "published_at" field.
+func (m *AutomationRevisionMutation) SetPublishedAt(t time.Time) {
+	m.published_at = &t
+}
+
+// PublishedAt returns the value of the "published_at" field in the mutation.
+func (m *AutomationRevisionMutation) PublishedAt() (r time.Time, exists bool) {
+	v := m.published_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPublishedAt returns the old "published_at" field's value of the AutomationRevision entity.
+// If the AutomationRevision object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationRevisionMutation) OldPublishedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPublishedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPublishedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPublishedAt: %w", err)
+	}
+	return oldValue.PublishedAt, nil
+}
+
+// ClearPublishedAt clears the value of the "published_at" field.
+func (m *AutomationRevisionMutation) ClearPublishedAt() {
+	m.published_at = nil
+	m.clearedFields[automationrevision.FieldPublishedAt] = struct{}{}
+}
+
+// PublishedAtCleared returns if the "published_at" field was cleared in this mutation.
+func (m *AutomationRevisionMutation) PublishedAtCleared() bool {
+	_, ok := m.clearedFields[automationrevision.FieldPublishedAt]
+	return ok
+}
+
+// ResetPublishedAt resets all changes to the "published_at" field.
+func (m *AutomationRevisionMutation) ResetPublishedAt() {
+	m.published_at = nil
+	delete(m.clearedFields, automationrevision.FieldPublishedAt)
+}
+
+// Where appends a list predicates to the AutomationRevisionMutation builder.
+func (m *AutomationRevisionMutation) Where(ps ...predicate.AutomationRevision) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the AutomationRevisionMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *AutomationRevisionMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.AutomationRevision, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *AutomationRevisionMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *AutomationRevisionMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (AutomationRevision).
+func (m *AutomationRevisionMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *AutomationRevisionMutation) Fields() []string {
+	fields := make([]string, 0, 11)
+	if m.tenant_id != nil {
+		fields = append(fields, automationrevision.FieldTenantID)
+	}
+	if m.status != nil {
+		fields = append(fields, automationrevision.FieldStatus)
+	}
+	if m.created_at != nil {
+		fields = append(fields, automationrevision.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, automationrevision.FieldUpdatedAt)
+	}
+	if m.created_by != nil {
+		fields = append(fields, automationrevision.FieldCreatedBy)
+	}
+	if m.updated_by != nil {
+		fields = append(fields, automationrevision.FieldUpdatedBy)
+	}
+	if m.environment_id != nil {
+		fields = append(fields, automationrevision.FieldEnvironmentID)
+	}
+	if m.automation_id != nil {
+		fields = append(fields, automationrevision.FieldAutomationID)
+	}
+	if m.revision_number != nil {
+		fields = append(fields, automationrevision.FieldRevisionNumber)
+	}
+	if m.state != nil {
+		fields = append(fields, automationrevision.FieldState)
+	}
+	if m.published_at != nil {
+		fields = append(fields, automationrevision.FieldPublishedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *AutomationRevisionMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case automationrevision.FieldTenantID:
+		return m.TenantID()
+	case automationrevision.FieldStatus:
+		return m.Status()
+	case automationrevision.FieldCreatedAt:
+		return m.CreatedAt()
+	case automationrevision.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case automationrevision.FieldCreatedBy:
+		return m.CreatedBy()
+	case automationrevision.FieldUpdatedBy:
+		return m.UpdatedBy()
+	case automationrevision.FieldEnvironmentID:
+		return m.EnvironmentID()
+	case automationrevision.FieldAutomationID:
+		return m.AutomationID()
+	case automationrevision.FieldRevisionNumber:
+		return m.RevisionNumber()
+	case automationrevision.FieldState:
+		return m.State()
+	case automationrevision.FieldPublishedAt:
+		return m.PublishedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *AutomationRevisionMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case automationrevision.FieldTenantID:
+		return m.OldTenantID(ctx)
+	case automationrevision.FieldStatus:
+		return m.OldStatus(ctx)
+	case automationrevision.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case automationrevision.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case automationrevision.FieldCreatedBy:
+		return m.OldCreatedBy(ctx)
+	case automationrevision.FieldUpdatedBy:
+		return m.OldUpdatedBy(ctx)
+	case automationrevision.FieldEnvironmentID:
+		return m.OldEnvironmentID(ctx)
+	case automationrevision.FieldAutomationID:
+		return m.OldAutomationID(ctx)
+	case automationrevision.FieldRevisionNumber:
+		return m.OldRevisionNumber(ctx)
+	case automationrevision.FieldState:
+		return m.OldState(ctx)
+	case automationrevision.FieldPublishedAt:
+		return m.OldPublishedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown AutomationRevision field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AutomationRevisionMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case automationrevision.FieldTenantID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantID(v)
+		return nil
+	case automationrevision.FieldStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case automationrevision.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case automationrevision.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case automationrevision.FieldCreatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedBy(v)
+		return nil
+	case automationrevision.FieldUpdatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedBy(v)
+		return nil
+	case automationrevision.FieldEnvironmentID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEnvironmentID(v)
+		return nil
+	case automationrevision.FieldAutomationID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAutomationID(v)
+		return nil
+	case automationrevision.FieldRevisionNumber:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRevisionNumber(v)
+		return nil
+	case automationrevision.FieldState:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetState(v)
+		return nil
+	case automationrevision.FieldPublishedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPublishedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationRevision field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *AutomationRevisionMutation) AddedFields() []string {
+	var fields []string
+	if m.addrevision_number != nil {
+		fields = append(fields, automationrevision.FieldRevisionNumber)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *AutomationRevisionMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case automationrevision.FieldRevisionNumber:
+		return m.AddedRevisionNumber()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AutomationRevisionMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case automationrevision.FieldRevisionNumber:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddRevisionNumber(v)
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationRevision numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *AutomationRevisionMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(automationrevision.FieldCreatedBy) {
+		fields = append(fields, automationrevision.FieldCreatedBy)
+	}
+	if m.FieldCleared(automationrevision.FieldUpdatedBy) {
+		fields = append(fields, automationrevision.FieldUpdatedBy)
+	}
+	if m.FieldCleared(automationrevision.FieldEnvironmentID) {
+		fields = append(fields, automationrevision.FieldEnvironmentID)
+	}
+	if m.FieldCleared(automationrevision.FieldPublishedAt) {
+		fields = append(fields, automationrevision.FieldPublishedAt)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *AutomationRevisionMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *AutomationRevisionMutation) ClearField(name string) error {
+	switch name {
+	case automationrevision.FieldCreatedBy:
+		m.ClearCreatedBy()
+		return nil
+	case automationrevision.FieldUpdatedBy:
+		m.ClearUpdatedBy()
+		return nil
+	case automationrevision.FieldEnvironmentID:
+		m.ClearEnvironmentID()
+		return nil
+	case automationrevision.FieldPublishedAt:
+		m.ClearPublishedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationRevision nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *AutomationRevisionMutation) ResetField(name string) error {
+	switch name {
+	case automationrevision.FieldTenantID:
+		m.ResetTenantID()
+		return nil
+	case automationrevision.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case automationrevision.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case automationrevision.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case automationrevision.FieldCreatedBy:
+		m.ResetCreatedBy()
+		return nil
+	case automationrevision.FieldUpdatedBy:
+		m.ResetUpdatedBy()
+		return nil
+	case automationrevision.FieldEnvironmentID:
+		m.ResetEnvironmentID()
+		return nil
+	case automationrevision.FieldAutomationID:
+		m.ResetAutomationID()
+		return nil
+	case automationrevision.FieldRevisionNumber:
+		m.ResetRevisionNumber()
+		return nil
+	case automationrevision.FieldState:
+		m.ResetState()
+		return nil
+	case automationrevision.FieldPublishedAt:
+		m.ResetPublishedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationRevision field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *AutomationRevisionMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *AutomationRevisionMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *AutomationRevisionMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *AutomationRevisionMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *AutomationRevisionMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *AutomationRevisionMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *AutomationRevisionMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown AutomationRevision unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *AutomationRevisionMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown AutomationRevision edge %s", name)
+}
+
+// AutomationTriggerMutation represents an operation that mutates the AutomationTrigger nodes in the graph.
+type AutomationTriggerMutation struct {
+	config
+	op                    Op
+	typ                   string
+	id                    *string
+	tenant_id             *string
+	status                *string
+	created_at            *time.Time
+	updated_at            *time.Time
+	created_by            *string
+	updated_by            *string
+	environment_id        *string
+	automation_id         *string
+	revision_id           *string
+	trigger_type          *string
+	schedule_config       *jsontext.Value
+	appendschedule_config jsontext.Value
+	timezone              *string
+	next_evaluation_at    *time.Time
+	clearedFields         map[string]struct{}
+	done                  bool
+	oldValue              func(context.Context) (*AutomationTrigger, error)
+	predicates            []predicate.AutomationTrigger
+}
+
+var _ ent.Mutation = (*AutomationTriggerMutation)(nil)
+
+// automationtriggerOption allows management of the mutation configuration using functional options.
+type automationtriggerOption func(*AutomationTriggerMutation)
+
+// newAutomationTriggerMutation creates new mutation for the AutomationTrigger entity.
+func newAutomationTriggerMutation(c config, op Op, opts ...automationtriggerOption) *AutomationTriggerMutation {
+	m := &AutomationTriggerMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeAutomationTrigger,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withAutomationTriggerID sets the ID field of the mutation.
+func withAutomationTriggerID(id string) automationtriggerOption {
+	return func(m *AutomationTriggerMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *AutomationTrigger
+		)
+		m.oldValue = func(ctx context.Context) (*AutomationTrigger, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().AutomationTrigger.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withAutomationTrigger sets the old AutomationTrigger of the mutation.
+func withAutomationTrigger(node *AutomationTrigger) automationtriggerOption {
+	return func(m *AutomationTriggerMutation) {
+		m.oldValue = func(context.Context) (*AutomationTrigger, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m AutomationTriggerMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m AutomationTriggerMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of AutomationTrigger entities.
+func (m *AutomationTriggerMutation) SetID(id string) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *AutomationTriggerMutation) ID() (id string, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *AutomationTriggerMutation) IDs(ctx context.Context) ([]string, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []string{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().AutomationTrigger.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetTenantID sets the "tenant_id" field.
+func (m *AutomationTriggerMutation) SetTenantID(s string) {
+	m.tenant_id = &s
+}
+
+// TenantID returns the value of the "tenant_id" field in the mutation.
+func (m *AutomationTriggerMutation) TenantID() (r string, exists bool) {
+	v := m.tenant_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantID returns the old "tenant_id" field's value of the AutomationTrigger entity.
+// If the AutomationTrigger object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationTriggerMutation) OldTenantID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantID: %w", err)
+	}
+	return oldValue.TenantID, nil
+}
+
+// ResetTenantID resets all changes to the "tenant_id" field.
+func (m *AutomationTriggerMutation) ResetTenantID() {
+	m.tenant_id = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *AutomationTriggerMutation) SetStatus(s string) {
+	m.status = &s
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *AutomationTriggerMutation) Status() (r string, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the AutomationTrigger entity.
+// If the AutomationTrigger object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationTriggerMutation) OldStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *AutomationTriggerMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *AutomationTriggerMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *AutomationTriggerMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the AutomationTrigger entity.
+// If the AutomationTrigger object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationTriggerMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *AutomationTriggerMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *AutomationTriggerMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *AutomationTriggerMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the AutomationTrigger entity.
+// If the AutomationTrigger object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationTriggerMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *AutomationTriggerMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetCreatedBy sets the "created_by" field.
+func (m *AutomationTriggerMutation) SetCreatedBy(s string) {
+	m.created_by = &s
+}
+
+// CreatedBy returns the value of the "created_by" field in the mutation.
+func (m *AutomationTriggerMutation) CreatedBy() (r string, exists bool) {
+	v := m.created_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedBy returns the old "created_by" field's value of the AutomationTrigger entity.
+// If the AutomationTrigger object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationTriggerMutation) OldCreatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedBy: %w", err)
+	}
+	return oldValue.CreatedBy, nil
+}
+
+// ClearCreatedBy clears the value of the "created_by" field.
+func (m *AutomationTriggerMutation) ClearCreatedBy() {
+	m.created_by = nil
+	m.clearedFields[automationtrigger.FieldCreatedBy] = struct{}{}
+}
+
+// CreatedByCleared returns if the "created_by" field was cleared in this mutation.
+func (m *AutomationTriggerMutation) CreatedByCleared() bool {
+	_, ok := m.clearedFields[automationtrigger.FieldCreatedBy]
+	return ok
+}
+
+// ResetCreatedBy resets all changes to the "created_by" field.
+func (m *AutomationTriggerMutation) ResetCreatedBy() {
+	m.created_by = nil
+	delete(m.clearedFields, automationtrigger.FieldCreatedBy)
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (m *AutomationTriggerMutation) SetUpdatedBy(s string) {
+	m.updated_by = &s
+}
+
+// UpdatedBy returns the value of the "updated_by" field in the mutation.
+func (m *AutomationTriggerMutation) UpdatedBy() (r string, exists bool) {
+	v := m.updated_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedBy returns the old "updated_by" field's value of the AutomationTrigger entity.
+// If the AutomationTrigger object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationTriggerMutation) OldUpdatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedBy: %w", err)
+	}
+	return oldValue.UpdatedBy, nil
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (m *AutomationTriggerMutation) ClearUpdatedBy() {
+	m.updated_by = nil
+	m.clearedFields[automationtrigger.FieldUpdatedBy] = struct{}{}
+}
+
+// UpdatedByCleared returns if the "updated_by" field was cleared in this mutation.
+func (m *AutomationTriggerMutation) UpdatedByCleared() bool {
+	_, ok := m.clearedFields[automationtrigger.FieldUpdatedBy]
+	return ok
+}
+
+// ResetUpdatedBy resets all changes to the "updated_by" field.
+func (m *AutomationTriggerMutation) ResetUpdatedBy() {
+	m.updated_by = nil
+	delete(m.clearedFields, automationtrigger.FieldUpdatedBy)
+}
+
+// SetEnvironmentID sets the "environment_id" field.
+func (m *AutomationTriggerMutation) SetEnvironmentID(s string) {
+	m.environment_id = &s
+}
+
+// EnvironmentID returns the value of the "environment_id" field in the mutation.
+func (m *AutomationTriggerMutation) EnvironmentID() (r string, exists bool) {
+	v := m.environment_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEnvironmentID returns the old "environment_id" field's value of the AutomationTrigger entity.
+// If the AutomationTrigger object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationTriggerMutation) OldEnvironmentID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEnvironmentID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEnvironmentID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEnvironmentID: %w", err)
+	}
+	return oldValue.EnvironmentID, nil
+}
+
+// ClearEnvironmentID clears the value of the "environment_id" field.
+func (m *AutomationTriggerMutation) ClearEnvironmentID() {
+	m.environment_id = nil
+	m.clearedFields[automationtrigger.FieldEnvironmentID] = struct{}{}
+}
+
+// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
+func (m *AutomationTriggerMutation) EnvironmentIDCleared() bool {
+	_, ok := m.clearedFields[automationtrigger.FieldEnvironmentID]
+	return ok
+}
+
+// ResetEnvironmentID resets all changes to the "environment_id" field.
+func (m *AutomationTriggerMutation) ResetEnvironmentID() {
+	m.environment_id = nil
+	delete(m.clearedFields, automationtrigger.FieldEnvironmentID)
+}
+
+// SetAutomationID sets the "automation_id" field.
+func (m *AutomationTriggerMutation) SetAutomationID(s string) {
+	m.automation_id = &s
+}
+
+// AutomationID returns the value of the "automation_id" field in the mutation.
+func (m *AutomationTriggerMutation) AutomationID() (r string, exists bool) {
+	v := m.automation_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAutomationID returns the old "automation_id" field's value of the AutomationTrigger entity.
+// If the AutomationTrigger object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationTriggerMutation) OldAutomationID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAutomationID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAutomationID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAutomationID: %w", err)
+	}
+	return oldValue.AutomationID, nil
+}
+
+// ResetAutomationID resets all changes to the "automation_id" field.
+func (m *AutomationTriggerMutation) ResetAutomationID() {
+	m.automation_id = nil
+}
+
+// SetRevisionID sets the "revision_id" field.
+func (m *AutomationTriggerMutation) SetRevisionID(s string) {
+	m.revision_id = &s
+}
+
+// RevisionID returns the value of the "revision_id" field in the mutation.
+func (m *AutomationTriggerMutation) RevisionID() (r string, exists bool) {
+	v := m.revision_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRevisionID returns the old "revision_id" field's value of the AutomationTrigger entity.
+// If the AutomationTrigger object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationTriggerMutation) OldRevisionID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRevisionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRevisionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRevisionID: %w", err)
+	}
+	return oldValue.RevisionID, nil
+}
+
+// ResetRevisionID resets all changes to the "revision_id" field.
+func (m *AutomationTriggerMutation) ResetRevisionID() {
+	m.revision_id = nil
+}
+
+// SetTriggerType sets the "trigger_type" field.
+func (m *AutomationTriggerMutation) SetTriggerType(s string) {
+	m.trigger_type = &s
+}
+
+// TriggerType returns the value of the "trigger_type" field in the mutation.
+func (m *AutomationTriggerMutation) TriggerType() (r string, exists bool) {
+	v := m.trigger_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTriggerType returns the old "trigger_type" field's value of the AutomationTrigger entity.
+// If the AutomationTrigger object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationTriggerMutation) OldTriggerType(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTriggerType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTriggerType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTriggerType: %w", err)
+	}
+	return oldValue.TriggerType, nil
+}
+
+// ResetTriggerType resets all changes to the "trigger_type" field.
+func (m *AutomationTriggerMutation) ResetTriggerType() {
+	m.trigger_type = nil
+}
+
+// SetScheduleConfig sets the "schedule_config" field.
+func (m *AutomationTriggerMutation) SetScheduleConfig(j jsontext.Value) {
+	m.schedule_config = &j
+	m.appendschedule_config = nil
+}
+
+// ScheduleConfig returns the value of the "schedule_config" field in the mutation.
+func (m *AutomationTriggerMutation) ScheduleConfig() (r jsontext.Value, exists bool) {
+	v := m.schedule_config
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldScheduleConfig returns the old "schedule_config" field's value of the AutomationTrigger entity.
+// If the AutomationTrigger object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationTriggerMutation) OldScheduleConfig(ctx context.Context) (v jsontext.Value, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldScheduleConfig is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldScheduleConfig requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldScheduleConfig: %w", err)
+	}
+	return oldValue.ScheduleConfig, nil
+}
+
+// AppendScheduleConfig adds j to the "schedule_config" field.
+func (m *AutomationTriggerMutation) AppendScheduleConfig(j jsontext.Value) {
+	m.appendschedule_config = append(m.appendschedule_config, j...)
+}
+
+// AppendedScheduleConfig returns the list of values that were appended to the "schedule_config" field in this mutation.
+func (m *AutomationTriggerMutation) AppendedScheduleConfig() (jsontext.Value, bool) {
+	if len(m.appendschedule_config) == 0 {
+		return nil, false
+	}
+	return m.appendschedule_config, true
+}
+
+// ClearScheduleConfig clears the value of the "schedule_config" field.
+func (m *AutomationTriggerMutation) ClearScheduleConfig() {
+	m.schedule_config = nil
+	m.appendschedule_config = nil
+	m.clearedFields[automationtrigger.FieldScheduleConfig] = struct{}{}
+}
+
+// ScheduleConfigCleared returns if the "schedule_config" field was cleared in this mutation.
+func (m *AutomationTriggerMutation) ScheduleConfigCleared() bool {
+	_, ok := m.clearedFields[automationtrigger.FieldScheduleConfig]
+	return ok
+}
+
+// ResetScheduleConfig resets all changes to the "schedule_config" field.
+func (m *AutomationTriggerMutation) ResetScheduleConfig() {
+	m.schedule_config = nil
+	m.appendschedule_config = nil
+	delete(m.clearedFields, automationtrigger.FieldScheduleConfig)
+}
+
+// SetTimezone sets the "timezone" field.
+func (m *AutomationTriggerMutation) SetTimezone(s string) {
+	m.timezone = &s
+}
+
+// Timezone returns the value of the "timezone" field in the mutation.
+func (m *AutomationTriggerMutation) Timezone() (r string, exists bool) {
+	v := m.timezone
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTimezone returns the old "timezone" field's value of the AutomationTrigger entity.
+// If the AutomationTrigger object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationTriggerMutation) OldTimezone(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTimezone is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTimezone requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTimezone: %w", err)
+	}
+	return oldValue.Timezone, nil
+}
+
+// ResetTimezone resets all changes to the "timezone" field.
+func (m *AutomationTriggerMutation) ResetTimezone() {
+	m.timezone = nil
+}
+
+// SetNextEvaluationAt sets the "next_evaluation_at" field.
+func (m *AutomationTriggerMutation) SetNextEvaluationAt(t time.Time) {
+	m.next_evaluation_at = &t
+}
+
+// NextEvaluationAt returns the value of the "next_evaluation_at" field in the mutation.
+func (m *AutomationTriggerMutation) NextEvaluationAt() (r time.Time, exists bool) {
+	v := m.next_evaluation_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldNextEvaluationAt returns the old "next_evaluation_at" field's value of the AutomationTrigger entity.
+// If the AutomationTrigger object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationTriggerMutation) OldNextEvaluationAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldNextEvaluationAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldNextEvaluationAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldNextEvaluationAt: %w", err)
+	}
+	return oldValue.NextEvaluationAt, nil
+}
+
+// ClearNextEvaluationAt clears the value of the "next_evaluation_at" field.
+func (m *AutomationTriggerMutation) ClearNextEvaluationAt() {
+	m.next_evaluation_at = nil
+	m.clearedFields[automationtrigger.FieldNextEvaluationAt] = struct{}{}
+}
+
+// NextEvaluationAtCleared returns if the "next_evaluation_at" field was cleared in this mutation.
+func (m *AutomationTriggerMutation) NextEvaluationAtCleared() bool {
+	_, ok := m.clearedFields[automationtrigger.FieldNextEvaluationAt]
+	return ok
+}
+
+// ResetNextEvaluationAt resets all changes to the "next_evaluation_at" field.
+func (m *AutomationTriggerMutation) ResetNextEvaluationAt() {
+	m.next_evaluation_at = nil
+	delete(m.clearedFields, automationtrigger.FieldNextEvaluationAt)
+}
+
+// Where appends a list predicates to the AutomationTriggerMutation builder.
+func (m *AutomationTriggerMutation) Where(ps ...predicate.AutomationTrigger) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the AutomationTriggerMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *AutomationTriggerMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.AutomationTrigger, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *AutomationTriggerMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *AutomationTriggerMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (AutomationTrigger).
+func (m *AutomationTriggerMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *AutomationTriggerMutation) Fields() []string {
+	fields := make([]string, 0, 13)
+	if m.tenant_id != nil {
+		fields = append(fields, automationtrigger.FieldTenantID)
+	}
+	if m.status != nil {
+		fields = append(fields, automationtrigger.FieldStatus)
+	}
+	if m.created_at != nil {
+		fields = append(fields, automationtrigger.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, automationtrigger.FieldUpdatedAt)
+	}
+	if m.created_by != nil {
+		fields = append(fields, automationtrigger.FieldCreatedBy)
+	}
+	if m.updated_by != nil {
+		fields = append(fields, automationtrigger.FieldUpdatedBy)
+	}
+	if m.environment_id != nil {
+		fields = append(fields, automationtrigger.FieldEnvironmentID)
+	}
+	if m.automation_id != nil {
+		fields = append(fields, automationtrigger.FieldAutomationID)
+	}
+	if m.revision_id != nil {
+		fields = append(fields, automationtrigger.FieldRevisionID)
+	}
+	if m.trigger_type != nil {
+		fields = append(fields, automationtrigger.FieldTriggerType)
+	}
+	if m.schedule_config != nil {
+		fields = append(fields, automationtrigger.FieldScheduleConfig)
+	}
+	if m.timezone != nil {
+		fields = append(fields, automationtrigger.FieldTimezone)
+	}
+	if m.next_evaluation_at != nil {
+		fields = append(fields, automationtrigger.FieldNextEvaluationAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *AutomationTriggerMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case automationtrigger.FieldTenantID:
+		return m.TenantID()
+	case automationtrigger.FieldStatus:
+		return m.Status()
+	case automationtrigger.FieldCreatedAt:
+		return m.CreatedAt()
+	case automationtrigger.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case automationtrigger.FieldCreatedBy:
+		return m.CreatedBy()
+	case automationtrigger.FieldUpdatedBy:
+		return m.UpdatedBy()
+	case automationtrigger.FieldEnvironmentID:
+		return m.EnvironmentID()
+	case automationtrigger.FieldAutomationID:
+		return m.AutomationID()
+	case automationtrigger.FieldRevisionID:
+		return m.RevisionID()
+	case automationtrigger.FieldTriggerType:
+		return m.TriggerType()
+	case automationtrigger.FieldScheduleConfig:
+		return m.ScheduleConfig()
+	case automationtrigger.FieldTimezone:
+		return m.Timezone()
+	case automationtrigger.FieldNextEvaluationAt:
+		return m.NextEvaluationAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *AutomationTriggerMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case automationtrigger.FieldTenantID:
+		return m.OldTenantID(ctx)
+	case automationtrigger.FieldStatus:
+		return m.OldStatus(ctx)
+	case automationtrigger.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case automationtrigger.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case automationtrigger.FieldCreatedBy:
+		return m.OldCreatedBy(ctx)
+	case automationtrigger.FieldUpdatedBy:
+		return m.OldUpdatedBy(ctx)
+	case automationtrigger.FieldEnvironmentID:
+		return m.OldEnvironmentID(ctx)
+	case automationtrigger.FieldAutomationID:
+		return m.OldAutomationID(ctx)
+	case automationtrigger.FieldRevisionID:
+		return m.OldRevisionID(ctx)
+	case automationtrigger.FieldTriggerType:
+		return m.OldTriggerType(ctx)
+	case automationtrigger.FieldScheduleConfig:
+		return m.OldScheduleConfig(ctx)
+	case automationtrigger.FieldTimezone:
+		return m.OldTimezone(ctx)
+	case automationtrigger.FieldNextEvaluationAt:
+		return m.OldNextEvaluationAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown AutomationTrigger field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AutomationTriggerMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case automationtrigger.FieldTenantID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantID(v)
+		return nil
+	case automationtrigger.FieldStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case automationtrigger.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case automationtrigger.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case automationtrigger.FieldCreatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedBy(v)
+		return nil
+	case automationtrigger.FieldUpdatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedBy(v)
+		return nil
+	case automationtrigger.FieldEnvironmentID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEnvironmentID(v)
+		return nil
+	case automationtrigger.FieldAutomationID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAutomationID(v)
+		return nil
+	case automationtrigger.FieldRevisionID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRevisionID(v)
+		return nil
+	case automationtrigger.FieldTriggerType:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTriggerType(v)
+		return nil
+	case automationtrigger.FieldScheduleConfig:
+		v, ok := value.(jsontext.Value)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetScheduleConfig(v)
+		return nil
+	case automationtrigger.FieldTimezone:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTimezone(v)
+		return nil
+	case automationtrigger.FieldNextEvaluationAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetNextEvaluationAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationTrigger field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *AutomationTriggerMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *AutomationTriggerMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AutomationTriggerMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown AutomationTrigger numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *AutomationTriggerMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(automationtrigger.FieldCreatedBy) {
+		fields = append(fields, automationtrigger.FieldCreatedBy)
+	}
+	if m.FieldCleared(automationtrigger.FieldUpdatedBy) {
+		fields = append(fields, automationtrigger.FieldUpdatedBy)
+	}
+	if m.FieldCleared(automationtrigger.FieldEnvironmentID) {
+		fields = append(fields, automationtrigger.FieldEnvironmentID)
+	}
+	if m.FieldCleared(automationtrigger.FieldScheduleConfig) {
+		fields = append(fields, automationtrigger.FieldScheduleConfig)
+	}
+	if m.FieldCleared(automationtrigger.FieldNextEvaluationAt) {
+		fields = append(fields, automationtrigger.FieldNextEvaluationAt)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *AutomationTriggerMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *AutomationTriggerMutation) ClearField(name string) error {
+	switch name {
+	case automationtrigger.FieldCreatedBy:
+		m.ClearCreatedBy()
+		return nil
+	case automationtrigger.FieldUpdatedBy:
+		m.ClearUpdatedBy()
+		return nil
+	case automationtrigger.FieldEnvironmentID:
+		m.ClearEnvironmentID()
+		return nil
+	case automationtrigger.FieldScheduleConfig:
+		m.ClearScheduleConfig()
+		return nil
+	case automationtrigger.FieldNextEvaluationAt:
+		m.ClearNextEvaluationAt()
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationTrigger nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *AutomationTriggerMutation) ResetField(name string) error {
+	switch name {
+	case automationtrigger.FieldTenantID:
+		m.ResetTenantID()
+		return nil
+	case automationtrigger.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case automationtrigger.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case automationtrigger.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case automationtrigger.FieldCreatedBy:
+		m.ResetCreatedBy()
+		return nil
+	case automationtrigger.FieldUpdatedBy:
+		m.ResetUpdatedBy()
+		return nil
+	case automationtrigger.FieldEnvironmentID:
+		m.ResetEnvironmentID()
+		return nil
+	case automationtrigger.FieldAutomationID:
+		m.ResetAutomationID()
+		return nil
+	case automationtrigger.FieldRevisionID:
+		m.ResetRevisionID()
+		return nil
+	case automationtrigger.FieldTriggerType:
+		m.ResetTriggerType()
+		return nil
+	case automationtrigger.FieldScheduleConfig:
+		m.ResetScheduleConfig()
+		return nil
+	case automationtrigger.FieldTimezone:
+		m.ResetTimezone()
+		return nil
+	case automationtrigger.FieldNextEvaluationAt:
+		m.ResetNextEvaluationAt()
+		return nil
+	}
+	return fmt.Errorf("unknown AutomationTrigger field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *AutomationTriggerMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *AutomationTriggerMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *AutomationTriggerMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *AutomationTriggerMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *AutomationTriggerMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *AutomationTriggerMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *AutomationTriggerMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown AutomationTrigger unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *AutomationTriggerMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown AutomationTrigger edge %s", name)
 }
 
 // BillingEntityMutation represents an operation that mutates the BillingEntity nodes in the graph.

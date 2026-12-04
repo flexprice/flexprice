@@ -183,6 +183,8 @@ func main() {
 			repository.NewBillingEntityRepository,
 			repository.NewInvoiceReminderRepository,
 			repository.NewCollectionsRepository,
+			repository.NewAutomationRepository,
+			repository.NewAutomationInvoiceRepository,
 			repository.NewPlaybookRepository,
 			repository.NewPlaybookRunRepository,
 			repository.NewPaymentRepository,
@@ -321,6 +323,7 @@ func main() {
 			service.NewActivityService,
 			service.NewCollectionsService,
 			service.NewReminderService,
+			service.NewAutomationService,
 			service.NewPlaybookService,
 			service.NewEntitlementService,
 			service.NewEntitlementGrantService,
@@ -431,6 +434,7 @@ func provideHandlers(
 	activityService service.ActivityService,
 	collectionsService service.CollectionsService,
 	reminderService service.ReminderService,
+	automationService service.AutomationService,
 	playbookService service.PlaybookService,
 	entitlementService service.EntitlementService,
 	paymentService service.PaymentService,
@@ -517,6 +521,7 @@ func provideHandlers(
 		Activity:                 v1.NewActivityHandler(activityService, logger),
 		Collections:              v1.NewCollectionsHandler(collectionsService, logger),
 		Reminders:                v1.NewReminderHandler(reminderService, logger),
+		Automations:              v1.NewAutomationHandler(automationService),
 		Playbooks:                v1.NewPlaybookHandler(playbookService, logger),
 		Entitlement:              v1.NewEntitlementHandler(entitlementService, logger),
 		Payment:                  v1.NewPaymentHandler(paymentService, paymentProcessorService, logger),
@@ -788,7 +793,7 @@ func startTemporalWorker(
 			}
 
 			// Register workflows and activities first (this creates the workers)
-			if err := temporal.RegisterWorkflowsAndActivities(temporalService, params, webhookService, chStore); err != nil {
+			if err := temporal.RegisterWorkflowsAndActivities(temporalService, temporalClient, params, webhookService, chStore); err != nil {
 				return fmt.Errorf("failed to register workflows and activities: %w", err)
 			}
 

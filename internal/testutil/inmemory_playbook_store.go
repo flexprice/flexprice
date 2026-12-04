@@ -22,6 +22,7 @@ import (
 type InMemoryPlaybookStore struct {
 	invoices  *InMemoryInvoiceStore
 	customers *InMemoryCustomerStore
+	emails    *InMemoryEmailLogStore
 
 	mu        sync.Mutex
 	playbooks map[string]*collections.Playbook
@@ -30,12 +31,16 @@ type InMemoryPlaybookStore struct {
 	tasks     map[string]*collections.CollectionTask
 }
 
-func NewInMemoryPlaybookStore(invoices *InMemoryInvoiceStore, customers *InMemoryCustomerStore) *InMemoryPlaybookStore {
-	return &InMemoryPlaybookStore{
+func NewInMemoryPlaybookStore(invoices *InMemoryInvoiceStore, customers *InMemoryCustomerStore, emails ...*InMemoryEmailLogStore) *InMemoryPlaybookStore {
+	store := &InMemoryPlaybookStore{
 		invoices: invoices, customers: customers,
 		playbooks: map[string]*collections.Playbook{}, runs: map[string]*collections.PlaybookRun{},
 		steps: map[string]*collections.PlaybookStepRun{}, tasks: map[string]*collections.CollectionTask{},
 	}
+	if len(emails) > 0 {
+		store.emails = emails[0]
+	}
+	return store
 }
 
 func scoped(ctx context.Context, tenantID, envID string) bool {
@@ -133,6 +138,7 @@ func (s *InMemoryPlaybookStore) SetPriorities(ctx context.Context, priorities ma
 	}
 	for id, priority := range priorities {
 		s.playbooks[id].Priority = priority
+		s.playbooks[id].Version++
 	}
 	return nil
 }
@@ -234,13 +240,13 @@ func (s *InMemoryPlaybookStore) openInvoices(ctx context.Context) ([]*invoice.In
 	}), nil
 }
 
-func (s *InMemoryPlaybookStore) ListCandidates(ctx context.Context, p *collections.Playbook, now time.Time, limit int) ([]collections.PlaybookCandidate, error) {
+func (s *InMemoryPlaybookStore) ListCandidates(ctx context.Context, p *collections.Playbook, now time.Time, limit int, filters ...collections.PlaybookCandidateFilter) ([]collections.PlaybookCandidate, error) {
 	invoices, err := s.openInvoices(ctx)
 	if err != nil {
 		return nil, err
 	}
-	from, before := collections.CandidateDueWindow(p, now)
-	overdueBefore := types.UTCDay(now).AddDate(0, 0, -p.Audience.Days)
+	from, before := collections.CandidateDueWindow(p, now, types.PlaybooksConfigFromContext(ctx))
+	overdueBefore := types.PlaybooksConfigFromContext(ctx).Day(now).AddDate(0, 0, -p.Audience.Days)
 
 	s.mu.Lock()
 	blocked := map[string]bool{}
@@ -252,9 +258,19 @@ func (s *InMemoryPlaybookStore) ListCandidates(ctx context.Context, p *collectio
 	}
 	s.mu.Unlock()
 
+	filter := collections.PlaybookCandidateFilter{}
+	if len(filters) > 0 {
+		filter = filters[0]
+	}
 	var out []collections.PlaybookCandidate
 	for _, inv := range invoices {
 		due := *inv.DueDate
+		if len(filter.InvoiceIDs) > 0 && !lo.Contains(filter.InvoiceIDs, inv.ID) {
+			continue
+		}
+		if filter.AfterDueDate != nil && (due.Before(*filter.AfterDueDate) || due.Equal(*filter.AfterDueDate) && inv.ID <= filter.AfterID) {
+			continue
+		}
 		if blocked[inv.ID] || due.Before(from) || !due.Before(before) {
 			continue
 		}
@@ -373,7 +389,7 @@ func (s *InMemoryPlaybookStore) ListRunViews(ctx context.Context, playbookID str
 	total := len(runs)
 	runs = lo.Slice(runs, offset, offset+limit)
 	steps, _ := s.ListStepRuns(ctx, lo.Map(runs, func(r collections.PlaybookRun, _ int) string { return r.ID }))
-	next := collections.NextStepByRun(steps)
+	next := collections.NextVisibleStepByRun(steps)
 	out := make([]collections.PlaybookRunView, 0, len(runs))
 	for _, r := range runs {
 		v := collections.PlaybookRunView{Run: r, NextStep: next[r.ID]}
@@ -439,7 +455,11 @@ func (s *InMemoryPlaybookStore) ListStepRuns(ctx context.Context, runIDs []strin
 	return out, nil
 }
 
-func (s *InMemoryPlaybookStore) ListDueRunIDs(ctx context.Context, now time.Time, limit int) ([]string, error) {
+func (s *InMemoryPlaybookStore) ListDueRunIDs(ctx context.Context, now time.Time, limit int, after ...string) ([]string, error) {
+	cursor := ""
+	if len(after) > 0 {
+		cursor = after[0]
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	ids := map[string]bool{}
@@ -454,7 +474,9 @@ func (s *InMemoryPlaybookStore) ListDueRunIDs(ctx context.Context, now time.Time
 		if p, ok := s.livePlaybook(ctx, r.PlaybookID); !ok || p.State != types.PlaybookStateLive {
 			continue
 		}
-		ids[r.ID] = true
+		if r.ID > cursor {
+			ids[r.ID] = true
+		}
 	}
 	out := lo.Keys(ids)
 	sort.Strings(out)
@@ -501,17 +523,20 @@ func (s *InMemoryPlaybookStore) UpdateStepRun(ctx context.Context, step *collect
 }
 
 func (s *InMemoryPlaybookStore) LastCustomerEmailAt(ctx context.Context, customerID string) (*time.Time, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	if s.emails == nil {
+		return nil, nil
+	}
+	filter := types.NewEmailLogFilter()
+	filter.QueryFilter = types.NewNoLimitQueryFilter()
+	filter.CustomerIDs = []string{customerID}
+	emails, err := s.emails.List(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
 	var last *time.Time
-	for _, sr := range s.steps {
-		r := s.runs[sr.RunID]
-		if r == nil || !scoped(ctx, sr.TenantID, sr.EnvironmentID) || r.CustomerID != customerID ||
-			sr.Kind != types.PlaybookStepEmail || sr.State != types.PlaybookStepRunDone || sr.ExecutedAt == nil {
-			continue
-		}
-		if last == nil || sr.ExecutedAt.After(*last) {
-			last = lo.ToPtr(*sr.ExecutedAt)
+	for _, e := range emails {
+		if e.TemplateKey == types.EmailTemplateInvoicePaymentReminder && e.SentAt != nil && (last == nil || e.SentAt.After(*last)) {
+			last = lo.ToPtr(*e.SentAt)
 		}
 	}
 	return last, nil

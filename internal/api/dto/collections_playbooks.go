@@ -193,12 +193,12 @@ type PlaybookResponse struct {
 }
 
 // NewPlaybookResponse renders p; stats are attached when given.
-func NewPlaybookResponse(p *collections.Playbook, stats *collections.PlaybookStats) *PlaybookResponse {
+func NewPlaybookResponse(p *collections.Playbook, stats *collections.PlaybookStats, configs ...types.PlaybooksConfig) *PlaybookResponse {
 	resp := &PlaybookResponse{
 		ID: p.ID, Name: p.Name, Description: p.Description, State: p.State, Priority: p.Priority,
 		Trigger: p.Trigger, Audience: p.Audience, Steps: p.OrderedSteps(), Stops: p.Stops,
 		MinGapDays: p.MinGapDays, SkipWeekends: p.SkipWeekends, TemplateID: p.TemplateID, Version: p.Version,
-		ActivatedAt: p.ActivatedAt, Problems: lo.Ternary(p.Problems() == nil, []types.PlaybookProblem{}, p.Problems()),
+		ActivatedAt: p.ActivatedAt, Problems: lo.Ternary(p.Problems(configs...) == nil, []types.PlaybookProblem{}, p.Problems(configs...)),
 		CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, CreatedBy: p.CreatedBy, UpdatedBy: p.UpdatedBy,
 	}
 	if resp.Steps == nil {

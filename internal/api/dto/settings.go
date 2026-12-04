@@ -46,7 +46,7 @@ func (r *CreateSettingRequest) ToSetting(ctx context.Context) *settings.Setting 
 
 	// For tenant_config, don't set environment_id (will be NULL in DB)
 	// For other settings, use environment_id from context
-	if r.Key != types.SettingKeyTenantConfig {
+	if r.Key != types.SettingKeyTenantConfig && r.Key != types.SettingKeySAMLConfig && r.Key != types.SettingKeyPlaybooksConfig {
 		setting.EnvironmentID = types.GetEnvironmentID(ctx)
 	}
 	// tenant_config: EnvironmentID remains empty (zero value), repository will set to NULL

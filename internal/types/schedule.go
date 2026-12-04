@@ -76,7 +76,6 @@ func AllTemporalServerScheduleIDs() []ScheduleID {
 		ScheduleIDSelfBillingHourly,
 		ScheduleIDBillingInstalmentsDue,
 		ScheduleIDEmailDispatch,
-		ScheduleIDCollectionPlaybooks,
 		ScheduleIDMeterUsageOptimize,
 	}
 }

@@ -156,3 +156,39 @@ type InvoiceReminderRepository interface {
 	CreateMany(ctx context.Context, reminders []*InvoiceReminder) error
 	Update(ctx context.Context, reminder *InvoiceReminder, previous *InvoiceReminder) error
 }
+
+// StepRunID is the stable execution identity of a playbook-authored reminder.
+func (r *InvoiceReminder) StepRunID() string {
+	if r == nil {
+		return ""
+	}
+	id, _ := r.Metadata["playbook_step_run_id"].(string)
+	return id
+}
+
+// WithStepRun binds approval and retry queueing to the same playbook execution.
+func (b *invoiceReminderBuilder) WithStepRun(id string, runIDs ...string) *invoiceReminderBuilder {
+	metadata := make(map[string]interface{}, len(b.r.Metadata)+1)
+	for k, v := range b.r.Metadata {
+		metadata[k] = v
+	}
+	if id != "" {
+		metadata["playbook_step_run_id"] = id
+	} else {
+		delete(metadata, "playbook_step_run_id")
+	}
+	if len(runIDs) > 0 && runIDs[0] != "" {
+		metadata["playbook_run_id"] = runIDs[0]
+	}
+	b.r.Metadata = metadata
+	return b
+}
+
+// PlaybookRunID links a queued reminder to the invoice run that produced it.
+func (r *InvoiceReminder) PlaybookRunID() string {
+	if r == nil {
+		return ""
+	}
+	id, _ := r.Metadata["playbook_run_id"].(string)
+	return id
+}

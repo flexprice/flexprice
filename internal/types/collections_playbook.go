@@ -59,7 +59,7 @@ type PlaybookAudience struct {
 	Key   string `json:"key,omitempty"`
 	Value string `json:"value,omitempty"`
 	// Amount and Currency match invoices in Currency whose remaining balance is above Amount (kind amount_over).
-	Amount   *decimal.Decimal `json:"amount,omitempty"`
+	Amount   *decimal.Decimal `json:"amount,omitempty" swaggertype:"string"`
 	Currency string           `json:"currency,omitempty"`
 	// Days matches invoices more than Days days past due (kind days_overdue_over).
 	Days int `json:"days,omitempty"`

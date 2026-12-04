@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/email/render"
@@ -34,9 +35,15 @@ func teamNoticeKey(stepRunID string) string {
 
 // QueueTeamNotice records the notice for DispatchEmails; a retried step returns the email it already queued.
 func (s *emailNotificationService) QueueTeamNotice(ctx context.Context, n TeamNotice) (*emaillog.EmailLog, error) {
+	if strings.TrimSpace(n.Body) == "" {
+		return nil, ierr.NewError("team notice text is empty").Mark(ierr.ErrValidation)
+	}
 	key := teamNoticeKey(n.StepRunID)
 	existing, err := s.EmailLogRepo.GetByIdempotencyKey(ctx, key)
 	if err == nil {
+		if existing.TemplateKey != types.EmailTemplateCollectionsTeamNotice || existing.EntityID != n.InvoiceID {
+			return nil, ierr.NewError("team notice identity conflict").Mark(ierr.ErrVersionConflict)
+		}
 		return existing, nil
 	}
 	if !ierr.IsNotFound(err) {

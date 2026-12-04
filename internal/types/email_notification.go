@@ -101,6 +101,7 @@ func (p EmailProvider) Validate() error {
 
 // EmailLogFilter selects email logs, newest first by default.
 type EmailLogFilter struct {
+	ExcludeTemplateKeys []EmailTemplateKey `json:"-" form:"-" swaggerignore:"true"`
 	*QueryFilter
 	*TimeRangeFilter
 

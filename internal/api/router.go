@@ -44,6 +44,7 @@ type Handlers struct {
 	Activity                 *v1.ActivityHandler
 	Collections              *v1.CollectionsHandler
 	Reminders                *v1.ReminderHandler
+	Automations              *v1.AutomationHandler
 	Playbooks                *v1.PlaybookHandler
 	Entitlement              *v1.EntitlementHandler
 	CreditGrant              *v1.CreditGrantHandler
@@ -567,6 +568,20 @@ func NewRouter(
 			}
 		}
 
+		automationRoutes := v1Private.Group("/automations")
+		{
+			automationRoutes.POST("", write(types.EntityCollections, types.ActionWrite), handlers.Automations.Create)
+			automationRoutes.GET("/:id", read(types.EntityCollections, types.ActionRead), handlers.Automations.Get)
+			automationRoutes.GET("", read(types.EntityCollections, types.ActionRead), handlers.Automations.List)
+			automationRoutes.PATCH("/:id", write(types.EntityCollections, types.ActionWrite), handlers.Automations.Update)
+			automationRoutes.DELETE("/:id", write(types.EntityCollections, types.ActionWrite), handlers.Automations.Archive)
+			automationRoutes.POST("/:id/activate", write(types.EntityCollections, types.ActionWrite), handlers.Automations.Activate)
+			automationRoutes.POST("/:id/pause", write(types.EntityCollections, types.ActionWrite), handlers.Automations.Pause)
+			automationRoutes.POST("/:id/preview", read(types.EntityCollections, types.ActionRead), handlers.Automations.Preview)
+			automationRoutes.GET("/:id/executions", read(types.EntityCollections, types.ActionRead), handlers.Automations.Executions)
+			automationRoutes.GET("/:id/executions/:execution_id", read(types.EntityCollections, types.ActionRead), handlers.Automations.Execution)
+			automationRoutes.GET("/:id/executions/:execution_id/events", read(types.EntityCollections, types.ActionRead), handlers.Automations.Events)
+		}
 		collectionsRoutes := v1Private.Group("/collections")
 		{
 			collectionsRoutes.GET("/board", read(types.EntityCollections, types.ActionRead), handlers.Collections.GetBoard)
@@ -578,16 +593,16 @@ func NewRouter(
 
 			collectionsRoutes.GET("/playbook-templates", read(types.EntityCollections, types.ActionRead), handlers.Playbooks.ListTemplates)
 			collectionsRoutes.GET("/playbooks", read(types.EntityCollections, types.ActionRead), handlers.Playbooks.ListPlaybooks)
-			collectionsRoutes.POST("/playbooks", write(types.EntityCollections, types.ActionWrite), handlers.Playbooks.CreatePlaybook)
-			collectionsRoutes.PUT("/playbooks/reorder", write(types.EntityCollections, types.ActionWrite), handlers.Playbooks.ReorderPlaybooks)
-			collectionsRoutes.POST("/playbooks/run", write(types.EntityCollections, types.ActionWrite), handlers.Playbooks.RunPlaybooks)
+			collectionsRoutes.POST("/playbooks", write(types.EntityCollections, types.ActionWrite), v1.RetiredPlaybookMutation)
+			collectionsRoutes.PUT("/playbooks/reorder", write(types.EntityCollections, types.ActionWrite), v1.RetiredPlaybookMutation)
+			collectionsRoutes.POST("/playbooks/run", write(types.EntityCollections, types.ActionWrite), v1.RetiredPlaybookMutation)
 			collectionsRoutes.GET("/playbooks/:id", read(types.EntityCollections, types.ActionRead), handlers.Playbooks.GetPlaybook)
-			collectionsRoutes.PUT("/playbooks/:id", write(types.EntityCollections, types.ActionWrite), handlers.Playbooks.UpdatePlaybook)
-			collectionsRoutes.DELETE("/playbooks/:id", write(types.EntityCollections, types.ActionWrite), handlers.Playbooks.DeletePlaybook)
-			collectionsRoutes.POST("/playbooks/:id/duplicate", write(types.EntityCollections, types.ActionWrite), handlers.Playbooks.DuplicatePlaybook)
-			collectionsRoutes.POST("/playbooks/:id/activate", write(types.EntityCollections, types.ActionWrite), handlers.Playbooks.ActivatePlaybook)
-			collectionsRoutes.POST("/playbooks/:id/pause", write(types.EntityCollections, types.ActionWrite), handlers.Playbooks.PausePlaybook)
-			collectionsRoutes.POST("/playbooks/:id/resume", write(types.EntityCollections, types.ActionWrite), handlers.Playbooks.ResumePlaybook)
+			collectionsRoutes.PUT("/playbooks/:id", write(types.EntityCollections, types.ActionWrite), v1.RetiredPlaybookMutation)
+			collectionsRoutes.DELETE("/playbooks/:id", write(types.EntityCollections, types.ActionWrite), v1.RetiredPlaybookMutation)
+			collectionsRoutes.POST("/playbooks/:id/duplicate", write(types.EntityCollections, types.ActionWrite), v1.RetiredPlaybookMutation)
+			collectionsRoutes.POST("/playbooks/:id/activate", write(types.EntityCollections, types.ActionWrite), v1.RetiredPlaybookMutation)
+			collectionsRoutes.POST("/playbooks/:id/pause", write(types.EntityCollections, types.ActionWrite), v1.RetiredPlaybookMutation)
+			collectionsRoutes.POST("/playbooks/:id/resume", write(types.EntityCollections, types.ActionWrite), v1.RetiredPlaybookMutation)
 			collectionsRoutes.GET("/playbooks/:id/preview", read(types.EntityCollections, types.ActionRead), handlers.Playbooks.PreviewPlaybook)
 			collectionsRoutes.GET("/playbooks/:id/runs", read(types.EntityCollections, types.ActionRead), handlers.Playbooks.ListPlaybookRuns)
 			collectionsRoutes.POST("/playbook-runs/:id/pause", write(types.EntityCollections, types.ActionWrite), handlers.Playbooks.PausePlaybookRun)

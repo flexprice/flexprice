@@ -63,6 +63,10 @@ func (s *playbookService) RunEnvironment(ctx context.Context) (*dto.RunPlaybooks
 	if err := requireCollectionsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
 	}
+	ctx, err := s.playbookContext(ctx)
+	if err != nil {
+		return nil, err
+	}
 	now := clock.Now()
 	resp := &dto.RunPlaybooksResponse{}
 
@@ -76,48 +80,109 @@ func (s *playbookService) RunEnvironment(ctx context.Context) (*dto.RunPlaybooks
 	if err != nil {
 		return nil, err
 	}
-	for _, p := range live {
-		n, err := s.enrol(ctx, p, now)
+	var passErrors []error
+	for i, p := range live {
+		if err := s.refreshSchedules(ctx, p); err != nil {
+			passErrors = append(passErrors, err)
+		}
+		n, err := s.enrol(ctx, p, now, live[:i]...)
 		resp.RunsEnrolled += n
 		if err != nil {
-			return resp, err
+			passErrors = append(passErrors, err)
 		}
 	}
-
 	playbooks := lo.SliceToMap(live, func(p *collections.Playbook) (string, *collections.Playbook) { return p.ID, p })
-	seen := map[string]bool{}
+	cursor := ""
 	for {
-		ids, err := s.PlaybookRunRepo.ListDueRunIDs(ctx, now, playbookDuePage)
+		ids, err := s.PlaybookRunRepo.ListDueRunIDs(ctx, now, playbookDuePage, cursor)
 		if err != nil {
-			return resp, err
-		}
-		fresh := lo.Filter(ids, func(id string, _ int) bool { return !seen[id] })
-		if len(fresh) == 0 {
+			passErrors = append(passErrors, err)
 			break
 		}
-		for _, id := range fresh {
-			seen[id] = true
+		if len(ids) == 0 {
+			break
+		}
+		for _, id := range ids {
 			if err := s.executeRun(ctx, id, playbooks, now, resp); err != nil {
-				return resp, err
+				passErrors = append(passErrors, err)
 			}
 		}
+		cursor = ids[len(ids)-1]
 	}
-	return resp, nil
+	return resp, errors.Join(passErrors...)
+}
+
+// refreshSchedules carries changed tenant timing into pending runs before the due-step query.
+func (s *playbookService) refreshSchedules(ctx context.Context, p *collections.Playbook) error {
+	runs, err := s.PlaybookRunRepo.ListLiveRuns(ctx, p.ID, "")
+	if err != nil {
+		return err
+	}
+	active := lo.Filter(runs, func(r *collections.PlaybookRun, _ int) bool { return r.State == types.PlaybookRunActive })
+	if len(active) == 0 {
+		return nil
+	}
+	steps, err := s.PlaybookRunRepo.ListStepRuns(ctx, lo.Map(active, func(r *collections.PlaybookRun, _ int) string { return r.ID }))
+	if err != nil {
+		return err
+	}
+	byRun := lo.GroupBy(steps, func(sr *collections.PlaybookStepRun) string { return sr.RunID })
+	cfg := types.PlaybooksConfigFromContext(ctx)
+	for _, run := range active {
+		for _, sr := range byRun[run.ID] {
+			step, exists := p.Step(sr.StepID)
+			if !exists || sr.State != types.PlaybookStepRunPending {
+				continue
+			}
+			// Keep guardrail deferrals, but apply current timezone and sending time to their calendar day.
+			due := cfg.DueAt(run.InvoiceDueDate, step.Day)
+			if cfg.Day(sr.DueAt).After(cfg.Day(due)) {
+				due = cfg.DueAt(sr.DueAt, 0)
+			}
+			if due.Equal(sr.DueAt) {
+				continue
+			}
+			next := *sr
+			next.DueAt = due
+			if err := s.PlaybookRunRepo.UpdateStepRun(ctx, &next, types.PlaybookStepRunPending); err != nil {
+				return err
+			}
+		}
+		if err := s.advanceRun(ctx, run); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // enrol starts p for every invoice it may take now, scheduling only the steps whose day is today or later.
-func (s *playbookService) enrol(ctx context.Context, p *collections.Playbook, now time.Time) (int, error) {
+func (s *playbookService) enrol(ctx context.Context, p *collections.Playbook, now time.Time, higher ...*collections.Playbook) (int, error) {
 	if len(p.Steps) == 0 {
 		return 0, nil
 	}
-	today := types.UTCDay(now)
+	today := types.PlaybooksConfigFromContext(ctx).Day(now)
 	enrolled := 0
+	var enrolErrors []error
+	filter := collections.PlaybookCandidateFilter{}
 	for page := 0; page < playbookEnrolMaxPages; page++ {
-		candidates, err := s.PlaybookRunRepo.ListCandidates(ctx, p, now, playbookEnrolPage)
+		candidates, err := s.PlaybookRunRepo.ListCandidates(ctx, p, now, playbookEnrolPage, filter)
 		if err != nil {
 			return enrolled, err
 		}
+		if len(candidates) == 0 {
+			break
+		}
+		taken, err := s.takenByHigher(ctx, candidates, higher, now)
+		if err != nil {
+			return enrolled, errors.Join(append(enrolErrors, err)...)
+		}
+		last := candidates[len(candidates)-1]
+		filter.AfterDueDate = &last.DueDate
+		filter.AfterID = last.InvoiceID
 		for _, c := range candidates {
+			if taken[c.InvoiceID] {
+				continue
+			}
 			run, steps := newRun(ctx, p, c, today, now)
 			if len(steps) == 0 {
 				continue
@@ -128,7 +193,8 @@ func (s *playbookService) enrol(ctx context.Context, p *collections.Playbook, no
 				continue
 			}
 			if err != nil {
-				return enrolled, err
+				enrolErrors = append(enrolErrors, err)
+				continue
 			}
 			enrolled++
 		}
@@ -136,7 +202,7 @@ func (s *playbookService) enrol(ctx context.Context, p *collections.Playbook, no
 			break
 		}
 	}
-	return enrolled, nil
+	return enrolled, errors.Join(enrolErrors...)
 }
 
 // newRun builds a run of p for the invoice with a step run for each step due today or later.
@@ -154,7 +220,7 @@ func newRun(ctx context.Context, p *collections.Playbook, c collections.Playbook
 	}
 	var steps []*collections.PlaybookStepRun
 	for _, step := range p.OrderedSteps() {
-		due := types.PlaybookStepDueOn(c.DueDate, step.Day)
+		due := types.PlaybooksConfigFromContext(ctx).DueAt(c.DueDate, step.Day)
 		if due.Before(today) {
 			continue
 		}
@@ -177,19 +243,35 @@ type stepOutcome struct {
 // executeRun runs the run's due steps. Steps missed on earlier days are superseded by the latest day's, so a run
 // that fell behind sends one step rather than a burst.
 func (s *playbookService) executeRun(ctx context.Context, runID string, playbooks map[string]*collections.Playbook, now time.Time, resp *dto.RunPlaybooksResponse) error {
+	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if err := s.lockPlaybooks(txCtx); err != nil {
+			return err
+		}
+		return s.executeLockedRun(txCtx, runID, now, resp)
+	})
+}
+
+func (s *playbookService) executeLockedRun(ctx context.Context, runID string, now time.Time, resp *dto.RunPlaybooksResponse) error {
 	run, err := s.PlaybookRunRepo.GetRun(ctx, runID)
 	if err != nil {
 		return err
 	}
-	p, ok := playbooks[run.PlaybookID]
-	if !ok || run.State != types.PlaybookRunActive {
+	p, err := s.PlaybookRepo.Get(ctx, run.PlaybookID)
+	if ierr.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if p.State != types.PlaybookStateLive || run.State != types.PlaybookRunActive {
 		return nil
 	}
 	steps, err := s.PlaybookRunRepo.ListStepRuns(ctx, []string{run.ID})
 	if err != nil {
 		return err
 	}
-	for _, sr := range supersededSteps(steps, now) {
+	cfg := types.PlaybooksConfigFromContext(ctx)
+	for _, sr := range supersededSteps(steps, now, cfg) {
 		if err := s.finishStep(ctx, sr, stepOutcome{skipReason: types.PlaybookSkipSuperseded}, nil, resp); err != nil {
 			return err
 		}
@@ -273,7 +355,11 @@ func (s *playbookService) advanceRun(ctx context.Context, run *collections.Playb
 		next.NextStepAt = lo.ToPtr(step.DueAt)
 	} else {
 		now := clock.Now()
-		next.State, next.NextStepAt, next.EndedAt = types.PlaybookRunCompleted, nil, &now
+		if failed := collections.NextVisibleStepByRun(steps)[run.ID]; failed != nil {
+			next.NextStepAt = nil
+		} else {
+			next.State, next.NextStepAt, next.EndedAt = types.PlaybookRunCompleted, nil, &now
+		}
 	}
 	err = s.PlaybookRunRepo.UpdateRun(ctx, &next)
 	if ierr.IsVersionConflict(err) {
@@ -289,7 +375,13 @@ func (s *playbookService) executeStep(ctx context.Context, p *collections.Playbo
 		return stepOutcome{}, err
 	}
 	if !invoiceStillOwed(inv.InvoiceStatus, inv.PaymentStatus, inv.AmountRemaining.IsPositive()) {
-		// The next pass stops the run; this step does not go out.
+		reason := types.PlaybookStopReasonPaid
+		if inv.InvoiceStatus != types.InvoiceStatusFinalized {
+			reason = types.PlaybookStopReasonVoided
+		}
+		if err := s.endRuns(ctx, []*collections.PlaybookRun{run}, reason); err != nil {
+			return stepOutcome{}, err
+		}
 		return stepOutcome{skipReason: types.PlaybookSkipRunStopped}, nil
 	}
 	c, err := s.CustomerRepo.Get(ctx, run.CustomerID)
@@ -313,14 +405,22 @@ func (s *playbookService) executeStep(ctx context.Context, p *collections.Playbo
 }
 
 func (s *playbookService) executeEmailStep(ctx context.Context, p *collections.Playbook, run *collections.PlaybookRun, sr *collections.PlaybookStepRun, step types.PlaybookStep, inv *invoice.Invoice, c *customer.Customer, vars map[string]string, now time.Time) (stepOutcome, error) {
-	if day, ok := s.emailGuardrail(ctx, p, run, now); !ok {
+	cfg := types.PlaybooksConfigFromContext(ctx)
+	if due := cfg.DueAt(now, 0); now.Before(due) {
+		return stepOutcome{deferTo: &due}, nil
+	}
+	day, ok, err := s.emailGuardrail(ctx, p, run, now)
+	if err != nil {
+		return stepOutcome{}, err
+	}
+	if !ok {
 		return stepOutcome{deferTo: &day}, nil
 	}
 	mail := reminderMail{tone: step.Tone, subject: singleLine(fillPlaybookText(step.Subject, vars)), body: fillPlaybookText(step.Body, vars)}
 
 	if types.IsOverdue(inv.DueDate, now) {
 		reminders := &reminderService{ServiceParams: s.ServiceParams}
-		reminder, held, err := reminders.applyPlaybookStep(ctx, inv.ID, c, mail, p.ID, step.ID, step.SendWithoutReview)
+		reminder, held, err := reminders.applyPlaybookStep(ctx, inv.ID, c, mail, p.ID, step.ID, types.PlaybooksConfigFromContext(ctx).AutoSend(step.SendWithoutReview), sr.ID, run.ID)
 		switch {
 		case ierr.IsNotFound(err):
 			return stepOutcome{skipReason: types.PlaybookSkipRunStopped}, nil
@@ -334,8 +434,8 @@ func (s *playbookService) executeEmailStep(ctx context.Context, p *collections.P
 
 	// Not overdue yet: the reminder queue only lists overdue invoices, so the email goes out as written. A step
 	// that needs review (a step on the due date run before the invoice's due time) waits a day.
-	if !step.SendWithoutReview {
-		tomorrow := types.UTCDay(now).AddDate(0, 0, 1)
+	if !types.PlaybooksConfigFromContext(ctx).AutoSend(step.SendWithoutReview) {
+		tomorrow := types.PlaybooksConfigFromContext(ctx).DueAt(now, 1)
 		return stepOutcome{deferTo: &tomorrow}, nil
 	}
 	if !s.Config.Email.IsProviderConfigured() {
@@ -346,7 +446,7 @@ func (s *playbookService) executeEmailStep(ctx context.Context, p *collections.P
 		return stepOutcome{skipReason: types.PlaybookSkipNoRecipient}, nil
 	}
 	e, err := NewEmailNotificationService(s.ServiceParams).QueueReminderEmail(ctx, ReminderEmail{
-		InvoiceID: inv.ID, CustomerID: c.ID, ReminderID: sr.ID, Recipients: recipients,
+		InvoiceID: inv.ID, CustomerID: c.ID, ReminderID: sr.ID, StepRunID: sr.ID, PlaybookID: p.ID, RunID: run.ID, Recipients: recipients,
 		Subject: mail.subject, Body: mail.body, ApprovedAt: sr.DueAt,
 	})
 	if ierr.IsInvalidOperation(err) {
@@ -360,32 +460,35 @@ func (s *playbookService) executeEmailStep(ctx context.Context, p *collections.P
 
 // emailGuardrail holds back a customer email that falls on a weekend (with skip_weekends) or within min_gap_days of
 // the last one; it returns the day to try again and false.
-func (s *playbookService) emailGuardrail(ctx context.Context, p *collections.Playbook, run *collections.PlaybookRun, now time.Time) (time.Time, bool) {
-	today := types.UTCDay(now)
+func (s *playbookService) emailGuardrail(ctx context.Context, p *collections.Playbook, run *collections.PlaybookRun, now time.Time) (time.Time, bool, error) {
+	today := types.PlaybooksConfigFromContext(ctx).Day(now)
 	if p.SkipWeekends {
 		switch today.Weekday() {
 		case time.Saturday:
-			return today.AddDate(0, 0, 2), false
+			return types.PlaybooksConfigFromContext(ctx).DueAt(now, 2), false, nil
 		case time.Sunday:
-			return today.AddDate(0, 0, 1), false
+			return types.PlaybooksConfigFromContext(ctx).DueAt(now, 1), false, nil
 		}
 	}
 	if p.MinGapDays > 0 {
 		last, err := s.PlaybookRunRepo.LastCustomerEmailAt(ctx, run.CustomerID)
-		if err == nil && last != nil {
-			earliest := types.UTCDay(*last).AddDate(0, 0, p.MinGapDays)
+		if err != nil {
+			return time.Time{}, false, err
+		}
+		if last != nil {
+			earliest := types.PlaybooksConfigFromContext(ctx).Day(*last).AddDate(0, 0, p.MinGapDays)
 			if today.Before(earliest) {
-				return earliest, false
+				return types.PlaybooksConfigFromContext(ctx).DueAt(earliest, 0), false, nil
 			}
 		}
 	}
-	return today, true
+	return today, true, nil
 }
 
 func (s *playbookService) executeTaskStep(ctx context.Context, p *collections.Playbook, run *collections.PlaybookRun, sr *collections.PlaybookStepRun, step types.PlaybookStep, inv *invoice.Invoice, vars map[string]string) (stepOutcome, error) {
 	note := fillPlaybookText(step.Note, vars)
 	task := &collections.CollectionTask{
-		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_COLLECTION_TASK), InvoiceID: run.InvoiceID, CustomerID: run.CustomerID,
+		ID: "ctask_" + strings.TrimPrefix(sr.ID, "cpsr_"), InvoiceID: run.InvoiceID, CustomerID: run.CustomerID,
 		RunID: run.ID, StepID: step.ID, Note: note, State: types.CollectionTaskOpen,
 		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
 	}
@@ -445,11 +548,11 @@ func (s *playbookService) queueNotice(ctx context.Context, p *collections.Playbo
 func (s *playbookService) playbookVariables(ctx context.Context, inv *invoice.Invoice, c *customer.Customer, now time.Time) map[string]string {
 	days := 0
 	if inv.DueDate != nil {
-		days = max(0, types.CalendarDaysBetween(*inv.DueDate, now))
+		days = max(0, types.PlaybooksConfigFromContext(ctx).DaysBetween(*inv.DueDate, now))
 	}
 	due := ""
 	if inv.DueDate != nil {
-		due = inv.DueDate.UTC().Format("Jan 2, 2006")
+		due = inv.DueDate.In(types.PlaybooksConfigFromContext(ctx).Location()).Format("Jan 2, 2006")
 	}
 	link := ""
 	if urls, err := NewHostedInvoiceTokenService(s.ServiceParams).HostedInvoiceURLs(ctx, []*invoice.Invoice{inv}); err != nil {
@@ -479,4 +582,23 @@ func fillPlaybookText(text string, vars map[string]string) string {
 		pairs = append(pairs, token, vars[token])
 	}
 	return strings.NewReplacer(pairs...).Replace(text)
+}
+
+// takenByHigher checks the actual invoice page, not independently truncated preview samples.
+func (s *playbookService) takenByHigher(ctx context.Context, candidates []collections.PlaybookCandidate, higher []*collections.Playbook, now time.Time) (map[string]bool, error) {
+	taken := map[string]bool{}
+	if len(candidates) == 0 {
+		return taken, nil
+	}
+	ids := lo.Map(candidates, func(c collections.PlaybookCandidate, _ int) string { return c.InvoiceID })
+	for _, p := range higher {
+		matches, err := s.PlaybookRunRepo.ListCandidates(ctx, p, now, len(ids), collections.PlaybookCandidateFilter{InvoiceIDs: ids})
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range matches {
+			taken[c.InvoiceID] = true
+		}
+	}
+	return taken, nil
 }

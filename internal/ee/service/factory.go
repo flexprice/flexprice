@@ -11,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/alertlogs"
 	domainAnalytics "github.com/flexprice/flexprice/internal/domain/analytics"
 	"github.com/flexprice/flexprice/internal/domain/auth"
+	"github.com/flexprice/flexprice/internal/domain/automation"
 	"github.com/flexprice/flexprice/internal/domain/billingentity"
 	"github.com/flexprice/flexprice/internal/domain/billingterm"
 	domainCheckout "github.com/flexprice/flexprice/internal/domain/checkout"
@@ -170,6 +171,8 @@ type ServiceParams struct {
 	BillingEntityRepo            billingentity.Repository
 	InvoiceReminderRepo          collections.InvoiceReminderRepository
 	CollectionsRepo              collections.CollectionsRepository
+	AutomationRepo               automation.Repository
+	AutomationInvoiceRepo        automation.ResourceRepository
 	PlaybookRepo                 collections.PlaybookRepository
 	PlaybookRunRepo              collections.PlaybookRunRepository
 	EventDeletionRequestRepo     events.DeletionRequestRepository

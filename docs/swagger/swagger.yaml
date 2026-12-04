@@ -411,6 +411,122 @@ definitions:
     - metrics
     - shape
     type: object
+  automation.Action:
+    properties:
+      action_key:
+        type: string
+      email:
+        $ref: '#/definitions/automation.Email'
+      position:
+        type: integer
+      timing:
+        $ref: '#/definitions/automation.Timing'
+      type:
+        type: string
+    type: object
+  automation.Condition:
+    properties:
+      field:
+        type: string
+      operator:
+        type: string
+      value:
+        type: string
+    type: object
+  automation.Configuration:
+    properties:
+      actions:
+        items:
+          $ref: '#/definitions/automation.Action'
+        type: array
+      conditions:
+        items:
+          $ref: '#/definitions/automation.Condition'
+        type: array
+      description:
+        type: string
+      kind:
+        type: string
+      name:
+        type: string
+      priority:
+        type: integer
+      resource_type:
+        type: string
+      trigger:
+        $ref: '#/definitions/automation.Trigger'
+    type: object
+  automation.Definition:
+    properties:
+      configuration:
+        $ref: '#/definitions/automation.Configuration'
+      id:
+        type: string
+      next_evaluation_at:
+        type: string
+      published_revision_id:
+        type: string
+      readiness:
+        $ref: '#/definitions/automation.Readiness'
+      revision_id:
+        type: string
+      state:
+        type: string
+      version:
+        type: integer
+    type: object
+  automation.Email:
+    properties:
+      body:
+        type: string
+      recipient_strategy:
+        type: string
+      review_policy:
+        type: string
+      subject:
+        type: string
+    type: object
+  automation.Issue:
+    properties:
+      code:
+        type: string
+      message:
+        type: string
+      path:
+        type: string
+    type: object
+  automation.Readiness:
+    properties:
+      can_activate:
+        type: boolean
+      issues:
+        items:
+          $ref: '#/definitions/automation.Issue'
+        type: array
+    type: object
+  automation.Schedule:
+    properties:
+      frequency:
+        type: string
+      local_time:
+        type: string
+      timezone:
+        type: string
+    type: object
+  automation.Timing:
+    properties:
+      anchor:
+        type: string
+      offset_days:
+        type: integer
+    type: object
+  automation.Trigger:
+    properties:
+      schedule:
+        $ref: '#/definitions/automation.Schedule'
+      type:
+        type: string
+    type: object
   billingterm.Instalment:
     properties:
       amount:
@@ -17991,7 +18107,7 @@ definitions:
       amount:
         description: Amount and Currency match invoices in Currency whose remaining
           balance is above Amount (kind amount_over).
-        type: number
+        type: string
       currency:
         type: string
       days:
@@ -18196,6 +18312,13 @@ definitions:
   types.WalletDetails:
     properties:
       provider:
+        type: string
+    type: object
+  v1.automationMutation:
+    properties:
+      expected_version:
+        type: integer
+      revision_id:
         type: string
     type: object
   webhookDto.AlertWebhookPayload:
@@ -20246,6 +20369,385 @@ paths:
       summary: Query an analytics view
       tags:
       - Analytics
+      x-scope: read
+  /automations:
+    get:
+      consumes:
+      - application/json
+      operationId: automationList
+      parameters:
+      - description: Opaque page cursor
+        in: query
+        name: cursor
+        type: string
+      - description: Page size, 1-100
+        in: query
+        name: limit
+        type: integer
+      - description: Registered automation kind
+        in: query
+        name: kind
+        type: string
+      - description: Lifecycle state
+        in: query
+        name: state
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List scoped automations
+      tags:
+      - Automations
+      x-scope: read
+    post:
+      consumes:
+      - application/json
+      operationId: automationCreate
+      parameters:
+      - description: Configuration or lifecycle request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/automation.Configuration'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/automation.Definition'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Create automation draft
+      tags:
+      - Automations
+      x-scope: write
+  /automations/{id}:
+    delete:
+      consumes:
+      - application/json
+      operationId: automationArchive
+      parameters:
+      - description: Automation ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Current optimistic version
+        in: query
+        name: expected_version
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/automation.Definition'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Archive automation and cancel pending work
+      tags:
+      - Automations
+      x-scope: delete
+    get:
+      consumes:
+      - application/json
+      operationId: automationGet
+      parameters:
+      - description: Automation ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/automation.Definition'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get automation configuration
+      tags:
+      - Automations
+      x-scope: read
+    patch:
+      consumes:
+      - application/json
+      operationId: automationUpdate
+      parameters:
+      - description: Automation ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Configuration or lifecycle request
+        in: body
+        name: request
+        required: true
+        schema:
+          additionalProperties: true
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/automation.Definition'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Update draft with optimistic version
+      tags:
+      - Automations
+      x-scope: write
+  /automations/{id}/activate:
+    post:
+      consumes:
+      - application/json
+      operationId: automationActivate
+      parameters:
+      - description: Automation ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Configuration or lifecycle request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/v1.automationMutation'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/automation.Definition'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Publish revision or resume automation
+      tags:
+      - Automations
+      x-scope: write
+  /automations/{id}/executions:
+    get:
+      consumes:
+      - application/json
+      operationId: automationExecutions
+      parameters:
+      - description: Automation ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Opaque page cursor
+        in: query
+        name: cursor
+        type: string
+      - description: Page size, 1-100
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List business executions
+      tags:
+      - Automations
+      x-scope: read
+  /automations/{id}/executions/{execution_id}:
+    get:
+      consumes:
+      - application/json
+      operationId: automationExecution
+      parameters:
+      - description: Automation ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Business execution ID
+        in: path
+        name: execution_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get action progress
+      tags:
+      - Automations
+      x-scope: read
+  /automations/{id}/executions/{execution_id}/events:
+    get:
+      consumes:
+      - application/json
+      operationId: automationEvents
+      parameters:
+      - description: Automation ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Business execution ID
+        in: path
+        name: execution_id
+        required: true
+        type: string
+      - description: Opaque page cursor
+        in: query
+        name: cursor
+        type: string
+      - description: Page size, 1-100
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List execution events
+      tags:
+      - Automations
+      x-scope: read
+  /automations/{id}/pause:
+    post:
+      consumes:
+      - application/json
+      operationId: automationPause
+      parameters:
+      - description: Automation ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Configuration or lifecycle request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/v1.automationMutation'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/automation.Definition'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Pause automation
+      tags:
+      - Automations
+      x-scope: write
+  /automations/{id}/preview:
+    post:
+      consumes:
+      - application/json
+      operationId: automationPreview
+      parameters:
+      - description: Automation ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Configuration or lifecycle request
+        in: body
+        name: request
+        required: true
+        schema:
+          additionalProperties: true
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Preview matching records without side effects
+      tags:
+      - Automations
       x-scope: read
   /billing-entities:
     get:

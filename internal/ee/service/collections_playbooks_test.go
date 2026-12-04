@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	"github.com/flexprice/flexprice/internal/domain/settings"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -33,7 +35,9 @@ type playbookFixture struct {
 func newPlaybookFixture(t *testing.T, ctx context.Context) *playbookFixture {
 	t.Helper()
 	rf := newReminderFixture(t, ctx)
-	f := &playbookFixture{reminderFixture: rf, store: testutil.NewInMemoryPlaybookStore(rf.invoices, rf.customers), users: testutil.NewInMemoryUserStore()}
+	f := &playbookFixture{reminderFixture: rf, store: testutil.NewInMemoryPlaybookStore(rf.invoices, rf.customers, rf.logs), users: testutil.NewInMemoryUserStore()}
+	// Existing flow tests use midnight so they exercise execution regardless of the wall clock.
+	require.NoError(t, rf.settings.Create(ctx, &settings.Setting{ID: types.GenerateUUIDWithPrefix("setting"), Key: types.SettingKeyPlaybooksConfig, Value: map[string]interface{}{"timezone": "UTC", "send_time": "00:00", "review_policy": "per_step"}, BaseModel: types.GetDefaultBaseModel(ctx)}))
 	f.rebuild()
 	return f
 }
@@ -499,25 +503,31 @@ func TestPlaybook_EmailGuardrails(t *testing.T) {
 	run := &collections.PlaybookRun{ID: "r", CustomerID: "cust_1"}
 	saturday := time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
 
-	day, ok := svc.emailGuardrail(ctx, &collections.Playbook{SkipWeekends: true}, run, saturday)
+	day, ok, err := svc.emailGuardrail(ctx, &collections.Playbook{SkipWeekends: true}, run, saturday)
+	require.NoError(t, err)
 	require.False(t, ok)
 	require.Equal(t, time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC), day, "a weekend email waits for Monday")
-	day, ok = svc.emailGuardrail(ctx, &collections.Playbook{SkipWeekends: true}, run, saturday.AddDate(0, 0, 1))
+	day, ok, err = svc.emailGuardrail(ctx, &collections.Playbook{SkipWeekends: true}, run, saturday.AddDate(0, 0, 1))
+	require.NoError(t, err)
 	require.False(t, ok)
 	require.Equal(t, time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC), day)
-	_, ok = svc.emailGuardrail(ctx, &collections.Playbook{SkipWeekends: false}, run, saturday)
+	_, ok, err = svc.emailGuardrail(ctx, &collections.Playbook{SkipWeekends: false}, run, saturday)
+	require.NoError(t, err)
 	require.True(t, ok)
 
-	// A customer emailed by a playbook two days ago waits for the gap.
+	// Only a sent message starts the customer contact gap.
 	f.customer(t, ctx, "cust_1", "Acme", "ap@acme.test")
 	f.overdue(t, ctx, "a1", "cust_1", 100, 3)
 	f.livePlaybook(t, ctx, "Std", types.PlaybookTriggerOverdue, everyone, pbEmail("e", 3, types.ReminderToneFriendly, false))
 	f.run(t, ctx)
 	now := clock.Now()
-	day, ok = svc.emailGuardrail(ctx, &collections.Playbook{MinGapDays: 3}, run, now)
+	require.NoError(t, f.logs.Create(ctx, emaillog.NewEmailLogBuilder(&emaillog.EmailLog{ID: "sent_guardrail", EnvironmentID: types.GetEnvironmentID(ctx), CustomerID: "cust_1", TemplateKey: types.EmailTemplateInvoicePaymentReminder, BaseModel: types.GetDefaultBaseModel(ctx)}).WithDeliveryStatus(types.EmailDeliveryStatusSent).WithSentAt(now).Build()))
+	day, ok, err = svc.emailGuardrail(ctx, &collections.Playbook{MinGapDays: 3}, run, now)
+	require.NoError(t, err)
 	require.False(t, ok)
 	require.Equal(t, types.UTCDay(now).AddDate(0, 0, 3), day)
-	_, ok = svc.emailGuardrail(ctx, &collections.Playbook{MinGapDays: 3}, run, now.AddDate(0, 0, 3))
+	_, ok, err = svc.emailGuardrail(ctx, &collections.Playbook{MinGapDays: 3}, run, now.AddDate(0, 0, 3))
+	require.NoError(t, err)
 	require.True(t, ok)
 }
 
@@ -687,4 +697,355 @@ func playbookErrorDetails(err error) map[string]any {
 		}
 	}
 	return out
+}
+
+func TestPlaybook_TenantSettings(t *testing.T) {
+	ctx := reminderCtxFor("tenant_a", "env_a")
+	f := newPlaybookFixture(t, ctx)
+	svc := NewSettingsService(f.params(f.reminders))
+	_, err := svc.UpdateSettingByKey(ctx, types.SettingKeyPlaybooksConfig, &dto.UpdateSettingRequest{Value: map[string]interface{}{"timezone": "Asia/Kolkata", "send_time": "09:15", "review_policy": "always_review"}})
+	require.NoError(t, err)
+	// Tenant policy is shared across environments but isolated from other tenants.
+	cfg, err := GetSetting[types.PlaybooksConfig](svc.(*settingsService), reminderCtxFor("tenant_a", "env_b"), types.SettingKeyPlaybooksConfig)
+	require.NoError(t, err)
+	require.Equal(t, "Asia/Kolkata", cfg.Timezone)
+	require.Equal(t, "always_review", cfg.ReviewPolicy)
+	other, err := GetSetting[types.PlaybooksConfig](svc.(*settingsService), reminderCtxFor("tenant_b", "env_a"), types.SettingKeyPlaybooksConfig)
+	require.NoError(t, err)
+	require.Equal(t, "UTC", other.Timezone)
+	require.Equal(t, "per_step", other.ReviewPolicy)
+	_, err = svc.UpdateSettingByKey(ctx, types.SettingKeyPlaybooksConfig, &dto.UpdateSettingRequest{Value: map[string]interface{}{"send_time": "25:00"}})
+	requireKind(t, err, ierr.ErrValidation)
+	_, err = svc.UpdateSettingByKey(ctx, types.SettingKeyPlaybooksConfig, &dto.UpdateSettingRequest{Value: map[string]interface{}{"send_time": "10:30"}})
+	require.NoError(t, err)
+	cfg, err = GetSetting[types.PlaybooksConfig](svc.(*settingsService), ctx, types.SettingKeyPlaybooksConfig)
+	require.NoError(t, err)
+	require.Equal(t, "Asia/Kolkata", cfg.Timezone)
+	require.Equal(t, "always_review", cfg.ReviewPolicy)
+	require.NoError(t, svc.DeleteSettingByKey(ctx, types.SettingKeyPlaybooksConfig))
+	cfg, err = GetSetting[types.PlaybooksConfig](svc.(*settingsService), ctx, types.SettingKeyPlaybooksConfig)
+	require.NoError(t, err)
+	require.Equal(t, "09:00", cfg.SendTime)
+}
+
+func TestPlaybook_ReviewPolicyOverridesStep(t *testing.T) {
+	for _, tc := range []struct {
+		policy string
+		auto   bool
+		want   types.ReminderStatus
+	}{
+		{"always_review", true, types.ReminderStatusPending},
+		{"automatic", false, types.ReminderStatusApproved},
+	} {
+		t.Run(tc.policy, func(t *testing.T) {
+			ctx := reminderCtxFor("tenant_a", "env_a")
+			f := newPlaybookFixture(t, ctx)
+			f.withEmail(t, ctx, emailsOn)
+			f.rebuild()
+			svc := NewSettingsService(f.params(f.reminders))
+			_, err := svc.UpdateSettingByKey(ctx, types.SettingKeyPlaybooksConfig, &dto.UpdateSettingRequest{Value: map[string]interface{}{"review_policy": tc.policy}})
+			require.NoError(t, err)
+			f.customer(t, ctx, "c1", "Acme", "ap@acme.test")
+			f.overdue(t, ctx, "i1", "c1", 100, 3)
+			f.livePlaybook(t, ctx, "Policy", types.PlaybookTriggerOverdue, everyone, pbEmail("one", 3, types.ReminderToneFriendly, tc.auto))
+			f.run(t, ctx)
+			require.Equal(t, tc.want, f.reminderFor(t, ctx, "i1").ReminderStatus)
+		})
+	}
+}
+
+func TestPlaybook_TimingChangeUpdatesEnrolledInvoice(t *testing.T) {
+	ctx := reminderCtxFor("tenant_a", "env_a")
+	f := newPlaybookFixture(t, ctx)
+	f.customer(t, ctx, "c1", "Acme", "ap@acme.test")
+	f.overdue(t, ctx, "i1", "c1", 100, 3)
+	p := f.livePlaybook(t, ctx, "Timing", types.PlaybookTriggerOverdue, everyone, pbEmail("one", 3, types.ReminderToneFriendly, false))
+	inv, err := f.invoices.Get(ctx, "i1")
+	require.NoError(t, err)
+	now := clock.Now()
+	old := types.PlaybooksConfig{Timezone: "UTC", SendTime: "23:59", ReviewPolicy: "per_step"}
+	run, steps := newRun(types.WithPlaybooksConfig(ctx, old), &collections.Playbook{ID: p.ID, Steps: p.Steps}, collections.PlaybookCandidate{InvoiceID: inv.ID, CustomerID: inv.CustomerID, DueDate: *inv.DueDate}, types.UTCDay(now), now)
+	require.Len(t, steps, 1)
+	require.Equal(t, 23, steps[0].DueAt.Hour())
+	require.NoError(t, f.store.CreateRun(ctx, run, steps))
+	// The saved policy is midnight: even though the old timestamp is later, the next pass must pick it up now.
+	f.run(t, ctx)
+	require.Equal(t, types.PlaybookStepRunDone, f.stepRun(t, ctx, "one").State)
+	require.Equal(t, types.ReminderStatusPending, f.reminderFor(t, ctx, "i1").ReminderStatus)
+	require.Empty(t, f.emails(t, ctx, "i1"), "preparing a reviewed reminder does not queue an email")
+}
+
+func TestPlaybook_TenantCalendarControlsEnrolmentAndPreview(t *testing.T) {
+	cfg := types.PlaybooksConfig{Timezone: "Asia/Kolkata", SendTime: "09:15", ReviewPolicy: "per_step"}
+	ctx := types.WithPlaybooksConfig(reminderCtxFor("tenant_a", "env_a"), cfg)
+	now := time.Date(2026, 11, 30, 20, 0, 0, 0, time.UTC) // December 1 in the tenant calendar.
+	due := time.Date(2026, 11, 27, 20, 0, 0, 0, time.UTC) // November 28 in that calendar.
+	p := &collections.Playbook{ID: "p1", Trigger: types.PlaybookTriggerOverdue, Steps: []types.PlaybookStep{pbEmail("one", 3, types.ReminderToneFriendly, false), pbEmail("two", 10, types.ReminderToneFirm, false)}}
+	run, steps := newRun(ctx, p, collections.PlaybookCandidate{InvoiceID: "i1", DueDate: due}, cfg.Day(now), now)
+	require.Len(t, steps, 2)
+	require.Equal(t, "2026-12-01T03:45:00Z", steps[0].DueAt.UTC().Format(time.RFC3339))
+	_, preview, ok := firstFutureStep(p, due, now, cfg)
+	require.True(t, ok)
+	require.Equal(t, steps[0].DueAt, preview)
+	require.Equal(t, steps[0].DueAt, *run.NextStepAt)
+	from, _ := collections.CandidateDueWindow(p, now, cfg)
+	require.Equal(t, "2026-11-20T18:30:00Z", from.UTC().Format(time.RFC3339))
+}
+
+func TestPlaybook_BeforeDueReadinessUsesTenantPolicy(t *testing.T) {
+	for _, policy := range []string{"automatic", "always_review"} {
+		t.Run(policy, func(t *testing.T) {
+			ctx := reminderCtxFor("tenant_a", "env_a")
+			f := newPlaybookFixture(t, ctx)
+			_, err := NewSettingsService(f.params(f.reminders)).UpdateSettingByKey(ctx, types.SettingKeyPlaybooksConfig, &dto.UpdateSettingRequest{Value: map[string]interface{}{"review_policy": policy}})
+			require.NoError(t, err)
+			p, err := f.pb.Create(ctx, &dto.CreatePlaybookRequest{Name: "Early"})
+			require.NoError(t, err)
+			p, err = f.pb.Update(ctx, p.ID, steady(&dto.UpdatePlaybookRequest{Version: p.Version, Name: p.Name, Trigger: types.PlaybookTriggerBeforeDue, Audience: everyone, Steps: []types.PlaybookStep{pbEmail("one", -3, types.ReminderToneFriendly, false)}}))
+			require.NoError(t, err)
+			got, err := f.pb.Get(ctx, p.ID)
+			require.NoError(t, err)
+			_, err = f.pb.Activate(ctx, p.ID, &dto.PlaybookVersionRequest{Version: p.Version})
+			if policy == "automatic" {
+				require.Empty(t, got.Problems)
+				require.NoError(t, err)
+			} else {
+				require.NotEmpty(t, got.Problems)
+				require.Error(t, err)
+			}
+		})
+	}
+}
+
+type playbookFaultRepo struct {
+	collections.PlaybookRunRepository
+	candidateFailure string
+	createFailure    string
+	readFailure      string
+	historyFailure   bool
+	finishFailures   int
+	advanceFailures  int
+}
+
+func (r *playbookFaultRepo) ListCandidates(ctx context.Context, p *collections.Playbook, now time.Time, limit int, filters ...collections.PlaybookCandidateFilter) ([]collections.PlaybookCandidate, error) {
+	if p.ID == r.candidateFailure {
+		return nil, errors.New("candidate read unavailable")
+	}
+	return r.PlaybookRunRepository.ListCandidates(ctx, p, now, limit, filters...)
+}
+func (r *playbookFaultRepo) CreateRun(ctx context.Context, run *collections.PlaybookRun, steps []*collections.PlaybookStepRun) error {
+	if run.InvoiceID == r.createFailure {
+		return errors.New("invoice write unavailable")
+	}
+	return r.PlaybookRunRepository.CreateRun(ctx, run, steps)
+}
+func (r *playbookFaultRepo) GetRun(ctx context.Context, id string) (*collections.PlaybookRun, error) {
+	if id == r.readFailure {
+		return nil, errors.New("run read unavailable")
+	}
+	return r.PlaybookRunRepository.GetRun(ctx, id)
+}
+func (r *playbookFaultRepo) UpdateRun(ctx context.Context, run *collections.PlaybookRun) error {
+	if run.State == types.PlaybookRunCompleted && r.advanceFailures > 0 {
+		r.advanceFailures--
+		return errors.New("run finalization unavailable")
+	}
+	return r.PlaybookRunRepository.UpdateRun(ctx, run)
+}
+func (r *playbookFaultRepo) UpdateStepRun(ctx context.Context, step *collections.PlaybookStepRun, previous types.PlaybookStepRunState) error {
+	if step.State == types.PlaybookStepRunDone && r.finishFailures > 0 {
+		r.finishFailures--
+		return errors.New("step finalization unavailable")
+	}
+	return r.PlaybookRunRepository.UpdateStepRun(ctx, step, previous)
+}
+func (r *playbookFaultRepo) LastCustomerEmailAt(ctx context.Context, id string) (*time.Time, error) {
+	if r.historyFailure {
+		return nil, errors.New("email history unavailable")
+	}
+	return r.PlaybookRunRepository.LastCustomerEmailAt(ctx, id)
+}
+func (f *playbookFixture) withRunRepo(repo collections.PlaybookRunRepository) {
+	params := f.params(f.reminders)
+	params.PlaybookRepo = f.store
+	params.PlaybookRunRepo = repo
+	params.UserRepo = f.users
+	f.pb = NewPlaybookService(params)
+}
+
+func TestPlaybook_FailuresDoNotBlockIndependentInvoices(t *testing.T) {
+	for _, kind := range []string{"candidate read", "invoice write", "run read", "step state write", "run finalization", "email history"} {
+		t.Run(kind, func(t *testing.T) {
+			ctx := reminderCtxFor("tenant_a", "env_a")
+			f := newPlaybookFixture(t, ctx)
+			f.customer(t, ctx, "c1", "Acme", "ap@acme.test")
+			f.customer(t, ctx, "c2", "Other", "ap@other.test")
+			f.overdue(t, ctx, "i1", "c1", 100, 3)
+			f.overdue(t, ctx, "i2", "c2", 100, 3)
+			p := f.livePlaybook(t, ctx, "Standard", types.PlaybookTriggerOverdue, everyone, pbEmail("one", 3, types.ReminderToneFriendly, false))
+			now := clock.Now()
+			inv, err := f.invoices.Get(ctx, "i1")
+			require.NoError(t, err)
+			run, steps := newRun(ctx, &collections.Playbook{ID: p.ID, Steps: p.Steps}, collections.PlaybookCandidate{InvoiceID: inv.ID, CustomerID: inv.CustomerID, DueDate: *inv.DueDate}, types.UTCDay(now), now)
+			require.NoError(t, f.store.CreateRun(ctx, run, steps))
+			fault := &playbookFaultRepo{PlaybookRunRepository: f.store}
+			switch kind {
+			case "candidate read":
+				fault.candidateFailure = p.ID
+			case "invoice write":
+				fault.createFailure = "i2"
+			case "run read":
+				fault.readFailure = run.ID
+			case "step state write":
+				fault.finishFailures = 1
+			case "run finalization":
+				fault.advanceFailures = 1
+			case "email history":
+				fault.historyFailure = true
+				stored, err := f.store.Get(ctx, p.ID)
+				require.NoError(t, err)
+				stored.MinGapDays = 3
+				require.NoError(t, f.store.Update(ctx, stored, stored.Version))
+			}
+			f.withRunRepo(fault)
+			response, err := f.pb.RunEnvironment(ctx)
+			if kind == "email history" {
+				require.NoError(t, err)
+				require.Equal(t, 2, response.StepsFailed)
+				require.Empty(t, f.reminders.All(ctx))
+				return
+			}
+			require.Error(t, err)
+			if kind == "candidate read" || kind == "invoice write" {
+				require.NotNil(t, f.reminderFor(t, ctx, "i1"))
+			} else {
+				require.NotNil(t, f.reminderFor(t, ctx, "i2"))
+			}
+			fault.candidateFailure = ""
+			fault.createFailure = ""
+			fault.readFailure = ""
+			f.run(t, ctx)
+			refreshed, err := f.store.GetRun(ctx, run.ID)
+			require.NoError(t, err)
+			require.Equal(t, types.PlaybookRunCompleted, refreshed.State)
+		})
+	}
+}
+
+func TestPlaybook_EmailRetryAfterAnotherStepReusesDelivery(t *testing.T) {
+	ctx := reminderCtxFor("tenant_a", "env_a")
+	f := newPlaybookFixture(t, ctx)
+	f.withEmail(t, ctx, emailsOn)
+	f.rebuild()
+	f.customer(t, ctx, "c1", "Acme", "ap@acme.test")
+	f.overdue(t, ctx, "i1", "c1", 100, 3)
+	customer, err := f.customers.Get(ctx, "c1")
+	require.NoError(t, err)
+	svc := &reminderService{ServiceParams: f.params(f.reminders)}
+	for _, step := range []string{"a", "b", "a"} {
+		_, _, err := svc.applyPlaybookStep(ctx, "i1", customer, reminderMail{tone: types.ReminderToneFriendly, subject: step, body: "Please pay"}, "p1", step, true, "cpsr_"+step, "run1")
+		require.NoError(t, err)
+	}
+	emails := f.emails(t, ctx, "i1")
+	require.Len(t, emails, 2)
+	require.Equal(t, "b", f.reminderFor(t, ctx, "i1").Subject, "a retry does not replace the later step's reminder")
+}
+
+func TestPlaybook_TaskRetryKeepsPersistedReference(t *testing.T) {
+	ctx := reminderCtxFor("tenant_a", "env_a")
+	f := newPlaybookFixture(t, ctx)
+	f.customer(t, ctx, "c1", "Acme", "ap@acme.test")
+	f.overdue(t, ctx, "i1", "c1", 100, 3)
+	svc := f.pb.(*playbookService)
+	inv, err := f.invoices.Get(ctx, "i1")
+	require.NoError(t, err)
+	run := &collections.PlaybookRun{ID: "run1", InvoiceID: "i1", CustomerID: "c1"}
+	sr := &collections.PlaybookStepRun{ID: "cpsr_1", StepID: "task"}
+	step := types.PlaybookStep{ID: "task", Kind: types.PlaybookStepTask, Note: "Call customer", Assignee: &types.PlaybookTaskAssignee{Email: "finance@acme.test"}}
+	first, err := svc.executeTaskStep(ctx, &collections.Playbook{}, run, sr, step, inv, map[string]string{})
+	require.NoError(t, err)
+	second, err := svc.executeTaskStep(ctx, &collections.Playbook{}, run, sr, step, inv, map[string]string{})
+	require.NoError(t, err)
+	require.Equal(t, first.ref, second.ref)
+	_, err = f.store.GetTask(ctx, second.ref)
+	require.NoError(t, err)
+	tasks, total, err := f.store.ListTasks(ctx, collections.TaskFilter{}, 0, 100)
+	require.NoError(t, err)
+	require.Equal(t, 1, total)
+	require.Len(t, tasks, 1)
+}
+
+func TestPlaybook_ReorderRejectsStaleEditor(t *testing.T) {
+	ctx := reminderCtxFor("tenant_a", "env_a")
+	f := newPlaybookFixture(t, ctx)
+	a, err := f.pb.Create(ctx, &dto.CreatePlaybookRequest{Name: "A"})
+	require.NoError(t, err)
+	b, err := f.pb.Create(ctx, &dto.CreatePlaybookRequest{Name: "B"})
+	require.NoError(t, err)
+	_, err = f.pb.Reorder(ctx, &dto.ReorderPlaybooksRequest{IDs: []string{b.ID, a.ID}})
+	require.NoError(t, err)
+	_, err = f.pb.Update(ctx, a.ID, &dto.UpdatePlaybookRequest{Version: a.Version, Name: "Old editor", Trigger: a.Trigger, Audience: a.Audience, Steps: a.Steps, Stops: a.Stops})
+	requireKind(t, err, ierr.ErrVersionConflict)
+}
+
+func TestPlaybook_UnrelatedEditPreservesDeferralAndRemovingLastStepCompletes(t *testing.T) {
+	ctx := reminderCtxFor("tenant_a", "env_a")
+	f := newPlaybookFixture(t, ctx)
+	f.customer(t, ctx, "c1", "Acme", "ap@acme.test")
+	f.overdue(t, ctx, "i1", "c1", 100, 3)
+	p := f.livePlaybook(t, ctx, "Standard", types.PlaybookTriggerOverdue, everyone, pbEmail("one", 3, types.ReminderToneFriendly, false), pbEmail("two", 10, types.ReminderToneFirm, false))
+	f.run(t, ctx)
+	sr := f.stepRun(t, ctx, "two")
+	deferred := sr.DueAt.AddDate(0, 0, 5)
+	sr.DueAt = deferred
+	require.NoError(t, f.store.UpdateStepRun(ctx, sr, types.PlaybookStepRunPending))
+	req := steady(&dto.UpdatePlaybookRequest{Version: p.Version, Name: "Renamed", Trigger: p.Trigger, Audience: p.Audience, Steps: p.Steps, Stops: p.Stops})
+	p, err := f.pb.Update(ctx, p.ID, req)
+	require.NoError(t, err)
+	require.Equal(t, deferred, f.stepRun(t, ctx, "two").DueAt)
+	req.Version = p.Version
+	req.Steps = p.Steps[:1]
+	_, err = f.pb.Update(ctx, p.ID, req)
+	require.NoError(t, err)
+	runs, _, err := f.store.ListRunViews(ctx, p.ID, []types.PlaybookRunState{types.PlaybookRunCompleted}, 0, 100)
+	require.NoError(t, err)
+	require.Len(t, runs, 1)
+}
+
+func TestPlaybook_HigherPriorityMatchingUsesTargetInvoices(t *testing.T) {
+	ctx := reminderCtxFor("tenant_a", "env_a")
+	f := newPlaybookFixture(t, ctx)
+	f.customer(t, ctx, "c1", "Acme", "ap@acme.test")
+	for i := 0; i < 1002; i++ {
+		f.overdue(t, ctx, fmt.Sprintf("invoice_%04d", i), "c1", 100, 3)
+	}
+	p := f.livePlaybook(t, ctx, "Higher", types.PlaybookTriggerOverdue, everyone, pbEmail("one", 3, types.ReminderToneFriendly, false))
+	inv, err := f.invoices.Get(ctx, "invoice_1001")
+	require.NoError(t, err)
+	target := []collections.PlaybookCandidate{{InvoiceID: inv.ID, CustomerID: inv.CustomerID, DueDate: *inv.DueDate}}
+	taken, err := f.pb.(*playbookService).takenByHigher(ctx, target, []*collections.Playbook{{ID: p.ID, Trigger: p.Trigger, Audience: p.Audience, Steps: p.Steps}}, clock.Now())
+	require.NoError(t, err)
+	require.True(t, taken[inv.ID])
+}
+
+func TestPlaybook_InternalNoticeIsNotExposedByInvoiceEmailAPIs(t *testing.T) {
+	ctx := reminderCtxFor("tenant_a", "env_a")
+	f := newPlaybookFixture(t, ctx)
+	f.withEmail(t, ctx, emailsOn)
+	f.rebuild()
+	f.customer(t, ctx, "c1", "Acme", "ap@acme.test")
+	f.overdue(t, ctx, "i1", "c1", 100, 3)
+	svc := NewEmailNotificationService(f.params(f.reminders))
+	_, err := svc.QueueTeamNotice(ctx, TeamNotice{InvoiceID: "i1", CustomerID: "c1", StepRunID: "secret", Recipients: []string{"finance@acme.test"}, Subject: "Internal", Body: "Internal collection discussion"})
+	require.NoError(t, err)
+	list, err := svc.ListInvoiceEmails(ctx, "i1")
+	require.NoError(t, err)
+	require.Empty(t, list.Items)
+	filter := types.NewEmailLogFilter()
+	list, err = svc.ListEmails(ctx, filter)
+	require.NoError(t, err)
+	require.Empty(t, list.Items)
+	for _, prefix := range []string{"collections_notice:", "reminder:", "playbook_reminder:"} {
+		require.Error(t, (&dto.SendInvoiceEmailRequest{IdempotencyKey: lo.ToPtr(prefix + "secret")}).Validate())
+	}
 }

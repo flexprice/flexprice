@@ -438,6 +438,9 @@ func (s *reminderService) queueEmail(ctx context.Context, row collections.Invoic
 		InvoiceID:  row.InvoiceID,
 		CustomerID: row.CustomerID,
 		ReminderID: next.ID,
+		StepRunID:  next.StepRunID(),
+		PlaybookID: next.PlaybookID,
+		RunID:      next.PlaybookRunID(),
 		Recipients: c.EmailRecipients(types.EmailTypeInvoicePaymentReminder),
 		Subject:    next.Subject,
 		Body:       next.Body,
@@ -452,7 +455,7 @@ func (s *reminderService) cancelEmail(ctx context.Context, row collections.Invoi
 	if prev == nil || prev.ReminderStatus != types.ReminderStatusApproved || prev.ApprovedAt == nil || next.ReminderStatus == types.ReminderStatusApproved {
 		return nil
 	}
-	return NewEmailNotificationService(s.ServiceParams).CancelReminderEmail(ctx, reminderEmailKey(row.InvoiceID, prev.ID, *prev.ApprovedAt))
+	return NewEmailNotificationService(s.ServiceParams).CancelReminderEmail(ctx, reminderQueueKey(row.InvoiceID, prev))
 }
 
 func (s *reminderService) render(r collections.InvoiceWithReminder, c *customer.Customer, rc reminderCtx, tone types.ReminderTone) (reminderMail, error) {
@@ -572,7 +575,7 @@ func reminderConflict(hint string, args ...any) error {
 // to, the reminder is approved and its email queued in the same transaction; otherwise it waits in the queue for
 // review. A reminder a person held is left alone and held is true: holding stops outreach for the invoice.
 // A retried step finds its own reminder and returns it unchanged.
-func (s *reminderService) applyPlaybookStep(ctx context.Context, invoiceID string, c *customer.Customer, mail reminderMail, playbookID, stepID string, autoApprove bool) (*collections.InvoiceReminder, bool, error) {
+func (s *reminderService) applyPlaybookStep(ctx context.Context, invoiceID string, c *customer.Customer, mail reminderMail, playbookID, stepID string, autoApprove bool, stepRunIDs ...string) (*collections.InvoiceReminder, bool, error) {
 	now := clock.Now()
 	rows, err := s.InvoiceReminderRepo.GetInvoicesWithReminders(ctx, now, []string{invoiceID})
 	if err != nil {
@@ -585,6 +588,27 @@ func (s *reminderService) applyPlaybookStep(ctx context.Context, invoiceID strin
 	}
 	row := rows[0]
 	cur := row.Reminder
+	stepRunID := ""
+	runID := ""
+	if len(stepRunIDs) > 0 {
+		stepRunID = stepRunIDs[0]
+	}
+	if len(stepRunIDs) > 1 {
+		runID = stepRunIDs[1]
+	}
+	if stepRunID != "" {
+		existing, err := s.EmailLogRepo.GetByIdempotencyKey(ctx, playbookReminderEmailKey(stepRunID))
+		if err == nil {
+			if existing.EntityID != invoiceID || existing.TemplateKey != types.EmailTemplateInvoicePaymentReminder {
+				return nil, false, ierr.NewError("reminder email identity conflict").Mark(ierr.ErrVersionConflict)
+			}
+			if cur != nil {
+				return cur, false, nil
+			}
+		} else if !ierr.IsNotFound(err) {
+			return nil, false, err
+		}
+	}
 	switch {
 	case cur != nil && cur.ReminderStatus == types.ReminderStatusHeld:
 		return nil, true, nil
@@ -611,6 +635,7 @@ func (s *reminderService) applyPlaybookStep(ctx context.Context, invoiceID strin
 		WithText(mail.tone, mail.subject, mail.body).
 		WithStatus(status, "", approvedAt).
 		WithPlaybook(playbookID, stepID).
+		WithStepRun(stepRunID, runID).
 		Build()
 
 	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {

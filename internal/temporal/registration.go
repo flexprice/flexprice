@@ -2,6 +2,7 @@ package temporal
 
 import (
 	"fmt"
+	temporalClient "github.com/flexprice/flexprice/internal/temporal/client"
 
 	"github.com/flexprice/flexprice/internal/clickhouse"
 	"github.com/flexprice/flexprice/internal/ee/service"
@@ -75,12 +76,14 @@ type cronActivityBundle struct {
 	selfBillingHourly            *cronActivities.SelfBillingHourlyActivities
 	commitment                   *cronActivities.CommitmentCronActivities
 	emailDispatch                *cronActivities.EmailDispatchActivities
+	automations                  *cronActivities.AutomationActivities
 	collectionPlaybooks          *cronActivities.CollectionPlaybookActivities
 }
 
 // RegisterWorkflowsAndActivities registers all workflows and activities with the temporal service
 func RegisterWorkflowsAndActivities(
 	temporalService temporalService.TemporalService,
+	tc temporalClient.TemporalClient,
 	params service.ServiceParams,
 	webhookService *webhook.WebhookService,
 	chStore *clickhouse.ClickHouseStore,
@@ -373,6 +376,7 @@ func RegisterWorkflowsAndActivities(
 		selfBillingHourly:            cronActivities.NewSelfBillingHourlyActivities(selfbilling.New(params), params.Logger),
 		commitment:                   cronActivities.NewCommitmentCronActivities(service.NewCommitmentService(params), params.Logger),
 		emailDispatch:                cronActivities.NewEmailDispatchActivities(service.NewEmailNotificationService(params), params.Logger),
+		automations:                  cronActivities.NewAutomationActivities(service.NewAutomationService(params, tc)),
 		collectionPlaybooks:          cronActivities.NewCollectionPlaybookActivities(service.NewPlaybookService(params), params.Logger),
 	}
 
@@ -680,7 +684,8 @@ func buildWorkerConfig(
 			cronWorkflows.SelfBillingHourlyWorkflow,
 			cronWorkflows.BillingInstalmentsDueWorkflow,
 			cronWorkflows.EmailDispatchWorkflow,
-			cronWorkflows.CollectionPlaybooksWorkflow,
+			cronWorkflows.AutomationScanWorkflow,
+			cronWorkflows.AutomationExecutionWorkflow,
 		)
 		activitiesList = append(activitiesList,
 			cron.creditGrant.ProcessScheduledCreditGrantApplicationsActivity,
@@ -708,7 +713,8 @@ func buildWorkerConfig(
 			cron.selfBillingHourly.SelfBillingHourlyActivity,
 			cron.commitment.BillDueInstalmentsActivity,
 			cron.emailDispatch.DispatchEmailsActivity,
-			cron.collectionPlaybooks.RunCollectionPlaybooksActivity,
+			cron.automations.ScanAutomationsActivity,
+			cron.automations.TickAutomationActivity,
 		)
 
 	case types.TemporalTaskQueueBilling:

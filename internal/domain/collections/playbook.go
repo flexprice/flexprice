@@ -2,6 +2,7 @@ package collections
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"time"
 
@@ -68,7 +69,7 @@ func (p *Playbook) EnrolFrom(dueDate time.Time) time.Time {
 }
 
 // Problems lists what keeps the playbook from going live; empty means it is ready.
-func (p *Playbook) Problems() []types.PlaybookProblem {
+func (p *Playbook) Problems(configs ...types.PlaybooksConfig) []types.PlaybookProblem {
 	var out []types.PlaybookProblem
 	if p.Name == "" {
 		out = append(out, types.PlaybookProblem{Field: "name", Message: "Name the playbook"})
@@ -77,7 +78,18 @@ func (p *Playbook) Problems() []types.PlaybookProblem {
 	for _, s := range p.OrderedSteps() {
 		hasEmail = hasEmail || s.Kind == types.PlaybookStepEmail
 		hasBeforeDue = hasBeforeDue || s.Day <= 0
-		out = append(out, s.Problems()...)
+		if len(configs) > 0 {
+			s.SendWithoutReview = configs[0].AutoSend(s.SendWithoutReview)
+		}
+		problems := s.Problems()
+		if len(configs) > 0 && configs[0].ReviewPolicy == "always_review" {
+			for i := range problems {
+				if problems[i].Field == "send_without_review" {
+					problems[i].Message = "The tenant requires review, but before-due reminders are not supported by the review queue"
+				}
+			}
+		}
+		out = append(out, problems...)
 	}
 	if !hasEmail {
 		out = append(out, types.PlaybookProblem{Field: "steps", Message: "Add at least one reminder email"})
@@ -186,6 +198,13 @@ type PlaybookCandidate struct {
 	DueDate         time.Time
 }
 
+// PlaybookCandidateFilter narrows an invoice page without losing due-date ordering.
+type PlaybookCandidateFilter struct {
+	InvoiceIDs   []string
+	AfterDueDate *time.Time
+	AfterID      string
+}
+
 // PlaybookRunView is a live run joined to its invoice, for the playbook's in-progress list.
 type PlaybookRunView struct {
 	Run             PlaybookRun
@@ -232,7 +251,7 @@ type PlaybookRunRepository interface {
 	// ListCandidates returns open finalized invoices with a due date and no run that holds them, which match the
 	// playbook's audience and may be enrolled as of now. Invoices whose last run stopped because its playbook was
 	// deleted are candidates again. Ordered by due date, then id.
-	ListCandidates(ctx context.Context, p *Playbook, now time.Time, limit int) ([]PlaybookCandidate, error)
+	ListCandidates(ctx context.Context, p *Playbook, now time.Time, limit int, filters ...PlaybookCandidateFilter) ([]PlaybookCandidate, error)
 	// CreateRun stores the run with its step runs. A second live run for the invoice is ErrAlreadyExists.
 	CreateRun(ctx context.Context, run *PlaybookRun, steps []*PlaybookStepRun) error
 	GetRun(ctx context.Context, id string) (*PlaybookRun, error)
@@ -247,7 +266,7 @@ type PlaybookRunRepository interface {
 	// ListStepRuns returns the step runs of the given runs, by due date.
 	ListStepRuns(ctx context.Context, runIDs []string) ([]*PlaybookStepRun, error)
 	// ListDueRunIDs returns active runs of live playbooks with a pending or retryable failed step due by now.
-	ListDueRunIDs(ctx context.Context, now time.Time, limit int) ([]string, error)
+	ListDueRunIDs(ctx context.Context, now time.Time, limit int, after ...string) ([]string, error)
 	CreateStepRuns(ctx context.Context, steps []*PlaybookStepRun) error
 	// UpdateStepRun saves the step run if it is still in previousState; otherwise it is a version conflict.
 	UpdateStepRun(ctx context.Context, step *PlaybookStepRun, previousState types.PlaybookStepRunState) error
@@ -272,8 +291,12 @@ type TaskFilter struct {
 // CandidateDueWindow is the range of due dates [from, before) an invoice may have to join p as of now: one whose
 // enrolment day has come, and whose last step is today or later (an invoice past every step is left alone, so a new
 // playbook never sends a burst of old steps).
-func CandidateDueWindow(p *Playbook, now time.Time) (from, before time.Time) {
-	today := types.UTCDay(now)
+func CandidateDueWindow(p *Playbook, now time.Time, configs ...types.PlaybooksConfig) (from, before time.Time) {
+	cfg := types.PlaybooksConfig{Timezone: "UTC", SendTime: "00:00"}
+	if len(configs) > 0 {
+		cfg = configs[0]
+	}
+	today := cfg.Day(now)
 	steps := p.OrderedSteps()
 	lastDay := 0
 	if len(steps) > 0 {
@@ -301,4 +324,23 @@ func NextStepByRun(steps []*PlaybookStepRun) map[string]*PlaybookStepRun {
 		}
 	}
 	return out
+}
+
+// NextVisibleStepByRun includes terminal failures in run views without scheduling them for retry.
+func NextVisibleStepByRun(steps []*PlaybookStepRun) map[string]*PlaybookStepRun {
+	next := map[string]*PlaybookStepRun{}
+	for _, step := range steps {
+		if step.State != types.PlaybookStepRunPending && step.State != types.PlaybookStepRunFailed {
+			continue
+		}
+		if cur := next[step.RunID]; cur == nil || step.DueAt.Before(cur.DueAt) {
+			next[step.RunID] = step
+		}
+	}
+	return next
+}
+
+// PlaybookLockKey serializes configuration changes with enrolment and execution in one environment.
+func PlaybookLockKey(ctx context.Context) string {
+	return fmt.Sprintf("collection_playbooks:%s:%s", types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
 }

@@ -13,7 +13,7 @@ const (
 )
 
 // CollectionPlaybooksWorkflow runs the collection playbooks of every environment with a live one: stops runs whose
-// invoice was paid or voided, enrols matching invoices and runs due steps. Triggered daily by a Temporal schedule.
+// invoice was paid or voided, enrols matching invoices and runs due steps. Triggered every minute; stored step timestamps enforce tenant-local timing.
 // Safe to retry: each step runs at most once per invoice.
 func CollectionPlaybooksWorkflow(ctx workflow.Context, _ cronModels.CollectionPlaybooksWorkflowInput) error {
 	log := workflow.GetLogger(ctx)

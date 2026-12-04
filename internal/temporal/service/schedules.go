@@ -191,16 +191,7 @@ func AllTemporalScheduleConfigs() []types.ScheduleConfig {
 			Input:     models.BillingInstalmentsDueWorkflowInput{},
 			TaskQueue: types.TemporalTaskQueueCron,
 		},
-		{
-			// Always declared; a no-op unless customer emails are on (email.enabled and email.provider).
-			// Always declared; a no-op unless an environment has a live collection playbook. Daily at 09:00 UTC.
-			ID:        types.ScheduleIDCollectionPlaybooks,
-			Interval:  24 * time.Hour,
-			Offset:    9 * time.Hour,
-			Workflow:  cronWorkflows.CollectionPlaybooksWorkflow,
-			Input:     models.CollectionPlaybooksWorkflowInput{},
-			TaskQueue: types.TemporalTaskQueueCron,
-		},
+
 		{
 			ID:        types.ScheduleIDEmailDispatch,
 			Interval:  1 * time.Minute,
@@ -214,6 +205,16 @@ func AllTemporalScheduleConfigs() []types.ScheduleConfig {
 // EnsureSchedules idempotently creates or updates every configured Temporal server schedule.
 // It returns the first error encountered; per-schedule outcomes are logged only.
 func EnsureSchedules(ctx context.Context, tc client.TemporalClient, log *logger.Logger) error {
+	legacy := tc.GetScheduleHandle(ctx, string(types.ScheduleIDCollectionPlaybooks))
+	if _, err := legacy.Describe(ctx); err != nil {
+		var missing *serviceerror.NotFound
+		if !errors.As(err, &missing) {
+			return err
+		}
+	} else if err := legacy.Pause(ctx, sdkclient.SchedulePauseOptions{Note: "Replaced by tenant-scoped automation schedules"}); err != nil {
+		return err
+	}
+
 	for _, cfg := range AllTemporalScheduleConfigs() {
 		if err := ensureOneSchedule(ctx, tc, cfg); err != nil {
 			return err

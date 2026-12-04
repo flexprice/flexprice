@@ -13,6 +13,7 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/collections"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
@@ -92,6 +93,10 @@ func (s *playbookService) List(ctx context.Context, req *dto.ListPlaybooksReques
 }
 
 func (s *playbookService) listResponse(ctx context.Context, list []*collections.Playbook) (*dto.ListPlaybooksResponse, error) {
+	ctx, configErr := s.playbookContext(ctx)
+	if configErr != nil {
+		return nil, configErr
+	}
 	stats, err := s.PlaybookRepo.Stats(ctx, lo.Map(list, func(p *collections.Playbook, _ int) string { return p.ID }), clock.Now())
 	if err != nil {
 		return nil, err
@@ -99,7 +104,7 @@ func (s *playbookService) listResponse(ctx context.Context, list []*collections.
 	resp := &dto.ListPlaybooksResponse{Items: make([]*dto.PlaybookResponse, 0, len(list))}
 	for _, p := range list {
 		st := stats[p.ID]
-		resp.Items = append(resp.Items, dto.NewPlaybookResponse(p, &st))
+		resp.Items = append(resp.Items, dto.NewPlaybookResponse(p, &st, types.PlaybooksConfigFromContext(ctx)))
 	}
 	return resp, nil
 }
@@ -116,15 +121,23 @@ func (s *playbookService) Get(ctx context.Context, id string) (*dto.PlaybookResp
 }
 
 func (s *playbookService) response(ctx context.Context, p *collections.Playbook) (*dto.PlaybookResponse, error) {
+	ctx, configErr := s.playbookContext(ctx)
+	if configErr != nil {
+		return nil, configErr
+	}
 	stats, err := s.PlaybookRepo.Stats(ctx, []string{p.ID}, clock.Now())
 	if err != nil {
 		return nil, err
 	}
 	st := stats[p.ID]
-	return dto.NewPlaybookResponse(p, &st), nil
+	return dto.NewPlaybookResponse(p, &st, types.PlaybooksConfigFromContext(ctx)), nil
 }
 
 func (s *playbookService) Create(ctx context.Context, req *dto.CreatePlaybookRequest) (*dto.PlaybookResponse, error) {
+	ctx, configErr := s.playbookContext(ctx)
+	if configErr != nil {
+		return nil, configErr
+	}
 	if err := requireCollectionsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
 	}
@@ -158,6 +171,9 @@ func (s *playbookService) Create(ctx context.Context, req *dto.CreatePlaybookReq
 	}
 
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if err := s.lockPlaybooks(txCtx); err != nil {
+			return err
+		}
 		top, err := s.PlaybookRepo.MaxPriority(txCtx)
 		if err != nil {
 			return err
@@ -169,10 +185,14 @@ func (s *playbookService) Create(ctx context.Context, req *dto.CreatePlaybookReq
 		return nil, err
 	}
 	s.Logger.Info(ctx, "playbook created", "playbook_id", p.ID, "template_id", p.TemplateID)
-	return dto.NewPlaybookResponse(p, &collections.PlaybookStats{}), nil
+	return dto.NewPlaybookResponse(p, &collections.PlaybookStats{}, types.PlaybooksConfigFromContext(ctx)), nil
 }
 
 func (s *playbookService) Update(ctx context.Context, id string, req *dto.UpdatePlaybookRequest) (*dto.PlaybookResponse, error) {
+	ctx, configErr := s.playbookContext(ctx)
+	if configErr != nil {
+		return nil, configErr
+	}
 	if err := requireCollectionsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
 	}
@@ -182,6 +202,9 @@ func (s *playbookService) Update(ctx context.Context, id string, req *dto.Update
 
 	var saved *collections.Playbook
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if err := s.lockPlaybooks(txCtx); err != nil {
+			return err
+		}
 		cur, err := s.PlaybookRepo.Get(txCtx, id)
 		if err != nil {
 			return err
@@ -200,7 +223,7 @@ func (s *playbookService) Update(ctx context.Context, id string, req *dto.Update
 		}
 		if next.State == types.PlaybookStateLive {
 			// A live playbook stays ready: an edit that would block activation is refused rather than saved half-done.
-			if problems := next.Problems(); len(problems) > 0 {
+			if problems := next.Problems(types.PlaybooksConfigFromContext(ctx)); len(problems) > 0 {
 				return playbookNotReady("This playbook is live, so every step must stay complete.", problems)
 			}
 		}
@@ -229,7 +252,7 @@ func (s *playbookService) syncPendingSteps(ctx context.Context, before, after *c
 		return err
 	}
 	byRun := lo.GroupBy(stepRuns, func(sr *collections.PlaybookStepRun) string { return sr.RunID })
-	today := types.UTCDay(clock.Now())
+	today := types.PlaybooksConfigFromContext(ctx).Day(clock.Now())
 
 	var created []*collections.PlaybookStepRun
 	for _, run := range runs {
@@ -244,9 +267,13 @@ func (s *playbookService) syncPendingSteps(ctx context.Context, before, after *c
 				next.State, next.SkipReason = types.PlaybookStepRunSkipped, types.PlaybookSkipEditedOut
 			} else {
 				// A step keeps its row when it moves or changes kind; it runs as it is when it falls due.
-				due := types.PlaybookStepDueOn(run.InvoiceDueDate, step.Day)
-				if due.Before(today) {
-					due = today
+				due := sr.DueAt
+				old, existed := before.Step(sr.StepID)
+				if !existed || old.Day != step.Day {
+					due = types.PlaybooksConfigFromContext(ctx).DueAt(run.InvoiceDueDate, step.Day)
+					if due.Before(today) {
+						due = types.PlaybooksConfigFromContext(ctx).DueAt(today, 0)
+					}
 				}
 				if due.Equal(sr.DueAt) && step.Kind == sr.Kind {
 					continue
@@ -261,18 +288,25 @@ func (s *playbookService) syncPendingSteps(ctx context.Context, before, after *c
 			if _, ok := scheduled[step.ID]; ok {
 				continue
 			}
-			if _, existed := before.Step(step.ID); existed {
-				// The step was already past when this invoice enrolled; it is not scheduled late.
+			if old, existed := before.Step(step.ID); existed && old.Day == step.Day {
 				continue
 			}
-			due := types.PlaybookStepDueOn(run.InvoiceDueDate, step.Day)
+			due := types.PlaybooksConfigFromContext(ctx).DueAt(run.InvoiceDueDate, step.Day)
 			if due.Before(today) {
 				continue
 			}
 			created = append(created, newStepRun(ctx, run.ID, step, due))
 		}
 	}
-	return s.PlaybookRunRepo.CreateStepRuns(ctx, created)
+	if err := s.PlaybookRunRepo.CreateStepRuns(ctx, created); err != nil {
+		return err
+	}
+	for _, run := range runs {
+		if err := s.advanceRun(ctx, run); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *playbookService) Delete(ctx context.Context, id string) error {
@@ -280,6 +314,9 @@ func (s *playbookService) Delete(ctx context.Context, id string) error {
 		return err
 	}
 	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if err := s.lockPlaybooks(txCtx); err != nil {
+			return err
+		}
 		p, err := s.PlaybookRepo.Get(txCtx, id)
 		if err != nil {
 			return err
@@ -354,6 +391,9 @@ func (s *playbookService) Duplicate(ctx context.Context, id string) (*dto.Playbo
 	}
 	var copied *collections.Playbook
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if err := s.lockPlaybooks(txCtx); err != nil {
+			return err
+		}
 		src, err := s.PlaybookRepo.Get(txCtx, id)
 		if err != nil {
 			return err
@@ -363,8 +403,8 @@ func (s *playbookService) Duplicate(ctx context.Context, id string) (*dto.Playbo
 			return err
 		}
 		name := src.Name + " (copy)"
-		if len(name) > dto.PlaybookNameMaxLength {
-			name = name[:dto.PlaybookNameMaxLength]
+		if len([]rune(name)) > dto.PlaybookNameMaxLength {
+			name = string([]rune(name)[:dto.PlaybookNameMaxLength])
 		}
 		copied = &collections.Playbook{
 			ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_COLLECTION_PLAYBOOK), Name: name, Description: src.Description,
@@ -378,7 +418,7 @@ func (s *playbookService) Duplicate(ctx context.Context, id string) (*dto.Playbo
 	if err != nil {
 		return nil, err
 	}
-	return dto.NewPlaybookResponse(copied, &collections.PlaybookStats{}), nil
+	return s.response(ctx, copied)
 }
 
 func (s *playbookService) Activate(ctx context.Context, id string, req *dto.PlaybookVersionRequest) (*dto.PlaybookResponse, error) {
@@ -396,6 +436,10 @@ func (s *playbookService) Resume(ctx context.Context, id string, req *dto.Playbo
 // transition moves a playbook to target from one of the states in from. Going live checks readiness and, from a
 // paused state, reschedules steps that fell due while paused so they do not all run at once.
 func (s *playbookService) transition(ctx context.Context, id string, req *dto.PlaybookVersionRequest, from []types.PlaybookState, target types.PlaybookState) (*dto.PlaybookResponse, error) {
+	ctx, configErr := s.playbookContext(ctx)
+	if configErr != nil {
+		return nil, configErr
+	}
 	if err := requireCollectionsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
 	}
@@ -404,6 +448,9 @@ func (s *playbookService) transition(ctx context.Context, id string, req *dto.Pl
 	}
 	var saved *collections.Playbook
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if err := s.lockPlaybooks(txCtx); err != nil {
+			return err
+		}
 		cur, err := s.PlaybookRepo.Get(txCtx, id)
 		if err != nil {
 			return err
@@ -419,7 +466,7 @@ func (s *playbookService) transition(ctx context.Context, id string, req *dto.Pl
 		next := *cur
 		next.State = target
 		if target == types.PlaybookStateLive {
-			if problems := next.Problems(); len(problems) > 0 {
+			if problems := next.Problems(types.PlaybooksConfigFromContext(ctx)); len(problems) > 0 {
 				return playbookNotReady("Finish the playbook before it goes live.", problems)
 			}
 			if next.ActivatedAt == nil {
@@ -453,7 +500,7 @@ func (s *playbookService) supersedeMissedSteps(ctx context.Context, playbookID s
 	if err != nil {
 		return err
 	}
-	for _, sr := range supersededSteps(steps, clock.Now()) {
+	for _, sr := range supersededSteps(steps, clock.Now(), types.PlaybooksConfigFromContext(ctx)) {
 		next := *sr
 		next.State, next.SkipReason = types.PlaybookStepRunSkipped, types.PlaybookSkipSuperseded
 		if err := s.PlaybookRunRepo.UpdateStepRun(ctx, &next, types.PlaybookStepRunPending); err != nil {
@@ -464,7 +511,11 @@ func (s *playbookService) supersedeMissedSteps(ctx context.Context, playbookID s
 }
 
 // supersededSteps returns, per run, the pending steps due by now that are older than the run's latest due day.
-func supersededSteps(steps []*collections.PlaybookStepRun, now time.Time) []*collections.PlaybookStepRun {
+func supersededSteps(steps []*collections.PlaybookStepRun, now time.Time, configs ...types.PlaybooksConfig) []*collections.PlaybookStepRun {
+	cfg := types.PlaybooksConfig{Timezone: "UTC", SendTime: "00:00"}
+	if len(configs) > 0 {
+		cfg = configs[0]
+	}
 	latest := map[string]time.Time{}
 	for _, sr := range steps {
 		if sr.State == types.PlaybookStepRunPending && !sr.DueAt.After(now) && sr.DueAt.After(latest[sr.RunID]) {
@@ -473,7 +524,7 @@ func supersededSteps(steps []*collections.PlaybookStepRun, now time.Time) []*col
 	}
 	var out []*collections.PlaybookStepRun
 	for _, sr := range steps {
-		if sr.State == types.PlaybookStepRunPending && !sr.DueAt.After(now) && sr.DueAt.Before(types.UTCDay(latest[sr.RunID])) {
+		if sr.State == types.PlaybookStepRunPending && !sr.DueAt.After(now) && sr.DueAt.Before(cfg.Day(latest[sr.RunID])) {
 			out = append(out, sr)
 		}
 	}
@@ -489,6 +540,9 @@ func (s *playbookService) Reorder(ctx context.Context, req *dto.ReorderPlaybooks
 	}
 	var list []*collections.Playbook
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if err := s.lockPlaybooks(txCtx); err != nil {
+			return err
+		}
 		cur, err := s.PlaybookRepo.List(txCtx, collections.PlaybookFilter{})
 		if err != nil {
 			return err
@@ -521,6 +575,10 @@ func (s *playbookService) Reorder(ctx context.Context, req *dto.ReorderPlaybooks
 }
 
 func (s *playbookService) Preview(ctx context.Context, id string) (*dto.PlaybookPreviewResponse, error) {
+	ctx, configErr := s.playbookContext(ctx)
+	if configErr != nil {
+		return nil, configErr
+	}
 	if err := requireCollectionsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
 	}
@@ -546,18 +604,10 @@ func (s *playbookService) Preview(ctx context.Context, id string) (*dto.Playbook
 	if err != nil {
 		return nil, err
 	}
-	taken := map[string]bool{}
-	for _, other := range live {
-		if other.ID == p.ID || other.Priority >= p.Priority {
-			continue
-		}
-		theirs, err := s.PlaybookRunRepo.ListCandidates(ctx, other, now, playbookPreviewCap+1)
-		if err != nil {
-			return nil, err
-		}
-		for _, c := range theirs {
-			taken[c.InvoiceID] = true
-		}
+	higher := lo.Filter(live, func(other *collections.Playbook, _ int) bool { return other.ID != p.ID && other.Priority < p.Priority })
+	taken, err := s.takenByHigher(ctx, matches, higher, now)
+	if err != nil {
+		return nil, err
 	}
 
 	for _, c := range matches {
@@ -571,9 +621,9 @@ func (s *playbookService) Preview(ctx context.Context, id string) (*dto.Playbook
 		}
 		item := dto.PlaybookPreviewInvoice{
 			InvoiceID: c.InvoiceID, InvoiceNumber: c.InvoiceNumber, CustomerID: c.CustomerID, CustomerName: c.CustomerName,
-			Currency: c.Currency, AmountRemaining: c.AmountRemaining, DueDate: c.DueDate, DaysOverdue: types.CalendarDaysBetween(c.DueDate, now),
+			Currency: c.Currency, AmountRemaining: c.AmountRemaining, DueDate: c.DueDate, DaysOverdue: types.PlaybooksConfigFromContext(ctx).DaysBetween(c.DueDate, now),
 		}
-		if step, due, ok := firstFutureStep(p, c.DueDate, now); ok {
+		if step, due, ok := firstFutureStep(p, c.DueDate, now, types.PlaybooksConfigFromContext(ctx)); ok {
 			item.FirstStep = &dto.PlaybookPreviewStep{StepID: step.ID, Kind: step.Kind, DueAt: due}
 		}
 		resp.Sample = append(resp.Sample, item)
@@ -582,10 +632,14 @@ func (s *playbookService) Preview(ctx context.Context, id string) (*dto.Playbook
 }
 
 // firstFutureStep is the first step of p an invoice due on dueDate would still get as of now.
-func firstFutureStep(p *collections.Playbook, dueDate, now time.Time) (types.PlaybookStep, time.Time, bool) {
-	today := types.UTCDay(now)
+func firstFutureStep(p *collections.Playbook, dueDate, now time.Time, configs ...types.PlaybooksConfig) (types.PlaybookStep, time.Time, bool) {
+	cfg := types.PlaybooksConfig{Timezone: "UTC", SendTime: "00:00"}
+	if len(configs) > 0 {
+		cfg = configs[0]
+	}
+	today := cfg.Day(now)
 	for _, step := range p.OrderedSteps() {
-		due := types.PlaybookStepDueOn(dueDate, step.Day)
+		due := cfg.DueAt(dueDate, step.Day)
 		if !due.Before(today) {
 			return step, due, true
 		}
@@ -654,11 +708,18 @@ func (s *playbookService) PauseRun(ctx context.Context, runID string, req *dto.P
 }
 
 func (s *playbookService) ResumeRun(ctx context.Context, runID string) (*dto.PlaybookRunResponse, error) {
+	ctx, configErr := s.playbookContext(ctx)
+	if configErr != nil {
+		return nil, configErr
+	}
 	if err := requireCollectionsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
 	}
 	var resumed *collections.PlaybookRun
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if err := s.lockPlaybooks(txCtx); err != nil {
+			return err
+		}
 		run, err := s.PlaybookRunRepo.GetRun(txCtx, runID)
 		if err != nil {
 			return err
@@ -681,7 +742,7 @@ func (s *playbookService) resumeRun(ctx context.Context, run *collections.Playbo
 	if err != nil {
 		return nil, err
 	}
-	for _, sr := range supersededSteps(steps, clock.Now()) {
+	for _, sr := range supersededSteps(steps, clock.Now(), types.PlaybooksConfigFromContext(ctx)) {
 		next := *sr
 		next.State, next.SkipReason = types.PlaybookStepRunSkipped, types.PlaybookSkipSuperseded
 		if err := s.PlaybookRunRepo.UpdateStepRun(ctx, &next, types.PlaybookStepRunPending); err != nil {
@@ -708,6 +769,9 @@ func (s *playbookService) PauseCustomer(ctx context.Context, customerID string, 
 	}
 	resp := &dto.CustomerPlaybookRunsResponse{Runs: []*dto.PlaybookRunResponse{}}
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if err := s.lockPlaybooks(txCtx); err != nil {
+			return err
+		}
 		runs, err := s.PlaybookRunRepo.ListLiveRuns(txCtx, "", customerID)
 		if err != nil {
 			return err
@@ -715,6 +779,13 @@ func (s *playbookService) PauseCustomer(ctx context.Context, customerID string, 
 		now := clock.Now()
 		for _, run := range runs {
 			if run.State != types.PlaybookRunActive {
+				continue
+			}
+			p, err := s.PlaybookRepo.Get(txCtx, run.PlaybookID)
+			if err != nil {
+				return err
+			}
+			if !p.HasStop(types.PlaybookStopManuallyPaused) {
 				continue
 			}
 			next := *run
@@ -734,6 +805,10 @@ func (s *playbookService) PauseCustomer(ctx context.Context, customerID string, 
 }
 
 func (s *playbookService) ResumeCustomer(ctx context.Context, customerID string) (*dto.CustomerPlaybookRunsResponse, error) {
+	ctx, configErr := s.playbookContext(ctx)
+	if configErr != nil {
+		return nil, configErr
+	}
 	if err := requireCollectionsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
 	}
@@ -742,6 +817,9 @@ func (s *playbookService) ResumeCustomer(ctx context.Context, customerID string)
 	}
 	resp := &dto.CustomerPlaybookRunsResponse{Runs: []*dto.PlaybookRunResponse{}}
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if err := s.lockPlaybooks(txCtx); err != nil {
+			return err
+		}
 		runs, err := s.PlaybookRunRepo.ListLiveRuns(txCtx, "", customerID)
 		if err != nil {
 			return err
@@ -859,4 +937,20 @@ func runStateConflict(run *collections.PlaybookRun, action string) error {
 // isAlreadyExists reports a uniqueness conflict, which the scheduler treats as work someone else already did.
 func isAlreadyExists(err error) bool {
 	return errors.Is(err, ierr.ErrAlreadyExists)
+}
+
+// playbookContext resolves tenant settings once for an operation and fails closed on invalid stored settings.
+func (s *playbookService) playbookContext(ctx context.Context) (context.Context, error) {
+	cfg, err := GetSetting[types.PlaybooksConfig](NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyPlaybooksConfig)
+	if err != nil {
+		return ctx, err
+	}
+	if err := cfg.Validate(); err != nil {
+		return ctx, err
+	}
+	return types.WithPlaybooksConfig(ctx, cfg), nil
+}
+
+func (s *playbookService) lockPlaybooks(ctx context.Context) error {
+	return s.DB.LockWithWait(ctx, postgres.LockRequest{Key: collections.PlaybookLockKey(ctx)})
 }
