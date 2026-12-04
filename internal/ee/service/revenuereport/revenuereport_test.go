@@ -104,6 +104,7 @@ func newTestService(t *testing.T, ctx context.Context) (RevenueReportService, *f
 			WithCustomerID(customerID).
 			WithContractID(contractID).
 			WithCurrency("usd").
+			WithEntryStatus(types.JournalEntryStatusDraft).
 			WithLines(lines).
 			WithCreatedAt(time.Now().UTC()).
 			Build()))

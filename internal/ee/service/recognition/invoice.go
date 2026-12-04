@@ -250,6 +250,7 @@ func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.
 			WithBusinessDate(lastDay).
 			WithCustomerID(inv.CustomerID).
 			WithCurrency(inv.Currency).
+			WithEntryStatus(types.JournalEntryStatusDraft).
 			WithLines(domainJournal.LinesFrom([]domainJournal.Posting{
 				{Account: types.LedgerAccountDeferredRevenue, Amount: delta.Neg()},
 				{Account: types.LedgerAccountRevenue, Amount: delta},

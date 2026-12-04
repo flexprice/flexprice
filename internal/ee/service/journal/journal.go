@@ -41,6 +41,9 @@ func (s *journalService) Post(ctx context.Context, e *domainJournal.Entry) (stri
 	if len(e.Lines()) == 0 {
 		return "", nil
 	}
+	if err := e.EntryStatus().Validate(); err != nil {
+		return "", err
+	}
 	if err := domainJournal.ValidateEntry(e.Lines()); err != nil {
 		return "", err
 	}

@@ -2032,6 +2032,7 @@ var (
 		{Name: "contract_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "currency", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(10)"}},
 		{Name: "reversal_of", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "entry_status", Type: field.TypeString, Default: "draft", SchemaType: map[string]string{"postgres": "varchar(20)"}},
 	}
 	// JournalEntriesTable holds the schema information for the "journal_entries" table.
 	JournalEntriesTable = &schema.Table{
@@ -2061,6 +2062,11 @@ var (
 				Name:    "idx_journal_entry_customer",
 				Unique:  false,
 				Columns: []*schema.Column{JournalEntriesColumns[1], JournalEntriesColumns[7], JournalEntriesColumns[14]},
+			},
+			{
+				Name:    "idx_journal_entry_status",
+				Unique:  false,
+				Columns: []*schema.Column{JournalEntriesColumns[1], JournalEntriesColumns[7], JournalEntriesColumns[18]},
 			},
 		},
 	}

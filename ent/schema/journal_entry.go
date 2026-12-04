@@ -108,6 +108,13 @@ func (JournalEntry) Fields() []ent.Field {
 			Optional().
 			Nillable().
 			Immutable(),
+
+		field.String("entry_status").
+			SchemaType(map[string]string{
+				"postgres": "varchar(20)",
+			}).
+			Default("draft").
+			NotEmpty(),
 	}
 }
 
@@ -124,5 +131,7 @@ func (JournalEntry) Indexes() []ent.Index {
 			StorageKey("idx_journal_entry_period"),
 		index.Fields("tenant_id", "environment_id", "customer_id").
 			StorageKey("idx_journal_entry_customer"),
+		index.Fields("tenant_id", "environment_id", "entry_status").
+			StorageKey("idx_journal_entry_status"),
 	}
 }

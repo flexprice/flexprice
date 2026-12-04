@@ -43,6 +43,7 @@ func TestPost(t *testing.T) {
 			WithBusinessDate(oct17).
 			WithCustomerID("cust_1").
 			WithCurrency("usd").
+			WithEntryStatus(types.JournalEntryStatusDraft).
 			WithLines([]*domainJournal.Line{line(debit, types.JournalDirectionDebit), line(credit, types.JournalDirectionCredit)}).
 			Build()
 	}
@@ -102,6 +103,15 @@ func TestPost(t *testing.T) {
 		e := domainJournal.NewBuilder(invoiceEntry("inv_2")).
 			WithLines([]*domainJournal.Line{line(types.LedgerAccountReceivable, types.JournalDirectionDebit)}).
 			Build()
+		_, err := svc.Post(ctx, e)
+		require.Error(t, err)
+	})
+
+	t.Run("missing entry_status is rejected", func(t *testing.T) {
+		periodStore := testutil.NewInMemoryAccountingPeriodStore()
+		store := testutil.NewInMemoryJournalStore(periodStore)
+		svc := NewJournalService(store, accountingperiodsvc.NewAccountingPeriodService(periodStore))
+		e := domainJournal.NewBuilder(invoiceEntry("inv_missing_status")).WithEntryStatus("").Build()
 		_, err := svc.Post(ctx, e)
 		require.Error(t, err)
 	})

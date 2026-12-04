@@ -17,8 +17,9 @@ type Filter struct {
 
 	JournalEntryIDs     []string                 `json:"journal_entry_ids,omitempty" form:"journal_entry_ids" validate:"omitempty"`
 	AccountingPeriodIDs []string                 `json:"accounting_period_ids,omitempty" form:"accounting_period_ids" validate:"omitempty"`
-	EventTypes          []types.JournalEventType `json:"event_types,omitempty" form:"event_types" validate:"omitempty"`
-	Accounts            []types.LedgerAccountKey `json:"accounts,omitempty" form:"accounts" validate:"omitempty"`
+	EventTypes          []types.JournalEventType   `json:"event_types,omitempty" form:"event_types" validate:"omitempty"`
+	EntryStatuses       []types.JournalEntryStatus `json:"entry_statuses,omitempty" form:"entry_statuses" validate:"omitempty"`
+	Accounts            []types.LedgerAccountKey   `json:"accounts,omitempty" form:"accounts" validate:"omitempty"`
 	CustomerIDs         []string                 `json:"customer_ids,omitempty" form:"customer_ids" validate:"omitempty"`
 	ContractIDs         []string                 `json:"contract_ids,omitempty" form:"contract_ids" validate:"omitempty"`
 	POBIDs              []string                 `json:"pob_ids,omitempty" form:"pob_ids" validate:"omitempty"`
@@ -48,6 +49,11 @@ func (f *Filter) Validate() error {
 				Mark(ierr.ErrValidation)
 		}
 	}
+	for _, s := range f.EntryStatuses {
+		if err := s.Validate(); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -68,11 +74,12 @@ func (f *Filter) IsUnlimited() bool       { return f.queryFilter().IsUnlimited()
 
 // SumFilter selects lines for SumLines. Lines in periods before PeriodStart fold into one opening row per group.
 type SumFilter struct {
-	Currency     string
-	PeriodStart  time.Time // first reported month
-	PeriodEnd    time.Time // last reported month, inclusive
-	Accounts     []types.LedgerAccountKey
-	CustomerIDs  []string
+	Currency      string
+	PeriodStart   time.Time // first reported month
+	PeriodEnd     time.Time // last reported month, inclusive
+	Accounts      []types.LedgerAccountKey
+	EntryStatuses []types.JournalEntryStatus
+	CustomerIDs   []string
 	ContractIDs  []string
 	POBIDs       []string
 	CreatedAtLTE *time.Time // only entries created at or before it
