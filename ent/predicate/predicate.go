@@ -33,11 +33,26 @@ type Automation func(*sql.Selector)
 // AutomationAction is the predicate function for automationaction builders.
 type AutomationAction func(*sql.Selector)
 
+// AutomationActionExecution is the predicate function for automationactionexecution builders.
+type AutomationActionExecution func(*sql.Selector)
+
 // AutomationCondition is the predicate function for automationcondition builders.
 type AutomationCondition func(*sql.Selector)
 
 // AutomationEmailConfig is the predicate function for automationemailconfig builders.
 type AutomationEmailConfig func(*sql.Selector)
+
+// AutomationExecution is the predicate function for automationexecution builders.
+type AutomationExecution func(*sql.Selector)
+
+// AutomationExecutionEvent is the predicate function for automationexecutionevent builders.
+type AutomationExecutionEvent func(*sql.Selector)
+
+// AutomationOutbox is the predicate function for automationoutbox builders.
+type AutomationOutbox func(*sql.Selector)
+
+// AutomationResourceClaim is the predicate function for automationresourceclaim builders.
+type AutomationResourceClaim func(*sql.Selector)
 
 // AutomationRevision is the predicate function for automationrevision builders.
 type AutomationRevision func(*sql.Selector)

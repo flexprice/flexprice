@@ -32,10 +32,20 @@ type Tx struct {
 	Automation *AutomationClient
 	// AutomationAction is the client for interacting with the AutomationAction builders.
 	AutomationAction *AutomationActionClient
+	// AutomationActionExecution is the client for interacting with the AutomationActionExecution builders.
+	AutomationActionExecution *AutomationActionExecutionClient
 	// AutomationCondition is the client for interacting with the AutomationCondition builders.
 	AutomationCondition *AutomationConditionClient
 	// AutomationEmailConfig is the client for interacting with the AutomationEmailConfig builders.
 	AutomationEmailConfig *AutomationEmailConfigClient
+	// AutomationExecution is the client for interacting with the AutomationExecution builders.
+	AutomationExecution *AutomationExecutionClient
+	// AutomationExecutionEvent is the client for interacting with the AutomationExecutionEvent builders.
+	AutomationExecutionEvent *AutomationExecutionEventClient
+	// AutomationOutbox is the client for interacting with the AutomationOutbox builders.
+	AutomationOutbox *AutomationOutboxClient
+	// AutomationResourceClaim is the client for interacting with the AutomationResourceClaim builders.
+	AutomationResourceClaim *AutomationResourceClaimClient
 	// AutomationRevision is the client for interacting with the AutomationRevision builders.
 	AutomationRevision *AutomationRevisionClient
 	// AutomationTrigger is the client for interacting with the AutomationTrigger builders.
@@ -322,8 +332,13 @@ func (tx *Tx) init() {
 	tx.Auth = NewAuthClient(tx.config)
 	tx.Automation = NewAutomationClient(tx.config)
 	tx.AutomationAction = NewAutomationActionClient(tx.config)
+	tx.AutomationActionExecution = NewAutomationActionExecutionClient(tx.config)
 	tx.AutomationCondition = NewAutomationConditionClient(tx.config)
 	tx.AutomationEmailConfig = NewAutomationEmailConfigClient(tx.config)
+	tx.AutomationExecution = NewAutomationExecutionClient(tx.config)
+	tx.AutomationExecutionEvent = NewAutomationExecutionEventClient(tx.config)
+	tx.AutomationOutbox = NewAutomationOutboxClient(tx.config)
+	tx.AutomationResourceClaim = NewAutomationResourceClaimClient(tx.config)
 	tx.AutomationRevision = NewAutomationRevisionClient(tx.config)
 	tx.AutomationTrigger = NewAutomationTriggerClient(tx.config)
 	tx.BillingEntity = NewBillingEntityClient(tx.config)

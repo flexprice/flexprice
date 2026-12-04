@@ -18,8 +18,13 @@ import (
 	"github.com/flexprice/flexprice/ent/auth"
 	"github.com/flexprice/flexprice/ent/automation"
 	"github.com/flexprice/flexprice/ent/automationaction"
+	"github.com/flexprice/flexprice/ent/automationactionexecution"
 	"github.com/flexprice/flexprice/ent/automationcondition"
 	"github.com/flexprice/flexprice/ent/automationemailconfig"
+	"github.com/flexprice/flexprice/ent/automationexecution"
+	"github.com/flexprice/flexprice/ent/automationexecutionevent"
+	"github.com/flexprice/flexprice/ent/automationoutbox"
+	"github.com/flexprice/flexprice/ent/automationresourceclaim"
 	"github.com/flexprice/flexprice/ent/automationrevision"
 	"github.com/flexprice/flexprice/ent/automationtrigger"
 	"github.com/flexprice/flexprice/ent/billingentity"
@@ -743,6 +748,68 @@ func scanReturningAutomationAction(rows *sql.Rows) ([]*AutomationAction, error) 
 	return out, rows.Err()
 }
 
+// SaveReturning is like Save but returns the updated rows. Hooks receive []*AutomationActionExecution.
+func (_u *AutomationActionExecutionUpdate) SaveReturning(ctx context.Context) ([]*AutomationActionExecution, error) {
+	_u.defaults()
+	return withHooks(ctx, _u.sqlSaveReturning, _u.mutation, _u.hooks)
+}
+
+func (_u *AutomationActionExecutionUpdate) sqlSaveReturning(ctx context.Context) ([]*AutomationActionExecution, error) {
+	var out []*AutomationActionExecution
+	c := *_u
+	c.driver = newReturning(_u.driver, "UPDATE", automationactionexecution.Table, automationactionexecution.Columns, func(rows *sql.Rows) (int, error) {
+		var err error
+		out, err = scanReturningAutomationActionExecution(rows)
+		return len(out), err
+	})
+	if _, err := c.sqlSave(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ExecReturning is like Exec but returns the deleted rows. Hooks receive []*AutomationActionExecution.
+func (_d *AutomationActionExecutionDelete) ExecReturning(ctx context.Context) ([]*AutomationActionExecution, error) {
+	return withHooks(ctx, _d.sqlExecReturning, _d.mutation, _d.hooks)
+}
+
+func (_d *AutomationActionExecutionDelete) sqlExecReturning(ctx context.Context) ([]*AutomationActionExecution, error) {
+	var out []*AutomationActionExecution
+	c := *_d
+	c.driver = newReturning(_d.driver, "DELETE FROM", automationactionexecution.Table, automationactionexecution.Columns, func(rows *sql.Rows) (int, error) {
+		var err error
+		out, err = scanReturningAutomationActionExecution(rows)
+		return len(out), err
+	})
+	if _, err := c.sqlExec(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func scanReturningAutomationActionExecution(rows *sql.Rows) ([]*AutomationActionExecution, error) {
+	cols, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+	var out []*AutomationActionExecution
+	for rows.Next() {
+		node := &AutomationActionExecution{}
+		values, err := node.scanValues(cols)
+		if err != nil {
+			return nil, err
+		}
+		if err := rows.Scan(values...); err != nil {
+			return nil, err
+		}
+		if err := node.assignValues(cols, values); err != nil {
+			return nil, err
+		}
+		out = append(out, node)
+	}
+	return out, rows.Err()
+}
+
 // SaveReturning is like Save but returns the updated rows. Hooks receive []*AutomationCondition.
 func (_u *AutomationConditionUpdate) SaveReturning(ctx context.Context) ([]*AutomationCondition, error) {
 	_u.defaults()
@@ -852,6 +919,254 @@ func scanReturningAutomationEmailConfig(rows *sql.Rows) ([]*AutomationEmailConfi
 	var out []*AutomationEmailConfig
 	for rows.Next() {
 		node := &AutomationEmailConfig{}
+		values, err := node.scanValues(cols)
+		if err != nil {
+			return nil, err
+		}
+		if err := rows.Scan(values...); err != nil {
+			return nil, err
+		}
+		if err := node.assignValues(cols, values); err != nil {
+			return nil, err
+		}
+		out = append(out, node)
+	}
+	return out, rows.Err()
+}
+
+// SaveReturning is like Save but returns the updated rows. Hooks receive []*AutomationExecution.
+func (_u *AutomationExecutionUpdate) SaveReturning(ctx context.Context) ([]*AutomationExecution, error) {
+	_u.defaults()
+	return withHooks(ctx, _u.sqlSaveReturning, _u.mutation, _u.hooks)
+}
+
+func (_u *AutomationExecutionUpdate) sqlSaveReturning(ctx context.Context) ([]*AutomationExecution, error) {
+	var out []*AutomationExecution
+	c := *_u
+	c.driver = newReturning(_u.driver, "UPDATE", automationexecution.Table, automationexecution.Columns, func(rows *sql.Rows) (int, error) {
+		var err error
+		out, err = scanReturningAutomationExecution(rows)
+		return len(out), err
+	})
+	if _, err := c.sqlSave(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ExecReturning is like Exec but returns the deleted rows. Hooks receive []*AutomationExecution.
+func (_d *AutomationExecutionDelete) ExecReturning(ctx context.Context) ([]*AutomationExecution, error) {
+	return withHooks(ctx, _d.sqlExecReturning, _d.mutation, _d.hooks)
+}
+
+func (_d *AutomationExecutionDelete) sqlExecReturning(ctx context.Context) ([]*AutomationExecution, error) {
+	var out []*AutomationExecution
+	c := *_d
+	c.driver = newReturning(_d.driver, "DELETE FROM", automationexecution.Table, automationexecution.Columns, func(rows *sql.Rows) (int, error) {
+		var err error
+		out, err = scanReturningAutomationExecution(rows)
+		return len(out), err
+	})
+	if _, err := c.sqlExec(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func scanReturningAutomationExecution(rows *sql.Rows) ([]*AutomationExecution, error) {
+	cols, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+	var out []*AutomationExecution
+	for rows.Next() {
+		node := &AutomationExecution{}
+		values, err := node.scanValues(cols)
+		if err != nil {
+			return nil, err
+		}
+		if err := rows.Scan(values...); err != nil {
+			return nil, err
+		}
+		if err := node.assignValues(cols, values); err != nil {
+			return nil, err
+		}
+		out = append(out, node)
+	}
+	return out, rows.Err()
+}
+
+// SaveReturning is like Save but returns the updated rows. Hooks receive []*AutomationExecutionEvent.
+func (_u *AutomationExecutionEventUpdate) SaveReturning(ctx context.Context) ([]*AutomationExecutionEvent, error) {
+	_u.defaults()
+	return withHooks(ctx, _u.sqlSaveReturning, _u.mutation, _u.hooks)
+}
+
+func (_u *AutomationExecutionEventUpdate) sqlSaveReturning(ctx context.Context) ([]*AutomationExecutionEvent, error) {
+	var out []*AutomationExecutionEvent
+	c := *_u
+	c.driver = newReturning(_u.driver, "UPDATE", automationexecutionevent.Table, automationexecutionevent.Columns, func(rows *sql.Rows) (int, error) {
+		var err error
+		out, err = scanReturningAutomationExecutionEvent(rows)
+		return len(out), err
+	})
+	if _, err := c.sqlSave(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ExecReturning is like Exec but returns the deleted rows. Hooks receive []*AutomationExecutionEvent.
+func (_d *AutomationExecutionEventDelete) ExecReturning(ctx context.Context) ([]*AutomationExecutionEvent, error) {
+	return withHooks(ctx, _d.sqlExecReturning, _d.mutation, _d.hooks)
+}
+
+func (_d *AutomationExecutionEventDelete) sqlExecReturning(ctx context.Context) ([]*AutomationExecutionEvent, error) {
+	var out []*AutomationExecutionEvent
+	c := *_d
+	c.driver = newReturning(_d.driver, "DELETE FROM", automationexecutionevent.Table, automationexecutionevent.Columns, func(rows *sql.Rows) (int, error) {
+		var err error
+		out, err = scanReturningAutomationExecutionEvent(rows)
+		return len(out), err
+	})
+	if _, err := c.sqlExec(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func scanReturningAutomationExecutionEvent(rows *sql.Rows) ([]*AutomationExecutionEvent, error) {
+	cols, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+	var out []*AutomationExecutionEvent
+	for rows.Next() {
+		node := &AutomationExecutionEvent{}
+		values, err := node.scanValues(cols)
+		if err != nil {
+			return nil, err
+		}
+		if err := rows.Scan(values...); err != nil {
+			return nil, err
+		}
+		if err := node.assignValues(cols, values); err != nil {
+			return nil, err
+		}
+		out = append(out, node)
+	}
+	return out, rows.Err()
+}
+
+// SaveReturning is like Save but returns the updated rows. Hooks receive []*AutomationOutbox.
+func (_u *AutomationOutboxUpdate) SaveReturning(ctx context.Context) ([]*AutomationOutbox, error) {
+	_u.defaults()
+	return withHooks(ctx, _u.sqlSaveReturning, _u.mutation, _u.hooks)
+}
+
+func (_u *AutomationOutboxUpdate) sqlSaveReturning(ctx context.Context) ([]*AutomationOutbox, error) {
+	var out []*AutomationOutbox
+	c := *_u
+	c.driver = newReturning(_u.driver, "UPDATE", automationoutbox.Table, automationoutbox.Columns, func(rows *sql.Rows) (int, error) {
+		var err error
+		out, err = scanReturningAutomationOutbox(rows)
+		return len(out), err
+	})
+	if _, err := c.sqlSave(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ExecReturning is like Exec but returns the deleted rows. Hooks receive []*AutomationOutbox.
+func (_d *AutomationOutboxDelete) ExecReturning(ctx context.Context) ([]*AutomationOutbox, error) {
+	return withHooks(ctx, _d.sqlExecReturning, _d.mutation, _d.hooks)
+}
+
+func (_d *AutomationOutboxDelete) sqlExecReturning(ctx context.Context) ([]*AutomationOutbox, error) {
+	var out []*AutomationOutbox
+	c := *_d
+	c.driver = newReturning(_d.driver, "DELETE FROM", automationoutbox.Table, automationoutbox.Columns, func(rows *sql.Rows) (int, error) {
+		var err error
+		out, err = scanReturningAutomationOutbox(rows)
+		return len(out), err
+	})
+	if _, err := c.sqlExec(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func scanReturningAutomationOutbox(rows *sql.Rows) ([]*AutomationOutbox, error) {
+	cols, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+	var out []*AutomationOutbox
+	for rows.Next() {
+		node := &AutomationOutbox{}
+		values, err := node.scanValues(cols)
+		if err != nil {
+			return nil, err
+		}
+		if err := rows.Scan(values...); err != nil {
+			return nil, err
+		}
+		if err := node.assignValues(cols, values); err != nil {
+			return nil, err
+		}
+		out = append(out, node)
+	}
+	return out, rows.Err()
+}
+
+// SaveReturning is like Save but returns the updated rows. Hooks receive []*AutomationResourceClaim.
+func (_u *AutomationResourceClaimUpdate) SaveReturning(ctx context.Context) ([]*AutomationResourceClaim, error) {
+	_u.defaults()
+	return withHooks(ctx, _u.sqlSaveReturning, _u.mutation, _u.hooks)
+}
+
+func (_u *AutomationResourceClaimUpdate) sqlSaveReturning(ctx context.Context) ([]*AutomationResourceClaim, error) {
+	var out []*AutomationResourceClaim
+	c := *_u
+	c.driver = newReturning(_u.driver, "UPDATE", automationresourceclaim.Table, automationresourceclaim.Columns, func(rows *sql.Rows) (int, error) {
+		var err error
+		out, err = scanReturningAutomationResourceClaim(rows)
+		return len(out), err
+	})
+	if _, err := c.sqlSave(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ExecReturning is like Exec but returns the deleted rows. Hooks receive []*AutomationResourceClaim.
+func (_d *AutomationResourceClaimDelete) ExecReturning(ctx context.Context) ([]*AutomationResourceClaim, error) {
+	return withHooks(ctx, _d.sqlExecReturning, _d.mutation, _d.hooks)
+}
+
+func (_d *AutomationResourceClaimDelete) sqlExecReturning(ctx context.Context) ([]*AutomationResourceClaim, error) {
+	var out []*AutomationResourceClaim
+	c := *_d
+	c.driver = newReturning(_d.driver, "DELETE FROM", automationresourceclaim.Table, automationresourceclaim.Columns, func(rows *sql.Rows) (int, error) {
+		var err error
+		out, err = scanReturningAutomationResourceClaim(rows)
+		return len(out), err
+	})
+	if _, err := c.sqlExec(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func scanReturningAutomationResourceClaim(rows *sql.Rows) ([]*AutomationResourceClaim, error) {
+	cols, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+	var out []*AutomationResourceClaim
+	for rows.Next() {
+		node := &AutomationResourceClaim{}
 		values, err := node.scanValues(cols)
 		if err != nil {
 			return nil, err
