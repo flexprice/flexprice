@@ -58,6 +58,14 @@ type partialUpdateCase struct {
 func partialUpdateCases() []partialUpdateCase {
 	return []partialUpdateCase{
 		{
+			// A person can correct or forget a remembered bank account through the settings API.
+			key: types.SettingKeyBankStatementAccounts,
+			requests: []map[string]interface{}{
+				{"accounts": map[string]interface{}{"acct:xxxx6789": map[string]interface{}{"label": "HDFC Bank XXXX6789", "date_order": "DAY_FIRST"}}},
+			},
+			nonEmpty: []string{"accounts"},
+		},
+		{
 			key: types.SettingKeyInvoiceConfig,
 			requests: []map[string]interface{}{
 				{"prefix": "BILL", "suffix_length": 7},

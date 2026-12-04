@@ -140,6 +140,7 @@ type PaymentResponse struct {
 	PaymentGateway         *string                   `json:"payment_gateway,omitempty"`
 	GatewayPaymentID       *string                   `json:"gateway_payment_id,omitempty"`
 	GatewayTrackingID      *string                   `json:"gateway_tracking_id,omitempty"`
+	BankTransactionID      *string                   `json:"bank_transaction_id,omitempty"`
 	GatewayMetadata        types.Metadata            `json:"gateway_metadata,omitempty"`
 	PaymentURL             *string                   `json:"payment_url,omitempty"`
 	Metadata               types.Metadata            `json:"metadata,omitempty"`
@@ -235,6 +236,7 @@ func NewPaymentResponse(p *payment.Payment) *PaymentResponse {
 		PaymentGateway:         p.PaymentGateway,
 		GatewayPaymentID:       p.GatewayPaymentID,
 		GatewayTrackingID:      p.GatewayTrackingID,
+		BankTransactionID:      p.BankTransactionID,
 		GatewayMetadata:        p.GatewayMetadata,
 		ConnectionID:           p.ConnectionID,
 		Metadata:               p.Metadata,

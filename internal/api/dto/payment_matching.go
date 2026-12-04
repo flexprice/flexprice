@@ -1,0 +1,398 @@
+package dto
+
+import (
+	"strings"
+	"time"
+
+	"github.com/flexprice/flexprice/internal/domain/paymentmatching"
+	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/validator"
+	"github.com/shopspring/decimal"
+)
+
+// PaymentCustomer names the customer a payment came from.
+type PaymentCustomer struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// PaymentMatchResponse is the classifier's suggestion for a payment.
+type PaymentMatchResponse struct {
+	Classification    types.MatchClassification `json:"classification"`
+	Confidence        decimal.Decimal           `json:"confidence" swaggertype:"string"`
+	RuleFired         types.MatchRule           `json:"rule_fired"`
+	Version           string                    `json:"version"`
+	ClassifiedAt      *time.Time                `json:"classified_at,omitempty"`
+	SuggestedCustomer *PaymentCustomer          `json:"suggested_customer,omitempty"`
+	// SuggestedSplit is where the matching rules would put the money; the person's split starts from it.
+	SuggestedSplit *BankTransactionSplitResponse `json:"suggested_split,omitempty"`
+	// Evidence explains the match: every customer signal, the one used, reasons, and what the AI answered.
+	Evidence *types.MatchEvidence `json:"evidence,omitempty"`
+	// Candidates are the alternatives an AMBIGUOUS_MATCH could not choose between.
+	Candidates []types.MatchCandidate `json:"candidates"`
+}
+
+// CustomerAliasResponse is a detail (payer account or name) and the customer it resolves to.
+type CustomerAliasResponse struct {
+	ID       string                  `json:"id"`
+	Customer *PaymentCustomer        `json:"customer"`
+	Kind     types.CustomerAliasKind `json:"kind"`
+	Value    string                  `json:"value"`
+	// SourceType and SourceID say where the alias was learned (BANK_TRANSACTION: the confirmed line).
+	SourceType *types.CustomerAliasSource `json:"source_type,omitempty"`
+	SourceID   *string                    `json:"source_id,omitempty"`
+	CreatedBy  string                     `json:"created_by"`
+	CreatedAt  time.Time                  `json:"created_at"`
+}
+
+// ListCustomerAliasesResponse is a page of active customer aliases.
+type ListCustomerAliasesResponse struct {
+	Items      []*CustomerAliasResponse `json:"items"`
+	Pagination types.PaginationResponse `json:"pagination"`
+}
+
+// TransactionSummaryResponse holds tab counts and per-currency totals; amounts are never summed across currencies.
+type TransactionSummaryResponse struct {
+	Counts            map[types.PaymentView]int  `json:"counts"`
+	NeedsReviewAmount map[string]decimal.Decimal `json:"needs_review_amount"`
+	UnmatchedCash     map[string]decimal.Decimal `json:"unmatched_cash"`
+	MatchedInRange    map[string]decimal.Decimal `json:"matched_in_range"`
+	// AvailableCurrencies lists the currencies under the same filters except currency, sorted, for the currency picker.
+	AvailableCurrencies []string `json:"available_currencies"`
+}
+
+func NewTransactionSummaryResponse(s *paymentmatching.TransactionSummary) *TransactionSummaryResponse {
+	counts := map[types.PaymentView]int{}
+	for _, view := range []types.PaymentView{types.PaymentViewAll, types.PaymentViewNeedsReview, types.PaymentViewUnmatched, types.PaymentViewMatched, types.PaymentViewExcluded} {
+		counts[view] = s.Counts[view]
+	}
+	return &TransactionSummaryResponse{
+		Counts:              counts,
+		NeedsReviewAmount:   s.NeedsReviewAmount,
+		UnmatchedCash:       s.UnmatchedCash,
+		MatchedInRange:      s.MatchedInRange,
+		AvailableCurrencies: s.AvailableCurrencies,
+	}
+}
+
+// BankTransactionSplitResponse is where a bank transaction's money goes, with each invoice's number.
+type BankTransactionSplitResponse struct {
+	Lines            []BankTransactionSplitLineResponse `json:"lines"`
+	CreditAmount     decimal.Decimal                    `json:"credit_amount" swaggertype:"string"`
+	WrittenOffAmount decimal.Decimal                    `json:"written_off_amount" swaggertype:"string"`
+}
+
+// BankTransactionSplitLineResponse is an amount to one invoice.
+type BankTransactionSplitLineResponse struct {
+	InvoiceID     string          `json:"invoice_id"`
+	InvoiceNumber string          `json:"invoice_number,omitempty"`
+	Amount        decimal.Decimal `json:"amount" swaggertype:"string"`
+}
+
+// BankTransactionIgnoreResponse says who set a line aside and why.
+type BankTransactionIgnoreResponse struct {
+	Reason string     `json:"reason"`
+	By     string     `json:"by,omitempty"`
+	At     *time.Time `json:"at,omitempty"`
+}
+
+// BankTransactionPaymentResponse is a payment a confirmed line wrote: to an invoice, or to the customer's wallet.
+type BankTransactionPaymentResponse struct {
+	ID              string                       `json:"id"`
+	DestinationType types.PaymentDestinationType `json:"destination_type"`
+	DestinationID   string                       `json:"destination_id"`
+	InvoiceNumber   string                       `json:"invoice_number,omitempty"`
+	Amount          decimal.Decimal              `json:"amount" swaggertype:"string"`
+	Currency        string                       `json:"currency"`
+	PaymentStatus   types.PaymentStatus          `json:"payment_status"`
+}
+
+// BankTransactionResponse is one bank statement line with its suggestion, the person's choice and, once confirmed,
+// the payments it wrote.
+type BankTransactionResponse struct {
+	ID           string          `json:"id"`
+	FileName     *string         `json:"file_name,omitempty"`
+	FileSHA256   *string         `json:"file_sha256,omitempty"`
+	Amount       decimal.Decimal `json:"amount" swaggertype:"string"`
+	Currency     string          `json:"currency"`
+	ValueDate    time.Time       `json:"value_date"`
+	Narration    *string         `json:"narration,omitempty"`
+	PayerName    *string         `json:"payer_name,omitempty"`
+	PayerAccount *string         `json:"payer_account,omitempty"`
+	// ReconciliationStatus is PENDING, CONFIRMED, IGNORED or DUPLICATE.
+	ReconciliationStatus types.BankTransactionStatus `json:"reconciliation_status"`
+	// Processing is true while the line's statement file is being classified and its match is not stored yet.
+	Processing bool `json:"processing"`
+	// Match is the system's suggestion; it never changes the person's customer or split.
+	Match *PaymentMatchResponse `json:"match,omitempty"`
+	// Customer and Split are the person's choice: editable while PENDING, frozen once CONFIRMED.
+	Customer *PaymentCustomer              `json:"customer,omitempty"`
+	Split    *BankTransactionSplitResponse `json:"split,omitempty"`
+	// Payments are what the current confirmation wrote, in any status: one per invoice, and one to the wallet for credit.
+	Payments    []*BankTransactionPaymentResponse `json:"payments"`
+	ConfirmedBy *string                           `json:"confirmed_by,omitempty"`
+	ConfirmedAt *time.Time                        `json:"confirmed_at,omitempty"`
+	Ignore      *BankTransactionIgnoreResponse    `json:"ignore,omitempty"`
+	DuplicateOf *string                           `json:"duplicate_of_id,omitempty"`
+	// CanUndo says whether a confirmed line can be reopened; UndoBlockedReason says why not.
+	CanUndo           bool      `json:"can_undo"`
+	UndoBlockedReason *string   `json:"undo_blocked_reason,omitempty"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
+}
+
+// TransactionResponse is one row of the transactions surface: a bank statement line, or a payment that arrived
+// without one. Kind says which of BankTransaction and Payment is set.
+type TransactionResponse struct {
+	Kind       types.TransactionKind `json:"kind"`
+	ID         string                `json:"id"`
+	Amount     decimal.Decimal       `json:"amount" swaggertype:"string"`
+	Currency   string                `json:"currency"`
+	ReceivedAt time.Time             `json:"received_at"`
+	// Status is the bank line's reconciliation_status or the payment's payment_status.
+	Status string `json:"status"`
+	// MatchedBy is SYSTEM on every payment row (it named its invoice when created and is never matched) and USER on a
+	// CONFIRMED bank line (see bank_transaction.confirmed_by); absent on a bank line not confirmed.
+	MatchedBy       types.TransactionMatchedBy `json:"matched_by,omitempty"`
+	Customer        *PaymentCustomer           `json:"customer,omitempty"`
+	BankTransaction *BankTransactionResponse   `json:"bank_transaction,omitempty"`
+	Payment         *PaymentResponse           `json:"payment,omitempty"`
+}
+
+// ListTransactionsResponse is a page of the transactions surface.
+type ListTransactionsResponse struct {
+	Items      []*TransactionResponse   `json:"items"`
+	Pagination types.PaginationResponse `json:"pagination"`
+	// Summary is set with include=summary.
+	Summary *TransactionSummaryResponse `json:"summary,omitempty"`
+}
+
+// UpdateBankTransactionRequest is the person's customer and split for a PENDING line. A field left out stays as it is;
+// an empty customer_id clears the choice.
+type UpdateBankTransactionRequest struct {
+	CustomerID *string                     `json:"customer_id,omitempty" validate:"omitempty,max=50"`
+	Split      *types.BankTransactionSplit `json:"split,omitempty"`
+}
+
+func (r *UpdateBankTransactionRequest) Validate() error {
+	return validator.ValidateRequest(r)
+}
+
+// ConfirmBankTransactionRequest confirms a PENDING line. Customer and split default to the person's saved choice, else
+// the suggestion. Confirming a line that is already CONFIRMED returns it unchanged, so a retry is safe.
+type ConfirmBankTransactionRequest struct {
+	CustomerID *string                     `json:"customer_id,omitempty" validate:"omitempty,max=50"`
+	Split      *types.BankTransactionSplit `json:"split,omitempty"`
+}
+
+func (r *ConfirmBankTransactionRequest) Validate() error {
+	return validator.ValidateRequest(r)
+}
+
+// ConfirmBatchRequest confirms the named lines, or else every PENDING EXACT_MATCH line received in the range, as
+// suggested.
+type ConfirmBatchRequest struct {
+	IDs          []string   `json:"ids,omitempty" validate:"omitempty,max=500,dive,max=50"`
+	ReceivedFrom *time.Time `json:"received_from,omitempty"`
+	ReceivedTo   *time.Time `json:"received_to,omitempty"`
+	// Currency keeps only lines in this currency, so a batch never confirms money the person is not looking at.
+	Currency string `json:"currency,omitempty" validate:"omitempty,max=10"`
+}
+
+func (r *ConfirmBatchRequest) Validate() error {
+	return validator.ValidateRequest(r)
+}
+
+// ConfirmBatchItem is one line's outcome: confirmed, already_confirmed, skipped (not an exact suggestion) or failed.
+type ConfirmBatchItem struct {
+	ID     string `json:"id"`
+	Result string `json:"result"`
+	Error  string `json:"error,omitempty"`
+}
+
+// ConfirmBatchResponse counts the outcomes.
+type ConfirmBatchResponse struct {
+	Confirmed        int                 `json:"confirmed"`
+	AlreadyConfirmed int                 `json:"already_confirmed"`
+	Skipped          int                 `json:"skipped"`
+	Failed           int                 `json:"failed"`
+	Items            []*ConfirmBatchItem `json:"items"`
+}
+
+// BankTransactionReasonRequest carries the reason for ignoring or reopening a line.
+type BankTransactionReasonRequest struct {
+	Reason string `json:"reason" validate:"required,max=500"`
+}
+
+func (r *BankTransactionReasonRequest) Validate() error {
+	r.Reason = strings.TrimSpace(r.Reason)
+	return validator.ValidateRequest(r)
+}
+
+// MarkDuplicateRequest names the line this one repeats.
+type MarkDuplicateRequest struct {
+	DuplicateOfID string `json:"duplicate_of_id" validate:"required,max=50"`
+}
+
+func (r *MarkDuplicateRequest) Validate() error {
+	return validator.ValidateRequest(r)
+}
+
+// ClassifyBankTransactionsRequest classifies the named PENDING lines again, or every PENDING line when none is named.
+type ClassifyBankTransactionsRequest struct {
+	IDs []string `json:"ids,omitempty" validate:"omitempty,max=1000,dive,max=50"`
+}
+
+func (r *ClassifyBankTransactionsRequest) Validate() error {
+	return validator.ValidateRequest(r)
+}
+
+// ClassifyBankTransactionsResponse counts the classifications written.
+type ClassifyBankTransactionsResponse struct {
+	Classified int                               `json:"classified"`
+	Counts     map[types.MatchClassification]int `json:"counts"`
+	Version    string                            `json:"version"`
+}
+
+// InvoicePaymentCandidate is a PENDING bank line that could pay an invoice.
+type InvoicePaymentCandidate struct {
+	BankTransaction *BankTransactionResponse `json:"bank_transaction"`
+	AmountToApply   decimal.Decimal          `json:"amount_to_apply" swaggertype:"string"`
+	Reasons         []string                 `json:"reasons"`
+}
+
+// InvoicePaymentCandidatesResponse lists candidates best first.
+type InvoicePaymentCandidatesResponse struct {
+	InvoiceID string                     `json:"invoice_id"`
+	Items     []*InvoicePaymentCandidate `json:"items"`
+}
+
+// PaymentImportRequest is the choices sent with a statement file, as multipart form fields beside it, for both a
+// preview and a commit. Anything left out is detected from the file or taken from the bank account's last import.
+type PaymentImportRequest struct {
+	// Mapping names the column for each field (form field: a JSON object).
+	Mapping types.StatementMapping `json:"mapping,omitempty" validate:"omitempty,max=20,dive,max=255"`
+	// DateOrder says how numeric dates read; commit requires it when the preview's date_order_source is GUESSED.
+	DateOrder types.StatementDateOrder `json:"date_order,omitempty" validate:"omitempty,oneof=DAY_FIRST MONTH_FIRST"`
+	// BankAccountLabel names the account when the statement does not, or overrides what it says.
+	BankAccountLabel string `json:"bank_account_label,omitempty" validate:"omitempty,max=255"`
+	// Currency is used for rows without a currency column.
+	Currency string `json:"currency,omitempty" validate:"omitempty,len=3"`
+	// HeaderRowIndex is the zero-based row of the sheet holding the column names.
+	HeaderRowIndex *int `json:"header_row_index,omitempty" validate:"omitempty,min=0"`
+	// Sheet is the worksheet to read (XLS and XLSX).
+	Sheet *string `json:"sheet,omitempty" validate:"omitempty,max=100"`
+}
+
+func (r *PaymentImportRequest) Validate() error {
+	r.BankAccountLabel = strings.Join(strings.Fields(r.BankAccountLabel), " ")
+	return validator.ValidateRequest(r)
+}
+
+// PaymentImportResponse is what importing a statement file does (status PREVIEWED) or did (COMMITTED): its detected
+// mapping, row outcomes and counts. Nothing is stored for a preview.
+type PaymentImportResponse struct {
+	FileName string `json:"file_name"`
+	// ContentSHA256 identifies the file; its bank transactions carry it in file_sha256.
+	ContentSHA256    string                    `json:"content_sha256"`
+	Status           types.PaymentImportStatus `json:"status"`
+	BankAccountLabel *string                   `json:"bank_account_label,omitempty"`
+	Currency         *string                   `json:"currency,omitempty"`
+	Headers          []string                  `json:"headers"`
+	// SampleRows are the first data rows as raw cell text, aligned with headers.
+	SampleRows [][]string             `json:"sample_rows"`
+	Mapping    types.StatementMapping `json:"mapping"`
+	// MissingColumns are the mapping keys still needed before commit: date, narration, amount (credit or signed).
+	MissingColumns []types.StatementColumn `json:"missing_columns"`
+	// HeaderRowIndex is the zero-based row of the sheet holding the column names; Sheet and SheetNames are set for
+	// XLS and XLSX.
+	HeaderRowIndex      *int                       `json:"header_row_index,omitempty"`
+	Sheet               *string                    `json:"sheet,omitempty"`
+	SheetNames          []string                   `json:"sheet_names,omitempty"`
+	DetectedBankAccount *types.DetectedBankAccount `json:"detected_bank_account,omitempty"`
+	DetectedCurrency    *types.DetectedCurrency    `json:"detected_currency,omitempty"`
+	// DateOrder is how numeric dates were read; when DateOrderSource is GUESSED, commit must send date_order.
+	DateOrder       *types.StatementDateOrder       `json:"date_order,omitempty"`
+	DateOrderSource *types.StatementDateOrderSource `json:"date_order_source,omitempty"`
+	// Summary counts rows per status (NEW, ALREADY_IMPORTED, CONFLICT, DEBIT_IGNORED, UNPARSEABLE) and, after commit,
+	// created.
+	Summary map[string]int       `json:"summary"`
+	Rows    []types.StatementRow `json:"rows"`
+	// ClassificationPending is set on a commit that created bank transactions: they are classified in the background,
+	// the AI reading each first. Poll GET /bank-transactions/imports/{content_sha256}/progress until it is ready.
+	ClassificationPending bool `json:"classification_pending,omitempty"`
+	// Progress is the file's classification progress when the commit answered; commit only.
+	Progress *PaymentImportProgressResponse `json:"progress,omitempty"`
+}
+
+// PaymentImportProgressResponse is how far a statement file's bank transactions got through classification.
+type PaymentImportProgressResponse struct {
+	ContentSHA256 string `json:"content_sha256"`
+	FileName      string `json:"file_name"`
+	// State is running while this server classifies the file, ready once every row is classified, and interrupted
+	// when rows are left unclassified with no run in flight (resume with POST .../classify).
+	State     types.PaymentImportRunState `json:"state"`
+	Total     int                         `json:"total"`
+	StartedAt *time.Time                  `json:"started_at,omitempty"`
+	// ETASeconds is an estimate while running, from the run's rate so far; null otherwise.
+	ETASeconds *int                              `json:"eta_seconds"`
+	Steps      []PaymentImportProgressStep       `json:"steps"`
+	AI         PaymentImportAIProgress           `json:"ai"`
+	Counts     map[types.MatchClassification]int `json:"counts"`
+}
+
+// PaymentImportProgressStep is one step of the progress screen.
+type PaymentImportProgressStep struct {
+	Key   types.PaymentImportStep      `json:"key"`
+	State types.PaymentImportStepState `json:"state"`
+	Done  int                          `json:"done"`
+	Total int                          `json:"total"`
+	// Percent is done/total while working, 100 when done and 0 while queued (done may still count lines an
+	// interrupted run finished).
+	Percent int `json:"percent"`
+}
+
+// PaymentImportAIProgress counts the AI's answers so far: read, failed (or timed out), and skipped (budget or no model).
+type PaymentImportAIProgress struct {
+	OK      int `json:"ok"`
+	Failed  int `json:"failed"`
+	Skipped int `json:"skipped"`
+}
+
+func NewPaymentImportResponse(i *paymentmatching.Import) *PaymentImportResponse {
+	return &PaymentImportResponse{
+		FileName:            i.FileName,
+		ContentSHA256:       i.ContentSHA256,
+		Status:              i.ImportStatus,
+		BankAccountLabel:    i.BankAccountLabel,
+		Currency:            i.Currency,
+		Headers:             i.Headers,
+		SampleRows:          append([][]string{}, i.RawRows[:min(len(i.RawRows), paymentImportSampleRows)]...),
+		Mapping:             i.Mapping,
+		MissingColumns:      i.Mapping.MissingColumns(),
+		HeaderRowIndex:      i.HeaderRowIndex,
+		Sheet:               i.Sheet,
+		SheetNames:          sheetNames(i.Sheets),
+		DetectedBankAccount: i.DetectedBankAccount,
+		DetectedCurrency:    i.DetectedCurrency,
+		DateOrder:           i.DateOrder,
+		DateOrderSource:     i.DateOrderSource,
+		Summary:             i.Summary,
+		Rows:                i.Rows,
+	}
+}
+
+// paymentImportSampleRows is how many raw data rows an import response shows.
+const paymentImportSampleRows = 10
+
+// sheetNames lists a workbook's sheets, or nil for a single unnamed sheet (CSV, HTML).
+func sheetNames(sheets []types.StatementSheet) []string {
+	if len(sheets) <= 1 && (len(sheets) == 0 || sheets[0].Name == "") {
+		return nil
+	}
+	names := make([]string, 0, len(sheets))
+	for _, sheet := range sheets {
+		names = append(names, sheet.Name)
+	}
+	return names
+}

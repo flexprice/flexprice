@@ -1,0 +1,448 @@
+package types
+
+import (
+	"github.com/shopspring/decimal"
+	"strings"
+	"time"
+
+	ierr "github.com/flexprice/flexprice/internal/errors"
+)
+
+// MatchClassification is the matching layer's verdict on a pending bank line.
+type MatchClassification string
+
+const (
+	MatchClassificationExactMatch       MatchClassification = "EXACT_MATCH"
+	MatchClassificationPartialPayment   MatchClassification = "PARTIAL_PAYMENT"
+	MatchClassificationMultipleInvoices MatchClassification = "MULTIPLE_INVOICES"
+	MatchClassificationOverpayment      MatchClassification = "OVERPAYMENT"
+	MatchClassificationLikelyMatch      MatchClassification = "LIKELY_MATCH"
+	MatchClassificationAmbiguousMatch   MatchClassification = "AMBIGUOUS_MATCH"
+	MatchClassificationUnknownCustomer  MatchClassification = "UNKNOWN_CUSTOMER"
+	// MatchClassificationCustomerUnclear is a line whose customer signals name different customers; a person decides.
+	MatchClassificationCustomerUnclear   MatchClassification = "CUSTOMER_UNCLEAR"
+	MatchClassificationNoMatchingInvoice MatchClassification = "NO_MATCHING_INVOICE"
+	MatchClassificationDoublePayment     MatchClassification = "DOUBLE_PAYMENT"
+	MatchClassificationCurrencyMismatch  MatchClassification = "CURRENCY_MISMATCH"
+	MatchClassificationDuplicateSuspect  MatchClassification = "DUPLICATE_SUSPECT"
+	// MatchClassificationNotCustomerPayment is money that is not a customer paying, such as a tax refund; review and exclude.
+	MatchClassificationNotCustomerPayment MatchClassification = "NOT_CUSTOMER_PAYMENT"
+)
+
+// NeedsReview reports whether the classification carries a suggestion or an exception a person must look at.
+func (c MatchClassification) NeedsReview() bool {
+	switch c {
+	case MatchClassificationUnknownCustomer, MatchClassificationNoMatchingInvoice, "":
+		return false
+	}
+	return true
+}
+
+// MatchRule is the ladder step that produced a classification; it is the confidence label shown with a suggestion.
+type MatchRule string
+
+const (
+	MatchRuleReference MatchRule = "REFERENCE"
+	MatchRuleAlias     MatchRule = "ALIAS"
+	MatchRuleAmount    MatchRule = "AMOUNT"
+	MatchRuleSubset    MatchRule = "SUBSET"
+	MatchRuleDuplicate MatchRule = "DUPLICATE"
+	MatchRuleNone      MatchRule = "NONE"
+	// MatchRuleAI is an AI pick among the rule candidates the rules could not choose between, after validation.
+	MatchRuleAI MatchRule = "AI"
+)
+
+// TransactionKind tells the transactions surface's two kinds of row apart: a bank statement line, or a payment that
+// arrived without one (a gateway, checkout or recorded payment).
+type TransactionKind string
+
+const (
+	TransactionKindBankTransaction TransactionKind = "bank_transaction"
+	TransactionKindPayment         TransactionKind = "payment"
+)
+
+// PaymentView is a tab of the transactions surface.
+type PaymentView string
+
+const (
+	PaymentViewAll         PaymentView = "all"
+	PaymentViewNeedsReview PaymentView = "needs_review"
+	PaymentViewUnmatched   PaymentView = "unmatched"
+	PaymentViewMatched     PaymentView = "matched"
+	PaymentViewExcluded    PaymentView = "excluded"
+)
+
+func (v PaymentView) Valid() bool {
+	switch v {
+	case "", PaymentViewAll, PaymentViewNeedsReview, PaymentViewUnmatched, PaymentViewMatched, PaymentViewExcluded:
+		return true
+	}
+	return false
+}
+
+// CustomerAliasKind is the detail a customer alias maps to a customer.
+type CustomerAliasKind string
+
+const (
+	CustomerAliasKindAccount CustomerAliasKind = "ACCOUNT"
+	CustomerAliasKindName    CustomerAliasKind = "NAME"
+)
+
+// CustomerAliasSource is where a customer alias was learned; source_id names the row it came from.
+type CustomerAliasSource string
+
+const (
+	CustomerAliasSourceBankTransaction CustomerAliasSource = "BANK_TRANSACTION"
+)
+
+// PaymentImportStatus says whether an upload response is a preview or a commit.
+type PaymentImportStatus string
+
+const (
+	PaymentImportStatusPreviewed PaymentImportStatus = "PREVIEWED"
+	PaymentImportStatusCommitted PaymentImportStatus = "COMMITTED"
+)
+
+// StatementRowStatus is what an uploaded statement row will do, or did.
+type StatementRowStatus string
+
+const (
+	StatementRowStatusNew             StatementRowStatus = "NEW"
+	StatementRowStatusAlreadyImported StatementRowStatus = "ALREADY_IMPORTED"
+	StatementRowStatusConflict        StatementRowStatus = "CONFLICT"
+	StatementRowStatusDebitIgnored    StatementRowStatus = "DEBIT_IGNORED"
+	StatementRowStatusUnparseable     StatementRowStatus = "UNPARSEABLE"
+)
+
+// StatementDateOrder says how a bank account's numeric dates read: 04/05/2026 is 4 May (day first) or April 5.
+type StatementDateOrder string
+
+const (
+	StatementDateOrderDayFirst   StatementDateOrder = "DAY_FIRST"
+	StatementDateOrderMonthFirst StatementDateOrder = "MONTH_FIRST"
+)
+
+func (o StatementDateOrder) Validate() error {
+	switch o {
+	case "", StatementDateOrderDayFirst, StatementDateOrderMonthFirst:
+		return nil
+	}
+	return ierr.NewErrorf("unknown date order %q", o).
+		WithHint("date_order is DAY_FIRST or MONTH_FIRST").
+		Mark(ierr.ErrValidation)
+}
+
+// StatementDateOrderSource says where an import's date order came from; GUESSED needs a person to confirm it.
+type StatementDateOrderSource string
+
+const (
+	StatementDateOrderSourceNone      StatementDateOrderSource = ""
+	StatementDateOrderSourceDetected  StatementDateOrderSource = "DETECTED"
+	StatementDateOrderSourceSaved     StatementDateOrderSource = "SAVED"
+	StatementDateOrderSourceRequested StatementDateOrderSource = "REQUESTED"
+	StatementDateOrderSourceGuessed   StatementDateOrderSource = "GUESSED"
+)
+
+// BankAccountSource says where an upload's bank account was read from.
+type BankAccountSource string
+
+const (
+	BankAccountSourceStatement BankAccountSource = "STATEMENT"
+	BankAccountSourceColumn    BankAccountSource = "COLUMN"
+	BankAccountSourceFilename  BankAccountSource = "FILENAME"
+	BankAccountSourceNone      BankAccountSource = "NONE"
+)
+
+// DetectedBankAccount is the bank account a statement belongs to. Only the last four digits of an account number are
+// ever kept.
+type DetectedBankAccount struct {
+	Label string `json:"label"`
+	// AccountNumberMasked is "XXXX" and the account number's last four digits, e.g. "XXXX6789".
+	AccountNumberMasked string            `json:"account_number_masked,omitempty"`
+	BankName            string            `json:"bank_name,omitempty"`
+	Source              BankAccountSource `json:"source"`
+	// KnownAccount is set when the account was seen in an earlier import, so its saved mapping, date order and
+	// currency apply.
+	KnownAccount bool `json:"known_account,omitempty"`
+}
+
+// MaskedNumber is the masked account number, or "" when unknown.
+func (a *DetectedBankAccount) MaskedNumber() string {
+	if a == nil {
+		return ""
+	}
+	return a.AccountNumberMasked
+}
+
+// Bank is the bank's name, or "" when unknown.
+func (a *DetectedBankAccount) Bank() string {
+	if a == nil {
+		return ""
+	}
+	return a.BankName
+}
+
+// AccountKey identifies the account across uploads: its masked number when known, else its label.
+func (a *DetectedBankAccount) AccountKey(label string) string {
+	if a != nil && a.AccountNumberMasked != "" {
+		return "acct:" + strings.ToLower(a.AccountNumberMasked)
+	}
+	return strings.ToLower(strings.Join(strings.Fields(label), " "))
+}
+
+// CurrencySource says where an upload's currency came from.
+type CurrencySource string
+
+const (
+	CurrencySourceColumn  CurrencySource = "COLUMN"
+	CurrencySourceHeader  CurrencySource = "HEADER"
+	CurrencySourceSymbol  CurrencySource = "SYMBOL"
+	CurrencySourceMapping CurrencySource = "MAPPING"
+	// CurrencySourceDefault is the environment's most used invoice currency.
+	CurrencySourceDefault CurrencySource = "DEFAULT"
+	CurrencySourceRequest CurrencySource = "REQUEST"
+	CurrencySourceNone    CurrencySource = "NONE"
+)
+
+// DetectedCurrency is the currency of a statement's amounts and where it came from.
+type DetectedCurrency struct {
+	Value  string         `json:"value,omitempty"`
+	Source CurrencySource `json:"source"`
+}
+
+// StatementColumn is a field a statement column can map to.
+type StatementColumn string
+
+const (
+	StatementColumnDate      StatementColumn = "date"
+	StatementColumnNarration StatementColumn = "narration"
+	StatementColumnCredit    StatementColumn = "credit"
+	StatementColumnDebit     StatementColumn = "debit"
+	StatementColumnAmount    StatementColumn = "amount"
+	StatementColumnReference StatementColumn = "reference"
+	StatementColumnBalance   StatementColumn = "balance"
+	StatementColumnCurrency  StatementColumn = "currency"
+	StatementColumnTxnID     StatementColumn = "transaction_id"
+	StatementColumnPayer     StatementColumn = "payer"
+	// StatementColumnDrCr says whether the signed amount column is a debit or a credit ("DR"/"CR", "D"/"C").
+	StatementColumnDrCr StatementColumn = "dr_cr"
+	// StatementColumnPayerAccount is the payer's account number, used to learn and match ACCOUNT aliases.
+	StatementColumnPayerAccount StatementColumn = "payer_account"
+	// StatementColumnAccount is an account number column; only its last four digits are kept.
+	StatementColumnAccount StatementColumn = "account"
+)
+
+// TransactionListInclude names optional parts of the transactions list.
+type TransactionListInclude string
+
+const TransactionListIncludeSummary TransactionListInclude = "summary"
+
+// TransactionFilter is GET /transactions: bank statement lines in any status, and payments no bank line wrote.
+type TransactionFilter struct {
+	*QueryFilter
+	View PaymentView `form:"view" json:"view,omitempty"`
+	// Kind keeps one kind of row; empty lists both.
+	Kind TransactionKind `form:"kind" json:"kind,omitempty" validate:"omitempty,oneof=bank_transaction payment"`
+	// ReconciliationStatus keeps bank lines in this status.
+	ReconciliationStatus BankTransactionStatus `form:"reconciliation_status" json:"reconciliation_status,omitempty" validate:"omitempty,oneof=PENDING CONFIRMED IGNORED DUPLICATE"`
+	CustomerID           string                `form:"customer_id" json:"customer_id,omitempty" validate:"omitempty,max=50"`
+	Currency             string                `form:"currency" json:"currency,omitempty" validate:"omitempty,max=10"`
+	Q                    string                `form:"q" json:"q,omitempty" validate:"omitempty,max=200"`
+	ReceivedFrom         *time.Time            `form:"received_from" json:"received_from,omitempty"`
+	ReceivedTo           *time.Time            `form:"received_to" json:"received_to,omitempty"`
+	FileSHA256           string                `form:"file_sha256" json:"file_sha256,omitempty" validate:"omitempty,max=64"`
+	Classifications      []MatchClassification `form:"classification" json:"classification,omitempty"`
+	// Include=summary adds tab counts and per-currency totals.
+	Include TransactionListInclude `form:"include" json:"include,omitempty" validate:"omitempty,oneof=summary"`
+	// ProcessingFiles are statement files whose classification run is in flight; their lines without a classification
+	// yet are left out of the needs review and unmatched tabs. Internal only.
+	ProcessingFiles []string `form:"-" json:"-"`
+}
+
+// WithoutCurrency is the filter with its currency dropped, for listing the currencies the other filters leave.
+func (f *TransactionFilter) WithoutCurrency() *TransactionFilter {
+	copied := *f
+	copied.Currency = ""
+	return &copied
+}
+
+// MatchCandidate is one invoice the classifier proposes for a bank line, with what it saw when it proposed it.
+type MatchCandidate struct {
+	InvoiceID            string    `json:"invoice_id"`
+	InvoiceNumber        string    `json:"invoice_number,omitempty"`
+	CustomerID           string    `json:"customer_id"`
+	AmountToApply        string    `json:"amount_to_apply"`
+	RemainingSeen        string    `json:"remaining_seen"`
+	InvoiceUpdatedAtSeen time.Time `json:"invoice_updated_at_seen"`
+	Reasons              []string  `json:"reasons"`
+}
+
+// MissingColumns lists what a mapping still needs before a statement can be imported: a date, a narration, and a
+// credit or signed amount column.
+func (m StatementMapping) MissingColumns() []StatementColumn {
+	missing := []StatementColumn{}
+	if m[StatementColumnDate] == "" {
+		missing = append(missing, StatementColumnDate)
+	}
+	if m[StatementColumnNarration] == "" {
+		missing = append(missing, StatementColumnNarration)
+	}
+	if m[StatementColumnCredit] == "" && m[StatementColumnAmount] == "" {
+		missing = append(missing, StatementColumnAmount)
+	}
+	return missing
+}
+
+// MatchEvidence explains a suggestion: every signal that named a customer, the one used, and the reasons behind the
+// classification. CustomerSignals is set (possibly empty) once the customer stage ran.
+type MatchEvidence struct {
+	// CustomerSource is the signal the customer came from: payment (chosen by a person), alias, reference, ai, name, or empty when none.
+	CustomerSource  string           `json:"customer_source"`
+	CustomerSignals []CustomerSignal `json:"customer_signals"`
+	Reasons         []string         `json:"reasons,omitempty"`
+	// AIStatus says whether the AI answered for this line; a line without an answer is classified by rules only.
+	AIStatus AIStatus         `json:"ai_status,omitempty"`
+	AI       *AIMatchEvidence `json:"ai,omitempty"`
+	// Confidence and RuleFired are the rule that classified the line and how sure it is.
+	Confidence *decimal.Decimal `json:"confidence,omitempty" swaggertype:"string"`
+	RuleFired  MatchRule        `json:"rule_fired,omitempty"`
+	// Candidates are the invoices the rules proposed, with what they saw.
+	Candidates []MatchCandidate `json:"candidates,omitempty"`
+	// PayerGuessed is set at import when the payer name was read out of the narration; such a name is never learned.
+	PayerGuessed bool `json:"payer_guessed,omitempty"`
+}
+
+// CustomerSignal is one source naming a customer for a bank line, with what it saw.
+type CustomerSignal struct {
+	Source       string `json:"source"`
+	CustomerID   string `json:"customer_id"`
+	CustomerName string `json:"customer_name,omitempty"`
+	Detail       string `json:"detail,omitempty"`
+}
+
+// AIStatus is the outcome of the AI call for one bank line.
+type AIStatus string
+
+const (
+	AIStatusOK            AIStatus = "OK"
+	AIStatusFailed        AIStatus = "FAILED"
+	AIStatusTimedOut      AIStatus = "TIMED_OUT"
+	AIStatusSkippedBudget AIStatus = "SKIPPED_BUDGET"
+	AIStatusNotConfigured AIStatus = "NOT_CONFIGURED"
+)
+
+// AIMatchEvidence is what the AI answered for a bank line: the payer's customer it suggests and what it read from the
+// narration. It only suggests; it never picks an invoice.
+type AIMatchEvidence struct {
+	// CustomerID and Confidence are set when the AI suggested whose money it is.
+	CustomerID    string   `json:"customer_id,omitempty"`
+	Confidence    int      `json:"confidence,omitempty"`
+	Reason        string   `json:"reason,omitempty"`
+	MatchedOn     []string `json:"matched_on,omitempty"`
+	Model         string   `json:"model,omitempty"`
+	PromptVersion string   `json:"prompt_version"`
+	// Extracted is what the AI read from the narration.
+	Extracted *AIPaymentExtraction `json:"extracted,omitempty"`
+}
+
+// AIPaymentExtraction is what the AI read from a bank line's narration.
+type AIPaymentExtraction struct {
+	PayerName         string             `json:"payer_name,omitempty"`
+	InvoiceReferences []string           `json:"invoice_references,omitempty"`
+	RemittanceLines   []AIRemittanceLine `json:"remittance_lines,omitempty"`
+}
+
+// AIRemittanceLine is an invoice and the amount the payer said it pays.
+type AIRemittanceLine struct {
+	InvoiceNumber string `json:"invoice_number"`
+	Amount        string `json:"amount"`
+}
+
+// BankStatementAccountsConfig is the environment setting remembering, per bank account, how its statements read.
+type BankStatementAccountsConfig struct {
+	// Accounts is keyed by the account key: "acct:xxxx1234" for a detected account number, else the label in lower case.
+	Accounts map[string]BankStatementAccount `json:"accounts"`
+}
+
+func (c BankStatementAccountsConfig) Validate() error {
+	for key, account := range c.Accounts {
+		if err := account.DateOrder.Validate(); err != nil {
+			return ierr.WithError(err).WithHintf("Account %s has an invalid date order", key).Mark(ierr.ErrValidation)
+		}
+	}
+	return nil
+}
+
+// BankStatementAccount is what the last commit of a bank account's statement settled.
+type BankStatementAccount struct {
+	Label               string             `json:"label"`
+	AccountNumberMasked string             `json:"account_number_masked,omitempty"`
+	BankName            string             `json:"bank_name,omitempty"`
+	Currency            string             `json:"currency,omitempty"`
+	DateOrder           StatementDateOrder `json:"date_order,omitempty"`
+	Mapping             StatementMapping   `json:"mapping,omitempty"`
+	HeaderSignature     string             `json:"header_signature,omitempty"`
+	UpdatedAt           time.Time          `json:"updated_at"`
+}
+
+// StatementSheet is one sheet of an uploaded file as raw cell text.
+type StatementSheet struct {
+	Name    string     `json:"name,omitempty"`
+	Records [][]string `json:"records"`
+}
+
+// StatementMapping maps statement columns (by header) to fields.
+type StatementMapping map[StatementColumn]string
+
+// StatementRow is one parsed statement row and what importing it does.
+type StatementRow struct {
+	Index     int                `json:"index"`
+	Status    StatementRowStatus `json:"status"`
+	ValueDate *time.Time         `json:"value_date,omitempty"`
+	Amount    string             `json:"amount,omitempty"`
+	Currency  string             `json:"currency,omitempty"`
+	Narration string             `json:"narration,omitempty"`
+	Reference string             `json:"reference,omitempty"`
+	Payer     string             `json:"payer,omitempty"`
+	// PayerAccount is the payer's account number, when the statement has a payer account column.
+	PayerAccount string `json:"payer_account,omitempty"`
+	// PayerGuessed is set when the payer was read out of the narration, not a payer column.
+	PayerGuessed  bool   `json:"payer_guessed,omitempty"`
+	Balance       string `json:"balance,omitempty"`
+	TransactionID string `json:"transaction_id,omitempty"`
+	ExternalID    string `json:"external_id,omitempty"`
+	Error         string `json:"error,omitempty"`
+	// ExistingBankTransactionID is the line an ALREADY_IMPORTED or CONFLICT row matches; BankTransactionID is the line a
+	// commit created.
+	ExistingBankTransactionID string `json:"existing_bank_transaction_id,omitempty"`
+	BankTransactionID         string `json:"bank_transaction_id,omitempty"`
+}
+
+// PaymentImportRunState is where a statement file's classification stands.
+type PaymentImportRunState string
+
+const (
+	PaymentImportRunStateRunning     PaymentImportRunState = "running"
+	PaymentImportRunStateReady       PaymentImportRunState = "ready"
+	PaymentImportRunStateInterrupted PaymentImportRunState = "interrupted"
+)
+
+// PaymentImportStep is a step of the import progress screen.
+type PaymentImportStep string
+
+const (
+	PaymentImportStepReadingFile          PaymentImportStep = "reading_file"
+	PaymentImportStepSavingTransactions   PaymentImportStep = "saving_transactions"
+	PaymentImportStepIdentifyingCustomers PaymentImportStep = "identifying_customers"
+	PaymentImportStepMatchingInvoices     PaymentImportStep = "matching_invoices"
+	PaymentImportStepReadyForReview       PaymentImportStep = "ready_for_review"
+)
+
+// PaymentImportStepState is a progress step's state.
+type PaymentImportStepState string
+
+const (
+	PaymentImportStepStateQueued  PaymentImportStepState = "queued"
+	PaymentImportStepStateWorking PaymentImportStepState = "working"
+	PaymentImportStepStateDone    PaymentImportStepState = "done"
+)

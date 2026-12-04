@@ -16,6 +16,9 @@ import (
 // throttles (see EventProcessing.RateLimit and friends).
 const MaxEventIngestionBodyBytes = 32 << 20 // 32 MiB
 
+// MaxPaymentImportBodyBytes caps a bank statement upload: a 10 MiB file plus its multipart envelope.
+const MaxPaymentImportBodyBytes = 10<<20 + 64<<10
+
 // BodyLimitMiddleware caps the request body at limitBytes.
 //
 // MaxBytesReader enforces the limit while the body is read rather than

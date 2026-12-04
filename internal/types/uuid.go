@@ -102,6 +102,8 @@ const (
 	UUID_PREFIX_ENTITLEMENT_GRANT          = "eg"
 	UUID_PREFIX_PAYMENT                    = "pay"
 	UUID_PREFIX_REFUND                     = "refund"
+	UUID_PREFIX_BANK_TRANSACTION           = "btxn"
+	UUID_PREFIX_CUSTOMER_ALIAS             = "calias"
 	UUID_PREFIX_PAYMENT_METHOD             = "pm"
 	UUID_PREFIX_PAYMENT_ATTEMPT            = "attempt"
 	UUID_PREFIX_TASK                       = "task"

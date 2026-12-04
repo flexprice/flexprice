@@ -5951,11 +5951,13 @@
         "type": "string",
         "enum": [
           "INVOICE",
-          "CUSTOMER"
+          "CUSTOMER",
+          "WALLET"
         ],
         "x-enum-varnames": [
           "PaymentDestinationTypeInvoice",
-          "PaymentDestinationTypeCustomer"
+          "PaymentDestinationTypeCustomer",
+          "PaymentDestinationTypeWallet"
         ],
         "x-speakeasy-name-override": "PaymentDestinationType"
       },

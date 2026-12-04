@@ -81,6 +81,8 @@ type Configuration struct {
 	OnboardingEvents       OnboardingEventsConfig       `mapstructure:"onboarding_events" validate:"omitempty"`
 	WebhookRetryJob        WebhookRetryJobConfig        `mapstructure:"webhook_retry_job" validate:"omitempty"`
 	Gemini                 GeminiConfig                 `mapstructure:"gemini" validate:"omitempty"`
+	OpenRouter             OpenRouterConfig             `mapstructure:"openrouter" validate:"omitempty"`
+	CustomerMatch          CustomerMatchConfig          `mapstructure:"customer_match" validate:"omitempty"`
 	Whop                   WhopConfig                   `mapstructure:"whop" validate:"omitempty"`
 	Onboarding             OnboardingConfig             `mapstructure:"onboarding" validate:"omitempty"`
 	ChatSupport            ChatSupportConfig            `mapstructure:"chat_support" validate:"omitempty"`
@@ -133,6 +135,31 @@ type WhopConfig struct {
 type GeminiConfig struct {
 	APIKey string `mapstructure:"api_key" validate:"omitempty"`
 	Model  string `mapstructure:"model" validate:"omitempty"`
+}
+
+type OpenRouterConfig struct {
+	APIKey         string `mapstructure:"api_key" validate:"omitempty"`
+	BaseURL        string `mapstructure:"base_url" validate:"omitempty"`
+	Model          string `mapstructure:"model" validate:"omitempty"`
+	PDFEngine      string `mapstructure:"pdf_engine" validate:"omitempty"`
+	TimeoutSeconds int    `mapstructure:"timeout_seconds" validate:"omitempty"`
+	ZDR            bool   `mapstructure:"zdr"`
+}
+
+type CustomerMatchConfig struct {
+	Enabled           bool   `mapstructure:"enabled"`
+	Model             string `mapstructure:"model" validate:"omitempty"`
+	MaxSteps          int    `mapstructure:"max_steps" validate:"omitempty"`
+	MaxToolCalls      int    `mapstructure:"max_tool_calls" validate:"omitempty"`
+	TimeoutSeconds    int    `mapstructure:"timeout_seconds" validate:"omitempty"`
+	ExistingThreshold int    `mapstructure:"existing_threshold" validate:"omitempty"`
+	PossibleThreshold int    `mapstructure:"possible_threshold" validate:"omitempty"`
+	// PaymentCallsPerHour and PaymentCostUSDPerDay bound AI payer matching per environment.
+	PaymentCallsPerHour  int     `mapstructure:"payment_calls_per_hour" validate:"omitempty"`
+	PaymentCostUSDPerDay float64 `mapstructure:"payment_cost_usd_per_day" validate:"omitempty"`
+	// PaymentAIConcurrency caps parallel AI calls for one import; PaymentAIRetries is how often a failed call is retried.
+	PaymentAIConcurrency int `mapstructure:"payment_ai_concurrency" validate:"omitempty"`
+	PaymentAIRetries     int `mapstructure:"payment_ai_retries" validate:"omitempty"`
 }
 
 type CacheConfig struct {
