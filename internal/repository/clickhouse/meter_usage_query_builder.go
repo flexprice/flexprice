@@ -265,13 +265,6 @@ func (qb *MeterUsageQueryBuilder) BuildFinalClause(useFinal bool) (finalClause s
 	return "", ""
 }
 
-// event_count is display-only (analytics, exports, invoice breakdown), never billed.
-// count() instead of COUNT(DISTINCT id): the distinct set over a large customer's
-// period cost ~52GB / 600 CPU-s. Without FINAL, unmerged duplicates are counted.
-func eventCountExpr() string {
-	return "count()"
-}
-
 // BuildBucketedQuery constructs a windowed aggregation query for bucketed meters (MAX/SUM with bucket_size).
 // Mirrors the feature_usage getWindowedQuery logic but operates on the meter_usage table.
 //
@@ -325,7 +318,7 @@ func (qb *MeterUsageQueryBuilder) BuildBucketedQuery(params *events.MeterUsageQu
 					%s as bucket_start,
 					%s,
 					%s(qty_total) as group_value,
-					%s as group_event_count
+					count() as group_event_count
 				FROM %s
 				WHERE %s
 				GROUP BY bucket_start, %s
@@ -339,7 +332,7 @@ func (qb *MeterUsageQueryBuilder) BuildBucketedQuery(params *events.MeterUsageQu
 			FROM per_group
 			ORDER BY bucket_start, %s
 			%s
-		`, bucketWindow, dimSelects, aggFunc, eventCountExpr(), tableRef, where, dimGroupBy, dimGroupBy, settings)
+		`, bucketWindow, dimSelects, aggFunc, tableRef, where, dimGroupBy, dimGroupBy, settings)
 
 		return query, args
 	}
@@ -350,7 +343,7 @@ func (qb *MeterUsageQueryBuilder) BuildBucketedQuery(params *events.MeterUsageQu
 			SELECT
 				%s as bucket_start,
 				%s(qty_total) as %s,
-				%s as bucket_event_count
+				count() as bucket_event_count
 			FROM %s
 			WHERE %s
 			GROUP BY bucket_start
@@ -367,7 +360,7 @@ func (qb *MeterUsageQueryBuilder) BuildBucketedQuery(params *events.MeterUsageQu
 		%s
 	`,
 		bucketTableName,
-		bucketWindow, aggFunc, bucketColumnName, eventCountExpr(),
+		bucketWindow, aggFunc, bucketColumnName,
 		tableRef, where,
 		bucketColumnName, bucketTableName,
 		bucketTableName,
@@ -424,7 +417,7 @@ func (qb *MeterUsageQueryBuilder) BuildBucketedAggregateQuery(params *events.Met
 				%s as bucket_start,
 				%s,
 				%s(qty_total) as bucket_value,
-				%s as bucket_event_count
+				count() as bucket_event_count
 			FROM %s
 			WHERE %s
 			GROUP BY bucket_start, %s
@@ -438,7 +431,7 @@ func (qb *MeterUsageQueryBuilder) BuildBucketedAggregateQuery(params *events.Met
 		ORDER BY %s
 		%s
 	`,
-		bucketWindow, dimSelects, aggFunc, eventCountExpr(), tableRef, where, dimAliases,
+		bucketWindow, dimSelects, aggFunc, tableRef, where, dimAliases,
 		dimAliases, dimAliases, dimAliases, settings)
 
 	return query, args, dims
@@ -489,13 +482,13 @@ func (qb *MeterUsageQueryBuilder) BuildBucketedPointsQuery(
 		SELECT
 			%s as bucket_start,
 			%s(qty_total) as bucket_value,
-			%s as bucket_event_count
+			count() as bucket_event_count
 		FROM %s
 		WHERE %s
 		GROUP BY bucket_start
 		ORDER BY bucket_start
 		%s
-	`, bucketWindow, aggFunc, eventCountExpr(), tableRef, extraWhere, settings)
+	`, bucketWindow, aggFunc, tableRef, extraWhere, settings)
 
 	return query, args
 }

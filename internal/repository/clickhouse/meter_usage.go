@@ -913,7 +913,7 @@ func joinSelect(cols []string) string {
 // getMeterUsageAggExprs returns the SQL expression pair for a given aggregator.
 // This bridges the aggregator strategy with multi-meter queries that need raw expressions.
 func getMeterUsageAggExprs(agg MeterUsageAggregator) (aggExpr string, countExpr string) {
-	countExpr = eventCountExpr()
+	countExpr = "count()"
 
 	switch agg.(type) {
 	case *MeterUsageSumAggregator:
@@ -994,7 +994,7 @@ func buildMeterUsageAggregationColumns(aggTypes []types.AggregationType) []strin
 		columns = append(columns, "toUInt64(0) AS count_unique_usage")
 	}
 
-	columns = append(columns, eventCountExpr()+" AS event_count")
+	columns = append(columns, "count() AS event_count")
 
 	return columns
 }
