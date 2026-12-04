@@ -1,6 +1,6 @@
 # Tenant branding: logo and icon — Design ERD
 
-Status: In review · Owner: Paras Aghija · Last updated: 2026-11-16
+Status: In review · Owner: Paras Aghija · Last updated: 2026-12-05
 Links: FLE-2316 · Billing entities P1 ERD · Billing entities P2 ERD
 
 ## 1. Requirement
@@ -67,6 +67,7 @@ Variation: the invoice's PDF comes from a connected billing provider or an exter
 - Customer portal: header and browser tab (UC4).
 - Invoice PDF header (UC5).
 - The same issuer assets available to invoice emails later, with no new upload or storage work (§1 outcome).
+- One asset host for the Flexprice cloud regions (UC3, UC4).
 
 **Out**
 - The console's own invoice preview.
@@ -75,7 +76,8 @@ Variation: the invoice's PDF comes from a connected billing provider or an exter
 - Re-rendering PDFs already stored when branding changes.
 - PDFs supplied by a connected billing provider or an external link.
 - SVG uploads.
-- A CDN in front of the assets.
+- An asset host for self-hosted deployments; they serve images from their own API address.
+- Copies of images kept at the asset host's edge (a CDN).
 - The legacy dashboard (flexprice-front); frontend work is in the portal repo only.
 
 ## 4. Functional requirements
@@ -142,14 +144,15 @@ Variation: the invoice's PDF comes from a connected billing provider or an exter
 | Billing entities only move forward from off to on, and no entity exists while they are off. | Billing entities | FR-8's rejection while off matches every other billing-entity call. |
 | Presigned storage links expire within 7 days. | S3 and GCS | They cannot back links in pages or future emails; FR-17 and NFR-9 need a stable public address. |
 | The PDF renderer takes image files or bytes, not URLs. | Typst | The PDF path reads the image from storage before rendering (FR-15, NFR-10). |
-| Hosted invoice and portal pages are served from a different origin than the regional API. | Existing deployment | Image URLs must be absolute (FR-17). Only SAML has a deployment API address in config today, so a general one is needed. |
+| Hosted invoice and portal pages are served from a different origin than the regional API. | Existing deployment | Image URLs must be absolute (FR-17), built on a public asset address the deployment sets. |
 | Platform storage is off by default (S3 and GCS both disabled); PDF links then fail with a system error worded for PDFs. | Existing storage setup | Upload and the image endpoint need their own message for this case. Local e2e needs S3-compatible storage switched on (NFR-11). |
-| No rate limiting exists on any API route; only the event consumers are throttled. | Existing API | NFR-7's format check is the only guard on the public image endpoint; with no server cache (NFR-8), each well-formed unknown key costs one storage read. |
+| The API applies no rate limiting; only the event consumers are throttled. At the edge, India's firewall challenges any address that sends more than 100 requests without credentials in 5 minutes; the US and Canada edge policies have no rate rules. | Existing API and infrastructure | NFR-7's format check is the only guard inside the API; with no server cache (NFR-8), each well-formed unknown key that reaches it costs one storage read. Requests forwarded by the asset host all arrive from the host's addresses, so India's rule must skip the image path. |
+| Flexprice cloud runs three regions, each with its own database and bucket, and a tenant lives in one. An image request runs no page script, unlike the hosted pages, which pick their region's API in the browser. | Existing deployment | An asset URL on one host names its region in the path, as hosted invoice links do, and the host forwards by it. |
 | The existing public route group requires a hosted invoice token on every request and marks responses `no-store`. | Existing hosted invoice API | The image endpoint must sit outside that group to serve without a token and with NFR-8's caching. |
 | Environments and billing entities are not recorded in the activity log. | Activity log | Asset uploads and removals leave no activity entry in v1. |
 | A rendered PDF is stored and re-rendered only on a forced regeneration. | Existing invoice PDFs | FR-16 and NFR-10 follow from this. |
 | The console calls most of the API through the SDK, which publishes only on a manual release; environment calls, the hosted invoice page and the portal use plain requests, since the SDK has no routes for them. | Portal repo, release process | The billing entity upload screen (FR-9) waits for an SDK release; the environment screen and the hosted page and portal changes (FR-12–FR-14) do not. |
-| Customer invoice emails are still in development, outside this work. | In-flight work | Only the reuse described in Scope is built now. |
+| Customer invoice emails are live and carry no logo. | Invoice emails | Only the reuse described in Scope is built now. |
 
 ## 7. Current state – what we reuse
 <!-- erd:locked -->
@@ -173,7 +176,10 @@ Variation: the invoice's PDF comes from a connected billing provider or an exter
 | Static Flexprice favicon | The tab icon on every page | Reuse as-is as the fallback (FR-13) |
 | Image decoding and hashing | No image library in the backend's dependencies; the language's standard library decodes and encodes PNG and JPEG and computes SHA-256 | Reuse the standard library; no new dependency |
 | Public cached binary endpoint | None exists: the only binary response is the authenticated PDF download, and the only cache header is the hosted invoice `no-store` | New |
-| Deployment API address | Exists only inside the SAML settings | Not reused; a general setting is added |
+| Public asset address | No setting says where images are served from; a deployment API address exists only inside the SAML settings | New setting (section 9.1) |
+| Portal hosting | One project serves the hosted invoice page and portal for every region, and can forward a request to another origin by host and path | Extend: an asset host on the same project, with one forwarding rule per region |
+| Region in public links | Hosted invoice and portal links carry their region as the first path segment (`us`, `ca`, `in`) | Reuse the same segment in asset URLs |
+| India edge firewall | The rate rule in section 6 | Extend: the rule skips the image path |
 
 ## 8. Solution overview
 <!-- erd:locked -->
@@ -197,6 +203,7 @@ flowchart LR
   db[(Postgres<br/>environment settings and billing entities)]
   store[(Platform storage<br/>invoice bucket)]
   email[Invoice emails<br/>later]
+  edge[Asset host]:::new
 
   admin --> console --> entityapi
   admin --> entityapi
@@ -205,7 +212,8 @@ flowchart LR
   customer --> pages
   pages --> hosted
   pages --> cportal
-  customer -->|logo, icon, favicon| image
+  customer -->|logo, icon, favicon| edge
+  edge -->|forwards| image
   hosted --> lookup
   cportal --> lookup
   hosted -->|PDF link| pdf
@@ -218,15 +226,15 @@ flowchart LR
   classDef new fill:#fde68a,stroke:#b45309,color:#000
 ```
 
-Highlighted pieces are new or extended; the dashed line is future reuse.
+Highlighted pieces are new or extended; the dashed line is future reuse. A self-hosted deployment has no asset host; the browser calls the public asset endpoint directly.
 
 **Main flow (UC1 then UC3–UC5)**
 1. An admin uploads a logo or icon from the console or the API.
 2. The API checks the request size, the file type from its content, and the image dimensions, then re-encodes the image.
 3. The re-encoded image is stored under its tenant, named by its content hash; the environment's settings or the billing entity record that key. Nothing already stored is removed.
 4. A customer opens the hosted invoice page or the portal, which calls its existing API.
-5. That API works out the issuer (FR-10) and runs the branding lookup (FR-11), which returns the issuer's name and logo and icon URLs built on the deployment's public API address.
-6. The page draws the header and sets the tab icon; the browser loads the images from the public image endpoint, which reads them from storage and returns them with long-lived cache headers.
+5. That API works out the issuer (FR-10) and runs the branding lookup (FR-11), which returns the issuer's name and logo and icon URLs built on the deployment's public asset address.
+6. The page draws the header and sets the tab icon; the browser loads the images from the asset host, which forwards each request to the region's public image endpoint. The endpoint reads the image from storage and returns it with long-lived cache headers.
 7. On the first request for a PDF (from these pages, the API or an invoice webhook), the PDF pipeline runs the same lookup, reads the image from storage, renders the PDF and stores it.
 
 ## 9. Detailed design
@@ -278,7 +286,7 @@ No row, or a field left out, means not uploaded. The generic settings API refuse
 - **Writes:** the environment's setting is changed in a transaction that takes a lock on the environment's `branding_config`, reads the stored value bypassing the settings cache, sets one field and saves, so uploading the logo and the icon at the same time keeps both. A billing entity's key is written the same way: a transaction that takes a lock on the entity's settings, reads the entity, sets one field of `branding_config` and writes only the `settings` column, so it never overwrites the other key or the entity's other fields.
 - **Reads:** the branding lookup and environment responses read `branding_config` from the database, not the per-pod settings cache, so an upload shows on every pod at once.
 - **Environment clone:** does not copy the logo or icon; a cloned environment starts with none, as clone today copies only features and plans.
-- **Config:** `assets.base_url`, the deployment's public API origin (scheme and host, for example `https://us.api.flexprice.io`), named like the existing `hosted_invoice.base_url`, `checkout.base_url` and `auth.saml.base_url`. Asset URLs are `<base_url>/v1/assets/<asset key>`. Clients only use URLs the API returns and never build them. When it is empty, URL fields are omitted and surfaces show their fallbacks, as an empty `hosted_invoice.base_url` already yields no hosted links.
+- **Config:** `assets.base_url`, the public address asset URLs are built on, named like the existing `hosted_invoice.base_url`, `checkout.base_url` and `auth.saml.base_url`. Asset URLs are `<base_url>/<asset key>`. On Flexprice cloud it is the asset host with the region, `https://assets.flexprice.io/<region>`, as `hosted_invoice.base_url` is `https://invoice.flexprice.io/<region>`; a self-hosted deployment sets its own API address with the endpoint path, `https://<api host>/v1/assets`. Clients only use URLs the API returns and never build them. When it is empty, URL fields are omitted and surfaces show their fallbacks, as an empty `hosted_invoice.base_url` already yields no hosted links.
 
 ### 9.2 API contracts
 
@@ -308,8 +316,8 @@ No row, or a field left out, means not uploaded. The generic settings API refuse
 
 ```json
 {
-  "logo_url": "https://us.api.flexprice.io/v1/assets/tenant_01…/9f2c…e1.png",
-  "icon_url": "https://us.api.flexprice.io/v1/assets/tenant_01…/41ab…7d.png"
+  "logo_url": "https://assets.flexprice.io/us/tenant_01…/9f2c…e1.png",
+  "icon_url": "https://assets.flexprice.io/us/tenant_01…/41ab…7d.png"
 }
 ```
 
@@ -320,6 +328,12 @@ No row, or a field left out, means not uploaded. The generic settings API refuse
 - `404`: the path does not match `<tenant id>/<64 hex>.<png|jpg>`, or storage reports no such object (download extended to say so, section 7). The format check runs before storage (NFR-7).
 - `500`: any other storage failure, sent without the caching headers. The tenant id is 1–50 letters, digits, `_` or `-`: ids are usually prefixed ULIDs (`tenant_…`), but the self-hosted default tenant is a bare all-zero UUID, so a strict prefix check would break it.
 
+**Asset host (Flexprice cloud)**
+- `https://assets.flexprice.io/<region>/<tenant_id>/<file>` forwards to that region's `GET /v1/assets/{tenant_id}/{file}`; `<region>` is `us`, `ca` or `in`.
+- It is a domain on the portal's hosting project, as `invoice.flexprice.io` is, with one forwarding rule per region limited to that host. Other paths are not forwarded; the host also serves the project's own pages, as every domain on the project does.
+- The host keeps no copies: storing copies of forwarded responses is switched off for these paths, so every request reaches the region.
+- The endpoint stays reachable on the regional API address.
+
 **Issuer branding on customer-facing responses**
 - The hosted invoice response's `tenant` block gains `logo_url` and `icon_url` for the invoice's issuer (FR-17). Its `name` stays the frozen issuer name.
 - New `GET /v1/customer/portal/branding` (portal session), a small computed read like the portal's `/integrations`, returns the customer's issuer; URL fields are omitted when not set:
@@ -327,7 +341,7 @@ No row, or a field left out, means not uploaded. The generic settings API refuse
 ```json
 {
   "name": "Acme India",
-  "logo_url": "https://us.api.flexprice.io/v1/assets/tenant_01…/9f2c…e1.png"
+  "logo_url": "https://assets.flexprice.io/us/tenant_01…/9f2c…e1.png"
 }
 ```
 
@@ -406,6 +420,7 @@ Alt text on every logo and icon is the issuer's name (NFR-12). Only the billing 
 | Observability | Rejected uploads return a message naming the rule and are not logged as errors. Storage failures on upload, on the image endpoint and during PDF rendering are logged with the tenant, environment and entity IDs. | NFR-10 |
 | Failure: storage off or unreachable | Upload returns 500 with a branding-specific message and keeps the current key. The image endpoint returns 500 without caching headers, so nothing bad is cached; the hosted page and portal treat the failed image as not uploaded and show the no-asset layout, with the Flexprice favicon in the tab. PDF rendering falls back to the no-asset header. | NFR-10, NFR-12 |
 | Failure: public address not configured | URL fields are omitted, and every surface shows its no-asset fallback. | — |
+| Failure: asset host down or misrouted | Images fail to load and the pages show the no-asset layout, as for a failed image above. PDFs are unaffected, since they read storage directly. Pointing `assets.base_url` back at the regional API address restores images on pages loaded afterwards. | — |
 | Failure: portal branding call fails | The portal keeps today's header and wording. | — |
 | Idempotency and concurrency | The same image always produces the same key, so a repeated upload stores nothing new. Two concurrent uploads to one asset end with the last write's key; both images stay stored. Concurrent uploads of the logo and the icon both stick (section 9.1, Writes). | NFR-9 |
 | Performance and caching | Browsers may cache each image for a year, and a new upload gets a new URL, so nothing needs invalidating. No server cache in v1. A PDF render adds one storage read. | NFR-8 |
@@ -419,20 +434,25 @@ Alt text on every logo and icon is the issuer's name (NFR-12). Only the billing 
 
 | Risk | Likelihood / Impact | Mitigation |
 |---|---|---|
-| Requests for random well-formed image paths each cost one storage read, and no rate limiting exists. | Low / Medium | Path check before storage; a storage "not found" is cheap. Add per-IP limits or a CDN if abuse appears. |
+| Requests for random well-formed image paths each cost one storage read, and the API has no rate limiting. | Low / Medium | Path check before storage; a storage "not found" is cheap. Add per-IP limits if abuse appears. |
+| The image endpoint holds the whole image in memory for each request it serves, and a stored image can exceed the upload limit (section 9.1), so a flood of requests for one valid image can exhaust a pod's memory. | Low / High | Not bounded in v1 (open questions). |
+| India's edge firewall counts forwarded image requests against the asset host's addresses and challenges them, so logos break. | Medium / Medium | The rule skips the image path (section 7) before India's `assets.base_url` points at the asset host. |
+| One asset host fronts every region, so a fault or a wrong rule there breaks images in all of them. | Low / Medium | The pages that show the images are served by the same provider; PDFs read storage directly; `assets.base_url` can be pointed back at the regional API address. |
 | The invoice bucket's lifecycle rules, if any, could expire the branding prefix and break links. | Low / High | Infra checks lifecycle rules on the invoice bucket in every region before release. |
 | Public image URLs reveal the tenant ID to anyone who sees a page or, later, an email. | Medium / Low | The ID grants nothing without an API key or session token; URLs carry no other data. |
 | A rebranded billing entity shows its new logo next to its old frozen name on earlier finalized invoices. | Medium / Low | Accepted: the logo is read live by decision. |
 | A PDF rendered during a storage read failure is stored without branding and stays that way. | Low / Medium | The failure is logged; a forced regeneration restores the branding. |
 | A phone-photo JPEG with an orientation tag shows rotated once metadata is stripped. | Low / Low | Logos are rarely photos; the console preview shows the stored result so the tenant can re-upload. |
-| Stored images are never deleted, so storage only grows. | Low / Low | At most 512 KB per upload; tenant- and environment-scoped paths would allow a later clean-up of removed tenants. |
+| Stored images are never deleted, so storage only grows. | Low / Low | At most 512 KB per upload; tenant-scoped paths would allow a later clean-up of removed tenants. |
 | The billing entity upload screen waits for a manual SDK release. | Medium / Low | Ship the environment screen, hosted page and portal first; they don't use the SDK. |
 
 **Open questions**
 
 | Question | Owner | Blocks |
 |---|---|---|
-| Add a server-side image cache or a CDN after launch? | Paras | Nothing in v1 |
+| Bound the image endpoint's memory inside the API, for example one shared in-process copy per image? | Paras | Nothing in v1 |
 | Per-IP rate limiting for public endpoints? | Backend team | Nothing in v1 |
-| `assets.base_url` value for each region (US, CA, India, staging) and for self-hosted deployments. | Infra | Release |
+| `assets.base_url` for staging: an asset host for the staging pages, or the staging API address. | Infra | Staging rollout |
+| Who adds the asset domain to the hosting project and its DNS record. | Portal, Infra | Release |
+| Keep copies of images at the asset host's edge (a CDN)? | Paras | Nothing in v1 |
 | Which asset the invoice email header uses (logo, or icon + name). | Invoice email work | Email integration |
