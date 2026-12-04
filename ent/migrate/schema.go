@@ -333,6 +333,51 @@ var (
 			},
 		},
 	}
+	// AutomationActionExecutionsColumns holds the columns for the "automation_action_executions" table.
+	AutomationActionExecutionsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by", Type: field.TypeString, Nullable: true},
+		{Name: "updated_by", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "automation_id", Type: field.TypeString},
+		{Name: "execution_id", Type: field.TypeString},
+		{Name: "action_id", Type: field.TypeString},
+		{Name: "action_key", Type: field.TypeString},
+		{Name: "state", Type: field.TypeString},
+		{Name: "due_at", Type: field.TypeTime},
+		{Name: "attempts", Type: field.TypeInt, Default: 0},
+		{Name: "result_ref", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "error_code", Type: field.TypeString, Nullable: true},
+		{Name: "started_at", Type: field.TypeTime, Nullable: true},
+		{Name: "ended_at", Type: field.TypeTime, Nullable: true},
+	}
+	// AutomationActionExecutionsTable holds the schema information for the "automation_action_executions" table.
+	AutomationActionExecutionsTable = &schema.Table{
+		Name:       "automation_action_executions",
+		Columns:    AutomationActionExecutionsColumns,
+		PrimaryKey: []*schema.Column{AutomationActionExecutionsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "idx_action_execution_pending",
+				Unique:  false,
+				Columns: []*schema.Column{AutomationActionExecutionsColumns[1], AutomationActionExecutionsColumns[7], AutomationActionExecutionsColumns[12], AutomationActionExecutionsColumns[13]},
+			},
+			{
+				Name:    "uq_automation_action_execution_scope",
+				Unique:  true,
+				Columns: []*schema.Column{AutomationActionExecutionsColumns[1], AutomationActionExecutionsColumns[7], AutomationActionExecutionsColumns[0]},
+			},
+			{
+				Name:    "uq_automation_action_execution_business",
+				Unique:  true,
+				Columns: []*schema.Column{AutomationActionExecutionsColumns[1], AutomationActionExecutionsColumns[7], AutomationActionExecutionsColumns[9], AutomationActionExecutionsColumns[11]},
+			},
+		},
+	}
 	// AutomationConditionsColumns holds the columns for the "automation_conditions" table.
 	AutomationConditionsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeString, Unique: true},
@@ -396,6 +441,162 @@ var (
 				Name:    "uq_automation_email_config_business",
 				Unique:  true,
 				Columns: []*schema.Column{AutomationEmailConfigsColumns[1], AutomationEmailConfigsColumns[7], AutomationEmailConfigsColumns[10]},
+			},
+		},
+	}
+	// AutomationExecutionsColumns holds the columns for the "automation_executions" table.
+	AutomationExecutionsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by", Type: field.TypeString, Nullable: true},
+		{Name: "updated_by", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "automation_id", Type: field.TypeString},
+		{Name: "revision_id", Type: field.TypeString},
+		{Name: "resource_type", Type: field.TypeString},
+		{Name: "resource_id", Type: field.TypeString},
+		{Name: "occurrence_key", Type: field.TypeString},
+		{Name: "state", Type: field.TypeString},
+		{Name: "next_action_at", Type: field.TypeTime, Nullable: true},
+		{Name: "started_at", Type: field.TypeTime, Nullable: true},
+		{Name: "ended_at", Type: field.TypeTime, Nullable: true},
+		{Name: "stop_reason", Type: field.TypeString, Nullable: true},
+		{Name: "workflow_execution_ref", Type: field.TypeString, Nullable: true},
+	}
+	// AutomationExecutionsTable holds the schema information for the "automation_executions" table.
+	AutomationExecutionsTable = &schema.Table{
+		Name:       "automation_executions",
+		Columns:    AutomationExecutionsColumns,
+		PrimaryKey: []*schema.Column{AutomationExecutionsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "idx_execution_pending",
+				Unique:  false,
+				Columns: []*schema.Column{AutomationExecutionsColumns[1], AutomationExecutionsColumns[7], AutomationExecutionsColumns[13], AutomationExecutionsColumns[0]},
+			},
+			{
+				Name:    "uq_automation_execution_scope",
+				Unique:  true,
+				Columns: []*schema.Column{AutomationExecutionsColumns[1], AutomationExecutionsColumns[7], AutomationExecutionsColumns[0]},
+			},
+			{
+				Name:    "uq_automation_execution_business",
+				Unique:  true,
+				Columns: []*schema.Column{AutomationExecutionsColumns[1], AutomationExecutionsColumns[7], AutomationExecutionsColumns[10], AutomationExecutionsColumns[11], AutomationExecutionsColumns[12]},
+			},
+		},
+	}
+	// AutomationExecutionEventsColumns holds the columns for the "automation_execution_events" table.
+	AutomationExecutionEventsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by", Type: field.TypeString, Nullable: true},
+		{Name: "updated_by", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "automation_id", Type: field.TypeString},
+		{Name: "execution_id", Type: field.TypeString},
+		{Name: "action_execution_id", Type: field.TypeString, Nullable: true},
+		{Name: "event_type", Type: field.TypeString},
+		{Name: "from_state", Type: field.TypeString, Nullable: true},
+		{Name: "to_state", Type: field.TypeString, Nullable: true},
+		{Name: "occurred_at", Type: field.TypeTime},
+		{Name: "details", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "correlation_id", Type: field.TypeString},
+	}
+	// AutomationExecutionEventsTable holds the schema information for the "automation_execution_events" table.
+	AutomationExecutionEventsTable = &schema.Table{
+		Name:       "automation_execution_events",
+		Columns:    AutomationExecutionEventsColumns,
+		PrimaryKey: []*schema.Column{AutomationExecutionEventsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "idx_execution_event_pending",
+				Unique:  false,
+				Columns: []*schema.Column{AutomationExecutionEventsColumns[1], AutomationExecutionEventsColumns[7], AutomationExecutionEventsColumns[9], AutomationExecutionEventsColumns[14], AutomationExecutionEventsColumns[0]},
+			},
+			{
+				Name:    "uq_automation_execution_event_scope",
+				Unique:  true,
+				Columns: []*schema.Column{AutomationExecutionEventsColumns[1], AutomationExecutionEventsColumns[7], AutomationExecutionEventsColumns[0]},
+			},
+		},
+	}
+	// AutomationOutboxColumns holds the columns for the "automation_outbox" table.
+	AutomationOutboxColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by", Type: field.TypeString, Nullable: true},
+		{Name: "updated_by", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "automation_id", Type: field.TypeString},
+		{Name: "execution_id", Type: field.TypeString},
+		{Name: "command_type", Type: field.TypeString},
+		{Name: "deduplication_key", Type: field.TypeString},
+		{Name: "payload", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "state", Type: field.TypeString},
+		{Name: "attempts", Type: field.TypeInt, Default: 0},
+		{Name: "available_at", Type: field.TypeTime},
+		{Name: "processed_at", Type: field.TypeTime, Nullable: true},
+	}
+	// AutomationOutboxTable holds the schema information for the "automation_outbox" table.
+	AutomationOutboxTable = &schema.Table{
+		Name:       "automation_outbox",
+		Columns:    AutomationOutboxColumns,
+		PrimaryKey: []*schema.Column{AutomationOutboxColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "uq_automation_outbox_scope",
+				Unique:  true,
+				Columns: []*schema.Column{AutomationOutboxColumns[1], AutomationOutboxColumns[7], AutomationOutboxColumns[0]},
+			},
+			{
+				Name:    "uq_automation_outbox_business",
+				Unique:  true,
+				Columns: []*schema.Column{AutomationOutboxColumns[1], AutomationOutboxColumns[7], AutomationOutboxColumns[11]},
+			},
+		},
+	}
+	// AutomationResourceClaimsColumns holds the columns for the "automation_resource_claims" table.
+	AutomationResourceClaimsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by", Type: field.TypeString, Nullable: true},
+		{Name: "updated_by", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "automation_id", Type: field.TypeString},
+		{Name: "execution_id", Type: field.TypeString},
+		{Name: "collection_group", Type: field.TypeString},
+		{Name: "resource_type", Type: field.TypeString},
+		{Name: "resource_id", Type: field.TypeString},
+		{Name: "claimed_at", Type: field.TypeTime},
+	}
+	// AutomationResourceClaimsTable holds the schema information for the "automation_resource_claims" table.
+	AutomationResourceClaimsTable = &schema.Table{
+		Name:       "automation_resource_claims",
+		Columns:    AutomationResourceClaimsColumns,
+		PrimaryKey: []*schema.Column{AutomationResourceClaimsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "uq_automation_resource_claim_scope",
+				Unique:  true,
+				Columns: []*schema.Column{AutomationResourceClaimsColumns[1], AutomationResourceClaimsColumns[7], AutomationResourceClaimsColumns[0]},
+			},
+			{
+				Name:    "uq_automation_resource_claim_business",
+				Unique:  true,
+				Columns: []*schema.Column{AutomationResourceClaimsColumns[1], AutomationResourceClaimsColumns[7], AutomationResourceClaimsColumns[10], AutomationResourceClaimsColumns[11], AutomationResourceClaimsColumns[12]},
 			},
 		},
 	}
@@ -4241,8 +4442,13 @@ var (
 		AuthsTable,
 		AutomationsTable,
 		AutomationActionsTable,
+		AutomationActionExecutionsTable,
 		AutomationConditionsTable,
 		AutomationEmailConfigsTable,
+		AutomationExecutionsTable,
+		AutomationExecutionEventsTable,
+		AutomationOutboxTable,
+		AutomationResourceClaimsTable,
 		AutomationRevisionsTable,
 		AutomationTriggersTable,
 		BillingEntitiesTable,
@@ -4321,6 +4527,9 @@ var (
 )
 
 func init() {
+	AutomationOutboxTable.Annotation = &entsql.Annotation{
+		Table: "automation_outbox",
+	}
 	CollectionPlaybookRunsTable.ForeignKeys[0].RefTable = CollectionPlaybooksTable
 	CollectionPlaybookStepRunsTable.ForeignKeys[0].RefTable = CollectionPlaybookRunsTable
 	CostsheetsTable.ForeignKeys[0].RefTable = PricesTable
