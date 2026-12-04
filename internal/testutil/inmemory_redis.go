@@ -241,6 +241,32 @@ func (r *InMemoryRedis) AddToSetBulk(_ context.Context, items []cache.SetMember)
 	return nil
 }
 
+func (r *InMemoryRedis) GetHashBulk(_ context.Context, keys []string) ([]map[string]string, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	hashes := make([]map[string]string, len(keys))
+	for i, key := range keys {
+		hashes[i] = make(map[string]string, len(r.hashes[key]))
+		for field, value := range r.hashes[key] {
+			hashes[i][field] = value.String()
+		}
+	}
+	return hashes, nil
+}
+
+func (r *InMemoryRedis) GetSortedSetBulk(_ context.Context, keys []string) ([]map[string]float64, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	sets := make([]map[string]float64, len(keys))
+	for i, key := range keys {
+		sets[i] = make(map[string]float64, len(r.maxima[key]))
+		for member, score := range r.maxima[key] {
+			sets[i][member] = score
+		}
+	}
+	return sets, nil
+}
+
 func (r *InMemoryRedis) SetMembers(_ context.Context, key string) ([]string, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

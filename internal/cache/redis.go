@@ -439,6 +439,48 @@ func (c *redisCacheImpl) AddToSetBulk(ctx context.Context, items []SetMember) er
 	return nil
 }
 
+func (c *redisCacheImpl) GetHashBulk(ctx context.Context, keys []string) ([]map[string]string, error) {
+	if c == nil || c.client == nil {
+		return nil, errRedisUnavailable
+	}
+	pipe := c.client.Pipeline()
+	cmds := make([]*redis.MapStringStringCmd, len(keys))
+	for i, key := range keys {
+		cmds[i] = pipe.HGetAll(ctx, c.GetRedisKey(key))
+	}
+	if _, err := pipe.Exec(ctx); err != nil && err != redis.Nil {
+		return nil, fmt.Errorf("redis hashes: %w", err)
+	}
+	hashes := make([]map[string]string, len(keys))
+	for i, cmd := range cmds {
+		hashes[i] = cmd.Val()
+	}
+	return hashes, nil
+}
+
+func (c *redisCacheImpl) GetSortedSetBulk(ctx context.Context, keys []string) ([]map[string]float64, error) {
+	if c == nil || c.client == nil {
+		return nil, errRedisUnavailable
+	}
+	pipe := c.client.Pipeline()
+	cmds := make([]*redis.ZSliceCmd, len(keys))
+	for i, key := range keys {
+		cmds[i] = pipe.ZRangeWithScores(ctx, c.GetRedisKey(key), 0, -1)
+	}
+	if _, err := pipe.Exec(ctx); err != nil && err != redis.Nil {
+		return nil, fmt.Errorf("redis sorted sets: %w", err)
+	}
+	sets := make([]map[string]float64, len(keys))
+	for i, cmd := range cmds {
+		sets[i] = make(map[string]float64, len(cmd.Val()))
+		for _, z := range cmd.Val() {
+			member, _ := z.Member.(string)
+			sets[i][member] = z.Score
+		}
+	}
+	return sets, nil
+}
+
 func (c *redisCacheImpl) SetMembers(ctx context.Context, key string) ([]string, error) {
 	if c == nil || c.client == nil {
 		return nil, errRedisUnavailable

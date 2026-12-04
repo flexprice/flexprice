@@ -68,6 +68,10 @@ type RedisCache interface {
 	AddToSetBulk(ctx context.Context, items []SetMember) error
 	// SetMembers returns the members of the set at key; a missing key returns none.
 	SetMembers(ctx context.Context, key string) ([]string, error)
+	// GetHashBulk returns every field of each hash, in key order, in one round trip; a missing key returns an empty map.
+	GetHashBulk(ctx context.Context, keys []string) ([]map[string]string, error)
+	// GetSortedSetBulk returns each sorted set as member to score, in key order, in one round trip.
+	GetSortedSetBulk(ctx context.Context, keys []string) ([]map[string]float64, error)
 }
 
 // HashIncrement adds Value to Field of the hash at Key and sets the key's TTL.
@@ -148,10 +152,14 @@ const (
 	PrefixCreditGrantApplyLock = "credit_grant:apply:"
 	// PrefixCheckoutPollLock debounces gateway reconciliation on the checkout read
 	// (used with the payment ID). Acquired and never released — TTL expiry is the window.
-	PrefixCheckoutPollLock     = "checkout:poll:"
-	PrefixPublishedConnections = "published_connections:"
-	PrefixMeterFeature         = "meter:feature:v1:"
-	PrefixReportResult         = "report_result:v1:"
+	PrefixCheckoutPollLock          = "checkout:poll:"
+	PrefixPublishedConnections      = "published_connections:"
+	PrefixMeterFeature              = "meter:feature:v1:"
+	PrefixReportResult              = "report_result:v1:"
+	PrefixUsageSnapshot             = "usage_snapshot:v1:"
+	PrefixUsageRollupEligibility    = "usage_rollup_eligibility:v1:"
+	PrefixUsageRollupEntityPrices   = "usage_rollup_entity_prices:v1:"
+	PrefixUsageRollupCustomerAddons = "usage_rollup_customer_addons:v1:"
 	// Usage rollup: a customer's hourly SUM/COUNT hash and MAX sorted set, and an hour's active customers.
 	PrefixUsageRollupQty    = "usage_rollup_qty:v1:"
 	PrefixUsageRollupMax    = "usage_rollup_max:v1:"
