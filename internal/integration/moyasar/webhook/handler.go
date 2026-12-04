@@ -598,17 +598,20 @@ func (h *Handler) findCheckoutSessionForPayment(
 	flexpricePaymentID string,
 	services *ServiceDependencies,
 ) (*dto.CheckoutSessionResponse, error) {
-	filter := types.NewDefaultCheckoutSessionFilter()
-	filter.CheckoutPaymentIDs = []string{flexpricePaymentID}
-	filter.Limit = lo.ToPtr(1)
-	filter.Status = lo.ToPtr(types.StatusPublished)
+	// A deleted checkout is ended and then archived, so a payment settling after deletion still finds it.
+	for _, status := range []types.Status{types.StatusPublished, types.StatusArchived} {
+		filter := types.NewDefaultCheckoutSessionFilter()
+		filter.CheckoutPaymentIDs = []string{flexpricePaymentID}
+		filter.Limit = lo.ToPtr(1)
+		filter.Status = lo.ToPtr(status)
 
-	sessions, err := services.CheckoutSessionService.List(ctx, filter)
-	if err != nil {
-		return nil, err
+		sessions, err := services.CheckoutSessionService.List(ctx, filter)
+		if err != nil {
+			return nil, err
+		}
+		if sessions != nil && len(sessions.Items) > 0 {
+			return sessions.Items[0], nil
+		}
 	}
-	if sessions == nil || len(sessions.Items) == 0 {
-		return nil, nil
-	}
-	return sessions.Items[0], nil
+	return nil, nil
 }

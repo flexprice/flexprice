@@ -86,13 +86,18 @@ func (p *checkoutPayments) UpdatePayment(_ context.Context, _ string, req dto.Up
 type checkoutSessions struct {
 	interfaces.CheckoutSessionService
 	status      types.CheckoutStatus
+	archived    bool                 // the session was deleted
 	afterStatus types.CheckoutStatus // what Get returns after a failed completion
 	completeErr error
 	completed   []*types.CheckoutProviderResult
 }
 
 func (s *checkoutSessions) List(_ context.Context, f *types.CheckoutSessionFilter) (*dto.ListCheckoutSessionsResponse, error) {
-	if len(f.CheckoutPaymentIDs) != 1 || f.CheckoutPaymentIDs[0] != checkoutPaymentID {
+	rowStatus := types.StatusPublished
+	if s.archived {
+		rowStatus = types.StatusArchived
+	}
+	if len(f.CheckoutPaymentIDs) != 1 || f.CheckoutPaymentIDs[0] != checkoutPaymentID || f.GetStatus() != string(rowStatus) {
 		return &dto.ListCheckoutSessionsResponse{}, nil
 	}
 	return &dto.ListCheckoutSessionsResponse{Items: []*dto.CheckoutSessionResponse{{ID: "cs_1", CheckoutStatus: s.status}}}, nil
@@ -115,6 +120,7 @@ func TestHandleWebhookEvent_CheckoutInvoice(t *testing.T) {
 		event         MoyasarEventType
 		paymentStatus string
 		sessionStatus types.CheckoutStatus
+		archived      bool
 		completeErr   error
 		afterStatus   types.CheckoutStatus
 		wantCompleted bool
@@ -132,6 +138,14 @@ func TestHandleWebhookEvent_CheckoutInvoice(t *testing.T) {
 			event:         EventPaymentPaid,
 			paymentStatus: "paid",
 			sessionStatus: types.CheckoutStatusExpired,
+			wantRefunded:  true,
+		},
+		{
+			name:          "paid_after_session_deleted_is_refunded",
+			event:         EventPaymentPaid,
+			paymentStatus: "paid",
+			sessionStatus: types.CheckoutStatusExpired,
+			archived:      true,
 			wantRefunded:  true,
 		},
 		{
@@ -177,7 +191,7 @@ func TestHandleWebhookEvent_CheckoutInvoice(t *testing.T) {
 				InvoiceID: checkoutMoyasarInvoiceID,
 				Metadata:  map[string]string{"flexprice_payment_id": checkoutPaymentID},
 			}}
-			sessions := &checkoutSessions{status: tt.sessionStatus, completeErr: tt.completeErr, afterStatus: tt.afterStatus}
+			sessions := &checkoutSessions{status: tt.sessionStatus, archived: tt.archived, completeErr: tt.completeErr, afterStatus: tt.afterStatus}
 			payments := &checkoutPayments{status: types.PaymentStatusPending}
 			paymentSvc := moyasar.NewPaymentService(client, nil, nil, grantingLocker{}, logger.NewNoopLogger())
 			h := NewHandler(client, paymentSvc, checkoutMappings{}, nil, nil, logger.NewNoopLogger())
