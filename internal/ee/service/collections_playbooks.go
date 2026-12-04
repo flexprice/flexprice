@@ -940,16 +940,6 @@ func isAlreadyExists(err error) bool {
 }
 
 // playbookContext resolves tenant settings once for an operation and fails closed on invalid stored settings.
-func automationPolicyContext(ctx context.Context, params ServiceParams) (context.Context, error) {
-	cfg, err := GetSetting[types.PlaybooksConfig](NewSettingsService(params).(*settingsService), ctx, types.SettingKeyPlaybooksConfig)
-	if err != nil {
-		return ctx, err
-	}
-	if err := cfg.Validate(); err != nil {
-		return ctx, err
-	}
-	return types.WithPlaybooksConfig(ctx, cfg), nil
-}
 
 func (s *playbookService) lockPlaybooks(ctx context.Context) error {
 	return s.DB.LockWithWait(ctx, postgres.LockRequest{Key: collections.PlaybookLockKey(ctx)})
