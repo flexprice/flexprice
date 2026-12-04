@@ -99,8 +99,8 @@ func NewMeterUsageQueryBuilder() *MeterUsageQueryBuilder {
 }
 
 // BuildQuery constructs a complete single-meter query with optional windowing.
-// The aggregator provides aggExpr (e.g. "SUM(qty_total)") and countExpr (e.g. "count()").
-func (qb *MeterUsageQueryBuilder) BuildQuery(aggExpr, countExpr string, params *events.MeterUsageQueryParams) string {
+// The aggregator provides aggExpr (e.g. "SUM(qty_total)").
+func (qb *MeterUsageQueryBuilder) BuildQuery(aggExpr string, params *events.MeterUsageQueryParams) string {
 	windowExpr := formatWindowSizeWithBillingAnchor(params.WindowSize, params.BillingAnchor, params.Timezone)
 	where, _ := qb.BuildWhereClause(params)
 	finalClause, settings := qb.BuildFinalClause(params.UseFinal)
@@ -110,23 +110,23 @@ func (qb *MeterUsageQueryBuilder) BuildQuery(aggExpr, countExpr string, params *
 			SELECT
 				%s AS window_start,
 				%s AS value,
-				%s AS event_count
+				count() AS event_count
 			FROM meter_usage %s
 			WHERE %s
 			GROUP BY window_start
 			ORDER BY window_start ASC
 			%s
-		`, windowExpr, aggExpr, countExpr, finalClause, where, settings)
+		`, windowExpr, aggExpr, finalClause, where, settings)
 	}
 
 	return fmt.Sprintf(`
 		SELECT
 			%s AS value,
-			%s AS event_count
+			count() AS event_count
 		FROM meter_usage %s
 		WHERE %s
 		%s
-	`, aggExpr, countExpr, finalClause, where, settings)
+	`, aggExpr, finalClause, where, settings)
 }
 
 // BuildWhereClause constructs the WHERE conditions and parameterized args

@@ -24,54 +24,53 @@ func (s *MeterUsageQuerySuite) SetupTest() {
 	s.qb = NewMeterUsageQueryBuilder()
 }
 
-// --- Aggregator + getMeterUsageAggExprs tests ---
+// --- Aggregator + getMeterUsageAggExpr tests ---
 
 func (s *MeterUsageQuerySuite) TestAggregation_SUM() {
 	agg := GetMeterUsageAggregator(types.AggregationSum)
-	aggExpr, countExpr := getMeterUsageAggExprs(agg)
+	aggExpr := getMeterUsageAggExpr(agg)
 	assert.Equal(s.T(), "SUM(qty_total)", aggExpr)
-	assert.Equal(s.T(), "count()", countExpr)
 }
 
 func (s *MeterUsageQuerySuite) TestAggregation_COUNT() {
 	agg := GetMeterUsageAggregator(types.AggregationCount)
-	aggExpr, _ := getMeterUsageAggExprs(agg)
+	aggExpr := getMeterUsageAggExpr(agg)
 	assert.Equal(s.T(), "COUNT(DISTINCT id)", aggExpr)
 }
 
 func (s *MeterUsageQuerySuite) TestAggregation_COUNT_UNIQUE() {
 	agg := GetMeterUsageAggregator(types.AggregationCountUnique)
-	aggExpr, _ := getMeterUsageAggExprs(agg)
+	aggExpr := getMeterUsageAggExpr(agg)
 	assert.Equal(s.T(), "COUNT(DISTINCT unique_hash)", aggExpr)
 }
 
 func (s *MeterUsageQuerySuite) TestAggregation_MAX() {
 	agg := GetMeterUsageAggregator(types.AggregationMax)
-	aggExpr, _ := getMeterUsageAggExprs(agg)
+	aggExpr := getMeterUsageAggExpr(agg)
 	assert.Equal(s.T(), "MAX(qty_total)", aggExpr)
 }
 
 func (s *MeterUsageQuerySuite) TestAggregation_AVG() {
 	agg := GetMeterUsageAggregator(types.AggregationAvg)
-	aggExpr, _ := getMeterUsageAggExprs(agg)
+	aggExpr := getMeterUsageAggExpr(agg)
 	assert.Equal(s.T(), "ifNotFinite(AVG(qty_total), 0)", aggExpr)
 }
 
 func (s *MeterUsageQuerySuite) TestAggregation_LATEST() {
 	agg := GetMeterUsageAggregator(types.AggregationLatest)
-	aggExpr, _ := getMeterUsageAggExprs(agg)
+	aggExpr := getMeterUsageAggExpr(agg)
 	assert.Equal(s.T(), "argMax(qty_total, timestamp)", aggExpr)
 }
 
 func (s *MeterUsageQuerySuite) TestAggregation_SUM_WITH_MULTIPLIER() {
 	agg := GetMeterUsageAggregator(types.AggregationSumWithMultiplier)
-	aggExpr, _ := getMeterUsageAggExprs(agg)
+	aggExpr := getMeterUsageAggExpr(agg)
 	assert.Equal(s.T(), "SUM(qty_total)", aggExpr)
 }
 
 func (s *MeterUsageQuerySuite) TestAggregation_WEIGHTED_SUM() {
 	agg := GetMeterUsageAggregator(types.AggregationWeightedSum)
-	aggExpr, _ := getMeterUsageAggExprs(agg)
+	aggExpr := getMeterUsageAggExpr(agg)
 	assert.Equal(s.T(), "SUM(qty_total)", aggExpr)
 }
 
@@ -362,9 +361,7 @@ func (s *MeterUsageQuerySuite) TestEventCount_FinalUsesCount() {
 	}
 	for _, tc := range tests {
 		s.Run(tc.name, func() {
-			aggExpr, countExpr := getMeterUsageAggExprs(GetMeterUsageAggregator(types.AggregationCount))
-			s.Equal("COUNT(DISTINCT id)", aggExpr)
-			s.Equal(tc.wantCount, countExpr)
+			s.Equal("COUNT(DISTINCT id)", getMeterUsageAggExpr(GetMeterUsageAggregator(types.AggregationCount)))
 
 			sumQuery := GetMeterUsageAggregator(types.AggregationSum).GetQuery(context.Background(), params(tc.useFinal, types.AggregationSum), s.qb)
 			s.Contains(sumQuery, tc.wantCount+" AS event_count")

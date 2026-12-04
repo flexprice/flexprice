@@ -235,8 +235,7 @@ func (r *MeterUsageRepository) GetUsageMultiMeter(ctx context.Context, params *e
 
 	aggregator := GetMeterUsageAggregator(params.AggregationType)
 	// Extract aggregation expressions from the aggregator type
-	aggExpr, countExpr := getMeterUsageAggExprs(aggregator)
-	query := BuildMultiMeterQuery(aggExpr, countExpr, params, r.qb)
+	query := BuildMultiMeterQuery(getMeterUsageAggExpr(aggregator), params, r.qb)
 	_, args := r.qb.BuildWhereClause(params)
 
 	windowExpr := formatWindowSizeWithBillingAnchor(params.WindowSize, params.BillingAnchor, params.Timezone)
@@ -910,11 +909,9 @@ func joinSelect(cols []string) string {
 	return strings.Join(cols, ",\n\t\t\t")
 }
 
-// getMeterUsageAggExprs returns the SQL expression pair for a given aggregator.
+// getMeterUsageAggExpr returns the SQL aggregation expression for a given aggregator.
 // This bridges the aggregator strategy with multi-meter queries that need raw expressions.
-func getMeterUsageAggExprs(agg MeterUsageAggregator) (aggExpr string, countExpr string) {
-	countExpr = "count()"
-
+func getMeterUsageAggExpr(agg MeterUsageAggregator) (aggExpr string) {
 	switch agg.(type) {
 	case *MeterUsageSumAggregator:
 		aggExpr = "SUM(qty_total)"
@@ -932,7 +929,7 @@ func getMeterUsageAggExprs(agg MeterUsageAggregator) (aggExpr string, countExpr 
 		aggExpr = "SUM(qty_total)"
 	}
 
-	return aggExpr, countExpr
+	return aggExpr
 }
 
 // buildMeterUsageAggregationColumns builds SQL aggregation columns for meter_usage
