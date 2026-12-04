@@ -129,9 +129,11 @@ func TestPostInvoice(t *testing.T) {
 	sub := lo.ToPtr(testSubscriptionID)
 
 	tests := []struct {
-		name      string
-		invoice   func() *invoice.Invoice
-		taxes     []*taxapplied.TaxApplied
+		name    string
+		invoice func() *invoice.Invoice
+		taxes   []*taxapplied.TaxApplied
+		// earned is revenue already taken out of pob_1's deferred before the void, by a Nov 1 recognition.
+		earned    int64
 		wantLines map[types.JournalEventType][]string
 		wantDate  string
 		wantErr   bool
@@ -147,6 +149,34 @@ func TestPostInvoice(t *testing.T) {
 			wantLines: map[types.JournalEventType][]string{
 				types.JournalEventInvoiceFinalized: {"debit accounts_receivable 80", "debit customer_credit 20", "credit deferred_revenue 100 pob_1"},
 				types.JournalEventInvoiceVoided:    {"credit accounts_receivable 100", "debit deferred_revenue 100 pob_1"},
+			},
+		},
+		{
+			name: "void of revenue already earned moves it to unbilled",
+			invoice: func() *invoice.Invoice {
+				inv := newInvoice("inv_8", sub, newLine("l_8", lo.ToPtr("sli_1"), 100))
+				inv.InvoiceStatus, inv.VoidedAt = types.InvoiceStatusVoided, lo.ToPtr(voidedAt)
+				return inv
+			},
+			earned: 100,
+			wantLines: map[types.JournalEventType][]string{
+				types.JournalEventRevenueEarned:    {"debit deferred_revenue 100 pob_1", "credit revenue 100 pob_1"},
+				types.JournalEventInvoiceFinalized: {"debit accounts_receivable 100", "credit deferred_revenue 100 pob_1"},
+				types.JournalEventInvoiceVoided:    {"credit accounts_receivable 100", "debit unbilled_receivable 100 pob_1"},
+			},
+		},
+		{
+			name: "void part-way through takes back what is still deferred",
+			invoice: func() *invoice.Invoice {
+				inv := newInvoice("inv_9", sub, newLine("l_9", lo.ToPtr("sli_1"), 100))
+				inv.InvoiceStatus, inv.VoidedAt = types.InvoiceStatusVoided, lo.ToPtr(voidedAt)
+				return inv
+			},
+			earned: 40,
+			wantLines: map[types.JournalEventType][]string{
+				types.JournalEventRevenueEarned:    {"debit deferred_revenue 40 pob_1", "credit revenue 40 pob_1"},
+				types.JournalEventInvoiceFinalized: {"debit accounts_receivable 100", "credit deferred_revenue 100 pob_1"},
+				types.JournalEventInvoiceVoided:    {"credit accounts_receivable 100", "debit deferred_revenue 60 pob_1", "debit unbilled_receivable 40 pob_1"},
 			},
 		},
 		{
@@ -213,6 +243,16 @@ func TestPostInvoice(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			svc, store := newTestService(t, ctx, testSources{taxes: tt.taxes})
+			if tt.earned > 0 {
+				earned := decimal.NewFromInt(tt.earned)
+				require.NoError(t, store.CreateWithLines(ctx, domainJournal.NewBuilder(nil).WithID("je_earned").
+					WithEventType(types.JournalEventRevenueEarned).WithSource(types.RevRecEntityTypePOB, "pob_1").
+					WithBusinessDate(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)).WithCustomerID("cust_1").WithContractID("contract_1").
+					WithCurrency("usd").WithLines(domainJournal.LinesFrom([]domainJournal.Posting{
+					{Account: types.LedgerAccountDeferredRevenue, Amount: earned.Neg(), POBID: "pob_1"},
+					{Account: types.LedgerAccountRevenue, Amount: earned, POBID: "pob_1"},
+				})).Build()))
+			}
 
 			inv := tt.invoice()
 			err := svc.PostInvoice(ctx, inv)

@@ -25,6 +25,8 @@ func TestComputeMonth(t *testing.T) {
 		{"example 2, January: nothing billed by Jan 31", pobPosition{}, d(300), d(300), d(0)},
 		{"example 2, February: 300 billed by Feb 28", pobPosition{billed: d(300), revenue: d(300)}, d(550), d(250), d(300)},
 		{"a void after the offset gives it back", pobPosition{billed: d(0), revenue: d(100), offset: d(100)}, d(100), d(0), d(-100)},
+		{"a void moved to unbilled leaves nothing to post", pobPosition{billed: d(0), revenue: d(300), offset: d(0)}, d(300), d(0), d(0)},
+		{"its replacement invoice clears unbilled", pobPosition{billed: d(300), revenue: d(300), offset: d(0)}, d(300), d(0), d(300)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -58,20 +60,30 @@ func TestPositionAt(t *testing.T) {
 		entry(types.JournalEventRevenueOffset, day(1, 31), deferred(-100, "pob_1"), unbilled(100)),
 		entry(types.JournalEventInvoiceVoided, day(2, 10), deferred(-1200, "pob_1"), domainJournal.Posting{Account: types.LedgerAccountReceivable, Amount: decimal.NewFromInt(1200)}),
 		entry(types.JournalEventRevenueEarned, day(2, 28), unbilled(-90), revenue(90)),
+		// pob_3: billed and earned, voided after it was earned (to unbilled), then billed again.
+		entry(types.JournalEventInvoiceFinalized, day(3, 1), deferred(300, "pob_3")),
+		entry(types.JournalEventRevenueEarned, day(3, 31), deferred(-300, "pob_3"),
+			domainJournal.Posting{Account: types.LedgerAccountRevenue, Amount: decimal.NewFromInt(300), POBID: "pob_3"}),
+		entry(types.JournalEventInvoiceVoided, day(4, 10),
+			domainJournal.Posting{Account: types.LedgerAccountUnbilledReceivable, Amount: decimal.NewFromInt(-300), POBID: "pob_3"}),
+		entry(types.JournalEventInvoiceFinalized, day(5, 5), deferred(300, "pob_3")),
 	}
 
 	tests := []struct {
 		name                    string
+		pob                     string
 		monthEnd                time.Time
 		billed, revenue, offset int64
 	}{
-		{"before anything", day(12, 31).AddDate(-1, 0, 0), 0, 0, 0},
-		{"January: invoice, recognition and offset; other POBs ignored", day(1, 31), 1200, 100, 100},
-		{"February: the void nets billed to zero", day(2, 28), 0, 190, 100},
+		{"before anything", "pob_1", day(12, 31).AddDate(-1, 0, 0), 0, 0, 0},
+		{"January: invoice, recognition and offset; other POBs ignored", "pob_1", day(1, 31), 1200, 100, 100},
+		{"February: the void nets billed to zero", "pob_1", day(2, 28), 0, 190, 100},
+		{"a void of earned revenue is neither billed nor offset", "pob_3", day(4, 30), 0, 300, 0},
+		{"the replacement invoice is billed again", "pob_3", day(5, 31), 300, 300, 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			pos := positionAt(entries, "pob_1", tt.monthEnd)
+			pos := positionAt(entries, tt.pob, tt.monthEnd)
 			require.Equal(t, decimal.NewFromInt(tt.billed).String(), pos.billed.String(), "billed")
 			require.Equal(t, decimal.NewFromInt(tt.revenue).String(), pos.revenue.String(), "revenue")
 			require.Equal(t, decimal.NewFromInt(tt.offset).String(), pos.offset.String(), "offset")
