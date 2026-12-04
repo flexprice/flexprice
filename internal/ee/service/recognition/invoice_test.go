@@ -161,7 +161,7 @@ func TestInvoiceRecognizer_AmortizationConfig(t *testing.T) {
 			r := NewInvoiceRecognizer(invoices, nil, testutil.NewInMemoryTaxAppliedStore(), testutil.NewInMemoryContractStore(),
 				testutil.NewInMemoryJournalStore(periodStore), periods, subs, testutil.NewInMemoryCustomerStore(), settingsStore)
 
-			entries, err := r.Recognize(ctx, inv.ID, d(2026, 5, 1), false)
+			entries, err := r.Recognize(ctx, inv.ID, d(2026, 5, 1), RecognizeOptions{})
 			require.NoError(t, err)
 
 			got := map[string]string{}

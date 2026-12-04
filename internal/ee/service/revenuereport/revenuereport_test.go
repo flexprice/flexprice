@@ -872,7 +872,7 @@ func TestWaterfall_ContractAndStandalone(t *testing.T) {
 	require.NoError(t, billing.PostInvoice(ctx, standaloneInv))
 	_, err := recService.Recognize(ctx, recognitionsvc.RecognizeRequest{ContractID: c.ID(), AsOf: thisMonth.Add(time.Hour)})
 	require.NoError(t, err)
-	invEntries, err := iRec.Recognize(ctx, standaloneInv.ID, thisMonth.Add(time.Hour), false)
+	invEntries, err := iRec.Recognize(ctx, standaloneInv.ID, thisMonth.Add(time.Hour), recognitionsvc.RecognizeOptions{})
 	require.NoError(t, err)
 	require.NoError(t, journal.PostBatch(ctx, invEntries))
 

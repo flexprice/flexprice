@@ -62,6 +62,14 @@ func (r *contractRecognizer) LockKey(id string) string {
 	return "revrec:contract:" + id
 }
 
+func (r *contractRecognizer) ReplaceFilter(id string, statuses []types.JournalEntryStatus) *journalRepo.Filter {
+	return &journalRepo.Filter{
+		ContractIDs:   []string{id},
+		EventTypes:    []types.JournalEventType{types.JournalEventRevenueEarned, types.JournalEventRevenueOffset},
+		EntryStatuses: statuses,
+	}
+}
+
 func (r *contractRecognizer) Prepare(ctx context.Context, id string) error {
 	return r.pobService.Reconcile(ctx, id)
 }
@@ -145,7 +153,7 @@ func (r *contractRecognizer) Due(ctx context.Context, since, asOf time.Time, sco
 // missing.
 // e.g. a $1,200 annual prepaid from Jan 1, as of Feb 1: Dr unbilled 100 / Cr revenue 100 and Dr deferred 100 / Cr unbilled
 // 100, dated Jan 31; a backdated cut of January to 90 later gives −10 and −10 for January.
-func (r *contractRecognizer) Recognize(ctx context.Context, id string, asOf time.Time, openMonth bool) ([]*domainJournal.Entry, error) {
+func (r *contractRecognizer) Recognize(ctx context.Context, id string, asOf time.Time, opts RecognizeOptions) ([]*domainJournal.Entry, error) {
 	c, err := r.contractRepo.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
@@ -169,8 +177,10 @@ func (r *contractRecognizer) Recognize(ctx context.Context, id string, asOf time
 		return nil, err
 	}
 
+	today := utils.LocalDay(asOf, loc)
+	openMonthStart := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
 	first := utils.LocalDay(lo.Earliest(lo.Map(pobs, func(p *domainPOB.PerformanceObligation, _ int) time.Time { return p.ServiceStart() })...), loc)
-	ends, err := r.periodService.PeriodEnds(ctx, first, utils.LocalDay(asOf, loc), openMonth)
+	ends, err := r.periodService.PeriodEnds(ctx, first, today, opts.OpenMonth)
 	if err != nil || len(ends) == 0 {
 		return nil, err
 	}
@@ -187,8 +197,13 @@ func (r *contractRecognizer) Recognize(ctx context.Context, id string, asOf time
 		if err != nil {
 			return nil, err
 		}
+		if len(opts.ExcludeStatuses) > 0 {
+			entries = lo.Reject(entries, func(e *domainJournal.Entry, _ int) bool {
+				return isRecognitionEvent(e.EventType()) && lo.Contains(opts.ExcludeStatuses, e.EntryStatus())
+			})
+		}
 
-		entry := func(eventType types.JournalEventType, lastDay time.Time, postings []domainJournal.Posting) *domainJournal.Entry {
+		entry := func(eventType types.JournalEventType, lastDay time.Time, status types.JournalEntryStatus, postings []domainJournal.Posting) *domainJournal.Entry {
 			return domainJournal.NewBuilder(nil).
 				WithEventType(eventType).
 				WithSource(types.RevRecEntityTypePOB, p.ID()).
@@ -196,23 +211,24 @@ func (r *contractRecognizer) Recognize(ctx context.Context, id string, asOf time
 				WithCustomerID(c.CustomerID()).
 				WithContractID(c.ID()).
 				WithCurrency(c.Currency()).
-				WithEntryStatus(types.JournalEntryStatusDraft).
+				WithEntryStatus(status).
 				WithLines(domainJournal.LinesFrom(postings)).
 				Build()
 		}
 
 		for i, monthEnd := range ends {
 			lastDay := monthEnd.AddDate(0, 0, -1)
+			status := entryStatusForDate(lastDay, openMonthStart)
 			pos := positionAt(entries, p.ID(), lastDay)
 			toRecognize, toOffset := computeMonth(pos, earned[i][p.ID()].Round(precision))
 
 			// e.g. arrears Feb 28: [revenue_earned Dr unbilled 250, revenue_offset Dr deferred 300 / Cr unbilled 300]
 			month := []*domainJournal.Entry{
-				entry(types.JournalEventRevenueEarned, lastDay, []domainJournal.Posting{
+				entry(types.JournalEventRevenueEarned, lastDay, status, []domainJournal.Posting{
 					{Account: types.LedgerAccountUnbilledReceivable, Amount: toRecognize.Neg(), POBID: p.ID()},
 					{Account: types.LedgerAccountRevenue, Amount: toRecognize, POBID: p.ID()},
 				}),
-				entry(types.JournalEventRevenueOffset, lastDay, []domainJournal.Posting{
+				entry(types.JournalEventRevenueOffset, lastDay, status, []domainJournal.Posting{
 					{Account: types.LedgerAccountDeferredRevenue, Amount: toOffset.Neg(), POBID: p.ID()},
 					{Account: types.LedgerAccountUnbilledReceivable, Amount: toOffset, POBID: p.ID()},
 				}),
@@ -221,7 +237,7 @@ func (r *contractRecognizer) Recognize(ctx context.Context, id string, asOf time
 			// one entry instead. e.g. prepaid Jan 31: revenue_earned Dr deferred 100 / Cr revenue 100
 			if toOffset.Equal(toRecognize) && pos.revenue.Equal(pos.offset) {
 				month = []*domainJournal.Entry{
-					entry(types.JournalEventRevenueEarned, lastDay, []domainJournal.Posting{
+					entry(types.JournalEventRevenueEarned, lastDay, status, []domainJournal.Posting{
 						{Account: types.LedgerAccountDeferredRevenue, Amount: toRecognize.Neg(), POBID: p.ID()},
 						{Account: types.LedgerAccountRevenue, Amount: toRecognize, POBID: p.ID()},
 					}),
