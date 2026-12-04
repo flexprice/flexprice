@@ -73,3 +73,35 @@ func (h *RevenueRecognitionHandler) GetRun(c *gin.Context) {
 
 	c.JSON(http.StatusOK, resp)
 }
+
+// @Summary Recalculate revenue recognition
+// @ID recalculateRevenueRecognition
+// @Description Recomputes non-finalized (preview and draft) revenue recognition journal entries against finalized history for one contract, one customer, or the whole environment. Finalized entries are never modified.
+// @Tags Revenue Recognition
+// @Accept json
+// @Produce json
+// @Security ApiKeyAuth
+// @x-scope "write"
+// @Param request body dto.RecalculateRevenueRecognitionRequest true "Scope: contract_id, customer_id, or empty for the whole environment"
+// @Success 200 {object} dto.RecalculateRevenueRecognitionResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 404 {object} ierr.ErrorResponse "Contract or customer not found"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /revenue_recognition/recalculate [post]
+func (h *RevenueRecognitionHandler) Recalculate(c *gin.Context) {
+	var req dto.RecalculateRevenueRecognitionRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(ierr.WithError(err).
+			WithHint("Invalid request body").
+			Mark(ierr.ErrValidation))
+		return
+	}
+
+	resp, err := h.service.Recalculate(c.Request.Context(), &req)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+
+	c.JSON(http.StatusOK, resp)
+}

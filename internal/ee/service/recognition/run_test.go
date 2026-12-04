@@ -47,7 +47,17 @@ func (f *fakeTemporal) DescribeWorkflowExecution(context.Context, string, string
 	return f.described, nil
 }
 
-func newRunFixture(t *testing.T, enabled bool) (*runService, *fakeTemporal) {
+type fakeRecognitionService struct {
+	RecognitionService
+	recalcCalls []RecalculateRequest
+}
+
+func (f *fakeRecognitionService) Recalculate(_ context.Context, req RecalculateRequest) error {
+	f.recalcCalls = append(f.recalcCalls, req)
+	return nil
+}
+
+func newRunFixture(t *testing.T, enabled bool) (*runService, *fakeTemporal, *fakeRecognitionService) {
 	ctx := testutil.SetupContext()
 	contracts := testutil.NewInMemoryContractStore()
 	require.NoError(t, contracts.Create(ctx, domainContract.NewBuilder(nil).WithID("contract_1").WithContractStatus(types.ContractStatusActive).
@@ -59,7 +69,8 @@ func newRunFixture(t *testing.T, enabled bool) (*runService, *fakeTemporal) {
 		Value: map[string]interface{}{"enabled": enabled}, EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)}))
 
 	temporal := &fakeTemporal{started: map[string]tmodels.RevenueRecognitionInput{}}
-	return NewRunService(temporal, contracts, customers, settingsRepo).(*runService), temporal
+	recSvc := &fakeRecognitionService{}
+	return NewRunService(temporal, recSvc, contracts, customers, settingsRepo).(*runService), temporal, recSvc
 }
 
 func TestStartRun(t *testing.T) {
@@ -87,7 +98,7 @@ func TestStartRun(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			svc, temporal := newRunFixture(t, !tt.disabled)
+			svc, temporal, _ := newRunFixture(t, !tt.disabled)
 			if tt.startTwice {
 				_, err := svc.StartRun(ctx, &tt.req)
 				require.NoError(t, err)
@@ -129,7 +140,7 @@ func TestGetRun(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			svc, temporal := newRunFixture(t, true)
+			svc, temporal, _ := newRunFixture(t, true)
 			temporal.described = tt.described
 
 			resp, err := svc.GetRun(ctx, tt.workflowID)
@@ -139,6 +150,41 @@ func TestGetRun(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.Equal(t, tt.want, resp.Status)
+		})
+	}
+}
+
+func TestRunService_Recalculate(t *testing.T) {
+	ctx := testutil.SetupContext()
+	tests := []struct {
+		name      string
+		req       dto.RecalculateRevenueRecognitionRequest
+		disabled  bool
+		wantScope Scope
+		wantErr   func(error) bool
+	}{
+		{name: "whole environment", wantScope: Scope{}},
+		{name: "one contract", req: dto.RecalculateRevenueRecognitionRequest{ContractID: "contract_1"}, wantScope: Scope{ContractID: "contract_1"}},
+		{name: "one customer", req: dto.RecalculateRevenueRecognitionRequest{CustomerID: "cust_1"}, wantScope: Scope{CustomerID: "cust_1"}},
+		{name: "both contract and customer rejected", req: dto.RecalculateRevenueRecognitionRequest{ContractID: "contract_1", CustomerID: "cust_1"}, wantErr: ierr.IsValidation},
+		{name: "revrec disabled rejected", disabled: true, wantErr: ierr.IsValidation},
+		{name: "unknown contract returns not found", req: dto.RecalculateRevenueRecognitionRequest{ContractID: "contract_missing"}, wantErr: ierr.IsNotFound},
+		{name: "unknown customer returns not found", req: dto.RecalculateRevenueRecognitionRequest{CustomerID: "cust_missing"}, wantErr: ierr.IsNotFound},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc, _, recSvc := newRunFixture(t, !tt.disabled)
+			resp, err := svc.Recalculate(ctx, &tt.req)
+			if tt.wantErr != nil {
+				require.True(t, tt.wantErr(err), "got %v", err)
+				require.Empty(t, recSvc.recalcCalls)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, "completed", resp.Status)
+			require.Len(t, recSvc.recalcCalls, 1)
+			require.Equal(t, tt.wantScope, recSvc.recalcCalls[0].Scope)
 		})
 	}
 }

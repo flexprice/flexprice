@@ -591,6 +591,7 @@ type e2eStack struct {
 	ctx         context.Context
 	journal     journalsvc.JournalService
 	billing     journalsvc.BillingJournalService
+	periods     accountingperiodsvc.AccountingPeriodService
 	recognition recognitionsvc.RecognitionService
 	reports     RevenueReportService
 	store       *testutil.InMemoryJournalStore
@@ -647,7 +648,7 @@ func newE2EStack(t *testing.T, pobs ...e2ePOB) *e2eStack {
 	iRec := recognitionsvc.NewInvoiceRecognizer(invoices, testutil.NewInMemoryCreditNoteStore(), taxes, contracts, store, periods, subs, customers, settingsStore)
 	recService := recognitionsvc.NewRecognitionService(testutil.NewMockPostgresClient(nil), []recognitionsvc.Recognizer{cRec, iRec},
 		journal, billing, contractsvc.NewContractService(contracts), pobService, subs, settingsStore)
-	return &e2eStack{t: t, ctx: ctx, journal: journal, billing: billing, recognition: recService, reports: NewRevenueReportService(store, recService),
+	return &e2eStack{t: t, ctx: ctx, journal: journal, billing: billing, periods: periods, recognition: recService, reports: NewRevenueReportService(store, recService),
 		store: store, invoices: invoices, taxes: taxes}
 }
 
@@ -899,4 +900,49 @@ func TestWaterfall_ContractAndStandalone(t *testing.T) {
 		// nextMonth: scheduled 100
 		require.Equal(t, "100", row.Cells[2].Revenue.Scheduled.String(), "%s nextMonth scheduled", custID)
 	}
+}
+
+func TestReportsRespectEntryStatus(t *testing.T) {
+	jan1 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	feb1 := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	mar15 := time.Date(2026, 3, 15, 2, 0, 0, 0, time.UTC)
+
+	env := newE2EStack(t, e2ePOB{id: "pob_1", sli: "sli_1", method: types.AmortizationPeriodEven, start: jan1, end: jan1.AddDate(1, 0, 0), allocated: 1200})
+	env.invoice("inv_1", "sli_1", 1200, jan1, jan1, jan1.AddDate(1, 0, 0), nil)
+
+	// Recognize Jan (draft), finalize Jan, then recognize Feb (draft) and Mar 15 (persisted preview).
+	env.recognize(feb1.Add(2 * time.Hour))
+	janPeriod, err := env.periods.PeriodFor(env.ctx, time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC))
+	require.NoError(t, err)
+	require.NoError(t, env.journal.MarkFinalized(env.ctx, janPeriod.ID()))
+	env.recognize(mar15)
+
+	// Rollforward for Jan-Mar includes finalized Jan (100) and draft Feb (100), and excludes persisted Mar preview.
+	rf, err := env.reports.GetRollforward(env.ctx, &dto.RollforwardRequest{
+		PeriodStart: "2026-01",
+		PeriodEnd:   "2026-03",
+		Currency:    "usd",
+		Accounts:    []types.LedgerAccountKey{types.LedgerAccountRevenue},
+	})
+	require.NoError(t, err)
+	byPeriod := lo.KeyBy(rf.Totals, func(r *dto.RollforwardRow) string { return r.Period })
+	require.Equal(t, "100", byPeriod["2026-01"].Closing.String())
+	require.Equal(t, "200", byPeriod["2026-02"].Closing.String())
+	require.Equal(t, "200", byPeriod["2026-03"].Closing.String(), "preview entry must not leak into rollforward")
+
+	// Waterfall on Mar 15: Jan & Feb actual (finalized/draft), Mar pending (from preview, not actual!) + scheduled, Apr scheduled.
+	wf, err := env.reports.GetWaterfall(env.ctx, &dto.WaterfallRequest{
+		PeriodStart: "2026-01",
+		PeriodEnd:   "2026-04",
+		Currency:    "usd",
+		AsOf:        lo.ToPtr(mar15),
+	})
+	require.NoError(t, err)
+	require.Len(t, wf.Totals, 4)
+	require.Equal(t, "100", wf.Totals[0].Revenue.Actual.String())
+	require.Equal(t, "100", wf.Totals[1].Revenue.Actual.String())
+	require.True(t, wf.Totals[2].Revenue.Actual.IsZero(), "Mar preview must not be counted as actual")
+	require.True(t, wf.Totals[2].Revenue.Pending.IsPositive(), "Mar preview appears in pending")
+	require.Equal(t, "100", wf.Totals[2].Revenue.Pending.Add(wf.Totals[2].Revenue.Scheduled).String(), "Mar pending+scheduled equals full month without double-counting")
+	require.Equal(t, "100", wf.Totals[3].Revenue.Scheduled.String())
 }
