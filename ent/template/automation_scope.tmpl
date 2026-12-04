@@ -1,0 +1,27 @@
+{{ define "migrate/automation_scope" }}
+{{ with extend $ "Package" "migrate" }}{{ template "header" . }}{{ end }}
+import "entgo.io/ent/dialect/sql/schema"
+
+// Composite keys keep tenant and revision ownership enforceable during schema sync.
+func init(){
+addAutomationScopeFK("automation_revisions","fk_revisions_automation",[]string{"tenant_id","environment_id","automation_id"},"automations",[]string{"tenant_id","environment_id","id"})
+addAutomationScopeFK("automation_triggers","fk_triggers_automation",[]string{"tenant_id","environment_id","automation_id"},"automations",[]string{"tenant_id","environment_id","id"})
+addAutomationScopeFK("automation_conditions","fk_conditions_automation",[]string{"tenant_id","environment_id","automation_id"},"automations",[]string{"tenant_id","environment_id","id"})
+addAutomationScopeFK("automation_actions","fk_actions_automation",[]string{"tenant_id","environment_id","automation_id"},"automations",[]string{"tenant_id","environment_id","id"})
+addAutomationScopeFK("automation_email_configs","fk_email_configs_automation",[]string{"tenant_id","environment_id","automation_id"},"automations",[]string{"tenant_id","environment_id","id"})
+addAutomationScopeFK("automation_triggers","fk_triggers_revision",[]string{"tenant_id","environment_id","automation_id","revision_id"},"automation_revisions",[]string{"tenant_id","environment_id","automation_id","id"})
+addAutomationScopeFK("automation_conditions","fk_conditions_revision",[]string{"tenant_id","environment_id","automation_id","revision_id"},"automation_revisions",[]string{"tenant_id","environment_id","automation_id","id"})
+addAutomationScopeFK("automation_actions","fk_actions_revision",[]string{"tenant_id","environment_id","automation_id","revision_id"},"automation_revisions",[]string{"tenant_id","environment_id","automation_id","id"})
+addAutomationScopeFK("automation_email_configs","fk_email_configs_revision",[]string{"tenant_id","environment_id","automation_id","revision_id"},"automation_revisions",[]string{"tenant_id","environment_id","automation_id","id"})
+addAutomationScopeFK("automation_email_configs","fk_email_action",[]string{"tenant_id","environment_id","action_id"},"automation_actions",[]string{"tenant_id","environment_id","id"})
+}
+func addAutomationScopeFK(table,symbol string,columns []string,ref string,refColumns []string){
+ tables:=map[string]*schema.Table{}
+ for _,t:=range Tables{tables[t.Name]=t}
+ column:=func(t *schema.Table,name string)*schema.Column{for _,c:=range t.Columns{if c.Name==name{return c}};panic("unknown scoped automation column: "+name)}
+ fk:=&schema.ForeignKey{Symbol:symbol,RefTable:tables[ref],OnDelete:schema.NoAction,OnUpdate:schema.NoAction}
+ for _,name:=range columns{fk.Columns=append(fk.Columns,column(tables[table],name))}
+ for _,name:=range refColumns{fk.RefColumns=append(fk.RefColumns,column(tables[ref],name))}
+ tables[table].ForeignKeys=append(tables[table].ForeignKeys,fk)
+}
+{{ end }}

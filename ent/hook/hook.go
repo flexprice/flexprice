@@ -93,6 +93,78 @@ func (f AuthFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error)
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.AuthMutation", m)
 }
 
+// The AutomationFunc type is an adapter to allow the use of ordinary
+// function as Automation mutator.
+type AutomationFunc func(context.Context, *ent.AutomationMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f AutomationFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.AutomationMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.AutomationMutation", m)
+}
+
+// The AutomationActionFunc type is an adapter to allow the use of ordinary
+// function as AutomationAction mutator.
+type AutomationActionFunc func(context.Context, *ent.AutomationActionMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f AutomationActionFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.AutomationActionMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.AutomationActionMutation", m)
+}
+
+// The AutomationConditionFunc type is an adapter to allow the use of ordinary
+// function as AutomationCondition mutator.
+type AutomationConditionFunc func(context.Context, *ent.AutomationConditionMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f AutomationConditionFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.AutomationConditionMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.AutomationConditionMutation", m)
+}
+
+// The AutomationEmailConfigFunc type is an adapter to allow the use of ordinary
+// function as AutomationEmailConfig mutator.
+type AutomationEmailConfigFunc func(context.Context, *ent.AutomationEmailConfigMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f AutomationEmailConfigFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.AutomationEmailConfigMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.AutomationEmailConfigMutation", m)
+}
+
+// The AutomationRevisionFunc type is an adapter to allow the use of ordinary
+// function as AutomationRevision mutator.
+type AutomationRevisionFunc func(context.Context, *ent.AutomationRevisionMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f AutomationRevisionFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.AutomationRevisionMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.AutomationRevisionMutation", m)
+}
+
+// The AutomationTriggerFunc type is an adapter to allow the use of ordinary
+// function as AutomationTrigger mutator.
+type AutomationTriggerFunc func(context.Context, *ent.AutomationTriggerMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f AutomationTriggerFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.AutomationTriggerMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.AutomationTriggerMutation", m)
+}
+
 // The BillingEntityFunc type is an adapter to allow the use of ordinary
 // function as BillingEntity mutator.
 type BillingEntityFunc func(context.Context, *ent.BillingEntityMutation) (ent.Value, error)

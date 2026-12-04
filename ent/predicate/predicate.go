@@ -27,6 +27,24 @@ type AnalyticsView func(*sql.Selector)
 // Auth is the predicate function for auth builders.
 type Auth func(*sql.Selector)
 
+// Automation is the predicate function for automation builders.
+type Automation func(*sql.Selector)
+
+// AutomationAction is the predicate function for automationaction builders.
+type AutomationAction func(*sql.Selector)
+
+// AutomationCondition is the predicate function for automationcondition builders.
+type AutomationCondition func(*sql.Selector)
+
+// AutomationEmailConfig is the predicate function for automationemailconfig builders.
+type AutomationEmailConfig func(*sql.Selector)
+
+// AutomationRevision is the predicate function for automationrevision builders.
+type AutomationRevision func(*sql.Selector)
+
+// AutomationTrigger is the predicate function for automationtrigger builders.
+type AutomationTrigger func(*sql.Selector)
+
 // BillingEntity is the predicate function for billingentity builders.
 type BillingEntity func(*sql.Selector)
 
