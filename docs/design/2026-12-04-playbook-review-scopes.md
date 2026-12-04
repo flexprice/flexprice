@@ -4,7 +4,7 @@
 
 ## Review scopes and pull requests — 4 December 2026
 
-The implementation is split into **eight stacked PRs**. Review each against its immediate parent branch; the original aggregate [PR #3585](https://github.com/flexprice/flexprice/pull/3585) is retained as a superseded reference. The detailed schema and API models remain in the linked ERD.
+The original foundation is split into **eight stacked PRs**, followed by focused integrity, lifecycle and centralization changes. Review each against its immediate parent branch; the original aggregate [PR #3585](https://github.com/flexprice/flexprice/pull/3585) is retained as a superseded reference. The detailed schema and API models remain in the linked ERD.
 
 | Scope | PR | Depends on | What to review |
 | -- | -- | -- | -- |
@@ -45,3 +45,39 @@ flowchart TD
 - **G:** Service/API/server/Temporal tests; lint; execution regression coverage.
 - **H:** Generated API model checks and full final-stack/source equivalence checks.
 
+
+
+## Current centralization follow-ups
+
+The existing A–K PRs keep their review boundaries. Backend S0 #3644 is based on J
+and also carries the newer email-preview work. L branches from the latest S0,
+not from the parallel K documentation branch. No previous PR is force-rewritten.
+
+| Scope | PR | Base | Review responsibility |
+| -- | -- | -- | -- |
+| L | [Shared business actions #3646](https://github.com/flexprice/flexprice/pull/3646) | S0 #3644 | Extract existing onboarding customer/wallet/subscription actions; typed activity contracts and workflow commands unchanged; owning services reused. |
+| M | [Customer capabilities #3647](https://github.com/flexprice/flexprice/pull/3647) | L | Customer facts/timing, allowlisted shared actions, server-derived publisher authorization, additive action-config migration and generated Ent. |
+| N | [Retire duplicate runner #3648](https://github.com/flexprice/flexprice/pull/3648) | M | Remove legacy runner/cron implementation; retain history/storage/read compatibility; resource-specific feature gates and persistence/retirement regression checks. |
+| O | Documentation and generated API contracts | N | ERD/HLD/LLD capability flow, JSON models, scope map and exact verification evidence. No runtime change. |
+
+```mermaid
+flowchart LR
+ J[J lifecycle] --> K[K specifications]
+ J --> S0[S0 wiring and email preview]
+ S0 --> L[L shared actions]
+ L --> M[M customer capability]
+ M --> N[N retire duplicate runner]
+ N --> O[O docs and generated contracts]
+```
+
+L–N are additive follow-ups, not a replacement aggregate diff. B compatibility
+storage is retained for real legacy history, not as a second active automation
+model. F's old runner is removed in N; reminder approval/delivery services remain.
+Payment, contract, credit and journal adapters, complete financial approval rules,
+exception cases and assignments still need their own approved PR scopes. Customer
+wallet/subscription reuse does not mark those future financial-policy scopes done.
+
+Rollout gates: reconcile legacy invoice occurrences and pre-change in-flight
+onboarding effects; review current publisher authorization and suspended-tenant
+behavior; validate provider uncertainty and deployed Temporal history separately.
+No production migration, live send, merge or deployment was performed.

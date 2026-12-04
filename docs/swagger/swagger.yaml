@@ -415,6 +415,8 @@ definitions:
     properties:
       action_key:
         type: string
+      config:
+        type: object
       email:
         $ref: '#/definitions/automation.Email'
       position:
@@ -458,6 +460,8 @@ definitions:
     type: object
   automation.Definition:
     properties:
+      authorized_by:
+        type: string
       configuration:
         $ref: '#/definitions/automation.Configuration'
       id:
@@ -469,6 +473,8 @@ definitions:
       readiness:
         $ref: '#/definitions/automation.Readiness'
       revision_id:
+        type: string
+      revision_state:
         type: string
       state:
         type: string
@@ -18314,6 +18320,13 @@ definitions:
       provider:
         type: string
     type: object
+  v1.automationEmailPreviewRequest:
+    properties:
+      body:
+        type: string
+      subject:
+        type: string
+    type: object
   v1.automationMutation:
     properties:
       expected_version:
@@ -20442,6 +20455,7 @@ paths:
     delete:
       consumes:
       - application/json
+      deprecated: true
       operationId: automationArchive
       parameters:
       - description: Automation ID
@@ -20562,10 +20576,80 @@ paths:
             $ref: '#/definitions/errors.ErrorResponse'
       security:
       - ApiKeyAuth: []
-      summary: Publish revision or resume automation
+      summary: Publish a draft revision
       tags:
       - Automations
       x-scope: write
+  /automations/{id}/archive:
+    post:
+      consumes:
+      - application/json
+      operationId: automationArchiveVersion
+      parameters:
+      - description: Automation ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Expected version
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/v1.automationMutation'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/automation.Definition'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Archive automation while preserving history
+      tags:
+      - Automations
+      x-scope: delete
+  /automations/{id}/email-preview:
+    post:
+      consumes:
+      - application/json
+      operationId: automationEmailPreview
+      parameters:
+      - description: Automation ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Unsaved reminder copy
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/v1.automationEmailPreviewRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Preview reminder email without sending
+      tags:
+      - Automations
+      x-scope: read
   /automations/{id}/executions:
     get:
       consumes:
@@ -20749,6 +20833,40 @@ paths:
       tags:
       - Automations
       x-scope: read
+  /automations/{id}/resume:
+    post:
+      consumes:
+      - application/json
+      operationId: automationResume
+      parameters:
+      - description: Automation ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Expected version; no revision ID
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/v1.automationMutation'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/automation.Definition'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Resume the existing published automation
+      tags:
+      - Automations
+      x-scope: write
   /billing-entities:
     get:
       consumes:

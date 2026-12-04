@@ -1692,6 +1692,7 @@ const docTemplate = `{
                 ],
                 "summary": "Archive automation and cancel pending work",
                 "operationId": "automationArchive",
+                "deprecated": true,
                 "parameters": [
                     {
                         "type": "string",
@@ -1793,7 +1794,7 @@ const docTemplate = `{
                 "tags": [
                     "Automations"
                 ],
-                "summary": "Publish revision or resume automation",
+                "summary": "Publish a draft revision",
                 "operationId": "automationActivate",
                 "parameters": [
                     {
@@ -1828,6 +1829,115 @@ const docTemplate = `{
                     }
                 },
                 "x-scope": "write"
+            }
+        },
+        "/automations/{id}/archive": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Automations"
+                ],
+                "summary": "Archive automation while preserving history",
+                "operationId": "automationArchiveVersion",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Automation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Expected version",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/v1.automationMutation"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/automation.Definition"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "delete"
+            }
+        },
+        "/automations/{id}/email-preview": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Automations"
+                ],
+                "summary": "Preview reminder email without sending",
+                "operationId": "automationEmailPreview",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Automation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Unsaved reminder copy",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/v1.automationEmailPreviewRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
             }
         },
         "/automations/{id}/executions": {
@@ -2109,6 +2219,59 @@ const docTemplate = `{
                     }
                 },
                 "x-scope": "read"
+            }
+        },
+        "/automations/{id}/resume": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Automations"
+                ],
+                "summary": "Resume the existing published automation",
+                "operationId": "automationResume",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Automation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Expected version; no revision ID",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/v1.automationMutation"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/automation.Definition"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
             }
         },
         "/billing-entities": {
@@ -20806,6 +20969,9 @@ const docTemplate = `{
                 "action_key": {
                     "type": "string"
                 },
+                "config": {
+                    "type": "object"
+                },
                 "email": {
                     "$ref": "#/definitions/automation.Email"
                 },
@@ -20872,6 +21038,9 @@ const docTemplate = `{
         "automation.Definition": {
             "type": "object",
             "properties": {
+                "authorized_by": {
+                    "type": "string"
+                },
                 "configuration": {
                     "$ref": "#/definitions/automation.Configuration"
                 },
@@ -20888,6 +21057,9 @@ const docTemplate = `{
                     "$ref": "#/definitions/automation.Readiness"
                 },
                 "revision_id": {
+                    "type": "string"
+                },
+                "revision_state": {
                     "type": "string"
                 },
                 "state": {
@@ -45412,6 +45584,17 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "provider": {
+                    "type": "string"
+                }
+            }
+        },
+        "v1.automationEmailPreviewRequest": {
+            "type": "object",
+            "properties": {
+                "body": {
+                    "type": "string"
+                },
+                "subject": {
                     "type": "string"
                 }
             }
