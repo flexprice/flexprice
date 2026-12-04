@@ -12,6 +12,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/alertlogs"
 	domainAnalytics "github.com/flexprice/flexprice/internal/domain/analytics"
 	"github.com/flexprice/flexprice/internal/domain/auth"
+	"github.com/flexprice/flexprice/internal/domain/automation"
 	"github.com/flexprice/flexprice/internal/domain/billingentity"
 	"github.com/flexprice/flexprice/internal/domain/billingterm"
 	"github.com/flexprice/flexprice/internal/domain/checkout"
@@ -217,6 +218,14 @@ func NewCollectionsRepository(p RepositoryParams) collections.CollectionsReposit
 	return entRepo.NewCollectionsRepository(p.EntClient, p.Logger)
 }
 
+func NewPlaybookRepository(p RepositoryParams) collections.PlaybookRepository {
+	return entRepo.NewPlaybookRepository(p.EntClient, p.Logger)
+}
+
+func NewPlaybookRunRepository(p RepositoryParams) collections.PlaybookRunRepository {
+	return entRepo.NewPlaybookRunRepository(p.EntClient, p.Logger)
+}
+
 func NewEntitlementGrantRepository(p RepositoryParams) entitlementgrant.Repository {
 	return entRepo.NewEntitlementGrantRepository(p.EntClient, p.Logger)
 }
@@ -420,4 +429,14 @@ func NewEventDeletionRequestRepository(p RepositoryParams) events.DeletionReques
 
 func NewEventDeletionLogRepository(p RepositoryParams) events.DeletedEventsLogRepository {
 	return clickhouseRepo.NewEventDeletionLogRepository(p.ClickHouseDB, p.Logger)
+}
+
+// NewAutomationRepository provides the scoped central ledger.
+func NewAutomationRepository(p RepositoryParams) automation.Repository {
+	return entRepo.NewAutomationRepository(p.EntClient)
+}
+
+// NewAutomationInvoiceRepository provides invoice facts to the registered adapter.
+func NewAutomationInvoiceRepository(p RepositoryParams) automation.ResourceRepository {
+	return entRepo.NewAutomationInvoiceRepository(p.EntClient)
 }
