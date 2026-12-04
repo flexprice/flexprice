@@ -8,6 +8,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/domain/automation"
 	"github.com/flexprice/flexprice/internal/ee/service"
+	"github.com/flexprice/flexprice/internal/email/render"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
@@ -47,4 +48,35 @@ func TestAutomationLifecycleRequests(t *testing.T) {
 			require.Empty(t, svc.revision)
 		})
 	}
+}
+
+type automationEmailPreviewService struct {
+	service.AutomationService
+	id, subject, body string
+}
+
+func (s *automationEmailPreviewService) EmailPreview(_ context.Context, id, subject, body string) (render.Content, error) {
+	s.id, s.subject, s.body = id, subject, body
+	return render.Content{Subject: subject, HTML: "<p>Delivery template</p>", Text: body}, nil
+}
+func TestAutomationEmailPreviewRequest(t *testing.T) {
+	svc := &automationEmailPreviewService{}
+	h := NewAutomationHandler(svc)
+	r := gin.New()
+	r.POST("/automations/:id/email-preview", h.EmailPreview)
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/automations/mine/email-preview", strings.NewReader(`{"subject":"Unsaved subject","body":"Unsaved body"}`))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	require.Equal(t, 200, w.Code)
+	require.Equal(t, "mine", svc.id)
+	require.Equal(t, "Unsaved subject", svc.subject)
+	require.Contains(t, w.Body.String(), `"html":"`)
+	svc.id = ""
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest("POST", "/automations/mine/email-preview", strings.NewReader(`{"body":"`+strings.Repeat("x", 129*1024)+`"}`))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	require.NotEqual(t, 200, w.Code)
+	require.Empty(t, svc.id)
 }

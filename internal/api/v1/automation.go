@@ -337,3 +337,31 @@ func automationPage[T any](items []T, limit int, id func(T) string) map[string]a
 	}
 	return map[string]any{"items": items, "pagination": map[string]any{"next_cursor": cursor, "has_more": more}}
 }
+
+// EmailPreview renders draft text through the same HTML template used by email dispatch.
+// @Summary Preview reminder email without sending
+// @ID automationEmailPreview
+// @Tags Automations
+// @Accept json
+// @Produce json
+// @Security ApiKeyAuth
+// @x-scope "read"
+// @Param id path string true "Automation ID"
+// @Param request body automationEmailPreviewRequest true "Unsaved reminder copy"
+// @Success 200 {object} map[string]string
+// @Failure 400 {object} ierr.ErrorResponse
+// @Router /automations/{id}/email-preview [post]
+func (h *AutomationHandler) EmailPreview(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 128*1024)
+	var req automationEmailPreviewRequest
+	if !bindPlaybookJSON(c, &req) {
+		return
+	}
+	result, err := h.service.EmailPreview(c.Request.Context(), c.Param("id"), req.Subject, req.Body)
+	respondPlaybook(c, http.StatusOK, map[string]string{"subject": result.Subject, "html": result.HTML, "text": result.Text}, err)
+}
+
+type automationEmailPreviewRequest struct {
+	Subject string `json:"subject"`
+	Body    string `json:"body"`
+}

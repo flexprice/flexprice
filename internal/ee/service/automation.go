@@ -11,6 +11,7 @@ import (
 	"errors"
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/automation"
+	"github.com/flexprice/flexprice/internal/email/render"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	temporalclient "github.com/flexprice/flexprice/internal/temporal/client"
 	"github.com/flexprice/flexprice/internal/temporal/models"
@@ -24,6 +25,7 @@ import (
 
 // AutomationService exposes central configuration and scoped execution operations.
 type AutomationService interface {
+	EmailPreview(context.Context, string, string, string) (render.Content, error)
 	Patch(context.Context, string, json.RawMessage) (*automation.Definition, error)
 	Create(context.Context, automation.Configuration) (*automation.Definition, error)
 	Get(context.Context, string) (*automation.Definition, error)
