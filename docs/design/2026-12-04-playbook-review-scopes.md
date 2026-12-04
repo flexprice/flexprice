@@ -47,41 +47,36 @@ flowchart TD
 
 
 
-## Current centralization follow-ups
+## Current review path — one implementation direction
 
-The existing A–K PRs keep their review boundaries. Backend S0 #3644 is based on J
-and also carries the newer email-preview work. L branches from the latest S0,
-not from the parallel K documentation branch. No previous PR is force-rewritten.
+The existing A–J foundation PRs remain unchanged. Runtime corrections are folded
+into the existing integration PR #3644. Existing K #3642 follows integration and
+contains specifications and generated contracts. No L–O review stack is needed.
 
-| Scope | PR | Base | Review responsibility |
+| Existing scope | PR | Base | Responsibility |
 | -- | -- | -- | -- |
-| L | [Shared business actions #3646](https://github.com/flexprice/flexprice/pull/3646) | S0 #3644 | Extract existing onboarding customer/wallet/subscription actions; typed activity contracts and workflow commands unchanged; owning services reused. |
-| M | [Customer capabilities #3647](https://github.com/flexprice/flexprice/pull/3647) | L | Customer facts/timing, allowlisted shared actions, server-derived publisher authorization, additive action-config migration and generated Ent. |
-| N | [Retire duplicate runner #3648](https://github.com/flexprice/flexprice/pull/3648) | M | Remove legacy runner/cron implementation; retain history/storage/read compatibility; resource-specific feature gates and persistence/retirement regression checks. |
-| O | [Documentation and contracts #3649](https://github.com/flexprice/flexprice/pull/3649) | N | ERD/HLD/LLD capability flow, JSON models, scope map and exact verification evidence. No runtime change. |
+| I | [#3640](https://github.com/flexprice/flexprice/pull/3640) | H | Immutable revisions, scoped ownership and integrity guards |
+| J | [#3641](https://github.com/flexprice/flexprice/pull/3641) | I | Published priority, lifecycle, readiness and sequence validation |
+| Integration | [#3644](https://github.com/flexprice/flexprice/pull/3644) | J | DI/activation, email preview, shared onboarding actions, customer capability/configuration/authorization, additive migration, removal of the duplicate legacy runner |
+| K | [#3642](https://github.com/flexprice/flexprice/pull/3642) | Integration #3644 | ERD/HLD/LLD/schema/API/scope documentation and regenerated Swagger/OpenAPI; no runtime changes |
 
 ```mermaid
 flowchart LR
- J[J lifecycle] --> K[K specifications]
- J --> S0[S0 wiring and email preview]
- S0 --> L[L shared actions]
- L --> M[M customer capability]
- M --> N[N retire duplicate runner]
- N --> O[O docs and generated contracts]
+ A[A] --> B[B] --> C[C] --> D[D] --> E[E] --> F[F] --> G[G] --> H[H]
+ H --> I[I integrity] --> J[J lifecycle]
+ J --> S0[Integration 3644: shared capabilities and cutover]
+ S0 --> K[K 3642: final specifications and API contracts]
 ```
 
-L–N are additive follow-ups, not a replacement aggregate diff. B compatibility
-storage is retained for real legacy history, not as a second active automation
-model. F's old runner is removed in N; reminder approval/delivery services remain.
-Payment, contract, credit and journal adapters, complete financial approval rules,
-exception cases and assignments still need their own approved PR scopes. Customer
-wallet/subscription reuse does not mark those future financial-policy scopes done.
+PRs #3646–#3649 are closed as superseded; their code is retained in integration
+and K, not an alternative implementation. B retains legacy history storage. The
+redundant runner introduced earlier in F is removed by integration; existing
+reminder approval and delivery services are reused. Full financial-policy rules,
+assignments, exceptions and contract/payment/accounting adapters remain separate
+future scopes within the same central architecture.
 
-Rollout gates: reconcile legacy invoice occurrences and pre-change in-flight
-onboarding effects; review current publisher authorization and suspended-tenant
-behavior; validate provider uncertainty and deployed Temporal history separately.
-No production migration, live send, merge or deployment was performed.
-
+Rollout still requires reconciliation of legacy invoice occurrences and pre-change
+in-flight onboarding effects. No merge, deployment or production migration.
 
 ### Verified final-stack checks
 
