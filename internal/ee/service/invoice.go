@@ -626,7 +626,9 @@ func (s *invoiceService) ListOpenCycleDrafts(ctx context.Context, subscriptionID
 // subscriptionReferencePoint is the reference point a subscription invoice with this billing reason is computed at.
 func subscriptionReferencePoint(reason types.InvoiceBillingReason) types.InvoiceReferencePoint {
 	switch reason {
-	case types.InvoiceBillingReasonSubscriptionCreate,
+	// An invoice created directly for a subscription carries no reason and bills its own period.
+	case "",
+		types.InvoiceBillingReasonSubscriptionCreate,
 		types.InvoiceBillingReasonSubscriptionTrialEnd,
 		types.InvoiceBillingReasonSubscriptionTrialStart,
 		types.InvoiceBillingReasonSubscriptionUpdate,
