@@ -311,6 +311,8 @@ func NewServiceParams(
 	collectionsRepo collections.CollectionsRepository,
 	playbookRepo collections.PlaybookRepository,
 	playbookRunRepo collections.PlaybookRunRepository,
+	automationRepo automation.Repository,
+	automationInvoiceRepo automation.ResourceRepository,
 	eventDeletionRequestRepo events.DeletionRequestRepository,
 	eventDeletionLogRepo events.DeletedEventsLogRepository,
 ) ServiceParams {
@@ -410,6 +412,8 @@ func NewServiceParams(
 		CollectionsRepo:              collectionsRepo,
 		PlaybookRepo:                 playbookRepo,
 		PlaybookRunRepo:              playbookRunRepo,
+		AutomationRepo:               automationRepo,
+		AutomationInvoiceRepo:        automationInvoiceRepo,
 		EventDeletionRequestRepo:     eventDeletionRequestRepo,
 		EventDeletionLogRepo:         eventDeletionLogRepo,
 	}

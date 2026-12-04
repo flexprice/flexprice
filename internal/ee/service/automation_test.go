@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/automation"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
@@ -10,6 +11,8 @@ import (
 	"github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/require"
+	"go.temporal.io/api/serviceerror"
+	sdktemporal "go.temporal.io/sdk/temporal"
 	"testing"
 	"time"
 )
@@ -301,6 +304,47 @@ func TestAutomationEmailDeliveryStates(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, tc.want, state)
 			require.JSONEq(t, `{"type":"email","id":"email"}`, string(result))
+		})
+	}
+}
+
+// scheduleStub is a Temporal client whose only working calls are IsHealthy and CreateSchedule.
+type scheduleStub struct {
+	temporalclient.TemporalClient
+	err   error
+	calls int
+}
+
+func (s *scheduleStub) IsHealthy(context.Context) bool { return true }
+
+func (s *scheduleStub) CreateSchedule(context.Context, models.CreateScheduleOptions) (models.ScheduleHandle, error) {
+	s.calls++
+	return nil, s.err
+}
+
+// The coordinator schedule is shared by every automation of an environment, so activating a second automation finds
+// it already there; that must not fail activation, whichever way Temporal reports it.
+func TestAutomationEnsureScheduleToleratesExistingCoordinator(t *testing.T) {
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_a"), "env_a")
+	for _, tc := range []struct {
+		name    string
+		err     error
+		wantErr bool
+	}{
+		{"created", nil, false},
+		{"sdk reports it already running", sdktemporal.ErrScheduleAlreadyRunning, false},
+		{"server reports it already exists", serviceerror.NewAlreadyExists("schedule exists"), false},
+		{"other failure", errors.New("temporal down"), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stub := &scheduleStub{err: tc.err}
+			err := (&automationService{temporal: stub}).ensureSchedule(ctx)
+			require.Equal(t, 1, stub.calls)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
 		})
 	}
 }

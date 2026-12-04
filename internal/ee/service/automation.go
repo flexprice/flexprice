@@ -19,6 +19,7 @@ import (
 	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/serviceerror"
 	sdk "go.temporal.io/sdk/client"
+	sdktemporal "go.temporal.io/sdk/temporal"
 )
 
 // AutomationService exposes central configuration and scoped execution operations.
@@ -270,8 +271,10 @@ func (s *automationService) ensureSchedule(ctx context.Context) error {
 	// A bounded coordinator tick dispatches definitions only at their configured local schedule.
 	_, err := s.temporal.CreateSchedule(ctx, models.CreateScheduleOptions{ID: id, Spec: sdk.ScheduleSpec{Intervals: []sdk.ScheduleIntervalSpec{{Every: time.Minute}}}, Overlap: enumspb.SCHEDULE_OVERLAP_POLICY_SKIP, Action: &sdk.ScheduleWorkflowAction{Workflow: "AutomationScanWorkflow", TaskQueue: types.TemporalTaskQueueCron.String(), Args: []any{automation.WorkflowInput{TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx)}}}})
 	if err != nil {
+		// The coordinator is one schedule per environment, so it already exists once any automation there went
+		// live. The SDK reports that as ErrScheduleAlreadyRunning; the server as serviceerror.AlreadyExists.
 		var exists *serviceerror.AlreadyExists
-		if errors.As(err, &exists) {
+		if errors.As(err, &exists) || errors.Is(err, sdktemporal.ErrScheduleAlreadyRunning) {
 			return nil
 		}
 		return err
