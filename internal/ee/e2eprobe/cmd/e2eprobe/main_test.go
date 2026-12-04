@@ -224,14 +224,50 @@ func TestDescribeCommand_RendersBeforeReportingValidationErrors(t *testing.T) {
 	}
 }
 
-func TestOnceCommand_RequiresAnAPIKey(t *testing.T) {
-	t.Setenv("E2EPROBE_API_HOST", "https://api.example.test/v1")
+// TestOnceCommand_BootstrapsWhenOnlyCredentialsAreSet stands a fake API in for
+// signup, environments and key minting, then answers everything else 503 while
+// recording the key the probe presents.
+func TestOnceCommand_BootstrapsWhenOnlyCredentialsAreSet(t *testing.T) {
+	seen := make(chan string, 1)
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /auth/signup", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"token":"jwt-abc","user_id":"user_1","tenant_id":"tenant_1"}`))
+	})
+	mux.HandleFunc("GET /environments", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer jwt-abc" {
+			http.Error(w, "missing bearer", http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte(`{"environments":[{"id":"env_1","name":"Sandbox"}],"total":1}`))
+	})
+	mux.HandleFunc("POST /secrets/api/keys", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"secret":{"id":"secret_1"},"api_key":"sk_minted"}`))
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case seen <- r.Header.Get("x-api-key"):
+		default:
+		}
+		http.Error(w, "down", http.StatusServiceUnavailable)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	t.Setenv("E2EPROBE_API_HOST", srv.URL)
 	t.Setenv("E2EPROBE_API_KEY", "")
 	t.Setenv("E2EPROBE_EMAIL", "probe@example.test")
 	t.Setenv("E2EPROBE_PASSWORD", "password12345")
 	err := once(newCatalog(), "", "preflight", "", false, &bytes.Buffer{}, &bytes.Buffer{})
-	if err == nil || !strings.Contains(err.Error(), "E2EPROBE_API_KEY") {
-		t.Fatalf("once must not run unauthenticated on bootstrap credentials, got %v", err)
+	if err != nil && (strings.Contains(err.Error(), "bootstrap") || strings.Contains(err.Error(), "E2EPROBE_API_KEY")) {
+		t.Fatalf("once must sign up and mint a key when only credentials are configured, got %v", err)
+	}
+	select {
+	case key := <-seen:
+		if key != "sk_minted" {
+			t.Fatalf("the probe must call the API with the key it minted, got %q", key)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no probe call reached the API after bootstrap")
 	}
 }
 

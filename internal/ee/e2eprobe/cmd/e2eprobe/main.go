@@ -479,9 +479,6 @@ func once(cat *scenario.Catalog, suitePath, scenarioName, personaName string, as
 	if err != nil {
 		return fmt.Errorf("config: %w", err)
 	}
-	if cfg.APIKey == "" {
-		return errors.New("once needs E2EPROBE_API_KEY; the signup bootstrap applies to run only")
-	}
 	s, err := loadSuite(orDefault(suitePath, cfg.SuiteFile), cat)
 	if err != nil {
 		return err
@@ -493,6 +490,10 @@ func once(cat *scenario.Catalog, suitePath, scenarioName, personaName string, as
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 	runID := fmt.Sprintf("e2eprobe-once-%d", time.Now().Unix())
+	// Without a key the probe signs up and mints one, exactly as run does.
+	if err := bootstrapIfNeeded(ctx, cfg, lg, runID); err != nil {
+		return err
+	}
 	rt, err := newRuntime(cat, cfg, s, newClient(ctx, cfg, lg), lg, runID, runtimeOptions{})
 	if err != nil {
 		return err
