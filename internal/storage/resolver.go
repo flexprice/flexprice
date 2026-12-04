@@ -170,8 +170,12 @@ func (r *resolver) signerFor(purpose Purpose) (string, error) {
 	if r.providerFor(purpose) != ProviderGCS {
 		return "", nil
 	}
+	// Public assets are served through the API and never presigned.
+	if purpose == PurposePublicAsset {
+		return "", nil
+	}
 
-	switch bucketPurpose(purpose) {
+	switch purpose {
 	case PurposeInvoice:
 		signer := r.cfg.GCS.SignerServiceAccountEmail
 		if signer == "" {
