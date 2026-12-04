@@ -14,7 +14,9 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	domainPOB "github.com/flexprice/flexprice/internal/domain/pob"
 	"github.com/flexprice/flexprice/internal/domain/price"
+	domainRecognition "github.com/flexprice/flexprice/internal/domain/recognition"
 	"github.com/flexprice/flexprice/internal/domain/revenuefact"
+	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/taxapplied"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -47,6 +49,7 @@ type performanceObligationService struct {
 	taxAppliedRepo  taxapplied.Repository
 	revenueFactRepo revenuefact.Repository
 	priceRepo       price.Repository
+	settingsRepo    settings.Repository
 }
 
 func NewPerformanceObligationService(
@@ -57,6 +60,7 @@ func NewPerformanceObligationService(
 	taxAppliedRepo taxapplied.Repository,
 	revenueFactRepo revenuefact.Repository,
 	priceRepo price.Repository,
+	settingsRepo settings.Repository,
 ) PerformanceObligationService {
 	return &performanceObligationService{
 		pobRepo:         pobRepo,
@@ -66,11 +70,18 @@ func NewPerformanceObligationService(
 		taxAppliedRepo:  taxAppliedRepo,
 		revenueFactRepo: revenueFactRepo,
 		priceRepo:       priceRepo,
+		settingsRepo:    settingsRepo,
 	}
 }
 
 // CreateForContract creates the requested POBs of the contract, each with its status derived from the contract.
 func (s *performanceObligationService) CreateForContract(ctx context.Context, c *domainContract.Contract, reqs []dto.CreatePOBRequest) ([]*domainPOB.PerformanceObligation, error) {
+	cfg, err := settings.GetRevenueRecognitionConfig(ctx, s.settingsRepo)
+	if err != nil {
+		return nil, err
+	}
+	amortization := cfg.EffectiveAmortizationMethod()
+
 	now := clock.Now()
 	pobs := make([]*domainPOB.PerformanceObligation, 0, len(reqs))
 	for _, req := range reqs {
@@ -81,7 +92,7 @@ func (s *performanceObligationService) CreateForContract(ctx context.Context, c 
 			WithAllocatedAmount(req.AllocatedAmount).
 			WithName(req.Name).
 			WithRecognitionMethod(req.RecognitionMethod).
-			WithAmortizationMethod(types.AmortizationPeriodEvenProrated).
+			WithAmortizationMethod(amortization).
 			WithServiceStart(req.ServiceStart).
 			WithServiceEnd(lo.ToPtr(req.ServiceEnd)).
 			WithStatus(types.StatusPublished).
@@ -214,7 +225,7 @@ func (s *performanceObligationService) EarnedToDate(ctx context.Context, contrac
 	for _, p := range allocated {
 		end := lo.FromPtrOr(p.ServiceEnd(), p.ServiceStart())
 		for i, asOf := range asOfs {
-			earned[i][p.ID()] = Earned(p.AllocatedAmount(), p.ServiceStart(), end, p.RecognitionMethod(), p.AmortizationMethod(), asOf, loc)
+			earned[i][p.ID()] = domainRecognition.Earned(p.AllocatedAmount(), p.ServiceStart(), end, p.RecognitionMethod(), p.AmortizationMethod(), asOf, loc)
 		}
 	}
 	if len(billed) == 0 {
@@ -312,7 +323,7 @@ func (s *performanceObligationService) loadEarningInputs(ctx context.Context, su
 func earnedByPOB(pricePOBs map[string]*domainPOB.PerformanceObligation, inputs *earningInputs, asOf time.Time, loc *time.Location) map[string]decimal.Decimal {
 	earned := make(map[string]decimal.Decimal)
 	// e.g. sli_1 → [Apr 1, May 1) once its April SUBSCRIPTION invoice line is finalized
-	invoiced := make(map[string][]dayRange)
+	invoiced := make(map[string][]domainRecognition.DayRange)
 
 	for _, inv := range inputs.invoices {
 		nets := inv.LineNets(inputs.taxes)
@@ -327,11 +338,11 @@ func earnedByPOB(pricePOBs map[string]*domainPOB.PerformanceObligation, inputs *
 			end := lo.FromPtrOr(line.PeriodEnd, start)
 			// Usage earns on the days its line covers.
 			amortization := lo.Ternary(p.RecognitionMethod() == types.RecognitionMethodAsConsumed, types.AmortizationDaily, p.AmortizationMethod())
-			earned[p.ID()] = earned[p.ID()].Add(Earned(nets[line.ID], start, end, p.RecognitionMethod(), amortization, asOf, loc))
+			earned[p.ID()] = earned[p.ID()].Add(domainRecognition.Earned(nets[line.ID], start, end, p.RecognitionMethod(), amortization, asOf, loc))
 
 			if inv.InvoiceType == types.InvoiceTypeSubscription {
 				lineItemID := lo.FromPtr(line.SubscriptionLineItemID)
-				invoiced[lineItemID] = append(invoiced[lineItemID], dayRange{start: utils.LocalDay(start, loc), end: utils.LocalDay(end, loc)})
+				invoiced[lineItemID] = append(invoiced[lineItemID], domainRecognition.NewDayRange(utils.LocalDay(start, loc), utils.LocalDay(end, loc)))
 			}
 		}
 	}
@@ -341,7 +352,7 @@ func earnedByPOB(pricePOBs map[string]*domainPOB.PerformanceObligation, inputs *
 	for _, fact := range inputs.facts {
 		lineItemID := lo.FromPtr(fact.SubLineItemID)
 		p, ok := pricePOBs[lo.FromPtr(fact.PriceID)]
-		if !ok || lo.ContainsBy(invoiced[lineItemID], func(r dayRange) bool { return r.contains(fact.Day) }) {
+		if !ok || lo.ContainsBy(invoiced[lineItemID], func(r domainRecognition.DayRange) bool { return r.Contains(fact.Day) }) {
 			continue
 		}
 
@@ -350,7 +361,7 @@ func earnedByPOB(pricePOBs map[string]*domainPOB.PerformanceObligation, inputs *
 		if fact.DecompositionMode == types.PeriodOnly {
 			start, end = fact.PeriodStart, fact.PeriodEnd.AddDate(0, 0, 1)
 		}
-		earned[p.ID()] = earned[p.ID()].Add(Earned(fact.NetAmount, start, end, types.RecognitionMethodStraightLine, types.AmortizationDaily, asOfDay, time.UTC))
+		earned[p.ID()] = earned[p.ID()].Add(domainRecognition.Earned(fact.NetAmount, start, end, types.RecognitionMethodStraightLine, types.AmortizationDaily, asOfDay, time.UTC))
 	}
 
 	return earned

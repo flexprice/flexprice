@@ -620,12 +620,14 @@ func newE2EStack(t *testing.T, pobs ...e2ePOB) *e2eStack {
 			WithPOBStatus(types.PerformanceObligationStatusActive).WithStatus(types.StatusPublished).Build()))
 	}
 
-	pobService := pobsvc.NewPerformanceObligationService(pobStore, contracts, subs, invoices, taxes, testutil.NewInMemoryRevenueFactStore(), prices)
-	journal := journalsvc.NewJournalService(testutil.NewMockPostgresClient(nil), store, accountingperiodsvc.NewAccountingPeriodService(periodStore),
-		pobService, recognitionsvc.NewContractRecognizer(contracts, pobStore, pobService, store, invoices, subs, customers),
-		recognitionsvc.NewInvoiceRecognizer(invoices, taxes, contracts, store, subs, customers),
+	settingsStore := testutil.NewInMemorySettingsStore()
+	pobService := pobsvc.NewPerformanceObligationService(pobStore, contracts, subs, invoices, taxes, testutil.NewInMemoryRevenueFactStore(), prices, settingsStore)
+	periods := accountingperiodsvc.NewAccountingPeriodService(periodStore)
+	journal := journalsvc.NewJournalService(testutil.NewMockPostgresClient(nil), store, periods,
+		pobService, recognitionsvc.NewContractRecognizer(contracts, pobStore, pobService, periods, store, invoices, subs, customers),
+		recognitionsvc.NewInvoiceRecognizer(invoices, taxes, contracts, store, periods, subs, customers, settingsStore),
 		contractsvc.NewContractService(contracts), contracts, subs, customers, invoices, testutil.NewInMemoryCreditNoteStore(),
-		testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes, testutil.NewInMemorySettingsStore())
+		testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes, settingsStore)
 	return &e2eStack{t: t, ctx: ctx, journal: journal, reports: NewRevenueReportService(store, journal, contracts),
 		store: store, invoices: invoices, taxes: taxes}
 }

@@ -11,9 +11,11 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
+	domainRecognition "github.com/flexprice/flexprice/internal/domain/recognition"
+	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/taxapplied"
-	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
+	accountingperiodsvc "github.com/flexprice/flexprice/internal/ee/service/accountingperiod"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
 	journalRepo "github.com/flexprice/flexprice/internal/repository/journal"
@@ -26,6 +28,8 @@ type invoiceRecognizer struct {
 	taxAppliedRepo taxapplied.Repository
 	contractRepo   contractRepo.Repository
 	journalRepo    journalRepo.Repository
+	periodService  accountingperiodsvc.AccountingPeriodService
+	settingsRepo   settings.Repository
 	timezones      timezones
 }
 
@@ -34,14 +38,18 @@ func NewInvoiceRecognizer(
 	taxAppliedRepo taxapplied.Repository,
 	contractRepo contractRepo.Repository,
 	journalRepo journalRepo.Repository,
+	periodService accountingperiodsvc.AccountingPeriodService,
 	subRepo subscription.Repository,
 	customerRepo customer.Repository,
+	settingsRepo settings.Repository,
 ) InvoiceRecognizer {
 	return &invoiceRecognizer{
 		invoiceRepo:    invoiceRepo,
 		taxAppliedRepo: taxAppliedRepo,
 		contractRepo:   contractRepo,
 		journalRepo:    journalRepo,
+		periodService:  periodService,
+		settingsRepo:   settingsRepo,
 		timezones:      timezones{subRepo: subRepo, customerRepo: customerRepo},
 	}
 }
@@ -144,9 +152,9 @@ func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.
 	}
 	nets := inv.LineNets(taxes)
 
-	ends := monthEnds(utils.LocalDay(lo.FromPtrOr(inv.IssueDate, *inv.FinalizedAt), loc), utils.LocalDay(asOf, loc), openMonth)
-	if len(ends) == 0 {
-		return nil, nil
+	ends, err := r.periodService.PeriodEnds(ctx, utils.LocalDay(lo.FromPtrOr(inv.IssueDate, *inv.FinalizedAt), loc), utils.LocalDay(asOf, loc), openMonth)
+	if err != nil || len(ends) == 0 {
+		return nil, err
 	}
 
 	entries, err := r.journalRepo.List(ctx, &journalRepo.Filter{
@@ -159,11 +167,19 @@ func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.
 		return nil, err
 	}
 
+	// TODO: snapshot amortization_method on standalone invoices at finalization (or lock changes once JEs exist)
+	// so changing the tenant setting mid-term does not emit per-period true-up deltas for already-recognized periods.
+	cfg, err := settings.GetRevenueRecognitionConfig(ctx, r.settingsRepo)
+	if err != nil {
+		return nil, err
+	}
+	amortization := cfg.EffectiveAmortizationMethod()
+
 	precision := types.GetCurrencyPrecision(inv.Currency)
 	var missing []*domainJournal.Entry
 	for _, monthEnd := range ends {
 		lastDay := monthEnd.AddDate(0, 0, -1)
-		delta := invoiceEarned(inv, nets, localMidnight(monthEnd, loc), loc).Round(precision).Sub(recognizedBy(entries, lastDay))
+		delta := invoiceEarned(inv, nets, localMidnight(monthEnd, loc), loc, amortization).Round(precision).Sub(recognizedBy(entries, lastDay))
 
 		e := domainJournal.NewBuilder(nil).
 			WithEventType(types.JournalEventRevenueEarned).
@@ -188,7 +204,7 @@ func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.
 // invoiceEarned is what the invoice's subscription lines earned before asOf's local day, each line's net ratably over
 // its service period; a top-up earns nothing here, and a voided invoice nothing from its void on.
 // e.g. a $300 line over [Jan 1, Apr 1) before Feb 1 → 103.33; voided Jan 20 → 0 at Jan 31.
-func invoiceEarned(inv *invoice.Invoice, nets map[string]decimal.Decimal, asOf time.Time, loc *time.Location) decimal.Decimal {
+func invoiceEarned(inv *invoice.Invoice, nets map[string]decimal.Decimal, asOf time.Time, loc *time.Location, amortization types.AmortizationMethod) decimal.Decimal {
 	if inv.Metadata["wallet_transaction_id"] != "" {
 		return decimal.Zero
 	}
@@ -204,7 +220,7 @@ func invoiceEarned(inv *invoice.Invoice, nets map[string]decimal.Decimal, asOf t
 		// e.g. a line with no period earns in full when the invoice is finalized
 		start := lo.FromPtrOr(li.PeriodStart, *inv.FinalizedAt)
 		end := lo.FromPtrOr(li.PeriodEnd, start)
-		earned = earned.Add(pobsvc.Earned(nets[li.ID], start, end, types.RecognitionMethodStraightLine, types.AmortizationDaily, asOf, loc))
+		earned = earned.Add(domainRecognition.Earned(nets[li.ID], start, end, types.RecognitionMethodStraightLine, amortization, asOf, loc))
 	}
 	return earned
 }
