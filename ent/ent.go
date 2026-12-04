@@ -19,6 +19,7 @@ import (
 	"github.com/flexprice/flexprice/ent/alertsettings"
 	"github.com/flexprice/flexprice/ent/analyticsview"
 	"github.com/flexprice/flexprice/ent/auth"
+	"github.com/flexprice/flexprice/ent/banktransaction"
 	"github.com/flexprice/flexprice/ent/billingentity"
 	"github.com/flexprice/flexprice/ent/billinginstalment"
 	"github.com/flexprice/flexprice/ent/billingsequence"
@@ -37,6 +38,7 @@ import (
 	"github.com/flexprice/flexprice/ent/creditnote"
 	"github.com/flexprice/flexprice/ent/creditnotelineitem"
 	"github.com/flexprice/flexprice/ent/customer"
+	"github.com/flexprice/flexprice/ent/customeralias"
 	"github.com/flexprice/flexprice/ent/customerdeletioncategory"
 	"github.com/flexprice/flexprice/ent/customerdeletionrequest"
 	"github.com/flexprice/flexprice/ent/emaillog"
@@ -156,6 +158,7 @@ func checkColumn(t, c string) error {
 			alertsettings.Table:                    alertsettings.ValidColumn,
 			analyticsview.Table:                    analyticsview.ValidColumn,
 			auth.Table:                             auth.ValidColumn,
+			banktransaction.Table:                  banktransaction.ValidColumn,
 			billingentity.Table:                    billingentity.ValidColumn,
 			billinginstalment.Table:                billinginstalment.ValidColumn,
 			billingsequence.Table:                  billingsequence.ValidColumn,
@@ -174,6 +177,7 @@ func checkColumn(t, c string) error {
 			creditnote.Table:                       creditnote.ValidColumn,
 			creditnotelineitem.Table:               creditnotelineitem.ValidColumn,
 			customer.Table:                         customer.ValidColumn,
+			customeralias.Table:                    customeralias.ValidColumn,
 			customerdeletioncategory.Table:         customerdeletioncategory.ValidColumn,
 			customerdeletionrequest.Table:          customerdeletionrequest.ValidColumn,
 			emaillog.Table:                         emaillog.ValidColumn,

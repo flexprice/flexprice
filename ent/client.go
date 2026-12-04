@@ -22,6 +22,7 @@ import (
 	"github.com/flexprice/flexprice/ent/alertsettings"
 	"github.com/flexprice/flexprice/ent/analyticsview"
 	"github.com/flexprice/flexprice/ent/auth"
+	"github.com/flexprice/flexprice/ent/banktransaction"
 	"github.com/flexprice/flexprice/ent/billingentity"
 	"github.com/flexprice/flexprice/ent/billinginstalment"
 	"github.com/flexprice/flexprice/ent/billingsequence"
@@ -40,6 +41,7 @@ import (
 	"github.com/flexprice/flexprice/ent/creditnote"
 	"github.com/flexprice/flexprice/ent/creditnotelineitem"
 	"github.com/flexprice/flexprice/ent/customer"
+	"github.com/flexprice/flexprice/ent/customeralias"
 	"github.com/flexprice/flexprice/ent/customerdeletioncategory"
 	"github.com/flexprice/flexprice/ent/customerdeletionrequest"
 	"github.com/flexprice/flexprice/ent/emaillog"
@@ -115,6 +117,8 @@ type Client struct {
 	AnalyticsView *AnalyticsViewClient
 	// Auth is the client for interacting with the Auth builders.
 	Auth *AuthClient
+	// BankTransaction is the client for interacting with the BankTransaction builders.
+	BankTransaction *BankTransactionClient
 	// BillingEntity is the client for interacting with the BillingEntity builders.
 	BillingEntity *BillingEntityClient
 	// BillingInstalment is the client for interacting with the BillingInstalment builders.
@@ -151,6 +155,8 @@ type Client struct {
 	CreditNoteLineItem *CreditNoteLineItemClient
 	// Customer is the client for interacting with the Customer builders.
 	Customer *CustomerClient
+	// CustomerAlias is the client for interacting with the CustomerAlias builders.
+	CustomerAlias *CustomerAliasClient
 	// CustomerDeletionCategory is the client for interacting with the CustomerDeletionCategory builders.
 	CustomerDeletionCategory *CustomerDeletionCategoryClient
 	// CustomerDeletionRequest is the client for interacting with the CustomerDeletionRequest builders.
@@ -273,6 +279,7 @@ func (c *Client) init() {
 	c.AlertSettings = NewAlertSettingsClient(c.config)
 	c.AnalyticsView = NewAnalyticsViewClient(c.config)
 	c.Auth = NewAuthClient(c.config)
+	c.BankTransaction = NewBankTransactionClient(c.config)
 	c.BillingEntity = NewBillingEntityClient(c.config)
 	c.BillingInstalment = NewBillingInstalmentClient(c.config)
 	c.BillingSequence = NewBillingSequenceClient(c.config)
@@ -291,6 +298,7 @@ func (c *Client) init() {
 	c.CreditNote = NewCreditNoteClient(c.config)
 	c.CreditNoteLineItem = NewCreditNoteLineItemClient(c.config)
 	c.Customer = NewCustomerClient(c.config)
+	c.CustomerAlias = NewCustomerAliasClient(c.config)
 	c.CustomerDeletionCategory = NewCustomerDeletionCategoryClient(c.config)
 	c.CustomerDeletionRequest = NewCustomerDeletionRequestClient(c.config)
 	c.EmailLog = NewEmailLogClient(c.config)
@@ -442,6 +450,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		AlertSettings:                    NewAlertSettingsClient(cfg),
 		AnalyticsView:                    NewAnalyticsViewClient(cfg),
 		Auth:                             NewAuthClient(cfg),
+		BankTransaction:                  NewBankTransactionClient(cfg),
 		BillingEntity:                    NewBillingEntityClient(cfg),
 		BillingInstalment:                NewBillingInstalmentClient(cfg),
 		BillingSequence:                  NewBillingSequenceClient(cfg),
@@ -460,6 +469,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		CreditNote:                       NewCreditNoteClient(cfg),
 		CreditNoteLineItem:               NewCreditNoteLineItemClient(cfg),
 		Customer:                         NewCustomerClient(cfg),
+		CustomerAlias:                    NewCustomerAliasClient(cfg),
 		CustomerDeletionCategory:         NewCustomerDeletionCategoryClient(cfg),
 		CustomerDeletionRequest:          NewCustomerDeletionRequestClient(cfg),
 		EmailLog:                         NewEmailLogClient(cfg),
@@ -538,6 +548,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		AlertSettings:                    NewAlertSettingsClient(cfg),
 		AnalyticsView:                    NewAnalyticsViewClient(cfg),
 		Auth:                             NewAuthClient(cfg),
+		BankTransaction:                  NewBankTransactionClient(cfg),
 		BillingEntity:                    NewBillingEntityClient(cfg),
 		BillingInstalment:                NewBillingInstalmentClient(cfg),
 		BillingSequence:                  NewBillingSequenceClient(cfg),
@@ -556,6 +567,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		CreditNote:                       NewCreditNoteClient(cfg),
 		CreditNoteLineItem:               NewCreditNoteLineItemClient(cfg),
 		Customer:                         NewCustomerClient(cfg),
+		CustomerAlias:                    NewCustomerAliasClient(cfg),
 		CustomerDeletionCategory:         NewCustomerDeletionCategoryClient(cfg),
 		CustomerDeletionRequest:          NewCustomerDeletionRequestClient(cfg),
 		EmailLog:                         NewEmailLogClient(cfg),
@@ -638,16 +650,16 @@ func (c *Client) Close() error {
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
 		c.AccountingPeriod, c.Addon, c.AddonAssociation, c.AlertLogs, c.AlertSettings,
-		c.AnalyticsView, c.Auth, c.BillingEntity, c.BillingInstalment,
-		c.BillingSequence, c.BillingTerm, c.CheckoutSession, c.Commitment,
-		c.Connection, c.Contract, c.ContractAssociation, c.Costsheet, c.Coupon,
-		c.CouponApplication, c.CouponAssociation, c.CreditGrant,
+		c.AnalyticsView, c.Auth, c.BankTransaction, c.BillingEntity,
+		c.BillingInstalment, c.BillingSequence, c.BillingTerm, c.CheckoutSession,
+		c.Commitment, c.Connection, c.Contract, c.ContractAssociation, c.Costsheet,
+		c.Coupon, c.CouponApplication, c.CouponAssociation, c.CreditGrant,
 		c.CreditGrantApplication, c.CreditNote, c.CreditNoteLineItem, c.Customer,
-		c.CustomerDeletionCategory, c.CustomerDeletionRequest, c.EmailLog,
-		c.Entitlement, c.EntitlementGrant, c.EntityIntegrationMapping, c.Environment,
-		c.EventDeletionRequest, c.FXRate, c.Feature, c.Group, c.HostedInvoiceToken,
-		c.IncomingWebhookEvent, c.Invoice, c.InvoiceLineItem, c.InvoiceReminder,
-		c.InvoiceSequence, c.JournalEntry, c.JournalLine, c.Meter,
+		c.CustomerAlias, c.CustomerDeletionCategory, c.CustomerDeletionRequest,
+		c.EmailLog, c.Entitlement, c.EntitlementGrant, c.EntityIntegrationMapping,
+		c.Environment, c.EventDeletionRequest, c.FXRate, c.Feature, c.Group,
+		c.HostedInvoiceToken, c.IncomingWebhookEvent, c.Invoice, c.InvoiceLineItem,
+		c.InvoiceReminder, c.InvoiceSequence, c.JournalEntry, c.JournalLine, c.Meter,
 		c.MeterUsageCheckpoint, c.MeterUsageCheckpointWatermark, c.Payment,
 		c.PaymentAttempt, c.PaymentMethod, c.PerformanceObligation,
 		c.PerformanceObligationAssociation, c.Plan, c.Price, c.PriceUnit, c.Product,
@@ -666,16 +678,16 @@ func (c *Client) Use(hooks ...Hook) {
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
 		c.AccountingPeriod, c.Addon, c.AddonAssociation, c.AlertLogs, c.AlertSettings,
-		c.AnalyticsView, c.Auth, c.BillingEntity, c.BillingInstalment,
-		c.BillingSequence, c.BillingTerm, c.CheckoutSession, c.Commitment,
-		c.Connection, c.Contract, c.ContractAssociation, c.Costsheet, c.Coupon,
-		c.CouponApplication, c.CouponAssociation, c.CreditGrant,
+		c.AnalyticsView, c.Auth, c.BankTransaction, c.BillingEntity,
+		c.BillingInstalment, c.BillingSequence, c.BillingTerm, c.CheckoutSession,
+		c.Commitment, c.Connection, c.Contract, c.ContractAssociation, c.Costsheet,
+		c.Coupon, c.CouponApplication, c.CouponAssociation, c.CreditGrant,
 		c.CreditGrantApplication, c.CreditNote, c.CreditNoteLineItem, c.Customer,
-		c.CustomerDeletionCategory, c.CustomerDeletionRequest, c.EmailLog,
-		c.Entitlement, c.EntitlementGrant, c.EntityIntegrationMapping, c.Environment,
-		c.EventDeletionRequest, c.FXRate, c.Feature, c.Group, c.HostedInvoiceToken,
-		c.IncomingWebhookEvent, c.Invoice, c.InvoiceLineItem, c.InvoiceReminder,
-		c.InvoiceSequence, c.JournalEntry, c.JournalLine, c.Meter,
+		c.CustomerAlias, c.CustomerDeletionCategory, c.CustomerDeletionRequest,
+		c.EmailLog, c.Entitlement, c.EntitlementGrant, c.EntityIntegrationMapping,
+		c.Environment, c.EventDeletionRequest, c.FXRate, c.Feature, c.Group,
+		c.HostedInvoiceToken, c.IncomingWebhookEvent, c.Invoice, c.InvoiceLineItem,
+		c.InvoiceReminder, c.InvoiceSequence, c.JournalEntry, c.JournalLine, c.Meter,
 		c.MeterUsageCheckpoint, c.MeterUsageCheckpointWatermark, c.Payment,
 		c.PaymentAttempt, c.PaymentMethod, c.PerformanceObligation,
 		c.PerformanceObligationAssociation, c.Plan, c.Price, c.PriceUnit, c.Product,
@@ -706,6 +718,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.AnalyticsView.mutate(ctx, m)
 	case *AuthMutation:
 		return c.Auth.mutate(ctx, m)
+	case *BankTransactionMutation:
+		return c.BankTransaction.mutate(ctx, m)
 	case *BillingEntityMutation:
 		return c.BillingEntity.mutate(ctx, m)
 	case *BillingInstalmentMutation:
@@ -742,6 +756,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.CreditNoteLineItem.mutate(ctx, m)
 	case *CustomerMutation:
 		return c.Customer.mutate(ctx, m)
+	case *CustomerAliasMutation:
+		return c.CustomerAlias.mutate(ctx, m)
 	case *CustomerDeletionCategoryMutation:
 		return c.CustomerDeletionCategory.mutate(ctx, m)
 	case *CustomerDeletionRequestMutation:
@@ -1811,6 +1827,139 @@ func (c *AuthClient) mutate(ctx context.Context, m *AuthMutation) (Value, error)
 		return (&AuthDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown Auth mutation op: %q", m.Op())
+	}
+}
+
+// BankTransactionClient is a client for the BankTransaction schema.
+type BankTransactionClient struct {
+	config
+}
+
+// NewBankTransactionClient returns a client for the BankTransaction from the given config.
+func NewBankTransactionClient(c config) *BankTransactionClient {
+	return &BankTransactionClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `banktransaction.Hooks(f(g(h())))`.
+func (c *BankTransactionClient) Use(hooks ...Hook) {
+	c.hooks.BankTransaction = append(c.hooks.BankTransaction, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `banktransaction.Intercept(f(g(h())))`.
+func (c *BankTransactionClient) Intercept(interceptors ...Interceptor) {
+	c.inters.BankTransaction = append(c.inters.BankTransaction, interceptors...)
+}
+
+// Create returns a builder for creating a BankTransaction entity.
+func (c *BankTransactionClient) Create() *BankTransactionCreate {
+	mutation := newBankTransactionMutation(c.config, OpCreate)
+	return &BankTransactionCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of BankTransaction entities.
+func (c *BankTransactionClient) CreateBulk(builders ...*BankTransactionCreate) *BankTransactionCreateBulk {
+	return &BankTransactionCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *BankTransactionClient) MapCreateBulk(slice any, setFunc func(*BankTransactionCreate, int)) *BankTransactionCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &BankTransactionCreateBulk{err: fmt.Errorf("calling to BankTransactionClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*BankTransactionCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &BankTransactionCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for BankTransaction.
+func (c *BankTransactionClient) Update() *BankTransactionUpdate {
+	mutation := newBankTransactionMutation(c.config, OpUpdate)
+	return &BankTransactionUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *BankTransactionClient) UpdateOne(_m *BankTransaction) *BankTransactionUpdateOne {
+	mutation := newBankTransactionMutation(c.config, OpUpdateOne, withBankTransaction(_m))
+	return &BankTransactionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *BankTransactionClient) UpdateOneID(id string) *BankTransactionUpdateOne {
+	mutation := newBankTransactionMutation(c.config, OpUpdateOne, withBankTransactionID(id))
+	return &BankTransactionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for BankTransaction.
+func (c *BankTransactionClient) Delete() *BankTransactionDelete {
+	mutation := newBankTransactionMutation(c.config, OpDelete)
+	return &BankTransactionDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *BankTransactionClient) DeleteOne(_m *BankTransaction) *BankTransactionDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *BankTransactionClient) DeleteOneID(id string) *BankTransactionDeleteOne {
+	builder := c.Delete().Where(banktransaction.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &BankTransactionDeleteOne{builder}
+}
+
+// Query returns a query builder for BankTransaction.
+func (c *BankTransactionClient) Query() *BankTransactionQuery {
+	return &BankTransactionQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeBankTransaction},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a BankTransaction entity by its id.
+func (c *BankTransactionClient) Get(ctx context.Context, id string) (*BankTransaction, error) {
+	return c.Query().Where(banktransaction.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *BankTransactionClient) GetX(ctx context.Context, id string) *BankTransaction {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *BankTransactionClient) Hooks() []Hook {
+	return c.hooks.BankTransaction
+}
+
+// Interceptors returns the client interceptors.
+func (c *BankTransactionClient) Interceptors() []Interceptor {
+	return c.inters.BankTransaction
+}
+
+func (c *BankTransactionClient) mutate(ctx context.Context, m *BankTransactionMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&BankTransactionCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&BankTransactionUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&BankTransactionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&BankTransactionDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown BankTransaction mutation op: %q", m.Op())
 	}
 }
 
@@ -4461,6 +4610,139 @@ func (c *CustomerClient) mutate(ctx context.Context, m *CustomerMutation) (Value
 		return (&CustomerDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown Customer mutation op: %q", m.Op())
+	}
+}
+
+// CustomerAliasClient is a client for the CustomerAlias schema.
+type CustomerAliasClient struct {
+	config
+}
+
+// NewCustomerAliasClient returns a client for the CustomerAlias from the given config.
+func NewCustomerAliasClient(c config) *CustomerAliasClient {
+	return &CustomerAliasClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `customeralias.Hooks(f(g(h())))`.
+func (c *CustomerAliasClient) Use(hooks ...Hook) {
+	c.hooks.CustomerAlias = append(c.hooks.CustomerAlias, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `customeralias.Intercept(f(g(h())))`.
+func (c *CustomerAliasClient) Intercept(interceptors ...Interceptor) {
+	c.inters.CustomerAlias = append(c.inters.CustomerAlias, interceptors...)
+}
+
+// Create returns a builder for creating a CustomerAlias entity.
+func (c *CustomerAliasClient) Create() *CustomerAliasCreate {
+	mutation := newCustomerAliasMutation(c.config, OpCreate)
+	return &CustomerAliasCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of CustomerAlias entities.
+func (c *CustomerAliasClient) CreateBulk(builders ...*CustomerAliasCreate) *CustomerAliasCreateBulk {
+	return &CustomerAliasCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *CustomerAliasClient) MapCreateBulk(slice any, setFunc func(*CustomerAliasCreate, int)) *CustomerAliasCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &CustomerAliasCreateBulk{err: fmt.Errorf("calling to CustomerAliasClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*CustomerAliasCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &CustomerAliasCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for CustomerAlias.
+func (c *CustomerAliasClient) Update() *CustomerAliasUpdate {
+	mutation := newCustomerAliasMutation(c.config, OpUpdate)
+	return &CustomerAliasUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *CustomerAliasClient) UpdateOne(_m *CustomerAlias) *CustomerAliasUpdateOne {
+	mutation := newCustomerAliasMutation(c.config, OpUpdateOne, withCustomerAlias(_m))
+	return &CustomerAliasUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *CustomerAliasClient) UpdateOneID(id string) *CustomerAliasUpdateOne {
+	mutation := newCustomerAliasMutation(c.config, OpUpdateOne, withCustomerAliasID(id))
+	return &CustomerAliasUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for CustomerAlias.
+func (c *CustomerAliasClient) Delete() *CustomerAliasDelete {
+	mutation := newCustomerAliasMutation(c.config, OpDelete)
+	return &CustomerAliasDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *CustomerAliasClient) DeleteOne(_m *CustomerAlias) *CustomerAliasDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *CustomerAliasClient) DeleteOneID(id string) *CustomerAliasDeleteOne {
+	builder := c.Delete().Where(customeralias.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &CustomerAliasDeleteOne{builder}
+}
+
+// Query returns a query builder for CustomerAlias.
+func (c *CustomerAliasClient) Query() *CustomerAliasQuery {
+	return &CustomerAliasQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeCustomerAlias},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a CustomerAlias entity by its id.
+func (c *CustomerAliasClient) Get(ctx context.Context, id string) (*CustomerAlias, error) {
+	return c.Query().Where(customeralias.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *CustomerAliasClient) GetX(ctx context.Context, id string) *CustomerAlias {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *CustomerAliasClient) Hooks() []Hook {
+	return c.hooks.CustomerAlias
+}
+
+// Interceptors returns the client interceptors.
+func (c *CustomerAliasClient) Interceptors() []Interceptor {
+	return c.inters.CustomerAlias
+}
+
+func (c *CustomerAliasClient) mutate(ctx context.Context, m *CustomerAliasMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&CustomerAliasCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&CustomerAliasUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&CustomerAliasUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&CustomerAliasDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown CustomerAlias mutation op: %q", m.Op())
 	}
 }
 
@@ -11752,40 +12034,40 @@ func (c *WorkflowExecutionClient) mutate(ctx context.Context, m *WorkflowExecuti
 type (
 	hooks struct {
 		AccountingPeriod, Addon, AddonAssociation, AlertLogs, AlertSettings,
-		AnalyticsView, Auth, BillingEntity, BillingInstalment, BillingSequence,
-		BillingTerm, CheckoutSession, Commitment, Connection, Contract,
-		ContractAssociation, Costsheet, Coupon, CouponApplication, CouponAssociation,
-		CreditGrant, CreditGrantApplication, CreditNote, CreditNoteLineItem, Customer,
-		CustomerDeletionCategory, CustomerDeletionRequest, EmailLog, Entitlement,
-		EntitlementGrant, EntityIntegrationMapping, Environment, EventDeletionRequest,
-		FXRate, Feature, Group, HostedInvoiceToken, IncomingWebhookEvent, Invoice,
-		InvoiceLineItem, InvoiceReminder, InvoiceSequence, JournalEntry, JournalLine,
-		Meter, MeterUsageCheckpoint, MeterUsageCheckpointWatermark, Payment,
-		PaymentAttempt, PaymentMethod, PerformanceObligation,
-		PerformanceObligationAssociation, Plan, Price, PriceUnit, Product, Refund,
-		RevenueFact, ScheduledTask, Secret, Settings, Subscription,
-		SubscriptionLineItem, SubscriptionPause, SubscriptionPhase,
-		SubscriptionSchedule, SystemEvent, Task, TaxApplied, TaxAssociation, TaxRate,
-		Tenant, UsageRecord, User, Wallet, WalletTransaction,
+		AnalyticsView, Auth, BankTransaction, BillingEntity, BillingInstalment,
+		BillingSequence, BillingTerm, CheckoutSession, Commitment, Connection,
+		Contract, ContractAssociation, Costsheet, Coupon, CouponApplication,
+		CouponAssociation, CreditGrant, CreditGrantApplication, CreditNote,
+		CreditNoteLineItem, Customer, CustomerAlias, CustomerDeletionCategory,
+		CustomerDeletionRequest, EmailLog, Entitlement, EntitlementGrant,
+		EntityIntegrationMapping, Environment, EventDeletionRequest, FXRate, Feature,
+		Group, HostedInvoiceToken, IncomingWebhookEvent, Invoice, InvoiceLineItem,
+		InvoiceReminder, InvoiceSequence, JournalEntry, JournalLine, Meter,
+		MeterUsageCheckpoint, MeterUsageCheckpointWatermark, Payment, PaymentAttempt,
+		PaymentMethod, PerformanceObligation, PerformanceObligationAssociation, Plan,
+		Price, PriceUnit, Product, Refund, RevenueFact, ScheduledTask, Secret,
+		Settings, Subscription, SubscriptionLineItem, SubscriptionPause,
+		SubscriptionPhase, SubscriptionSchedule, SystemEvent, Task, TaxApplied,
+		TaxAssociation, TaxRate, Tenant, UsageRecord, User, Wallet, WalletTransaction,
 		WorkflowExecution []ent.Hook
 	}
 	inters struct {
 		AccountingPeriod, Addon, AddonAssociation, AlertLogs, AlertSettings,
-		AnalyticsView, Auth, BillingEntity, BillingInstalment, BillingSequence,
-		BillingTerm, CheckoutSession, Commitment, Connection, Contract,
-		ContractAssociation, Costsheet, Coupon, CouponApplication, CouponAssociation,
-		CreditGrant, CreditGrantApplication, CreditNote, CreditNoteLineItem, Customer,
-		CustomerDeletionCategory, CustomerDeletionRequest, EmailLog, Entitlement,
-		EntitlementGrant, EntityIntegrationMapping, Environment, EventDeletionRequest,
-		FXRate, Feature, Group, HostedInvoiceToken, IncomingWebhookEvent, Invoice,
-		InvoiceLineItem, InvoiceReminder, InvoiceSequence, JournalEntry, JournalLine,
-		Meter, MeterUsageCheckpoint, MeterUsageCheckpointWatermark, Payment,
-		PaymentAttempt, PaymentMethod, PerformanceObligation,
-		PerformanceObligationAssociation, Plan, Price, PriceUnit, Product, Refund,
-		RevenueFact, ScheduledTask, Secret, Settings, Subscription,
-		SubscriptionLineItem, SubscriptionPause, SubscriptionPhase,
-		SubscriptionSchedule, SystemEvent, Task, TaxApplied, TaxAssociation, TaxRate,
-		Tenant, UsageRecord, User, Wallet, WalletTransaction,
+		AnalyticsView, Auth, BankTransaction, BillingEntity, BillingInstalment,
+		BillingSequence, BillingTerm, CheckoutSession, Commitment, Connection,
+		Contract, ContractAssociation, Costsheet, Coupon, CouponApplication,
+		CouponAssociation, CreditGrant, CreditGrantApplication, CreditNote,
+		CreditNoteLineItem, Customer, CustomerAlias, CustomerDeletionCategory,
+		CustomerDeletionRequest, EmailLog, Entitlement, EntitlementGrant,
+		EntityIntegrationMapping, Environment, EventDeletionRequest, FXRate, Feature,
+		Group, HostedInvoiceToken, IncomingWebhookEvent, Invoice, InvoiceLineItem,
+		InvoiceReminder, InvoiceSequence, JournalEntry, JournalLine, Meter,
+		MeterUsageCheckpoint, MeterUsageCheckpointWatermark, Payment, PaymentAttempt,
+		PaymentMethod, PerformanceObligation, PerformanceObligationAssociation, Plan,
+		Price, PriceUnit, Product, Refund, RevenueFact, ScheduledTask, Secret,
+		Settings, Subscription, SubscriptionLineItem, SubscriptionPause,
+		SubscriptionPhase, SubscriptionSchedule, SystemEvent, Task, TaxApplied,
+		TaxAssociation, TaxRate, Tenant, UsageRecord, User, Wallet, WalletTransaction,
 		WorkflowExecution []ent.Interceptor
 	}
 )

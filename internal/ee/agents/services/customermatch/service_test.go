@@ -332,11 +332,25 @@ func TestMatch_FallsBackToClientDefaultModel(t *testing.T) {
 
 func TestTools_SchemasAreStrict(t *testing.T) {
 	s := newService(&fakeLLM{}, config.CustomerMatchConfig{})
-	for _, tool := range s.tools() {
+	tools := append(s.tools(request()), s.paymentSubmitTool())
+	for _, tool := range tools {
 		var schema map[string]any
 		require.NoError(t, json.Unmarshal(tool.Function.Parameters, &schema))
 		require.Equal(t, false, schema["additionalProperties"], tool.Function.Name)
 		require.Len(t, schema["required"], len(schema["properties"].(map[string]any)), tool.Function.Name)
 		require.True(t, tool.Function.Strict)
 	}
+}
+
+func TestMatch_PaymentAnswersTheExtractionAndNeverAnInvoicePick(t *testing.T) {
+	answer := `{"best_customer_id":null,"candidates":[],"extracted":{"payer_name":" KRUTRIM SI DESIGNS ","invoice_references":["KR-002","KR-002",""],"remittance_lines":[{"invoice_number":"KR-002","amount":"96280"}]}}`
+	req := &MatchRequest{Subject: MatchSubjectPayment, Narration: "NEFT CR KRUTRIM KR-002", KnownCustomerID: "cust_1"}
+
+	llm := &fakeLLM{configured: true, replies: []*openrouter.Response{toolReply(openrouter.ToolCall{ID: "c1", Type: openrouter.ToolTypeFunction, Function: openrouter.ToolCallFunction{Name: toolSubmitMatch, Arguments: answer}})}}
+	res, err := newService(llm, config.CustomerMatchConfig{Model: "m"}).Match(context.Background(), req, directory())
+	require.NoError(t, err, "a payment with a known customer and no payer name is a valid request")
+	require.Equal(t, "KRUTRIM SI DESIGNS", *res.Extracted.PayerName)
+	require.Equal(t, []string{"KR-002"}, res.Extracted.InvoiceReferences)
+	require.Equal(t, []RemittanceLine{{InvoiceNumber: "KR-002", Amount: "96280"}}, res.Extracted.RemittanceLines)
+	require.NotContains(t, string(llm.requests[0].Tools[len(llm.requests[0].Tools)-1].Function.Parameters), "invoice_choice", "the AI is never asked to pick an invoice")
 }

@@ -45,6 +45,8 @@ const (
 	SettingKeyBillingEntityConfig         SettingKey = "billing_entity_config"
 	SettingKeyEmailNotificationConfig     SettingKey = "email_notification_config"
 	SettingKeyCollectionsConfig           SettingKey = "collections_config"
+	// SettingKeyBankStatementAccounts remembers, per bank account, how its statements read (mapping, date order, currency).
+	SettingKeyBankStatementAccounts SettingKey = "bank_statement_accounts"
 )
 
 func (s *SettingKey) Validate() error {
@@ -76,6 +78,7 @@ func (s *SettingKey) Validate() error {
 		SettingKeyBillingEntityConfig,
 		SettingKeyEmailNotificationConfig,
 		SettingKeyCollectionsConfig,
+		SettingKeyBankStatementAccounts,
 	}
 
 	if !lo.Contains(allowedKeys, *s) {
@@ -1030,6 +1033,11 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 			DefaultValue: map[string]interface{}{"enabled": false},
 			Description:  "Enable Collections (the board and payment reminders); needs emails to be enabled",
 		},
+		SettingKeyBankStatementAccounts: {
+			Key:          SettingKeyBankStatementAccounts,
+			DefaultValue: map[string]interface{}{"accounts": map[string]interface{}{}},
+			Description:  "How each bank account's statements read: column mapping, date order and currency, saved on import",
+		},
 	}, nil
 }
 
@@ -1238,6 +1246,10 @@ func ValidateSettingValue(key SettingKey, value map[string]interface{}) error {
 			return err
 		}
 		return cfg.Validate()
+
+	case SettingKeyBankStatementAccounts:
+		_, err := utils.ToStruct[BankStatementAccountsConfig](value)
+		return err
 
 	default:
 		return ierr.NewErrorf("unknown setting key: %s", key).

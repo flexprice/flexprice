@@ -264,6 +264,66 @@ var (
 			},
 		},
 	}
+	// BankTransactionsColumns holds the columns for the "bank_transactions" table.
+	BankTransactionsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by", Type: field.TypeString, Nullable: true},
+		{Name: "updated_by", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "fingerprint", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(64)"}},
+		{Name: "transaction_key", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(64)"}},
+		{Name: "file_sha256", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(64)"}},
+		{Name: "file_name", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(255)"}},
+		{Name: "amount", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric(20,8)"}},
+		{Name: "currency", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(10)"}},
+		{Name: "value_date", Type: field.TypeTime},
+		{Name: "narration", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "payer_name", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(255)"}},
+		{Name: "payer_account", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(100)"}},
+		{Name: "reconciliation_status", Type: field.TypeString, Default: "PENDING", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "ignore_reason", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "duplicate_of_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "classification", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(30)"}},
+		{Name: "classification_version", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "classified_at", Type: field.TypeTime, Nullable: true},
+		{Name: "suggested_customer_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "suggested_split", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "match_evidence", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "customer_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "split", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "confirmed_by", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "confirmed_at", Type: field.TypeTime, Nullable: true},
+	}
+	// BankTransactionsTable holds the schema information for the "bank_transactions" table.
+	BankTransactionsTable = &schema.Table{
+		Name:       "bank_transactions",
+		Columns:    BankTransactionsColumns,
+		PrimaryKey: []*schema.Column{BankTransactionsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "idx_bank_transaction_tenant_env_fingerprint",
+				Unique:  true,
+				Columns: []*schema.Column{BankTransactionsColumns[1], BankTransactionsColumns[7], BankTransactionsColumns[8]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "status = 'published'",
+				},
+			},
+			{
+				Name:    "idx_bank_transaction_tenant_env_file_sha256",
+				Unique:  false,
+				Columns: []*schema.Column{BankTransactionsColumns[1], BankTransactionsColumns[7], BankTransactionsColumns[10]},
+			},
+			{
+				Name:    "idx_bank_transaction_tenant_env_status_value_date",
+				Unique:  false,
+				Columns: []*schema.Column{BankTransactionsColumns[1], BankTransactionsColumns[7], BankTransactionsColumns[18], BankTransactionsColumns[14]},
+			},
+		},
+	}
 	// BillingEntitiesColumns holds the columns for the "billing_entities" table.
 	BillingEntitiesColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
@@ -1214,6 +1274,38 @@ var (
 				Columns: []*schema.Column{CustomersColumns[1], CustomersColumns[7]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "((settings IS NOT NULL) AND ((status)::text = 'published'::text))",
+				},
+			},
+		},
+	}
+	// CustomerAliasesColumns holds the columns for the "customer_aliases" table.
+	CustomerAliasesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by", Type: field.TypeString, Nullable: true},
+		{Name: "updated_by", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "customer_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "kind", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "value_normalized", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(255)"}},
+		{Name: "source_type", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "source_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+	}
+	// CustomerAliasesTable holds the schema information for the "customer_aliases" table.
+	CustomerAliasesTable = &schema.Table{
+		Name:       "customer_aliases",
+		Columns:    CustomerAliasesColumns,
+		PrimaryKey: []*schema.Column{CustomerAliasesColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "idx_customer_alias_tenant_env_kind_value",
+				Unique:  true,
+				Columns: []*schema.Column{CustomerAliasesColumns[1], CustomerAliasesColumns[7], CustomerAliasesColumns[9], CustomerAliasesColumns[10]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "((status)::text = 'published'::text)",
 				},
 			},
 		},
@@ -2400,6 +2492,7 @@ var (
 		{Name: "payment_method_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "payment_gateway", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "gateway_payment_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(255)"}},
+		{Name: "bank_transaction_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "gateway_tracking_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(255)"}},
 		{Name: "gateway_metadata", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "amount", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric(20,8)"}},
@@ -2424,12 +2517,12 @@ var (
 			{
 				Name:    "idx_tenant_destination_status",
 				Unique:  false,
-				Columns: []*schema.Column{PaymentsColumns[1], PaymentsColumns[7], PaymentsColumns[9], PaymentsColumns[10], PaymentsColumns[19], PaymentsColumns[2]},
+				Columns: []*schema.Column{PaymentsColumns[1], PaymentsColumns[7], PaymentsColumns[9], PaymentsColumns[10], PaymentsColumns[20], PaymentsColumns[2]},
 			},
 			{
 				Name:    "idx_tenant_payment_method_status",
 				Unique:  false,
-				Columns: []*schema.Column{PaymentsColumns[1], PaymentsColumns[7], PaymentsColumns[11], PaymentsColumns[12], PaymentsColumns[19], PaymentsColumns[2]},
+				Columns: []*schema.Column{PaymentsColumns[1], PaymentsColumns[7], PaymentsColumns[11], PaymentsColumns[12], PaymentsColumns[20], PaymentsColumns[2]},
 			},
 			{
 				Name:    "idx_tenant_gateway_payment",
@@ -2442,9 +2535,17 @@ var (
 			{
 				Name:    "idx_in_flight_gateway_payments",
 				Unique:  false,
-				Columns: []*schema.Column{PaymentsColumns[13], PaymentsColumns[19]},
+				Columns: []*schema.Column{PaymentsColumns[13], PaymentsColumns[20]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "(((status)::text = 'published'::text) AND ((payment_status)::text = ANY (ARRAY[('PENDING'::character varying)::text, ('PROCESSING'::character varying)::text])))",
+				},
+			},
+			{
+				Name:    "idx_payment_tenant_env_bank_transaction",
+				Unique:  false,
+				Columns: []*schema.Column{PaymentsColumns[1], PaymentsColumns[7], PaymentsColumns[15]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "bank_transaction_id IS NOT NULL",
 				},
 			},
 			{
@@ -3999,6 +4100,7 @@ var (
 		AlertSettingsTable,
 		AnalyticsViewsTable,
 		AuthsTable,
+		BankTransactionsTable,
 		BillingEntitiesTable,
 		BillingInstalmentsTable,
 		BillingSequencesTable,
@@ -4017,6 +4119,7 @@ var (
 		CreditNotesTable,
 		CreditNoteLineItemsTable,
 		CustomersTable,
+		CustomerAliasesTable,
 		CustomerDeletionCategoriesTable,
 		CustomerDeletionRequestsTable,
 		EmailLogsTable,
@@ -4086,6 +4189,9 @@ func init() {
 	CreditGrantsTable.ForeignKeys[1].RefTable = PlansTable
 	CreditGrantsTable.ForeignKeys[2].RefTable = SubscriptionsTable
 	CreditNoteLineItemsTable.ForeignKeys[0].RefTable = CreditNotesTable
+	CustomerAliasesTable.Annotation = &entsql.Annotation{
+		Table: "customer_aliases",
+	}
 	EntitlementsTable.ForeignKeys[0].RefTable = AddonsTable
 	InvoiceLineItemsTable.ForeignKeys[0].RefTable = InvoicesTable
 	PaymentAttemptsTable.ForeignKeys[0].RefTable = PaymentsTable

@@ -24,6 +24,7 @@ func notifyInvoiceFinalized(ctx context.Context, params ServiceParams, invoiceID
 			return rs.FinalizeSubscriptionPeriod(ctx, invoiceID)
 		})
 	postInvoiceJournal(ctx, params, invoiceID)
+	reclassifyBankTransactions(ctx, params, invoiceID)
 }
 
 // notifyInvoiceVoided is the void-side twin of notifyInvoiceFinalized.
@@ -34,6 +35,23 @@ func notifyInvoiceVoided(ctx context.Context, params ServiceParams, invoiceID st
 			return rs.RevertInvoiceFacts(ctx, invoiceID)
 		})
 	postInvoiceJournal(ctx, params, invoiceID)
+	reclassifyBankTransactions(ctx, params, invoiceID)
+}
+
+// reclassifyBankTransactions queues the invoice customer's pending bank lines for a fresh match suggestion; best effort.
+func reclassifyBankTransactions(ctx context.Context, params ServiceParams, invoiceID string) {
+	if params.PaymentReclassifier == nil {
+		return
+	}
+	filter := types.NewNoLimitInvoiceFilter()
+	filter.InvoiceIDs = []string{invoiceID}
+	filter.SkipLineItems = true
+	invoices, err := params.InvoiceRepo.List(ctx, filter)
+	if err != nil || len(invoices) == 0 {
+		params.Logger.Error(ctx, "failed to read the invoice to reclassify bank transactions", "error", err, "invoice_id", invoiceID)
+		return
+	}
+	params.PaymentReclassifier.Enqueue(ctx, params, invoices[0].CustomerID)
 }
 
 // postInvoiceJournal posts the invoice's journal entries after commit.

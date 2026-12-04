@@ -36,7 +36,8 @@ func NewClient(cfg *config.Configuration, logger *logger.Logger) OpenRouterClien
 	if orConfig.TimeoutSeconds > 0 {
 		timeout = time.Duration(orConfig.TimeoutSeconds) * time.Second
 	}
-	return newClient(orConfig, httpclient.NewProviderClientWithTimeout(timeout, logger, ProviderName), logger)
+	// Requests carry payer names, narrations and customer names, so their bodies are never logged.
+	return newClient(orConfig, httpclient.NewProviderClientWithoutBodies(timeout, logger, ProviderName), logger)
 }
 
 func newClient(cfg config.OpenRouterConfig, httpClient httpclient.Client, logger *logger.Logger) *Client {
@@ -52,9 +53,11 @@ func (c *Client) Complete(ctx context.Context, req *Request) (*Response, error) 
 	c.applyDefaults(req)
 
 	var resp completionResponse
+	started := time.Now()
 	if err := c.doRequest(ctx, http.MethodPost, chatCompletionsEndpoint, req, &resp); err != nil {
 		return nil, err
 	}
+	c.logger.Info(ctx, "openrouter completion", "model", req.Model, "duration_ms", time.Since(started).Milliseconds())
 	return resp.toResponse()
 }
 

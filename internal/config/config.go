@@ -164,6 +164,12 @@ type CustomerMatchConfig struct {
 	TimeoutSeconds    int    `mapstructure:"timeout_seconds" validate:"omitempty"`
 	ExistingThreshold int    `mapstructure:"existing_threshold" validate:"omitempty"`
 	PossibleThreshold int    `mapstructure:"possible_threshold" validate:"omitempty"`
+	// PaymentCallsPerHour and PaymentCostUSDPerDay bound AI payer matching per environment.
+	PaymentCallsPerHour  int     `mapstructure:"payment_calls_per_hour" validate:"omitempty"`
+	PaymentCostUSDPerDay float64 `mapstructure:"payment_cost_usd_per_day" validate:"omitempty"`
+	// PaymentAIConcurrency caps parallel AI calls for one import; PaymentAIRetries is how often a failed call is retried.
+	PaymentAIConcurrency int `mapstructure:"payment_ai_concurrency" validate:"omitempty"`
+	PaymentAIRetries     int `mapstructure:"payment_ai_retries" validate:"omitempty"`
 }
 
 type CacheConfig struct {

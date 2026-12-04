@@ -1,0 +1,111 @@
+package paymentmatching
+
+import (
+	"time"
+
+	"github.com/flexprice/flexprice/ent"
+	"github.com/flexprice/flexprice/internal/types"
+	"github.com/shopspring/decimal"
+)
+
+// CustomerAlias maps a normalized detail (payer account or name) to the customer it belongs to, with where
+// it was learned. Status deleted turns it off.
+type CustomerAlias struct {
+	ID              string                     `json:"id"`
+	CustomerID      string                     `json:"customer_id"`
+	Kind            types.CustomerAliasKind    `json:"kind"`
+	ValueNormalized string                     `json:"value_normalized" activity:"drop"`
+	SourceType      *types.CustomerAliasSource `json:"source_type,omitempty"`
+	SourceID        *string                    `json:"source_id,omitempty"`
+	EnvironmentID   string                     `json:"environment_id"`
+
+	types.BaseModel
+}
+
+func CustomerAliasFromEnt(a *ent.CustomerAlias) *CustomerAlias {
+	if a == nil {
+		return nil
+	}
+	return &CustomerAlias{
+		ID:              a.ID,
+		CustomerID:      a.CustomerID,
+		Kind:            a.Kind,
+		ValueNormalized: a.ValueNormalized,
+		SourceType:      a.SourceType,
+		SourceID:        a.SourceID,
+		EnvironmentID:   a.EnvironmentID,
+		BaseModel:       baseModel(a.TenantID, a.Status, a.CreatedAt, a.UpdatedAt, a.CreatedBy, a.UpdatedBy),
+	}
+}
+
+// Import is one statement upload being previewed or committed. It is not stored: the file is sent again for each
+// preview and for the commit, and its bank transactions record which file they came from.
+type Import struct {
+	FileName         string
+	ContentSHA256    string
+	ImportStatus     types.PaymentImportStatus
+	BankAccountLabel *string
+	Currency         *string
+	Headers          []string
+	RawRows          [][]string
+	Mapping          types.StatementMapping
+	Summary          map[string]int
+	Rows             []types.StatementRow
+	DateOrder        *types.StatementDateOrder
+	DateOrderSource  *types.StatementDateOrderSource
+	// DetectedBankAccount and DetectedCurrency are what the statement itself said.
+	DetectedBankAccount *types.DetectedBankAccount
+	DetectedCurrency    *types.DetectedCurrency
+	// Sheets is the file as raw cell text; Sheet and HeaderRowIndex say where its table is.
+	Sheets         []types.StatementSheet
+	Sheet          *string
+	HeaderRowIndex *int
+}
+
+func baseModel(tenantID, status string, createdAt, updatedAt time.Time, createdBy, updatedBy string) types.BaseModel {
+	return types.BaseModel{
+		TenantID:  tenantID,
+		Status:    types.Status(status),
+		CreatedAt: createdAt,
+		UpdatedAt: updatedAt,
+		CreatedBy: createdBy,
+		UpdatedBy: updatedBy,
+	}
+}
+
+// TransactionPage is one page of the transactions surface: bank transactions and gateway payments, newest money
+// first, and the total that match.
+type TransactionPage struct {
+	Items []TransactionRef
+	Total int
+}
+
+// TransactionRef names one row of the transactions surface: a bank transaction or a payment no bank line wrote.
+type TransactionRef struct {
+	Kind types.TransactionKind
+	ID   string
+}
+
+// TransactionSummary is the transactions header and tab counts; amounts are per currency, never summed across.
+type TransactionSummary struct {
+	Counts            map[types.PaymentView]int  `json:"counts"`
+	NeedsReviewAmount map[string]decimal.Decimal `json:"needs_review_amount"`
+	UnmatchedCash     map[string]decimal.Decimal `json:"unmatched_cash"`
+	MatchedInRange    map[string]decimal.Decimal `json:"matched_in_range"`
+	// AvailableCurrencies are the currencies under every filter but currency, sorted.
+	AvailableCurrencies []string `json:"available_currencies"`
+}
+
+// ImportProgress is how far one statement file's lines got through classification. Identified lines have their
+// customer stage stored; Matched lines are classified. Lines a person already decided count as done.
+type ImportProgress struct {
+	FileSHA256      string
+	FileName        string
+	CreatedAt       time.Time
+	Total           int
+	Decided         int
+	Identified      int
+	Matched         int
+	Classifications map[types.MatchClassification]int
+	AIStatuses      map[types.AIStatus]int
+}
