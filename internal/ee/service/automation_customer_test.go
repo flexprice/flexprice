@@ -32,6 +32,7 @@ func TestAutomationCustomerCapabilities(t *testing.T) {
 	s := NewAutomationService(p, nil).(*automationService)
 	c := automation.Configuration{Name: "Customer setup", Kind: "customer_playbook", ResourceType: "customer", Trigger: automation.Trigger{Type: "schedule", Schedule: automation.Schedule{Frequency: "daily", LocalTime: "09:00", Timezone: "UTC"}}, Conditions: []automation.Condition{{Field: "customer.segment", Operator: "eq", Value: json.RawMessage(`"enterprise"`)}}, Actions: []automation.Action{{Key: "wallet", Type: "create_wallet", Position: 1, Timing: automation.Timing{Anchor: "customer_created_at"}, Config: json.RawMessage(`{"currency":"usd","wallet_type":"PRE_PAID"}`)}}}
 	require.NoError(t, s.validate(c, true))
+	require.True(t, s.readiness(c).CanActivate)
 	matched, err := s.providers["customer"].Match(c.Conditions[0], automation.Resource{Facts: map[string]json.RawMessage{"customer.segment": json.RawMessage(`"Enterprise"`)}})
 	require.NoError(t, err)
 	require.True(t, matched)

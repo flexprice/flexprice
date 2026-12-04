@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -117,6 +118,15 @@ func (s *automationService) validate(c automation.Configuration, ready bool) err
 	if ready && len(c.Actions) == 0 {
 		return automationInvalid("at least one action is required")
 	}
+	if ready {
+		ordered := append([]automation.Action(nil), c.Actions...)
+		sort.Slice(ordered, func(i, j int) bool { return ordered[i].Position < ordered[j].Position })
+		for i := 1; i < len(ordered); i++ {
+			if ordered[i].Timing.OffsetDays < ordered[i-1].Timing.OffsetDays {
+				return automationInvalid("action dates must follow sequence order")
+			}
+		}
+	}
 	return nil
 }
 func (s *automationService) Create(ctx context.Context, c automation.Configuration) (*automation.Definition, error) {
@@ -166,12 +176,48 @@ func (s *automationService) Get(ctx context.Context, id string) (*automation.Def
 	if err := s.resourceEnabled(ctx, d.Configuration.ResourceType); err != nil {
 		return nil, err
 	}
-	d.Readiness = &automation.Readiness{CanActivate: true, Issues: []automation.Issue{}}
-	if err := s.validate(d.Configuration, true); err != nil {
-		d.Readiness.CanActivate = false
-		d.Readiness.Issues = append(d.Readiness.Issues, automation.Issue{Path: "configuration", Code: "invalid_configuration", Message: "Complete the name and supported action configuration before activation."})
-	}
+	readiness := s.readiness(d.Configuration)
+	d.Readiness = &readiness
 	return d, nil
+}
+
+func (s *automationService) readiness(c automation.Configuration) automation.Readiness {
+	out := automation.Readiness{CanActivate: true, Issues: []automation.Issue{}}
+	add := func(path, message string) {
+		out.Issues = append(out.Issues, automation.Issue{Path: path, Code: "required", Message: message})
+	}
+	if strings.TrimSpace(c.Name) == "" {
+		add("name", "Add a playbook name.")
+	}
+	if len(c.Actions) == 0 {
+		add("actions", "Add at least one action.")
+	}
+	for i, a := range c.Actions {
+		path := fmt.Sprintf("actions[%d].email", i)
+		if a.Type != "send_email" {
+			if h, ok := s.handlers[a.Type]; ok {
+				if err := h.Validate(a); err != nil {
+					out.Issues = append(out.Issues, automation.Issue{Path: fmt.Sprintf("actions[%d].config", i), Code: "invalid_configuration", Message: "Complete the supported business action configuration."})
+				}
+			}
+			continue
+		}
+		if a.Email == nil {
+			add(path, "Configure the email action.")
+			continue
+		}
+		if strings.TrimSpace(a.Email.Subject) == "" {
+			add(path+".subject", "Add an email subject.")
+		}
+		if strings.TrimSpace(a.Email.Body) == "" {
+			add(path+".body", "Add an email message.")
+		}
+	}
+	if err := s.validate(c, true); err != nil && len(out.Issues) == 0 {
+		out.Issues = append(out.Issues, automation.Issue{Path: "configuration", Code: "invalid_configuration", Message: "Check supported recipients, review policy and action sequence dates."})
+	}
+	out.CanActivate = len(out.Issues) == 0
+	return out
 }
 func (s *automationService) List(ctx context.Context, after string, limit int, filter automation.DefinitionFilter) ([]*automation.Definition, error) {
 	if err := s.scope(ctx); err != nil {
@@ -216,25 +262,30 @@ func (s *automationService) Lifecycle(ctx context.Context, id string, v int, sta
 	if v < 1 || d.Version != v {
 		return nil, ierr.NewError("stale automation version").Mark(ierr.ErrVersionConflict)
 	}
-	if state != "active" && state != "paused" && state != "archived" {
+	if state != "active" && state != "paused" && state != "archived" && state != "resume" {
 		return nil, automationInvalid("invalid automation lifecycle")
 	}
 	if state == "paused" && d.State != "active" {
 		return nil, automationInvalid("only active automations can be paused")
 	}
-	if state == "active" && d.State == "archived" {
-		return nil, automationInvalid("archived automations cannot be activated")
-	}
-	if state == "active" {
-		if revision == "" {
-			revision = d.PublishedRevisionID
+	if state == "resume" {
+		if d.State != "paused" || revision != "" || d.PublishedRevisionID == "" {
+			return nil, automationInvalid("resume requires a paused automation and no draft revision")
 		}
+		revision = d.PublishedRevisionID
+	} else if state == "active" && (d.State == "archived" || d.State == "paused") {
+		return nil, automationInvalid("resume a paused automation before publishing; archived automations cannot be activated")
+	}
+	if state == "active" || state == "resume" {
 		if revision == "" {
 			return nil, automationInvalid("choose a draft revision to publish")
 		}
 		published, err := s.AutomationRepo.Get(ctx, id, revision)
 		if err != nil {
 			return nil, err
+		}
+		if state == "active" && published.RevisionState != "draft" {
+			return nil, automationInvalid("activation requires a draft revision")
 		}
 		if err = s.authorizeConfiguration(ctx, published.Configuration); err != nil {
 			return nil, err
@@ -245,6 +296,7 @@ func (s *automationService) Lifecycle(ctx context.Context, id string, v int, sta
 		if err = s.ensureSchedule(ctx); err != nil {
 			return nil, err
 		}
+		state = "active"
 	}
 	if err = s.AutomationRepo.Lifecycle(ctx, id, v, state, revision); err != nil {
 		return nil, err
@@ -298,11 +350,7 @@ func (s *automationService) Preview(ctx context.Context, id, revision, after str
 	if err != nil {
 		return nil, err
 	}
-	out := &automation.PreviewResult{AutomationID: id, RevisionID: d.RevisionID, EvaluatedAt: clock.Now(), Matches: []automation.PreviewMatch{}, Readiness: automation.Readiness{CanActivate: true, Issues: []automation.Issue{}}}
-	if err := s.validate(d.Configuration, true); err != nil {
-		out.Readiness.CanActivate = false
-		out.Readiness.Issues = append(out.Readiness.Issues, automation.Issue{Path: "configuration", Code: "incomplete", Message: "Complete the name and email action configuration."})
-	}
+	out := &automation.PreviewResult{AutomationID: id, RevisionID: d.RevisionID, EvaluatedAt: clock.Now(), Matches: []automation.PreviewMatch{}, Readiness: s.readiness(d.Configuration)}
 	if len(res) > limit {
 		res = res[:limit]
 		out.Pagination.HasMore = true
@@ -387,13 +435,6 @@ func (s *automationService) Scan(ctx context.Context, in automation.WorkflowInpu
 		}
 		after = list[len(list)-1].ID
 	}
-	sort.Slice(all, func(i, j int) bool {
-		a, b := all[i], all[j]
-		if a.Configuration.Priority == b.Configuration.Priority {
-			return a.ID < b.ID
-		}
-		return a.Configuration.Priority < b.Configuration.Priority
-	})
 	var failures []error
 	published := []*automation.Definition{}
 	for _, entry := range all {
@@ -412,6 +453,13 @@ func (s *automationService) Scan(ctx context.Context, in automation.WorkflowInpu
 		}
 		published = append(published, d)
 	}
+	sort.Slice(published, func(i, j int) bool {
+		a, b := published[i], published[j]
+		if a.Configuration.Priority == b.Configuration.Priority {
+			return a.ID < b.ID
+		}
+		return a.Configuration.Priority < b.Configuration.Priority
+	})
 	for index, entry := range published {
 		if entry.State != "active" {
 			continue
