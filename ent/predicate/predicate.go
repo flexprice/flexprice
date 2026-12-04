@@ -27,6 +27,9 @@ type AnalyticsView func(*sql.Selector)
 // Auth is the predicate function for auth builders.
 type Auth func(*sql.Selector)
 
+// BankTransaction is the predicate function for banktransaction builders.
+type BankTransaction func(*sql.Selector)
+
 // BillingEntity is the predicate function for billingentity builders.
 type BillingEntity func(*sql.Selector)
 
@@ -80,6 +83,9 @@ type CreditNoteLineItem func(*sql.Selector)
 
 // Customer is the predicate function for customer builders.
 type Customer func(*sql.Selector)
+
+// CustomerAlias is the predicate function for customeralias builders.
+type CustomerAlias func(*sql.Selector)
 
 // EmailLog is the predicate function for emaillog builders.
 type EmailLog func(*sql.Selector)

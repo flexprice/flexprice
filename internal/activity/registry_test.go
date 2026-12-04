@@ -12,11 +12,13 @@ import (
 	"testing"
 
 	"github.com/flexprice/flexprice/ent"
+	"github.com/flexprice/flexprice/ent/banktransaction"
 	"github.com/flexprice/flexprice/ent/billinginstalment"
 	"github.com/flexprice/flexprice/ent/billingterm"
 	"github.com/flexprice/flexprice/ent/checkoutsession"
 	"github.com/flexprice/flexprice/ent/creditnote"
 	"github.com/flexprice/flexprice/ent/customer"
+	"github.com/flexprice/flexprice/ent/customeralias"
 	"github.com/flexprice/flexprice/ent/feature"
 	"github.com/flexprice/flexprice/ent/invoice"
 	"github.com/flexprice/flexprice/ent/payment"
@@ -27,6 +29,7 @@ import (
 	"github.com/flexprice/flexprice/ent/subscription"
 	"github.com/flexprice/flexprice/ent/wallet"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 )
 
@@ -39,6 +42,8 @@ var entColumns = map[types.SystemEntityType][]string{
 	types.SystemEntityTypePayment:           payment.Columns,
 	types.SystemEntityTypePaymentMethod:     paymentmethod.Columns,
 	types.SystemEntityTypeRefund:            refund.Columns,
+	types.SystemEntityTypeBankTransaction:   banktransaction.Columns,
+	types.SystemEntityTypeCustomerAlias:     customeralias.Columns,
 	types.SystemEntityTypeCheckoutSession:   checkoutsession.Columns,
 	types.SystemEntityTypePlan:              plan.Columns,
 	types.SystemEntityTypePrice:             price.Columns,
@@ -53,7 +58,8 @@ func bareRow(t *testing.T, name string) any {
 	rows := map[string]any{
 		"Customer": &ent.Customer{ID: "x"}, "Subscription": &ent.Subscription{ID: "x"}, "Invoice": &ent.Invoice{ID: "x"},
 		"CreditNote": &ent.CreditNote{ID: "x"}, "Wallet": &ent.Wallet{ID: "x"}, "Payment": &ent.Payment{ID: "x"},
-		"PaymentMethod": &ent.PaymentMethod{ID: "x"}, "Refund": &ent.Refund{ID: "x"}, "CheckoutSession": &ent.CheckoutSession{ID: "x"},
+		"PaymentMethod": &ent.PaymentMethod{ID: "x"}, "Refund": &ent.Refund{ID: "x"}, "BankTransaction": &ent.BankTransaction{ID: "x"},
+		"CustomerAlias": &ent.CustomerAlias{ID: "x"}, "CheckoutSession": &ent.CheckoutSession{ID: "x"},
 		"Plan": &ent.Plan{ID: "x"}, "Price": &ent.Price{ID: "x"}, "Feature": &ent.Feature{ID: "x"},
 		"BillingTerm": &ent.BillingTerm{ID: "x"}, "BillingInstalment": &ent.BillingInstalment{ID: "x"},
 	}
@@ -134,6 +140,33 @@ func TestRegistry_SnapshotBareRow(t *testing.T) {
 			})
 		})
 	}
+}
+
+// Payment matching rows carry payer names and narrations; their snapshots leave those out. A bank line keeps
+// ignore_reason, the reason a person gave for an ignore or an undo, so the audit log says why.
+func TestRegistry_PaymentMatchingSnapshotsLeaveOutFreeText(t *testing.T) {
+	reg := Registrations()
+	dropped := map[types.SystemEntityType][]string{
+		types.SystemEntityTypePayment:         {"metadata"},
+		types.SystemEntityTypeBankTransaction: {"narration", "payer_name", "payer_account", "match_evidence", "transaction_key"},
+		types.SystemEntityTypeCustomerAlias:   {"value_normalized"},
+	}
+	for entityType, keys := range dropped {
+		r, ok := reg.ByType(entityType)
+		require.True(t, ok, entityType)
+		kept := map[string]bool{}
+		for _, f := range r.Snapshot.fields {
+			kept[f.key] = f.mode != tagDrop
+		}
+		for _, key := range keys {
+			require.False(t, kept[key], "%s snapshot keeps %q", entityType, key)
+		}
+	}
+	r, _ := reg.ByType(types.SystemEntityTypeBankTransaction)
+	reason := lo.FindOrElse(r.Snapshot.fields, snapshotField{}, func(f snapshotField) bool { return f.key == "ignore_reason" })
+	require.Equal(t, "ignore_reason", reason.key)
+	require.NotEqual(t, tagDrop, reason.mode, "the undo and ignore reason reaches the audit log")
+	require.Contains(t, r.Actions, BankTransactionReversed)
 }
 
 func TestLabel(t *testing.T) {

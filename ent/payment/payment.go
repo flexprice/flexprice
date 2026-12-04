@@ -43,6 +43,8 @@ const (
 	FieldPaymentGateway = "payment_gateway"
 	// FieldGatewayPaymentID holds the string denoting the gateway_payment_id field in the database.
 	FieldGatewayPaymentID = "gateway_payment_id"
+	// FieldBankTransactionID holds the string denoting the bank_transaction_id field in the database.
+	FieldBankTransactionID = "bank_transaction_id"
 	// FieldGatewayTrackingID holds the string denoting the gateway_tracking_id field in the database.
 	FieldGatewayTrackingID = "gateway_tracking_id"
 	// FieldGatewayMetadata holds the string denoting the gateway_metadata field in the database.
@@ -101,6 +103,7 @@ var Columns = []string{
 	FieldPaymentMethodID,
 	FieldPaymentGateway,
 	FieldGatewayPaymentID,
+	FieldBankTransactionID,
 	FieldGatewayTrackingID,
 	FieldGatewayMetadata,
 	FieldAmount,
@@ -232,6 +235,11 @@ func ByPaymentGateway(opts ...sql.OrderTermOption) OrderOption {
 // ByGatewayPaymentID orders the results by the gateway_payment_id field.
 func ByGatewayPaymentID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldGatewayPaymentID, opts...).ToFunc()
+}
+
+// ByBankTransactionID orders the results by the bank_transaction_id field.
+func ByBankTransactionID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldBankTransactionID, opts...).ToFunc()
 }
 
 // ByGatewayTrackingID orders the results by the gateway_tracking_id field.

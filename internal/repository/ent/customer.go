@@ -3,6 +3,7 @@ package ent
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/flexprice/flexprice/internal/clock"
 
@@ -537,6 +538,10 @@ func (o CustomerQueryOptions) applyEntityQueryOptions(_ context.Context, f *type
 
 	if f.Email != "" {
 		query = query.Where(customer.Email(f.Email))
+	}
+
+	if q := strings.TrimSpace(f.Q); q != "" {
+		query = query.Where(customer.Or(customer.NameContainsFold(q), customer.EmailContainsFold(q), customer.ExternalIDContainsFold(q)))
 	}
 
 	if len(f.CustomerIDs) > 0 {

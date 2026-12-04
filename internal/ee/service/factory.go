@@ -11,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/alertlogs"
 	domainAnalytics "github.com/flexprice/flexprice/internal/domain/analytics"
 	"github.com/flexprice/flexprice/internal/domain/auth"
+	"github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/billingentity"
 	"github.com/flexprice/flexprice/internal/domain/billingterm"
 	domainCheckout "github.com/flexprice/flexprice/internal/domain/checkout"
@@ -39,6 +40,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/domain/meterusagecheckpoint"
 	"github.com/flexprice/flexprice/internal/domain/payment"
+	"github.com/flexprice/flexprice/internal/domain/paymentmatching"
 	"github.com/flexprice/flexprice/internal/domain/plan"
 	"github.com/flexprice/flexprice/internal/domain/planpricesync"
 	"github.com/flexprice/flexprice/internal/domain/price"
@@ -122,6 +124,11 @@ type ServiceParams struct {
 	EntitlementGrantRepo         entitlementgrant.Repository
 	PaymentRepo                  payment.Repository
 	RefundRepo                   refund.Repository
+	BankTransactionRepo          banktransaction.Repository
+	CustomerAliasRepo            paymentmatching.CustomerAliasRepository
+	TransactionRepo              paymentmatching.TransactionRepository
+	PaymentReclassifier          *PaymentReclassifier
+	PaymentPayerMatcher          *PaymentPayerMatcher
 	SecretRepo                   secret.Repository
 	EnvironmentRepo              environment.Repository
 	TaskRepo                     task.Repository
@@ -247,6 +254,11 @@ func NewServiceParams(
 	entitlementGrantRepo entitlementgrant.Repository,
 	paymentRepo payment.Repository,
 	refundRepo refund.Repository,
+	bankTransactionRepo banktransaction.Repository,
+	customerAliasRepo paymentmatching.CustomerAliasRepository,
+	transactionRepo paymentmatching.TransactionRepository,
+	paymentReclassifier *PaymentReclassifier,
+	paymentPayerMatcher *PaymentPayerMatcher,
 	secretRepo secret.Repository,
 	environmentRepo environment.Repository,
 	creditGrantRepo creditgrant.Repository,
@@ -343,6 +355,11 @@ func NewServiceParams(
 		EntitlementGrantRepo:         entitlementGrantRepo,
 		PaymentRepo:                  paymentRepo,
 		RefundRepo:                   refundRepo,
+		BankTransactionRepo:          bankTransactionRepo,
+		CustomerAliasRepo:            customerAliasRepo,
+		TransactionRepo:              transactionRepo,
+		PaymentReclassifier:          paymentReclassifier,
+		PaymentPayerMatcher:          paymentPayerMatcher,
 		SecretRepo:                   secretRepo,
 		EnvironmentRepo:              environmentRepo,
 		CreditGrantRepo:              creditGrantRepo,

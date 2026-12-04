@@ -1,0 +1,209 @@
+package service
+
+import (
+	"context"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/domain/banktransaction"
+	"github.com/flexprice/flexprice/internal/ee/agents/services/customermatch"
+	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
+	"github.com/stretchr/testify/require"
+)
+
+// gatedMatcher holds every AI call until released, then answers with no customer.
+type gatedMatcher struct {
+	release chan struct{}
+	mu      sync.Mutex
+	calls   int
+}
+
+func (g *gatedMatcher) IsConfigured() bool { return true }
+
+func (g *gatedMatcher) Match(ctx context.Context, _ *customermatch.MatchRequest, _ customermatch.CustomerDirectory) (*customermatch.MatchResult, error) {
+	g.mu.Lock()
+	g.calls++
+	g.mu.Unlock()
+	select {
+	case <-g.release:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	return &customermatch.MatchResult{Candidates: []customermatch.Candidate{}}, nil
+}
+
+// readyProgress waits for the background runs to finish, then reads the file's progress, which must be ready.
+func (s *PaymentMatchingSuite) readyProgress(reclassifier *PaymentReclassifier, imports PaymentImportService, sha string) *dto.PaymentImportProgressResponse {
+	s.Require().NoError(reclassifier.Wait(s.GetContext()))
+	progress, err := imports.Progress(s.GetContext(), sha)
+	s.Require().NoError(err)
+	s.Require().Equal(types.PaymentImportRunStateReady, progress.State, "%+v", progress.Steps)
+	return progress
+}
+
+func processingLines(list *dto.ListTransactionsResponse) []*dto.TransactionResponse {
+	return lo.Filter(list.Items, func(t *dto.TransactionResponse, _ int) bool {
+		return t.BankTransaction != nil && t.BankTransaction.Processing
+	})
+}
+
+func stepStates(progress *dto.PaymentImportProgressResponse) map[types.PaymentImportStep]types.PaymentImportStepState {
+	return lo.SliceToMap(progress.Steps, func(st dto.PaymentImportProgressStep) (types.PaymentImportStep, types.PaymentImportStepState) {
+		return st.Key, st.State
+	})
+}
+
+// A commit classifies in the background; progress, the processing flag and the tab counts follow the run, and an
+// interrupted file resumes.
+func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress() {
+	ctx := s.GetContext()
+	gate := &gatedMatcher{release: make(chan struct{})}
+	cfg := *s.GetConfig()
+	cfg.CustomerMatch = config.CustomerMatchConfig{Enabled: true, PaymentAIConcurrency: 2}
+	params := s.params
+	params.PaymentPayerMatcher = NewPaymentPayerMatcher(gate, &cfg)
+	params.PaymentReclassifier = NewPaymentReclassifier()
+	imports := NewPaymentImportService(params)
+	matching := NewPaymentMatchingService(params)
+
+	csv := "Date,Narration,Payer,Credit,Currency\n" +
+		"2026-11-20,NEFT CR MOCK-ND-45,EMBER FOODS,9065.00,USD\n" +
+		"2026-11-21,NEFT CR 2,NOBODY WE KNOW,70.00,USD\n" +
+		"2026-11-22,STRIPE PAYOUT po_1QxR8kLmN2,STRIPE,12450.37,USD\n"
+	committed, err := imports.Commit(ctx, upload("progress.csv", []byte(csv), dto.PaymentImportRequest{BankAccountLabel: "Progress Bank"}))
+	s.Require().NoError(err)
+	s.True(committed.ClassificationPending)
+	s.Require().NotNil(committed.Progress)
+	sha := committed.ContentSHA256
+
+	s.Run("while the AI reads, the rows are processing and stay out of the review tabs", func() {
+		progress := committed.Progress
+		s.Equal(types.PaymentImportRunStateRunning, progress.State)
+		s.Equal(3, progress.Total)
+		s.Equal(types.PaymentImportStepStateDone, stepStates(progress)[types.PaymentImportStepReadingFile])
+		s.Equal(types.PaymentImportStepStateDone, stepStates(progress)[types.PaymentImportStepSavingTransactions])
+		s.Equal(types.PaymentImportStepStateWorking, stepStates(progress)[types.PaymentImportStepIdentifyingCustomers])
+		s.Equal(types.PaymentImportStepStateQueued, stepStates(progress)[types.PaymentImportStepMatchingInvoices])
+		identifying := progress.Steps[2]
+		s.Equal(3, identifying.Total, "a payout is a line like any other")
+		s.Equal(0, identifying.Done)
+
+		list, err := matching.ListTransactions(ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), Include: types.TransactionListIncludeSummary})
+		s.Require().NoError(err)
+		s.Len(processingLines(list), 3)
+		s.Equal(3, list.Summary.Counts[types.PaymentViewAll], "processing lines still count in all")
+		s.Equal(0, list.Summary.Counts[types.PaymentViewUnmatched])
+		s.Equal(0, list.Summary.Counts[types.PaymentViewNeedsReview])
+	})
+
+	close(gate.release)
+	ready := s.readyProgress(params.PaymentReclassifier, imports, sha)
+
+	s.Run("once the run finishes every step is done and the rows are classified", func() {
+		for key, state := range stepStates(ready) {
+			s.Equal(types.PaymentImportStepStateDone, state, key)
+		}
+		s.Nil(ready.ETASeconds)
+		s.Equal(map[types.MatchClassification]int{types.MatchClassificationExactMatch: 1, types.MatchClassificationUnknownCustomer: 2}, ready.Counts)
+		s.Equal(dto.PaymentImportAIProgress{OK: 3}, ready.AI)
+		s.Equal(3, gate.calls)
+
+		list, err := matching.ListTransactions(ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), Include: types.TransactionListIncludeSummary})
+		s.Require().NoError(err)
+		s.Empty(processingLines(list))
+		s.Equal(2, list.Summary.Counts[types.PaymentViewUnmatched], "the unknown payer and the payout")
+		s.Equal(1, list.Summary.Counts[types.PaymentViewNeedsReview], "the exact match")
+	})
+
+	s.Run("a file left half classified reads as interrupted and resumes", func() {
+		unknown := committed.Rows[1].BankTransactionID
+		s.Require().NoError(s.GetStores().BankTransactionRepo.SaveSuggestion(ctx, &banktransaction.BankTransaction{
+			ID: unknown, BaseModel: types.BaseModel{UpdatedAt: time.Now()},
+		}))
+		interrupted, err := imports.Progress(ctx, sha)
+		s.Require().NoError(err)
+		s.Equal(types.PaymentImportRunStateInterrupted, interrupted.State)
+		s.Equal(2, interrupted.Steps[3].Done)
+		s.Equal(types.PaymentImportStepStateQueued, interrupted.Steps[3].State, "nothing is running")
+		s.Equal(0, interrupted.Steps[3].Percent, "a queued step never shows a filled bar")
+		s.Equal(3, interrupted.Steps[3].Total)
+
+		_, err = imports.Resume(ctx, sha)
+		s.Require().NoError(err)
+		s.readyProgress(params.PaymentReclassifier, imports, sha)
+		rec, err := s.GetStores().BankTransactionRepo.Get(ctx, unknown)
+		s.Require().NoError(err)
+		s.Equal(types.MatchClassificationUnknownCustomer, *rec.Classification)
+	})
+
+	s.Run("resume reruns lines classified by older rules, leaving lines a person touched alone", func() {
+		exact, unknown := committed.Rows[0].BankTransactionID, committed.Rows[1].BankTransactionID
+		old := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+		s.Require().NoError(s.GetStores().BankTransactionRepo.SaveSuggestion(ctx, &banktransaction.BankTransaction{
+			ID: unknown, Classification: lo.ToPtr(types.MatchClassificationAmbiguousMatch), ClassificationVersion: lo.ToPtr("v3"),
+			ClassifiedAt: &old, BaseModel: types.BaseModel{UpdatedAt: old},
+		}))
+		touched, err := s.GetStores().BankTransactionRepo.Get(ctx, exact)
+		s.Require().NoError(err)
+		touched.ClassificationVersion, touched.ClassifiedAt = lo.ToPtr("v3"), &old
+		s.Require().NoError(s.GetStores().BankTransactionRepo.SaveSuggestion(ctx, touched))
+		touched.CustomerID = lo.ToPtr("cust_ember")
+		s.Require().NoError(s.GetStores().BankTransactionRepo.Update(ctx, touched))
+		calls := gate.calls
+
+		_, err = imports.Resume(ctx, sha)
+		s.Require().NoError(err)
+		s.readyProgress(params.PaymentReclassifier, imports, sha)
+
+		rec, err := s.GetStores().BankTransactionRepo.Get(ctx, unknown)
+		s.Require().NoError(err)
+		s.Equal(paymentClassifierVersion, lo.FromPtr(rec.ClassificationVersion), "the old line runs again under the current rules")
+		s.Equal(types.MatchClassificationUnknownCustomer, *rec.Classification)
+		s.Equal(types.AIStatusOK, rec.MatchEvidence.AIStatus, "with the AI reading it")
+		s.Equal(calls, gate.calls, "the same question is answered from the AI cache, not asked again")
+
+		rec, err = s.GetStores().BankTransactionRepo.Get(ctx, exact)
+		s.Require().NoError(err)
+		s.Equal("v3", lo.FromPtr(rec.ClassificationVersion), "a line whose customer a person chose is left alone")
+		s.True(old.Equal(*rec.ClassifiedAt))
+	})
+
+	s.Run("a confirmed line counts as done", func() {
+		exact := committed.Rows[0].BankTransactionID
+		_, err := matching.Confirm(ctx, exact, dto.ConfirmBankTransactionRequest{CustomerID: lo.ToPtr("cust_ember"), Split: split(0, 0, pays("inv_MOCK-ND-45", 9065))})
+		s.Require().NoError(err)
+		progress := s.readyProgress(params.PaymentReclassifier, imports, sha)
+		s.Equal(3, progress.Steps[3].Done)
+		s.Equal(0, progress.Counts[types.MatchClassificationExactMatch], "counts are of the lines still pending")
+	})
+
+	s.Run("a file that created nothing has no progress", func() {
+		_, err := imports.Progress(ctx, "no-such-file")
+		s.Error(err)
+	})
+}
+
+func TestImportProgressStepPercent(t *testing.T) {
+	s := &paymentImportService{}
+	for name, tc := range map[string]struct {
+		done, total int
+		working     bool
+		state       types.PaymentImportStepState
+		percent     int
+	}{
+		"queued with lines an interrupted run finished": {7, 9, false, types.PaymentImportStepStateQueued, 0},
+		"queued with nothing done":                      {0, 9, false, types.PaymentImportStepStateQueued, 0},
+		"working":                                       {7, 9, true, types.PaymentImportStepStateWorking, 77},
+		"done":                                          {9, 9, false, types.PaymentImportStepStateDone, 100},
+		"nothing to do":                                 {0, 0, false, types.PaymentImportStepStateDone, 100},
+	} {
+		step := s.step(types.PaymentImportStepMatchingInvoices, tc.done, tc.total, tc.working)
+		require.Equal(t, tc.state, step.State, name)
+		require.Equal(t, tc.percent, step.Percent, name)
+		require.Equal(t, tc.done, step.Done, name)
+	}
+}

@@ -50,6 +50,16 @@ const (
 	PaymentSucceeded Action = "payment.succeeded"
 )
 
+// BankTransaction: who confirmed, undid, ignored or reopened a statement line, and when; the snapshot carries the
+// reason (ignore_reason) a person gave for an ignore or an undo.
+const (
+	BankTransactionConfirmed       Action = "bank_transaction.confirmed"
+	BankTransactionReversed        Action = "bank_transaction.reversed"
+	BankTransactionIgnored         Action = "bank_transaction.ignored"
+	BankTransactionMarkedDuplicate Action = "bank_transaction.marked_duplicate"
+	BankTransactionReopened        Action = "bank_transaction.reopened"
+)
+
 // Refund
 const (
 	RefundFailed    Action = "refund.failed"

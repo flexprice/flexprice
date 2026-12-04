@@ -2961,6 +2961,18 @@ func (s *invoiceService) ReconcilePaymentStatus(ctx context.Context, id string, 
 		return err
 	}
 
+	// Inside a caller's transaction (a confirmed bank line), what the payment triggers waits for the commit.
+	after := func() { s.afterPaymentStatus(types.WithoutDBTransaction(ctx), inv, status) }
+	if !types.RegisterPostCommit(ctx, after) {
+		after()
+	}
+	return nil
+}
+
+// afterPaymentStatus is what a payment on an invoice triggers once stored: a paid invoice activates its incomplete
+// subscription, completes its purchased credit and is marked paid at connected providers; a settled invoice closes
+// its open payment links; every change publishes the invoice's payment webhook.
+func (s *invoiceService) afterPaymentStatus(ctx context.Context, inv *invoice.Invoice, status types.PaymentStatus) {
 	if status == types.PaymentStatusSucceeded || status == types.PaymentStatusOverpaid {
 		if err := s.HandleIncompleteSubscriptionPayment(ctx, inv); err != nil {
 			s.Logger.Error(ctx, "failed to handle subscription invoice payment",
@@ -3007,7 +3019,39 @@ func (s *invoiceService) ReconcilePaymentStatus(ctx context.Context, id string, 
 
 	// Publish webhook events
 	s.publishSystemEvent(ctx, types.WebhookEventInvoiceUpdatePayment, inv.ID)
+}
 
+// UnapplyPayment takes a payment's amount back off an invoice it paid: amount_paid drops, and amount_remaining,
+// payment_status and paid_at follow. Call it holding the invoice row lock, in the transaction that voids the payment.
+// What the payment triggered when the invoice became paid (a subscription activated, a provider marked paid) stays.
+func (s *invoiceService) UnapplyPayment(ctx context.Context, id string, amount decimal.Decimal) error {
+	inv, err := s.InvoiceRepo.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	inv.AmountPaid = decimal.Max(inv.AmountPaid.Sub(amount), decimal.Zero)
+	inv.AmountRemaining = decimal.Max(inv.AmountDue.Sub(inv.AmountPaid), decimal.Zero)
+	switch {
+	case inv.AmountPaid.GreaterThan(inv.AmountDue):
+		inv.PaymentStatus = types.PaymentStatusOverpaid
+	case inv.AmountRemaining.IsZero() && inv.AmountPaid.IsPositive():
+		inv.PaymentStatus = types.PaymentStatusSucceeded
+	default:
+		inv.PaymentStatus = types.PaymentStatusPending
+		inv.PaidAt = nil
+	}
+	if err := inv.Validate(); err != nil {
+		return err
+	}
+	if err := s.InvoiceRepo.Update(ctx, inv); err != nil {
+		return err
+	}
+	publish := func() {
+		s.publishSystemEvent(types.WithoutDBTransaction(ctx), types.WebhookEventInvoiceUpdatePayment, inv.ID)
+	}
+	if !types.RegisterPostCommit(ctx, publish) {
+		publish()
+	}
 	return nil
 }
 
@@ -3433,6 +3477,7 @@ func (s *invoiceService) GetUnpaidInvoicesToBePaid(ctx context.Context, req dto.
 	unpaidUsageCharges := decimal.Zero
 	unpaidFixedCharges := decimal.Zero
 	totalInvoiceAmountPaid := decimal.Zero
+	unpaidUsageAfterPayments := decimal.Zero
 
 	// Include both Draft and Finalized invoices. With the draft-first flow and
 	// finalization delay, computed drafts already have committed charges (credits applied,
@@ -3535,7 +3580,10 @@ func (s *invoiceService) GetUnpaidInvoicesToBePaid(ctx context.Context, req dto.
 			invUsageCharges = invUsageCharges.Sub(notOnLines)
 		}
 		// Net-negative usage on one invoice is not wallet credit.
-		unpaidUsageCharges = unpaidUsageCharges.Add(decimal.Max(invUsageCharges, decimal.Zero))
+		invUsageCharges = decimal.Max(invUsageCharges, decimal.Zero)
+		unpaidUsageCharges = unpaidUsageCharges.Add(invUsageCharges)
+		// What was paid on an invoice settles its own usage only, never another invoice's.
+		unpaidUsageAfterPayments = unpaidUsageAfterPayments.Add(decimal.Max(invUsageCharges.Sub(paid), decimal.Zero))
 	}
 
 	return &dto.GetUnpaidInvoicesToBePaidResponse{
@@ -3544,6 +3592,7 @@ func (s *invoiceService) GetUnpaidInvoicesToBePaid(ctx context.Context, req dto.
 		TotalUnpaidUsageCharges:     unpaidUsageCharges,
 		TotalUnpaidFixedCharges:     unpaidFixedCharges,
 		TotalPaidInvoiceAmount:      totalInvoiceAmountPaid,
+		UnpaidUsageAfterPayments:    unpaidUsageAfterPayments,
 		CurrentPeriodCreditsApplied: currentPeriodCredits,
 	}, nil
 }

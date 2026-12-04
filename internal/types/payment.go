@@ -208,6 +208,8 @@ const (
 	// PaymentDestinationTypeCustomer is used when the payment's purpose is to tokenize
 	// a payment method for a customer (auth charge that is voided after the token is saved).
 	PaymentDestinationTypeCustomer PaymentDestinationType = "CUSTOMER"
+	// PaymentDestinationTypeWallet is money kept as wallet credit; destination_id is the wallet.
+	PaymentDestinationTypeWallet PaymentDestinationType = "WALLET"
 )
 
 func (s PaymentDestinationType) String() string {
@@ -218,6 +220,7 @@ func (s PaymentDestinationType) Validate() error {
 	allowed := []PaymentDestinationType{
 		PaymentDestinationTypeInvoice,
 		PaymentDestinationTypeCustomer,
+		PaymentDestinationTypeWallet,
 	}
 	if !lo.Contains(allowed, s) {
 		return ierr.NewError("invalid payment destination type").
@@ -245,6 +248,8 @@ type PaymentFilter struct {
 	Currency          *string  `form:"currency"`
 	GatewayPaymentID  *string  `form:"gateway_payment_id"`
 	GatewayTrackingID *string  `form:"gateway_tracking_id"` // For filtering by gateway tracking ID
+	// BankTransactionID keeps the payments a confirmed bank statement line wrote.
+	BankTransactionID *string `form:"bank_transaction_id"`
 
 	// UpdatedAtGTE bounds updated_at, which every lifecycle change bumps.
 	UpdatedAtGTE *time.Time `form:"updated_at_gte"`

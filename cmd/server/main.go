@@ -18,6 +18,8 @@ import (
 	"github.com/flexprice/flexprice/internal/clickhouse"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/dynamodb"
+	"github.com/flexprice/flexprice/internal/ee/agents/providers/openrouter"
+	"github.com/flexprice/flexprice/internal/ee/agents/services/customermatch"
 	"github.com/flexprice/flexprice/internal/ee/analytics"
 	"github.com/flexprice/flexprice/internal/ee/auth/saml"
 	"github.com/flexprice/flexprice/internal/ee/service"
@@ -186,6 +188,9 @@ func main() {
 			repository.NewPaymentRepository,
 			repository.NewPaymentMethodRepository,
 			repository.NewRefundRepository,
+			repository.NewBankTransactionRepository,
+			repository.NewCustomerAliasRepository,
+			repository.NewTransactionRepository,
 			repository.NewTaskRepository,
 			repository.NewTaxAppliedRepository,
 			repository.NewSecretRepository,
@@ -323,6 +328,12 @@ func main() {
 			service.NewEntitlementGrantService,
 			service.NewPaymentService,
 			service.NewPaymentProcessorService,
+			service.NewPaymentMatchingService,
+			service.NewPaymentReclassifier,
+			openrouter.NewClient,
+			customermatch.NewCustomerMatchService,
+			service.NewPaymentPayerMatcher,
+			service.NewPaymentImportService,
 			service.NewTaskService,
 			service.NewSecretService,
 			service.NewOnboardingService,
@@ -397,6 +408,7 @@ func main() {
 			telemetry.RegisterHooks,
 			activity.Install,
 			initIntegrationFactory,
+			waitForPaymentReclassifier,
 			startServer,
 		),
 	)
@@ -431,6 +443,8 @@ func provideHandlers(
 	entitlementService service.EntitlementService,
 	paymentService service.PaymentService,
 	paymentProcessorService service.PaymentProcessorService,
+	paymentMatchingService service.PaymentMatchingService,
+	paymentImportService service.PaymentImportService,
 	taskService service.TaskService,
 	secretService service.SecretService,
 	onboardingService service.OnboardingService,
@@ -515,6 +529,7 @@ func provideHandlers(
 		Reminders:                v1.NewReminderHandler(reminderService, logger),
 		Entitlement:              v1.NewEntitlementHandler(entitlementService, logger),
 		Payment:                  v1.NewPaymentHandler(paymentService, paymentProcessorService, logger),
+		PaymentMatching:          v1.NewPaymentMatchingHandler(paymentMatchingService, paymentImportService, logger),
 		Task:                     v1.NewTaskHandler(taskService, temporalService, logger),
 		Secret:                   v1.NewSecretHandler(secretService, logger),
 		Tax:                      v1.NewTaxHandler(taxService, logger),
@@ -970,4 +985,10 @@ func enrichServiceParams(base service.ServiceParams, revenueFacts interfaces.Rev
 
 func provideBillingEntityScope(s service.BillingEntityService) interfaces.BillingEntityScope {
 	return s
+}
+
+// waitForPaymentReclassifier lets background payment classification (reclassify drains, statement import runs)
+// finish on shutdown, within the stop timeout.
+func waitForPaymentReclassifier(lc fx.Lifecycle, reclassifier *service.PaymentReclassifier) {
+	lc.Append(fx.Hook{OnStop: reclassifier.Wait})
 }

@@ -1,0 +1,254 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
+)
+
+// paymentReclassifyDelay gathers a burst of invoice changes (a billing run finalizing many invoices) into one run.
+const paymentReclassifyDelay = 2 * time.Second
+
+// PaymentReclassifier refreshes match suggestions after invoices change, coalesced per environment: one run in
+// flight at a time, scoped to the customers whose invoices changed, and one follow-up run for changes that arrived
+// meanwhile. Delivery is best effort; POST /bank-transactions/classify recomputes everything.
+type PaymentReclassifier struct {
+	mu   sync.Mutex
+	envs map[string]*reclassifyState
+	// imports are the statement files being classified, by environment and file hash.
+	imports map[string]*importRun
+	// active counts drains and import runs under way; idle is closed when it falls back to zero.
+	active int
+	idle   chan struct{}
+}
+
+// importRun is one statement file's classification in flight on this server.
+type importRun struct {
+	fileSHA256 string
+	startedAt  time.Time
+}
+
+// reclassifyState is one environment's pending work: customers whose invoices changed, and bank lines whose payer
+// the AI matcher should be asked about.
+type reclassifyState struct {
+	running   bool
+	customers map[string]bool
+	lines     map[string]bool
+	ctx       context.Context
+	params    ServiceParams
+}
+
+func NewPaymentReclassifier() *PaymentReclassifier {
+	return &PaymentReclassifier{envs: map[string]*reclassifyState{}, imports: map[string]*importRun{}}
+}
+
+// Enqueue asks for the customer's pending bank lines to be classified again after the caller's transaction commits.
+func (r *PaymentReclassifier) Enqueue(ctx context.Context, params ServiceParams, customerID string) {
+	if r == nil || customerID == "" {
+		return
+	}
+	detached := types.WithoutDBTransaction(context.WithoutCancel(ctx))
+	start := func() { r.add(detached, params, customerID) }
+	if !types.RegisterPostCommit(ctx, start) {
+		start()
+	}
+}
+
+// EnqueueLines asks for these bank lines to be classified again with the AI payer matcher, after the caller's
+// transaction commits.
+func (r *PaymentReclassifier) EnqueueLines(ctx context.Context, params ServiceParams, lineIDs []string) {
+	if r == nil || len(lineIDs) == 0 || !params.PaymentPayerMatcher.available() {
+		return
+	}
+	detached := types.WithoutDBTransaction(context.WithoutCancel(ctx))
+	start := func() {
+		r.queue(detached, params, func(state *reclassifyState) {
+			for _, id := range lineIDs {
+				state.lines[id] = true
+			}
+		})
+	}
+	if !types.RegisterPostCommit(ctx, start) {
+		start()
+	}
+}
+
+func (r *PaymentReclassifier) add(ctx context.Context, params ServiceParams, customerID string) {
+	r.queue(ctx, params, func(state *reclassifyState) { state.customers[customerID] = true })
+}
+
+// queue records work for the environment and starts a drain unless one is running.
+func (r *PaymentReclassifier) queue(ctx context.Context, params ServiceParams, record func(*reclassifyState)) {
+	key := types.GetTenantID(ctx) + "|" + types.GetEnvironmentID(ctx)
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	state, ok := r.envs[key]
+	if !ok {
+		state = &reclassifyState{customers: map[string]bool{}, lines: map[string]bool{}}
+		r.envs[key] = state
+	}
+	record(state)
+	state.ctx, state.params = ctx, params
+	if state.running {
+		return
+	}
+	state.running = true
+	r.begin()
+	time.AfterFunc(paymentReclassifyDelay, func() { r.drain(key) })
+}
+
+// Wait blocks until every drain and import run under way has finished, or ctx ends. Work queued meanwhile is waited
+// for too. Use it before shutting down, and in tests before reading what a run wrote.
+func (r *PaymentReclassifier) Wait(ctx context.Context) error {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	if r.active == 0 {
+		r.mu.Unlock()
+		return nil
+	}
+	idle := r.idle
+	r.mu.Unlock()
+	select {
+	case <-idle:
+		return r.Wait(ctx)
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// begin and end bracket a drain or an import run; call begin holding r.mu.
+func (r *PaymentReclassifier) begin() {
+	if r.active == 0 {
+		r.idle = make(chan struct{})
+	}
+	r.active++
+}
+
+func (r *PaymentReclassifier) end() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.active--
+	if r.active == 0 {
+		close(r.idle)
+	}
+}
+
+// drain runs the environment's pending work until none is left.
+func (r *PaymentReclassifier) drain(key string) {
+	for {
+		r.mu.Lock()
+		state := r.envs[key]
+		if len(state.customers) == 0 && len(state.lines) == 0 {
+			delete(r.envs, key)
+			r.mu.Unlock()
+			r.end()
+			return
+		}
+		customers, lines := lo.Keys(state.customers), lo.Keys(state.lines)
+		state.customers, state.lines = map[string]bool{}, map[string]bool{}
+		ctx, params := state.ctx, state.params
+		r.mu.Unlock()
+
+		if len(customers) > 0 {
+			r.run(ctx, params, classifyScope{customerIDs: customers})
+		}
+		if len(lines) > 0 {
+			r.run(ctx, params, classifyScope{lineIDs: lines, useAI: true})
+		}
+	}
+}
+
+func (r *PaymentReclassifier) run(ctx context.Context, params ServiceParams, scope classifyScope) {
+	runCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			params.Logger.Error(runCtx, "panic while reclassifying bank transactions", "error", fmt.Sprintf("%v", recovered))
+		}
+	}()
+
+	matching := &paymentMatchingService{ServiceParams: params, classifier: &paymentClassifier{}}
+	if _, err := matching.classify(runCtx, scope); err != nil {
+		params.Logger.Error(runCtx, "failed to reclassify bank transactions", "error", err, "customers", len(scope.customerIDs), "lines", len(scope.lineIDs))
+	}
+}
+
+// importRunTimeout bounds one file's classification, the AI reading every line included.
+const importRunTimeout = 30 * time.Minute
+
+// StartImport classifies a statement file's lines in the background, the AI reading each first, unless the file is
+// already being classified; it returns the run either way. Progress is read from the stored rows (ImportProgress).
+func (r *PaymentReclassifier) StartImport(ctx context.Context, params ServiceParams, fileSHA256 string, lineIDs []string) *importRun {
+	key := r.importKey(ctx, fileSHA256)
+	r.mu.Lock()
+	if run, ok := r.imports[key]; ok {
+		r.mu.Unlock()
+		return run
+	}
+	run := &importRun{fileSHA256: fileSHA256, startedAt: clock.Now()}
+	r.imports[key] = run
+	r.begin()
+	r.mu.Unlock()
+
+	detached := types.WithoutDBTransaction(context.WithoutCancel(ctx))
+	go func() {
+		runCtx, cancel := context.WithTimeout(detached, importRunTimeout)
+		defer cancel()
+		defer r.end()
+		defer func() {
+			r.mu.Lock()
+			delete(r.imports, key)
+			r.mu.Unlock()
+		}()
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				params.Logger.Error(runCtx, "panic classifying a statement import", "error", fmt.Sprintf("%v", recovered), "file_sha256", fileSHA256)
+			}
+		}()
+		matching := &paymentMatchingService{ServiceParams: params, classifier: &paymentClassifier{}}
+		if _, err := matching.classify(runCtx, classifyScope{lineIDs: lineIDs, useAI: true, storeCustomerStage: true}); err != nil {
+			params.Logger.Error(runCtx, "failed to classify a statement import", "error", err, "file_sha256", fileSHA256, "lines", len(lineIDs))
+		}
+	}()
+	return run
+}
+
+// importRun is the file's classification in flight, or nil.
+func (r *PaymentReclassifier) importRun(ctx context.Context, fileSHA256 string) *importRun {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.imports[r.importKey(ctx, fileSHA256)]
+}
+
+// processingFiles are the environment's statement files being classified now.
+func (r *PaymentReclassifier) processingFiles(ctx context.Context) []string {
+	if r == nil {
+		return nil
+	}
+	prefix := r.importKey(ctx, "")
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var files []string
+	for key, run := range r.imports {
+		if strings.HasPrefix(key, prefix) {
+			files = append(files, run.fileSHA256)
+		}
+	}
+	return files
+}
+
+func (r *PaymentReclassifier) importKey(ctx context.Context, fileSHA256 string) string {
+	return types.GetTenantID(ctx) + "|" + types.GetEnvironmentID(ctx) + "|" + fileSHA256
+}
