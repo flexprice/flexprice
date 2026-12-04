@@ -87,6 +87,8 @@ type InvoiceService interface {
 	// VoidInvoice voids the invoice and returns its updated (voided) state.
 	VoidInvoice(ctx context.Context, id string, req dto.InvoiceVoidRequest) (*invoice.Invoice, error)
 	PublishInvoicePaymentFailed(ctx context.Context, event webhookDto.InternalInvoicePaymentFailedEvent)
+	// IsInvoiceSyncDisabled reports whether the invoice's subscription or customer turns off syncing it to provider.
+	IsInvoiceSyncDisabled(ctx context.Context, invoiceID string, provider types.SecretProvider) (bool, error)
 }
 
 type PlanService interface {

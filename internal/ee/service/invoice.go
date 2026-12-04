@@ -2139,6 +2139,40 @@ func (s *invoiceService) ProcessDraftInvoice(ctx context.Context, id string, pay
 	return nil
 }
 
+func (s *invoiceService) IsInvoiceSyncDisabled(ctx context.Context, invoiceID string, provider types.SecretProvider) (bool, error) {
+	inv, err := s.InvoiceRepo.Get(ctx, invoiceID)
+	if err != nil {
+		return false, err
+	}
+
+	customerID := inv.CustomerID
+	var subSettings *types.SettingsOverride
+	if inv.SubscriptionID != nil {
+		sub, err := s.SubRepo.Get(ctx, *inv.SubscriptionID)
+		if err != nil {
+			return false, err
+		}
+		customerID = sub.CustomerID
+		subSettings = sub.Settings
+	}
+
+	cust, err := s.CustomerRepo.Get(ctx, customerID)
+	if err != nil {
+		return false, err
+	}
+
+	if !subSettings.DisablesInvoiceSync(provider) && !cust.Settings.DisablesInvoiceSync(provider) {
+		return false, nil
+	}
+
+	s.Logger.Info(ctx, "invoice sync turned off for the customer or subscription, skipping provider",
+		"invoice_id", inv.ID,
+		"customer_id", customerID,
+		"subscription_id", lo.FromPtr(inv.SubscriptionID),
+		"provider", provider)
+	return true, nil
+}
+
 // SyncInvoiceToStripeIfEnabled syncs the invoice to Stripe if Stripe connection is enabled.
 func (s *invoiceService) SyncInvoiceToStripeIfEnabled(ctx context.Context, invoiceID string, collectionMethod string) error {
 	inv, err := s.InvoiceRepo.Get(ctx, invoiceID)
@@ -2664,6 +2698,11 @@ func (s *invoiceService) SyncInvoiceToZohoBooksIfEnabled(ctx context.Context, in
 func (s *invoiceService) SyncInvoiceToMoyasarIfEnabled(ctx context.Context, inv *invoice.Invoice) error {
 	ctx, err := NewBillingEntityService(s.ServiceParams).ScopeToInvoice(ctx, inv.ID)
 	if err != nil {
+		return err
+	}
+
+	disabled, err := s.IsInvoiceSyncDisabled(ctx, inv.ID, types.SecretProviderMoyasar)
+	if err != nil || disabled {
 		return err
 	}
 

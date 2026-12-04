@@ -39692,6 +39692,9 @@ const docTemplate = `{
         "types.SettingsOverride": {
             "type": "object",
             "properties": {
+                "integration_sync": {
+                    "$ref": "#/definitions/types.IntegrationSyncOverride"
+                },
                 "subscription_config": {
                     "$ref": "#/definitions/types.SubscriptionConfigOverride"
                 }
@@ -42460,6 +42463,18 @@ const docTemplate = `{
                 "EmailTypeInvoicePaymentReminder"
             ]
         },
+        "types.EntitySyncOverride": {
+            "type": "object",
+            "properties": {
+                "disabled_providers": {
+                    "description": "Providers that do not receive these invoices; send an empty list to clear it.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.SecretProvider"
+                    }
+                }
+            }
+        },
         "types.InstrumentDetails": {
             "type": "object",
             "properties": {
@@ -42474,6 +42489,14 @@ const docTemplate = `{
                 },
                 "wallet": {
                     "$ref": "#/definitions/types.WalletDetails"
+                }
+            }
+        },
+        "types.IntegrationSyncOverride": {
+            "type": "object",
+            "properties": {
+                "invoice": {
+                    "$ref": "#/definitions/types.EntitySyncOverride"
                 }
             }
         },

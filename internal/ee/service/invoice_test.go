@@ -942,6 +942,63 @@ func (s *InvoiceServiceSuite) TestInvoiceUnskipCounted() {
 	s.Equal(before+1, r.Sum("invoice.transitions", match))
 }
 
+func (s *InvoiceServiceSuite) TestIsInvoiceSyncDisabled() {
+	ctx := s.GetContext()
+
+	tests := []struct {
+		name         string
+		customer     *types.SettingsOverride
+		subscription *types.SettingsOverride
+		oneOff       bool
+		want         bool
+	}{
+		{name: "no_overrides"},
+		{name: "customer_turns_provider_off", customer: invoiceSyncOff(types.SecretProviderStripe), want: true},
+		{name: "subscription_turns_provider_off", subscription: invoiceSyncOff(types.SecretProviderStripe), want: true},
+		{
+			name:         "other_providers_turned_off",
+			customer:     invoiceSyncOff(types.SecretProviderRazorpay),
+			subscription: invoiceSyncOff(types.SecretProviderZohoBooks),
+		},
+		{name: "one_off_invoice_customer_turns_provider_off", customer: invoiceSyncOff(types.SecretProviderStripe), oneOff: true, want: true},
+	}
+
+	for i, tc := range tests {
+		s.Run(tc.name, func() {
+			id := fmt.Sprintf("sync_off_%d", i)
+			cust := &customer.Customer{
+				ID:         "cust_" + id,
+				ExternalID: "ext_" + id,
+				Name:       id,
+				Settings:   tc.customer,
+				BaseModel:  types.GetDefaultBaseModel(ctx),
+			}
+			s.Require().NoError(s.GetStores().CustomerRepo.Create(ctx, cust))
+
+			inv := &invoice.Invoice{
+				ID:         "inv_" + id,
+				CustomerID: cust.ID,
+				BaseModel:  types.GetDefaultBaseModel(ctx),
+			}
+			if !tc.oneOff {
+				sub := &subscription.Subscription{
+					ID:         "sub_" + id,
+					CustomerID: cust.ID,
+					Settings:   tc.subscription,
+					BaseModel:  types.GetDefaultBaseModel(ctx),
+				}
+				s.Require().NoError(s.GetStores().SubscriptionRepo.Create(ctx, sub))
+				inv.SubscriptionID = &sub.ID
+			}
+			s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, inv))
+
+			got, err := s.service.IsInvoiceSyncDisabled(ctx, inv.ID, types.SecretProviderStripe)
+			s.Require().NoError(err)
+			s.Equal(tc.want, got)
+		})
+	}
+}
+
 func (s *InvoiceServiceSuite) TestSyncInvoiceToMoyasarIfEnabled_NoConnection_NoOp() {
 	ctx := s.GetContext()
 

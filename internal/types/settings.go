@@ -105,6 +105,63 @@ type SubscriptionConfig struct {
 // SettingsOverride holds the environment settings a customer or subscription overrides; unset fields inherit.
 type SettingsOverride struct {
 	SubscriptionConfig *SubscriptionConfigOverride `json:"subscription_config,omitempty"`
+	IntegrationSync    *IntegrationSyncOverride    `json:"integration_sync,omitempty"`
+}
+
+// IntegrationSyncOverride turns off syncing to chosen providers.
+type IntegrationSyncOverride struct {
+	Invoice *EntitySyncOverride `json:"invoice,omitempty"`
+}
+
+// EntitySyncOverride lists the providers an entity is not pushed to.
+// No omitempty: an empty list must reach the update merge to clear the stored one.
+type EntitySyncOverride struct {
+	// Providers that do not receive these invoices; send an empty list to clear it.
+	DisabledProviders []SecretProvider `json:"disabled_providers"`
+}
+
+// invoiceSyncProviders are the providers a finalized invoice is pushed to.
+var invoiceSyncProviders = []SecretProvider{
+	SecretProviderStripe,
+	SecretProviderRazorpay,
+	SecretProviderChargebee,
+	SecretProviderQuickBooks,
+	SecretProviderHubSpot,
+	SecretProviderMoyasar,
+	SecretProviderNomod,
+	SecretProviderPaddle,
+	SecretProviderZohoBooks,
+	SecretProviderWhop,
+	SecretProviderTabs,
+}
+
+// Validate checks the override values that struct tags cannot.
+func (s *SettingsOverride) Validate() error {
+	if s == nil || s.IntegrationSync == nil || s.IntegrationSync.Invoice == nil {
+		return nil
+	}
+	for _, provider := range s.IntegrationSync.Invoice.DisabledProviders {
+		if lo.Contains(invoiceSyncProviders, provider) {
+			continue
+		}
+
+		allowed := make([]string, 0, len(invoiceSyncProviders))
+		for _, p := range invoiceSyncProviders {
+			allowed = append(allowed, string(p))
+		}
+		return ierr.NewErrorf("invalid invoice sync provider: %s", provider).
+			WithHintf("Invoice sync can be turned off only for %s", strings.Join(allowed, ", ")).
+			Mark(ierr.ErrValidation)
+	}
+	return nil
+}
+
+// DisablesInvoiceSync reports whether the override turns off invoice sync to provider.
+func (s *SettingsOverride) DisablesInvoiceSync(provider SecretProvider) bool {
+	if s == nil || s.IntegrationSync == nil || s.IntegrationSync.Invoice == nil {
+		return false
+	}
+	return lo.Contains(s.IntegrationSync.Invoice.DisabledProviders, provider)
 }
 
 // SubscriptionConfigOverride is the overridable subset of SubscriptionConfig.

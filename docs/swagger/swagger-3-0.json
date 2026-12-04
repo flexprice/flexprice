@@ -40675,6 +40675,9 @@
       "types.SettingsOverride": {
         "type": "object",
         "properties": {
+          "integration_sync": {
+            "$ref": "#/components/schemas/types.IntegrationSyncOverride"
+          },
           "subscription_config": {
             "$ref": "#/components/schemas/types.SubscriptionConfigOverride"
           }
@@ -43451,6 +43454,19 @@
         ],
         "x-speakeasy-name-override": "EmailType"
       },
+      "types.EntitySyncOverride": {
+        "type": "object",
+        "properties": {
+          "disabled_providers": {
+            "type": "array",
+            "description": "Providers that do not receive these invoices; send an empty list to clear it.",
+            "items": {
+              "$ref": "#/components/schemas/types.SecretProvider"
+            }
+          }
+        },
+        "x-speakeasy-name-override": "EntitySyncOverride"
+      },
       "types.InstrumentDetails": {
         "type": "object",
         "properties": {
@@ -43468,6 +43484,15 @@
           }
         },
         "x-speakeasy-name-override": "InstrumentDetails"
+      },
+      "types.IntegrationSyncOverride": {
+        "type": "object",
+        "properties": {
+          "invoice": {
+            "$ref": "#/components/schemas/types.EntitySyncOverride"
+          }
+        },
+        "x-speakeasy-name-override": "IntegrationSyncOverride"
       },
       "types.ListResponse-dto_WalletResponse": {
         "type": "object",

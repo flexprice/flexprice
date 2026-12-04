@@ -56,7 +56,7 @@ func (s *integrationSyncService) SyncEntity(ctx context.Context, req dto.Integra
 		if req.Method == dto.IntegrationSyncMethodPull {
 			return s.pullInvoice(ctx, req.EntityID, only)
 		}
-		return s.syncInvoice(ctx, req.EntityID, req.Resync, opts...)
+		return s.syncInvoice(ctx, req.EntityID, req.Resync, only, opts...)
 	case types.IntegrationEntityTypeCustomer:
 		return s.syncCustomer(ctx, req.EntityID, opts...)
 	case types.IntegrationEntityTypeCreditNote:
@@ -112,7 +112,7 @@ func (s *integrationSyncService) pullInvoice(ctx context.Context, invoiceID stri
 	return nil
 }
 
-func (s *integrationSyncService) syncInvoice(ctx context.Context, invoiceID string, resync bool, opts ...integrationevents.DispatchOption) error {
+func (s *integrationSyncService) syncInvoice(ctx context.Context, invoiceID string, resync bool, only *connection.Connection, opts ...integrationevents.DispatchOption) error {
 	inv, err := s.InvoiceRepo.Get(ctx, invoiceID)
 	if err != nil {
 		return err
@@ -126,6 +126,18 @@ func (s *integrationSyncService) syncInvoice(ctx context.Context, invoiceID stri
 	ctx, err = NewBillingEntityService(s.ServiceParams).ScopeToInvoice(ctx, inv.ID)
 	if err != nil {
 		return err
+	}
+
+	if only != nil {
+		disabled, err := NewInvoiceService(s.ServiceParams).IsInvoiceSyncDisabled(ctx, inv.ID, only.ProviderType)
+		if err != nil {
+			return err
+		}
+		if disabled {
+			return ierr.NewErrorf("invoice sync to %s is turned off for invoice %s", only.ProviderType, inv.ID).
+				WithHintf("Invoice sync to %s is turned off for this invoice's customer or subscription", only.ProviderType).
+				Mark(ierr.ErrValidation)
+		}
 	}
 
 	payload, err := json.Marshal(map[string]string{"invoice_id": invoiceID})

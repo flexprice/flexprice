@@ -65,6 +65,11 @@ func (a *InvoiceSyncActivities) SyncInvoiceToMoyasar(
 		return err
 	}
 
+	disabled, err := a.invoiceService.IsInvoiceSyncDisabled(ctx, input.InvoiceID, types.SecretProviderMoyasar)
+	if err != nil || disabled {
+		return err
+	}
+
 	moyasarIntegration, err := a.integrationFactory.GetMoyasarIntegration(ctx)
 	if err != nil {
 		if ierr.IsNotFound(err) {

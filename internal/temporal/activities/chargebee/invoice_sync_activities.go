@@ -43,6 +43,11 @@ func (a *InvoiceSyncActivities) SyncInvoiceToChargebee(ctx context.Context, inpu
 		return err
 	}
 
+	disabled, err := a.invoiceService.IsInvoiceSyncDisabled(ctx, input.InvoiceID, types.SecretProviderChargebee)
+	if err != nil || disabled {
+		return err
+	}
+
 	if err := a.invoiceService.SyncInvoiceToChargebeeIfEnabled(ctx, input.InvoiceID); err != nil {
 		a.logger.Error(ctx, "failed to sync invoice to Chargebee",
 			"error", err,
