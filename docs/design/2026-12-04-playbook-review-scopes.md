@@ -19,7 +19,7 @@ The implementation has **eight original stacked PRs (A–H)** and **three focuse
 
 | **I** | [revision integrity](https://github.com/flexprice/flexprice/pull/3640) | H | Revision-owned metadata, full action/execution owner FKs, publication/update guards, required environment and unique trigger; migration and PG regression. |
 | **J** | [lifecycle and published priority](https://github.com/flexprice/flexprice/pull/3641) | I | Sort published priority, explicit resume/archive, sequence date validation and shared readiness; service/handler regression tests. |
-| **K** | Feedback specifications and generated contracts (this scope) | J | Separate PRD/ERD/HLD/LLD/API/Test/ADR, JSON examples/diagrams, traceability, honest release gates and regenerated Swagger. No runtime changes. |
+| **K** | [feedback specifications and generated contracts](https://github.com/flexprice/flexprice/pull/3642) | J | Separate PRD/ERD/HLD/LLD/API/Test/ADR, JSON examples/diagrams, traceability, honest release gates and regenerated Swagger. No runtime changes. |
 
 ```mermaid
 flowchart TD
@@ -56,7 +56,7 @@ flowchart TD
 ## Feedback verification and migration limits
 
 - **I:** Fresh replay of 84 migrations in disposable PostgreSQL; TestAutomationPostgres checks pinned metadata, cross-revision actions, published/draft ownership, null environment and one trigger. Service/repository/domain tests, migration checksums and lint pass. Ent dry-run reports no central automation drift; legacy partial-index formatting remains unrelated.
-- **J:** API/service regression tests pass for published winner, side-effect-free preview, explicit resume/archive, lifecycle preconditions, omitted versus empty action arrays, readiness and sequence order. Full changed-package checks are tracked in K.
+- **J:** API/service regression tests pass for published winner, side-effect-free preview, explicit resume/archive, lifecycle preconditions, omitted versus empty action arrays, readiness and sequence order. Full API, enterprise service, repository, domain, Temporal workflow/activity package checks and make lint-ci pass on the final stack.
 - **K:** Generated Swagger/OpenAPI contains 13 operations including the deprecated DELETE alias and exposes revision_state. All JSON examples in the saved specifications parse; creation/execution/relationship diagrams and historical image references are retained.
 
 The migration is forward-only and cannot reconstruct metadata already overwritten before I. Audit existing null/duplicate/invalid ownership rows and rehearse migration locks/recovery before rollout. No production migration, deployment or merge was performed.
