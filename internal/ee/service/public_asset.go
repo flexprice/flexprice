@@ -115,12 +115,12 @@ func publicAssetObjectKey(prefix, key string) string {
 	return storage.ObjectKey(prefix, path.Join(tenantDir, "assets"), strings.TrimSuffix(file, ext), strings.TrimPrefix(ext, "."), false)
 }
 
-// publicAssetURL is the public URL of an asset key, or "" when unset or no public origin is configured.
+// publicAssetURL is assets.base_url, a slash and the asset key, or "" when the key or the base URL is unset.
 func publicAssetURL(cfg *config.Configuration, key *string) string {
 	if key == nil || cfg == nil || cfg.Assets.BaseURL == "" {
 		return ""
 	}
-	return strings.TrimRight(cfg.Assets.BaseURL, "/") + "/v1/assets/" + *key
+	return strings.TrimRight(cfg.Assets.BaseURL, "/") + "/" + *key
 }
 
 const (
