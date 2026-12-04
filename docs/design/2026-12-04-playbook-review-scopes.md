@@ -1,10 +1,10 @@
 # Automation Engine — scoped PR review
 
-[ERD, HLD and LLD](https://linear.app/flexprice/document/hld-lld-and-erd-automation-engine-and-invoice-playbooks-fe0d29ef97a4)
+[ERD](https://linear.app/flexprice/document/erd-automation-engine-and-invoice-playbooks-fe0d29ef97a4) · [Specification index](2026-12-04-central-automation-engine.md) · [Decisions and release gates](https://linear.app/flexprice/document/adr-playbooks-decisions-and-release-gates-25d450db3f59)
 
 ## Review scopes and pull requests — 4 December 2026
 
-The implementation is split into **eight stacked PRs**. Review each against its immediate parent branch; the original aggregate [PR #3585](https://github.com/flexprice/flexprice/pull/3585) is retained as a superseded reference. The detailed schema and API models remain in the linked ERD.
+The implementation has **eight original stacked PRs (A–H)** and **three focused feedback follow-ups (I–K)**. Review each against its immediate parent branch; the original aggregate [PR #3585](https://github.com/flexprice/flexprice/pull/3585) is retained as a superseded reference. The ERD owns schemas; API models now live in their separate linked specification.
 
 | Scope | PR | Depends on | What to review |
 | -- | -- | -- | -- |
@@ -17,6 +17,10 @@ The implementation is split into **eight stacked PRs**. Review each against its 
 | **G** | [central engine, APIs and Temporal wiring](https://github.com/flexprice/flexprice/pull/3637) | F | Shared engine, 11 API operations and Temporal scanning/execution. Registers adapters; performs the runtime cutover and retires legacy writes/schedule. |
 | **H** | [API documentation and review scope map](https://github.com/flexprice/flexprice/pull/3638) | G | Generated Swagger/OpenAPI and human-authored implementation/review documentation. No runtime change. |
 
+| **I** | [revision integrity](https://github.com/flexprice/flexprice/pull/3640) | H | Revision-owned metadata, full action/execution owner FKs, publication/update guards, required environment and unique trigger; migration and PG regression. |
+| **J** | [lifecycle and published priority](https://github.com/flexprice/flexprice/pull/3641) | I | Sort published priority, explicit resume/archive, sequence date validation and shared readiness; service/handler regression tests. |
+| **K** | Feedback specifications and generated contracts (this scope) | J | Separate PRD/ERD/HLD/LLD/API/Test/ADR, JSON examples/diagrams, traceability, honest release gates and regenerated Swagger. No runtime changes. |
+
 ```mermaid
 flowchart TD
  A["A · Contracts and tenant policy"] --> B["B · Legacy compatibility storage"]
@@ -26,9 +30,12 @@ flowchart TD
  E --> F["F · Approval and email delivery integration"]
  F --> G["G · Engine, APIs and Temporal cutover"]
  G --> H["H · API documentation and review map"]
+ H --> I["I · Revision integrity"]
+ I --> J["J · Lifecycle and published priority"]
+ J --> K["K · Feedback specifications and generated contracts"]
 ```
 
-**Merge order:** A → B → C → D → E → F → G → H. After a parent merges, retarget the next PR to `develop`. If the parent is squash-merged, rebase the remaining stack before retargeting so earlier changes do not reappear in review. These PRs have been opened for review; none is merged by this task.
+**Merge order:** A → B → C → D → E → F → G → H → I → J → K. After a parent merges, retarget the next PR to `develop`. If the parent is squash-merged, rebase the remaining stack before retargeting so earlier changes do not reappear in review. These PRs have been opened for review; none is merged by this task.
 
 **Generated code:** B–D carry Ent output next to the schema changes that generate it. H carries generated API specifications. GitHub collapses those generated paths by default; schemas, SQL migrations, generator templates, tests and implementation remain visible. Generated code is included for reproducible builds and should not be hand-edited.
 
@@ -44,4 +51,15 @@ flowchart TD
 - **F:** Service, reminder/email, DTO and server tests; lint.
 - **G:** Service/API/server/Temporal tests; lint; execution regression coverage.
 - **H:** Generated API model checks and full final-stack/source equivalence checks.
+
+
+## Feedback verification and migration limits
+
+- **I:** Fresh replay of 84 migrations in disposable PostgreSQL; TestAutomationPostgres checks pinned metadata, cross-revision actions, published/draft ownership, null environment and one trigger. Service/repository/domain tests, migration checksums and lint pass. Ent dry-run reports no central automation drift; legacy partial-index formatting remains unrelated.
+- **J:** API/service regression tests pass for published winner, side-effect-free preview, explicit resume/archive, lifecycle preconditions, omitted versus empty action arrays, readiness and sequence order. Full changed-package checks are tracked in K.
+- **K:** Generated Swagger/OpenAPI contains 13 operations including the deprecated DELETE alias and exposes revision_state. All JSON examples in the saved specifications parse; creation/execution/relationship diagrams and historical image references are retained.
+
+The migration is forward-only and cannot reconstruct metadata already overwritten before I. Audit existing null/duplicate/invalid ownership rows and rehearse migration locks/recovery before rollout. No production migration, deployment or merge was performed.
+
+Global retry budgets/failed-work intervention, complete approval-decision audit/rejection/expiry, permission revocation semantics, provider uncertainty reconciliation and capacity/authorization end-to-end evidence remain release gates. Product candidate rules still require sign-off. See the linked test plan and ADR for owners and missing evidence.
 

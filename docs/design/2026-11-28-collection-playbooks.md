@@ -1,6 +1,6 @@
 # Collection playbooks: backend design and API reference
 
-Status: implemented on `feat/playbook`, ready for engineering review.
+Status: historical playbook-specific implementation and compatibility reference. Superseded for current architecture/API/launch scope by [Central Automation Engine](2026-12-04-central-automation-engine.md). This document does not describe the production-ready central engine.
 Product spec: *PRD: Collection Playbooks*. Starting data model: *ERD: Collection Playbooks* (deviations in §6).
 
 A **playbook** is a tenant's rule for chasing unpaid invoices: which invoices it picks up (trigger and audience), the
