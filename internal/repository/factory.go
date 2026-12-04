@@ -440,3 +440,8 @@ func NewAutomationRepository(p RepositoryParams) automation.Repository {
 func NewAutomationInvoiceRepository(p RepositoryParams) automation.ResourceRepository {
 	return entRepo.NewAutomationInvoiceRepository(p.EntClient)
 }
+
+// NewAutomationResourceRepositories registers typed resource adapters for the shared engine.
+func NewAutomationResourceRepositories(p RepositoryParams) automation.ResourceRepositories {
+	return automation.ResourceRepositories{"invoice": entRepo.NewAutomationInvoiceRepository(p.EntClient), "customer": entRepo.NewAutomationCustomerRepository(p.EntClient)}
+}

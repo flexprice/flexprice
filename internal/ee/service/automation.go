@@ -49,7 +49,13 @@ type automationService struct {
 
 // NewAutomationService registers invoice facts and reusable email actions on the shared engine.
 func NewAutomationService(p ServiceParams, tc temporalclient.TemporalClient) AutomationService {
-	return &automationService{ServiceParams: p, temporal: tc, capabilities: map[string]string{"invoice_playbook": "invoice"}, providers: map[string]automation.ResourceProvider{"invoice": &invoiceAutomationProvider{repo: p.AutomationInvoiceRepo}}, handlers: map[string]automation.ActionHandler{"send_email": &automationEmailHandler{p: p}}}
+	actions := NewAutomationActions(p)
+	business := &automationBusinessHandler{p: p, actions: actions}
+	service := &automationService{ServiceParams: p, temporal: tc, capabilities: map[string]string{"invoice_playbook": "invoice", "customer_playbook": "customer"}, providers: map[string]automation.ResourceProvider{"invoice": &invoiceAutomationProvider{repo: p.AutomationInvoiceRepo}}, handlers: map[string]automation.ActionHandler{"send_email": &automationEmailHandler{p: p}, "create_customer": business, "create_wallet": business, "create_subscription": business}}
+	if repo := p.AutomationResources["customer"]; repo != nil {
+		service.providers["customer"] = &customerAutomationProvider{repo: repo}
+	}
+	return service
 }
 func (s *automationService) scope(ctx context.Context) error {
 	if types.GetTenantID(ctx) == "" || types.GetEnvironmentID(ctx) == "" {
@@ -82,6 +88,9 @@ func (s *automationService) validate(c automation.Configuration, ready bool) err
 	keys := map[string]bool{}
 	positions := map[int]bool{}
 	for _, a := range c.Actions {
+		if (c.ResourceType == "invoice" && a.Type != "send_email") || (c.ResourceType == "customer" && a.Type == "send_email") {
+			return automationInvalid("action is incompatible with resource")
+		}
 		h, ok := s.handlers[a.Type]
 		if !ok {
 			return automationInvalid("unsupported action type")
@@ -135,6 +144,9 @@ func (s *automationService) Create(ctx context.Context, c automation.Configurati
 	if c.Trigger.Schedule.Timezone == "" {
 		c.Trigger.Schedule.Timezone = defaults.Timezone
 	}
+	if err := s.authorizeConfiguration(ctx, c); err != nil {
+		return nil, err
+	}
 	if err := s.validate(c, false); err != nil {
 		return nil, err
 	}
@@ -170,6 +182,9 @@ func (s *automationService) readiness(c automation.Configuration) automation.Rea
 	}
 	for i, a := range c.Actions {
 		path := fmt.Sprintf("actions[%d].email", i)
+		if a.Type != "send_email" {
+			continue
+		}
 		if a.Email == nil {
 			add(path, "Configure the email action.")
 			continue
@@ -209,6 +224,9 @@ func (s *automationService) Update(ctx context.Context, id string, v int, c auto
 	}
 	if c.ResourceType != current.Configuration.ResourceType || c.Kind != current.Configuration.Kind {
 		return nil, automationInvalid("resource and kind are immutable")
+	}
+	if err = s.authorizeConfiguration(ctx, c); err != nil {
+		return nil, err
 	}
 	if err = s.validate(c, false); err != nil {
 		return nil, err
@@ -251,6 +269,9 @@ func (s *automationService) Lifecycle(ctx context.Context, id string, v int, sta
 		}
 		if state == "active" && published.RevisionState != "draft" {
 			return nil, automationInvalid("activation requires a draft revision")
+		}
+		if err = s.authorizeConfiguration(ctx, published.Configuration); err != nil {
+			return nil, err
 		}
 		if err = s.validate(published.Configuration, true); err != nil {
 			return nil, err
@@ -343,7 +364,7 @@ func (s *automationService) Preview(ctx context.Context, id, revision, after str
 			if a.Email != nil && a.Email.ReviewPolicy == "inherit" {
 				auto = policy.ReviewPolicy == "automatic"
 			}
-			m.PlannedActions = append(m.PlannedActions, automation.PlannedAction{ActionKey: a.Key, DueAt: due, RequiresApproval: !auto})
+			m.PlannedActions = append(m.PlannedActions, automation.PlannedAction{ActionKey: a.Key, DueAt: due, RequiresApproval: a.Type == "send_email" && !auto})
 		}
 		out.Matches = append(out.Matches, m)
 	}
@@ -640,6 +661,10 @@ func (p *invoiceAutomationProvider) Match(c automation.Condition, res automation
 	if err := p.Validate(c); err != nil {
 		return false, err
 	}
+	return matchAutomationCondition(c, res)
+}
+
+func matchAutomationCondition(c automation.Condition, res automation.Resource) (bool, error) {
 	var a, b string
 	if err := json.Unmarshal(res.Facts[c.Field], &a); err != nil {
 		return false, err

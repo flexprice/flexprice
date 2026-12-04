@@ -41,6 +41,8 @@ const (
 	FieldAnchor = "anchor"
 	// FieldOffsetDays holds the string denoting the offset_days field in the database.
 	FieldOffsetDays = "offset_days"
+	// FieldConfig holds the string denoting the config field in the database.
+	FieldConfig = "config"
 	// Table holds the table name of the automationaction in the database.
 	Table = "automation_actions"
 )
@@ -62,6 +64,7 @@ var Columns = []string{
 	FieldPosition,
 	FieldAnchor,
 	FieldOffsetDays,
+	FieldConfig,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).

@@ -184,7 +184,7 @@ func main() {
 			repository.NewInvoiceReminderRepository,
 			repository.NewCollectionsRepository,
 			repository.NewAutomationRepository,
-			repository.NewAutomationInvoiceRepository,
+			repository.NewAutomationResourceRepositories,
 			repository.NewPlaybookRepository,
 			repository.NewPlaybookRunRepository,
 			repository.NewPaymentRepository,

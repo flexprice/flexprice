@@ -173,6 +173,7 @@ type ServiceParams struct {
 	CollectionsRepo              collections.CollectionsRepository
 	AutomationRepo               automation.Repository
 	AutomationInvoiceRepo        automation.ResourceRepository
+	AutomationResources          automation.ResourceRepositories
 	PlaybookRepo                 collections.PlaybookRepository
 	PlaybookRunRepo              collections.PlaybookRunRepository
 	EventDeletionRequestRepo     events.DeletionRequestRepository
@@ -312,7 +313,7 @@ func NewServiceParams(
 	playbookRepo collections.PlaybookRepository,
 	playbookRunRepo collections.PlaybookRunRepository,
 	automationRepo automation.Repository,
-	automationInvoiceRepo automation.ResourceRepository,
+	automationResources automation.ResourceRepositories,
 	eventDeletionRequestRepo events.DeletionRequestRepository,
 	eventDeletionLogRepo events.DeletedEventsLogRepository,
 ) ServiceParams {
@@ -413,7 +414,8 @@ func NewServiceParams(
 		PlaybookRepo:                 playbookRepo,
 		PlaybookRunRepo:              playbookRunRepo,
 		AutomationRepo:               automationRepo,
-		AutomationInvoiceRepo:        automationInvoiceRepo,
+		AutomationInvoiceRepo:        automationResources["invoice"],
+		AutomationResources:          automationResources,
 		EventDeletionRequestRepo:     eventDeletionRequestRepo,
 		EventDeletionLogRepo:         eventDeletionLogRepo,
 	}

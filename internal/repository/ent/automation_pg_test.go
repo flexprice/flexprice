@@ -18,6 +18,16 @@ func TestAutomationPostgresLifecycleAndClaims(t *testing.T) {
 	f := newReminderFixture(t)
 	repo := entrepo.NewAutomationRepository(f.client)
 	ctx := f.ctx
+	customerID := "customer_" + f.run
+	f.insertCustomer(t, ctx, customerSpec{id: customerID, name: "Customer", email: "customer@example.test"})
+	customerFacts := entrepo.NewAutomationCustomerRepository(f.client)
+	fact, ok, err := customerFacts.Load(ctx, customerID)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, customerID, fact.CustomerID)
+	_, ok, err = customerFacts.Load(f.otherEnv, customerID)
+	require.NoError(t, err)
+	require.False(t, ok)
 	t.Cleanup(func() {
 		_, err := f.client.Writer(ctx).ExecContext(ctx, `UPDATE automations SET state='archived',published_revision_id=NULL WHERE tenant_id=$1 AND environment_id=$2`, types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
 		require.NoError(t, err)
@@ -33,6 +43,7 @@ func TestAutomationPostgresLifecycleAndClaims(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, config, loaded.Configuration)
 	require.Equal(t, 1, loaded.Version)
+	require.Equal(t, "user_test", loaded.AuthorizedBy)
 	_, err = repo.Get(f.other, d.ID, "")
 	require.Error(t, err)
 	_, err = repo.Get(f.otherEnv, d.ID, "")

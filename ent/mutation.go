@@ -8456,6 +8456,8 @@ type AutomationActionMutation struct {
 	anchor         *string
 	offset_days    *int
 	addoffset_days *int
+	_config        *jsontext.Value
+	append_config  jsontext.Value
 	clearedFields  map[string]struct{}
 	done           bool
 	oldValue       func(context.Context) (*AutomationAction, error)
@@ -9136,6 +9138,71 @@ func (m *AutomationActionMutation) ResetOffsetDays() {
 	m.addoffset_days = nil
 }
 
+// SetConfig sets the "config" field.
+func (m *AutomationActionMutation) SetConfig(j jsontext.Value) {
+	m._config = &j
+	m.append_config = nil
+}
+
+// Config returns the value of the "config" field in the mutation.
+func (m *AutomationActionMutation) Config() (r jsontext.Value, exists bool) {
+	v := m._config
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldConfig returns the old "config" field's value of the AutomationAction entity.
+// If the AutomationAction object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionMutation) OldConfig(ctx context.Context) (v jsontext.Value, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldConfig is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldConfig requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldConfig: %w", err)
+	}
+	return oldValue.Config, nil
+}
+
+// AppendConfig adds j to the "config" field.
+func (m *AutomationActionMutation) AppendConfig(j jsontext.Value) {
+	m.append_config = append(m.append_config, j...)
+}
+
+// AppendedConfig returns the list of values that were appended to the "config" field in this mutation.
+func (m *AutomationActionMutation) AppendedConfig() (jsontext.Value, bool) {
+	if len(m.append_config) == 0 {
+		return nil, false
+	}
+	return m.append_config, true
+}
+
+// ClearConfig clears the value of the "config" field.
+func (m *AutomationActionMutation) ClearConfig() {
+	m._config = nil
+	m.append_config = nil
+	m.clearedFields[automationaction.FieldConfig] = struct{}{}
+}
+
+// ConfigCleared returns if the "config" field was cleared in this mutation.
+func (m *AutomationActionMutation) ConfigCleared() bool {
+	_, ok := m.clearedFields[automationaction.FieldConfig]
+	return ok
+}
+
+// ResetConfig resets all changes to the "config" field.
+func (m *AutomationActionMutation) ResetConfig() {
+	m._config = nil
+	m.append_config = nil
+	delete(m.clearedFields, automationaction.FieldConfig)
+}
+
 // Where appends a list predicates to the AutomationActionMutation builder.
 func (m *AutomationActionMutation) Where(ps ...predicate.AutomationAction) {
 	m.predicates = append(m.predicates, ps...)
@@ -9170,7 +9237,7 @@ func (m *AutomationActionMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AutomationActionMutation) Fields() []string {
-	fields := make([]string, 0, 14)
+	fields := make([]string, 0, 15)
 	if m.tenant_id != nil {
 		fields = append(fields, automationaction.FieldTenantID)
 	}
@@ -9213,6 +9280,9 @@ func (m *AutomationActionMutation) Fields() []string {
 	if m.offset_days != nil {
 		fields = append(fields, automationaction.FieldOffsetDays)
 	}
+	if m._config != nil {
+		fields = append(fields, automationaction.FieldConfig)
+	}
 	return fields
 }
 
@@ -9249,6 +9319,8 @@ func (m *AutomationActionMutation) Field(name string) (ent.Value, bool) {
 		return m.Anchor()
 	case automationaction.FieldOffsetDays:
 		return m.OffsetDays()
+	case automationaction.FieldConfig:
+		return m.Config()
 	}
 	return nil, false
 }
@@ -9286,6 +9358,8 @@ func (m *AutomationActionMutation) OldField(ctx context.Context, name string) (e
 		return m.OldAnchor(ctx)
 	case automationaction.FieldOffsetDays:
 		return m.OldOffsetDays(ctx)
+	case automationaction.FieldConfig:
+		return m.OldConfig(ctx)
 	}
 	return nil, fmt.Errorf("unknown AutomationAction field %s", name)
 }
@@ -9393,6 +9467,13 @@ func (m *AutomationActionMutation) SetField(name string, value ent.Value) error 
 		}
 		m.SetOffsetDays(v)
 		return nil
+	case automationaction.FieldConfig:
+		v, ok := value.(jsontext.Value)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetConfig(v)
+		return nil
 	}
 	return fmt.Errorf("unknown AutomationAction field %s", name)
 }
@@ -9456,6 +9537,9 @@ func (m *AutomationActionMutation) ClearedFields() []string {
 	if m.FieldCleared(automationaction.FieldUpdatedBy) {
 		fields = append(fields, automationaction.FieldUpdatedBy)
 	}
+	if m.FieldCleared(automationaction.FieldConfig) {
+		fields = append(fields, automationaction.FieldConfig)
+	}
 	return fields
 }
 
@@ -9475,6 +9559,9 @@ func (m *AutomationActionMutation) ClearField(name string) error {
 		return nil
 	case automationaction.FieldUpdatedBy:
 		m.ClearUpdatedBy()
+		return nil
+	case automationaction.FieldConfig:
+		m.ClearConfig()
 		return nil
 	}
 	return fmt.Errorf("unknown AutomationAction nullable field %s", name)
@@ -9525,6 +9612,9 @@ func (m *AutomationActionMutation) ResetField(name string) error {
 		return nil
 	case automationaction.FieldOffsetDays:
 		m.ResetOffsetDays()
+		return nil
+	case automationaction.FieldConfig:
+		m.ResetConfig()
 		return nil
 	}
 	return fmt.Errorf("unknown AutomationAction field %s", name)

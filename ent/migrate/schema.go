@@ -315,6 +315,7 @@ var (
 		{Name: "position", Type: field.TypeInt, Default: 0},
 		{Name: "anchor", Type: field.TypeString},
 		{Name: "offset_days", Type: field.TypeInt, Default: 0},
+		{Name: "config", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 	}
 	// AutomationActionsTable holds the schema information for the "automation_actions" table.
 	AutomationActionsTable = &schema.Table{

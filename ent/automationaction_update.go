@@ -4,12 +4,14 @@ package ent
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"time"
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
+	"entgo.io/ent/dialect/sql/sqljson"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/automationaction"
 	"github.com/flexprice/flexprice/ent/predicate"
@@ -180,6 +182,24 @@ func (_u *AutomationActionUpdate) AddOffsetDays(v int) *AutomationActionUpdate {
 	return _u
 }
 
+// SetConfig sets the "config" field.
+func (_u *AutomationActionUpdate) SetConfig(v jsontext.Value) *AutomationActionUpdate {
+	_u.mutation.SetConfig(v)
+	return _u
+}
+
+// AppendConfig appends value to the "config" field.
+func (_u *AutomationActionUpdate) AppendConfig(v jsontext.Value) *AutomationActionUpdate {
+	_u.mutation.AppendConfig(v)
+	return _u
+}
+
+// ClearConfig clears the value of the "config" field.
+func (_u *AutomationActionUpdate) ClearConfig() *AutomationActionUpdate {
+	_u.mutation.ClearConfig()
+	return _u
+}
+
 // Mutation returns the AutomationActionMutation object of the builder.
 func (_u *AutomationActionUpdate) Mutation() *AutomationActionMutation {
 	return _u.mutation
@@ -271,6 +291,17 @@ func (_u *AutomationActionUpdate) sqlSave(ctx context.Context) (_node int, err e
 	}
 	if value, ok := _u.mutation.AddedOffsetDays(); ok {
 		_spec.AddField(automationaction.FieldOffsetDays, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.Config(); ok {
+		_spec.SetField(automationaction.FieldConfig, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedConfig(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, automationaction.FieldConfig, value)
+		})
+	}
+	if _u.mutation.ConfigCleared() {
+		_spec.ClearField(automationaction.FieldConfig, field.TypeJSON)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -444,6 +475,24 @@ func (_u *AutomationActionUpdateOne) AddOffsetDays(v int) *AutomationActionUpdat
 	return _u
 }
 
+// SetConfig sets the "config" field.
+func (_u *AutomationActionUpdateOne) SetConfig(v jsontext.Value) *AutomationActionUpdateOne {
+	_u.mutation.SetConfig(v)
+	return _u
+}
+
+// AppendConfig appends value to the "config" field.
+func (_u *AutomationActionUpdateOne) AppendConfig(v jsontext.Value) *AutomationActionUpdateOne {
+	_u.mutation.AppendConfig(v)
+	return _u
+}
+
+// ClearConfig clears the value of the "config" field.
+func (_u *AutomationActionUpdateOne) ClearConfig() *AutomationActionUpdateOne {
+	_u.mutation.ClearConfig()
+	return _u
+}
+
 // Mutation returns the AutomationActionMutation object of the builder.
 func (_u *AutomationActionUpdateOne) Mutation() *AutomationActionMutation {
 	return _u.mutation
@@ -565,6 +614,17 @@ func (_u *AutomationActionUpdateOne) sqlSave(ctx context.Context) (_node *Automa
 	}
 	if value, ok := _u.mutation.AddedOffsetDays(); ok {
 		_spec.AddField(automationaction.FieldOffsetDays, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.Config(); ok {
+		_spec.SetField(automationaction.FieldConfig, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedConfig(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, automationaction.FieldConfig, value)
+		})
+	}
+	if _u.mutation.ConfigCleared() {
+		_spec.ClearField(automationaction.FieldConfig, field.TypeJSON)
 	}
 	_node = &AutomationAction{config: _u.config}
 	_spec.Assign = _node.assignValues

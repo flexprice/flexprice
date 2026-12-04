@@ -3,6 +3,8 @@
 package ent
 
 import (
+	"encoding/json"
+	"encoding/json/jsontext"
 	"fmt"
 	"strings"
 	"time"
@@ -44,7 +46,9 @@ type AutomationAction struct {
 	// Anchor holds the value of the "anchor" field.
 	Anchor string `json:"anchor,omitempty"`
 	// OffsetDays holds the value of the "offset_days" field.
-	OffsetDays   int `json:"offset_days,omitempty"`
+	OffsetDays int `json:"offset_days,omitempty"`
+	// Config holds the value of the "config" field.
+	Config       jsontext.Value `json:"config,omitempty"`
 	selectValues sql.SelectValues
 }
 
@@ -53,6 +57,8 @@ func (*AutomationAction) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
+		case automationaction.FieldConfig:
+			values[i] = new([]byte)
 		case automationaction.FieldPosition, automationaction.FieldOffsetDays:
 			values[i] = new(sql.NullInt64)
 		case automationaction.FieldID, automationaction.FieldTenantID, automationaction.FieldStatus, automationaction.FieldCreatedBy, automationaction.FieldUpdatedBy, automationaction.FieldEnvironmentID, automationaction.FieldAutomationID, automationaction.FieldRevisionID, automationaction.FieldActionKey, automationaction.FieldActionType, automationaction.FieldAnchor:
@@ -164,6 +170,14 @@ func (_m *AutomationAction) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.OffsetDays = int(value.Int64)
 			}
+		case automationaction.FieldConfig:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field config", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.Config); err != nil {
+					return fmt.Errorf("unmarshal field config: %w", err)
+				}
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -241,6 +255,9 @@ func (_m *AutomationAction) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("offset_days=")
 	builder.WriteString(fmt.Sprintf("%v", _m.OffsetDays))
+	builder.WriteString(", ")
+	builder.WriteString("config=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Config))
 	builder.WriteByte(')')
 	return builder.String()
 }

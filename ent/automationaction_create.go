@@ -4,6 +4,7 @@ package ent
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"time"
@@ -157,6 +158,12 @@ func (_c *AutomationActionCreate) SetNillableOffsetDays(v *int) *AutomationActio
 	if v != nil {
 		_c.SetOffsetDays(*v)
 	}
+	return _c
+}
+
+// SetConfig sets the "config" field.
+func (_c *AutomationActionCreate) SetConfig(v jsontext.Value) *AutomationActionCreate {
+	_c.mutation.SetConfig(v)
 	return _c
 }
 
@@ -361,6 +368,10 @@ func (_c *AutomationActionCreate) createSpec() (*AutomationAction, *sqlgraph.Cre
 	if value, ok := _c.mutation.OffsetDays(); ok {
 		_spec.SetField(automationaction.FieldOffsetDays, field.TypeInt, value)
 		_node.OffsetDays = value
+	}
+	if value, ok := _c.mutation.Config(); ok {
+		_spec.SetField(automationaction.FieldConfig, field.TypeJSON, value)
+		_node.Config = value
 	}
 	return _node, _spec
 }

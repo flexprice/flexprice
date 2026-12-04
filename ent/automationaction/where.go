@@ -964,6 +964,16 @@ func OffsetDaysLTE(v int) predicate.AutomationAction {
 	return predicate.AutomationAction(sql.FieldLTE(FieldOffsetDays, v))
 }
 
+// ConfigIsNil applies the IsNil predicate on the "config" field.
+func ConfigIsNil() predicate.AutomationAction {
+	return predicate.AutomationAction(sql.FieldIsNull(FieldConfig))
+}
+
+// ConfigNotNil applies the NotNil predicate on the "config" field.
+func ConfigNotNil() predicate.AutomationAction {
+	return predicate.AutomationAction(sql.FieldNotNull(FieldConfig))
+}
+
 // And groups predicates with the AND operator between them.
 func And(predicates ...predicate.AutomationAction) predicate.AutomationAction {
 	return predicate.AutomationAction(sql.AndPredicates(predicates...))

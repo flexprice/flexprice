@@ -42,11 +42,12 @@ type Email struct {
 
 // Action describes a logical step stable across revisions.
 type Action struct {
-	Key      string `json:"action_key"`
-	Type     string `json:"type"`
-	Position int    `json:"position"`
-	Timing   Timing `json:"timing"`
-	Email    *Email `json:"email,omitempty"`
+	Key      string          `json:"action_key"`
+	Type     string          `json:"type"`
+	Position int             `json:"position"`
+	Timing   Timing          `json:"timing"`
+	Email    *Email          `json:"email,omitempty"`
+	Config   json.RawMessage `json:"config,omitempty" swaggertype:"object"`
 }
 
 // Configuration is the public definition, persisted in separate component tables.
@@ -64,6 +65,7 @@ type Configuration struct {
 // Definition is an automation and the selected immutable or draft revision.
 type Definition struct {
 	ID                  string        `json:"id"`
+	AuthorizedBy        string        `json:"authorized_by,omitempty"`
 	State               string        `json:"state"`
 	Version             int           `json:"version"`
 	RevisionID          string        `json:"revision_id"`
@@ -162,6 +164,9 @@ type ResourceRepository interface {
 	Candidates(context.Context, string, int) ([]Resource, error)
 	Load(context.Context, string) (Resource, bool, error)
 }
+
+// ResourceRepositories binds supported resource facts without coupling the engine to a product.
+type ResourceRepositories map[string]ResourceRepository
 
 // WorkflowInput carries validated tenant scope into Temporal activities.
 type WorkflowInput struct {
