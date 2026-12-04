@@ -11,10 +11,10 @@ import (
 type AutomationRevision struct{ ent.Schema }
 
 func (AutomationRevision) Mixin() []ent.Mixin {
-	return []ent.Mixin{baseMixin.BaseMixin{}, baseMixin.EnvironmentMixin{}}
+	return []ent.Mixin{baseMixin.BaseMixin{}, baseMixin.AutomationEnvironmentMixin{}}
 }
 func (AutomationRevision) Fields() []ent.Field {
-	return []ent.Field{field.String("id").Unique().Immutable(), field.String("automation_id"), field.Int("revision_number").Default(0), field.String("state"), field.Time("published_at").Optional().Nillable()}
+	return []ent.Field{field.String("id").Unique().Immutable(), field.String("automation_id"), field.Int("revision_number").Default(0), field.String("name"), field.String("description").Optional(), field.Int("priority").Default(0), field.String("state"), field.Time("published_at").Optional().Nillable()}
 }
 func (AutomationRevision) Indexes() []ent.Index {
 	return []ent.Index{

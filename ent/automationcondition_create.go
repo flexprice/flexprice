@@ -103,14 +103,6 @@ func (_c *AutomationConditionCreate) SetEnvironmentID(v string) *AutomationCondi
 	return _c
 }
 
-// SetNillableEnvironmentID sets the "environment_id" field if the given value is not nil.
-func (_c *AutomationConditionCreate) SetNillableEnvironmentID(v *string) *AutomationConditionCreate {
-	if v != nil {
-		_c.SetEnvironmentID(*v)
-	}
-	return _c
-}
-
 // SetAutomationID sets the "automation_id" field.
 func (_c *AutomationConditionCreate) SetAutomationID(v string) *AutomationConditionCreate {
 	_c.mutation.SetAutomationID(v)
@@ -208,10 +200,6 @@ func (_c *AutomationConditionCreate) defaults() {
 		v := automationcondition.DefaultUpdatedAt()
 		_c.mutation.SetUpdatedAt(v)
 	}
-	if _, ok := _c.mutation.EnvironmentID(); !ok {
-		v := automationcondition.DefaultEnvironmentID
-		_c.mutation.SetEnvironmentID(v)
-	}
 	if _, ok := _c.mutation.Position(); !ok {
 		v := automationcondition.DefaultPosition
 		_c.mutation.SetPosition(v)
@@ -236,6 +224,14 @@ func (_c *AutomationConditionCreate) check() error {
 	}
 	if _, ok := _c.mutation.UpdatedAt(); !ok {
 		return &ValidationError{Name: "updated_at", err: errors.New(`ent: missing required field "AutomationCondition.updated_at"`)}
+	}
+	if _, ok := _c.mutation.EnvironmentID(); !ok {
+		return &ValidationError{Name: "environment_id", err: errors.New(`ent: missing required field "AutomationCondition.environment_id"`)}
+	}
+	if v, ok := _c.mutation.EnvironmentID(); ok {
+		if err := automationcondition.EnvironmentIDValidator(v); err != nil {
+			return &ValidationError{Name: "environment_id", err: fmt.Errorf(`ent: validator failed for field "AutomationCondition.environment_id": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.AutomationID(); !ok {
 		return &ValidationError{Name: "automation_id", err: errors.New(`ent: missing required field "AutomationCondition.automation_id"`)}

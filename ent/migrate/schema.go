@@ -273,13 +273,10 @@ var (
 		{Name: "updated_at", Type: field.TypeTime},
 		{Name: "created_by", Type: field.TypeString, Nullable: true},
 		{Name: "updated_by", Type: field.TypeString, Nullable: true},
-		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
-		{Name: "name", Type: field.TypeString},
-		{Name: "description", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "kind", Type: field.TypeString},
 		{Name: "resource_type", Type: field.TypeString},
 		{Name: "state", Type: field.TypeString},
-		{Name: "priority", Type: field.TypeInt, Default: 0},
 		{Name: "version", Type: field.TypeInt, Default: 0},
 		{Name: "published_revision_id", Type: field.TypeString, Nullable: true},
 	}
@@ -289,6 +286,11 @@ var (
 		Columns:    AutomationsColumns,
 		PrimaryKey: []*schema.Column{AutomationsColumns[0]},
 		Indexes: []*schema.Index{
+			{
+				Name:    "idx_automation_state",
+				Unique:  false,
+				Columns: []*schema.Column{AutomationsColumns[1], AutomationsColumns[7], AutomationsColumns[10], AutomationsColumns[0]},
+			},
 			{
 				Name:    "uq_automation_scope",
 				Unique:  true,
@@ -305,7 +307,7 @@ var (
 		{Name: "updated_at", Type: field.TypeTime},
 		{Name: "created_by", Type: field.TypeString, Nullable: true},
 		{Name: "updated_by", Type: field.TypeString, Nullable: true},
-		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "environment_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "automation_id", Type: field.TypeString},
 		{Name: "revision_id", Type: field.TypeString},
 		{Name: "action_key", Type: field.TypeString},
@@ -320,6 +322,11 @@ var (
 		Columns:    AutomationActionsColumns,
 		PrimaryKey: []*schema.Column{AutomationActionsColumns[0]},
 		Indexes: []*schema.Index{
+			{
+				Name:    "uq_action_revision_owner",
+				Unique:  true,
+				Columns: []*schema.Column{AutomationActionsColumns[1], AutomationActionsColumns[7], AutomationActionsColumns[8], AutomationActionsColumns[9], AutomationActionsColumns[0]},
+			},
 			{
 				Name:    "uq_automation_action_scope",
 				Unique:  true,
@@ -341,9 +348,10 @@ var (
 		{Name: "updated_at", Type: field.TypeTime},
 		{Name: "created_by", Type: field.TypeString, Nullable: true},
 		{Name: "updated_by", Type: field.TypeString, Nullable: true},
-		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "environment_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "automation_id", Type: field.TypeString},
 		{Name: "execution_id", Type: field.TypeString},
+		{Name: "revision_id", Type: field.TypeString},
 		{Name: "action_id", Type: field.TypeString},
 		{Name: "action_key", Type: field.TypeString},
 		{Name: "state", Type: field.TypeString},
@@ -363,7 +371,7 @@ var (
 			{
 				Name:    "idx_action_execution_pending",
 				Unique:  false,
-				Columns: []*schema.Column{AutomationActionExecutionsColumns[1], AutomationActionExecutionsColumns[7], AutomationActionExecutionsColumns[12], AutomationActionExecutionsColumns[13]},
+				Columns: []*schema.Column{AutomationActionExecutionsColumns[1], AutomationActionExecutionsColumns[7], AutomationActionExecutionsColumns[13], AutomationActionExecutionsColumns[14]},
 			},
 			{
 				Name:    "uq_automation_action_execution_scope",
@@ -373,7 +381,7 @@ var (
 			{
 				Name:    "uq_automation_action_execution_business",
 				Unique:  true,
-				Columns: []*schema.Column{AutomationActionExecutionsColumns[1], AutomationActionExecutionsColumns[7], AutomationActionExecutionsColumns[9], AutomationActionExecutionsColumns[11]},
+				Columns: []*schema.Column{AutomationActionExecutionsColumns[1], AutomationActionExecutionsColumns[7], AutomationActionExecutionsColumns[9], AutomationActionExecutionsColumns[12]},
 			},
 		},
 	}
@@ -386,7 +394,7 @@ var (
 		{Name: "updated_at", Type: field.TypeTime},
 		{Name: "created_by", Type: field.TypeString, Nullable: true},
 		{Name: "updated_by", Type: field.TypeString, Nullable: true},
-		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "environment_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "automation_id", Type: field.TypeString},
 		{Name: "revision_id", Type: field.TypeString},
 		{Name: "field", Type: field.TypeString},
@@ -416,7 +424,7 @@ var (
 		{Name: "updated_at", Type: field.TypeTime},
 		{Name: "created_by", Type: field.TypeString, Nullable: true},
 		{Name: "updated_by", Type: field.TypeString, Nullable: true},
-		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "environment_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "automation_id", Type: field.TypeString},
 		{Name: "revision_id", Type: field.TypeString},
 		{Name: "action_id", Type: field.TypeString},
@@ -452,7 +460,7 @@ var (
 		{Name: "updated_at", Type: field.TypeTime},
 		{Name: "created_by", Type: field.TypeString, Nullable: true},
 		{Name: "updated_by", Type: field.TypeString, Nullable: true},
-		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "environment_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "automation_id", Type: field.TypeString},
 		{Name: "revision_id", Type: field.TypeString},
 		{Name: "resource_type", Type: field.TypeString},
@@ -471,6 +479,16 @@ var (
 		Columns:    AutomationExecutionsColumns,
 		PrimaryKey: []*schema.Column{AutomationExecutionsColumns[0]},
 		Indexes: []*schema.Index{
+			{
+				Name:    "uq_execution_automation_owner",
+				Unique:  true,
+				Columns: []*schema.Column{AutomationExecutionsColumns[1], AutomationExecutionsColumns[7], AutomationExecutionsColumns[8], AutomationExecutionsColumns[0]},
+			},
+			{
+				Name:    "uq_execution_revision_owner",
+				Unique:  true,
+				Columns: []*schema.Column{AutomationExecutionsColumns[1], AutomationExecutionsColumns[7], AutomationExecutionsColumns[8], AutomationExecutionsColumns[9], AutomationExecutionsColumns[0]},
+			},
 			{
 				Name:    "idx_execution_pending",
 				Unique:  false,
@@ -497,7 +515,7 @@ var (
 		{Name: "updated_at", Type: field.TypeTime},
 		{Name: "created_by", Type: field.TypeString, Nullable: true},
 		{Name: "updated_by", Type: field.TypeString, Nullable: true},
-		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "environment_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "automation_id", Type: field.TypeString},
 		{Name: "execution_id", Type: field.TypeString},
 		{Name: "action_execution_id", Type: field.TypeString, Nullable: true},
@@ -514,6 +532,11 @@ var (
 		Columns:    AutomationExecutionEventsColumns,
 		PrimaryKey: []*schema.Column{AutomationExecutionEventsColumns[0]},
 		Indexes: []*schema.Index{
+			{
+				Name:    "idx_event_cursor",
+				Unique:  false,
+				Columns: []*schema.Column{AutomationExecutionEventsColumns[1], AutomationExecutionEventsColumns[7], AutomationExecutionEventsColumns[9], AutomationExecutionEventsColumns[0]},
+			},
 			{
 				Name:    "idx_execution_event_pending",
 				Unique:  false,
@@ -535,7 +558,7 @@ var (
 		{Name: "updated_at", Type: field.TypeTime},
 		{Name: "created_by", Type: field.TypeString, Nullable: true},
 		{Name: "updated_by", Type: field.TypeString, Nullable: true},
-		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "environment_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "automation_id", Type: field.TypeString},
 		{Name: "execution_id", Type: field.TypeString},
 		{Name: "command_type", Type: field.TypeString},
@@ -552,6 +575,11 @@ var (
 		Columns:    AutomationOutboxColumns,
 		PrimaryKey: []*schema.Column{AutomationOutboxColumns[0]},
 		Indexes: []*schema.Index{
+			{
+				Name:    "idx_outbox_recovery",
+				Unique:  false,
+				Columns: []*schema.Column{AutomationOutboxColumns[1], AutomationOutboxColumns[7], AutomationOutboxColumns[4], AutomationOutboxColumns[0]},
+			},
 			{
 				Name:    "uq_automation_outbox_scope",
 				Unique:  true,
@@ -573,7 +601,7 @@ var (
 		{Name: "updated_at", Type: field.TypeTime},
 		{Name: "created_by", Type: field.TypeString, Nullable: true},
 		{Name: "updated_by", Type: field.TypeString, Nullable: true},
-		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "environment_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "automation_id", Type: field.TypeString},
 		{Name: "execution_id", Type: field.TypeString},
 		{Name: "collection_group", Type: field.TypeString},
@@ -608,9 +636,12 @@ var (
 		{Name: "updated_at", Type: field.TypeTime},
 		{Name: "created_by", Type: field.TypeString, Nullable: true},
 		{Name: "updated_by", Type: field.TypeString, Nullable: true},
-		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "environment_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "automation_id", Type: field.TypeString},
 		{Name: "revision_number", Type: field.TypeInt, Default: 0},
+		{Name: "name", Type: field.TypeString},
+		{Name: "description", Type: field.TypeString, Nullable: true},
+		{Name: "priority", Type: field.TypeInt, Default: 0},
 		{Name: "state", Type: field.TypeString},
 		{Name: "published_at", Type: field.TypeTime, Nullable: true},
 	}
@@ -646,7 +677,7 @@ var (
 		{Name: "updated_at", Type: field.TypeTime},
 		{Name: "created_by", Type: field.TypeString, Nullable: true},
 		{Name: "updated_by", Type: field.TypeString, Nullable: true},
-		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "environment_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "automation_id", Type: field.TypeString},
 		{Name: "revision_id", Type: field.TypeString},
 		{Name: "trigger_type", Type: field.TypeString},
@@ -660,6 +691,11 @@ var (
 		Columns:    AutomationTriggersColumns,
 		PrimaryKey: []*schema.Column{AutomationTriggersColumns[0]},
 		Indexes: []*schema.Index{
+			{
+				Name:    "uq_trigger_revision",
+				Unique:  true,
+				Columns: []*schema.Column{AutomationTriggersColumns[1], AutomationTriggersColumns[7], AutomationTriggersColumns[9]},
+			},
 			{
 				Name:    "idx_trigger_pending",
 				Unique:  false,

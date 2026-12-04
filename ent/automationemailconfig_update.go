@@ -231,9 +231,6 @@ func (_u *AutomationEmailConfigUpdate) sqlSave(ctx context.Context) (_node int, 
 	if _u.mutation.UpdatedByCleared() {
 		_spec.ClearField(automationemailconfig.FieldUpdatedBy, field.TypeString)
 	}
-	if _u.mutation.EnvironmentIDCleared() {
-		_spec.ClearField(automationemailconfig.FieldEnvironmentID, field.TypeString)
-	}
 	if value, ok := _u.mutation.AutomationID(); ok {
 		_spec.SetField(automationemailconfig.FieldAutomationID, field.TypeString, value)
 	}
@@ -507,9 +504,6 @@ func (_u *AutomationEmailConfigUpdateOne) sqlSave(ctx context.Context) (_node *A
 	}
 	if _u.mutation.UpdatedByCleared() {
 		_spec.ClearField(automationemailconfig.FieldUpdatedBy, field.TypeString)
-	}
-	if _u.mutation.EnvironmentIDCleared() {
-		_spec.ClearField(automationemailconfig.FieldEnvironmentID, field.TypeString)
 	}
 	if value, ok := _u.mutation.AutomationID(); ok {
 		_spec.SetField(automationemailconfig.FieldAutomationID, field.TypeString, value)

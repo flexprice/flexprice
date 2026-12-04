@@ -109,6 +109,11 @@ func ExecutionID(v string) predicate.AutomationActionExecution {
 	return predicate.AutomationActionExecution(sql.FieldEQ(FieldExecutionID, v))
 }
 
+// RevisionID applies equality check predicate on the "revision_id" field. It's identical to RevisionIDEQ.
+func RevisionID(v string) predicate.AutomationActionExecution {
+	return predicate.AutomationActionExecution(sql.FieldEQ(FieldRevisionID, v))
+}
+
 // ActionID applies equality check predicate on the "action_id" field. It's identical to ActionIDEQ.
 func ActionID(v string) predicate.AutomationActionExecution {
 	return predicate.AutomationActionExecution(sql.FieldEQ(FieldActionID, v))
@@ -564,16 +569,6 @@ func EnvironmentIDHasSuffix(v string) predicate.AutomationActionExecution {
 	return predicate.AutomationActionExecution(sql.FieldHasSuffix(FieldEnvironmentID, v))
 }
 
-// EnvironmentIDIsNil applies the IsNil predicate on the "environment_id" field.
-func EnvironmentIDIsNil() predicate.AutomationActionExecution {
-	return predicate.AutomationActionExecution(sql.FieldIsNull(FieldEnvironmentID))
-}
-
-// EnvironmentIDNotNil applies the NotNil predicate on the "environment_id" field.
-func EnvironmentIDNotNil() predicate.AutomationActionExecution {
-	return predicate.AutomationActionExecution(sql.FieldNotNull(FieldEnvironmentID))
-}
-
 // EnvironmentIDEqualFold applies the EqualFold predicate on the "environment_id" field.
 func EnvironmentIDEqualFold(v string) predicate.AutomationActionExecution {
 	return predicate.AutomationActionExecution(sql.FieldEqualFold(FieldEnvironmentID, v))
@@ -712,6 +707,71 @@ func ExecutionIDEqualFold(v string) predicate.AutomationActionExecution {
 // ExecutionIDContainsFold applies the ContainsFold predicate on the "execution_id" field.
 func ExecutionIDContainsFold(v string) predicate.AutomationActionExecution {
 	return predicate.AutomationActionExecution(sql.FieldContainsFold(FieldExecutionID, v))
+}
+
+// RevisionIDEQ applies the EQ predicate on the "revision_id" field.
+func RevisionIDEQ(v string) predicate.AutomationActionExecution {
+	return predicate.AutomationActionExecution(sql.FieldEQ(FieldRevisionID, v))
+}
+
+// RevisionIDNEQ applies the NEQ predicate on the "revision_id" field.
+func RevisionIDNEQ(v string) predicate.AutomationActionExecution {
+	return predicate.AutomationActionExecution(sql.FieldNEQ(FieldRevisionID, v))
+}
+
+// RevisionIDIn applies the In predicate on the "revision_id" field.
+func RevisionIDIn(vs ...string) predicate.AutomationActionExecution {
+	return predicate.AutomationActionExecution(sql.FieldIn(FieldRevisionID, vs...))
+}
+
+// RevisionIDNotIn applies the NotIn predicate on the "revision_id" field.
+func RevisionIDNotIn(vs ...string) predicate.AutomationActionExecution {
+	return predicate.AutomationActionExecution(sql.FieldNotIn(FieldRevisionID, vs...))
+}
+
+// RevisionIDGT applies the GT predicate on the "revision_id" field.
+func RevisionIDGT(v string) predicate.AutomationActionExecution {
+	return predicate.AutomationActionExecution(sql.FieldGT(FieldRevisionID, v))
+}
+
+// RevisionIDGTE applies the GTE predicate on the "revision_id" field.
+func RevisionIDGTE(v string) predicate.AutomationActionExecution {
+	return predicate.AutomationActionExecution(sql.FieldGTE(FieldRevisionID, v))
+}
+
+// RevisionIDLT applies the LT predicate on the "revision_id" field.
+func RevisionIDLT(v string) predicate.AutomationActionExecution {
+	return predicate.AutomationActionExecution(sql.FieldLT(FieldRevisionID, v))
+}
+
+// RevisionIDLTE applies the LTE predicate on the "revision_id" field.
+func RevisionIDLTE(v string) predicate.AutomationActionExecution {
+	return predicate.AutomationActionExecution(sql.FieldLTE(FieldRevisionID, v))
+}
+
+// RevisionIDContains applies the Contains predicate on the "revision_id" field.
+func RevisionIDContains(v string) predicate.AutomationActionExecution {
+	return predicate.AutomationActionExecution(sql.FieldContains(FieldRevisionID, v))
+}
+
+// RevisionIDHasPrefix applies the HasPrefix predicate on the "revision_id" field.
+func RevisionIDHasPrefix(v string) predicate.AutomationActionExecution {
+	return predicate.AutomationActionExecution(sql.FieldHasPrefix(FieldRevisionID, v))
+}
+
+// RevisionIDHasSuffix applies the HasSuffix predicate on the "revision_id" field.
+func RevisionIDHasSuffix(v string) predicate.AutomationActionExecution {
+	return predicate.AutomationActionExecution(sql.FieldHasSuffix(FieldRevisionID, v))
+}
+
+// RevisionIDEqualFold applies the EqualFold predicate on the "revision_id" field.
+func RevisionIDEqualFold(v string) predicate.AutomationActionExecution {
+	return predicate.AutomationActionExecution(sql.FieldEqualFold(FieldRevisionID, v))
+}
+
+// RevisionIDContainsFold applies the ContainsFold predicate on the "revision_id" field.
+func RevisionIDContainsFold(v string) predicate.AutomationActionExecution {
+	return predicate.AutomationActionExecution(sql.FieldContainsFold(FieldRevisionID, v))
 }
 
 // ActionIDEQ applies the EQ predicate on the "action_id" field.

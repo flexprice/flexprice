@@ -539,16 +539,6 @@ func EnvironmentIDHasSuffix(v string) predicate.AutomationTrigger {
 	return predicate.AutomationTrigger(sql.FieldHasSuffix(FieldEnvironmentID, v))
 }
 
-// EnvironmentIDIsNil applies the IsNil predicate on the "environment_id" field.
-func EnvironmentIDIsNil() predicate.AutomationTrigger {
-	return predicate.AutomationTrigger(sql.FieldIsNull(FieldEnvironmentID))
-}
-
-// EnvironmentIDNotNil applies the NotNil predicate on the "environment_id" field.
-func EnvironmentIDNotNil() predicate.AutomationTrigger {
-	return predicate.AutomationTrigger(sql.FieldNotNull(FieldEnvironmentID))
-}
-
 // EnvironmentIDEqualFold applies the EqualFold predicate on the "environment_id" field.
 func EnvironmentIDEqualFold(v string) predicate.AutomationTrigger {
 	return predicate.AutomationTrigger(sql.FieldEqualFold(FieldEnvironmentID, v))

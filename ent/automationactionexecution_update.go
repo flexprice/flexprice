@@ -98,6 +98,20 @@ func (_u *AutomationActionExecutionUpdate) SetNillableExecutionID(v *string) *Au
 	return _u
 }
 
+// SetRevisionID sets the "revision_id" field.
+func (_u *AutomationActionExecutionUpdate) SetRevisionID(v string) *AutomationActionExecutionUpdate {
+	_u.mutation.SetRevisionID(v)
+	return _u
+}
+
+// SetNillableRevisionID sets the "revision_id" field if the given value is not nil.
+func (_u *AutomationActionExecutionUpdate) SetNillableRevisionID(v *string) *AutomationActionExecutionUpdate {
+	if v != nil {
+		_u.SetRevisionID(*v)
+	}
+	return _u
+}
+
 // SetActionID sets the "action_id" field.
 func (_u *AutomationActionExecutionUpdate) SetActionID(v string) *AutomationActionExecutionUpdate {
 	_u.mutation.SetActionID(v)
@@ -318,14 +332,14 @@ func (_u *AutomationActionExecutionUpdate) sqlSave(ctx context.Context) (_node i
 	if _u.mutation.UpdatedByCleared() {
 		_spec.ClearField(automationactionexecution.FieldUpdatedBy, field.TypeString)
 	}
-	if _u.mutation.EnvironmentIDCleared() {
-		_spec.ClearField(automationactionexecution.FieldEnvironmentID, field.TypeString)
-	}
 	if value, ok := _u.mutation.AutomationID(); ok {
 		_spec.SetField(automationactionexecution.FieldAutomationID, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.ExecutionID(); ok {
 		_spec.SetField(automationactionexecution.FieldExecutionID, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.RevisionID(); ok {
+		_spec.SetField(automationactionexecution.FieldRevisionID, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.ActionID(); ok {
 		_spec.SetField(automationactionexecution.FieldActionID, field.TypeString, value)
@@ -458,6 +472,20 @@ func (_u *AutomationActionExecutionUpdateOne) SetExecutionID(v string) *Automati
 func (_u *AutomationActionExecutionUpdateOne) SetNillableExecutionID(v *string) *AutomationActionExecutionUpdateOne {
 	if v != nil {
 		_u.SetExecutionID(*v)
+	}
+	return _u
+}
+
+// SetRevisionID sets the "revision_id" field.
+func (_u *AutomationActionExecutionUpdateOne) SetRevisionID(v string) *AutomationActionExecutionUpdateOne {
+	_u.mutation.SetRevisionID(v)
+	return _u
+}
+
+// SetNillableRevisionID sets the "revision_id" field if the given value is not nil.
+func (_u *AutomationActionExecutionUpdateOne) SetNillableRevisionID(v *string) *AutomationActionExecutionUpdateOne {
+	if v != nil {
+		_u.SetRevisionID(*v)
 	}
 	return _u
 }
@@ -712,14 +740,14 @@ func (_u *AutomationActionExecutionUpdateOne) sqlSave(ctx context.Context) (_nod
 	if _u.mutation.UpdatedByCleared() {
 		_spec.ClearField(automationactionexecution.FieldUpdatedBy, field.TypeString)
 	}
-	if _u.mutation.EnvironmentIDCleared() {
-		_spec.ClearField(automationactionexecution.FieldEnvironmentID, field.TypeString)
-	}
 	if value, ok := _u.mutation.AutomationID(); ok {
 		_spec.SetField(automationactionexecution.FieldAutomationID, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.ExecutionID(); ok {
 		_spec.SetField(automationactionexecution.FieldExecutionID, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.RevisionID(); ok {
+		_spec.SetField(automationactionexecution.FieldRevisionID, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.ActionID(); ok {
 		_spec.SetField(automationactionexecution.FieldActionID, field.TypeString, value)

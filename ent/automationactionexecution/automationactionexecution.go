@@ -31,6 +31,8 @@ const (
 	FieldAutomationID = "automation_id"
 	// FieldExecutionID holds the string denoting the execution_id field in the database.
 	FieldExecutionID = "execution_id"
+	// FieldRevisionID holds the string denoting the revision_id field in the database.
+	FieldRevisionID = "revision_id"
 	// FieldActionID holds the string denoting the action_id field in the database.
 	FieldActionID = "action_id"
 	// FieldActionKey holds the string denoting the action_key field in the database.
@@ -65,6 +67,7 @@ var Columns = []string{
 	FieldEnvironmentID,
 	FieldAutomationID,
 	FieldExecutionID,
+	FieldRevisionID,
 	FieldActionID,
 	FieldActionKey,
 	FieldState,
@@ -97,8 +100,8 @@ var (
 	DefaultUpdatedAt func() time.Time
 	// UpdateDefaultUpdatedAt holds the default value on update for the "updated_at" field.
 	UpdateDefaultUpdatedAt func() time.Time
-	// DefaultEnvironmentID holds the default value on creation for the "environment_id" field.
-	DefaultEnvironmentID string
+	// EnvironmentIDValidator is a validator for the "environment_id" field. It is called by the builders before save.
+	EnvironmentIDValidator func(string) error
 	// DefaultAttempts holds the default value on creation for the "attempts" field.
 	DefaultAttempts int
 )
@@ -154,6 +157,11 @@ func ByAutomationID(opts ...sql.OrderTermOption) OrderOption {
 // ByExecutionID orders the results by the execution_id field.
 func ByExecutionID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldExecutionID, opts...).ToFunc()
+}
+
+// ByRevisionID orders the results by the revision_id field.
+func ByRevisionID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldRevisionID, opts...).ToFunc()
 }
 
 // ByActionID orders the results by the action_id field.

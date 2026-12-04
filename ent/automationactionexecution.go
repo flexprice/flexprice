@@ -37,6 +37,8 @@ type AutomationActionExecution struct {
 	AutomationID string `json:"automation_id,omitempty"`
 	// ExecutionID holds the value of the "execution_id" field.
 	ExecutionID string `json:"execution_id,omitempty"`
+	// RevisionID holds the value of the "revision_id" field.
+	RevisionID string `json:"revision_id,omitempty"`
 	// ActionID holds the value of the "action_id" field.
 	ActionID string `json:"action_id,omitempty"`
 	// ActionKey holds the value of the "action_key" field.
@@ -67,7 +69,7 @@ func (*AutomationActionExecution) scanValues(columns []string) ([]any, error) {
 			values[i] = new([]byte)
 		case automationactionexecution.FieldAttempts:
 			values[i] = new(sql.NullInt64)
-		case automationactionexecution.FieldID, automationactionexecution.FieldTenantID, automationactionexecution.FieldStatus, automationactionexecution.FieldCreatedBy, automationactionexecution.FieldUpdatedBy, automationactionexecution.FieldEnvironmentID, automationactionexecution.FieldAutomationID, automationactionexecution.FieldExecutionID, automationactionexecution.FieldActionID, automationactionexecution.FieldActionKey, automationactionexecution.FieldState, automationactionexecution.FieldErrorCode:
+		case automationactionexecution.FieldID, automationactionexecution.FieldTenantID, automationactionexecution.FieldStatus, automationactionexecution.FieldCreatedBy, automationactionexecution.FieldUpdatedBy, automationactionexecution.FieldEnvironmentID, automationactionexecution.FieldAutomationID, automationactionexecution.FieldExecutionID, automationactionexecution.FieldRevisionID, automationactionexecution.FieldActionID, automationactionexecution.FieldActionKey, automationactionexecution.FieldState, automationactionexecution.FieldErrorCode:
 			values[i] = new(sql.NullString)
 		case automationactionexecution.FieldCreatedAt, automationactionexecution.FieldUpdatedAt, automationactionexecution.FieldDueAt, automationactionexecution.FieldStartedAt, automationactionexecution.FieldEndedAt:
 			values[i] = new(sql.NullTime)
@@ -145,6 +147,12 @@ func (_m *AutomationActionExecution) assignValues(columns []string, values []any
 				return fmt.Errorf("unexpected type %T for field execution_id", values[i])
 			} else if value.Valid {
 				_m.ExecutionID = value.String
+			}
+		case automationactionexecution.FieldRevisionID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field revision_id", values[i])
+			} else if value.Valid {
+				_m.RevisionID = value.String
 			}
 		case automationactionexecution.FieldActionID:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -266,6 +274,9 @@ func (_m *AutomationActionExecution) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("execution_id=")
 	builder.WriteString(_m.ExecutionID)
+	builder.WriteString(", ")
+	builder.WriteString("revision_id=")
+	builder.WriteString(_m.RevisionID)
 	builder.WriteString(", ")
 	builder.WriteString("action_id=")
 	builder.WriteString(_m.ActionID)

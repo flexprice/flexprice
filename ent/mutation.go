@@ -7425,13 +7425,9 @@ type AutomationMutation struct {
 	created_by            *string
 	updated_by            *string
 	environment_id        *string
-	name                  *string
-	description           *string
 	kind                  *string
 	resource_type         *string
 	state                 *string
-	priority              *int
-	addpriority           *int
 	version               *int
 	addversion            *int
 	published_revision_id *string
@@ -7818,107 +7814,9 @@ func (m *AutomationMutation) OldEnvironmentID(ctx context.Context) (v string, er
 	return oldValue.EnvironmentID, nil
 }
 
-// ClearEnvironmentID clears the value of the "environment_id" field.
-func (m *AutomationMutation) ClearEnvironmentID() {
-	m.environment_id = nil
-	m.clearedFields[automation.FieldEnvironmentID] = struct{}{}
-}
-
-// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
-func (m *AutomationMutation) EnvironmentIDCleared() bool {
-	_, ok := m.clearedFields[automation.FieldEnvironmentID]
-	return ok
-}
-
 // ResetEnvironmentID resets all changes to the "environment_id" field.
 func (m *AutomationMutation) ResetEnvironmentID() {
 	m.environment_id = nil
-	delete(m.clearedFields, automation.FieldEnvironmentID)
-}
-
-// SetName sets the "name" field.
-func (m *AutomationMutation) SetName(s string) {
-	m.name = &s
-}
-
-// Name returns the value of the "name" field in the mutation.
-func (m *AutomationMutation) Name() (r string, exists bool) {
-	v := m.name
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldName returns the old "name" field's value of the Automation entity.
-// If the Automation object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *AutomationMutation) OldName(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldName is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldName requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldName: %w", err)
-	}
-	return oldValue.Name, nil
-}
-
-// ResetName resets all changes to the "name" field.
-func (m *AutomationMutation) ResetName() {
-	m.name = nil
-}
-
-// SetDescription sets the "description" field.
-func (m *AutomationMutation) SetDescription(s string) {
-	m.description = &s
-}
-
-// Description returns the value of the "description" field in the mutation.
-func (m *AutomationMutation) Description() (r string, exists bool) {
-	v := m.description
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldDescription returns the old "description" field's value of the Automation entity.
-// If the Automation object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *AutomationMutation) OldDescription(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldDescription is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldDescription requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldDescription: %w", err)
-	}
-	return oldValue.Description, nil
-}
-
-// ClearDescription clears the value of the "description" field.
-func (m *AutomationMutation) ClearDescription() {
-	m.description = nil
-	m.clearedFields[automation.FieldDescription] = struct{}{}
-}
-
-// DescriptionCleared returns if the "description" field was cleared in this mutation.
-func (m *AutomationMutation) DescriptionCleared() bool {
-	_, ok := m.clearedFields[automation.FieldDescription]
-	return ok
-}
-
-// ResetDescription resets all changes to the "description" field.
-func (m *AutomationMutation) ResetDescription() {
-	m.description = nil
-	delete(m.clearedFields, automation.FieldDescription)
 }
 
 // SetKind sets the "kind" field.
@@ -8027,62 +7925,6 @@ func (m *AutomationMutation) OldState(ctx context.Context) (v string, err error)
 // ResetState resets all changes to the "state" field.
 func (m *AutomationMutation) ResetState() {
 	m.state = nil
-}
-
-// SetPriority sets the "priority" field.
-func (m *AutomationMutation) SetPriority(i int) {
-	m.priority = &i
-	m.addpriority = nil
-}
-
-// Priority returns the value of the "priority" field in the mutation.
-func (m *AutomationMutation) Priority() (r int, exists bool) {
-	v := m.priority
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldPriority returns the old "priority" field's value of the Automation entity.
-// If the Automation object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *AutomationMutation) OldPriority(ctx context.Context) (v int, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldPriority is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldPriority requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldPriority: %w", err)
-	}
-	return oldValue.Priority, nil
-}
-
-// AddPriority adds i to the "priority" field.
-func (m *AutomationMutation) AddPriority(i int) {
-	if m.addpriority != nil {
-		*m.addpriority += i
-	} else {
-		m.addpriority = &i
-	}
-}
-
-// AddedPriority returns the value that was added to the "priority" field in this mutation.
-func (m *AutomationMutation) AddedPriority() (r int, exists bool) {
-	v := m.addpriority
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// ResetPriority resets all changes to the "priority" field.
-func (m *AutomationMutation) ResetPriority() {
-	m.priority = nil
-	m.addpriority = nil
 }
 
 // SetVersion sets the "version" field.
@@ -8224,7 +8066,7 @@ func (m *AutomationMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AutomationMutation) Fields() []string {
-	fields := make([]string, 0, 15)
+	fields := make([]string, 0, 12)
 	if m.tenant_id != nil {
 		fields = append(fields, automation.FieldTenantID)
 	}
@@ -8246,12 +8088,6 @@ func (m *AutomationMutation) Fields() []string {
 	if m.environment_id != nil {
 		fields = append(fields, automation.FieldEnvironmentID)
 	}
-	if m.name != nil {
-		fields = append(fields, automation.FieldName)
-	}
-	if m.description != nil {
-		fields = append(fields, automation.FieldDescription)
-	}
 	if m.kind != nil {
 		fields = append(fields, automation.FieldKind)
 	}
@@ -8260,9 +8096,6 @@ func (m *AutomationMutation) Fields() []string {
 	}
 	if m.state != nil {
 		fields = append(fields, automation.FieldState)
-	}
-	if m.priority != nil {
-		fields = append(fields, automation.FieldPriority)
 	}
 	if m.version != nil {
 		fields = append(fields, automation.FieldVersion)
@@ -8292,18 +8125,12 @@ func (m *AutomationMutation) Field(name string) (ent.Value, bool) {
 		return m.UpdatedBy()
 	case automation.FieldEnvironmentID:
 		return m.EnvironmentID()
-	case automation.FieldName:
-		return m.Name()
-	case automation.FieldDescription:
-		return m.Description()
 	case automation.FieldKind:
 		return m.Kind()
 	case automation.FieldResourceType:
 		return m.ResourceType()
 	case automation.FieldState:
 		return m.State()
-	case automation.FieldPriority:
-		return m.Priority()
 	case automation.FieldVersion:
 		return m.Version()
 	case automation.FieldPublishedRevisionID:
@@ -8331,18 +8158,12 @@ func (m *AutomationMutation) OldField(ctx context.Context, name string) (ent.Val
 		return m.OldUpdatedBy(ctx)
 	case automation.FieldEnvironmentID:
 		return m.OldEnvironmentID(ctx)
-	case automation.FieldName:
-		return m.OldName(ctx)
-	case automation.FieldDescription:
-		return m.OldDescription(ctx)
 	case automation.FieldKind:
 		return m.OldKind(ctx)
 	case automation.FieldResourceType:
 		return m.OldResourceType(ctx)
 	case automation.FieldState:
 		return m.OldState(ctx)
-	case automation.FieldPriority:
-		return m.OldPriority(ctx)
 	case automation.FieldVersion:
 		return m.OldVersion(ctx)
 	case automation.FieldPublishedRevisionID:
@@ -8405,20 +8226,6 @@ func (m *AutomationMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetEnvironmentID(v)
 		return nil
-	case automation.FieldName:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetName(v)
-		return nil
-	case automation.FieldDescription:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetDescription(v)
-		return nil
 	case automation.FieldKind:
 		v, ok := value.(string)
 		if !ok {
@@ -8439,13 +8246,6 @@ func (m *AutomationMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetState(v)
-		return nil
-	case automation.FieldPriority:
-		v, ok := value.(int)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetPriority(v)
 		return nil
 	case automation.FieldVersion:
 		v, ok := value.(int)
@@ -8469,9 +8269,6 @@ func (m *AutomationMutation) SetField(name string, value ent.Value) error {
 // this mutation.
 func (m *AutomationMutation) AddedFields() []string {
 	var fields []string
-	if m.addpriority != nil {
-		fields = append(fields, automation.FieldPriority)
-	}
 	if m.addversion != nil {
 		fields = append(fields, automation.FieldVersion)
 	}
@@ -8483,8 +8280,6 @@ func (m *AutomationMutation) AddedFields() []string {
 // was not set, or was not defined in the schema.
 func (m *AutomationMutation) AddedField(name string) (ent.Value, bool) {
 	switch name {
-	case automation.FieldPriority:
-		return m.AddedPriority()
 	case automation.FieldVersion:
 		return m.AddedVersion()
 	}
@@ -8496,13 +8291,6 @@ func (m *AutomationMutation) AddedField(name string) (ent.Value, bool) {
 // type.
 func (m *AutomationMutation) AddField(name string, value ent.Value) error {
 	switch name {
-	case automation.FieldPriority:
-		v, ok := value.(int)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.AddPriority(v)
-		return nil
 	case automation.FieldVersion:
 		v, ok := value.(int)
 		if !ok {
@@ -8523,12 +8311,6 @@ func (m *AutomationMutation) ClearedFields() []string {
 	}
 	if m.FieldCleared(automation.FieldUpdatedBy) {
 		fields = append(fields, automation.FieldUpdatedBy)
-	}
-	if m.FieldCleared(automation.FieldEnvironmentID) {
-		fields = append(fields, automation.FieldEnvironmentID)
-	}
-	if m.FieldCleared(automation.FieldDescription) {
-		fields = append(fields, automation.FieldDescription)
 	}
 	if m.FieldCleared(automation.FieldPublishedRevisionID) {
 		fields = append(fields, automation.FieldPublishedRevisionID)
@@ -8552,12 +8334,6 @@ func (m *AutomationMutation) ClearField(name string) error {
 		return nil
 	case automation.FieldUpdatedBy:
 		m.ClearUpdatedBy()
-		return nil
-	case automation.FieldEnvironmentID:
-		m.ClearEnvironmentID()
-		return nil
-	case automation.FieldDescription:
-		m.ClearDescription()
 		return nil
 	case automation.FieldPublishedRevisionID:
 		m.ClearPublishedRevisionID()
@@ -8591,12 +8367,6 @@ func (m *AutomationMutation) ResetField(name string) error {
 	case automation.FieldEnvironmentID:
 		m.ResetEnvironmentID()
 		return nil
-	case automation.FieldName:
-		m.ResetName()
-		return nil
-	case automation.FieldDescription:
-		m.ResetDescription()
-		return nil
 	case automation.FieldKind:
 		m.ResetKind()
 		return nil
@@ -8605,9 +8375,6 @@ func (m *AutomationMutation) ResetField(name string) error {
 		return nil
 	case automation.FieldState:
 		m.ResetState()
-		return nil
-	case automation.FieldPriority:
-		m.ResetPriority()
 		return nil
 	case automation.FieldVersion:
 		m.ResetVersion()
@@ -9072,22 +8839,9 @@ func (m *AutomationActionMutation) OldEnvironmentID(ctx context.Context) (v stri
 	return oldValue.EnvironmentID, nil
 }
 
-// ClearEnvironmentID clears the value of the "environment_id" field.
-func (m *AutomationActionMutation) ClearEnvironmentID() {
-	m.environment_id = nil
-	m.clearedFields[automationaction.FieldEnvironmentID] = struct{}{}
-}
-
-// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
-func (m *AutomationActionMutation) EnvironmentIDCleared() bool {
-	_, ok := m.clearedFields[automationaction.FieldEnvironmentID]
-	return ok
-}
-
 // ResetEnvironmentID resets all changes to the "environment_id" field.
 func (m *AutomationActionMutation) ResetEnvironmentID() {
 	m.environment_id = nil
-	delete(m.clearedFields, automationaction.FieldEnvironmentID)
 }
 
 // SetAutomationID sets the "automation_id" field.
@@ -9702,9 +9456,6 @@ func (m *AutomationActionMutation) ClearedFields() []string {
 	if m.FieldCleared(automationaction.FieldUpdatedBy) {
 		fields = append(fields, automationaction.FieldUpdatedBy)
 	}
-	if m.FieldCleared(automationaction.FieldEnvironmentID) {
-		fields = append(fields, automationaction.FieldEnvironmentID)
-	}
 	return fields
 }
 
@@ -9724,9 +9475,6 @@ func (m *AutomationActionMutation) ClearField(name string) error {
 		return nil
 	case automationaction.FieldUpdatedBy:
 		m.ClearUpdatedBy()
-		return nil
-	case automationaction.FieldEnvironmentID:
-		m.ClearEnvironmentID()
 		return nil
 	}
 	return fmt.Errorf("unknown AutomationAction nullable field %s", name)
@@ -9845,6 +9593,7 @@ type AutomationActionExecutionMutation struct {
 	environment_id   *string
 	automation_id    *string
 	execution_id     *string
+	revision_id      *string
 	action_id        *string
 	action_key       *string
 	state            *string
@@ -10239,22 +9988,9 @@ func (m *AutomationActionExecutionMutation) OldEnvironmentID(ctx context.Context
 	return oldValue.EnvironmentID, nil
 }
 
-// ClearEnvironmentID clears the value of the "environment_id" field.
-func (m *AutomationActionExecutionMutation) ClearEnvironmentID() {
-	m.environment_id = nil
-	m.clearedFields[automationactionexecution.FieldEnvironmentID] = struct{}{}
-}
-
-// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
-func (m *AutomationActionExecutionMutation) EnvironmentIDCleared() bool {
-	_, ok := m.clearedFields[automationactionexecution.FieldEnvironmentID]
-	return ok
-}
-
 // ResetEnvironmentID resets all changes to the "environment_id" field.
 func (m *AutomationActionExecutionMutation) ResetEnvironmentID() {
 	m.environment_id = nil
-	delete(m.clearedFields, automationactionexecution.FieldEnvironmentID)
 }
 
 // SetAutomationID sets the "automation_id" field.
@@ -10327,6 +10063,42 @@ func (m *AutomationActionExecutionMutation) OldExecutionID(ctx context.Context) 
 // ResetExecutionID resets all changes to the "execution_id" field.
 func (m *AutomationActionExecutionMutation) ResetExecutionID() {
 	m.execution_id = nil
+}
+
+// SetRevisionID sets the "revision_id" field.
+func (m *AutomationActionExecutionMutation) SetRevisionID(s string) {
+	m.revision_id = &s
+}
+
+// RevisionID returns the value of the "revision_id" field in the mutation.
+func (m *AutomationActionExecutionMutation) RevisionID() (r string, exists bool) {
+	v := m.revision_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRevisionID returns the old "revision_id" field's value of the AutomationActionExecution entity.
+// If the AutomationActionExecution object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationActionExecutionMutation) OldRevisionID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRevisionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRevisionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRevisionID: %w", err)
+	}
+	return oldValue.RevisionID, nil
+}
+
+// ResetRevisionID resets all changes to the "revision_id" field.
+func (m *AutomationActionExecutionMutation) ResetRevisionID() {
+	m.revision_id = nil
 }
 
 // SetActionID sets the "action_id" field.
@@ -10775,7 +10547,7 @@ func (m *AutomationActionExecutionMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AutomationActionExecutionMutation) Fields() []string {
-	fields := make([]string, 0, 18)
+	fields := make([]string, 0, 19)
 	if m.tenant_id != nil {
 		fields = append(fields, automationactionexecution.FieldTenantID)
 	}
@@ -10802,6 +10574,9 @@ func (m *AutomationActionExecutionMutation) Fields() []string {
 	}
 	if m.execution_id != nil {
 		fields = append(fields, automationactionexecution.FieldExecutionID)
+	}
+	if m.revision_id != nil {
+		fields = append(fields, automationactionexecution.FieldRevisionID)
 	}
 	if m.action_id != nil {
 		fields = append(fields, automationactionexecution.FieldActionID)
@@ -10856,6 +10631,8 @@ func (m *AutomationActionExecutionMutation) Field(name string) (ent.Value, bool)
 		return m.AutomationID()
 	case automationactionexecution.FieldExecutionID:
 		return m.ExecutionID()
+	case automationactionexecution.FieldRevisionID:
+		return m.RevisionID()
 	case automationactionexecution.FieldActionID:
 		return m.ActionID()
 	case automationactionexecution.FieldActionKey:
@@ -10901,6 +10678,8 @@ func (m *AutomationActionExecutionMutation) OldField(ctx context.Context, name s
 		return m.OldAutomationID(ctx)
 	case automationactionexecution.FieldExecutionID:
 		return m.OldExecutionID(ctx)
+	case automationactionexecution.FieldRevisionID:
+		return m.OldRevisionID(ctx)
 	case automationactionexecution.FieldActionID:
 		return m.OldActionID(ctx)
 	case automationactionexecution.FieldActionKey:
@@ -10990,6 +10769,13 @@ func (m *AutomationActionExecutionMutation) SetField(name string, value ent.Valu
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetExecutionID(v)
+		return nil
+	case automationactionexecution.FieldRevisionID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRevisionID(v)
 		return nil
 	case automationactionexecution.FieldActionID:
 		v, ok := value.(string)
@@ -11105,9 +10891,6 @@ func (m *AutomationActionExecutionMutation) ClearedFields() []string {
 	if m.FieldCleared(automationactionexecution.FieldUpdatedBy) {
 		fields = append(fields, automationactionexecution.FieldUpdatedBy)
 	}
-	if m.FieldCleared(automationactionexecution.FieldEnvironmentID) {
-		fields = append(fields, automationactionexecution.FieldEnvironmentID)
-	}
 	if m.FieldCleared(automationactionexecution.FieldResultRef) {
 		fields = append(fields, automationactionexecution.FieldResultRef)
 	}
@@ -11139,9 +10922,6 @@ func (m *AutomationActionExecutionMutation) ClearField(name string) error {
 		return nil
 	case automationactionexecution.FieldUpdatedBy:
 		m.ClearUpdatedBy()
-		return nil
-	case automationactionexecution.FieldEnvironmentID:
-		m.ClearEnvironmentID()
 		return nil
 	case automationactionexecution.FieldResultRef:
 		m.ClearResultRef()
@@ -11189,6 +10969,9 @@ func (m *AutomationActionExecutionMutation) ResetField(name string) error {
 		return nil
 	case automationactionexecution.FieldExecutionID:
 		m.ResetExecutionID()
+		return nil
+	case automationactionexecution.FieldRevisionID:
+		m.ResetRevisionID()
 		return nil
 	case automationactionexecution.FieldActionID:
 		m.ResetActionID()
@@ -11673,22 +11456,9 @@ func (m *AutomationConditionMutation) OldEnvironmentID(ctx context.Context) (v s
 	return oldValue.EnvironmentID, nil
 }
 
-// ClearEnvironmentID clears the value of the "environment_id" field.
-func (m *AutomationConditionMutation) ClearEnvironmentID() {
-	m.environment_id = nil
-	m.clearedFields[automationcondition.FieldEnvironmentID] = struct{}{}
-}
-
-// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
-func (m *AutomationConditionMutation) EnvironmentIDCleared() bool {
-	_, ok := m.clearedFields[automationcondition.FieldEnvironmentID]
-	return ok
-}
-
 // ResetEnvironmentID resets all changes to the "environment_id" field.
 func (m *AutomationConditionMutation) ResetEnvironmentID() {
 	m.environment_id = nil
-	delete(m.clearedFields, automationcondition.FieldEnvironmentID)
 }
 
 // SetAutomationID sets the "automation_id" field.
@@ -12250,9 +12020,6 @@ func (m *AutomationConditionMutation) ClearedFields() []string {
 	if m.FieldCleared(automationcondition.FieldUpdatedBy) {
 		fields = append(fields, automationcondition.FieldUpdatedBy)
 	}
-	if m.FieldCleared(automationcondition.FieldEnvironmentID) {
-		fields = append(fields, automationcondition.FieldEnvironmentID)
-	}
 	if m.FieldCleared(automationcondition.FieldValue) {
 		fields = append(fields, automationcondition.FieldValue)
 	}
@@ -12275,9 +12042,6 @@ func (m *AutomationConditionMutation) ClearField(name string) error {
 		return nil
 	case automationcondition.FieldUpdatedBy:
 		m.ClearUpdatedBy()
-		return nil
-	case automationcondition.FieldEnvironmentID:
-		m.ClearEnvironmentID()
 		return nil
 	case automationcondition.FieldValue:
 		m.ClearValue()
@@ -12784,22 +12548,9 @@ func (m *AutomationEmailConfigMutation) OldEnvironmentID(ctx context.Context) (v
 	return oldValue.EnvironmentID, nil
 }
 
-// ClearEnvironmentID clears the value of the "environment_id" field.
-func (m *AutomationEmailConfigMutation) ClearEnvironmentID() {
-	m.environment_id = nil
-	m.clearedFields[automationemailconfig.FieldEnvironmentID] = struct{}{}
-}
-
-// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
-func (m *AutomationEmailConfigMutation) EnvironmentIDCleared() bool {
-	_, ok := m.clearedFields[automationemailconfig.FieldEnvironmentID]
-	return ok
-}
-
 // ResetEnvironmentID resets all changes to the "environment_id" field.
 func (m *AutomationEmailConfigMutation) ResetEnvironmentID() {
 	m.environment_id = nil
-	delete(m.clearedFields, automationemailconfig.FieldEnvironmentID)
 }
 
 // SetAutomationID sets the "automation_id" field.
@@ -13347,9 +13098,6 @@ func (m *AutomationEmailConfigMutation) ClearedFields() []string {
 	if m.FieldCleared(automationemailconfig.FieldUpdatedBy) {
 		fields = append(fields, automationemailconfig.FieldUpdatedBy)
 	}
-	if m.FieldCleared(automationemailconfig.FieldEnvironmentID) {
-		fields = append(fields, automationemailconfig.FieldEnvironmentID)
-	}
 	return fields
 }
 
@@ -13369,9 +13117,6 @@ func (m *AutomationEmailConfigMutation) ClearField(name string) error {
 		return nil
 	case automationemailconfig.FieldUpdatedBy:
 		m.ClearUpdatedBy()
-		return nil
-	case automationemailconfig.FieldEnvironmentID:
-		m.ClearEnvironmentID()
 		return nil
 	}
 	return fmt.Errorf("unknown AutomationEmailConfig nullable field %s", name)
@@ -13882,22 +13627,9 @@ func (m *AutomationExecutionMutation) OldEnvironmentID(ctx context.Context) (v s
 	return oldValue.EnvironmentID, nil
 }
 
-// ClearEnvironmentID clears the value of the "environment_id" field.
-func (m *AutomationExecutionMutation) ClearEnvironmentID() {
-	m.environment_id = nil
-	m.clearedFields[automationexecution.FieldEnvironmentID] = struct{}{}
-}
-
-// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
-func (m *AutomationExecutionMutation) EnvironmentIDCleared() bool {
-	_, ok := m.clearedFields[automationexecution.FieldEnvironmentID]
-	return ok
-}
-
 // ResetEnvironmentID resets all changes to the "environment_id" field.
 func (m *AutomationExecutionMutation) ResetEnvironmentID() {
 	m.environment_id = nil
-	delete(m.clearedFields, automationexecution.FieldEnvironmentID)
 }
 
 // SetAutomationID sets the "automation_id" field.
@@ -14710,9 +14442,6 @@ func (m *AutomationExecutionMutation) ClearedFields() []string {
 	if m.FieldCleared(automationexecution.FieldUpdatedBy) {
 		fields = append(fields, automationexecution.FieldUpdatedBy)
 	}
-	if m.FieldCleared(automationexecution.FieldEnvironmentID) {
-		fields = append(fields, automationexecution.FieldEnvironmentID)
-	}
 	if m.FieldCleared(automationexecution.FieldNextActionAt) {
 		fields = append(fields, automationexecution.FieldNextActionAt)
 	}
@@ -14747,9 +14476,6 @@ func (m *AutomationExecutionMutation) ClearField(name string) error {
 		return nil
 	case automationexecution.FieldUpdatedBy:
 		m.ClearUpdatedBy()
-		return nil
-	case automationexecution.FieldEnvironmentID:
-		m.ClearEnvironmentID()
 		return nil
 	case automationexecution.FieldNextActionAt:
 		m.ClearNextActionAt()
@@ -15286,22 +15012,9 @@ func (m *AutomationExecutionEventMutation) OldEnvironmentID(ctx context.Context)
 	return oldValue.EnvironmentID, nil
 }
 
-// ClearEnvironmentID clears the value of the "environment_id" field.
-func (m *AutomationExecutionEventMutation) ClearEnvironmentID() {
-	m.environment_id = nil
-	m.clearedFields[automationexecutionevent.FieldEnvironmentID] = struct{}{}
-}
-
-// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
-func (m *AutomationExecutionEventMutation) EnvironmentIDCleared() bool {
-	_, ok := m.clearedFields[automationexecutionevent.FieldEnvironmentID]
-	return ok
-}
-
 // ResetEnvironmentID resets all changes to the "environment_id" field.
 func (m *AutomationExecutionEventMutation) ResetEnvironmentID() {
 	m.environment_id = nil
-	delete(m.clearedFields, automationexecutionevent.FieldEnvironmentID)
 }
 
 // SetAutomationID sets the "automation_id" field.
@@ -16017,9 +15730,6 @@ func (m *AutomationExecutionEventMutation) ClearedFields() []string {
 	if m.FieldCleared(automationexecutionevent.FieldUpdatedBy) {
 		fields = append(fields, automationexecutionevent.FieldUpdatedBy)
 	}
-	if m.FieldCleared(automationexecutionevent.FieldEnvironmentID) {
-		fields = append(fields, automationexecutionevent.FieldEnvironmentID)
-	}
 	if m.FieldCleared(automationexecutionevent.FieldActionExecutionID) {
 		fields = append(fields, automationexecutionevent.FieldActionExecutionID)
 	}
@@ -16051,9 +15761,6 @@ func (m *AutomationExecutionEventMutation) ClearField(name string) error {
 		return nil
 	case automationexecutionevent.FieldUpdatedBy:
 		m.ClearUpdatedBy()
-		return nil
-	case automationexecutionevent.FieldEnvironmentID:
-		m.ClearEnvironmentID()
 		return nil
 	case automationexecutionevent.FieldActionExecutionID:
 		m.ClearActionExecutionID()
@@ -16582,22 +16289,9 @@ func (m *AutomationOutboxMutation) OldEnvironmentID(ctx context.Context) (v stri
 	return oldValue.EnvironmentID, nil
 }
 
-// ClearEnvironmentID clears the value of the "environment_id" field.
-func (m *AutomationOutboxMutation) ClearEnvironmentID() {
-	m.environment_id = nil
-	m.clearedFields[automationoutbox.FieldEnvironmentID] = struct{}{}
-}
-
-// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
-func (m *AutomationOutboxMutation) EnvironmentIDCleared() bool {
-	_, ok := m.clearedFields[automationoutbox.FieldEnvironmentID]
-	return ok
-}
-
 // ResetEnvironmentID resets all changes to the "environment_id" field.
 func (m *AutomationOutboxMutation) ResetEnvironmentID() {
 	m.environment_id = nil
-	delete(m.clearedFields, automationoutbox.FieldEnvironmentID)
 }
 
 // SetAutomationID sets the "automation_id" field.
@@ -17322,9 +17016,6 @@ func (m *AutomationOutboxMutation) ClearedFields() []string {
 	if m.FieldCleared(automationoutbox.FieldUpdatedBy) {
 		fields = append(fields, automationoutbox.FieldUpdatedBy)
 	}
-	if m.FieldCleared(automationoutbox.FieldEnvironmentID) {
-		fields = append(fields, automationoutbox.FieldEnvironmentID)
-	}
 	if m.FieldCleared(automationoutbox.FieldPayload) {
 		fields = append(fields, automationoutbox.FieldPayload)
 	}
@@ -17350,9 +17041,6 @@ func (m *AutomationOutboxMutation) ClearField(name string) error {
 		return nil
 	case automationoutbox.FieldUpdatedBy:
 		m.ClearUpdatedBy()
-		return nil
-	case automationoutbox.FieldEnvironmentID:
-		m.ClearEnvironmentID()
 		return nil
 	case automationoutbox.FieldPayload:
 		m.ClearPayload()
@@ -17870,22 +17558,9 @@ func (m *AutomationResourceClaimMutation) OldEnvironmentID(ctx context.Context) 
 	return oldValue.EnvironmentID, nil
 }
 
-// ClearEnvironmentID clears the value of the "environment_id" field.
-func (m *AutomationResourceClaimMutation) ClearEnvironmentID() {
-	m.environment_id = nil
-	m.clearedFields[automationresourceclaim.FieldEnvironmentID] = struct{}{}
-}
-
-// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
-func (m *AutomationResourceClaimMutation) EnvironmentIDCleared() bool {
-	_, ok := m.clearedFields[automationresourceclaim.FieldEnvironmentID]
-	return ok
-}
-
 // ResetEnvironmentID resets all changes to the "environment_id" field.
 func (m *AutomationResourceClaimMutation) ResetEnvironmentID() {
 	m.environment_id = nil
-	delete(m.clearedFields, automationresourceclaim.FieldEnvironmentID)
 }
 
 // SetAutomationID sets the "automation_id" field.
@@ -18383,9 +18058,6 @@ func (m *AutomationResourceClaimMutation) ClearedFields() []string {
 	if m.FieldCleared(automationresourceclaim.FieldUpdatedBy) {
 		fields = append(fields, automationresourceclaim.FieldUpdatedBy)
 	}
-	if m.FieldCleared(automationresourceclaim.FieldEnvironmentID) {
-		fields = append(fields, automationresourceclaim.FieldEnvironmentID)
-	}
 	return fields
 }
 
@@ -18405,9 +18077,6 @@ func (m *AutomationResourceClaimMutation) ClearField(name string) error {
 		return nil
 	case automationresourceclaim.FieldUpdatedBy:
 		m.ClearUpdatedBy()
-		return nil
-	case automationresourceclaim.FieldEnvironmentID:
-		m.ClearEnvironmentID()
 		return nil
 	}
 	return fmt.Errorf("unknown AutomationResourceClaim nullable field %s", name)
@@ -18524,6 +18193,10 @@ type AutomationRevisionMutation struct {
 	automation_id      *string
 	revision_number    *int
 	addrevision_number *int
+	name               *string
+	description        *string
+	priority           *int
+	addpriority        *int
 	state              *string
 	published_at       *time.Time
 	clearedFields      map[string]struct{}
@@ -18909,22 +18582,9 @@ func (m *AutomationRevisionMutation) OldEnvironmentID(ctx context.Context) (v st
 	return oldValue.EnvironmentID, nil
 }
 
-// ClearEnvironmentID clears the value of the "environment_id" field.
-func (m *AutomationRevisionMutation) ClearEnvironmentID() {
-	m.environment_id = nil
-	m.clearedFields[automationrevision.FieldEnvironmentID] = struct{}{}
-}
-
-// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
-func (m *AutomationRevisionMutation) EnvironmentIDCleared() bool {
-	_, ok := m.clearedFields[automationrevision.FieldEnvironmentID]
-	return ok
-}
-
 // ResetEnvironmentID resets all changes to the "environment_id" field.
 func (m *AutomationRevisionMutation) ResetEnvironmentID() {
 	m.environment_id = nil
-	delete(m.clearedFields, automationrevision.FieldEnvironmentID)
 }
 
 // SetAutomationID sets the "automation_id" field.
@@ -19017,6 +18677,147 @@ func (m *AutomationRevisionMutation) AddedRevisionNumber() (r int, exists bool) 
 func (m *AutomationRevisionMutation) ResetRevisionNumber() {
 	m.revision_number = nil
 	m.addrevision_number = nil
+}
+
+// SetName sets the "name" field.
+func (m *AutomationRevisionMutation) SetName(s string) {
+	m.name = &s
+}
+
+// Name returns the value of the "name" field in the mutation.
+func (m *AutomationRevisionMutation) Name() (r string, exists bool) {
+	v := m.name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldName returns the old "name" field's value of the AutomationRevision entity.
+// If the AutomationRevision object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationRevisionMutation) OldName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldName: %w", err)
+	}
+	return oldValue.Name, nil
+}
+
+// ResetName resets all changes to the "name" field.
+func (m *AutomationRevisionMutation) ResetName() {
+	m.name = nil
+}
+
+// SetDescription sets the "description" field.
+func (m *AutomationRevisionMutation) SetDescription(s string) {
+	m.description = &s
+}
+
+// Description returns the value of the "description" field in the mutation.
+func (m *AutomationRevisionMutation) Description() (r string, exists bool) {
+	v := m.description
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDescription returns the old "description" field's value of the AutomationRevision entity.
+// If the AutomationRevision object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationRevisionMutation) OldDescription(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDescription is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDescription requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDescription: %w", err)
+	}
+	return oldValue.Description, nil
+}
+
+// ClearDescription clears the value of the "description" field.
+func (m *AutomationRevisionMutation) ClearDescription() {
+	m.description = nil
+	m.clearedFields[automationrevision.FieldDescription] = struct{}{}
+}
+
+// DescriptionCleared returns if the "description" field was cleared in this mutation.
+func (m *AutomationRevisionMutation) DescriptionCleared() bool {
+	_, ok := m.clearedFields[automationrevision.FieldDescription]
+	return ok
+}
+
+// ResetDescription resets all changes to the "description" field.
+func (m *AutomationRevisionMutation) ResetDescription() {
+	m.description = nil
+	delete(m.clearedFields, automationrevision.FieldDescription)
+}
+
+// SetPriority sets the "priority" field.
+func (m *AutomationRevisionMutation) SetPriority(i int) {
+	m.priority = &i
+	m.addpriority = nil
+}
+
+// Priority returns the value of the "priority" field in the mutation.
+func (m *AutomationRevisionMutation) Priority() (r int, exists bool) {
+	v := m.priority
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPriority returns the old "priority" field's value of the AutomationRevision entity.
+// If the AutomationRevision object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AutomationRevisionMutation) OldPriority(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPriority is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPriority requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPriority: %w", err)
+	}
+	return oldValue.Priority, nil
+}
+
+// AddPriority adds i to the "priority" field.
+func (m *AutomationRevisionMutation) AddPriority(i int) {
+	if m.addpriority != nil {
+		*m.addpriority += i
+	} else {
+		m.addpriority = &i
+	}
+}
+
+// AddedPriority returns the value that was added to the "priority" field in this mutation.
+func (m *AutomationRevisionMutation) AddedPriority() (r int, exists bool) {
+	v := m.addpriority
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetPriority resets all changes to the "priority" field.
+func (m *AutomationRevisionMutation) ResetPriority() {
+	m.priority = nil
+	m.addpriority = nil
 }
 
 // SetState sets the "state" field.
@@ -19138,7 +18939,7 @@ func (m *AutomationRevisionMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AutomationRevisionMutation) Fields() []string {
-	fields := make([]string, 0, 11)
+	fields := make([]string, 0, 14)
 	if m.tenant_id != nil {
 		fields = append(fields, automationrevision.FieldTenantID)
 	}
@@ -19165,6 +18966,15 @@ func (m *AutomationRevisionMutation) Fields() []string {
 	}
 	if m.revision_number != nil {
 		fields = append(fields, automationrevision.FieldRevisionNumber)
+	}
+	if m.name != nil {
+		fields = append(fields, automationrevision.FieldName)
+	}
+	if m.description != nil {
+		fields = append(fields, automationrevision.FieldDescription)
+	}
+	if m.priority != nil {
+		fields = append(fields, automationrevision.FieldPriority)
 	}
 	if m.state != nil {
 		fields = append(fields, automationrevision.FieldState)
@@ -19198,6 +19008,12 @@ func (m *AutomationRevisionMutation) Field(name string) (ent.Value, bool) {
 		return m.AutomationID()
 	case automationrevision.FieldRevisionNumber:
 		return m.RevisionNumber()
+	case automationrevision.FieldName:
+		return m.Name()
+	case automationrevision.FieldDescription:
+		return m.Description()
+	case automationrevision.FieldPriority:
+		return m.Priority()
 	case automationrevision.FieldState:
 		return m.State()
 	case automationrevision.FieldPublishedAt:
@@ -19229,6 +19045,12 @@ func (m *AutomationRevisionMutation) OldField(ctx context.Context, name string) 
 		return m.OldAutomationID(ctx)
 	case automationrevision.FieldRevisionNumber:
 		return m.OldRevisionNumber(ctx)
+	case automationrevision.FieldName:
+		return m.OldName(ctx)
+	case automationrevision.FieldDescription:
+		return m.OldDescription(ctx)
+	case automationrevision.FieldPriority:
+		return m.OldPriority(ctx)
 	case automationrevision.FieldState:
 		return m.OldState(ctx)
 	case automationrevision.FieldPublishedAt:
@@ -19305,6 +19127,27 @@ func (m *AutomationRevisionMutation) SetField(name string, value ent.Value) erro
 		}
 		m.SetRevisionNumber(v)
 		return nil
+	case automationrevision.FieldName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetName(v)
+		return nil
+	case automationrevision.FieldDescription:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDescription(v)
+		return nil
+	case automationrevision.FieldPriority:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPriority(v)
+		return nil
 	case automationrevision.FieldState:
 		v, ok := value.(string)
 		if !ok {
@@ -19330,6 +19173,9 @@ func (m *AutomationRevisionMutation) AddedFields() []string {
 	if m.addrevision_number != nil {
 		fields = append(fields, automationrevision.FieldRevisionNumber)
 	}
+	if m.addpriority != nil {
+		fields = append(fields, automationrevision.FieldPriority)
+	}
 	return fields
 }
 
@@ -19340,6 +19186,8 @@ func (m *AutomationRevisionMutation) AddedField(name string) (ent.Value, bool) {
 	switch name {
 	case automationrevision.FieldRevisionNumber:
 		return m.AddedRevisionNumber()
+	case automationrevision.FieldPriority:
+		return m.AddedPriority()
 	}
 	return nil, false
 }
@@ -19356,6 +19204,13 @@ func (m *AutomationRevisionMutation) AddField(name string, value ent.Value) erro
 		}
 		m.AddRevisionNumber(v)
 		return nil
+	case automationrevision.FieldPriority:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddPriority(v)
+		return nil
 	}
 	return fmt.Errorf("unknown AutomationRevision numeric field %s", name)
 }
@@ -19370,8 +19225,8 @@ func (m *AutomationRevisionMutation) ClearedFields() []string {
 	if m.FieldCleared(automationrevision.FieldUpdatedBy) {
 		fields = append(fields, automationrevision.FieldUpdatedBy)
 	}
-	if m.FieldCleared(automationrevision.FieldEnvironmentID) {
-		fields = append(fields, automationrevision.FieldEnvironmentID)
+	if m.FieldCleared(automationrevision.FieldDescription) {
+		fields = append(fields, automationrevision.FieldDescription)
 	}
 	if m.FieldCleared(automationrevision.FieldPublishedAt) {
 		fields = append(fields, automationrevision.FieldPublishedAt)
@@ -19396,8 +19251,8 @@ func (m *AutomationRevisionMutation) ClearField(name string) error {
 	case automationrevision.FieldUpdatedBy:
 		m.ClearUpdatedBy()
 		return nil
-	case automationrevision.FieldEnvironmentID:
-		m.ClearEnvironmentID()
+	case automationrevision.FieldDescription:
+		m.ClearDescription()
 		return nil
 	case automationrevision.FieldPublishedAt:
 		m.ClearPublishedAt()
@@ -19436,6 +19291,15 @@ func (m *AutomationRevisionMutation) ResetField(name string) error {
 		return nil
 	case automationrevision.FieldRevisionNumber:
 		m.ResetRevisionNumber()
+		return nil
+	case automationrevision.FieldName:
+		m.ResetName()
+		return nil
+	case automationrevision.FieldDescription:
+		m.ResetDescription()
+		return nil
+	case automationrevision.FieldPriority:
+		m.ResetPriority()
 		return nil
 	case automationrevision.FieldState:
 		m.ResetState()
@@ -19898,22 +19762,9 @@ func (m *AutomationTriggerMutation) OldEnvironmentID(ctx context.Context) (v str
 	return oldValue.EnvironmentID, nil
 }
 
-// ClearEnvironmentID clears the value of the "environment_id" field.
-func (m *AutomationTriggerMutation) ClearEnvironmentID() {
-	m.environment_id = nil
-	m.clearedFields[automationtrigger.FieldEnvironmentID] = struct{}{}
-}
-
-// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
-func (m *AutomationTriggerMutation) EnvironmentIDCleared() bool {
-	_, ok := m.clearedFields[automationtrigger.FieldEnvironmentID]
-	return ok
-}
-
 // ResetEnvironmentID resets all changes to the "environment_id" field.
 func (m *AutomationTriggerMutation) ResetEnvironmentID() {
 	m.environment_id = nil
-	delete(m.clearedFields, automationtrigger.FieldEnvironmentID)
 }
 
 // SetAutomationID sets the "automation_id" field.
@@ -20453,9 +20304,6 @@ func (m *AutomationTriggerMutation) ClearedFields() []string {
 	if m.FieldCleared(automationtrigger.FieldUpdatedBy) {
 		fields = append(fields, automationtrigger.FieldUpdatedBy)
 	}
-	if m.FieldCleared(automationtrigger.FieldEnvironmentID) {
-		fields = append(fields, automationtrigger.FieldEnvironmentID)
-	}
 	if m.FieldCleared(automationtrigger.FieldScheduleConfig) {
 		fields = append(fields, automationtrigger.FieldScheduleConfig)
 	}
@@ -20481,9 +20329,6 @@ func (m *AutomationTriggerMutation) ClearField(name string) error {
 		return nil
 	case automationtrigger.FieldUpdatedBy:
 		m.ClearUpdatedBy()
-		return nil
-	case automationtrigger.FieldEnvironmentID:
-		m.ClearEnvironmentID()
 		return nil
 	case automationtrigger.FieldScheduleConfig:
 		m.ClearScheduleConfig()

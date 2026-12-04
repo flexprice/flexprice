@@ -317,9 +317,6 @@ func (_u *AutomationExecutionUpdate) sqlSave(ctx context.Context) (_node int, er
 	if _u.mutation.UpdatedByCleared() {
 		_spec.ClearField(automationexecution.FieldUpdatedBy, field.TypeString)
 	}
-	if _u.mutation.EnvironmentIDCleared() {
-		_spec.ClearField(automationexecution.FieldEnvironmentID, field.TypeString)
-	}
 	if value, ok := _u.mutation.AutomationID(); ok {
 		_spec.SetField(automationexecution.FieldAutomationID, field.TypeString, value)
 	}
@@ -706,9 +703,6 @@ func (_u *AutomationExecutionUpdateOne) sqlSave(ctx context.Context) (_node *Aut
 	}
 	if _u.mutation.UpdatedByCleared() {
 		_spec.ClearField(automationexecution.FieldUpdatedBy, field.TypeString)
-	}
-	if _u.mutation.EnvironmentIDCleared() {
-		_spec.ClearField(automationexecution.FieldEnvironmentID, field.TypeString)
 	}
 	if value, ok := _u.mutation.AutomationID(); ok {
 		_spec.SetField(automationexecution.FieldAutomationID, field.TypeString, value)
