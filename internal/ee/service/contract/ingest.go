@@ -460,6 +460,13 @@ func (c *contractIngestService) Activate(ctx context.Context, contractID string,
 	if err != nil {
 		return nil, err
 	}
+	// A backdated start owes invoices for every past period: bill them now rather than on the next scheduled run.
+	for _, id := range subIDs {
+		if _, err := c.subscriptions.TriggerSubscriptionWorkflow(ctx, id); err != nil {
+			c.logger.Error(ctx, "billing run after contract activation failed; the scheduled run will catch up",
+				"error", err, "contract_id", contractID, "subscription_id", id)
+		}
+	}
 	return c.contractService.GetContract(ctx, contractID)
 }
 

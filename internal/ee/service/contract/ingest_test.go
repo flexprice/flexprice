@@ -357,6 +357,7 @@ type fakeSubscriptions struct {
 	interfaces.SubscriptionService
 	created   []dto.CreateSubscriptionRequest
 	activated []dto.ActivateDraftSubscriptionRequest
+	billed    []string
 }
 
 func (f *fakeSubscriptions) CreateSubscription(ctx context.Context, req dto.CreateSubscriptionRequest) (*dto.SubscriptionResponse, error) {
@@ -367,6 +368,11 @@ func (f *fakeSubscriptions) CreateSubscription(ctx context.Context, req dto.Crea
 func (f *fakeSubscriptions) ActivateDraftSubscription(_ context.Context, _ string, req dto.ActivateDraftSubscriptionRequest) (*dto.SubscriptionResponse, error) {
 	f.activated = append(f.activated, req)
 	return &dto.SubscriptionResponse{}, nil
+}
+
+func (f *fakeSubscriptions) TriggerSubscriptionWorkflow(_ context.Context, subscriptionID string) (*dto.TriggerSubscriptionWorkflowResponse, error) {
+	f.billed = append(f.billed, subscriptionID)
+	return &dto.TriggerSubscriptionWorkflowResponse{}, nil
 }
 
 // fakeCatalogServices creates customers and products with IDs from their external ID and lookup key.
@@ -500,6 +506,7 @@ func TestCompleteDraft_ActivatesFromTermStart(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, f.subs.activated, 1)
 	require.True(t, f.subs.activated[0].StartDate.Equal(termStart))
+	require.Equal(t, []string{"subs_1"}, f.subs.billed, "activation bills the past periods at once")
 }
 
 func TestCompleteDraft_Rejects(t *testing.T) {
@@ -590,12 +597,14 @@ func TestActivate(t *testing.T) {
 			if tt.wantErr != nil {
 				require.True(t, tt.wantErr(err), "got %v", err)
 				require.Empty(t, f.subs.activated)
+				require.Empty(t, f.subs.billed)
 				return
 			}
 			require.NoError(t, err)
 			require.True(t, resp.TermStart.Equal(tt.start))
 			require.Len(t, f.subs.activated, 1)
 			require.True(t, f.subs.activated[0].StartDate.Equal(tt.start), "the subscription starts with the contract")
+			require.Equal(t, []string{"subs_1"}, f.subs.billed, "activation bills the past periods at once")
 		})
 	}
 }
