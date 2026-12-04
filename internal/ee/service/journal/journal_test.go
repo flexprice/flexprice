@@ -128,6 +128,233 @@ func TestPost(t *testing.T) {
 	})
 }
 
+func TestReplaceNonFinalized(t *testing.T) {
+	ctx := testutil.SetupContext()
+	oct31 := time.Date(2026, 10, 31, 0, 0, 0, 0, time.UTC)
+
+	recEntry := func(sourceID string, amount string, status types.JournalEntryStatus, reverseLines bool) *domainJournal.Entry {
+		amt := decimal.RequireFromString(amount)
+		lines := []*domainJournal.Line{
+			domainJournal.NewLineBuilder(nil).WithAccount(types.LedgerAccountDeferredRevenue).WithDirection(types.JournalDirectionDebit).WithAmount(amt).WithPOBID(sourceID).Build(),
+			domainJournal.NewLineBuilder(nil).WithAccount(types.LedgerAccountRevenue).WithDirection(types.JournalDirectionCredit).WithAmount(amt).WithPOBID(sourceID).Build(),
+		}
+		if reverseLines {
+			lines = []*domainJournal.Line{lines[1], lines[0]}
+		}
+		return domainJournal.NewBuilder(nil).
+			WithEventType(types.JournalEventRevenueEarned).
+			WithSource(types.RevRecEntityTypePOB, sourceID).
+			WithBusinessDate(oct31).
+			WithCustomerID("cust_1").
+			WithContractID("contract_1").
+			WithCurrency("usd").
+			WithEntryStatus(status).
+			WithLines(lines).
+			Build()
+	}
+
+	setup := func(t *testing.T) (JournalService, *testutil.InMemoryJournalStore, accountingperiodsvc.AccountingPeriodService) {
+		t.Helper()
+		periodStore := testutil.NewInMemoryAccountingPeriodStore()
+		store := testutil.NewInMemoryJournalStore(periodStore)
+		periods := accountingperiodsvc.NewAccountingPeriodService(periodStore)
+		return NewJournalService(store, periods), store, periods
+	}
+
+	t.Run("inserts new entries when none exist", func(t *testing.T) {
+		svc, store, _ := setup(t)
+		filter := &journalRepo.Filter{ContractIDs: []string{"contract_1"}, EventTypes: []types.JournalEventType{types.JournalEventRevenueEarned}}
+
+		require.NoError(t, svc.ReplaceNonFinalized(ctx, filter, []*domainJournal.Entry{
+			recEntry("pob_1", "100", types.JournalEntryStatusPreview, false),
+		}))
+
+		saved, err := store.List(ctx, filter)
+		require.NoError(t, err)
+		require.Len(t, saved, 1)
+		require.Equal(t, types.JournalEntryStatusPreview, saved[0].EntryStatus())
+	})
+
+	t.Run("skips unchanged entries regardless of line order or decimal scale", func(t *testing.T) {
+		svc, store, _ := setup(t)
+		filter := &journalRepo.Filter{ContractIDs: []string{"contract_1"}, EventTypes: []types.JournalEventType{types.JournalEventRevenueEarned}}
+
+		origID, err := svc.Post(ctx, recEntry("pob_1", "100", types.JournalEntryStatusPreview, false))
+		require.NoError(t, err)
+
+		require.NoError(t, svc.ReplaceNonFinalized(ctx, filter, []*domainJournal.Entry{
+			recEntry("pob_1", "100.00", types.JournalEntryStatusPreview, true),
+		}))
+
+		saved, err := store.List(ctx, filter)
+		require.NoError(t, err)
+		require.Len(t, saved, 1)
+		require.Equal(t, origID, saved[0].ID())
+	})
+
+	t.Run("keeps unchanged, replaces changed, deletes removed, and inserts new", func(t *testing.T) {
+		svc, store, _ := setup(t)
+		filter := &journalRepo.Filter{ContractIDs: []string{"contract_1"}, EventTypes: []types.JournalEventType{types.JournalEventRevenueEarned}}
+
+		unchangedID, err := svc.Post(ctx, recEntry("pob_keep", "100", types.JournalEntryStatusPreview, false))
+		require.NoError(t, err)
+		changedID, err := svc.Post(ctx, recEntry("pob_change", "200", types.JournalEntryStatusPreview, false))
+		require.NoError(t, err)
+		removedID, err := svc.Post(ctx, recEntry("pob_remove", "300", types.JournalEntryStatusPreview, false))
+		require.NoError(t, err)
+
+		require.NoError(t, svc.ReplaceNonFinalized(ctx, filter, []*domainJournal.Entry{
+			recEntry("pob_keep", "100", types.JournalEntryStatusPreview, false),
+			recEntry("pob_change", "250", types.JournalEntryStatusPreview, false),
+			recEntry("pob_new", "400", types.JournalEntryStatusPreview, false),
+		}))
+
+		saved, err := store.List(ctx, filter)
+		require.NoError(t, err)
+		require.Len(t, saved, 3)
+
+		bySource := lo.KeyBy(saved, func(e *domainJournal.Entry) string { return e.SourceEntityID() })
+		require.Equal(t, unchangedID, bySource["pob_keep"].ID())
+		require.NotEqual(t, changedID, bySource["pob_change"].ID())
+		require.True(t, bySource["pob_change"].Lines()[0].Amount().Equal(decimal.NewFromInt(250)))
+		require.Contains(t, bySource, "pob_new")
+		require.NotContains(t, bySource, "pob_remove")
+		_, err = store.Get(ctx, removedID)
+		require.True(t, ierr.IsNotFound(err))
+	})
+
+	t.Run("replaces preview with draft when status changes", func(t *testing.T) {
+		svc, store, _ := setup(t)
+		filter := &journalRepo.Filter{ContractIDs: []string{"contract_1"}, EventTypes: []types.JournalEventType{types.JournalEventRevenueEarned}}
+
+		previewID, err := svc.Post(ctx, recEntry("pob_1", "100", types.JournalEntryStatusPreview, false))
+		require.NoError(t, err)
+
+		require.NoError(t, svc.ReplaceNonFinalized(ctx, filter, []*domainJournal.Entry{
+			recEntry("pob_1", "100", types.JournalEntryStatusDraft, false),
+		}))
+
+		saved, err := store.List(ctx, filter)
+		require.NoError(t, err)
+		require.Len(t, saved, 1)
+		require.NotEqual(t, previewID, saved[0].ID())
+		require.Equal(t, types.JournalEntryStatusDraft, saved[0].EntryStatus())
+	})
+
+	t.Run("deletes all matching entries when desired list is empty", func(t *testing.T) {
+		svc, store, _ := setup(t)
+		filter := &journalRepo.Filter{ContractIDs: []string{"contract_1"}, EventTypes: []types.JournalEventType{types.JournalEventRevenueEarned}}
+
+		_, err := svc.Post(ctx, recEntry("pob_1", "100", types.JournalEntryStatusPreview, false))
+		require.NoError(t, err)
+
+		require.NoError(t, svc.ReplaceNonFinalized(ctx, filter, nil))
+
+		saved, err := store.List(ctx, filter)
+		require.NoError(t, err)
+		require.Empty(t, saved)
+	})
+
+	t.Run("refuses when any matched target is finalized", func(t *testing.T) {
+		svc, store, periods := setup(t)
+		filter := &journalRepo.Filter{ContractIDs: []string{"contract_1"}, EventTypes: []types.JournalEventType{types.JournalEventRevenueEarned}}
+
+		draftID, err := svc.Post(ctx, recEntry("pob_1", "100", types.JournalEntryStatusDraft, false))
+		require.NoError(t, err)
+		period, err := periods.PeriodFor(ctx, oct31)
+		require.NoError(t, err)
+		require.NoError(t, svc.MarkFinalized(ctx, period.ID()))
+
+		err = svc.ReplaceNonFinalized(ctx, filter, []*domainJournal.Entry{
+			recEntry("pob_1", "150", types.JournalEntryStatusDraft, false),
+		})
+		require.True(t, ierr.IsValidation(err))
+
+		saved, err := store.List(ctx, filter)
+		require.NoError(t, err)
+		require.Len(t, saved, 1)
+		require.Equal(t, draftID, saved[0].ID())
+		require.Equal(t, types.JournalEntryStatusFinalized, saved[0].EntryStatus())
+	})
+
+	t.Run("validation errors leave existing entries untouched", func(t *testing.T) {
+		svc, store, _ := setup(t)
+		filter := &journalRepo.Filter{ContractIDs: []string{"contract_1"}}
+		existingID, err := svc.Post(ctx, recEntry("pob_1", "100", types.JournalEntryStatusPreview, false))
+		require.NoError(t, err)
+
+		require.True(t, ierr.IsValidation(svc.ReplaceNonFinalized(ctx, nil, nil)))
+		require.True(t, ierr.IsValidation(svc.ReplaceNonFinalized(ctx, filter, []*domainJournal.Entry{
+			recEntry("pob_1", "100", "", false),
+		})))
+		require.True(t, ierr.IsValidation(svc.ReplaceNonFinalized(ctx, filter, []*domainJournal.Entry{
+			recEntry("pob_1", "100", types.JournalEntryStatusFinalized, false),
+		})))
+
+		unbalanced := domainJournal.NewBuilder(recEntry("pob_1", "100", types.JournalEntryStatusPreview, false)).
+			WithLines([]*domainJournal.Line{
+				domainJournal.NewLineBuilder(nil).WithAccount(types.LedgerAccountRevenue).WithDirection(types.JournalDirectionCredit).WithAmount(decimal.NewFromInt(100)).Build(),
+			}).Build()
+		require.Error(t, svc.ReplaceNonFinalized(ctx, filter, []*domainJournal.Entry{unbalanced}))
+
+		saved, err := store.List(ctx, filter)
+		require.NoError(t, err)
+		require.Len(t, saved, 1)
+		require.Equal(t, existingID, saved[0].ID())
+	})
+}
+
+func TestMarkFinalized(t *testing.T) {
+	ctx := testutil.SetupContext()
+	periodStore := testutil.NewInMemoryAccountingPeriodStore()
+	store := testutil.NewInMemoryJournalStore(periodStore)
+	periods := accountingperiodsvc.NewAccountingPeriodService(periodStore)
+	svc := NewJournalService(store, periods)
+
+	oct31 := time.Date(2026, 10, 31, 0, 0, 0, 0, time.UTC)
+	nov30 := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
+
+	makeEntry := func(date time.Time, sourceID string, status types.JournalEntryStatus) *domainJournal.Entry {
+		return domainJournal.NewBuilder(nil).
+			WithEventType(types.JournalEventRevenueEarned).
+			WithSource(types.RevRecEntityTypePOB, sourceID).
+			WithBusinessDate(date).
+			WithCustomerID("cust_1").
+			WithCurrency("usd").
+			WithEntryStatus(status).
+			WithLines([]*domainJournal.Line{
+				domainJournal.NewLineBuilder(nil).WithAccount(types.LedgerAccountDeferredRevenue).WithDirection(types.JournalDirectionDebit).WithAmount(decimal.NewFromInt(100)).Build(),
+				domainJournal.NewLineBuilder(nil).WithAccount(types.LedgerAccountRevenue).WithDirection(types.JournalDirectionCredit).WithAmount(decimal.NewFromInt(100)).Build(),
+			}).
+			Build()
+	}
+
+	require.True(t, ierr.IsValidation(svc.MarkFinalized(ctx, "")))
+
+	octDraftID, err := svc.Post(ctx, makeEntry(oct31, "pob_oct_draft", types.JournalEntryStatusDraft))
+	require.NoError(t, err)
+	octPreviewID, err := svc.Post(ctx, makeEntry(oct31, "pob_oct_preview", types.JournalEntryStatusPreview))
+	require.NoError(t, err)
+	novDraftID, err := svc.Post(ctx, makeEntry(nov30, "pob_nov_draft", types.JournalEntryStatusDraft))
+	require.NoError(t, err)
+
+	octPeriod, err := periods.PeriodFor(ctx, oct31)
+	require.NoError(t, err)
+	require.NoError(t, svc.MarkFinalized(ctx, octPeriod.ID()))
+
+	octDraft, err := store.Get(ctx, octDraftID)
+	require.NoError(t, err)
+	require.Equal(t, types.JournalEntryStatusFinalized, octDraft.EntryStatus())
+
+	octPreview, err := store.Get(ctx, octPreviewID)
+	require.NoError(t, err)
+	require.Equal(t, types.JournalEntryStatusPreview, octPreview.EntryStatus())
+
+	novDraft, err := store.Get(ctx, novDraftID)
+	require.NoError(t, err)
+	require.Equal(t, types.JournalEntryStatusDraft, novDraft.EntryStatus())
+}
+
 const testSubscriptionID = "subs_1"
 
 var (
