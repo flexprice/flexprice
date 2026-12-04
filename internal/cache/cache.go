@@ -60,8 +60,8 @@ type RedisCache interface {
 
 	// The bulk writes below send all their commands in one round trip and ignore the cache-enabled config.
 
-	// IncrementBulk adds each value to its hash field. Not idempotent: a retried pipeline can apply it twice.
-	IncrementBulk(ctx context.Context, items []HashIncrement) error
+	// HSetIncrementBulk adds each value to its hash field. Not idempotent: a retried pipeline can apply it twice.
+	HSetIncrementBulk(ctx context.Context, items []HashIncrement) error
 	// SetMaxBulk raises each member's sorted-set score to the given score when it is higher.
 	SetMaxBulk(ctx context.Context, items []MaxScore) error
 	// AddToSetBulk adds each member to its set.
@@ -74,11 +74,11 @@ type RedisCache interface {
 	GetSortedSetBulk(ctx context.Context, keys []string) ([]map[string]float64, error)
 }
 
-// HashIncrement adds Value, a decimal string, to Field of the hash at Key and sets the key's TTL.
+// HashIncrement adds Value to Field of the hash at Key and sets the key's TTL.
 type HashIncrement struct {
 	Key   string
 	Field string
-	Value string
+	Value float64
 	TTL   time.Duration
 }
 

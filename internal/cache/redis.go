@@ -382,7 +382,7 @@ func (c *redisCacheImpl) ForceCacheDelete(ctx context.Context, key string) {
 
 var errRedisUnavailable = errors.New("redis is not available")
 
-func (c *redisCacheImpl) IncrementBulk(ctx context.Context, items []HashIncrement) error {
+func (c *redisCacheImpl) HSetIncrementBulk(ctx context.Context, items []HashIncrement) error {
 	if c == nil || c.client == nil {
 		return errRedisUnavailable
 	}
@@ -392,8 +392,7 @@ func (c *redisCacheImpl) IncrementBulk(ctx context.Context, items []HashIncremen
 	pipe := c.client.Pipeline()
 	for _, item := range items {
 		key := c.GetRedisKey(item.Key)
-		// Sent as a string so Redis parses the exact decimal instead of a rounded float64.
-		pipe.Do(ctx, "HINCRBYFLOAT", key, item.Field, item.Value)
+		pipe.HIncrByFloat(ctx, key, item.Field, item.Value)
 		pipe.Expire(ctx, key, item.TTL)
 	}
 	if _, err := pipe.Exec(ctx); err != nil {
