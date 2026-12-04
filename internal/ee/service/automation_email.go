@@ -50,7 +50,7 @@ func (h *automationEmailHandler) Execute(ctx context.Context, d *automation.Defi
 		return "", nil, err
 	}
 	svc := &playbookService{ServiceParams: h.p}
-	ctx, err = svc.playbookContext(ctx)
+	ctx, err = automationPolicyContext(ctx, svc.ServiceParams)
 	if err != nil {
 		return "", nil, err
 	}
@@ -121,7 +121,7 @@ func (s *emailNotificationService) automationEmailAllowed(ctx context.Context, i
 		return false, true, nil
 	}
 	svc := &playbookService{ServiceParams: s.ServiceParams}
-	scoped, err := svc.playbookContext(ctx)
+	scoped, err := automationPolicyContext(ctx, svc.ServiceParams)
 	if err != nil {
 		return false, false, err
 	}

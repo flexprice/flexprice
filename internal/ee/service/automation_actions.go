@@ -74,7 +74,11 @@ func actionFingerprint(c automation.ActionCommand) string {
 	var value any
 	_ = json.Unmarshal(c.Config, &value)
 	canonical, _ := json.Marshal(value)
-	return actionDigest(c.Type + ":" + c.CustomerID + ":" + string(canonical))
+	var event string
+	if c.EventTimestamp != nil {
+		event = c.EventTimestamp.UTC().String()
+	}
+	return actionDigest(c.Type + ":" + c.CustomerID + ":" + event + ":" + string(canonical))
 }
 
 func actionResult(id, kind string, payload any) (*automation.ActionResult, error) {

@@ -93,7 +93,7 @@ func (s *playbookService) List(ctx context.Context, req *dto.ListPlaybooksReques
 }
 
 func (s *playbookService) listResponse(ctx context.Context, list []*collections.Playbook) (*dto.ListPlaybooksResponse, error) {
-	ctx, configErr := s.playbookContext(ctx)
+	ctx, configErr := automationPolicyContext(ctx, s.ServiceParams)
 	if configErr != nil {
 		return nil, configErr
 	}
@@ -121,7 +121,7 @@ func (s *playbookService) Get(ctx context.Context, id string) (*dto.PlaybookResp
 }
 
 func (s *playbookService) response(ctx context.Context, p *collections.Playbook) (*dto.PlaybookResponse, error) {
-	ctx, configErr := s.playbookContext(ctx)
+	ctx, configErr := automationPolicyContext(ctx, s.ServiceParams)
 	if configErr != nil {
 		return nil, configErr
 	}
@@ -134,7 +134,7 @@ func (s *playbookService) response(ctx context.Context, p *collections.Playbook)
 }
 
 func (s *playbookService) Create(ctx context.Context, req *dto.CreatePlaybookRequest) (*dto.PlaybookResponse, error) {
-	ctx, configErr := s.playbookContext(ctx)
+	ctx, configErr := automationPolicyContext(ctx, s.ServiceParams)
 	if configErr != nil {
 		return nil, configErr
 	}
@@ -189,7 +189,7 @@ func (s *playbookService) Create(ctx context.Context, req *dto.CreatePlaybookReq
 }
 
 func (s *playbookService) Update(ctx context.Context, id string, req *dto.UpdatePlaybookRequest) (*dto.PlaybookResponse, error) {
-	ctx, configErr := s.playbookContext(ctx)
+	ctx, configErr := automationPolicyContext(ctx, s.ServiceParams)
 	if configErr != nil {
 		return nil, configErr
 	}
@@ -436,7 +436,7 @@ func (s *playbookService) Resume(ctx context.Context, id string, req *dto.Playbo
 // transition moves a playbook to target from one of the states in from. Going live checks readiness and, from a
 // paused state, reschedules steps that fell due while paused so they do not all run at once.
 func (s *playbookService) transition(ctx context.Context, id string, req *dto.PlaybookVersionRequest, from []types.PlaybookState, target types.PlaybookState) (*dto.PlaybookResponse, error) {
-	ctx, configErr := s.playbookContext(ctx)
+	ctx, configErr := automationPolicyContext(ctx, s.ServiceParams)
 	if configErr != nil {
 		return nil, configErr
 	}
@@ -575,7 +575,7 @@ func (s *playbookService) Reorder(ctx context.Context, req *dto.ReorderPlaybooks
 }
 
 func (s *playbookService) Preview(ctx context.Context, id string) (*dto.PlaybookPreviewResponse, error) {
-	ctx, configErr := s.playbookContext(ctx)
+	ctx, configErr := automationPolicyContext(ctx, s.ServiceParams)
 	if configErr != nil {
 		return nil, configErr
 	}
@@ -708,7 +708,7 @@ func (s *playbookService) PauseRun(ctx context.Context, runID string, req *dto.P
 }
 
 func (s *playbookService) ResumeRun(ctx context.Context, runID string) (*dto.PlaybookRunResponse, error) {
-	ctx, configErr := s.playbookContext(ctx)
+	ctx, configErr := automationPolicyContext(ctx, s.ServiceParams)
 	if configErr != nil {
 		return nil, configErr
 	}
@@ -805,7 +805,7 @@ func (s *playbookService) PauseCustomer(ctx context.Context, customerID string, 
 }
 
 func (s *playbookService) ResumeCustomer(ctx context.Context, customerID string) (*dto.CustomerPlaybookRunsResponse, error) {
-	ctx, configErr := s.playbookContext(ctx)
+	ctx, configErr := automationPolicyContext(ctx, s.ServiceParams)
 	if configErr != nil {
 		return nil, configErr
 	}
@@ -940,8 +940,8 @@ func isAlreadyExists(err error) bool {
 }
 
 // playbookContext resolves tenant settings once for an operation and fails closed on invalid stored settings.
-func (s *playbookService) playbookContext(ctx context.Context) (context.Context, error) {
-	cfg, err := GetSetting[types.PlaybooksConfig](NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyPlaybooksConfig)
+func automationPolicyContext(ctx context.Context, params ServiceParams) (context.Context, error) {
+	cfg, err := GetSetting[types.PlaybooksConfig](NewSettingsService(params).(*settingsService), ctx, types.SettingKeyPlaybooksConfig)
 	if err != nil {
 		return ctx, err
 	}

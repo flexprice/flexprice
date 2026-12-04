@@ -59,3 +59,19 @@ func (s *WalletServiceSuite) TestAutomationActionWalletRetry() {
 	_, err = registry.Execute(ctx, command)
 	s.Error(err)
 }
+
+func (s *WalletServiceSuite) TestAutomationActionSubscriptionRetryUsesDurableIdentity() {
+	ctx := s.GetContext()
+	p := s.buildServiceParams()
+	command := automation.ActionCommand{Type: "create_subscription", Key: "subscription-step", CustomerID: s.testData.customer.ID, Config: json.RawMessage(`{"plan_id":"plan"}`)}
+	copy := *s.testData.subscription
+	copy.ID = "sub_" + actionDigest(types.GetTenantID(ctx)+":"+types.GetEnvironmentID(ctx)+":"+command.Key)
+	copy.Metadata = types.Metadata{actionKeyMetadata: command.Key, actionConfigMetadata: actionFingerprint(command)}
+	s.Require().NoError(p.SubRepo.Create(ctx, &copy))
+	result, err := NewAutomationActions(p).Execute(ctx, command)
+	s.Require().NoError(err)
+	s.Equal(copy.ID, result.ResourceID)
+	command.Config = json.RawMessage(`{"plan_id":"different"}`)
+	_, err = NewAutomationActions(p).Execute(ctx, command)
+	s.Error(err)
+}

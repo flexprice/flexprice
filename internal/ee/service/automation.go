@@ -61,7 +61,13 @@ func (s *automationService) scope(ctx context.Context) error {
 	if types.GetTenantID(ctx) == "" || types.GetEnvironmentID(ctx) == "" {
 		return automationInvalid("tenant and environment are required")
 	}
-	return requireCollectionsEnabled(ctx, s.ServiceParams)
+	return nil
+}
+func (s *automationService) resourceEnabled(ctx context.Context, resource string) error {
+	if resource == "invoice" {
+		return requireCollectionsEnabled(ctx, s.ServiceParams)
+	}
+	return nil
 }
 func (s *automationService) validate(c automation.Configuration, ready bool) error {
 	provider, ok := s.providers[c.ResourceType]
@@ -124,10 +130,13 @@ func (s *automationService) validate(c automation.Configuration, ready bool) err
 	return nil
 }
 func (s *automationService) Create(ctx context.Context, c automation.Configuration) (*automation.Definition, error) {
+	if err := s.resourceEnabled(ctx, c.ResourceType); err != nil {
+		return nil, err
+	}
 	if err := s.scope(ctx); err != nil {
 		return nil, err
 	}
-	scoped, err := (&playbookService{ServiceParams: s.ServiceParams}).playbookContext(ctx)
+	scoped, err := automationPolicyContext(ctx, s.ServiceParams)
 	if err != nil {
 		return nil, err
 	}
@@ -164,6 +173,9 @@ func (s *automationService) Get(ctx context.Context, id string) (*automation.Def
 	if err != nil {
 		return nil, err
 	}
+	if err := s.resourceEnabled(ctx, d.Configuration.ResourceType); err != nil {
+		return nil, err
+	}
 	readiness := s.readiness(d.Configuration)
 	d.Readiness = &readiness
 	return d, nil
@@ -183,6 +195,11 @@ func (s *automationService) readiness(c automation.Configuration) automation.Rea
 	for i, a := range c.Actions {
 		path := fmt.Sprintf("actions[%d].email", i)
 		if a.Type != "send_email" {
+			if h, ok := s.handlers[a.Type]; ok {
+				if err := h.Validate(a); err != nil {
+					out.Issues = append(out.Issues, automation.Issue{Path: fmt.Sprintf("actions[%d].config", i), Code: "invalid_configuration", Message: "Complete the supported business action configuration."})
+				}
+			}
 			continue
 		}
 		if a.Email == nil {
@@ -325,6 +342,9 @@ func (s *automationService) Preview(ctx context.Context, id, revision, after str
 	if err != nil {
 		return nil, err
 	}
+	if err := s.resourceEnabled(ctx, d.Configuration.ResourceType); err != nil {
+		return nil, err
+	}
 	limit = pageSize(limit)
 	res, err := s.providers[d.Configuration.ResourceType].Candidates(ctx, after, limit+1)
 	if err != nil {
@@ -337,7 +357,7 @@ func (s *automationService) Preview(ctx context.Context, id, revision, after str
 		cursor := res[len(res)-1].ID
 		out.Pagination.NextCursor = &cursor
 	}
-	scoped, err := (&playbookService{ServiceParams: s.ServiceParams}).playbookContext(ctx)
+	scoped, err := automationPolicyContext(ctx, s.ServiceParams)
 	if err != nil {
 		return nil, err
 	}
@@ -423,6 +443,12 @@ func (s *automationService) Scan(ctx context.Context, in automation.WorkflowInpu
 		}
 		d, err := s.AutomationRepo.Get(ctx, entry.ID, entry.PublishedRevisionID)
 		if err != nil {
+			return err
+		}
+		if err := s.resourceEnabled(ctx, d.Configuration.ResourceType); err != nil {
+			if ierr.IsPermissionDenied(err) {
+				continue
+			}
 			return err
 		}
 		published = append(published, d)
@@ -561,6 +587,12 @@ func (s *automationService) Tick(ctx context.Context, in automation.WorkflowInpu
 		}
 		if d.State != "active" {
 			return nil
+		}
+		if err := s.resourceEnabled(tx, d.Configuration.ResourceType); err != nil {
+			if ierr.IsPermissionDenied(err) {
+				return nil
+			}
+			return err
 		}
 		provider := s.providers[d.Configuration.ResourceType]
 		res, eligible, err := provider.Load(tx, e.ResourceID)

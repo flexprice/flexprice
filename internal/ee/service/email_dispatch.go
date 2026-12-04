@@ -216,7 +216,7 @@ func envContext(ctx context.Context, tenantID, environmentID string) context.Con
 // playbookEmailAllowed enforces customer contact policies again after human approval.
 func (s *emailNotificationService) playbookEmailAllowed(ctx context.Context, e *emaillog.EmailLog) (bool, bool, error) {
 	svc := &playbookService{ServiceParams: s.ServiceParams}
-	ctx, err := svc.playbookContext(ctx)
+	ctx, err := automationPolicyContext(ctx, svc.ServiceParams)
 	if err != nil {
 		return false, false, err
 	}

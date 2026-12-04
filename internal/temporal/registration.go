@@ -77,7 +77,6 @@ type cronActivityBundle struct {
 	commitment                   *cronActivities.CommitmentCronActivities
 	emailDispatch                *cronActivities.EmailDispatchActivities
 	automations                  *cronActivities.AutomationActivities
-	collectionPlaybooks          *cronActivities.CollectionPlaybookActivities
 }
 
 // RegisterWorkflowsAndActivities registers all workflows and activities with the temporal service
@@ -377,7 +376,6 @@ func RegisterWorkflowsAndActivities(
 		commitment:                   cronActivities.NewCommitmentCronActivities(service.NewCommitmentService(params), params.Logger),
 		emailDispatch:                cronActivities.NewEmailDispatchActivities(service.NewEmailNotificationService(params), params.Logger),
 		automations:                  cronActivities.NewAutomationActivities(service.NewAutomationService(params, tc)),
-		collectionPlaybooks:          cronActivities.NewCollectionPlaybookActivities(service.NewPlaybookService(params), params.Logger),
 	}
 
 	// Get all task queues and register workflows/activities for each
