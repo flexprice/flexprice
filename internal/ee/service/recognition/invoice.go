@@ -50,39 +50,54 @@ func (r *invoiceRecognizer) LockKey(id string) string {
 	return "revrec:invoice:" + id
 }
 
-// Due is every finalized or voided invoice of a subscription with no contract that changed since `since` or whose
-// period ended in the last two months (it may still owe its last month).
-func (r *invoiceRecognizer) Due(ctx context.Context, since, asOf time.Time) ([]string, error) {
+// Due is every finalized or voided invoice of a subscription with no contract: all of the scoped customer's, none for a
+// scoped contract, else those that changed since `since` or whose period ended in the last two months (they may still
+// owe their last month).
+func (r *invoiceRecognizer) Due(ctx context.Context, since, asOf time.Time, scope Scope) ([]string, error) {
+	if scope.ContractID != "" {
+		return nil, nil
+	}
 	list := func(f *types.InvoiceFilter) ([]*invoice.Invoice, error) {
 		f.InvoiceStatus = []types.InvoiceStatus{types.InvoiceStatusFinalized, types.InvoiceStatusVoided}
+		f.CustomerID = scope.CustomerID
 		return r.invoiceRepo.List(ctx, f)
 	}
-	changed := types.NewNoLimitInvoiceFilter()
-	changed.UpdatedAtGTE = &since
-	changedInvoices, err := list(changed)
-	if err != nil {
-		return nil, err
-	}
-	recent := types.NewNoLimitInvoiceFilter()
-	recent.PeriodEndGTE = lo.ToPtr(asOf.AddDate(0, -2, 0))
-	recentInvoices, err := list(recent)
-	if err != nil {
-		return nil, err
+
+	var candidates []*invoice.Invoice
+	if scope.CustomerID != "" {
+		all, err := list(types.NewNoLimitInvoiceFilter())
+		if err != nil {
+			return nil, err
+		}
+		candidates = all
+	} else {
+		changed := types.NewNoLimitInvoiceFilter()
+		changed.UpdatedAtGTE = &since
+		changedInvoices, err := list(changed)
+		if err != nil {
+			return nil, err
+		}
+		recent := types.NewNoLimitInvoiceFilter()
+		recent.PeriodEndGTE = lo.ToPtr(asOf.AddDate(0, -2, 0))
+		recentInvoices, err := list(recent)
+		if err != nil {
+			return nil, err
+		}
+		candidates = lo.UniqBy(append(changedInvoices, recentInvoices...), func(inv *invoice.Invoice) string { return inv.ID })
 	}
 
 	standalone := make(map[string]bool)
 	var ids []string
-	for _, inv := range lo.UniqBy(append(changedInvoices, recentInvoices...), func(inv *invoice.Invoice) string { return inv.ID }) {
+	var err error
+	for _, inv := range candidates {
 		subID := lo.FromPtr(inv.SubscriptionID)
 		if subID == "" {
 			continue
 		}
 		if _, ok := standalone[subID]; !ok {
-			_, err := r.contractRepo.GetBySubscriptionID(ctx, subID)
-			if err != nil && !ierr.IsNotFound(err) {
+			if standalone[subID], err = r.isStandalone(ctx, subID); err != nil {
 				return nil, err
 			}
-			standalone[subID] = ierr.IsNotFound(err)
 		}
 		if standalone[subID] {
 			ids = append(ids, inv.ID)
@@ -90,6 +105,22 @@ func (r *invoiceRecognizer) Due(ctx context.Context, since, asOf time.Time) ([]s
 	}
 	sort.Strings(ids)
 	return ids, nil
+}
+
+// isStandalone reports whether the subscription has no contract. An archived subscription is not, since its invoices
+// never post billing either.
+func (r *invoiceRecognizer) isStandalone(ctx context.Context, subscriptionID string) (bool, error) {
+	if _, err := r.timezones.subRepo.Get(ctx, subscriptionID); err != nil {
+		if ierr.IsNotFound(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	_, err := r.contractRepo.GetBySubscriptionID(ctx, subscriptionID)
+	if ierr.IsNotFound(err) {
+		return true, nil
+	}
+	return false, err
 }
 
 // Recognize is, for each month from the month the invoice was billed, the change in its earned-to-date as Dr deferred /

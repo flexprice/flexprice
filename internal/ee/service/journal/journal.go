@@ -108,8 +108,10 @@ type RecognitionRunRequest struct {
 	// TenantID and EnvironmentID, when set, limit the run to them; empty runs every enabled environment.
 	TenantID      string
 	EnvironmentID string
-	Resume        *RecognitionCursor
-	OnProgress    func(RecognitionCursor)
+	// Scope limits the run within the environment to one contract or one customer.
+	Scope      recognition.Scope
+	Resume     *RecognitionCursor
+	OnProgress func(RecognitionCursor)
 }
 
 func NewJournalService(
@@ -193,12 +195,57 @@ func (s *journalService) PostInvoice(ctx context.Context, inv *invoice.Invoice) 
 		return nil
 	}
 
+	reversed, err := s.voidRevenuePostings(ctx, revenuePostings, utils.LocalDay(*inv.VoidedAt, loc))
+	if err != nil {
+		return err
+	}
 	void := append([]domainJournal.Posting{
 		{Account: types.LedgerAccountReceivable, Amount: inv.Total.Add(inv.TotalPrepaidCreditsApplied)},
-	}, domainJournal.Reversed(revenuePostings)...)
+	}, reversed...)
 
 	_, err = s.post(ctx, entry(types.JournalEventInvoiceVoided, *inv.VoidedAt, void, finalizeID))
 	return err
+}
+
+// voidRevenuePostings reverses an invoice's revenue postings. A POB's deferred is taken back only up to what it still
+// holds on the void day; the rest was earned and is no longer billed, so it moves to unbilled.
+// e.g. 30 billed to deferred and all of it earned: Dr unbilled 30 rather than Dr deferred 30.
+func (s *journalService) voidRevenuePostings(ctx context.Context, revenuePostings []domainJournal.Posting, voidDay time.Time) ([]domainJournal.Posting, error) {
+	pobIDs := lo.Uniq(lo.FilterMap(revenuePostings, func(p domainJournal.Posting, _ int) (string, bool) {
+		return p.POBID, p.Account == types.LedgerAccountDeferredRevenue && p.POBID != ""
+	}))
+	deferred := make(map[string]decimal.Decimal, len(pobIDs))
+	if len(pobIDs) > 0 {
+		entries, err := s.journalRepo.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(), POBIDs: pobIDs})
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range entries {
+			if e.BusinessDate().After(voidDay) {
+				continue
+			}
+			for _, l := range e.Lines() {
+				if l.Account() == types.LedgerAccountDeferredRevenue && l.POBID() != "" {
+					deferred[l.POBID()] = deferred[l.POBID()].Add(l.Net())
+				}
+			}
+		}
+	}
+
+	var out []domainJournal.Posting
+	for _, p := range domainJournal.Reversed(revenuePostings) {
+		if p.Account != types.LedgerAccountDeferredRevenue || p.POBID == "" || !p.Amount.IsNegative() {
+			out = append(out, p)
+			continue
+		}
+		fromDeferred := decimal.Min(p.Amount.Neg(), decimal.Max(deferred[p.POBID], decimal.Zero))
+		deferred[p.POBID] = deferred[p.POBID].Sub(fromDeferred)
+		out = append(out,
+			domainJournal.Posting{Account: types.LedgerAccountDeferredRevenue, Amount: fromDeferred.Neg(), POBID: p.POBID},
+			domainJournal.Posting{Account: types.LedgerAccountUnbilledReceivable, Amount: p.Amount.Add(fromDeferred), POBID: p.POBID},
+		)
+	}
+	return out, nil
 }
 
 // invoiceRevenuePostings credits tax and each line's net: subscription lines to deferred with the POB pobFor finds,
@@ -526,7 +573,7 @@ func (s *journalService) Backfill(ctx context.Context, req BackfillRequest) erro
 // recognizeEnvironment repairs the POBs of each due contract with an ID after `after`, posts missed billing (which needs
 // those POBs), then recognizes each contract and each due standalone invoice.
 func (s *journalService) recognizeEnvironment(ctx context.Context, req RecognitionRunRequest, after string) error {
-	contractIDs, err := s.contracts.Due(ctx, req.Since, req.AsOf)
+	contractIDs, err := s.contracts.Due(ctx, req.Since, req.AsOf, req.Scope)
 	if err != nil {
 		return err
 	}
@@ -539,7 +586,7 @@ func (s *journalService) recognizeEnvironment(ctx context.Context, req Recogniti
 		errs = append(errs, sourceError("contract", id, s.pobService.Reconcile(ctx, id)))
 		req.OnProgress(unchanged)
 	}
-	errs = append(errs, s.Reconcile(ctx, req.Since))
+	errs = append(errs, s.reconcileFor(ctx, req.Since, req.Scope))
 
 	for _, id := range contractIDs {
 		_, err := s.recognize(ctx, s.contracts, id, req.AsOf)
@@ -547,7 +594,7 @@ func (s *journalService) recognizeEnvironment(ctx context.Context, req Recogniti
 		req.OnProgress(RecognitionCursor{EnvironmentID: types.GetEnvironmentID(ctx), ContractID: id})
 	}
 
-	invoiceIDs, err := s.invoices.Due(ctx, req.Since, req.AsOf)
+	invoiceIDs, err := s.invoices.Due(ctx, req.Since, req.AsOf, req.Scope)
 	if err != nil {
 		return errors.Join(append(errs, err)...)
 	}
@@ -557,6 +604,31 @@ func (s *journalService) recognizeEnvironment(ctx context.Context, req Recogniti
 	}
 
 	return errors.Join(errs...)
+}
+
+// reconcileFor posts the billing a run recognizes from: every source changed since `since`, or for a scoped run only the
+// invoices of its customer (a contract's customer for a contract), so other customers' failures do not fail it.
+func (s *journalService) reconcileFor(ctx context.Context, since time.Time, scope recognition.Scope) error {
+	if scope == (recognition.Scope{}) {
+		return s.Reconcile(ctx, since)
+	}
+	customerID := scope.CustomerID
+	if scope.ContractID != "" {
+		c, err := s.contractRepo.GetByID(ctx, scope.ContractID)
+		if err != nil {
+			return err
+		}
+		customerID = c.CustomerID()
+	}
+	if customerID == "" {
+		return nil
+	}
+
+	return postChanged(func(page *types.QueryFilter) ([]*invoice.Invoice, error) {
+		f := types.NewNoLimitInvoiceFilter()
+		f.QueryFilter, f.UpdatedAtGTE, f.CustomerID = page, &since, customerID
+		return s.invoiceRepo.List(ctx, f)
+	}, func(inv *invoice.Invoice) error { return sourceError("invoice", inv.ID, s.PostInvoice(ctx, inv)) })
 }
 
 // e.g. a finalize hook lost to a crash posts on the next run; posted entries are skipped by key.
