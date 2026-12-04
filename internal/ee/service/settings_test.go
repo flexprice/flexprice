@@ -202,6 +202,11 @@ func partialUpdateCases() []partialUpdateCase {
 			want:     map[string]string{"enabled": "true"},
 		},
 		{
+			key:      types.SettingKeyPlaybooksConfig,
+			requests: []map[string]interface{}{{"timezone": "Asia/Kolkata"}, {"send_time": "10:30"}, {"review_policy": "always_review"}},
+			want:     map[string]string{"timezone": "Asia/Kolkata", "send_time": "10:30", "review_policy": "always_review"},
+		},
+		{
 			key:      types.SettingKeyEmailNotificationConfig,
 			requests: []map[string]interface{}{{"attach_invoice_pdf": false}},
 			want: map[string]string{
