@@ -1,0 +1,6 @@
+# Binaries this skill needs, one per line:
+#   <binary>: <extra lookup path>,… | brew:<formula> | apt:<package>
+# Checked (and installed on request) by `make skills-install`.
+# ClickHouse is queried over the HTTP interface with curl, so it needs nothing.
+
+psql: /opt/homebrew/opt/libpq/bin,/usr/local/opt/libpq/bin | brew:libpq | apt:postgresql-client

@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Expose .agents/skills to agent tools that do not read it natively.
+
+.agents/skills/ is the neutral convention — Cursor, Codex, Copilot, VS Code and
+Gemini CLI find skills there with no setup. Claude Code only scans .claude/skills/,
+so this symlinks each skill into it. Idempotent; prunes links to deleted skills.
+
+It also checks the binaries each skill declares in `.agents/skills/<name>/deps`
+and offers to install the missing ones.
+
+Permissions are NOT handled here: each SKILL.md declares its own `allowed-tools`
+in frontmatter, so they travel with the skill and need no local install step.
+
+Usage: .agents/install [--dry-run]
+"""
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SKILLS = os.path.join(REPO, ".agents", "skills")
+
+# .agents/skills/ is the neutral convention: Cursor, Codex, Copilot, VS Code and
+# Gemini CLI read it natively. Claude Code does not, so it is the only tool
+# needing a symlink.
+TOOL_DIRS = [".claude"]
+
+# Where each tool reads its command allowlist, and under which JSON path.
+# Cursor and Windsurf keep allowlists in global app settings rather than a
+# per-repo file, so only Claude Code can be configured from here.
+dry_run = "--dry-run" in sys.argv
+changed = False
+
+
+def log(msg):
+    print(msg)
+
+
+def skill_names():
+    if not os.path.isdir(SKILLS):
+        return []
+    return sorted(
+        n for n in os.listdir(SKILLS)
+        if os.path.isdir(os.path.join(SKILLS, n))
+    )
+
+
+def declared_deps(name):
+    """-> [(binary, [extra paths], {manager: package})]"""
+    path = os.path.join(SKILLS, name, "deps")
+    if not os.path.isfile(path):
+        return []
+    out = []
+    for line in open(path):
+        line = line.strip()
+        if not line or line.startswith("#") or ":" not in line:
+            continue
+        binary, _, rest = line.partition(":")
+        paths, managers = [], {}
+        for part in rest.split("|"):
+            part = part.strip()
+            if part.startswith(("brew:", "apt:")):
+                manager, _, package = part.partition(":")
+                managers[manager] = package
+            elif part:
+                paths = [p.strip() for p in part.split(",") if p.strip()]
+        out.append((binary.strip(), paths, managers))
+    return out
+
+
+def which(binary, extra_paths):
+    found = shutil.which(binary)
+    if found:
+        return found
+    for directory in extra_paths:
+        candidate = os.path.join(os.path.expanduser(directory), binary)
+        if os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
+def deps(names):
+    global changed
+    for name in names:
+        for binary, paths, managers in declared_deps(name):
+            if which(binary, paths):
+                continue
+
+            install = None
+            if shutil.which("brew") and "brew" in managers:
+                install = ["brew", "install", managers["brew"]]
+            elif shutil.which("apt-get") and "apt" in managers:
+                install = ["sudo", "apt-get", "install", "-y", managers["apt"]]
+
+            if not install:
+                log(f"  MISSING {binary} — required by {name}; install it manually")
+                continue
+            log(f"  dep   {binary} missing — {' '.join(install)}")
+            changed = True
+            if dry_run:
+                continue
+            if subprocess.run(install).returncode != 0 or not which(binary, paths):
+                log(f"  MISSING {binary} — install failed; the skill will not work until it is present")
+
+
+def link(names):
+    global changed
+    for tool in TOOL_DIRS:
+        tool_path = os.path.join(REPO, tool)
+        if not os.path.isdir(tool_path):
+            continue
+        dest_dir = os.path.join(tool_path, "skills")
+        for name in names:
+            dest = os.path.join(dest_dir, name)
+            target = os.path.join("../../.agents/skills", name)
+            if os.path.islink(dest) and os.readlink(dest) == target:
+                continue
+            log(f"  link  {tool}/skills/{name} -> {target}")
+            changed = True
+            if dry_run:
+                continue
+            os.makedirs(dest_dir, exist_ok=True)
+            if os.path.islink(dest) or os.path.exists(dest):
+                os.remove(dest)
+            os.symlink(target, dest)
+
+        # Links to skills that no longer exist (renamed or deleted).
+        if os.path.isdir(dest_dir):
+            for entry in sorted(os.listdir(dest_dir)):
+                path = os.path.join(dest_dir, entry)
+                if os.path.islink(path) and "/.agents/skills/" in os.readlink(path) + "/" and entry not in names:
+                    log(f"  prune {tool}/skills/{entry}")
+                    changed = True
+                    if not dry_run:
+                        os.remove(path)
+
+
+def main():
+    names = skill_names()
+    if not names:
+        log("no skills found in skills/")
+        return 0
+
+    log(f"skills: {', '.join(names)}")
+    link(names)
+    deps(names)
+
+    if not changed:
+        log("already wired — nothing to do")
+    elif dry_run:
+        log("(dry run — nothing written)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
