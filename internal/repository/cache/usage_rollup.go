@@ -85,12 +85,12 @@ func (s *hourlyUsageRepository) Increment(ctx context.Context, usage []usageroll
 		if b.Aggregation == types.AggregationMax {
 			maxima = append(maxima, rediscache.MaxScore{Key: keys.max, Member: b.MeterID, Score: b.Quantity.InexactFloat64(), TTL: hourlyUsageTTL})
 		} else {
-			increments = append(increments, rediscache.HashIncrement{Key: keys.qty, Field: keys.field, Value: b.Quantity.String(), TTL: hourlyUsageTTL})
+			increments = append(increments, rediscache.HashIncrement{Key: keys.qty, Field: keys.field, Value: b.Quantity.InexactFloat64(), TTL: hourlyUsageTTL})
 		}
 		activeCustomers = append(activeCustomers, rediscache.SetMember{Key: keys.active, Member: b.ExternalCustomerID, TTL: activeTTL})
 	}
 
-	if err := s.cache.IncrementBulk(ctx, increments); err != nil {
+	if err := s.cache.HSetIncrementBulk(ctx, increments); err != nil {
 		return fmt.Errorf("usage rollup increment: %w", err)
 	}
 	if err := s.cache.SetMaxBulk(ctx, maxima); err != nil {

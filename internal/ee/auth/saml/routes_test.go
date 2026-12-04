@@ -538,7 +538,7 @@ func (f *fakeRedis) GetBulk(ctx context.Context, keys []string) (map[string]inte
 	return found, missing
 }
 
-func (f *fakeRedis) IncrementBulk(context.Context, []cache.HashIncrement) error { return nil }
+func (f *fakeRedis) HSetIncrementBulk(context.Context, []cache.HashIncrement) error { return nil }
 func (f *fakeRedis) SetMaxBulk(context.Context, []cache.MaxScore) error         { return nil }
 func (f *fakeRedis) AddToSetBulk(context.Context, []cache.SetMember) error      { return nil }
 func (f *fakeRedis) SetMembers(context.Context, string) ([]string, error)       { return nil, nil }
