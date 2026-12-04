@@ -438,3 +438,14 @@ func (c *redisCacheImpl) AddToSetBulk(ctx context.Context, items []SetMember) er
 	}
 	return nil
 }
+
+func (c *redisCacheImpl) SetMembers(ctx context.Context, key string) ([]string, error) {
+	if c == nil || c.client == nil {
+		return nil, errRedisUnavailable
+	}
+	members, err := c.client.SMembers(ctx, c.GetRedisKey(key)).Result()
+	if err != nil {
+		return nil, fmt.Errorf("redis set members: %w", err)
+	}
+	return members, nil
+}

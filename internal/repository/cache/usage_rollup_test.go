@@ -87,11 +87,10 @@ func TestNewHourlyUsageRepositoryWithoutRedis(t *testing.T) {
 func TestActiveSetOutlivesLastRead(t *testing.T) {
 	var c config.UsageRollupConfig
 	hour := time.Date(2026, 11, 18, 9, 0, 0, 0, time.UTC)
-	lastCutoffReadingHour := hour.Add(c.GetLateWindow())
-	lastRunReadingHour := lastCutoffReadingHour.Add(c.GetLateWindow() + c.GetCutoffGrace())
-	require.True(t, c.Cutoff(lastRunReadingHour).Equal(lastCutoffReadingHour))
-	require.True(t, hour.Add(activeSetTTL(c)).After(lastRunReadingHour),
-		"a set written at the start of its hour must still exist when the last run reads it")
+	run := hour.Add(time.Hour + c.GetLateWindow() + c.GetCutoffGrace())
+	require.True(t, c.Cutoff(run).Equal(hour.Add(time.Hour)), "this run checkpoints the hour")
+	require.True(t, hour.Add(activeSetTTL(c)).After(run.Add(30*time.Minute)),
+		"a set written at the start of its hour must outlive the run that reads it, with room for a retry")
 }
 
 func TestMergeHourlyUsage(t *testing.T) {

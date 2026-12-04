@@ -66,6 +66,8 @@ type RedisCache interface {
 	SetMaxBulk(ctx context.Context, items []MaxScore) error
 	// AddToSetBulk adds each member to its set.
 	AddToSetBulk(ctx context.Context, items []SetMember) error
+	// SetMembers returns the members of the set at key; a missing key returns none.
+	SetMembers(ctx context.Context, key string) ([]string, error)
 }
 
 // HashIncrement adds Value to Field of the hash at Key and sets the key's TTL.

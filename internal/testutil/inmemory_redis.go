@@ -241,6 +241,16 @@ func (r *InMemoryRedis) AddToSetBulk(_ context.Context, items []cache.SetMember)
 	return nil
 }
 
+func (r *InMemoryRedis) SetMembers(_ context.Context, key string) ([]string, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	members := make([]string, 0, len(r.sets[key]))
+	for member := range r.sets[key] {
+		members = append(members, member)
+	}
+	return members, nil
+}
+
 // HashField returns a field written by HSetIncrementBulk, for assertions.
 func (r *InMemoryRedis) HashField(key, field string) decimal.Decimal {
 	r.mu.RLock()
