@@ -32,6 +32,9 @@ func NewInMemoryJournalStore(periods *InMemoryAccountingPeriodStore) *InMemoryJo
 }
 
 func (s *InMemoryJournalStore) CreateWithLines(ctx context.Context, e *journal.Entry) error {
+	if err := e.EntryStatus().Validate(); err != nil {
+		return err
+	}
 	if err := journal.ValidateEntry(e.Lines()); err != nil {
 		return err
 	}
@@ -41,6 +44,40 @@ func (s *InMemoryJournalStore) CreateWithLines(ctx context.Context, e *journal.E
 		}
 	}
 	return s.InMemoryStore.Create(ctx, e.ID(), journal.NewBuilder(e).Build())
+}
+
+func (s *InMemoryJournalStore) SoftDeleteNonFinalized(ctx context.Context, ids []string) error {
+	for _, id := range ids {
+		e, err := s.InMemoryStore.Get(ctx, id)
+		if err != nil {
+			continue
+		}
+		if e.EntryStatus() == types.JournalEntryStatusFinalized {
+			return ierr.NewError("cannot delete finalized journal entries").
+				WithHint("Finalized journal entries are immutable").
+				Mark(ierr.ErrValidation)
+		}
+	}
+	for _, id := range ids {
+		_ = s.InMemoryStore.Delete(ctx, id)
+	}
+	return nil
+}
+
+func (s *InMemoryJournalStore) MarkFinalized(ctx context.Context, periodID string) error {
+	entries, err := s.InMemoryStore.List(ctx, nil, nil, nil)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if e.AccountingPeriodID() == periodID && e.EntryStatus() == types.JournalEntryStatusDraft {
+			updated := journal.NewBuilder(e).WithEntryStatus(types.JournalEntryStatusFinalized).Build()
+			if err := s.InMemoryStore.Update(ctx, e.ID(), updated); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (s *InMemoryJournalStore) GetIDByIdempotencyKey(ctx context.Context, key string) (string, error) {
@@ -104,7 +141,8 @@ func (s *InMemoryJournalStore) SumLines(ctx context.Context, f *journalRepo.SumF
 	for _, e := range entries {
 		start := starts[e.AccountingPeriodID()]
 		if e.Currency() != f.Currency || start.After(f.PeriodEnd) || !matches(f.CustomerIDs, e.CustomerID()) ||
-			!matches(f.ContractIDs, e.ContractID()) || (f.CreatedAtLTE != nil && e.CreatedAt().After(*f.CreatedAtLTE)) {
+			!matches(f.ContractIDs, e.ContractID()) || (f.CreatedAtLTE != nil && e.CreatedAt().After(*f.CreatedAtLTE)) ||
+			(len(f.EntryStatuses) > 0 && !lo.Contains(f.EntryStatuses, e.EntryStatus())) {
 			continue
 		}
 		opening := start.Before(f.PeriodStart)
@@ -152,6 +190,9 @@ func journalFilterFn(_ context.Context, e *journal.Entry, filter interface{}) bo
 		return false
 	}
 	if len(f.EventTypes) > 0 && !lo.Contains(f.EventTypes, e.EventType()) {
+		return false
+	}
+	if len(f.EntryStatuses) > 0 && !lo.Contains(f.EntryStatuses, e.EntryStatus()) {
 		return false
 	}
 	if f.SourceEntityType != "" && e.SourceEntityType() != f.SourceEntityType {

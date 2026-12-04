@@ -196,6 +196,7 @@ func (r *contractRecognizer) Recognize(ctx context.Context, id string, asOf time
 				WithCustomerID(c.CustomerID()).
 				WithContractID(c.ID()).
 				WithCurrency(c.Currency()).
+				WithEntryStatus(types.JournalEntryStatusDraft).
 				WithLines(domainJournal.LinesFrom(postings)).
 				Build()
 		}

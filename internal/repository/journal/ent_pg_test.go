@@ -57,6 +57,7 @@ func TestCreateWithLines(t *testing.T) {
 			WithBusinessDate(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)).
 			WithCustomerID("cust_" + runID).
 			WithCurrency("usd").
+			WithEntryStatus(types.JournalEntryStatusDraft).
 			WithLines(lines).
 			WithCreatedAt(time.Now().UTC()).
 			Build()
@@ -168,6 +169,7 @@ func TestSumLines(t *testing.T) {
 			WithCustomerID(customerID).
 			WithContractID(contractID).
 			WithCurrency(currency).
+			WithEntryStatus(types.JournalEntryStatusDraft).
 			WithLines(lines).
 			WithCreatedAt(createdAt).
 			Build()))

@@ -144,6 +144,7 @@ func TestRecognitionService_ForecastCombinesAllRecognizers(t *testing.T) {
 			WithSource(srcType, srcID).
 			WithBusinessDate(time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC)).
 			WithCurrency("usd").
+			WithEntryStatus(types.JournalEntryStatusDraft).
 			WithLines(domainJournal.LinesFrom([]domainJournal.Posting{
 				{Account: types.LedgerAccountDeferredRevenue, Amount: decimal.NewFromInt(-amount)},
 				{Account: types.LedgerAccountRevenue, Amount: decimal.NewFromInt(amount)},

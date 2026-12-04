@@ -20,6 +20,7 @@ type Entry struct {
 	contractID         string
 	currency           string
 	reversalOf         string
+	entryStatus        types.JournalEntryStatus
 	lines              []*Line
 	createdAt          time.Time
 }
@@ -103,6 +104,13 @@ func (e *Entry) ReversalOf() string {
 	return e.reversalOf
 }
 
+func (e *Entry) EntryStatus() types.JournalEntryStatus {
+	if e == nil {
+		return ""
+	}
+	return e.entryStatus
+}
+
 func (e *Entry) Lines() []*Line {
 	if e == nil {
 		return nil
@@ -179,6 +187,11 @@ func (b *Builder) WithCurrency(currency string) *Builder {
 
 func (b *Builder) WithReversalOf(entryID string) *Builder {
 	b.entry.reversalOf = entryID
+	return b
+}
+
+func (b *Builder) WithEntryStatus(status types.JournalEntryStatus) *Builder {
+	b.entry.entryStatus = status
 	return b
 }
 

@@ -15,6 +15,7 @@ import (
 	entJournalLine "github.com/flexprice/flexprice/ent/journalline"
 	"github.com/flexprice/flexprice/ent/predicate"
 	"github.com/flexprice/flexprice/ent/schema"
+	"github.com/flexprice/flexprice/internal/clock"
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
 	"github.com/flexprice/flexprice/internal/dsl"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -50,6 +51,10 @@ func (r *repository) CreateWithLines(ctx context.Context, e *domainJournal.Entry
 	})
 	defer entRepo.FinishSpan(span)
 
+	if err := e.EntryStatus().Validate(); err != nil {
+		entRepo.SetSpanError(span, err)
+		return err
+	}
 	if err := domainJournal.ValidateEntry(e.Lines()); err != nil {
 		entRepo.SetSpanError(span, err)
 		return err
@@ -72,6 +77,7 @@ func (r *repository) CreateWithLines(ctx context.Context, e *domainJournal.Entry
 			SetNillableContractID(lo.EmptyableToPtr(e.ContractID())).
 			SetCurrency(e.Currency()).
 			SetNillableReversalOf(lo.EmptyableToPtr(e.ReversalOf())).
+			SetEntryStatus(string(e.EntryStatus())).
 			SetCreatedBy(userID).
 			SetUpdatedBy(userID).
 			SetCreatedAt(e.CreatedAt()).
@@ -293,6 +299,11 @@ func (r *repository) SumLines(ctx context.Context, f *SumFilter) ([]*LineSum, er
 			return string(a)
 		})))+")")
 	}
+	if len(f.EntryStatuses) > 0 {
+		where = append(where, "e.entry_status = ANY("+arg(pq.Array(lo.Map(f.EntryStatuses, func(s types.JournalEntryStatus, _ int) string {
+			return string(s)
+		})))+")")
+	}
 	if len(f.CustomerIDs) > 0 {
 		where = append(where, "e.customer_id = ANY("+arg(pq.Array(f.CustomerIDs))+")")
 	}
@@ -373,6 +384,83 @@ func (r *repository) SumLines(ctx context.Context, f *SumFilter) ([]*LineSum, er
 	return sums, nil
 }
 
+func (r *repository) SoftDeleteNonFinalized(ctx context.Context, ids []string) error {
+	ids = lo.Compact(lo.Uniq(ids))
+	if len(ids) == 0 {
+		return nil
+	}
+	return r.client.WithTx(ctx, func(txCtx context.Context) error {
+		tenantID, envID, userID := types.GetTenantID(txCtx), types.GetEnvironmentID(txCtx), types.GetUserID(txCtx)
+		finalizedCount, err := r.client.Writer(txCtx).JournalEntry.Query().
+			Where(
+				entJournalEntry.TenantID(tenantID),
+				entJournalEntry.EnvironmentID(envID),
+				entJournalEntry.StatusEQ(string(types.StatusPublished)),
+				entJournalEntry.IDIn(ids...),
+				entJournalEntry.EntryStatusEQ(string(types.JournalEntryStatusFinalized)),
+			).
+			Count(txCtx)
+		if err != nil {
+			return ierr.WithError(err).WithHint("Failed to verify journal entry statuses").Mark(ierr.ErrDatabase)
+		}
+		if finalizedCount > 0 {
+			return ierr.NewError("cannot delete finalized journal entries").
+				WithHint("Finalized journal entries are immutable").
+				Mark(ierr.ErrValidation)
+		}
+
+		now := clock.Now()
+		if _, err := r.client.Writer(txCtx).JournalEntry.Update().
+			Where(
+				entJournalEntry.TenantID(tenantID),
+				entJournalEntry.EnvironmentID(envID),
+				entJournalEntry.StatusEQ(string(types.StatusPublished)),
+				entJournalEntry.IDIn(ids...),
+			).
+			SetStatus(string(types.StatusDeleted)).
+			SetUpdatedBy(userID).
+			SetUpdatedAt(now).
+			Save(txCtx); err != nil {
+			return ierr.WithError(err).WithHint("Failed to soft-delete journal entries").Mark(ierr.ErrDatabase)
+		}
+
+		if _, err := r.client.Writer(txCtx).JournalLine.Update().
+			Where(
+				entJournalLine.TenantID(tenantID),
+				entJournalLine.EnvironmentID(envID),
+				entJournalLine.StatusEQ(string(types.StatusPublished)),
+				entJournalLine.JournalEntryIDIn(ids...),
+			).
+			SetStatus(string(types.StatusDeleted)).
+			SetUpdatedBy(userID).
+			SetUpdatedAt(now).
+			Save(txCtx); err != nil {
+			return ierr.WithError(err).WithHint("Failed to soft-delete journal lines").Mark(ierr.ErrDatabase)
+		}
+		return nil
+	})
+}
+
+func (r *repository) MarkFinalized(ctx context.Context, periodID string) error {
+	tenantID, envID, userID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx), types.GetUserID(ctx)
+	_, err := r.client.Writer(ctx).JournalEntry.Update().
+		Where(
+			entJournalEntry.TenantID(tenantID),
+			entJournalEntry.EnvironmentID(envID),
+			entJournalEntry.StatusEQ(string(types.StatusPublished)),
+			entJournalEntry.AccountingPeriodID(periodID),
+			entJournalEntry.EntryStatusEQ(string(types.JournalEntryStatusDraft)),
+		).
+		SetEntryStatus(string(types.JournalEntryStatusFinalized)).
+		SetUpdatedBy(userID).
+		SetUpdatedAt(clock.Now()).
+		Save(ctx)
+	if err != nil {
+		return ierr.WithError(err).WithHint("Failed to finalize journal entries").Mark(ierr.ErrDatabase)
+	}
+	return nil
+}
+
 type journalEntryQuery = *ent.JournalEntryQuery
 
 // queryOptions implements query options for journal entry filtering and sorting
@@ -444,6 +532,11 @@ func (o queryOptions) applyEntityQueryOptions(ctx context.Context, f *Filter, qu
 	if len(f.EventTypes) > 0 {
 		query = query.Where(entJournalEntry.EventTypeIn(lo.Map(f.EventTypes, func(t types.JournalEventType, _ int) string {
 			return string(t)
+		})...))
+	}
+	if len(f.EntryStatuses) > 0 {
+		query = query.Where(entJournalEntry.EntryStatusIn(lo.Map(f.EntryStatuses, func(s types.JournalEntryStatus, _ int) string {
+			return string(s)
 		})...))
 	}
 	if len(f.CustomerIDs) > 0 {
