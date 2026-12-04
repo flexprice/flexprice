@@ -6,32 +6,78 @@ import (
 
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
+	domainRecognition "github.com/flexprice/flexprice/internal/domain/recognition"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
+type RecognizerKind string
+
+const (
+	RecognizerKindContract RecognizerKind = "contract"
+	RecognizerKindInvoice  RecognizerKind = "invoice"
+)
+
+type ForecastFilter struct {
+	Currency    string
+	CustomerIDs []string
+	ContractIDs []string
+}
+
 // Recognizer computes the recognition entries the journal is missing for one kind of unit; it never posts them.
 type Recognizer interface {
-	// Due is, sorted, the units a run as of asOf recognizes: within the scope, or else those that may still owe a month
-	// and those whose billing changed since `since`.
+	Kind() RecognizerKind
 	Due(ctx context.Context, since, asOf time.Time, scope Scope) ([]string, error)
-	// Recognize is the entries the unit is missing for the months ended before asOf's local day, in posting order; with
-	// openMonth it also counts the open month up to asOf.
+	Match(ctx context.Context, filter ForecastFilter) ([]string, error)
+	Prepare(ctx context.Context, id string) error
 	Recognize(ctx context.Context, id string, asOf time.Time, openMonth bool) ([]*domainJournal.Entry, error)
-	// LockKey serializes recognizing and posting the unit.
 	LockKey(id string) string
 }
 
-// Scope limits a run to one contract or one customer; the zero value is the whole environment.
-type Scope struct {
-	ContractID string
-	CustomerID string
+type Scope = domainRecognition.Scope
+
+type RecognitionCursor struct {
+	EnvironmentID string         `json:"environment_id"`
+	Kind          RecognizerKind `json:"kind"`
+	UnitID        string         `json:"unit_id"`
 }
 
-// ContractRecognizer recognizes a contract's POBs.
+type RecognizeRequest struct {
+	ContractID string
+	AsOf       time.Time
+	DryRun     bool
+}
+
+type BackfillRequest struct {
+	AsOf       time.Time
+	Resume     *RecognitionCursor
+	OnProgress func(RecognitionCursor)
+}
+
+type RecognitionRunRequest struct {
+	Since         time.Time
+	AsOf          time.Time
+	TenantID      string
+	EnvironmentID string
+	Scope         Scope
+	Resume        *RecognitionCursor
+	OnProgress    func(RecognitionCursor)
+}
+
+type ForecastRequest struct {
+	Filter ForecastFilter
+	AsOf   time.Time
+}
+
+type RecognitionService interface {
+	Recognize(ctx context.Context, req RecognizeRequest) ([]*domainJournal.Entry, error)
+	RunRecognition(ctx context.Context, req RecognitionRunRequest) error
+	Backfill(ctx context.Context, req BackfillRequest) error
+	Forecast(ctx context.Context, req ForecastRequest) ([]*domainJournal.Entry, error)
+}
+
 type ContractRecognizer interface{ Recognizer }
 
-// InvoiceRecognizer recognizes the invoices of subscriptions with no contract.
 type InvoiceRecognizer interface{ Recognizer }
 
 // localMidnight is the local midnight of a month end, as the earning functions read it.

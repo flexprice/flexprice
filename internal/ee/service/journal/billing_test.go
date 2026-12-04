@@ -9,10 +9,10 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
 	"github.com/flexprice/flexprice/internal/domain/payment"
+	domainRecognition "github.com/flexprice/flexprice/internal/domain/recognition"
 	"github.com/flexprice/flexprice/internal/domain/refund"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/taxapplied"
-	"github.com/flexprice/flexprice/internal/ee/service/recognition"
 	journalRepo "github.com/flexprice/flexprice/internal/repository/journal"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -477,7 +477,7 @@ func TestReconcile(t *testing.T) {
 	})
 
 	for range 2 {
-		err := billing.Reconcile(ctx, time.Time{}, recognition.Scope{})
+		err := billing.Reconcile(ctx, time.Time{}, domainRecognition.Scope{})
 		require.ErrorContains(t, err, "invoice inv_unsynced")
 
 		saved, err := store.InMemoryStore.List(ctx, nil, nil, nil)
@@ -498,8 +498,8 @@ func TestPostCreditNoteStandalone(t *testing.T) {
 		CreditNoteStatus: types.CreditNoteStatusFinalized, CreditNoteType: types.CreditNoteTypeAdjustment, Currency: "usd",
 		TotalAmount: decimal.NewFromInt(10), FinalizedAt: lo.ToPtr(finalizedAt), BaseModel: base,
 		LineItems: []*creditnote.CreditNoteLineItem{{ID: "cnl_standalone", InvoiceLineItemID: inv.LineItems[0].ID, Amount: decimal.NewFromInt(10), BaseModel: base}}}
-	svc, billing, store := newTestService(t, ctx, testSources{invoices: []*invoice.Invoice{inv}})
-	require.NoError(t, svc.(*journalService).subRepo.Create(ctx, &subscription.Subscription{ID: "subs_standalone", Timezone: "Asia/Kolkata", BaseModel: base}))
+	_, billing, store := newTestService(t, ctx, testSources{invoices: []*invoice.Invoice{inv}})
+	require.NoError(t, billing.(*billingJournalService).resolver.subRepo.Create(ctx, &subscription.Subscription{ID: "subs_standalone", Timezone: "Asia/Kolkata", BaseModel: base}))
 
 	require.NoError(t, billing.PostCreditNote(ctx, cn))
 	entries, err := store.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(), SourceEntityIDs: []string{cn.ID}})

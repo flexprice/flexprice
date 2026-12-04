@@ -366,9 +366,11 @@ func main() {
 			accountingperiodsvc.NewAccountingPeriodService,
 			recognitionsvc.NewContractRecognizer,
 			recognitionsvc.NewInvoiceRecognizer,
+			provideRecognizers,
+			recognitionsvc.NewRecognitionService,
 			recognitionsvc.NewRunService,
-			journalsvc.NewBillingJournalService,
 			journalsvc.NewJournalService,
+			journalsvc.NewBillingJournalService,
 			revenuereportsvc.NewRevenueReportService,
 			service.NewSettingsService,
 			service.NewSubscriptionChangeService,
@@ -994,4 +996,8 @@ func provideBillingEntityScope(s service.BillingEntityService) interfaces.Billin
 
 func provideContractExtractionService(client reducto.ReductoClient, log *logger.Logger) extraction.ExtractionServiceInterface {
 	return contractagent.NewContractExtractionService(client, log)
+}
+
+func provideRecognizers(c recognitionsvc.ContractRecognizer, i recognitionsvc.InvoiceRecognizer) []recognitionsvc.Recognizer {
+	return []recognitionsvc.Recognizer{c, i}
 }

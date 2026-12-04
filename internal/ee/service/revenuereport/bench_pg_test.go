@@ -59,13 +59,14 @@ func TestReportsAtScale(t *testing.T) {
 		entRepo.NewPriceRepository(client, log, redis), settingsStore)
 	periods := accountingperiodsvc.NewAccountingPeriodService(accountingPeriodRepo.NewRepository(client, log))
 	customers := entRepo.NewCustomerRepository(client, log, redis)
-	billing := journalsvc.NewBillingJournalService(journals, periods, pobService, contracts, subs, customers, invoices,
+	journal := journalsvc.NewJournalService(journals, periods)
+	billing := journalsvc.NewBillingJournalService(journal, journals, pobService, contracts, subs, customers, invoices,
 		entRepo.NewCreditNoteRepository(client, log, redis), entRepo.NewPaymentRepository(client, log, redis), entRepo.NewRefundRepository(client, log), taxes)
-	journal := journalsvc.NewJournalService(client, journals, periods, billing,
-		pobService, recognitionsvc.NewContractRecognizer(contracts, pobs, pobService, periods, journals, invoices, subs, customers),
-		recognitionsvc.NewInvoiceRecognizer(invoices, taxes, contracts, journals, periods, subs, customers, settingsStore),
-		contractsvc.NewContractService(contracts), subs, settingsStore)
-	reports := NewRevenueReportService(journals, journal, contracts)
+	cRec := recognitionsvc.NewContractRecognizer(contracts, pobs, pobService, periods, journals, invoices, subs, customers)
+	iRec := recognitionsvc.NewInvoiceRecognizer(invoices, taxes, contracts, journals, periods, subs, customers, settingsStore)
+	recService := recognitionsvc.NewRecognitionService(client, []recognitionsvc.Recognizer{cRec, iRec},
+		journal, billing, contractsvc.NewContractService(contracts), pobService, subs, settingsStore)
+	reports := NewRevenueReportService(journals, recService)
 
 	n, err := contracts.Count(ctx, &contractRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter()})
 	require.NoError(t, err)
@@ -143,7 +144,7 @@ func TestReportsAtScale(t *testing.T) {
 
 	t.Run("recognition is coherent with the seeded journal: a real run posts nothing", func(t *testing.T) {
 		for _, i := range []int{1, 7, n / 2, n} {
-			entries, err := journal.Recognize(ctx, journalsvc.RecognizeRequest{ContractID: fmt.Sprintf("bk_%d", i), AsOf: time.Date(2026, 10, 1, 4, 0, 0, 0, time.UTC)})
+			entries, err := recService.Recognize(ctx, recognitionsvc.RecognizeRequest{ContractID: fmt.Sprintf("bk_%d", i), AsOf: time.Date(2026, 10, 1, 4, 0, 0, 0, time.UTC)})
 			require.NoError(t, err, "%+v", err)
 			require.Empty(t, entries, "bk_%d", i)
 		}
@@ -154,7 +155,7 @@ func TestReportsAtScale(t *testing.T) {
 		asOf := time.Date(2026, 10, 15, 0, 0, 0, 0, time.UTC)
 		timed(fmt.Sprintf("%d dry runs (one per contract)", contractsTimed), func() {
 			for i := 1; i <= contractsTimed; i++ {
-				entries, err := journal.Recognize(ctx, journalsvc.RecognizeRequest{ContractID: fmt.Sprintf("bk_%d", i), AsOf: asOf, DryRun: true})
+				entries, err := recService.Recognize(ctx, recognitionsvc.RecognizeRequest{ContractID: fmt.Sprintf("bk_%d", i), AsOf: asOf, DryRun: true})
 				require.NoError(t, err)
 				require.Len(t, entries, 2, "one October entry per POB: both are billed ahead")
 			}
