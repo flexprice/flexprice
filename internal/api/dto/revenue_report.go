@@ -238,3 +238,23 @@ type RevenueRecognitionRunResponse struct {
 	StartedAt  *time.Time                  `json:"started_at,omitempty"`
 	ClosedAt   *time.Time                  `json:"closed_at,omitempty"`
 }
+
+// RecalculateRevenueRecognitionRequest limits recalculation to one contract or one customer; empty recalculates the whole environment.
+type RecalculateRevenueRecognitionRequest struct {
+	ContractID string     `json:"contract_id,omitempty"`
+	CustomerID string     `json:"customer_id,omitempty"`
+	AsOf       *time.Time `json:"as_of,omitempty"`
+}
+
+func (r *RecalculateRevenueRecognitionRequest) Validate() error {
+	if r.ContractID != "" && r.CustomerID != "" {
+		return ierr.NewError("set contract_id or customer_id, not both").
+			WithHint("Recalculate revenue recognition for one contract, one customer, or the whole environment").
+			Mark(ierr.ErrValidation)
+	}
+	return nil
+}
+
+type RecalculateRevenueRecognitionResponse struct {
+	Status string `json:"status"`
+}

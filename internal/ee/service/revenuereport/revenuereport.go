@@ -49,6 +49,11 @@ const (
 	periodLayout = "2006-01"
 )
 
+var actualEntryStatuses = []types.JournalEntryStatus{
+	types.JournalEntryStatusDraft,
+	types.JournalEntryStatusFinalized,
+}
+
 // GetRollforward carries each group's closing into the next month's opening, so opening(P) = closing(P−1).
 // e.g. Feb deferred for acme: opening 1,100, earned −100, closing 1,000.
 func (s *revenueReportService) GetRollforward(ctx context.Context, req *dto.RollforwardRequest) (*dto.RollforwardResponse, error) {
@@ -62,15 +67,16 @@ func (s *revenueReportService) GetRollforward(ctx context.Context, req *dto.Roll
 
 	// e.g. [{Feb, deferred, acme, opening 1100, earned −100, closing 1000}, {Feb, deferred, beta, opening 0, invoiced 100, earned −100, closing 0}]
 	rows, err := s.rollforwardRows(ctx, &journalRepo.SumFilter{
-		Currency:     req.Currency,
-		PeriodStart:  start,
-		PeriodEnd:    end,
-		Accounts:     req.ReportAccounts(),
-		CustomerIDs:  req.CustomerIDs,
-		ContractIDs:  req.ContractIDs,
-		POBIDs:       req.POBIDs,
-		CreatedAtLTE: req.PostedBy,
-		GroupBy:      req.GroupBy,
+		Currency:      req.Currency,
+		PeriodStart:   start,
+		PeriodEnd:     end,
+		Accounts:      req.ReportAccounts(),
+		EntryStatuses: actualEntryStatuses,
+		CustomerIDs:   req.CustomerIDs,
+		ContractIDs:   req.ContractIDs,
+		POBIDs:        req.POBIDs,
+		CreatedAtLTE:  req.PostedBy,
+		GroupBy:       req.GroupBy,
 	})
 	if err != nil {
 		return nil, err
@@ -286,6 +292,7 @@ func (s *revenueReportService) actualRevenue(ctx context.Context, req *dto.Water
 		PeriodStart:    start,
 		PeriodEnd:      end,
 		Accounts:       []types.LedgerAccountKey{types.LedgerAccountRevenue},
+		EntryStatuses:  actualEntryStatuses,
 		CustomerIDs:    req.CustomerIDs,
 		ContractIDs:    req.ContractIDs,
 		POBIDs:         req.POBIDs,
@@ -352,14 +359,15 @@ func (s *revenueReportService) monthEndBalances(ctx context.Context, req *dto.Wa
 	detailsEnd := lo.Ternary(end.After(lastEnded), lastEnded, end)
 
 	rows, err := s.rollforwardRows(ctx, &journalRepo.SumFilter{
-		Currency:    req.Currency,
-		PeriodStart: start,
-		PeriodEnd:   detailsEnd,
-		Accounts:    []types.LedgerAccountKey{types.LedgerAccountDeferredRevenue, types.LedgerAccountUnbilledReceivable},
-		CustomerIDs: req.CustomerIDs,
-		ContractIDs: req.ContractIDs,
-		POBIDs:      req.POBIDs,
-		GroupBy:     []types.RevenueReportGroupBy{groupBy},
+		Currency:      req.Currency,
+		PeriodStart:   start,
+		PeriodEnd:     detailsEnd,
+		Accounts:      []types.LedgerAccountKey{types.LedgerAccountDeferredRevenue, types.LedgerAccountUnbilledReceivable},
+		EntryStatuses: actualEntryStatuses,
+		CustomerIDs:   req.CustomerIDs,
+		ContractIDs:   req.ContractIDs,
+		POBIDs:        req.POBIDs,
+		GroupBy:       []types.RevenueReportGroupBy{groupBy},
 	})
 	if err != nil {
 		return nil, "", err

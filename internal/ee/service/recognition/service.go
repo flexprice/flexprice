@@ -113,10 +113,6 @@ func (s *recognitionService) Recalculate(ctx context.Context, req RecalculateReq
 		plan = append(plan, pendingUnits{rec: rec, ids: ids})
 	}
 
-	if s.billingJournal != nil {
-		errs = append(errs, s.billingJournal.Reconcile(ctx, time.Time{}, req.Scope))
-	}
-
 	for _, item := range plan {
 		for _, id := range item.ids {
 			_, err := s.recalculateUnit(ctx, item.rec, id, asOf)
