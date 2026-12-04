@@ -193,14 +193,11 @@ func (r *InMemoryRedis) GetBulk(ctx context.Context, keys []string) (map[string]
 	return found, missing
 }
 
-func (r *InMemoryRedis) IncrementBulk(_ context.Context, items []cache.HashIncrement) error {
+func (r *InMemoryRedis) HSetIncrementBulk(_ context.Context, items []cache.HashIncrement) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, item := range items {
-		value, err := decimal.NewFromString(item.Value)
-		if err != nil {
-			return err
-		}
+		value := decimal.NewFromFloat(item.Value)
 		if r.hashes == nil {
 			r.hashes = make(map[string]map[string]decimal.Decimal)
 		}
@@ -280,7 +277,7 @@ func (r *InMemoryRedis) SetMembers(_ context.Context, key string) ([]string, err
 	return members, nil
 }
 
-// HashField returns a field written by IncrementBulk, for assertions.
+// HashField returns a field written by HSetIncrementBulk, for assertions.
 func (r *InMemoryRedis) HashField(key, field string) decimal.Decimal {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

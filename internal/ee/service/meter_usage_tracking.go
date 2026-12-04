@@ -633,7 +633,8 @@ func (s *meterUsageTrackingService) recordUsageRollup(
 	tooOld := 0
 	for _, r := range records {
 		m, ok := metersByID[r.MeterID]
-		if !ok || r.ExternalCustomerID == "" || !usagerollup.SupportsAggregation(m.Aggregation.Type) {
+		// A windowed meter bills per window, which one value per hour cannot hold.
+		if !ok || r.ExternalCustomerID == "" || m.HasBucketSize() || !usagerollup.SupportsAggregation(m.Aggregation.Type) {
 			continue
 		}
 		if r.Timestamp.Before(cutoff) {
