@@ -2095,6 +2095,69 @@
         "x-codegen-request-body-name": "request"
       }
     },
+    "/automations/{id}/email-preview": {
+      "post": {
+        "tags": [
+          "Automations"
+        ],
+        "summary": "Preview reminder email without sending",
+        "operationId": "automationEmailPreview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Automation ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Unsaved reminder copy",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/v1.automationEmailPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "read",
+        "x-codegen-request-body-name": "request"
+      }
+    },
     "/automations/{id}/executions": {
       "get": {
         "tags": [
@@ -22989,6 +23052,10 @@
           "action_key": {
             "type": "string"
           },
+          "config": {
+            "type": "object",
+            "properties": {}
+          },
           "email": {
             "$ref": "#/components/schemas/automation.Email"
           },
@@ -23055,6 +23122,9 @@
       "automation.Definition": {
         "type": "object",
         "properties": {
+          "authorized_by": {
+            "type": "string"
+          },
           "configuration": {
             "$ref": "#/components/schemas/automation.Configuration"
           },
@@ -47003,6 +47073,17 @@
           }
         },
         "x-speakeasy-name-override": "WalletDetails"
+      },
+      "v1.automationEmailPreviewRequest": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          }
+        }
       },
       "v1.automationMutation": {
         "type": "object",

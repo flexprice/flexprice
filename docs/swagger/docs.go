@@ -1884,6 +1884,62 @@ const docTemplate = `{
                 "x-scope": "delete"
             }
         },
+        "/automations/{id}/email-preview": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Automations"
+                ],
+                "summary": "Preview reminder email without sending",
+                "operationId": "automationEmailPreview",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Automation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Unsaved reminder copy",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/v1.automationEmailPreviewRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
         "/automations/{id}/executions": {
             "get": {
                 "security": [
@@ -20913,6 +20969,9 @@ const docTemplate = `{
                 "action_key": {
                     "type": "string"
                 },
+                "config": {
+                    "type": "object"
+                },
                 "email": {
                     "$ref": "#/definitions/automation.Email"
                 },
@@ -20979,6 +21038,9 @@ const docTemplate = `{
         "automation.Definition": {
             "type": "object",
             "properties": {
+                "authorized_by": {
+                    "type": "string"
+                },
                 "configuration": {
                     "$ref": "#/definitions/automation.Configuration"
                 },
@@ -45522,6 +45584,17 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "provider": {
+                    "type": "string"
+                }
+            }
+        },
+        "v1.automationEmailPreviewRequest": {
+            "type": "object",
+            "properties": {
+                "body": {
+                    "type": "string"
+                },
+                "subject": {
                     "type": "string"
                 }
             }

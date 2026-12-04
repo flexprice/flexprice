@@ -415,6 +415,8 @@ definitions:
     properties:
       action_key:
         type: string
+      config:
+        type: object
       email:
         $ref: '#/definitions/automation.Email'
       position:
@@ -458,6 +460,8 @@ definitions:
     type: object
   automation.Definition:
     properties:
+      authorized_by:
+        type: string
       configuration:
         $ref: '#/definitions/automation.Configuration'
       id:
@@ -18316,6 +18320,13 @@ definitions:
       provider:
         type: string
     type: object
+  v1.automationEmailPreviewRequest:
+    properties:
+      body:
+        type: string
+      subject:
+        type: string
+    type: object
   v1.automationMutation:
     properties:
       expected_version:
@@ -20603,6 +20614,42 @@ paths:
       tags:
       - Automations
       x-scope: delete
+  /automations/{id}/email-preview:
+    post:
+      consumes:
+      - application/json
+      operationId: automationEmailPreview
+      parameters:
+      - description: Automation ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Unsaved reminder copy
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/v1.automationEmailPreviewRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Preview reminder email without sending
+      tags:
+      - Automations
+      x-scope: read
   /automations/{id}/executions:
     get:
       consumes:
