@@ -1438,7 +1438,7 @@ type HostedInvoiceConfig struct {
 	BaseURL string `mapstructure:"base_url" validate:"omitempty,url"`
 }
 
-// AssetsConfig holds the public API origin used to build public asset URLs; empty returns no URLs.
+// AssetsConfig holds the public address asset URLs are built on; empty returns no asset URLs.
 type AssetsConfig struct {
 	BaseURL string `mapstructure:"base_url" validate:"omitempty,url"`
 }

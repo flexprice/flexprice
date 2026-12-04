@@ -742,7 +742,7 @@ checkout:
 hosted_invoice:
   base_url: ""
 
-# Public API origin for public asset URLs (logos, icons), e.g. https://us.api.flexprice.io. Empty returns no asset URLs.
+# Public address asset URLs (logos, icons) are built on: https://assets.flexprice.io/<region> on Flexprice cloud, https://<api host>/v1/assets when self-hosted. Empty returns no asset URLs.
 assets:
   base_url: ""
 
