@@ -58,7 +58,7 @@ not from the parallel K documentation branch. No previous PR is force-rewritten.
 | L | [Shared business actions #3646](https://github.com/flexprice/flexprice/pull/3646) | S0 #3644 | Extract existing onboarding customer/wallet/subscription actions; typed activity contracts and workflow commands unchanged; owning services reused. |
 | M | [Customer capabilities #3647](https://github.com/flexprice/flexprice/pull/3647) | L | Customer facts/timing, allowlisted shared actions, server-derived publisher authorization, additive action-config migration and generated Ent. |
 | N | [Retire duplicate runner #3648](https://github.com/flexprice/flexprice/pull/3648) | M | Remove legacy runner/cron implementation; retain history/storage/read compatibility; resource-specific feature gates and persistence/retirement regression checks. |
-| O | Documentation and generated API contracts | N | ERD/HLD/LLD capability flow, JSON models, scope map and exact verification evidence. No runtime change. |
+| O | [Documentation and contracts #3649](https://github.com/flexprice/flexprice/pull/3649) | N | ERD/HLD/LLD capability flow, JSON models, scope map and exact verification evidence. No runtime change. |
 
 ```mermaid
 flowchart LR
@@ -81,3 +81,14 @@ Rollout gates: reconcile legacy invoice occurrences and pre-change in-flight
 onboarding effects; review current publisher authorization and suspended-tenant
 behavior; validate provider uncertainty and deployed Temporal history separately.
 No production migration, live send, merge or deployment was performed.
+
+
+### Verified final-stack checks
+
+- Normal compiler: `GOGC=80 GOMAXPROCS=2 go test -p 1 ./internal/ee/service ./internal/temporal/activities/customer ./internal/temporal/workflows ./internal/temporal/workflows/cron ./internal/api/v1 ./cmd/server` passed (service 23.440s; server 2.673s).
+- The initial functional run also passed with service-only `-N -l` compiler flags; the normal run above supersedes that compile limitation.
+- Disposable PostgreSQL 17 integration: `go test -p 1 -tags pgintegration ./internal/repository/ent -run TestAutomationPostgres -count=1` passed (2.037s). All 85 migrations replayed; business JSON roundtrip/immutability, scope, claims, rollback and actor persistence verified.
+- `make lint-ci`, `make migrate-check-checksum`, `make generate-ent`, Swagger 2/3 generation and generated JSON checks passed. The migration dry-run after replay emitted an empty delta.
+- Generated contracts contain 14 automation operations (13 canonical plus deprecated DELETE), preserving S0 email preview and adding typed config/server publisher fields.
+- No deployed-history replay or live-provider E2E was run. Owning-service wallet/subscription retry fixtures are in-memory; they do not establish exactly-once external effects. Reconcile pre-change in-flight onboarding effects before rollout.
+- Linear ERD/HLD/LLD/schema/API/delivery/test/ADR pages updated; saved JSON blocks parsed successfully. Full product PRD scope is unchanged.
