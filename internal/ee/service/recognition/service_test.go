@@ -24,10 +24,14 @@ type stubRecognizer struct {
 	entries    map[string][]*domainJournal.Entry
 }
 
-func (s *stubRecognizer) Kind() RecognizerKind                                             { return s.kind }
-func (s *stubRecognizer) LockKey(id string) string                                         { return "test:" + string(s.kind) + ":" + id }
-func (s *stubRecognizer) Due(context.Context, time.Time, time.Time, Scope) ([]string, error) { return s.due, nil }
-func (s *stubRecognizer) Match(context.Context, ForecastFilter) ([]string, error)          { return s.matched, nil }
+func (s *stubRecognizer) Kind() RecognizerKind     { return s.kind }
+func (s *stubRecognizer) LockKey(id string) string { return "test:" + string(s.kind) + ":" + id }
+func (s *stubRecognizer) Due(context.Context, time.Time, time.Time, Scope) ([]string, error) {
+	return s.due, nil
+}
+func (s *stubRecognizer) Match(context.Context, ForecastFilter) ([]string, error) {
+	return s.matched, nil
+}
 func (s *stubRecognizer) Prepare(_ context.Context, id string) error {
 	s.prepared = append(s.prepared, id)
 	return nil
