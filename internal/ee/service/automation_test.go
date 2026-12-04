@@ -6,6 +6,8 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/automation"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
+	temporalclient "github.com/flexprice/flexprice/internal/temporal/client"
+	"github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/require"
 	"testing"
@@ -50,6 +52,11 @@ func TestAutomationDefinitionValidation(t *testing.T) {
 		{"negative date", func(c *automation.Configuration) { c.Actions[0].Timing.OffsetDays = -3 }},
 		{"invalid timezone", func(c *automation.Configuration) { c.Trigger.Schedule.Timezone = "Local" }},
 		{"duplicate action", func(c *automation.Configuration) { c.Actions = append(c.Actions, c.Actions[0]) }},
+		{"backwards sequence", func(c *automation.Configuration) {
+			a := c.Actions[0]
+			a.Key, a.Position, a.Timing.OffsetDays = "second", 2, 1
+			c.Actions = append(c.Actions, a)
+		}},
 		{"unsupported recipients", func(c *automation.Configuration) { c.Actions[0].Email.RecipientStrategy = "arbitrary" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -63,6 +70,134 @@ func TestAutomationDefinitionValidation(t *testing.T) {
 	base.Actions[0].Email.Subject = ""
 	require.NoError(t, s.validate(base, false))
 	require.Error(t, s.validate(base, true))
+	readiness := s.readiness(base)
+	require.False(t, readiness.CanActivate)
+	require.Equal(t, "actions[0].email.subject", readiness.Issues[0].Path)
+}
+
+type automationReviewRepo struct {
+	automation.Repository
+	drafts, published []*automation.Definition
+	claims            []string
+	state, revision   string
+}
+
+func (r *automationReviewRepo) Get(_ context.Context, id, revision string) (*automation.Definition, error) {
+	definitions := r.drafts
+	if revision != "" {
+		definitions = append(append([]*automation.Definition(nil), r.drafts...), r.published...)
+	}
+	for _, d := range definitions {
+		if d.ID == id && (revision == "" || d.RevisionID == revision) {
+			return d, nil
+		}
+	}
+	return nil, automationInvalid("revision not found")
+}
+func (r *automationReviewRepo) List(context.Context, string, int, ...automation.DefinitionFilter) ([]*automation.Definition, error) {
+	return r.drafts, nil
+}
+func (r *automationReviewRepo) Claim(_ context.Context, d *automation.Definition, _ automation.Resource, _ []time.Time) (*automation.Execution, error) {
+	r.claims = append(r.claims, d.ID)
+	return &automation.Execution{}, nil
+}
+func (r *automationReviewRepo) MarkEvaluated(context.Context, string, string, time.Time) error {
+	return nil
+}
+func (r *automationReviewRepo) PendingStarts(context.Context) ([]*automation.Execution, error) {
+	return nil, nil
+}
+func (r *automationReviewRepo) Lifecycle(_ context.Context, _ string, _ int, state, revision string) error {
+	r.state, r.revision = state, revision
+	return nil
+}
+func (r *automationReviewRepo) Save(_ context.Context, d *automation.Definition, version int) error {
+	d.State, d.Version, d.RevisionState = "active", version+1, "draft"
+	d.PublishedRevisionID = r.drafts[0].PublishedRevisionID
+	r.drafts[0] = d
+	return nil
+}
+
+type automationReviewProvider struct{ invoiceAutomationProvider }
+
+func (p *automationReviewProvider) Candidates(context.Context, string, int) ([]automation.Resource, error) {
+	return []automation.Resource{{ID: "invoice", Anchor: clock.Now().Add(24 * time.Hour)}}, nil
+}
+
+type automationReviewTemporal struct{ temporalclient.TemporalClient }
+
+func (c *automationReviewTemporal) IsHealthy(context.Context) bool { return true }
+
+func (c *automationReviewTemporal) CreateSchedule(context.Context, models.CreateScheduleOptions) (models.ScheduleHandle, error) {
+	return nil, nil
+}
+
+func TestAutomationPublishedPriorityAndPreview(t *testing.T) {
+	ctx := reminderCtxFor("tenant_review", "env_review")
+	f := newPlaybookFixture(t, ctx)
+	config := automation.Configuration{Name: "Follow up", Kind: "invoice_playbook", ResourceType: "invoice", Trigger: automation.Trigger{Type: "schedule", Schedule: automation.Schedule{Frequency: "daily", LocalTime: "00:00", Timezone: "UTC"}}, Actions: []automation.Action{{Key: "first", Type: "send_email", Position: 1, Timing: automation.Timing{Anchor: "invoice_due_date", OffsetDays: 3}, Email: &automation.Email{RecipientStrategy: "resource_billing_contact", Subject: "Invoice", Body: "Pay", ReviewPolicy: "require_review"}}}}
+	repo := &automationReviewRepo{}
+	for i, id := range []string{"a", "b"} {
+		published := &automation.Definition{ID: id, State: "active", Version: 2, RevisionID: id + "_published", RevisionState: "published", PublishedRevisionID: id + "_published", Configuration: config}
+		published.Configuration.Priority = i + 1
+		draft := *published
+		draft.RevisionID, draft.RevisionState = id+"_draft", "draft"
+		draft.Configuration.Priority = 2 - i
+		repo.drafts = append(repo.drafts, &draft)
+		repo.published = append(repo.published, published)
+	}
+	params := f.params(f.reminders)
+	params.AutomationRepo = repo
+	s := NewAutomationService(params, &automationReviewTemporal{}).(*automationService)
+	s.providers["invoice"] = &automationReviewProvider{}
+	preview, err := s.Preview(ctx, "a", "", "", 20)
+	require.NoError(t, err)
+	require.Len(t, preview.Matches, 1)
+	require.False(t, preview.SideEffectsPerformed)
+	require.Empty(t, repo.claims)
+	require.NoError(t, s.Scan(ctx, automation.WorkflowInput{TenantID: "tenant_review", EnvironmentID: "env_review"}))
+	require.Equal(t, []string{"a"}, repo.claims)
+	for _, tc := range []struct {
+		name, state, target, revision string
+		valid                         bool
+	}{
+		{"publish selected draft", "active", "active", "a_draft", true},
+		{"cannot republish published revision", "active", "active", "a_published", false},
+		{"activation is not resume", "paused", "active", "", false},
+		{"resume existing publication", "paused", "resume", "", true},
+		{"resume cannot select draft", "paused", "resume", "a_draft", false},
+		{"archived cannot resume", "archived", "resume", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo.drafts[0].State = tc.state
+			repo.drafts[0].Configuration.Name = "Draft"
+			if tc.target == "resume" {
+				repo.drafts[0].Configuration.Name = ""
+			}
+			_, err := s.Lifecycle(ctx, "a", 2, tc.target, tc.revision)
+			if tc.valid {
+				require.NoError(t, err)
+				require.Equal(t, "active", repo.state)
+				revision := tc.revision
+				if tc.target == "resume" {
+					revision = "a_published"
+				}
+				require.Equal(t, revision, repo.revision)
+			} else {
+				require.Error(t, err)
+			}
+		})
+	}
+	repo.drafts[0].State = "active"
+	patched, err := s.Patch(ctx, "a", json.RawMessage(`{"expected_version":2,"description":"Changed"}`))
+	require.NoError(t, err)
+	require.Len(t, patched.Configuration.Actions, 1)
+	require.Equal(t, "Changed", patched.Configuration.Description)
+	patched, err = s.Patch(ctx, "a", json.RawMessage(`{"expected_version":3,"actions":[]}`))
+	require.NoError(t, err)
+	require.Empty(t, patched.Configuration.Actions)
+	require.False(t, patched.Readiness.CanActivate)
+	require.Len(t, repo.published[0].Configuration.Actions, 1)
 }
 
 type automationTickRepo struct {

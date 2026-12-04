@@ -126,6 +126,7 @@ func (h *AutomationHandler) Update(c *gin.Context) {
 // @Success 200 {object} automation.Definition
 // @Failure 400 {object} ierr.ErrorResponse
 // @Router /automations/{id} [delete]
+// @Deprecated
 func (h *AutomationHandler) Archive(c *gin.Context) {
 	var q automationQuery
 	if !bindPlaybookQuery(c, &q) {
@@ -136,7 +137,7 @@ func (h *AutomationHandler) Archive(c *gin.Context) {
 }
 
 // Activate godoc
-// @Summary Publish revision or resume automation
+// @Summary Publish a draft revision
 // @ID automationActivate
 // @Tags Automations
 // @Accept json
@@ -176,6 +177,50 @@ func (h *AutomationHandler) Pause(c *gin.Context) {
 		return
 	}
 	resp, err := h.service.Lifecycle(c.Request.Context(), c.Param("id"), req.ExpectedVersion, "paused", "")
+	respondPlaybook(c, http.StatusOK, resp, err)
+}
+
+// Resume godoc
+// @Summary Resume the existing published automation
+// @ID automationResume
+// @Tags Automations
+// @Accept json
+// @Produce json
+// @Security ApiKeyAuth
+// @x-scope "write"
+// @Param id path string true "Automation ID"
+// @Param request body automationMutation true "Expected version; no revision ID"
+// @Success 200 {object} automation.Definition
+// @Failure 400 {object} ierr.ErrorResponse
+// @Router /automations/{id}/resume [post]
+func (h *AutomationHandler) Resume(c *gin.Context) {
+	var req automationMutation
+	if !bindPlaybookJSON(c, &req) {
+		return
+	}
+	resp, err := h.service.Lifecycle(c.Request.Context(), c.Param("id"), req.ExpectedVersion, "resume", req.RevisionID)
+	respondPlaybook(c, http.StatusOK, resp, err)
+}
+
+// ArchiveVersion godoc
+// @Summary Archive automation while preserving history
+// @ID automationArchiveVersion
+// @Tags Automations
+// @Accept json
+// @Produce json
+// @Security ApiKeyAuth
+// @x-scope "delete"
+// @Param id path string true "Automation ID"
+// @Param request body automationMutation true "Expected version"
+// @Success 200 {object} automation.Definition
+// @Failure 400 {object} ierr.ErrorResponse
+// @Router /automations/{id}/archive [post]
+func (h *AutomationHandler) ArchiveVersion(c *gin.Context) {
+	var req automationMutation
+	if !bindPlaybookJSON(c, &req) {
+		return
+	}
+	resp, err := h.service.Lifecycle(c.Request.Context(), c.Param("id"), req.ExpectedVersion, "archived", "")
 	respondPlaybook(c, http.StatusOK, resp, err)
 }
 
