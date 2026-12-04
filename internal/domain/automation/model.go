@@ -69,6 +69,7 @@ type Definition struct {
 	State               string        `json:"state"`
 	Version             int           `json:"version"`
 	RevisionID          string        `json:"revision_id"`
+	RevisionState       string        `json:"revision_state"`
 	NextEvaluationAt    *time.Time    `json:"next_evaluation_at,omitempty"`
 	PublishedRevisionID string        `json:"published_revision_id,omitempty"`
 	Configuration       Configuration `json:"configuration"`
@@ -99,6 +100,7 @@ type ActionExecution struct {
 	ID          string          `json:"id"`
 	ExecutionID string          `json:"execution_id"`
 	ActionID    string          `json:"action_id"`
+	RevisionID  string          `json:"revision_id"`
 	ActionKey   string          `json:"action_key"`
 	State       string          `json:"state"`
 	DueAt       time.Time       `json:"due_at"`

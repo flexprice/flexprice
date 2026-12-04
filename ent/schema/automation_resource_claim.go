@@ -11,7 +11,7 @@ import (
 type AutomationResourceClaim struct{ ent.Schema }
 
 func (AutomationResourceClaim) Mixin() []ent.Mixin {
-	return []ent.Mixin{baseMixin.BaseMixin{}, baseMixin.EnvironmentMixin{}}
+	return []ent.Mixin{baseMixin.BaseMixin{}, baseMixin.AutomationEnvironmentMixin{}}
 }
 func (AutomationResourceClaim) Fields() []ent.Field {
 	return []ent.Field{field.String("id").Unique().Immutable(), field.String("automation_id"), field.String("execution_id"), field.String("collection_group"), field.String("resource_type"), field.String("resource_id"), field.Time("claimed_at")}

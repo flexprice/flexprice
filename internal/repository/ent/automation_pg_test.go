@@ -29,6 +29,8 @@ func TestAutomationPostgresLifecycleAndClaims(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, ok)
 	t.Cleanup(func() {
+		_, err := f.client.Writer(ctx).ExecContext(ctx, `UPDATE automations SET state='archived',published_revision_id=NULL WHERE tenant_id=$1 AND environment_id=$2`, types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
+		require.NoError(t, err)
 		for _, table := range []string{"automation_execution_events", "automation_outbox", "automation_resource_claims", "automation_action_executions", "automation_executions", "automation_email_configs", "automation_actions", "automation_conditions", "automation_triggers", "automation_revisions", "automations"} {
 			_, err := f.client.Writer(ctx).ExecContext(ctx, "DELETE FROM "+table+" WHERE tenant_id=$1 AND environment_id=$2", types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
 			require.NoError(t, err)
@@ -99,10 +101,29 @@ func TestAutomationPostgresLifecycleAndClaims(t *testing.T) {
 	next := &automation.Definition{ID: d.ID, RevisionID: "rev_next_" + f.run, Configuration: config}
 	next.Configuration.Actions = append([]automation.Action(nil), config.Actions...)
 	next.Configuration.Actions[0].Timing.OffsetDays = 10
+	next.Configuration.Name = "Unpublished title"
+	next.Configuration.Description = "Unpublished description"
+	next.Configuration.Priority = 99
 	require.NoError(t, repo.Save(ctx, next, 4))
 	original, err := repo.Get(ctx, d.ID, d.RevisionID)
 	require.NoError(t, err)
 	require.Equal(t, 3, original.Configuration.Actions[0].Timing.OffsetDays)
+	require.Equal(t, config.Name, original.Configuration.Name)
+	require.Equal(t, config.Description, original.Configuration.Description)
+	require.Equal(t, config.Priority, original.Configuration.Priority)
+	_, err = f.client.Writer(ctx).ExecContext(ctx, `UPDATE automation_revisions SET name='unsafe edit' WHERE tenant_id=$1 AND environment_id=$2 AND id=$3`, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), d.RevisionID)
+	require.ErrorContains(t, err, "published revision is immutable")
+	_, err = f.client.Writer(ctx).ExecContext(ctx, `UPDATE automation_actions SET offset_days=99 WHERE tenant_id=$1 AND environment_id=$2 AND revision_id=$3`, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), d.RevisionID)
+	require.ErrorContains(t, err, "published component is immutable")
+	_, err = f.client.Writer(ctx).ExecContext(ctx, `UPDATE automation_action_executions SET action_id=(SELECT id FROM automation_actions WHERE tenant_id=$1 AND environment_id=$2 AND revision_id=$4 LIMIT 1) WHERE tenant_id=$1 AND environment_id=$2 AND id=$3`, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), steps[0].ID, next.RevisionID)
+	require.ErrorContains(t, err, "fk_execution_action")
+	_, err = f.client.Writer(ctx).ExecContext(ctx, `UPDATE automation_executions SET revision_id=$4 WHERE tenant_id=$1 AND environment_id=$2 AND id=$3`, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), eid, next.RevisionID)
+	require.ErrorContains(t, err, "published revision")
+	_, err = f.client.Writer(ctx).ExecContext(ctx, `INSERT INTO automation_triggers(id,tenant_id,environment_id,created_at,updated_at,automation_id,revision_id,trigger_type,timezone) VALUES('duplicate_trigger',$1,$2,now(),now(),$3,$4,'schedule','UTC')`, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), d.ID, d.RevisionID)
+	require.ErrorContains(t, err, "uq_trigger_revision")
+	require.NoError(t, repo.MarkEvaluated(ctx, d.ID, d.RevisionID, time.Now().Add(time.Hour)))
+	_, err = f.client.Writer(ctx).ExecContext(ctx, `UPDATE automations SET environment_id=NULL WHERE tenant_id=$1 AND environment_id=$2 AND id=$3`, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), d.ID)
+	require.ErrorContains(t, err, "null value")
 	require.Error(t, repo.Save(ctx, next, 4))
 	e, err := repo.GetExecution(ctx, d.ID, eid)
 	require.NoError(t, err)
@@ -135,6 +156,8 @@ func TestAutomationPostgresLifecycleAndClaims(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, string(business.Configuration.Actions[0].Config), string(savedBusiness.Configuration.Actions[0].Config))
 	require.NoError(t, repo.Lifecycle(ctx, business.ID, 1, "active", business.RevisionID))
+	_, err = f.client.Writer(ctx).ExecContext(ctx, `UPDATE automation_actions SET config='{"currency":"eur"}'::jsonb WHERE tenant_id=$1 AND environment_id=$2 AND revision_id=$3`, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), business.RevisionID)
+	require.ErrorContains(t, err, "published component is immutable")
 	// Raw scoped FK rejects a component that names a different tenant.
 	_, err = f.client.Writer(ctx).ExecContext(context.Background(), `INSERT INTO automation_revisions(id,tenant_id,environment_id,created_at,updated_at,automation_id,revision_number,state) VALUES('invalid_scope','other',$1,now(),now(),$2,1,'draft')`, types.GetEnvironmentID(ctx), d.ID)
 	require.Error(t, err)

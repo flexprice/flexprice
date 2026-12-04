@@ -554,16 +554,6 @@ func EnvironmentIDHasSuffix(v string) predicate.AutomationOutbox {
 	return predicate.AutomationOutbox(sql.FieldHasSuffix(FieldEnvironmentID, v))
 }
 
-// EnvironmentIDIsNil applies the IsNil predicate on the "environment_id" field.
-func EnvironmentIDIsNil() predicate.AutomationOutbox {
-	return predicate.AutomationOutbox(sql.FieldIsNull(FieldEnvironmentID))
-}
-
-// EnvironmentIDNotNil applies the NotNil predicate on the "environment_id" field.
-func EnvironmentIDNotNil() predicate.AutomationOutbox {
-	return predicate.AutomationOutbox(sql.FieldNotNull(FieldEnvironmentID))
-}
-
 // EnvironmentIDEqualFold applies the EqualFold predicate on the "environment_id" field.
 func EnvironmentIDEqualFold(v string) predicate.AutomationOutbox {
 	return predicate.AutomationOutbox(sql.FieldEqualFold(FieldEnvironmentID, v))

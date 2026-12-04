@@ -60,7 +60,7 @@ func automationConflict() error {
 func (r *automationRepository) Save(ctx context.Context, d *automation.Definition, expected int) error {
 	return r.locked(ctx, func(tx context.Context) error {
 		if expected == 0 {
-			if err := r.exec(tx, `INSERT INTO automations (id,tenant_id,environment_id,status,created_at,updated_at,name,description,kind,resource_type,state,priority,version,published_revision_id) VALUES ($3,$1,$2,'published',$4,$4,$5,$6,$7,$8,'draft',$9,1,'')`, d.ID, clock.Now(), d.Configuration.Name, d.Configuration.Description, d.Configuration.Kind, d.Configuration.ResourceType, d.Configuration.Priority); err != nil {
+			if err := r.exec(tx, `INSERT INTO automations (id,tenant_id,environment_id,status,created_at,updated_at,kind,resource_type,state,version,published_revision_id) VALUES ($3,$1,$2,'published',$4,$4,$5,$6,'draft',1,NULL)`, d.ID, clock.Now(), d.Configuration.Kind, d.Configuration.ResourceType); err != nil {
 				return err
 			}
 		} else {
@@ -71,7 +71,7 @@ func (r *automationRepository) Save(ctx context.Context, d *automation.Definitio
 			if current.Version != expected || current.State == "archived" {
 				return automationConflict()
 			}
-			if err := r.exec(tx, `UPDATE automations SET name=$4,description=$5,priority=$6,version=version+1,updated_at=$7 WHERE tenant_id=$1 AND environment_id=$2 AND id=$3`, d.ID, d.Configuration.Name, d.Configuration.Description, d.Configuration.Priority, clock.Now()); err != nil {
+			if err := r.exec(tx, `UPDATE automations SET version=version+1,updated_at=$4 WHERE tenant_id=$1 AND environment_id=$2 AND id=$3`, d.ID, clock.Now()); err != nil {
 				return err
 			}
 		}
@@ -90,7 +90,7 @@ func (r *automationRepository) Save(ctx context.Context, d *automation.Definitio
 		if closeErr != nil {
 			return closeErr
 		}
-		if err := r.exec(tx, `INSERT INTO automation_revisions(id,tenant_id,environment_id,status,created_at,updated_at,automation_id,revision_number,state,created_by) VALUES($3,$1,$2,'published',$4,$4,$5,$6,'draft',$7)`, d.RevisionID, clock.Now(), d.ID, n, types.GetUserID(tx)); err != nil {
+		if err := r.exec(tx, `INSERT INTO automation_revisions(id,tenant_id,environment_id,status,created_at,updated_at,automation_id,revision_number,state,name,description,priority,created_by) VALUES($3,$1,$2,'published',$4,$4,$5,$6,'draft',$7,$8,$9,$10)`, d.RevisionID, clock.Now(), d.ID, n, d.Configuration.Name, d.Configuration.Description, d.Configuration.Priority, types.GetUserID(tx)); err != nil {
 			return err
 		}
 		trig, _ := json.Marshal(d.Configuration.Trigger.Schedule)
@@ -118,7 +118,7 @@ func (r *automationRepository) Save(ctx context.Context, d *automation.Definitio
 	})
 }
 
-const automationDefinitionSQL = `SELECT json_build_object('id',a.id,'state',a.state,'version',a.version,'revision_id',r.id,'revision_state',r.state,'authorized_by',COALESCE(NULLIF(r.updated_by,''),r.created_by,''),'published_revision_id',a.published_revision_id,'next_evaluation_at',(SELECT t.next_evaluation_at FROM automation_triggers t WHERE t.tenant_id=$1 AND t.environment_id=$2 AND t.revision_id=r.id LIMIT 1),'configuration',json_build_object('name',a.name,'description',a.description,'kind',a.kind,'resource_type',a.resource_type,'priority',a.priority,'trigger',COALESCE((SELECT json_build_object('type',t.trigger_type,'schedule',t.schedule_config) FROM automation_triggers t WHERE t.tenant_id=$1 AND t.environment_id=$2 AND t.revision_id=r.id LIMIT 1),'{}'::json),'conditions',COALESCE((SELECT json_agg(json_build_object('field',c.field,'operator',c.operator,'value',c.value) ORDER BY c.position) FROM automation_conditions c WHERE c.tenant_id=$1 AND c.environment_id=$2 AND c.revision_id=r.id),'[]'::json),'actions',COALESCE((SELECT json_agg(json_strip_nulls(json_build_object('action_key',x.action_key,'type',x.action_type,'position',x.position,'config',x.config,'timing',json_build_object('anchor',x.anchor,'offset_days',x.offset_days),'email',(SELECT json_build_object('recipient_strategy',e.recipient_strategy,'subject',e.subject,'body',e.body,'review_policy',e.review_policy) FROM automation_email_configs e WHERE e.tenant_id=$1 AND e.environment_id=$2 AND e.action_id=x.id))) ORDER BY x.position) FROM automation_actions x WHERE x.tenant_id=$1 AND x.environment_id=$2 AND x.revision_id=r.id),'[]'::json))) FROM automations a JOIN LATERAL (SELECT * FROM automation_revisions v WHERE v.tenant_id=$1 AND v.environment_id=$2 AND v.automation_id=a.id AND ($4='' OR v.id=$4) ORDER BY v.revision_number DESC LIMIT 1) r ON true WHERE a.tenant_id=$1 AND a.environment_id=$2 AND a.id=$3`
+const automationDefinitionSQL = `SELECT json_build_object('id',a.id,'state',a.state,'version',a.version,'revision_id',r.id,'revision_state',r.state,'authorized_by',COALESCE(NULLIF(r.updated_by,''),r.created_by,''),'published_revision_id',a.published_revision_id,'next_evaluation_at',(SELECT t.next_evaluation_at FROM automation_triggers t WHERE t.tenant_id=$1 AND t.environment_id=$2 AND t.revision_id=r.id LIMIT 1),'configuration',json_build_object('name',r.name,'description',r.description,'kind',a.kind,'resource_type',a.resource_type,'priority',r.priority,'trigger',COALESCE((SELECT json_build_object('type',t.trigger_type,'schedule',t.schedule_config) FROM automation_triggers t WHERE t.tenant_id=$1 AND t.environment_id=$2 AND t.revision_id=r.id LIMIT 1),'{}'::json),'conditions',COALESCE((SELECT json_agg(json_build_object('field',c.field,'operator',c.operator,'value',c.value) ORDER BY c.position) FROM automation_conditions c WHERE c.tenant_id=$1 AND c.environment_id=$2 AND c.revision_id=r.id),'[]'::json),'actions',COALESCE((SELECT json_agg(json_strip_nulls(json_build_object('action_key',x.action_key,'type',x.action_type,'position',x.position,'config',x.config,'timing',json_build_object('anchor',x.anchor,'offset_days',x.offset_days),'email',(SELECT json_build_object('recipient_strategy',e.recipient_strategy,'subject',e.subject,'body',e.body,'review_policy',e.review_policy) FROM automation_email_configs e WHERE e.tenant_id=$1 AND e.environment_id=$2 AND e.action_id=x.id))) ORDER BY x.position) FROM automation_actions x WHERE x.tenant_id=$1 AND x.environment_id=$2 AND x.revision_id=r.id),'[]'::json))) FROM automations a JOIN LATERAL (SELECT * FROM automation_revisions v WHERE v.tenant_id=$1 AND v.environment_id=$2 AND v.automation_id=a.id AND ($4='' OR v.id=$4) ORDER BY v.revision_number DESC LIMIT 1) r ON true WHERE a.tenant_id=$1 AND a.environment_id=$2 AND a.id=$3`
 
 func (r *automationRepository) Get(ctx context.Context, id, revision string) (*automation.Definition, error) {
 	rows, err := r.query(ctx, automationDefinitionSQL, id, revision)
@@ -205,6 +205,9 @@ func (r *automationRepository) Lifecycle(ctx context.Context, id string, version
 
 func (r *automationRepository) Claim(ctx context.Context, d *automation.Definition, res automation.Resource, due []time.Time) (*automation.Execution, error) {
 	var out *automation.Execution
+	if len(due) != len(d.Configuration.Actions) {
+		return nil, ierr.NewError("action due dates do not match configuration").Mark(ierr.ErrValidation)
+	}
 	err := r.locked(ctx, func(tx context.Context) error {
 		current, err := r.Get(tx, d.ID, "")
 		if err != nil {
@@ -238,7 +241,7 @@ func (r *automationRepository) Claim(ctx context.Context, d *automation.Definiti
 			if due[i].IsZero() {
 				continue
 			}
-			if err := r.exec(tx, `INSERT INTO automation_action_executions(id,tenant_id,environment_id,status,created_at,updated_at,automation_id,execution_id,action_id,action_key,state,due_at,attempts) SELECT $3::varchar,$1::varchar,$2::varchar,'published',$4::timestamptz,$4::timestamptz,$5::varchar,$6::varchar,x.id,$7::varchar,'pending',$8::timestamptz,0 FROM automation_actions x WHERE x.tenant_id=$1 AND x.environment_id=$2 AND x.revision_id=$9 AND x.action_key=$7`, types.GenerateUUIDWithPrefix("aaex"), clock.Now(), d.ID, id, a.Key, due[i], d.RevisionID); err != nil {
+			if err := r.exec(tx, `INSERT INTO automation_action_executions(id,tenant_id,environment_id,status,created_at,updated_at,automation_id,execution_id,revision_id,action_id,action_key,state,due_at,attempts) SELECT $3::varchar,$1::varchar,$2::varchar,'published',$4::timestamptz,$4::timestamptz,$5::varchar,$6::varchar,$9::varchar,x.id,$7::varchar,'pending',$8::timestamptz,0 FROM automation_actions x WHERE x.tenant_id=$1 AND x.environment_id=$2 AND x.revision_id=$9 AND x.action_key=$7`, types.GenerateUUIDWithPrefix("aaex"), clock.Now(), d.ID, id, a.Key, due[i], d.RevisionID); err != nil {
 				return err
 			}
 		}
@@ -274,7 +277,7 @@ func (r *automationRepository) GetExecution(ctx context.Context, id, eid string)
 	return &e, err
 }
 func (r *automationRepository) Actions(ctx context.Context, id string) ([]*automation.ActionExecution, error) {
-	rows, err := r.query(ctx, `SELECT to_json(x) FROM automation_action_executions x WHERE tenant_id=$1 AND environment_id=$2 AND execution_id=$3 ORDER BY due_at,id`, id)
+	rows, err := r.query(ctx, `SELECT to_json(x) FROM automation_action_executions x WHERE tenant_id=$1 AND environment_id=$2 AND execution_id=$3 ORDER BY (SELECT position FROM automation_actions a WHERE a.tenant_id=$1 AND a.environment_id=$2 AND a.id=x.action_id),x.id`, id)
 	out := []*automation.ActionExecution{}
 	for _, b := range rows {
 		var a automation.ActionExecution

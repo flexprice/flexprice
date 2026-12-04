@@ -102,34 +102,6 @@ func (_c *AutomationCreate) SetEnvironmentID(v string) *AutomationCreate {
 	return _c
 }
 
-// SetNillableEnvironmentID sets the "environment_id" field if the given value is not nil.
-func (_c *AutomationCreate) SetNillableEnvironmentID(v *string) *AutomationCreate {
-	if v != nil {
-		_c.SetEnvironmentID(*v)
-	}
-	return _c
-}
-
-// SetName sets the "name" field.
-func (_c *AutomationCreate) SetName(v string) *AutomationCreate {
-	_c.mutation.SetName(v)
-	return _c
-}
-
-// SetDescription sets the "description" field.
-func (_c *AutomationCreate) SetDescription(v string) *AutomationCreate {
-	_c.mutation.SetDescription(v)
-	return _c
-}
-
-// SetNillableDescription sets the "description" field if the given value is not nil.
-func (_c *AutomationCreate) SetNillableDescription(v *string) *AutomationCreate {
-	if v != nil {
-		_c.SetDescription(*v)
-	}
-	return _c
-}
-
 // SetKind sets the "kind" field.
 func (_c *AutomationCreate) SetKind(v string) *AutomationCreate {
 	_c.mutation.SetKind(v)
@@ -145,20 +117,6 @@ func (_c *AutomationCreate) SetResourceType(v string) *AutomationCreate {
 // SetState sets the "state" field.
 func (_c *AutomationCreate) SetState(v string) *AutomationCreate {
 	_c.mutation.SetState(v)
-	return _c
-}
-
-// SetPriority sets the "priority" field.
-func (_c *AutomationCreate) SetPriority(v int) *AutomationCreate {
-	_c.mutation.SetPriority(v)
-	return _c
-}
-
-// SetNillablePriority sets the "priority" field if the given value is not nil.
-func (_c *AutomationCreate) SetNillablePriority(v *int) *AutomationCreate {
-	if v != nil {
-		_c.SetPriority(*v)
-	}
 	return _c
 }
 
@@ -243,14 +201,6 @@ func (_c *AutomationCreate) defaults() {
 		v := automation.DefaultUpdatedAt()
 		_c.mutation.SetUpdatedAt(v)
 	}
-	if _, ok := _c.mutation.EnvironmentID(); !ok {
-		v := automation.DefaultEnvironmentID
-		_c.mutation.SetEnvironmentID(v)
-	}
-	if _, ok := _c.mutation.Priority(); !ok {
-		v := automation.DefaultPriority
-		_c.mutation.SetPriority(v)
-	}
 	if _, ok := _c.mutation.Version(); !ok {
 		v := automation.DefaultVersion
 		_c.mutation.SetVersion(v)
@@ -276,8 +226,13 @@ func (_c *AutomationCreate) check() error {
 	if _, ok := _c.mutation.UpdatedAt(); !ok {
 		return &ValidationError{Name: "updated_at", err: errors.New(`ent: missing required field "Automation.updated_at"`)}
 	}
-	if _, ok := _c.mutation.Name(); !ok {
-		return &ValidationError{Name: "name", err: errors.New(`ent: missing required field "Automation.name"`)}
+	if _, ok := _c.mutation.EnvironmentID(); !ok {
+		return &ValidationError{Name: "environment_id", err: errors.New(`ent: missing required field "Automation.environment_id"`)}
+	}
+	if v, ok := _c.mutation.EnvironmentID(); ok {
+		if err := automation.EnvironmentIDValidator(v); err != nil {
+			return &ValidationError{Name: "environment_id", err: fmt.Errorf(`ent: validator failed for field "Automation.environment_id": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.Kind(); !ok {
 		return &ValidationError{Name: "kind", err: errors.New(`ent: missing required field "Automation.kind"`)}
@@ -287,9 +242,6 @@ func (_c *AutomationCreate) check() error {
 	}
 	if _, ok := _c.mutation.State(); !ok {
 		return &ValidationError{Name: "state", err: errors.New(`ent: missing required field "Automation.state"`)}
-	}
-	if _, ok := _c.mutation.Priority(); !ok {
-		return &ValidationError{Name: "priority", err: errors.New(`ent: missing required field "Automation.priority"`)}
 	}
 	if _, ok := _c.mutation.Version(); !ok {
 		return &ValidationError{Name: "version", err: errors.New(`ent: missing required field "Automation.version"`)}
@@ -357,14 +309,6 @@ func (_c *AutomationCreate) createSpec() (*Automation, *sqlgraph.CreateSpec) {
 		_spec.SetField(automation.FieldEnvironmentID, field.TypeString, value)
 		_node.EnvironmentID = value
 	}
-	if value, ok := _c.mutation.Name(); ok {
-		_spec.SetField(automation.FieldName, field.TypeString, value)
-		_node.Name = value
-	}
-	if value, ok := _c.mutation.Description(); ok {
-		_spec.SetField(automation.FieldDescription, field.TypeString, value)
-		_node.Description = value
-	}
 	if value, ok := _c.mutation.Kind(); ok {
 		_spec.SetField(automation.FieldKind, field.TypeString, value)
 		_node.Kind = value
@@ -376,10 +320,6 @@ func (_c *AutomationCreate) createSpec() (*Automation, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.State(); ok {
 		_spec.SetField(automation.FieldState, field.TypeString, value)
 		_node.State = value
-	}
-	if value, ok := _c.mutation.Priority(); ok {
-		_spec.SetField(automation.FieldPriority, field.TypeInt, value)
-		_node.Priority = value
 	}
 	if value, ok := _c.mutation.Version(); ok {
 		_spec.SetField(automation.FieldVersion, field.TypeInt, value)

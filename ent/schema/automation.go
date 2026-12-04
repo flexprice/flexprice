@@ -11,11 +11,11 @@ import (
 type Automation struct{ ent.Schema }
 
 func (Automation) Mixin() []ent.Mixin {
-	return []ent.Mixin{baseMixin.BaseMixin{}, baseMixin.EnvironmentMixin{}}
+	return []ent.Mixin{baseMixin.BaseMixin{}, baseMixin.AutomationEnvironmentMixin{}}
 }
 func (Automation) Fields() []ent.Field {
-	return []ent.Field{field.String("id").Unique().Immutable(), field.String("name"), field.String("description").Optional(), field.String("kind"), field.String("resource_type"), field.String("state"), field.Int("priority").Default(0), field.Int("version").Default(0), field.String("published_revision_id").Optional()}
+	return []ent.Field{field.String("id").Unique().Immutable(), field.String("kind"), field.String("resource_type"), field.String("state"), field.Int("version").Default(0), field.String("published_revision_id").Optional()}
 }
 func (Automation) Indexes() []ent.Index {
-	return []ent.Index{index.Fields("tenant_id", "environment_id", "id").Unique().StorageKey("uq_automation_scope")}
+	return []ent.Index{index.Fields("tenant_id", "environment_id", "state", "id").StorageKey("idx_automation_state"), index.Fields("tenant_id", "environment_id", "id").Unique().StorageKey("uq_automation_scope")}
 }

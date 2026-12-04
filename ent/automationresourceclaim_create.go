@@ -102,14 +102,6 @@ func (_c *AutomationResourceClaimCreate) SetEnvironmentID(v string) *AutomationR
 	return _c
 }
 
-// SetNillableEnvironmentID sets the "environment_id" field if the given value is not nil.
-func (_c *AutomationResourceClaimCreate) SetNillableEnvironmentID(v *string) *AutomationResourceClaimCreate {
-	if v != nil {
-		_c.SetEnvironmentID(*v)
-	}
-	return _c
-}
-
 // SetAutomationID sets the "automation_id" field.
 func (_c *AutomationResourceClaimCreate) SetAutomationID(v string) *AutomationResourceClaimCreate {
 	_c.mutation.SetAutomationID(v)
@@ -199,10 +191,6 @@ func (_c *AutomationResourceClaimCreate) defaults() {
 		v := automationresourceclaim.DefaultUpdatedAt()
 		_c.mutation.SetUpdatedAt(v)
 	}
-	if _, ok := _c.mutation.EnvironmentID(); !ok {
-		v := automationresourceclaim.DefaultEnvironmentID
-		_c.mutation.SetEnvironmentID(v)
-	}
 }
 
 // check runs all checks and user-defined validators on the builder.
@@ -223,6 +211,14 @@ func (_c *AutomationResourceClaimCreate) check() error {
 	}
 	if _, ok := _c.mutation.UpdatedAt(); !ok {
 		return &ValidationError{Name: "updated_at", err: errors.New(`ent: missing required field "AutomationResourceClaim.updated_at"`)}
+	}
+	if _, ok := _c.mutation.EnvironmentID(); !ok {
+		return &ValidationError{Name: "environment_id", err: errors.New(`ent: missing required field "AutomationResourceClaim.environment_id"`)}
+	}
+	if v, ok := _c.mutation.EnvironmentID(); ok {
+		if err := automationresourceclaim.EnvironmentIDValidator(v); err != nil {
+			return &ValidationError{Name: "environment_id", err: fmt.Errorf(`ent: validator failed for field "AutomationResourceClaim.environment_id": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.AutomationID(); !ok {
 		return &ValidationError{Name: "automation_id", err: errors.New(`ent: missing required field "AutomationResourceClaim.automation_id"`)}

@@ -31,6 +31,12 @@ const (
 	FieldAutomationID = "automation_id"
 	// FieldRevisionNumber holds the string denoting the revision_number field in the database.
 	FieldRevisionNumber = "revision_number"
+	// FieldName holds the string denoting the name field in the database.
+	FieldName = "name"
+	// FieldDescription holds the string denoting the description field in the database.
+	FieldDescription = "description"
+	// FieldPriority holds the string denoting the priority field in the database.
+	FieldPriority = "priority"
 	// FieldState holds the string denoting the state field in the database.
 	FieldState = "state"
 	// FieldPublishedAt holds the string denoting the published_at field in the database.
@@ -51,6 +57,9 @@ var Columns = []string{
 	FieldEnvironmentID,
 	FieldAutomationID,
 	FieldRevisionNumber,
+	FieldName,
+	FieldDescription,
+	FieldPriority,
 	FieldState,
 	FieldPublishedAt,
 }
@@ -76,10 +85,12 @@ var (
 	DefaultUpdatedAt func() time.Time
 	// UpdateDefaultUpdatedAt holds the default value on update for the "updated_at" field.
 	UpdateDefaultUpdatedAt func() time.Time
-	// DefaultEnvironmentID holds the default value on creation for the "environment_id" field.
-	DefaultEnvironmentID string
+	// EnvironmentIDValidator is a validator for the "environment_id" field. It is called by the builders before save.
+	EnvironmentIDValidator func(string) error
 	// DefaultRevisionNumber holds the default value on creation for the "revision_number" field.
 	DefaultRevisionNumber int
+	// DefaultPriority holds the default value on creation for the "priority" field.
+	DefaultPriority int
 )
 
 // OrderOption defines the ordering options for the AutomationRevision queries.
@@ -133,6 +144,21 @@ func ByAutomationID(opts ...sql.OrderTermOption) OrderOption {
 // ByRevisionNumber orders the results by the revision_number field.
 func ByRevisionNumber(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldRevisionNumber, opts...).ToFunc()
+}
+
+// ByName orders the results by the name field.
+func ByName(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldName, opts...).ToFunc()
+}
+
+// ByDescription orders the results by the description field.
+func ByDescription(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldDescription, opts...).ToFunc()
+}
+
+// ByPriority orders the results by the priority field.
+func ByPriority(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldPriority, opts...).ToFunc()
 }
 
 // ByState orders the results by the state field.

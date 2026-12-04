@@ -12,10 +12,10 @@ import (
 type AutomationActionExecution struct{ ent.Schema }
 
 func (AutomationActionExecution) Mixin() []ent.Mixin {
-	return []ent.Mixin{baseMixin.BaseMixin{}, baseMixin.EnvironmentMixin{}}
+	return []ent.Mixin{baseMixin.BaseMixin{}, baseMixin.AutomationEnvironmentMixin{}}
 }
 func (AutomationActionExecution) Fields() []ent.Field {
-	return []ent.Field{field.String("id").Unique().Immutable(), field.String("automation_id"), field.String("execution_id"), field.String("action_id"), field.String("action_key"), field.String("state"), field.Time("due_at"), field.Int("attempts").Default(0), field.JSON("result_ref", json.RawMessage{}).SchemaType(map[string]string{"postgres": "jsonb"}).Optional(), field.String("error_code").Optional(), field.Time("started_at").Optional().Nillable(), field.Time("ended_at").Optional().Nillable()}
+	return []ent.Field{field.String("id").Unique().Immutable(), field.String("automation_id"), field.String("execution_id"), field.String("revision_id"), field.String("action_id"), field.String("action_key"), field.String("state"), field.Time("due_at"), field.Int("attempts").Default(0), field.JSON("result_ref", json.RawMessage{}).SchemaType(map[string]string{"postgres": "jsonb"}).Optional(), field.String("error_code").Optional(), field.Time("started_at").Optional().Nillable(), field.Time("ended_at").Optional().Nillable()}
 }
 func (AutomationActionExecution) Indexes() []ent.Index {
 	return []ent.Index{

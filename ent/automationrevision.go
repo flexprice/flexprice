@@ -35,6 +35,12 @@ type AutomationRevision struct {
 	AutomationID string `json:"automation_id,omitempty"`
 	// RevisionNumber holds the value of the "revision_number" field.
 	RevisionNumber int `json:"revision_number,omitempty"`
+	// Name holds the value of the "name" field.
+	Name string `json:"name,omitempty"`
+	// Description holds the value of the "description" field.
+	Description string `json:"description,omitempty"`
+	// Priority holds the value of the "priority" field.
+	Priority int `json:"priority,omitempty"`
 	// State holds the value of the "state" field.
 	State string `json:"state,omitempty"`
 	// PublishedAt holds the value of the "published_at" field.
@@ -47,9 +53,9 @@ func (*AutomationRevision) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case automationrevision.FieldRevisionNumber:
+		case automationrevision.FieldRevisionNumber, automationrevision.FieldPriority:
 			values[i] = new(sql.NullInt64)
-		case automationrevision.FieldID, automationrevision.FieldTenantID, automationrevision.FieldStatus, automationrevision.FieldCreatedBy, automationrevision.FieldUpdatedBy, automationrevision.FieldEnvironmentID, automationrevision.FieldAutomationID, automationrevision.FieldState:
+		case automationrevision.FieldID, automationrevision.FieldTenantID, automationrevision.FieldStatus, automationrevision.FieldCreatedBy, automationrevision.FieldUpdatedBy, automationrevision.FieldEnvironmentID, automationrevision.FieldAutomationID, automationrevision.FieldName, automationrevision.FieldDescription, automationrevision.FieldState:
 			values[i] = new(sql.NullString)
 		case automationrevision.FieldCreatedAt, automationrevision.FieldUpdatedAt, automationrevision.FieldPublishedAt:
 			values[i] = new(sql.NullTime)
@@ -128,6 +134,24 @@ func (_m *AutomationRevision) assignValues(columns []string, values []any) error
 			} else if value.Valid {
 				_m.RevisionNumber = int(value.Int64)
 			}
+		case automationrevision.FieldName:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field name", values[i])
+			} else if value.Valid {
+				_m.Name = value.String
+			}
+		case automationrevision.FieldDescription:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field description", values[i])
+			} else if value.Valid {
+				_m.Description = value.String
+			}
+		case automationrevision.FieldPriority:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field priority", values[i])
+			} else if value.Valid {
+				_m.Priority = int(value.Int64)
+			}
 		case automationrevision.FieldState:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field state", values[i])
@@ -203,6 +227,15 @@ func (_m *AutomationRevision) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("revision_number=")
 	builder.WriteString(fmt.Sprintf("%v", _m.RevisionNumber))
+	builder.WriteString(", ")
+	builder.WriteString("name=")
+	builder.WriteString(_m.Name)
+	builder.WriteString(", ")
+	builder.WriteString("description=")
+	builder.WriteString(_m.Description)
+	builder.WriteString(", ")
+	builder.WriteString("priority=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Priority))
 	builder.WriteString(", ")
 	builder.WriteString("state=")
 	builder.WriteString(_m.State)

@@ -396,14 +396,10 @@ func init() {
 	automation.UpdateDefaultUpdatedAt = automationDescUpdatedAt.UpdateDefault.(func() time.Time)
 	// automationDescEnvironmentID is the schema descriptor for environment_id field.
 	automationDescEnvironmentID := automationMixinFields1[0].Descriptor()
-	// automation.DefaultEnvironmentID holds the default value on creation for the environment_id field.
-	automation.DefaultEnvironmentID = automationDescEnvironmentID.Default.(string)
-	// automationDescPriority is the schema descriptor for priority field.
-	automationDescPriority := automationFields[6].Descriptor()
-	// automation.DefaultPriority holds the default value on creation for the priority field.
-	automation.DefaultPriority = automationDescPriority.Default.(int)
+	// automation.EnvironmentIDValidator is a validator for the "environment_id" field. It is called by the builders before save.
+	automation.EnvironmentIDValidator = automationDescEnvironmentID.Validators[0].(func(string) error)
 	// automationDescVersion is the schema descriptor for version field.
-	automationDescVersion := automationFields[7].Descriptor()
+	automationDescVersion := automationFields[4].Descriptor()
 	// automation.DefaultVersion holds the default value on creation for the version field.
 	automation.DefaultVersion = automationDescVersion.Default.(int)
 	automationactionMixin := schema.AutomationAction{}.Mixin()
@@ -433,8 +429,8 @@ func init() {
 	automationaction.UpdateDefaultUpdatedAt = automationactionDescUpdatedAt.UpdateDefault.(func() time.Time)
 	// automationactionDescEnvironmentID is the schema descriptor for environment_id field.
 	automationactionDescEnvironmentID := automationactionMixinFields1[0].Descriptor()
-	// automationaction.DefaultEnvironmentID holds the default value on creation for the environment_id field.
-	automationaction.DefaultEnvironmentID = automationactionDescEnvironmentID.Default.(string)
+	// automationaction.EnvironmentIDValidator is a validator for the "environment_id" field. It is called by the builders before save.
+	automationaction.EnvironmentIDValidator = automationactionDescEnvironmentID.Validators[0].(func(string) error)
 	// automationactionDescPosition is the schema descriptor for position field.
 	automationactionDescPosition := automationactionFields[5].Descriptor()
 	// automationaction.DefaultPosition holds the default value on creation for the position field.
@@ -470,10 +466,10 @@ func init() {
 	automationactionexecution.UpdateDefaultUpdatedAt = automationactionexecutionDescUpdatedAt.UpdateDefault.(func() time.Time)
 	// automationactionexecutionDescEnvironmentID is the schema descriptor for environment_id field.
 	automationactionexecutionDescEnvironmentID := automationactionexecutionMixinFields1[0].Descriptor()
-	// automationactionexecution.DefaultEnvironmentID holds the default value on creation for the environment_id field.
-	automationactionexecution.DefaultEnvironmentID = automationactionexecutionDescEnvironmentID.Default.(string)
+	// automationactionexecution.EnvironmentIDValidator is a validator for the "environment_id" field. It is called by the builders before save.
+	automationactionexecution.EnvironmentIDValidator = automationactionexecutionDescEnvironmentID.Validators[0].(func(string) error)
 	// automationactionexecutionDescAttempts is the schema descriptor for attempts field.
-	automationactionexecutionDescAttempts := automationactionexecutionFields[7].Descriptor()
+	automationactionexecutionDescAttempts := automationactionexecutionFields[8].Descriptor()
 	// automationactionexecution.DefaultAttempts holds the default value on creation for the attempts field.
 	automationactionexecution.DefaultAttempts = automationactionexecutionDescAttempts.Default.(int)
 	automationconditionMixin := schema.AutomationCondition{}.Mixin()
@@ -503,8 +499,8 @@ func init() {
 	automationcondition.UpdateDefaultUpdatedAt = automationconditionDescUpdatedAt.UpdateDefault.(func() time.Time)
 	// automationconditionDescEnvironmentID is the schema descriptor for environment_id field.
 	automationconditionDescEnvironmentID := automationconditionMixinFields1[0].Descriptor()
-	// automationcondition.DefaultEnvironmentID holds the default value on creation for the environment_id field.
-	automationcondition.DefaultEnvironmentID = automationconditionDescEnvironmentID.Default.(string)
+	// automationcondition.EnvironmentIDValidator is a validator for the "environment_id" field. It is called by the builders before save.
+	automationcondition.EnvironmentIDValidator = automationconditionDescEnvironmentID.Validators[0].(func(string) error)
 	// automationconditionDescPosition is the schema descriptor for position field.
 	automationconditionDescPosition := automationconditionFields[6].Descriptor()
 	// automationcondition.DefaultPosition holds the default value on creation for the position field.
@@ -536,8 +532,8 @@ func init() {
 	automationemailconfig.UpdateDefaultUpdatedAt = automationemailconfigDescUpdatedAt.UpdateDefault.(func() time.Time)
 	// automationemailconfigDescEnvironmentID is the schema descriptor for environment_id field.
 	automationemailconfigDescEnvironmentID := automationemailconfigMixinFields1[0].Descriptor()
-	// automationemailconfig.DefaultEnvironmentID holds the default value on creation for the environment_id field.
-	automationemailconfig.DefaultEnvironmentID = automationemailconfigDescEnvironmentID.Default.(string)
+	// automationemailconfig.EnvironmentIDValidator is a validator for the "environment_id" field. It is called by the builders before save.
+	automationemailconfig.EnvironmentIDValidator = automationemailconfigDescEnvironmentID.Validators[0].(func(string) error)
 	automationexecutionMixin := schema.AutomationExecution{}.Mixin()
 	automationexecutionMixinFields0 := automationexecutionMixin[0].Fields()
 	_ = automationexecutionMixinFields0
@@ -565,8 +561,8 @@ func init() {
 	automationexecution.UpdateDefaultUpdatedAt = automationexecutionDescUpdatedAt.UpdateDefault.(func() time.Time)
 	// automationexecutionDescEnvironmentID is the schema descriptor for environment_id field.
 	automationexecutionDescEnvironmentID := automationexecutionMixinFields1[0].Descriptor()
-	// automationexecution.DefaultEnvironmentID holds the default value on creation for the environment_id field.
-	automationexecution.DefaultEnvironmentID = automationexecutionDescEnvironmentID.Default.(string)
+	// automationexecution.EnvironmentIDValidator is a validator for the "environment_id" field. It is called by the builders before save.
+	automationexecution.EnvironmentIDValidator = automationexecutionDescEnvironmentID.Validators[0].(func(string) error)
 	automationexecutioneventMixin := schema.AutomationExecutionEvent{}.Mixin()
 	automationexecutioneventMixinFields0 := automationexecutioneventMixin[0].Fields()
 	_ = automationexecutioneventMixinFields0
@@ -594,8 +590,8 @@ func init() {
 	automationexecutionevent.UpdateDefaultUpdatedAt = automationexecutioneventDescUpdatedAt.UpdateDefault.(func() time.Time)
 	// automationexecutioneventDescEnvironmentID is the schema descriptor for environment_id field.
 	automationexecutioneventDescEnvironmentID := automationexecutioneventMixinFields1[0].Descriptor()
-	// automationexecutionevent.DefaultEnvironmentID holds the default value on creation for the environment_id field.
-	automationexecutionevent.DefaultEnvironmentID = automationexecutioneventDescEnvironmentID.Default.(string)
+	// automationexecutionevent.EnvironmentIDValidator is a validator for the "environment_id" field. It is called by the builders before save.
+	automationexecutionevent.EnvironmentIDValidator = automationexecutioneventDescEnvironmentID.Validators[0].(func(string) error)
 	automationoutboxMixin := schema.AutomationOutbox{}.Mixin()
 	automationoutboxMixinFields0 := automationoutboxMixin[0].Fields()
 	_ = automationoutboxMixinFields0
@@ -623,8 +619,8 @@ func init() {
 	automationoutbox.UpdateDefaultUpdatedAt = automationoutboxDescUpdatedAt.UpdateDefault.(func() time.Time)
 	// automationoutboxDescEnvironmentID is the schema descriptor for environment_id field.
 	automationoutboxDescEnvironmentID := automationoutboxMixinFields1[0].Descriptor()
-	// automationoutbox.DefaultEnvironmentID holds the default value on creation for the environment_id field.
-	automationoutbox.DefaultEnvironmentID = automationoutboxDescEnvironmentID.Default.(string)
+	// automationoutbox.EnvironmentIDValidator is a validator for the "environment_id" field. It is called by the builders before save.
+	automationoutbox.EnvironmentIDValidator = automationoutboxDescEnvironmentID.Validators[0].(func(string) error)
 	// automationoutboxDescAttempts is the schema descriptor for attempts field.
 	automationoutboxDescAttempts := automationoutboxFields[7].Descriptor()
 	// automationoutbox.DefaultAttempts holds the default value on creation for the attempts field.
@@ -656,8 +652,8 @@ func init() {
 	automationresourceclaim.UpdateDefaultUpdatedAt = automationresourceclaimDescUpdatedAt.UpdateDefault.(func() time.Time)
 	// automationresourceclaimDescEnvironmentID is the schema descriptor for environment_id field.
 	automationresourceclaimDescEnvironmentID := automationresourceclaimMixinFields1[0].Descriptor()
-	// automationresourceclaim.DefaultEnvironmentID holds the default value on creation for the environment_id field.
-	automationresourceclaim.DefaultEnvironmentID = automationresourceclaimDescEnvironmentID.Default.(string)
+	// automationresourceclaim.EnvironmentIDValidator is a validator for the "environment_id" field. It is called by the builders before save.
+	automationresourceclaim.EnvironmentIDValidator = automationresourceclaimDescEnvironmentID.Validators[0].(func(string) error)
 	automationrevisionMixin := schema.AutomationRevision{}.Mixin()
 	automationrevisionMixinFields0 := automationrevisionMixin[0].Fields()
 	_ = automationrevisionMixinFields0
@@ -685,12 +681,16 @@ func init() {
 	automationrevision.UpdateDefaultUpdatedAt = automationrevisionDescUpdatedAt.UpdateDefault.(func() time.Time)
 	// automationrevisionDescEnvironmentID is the schema descriptor for environment_id field.
 	automationrevisionDescEnvironmentID := automationrevisionMixinFields1[0].Descriptor()
-	// automationrevision.DefaultEnvironmentID holds the default value on creation for the environment_id field.
-	automationrevision.DefaultEnvironmentID = automationrevisionDescEnvironmentID.Default.(string)
+	// automationrevision.EnvironmentIDValidator is a validator for the "environment_id" field. It is called by the builders before save.
+	automationrevision.EnvironmentIDValidator = automationrevisionDescEnvironmentID.Validators[0].(func(string) error)
 	// automationrevisionDescRevisionNumber is the schema descriptor for revision_number field.
 	automationrevisionDescRevisionNumber := automationrevisionFields[2].Descriptor()
 	// automationrevision.DefaultRevisionNumber holds the default value on creation for the revision_number field.
 	automationrevision.DefaultRevisionNumber = automationrevisionDescRevisionNumber.Default.(int)
+	// automationrevisionDescPriority is the schema descriptor for priority field.
+	automationrevisionDescPriority := automationrevisionFields[5].Descriptor()
+	// automationrevision.DefaultPriority holds the default value on creation for the priority field.
+	automationrevision.DefaultPriority = automationrevisionDescPriority.Default.(int)
 	automationtriggerMixin := schema.AutomationTrigger{}.Mixin()
 	automationtriggerMixinFields0 := automationtriggerMixin[0].Fields()
 	_ = automationtriggerMixinFields0
@@ -718,8 +718,8 @@ func init() {
 	automationtrigger.UpdateDefaultUpdatedAt = automationtriggerDescUpdatedAt.UpdateDefault.(func() time.Time)
 	// automationtriggerDescEnvironmentID is the schema descriptor for environment_id field.
 	automationtriggerDescEnvironmentID := automationtriggerMixinFields1[0].Descriptor()
-	// automationtrigger.DefaultEnvironmentID holds the default value on creation for the environment_id field.
-	automationtrigger.DefaultEnvironmentID = automationtriggerDescEnvironmentID.Default.(string)
+	// automationtrigger.EnvironmentIDValidator is a validator for the "environment_id" field. It is called by the builders before save.
+	automationtrigger.EnvironmentIDValidator = automationtriggerDescEnvironmentID.Validators[0].(func(string) error)
 	billingentityMixin := schema.BillingEntity{}.Mixin()
 	billingentityMixinFields0 := billingentityMixin[0].Fields()
 	_ = billingentityMixinFields0
