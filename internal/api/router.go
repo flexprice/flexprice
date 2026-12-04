@@ -439,6 +439,7 @@ func NewRouter(
 		{
 			revenueRecognition.POST("/runs", write(types.EntityInvoice, types.ActionWrite), handlers.RevenueRecognition.StartRun)
 			revenueRecognition.GET("/runs/:workflow_id", handlers.RevenueRecognition.GetRun)
+			revenueRecognition.POST("/recalculate", write(types.EntityInvoice, types.ActionWrite), handlers.RevenueRecognition.Recalculate)
 		}
 
 		group := v1Private.Group("/groups")

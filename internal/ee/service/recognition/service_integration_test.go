@@ -41,9 +41,12 @@ type testSources struct {
 
 type testStack struct {
 	svc           *recognitionService
+	journal       journalsvc.JournalService
 	billing       journalsvc.BillingJournalService
+	periods       accountingperiodsvc.AccountingPeriodService
 	store         *testutil.InMemoryJournalStore
 	contracts     *testutil.InMemoryContractStore
+	pobs          *testutil.InMemoryPOBStore
 	invoices      *testutil.InMemoryInvoiceStore
 	subs          *testutil.InMemorySubscriptionStore
 	customers     *testutil.InMemoryCustomerStore
@@ -104,9 +107,12 @@ func newTestStack(t *testing.T, ctx context.Context, src testSources) *testStack
 
 	return &testStack{
 		svc:           svc,
+		journal:       journal,
 		billing:       billing,
+		periods:       periods,
 		store:         store,
 		contracts:     contracts,
+		pobs:          pobs,
 		invoices:      invoices,
 		subs:          subs,
 		customers:     customers,
@@ -183,18 +189,29 @@ func TestRecognizeExample1(t *testing.T) {
 		return saved
 	}
 
-	require.Empty(t, recognize(time.January, 20), "January has not ended")
+	janPreview := recognize(time.January, 20)
+	require.Len(t, janPreview, 1, "open month writes a preview entry")
+	require.Equal(t, types.JournalEntryStatusPreview, janPreview[0].EntryStatus())
+	require.Equal(t, "2026-01-19", janPreview[0].BusinessDate().Format(time.DateOnly))
 
 	saved := recognize(time.February, 1)
-	require.Len(t, saved, 1)
+	require.Len(t, saved, 1, "ended month replaces preview with draft")
+	require.Equal(t, types.JournalEntryStatusDraft, saved[0].EntryStatus())
 	require.Equal(t, types.JournalEventRevenueEarned, saved[0].EventType())
 	require.Equal(t, "2026-01-31", saved[0].BusinessDate().Format(time.DateOnly))
 	require.Equal(t, types.RevRecEntityTypePOB, saved[0].SourceEntityType())
 	require.Empty(t, saved[0].IdempotencyKey())
 	require.ElementsMatch(t, []string{"debit deferred_revenue 100 pob_1", "credit revenue 100 pob_1"}, lineSummary(saved[0]))
 
-	require.Len(t, recognize(time.February, 2), 1, "a rerun posts nothing")
-	require.Len(t, recognize(time.March, 1), 2, "February posts its entry")
+	feb2 := recognize(time.February, 2)
+	require.Len(t, lo.Filter(feb2, func(e *domainJournal.Entry, _ int) bool { return e.EntryStatus() == types.JournalEntryStatusDraft }), 1, "a rerun posts no duplicate draft")
+	require.Len(t, lo.Filter(feb2, func(e *domainJournal.Entry, _ int) bool { return e.EntryStatus() == types.JournalEntryStatusPreview }), 1, "open February writes a preview entry")
+
+	mar1 := recognize(time.March, 1)
+	require.Len(t, mar1, 2, "February replaces preview with its draft entry")
+	for _, e := range mar1 {
+		require.Equal(t, types.JournalEntryStatusDraft, e.EntryStatus())
+	}
 
 	require.Equal(t, map[types.LedgerAccountKey]string{types.LedgerAccountDeferredRevenue: "1100", types.LedgerAccountUnbilledReceivable: "0", types.LedgerAccountRevenue: "100"},
 		pobBalances(t, ctx, st.store, time.January, 31))
@@ -206,8 +223,10 @@ func TestRecognizeExample1(t *testing.T) {
 		require.NoError(t, st.invoices.CreateWithLineItems(ctx, cut))
 		require.NoError(t, st.billing.PostInvoice(ctx, cut))
 
-		require.Len(t, recognize(time.March, 2), 2, "no correction: the allocation still earns 100 a month")
-		require.Equal(t, map[types.LedgerAccountKey]string{types.LedgerAccountDeferredRevenue: "990", types.LedgerAccountUnbilledReceivable: "0", types.LedgerAccountRevenue: "200"},
+		mar2 := recognize(time.March, 2)
+		drafts := lo.Filter(mar2, func(e *domainJournal.Entry, _ int) bool { return e.EntryStatus() == types.JournalEntryStatusDraft })
+		require.Len(t, drafts, 2, "no correction: the allocation still earns 100 a month")
+		require.Equal(t, map[types.LedgerAccountKey]string{types.LedgerAccountDeferredRevenue: "986.77", types.LedgerAccountUnbilledReceivable: "0", types.LedgerAccountRevenue: "203.23"},
 			pobBalances(t, ctx, st.store, time.March, 1))
 	})
 }
@@ -510,7 +529,7 @@ func TestRecognizeStandaloneInvoices(t *testing.T) {
 			invoice: func(ctx context.Context) *invoice.Invoice {
 				return standaloneInvoice(ctx, "inv_annual", 1200, inIST(time.January, 1), inIST(time.January, 1), inIST(time.January, 1).AddDate(1, 0, 0))
 			},
-			wantRevenue: map[string]string{"2026-01-31": "100", "2026-02-28": "100", "2026-03-31": "100"},
+			wantRevenue: map[string]string{"2026-01-31": "100", "2026-02-28": "100", "2026-03-31": "100", "2026-04-01": "3.33"},
 		},
 		{
 			name: "arrears catch up in the month billed",
@@ -665,4 +684,193 @@ func TestRecognizeScoped(t *testing.T) {
 			require.Equal(t, tt.wantInvoicesFor, lo.Ternary(len(invoices) == 0, nil, invoices))
 		})
 	}
+}
+
+func TestPreviewLifecycle(t *testing.T) {
+	ctx := testutil.SetupContext()
+	annual := subscriptionInvoice(ctx, "inv_annual", types.InvoiceTypeSubscription, 1200, inIST(time.January, 1), inIST(time.January, 1), inIST(time.January, 1).AddDate(1, 0, 0))
+	st := newTestStack(t, ctx, testSources{invoices: []*invoice.Invoice{annual}})
+	require.NoError(t, st.billing.PostInvoice(ctx, annual))
+
+	listRec := func() []*domainJournal.Entry {
+		entries, err := st.store.List(ctx, &journalRepo.Filter{
+			QueryFilter: types.NewNoLimitQueryFilter(),
+			EventTypes:  []types.JournalEventType{types.JournalEventRevenueEarned, types.JournalEventRevenueOffset},
+		})
+		require.NoError(t, err)
+		return entries
+	}
+
+	// Jan 15: writes open-month preview entry.
+	_, err := st.svc.Recognize(ctx, RecognizeRequest{ContractID: "contract_1", AsOf: inIST(time.January, 15).Add(2 * time.Hour)})
+	require.NoError(t, err)
+	entries := listRec()
+	require.Len(t, entries, 1)
+	require.Equal(t, types.JournalEntryStatusPreview, entries[0].EntryStatus())
+	jan15ID := entries[0].ID()
+
+	// Jan 20: replaces Jan 15 preview entry with updated amount.
+	_, err = st.svc.Recognize(ctx, RecognizeRequest{ContractID: "contract_1", AsOf: inIST(time.January, 20).Add(2 * time.Hour)})
+	require.NoError(t, err)
+	entries = listRec()
+	require.Len(t, entries, 1)
+	require.Equal(t, types.JournalEntryStatusPreview, entries[0].EntryStatus())
+	require.NotEqual(t, jan15ID, entries[0].ID())
+	jan20ID := entries[0].ID()
+
+	// Jan 20 rerun: unchanged preview entry keeps its ID.
+	_, err = st.svc.Recognize(ctx, RecognizeRequest{ContractID: "contract_1", AsOf: inIST(time.January, 20).Add(2 * time.Hour)})
+	require.NoError(t, err)
+	entries = listRec()
+	require.Len(t, entries, 1)
+	require.Equal(t, jan20ID, entries[0].ID())
+
+	// Feb 1: Jan ends; preview is deleted and replaced by Jan draft (100).
+	_, err = st.svc.Recognize(ctx, RecognizeRequest{ContractID: "contract_1", AsOf: inIST(time.February, 1).Add(2 * time.Hour)})
+	require.NoError(t, err)
+	entries = listRec()
+	require.Len(t, entries, 1)
+	require.Equal(t, types.JournalEntryStatusDraft, entries[0].EntryStatus())
+	require.Equal(t, "2026-01-31", entries[0].BusinessDate().Format(time.DateOnly))
+	require.ElementsMatch(t, []string{"debit deferred_revenue 100 pob_1", "credit revenue 100 pob_1"}, lineSummary(entries[0]))
+	janDraftID := entries[0].ID()
+
+	// Feb 15: Jan draft is untouched; Feb preview is written.
+	_, err = st.svc.Recognize(ctx, RecognizeRequest{ContractID: "contract_1", AsOf: inIST(time.February, 15).Add(2 * time.Hour)})
+	require.NoError(t, err)
+	entries = listRec()
+	require.Len(t, entries, 2)
+	byStatus := lo.GroupBy(entries, func(e *domainJournal.Entry) types.JournalEntryStatus { return e.EntryStatus() })
+	require.Len(t, byStatus[types.JournalEntryStatusDraft], 1)
+	require.Equal(t, janDraftID, byStatus[types.JournalEntryStatusDraft][0].ID())
+	require.Len(t, byStatus[types.JournalEntryStatusPreview], 1)
+	require.Equal(t, "2026-02-14", byStatus[types.JournalEntryStatusPreview][0].BusinessDate().Format(time.DateOnly))
+}
+
+func TestRecalculate(t *testing.T) {
+	t.Run("contract preserves finalized period and recalculates draft and preview", func(t *testing.T) {
+		ctx := testutil.SetupContext()
+		annual := subscriptionInvoice(ctx, "inv_annual", types.InvoiceTypeSubscription, 1200, inIST(time.January, 1), inIST(time.January, 1), inIST(time.January, 1).AddDate(1, 0, 0))
+		st := newTestStack(t, ctx, testSources{invoices: []*invoice.Invoice{annual}})
+		require.NoError(t, st.billing.PostInvoice(ctx, annual))
+
+		// Recognize Jan (draft), finalize Jan, then recognize Feb (draft) and Mar 15 (preview).
+		_, err := st.svc.Recognize(ctx, RecognizeRequest{ContractID: "contract_1", AsOf: inIST(time.February, 1).Add(2 * time.Hour)})
+		require.NoError(t, err)
+		janPeriod, err := st.periods.PeriodFor(ctx, time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC))
+		require.NoError(t, err)
+		require.NoError(t, st.journal.MarkFinalized(ctx, janPeriod.ID()))
+
+		mar15 := inIST(time.March, 15).Add(2 * time.Hour)
+		_, err = st.svc.Recognize(ctx, RecognizeRequest{ContractID: "contract_1", AsOf: mar15})
+		require.NoError(t, err)
+
+		beforeRecalc, err := st.store.List(ctx, &journalRepo.Filter{
+			QueryFilter: types.NewNoLimitQueryFilter(),
+			ContractIDs: []string{"contract_1"},
+			EventTypes:  []types.JournalEventType{types.JournalEventRevenueEarned, types.JournalEventRevenueOffset},
+		})
+		require.NoError(t, err)
+		require.Len(t, beforeRecalc, 3)
+		finalizedBefore := lo.Filter(beforeRecalc, func(e *domainJournal.Entry, _ int) bool { return e.EntryStatus() == types.JournalEntryStatusFinalized })
+		require.Len(t, finalizedBefore, 1)
+		finalizedID := finalizedBefore[0].ID()
+
+		// Update POB allocation from 1200 to 600 (50/month) and recalculate.
+		updatedPOB := testPOB1(decimal.NewFromInt(600), inIST(time.January, 1).AddDate(1, 0, 0))
+		require.NoError(t, st.pobs.Update(ctx, updatedPOB))
+
+		require.NoError(t, st.svc.Recalculate(ctx, RecalculateRequest{
+			Scope: Scope{ContractID: "contract_1"},
+			AsOf:  mar15,
+		}))
+
+		afterRecalc, err := st.store.List(ctx, &journalRepo.Filter{
+			QueryFilter: types.NewNoLimitQueryFilter(),
+			ContractIDs: []string{"contract_1"},
+			EventTypes:  []types.JournalEventType{types.JournalEventRevenueEarned, types.JournalEventRevenueOffset},
+		})
+		require.NoError(t, err)
+
+		finalizedAfter := lo.Filter(afterRecalc, func(e *domainJournal.Entry, _ int) bool { return e.EntryStatus() == types.JournalEntryStatusFinalized })
+		require.Len(t, finalizedAfter, 1)
+		require.Equal(t, finalizedID, finalizedAfter[0].ID(), "finalized entry is untouched")
+
+		// Total recognized through Mar 14 at 50/month: Jan 50 + Feb 50 + Mar (14/31)*50 = 122.58.
+		totalRev := decimal.Zero
+		for _, e := range afterRecalc {
+			for _, l := range e.Lines() {
+				if l.Account() == types.LedgerAccountRevenue {
+					totalRev = totalRev.Add(l.Net())
+				}
+			}
+		}
+		require.Equal(t, "122.58", totalRev.String())
+
+		// Idempotent second recalculate preserves all entry IDs.
+		idsBefore := lo.Map(afterRecalc, func(e *domainJournal.Entry, _ int) string { return e.ID() })
+		require.NoError(t, st.svc.Recalculate(ctx, RecalculateRequest{
+			Scope: Scope{ContractID: "contract_1"},
+			AsOf:  mar15,
+		}))
+		afterSecond, err := st.store.List(ctx, &journalRepo.Filter{
+			QueryFilter: types.NewNoLimitQueryFilter(),
+			ContractIDs: []string{"contract_1"},
+			EventTypes:  []types.JournalEventType{types.JournalEventRevenueEarned, types.JournalEventRevenueOffset},
+		})
+		require.NoError(t, err)
+		require.ElementsMatch(t, idsBefore, lo.Map(afterSecond, func(e *domainJournal.Entry, _ int) string { return e.ID() }))
+	})
+
+	t.Run("standalone invoice void after finalized Jan reverses in Feb draft and clears Mar preview", func(t *testing.T) {
+		ctx := testutil.SetupContext()
+		inv := subscriptionInvoice(ctx, "inv_standalone", types.InvoiceTypeSubscription, 1200, inIST(time.January, 1), inIST(time.January, 1), inIST(time.January, 1).AddDate(1, 0, 0))
+		inv.CustomerID, inv.SubscriptionID = "cust_standalone", lo.ToPtr("subs_standalone")
+		st := newTestStack(t, ctx, testSources{invoices: []*invoice.Invoice{inv}})
+		require.NoError(t, st.subs.Create(ctx, &subscription.Subscription{ID: "subs_standalone", Timezone: "Asia/Kolkata", BaseModel: types.GetDefaultBaseModel(ctx)}))
+		require.NoError(t, st.customers.Create(ctx, &customer.Customer{ID: "cust_standalone", Timezone: "Asia/Kolkata", BaseModel: types.GetDefaultBaseModel(ctx)}))
+
+		// Recognize Jan (draft), finalize Jan, then recognize Mar 15 (Feb draft + Mar preview).
+		require.NoError(t, st.svc.recognizeEnvironment(ctx, RecognitionRunRequest{AsOf: inIST(time.February, 1).Add(2 * time.Hour), Scope: Scope{CustomerID: "cust_standalone"}}, nil))
+		janPeriod, err := st.periods.PeriodFor(ctx, time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC))
+		require.NoError(t, err)
+		require.NoError(t, st.journal.MarkFinalized(ctx, janPeriod.ID()))
+
+		mar15 := inIST(time.March, 15).Add(2 * time.Hour)
+		require.NoError(t, st.svc.recognizeEnvironment(ctx, RecognitionRunRequest{AsOf: mar15, Scope: Scope{CustomerID: "cust_standalone"}}, nil))
+
+		// Void the invoice on Feb 10 and recalculate.
+		inv.InvoiceStatus = types.InvoiceStatusVoided
+		inv.VoidedAt = lo.ToPtr(inIST(time.February, 10))
+		require.NoError(t, st.invoices.Update(ctx, inv))
+
+		require.NoError(t, st.svc.Recalculate(ctx, RecalculateRequest{
+			Scope: Scope{CustomerID: "cust_standalone"},
+			AsOf:  mar15,
+		}))
+
+		earned, err := st.store.List(ctx, &journalRepo.Filter{
+			QueryFilter:      types.NewNoLimitQueryFilter(),
+			SourceEntityType: types.RevRecEntityTypeInvoice,
+			SourceEntityIDs:  []string{"inv_standalone"},
+			EventTypes:       []types.JournalEventType{types.JournalEventRevenueEarned},
+		})
+		require.NoError(t, err)
+		require.Len(t, earned, 2, "Jan finalized (+100) + Feb draft (-100), Mar preview cleared")
+
+		byStatus := lo.GroupBy(earned, func(e *domainJournal.Entry) types.JournalEntryStatus { return e.EntryStatus() })
+		require.Len(t, byStatus[types.JournalEntryStatusFinalized], 1)
+		require.Len(t, byStatus[types.JournalEntryStatusDraft], 1)
+		require.Empty(t, byStatus[types.JournalEntryStatusPreview])
+
+		netRev := decimal.Zero
+		for _, e := range earned {
+			for _, l := range e.Lines() {
+				if l.Account() == types.LedgerAccountRevenue {
+					netRev = netRev.Add(l.Net())
+				}
+			}
+		}
+		require.True(t, netRev.IsZero(), "net revenue zeroes out after void, got %s", netRev)
+	})
 }

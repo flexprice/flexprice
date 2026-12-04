@@ -1,7 +1,10 @@
 package journal
 
 import (
+	"cmp"
 	"context"
+	"slices"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/samber/lo"
@@ -18,6 +21,8 @@ import (
 type JournalService interface {
 	Post(ctx context.Context, entry *domainJournal.Entry) (string, error)
 	PostBatch(ctx context.Context, entries []*domainJournal.Entry) error
+	ReplaceNonFinalized(ctx context.Context, filter *journalRepo.Filter, entries []*domainJournal.Entry) error
+	MarkFinalized(ctx context.Context, periodID string) error
 	GetJournalEntry(ctx context.Context, id string) (*dto.JournalEntryResponse, error)
 	GetJournalEntries(ctx context.Context, filter *journalRepo.Filter) (*dto.ListJournalEntriesResponse, error)
 }
@@ -41,27 +46,11 @@ func (s *journalService) Post(ctx context.Context, e *domainJournal.Entry) (stri
 	if len(e.Lines()) == 0 {
 		return "", nil
 	}
-	if err := domainJournal.ValidateEntry(e.Lines()); err != nil {
-		return "", err
-	}
-
-	period, err := s.periodService.PeriodFor(ctx, e.BusinessDate())
+	entry, err := s.prepareEntry(ctx, e)
 	if err != nil {
 		return "", err
 	}
 
-	b := domainJournal.NewBuilder(e).
-		WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_JOURNAL_ENTRY)).
-		WithAccountingPeriodID(period.ID()).
-		WithLines(lo.Map(e.Lines(), func(line *domainJournal.Line, _ int) *domainJournal.Line {
-			return domainJournal.NewLineBuilder(line).WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_JOURNAL_LINE)).Build()
-		})).
-		WithCreatedAt(clock.Now())
-	if e.EventType() != types.JournalEventRevenueEarned && e.EventType() != types.JournalEventRevenueOffset {
-		b = b.WithIdempotencyKey(string(e.EventType()) + ":" + e.SourceEntityID())
-	}
-
-	entry := b.Build()
 	err = s.journalRepo.CreateWithLines(ctx, entry)
 	if ierr.IsAlreadyExists(err) {
 		return s.journalRepo.GetIDByIdempotencyKey(ctx, entry.IdempotencyKey())
@@ -80,6 +69,166 @@ func (s *journalService) PostBatch(ctx context.Context, entries []*domainJournal
 		}
 	}
 	return nil
+}
+
+func (s *journalService) ReplaceNonFinalized(ctx context.Context, filter *journalRepo.Filter, entries []*domainJournal.Entry) error {
+	if filter == nil {
+		return ierr.NewError("filter is required").
+			WithHint("A scope filter is required when replacing non-finalized journal entries").
+			Mark(ierr.ErrValidation)
+	}
+	if err := filter.Validate(); err != nil {
+		return err
+	}
+
+	desired := make([]*domainJournal.Entry, 0, len(entries))
+	for _, e := range entries {
+		if len(e.Lines()) == 0 {
+			continue
+		}
+		if e.EntryStatus() == types.JournalEntryStatusFinalized {
+			return ierr.NewError("cannot write finalized journal entries via replace").
+				WithHint("Use MarkFinalized to finalize draft journal entries").
+				Mark(ierr.ErrValidation)
+		}
+		prepared, err := s.prepareEntry(ctx, e)
+		if err != nil {
+			return err
+		}
+		desired = append(desired, prepared)
+	}
+
+	listFilter := *filter
+	listFilter.QueryFilter = types.NewNoLimitQueryFilter()
+	existing, err := s.journalRepo.List(ctx, &listFilter)
+	if err != nil {
+		return err
+	}
+	for _, e := range existing {
+		if e.EntryStatus() == types.JournalEntryStatusFinalized {
+			return ierr.NewError("cannot replace finalized journal entries").
+				WithHint("Finalized journal entries are immutable").
+				Mark(ierr.ErrValidation)
+		}
+	}
+
+	matched := make([]bool, len(existing))
+	var toInsert []*domainJournal.Entry
+	for _, d := range desired {
+		found := false
+		for i, e := range existing {
+			if !matched[i] && entriesEquivalent(e, d) {
+				matched[i] = true
+				found = true
+				break
+			}
+		}
+		if !found {
+			toInsert = append(toInsert, d)
+		}
+	}
+
+	var toDelete []string
+	for i, e := range existing {
+		if !matched[i] {
+			toDelete = append(toDelete, e.ID())
+		}
+	}
+
+	if len(toDelete) > 0 {
+		if err := s.journalRepo.SoftDeleteNonFinalized(ctx, toDelete); err != nil {
+			return err
+		}
+	}
+	for _, e := range toInsert {
+		if err := s.journalRepo.CreateWithLines(ctx, e); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *journalService) MarkFinalized(ctx context.Context, periodID string) error {
+	if periodID == "" {
+		return ierr.NewError("accounting period id is required").
+			WithHint("Accounting period id is required").
+			Mark(ierr.ErrValidation)
+	}
+	return s.journalRepo.MarkFinalized(ctx, periodID)
+}
+
+func (s *journalService) prepareEntry(ctx context.Context, e *domainJournal.Entry) (*domainJournal.Entry, error) {
+	if err := e.EntryStatus().Validate(); err != nil {
+		return nil, err
+	}
+	if err := domainJournal.ValidateEntry(e.Lines()); err != nil {
+		return nil, err
+	}
+
+	period, err := s.periodService.PeriodFor(ctx, e.BusinessDate())
+	if err != nil {
+		return nil, err
+	}
+
+	b := domainJournal.NewBuilder(e).
+		WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_JOURNAL_ENTRY)).
+		WithAccountingPeriodID(period.ID()).
+		WithLines(lo.Map(e.Lines(), func(line *domainJournal.Line, _ int) *domainJournal.Line {
+			return domainJournal.NewLineBuilder(line).WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_JOURNAL_LINE)).Build()
+		})).
+		WithCreatedAt(clock.Now())
+	if e.EventType() != types.JournalEventRevenueEarned && e.EventType() != types.JournalEventRevenueOffset {
+		b = b.WithIdempotencyKey(string(e.EventType()) + ":" + e.SourceEntityID())
+	}
+	return b.Build(), nil
+}
+
+func entriesEquivalent(a, b *domainJournal.Entry) bool {
+	if a.EventType() != b.EventType() ||
+		a.SourceEntityType() != b.SourceEntityType() ||
+		a.SourceEntityID() != b.SourceEntityID() ||
+		a.AccountingPeriodID() != b.AccountingPeriodID() ||
+		a.BusinessDate().Format(time.DateOnly) != b.BusinessDate().Format(time.DateOnly) ||
+		a.CustomerID() != b.CustomerID() ||
+		a.ContractID() != b.ContractID() ||
+		a.Currency() != b.Currency() ||
+		a.ReversalOf() != b.ReversalOf() ||
+		a.EntryStatus() != b.EntryStatus() {
+		return false
+	}
+	return linesEquivalent(a.Lines(), b.Lines())
+}
+
+func linesEquivalent(a, b []*domainJournal.Line) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	sortLines := func(src []*domainJournal.Line) []*domainJournal.Line {
+		out := append([]*domainJournal.Line(nil), src...)
+		slices.SortFunc(out, func(x, y *domainJournal.Line) int {
+			if c := cmp.Compare(x.Account(), y.Account()); c != 0 {
+				return c
+			}
+			if c := cmp.Compare(x.Direction(), y.Direction()); c != 0 {
+				return c
+			}
+			if c := cmp.Compare(x.POBID(), y.POBID()); c != 0 {
+				return c
+			}
+			return x.Amount().Cmp(y.Amount())
+		})
+		return out
+	}
+	sa, sb := sortLines(a), sortLines(b)
+	for i := range sa {
+		if sa[i].Account() != sb[i].Account() ||
+			sa[i].Direction() != sb[i].Direction() ||
+			sa[i].POBID() != sb[i].POBID() ||
+			!sa[i].Amount().Equal(sb[i].Amount()) {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *journalService) GetJournalEntry(ctx context.Context, id string) (*dto.JournalEntryResponse, error) {
