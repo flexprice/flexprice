@@ -3,9 +3,11 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/metrics"
@@ -116,7 +118,32 @@ func (s *emailNotificationService) dispatchOne(ctx context.Context, e *emaillog.
 		return deliverySkipped
 	}
 
-	age := clock.Now().Sub(e.CreatedAt)
+	if e.TemplateKey == types.EmailTemplateInvoicePaymentReminder && e.Metadata["playbook_id"] != "" {
+		allowed, stopped, err := s.playbookEmailAllowed(ctx, e)
+		if err != nil {
+			s.Logger.Error(ctx, "playbook delivery policy lookup failed", "error", err, "email_log_id", e.ID)
+			return deliveryDeferred
+		}
+		if stopped {
+			if err := s.skipQueued(ctx, e.ID, "The playbook or invoice run stopped before delivery"); err != nil {
+				return deliveryDeferred
+			}
+			return deliverySkipped
+		}
+		if !allowed {
+			if err := s.transition(ctx, e.ID, func(cur *emaillog.EmailLog) *emaillog.EmailLog {
+				return emaillog.NewEmailLogBuilder(cur).WithMetadata("policy_hold_until", clock.Now().Add(time.Minute).Format(time.RFC3339Nano)).Build()
+			}); err != nil {
+				return deliveryDeferred
+			}
+			return deliveryDeferred
+		}
+	}
+	deadlineStart := e.CreatedAt
+	if held, err := time.Parse(time.RFC3339Nano, e.Metadata["policy_hold_until"]); err == nil && held.After(deadlineStart) {
+		deadlineStart = held
+	}
+	age := clock.Now().Sub(deadlineStart)
 	if age >= emailSendDeadline {
 		if err := s.MarkEmailFailed(ctx, e.ID, "The email could not be sent within 24 hours"); err != nil {
 			s.Logger.Error(ctx, "failed to mark expired email failed", "error", err, "email_log_id", e.ID)
@@ -184,4 +211,41 @@ func takeTurns(queues [][]*emaillog.EmailLog, limit int) []*emaillog.EmailLog {
 
 func envContext(ctx context.Context, tenantID, environmentID string) context.Context {
 	return types.SetEnvironmentID(types.SetTenantID(ctx, tenantID), environmentID)
+}
+
+// playbookEmailAllowed enforces customer contact policies again after human approval.
+func (s *emailNotificationService) playbookEmailAllowed(ctx context.Context, e *emaillog.EmailLog) (bool, bool, error) {
+	svc := &playbookService{ServiceParams: s.ServiceParams}
+	ctx, err := automationPolicyContext(ctx, svc.ServiceParams)
+	if err != nil {
+		return false, false, err
+	}
+	if strings.HasPrefix(e.Metadata["playbook_id"], "auto_") {
+		return s.automationEmailAllowed(ctx, e.Metadata["playbook_id"], e.Metadata["playbook_run_id"])
+	}
+	p, err := s.PlaybookRepo.Get(ctx, e.Metadata["playbook_id"])
+	if ierr.IsNotFound(err) {
+		return false, true, nil
+	}
+	if err != nil {
+		return false, false, err
+	}
+	if p.State != types.PlaybookStateLive {
+		return false, false, nil
+	}
+	if id := e.Metadata["playbook_run_id"]; id != "" {
+		run, err := s.PlaybookRunRepo.GetRun(ctx, id)
+		if err != nil {
+			return false, false, err
+		}
+		if run.State == types.PlaybookRunStopped {
+			return false, true, nil
+		}
+		if run.State == types.PlaybookRunPaused {
+			return false, false, nil
+		}
+	}
+	run := &collections.PlaybookRun{CustomerID: e.CustomerID}
+	_, allowed, err := svc.emailGuardrail(ctx, p, run, clock.Now())
+	return allowed, false, err
 }

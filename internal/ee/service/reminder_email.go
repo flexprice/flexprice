@@ -25,6 +25,9 @@ type ReminderEmail struct {
 	InvoiceID  string
 	CustomerID string
 	ReminderID string
+	StepRunID  string
+	PlaybookID string
+	RunID      string
 	Recipients []string
 	Subject    string
 	Body       string
@@ -38,6 +41,9 @@ func reminderEmailKey(invoiceID, reminderID string, approvedAt time.Time) string
 
 func (s *emailNotificationService) QueueReminderEmail(ctx context.Context, r ReminderEmail) (*emaillog.EmailLog, error) {
 	key := reminderEmailKey(r.InvoiceID, r.ReminderID, r.ApprovedAt)
+	if r.StepRunID != "" {
+		key = playbookReminderEmailKey(r.StepRunID)
+	}
 	existing, err := s.EmailLogRepo.GetByIdempotencyKey(ctx, key)
 	if err == nil {
 		return existing, nil
@@ -65,7 +71,7 @@ func (s *emailNotificationService) QueueReminderEmail(ctx context.Context, r Rem
 		senderName:     merchant.Name,
 		replyTo:        merchant.BillingDetails.ReplyToEmail(),
 		idempotencyKey: &key,
-		metadata:       types.Metadata{emailMetaReminderBody: r.Body, emailMetaReminderID: r.ReminderID},
+		metadata:       types.Metadata{emailMetaReminderBody: r.Body, emailMetaReminderID: r.ReminderID, "playbook_id": r.PlaybookID, "playbook_run_id": r.RunID, "playbook_step_run_id": r.StepRunID},
 	})
 }
 
@@ -148,7 +154,7 @@ func (s *emailNotificationService) composeReminderEmail(ctx context.Context, e *
 
 // invoiceStillOwed reports an invoice a reminder can still be about: finalized and not paid.
 func invoiceStillOwed(status types.InvoiceStatus, payment types.PaymentStatus, hasBalance bool) bool {
-	return status == types.InvoiceStatusFinalized && payment != types.PaymentStatusSucceeded && hasBalance
+	return status == types.InvoiceStatusFinalized && payment != types.PaymentStatusSucceeded && payment != types.PaymentStatusOverpaid && hasBalance
 }
 
 // reminderEmails is the latest email of each approved reminder in rows, in one query; fresh reads from the primary.
@@ -156,7 +162,7 @@ func (s *reminderService) reminderEmails(ctx context.Context, rows []collections
 	keys := map[string]string{}
 	for _, r := range rows {
 		if rem := r.Reminder; rem != nil && rem.ReminderStatus == types.ReminderStatusApproved && rem.ApprovedAt != nil {
-			keys[r.InvoiceID] = reminderEmailKey(r.InvoiceID, rem.ID, *rem.ApprovedAt)
+			keys[r.InvoiceID] = reminderQueueKey(r.InvoiceID, rem)
 		}
 	}
 	emails := map[string]*dto.ReminderEmailStatus{}
@@ -182,4 +188,13 @@ func (s *reminderService) reminderEmails(ctx context.Context, rows []collections
 		}
 	}
 	return emails, nil
+}
+
+func playbookReminderEmailKey(stepRunID string) string { return "playbook_reminder:" + stepRunID }
+
+func reminderQueueKey(invoiceID string, r *collections.InvoiceReminder) string {
+	if id := r.StepRunID(); id != "" {
+		return playbookReminderEmailKey(id)
+	}
+	return reminderEmailKey(invoiceID, r.ID, *r.ApprovedAt)
 }

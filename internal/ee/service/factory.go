@@ -11,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/alertlogs"
 	domainAnalytics "github.com/flexprice/flexprice/internal/domain/analytics"
 	"github.com/flexprice/flexprice/internal/domain/auth"
+	"github.com/flexprice/flexprice/internal/domain/automation"
 	"github.com/flexprice/flexprice/internal/domain/billingentity"
 	"github.com/flexprice/flexprice/internal/domain/billingterm"
 	domainCheckout "github.com/flexprice/flexprice/internal/domain/checkout"
@@ -170,6 +171,11 @@ type ServiceParams struct {
 	BillingEntityRepo            billingentity.Repository
 	InvoiceReminderRepo          collections.InvoiceReminderRepository
 	CollectionsRepo              collections.CollectionsRepository
+	AutomationRepo               automation.Repository
+	AutomationInvoiceRepo        automation.ResourceRepository
+	AutomationResources          automation.ResourceRepositories
+	PlaybookRepo                 collections.PlaybookRepository
+	PlaybookRunRepo              collections.PlaybookRunRepository
 	EventDeletionRequestRepo     events.DeletionRequestRepository
 	EventDeletionLogRepo         events.DeletedEventsLogRepository
 
@@ -304,6 +310,10 @@ func NewServiceParams(
 	billingEntityRepo billingentity.Repository,
 	invoiceReminderRepo collections.InvoiceReminderRepository,
 	collectionsRepo collections.CollectionsRepository,
+	playbookRepo collections.PlaybookRepository,
+	playbookRunRepo collections.PlaybookRunRepository,
+	automationRepo automation.Repository,
+	automationResources automation.ResourceRepositories,
 	eventDeletionRequestRepo events.DeletionRequestRepository,
 	eventDeletionLogRepo events.DeletedEventsLogRepository,
 ) ServiceParams {
@@ -401,6 +411,11 @@ func NewServiceParams(
 		BillingEntityRepo:            billingEntityRepo,
 		InvoiceReminderRepo:          invoiceReminderRepo,
 		CollectionsRepo:              collectionsRepo,
+		PlaybookRepo:                 playbookRepo,
+		PlaybookRunRepo:              playbookRunRepo,
+		AutomationRepo:               automationRepo,
+		AutomationInvoiceRepo:        automationResources["invoice"],
+		AutomationResources:          automationResources,
 		EventDeletionRequestRepo:     eventDeletionRequestRepo,
 		EventDeletionLogRepo:         eventDeletionLogRepo,
 	}
