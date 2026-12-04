@@ -577,6 +577,8 @@ func NewRouter(
 			automationRoutes.DELETE("/:id", write(types.EntityCollections, types.ActionWrite), handlers.Automations.Archive)
 			automationRoutes.POST("/:id/activate", write(types.EntityCollections, types.ActionWrite), handlers.Automations.Activate)
 			automationRoutes.POST("/:id/pause", write(types.EntityCollections, types.ActionWrite), handlers.Automations.Pause)
+			automationRoutes.POST("/:id/resume", write(types.EntityCollections, types.ActionWrite), handlers.Automations.Resume)
+			automationRoutes.POST("/:id/archive", write(types.EntityCollections, types.ActionWrite), handlers.Automations.ArchiveVersion)
 			automationRoutes.POST("/:id/email-preview", read(types.EntityCollections, types.ActionRead), handlers.Automations.EmailPreview)
 			automationRoutes.POST("/:id/preview", read(types.EntityCollections, types.ActionRead), handlers.Automations.Preview)
 			automationRoutes.GET("/:id/executions", read(types.EntityCollections, types.ActionRead), handlers.Automations.Executions)
