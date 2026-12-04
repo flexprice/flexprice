@@ -21,6 +21,7 @@ import (
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
+	journalRepo "github.com/flexprice/flexprice/internal/repository/journal"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
 )
@@ -72,6 +73,7 @@ func (r sourceResolver) pobFor(contractID string) func(context.Context, *invoice
 
 type billingJournalService struct {
 	journal        JournalService
+	journalRepo    journalRepo.Repository
 	resolver       sourceResolver
 	contractRepo   contractRepo.Repository
 	invoiceRepo    invoice.Repository
@@ -83,6 +85,7 @@ type billingJournalService struct {
 
 func NewBillingJournalService(
 	journal JournalService,
+	journalRepo journalRepo.Repository,
 	pobService pobsvc.PerformanceObligationService,
 	contractRepo contractRepo.Repository,
 	subRepo subscription.Repository,
@@ -94,7 +97,8 @@ func NewBillingJournalService(
 	taxAppliedRepo taxapplied.Repository,
 ) BillingJournalService {
 	return &billingJournalService{
-		journal: journal,
+		journal:     journal,
+		journalRepo: journalRepo,
 		resolver: sourceResolver{
 			subRepo:      subRepo,
 			customerRepo: customerRepo,
@@ -173,7 +177,7 @@ func (s *billingJournalService) voidRevenuePostings(ctx context.Context, revenue
 	}))
 	deferred := make(map[string]decimal.Decimal, len(pobIDs))
 	if len(pobIDs) > 0 {
-		entries, err := s.ledger.journalRepo.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(), POBIDs: pobIDs})
+		entries, err := s.journalRepo.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(), POBIDs: pobIDs})
 		if err != nil {
 			return nil, err
 		}
