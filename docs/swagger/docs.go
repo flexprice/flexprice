@@ -44116,6 +44116,14 @@ const docTemplate = `{
         "types.SettingsOverride": {
             "type": "object",
             "properties": {
+                "branding_config": {
+                    "description": "BrandingConfig is set only on billing entities, through their branding endpoints.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.BrandingConfig"
+                        }
+                    ]
+                },
                 "subscription_config": {
                     "$ref": "#/definitions/types.SubscriptionConfigOverride"
                 }
@@ -46918,6 +46926,17 @@ const docTemplate = `{
                 "BankTransactionStatusConfirmed",
                 "BankTransactionStatusIgnored"
             ]
+        },
+        "types.BrandingConfig": {
+            "type": "object",
+            "properties": {
+                "icon_key": {
+                    "type": "string"
+                },
+                "logo_key": {
+                    "type": "string"
+                }
+            }
         },
         "types.CardDetails": {
             "type": "object",
