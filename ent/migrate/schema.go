@@ -264,6 +264,214 @@ var (
 			},
 		},
 	}
+	// AutomationsColumns holds the columns for the "automations" table.
+	AutomationsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by", Type: field.TypeString, Nullable: true},
+		{Name: "updated_by", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "name", Type: field.TypeString},
+		{Name: "description", Type: field.TypeString, Nullable: true},
+		{Name: "kind", Type: field.TypeString},
+		{Name: "resource_type", Type: field.TypeString},
+		{Name: "state", Type: field.TypeString},
+		{Name: "priority", Type: field.TypeInt, Default: 0},
+		{Name: "version", Type: field.TypeInt, Default: 0},
+		{Name: "published_revision_id", Type: field.TypeString, Nullable: true},
+	}
+	// AutomationsTable holds the schema information for the "automations" table.
+	AutomationsTable = &schema.Table{
+		Name:       "automations",
+		Columns:    AutomationsColumns,
+		PrimaryKey: []*schema.Column{AutomationsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "uq_automation_scope",
+				Unique:  true,
+				Columns: []*schema.Column{AutomationsColumns[1], AutomationsColumns[7], AutomationsColumns[0]},
+			},
+		},
+	}
+	// AutomationActionsColumns holds the columns for the "automation_actions" table.
+	AutomationActionsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by", Type: field.TypeString, Nullable: true},
+		{Name: "updated_by", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "automation_id", Type: field.TypeString},
+		{Name: "revision_id", Type: field.TypeString},
+		{Name: "action_key", Type: field.TypeString},
+		{Name: "action_type", Type: field.TypeString},
+		{Name: "position", Type: field.TypeInt, Default: 0},
+		{Name: "anchor", Type: field.TypeString},
+		{Name: "offset_days", Type: field.TypeInt, Default: 0},
+		{Name: "config", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+	}
+	// AutomationActionsTable holds the schema information for the "automation_actions" table.
+	AutomationActionsTable = &schema.Table{
+		Name:       "automation_actions",
+		Columns:    AutomationActionsColumns,
+		PrimaryKey: []*schema.Column{AutomationActionsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "uq_automation_action_scope",
+				Unique:  true,
+				Columns: []*schema.Column{AutomationActionsColumns[1], AutomationActionsColumns[7], AutomationActionsColumns[0]},
+			},
+			{
+				Name:    "uq_automation_action_business",
+				Unique:  true,
+				Columns: []*schema.Column{AutomationActionsColumns[1], AutomationActionsColumns[7], AutomationActionsColumns[9], AutomationActionsColumns[10]},
+			},
+		},
+	}
+	// AutomationConditionsColumns holds the columns for the "automation_conditions" table.
+	AutomationConditionsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by", Type: field.TypeString, Nullable: true},
+		{Name: "updated_by", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "automation_id", Type: field.TypeString},
+		{Name: "revision_id", Type: field.TypeString},
+		{Name: "field", Type: field.TypeString},
+		{Name: "operator", Type: field.TypeString},
+		{Name: "value", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "position", Type: field.TypeInt, Default: 0},
+	}
+	// AutomationConditionsTable holds the schema information for the "automation_conditions" table.
+	AutomationConditionsTable = &schema.Table{
+		Name:       "automation_conditions",
+		Columns:    AutomationConditionsColumns,
+		PrimaryKey: []*schema.Column{AutomationConditionsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "uq_automation_condition_scope",
+				Unique:  true,
+				Columns: []*schema.Column{AutomationConditionsColumns[1], AutomationConditionsColumns[7], AutomationConditionsColumns[0]},
+			},
+		},
+	}
+	// AutomationEmailConfigsColumns holds the columns for the "automation_email_configs" table.
+	AutomationEmailConfigsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by", Type: field.TypeString, Nullable: true},
+		{Name: "updated_by", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "automation_id", Type: field.TypeString},
+		{Name: "revision_id", Type: field.TypeString},
+		{Name: "action_id", Type: field.TypeString},
+		{Name: "recipient_strategy", Type: field.TypeString},
+		{Name: "subject", Type: field.TypeString},
+		{Name: "body", Type: field.TypeString},
+		{Name: "review_policy", Type: field.TypeString},
+	}
+	// AutomationEmailConfigsTable holds the schema information for the "automation_email_configs" table.
+	AutomationEmailConfigsTable = &schema.Table{
+		Name:       "automation_email_configs",
+		Columns:    AutomationEmailConfigsColumns,
+		PrimaryKey: []*schema.Column{AutomationEmailConfigsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "uq_automation_email_config_scope",
+				Unique:  true,
+				Columns: []*schema.Column{AutomationEmailConfigsColumns[1], AutomationEmailConfigsColumns[7], AutomationEmailConfigsColumns[0]},
+			},
+			{
+				Name:    "uq_automation_email_config_business",
+				Unique:  true,
+				Columns: []*schema.Column{AutomationEmailConfigsColumns[1], AutomationEmailConfigsColumns[7], AutomationEmailConfigsColumns[10]},
+			},
+		},
+	}
+	// AutomationRevisionsColumns holds the columns for the "automation_revisions" table.
+	AutomationRevisionsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by", Type: field.TypeString, Nullable: true},
+		{Name: "updated_by", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "automation_id", Type: field.TypeString},
+		{Name: "revision_number", Type: field.TypeInt, Default: 0},
+		{Name: "state", Type: field.TypeString},
+		{Name: "published_at", Type: field.TypeTime, Nullable: true},
+	}
+	// AutomationRevisionsTable holds the schema information for the "automation_revisions" table.
+	AutomationRevisionsTable = &schema.Table{
+		Name:       "automation_revisions",
+		Columns:    AutomationRevisionsColumns,
+		PrimaryKey: []*schema.Column{AutomationRevisionsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "uq_automation_revision_owner",
+				Unique:  true,
+				Columns: []*schema.Column{AutomationRevisionsColumns[1], AutomationRevisionsColumns[7], AutomationRevisionsColumns[8], AutomationRevisionsColumns[0]},
+			},
+			{
+				Name:    "uq_automation_revision_scope",
+				Unique:  true,
+				Columns: []*schema.Column{AutomationRevisionsColumns[1], AutomationRevisionsColumns[7], AutomationRevisionsColumns[0]},
+			},
+			{
+				Name:    "uq_automation_revision_business",
+				Unique:  true,
+				Columns: []*schema.Column{AutomationRevisionsColumns[1], AutomationRevisionsColumns[7], AutomationRevisionsColumns[8], AutomationRevisionsColumns[9]},
+			},
+		},
+	}
+	// AutomationTriggersColumns holds the columns for the "automation_triggers" table.
+	AutomationTriggersColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by", Type: field.TypeString, Nullable: true},
+		{Name: "updated_by", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "automation_id", Type: field.TypeString},
+		{Name: "revision_id", Type: field.TypeString},
+		{Name: "trigger_type", Type: field.TypeString},
+		{Name: "schedule_config", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "timezone", Type: field.TypeString},
+		{Name: "next_evaluation_at", Type: field.TypeTime, Nullable: true},
+	}
+	// AutomationTriggersTable holds the schema information for the "automation_triggers" table.
+	AutomationTriggersTable = &schema.Table{
+		Name:       "automation_triggers",
+		Columns:    AutomationTriggersColumns,
+		PrimaryKey: []*schema.Column{AutomationTriggersColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "idx_trigger_pending",
+				Unique:  false,
+				Columns: []*schema.Column{AutomationTriggersColumns[1], AutomationTriggersColumns[7], AutomationTriggersColumns[13]},
+			},
+			{
+				Name:    "uq_automation_trigger_scope",
+				Unique:  true,
+				Columns: []*schema.Column{AutomationTriggersColumns[1], AutomationTriggersColumns[7], AutomationTriggersColumns[0]},
+			},
+		},
+	}
 	// BillingEntitiesColumns holds the columns for the "billing_entities" table.
 	BillingEntitiesColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
@@ -4031,6 +4239,12 @@ var (
 		AlertSettingsTable,
 		AnalyticsViewsTable,
 		AuthsTable,
+		AutomationsTable,
+		AutomationActionsTable,
+		AutomationConditionsTable,
+		AutomationEmailConfigsTable,
+		AutomationRevisionsTable,
+		AutomationTriggersTable,
 		BillingEntitiesTable,
 		BillingInstalmentsTable,
 		BillingSequencesTable,
