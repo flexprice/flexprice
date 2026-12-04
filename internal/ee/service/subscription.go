@@ -883,6 +883,11 @@ func (s *subscriptionService) ActivateDraftSubscription(ctx context.Context, sub
 		if err != nil {
 			return nil, err
 		}
+		// A price created for this draft started with it, so its line item moves by the same shift as the start.
+		if price.EntityType == types.PRICE_ENTITY_TYPE_SUBSCRIPTION && price.EntityID == sub.ID && price.StartDate != nil {
+			item.StartDate = price.StartDate.Add(startShift)
+			continue
+		}
 		item.StartDate = price.LineItemStart(sub.StartDate)
 	}
 
