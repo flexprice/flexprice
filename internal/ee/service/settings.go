@@ -55,7 +55,7 @@ func isTenantLevelSetting(key types.SettingKey) bool {
 	// SAML is tenant-level because an identity provider is per-organisation, and
 	// because the pre-login endpoints run with no environment in context.
 	return key == types.SettingKeyTenantConfig ||
-		key == types.SettingKeySAMLConfig
+		key == types.SettingKeySAMLConfig || key == types.SettingKeyPlaybooksConfig
 }
 
 // requireSAMLEnabled refuses a saml_config request on a deployment that does not
@@ -412,6 +412,8 @@ func (s *settingsService) GetSettingByKeyUnchecked(ctx context.Context, key type
 		return getSettingByKey[types.BillingEntityConfig](s, ctx, key)
 	case types.SettingKeyEmailNotificationConfig:
 		return getSettingByKey[types.EmailNotificationConfig](s, ctx, key)
+	case types.SettingKeyPlaybooksConfig:
+		return getSettingByKey[types.PlaybooksConfig](s, ctx, key)
 	case types.SettingKeyCollectionsConfig:
 		return getSettingByKey[types.CollectionsConfig](s, ctx, key)
 	default:
@@ -493,6 +495,8 @@ func (s *settingsService) UpdateSettingByKey(ctx context.Context, key types.Sett
 			return nil, err
 		}
 		return updateSettingByKey[types.EmailNotificationConfig](s, ctx, key, req)
+	case types.SettingKeyPlaybooksConfig:
+		return updateSettingByKey[types.PlaybooksConfig](s, ctx, key, req)
 	case types.SettingKeyCollectionsConfig:
 		if err := s.requireEmailsForCollections(ctx, req); err != nil {
 			return nil, err
