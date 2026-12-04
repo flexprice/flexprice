@@ -167,6 +167,7 @@ type ServiceParams struct {
 	POBService                   pobsvc.PerformanceObligationService
 	JournalRepo                  journalRepo.Repository
 	JournalService               journalsvc.JournalService
+	BillingJournalService        journalsvc.BillingJournalService
 	BillingEntityRepo            billingentity.Repository
 	InvoiceReminderRepo          collections.InvoiceReminderRepository
 	CollectionsRepo              collections.CollectionsRepository
@@ -301,6 +302,7 @@ func NewServiceParams(
 	pobService pobsvc.PerformanceObligationService,
 	journalRepo journalRepo.Repository,
 	journalService journalsvc.JournalService,
+	billingJournalService journalsvc.BillingJournalService,
 	billingEntityRepo billingentity.Repository,
 	invoiceReminderRepo collections.InvoiceReminderRepository,
 	collectionsRepo collections.CollectionsRepository,
@@ -398,6 +400,7 @@ func NewServiceParams(
 		POBService:                   pobService,
 		JournalRepo:                  journalRepo,
 		JournalService:               journalService,
+		BillingJournalService:        billingJournalService,
 		BillingEntityRepo:            billingEntityRepo,
 		InvoiceReminderRepo:          invoiceReminderRepo,
 		CollectionsRepo:              collectionsRepo,
