@@ -357,6 +357,9 @@ func (o EmailLogQueryOptions) GetFieldName(field string) string {
 }
 
 func (o EmailLogQueryOptions) applyEntityQueryOptions(f *types.EmailLogFilter, query EmailLogQuery) EmailLogQuery {
+	if len(f.ExcludeTemplateKeys) > 0 {
+		query = query.Where(emaillog.TemplateKeyNotIn(f.ExcludeTemplateKeys...))
+	}
 	if f.EntityType != "" {
 		query = query.Where(emaillog.EntityType(f.EntityType))
 	}
