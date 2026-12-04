@@ -91,13 +91,14 @@ func newTestStack(t *testing.T, ctx context.Context, src testSources) *testStack
 		require.NoError(t, invoices.CreateWithLineItems(ctx, inv))
 	}
 
+	creditNotes := testutil.NewInMemoryCreditNoteStore()
 	settingsStore := testutil.NewInMemorySettingsStore()
-	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, subs, invoices, taxes, testutil.NewInMemoryRevenueFactStore(), prices, settingsStore)
+	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, subs, invoices, taxes, testutil.NewInMemoryRevenueFactStore(), prices, settingsStore, store)
 	journal := journalsvc.NewJournalService(store, periods)
 	billing := journalsvc.NewBillingJournalService(journal, store, pobService, contracts, subs, customers, invoices,
-		testutil.NewInMemoryCreditNoteStore(), testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes)
+		creditNotes, testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes)
 	cRec := NewContractRecognizer(contracts, pobs, pobService, periods, store, invoices, subs, customers)
-	iRec := NewInvoiceRecognizer(invoices, taxes, contracts, store, periods, subs, customers, settingsStore)
+	iRec := NewInvoiceRecognizer(invoices, creditNotes, taxes, contracts, store, periods, subs, customers, settingsStore)
 	svc := NewRecognitionService(testutil.NewMockPostgresClient(nil), []Recognizer{cRec, iRec},
 		journal, billing, contractsvc.NewContractService(contracts), pobService, subs, settingsStore).(*recognitionService)
 

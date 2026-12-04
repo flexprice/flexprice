@@ -21,6 +21,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/taxapplied"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
+	journalRepo "github.com/flexprice/flexprice/internal/repository/journal"
 	pobRepo "github.com/flexprice/flexprice/internal/repository/pob"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
@@ -50,6 +51,7 @@ type performanceObligationService struct {
 	revenueFactRepo revenuefact.Repository
 	priceRepo       price.Repository
 	settingsRepo    settings.Repository
+	journalRepo     journalRepo.Repository
 }
 
 func NewPerformanceObligationService(
@@ -61,6 +63,7 @@ func NewPerformanceObligationService(
 	revenueFactRepo revenuefact.Repository,
 	priceRepo price.Repository,
 	settingsRepo settings.Repository,
+	journalRepo journalRepo.Repository,
 ) PerformanceObligationService {
 	return &performanceObligationService{
 		pobRepo:         pobRepo,
@@ -71,6 +74,7 @@ func NewPerformanceObligationService(
 		revenueFactRepo: revenueFactRepo,
 		priceRepo:       priceRepo,
 		settingsRepo:    settingsRepo,
+		journalRepo:     journalRepo,
 	}
 }
 
@@ -245,6 +249,35 @@ func (s *performanceObligationService) EarnedToDate(ctx context.Context, contrac
 		for i, asOf := range asOfs {
 			for pobID, amount := range earnedByPOB(pricePOBs, inputs, asOf, types.LoadTimezone(sub.Timezone)) {
 				earned[i][pobID] = earned[i][pobID].Add(amount)
+			}
+		}
+	}
+
+	if s.journalRepo != nil {
+		billedIDs := lo.Map(billed, func(p *domainPOB.PerformanceObligation, _ int) string { return p.ID() })
+		cnEntries, err := s.journalRepo.List(ctx, &journalRepo.Filter{
+			QueryFilter: types.NewNoLimitQueryFilter(),
+			POBIDs:      billedIDs,
+			EventTypes:  []types.JournalEventType{types.JournalEventCreditNoteFinalized, types.JournalEventCreditNoteVoided},
+			Accounts:    []types.LedgerAccountKey{types.LedgerAccountDeferredRevenue},
+		})
+		if err != nil {
+			return nil, err
+		}
+		for i, asOf := range asOfs {
+			asOfDay := utils.LocalDay(asOf, loc)
+			for _, e := range cnEntries {
+				if !e.BusinessDate().Before(asOfDay) {
+					continue
+				}
+				for _, l := range e.Lines() {
+					if l.Account() != types.LedgerAccountDeferredRevenue {
+						continue
+					}
+					if cur, ok := earned[i][l.POBID()]; ok {
+						earned[i][l.POBID()] = decimal.Max(cur.Add(l.Net()), decimal.Zero)
+					}
+				}
 			}
 		}
 	}
