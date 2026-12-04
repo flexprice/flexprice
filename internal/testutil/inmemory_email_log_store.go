@@ -127,6 +127,9 @@ func emailLogFilterFn(ctx context.Context, e *emaillog.EmailLog, filter interfac
 	if e.TenantID != types.GetTenantID(ctx) || e.EnvironmentID != types.GetEnvironmentID(ctx) {
 		return false
 	}
+	if lo.Contains(f.ExcludeTemplateKeys, e.TemplateKey) {
+		return false
+	}
 	if f.EntityType != "" && e.EntityType != f.EntityType {
 		return false
 	}
