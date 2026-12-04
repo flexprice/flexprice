@@ -146,6 +146,18 @@ func TestAutomationPostgresLifecycleAndClaims(t *testing.T) {
 	steps, err = repo.Actions(ctx, eid)
 	require.NoError(t, err)
 	require.Equal(t, "cancelled", steps[0].State)
+	// Typed business configuration is revision-owned and immutable after publication.
+	business := &automation.Definition{ID: "auto_customer_" + f.run, RevisionID: "rev_customer_" + f.run, Configuration: automation.Configuration{
+		Name: "Customer wallet", Kind: "customer_playbook", ResourceType: "customer", Priority: 2, Trigger: config.Trigger,
+		Actions: []automation.Action{{Key: "wallet", Type: "create_wallet", Position: 1, Timing: automation.Timing{Anchor: "customer_created_at"}, Config: json.RawMessage(`{"currency":"usd"}`)}},
+	}}
+	require.NoError(t, repo.Save(ctx, business, 0))
+	savedBusiness, err := repo.Get(ctx, business.ID, "")
+	require.NoError(t, err)
+	require.JSONEq(t, string(business.Configuration.Actions[0].Config), string(savedBusiness.Configuration.Actions[0].Config))
+	require.NoError(t, repo.Lifecycle(ctx, business.ID, 1, "active", business.RevisionID))
+	_, err = f.client.Writer(ctx).ExecContext(ctx, `UPDATE automation_actions SET config='{"currency":"eur"}'::jsonb WHERE tenant_id=$1 AND environment_id=$2 AND revision_id=$3`, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), business.RevisionID)
+	require.ErrorContains(t, err, "published component is immutable")
 	// Raw scoped FK rejects a component that names a different tenant.
 	_, err = f.client.Writer(ctx).ExecContext(context.Background(), `INSERT INTO automation_revisions(id,tenant_id,environment_id,created_at,updated_at,automation_id,revision_number,state) VALUES('invalid_scope','other',$1,now(),now(),$2,1,'draft')`, types.GetEnvironmentID(ctx), d.ID)
 	require.Error(t, err)

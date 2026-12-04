@@ -49,7 +49,7 @@ func TestAutomationBusinessActionPermissionAndDispatch(t *testing.T) {
 	f := newPlaybookFixture(t, ctx)
 	p := f.params(f.reminders)
 	p.UserRepo = f.users
-	path, err := filepath.Abs("../../../config/rbac/roles.json")
+	path, err := filepath.Abs("../../config/rbac/roles.json")
 	require.NoError(t, err)
 	p.Config.RBAC.RolesConfigPath = path
 	publisher := user.NewUser("publisher@example.test", types.GetTenantID(ctx))
