@@ -68,40 +68,6 @@ func (_u *AutomationUpdate) ClearUpdatedBy() *AutomationUpdate {
 	return _u
 }
 
-// SetName sets the "name" field.
-func (_u *AutomationUpdate) SetName(v string) *AutomationUpdate {
-	_u.mutation.SetName(v)
-	return _u
-}
-
-// SetNillableName sets the "name" field if the given value is not nil.
-func (_u *AutomationUpdate) SetNillableName(v *string) *AutomationUpdate {
-	if v != nil {
-		_u.SetName(*v)
-	}
-	return _u
-}
-
-// SetDescription sets the "description" field.
-func (_u *AutomationUpdate) SetDescription(v string) *AutomationUpdate {
-	_u.mutation.SetDescription(v)
-	return _u
-}
-
-// SetNillableDescription sets the "description" field if the given value is not nil.
-func (_u *AutomationUpdate) SetNillableDescription(v *string) *AutomationUpdate {
-	if v != nil {
-		_u.SetDescription(*v)
-	}
-	return _u
-}
-
-// ClearDescription clears the value of the "description" field.
-func (_u *AutomationUpdate) ClearDescription() *AutomationUpdate {
-	_u.mutation.ClearDescription()
-	return _u
-}
-
 // SetKind sets the "kind" field.
 func (_u *AutomationUpdate) SetKind(v string) *AutomationUpdate {
 	_u.mutation.SetKind(v)
@@ -141,27 +107,6 @@ func (_u *AutomationUpdate) SetNillableState(v *string) *AutomationUpdate {
 	if v != nil {
 		_u.SetState(*v)
 	}
-	return _u
-}
-
-// SetPriority sets the "priority" field.
-func (_u *AutomationUpdate) SetPriority(v int) *AutomationUpdate {
-	_u.mutation.ResetPriority()
-	_u.mutation.SetPriority(v)
-	return _u
-}
-
-// SetNillablePriority sets the "priority" field if the given value is not nil.
-func (_u *AutomationUpdate) SetNillablePriority(v *int) *AutomationUpdate {
-	if v != nil {
-		_u.SetPriority(*v)
-	}
-	return _u
-}
-
-// AddPriority adds value to the "priority" field.
-func (_u *AutomationUpdate) AddPriority(v int) *AutomationUpdate {
-	_u.mutation.AddPriority(v)
 	return _u
 }
 
@@ -271,18 +216,6 @@ func (_u *AutomationUpdate) sqlSave(ctx context.Context) (_node int, err error) 
 	if _u.mutation.UpdatedByCleared() {
 		_spec.ClearField(automation.FieldUpdatedBy, field.TypeString)
 	}
-	if _u.mutation.EnvironmentIDCleared() {
-		_spec.ClearField(automation.FieldEnvironmentID, field.TypeString)
-	}
-	if value, ok := _u.mutation.Name(); ok {
-		_spec.SetField(automation.FieldName, field.TypeString, value)
-	}
-	if value, ok := _u.mutation.Description(); ok {
-		_spec.SetField(automation.FieldDescription, field.TypeString, value)
-	}
-	if _u.mutation.DescriptionCleared() {
-		_spec.ClearField(automation.FieldDescription, field.TypeString)
-	}
 	if value, ok := _u.mutation.Kind(); ok {
 		_spec.SetField(automation.FieldKind, field.TypeString, value)
 	}
@@ -291,12 +224,6 @@ func (_u *AutomationUpdate) sqlSave(ctx context.Context) (_node int, err error) 
 	}
 	if value, ok := _u.mutation.State(); ok {
 		_spec.SetField(automation.FieldState, field.TypeString, value)
-	}
-	if value, ok := _u.mutation.Priority(); ok {
-		_spec.SetField(automation.FieldPriority, field.TypeInt, value)
-	}
-	if value, ok := _u.mutation.AddedPriority(); ok {
-		_spec.AddField(automation.FieldPriority, field.TypeInt, value)
 	}
 	if value, ok := _u.mutation.Version(); ok {
 		_spec.SetField(automation.FieldVersion, field.TypeInt, value)
@@ -370,40 +297,6 @@ func (_u *AutomationUpdateOne) ClearUpdatedBy() *AutomationUpdateOne {
 	return _u
 }
 
-// SetName sets the "name" field.
-func (_u *AutomationUpdateOne) SetName(v string) *AutomationUpdateOne {
-	_u.mutation.SetName(v)
-	return _u
-}
-
-// SetNillableName sets the "name" field if the given value is not nil.
-func (_u *AutomationUpdateOne) SetNillableName(v *string) *AutomationUpdateOne {
-	if v != nil {
-		_u.SetName(*v)
-	}
-	return _u
-}
-
-// SetDescription sets the "description" field.
-func (_u *AutomationUpdateOne) SetDescription(v string) *AutomationUpdateOne {
-	_u.mutation.SetDescription(v)
-	return _u
-}
-
-// SetNillableDescription sets the "description" field if the given value is not nil.
-func (_u *AutomationUpdateOne) SetNillableDescription(v *string) *AutomationUpdateOne {
-	if v != nil {
-		_u.SetDescription(*v)
-	}
-	return _u
-}
-
-// ClearDescription clears the value of the "description" field.
-func (_u *AutomationUpdateOne) ClearDescription() *AutomationUpdateOne {
-	_u.mutation.ClearDescription()
-	return _u
-}
-
 // SetKind sets the "kind" field.
 func (_u *AutomationUpdateOne) SetKind(v string) *AutomationUpdateOne {
 	_u.mutation.SetKind(v)
@@ -443,27 +336,6 @@ func (_u *AutomationUpdateOne) SetNillableState(v *string) *AutomationUpdateOne 
 	if v != nil {
 		_u.SetState(*v)
 	}
-	return _u
-}
-
-// SetPriority sets the "priority" field.
-func (_u *AutomationUpdateOne) SetPriority(v int) *AutomationUpdateOne {
-	_u.mutation.ResetPriority()
-	_u.mutation.SetPriority(v)
-	return _u
-}
-
-// SetNillablePriority sets the "priority" field if the given value is not nil.
-func (_u *AutomationUpdateOne) SetNillablePriority(v *int) *AutomationUpdateOne {
-	if v != nil {
-		_u.SetPriority(*v)
-	}
-	return _u
-}
-
-// AddPriority adds value to the "priority" field.
-func (_u *AutomationUpdateOne) AddPriority(v int) *AutomationUpdateOne {
-	_u.mutation.AddPriority(v)
 	return _u
 }
 
@@ -603,18 +475,6 @@ func (_u *AutomationUpdateOne) sqlSave(ctx context.Context) (_node *Automation, 
 	if _u.mutation.UpdatedByCleared() {
 		_spec.ClearField(automation.FieldUpdatedBy, field.TypeString)
 	}
-	if _u.mutation.EnvironmentIDCleared() {
-		_spec.ClearField(automation.FieldEnvironmentID, field.TypeString)
-	}
-	if value, ok := _u.mutation.Name(); ok {
-		_spec.SetField(automation.FieldName, field.TypeString, value)
-	}
-	if value, ok := _u.mutation.Description(); ok {
-		_spec.SetField(automation.FieldDescription, field.TypeString, value)
-	}
-	if _u.mutation.DescriptionCleared() {
-		_spec.ClearField(automation.FieldDescription, field.TypeString)
-	}
 	if value, ok := _u.mutation.Kind(); ok {
 		_spec.SetField(automation.FieldKind, field.TypeString, value)
 	}
@@ -623,12 +483,6 @@ func (_u *AutomationUpdateOne) sqlSave(ctx context.Context) (_node *Automation, 
 	}
 	if value, ok := _u.mutation.State(); ok {
 		_spec.SetField(automation.FieldState, field.TypeString, value)
-	}
-	if value, ok := _u.mutation.Priority(); ok {
-		_spec.SetField(automation.FieldPriority, field.TypeInt, value)
-	}
-	if value, ok := _u.mutation.AddedPriority(); ok {
-		_spec.AddField(automation.FieldPriority, field.TypeInt, value)
 	}
 	if value, ok := _u.mutation.Version(); ok {
 		_spec.SetField(automation.FieldVersion, field.TypeInt, value)

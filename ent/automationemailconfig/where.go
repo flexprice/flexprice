@@ -549,16 +549,6 @@ func EnvironmentIDHasSuffix(v string) predicate.AutomationEmailConfig {
 	return predicate.AutomationEmailConfig(sql.FieldHasSuffix(FieldEnvironmentID, v))
 }
 
-// EnvironmentIDIsNil applies the IsNil predicate on the "environment_id" field.
-func EnvironmentIDIsNil() predicate.AutomationEmailConfig {
-	return predicate.AutomationEmailConfig(sql.FieldIsNull(FieldEnvironmentID))
-}
-
-// EnvironmentIDNotNil applies the NotNil predicate on the "environment_id" field.
-func EnvironmentIDNotNil() predicate.AutomationEmailConfig {
-	return predicate.AutomationEmailConfig(sql.FieldNotNull(FieldEnvironmentID))
-}
-
 // EnvironmentIDEqualFold applies the EqualFold predicate on the "environment_id" field.
 func EnvironmentIDEqualFold(v string) predicate.AutomationEmailConfig {
 	return predicate.AutomationEmailConfig(sql.FieldEqualFold(FieldEnvironmentID, v))

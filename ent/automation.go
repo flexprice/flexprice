@@ -31,18 +31,12 @@ type Automation struct {
 	UpdatedBy string `json:"updated_by,omitempty"`
 	// EnvironmentID holds the value of the "environment_id" field.
 	EnvironmentID string `json:"environment_id,omitempty"`
-	// Name holds the value of the "name" field.
-	Name string `json:"name,omitempty"`
-	// Description holds the value of the "description" field.
-	Description string `json:"description,omitempty"`
 	// Kind holds the value of the "kind" field.
 	Kind string `json:"kind,omitempty"`
 	// ResourceType holds the value of the "resource_type" field.
 	ResourceType string `json:"resource_type,omitempty"`
 	// State holds the value of the "state" field.
 	State string `json:"state,omitempty"`
-	// Priority holds the value of the "priority" field.
-	Priority int `json:"priority,omitempty"`
 	// Version holds the value of the "version" field.
 	Version int `json:"version,omitempty"`
 	// PublishedRevisionID holds the value of the "published_revision_id" field.
@@ -55,9 +49,9 @@ func (*Automation) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case automation.FieldPriority, automation.FieldVersion:
+		case automation.FieldVersion:
 			values[i] = new(sql.NullInt64)
-		case automation.FieldID, automation.FieldTenantID, automation.FieldStatus, automation.FieldCreatedBy, automation.FieldUpdatedBy, automation.FieldEnvironmentID, automation.FieldName, automation.FieldDescription, automation.FieldKind, automation.FieldResourceType, automation.FieldState, automation.FieldPublishedRevisionID:
+		case automation.FieldID, automation.FieldTenantID, automation.FieldStatus, automation.FieldCreatedBy, automation.FieldUpdatedBy, automation.FieldEnvironmentID, automation.FieldKind, automation.FieldResourceType, automation.FieldState, automation.FieldPublishedRevisionID:
 			values[i] = new(sql.NullString)
 		case automation.FieldCreatedAt, automation.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
@@ -124,18 +118,6 @@ func (_m *Automation) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.EnvironmentID = value.String
 			}
-		case automation.FieldName:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field name", values[i])
-			} else if value.Valid {
-				_m.Name = value.String
-			}
-		case automation.FieldDescription:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field description", values[i])
-			} else if value.Valid {
-				_m.Description = value.String
-			}
 		case automation.FieldKind:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field kind", values[i])
@@ -153,12 +135,6 @@ func (_m *Automation) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field state", values[i])
 			} else if value.Valid {
 				_m.State = value.String
-			}
-		case automation.FieldPriority:
-			if value, ok := values[i].(*sql.NullInt64); !ok {
-				return fmt.Errorf("unexpected type %T for field priority", values[i])
-			} else if value.Valid {
-				_m.Priority = int(value.Int64)
 			}
 		case automation.FieldVersion:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
@@ -229,12 +205,6 @@ func (_m *Automation) String() string {
 	builder.WriteString("environment_id=")
 	builder.WriteString(_m.EnvironmentID)
 	builder.WriteString(", ")
-	builder.WriteString("name=")
-	builder.WriteString(_m.Name)
-	builder.WriteString(", ")
-	builder.WriteString("description=")
-	builder.WriteString(_m.Description)
-	builder.WriteString(", ")
 	builder.WriteString("kind=")
 	builder.WriteString(_m.Kind)
 	builder.WriteString(", ")
@@ -243,9 +213,6 @@ func (_m *Automation) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("state=")
 	builder.WriteString(_m.State)
-	builder.WriteString(", ")
-	builder.WriteString("priority=")
-	builder.WriteString(fmt.Sprintf("%v", _m.Priority))
 	builder.WriteString(", ")
 	builder.WriteString("version=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Version))

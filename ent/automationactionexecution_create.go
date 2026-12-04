@@ -103,14 +103,6 @@ func (_c *AutomationActionExecutionCreate) SetEnvironmentID(v string) *Automatio
 	return _c
 }
 
-// SetNillableEnvironmentID sets the "environment_id" field if the given value is not nil.
-func (_c *AutomationActionExecutionCreate) SetNillableEnvironmentID(v *string) *AutomationActionExecutionCreate {
-	if v != nil {
-		_c.SetEnvironmentID(*v)
-	}
-	return _c
-}
-
 // SetAutomationID sets the "automation_id" field.
 func (_c *AutomationActionExecutionCreate) SetAutomationID(v string) *AutomationActionExecutionCreate {
 	_c.mutation.SetAutomationID(v)
@@ -120,6 +112,12 @@ func (_c *AutomationActionExecutionCreate) SetAutomationID(v string) *Automation
 // SetExecutionID sets the "execution_id" field.
 func (_c *AutomationActionExecutionCreate) SetExecutionID(v string) *AutomationActionExecutionCreate {
 	_c.mutation.SetExecutionID(v)
+	return _c
+}
+
+// SetRevisionID sets the "revision_id" field.
+func (_c *AutomationActionExecutionCreate) SetRevisionID(v string) *AutomationActionExecutionCreate {
+	_c.mutation.SetRevisionID(v)
 	return _c
 }
 
@@ -262,10 +260,6 @@ func (_c *AutomationActionExecutionCreate) defaults() {
 		v := automationactionexecution.DefaultUpdatedAt()
 		_c.mutation.SetUpdatedAt(v)
 	}
-	if _, ok := _c.mutation.EnvironmentID(); !ok {
-		v := automationactionexecution.DefaultEnvironmentID
-		_c.mutation.SetEnvironmentID(v)
-	}
 	if _, ok := _c.mutation.Attempts(); !ok {
 		v := automationactionexecution.DefaultAttempts
 		_c.mutation.SetAttempts(v)
@@ -291,11 +285,22 @@ func (_c *AutomationActionExecutionCreate) check() error {
 	if _, ok := _c.mutation.UpdatedAt(); !ok {
 		return &ValidationError{Name: "updated_at", err: errors.New(`ent: missing required field "AutomationActionExecution.updated_at"`)}
 	}
+	if _, ok := _c.mutation.EnvironmentID(); !ok {
+		return &ValidationError{Name: "environment_id", err: errors.New(`ent: missing required field "AutomationActionExecution.environment_id"`)}
+	}
+	if v, ok := _c.mutation.EnvironmentID(); ok {
+		if err := automationactionexecution.EnvironmentIDValidator(v); err != nil {
+			return &ValidationError{Name: "environment_id", err: fmt.Errorf(`ent: validator failed for field "AutomationActionExecution.environment_id": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.AutomationID(); !ok {
 		return &ValidationError{Name: "automation_id", err: errors.New(`ent: missing required field "AutomationActionExecution.automation_id"`)}
 	}
 	if _, ok := _c.mutation.ExecutionID(); !ok {
 		return &ValidationError{Name: "execution_id", err: errors.New(`ent: missing required field "AutomationActionExecution.execution_id"`)}
+	}
+	if _, ok := _c.mutation.RevisionID(); !ok {
+		return &ValidationError{Name: "revision_id", err: errors.New(`ent: missing required field "AutomationActionExecution.revision_id"`)}
 	}
 	if _, ok := _c.mutation.ActionID(); !ok {
 		return &ValidationError{Name: "action_id", err: errors.New(`ent: missing required field "AutomationActionExecution.action_id"`)}
@@ -382,6 +387,10 @@ func (_c *AutomationActionExecutionCreate) createSpec() (*AutomationActionExecut
 	if value, ok := _c.mutation.ExecutionID(); ok {
 		_spec.SetField(automationactionexecution.FieldExecutionID, field.TypeString, value)
 		_node.ExecutionID = value
+	}
+	if value, ok := _c.mutation.RevisionID(); ok {
+		_spec.SetField(automationactionexecution.FieldRevisionID, field.TypeString, value)
+		_node.RevisionID = value
 	}
 	if value, ok := _c.mutation.ActionID(); ok {
 		_spec.SetField(automationactionexecution.FieldActionID, field.TypeString, value)

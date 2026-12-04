@@ -102,14 +102,6 @@ func (_c *AutomationEmailConfigCreate) SetEnvironmentID(v string) *AutomationEma
 	return _c
 }
 
-// SetNillableEnvironmentID sets the "environment_id" field if the given value is not nil.
-func (_c *AutomationEmailConfigCreate) SetNillableEnvironmentID(v *string) *AutomationEmailConfigCreate {
-	if v != nil {
-		_c.SetEnvironmentID(*v)
-	}
-	return _c
-}
-
 // SetAutomationID sets the "automation_id" field.
 func (_c *AutomationEmailConfigCreate) SetAutomationID(v string) *AutomationEmailConfigCreate {
 	_c.mutation.SetAutomationID(v)
@@ -205,10 +197,6 @@ func (_c *AutomationEmailConfigCreate) defaults() {
 		v := automationemailconfig.DefaultUpdatedAt()
 		_c.mutation.SetUpdatedAt(v)
 	}
-	if _, ok := _c.mutation.EnvironmentID(); !ok {
-		v := automationemailconfig.DefaultEnvironmentID
-		_c.mutation.SetEnvironmentID(v)
-	}
 }
 
 // check runs all checks and user-defined validators on the builder.
@@ -229,6 +217,14 @@ func (_c *AutomationEmailConfigCreate) check() error {
 	}
 	if _, ok := _c.mutation.UpdatedAt(); !ok {
 		return &ValidationError{Name: "updated_at", err: errors.New(`ent: missing required field "AutomationEmailConfig.updated_at"`)}
+	}
+	if _, ok := _c.mutation.EnvironmentID(); !ok {
+		return &ValidationError{Name: "environment_id", err: errors.New(`ent: missing required field "AutomationEmailConfig.environment_id"`)}
+	}
+	if v, ok := _c.mutation.EnvironmentID(); ok {
+		if err := automationemailconfig.EnvironmentIDValidator(v); err != nil {
+			return &ValidationError{Name: "environment_id", err: fmt.Errorf(`ent: validator failed for field "AutomationEmailConfig.environment_id": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.AutomationID(); !ok {
 		return &ValidationError{Name: "automation_id", err: errors.New(`ent: missing required field "AutomationEmailConfig.automation_id"`)}
