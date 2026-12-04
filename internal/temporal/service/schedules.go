@@ -191,8 +191,8 @@ func AllTemporalScheduleConfigs() []types.ScheduleConfig {
 			Input:     models.BillingInstalmentsDueWorkflowInput{},
 			TaskQueue: types.TemporalTaskQueueCron,
 		},
+
 		{
-			// Always declared; a no-op unless customer emails are on (email.enabled and email.provider).
 			ID:        types.ScheduleIDEmailDispatch,
 			Interval:  1 * time.Minute,
 			Workflow:  cronWorkflows.EmailDispatchWorkflow,
@@ -205,6 +205,16 @@ func AllTemporalScheduleConfigs() []types.ScheduleConfig {
 // EnsureSchedules idempotently creates or updates every configured Temporal server schedule.
 // It returns the first error encountered; per-schedule outcomes are logged only.
 func EnsureSchedules(ctx context.Context, tc client.TemporalClient, log *logger.Logger) error {
+	legacy := tc.GetScheduleHandle(ctx, string(types.ScheduleIDCollectionPlaybooks))
+	if _, err := legacy.Describe(ctx); err != nil {
+		var missing *serviceerror.NotFound
+		if !errors.As(err, &missing) {
+			return err
+		}
+	} else if err := legacy.Pause(ctx, sdkclient.SchedulePauseOptions{Note: "Replaced by tenant-scoped automation schedules"}); err != nil {
+		return err
+	}
+
 	for _, cfg := range AllTemporalScheduleConfigs() {
 		if err := ensureOneSchedule(ctx, tc, cfg); err != nil {
 			return err
