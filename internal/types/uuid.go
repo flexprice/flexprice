@@ -144,6 +144,7 @@ const (
 	UUID_PREFIX_JOURNAL_ENTRY              = "je"
 	UUID_PREFIX_JOURNAL_LINE               = "jl"
 	UUID_PREFIX_EVENT_DELETION_REQUEST     = "evtdel"
+	UUID_PREFIX_EVENT_DELETION_RUN         = "evdrun"
 
 	// UUID_PREFIX_COMMITMENT prefixes first-class subscription commitment IDs.
 	UUID_PREFIX_COMMITMENT = "cmt"

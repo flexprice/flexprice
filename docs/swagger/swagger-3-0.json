@@ -7653,16 +7653,8 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK",
-            "headers": {
-              "X-Request-ID": {
-                "description": "Identifies this deletion in deleted_events_logs",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
+          "202": {
+            "description": "Accepted",
             "content": {
               "application/json": {
                 "schema": {
@@ -7719,6 +7711,164 @@
         ],
         "x-scope": "delete",
         "x-codegen-request-body-name": "request"
+      }
+    },
+    "/events/delete/{request_id}": {
+      "get": {
+        "tags": [
+          "Events"
+        ],
+        "summary": "Get event deletion status",
+        "description": "Returns the progress of an event deletion request.",
+        "operationId": "getEventDeletion",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "description": "Deletion request id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventDeletionStatusResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller lacks the capability, or is a service account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No deletion request with this id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "read"
+      }
+    },
+    "/events/delete/{request_id}/resume": {
+      "post": {
+        "tags": [
+          "Events"
+        ],
+        "summary": "Resume event deletion",
+        "description": "Restarts the workflow of a deletion request that was claimed and is still deleting. A request that is already running is left alone.",
+        "operationId": "resumeEventDeletion",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "description": "Deletion request id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteEventsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is completed or failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller lacks the capability, or is a service account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No deletion request with this id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is still waiting to be claimed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "write"
       }
     },
     "/events/lookup": {
@@ -26413,11 +26563,11 @@
       "DeleteEventsResponse": {
         "type": "object",
         "properties": {
-          "deleted_events": {
-            "type": "integer"
+          "request_id": {
+            "type": "string"
           },
-          "deleted_meter_usage_rows": {
-            "type": "integer"
+          "status": {
+            "$ref": "#/components/schemas/types.EventDeletionStatus"
           }
         }
       },
@@ -26852,6 +27002,47 @@
           },
           "timestamp": {
             "type": "string"
+          }
+        }
+      },
+      "EventDeletionStatusResponse": {
+        "type": "object",
+        "properties": {
+          "completed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deleted_events": {
+            "type": "integer"
+          },
+          "deleted_meter_usage_rows": {
+            "type": "integer"
+          },
+          "failed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "failure_reason": {
+            "type": "string"
+          },
+          "last_error": {
+            "type": "string"
+          },
+          "recheck": {
+            "$ref": "#/components/schemas/types.EventDeletionRecheck"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "$ref": "#/components/schemas/types.EventDeletionStatus"
+          },
+          "step": {
+            "$ref": "#/components/schemas/types.EventDeletionStep"
           }
         }
       },
@@ -39450,6 +39641,13 @@
         ],
         "x-speakeasy-name-override": "LineItemGrouping"
       },
+      "types.Metadata": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        },
+        "x-speakeasy-name-override": "Metadata"
+      },
       "types.MetadataCustomField": {
         "type": "object",
         "properties": {
@@ -43451,6 +43649,64 @@
         ],
         "x-speakeasy-name-override": "EmailType"
       },
+      "types.EventDeletionRecheck": {
+        "type": "object",
+        "properties": {
+          "checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reingested": {
+            "type": "integer"
+          },
+          "survivors": {
+            "type": "integer"
+          }
+        },
+        "x-speakeasy-name-override": "EventDeletionRecheck"
+      },
+      "types.EventDeletionStatus": {
+        "type": "string",
+        "enum": [
+          "DELETING",
+          "COMPLETED",
+          "FAILED"
+        ],
+        "x-enum-varnames": [
+          "EventDeletionStatusDeleting",
+          "EventDeletionStatusCompleted",
+          "EventDeletionStatusFailed"
+        ],
+        "x-speakeasy-name-override": "EventDeletionStatus"
+      },
+      "types.EventDeletionStep": {
+        "type": "string",
+        "enum": [
+          "WAITING",
+          "CLAIMING",
+          "RECORDING",
+          "DELETING_METER_USAGE",
+          "DELETING_EVENTS",
+          "VERIFYING",
+          "RECOMPUTING",
+          "COMPLETING",
+          "RECHECKING",
+          "DONE"
+        ],
+        "x-enum-varnames": [
+          "EventDeletionStepWaiting",
+          "EventDeletionStepClaiming",
+          "EventDeletionStepRecording",
+          "EventDeletionStepDeletingMeterUsage",
+          "EventDeletionStepDeletingEvents",
+          "EventDeletionStepVerifying",
+          "EventDeletionStepRecomputing",
+          "EventDeletionStepCompleting",
+          "EventDeletionStepRechecking",
+          "EventDeletionStepDone"
+        ],
+        "x-speakeasy-name-override": "EventDeletionStep"
+      },
       "types.InstrumentDetails": {
         "type": "object",
         "properties": {
@@ -43483,13 +43739,6 @@
           }
         },
         "x-speakeasy-name-override": "ListResponse-dto_WalletResponse"
-      },
-      "types.Metadata": {
-        "type": "object",
-        "additionalProperties": {
-          "type": "string"
-        },
-        "x-speakeasy-name-override": "Metadata"
       },
       "types.PaymentAttemptError": {
         "type": "object",

@@ -4888,10 +4888,10 @@ definitions:
     type: object
   DeleteEventsResponse:
     properties:
-      deleted_events:
-        type: integer
-      deleted_meter_usage_rows:
-        type: integer
+      request_id:
+        type: string
+      status:
+        $ref: '#/definitions/types.EventDeletionStatus'
     type: object
   DeletePriceRequest:
     properties:
@@ -5182,6 +5182,31 @@ definitions:
         type: string
       timestamp:
         type: string
+    type: object
+  EventDeletionStatusResponse:
+    properties:
+      completed_at:
+        type: string
+      deleted_events:
+        type: integer
+      deleted_meter_usage_rows:
+        type: integer
+      failed_at:
+        type: string
+      failure_reason:
+        type: string
+      last_error:
+        type: string
+      recheck:
+        $ref: '#/definitions/types.EventDeletionRecheck'
+      request_id:
+        type: string
+      started_at:
+        type: string
+      status:
+        $ref: '#/definitions/types.EventDeletionStatus'
+      step:
+        $ref: '#/definitions/types.EventDeletionStep'
     type: object
   ExecuteInvoiceModifyRequest:
     properties:
@@ -14607,6 +14632,10 @@ definitions:
     x-enum-varnames:
     - LineItemGroupingPerChargePeriod
     - LineItemGroupingPerBillingPeriod
+  types.Metadata:
+    additionalProperties:
+      type: string
+    type: object
   types.MetadataCustomField:
     properties:
       field:
@@ -17580,6 +17609,49 @@ definitions:
     x-enum-varnames:
     - EmailTypeInvoice
     - EmailTypeInvoicePaymentReminder
+  types.EventDeletionRecheck:
+    properties:
+      checked_at:
+        type: string
+      reingested:
+        type: integer
+      survivors:
+        type: integer
+    type: object
+  types.EventDeletionStatus:
+    enum:
+    - DELETING
+    - COMPLETED
+    - FAILED
+    type: string
+    x-enum-varnames:
+    - EventDeletionStatusDeleting
+    - EventDeletionStatusCompleted
+    - EventDeletionStatusFailed
+  types.EventDeletionStep:
+    enum:
+    - WAITING
+    - CLAIMING
+    - RECORDING
+    - DELETING_METER_USAGE
+    - DELETING_EVENTS
+    - VERIFYING
+    - RECOMPUTING
+    - COMPLETING
+    - RECHECKING
+    - DONE
+    type: string
+    x-enum-varnames:
+    - EventDeletionStepWaiting
+    - EventDeletionStepClaiming
+    - EventDeletionStepRecording
+    - EventDeletionStepDeletingMeterUsage
+    - EventDeletionStepDeletingEvents
+    - EventDeletionStepVerifying
+    - EventDeletionStepRecomputing
+    - EventDeletionStepCompleting
+    - EventDeletionStepRechecking
+    - EventDeletionStepDone
   types.InstrumentDetails:
     properties:
       bank:
@@ -17599,10 +17671,6 @@ definitions:
         type: array
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
-    type: object
-  types.Metadata:
-    additionalProperties:
-      type: string
     type: object
   types.PaymentAttemptError:
     properties:
@@ -23027,12 +23095,8 @@ paths:
       produces:
       - application/json
       responses:
-        "200":
-          description: OK
-          headers:
-            X-Request-ID:
-              description: Identifies this deletion in deleted_events_logs
-              type: string
+        "202":
+          description: Accepted
           schema:
             $ref: '#/definitions/DeleteEventsResponse'
         "400":
@@ -23057,6 +23121,85 @@ paths:
       tags:
       - Events
       x-scope: delete
+  /events/delete/{request_id}:
+    get:
+      description: Returns the progress of an event deletion request.
+      operationId: getEventDeletion
+      parameters:
+      - description: Deletion request id
+        in: path
+        name: request_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/EventDeletionStatusResponse'
+        "403":
+          description: Caller lacks the capability, or is a service account
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: No deletion request with this id
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get event deletion status
+      tags:
+      - Events
+      x-scope: read
+  /events/delete/{request_id}/resume:
+    post:
+      description: Restarts the workflow of a deletion request that was claimed and
+        is still deleting. A request that is already running is left alone.
+      operationId: resumeEventDeletion
+      parameters:
+      - description: Deletion request id
+        in: path
+        name: request_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/DeleteEventsResponse'
+        "400":
+          description: The request is completed or failed
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Caller lacks the capability, or is a service account
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: No deletion request with this id
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: The request is still waiting to be claimed
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Resume event deletion
+      tags:
+      - Events
+      x-scope: write
   /events/lookup:
     get:
       description: Use when debugging a specific event (e.g. why it failed or how

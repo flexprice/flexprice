@@ -157,7 +157,6 @@ func (s *InvoiceEventDeletionGateSuite) TestGate_OverlapShapes() {
 			gated:       true,
 		},
 		{
-			// A March deletion must not hold a January invoice.
 			name:        "invoice entirely before",
 			periodStart: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
 			periodEnd:   time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC),
@@ -190,8 +189,6 @@ func (s *InvoiceEventDeletionGateSuite) TestGate_OverlapShapes() {
 	}
 }
 
-// A delegated_invoicing subscription puts the invoicing customer on the invoice,
-// not the one that owns the usage, so the gate has to read both columns.
 func (s *InvoiceEventDeletionGateSuite) TestGate_MatchesOnSubscriptionCustomer() {
 	s.seedCustomer("cust_payer", "ext_payer")
 	s.seedCustomer("cust_usage", "ext_usage")
@@ -239,7 +236,7 @@ func (s *InvoiceEventDeletionGateSuite) TestGate_ReleasesOnceTheDeletionIsTermin
 			inv := s.draftInvoice("inv_1", "cust_1", nil, s.periodStart, s.periodEnd)
 
 			s.NoError(s.requestRepo.MarkTerminal(s.GetContext(), []string{"evtdel_ext_1"}, status,
-				types.EventDeletionReasonMutationFailed))
+				types.EventDeletionReasonAbandoned))
 
 			gated, err := s.svc.isInvoiceGatedOnEventDeletion(s.GetContext(), inv)
 			s.NoError(err)
@@ -262,8 +259,6 @@ func (s *InvoiceEventDeletionGateSuite) TestGate_IgnoresAnInvoiceWithNoPeriod() 
 	s.Nil(gated)
 }
 
-// The cron path defers through the existing clean-exit channel rather than
-// erroring, so a held invoice does not burn its retries.
 func (s *InvoiceEventDeletionGateSuite) TestIsFinalizationDue_FalseWhileADeletionIsInProgress() {
 	s.seedCustomer("cust_1", "ext_1")
 	s.seedDeleting("ext_1", s.periodStart, s.periodEnd)
@@ -280,8 +275,6 @@ func (s *InvoiceEventDeletionGateSuite) TestLockInvoiceCustomersForEventDeletion
 	s.seedCustomer("cust_usage", "ext_usage")
 	inv := s.draftInvoice("inv_1", "cust_payer", lo.ToPtr("cust_usage"), s.periodStart, s.periodEnd)
 
-	// The mock client's advisory lock is a no-op, so this asserts the call path
-	// resolves both customer columns without erroring.
 	s.NoError(s.svc.lockInvoiceCustomersForEventDeletion(s.GetContext(), inv))
 
 	externalIDs, err := s.svc.invoiceExternalCustomerIDs(s.GetContext(), inv)
@@ -289,9 +282,6 @@ func (s *InvoiceEventDeletionGateSuite) TestLockInvoiceCustomersForEventDeletion
 	s.ElementsMatch([]string{"ext_payer", "ext_usage"}, externalIDs)
 }
 
-// Paying a draft in full finalizes it outside FinalizeInvoice, the one path that
-// takes the deletion gate. Refused up front so the invoice cannot seal usage the
-// running deletion is about to remove.
 func (s *InvoiceEventDeletionGateSuite) TestPayment_RefusedWhileADeletionCoversTheInvoicePeriod() {
 	s.seedCustomer("cust_1", "ext_1")
 	s.seedDeleting("ext_1", s.periodStart, s.periodEnd)
@@ -308,7 +298,6 @@ func (s *InvoiceEventDeletionGateSuite) TestPayment_RefusedWhileADeletionCoversT
 	s.True(ierr.IsAlreadyExists(err))
 }
 
-// The gate is per period. An invoice outside the deleted period is payable.
 func (s *InvoiceEventDeletionGateSuite) TestPayment_AllowedForAnInvoiceOutsideTheDeletedPeriod() {
 	s.seedCustomer("cust_1", "ext_1")
 	s.seedDeleting("ext_1", s.periodStart, s.periodEnd)
@@ -324,8 +313,6 @@ func (s *InvoiceEventDeletionGateSuite) TestPayment_AllowedForAnInvoiceOutsideTh
 	s.NoError(err)
 }
 
-// A row abandoned by a dead process must release the invoicing hold too, not just
-// ingestion, or the two fences disagree about the same row.
 func (s *InvoiceEventDeletionGateSuite) TestGate_ReleasesOnceTheDeletionIsAbandoned() {
 	s.seedCustomer("cust_1", "ext_1")
 	s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{{
@@ -335,7 +322,7 @@ func (s *InvoiceEventDeletionGateSuite) TestGate_ReleasesOnceTheDeletionIsAbando
 		PeriodStart:        s.periodStart,
 		PeriodEnd:          s.periodEnd,
 		DeletionStatus:     types.EventDeletionStatusDeleting,
-		StartedAt:          time.Now().UTC().Add(-2 * staleDeletionAge),
+		StartedAt:          time.Now().UTC().Add(-2 * abandonAge),
 	}}))
 	inv := s.draftInvoice("inv_1", "cust_1", nil, s.periodStart, s.periodEnd)
 
@@ -343,4 +330,27 @@ func (s *InvoiceEventDeletionGateSuite) TestGate_ReleasesOnceTheDeletionIsAbando
 
 	s.NoError(err)
 	s.Nil(gated)
+}
+
+// Claimed rows never go stale.
+func (s *InvoiceEventDeletionGateSuite) TestGate_HoldsWhileAClaimedDeletionIsOld() {
+	s.seedCustomer("cust_1", "ext_1")
+	claimedAt := time.Now().UTC().Add(-3 * time.Hour)
+	s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{{
+		ID:                 "evtdel_claimed",
+		RequestID:          "req_claimed",
+		ExternalCustomerID: "ext_1",
+		PeriodStart:        s.periodStart,
+		PeriodEnd:          s.periodEnd,
+		DeletionStatus:     types.EventDeletionStatusDeleting,
+		StartedAt:          time.Now().UTC().Add(-3 * time.Hour),
+		ClaimedAt:          &claimedAt,
+	}}))
+	inv := s.draftInvoice("inv_1", "cust_1", nil, s.periodStart, s.periodEnd)
+
+	gated, err := s.svc.isInvoiceGatedOnEventDeletion(s.GetContext(), inv)
+
+	s.NoError(err)
+	s.Require().NotNil(gated)
+	s.Equal("req_claimed", gated.RequestID)
 }

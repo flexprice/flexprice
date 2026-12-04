@@ -2,6 +2,8 @@ package ent
 
 import (
 	"context"
+	"errors"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
 
@@ -12,7 +14,16 @@ import (
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 )
+
+var errClaimRefused = errors.New("event deletion claim refused")
+
+func allRowsClaimed(rows []*ent.EventDeletionRequest) bool {
+	return len(rows) > 0 && lo.EveryBy(rows, func(row *ent.EventDeletionRequest) bool {
+		return row.DeletionStatus == types.EventDeletionStatusDeleting && row.ClaimedAt != nil
+	})
+}
 
 type eventDeletionRequestRepository struct {
 	client postgres.IClient
@@ -57,6 +68,12 @@ func (r *eventDeletionRequestRepository) CreateBulk(ctx context.Context, request
 			SetNillableFailedAt(req.FailedAt).
 			SetNillableFailureReason(req.FailureReason).
 			SetSkipPayload(req.SkipPayload).
+			SetNillableStep(lo.EmptyableToPtr(req.Step)).
+			SetScope(&types.EventDeletionScope{
+				ExternalCustomerIDs: req.ExternalCustomerIDs,
+				FeatureIDs:          req.FeatureIDs,
+				EventIDs:            req.EventIDs,
+			}).
 			SetStatus(string(types.StatusPublished)).
 			SetCreatedBy(types.GetUserID(ctx)).
 			SetUpdatedBy(types.GetUserID(ctx))
@@ -64,8 +81,6 @@ func (r *eventDeletionRequestRepository) CreateBulk(ctx context.Context, request
 
 	if _, err := client.EventDeletionRequest.CreateBulk(builders...).Save(ctx); err != nil {
 		SetSpanError(span, err)
-		// The table carries one unique index, the partial one on DELETING, so any
-		// constraint violation here means a deletion is already in flight.
 		if ent.IsConstraintError(err) {
 			return ierr.WithError(err).
 				WithHint("A deletion is already in progress for one of the customers in this request").
@@ -120,8 +135,6 @@ func (r *eventDeletionRequestRepository) ListAll(
 	return domainEvents.DeletionRequestListFromEnt(rows), nil
 }
 
-// applyFilters narrows the query. PeriodStartLT with PeriodEndGT is the period
-// overlap test, shared by the deletion guard and the finalization gate.
 func (r *eventDeletionRequestRepository) applyFilters(
 	query *ent.EventDeletionRequestQuery,
 	filter *types.EventDeletionRequestFilter,
@@ -138,8 +151,18 @@ func (r *eventDeletionRequestRepository) applyFilters(
 	if filter.PeriodEndGT != nil {
 		query = query.Where(entDeletion.PeriodEndGT(*filter.PeriodEndGT))
 	}
-	if filter.StartedAtGT != nil {
-		query = query.Where(entDeletion.StartedAtGT(*filter.StartedAtGT))
+	if filter.Claimed != nil {
+		if *filter.Claimed {
+			query = query.Where(entDeletion.ClaimedAtNotNil())
+		} else {
+			query = query.Where(entDeletion.ClaimedAtIsNil())
+		}
+	}
+	if filter.ClaimedOrStartedAtGT != nil {
+		query = query.Where(entDeletion.Or(
+			entDeletion.ClaimedAtNotNil(),
+			entDeletion.StartedAtGT(*filter.ClaimedOrStartedAtGT),
+		))
 	}
 	if filter.StartedAtLT != nil {
 		query = query.Where(entDeletion.StartedAtLT(*filter.StartedAtLT))
@@ -175,12 +198,12 @@ func (r *eventDeletionRequestRepository) MarkTerminal(
 		SetUpdatedBy(types.GetUserID(ctx))
 
 	if status == types.EventDeletionStatusCompleted {
-		update = update.SetCompletedAt(now)
+		update = update.SetCompletedAt(now).ClearLastError()
 	} else {
 		update = update.SetFailedAt(now).SetFailureReason(reason.String())
 	}
 
-	if _, err := update.Save(ctx); err != nil {
+	if _, err := update.SaveReturning(ctx); err != nil {
 		SetSpanError(span, err)
 		return ierr.WithError(err).
 			WithHint("Failed to close the event deletion request").
@@ -189,5 +212,185 @@ func (r *eventDeletionRequestRepository) MarkTerminal(
 	}
 
 	SetSpanSuccess(span)
+	return nil
+}
+
+func (r *eventDeletionRequestRepository) FailUnclaimed(
+	ctx context.Context,
+	ids []string,
+	reason types.EventDeletionFailureReason,
+) error {
+	if len(ids) == 0 {
+		return nil
+	}
+
+	span := StartRepositorySpan(ctx, "event_deletion_request", "fail_unclaimed", map[string]interface{}{
+		"row_count": len(ids),
+	})
+	defer FinishSpan(span)
+
+	_, err := r.client.Writer(ctx).EventDeletionRequest.Update().
+		Where(
+			entDeletion.TenantID(types.GetTenantID(ctx)),
+			entDeletion.EnvironmentID(types.GetEnvironmentID(ctx)),
+			entDeletion.IDIn(ids...),
+			entDeletion.DeletionStatus(types.EventDeletionStatusDeleting),
+			entDeletion.ClaimedAtIsNil(),
+		).
+		SetDeletionStatus(types.EventDeletionStatusFailed).
+		SetFailedAt(clock.Now()).
+		SetFailureReason(reason.String()).
+		SetUpdatedBy(types.GetUserID(ctx)).
+		SaveReturning(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return ierr.WithError(err).
+			WithHint("Failed to close the unclaimed event deletion request").
+			WithReportableDetails(map[string]interface{}{"ids": ids}).
+			Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	return nil
+}
+
+func (r *eventDeletionRequestRepository) ListByRequestID(
+	ctx context.Context,
+	requestID string,
+) ([]*domainEvents.DeletionRequest, error) {
+	rows, err := r.client.Writer(ctx).EventDeletionRequest.Query().
+		Where(
+			entDeletion.TenantID(types.GetTenantID(ctx)),
+			entDeletion.EnvironmentID(types.GetEnvironmentID(ctx)),
+			entDeletion.Status(string(types.StatusPublished)),
+			entDeletion.RequestID(requestID),
+		).
+		All(ctx)
+	if err != nil {
+		return nil, ierr.WithError(err).
+			WithHint("Failed to list the event deletion request rows").
+			Mark(ierr.ErrDatabase)
+	}
+
+	return domainEvents.DeletionRequestListFromEnt(rows), nil
+}
+
+func (r *eventDeletionRequestRepository) Claim(
+	ctx context.Context,
+	requestID string,
+	notBefore time.Time,
+) (bool, error) {
+	err := r.client.WithTx(ctx, func(txCtx context.Context) error {
+		client := r.client.Writer(txCtx)
+		rows, err := client.EventDeletionRequest.Query().
+			Where(
+				entDeletion.TenantID(types.GetTenantID(txCtx)),
+				entDeletion.EnvironmentID(types.GetEnvironmentID(txCtx)),
+				entDeletion.Status(string(types.StatusPublished)),
+				entDeletion.RequestID(requestID),
+			).
+			All(txCtx)
+		if err != nil {
+			return err
+		}
+		if len(rows) == 0 {
+			return errClaimRefused
+		}
+
+		if allRowsClaimed(rows) {
+			return nil
+		}
+
+		claimed, err := client.EventDeletionRequest.Update().
+			Where(
+				entDeletion.TenantID(types.GetTenantID(txCtx)),
+				entDeletion.EnvironmentID(types.GetEnvironmentID(txCtx)),
+				entDeletion.Status(string(types.StatusPublished)),
+				entDeletion.RequestID(requestID),
+				entDeletion.DeletionStatus(types.EventDeletionStatusDeleting),
+				entDeletion.ClaimedAtIsNil(),
+				entDeletion.FailureReasonIsNil(),
+				entDeletion.StartedAtGT(notBefore),
+			).
+			SetClaimedAt(clock.Now()).
+			SetUpdatedBy(types.GetUserID(txCtx)).
+			Save(txCtx)
+		if err != nil {
+			return err
+		}
+		if claimed == len(rows) {
+			return nil
+		}
+
+		current, err := client.EventDeletionRequest.Query().
+			Where(
+				entDeletion.TenantID(types.GetTenantID(txCtx)),
+				entDeletion.EnvironmentID(types.GetEnvironmentID(txCtx)),
+				entDeletion.Status(string(types.StatusPublished)),
+				entDeletion.RequestID(requestID),
+			).
+			All(txCtx)
+		if err != nil {
+			return err
+		}
+		if !allRowsClaimed(current) {
+			return errClaimRefused
+		}
+
+		return nil
+	})
+	if errors.Is(err, errClaimRefused) {
+		return false, nil
+	}
+	if err != nil {
+		return false, ierr.WithError(err).
+			WithHint("Failed to claim the event deletion request").
+			WithReportableDetails(map[string]interface{}{"request_id": requestID}).
+			Mark(ierr.ErrDatabase)
+	}
+
+	return true, nil
+}
+
+func (r *eventDeletionRequestRepository) UpdateProgress(
+	ctx context.Context,
+	requestID string,
+	progress *domainEvents.DeletionProgress,
+) error {
+	update := r.client.Writer(ctx).EventDeletionRequest.Update().
+		Where(
+			entDeletion.TenantID(types.GetTenantID(ctx)),
+			entDeletion.EnvironmentID(types.GetEnvironmentID(ctx)),
+			entDeletion.Status(string(types.StatusPublished)),
+			entDeletion.RequestID(requestID),
+		).
+		SetUpdatedBy(types.GetUserID(ctx))
+
+	if progress.Step != nil {
+		update = update.SetStep(*progress.Step)
+	}
+	if progress.ManifestRows != nil {
+		update = update.SetManifestRows(*progress.ManifestRows)
+	}
+	if progress.DeletedMeterUsageRows != nil {
+		update = update.SetDeletedMeterUsageRows(*progress.DeletedMeterUsageRows)
+	}
+	if progress.MutationAttempts != nil {
+		update = update.SetMutationAttempts(progress.MutationAttempts)
+	}
+	if progress.Recheck != nil {
+		update = update.SetRecheck(progress.Recheck)
+	}
+	if progress.LastError != nil {
+		update = update.SetLastError(*progress.LastError)
+	}
+
+	if _, err := update.Save(ctx); err != nil {
+		return ierr.WithError(err).
+			WithHint("Failed to update the event deletion progress").
+			WithReportableDetails(map[string]interface{}{"request_id": requestID}).
+			Mark(ierr.ErrDatabase)
+	}
+
 	return nil
 }
