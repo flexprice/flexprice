@@ -8,6 +8,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	domainCheckout "github.com/flexprice/flexprice/internal/domain/checkout"
 	"github.com/flexprice/flexprice/internal/domain/customer"
+	"github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/domain/plan"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
@@ -78,6 +79,11 @@ func (s *SubscriptionModificationServiceSuite) buildServiceParams() ServiceParam
 		CouponApplicationRepo:      s.GetStores().CouponApplicationRepo,
 		AddonRepo:                  s.GetStores().AddonRepo,
 		AddonAssociationRepo:       s.GetStores().AddonAssociationRepo,
+		PlanPriceSyncRepo:          s.GetStores().PlanPriceSyncRepo,
+		AddonPriceSyncRepo:         s.GetStores().AddonPriceSyncRepo,
+		CommitmentRepo:             s.GetStores().CommitmentRepo,
+		BillingTermRepo:            s.GetStores().BillingTermRepo,
+		BillingInstalmentRepo:      s.GetStores().BillingInstalmentRepo,
 		ConnectionRepo:             s.GetStores().ConnectionRepo,
 		SettingsRepo:               s.GetStores().SettingsRepo,
 		TaxAssociationRepo:         s.GetStores().TaxAssociationRepo,
@@ -2619,5 +2625,136 @@ func (s *SubscriptionModificationServiceSuite) TestCheckoutPayerID() {
 		got, err := checkoutPayerID(ctx, sp, child)
 		s.Require().NoError(err)
 		s.Equal(billedCust.ID, got)
+	})
+}
+
+// ─────────────────────────────────────────────
+// Markup modification tests
+// ─────────────────────────────────────────────
+
+// createUsageCharge puts a usage price on the subscription's plan and a line item on it that started a day ago.
+func (s *SubscriptionModificationServiceSuite) createUsageCharge(sub *subscription.Subscription) *price.Price {
+	ctx := s.GetContext()
+	m := &meter.Meter{
+		ID:        types.GenerateUUIDWithPrefix(types.UUID_PREFIX_METER),
+		Name:      "Markup meter",
+		EventName: "markup_event",
+		BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().MeterRepo.CreateMeter(ctx, m))
+
+	p := &price.Price{
+		ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE),
+		Amount:             decimal.NewFromInt(1),
+		Currency:           sub.Currency,
+		Type:               types.PRICE_TYPE_USAGE,
+		EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
+		EntityID:           sub.PlanID,
+		MeterID:            m.ID,
+		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 1,
+		BillingModel:       types.BILLING_MODEL_FLAT_FEE,
+		BillingCadence:     types.BILLING_CADENCE_RECURRING,
+		InvoiceCadence:     types.InvoiceCadenceArrear,
+		BaseModel:          types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, p))
+
+	s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Create(ctx, &subscription.SubscriptionLineItem{
+		ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
+		SubscriptionID:     sub.ID,
+		CustomerID:         sub.CustomerID,
+		EntityID:           sub.PlanID,
+		EntityType:         types.SubscriptionLineItemEntityTypePlan,
+		PriceID:            p.ID,
+		PriceType:          types.PRICE_TYPE_USAGE,
+		MeterID:            m.ID,
+		Currency:           sub.Currency,
+		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 1,
+		InvoiceCadence:     types.InvoiceCadenceArrear,
+		StartDate:          time.Now().UTC().Add(-24 * time.Hour),
+		BaseModel:          types.GetDefaultBaseModel(ctx),
+	}))
+	return p
+}
+
+func (s *SubscriptionModificationServiceSuite) TestMarkupModification() {
+	ctx := s.GetContext()
+	markup := func(action dto.SubModifyMarkupAction, percent string) dto.ExecuteSubscriptionModifyRequest {
+		params := &dto.SubModifyMarkupParams{Action: action}
+		if percent != "" {
+			params.MarkupPercent = lo.ToPtr(decimal.RequireFromString(percent))
+		}
+		return dto.ExecuteSubscriptionModifyRequest{Type: dto.SubscriptionModifyTypeMarkup, MarkupParams: params}
+	}
+	// openPrice returns the price the subscription's only open line item bills, and how many line items it has.
+	openPrice := func(subID string) (*price.Price, int) {
+		_, items, err := s.GetStores().SubscriptionRepo.GetWithLineItems(ctx, subID)
+		s.Require().NoError(err)
+		open := lo.Filter(items, func(li *subscription.SubscriptionLineItem, _ int) bool { return li.EndDate.IsZero() })
+		s.Require().Len(open, 1)
+		p, err := s.GetStores().PriceRepo.Get(ctx, open[0].PriceID)
+		s.Require().NoError(err)
+		return p, len(items)
+	}
+
+	s.Run("set, change and remove", func() {
+		sub := s.createActiveSub(s.createCustomer("markup-flow").ID)
+		planPrice := s.createUsageCharge(sub)
+
+		resp, err := s.service.Execute(ctx, sub.ID, markup(dto.SubModifyMarkupActionSet, "25"))
+		s.Require().NoError(err)
+		s.Equal("25", resp.Subscription.MarkupPercent.String())
+		s.Len(resp.ChangedResources.LineItems, 2)
+		billed, lines := openPrice(sub.ID)
+		s.Equal(2, lines)
+		s.Equal(types.PRICE_ENTITY_TYPE_SUBSCRIPTION, billed.EntityType)
+		s.Equal(planPrice.ID, billed.MarkupSourcePriceID)
+		s.Equal("1.25", billed.Amount.String())
+
+		_, err = s.service.Execute(ctx, sub.ID, markup(dto.SubModifyMarkupActionSet, "30"))
+		s.Require().NoError(err)
+		billed, lines = openPrice(sub.ID)
+		s.Equal(3, lines)
+		s.Equal(planPrice.ID, billed.MarkupSourcePriceID, "the new rate is built on the plan price, not on the previous marked-up price")
+		s.Equal("1.3", billed.Amount.String())
+
+		resp, err = s.service.Execute(ctx, sub.ID, markup(dto.SubModifyMarkupActionRemove, ""))
+		s.Require().NoError(err)
+		s.Nil(resp.Subscription.MarkupPercent)
+		billed, lines = openPrice(sub.ID)
+		s.Equal(4, lines)
+		s.Equal(planPrice.ID, billed.ID)
+
+		_, err = s.service.Execute(ctx, sub.ID, markup(dto.SubModifyMarkupActionRemove, ""))
+		s.Require().Error(err)
+		s.Contains(err.Error(), "subscription has no markup")
+	})
+
+	s.Run("preview writes nothing", func() {
+		sub := s.createActiveSub(s.createCustomer("markup-preview").ID)
+		planPrice := s.createUsageCharge(sub)
+
+		resp, err := s.service.Preview(ctx, sub.ID, markup(dto.SubModifyMarkupActionSet, "25"))
+		s.Require().NoError(err)
+		s.Len(resp.ChangedResources.LineItems, 1)
+		billed, lines := openPrice(sub.ID)
+		s.Equal(1, lines)
+		s.Equal(planPrice.ID, billed.ID)
+	})
+
+	s.Run("refused while the plan is ahead of the subscription", func() {
+		sub := s.createActiveSub(s.createCustomer("markup-behind").ID)
+		planPrice := s.createUsageCharge(sub)
+		planPrice.Sequence = 5
+		s.Require().NoError(s.GetStores().PriceRepo.Update(ctx, planPrice, false))
+
+		_, err := s.service.Execute(ctx, sub.ID, markup(dto.SubModifyMarkupActionSet, "25"))
+		s.Require().Error(err)
+		s.Contains(err.Error(), "plan prices have changed since the subscription was last synced")
+		billed, lines := openPrice(sub.ID)
+		s.Equal(1, lines)
+		s.Equal(planPrice.ID, billed.ID)
 	})
 }

@@ -77,6 +77,8 @@ func (s *subscriptionModificationService) Execute(ctx context.Context, subscript
 		return s.executeCouponModification(ctx, subscriptionID, req.CouponParams)
 	case dto.SubscriptionModifyTypeTax:
 		return s.executeTaxModification(ctx, subscriptionID, req.TaxParams)
+	case dto.SubscriptionModifyTypeMarkup:
+		return s.executeMarkupModification(ctx, subscriptionID, req.MarkupParams)
 	case dto.SubscriptionModifyTypeAddon:
 		params, err := addonBulkParams(req)
 		if err != nil {
@@ -85,7 +87,7 @@ func (s *subscriptionModificationService) Execute(ctx context.Context, subscript
 		return s.executeBulkAddonModification(ctx, subscriptionID, params, req.Checkout)
 	default:
 		return nil, ierr.NewError("unknown modification type: " + string(req.Type)).
-			WithHint("Valid values: inheritance, quantity_change, line_item_change, grouped_invoicing, trial_end, coupon, tax, addon").
+			WithHint("Valid values: inheritance, quantity_change, line_item_change, grouped_invoicing, trial_end, coupon, tax, addon, markup").
 			Mark(ierr.ErrValidation)
 	}
 }
@@ -114,6 +116,8 @@ func (s *subscriptionModificationService) Preview(ctx context.Context, subscript
 		return s.previewCouponModification(ctx, subscriptionID, req.CouponParams)
 	case dto.SubscriptionModifyTypeTax:
 		return s.previewTaxModification(ctx, subscriptionID, req.TaxParams)
+	case dto.SubscriptionModifyTypeMarkup:
+		return s.previewMarkupModification(ctx, subscriptionID, req.MarkupParams)
 	case dto.SubscriptionModifyTypeAddon:
 		params, err := addonBulkParams(req)
 		if err != nil {
@@ -122,7 +126,7 @@ func (s *subscriptionModificationService) Preview(ctx context.Context, subscript
 		return s.previewBulkAddonModification(ctx, subscriptionID, params)
 	default:
 		return nil, ierr.NewError("unknown modification type: " + string(req.Type)).
-			WithHint("Valid values: inheritance, quantity_change, line_item_change, grouped_invoicing, trial_end, coupon, tax, addon").
+			WithHint("Valid values: inheritance, quantity_change, line_item_change, grouped_invoicing, trial_end, coupon, tax, addon, markup").
 			Mark(ierr.ErrValidation)
 	}
 }

@@ -366,6 +366,17 @@ func (s *InMemorySubscriptionStore) UpdatePlan(ctx context.Context, id string, p
 	return s.InMemoryStore.Update(ctx, id, &updated)
 }
 
+func (s *InMemorySubscriptionStore) UpdateMarkupPercent(ctx context.Context, id string, percent *decimal.Decimal) error {
+	sub, err := s.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	updated := *sub
+	updated.MarkupPercent = percent
+	return s.InMemoryStore.Update(ctx, id, &updated)
+}
+
 // Delete archives the subscription, matching the ent repository, which flips status to archived and
 // leaves the row and its line items in place. This double used to hard-delete both, which made
 // every archival assertion pass vacuously — a deleted row simply stopped appearing in List.
