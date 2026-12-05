@@ -426,6 +426,33 @@ func (s *SubscriptionChangeV2Suite) TestPreviewMatchesExecute_OnTheTargetPriceSe
 	s.EqualValues(7, s.currentSub().SyncedPriceSequence, "and the stored row agrees")
 }
 
+// A subscription with a markup opens the target plan's usage charge on a marked-up price.
+func (s *SubscriptionChangeV2Suite) TestExecute_MarkupCarriesToTargetPlan() {
+	ctx := s.GetContext()
+	target := s.createUsagePriceWithSequence(s.td.pro.ID, 7)
+	sub := s.currentSub()
+	sub.MarkupPercent = lo.ToPtr(decimal.NewFromInt(25))
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+
+	_, err := s.svc.ExecutePlanChange(ctx, s.td.sub.ID, s.changeRequest(s.td.pro.ID, types.ProrationBehaviorNone), time.Now().UTC())
+	s.Require().NoError(err)
+
+	var usage *subscription.SubscriptionLineItem
+	for _, item := range s.liveLineItems() {
+		if item.PriceType == types.PRICE_TYPE_USAGE {
+			usage = item
+		}
+	}
+	s.Require().NotNil(usage)
+
+	billed, err := s.GetStores().PriceRepo.Get(ctx, usage.PriceID)
+	s.Require().NoError(err)
+	s.Equal(types.PRICE_ENTITY_TYPE_SUBSCRIPTION, billed.EntityType)
+	s.Equal(target.ID, billed.MarkupSourcePriceID)
+	s.Equal("1.25", billed.Amount.String())
+	s.Equal("25", s.currentSub().MarkupPercent.String())
+}
+
 func (s *SubscriptionChangeV2Suite) createUsagePriceWithSequence(planID string, sequence int64) *price.Price {
 	ctx := s.GetContext()
 
