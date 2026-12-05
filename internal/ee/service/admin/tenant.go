@@ -32,10 +32,15 @@ type TenantService interface {
 type tenantService struct {
 	service.ServiceParams
 	selfBilling selfbilling.Service
+	settings    service.SettingsService
 }
 
-func NewTenantService(params service.ServiceParams, selfBilling selfbilling.Service) TenantService {
-	return &tenantService{ServiceParams: params, selfBilling: selfBilling}
+func NewTenantService(params service.ServiceParams, selfBilling selfbilling.Service, settings service.SettingsService) TenantService {
+	return &tenantService{
+		ServiceParams: params,
+		selfBilling:   selfBilling,
+		settings:      settings,
+	}
 }
 
 func (s *tenantService) CreateTenant(ctx context.Context, req admindto.CreateTenantRequest) (*admindto.CreateTenantResponse, error) {
@@ -61,6 +66,9 @@ func (s *tenantService) CreateTenant(ctx context.Context, req admindto.CreateTen
 	ctx = types.SetUserID(ctx, userID)
 
 	newTenant := (&dto.CreateTenantRequest{ID: tenantID, Name: req.TenantName}).ToTenant(ctx)
+	if req.CreateProduction {
+		newTenant = tenant.NewBuilder(newTenant).WithInternalStatus(types.TenantInternalStatusActive).Build()
+	}
 	owner := newOwner(ctx, userID, req.Email)
 	envs := newEnvironments(ctx, req.CreateProduction)
 
@@ -76,6 +84,14 @@ func (s *tenantService) CreateTenant(ctx context.Context, req admindto.CreateTen
 				return err
 			}
 		}
+		if req.CreateProduction {
+			settingCtx := types.SetEnvironmentID(ctx, "")
+			if _, err := s.settings.UpdateSettingByKey(settingCtx, types.SettingKeyTenantConfig, &dto.UpdateSettingRequest{
+				Value: map[string]interface{}{"production": 1},
+			}); err != nil {
+				return err
+			}
+		}
 		return nil
 	})
 	if err != nil {
@@ -84,7 +100,11 @@ func (s *tenantService) CreateTenant(ctx context.Context, req admindto.CreateTen
 	}
 
 	// Only after the commit: provisioning calls Flexprice Cloud, and a rollback could not recall it.
-	s.SelfBilling.OnTenantCreated(ctx, tenantID, newTenant.Name, req.Email)
+	if req.CreateProduction {
+		s.selfBilling.OnActiveTenantCreated(ctx, tenantID, newTenant.Name, req.Email)
+	} else {
+		s.SelfBilling.OnTenantCreated(ctx, tenantID, newTenant.Name, req.Email)
+	}
 
 	s.Logger.Info(ctx, "created tenant", "tenant_id", tenantID, "user_id", userID, "production", req.CreateProduction)
 	return admindto.NewCreateTenantResponse(dto.NewTenantResponse(newTenant), owner, envs), nil

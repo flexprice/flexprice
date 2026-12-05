@@ -6,11 +6,14 @@ import (
 	"testing"
 
 	admindto "github.com/flexprice/flexprice/internal/api/dto/admin"
+	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/environment"
 	"github.com/flexprice/flexprice/internal/domain/tenant"
 	"github.com/flexprice/flexprice/internal/domain/user"
 	"github.com/flexprice/flexprice/internal/ee/service"
+	"github.com/flexprice/flexprice/internal/ee/service/selfbilling"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -101,11 +104,17 @@ func TestCreateEnvironment(t *testing.T) {
 				tt.setup(users, tenants)
 			}
 
-			svc := NewEnvironmentService(service.ServiceParams{
+			log := logger.NewNoopLogger()
+			params := service.ServiceParams{
+				Config:          &config.Configuration{},
+				Logger:          log,
+				DB:              testutil.NewMockPostgresClient(log),
 				UserRepo:        users,
 				TenantRepo:      tenants,
 				EnvironmentRepo: environments,
-			})
+				SettingsRepo:    testutil.NewInMemorySettingsStore(),
+			}
+			svc := NewEnvironmentService(params, selfbilling.New(params))
 			resp, err := svc.CreateEnvironment(context.Background(), tt.req)
 			if tt.wantErr {
 				require.Error(t, err)
@@ -191,7 +200,7 @@ func TestListEnvironments(t *testing.T) {
 			svc := NewEnvironmentService(service.ServiceParams{
 				TenantRepo:      tenants,
 				EnvironmentRepo: tenantScopedEnvironmentStore{InMemoryEnvironmentStore: environments},
-			})
+			}, nil)
 
 			resp, err := svc.ListEnvironments(ctx, "ten_1")
 
@@ -209,7 +218,7 @@ func TestListEnvironmentsUnknownTenant(t *testing.T) {
 	svc := NewEnvironmentService(service.ServiceParams{
 		TenantRepo:      notFoundTenantStore{InMemoryTenantStore: testutil.NewInMemoryTenantStore()},
 		EnvironmentRepo: tenantScopedEnvironmentStore{InMemoryEnvironmentStore: environments},
-	})
+	}, nil)
 
 	resp, err := svc.ListEnvironments(context.Background(), "ten_missing")
 
@@ -251,7 +260,7 @@ func TestListEnvironmentsReadsEveryPage(t *testing.T) {
 			svc := NewEnvironmentService(service.ServiceParams{
 				TenantRepo:      tenants,
 				EnvironmentRepo: pagedEnvironmentStore{InMemoryEnvironmentStore: testutil.NewInMemoryEnvironmentStore(), envs: envs},
-			})
+			}, nil)
 
 			resp, err := svc.ListEnvironments(ctx, "ten_1")
 
@@ -280,11 +289,131 @@ func TestListEnvironmentsReadError(t *testing.T) {
 	svc := NewEnvironmentService(service.ServiceParams{
 		TenantRepo:      tenants,
 		EnvironmentRepo: failingListEnvironmentStore{InMemoryEnvironmentStore: testutil.NewInMemoryEnvironmentStore()},
-	})
+	}, nil)
 
 	resp, err := svc.ListEnvironments(ctx, "ten_1")
 
 	require.Error(t, err)
 	assert.True(t, ierr.IsDatabase(err))
 	assert.Nil(t, resp)
+}
+
+func TestCreateEnvironmentSyncsTenantStatus(t *testing.T) {
+	const tenantID = "ten_1"
+
+	t.Run("creating production activates a trialing tenant without duplicating production env", func(t *testing.T) {
+		ctx := context.Background()
+		log := logger.NewNoopLogger()
+		tenants := testutil.NewInMemoryTenantStore()
+		environments := testutil.NewInMemoryEnvironmentStore()
+		settings := testutil.NewInMemorySettingsStore()
+		require.NoError(t, tenants.Create(ctx, &tenant.Tenant{
+			ID:             tenantID,
+			Name:           "Acme",
+			Status:         types.StatusPublished,
+			InternalStatus: types.TenantInternalStatusTrialing,
+		}))
+
+		params := service.ServiceParams{
+			Config:          &config.Configuration{},
+			Logger:          log,
+			DB:              testutil.NewMockPostgresClient(log),
+			TenantRepo:      tenants,
+			EnvironmentRepo: environments,
+			SettingsRepo:    settings,
+		}
+		svc := NewEnvironmentService(params, selfbilling.New(params))
+
+		resp, err := svc.CreateEnvironment(ctx, admindto.CreateEnvironmentRequest{
+			Name:     "Production",
+			Type:     types.EnvironmentProduction,
+			TenantID: tenantID,
+		})
+		require.NoError(t, err)
+		require.NotNil(t, resp)
+
+		updated, err := tenants.GetByID(ctx, tenantID)
+		require.NoError(t, err)
+		assert.Equal(t, types.TenantInternalStatusActive, updated.InternalStatus)
+
+		envs, err := environments.List(types.SetTenantID(ctx, tenantID), types.Filter{Limit: 10})
+		require.NoError(t, err)
+		require.Len(t, envs, 1)
+		assert.Equal(t, resp.ID, envs[0].ID)
+
+		setting, err := settings.GetByKey(types.SetEnvironmentID(types.SetTenantID(ctx, tenantID), ""), types.SettingKeyTenantConfig)
+		require.NoError(t, err)
+		assert.Equal(t, float64(1), setting.Value["production"])
+	})
+
+	t.Run("creating sandbox does not change tenant status", func(t *testing.T) {
+		ctx := context.Background()
+		log := logger.NewNoopLogger()
+		tenants := testutil.NewInMemoryTenantStore()
+		environments := testutil.NewInMemoryEnvironmentStore()
+		require.NoError(t, tenants.Create(ctx, &tenant.Tenant{
+			ID:             tenantID,
+			Name:           "Acme",
+			Status:         types.StatusPublished,
+			InternalStatus: types.TenantInternalStatusTrialing,
+		}))
+
+		stub := &stubSelfBillingService{}
+		params := service.ServiceParams{
+			Logger:          log,
+			DB:              testutil.NewMockPostgresClient(log),
+			TenantRepo:      tenants,
+			EnvironmentRepo: environments,
+		}
+		svc := NewEnvironmentService(params, stub)
+
+		resp, err := svc.CreateEnvironment(ctx, admindto.CreateEnvironmentRequest{
+			Name:     "Sandbox 2",
+			Type:     types.EnvironmentDevelopment,
+			TenantID: tenantID,
+		})
+		require.NoError(t, err)
+		require.NotNil(t, resp)
+
+		assert.Empty(t, stub.tenantID)
+		stored, err := tenants.GetByID(ctx, tenantID)
+		require.NoError(t, err)
+		assert.Equal(t, types.TenantInternalStatusTrialing, stored.InternalStatus)
+	})
+
+	t.Run("propagates self-billing activation error for production environment", func(t *testing.T) {
+		ctx := context.Background()
+		log := logger.NewNoopLogger()
+		tenants := testutil.NewInMemoryTenantStore()
+		environments := testutil.NewInMemoryEnvironmentStore()
+		require.NoError(t, tenants.Create(ctx, &tenant.Tenant{
+			ID:             tenantID,
+			Name:           "Acme",
+			Status:         types.StatusPublished,
+			InternalStatus: types.TenantInternalStatusTrialing,
+		}))
+
+		stub := &stubSelfBillingService{
+			err: ierr.NewError("cloud unavailable").Mark(ierr.ErrHTTPClient),
+		}
+		params := service.ServiceParams{
+			Logger:          log,
+			DB:              testutil.NewMockPostgresClient(log),
+			TenantRepo:      tenants,
+			EnvironmentRepo: environments,
+		}
+		svc := NewEnvironmentService(params, stub)
+
+		resp, err := svc.CreateEnvironment(ctx, admindto.CreateEnvironmentRequest{
+			Name:     "Production",
+			Type:     types.EnvironmentProduction,
+			TenantID: tenantID,
+		})
+		require.Error(t, err)
+		assert.True(t, ierr.IsHTTPClient(err))
+		assert.Nil(t, resp)
+		assert.Equal(t, tenantID, stub.tenantID)
+		assert.Equal(t, types.TenantInternalStatusActive, stub.target)
+		assert.Empty(t, types.GetEnvironmentID(stub.ctx))
+	})
 }

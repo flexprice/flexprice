@@ -533,6 +533,38 @@ func TestOnTenantCreated_PanicIsRecovered(t *testing.T) {
 	assert.Equal(t, 0, rc.trials())
 }
 
+func TestOnActiveTenantCreated_ProvisionsAndActivatesTrial(t *testing.T) {
+	rc := newRecordingClient()
+	s, _ := newTestService(rc)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	s.OnActiveTenantCreated(ctx, "t1", "Acme", "a@acme.io")
+
+	require.Eventually(t, func() bool {
+		rc.fakeClient.mu.Lock()
+		defer rc.fakeClient.mu.Unlock()
+		return len(rc.activatedSubs) == 1
+	}, 2*time.Second, 5*time.Millisecond)
+
+	assert.True(t, rc.hasCustomer("us:t1"))
+	assert.Equal(t, 1, rc.trials())
+	rc.fakeClient.mu.Lock()
+	defer rc.fakeClient.mu.Unlock()
+	require.NotNil(t, rc.subs["us:t1"])
+	assert.Equal(t, types.SubscriptionStatusActive, rc.subs["us:t1"].status)
+}
+
+func TestOnActiveTenantCreated_BillingTenantSkipped(t *testing.T) {
+	rc := newRecordingClient()
+	s, _ := newTestService(rc)
+	s.Config.Billing.TenantID = "t_billing"
+
+	s.OnActiveTenantCreated(context.Background(), "t_billing", "Acme", "a@acme.io")
+
+	assert.Never(t, func() bool { return len(rc.called) > 0 }, 50*time.Millisecond, 10*time.Millisecond)
+}
+
 // failingClient fails the call under test with a Flexprice Cloud error.
 type failingClient struct {
 	*fakeClient

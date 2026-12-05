@@ -107,6 +107,7 @@ type tenantTestDeps struct {
 	users        *testutil.InMemoryUserStore
 	tenants      *testutil.InMemoryTenantStore
 	environments *testutil.InMemoryEnvironmentStore
+	settings     *testutil.InMemorySettingsStore
 	params       service.ServiceParams
 }
 
@@ -127,6 +128,7 @@ func newTenantTestDeps(t *testing.T) *tenantTestDeps {
 		users:        testutil.NewInMemoryUserStore(),
 		tenants:      testutil.NewInMemoryTenantStore(),
 		environments: testutil.NewInMemoryEnvironmentStore(),
+		settings:     testutil.NewInMemorySettingsStore(),
 	}
 	d.params = service.ServiceParams{
 		Config:          cfg,
@@ -135,6 +137,7 @@ func newTenantTestDeps(t *testing.T) *tenantTestDeps {
 		UserRepo:        d.users,
 		TenantRepo:      d.tenants,
 		EnvironmentRepo: d.environments,
+		SettingsRepo:    d.settings,
 		SecretRepo:      testutil.NewInMemorySecretStore(),
 		SelfBilling:     &recordingSelfBilling{},
 	}
@@ -232,13 +235,19 @@ func TestCreateTenant(t *testing.T) {
 		assert.Equal(t, resp.TenantID, login.AppMetadata["tenant_id"])
 	})
 
-	t.Run("adds production when asked", func(t *testing.T) {
+	t.Run("adds production and activates tenant when asked", func(t *testing.T) {
 		d := newTenantTestDeps(t)
+		hook := d.withSelfBilling()
+		stub := &stubSelfBillingService{}
 
 		req := acme
 		req.CreateProduction = true
-		resp, err := newTestTenantService(d.params).CreateTenant(ctx, req)
+		resp, err := NewTenantService(d.params, stub, service.NewSettingsService(d.params)).CreateTenant(ctx, req)
 		require.NoError(t, err)
+
+		stored, err := d.tenants.GetByID(ctx, resp.TenantID)
+		require.NoError(t, err)
+		assert.Equal(t, types.TenantInternalStatusActive, stored.InternalStatus)
 
 		byType := map[types.EnvironmentType]*environment.Environment{}
 		for _, env := range d.storedEnvironments(t) {
@@ -251,6 +260,13 @@ func TestCreateTenant(t *testing.T) {
 		assert.Equal(t, "Production", byType[types.EnvironmentProduction].Name)
 		assert.Equal(t, resp.TenantID, byType[types.EnvironmentProduction].TenantID)
 		assert.Len(t, resp.Environments, 2)
+
+		setting, err := d.settings.GetByKey(types.SetEnvironmentID(types.SetTenantID(ctx, resp.TenantID), ""), types.SettingKeyTenantConfig)
+		require.NoError(t, err)
+		assert.Equal(t, float64(1), setting.Value["production"])
+
+		assert.Empty(t, hook.calls)
+		assert.Equal(t, []string{resp.TenantID + "|Acme|owner@acme.com"}, stub.activeCreated)
 	})
 
 	t.Run("accepts an 8 character password", func(t *testing.T) {
@@ -428,7 +444,7 @@ func TestCreateTenantValidation(t *testing.T) {
 }
 
 func newTestTenantService(params service.ServiceParams) TenantService {
-	return NewTenantService(params, selfbilling.New(params))
+	return NewTenantService(params, selfbilling.New(params), service.NewSettingsService(params))
 }
 
 // cleanupFailingSupabase creates users but cannot delete them, like an outage right after the login is made.
@@ -653,11 +669,12 @@ func TestGetTenant(t *testing.T) {
 
 type stubSelfBillingService struct {
 	selfbilling.Service
-	ctx      context.Context
-	tenantID string
-	target   types.TenantInternalStatus
-	resp     *tenant.Tenant
-	err      error
+	ctx           context.Context
+	tenantID      string
+	target        types.TenantInternalStatus
+	resp          *tenant.Tenant
+	err           error
+	activeCreated []string
 }
 
 func (s *stubSelfBillingService) SetTenantStatus(ctx context.Context, tenantID string, target types.TenantInternalStatus) (*tenant.Tenant, error) {
@@ -665,6 +682,10 @@ func (s *stubSelfBillingService) SetTenantStatus(ctx context.Context, tenantID s
 	s.tenantID = tenantID
 	s.target = target
 	return s.resp, s.err
+}
+
+func (s *stubSelfBillingService) OnActiveTenantCreated(_ context.Context, tenantID, name, email string) {
+	s.activeCreated = append(s.activeCreated, tenantID+"|"+name+"|"+email)
 }
 
 func TestUpdateTenantStatus(t *testing.T) {
@@ -678,7 +699,7 @@ func TestUpdateTenantStatus(t *testing.T) {
 				InternalStatus: types.TenantInternalStatusActive,
 			},
 		}
-		svc := NewTenantService(d.params, stub)
+		svc := NewTenantService(d.params, stub, service.NewSettingsService(d.params))
 
 		resp, err := svc.UpdateTenantStatus(context.Background(), "tenant_acme", admindto.UpdateTenantStatusRequest{
 			InternalStatus: types.TenantInternalStatusActive,
@@ -696,7 +717,7 @@ func TestUpdateTenantStatus(t *testing.T) {
 	t.Run("rejects invalid status before calling self-billing", func(t *testing.T) {
 		d := newTenantTestDeps(t)
 		stub := &stubSelfBillingService{}
-		svc := NewTenantService(d.params, stub)
+		svc := NewTenantService(d.params, stub, service.NewSettingsService(d.params))
 
 		resp, err := svc.UpdateTenantStatus(context.Background(), "tenant_acme", admindto.UpdateTenantStatusRequest{
 			InternalStatus: "invalid",
@@ -713,7 +734,7 @@ func TestUpdateTenantStatus(t *testing.T) {
 		stub := &stubSelfBillingService{
 			err: ierr.NewError("cloud unavailable").Mark(ierr.ErrHTTPClient),
 		}
-		svc := NewTenantService(d.params, stub)
+		svc := NewTenantService(d.params, stub, service.NewSettingsService(d.params))
 
 		resp, err := svc.UpdateTenantStatus(context.Background(), "tenant_acme", admindto.UpdateTenantStatusRequest{
 			InternalStatus: types.TenantInternalStatusSuspended,
