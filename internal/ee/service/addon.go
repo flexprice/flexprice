@@ -842,7 +842,7 @@ func (s *addonService) createAddonSyncLineItems(
 	// a line item on the addon price it was made from.
 	markupSource := make(map[string]string)
 	for _, op := range overridePrices {
-		if op.MarkupSourcePriceID != "" {
+		if op.IsMarkedUp() {
 			markupSource[op.ID] = op.MarkupSourcePriceID
 			continue
 		}
