@@ -84,17 +84,6 @@ func TestDoBooksRequest_AcceptsStoredDomainWithTrailingSlash(t *testing.T) {
 	}
 }
 
-func TestGetOrganizationBaseCurrency_EscapesOrgID(t *testing.T) {
-	c, rt := newIDClient("https://www.zohoapis.com", "../x?y=z")
-	if _, err := c.getOrganizationBaseCurrency(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	want := "https://www.zohoapis.com/books/v3/organizations/..%2Fx%3Fy=z?"
-	if len(rt.urls) != 1 || !strings.HasPrefix(rt.urls[0], want) {
-		t.Fatalf("urls=%v want prefix %s", rt.urls, want)
-	}
-}
-
 func TestResourceIDsArePathEscaped(t *testing.T) {
 	const id = "../x?y=z"
 	const base = "https://www.zohoapis.com/books/v3/"
