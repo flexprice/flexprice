@@ -260,6 +260,8 @@ func (s *billingService) CalculateFixedCharges(
 			if skip {
 				continue
 			}
+			// TODO: prorated pauses are not taken off longer-cadence arrear charges. e.g. a $90 quarterly arrear line on a
+			// monthly subscription paused 10 days in January is billed $90 in March, since the pause is only known for its own month.
 
 			line, roundedAmount, include := s.buildFixedInvoiceLineItem(ctx, sub, item, amount, linePeriodStart, linePeriodEnd)
 			if !include {
@@ -300,6 +302,9 @@ func (s *billingService) CalculateFixedCharges(
 				}
 				if skip {
 					continue
+				}
+				if item.InvoiceCadence == types.InvoiceCadenceArrear {
+					wAmount = wAmount.Mul(billedFractionOutsidePauses(serviceablePeriod, params.ProratedPausedPeriods))
 				}
 
 				// Shared: price unit + rounding. Emit one invoice line item per window.
@@ -2403,11 +2408,20 @@ func (s *billingService) calculateMeterUsageCharges(
 	filteredSub := *sub
 	filteredSub.LineItems = lineItems
 
+	// Paused time bills no usage, and prorated paused time is taken off arrear fixed charges.
+	pauses, err := s.SubRepo.ListPauses(ctx, sub.ID)
+	if err != nil {
+		return nil, err
+	}
+	stretches := pausedStretches(pauses, periodStart, periodEnd)
+	pausedPeriods := lo.Map(stretches, func(st pausedStretch, _ int) types.Period { return st.period })
+
 	// Fixed charges (all of them, one call — CalculateFixedCharges fans out per item).
 	fixedResult, err := s.CalculateFixedCharges(ctx, &dto.CalculateFixedChargesParams{
-		Subscription: &filteredSub,
-		PeriodStart:  periodStart,
-		PeriodEnd:    periodEnd,
+		Subscription:          &filteredSub,
+		PeriodStart:           periodStart,
+		PeriodEnd:             periodEnd,
+		ProratedPausedPeriods: proratedPausedPeriods(stretches),
 	})
 	if err != nil {
 		return nil, err
@@ -2460,6 +2474,7 @@ func (s *billingService) calculateMeterUsageCharges(
 					EndTime:        w.End,
 					Source:         string(source),
 					LineItems:      windowLineItems,
+					PausedPeriods:  pausedPeriods,
 				})
 				if err != nil {
 					return nil, err
@@ -2571,42 +2586,8 @@ func (s *billingService) CreateInvoiceRequestForCharges(
 	if err != nil {
 		return nil, err
 	}
+	validCoupons, validLineItemCoupons := invoiceCouponsFromSelection(sel, append(result.FixedCharges, result.UsageCharges...))
 
-	// Build set of price IDs that appear in invoice line items
-	invoiceLineItemPriceIDs := make(map[string]bool)
-	for _, lineItem := range append(result.FixedCharges, result.UsageCharges...) {
-		if lineItem.PriceID != nil {
-			invoiceLineItemPriceIDs[*lineItem.PriceID] = true
-		}
-	}
-
-	// Subscription-level coupons
-	validCoupons := make([]dto.InvoiceCoupon, 0)
-	for _, assocs := range sel.SubLevel {
-		for _, assoc := range assocs {
-			validCoupons = append(validCoupons, dto.InvoiceCoupon{
-				CouponID:            assoc.CouponID,
-				CouponAssociationID: &assoc.ID,
-			})
-		}
-	}
-
-	// Line item-level coupons - only include if the line item's price appears in the invoice
-	validLineItemCoupons := make([]dto.InvoiceLineItemCoupon, 0)
-	for sliID, assocs := range sel.LineLevel {
-		priceID, ok := sel.SubLineItemIDToPriceID[sliID]
-		if !ok || priceID == "" || !invoiceLineItemPriceIDs[priceID] {
-			continue
-		}
-		for _, assoc := range assocs {
-			validLineItemCoupons = append(validLineItemCoupons, dto.InvoiceLineItemCoupon{
-				LineItemID:             priceID,
-				SubscriptionLineItemID: lo.ToPtr(sliID),
-				CouponID:               assoc.CouponID,
-				CouponAssociationID:    &assoc.ID,
-			})
-		}
-	}
 	// Resolve tax rates for invoice level (invoice-level only per scope)
 	// Prepare minimal request for tax resolution using subscription context
 	// Use invoicing customer ID if available, otherwise fallback to subscription customer ID
@@ -3738,6 +3719,47 @@ func (s *billingService) applyCouponPreview(ctx context.Context, req *dto.Create
 		req.LineItems[i].InvoiceLevelDiscount = lo.ToPtr(lo.FromPtr(req.LineItems[i].InvoiceLevelDiscount).Add(share))
 	}
 	return nil
+}
+
+// invoiceCouponsFromSelection turns selected coupon associations into an invoice's subscription-level
+// and line-item coupons. Line coupons are kept only for line items whose price is on the invoice. The
+// wallet's real-time balance uses it too, so its discount matches the invoice.
+func invoiceCouponsFromSelection(
+	sel *subscriptionCouponSelection, lineItems []dto.CreateInvoiceLineItemRequest,
+) ([]dto.InvoiceCoupon, []dto.InvoiceLineItemCoupon) {
+	invoicePriceIDs := make(map[string]bool)
+	for _, lineItem := range lineItems {
+		if lineItem.PriceID != nil {
+			invoicePriceIDs[*lineItem.PriceID] = true
+		}
+	}
+
+	subscriptionCoupons := make([]dto.InvoiceCoupon, 0)
+	for _, assocs := range sel.SubLevel {
+		for _, assoc := range assocs {
+			subscriptionCoupons = append(subscriptionCoupons, dto.InvoiceCoupon{
+				CouponID:            assoc.CouponID,
+				CouponAssociationID: &assoc.ID,
+			})
+		}
+	}
+
+	lineItemCoupons := make([]dto.InvoiceLineItemCoupon, 0)
+	for sliID, assocs := range sel.LineLevel {
+		priceID, ok := sel.SubLineItemIDToPriceID[sliID]
+		if !ok || priceID == "" || !invoicePriceIDs[priceID] {
+			continue
+		}
+		for _, assoc := range assocs {
+			lineItemCoupons = append(lineItemCoupons, dto.InvoiceLineItemCoupon{
+				LineItemID:             priceID,
+				SubscriptionLineItemID: lo.ToPtr(sliID),
+				CouponID:               assoc.CouponID,
+				CouponAssociationID:    &assoc.ID,
+			})
+		}
+	}
+	return subscriptionCoupons, lineItemCoupons
 }
 
 // listActiveLineItems returns published line items of subscriptionID not ended before from.

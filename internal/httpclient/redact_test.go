@@ -134,6 +134,18 @@ func TestRedactor_Body(t *testing.T) {
 			want:        `{"metadata[flexprice_invoice_id]":"inv_1","metadata[sync_source]":"[redacted]"}`,
 		},
 		{
+			name:        "one-time code at the top of a JSON request",
+			body:        `{"code":"482913","error":{"code":"card_declined"}}`,
+			contentType: jsonType,
+			want:        `{"code":"[redacted]","error":{"code":"card_declined"}}`,
+		},
+		{
+			name:        "verification code anywhere in JSON",
+			body:        `{"data":{"webhook_id":"wh_1","verification_code":"482913"}}`,
+			contentType: jsonType,
+			want:        `{"data":{"verification_code":"[redacted]","webhook_id":"wh_1"}}`,
+		},
+		{
 			name:        "OAuth code in a form body",
 			body:        "code=1000.abcdef&client_id=x&client_secret=y&grant_type=authorization_code",
 			contentType: formType,

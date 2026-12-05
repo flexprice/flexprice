@@ -57,7 +57,7 @@ func (a *MeterUsageSumAggregator) GetType() types.AggregationType {
 }
 
 func (a *MeterUsageSumAggregator) GetQuery(ctx context.Context, params *events.MeterUsageQueryParams, qb *MeterUsageQueryBuilder) string {
-	return qb.BuildQuery("SUM(qty_total)", eventCountExpr(params.UseFinal), params)
+	return qb.BuildQuery("SUM(qty_total)", params)
 }
 
 // --- COUNT aggregator ---
@@ -69,7 +69,7 @@ func (a *MeterUsageCountAggregator) GetType() types.AggregationType {
 }
 
 func (a *MeterUsageCountAggregator) GetQuery(ctx context.Context, params *events.MeterUsageQueryParams, qb *MeterUsageQueryBuilder) string {
-	return qb.BuildQuery("COUNT(DISTINCT id)", eventCountExpr(params.UseFinal), params)
+	return qb.BuildQuery("COUNT(DISTINCT id)", params)
 }
 
 // --- COUNT_UNIQUE aggregator ---
@@ -82,7 +82,7 @@ func (a *MeterUsageCountUniqueAggregator) GetType() types.AggregationType {
 
 func (a *MeterUsageCountUniqueAggregator) GetQuery(ctx context.Context, params *events.MeterUsageQueryParams, qb *MeterUsageQueryBuilder) string {
 	// COUNT_UNIQUE needs the unique_hash != '' filter applied via the query builder
-	return qb.BuildQuery("COUNT(DISTINCT unique_hash)", eventCountExpr(params.UseFinal), params)
+	return qb.BuildQuery("COUNT(DISTINCT unique_hash)", params)
 }
 
 // --- MAX aggregator ---
@@ -94,7 +94,7 @@ func (a *MeterUsageMaxAggregator) GetType() types.AggregationType {
 }
 
 func (a *MeterUsageMaxAggregator) GetQuery(ctx context.Context, params *events.MeterUsageQueryParams, qb *MeterUsageQueryBuilder) string {
-	return qb.BuildQuery("MAX(qty_total)", eventCountExpr(params.UseFinal), params)
+	return qb.BuildQuery("MAX(qty_total)", params)
 }
 
 // --- AVG aggregator ---
@@ -107,7 +107,7 @@ func (a *MeterUsageAvgAggregator) GetType() types.AggregationType {
 
 func (a *MeterUsageAvgAggregator) GetQuery(ctx context.Context, params *events.MeterUsageQueryParams, qb *MeterUsageQueryBuilder) string {
 	// AVG over zero rows is NaN in ClickHouse; scanning NaN into decimal.Decimal panics.
-	return qb.BuildQuery("ifNotFinite(AVG(qty_total), 0)", eventCountExpr(params.UseFinal), params)
+	return qb.BuildQuery("ifNotFinite(AVG(qty_total), 0)", params)
 }
 
 // --- LATEST aggregator ---
@@ -119,14 +119,14 @@ func (a *MeterUsageLatestAggregator) GetType() types.AggregationType {
 }
 
 func (a *MeterUsageLatestAggregator) GetQuery(ctx context.Context, params *events.MeterUsageQueryParams, qb *MeterUsageQueryBuilder) string {
-	return qb.BuildQuery("argMax(qty_total, timestamp)", eventCountExpr(params.UseFinal), params)
+	return qb.BuildQuery("argMax(qty_total, timestamp)", params)
 }
 
 // --- Multi-meter query builder (groups by meter_id) ---
 
 // BuildMultiMeterQuery generates a query that groups results by meter_id.
 // Used by GetUsageMultiMeter to query multiple meters in a single round-trip.
-func BuildMultiMeterQuery(aggExpr, countExpr string, params *events.MeterUsageQueryParams, qb *MeterUsageQueryBuilder) string {
+func BuildMultiMeterQuery(aggExpr string, params *events.MeterUsageQueryParams, qb *MeterUsageQueryBuilder) string {
 	windowExpr := formatWindowSizeWithBillingAnchor(params.WindowSize, params.BillingAnchor, params.Timezone)
 	where, _ := qb.BuildWhereClause(params)
 	finalClause, settings := qb.BuildFinalClause(params.UseFinal)
@@ -142,23 +142,23 @@ func BuildMultiMeterQuery(aggExpr, countExpr string, params *events.MeterUsageQu
 				meter_id,
 				%s AS window_start,
 				%s AS value,
-				%s AS event_count
+				count() AS event_count
 			FROM meter_usage %s
 			WHERE %s
 			GROUP BY %s
 			ORDER BY %s
 			%s
-		`, windowExpr, aggExpr, countExpr, finalClause, where, groupBy, groupBy, settings)
+		`, windowExpr, aggExpr, finalClause, where, groupBy, groupBy, settings)
 	}
 
 	return fmt.Sprintf(`
 		SELECT
 			meter_id,
 			%s AS value,
-			%s AS event_count
+			count() AS event_count
 		FROM meter_usage %s
 		WHERE %s
 		GROUP BY meter_id
 		%s
-	`, aggExpr, countExpr, finalClause, where, settings)
+	`, aggExpr, finalClause, where, settings)
 }

@@ -1191,3 +1191,31 @@ func TestRemoteClient_USDRatesMapsCloudErrors(t *testing.T) {
 	assert.True(t, ierr.IsHTTPClient(err), "got %v", err)
 	assert.True(t, isRemoteFailure(err))
 }
+
+func TestRemoteClient_ActivateTrial(t *testing.T) {
+	f := newFakeCloud(map[string]string{})
+	f.modify = &cannedResponse{http.StatusOK, `{"subscription":{"id":"sub_1","subscription_status":"active"}}`}
+	c := newTestRemoteClient(t, f)
+
+	err := c.ActivateTrial(context.Background(), "sub_1")
+	require.NoError(t, err)
+	require.Len(t, f.modifications, 1)
+	assert.Equal(t, "trial_end", f.modifications[0]["type"])
+	assert.Nil(t, f.modifications[0]["checkout"])
+	params, ok := f.modifications[0]["trial_end_params"].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, "immediate", params["action"])
+}
+
+func TestRemoteClient_CancelSubscription(t *testing.T) {
+	f := newFakeCloud(map[string]string{})
+	c := newTestRemoteClient(t, f)
+
+	err := c.CancelSubscription(context.Background(), "sub_1", "admin_suspended")
+	require.NoError(t, err)
+	require.Len(t, f.subCancels, 1)
+	assert.Equal(t, "sub_1", f.subCancels[0]["id"])
+	assert.Equal(t, "immediate", f.subCancels[0]["cancellation_type"])
+	assert.Equal(t, "skip", f.subCancels[0]["cancel_immediately_invoice_policy"])
+	assert.Equal(t, "admin_suspended", f.subCancels[0]["reason"])
+}

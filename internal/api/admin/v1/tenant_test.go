@@ -26,6 +26,12 @@ type stubTenantService struct {
 	getID   string
 	getResp *admin.TenantDetailResponse
 	getErr  error
+
+	updateStatusCalled bool
+	updateStatusID     string
+	updateStatusReq    admin.UpdateTenantStatusRequest
+	updateStatusResp   *admin.TenantDetailResponse
+	updateStatusErr    error
 }
 
 func (s *stubTenantService) CreateTenant(_ context.Context, req admin.CreateTenantRequest) (*admin.CreateTenantResponse, error) {
@@ -43,6 +49,13 @@ func (s *stubTenantService) ListTenants(_ context.Context, req admin.ListTenants
 func (s *stubTenantService) GetTenant(_ context.Context, tenantID string) (*admin.TenantDetailResponse, error) {
 	s.getID = tenantID
 	return s.getResp, s.getErr
+}
+
+func (s *stubTenantService) UpdateTenantStatus(_ context.Context, tenantID string, req admin.UpdateTenantStatusRequest) (*admin.TenantDetailResponse, error) {
+	s.updateStatusCalled = true
+	s.updateStatusID = tenantID
+	s.updateStatusReq = req
+	return s.updateStatusResp, s.updateStatusErr
 }
 
 const createTenantBody = `{"tenant_name":"Acme","email":"owner@acme.com","password":"chosen-by-operator","create_production":true}`
@@ -170,4 +183,59 @@ func TestGetTenant_NotFound(t *testing.T) {
 
 	assert.Equal(t, http.StatusNotFound, w.Code)
 	assert.Equal(t, "tenant_missing", stub.getID)
+}
+
+const tenantStatusRoute = "/v1/tenants/:tenant_id/status"
+
+func TestUpdateTenantStatus_Success(t *testing.T) {
+	stub := &stubTenantService{
+		updateStatusResp: &admin.TenantDetailResponse{
+			TenantResponse: admin.TenantResponse{ID: "tenant_1", InternalStatus: types.TenantInternalStatusActive},
+		},
+	}
+	router := setupAdminRouter(http.MethodPut, tenantStatusRoute, NewTenantHandler(stub).UpdateTenantStatus)
+
+	w := doAdminRequest(router, http.MethodPut, "/v1/tenants/tenant_1/status", `{"internal_status":"active"}`)
+
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, "tenant_1", stub.updateStatusID)
+	assert.Equal(t, admin.UpdateTenantStatusRequest{InternalStatus: types.TenantInternalStatusActive}, stub.updateStatusReq)
+}
+
+func TestUpdateTenantStatus_Errors(t *testing.T) {
+	cases := []struct {
+		name       string
+		body       string
+		serviceErr error
+		wantStatus int
+		wantCalled bool
+	}{
+		{name: "malformed body", body: `{"internal_status":`, wantStatus: http.StatusBadRequest},
+		{
+			name:       "invalid status",
+			body:       `{"internal_status":"deleted"}`,
+			serviceErr: ierr.NewError("invalid status").Mark(ierr.ErrValidation),
+			wantStatus: http.StatusBadRequest,
+			wantCalled: true,
+		},
+		{
+			name:       "tenant not found",
+			body:       `{"internal_status":"suspended"}`,
+			serviceErr: ierr.NewError("tenant not found").Mark(ierr.ErrNotFound),
+			wantStatus: http.StatusNotFound,
+			wantCalled: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stub := &stubTenantService{updateStatusErr: tc.serviceErr}
+			router := setupAdminRouter(http.MethodPut, tenantStatusRoute, NewTenantHandler(stub).UpdateTenantStatus)
+
+			w := doAdminRequest(router, http.MethodPut, "/v1/tenants/tenant_1/status", tc.body)
+
+			assert.Equal(t, tc.wantStatus, w.Code)
+			assert.Equal(t, tc.wantCalled, stub.updateStatusCalled)
+		})
+	}
 }

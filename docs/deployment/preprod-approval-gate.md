@@ -87,25 +87,21 @@ comes from `aws eks get-token`, which only signs an STS request.
 
 ### 3. Verify with a dry run
 
-Actions → "Build, Push & Deploy to AWS ECS" → **Run workflow** →
+Actions → "Build, Push & Deploy" → **Run workflow** →
 environment `production`, **dry_run = true**. Expected: preprod + prod jobs all
 print `[DRY RUN]` plans, and the approval gate is bypassed (dry runs don't pause).
 
 Then merge a trivial change to `main` and confirm the run pauses at
-**Approve production rollout** after the preprod deploy succeeds.
+**Approve & promote :main (production)**.
 
 ## Day-to-day: approving a rollout
 
-1. Merge to `main`. The workflow builds, deploys preprod
-   (`preprod-flexprice-api-service`, Mumbai), then pauses.
-2. Validate the change on the preprod API service.
-3. Open the workflow run (Actions tab; reviewers also get a notification) →
+1. Merge to `main`. The workflow builds the image, then pauses.
+2. Open the workflow run (Actions tab; reviewers also get a notification) →
    **Review deployments** → check `prod-approval` → **Approve and deploy**.
-4. The api/consumer/worker services deploy to ALL production targets
-   (ap-south-1 + us-west-2).
+3. `:main` is promoted and every production region rolls out from it.
 
-To abort: **Reject** the review. Prod jobs are skipped; preprod keeps the new
-image until the next deploy (push another commit/revert to roll preprod back).
+To abort: **Reject** the review. Nothing is promoted or deployed.
 
 Unactioned gates auto-expire after 30 days (run fails harmlessly; nothing
 deploys).

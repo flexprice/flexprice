@@ -1,8 +1,11 @@
 package kafka
 
 import (
+	"fmt"
+	"strings"
 	"time"
 
+	"github.com/Shopify/sarama"
 	"github.com/ThreeDotsLabs/watermill"
 	"github.com/ThreeDotsLabs/watermill-kafka/v2/pkg/kafka"
 	"github.com/flexprice/flexprice/internal/config"
@@ -44,6 +47,23 @@ func NewSecondaryProducer(cfg *config.Configuration) (*SecondaryProducer, error)
 	return &SecondaryProducer{Producer: producer}, nil
 }
 
+// ParseCompression maps a codec name to sarama.
+func ParseCompression(s string) (sarama.CompressionCodec, error) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "", "none":
+		return sarama.CompressionNone, nil
+	case "gzip":
+		return sarama.CompressionGZIP, nil
+	case "snappy":
+		return sarama.CompressionSnappy, nil
+	case "lz4":
+		return sarama.CompressionLZ4, nil
+	case "zstd":
+		return sarama.CompressionZSTD, nil
+	}
+	return sarama.CompressionNone, fmt.Errorf("invalid kafka compression %q", s)
+}
+
 func newProducerForCluster(kafkaCfg *config.KafkaConfig, enableDebugLogs bool) (*Producer, error) {
 	// enableDebugLogs allows watermill DEBUG messages in debug mode.
 	// TRACE is never enabled — it logs every individual message sent/received, which is too noisy.
@@ -59,6 +79,11 @@ func newProducerForCluster(kafkaCfg *config.KafkaConfig, enableDebugLogs bool) (
 	saramaConfig.Producer.Retry.Backoff = 500 * time.Millisecond
 	saramaConfig.Metadata.Retry.Max = 5
 	saramaConfig.Metadata.Retry.Backoff = 500 * time.Millisecond
+	codec, err := ParseCompression(kafkaCfg.Compression)
+	if err != nil {
+		return nil, err
+	}
+	saramaConfig.Producer.Compression = codec
 
 	publisher, err := kafka.NewPublisher(
 		kafka.PublisherConfig{
