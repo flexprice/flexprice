@@ -144,7 +144,7 @@ func TestGetUsageMultiMeterBillingGroups_Integration(t *testing.T) {
 			('meter_a', 'other_customer', 'x', 9999, 'batch_env', 'other_customer')
 		]) AS row)
 	) `
-	query := fixture + BuildMultiMeterQuery("MAX(qty_total)", "COUNT(DISTINCT id)", params, repo.qb)
+	query := fixture + BuildMultiMeterQuery("MAX(qty_total)", params, repo.qb)
 	_, args := repo.qb.BuildWhereClause(params)
 	results, err := repo.executeMultiMeterWindowedQuery(context.Background(), query, args, params)
 	require.NoError(t, err)

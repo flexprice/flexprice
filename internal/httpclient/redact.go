@@ -39,7 +39,7 @@ var sensitiveKeys = map[string]bool{
 	"number": true, "pin": true, "otp": true, "contact": true, "company": true, "value": true,
 	"ip": true, "pan": true, "dob": true, "city": true, "zip": true, "line1": true,
 	"line2": true, "line3": true, "objectid": true, "gst": true,
-	"month": true, "year": true, "expmonth": true, "expyear": true,
+	"month": true, "year": true, "expmonth": true, "expyear": true, "verificationcode": true,
 }
 
 var (
@@ -110,7 +110,9 @@ func (r *redactor) value(value any, path string) any {
 	switch v := value.(type) {
 	case map[string]any:
 		for key, child := range v {
-			if isSensitiveKey(key) {
+			// A top-level request "code" is a one-time code (OAuth, webhook verification);
+			// elsewhere "code" is a provider error code worth keeping.
+			if isSensitiveKey(key) || (path == "request" && normalizeKey(key) == "code") {
 				v[key] = redactedValue
 				if normalizeKey(key) == "metadata" {
 					v[key] = r.keepOwnKeys(child, path+"."+key)

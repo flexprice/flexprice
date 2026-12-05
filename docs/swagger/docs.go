@@ -13474,7 +13474,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when a customer stops temporarily. Pauses an active subscription now: usage and arrear fixed charges up to the pause are billed on a closing invoice, and every paused period after it gets a $0 skipped invoice.",
+                "description": "Use when a customer stops temporarily. Pauses an active subscription now without raising an invoice.",
                 "consumes": [
                     "application/json"
                 ],
@@ -13539,7 +13539,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when a paused customer comes back. Resumes a paused subscription now on its existing billing anchor: the first period runs from the resume to the next billing date and its advance charges are invoiced at once.",
+                "description": "Use when a paused customer comes back. Resumes a paused subscription now without raising an invoice: its scheduled cancellation is removed and the period's invoice is billed at the period end.",
                 "consumes": [
                     "application/json"
                 ],
@@ -25982,6 +25982,10 @@ const docTemplate = `{
                         "$ref": "#/definitions/CostAnalyticItem"
                     }
                 },
+                "cost_unavailable_reason": {
+                    "description": "CostUnavailableReason is set when cost could not be calculated; cost, margin and ROI are then zero.",
+                    "type": "string"
+                },
                 "currency": {
                     "type": "string"
                 },
@@ -28373,7 +28377,7 @@ const docTemplate = `{
             }
         },
         "PauseSubscriptionRequest": {
-            "description": "Pauses an active subscription now. Usage and arrear fixed charges up to the pause are billed on a closing invoice.",
+            "description": "Pauses an active subscription now. No invoice is raised: the period keeps its one invoice, billed at the period end or at the cancellation. Usage is billed for the time the subscription was active, and fixed charges for the paused days follow proration_behavior.",
             "type": "object",
             "properties": {
                 "metadata": {
@@ -28383,8 +28387,13 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "pause_grace_period_days": {
+                    "description": "PauseGracePeriodDays cancels the subscription if it is not resumed within these days.\n@Description Must not go past the current period end. When omitted, the pause_grace_period_days of the subscription_config setting is used, capped at the period end, and without it the subscription is cancelled at the current period end if it is still paused.\n@Example 15",
+                    "type": "integer",
+                    "minimum": 1
+                },
                 "proration_behavior": {
-                    "description": "ProrationBehavior controls proration on the closing invoice. Defaults to none.\n@Description none bills arrear fixed charges for the full period and gives no credit. create_prorations bills arrear fixed charges for the used part of the period and credits the unused part of advance fixed charges to the wallet.",
+                    "description": "ProrationBehavior decides whether this pause's days are taken off the fixed charges. Defaults to none.\n@Description none bills fixed charges for the paused days. create_prorations takes the paused days off arrear fixed charges and credits them from advance fixed charges to the wallet once the period closes, when its invoice is finalized or, with nothing to bill, skipped. Fixed charges billed less often than the subscription, such as a quarterly fee on a monthly plan, are not fully prorated yet.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/types.ProrationBehavior"
@@ -29747,7 +29756,7 @@ const docTemplate = `{
             }
         },
         "ResumeSubscriptionRequest": {
-            "description": "Resumes a paused subscription now. The billing anchor is kept, so the first period runs from the resume time to the next billing date.",
+            "description": "Resumes a paused subscription now. No invoice is raised: the period's invoice carries on and is billed at the period end.",
             "type": "object",
             "properties": {
                 "metadata": {
@@ -29756,14 +29765,6 @@ const docTemplate = `{
                     "additionalProperties": {
                         "type": "string"
                     }
-                },
-                "proration_behavior": {
-                    "description": "ProrationBehavior, when sent, is saved on the subscription and prices the period that starts at the resume.\n@Description none bills fixed charges of the first period at the full price. create_prorations bills them for the remaining part of the period. When omitted, the subscription's current proration_behavior is used.",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/types.ProrationBehavior"
-                        }
-                    ]
                 }
             }
         },
@@ -31539,6 +31540,18 @@ const docTemplate = `{
                 },
                 "pause_status": {
                     "$ref": "#/definitions/types.PauseStatus"
+                },
+                "proration_behavior": {
+                    "description": "ProrationBehavior decides whether this pause's days are taken off the fixed charges.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.ProrationBehavior"
+                        }
+                    ]
+                },
+                "proration_credit_applied": {
+                    "description": "ProrationCreditApplied is set once this pause's paused share of advance fixed charges is credited.",
+                    "type": "boolean"
                 },
                 "reason": {
                     "description": "Reason is the reason for pausing",
@@ -37061,8 +37074,8 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                3600000000000,
-                604800000000000
+                604800000000000,
+                3600000000000
             ],
             "properties": {
                 "unit": {
@@ -37073,8 +37086,8 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "EntitlementGrantMinDuration",
-                "CollectionsPaidWindow"
+                "CollectionsPaidWindow",
+                "EntitlementGrantMinDuration"
             ]
         },
         "types.DurationUnit": {
@@ -38302,7 +38315,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "skip_line_items": {
-                    "description": "SkipLineItems if true, will not include line items in the response",
+                    "description": "SkipLineItems if true, will not include line items in the response.\nPages that include line items are limited to MaxInvoiceListLimitWithLineItems invoices.",
                     "type": "boolean"
                 },
                 "sort": {
@@ -40121,6 +40134,14 @@ const docTemplate = `{
                     "allOf": [
                         {
                             "$ref": "#/definitions/types.AWSMarketplaceSyncConfig"
+                        }
+                    ]
+                },
+                "credit_note": {
+                    "description": "Credit note sync (Zoho Books only), outbound only",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.EntitySyncConfig"
                         }
                     ]
                 },
@@ -42185,6 +42206,18 @@ const docTemplate = `{
                 },
                 "pause_status": {
                     "$ref": "#/definitions/types.PauseStatus"
+                },
+                "proration_behavior": {
+                    "description": "ProrationBehavior decides whether this pause's days are taken off the fixed charges.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.ProrationBehavior"
+                        }
+                    ]
+                },
+                "proration_credit_applied": {
+                    "description": "ProrationCreditApplied is set once this pause's paused share of advance fixed charges is credited.",
+                    "type": "boolean"
                 },
                 "reason": {
                     "description": "Reason is the reason for pausing",

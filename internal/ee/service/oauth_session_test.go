@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/testutil"
@@ -80,5 +81,106 @@ func TestBuildOAuthURLZohoDefaultScopesCoverCreditNoteSync(t *testing.T) {
 	scopes := strings.Split(parsed.Query().Get("scope"), ",")
 	for _, scope := range []string{"ZohoBooks.creditnotes.CREATE", "ZohoBooks.creditnotes.READ", "ZohoBooks.invoices.DELETE", "ZohoBooks.invoices.CREATE"} {
 		require.Contains(t, scopes, scope)
+	}
+}
+
+func TestGetOAuthSessionKeepsCreditNoteSyncConfig(t *testing.T) {
+	ctx := context.Background()
+	ctx = types.SetTenantID(ctx, "tenant_1")
+	ctx = types.SetEnvironmentID(ctx, "env_1")
+
+	log := logger.NewNoopLogger()
+	params := ServiceParams{Logger: log, DB: testutil.NewMockPostgresClient(log), SettingsRepo: testutil.NewInMemorySettingsStore()}
+	svc := NewOAuthService(testutil.NewInMemoryConnectionStore(), plainEncryption{}, nil, nil, log, params)
+
+	syncConfig := &types.SyncConfig{
+		Invoice:    &types.EntitySyncConfig{Outbound: true},
+		Customer:   &types.EntitySyncConfig{Inbound: true},
+		CreditNote: &types.EntitySyncConfig{Outbound: true},
+		InvoiceSyncSettings: &types.InvoiceSyncSettings{
+			ZohoInvoiceSyncSettings: types.ZohoInvoiceSyncSettings{
+				DepositToAccountID: "4602000000000361",
+				PaymentGateways: &types.ZohoPaymentGatewaySettings{
+					Enabled:  true,
+					Gateways: []types.ZohoPaymentGateway{"razorpay"},
+				},
+			},
+		},
+	}
+	session := &types.OAuthSession{
+		SessionID:     "session_1",
+		Provider:      types.OAuthProviderZohoBooks,
+		TenantID:      "tenant_1",
+		EnvironmentID: "env_1",
+		Name:          "zoho",
+		Credentials:   map[string]string{types.OAuthCredentialClientID: "id", types.OAuthCredentialClientSecret: "secret"},
+		CSRFState:     "csrf_1",
+		ExpiresAt:     clock.Now().Add(10 * time.Minute),
+		SyncConfig:    syncConfig,
+	}
+	require.NoError(t, svc.StoreOAuthSession(ctx, session))
+
+	got, err := svc.GetOAuthSession(ctx, "session_1")
+	require.NoError(t, err)
+	require.Equal(t, syncConfig, got.SyncConfig)
+}
+
+func TestStoreOAuthSessionValidatesCreditNoteDepositAccount(t *testing.T) {
+	withDeposit := func(id string) *types.InvoiceSyncSettings {
+		return &types.InvoiceSyncSettings{ZohoInvoiceSyncSettings: types.ZohoInvoiceSyncSettings{DepositToAccountID: id}}
+	}
+	tests := []struct {
+		name       string
+		creditNote *types.EntitySyncConfig
+		settings   *types.InvoiceSyncSettings
+		wantErr    bool
+	}{
+		{name: "credit note sync with no invoice sync settings", creditNote: &types.EntitySyncConfig{Outbound: true}, wantErr: true},
+		{name: "credit note sync with empty deposit account", creditNote: &types.EntitySyncConfig{Outbound: true}, settings: withDeposit(""), wantErr: true},
+		{name: "credit note sync with blank deposit account", creditNote: &types.EntitySyncConfig{Outbound: true}, settings: withDeposit("   "), wantErr: true},
+		{name: "credit note sync with deposit account", creditNote: &types.EntitySyncConfig{Outbound: true}, settings: withDeposit("4602000000000361")},
+		{name: "credit note sync off without deposit account", creditNote: &types.EntitySyncConfig{Outbound: false}},
+		{name: "no credit note config", settings: withDeposit("")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			ctx = types.SetTenantID(ctx, "tenant_1")
+			ctx = types.SetEnvironmentID(ctx, "env_1")
+
+			log := logger.NewNoopLogger()
+			params := ServiceParams{Logger: log, DB: testutil.NewMockPostgresClient(log), SettingsRepo: testutil.NewInMemorySettingsStore()}
+			svc := NewOAuthService(testutil.NewInMemoryConnectionStore(), plainEncryption{}, nil, nil, log, params)
+
+			syncConfig := &types.SyncConfig{
+				Invoice:             &types.EntitySyncConfig{Outbound: true},
+				CreditNote:          tt.creditNote,
+				InvoiceSyncSettings: tt.settings,
+			}
+			session := &types.OAuthSession{
+				SessionID:     "session_1",
+				Provider:      types.OAuthProviderZohoBooks,
+				TenantID:      "tenant_1",
+				EnvironmentID: "env_1",
+				Name:          "zoho",
+				Credentials:   map[string]string{types.OAuthCredentialClientID: "id", types.OAuthCredentialClientSecret: "secret"},
+				CSRFState:     "csrf_1",
+				ExpiresAt:     clock.Now().Add(10 * time.Minute),
+				SyncConfig:    syncConfig,
+			}
+			err := svc.StoreOAuthSession(ctx, session)
+			if tt.wantErr {
+				require.Error(t, err)
+				require.True(t, ierr.IsValidation(err))
+				_, err = svc.GetOAuthSession(ctx, "session_1")
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			got, err := svc.GetOAuthSession(ctx, "session_1")
+			require.NoError(t, err)
+			require.Equal(t, syncConfig.CreditNote, got.SyncConfig.CreditNote)
+			require.Equal(t, syncConfig.InvoiceSyncSettings.ZohoDepositToAccountID(), got.SyncConfig.InvoiceSyncSettings.ZohoDepositToAccountID())
+		})
 	}
 }
