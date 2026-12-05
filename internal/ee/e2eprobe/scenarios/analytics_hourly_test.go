@@ -2,6 +2,8 @@ package scenarios
 
 import (
 	"errors"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,8 +25,9 @@ func ticksIn(w ledger.Window, interval time.Duration) []time.Time {
 
 // hourlyAnalytics answers a window_size=HOUR request with one point per hour at
 // the oracle's value; tamper nudges the first point so a mismatch must surface.
-func hourlyAnalytics(f *usageFixture, hours []ledger.Window, tamper bool) func(types.GetUsageAnalyticsRequest) (*dtos.GetUsageAnalyticsResponse, error) {
+func hourlyAnalytics(f *usageFixture, hours []ledger.Window, tamper bool, seen *types.GetUsageAnalyticsRequest) func(types.GetUsageAnalyticsRequest) (*dtos.GetUsageAnalyticsResponse, error) {
 	return func(req types.GetUsageAnalyticsRequest) (*dtos.GetUsageAnalyticsResponse, error) {
+		*seen = req
 		if req.WindowSize == nil || *req.WindowSize != types.WindowSizeHour {
 			return nil, errors.New("window_size HOUR was not requested")
 		}
@@ -79,13 +82,25 @@ func TestAnalyticsHourly(t *testing.T) {
 					f.send(ticksIn(hw, f.d.Tick))
 				}
 			}
-			f.d.fc.Event.Analytics = hourlyAnalytics(f, hours, tc.tamper)
+			var seen types.GetUsageAnalyticsRequest
+			f.d.fc.Event.Analytics = hourlyAnalytics(f, hours, tc.tamper, &seen)
 			r := run(t, f.d, newAnalyticsHourly(f.d.Deps), "baseline-a")
 			if r.Status != tc.status || r.Step != tc.step {
 				t.Fatalf("result = %+v", r)
 			}
-			if tc.tamper && len(r.Mismatches) == 0 {
-				t.Error("a wrong hourly point must be reported as a mismatch")
+			if tc.status != e2eprobe.StatusSkip {
+				var want []string
+				for _, m := range profileMeters(f.profile) {
+					if m.MeterBucket == "" && m.PriceBucket == "" {
+						want = append(want, f.featureID(m.Key))
+					}
+				}
+				if !reflect.DeepEqual(seen.FeatureIds, want) {
+					t.Errorf("the request must name exactly the unbucketed meters: got %v want %v", seen.FeatureIds, want)
+				}
+			}
+			if tc.tamper && (len(r.Mismatches) != 1 || !strings.Contains(r.Mismatches[0], hours[0].Start.Format("15:04"))) {
+				t.Errorf("one wrong hourly point must be reported as one mismatch naming its hour, got %v", r.Mismatches)
 			}
 		})
 	}

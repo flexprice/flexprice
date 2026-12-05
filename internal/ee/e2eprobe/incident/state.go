@@ -70,12 +70,29 @@ func (st *BindingState) remember(at time.Time, r e2eprobe.Result) {
 	}
 	run := Run{At: at, Status: r.Status, Step: r.Step, Reason: reason, Infra: r.Infra, Duration: r.Duration, Mismatches: len(r.Mismatches)}
 	if r.Status != e2eprobe.StatusPass {
-		run.Attrs = maps.Clone(r.Attrs)
+		run.Attrs = clipAttrs(r.Attrs)
 	}
 	st.Recent = append(st.Recent, run)
 	if len(st.Recent) > recentRuns {
 		st.Recent = append([]Run(nil), st.Recent[len(st.Recent)-recentRuns:]...)
 	}
+}
+
+// maxAttrLen bounds each attribute value a run record keeps.
+const maxAttrLen = 500
+
+func clipAttrs(attrs map[string]string) map[string]string {
+	if len(attrs) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(attrs))
+	for k, v := range attrs {
+		if len(v) > maxAttrLen {
+			v = v[:maxAttrLen] + "…"
+		}
+		out[k] = v
+	}
+	return out
 }
 
 // Resolution is a recovery message that was not delivered yet.

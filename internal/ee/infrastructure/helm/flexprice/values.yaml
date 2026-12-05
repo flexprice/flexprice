@@ -753,6 +753,9 @@ e2eprobe:
   image:
     repository: ghcr.io/flexprice/e2eprobe
     # Pin an explicit tag or digest per region; empty falls back to appVersion.
+    # Chart 1.11.0 needs an image built from its commit or later (the pod
+    # probes /healthz, which older images did not serve), so move the tag in
+    # the same upgrade that brings in the chart.
     tag: ""
     pullPolicy: IfNotPresent
   # replicas is hardcoded to 1 in templates/probe/deployment.yaml: a second
@@ -764,7 +767,12 @@ e2eprobe:
     # Optional shared secret the webhook inbox requires; configure the same value
     # as the X-E2EProbe-Token header on the tenant's webhook endpoint.
     webhookToken: webhook-token
-  # Signup bootstrap for airgapped deployments; same contract as e2eprobe.bootstrap.
+  # Signup bootstrap for airgapped deployments with no way to pre-provision an
+  # API key: the probe signs up, mints a key and patches it into secretName.
+  # Requires the flexprice-native auth provider; Supabase-backed deployments
+  # reject signup and a tenant enforcing SSO refuses password login. Keep
+  # secretName separate from existingSecret: the probe is granted write access
+  # to it, so it must never also carry the Slack webhook.
   bootstrap:
     enabled: false
     secretName: e2eprobe-bootstrap

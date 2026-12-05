@@ -221,10 +221,14 @@ were created, `webhook-wiring` opens one incident with the fix hint.
 ## Airgapped bootstrap
 
 Unchanged from the previous probe: supply `E2EPROBE_EMAIL` and
-`E2EPROBE_PASSWORD` instead of a key; the probe signs up (or logs in on 409),
-mints a private key and, in Kubernetes, patches it into
-`E2EPROBE_BOOTSTRAP_SECRET_NAME`. A stored key always wins so restarts never
-mint a second one. Requires the flexprice-native auth provider.
+`E2EPROBE_PASSWORD` instead of a key; every command that talks to the API
+(`run`, `once`) signs up (or logs in on 409), mints a private key and uses it
+for every call. In Kubernetes the key is patched into
+`E2EPROBE_BOOTSTRAP_SECRET_NAME`; anywhere else it is kept in
+`E2EPROBE_BOOTSTRAP_FILE` (default: `e2eprobe-bootstrap.json` beside the state
+file) and printed once on stderr. A stored key always wins, so restarts and
+repeated `once` runs never mint a second one. Requires the flexprice-native
+auth provider.
 
 ## Deployment
 

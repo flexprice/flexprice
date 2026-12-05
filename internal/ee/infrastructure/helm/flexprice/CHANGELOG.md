@@ -20,10 +20,15 @@ FlexPrice app release.
   probes on `/healthz`, and a fixed `E2EPROBE_STATE_FILE` under the `tmp`
   volume, or on a PersistentVolumeClaim with `e2eprobe.state.persistence.enabled`
   so the run history a support bundle (`GET /bundle`) is built from survives a
-  rescheduled pod. Per-check `E2EPROBE_CHECK_*` and `E2EPROBE_PAYMENTS_*` env
-  values are no longer read; the probe logs which suite key replaces each one.
+  rescheduled pod. The per-check env values the old probe read
+  (`E2EPROBE_CHECK_*`, `E2EPROBE_PAYMENTS_*`, `E2EPROBE_BILLING_MATRIX_*`,
+  `E2EPROBE_EVENT_INGEST_*`, `E2EPROBE_HEARTBEAT_INTERVAL`,
+  `E2EPROBE_JANITOR_MAX_AGE`) are no longer read; the probe logs which suite key
+  replaces each one.
 
-Inert: with `e2eprobe.enabled` false nothing changes.
+Requires an image built from this chart's commit or later: the pod probes
+`/healthz`, which older images did not serve, so move `e2eprobe.image.tag` in
+the same upgrade. Inert: with `e2eprobe.enabled` false nothing changes.
 
 ## [1.7.0] - 2026-10-01
 

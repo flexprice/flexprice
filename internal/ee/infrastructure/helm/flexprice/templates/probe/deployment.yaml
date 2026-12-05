@@ -30,8 +30,9 @@ spec:
       {{- if or .Values.e2eprobe.suite .Values.e2eprobe.podAnnotations }}
       annotations:
         {{- if .Values.e2eprobe.suite }}
-        # The suite is read once at startup; a changed ConfigMap must roll the pod.
-        checksum/suite: {{ include (print $.Template.BasePath "/probe/configmap-suite.yaml") . | sha256sum }}
+        # The suite is read once at startup; a changed suite must roll the pod.
+        # Only the suite is hashed, so a chart version bump alone does not.
+        checksum/suite: {{ toYaml .Values.e2eprobe.suite | sha256sum }}
         {{- end }}
         {{- with .Values.e2eprobe.podAnnotations }}
         {{- toYaml . | nindent 8 }}
@@ -181,9 +182,10 @@ spec:
               value: {{ .Values.e2eprobe.service.port | quote }}
             - name: TMPDIR
               value: "/tmp"
-          # /healthz is served once the listener is up, which comes after the
+          # /healthz answers 200 once the listener is up, which comes after the
           # signup bootstrap; the startup probe gives that path ten minutes
-          # before liveness takes over and restarts a wedged process.
+          # before liveness takes over. Liveness catches a dead process or
+          # listener, not a wedged runner: the incident tracker covers that.
           startupProbe:
             httpGet:
               path: /healthz
@@ -199,7 +201,6 @@ spec:
             httpGet:
               path: /healthz
               port: webhook
-            initialDelaySeconds: 5
             periodSeconds: 15
           resources:
             {{- toYaml .Values.e2eprobe.resources | nindent 12 }}

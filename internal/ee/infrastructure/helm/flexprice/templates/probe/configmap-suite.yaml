@@ -12,5 +12,9 @@ metadata:
     {{- include "flexprice.componentLabels" (dict "ctx" . "component" "e2eprobe") | nindent 4 }}
 data:
   suite.yaml: |
+    {{- if kindIs "string" .Values.e2eprobe.suite }}
+    {{- .Values.e2eprobe.suite | nindent 4 }}
+    {{- else }}
     {{- toYaml .Values.e2eprobe.suite | nindent 4 }}
+    {{- end }}
 {{- end }}

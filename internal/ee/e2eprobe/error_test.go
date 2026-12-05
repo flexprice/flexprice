@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	sdkerrors "github.com/flexprice/go-sdk/v2/models/errors"
@@ -146,5 +147,13 @@ func TestFail_RecordsTheResponseIdentityOfABareSDKError(t *testing.T) {
 	}
 	if !r.Infra {
 		t.Fatal("an undecodable 502 is an infrastructure failure")
+	}
+}
+
+func TestErrorf_ClipsTheResponseBody(t *testing.T) {
+	huge := strings.Repeat("x", 5000)
+	attrs := AttributesFrom(Errorf(nil, "ingest: %w", sdkerrors.NewAPIError("bad gateway", 502, huge, nil)))
+	if got := attrs["error_body"]; len(got) > maxErrorBody+8 || !strings.HasPrefix(got, strings.Repeat("x", maxErrorBody)) {
+		t.Fatalf("error_body must be clipped to %d bytes, got %d", maxErrorBody, len(got))
 	}
 }

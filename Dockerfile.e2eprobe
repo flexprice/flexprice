@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:experimental
+# syntax=docker/dockerfile:1
 # Build stage
 # Pin the builder to the runner's native arch ($BUILDPLATFORM) and
 # cross-compile to the requested $TARGETARCH. Avoids QEMU emulation of

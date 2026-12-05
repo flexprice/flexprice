@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -73,6 +75,11 @@ func (s *slackNotifier) post(ctx context.Context, text string) error {
 	}
 	resp, err := s.client.Do(req)
 	if err != nil {
+		// A transport error names the URL, which for a webhook is the secret.
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err
+		}
 		return s.fail(ctx, "transport", err)
 	}
 	defer func() { _ = resp.Body.Close() }()

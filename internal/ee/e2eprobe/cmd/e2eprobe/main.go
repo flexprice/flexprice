@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -37,8 +38,8 @@ type mintFunc func() (*bootstrap.Credentials, error)
 // resolveAPIKey returns the API key the probe should run with. A stored key
 // always wins: env vars resolve at container start, so a restart inside the
 // same pod would otherwise mint a new key on every crash loop.
-func resolveAPIKey(ctx context.Context, cfg *e2eprobe.Config, store bootstrap.SecretStore, inCluster bool, mint mintFunc) (string, error) {
-	if inCluster && store != nil {
+func resolveAPIKey(ctx context.Context, cfg *e2eprobe.Config, store bootstrap.SecretStore, mint mintFunc) (string, error) {
+	if store != nil {
 		stored, _, err := store.Read(ctx, cfg.PodNamespace, cfg.BootstrapSecretName, cfg.BootstrapSecretKey)
 		if err != nil {
 			return "", fmt.Errorf("bootstrap step=read_secret: %w", err)
@@ -53,7 +54,7 @@ func resolveAPIKey(ctx context.Context, cfg *e2eprobe.Config, store bootstrap.Se
 		return "", err
 	}
 
-	if inCluster && store != nil {
+	if store != nil {
 		// Fatal on purpose: a probe that cannot persist its key would
 		// re-bootstrap on every restart, minting keys nothing cleans up.
 		if err := store.Write(ctx, cfg.PodNamespace, cfg.BootstrapSecretName, cfg.BootstrapSecretKey, creds); err != nil {
@@ -76,8 +77,11 @@ func bootstrapIfNeeded(ctx context.Context, cfg *e2eprobe.Config, lg *logger.Log
 	if err != nil {
 		return fmt.Errorf("bootstrap: kubernetes client unavailable: %w", err)
 	}
-	key, err := resolveAPIKey(ctx, cfg, store, inCluster, func() (*bootstrap.Credentials, error) {
-		return bootstrap.Run(ctx, http.DefaultClient, cfg.APIHost, cfg.Email, cfg.Password, "e2eprobe-"+runID)
+	if !inCluster {
+		store = bootstrap.NewFileStore(cfg.BootstrapFile)
+	}
+	key, err := resolveAPIKey(ctx, cfg, store, func() (*bootstrap.Credentials, error) {
+		return bootstrap.Run(ctx, http.DefaultClient, cfg.APIHost, cfg.Email, cfg.Password, runID)
 	})
 	if err != nil {
 		return fmt.Errorf("bootstrap failed: %w", err)
@@ -87,8 +91,8 @@ func bootstrapIfNeeded(ctx context.Context, cfg *e2eprobe.Config, lg *logger.Log
 		// No Secret exists outside a cluster: the key goes to the operator on
 		// keyOut, never through the log, which the support bundle replays.
 		fmt.Fprintf(keyOut, "E2EPROBE_API_KEY=%s\n", cfg.APIKey)
-		lg.Info(ctx, "bootstrap complete (not in-cluster): the minted key was written out; store it as E2EPROBE_API_KEY to skip bootstrap next run",
-			"tenant_id", cfg.TenantID, "environment_id", cfg.EnvironmentID)
+		lg.Info(ctx, "bootstrap complete (not in-cluster): the key is kept in the bootstrap file and was written out",
+			"bootstrap_file", cfg.BootstrapFile, "tenant_id", cfg.TenantID, "environment_id", cfg.EnvironmentID)
 		return nil
 	}
 	lg.Info(ctx, "bootstrap complete: credential written to secret",
@@ -251,20 +255,22 @@ func buildVersion() string {
 	return rev + dirty
 }
 
-// bundleCommand downloads a running probe's support bundle to a file or stdout.
+// bundleCommand downloads a running probe's support bundle to a file or stdout;
+// a failed fetch leaves no file behind.
 func bundleCommand(url, out string, stdout io.Writer) error {
-	w := stdout
-	if out != "" {
-		f, err := os.Create(out)
-		if err != nil {
-			return fmt.Errorf("bundle: %w", err)
-		}
-		defer f.Close()
-		w = f
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	return fetchBundle(ctx, url, w)
+	if out == "" {
+		return fetchBundle(ctx, url, stdout)
+	}
+	var buf bytes.Buffer
+	if err := fetchBundle(ctx, url, &buf); err != nil {
+		return err
+	}
+	if err := os.WriteFile(out, buf.Bytes(), 0o600); err != nil {
+		return fmt.Errorf("bundle: %w", err)
+	}
+	return nil
 }
 
 // fetchBundle copies GET <baseURL>/bundle into out.
@@ -403,6 +409,10 @@ func run(cat *scenario.Catalog, suitePath string, only []string) error {
 	if err != nil {
 		return err
 	}
+	suiteBytes, err := suite.Bytes(suitePath)
+	if err != nil {
+		return err
+	}
 	lg, err := newLogger(cfg)
 	if err != nil {
 		return err
@@ -445,10 +455,6 @@ func run(cat *scenario.Catalog, suitePath string, only []string) error {
 	mux.Handle("/history", rt.runner.Handler())
 	mux.Handle("GET /{$}", ui.Handler())
 	mux.Handle("GET /ui", ui.Handler())
-	suiteBytes, err := suite.Bytes(suitePath)
-	if err != nil {
-		return err
-	}
 	mux.Handle("GET /bundle", bundle.New(bundle.Sources{
 		Version: buildVersion(), SuitePath: suitePath, SuiteBytes: suiteBytes, Suite: s, Catalog: cat,
 		Status: rt.runner.Status, State: rt.tracker.Snapshot, Logs: lg.Recent,

@@ -3,6 +3,7 @@ package incident
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -90,5 +91,20 @@ func TestSlackNotifier_UsesBotTokenAndChannel(t *testing.T) {
 	n.Resolved(context.Background(), Incident{Key: Key{Scenario: "usage"}, Kind: KindFailure}, BindingState{}, time.Now())
 	if auth != "Bearer xoxb-token" || channel != "C123" {
 		t.Errorf("auth = %q channel = %q", auth, channel)
+	}
+}
+
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestSlackNotifier_TransportErrorHidesTheWebhookURL(t *testing.T) {
+	client := &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("dial tcp: connection refused")
+	})}
+	n := SlackNotifier("https://hooks.example/services/T000/B000/SECRETTOKEN", "", "", client, nil)
+	err := n.Opened(context.Background(), Incident{Key: Key{Scenario: "usage"}, Kind: KindFailure}, BindingState{})
+	if err == nil || strings.Contains(err.Error(), "SECRETTOKEN") || !strings.Contains(err.Error(), "connection refused") {
+		t.Fatalf("a transport failure must keep the cause and drop the webhook URL, got %v", err)
 	}
 }

@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -51,7 +53,7 @@ func TestResolveAPIKey_PrefersStoredKeyOverMinting(t *testing.T) {
 		PodNamespace:        "flexprice",
 	}
 
-	key, err := resolveAPIKey(context.Background(), cfg, store, true, func() (*bootstrap.Credentials, error) {
+	key, err := resolveAPIKey(context.Background(), cfg, store, func() (*bootstrap.Credentials, error) {
 		t.Fatal("must not mint when the Secret already holds a key")
 		return nil, nil
 	})
@@ -73,7 +75,7 @@ func TestResolveAPIKey_MintsAndWritesWhenSecretEmpty(t *testing.T) {
 		PodNamespace:        "flexprice",
 	}
 
-	key, err := resolveAPIKey(context.Background(), cfg, store, true, func() (*bootstrap.Credentials, error) {
+	key, err := resolveAPIKey(context.Background(), cfg, store, func() (*bootstrap.Credentials, error) {
 		return bootstrap.NewCredentialsForTest("sk_new", "tenant_1", "env_1", "secret_1"), nil
 	})
 	if err != nil {
@@ -95,7 +97,7 @@ func TestResolveAPIKey_WriteFailureIsFatalInCluster(t *testing.T) {
 		PodNamespace: "flexprice",
 	}
 
-	_, err := resolveAPIKey(context.Background(), cfg, store, true, func() (*bootstrap.Credentials, error) {
+	_, err := resolveAPIKey(context.Background(), cfg, store, func() (*bootstrap.Credentials, error) {
 		return bootstrap.NewCredentialsForTest("sk_new", "t", "e", "s"), nil
 	})
 	if err == nil {
@@ -106,7 +108,7 @@ func TestResolveAPIKey_WriteFailureIsFatalInCluster(t *testing.T) {
 func TestResolveAPIKey_OutsideClusterSkipsPersistence(t *testing.T) {
 	cfg := &e2eprobe.Config{Email: "a@b.c", Password: "pw12345678"}
 
-	key, err := resolveAPIKey(context.Background(), cfg, nil, false, func() (*bootstrap.Credentials, error) {
+	key, err := resolveAPIKey(context.Background(), cfg, nil, func() (*bootstrap.Credentials, error) {
 		return bootstrap.NewCredentialsForTest("sk_local", "t", "e", "s"), nil
 	})
 	if err != nil {
@@ -227,8 +229,13 @@ func TestDescribeCommand_RendersBeforeReportingValidationErrors(t *testing.T) {
 
 // fakeBootstrapAPI stands in for signup, environments and key minting; every
 // other path is answered by other.
-func fakeBootstrapAPI(t *testing.T, other http.HandlerFunc) *httptest.Server {
+func fakeBootstrapAPI(t *testing.T, other http.HandlerFunc) (*httptest.Server, *atomic.Int32) {
 	t.Helper()
+	// Tests must not see a real cluster or a stray dry-run flag from the shell.
+	t.Setenv("KUBERNETES_SERVICE_HOST", "")
+	t.Setenv("KUBERNETES_SERVICE_PORT", "")
+	t.Setenv("E2EPROBE_DRY_RUN", "")
+	var mints atomic.Int32
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /auth/signup", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"token":"jwt-abc","user_id":"user_1","tenant_id":"tenant_1"}`))
@@ -241,21 +248,23 @@ func fakeBootstrapAPI(t *testing.T, other http.HandlerFunc) *httptest.Server {
 		_, _ = w.Write([]byte(`{"environments":[{"id":"env_1","name":"Sandbox"}],"total":1}`))
 	})
 	mux.HandleFunc("POST /secrets/api/keys", func(w http.ResponseWriter, _ *http.Request) {
+		mints.Add(1)
 		w.WriteHeader(http.StatusCreated)
 		_, _ = w.Write([]byte(`{"secret":{"id":"secret_1"},"api_key":"sk_minted"}`))
 	})
 	mux.HandleFunc("/", other)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	return srv
+	return srv, &mints
 }
 
 // TestBootstrapIfNeeded_HandsTheKeyToTheOperatorNotTheLog: outside a cluster
 // the minted key goes to the writer the caller chose, never through the log,
 // which the support bundle replays.
 func TestBootstrapIfNeeded_HandsTheKeyToTheOperatorNotTheLog(t *testing.T) {
-	srv := fakeBootstrapAPI(t, http.NotFound)
-	cfg := &e2eprobe.Config{APIHost: srv.URL, Email: "probe@example.test", Password: "password12345"}
+	srv, mints := fakeBootstrapAPI(t, http.NotFound)
+	keyFile := filepath.Join(t.TempDir(), "e2eprobe-bootstrap.json")
+	cfg := &e2eprobe.Config{APIHost: srv.URL, Email: "probe@example.test", Password: "password12345", BootstrapFile: keyFile}
 	lg, err := logger.New("info")
 	if err != nil {
 		t.Fatal(err)
@@ -272,13 +281,21 @@ func TestBootstrapIfNeeded_HandsTheKeyToTheOperatorNotTheLog(t *testing.T) {
 			t.Fatalf("the minted key must not be logged: %s", line)
 		}
 	}
+	// A second start outside a cluster reads the key back from the bootstrap file instead of minting again.
+	again := &e2eprobe.Config{APIHost: srv.URL, Email: "probe@example.test", Password: "password12345", BootstrapFile: keyFile}
+	if err := bootstrapIfNeeded(context.Background(), again, lg, "run-test-2", &keyOut); err != nil {
+		t.Fatalf("second bootstrap: %v", err)
+	}
+	if again.APIKey != "sk_minted" || mints.Load() != 1 {
+		t.Fatalf("the stored key must win: key=%q mints=%d", again.APIKey, mints.Load())
+	}
 }
 
 // TestOnceCommand_BootstrapsWhenOnlyCredentialsAreSet answers everything after
 // the mint with 503 while recording the key the probe presents.
 func TestOnceCommand_BootstrapsWhenOnlyCredentialsAreSet(t *testing.T) {
 	seen := make(chan string, 1)
-	srv := fakeBootstrapAPI(t, func(w http.ResponseWriter, r *http.Request) {
+	srv, _ := fakeBootstrapAPI(t, func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case seen <- r.Header.Get("x-api-key"):
 		default:
@@ -289,6 +306,7 @@ func TestOnceCommand_BootstrapsWhenOnlyCredentialsAreSet(t *testing.T) {
 	t.Setenv("E2EPROBE_API_KEY", "")
 	t.Setenv("E2EPROBE_EMAIL", "probe@example.test")
 	t.Setenv("E2EPROBE_PASSWORD", "password12345")
+	t.Setenv("E2EPROBE_BOOTSTRAP_FILE", filepath.Join(t.TempDir(), "e2eprobe-bootstrap.json"))
 	err := once(newCatalog(), "", "preflight", "", false, &bytes.Buffer{}, &bytes.Buffer{})
 	if err != nil && (strings.Contains(err.Error(), "bootstrap") || strings.Contains(err.Error(), "E2EPROBE_API_KEY")) {
 		t.Fatalf("once must sign up and mint a key when only credentials are configured, got %v", err)

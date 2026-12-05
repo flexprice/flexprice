@@ -377,16 +377,14 @@ func subscriptionOf(ctx context.Context, sc *scenario.Context, subID string) (ty
 	return *resp.SubscriptionResponse, nil
 }
 
-// subscriptionInvoices lists the persona's invoices of one subscription, in
-// the given statuses (any when none). The query is by customer and filtered
-// here: the server-side subscription filter has returned nothing for
-// subscriptions that do have invoices.
 // invoiceScanLimit bounds one invoice query; a persona's cycle invoices fit
 // well inside it once credit-purchase invoices are filtered out.
 const invoiceScanLimit = int64(100)
 
 // subscriptionInvoices lists the persona's subscription invoices in the given
-// statuses, newest first, and keeps the subscription's own.
+// statuses (any when none), newest first, and keeps the subscription's own: the
+// query is by customer because the server-side subscription filter has returned
+// nothing for subscriptions that do have invoices.
 func subscriptionInvoices(ctx context.Context, sc *scenario.Context, subID string, statuses ...types.InvoiceStatus) ([]types.InvoiceResponse, error) {
 	customerID := sc.Persona().CustomerID()
 	invType, order, limit := types.InvoiceTypeSubscription, types.InvoiceFilterOrderDesc, invoiceScanLimit

@@ -39,7 +39,7 @@ func Noop() *Logger {
 
 func newWith(w io.Writer, lvl slog.Level, keep int) *Logger {
 	r := &ring{keep: keep}
-	return &Logger{s: slog.New(slog.NewJSONHandler(io.MultiWriter(w, r), &slog.HandlerOptions{Level: lvl})), ring: r}
+	return &Logger{s: slog.New(slog.NewJSONHandler(io.MultiWriter(r, w), &slog.HandlerOptions{Level: lvl})), ring: r}
 }
 
 func parseLevel(level string) (slog.Level, error) {

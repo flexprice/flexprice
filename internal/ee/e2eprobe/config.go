@@ -27,7 +27,9 @@ type Config struct {
 	Password            string
 	BootstrapSecretName string
 	BootstrapSecretKey  string
-	PodNamespace        string
+	// BootstrapFile keeps the minted key outside a cluster; defaults beside the state file.
+	BootstrapFile string
+	PodNamespace  string
 
 	LogLevel     string
 	ListenerPort int
@@ -83,6 +85,7 @@ func LoadConfig() (*Config, error) {
 		Password:            os.Getenv("E2EPROBE_PASSWORD"),
 		BootstrapSecretName: os.Getenv("E2EPROBE_BOOTSTRAP_SECRET_NAME"),
 		BootstrapSecretKey:  os.Getenv("E2EPROBE_BOOTSTRAP_SECRET_KEY"),
+		BootstrapFile:       os.Getenv("E2EPROBE_BOOTSTRAP_FILE"),
 		PodNamespace:        os.Getenv("POD_NAMESPACE"),
 		LogLevel:            getLogLevel(&warnings, "E2EPROBE_LOG_LEVEL", "info"),
 		ListenerPort:        getInt(&warnings, "E2EPROBE_LISTENER_PORT", 8765),
@@ -100,6 +103,9 @@ func LoadConfig() (*Config, error) {
 	}
 	if c.StateFile == "" {
 		c.StateFile = filepath.Join(os.TempDir(), "e2eprobe-state.json")
+	}
+	if c.BootstrapFile == "" {
+		c.BootstrapFile = filepath.Join(filepath.Dir(c.StateFile), "e2eprobe-bootstrap.json")
 	}
 	warnings = append(warnings, removedEnvWarnings(os.Environ())...)
 	c.Warnings = warnings

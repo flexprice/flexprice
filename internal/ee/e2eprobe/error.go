@@ -48,6 +48,10 @@ func AttributesFrom(err error) map[string]string {
 	return nil
 }
 
+// maxErrorBody bounds the response body kept as an attribute; a gateway's
+// HTML error page would otherwise travel into every run record and alert.
+const maxErrorBody = 1024
+
 // enrichWithSDKError adds the status, body and request id of an SDK error in
 // the chain to attrs without overwriting what the caller set.
 func enrichWithSDKError(err error, attrs map[string]string) {
@@ -58,7 +62,7 @@ func enrichWithSDKError(err error, attrs map[string]string) {
 	if errors.As(err, &api) && api != nil {
 		setIfAbsent(attrs, "status_code", strconv.Itoa(api.StatusCode))
 		if api.Body != "" {
-			setIfAbsent(attrs, "error_body", api.Body)
+			setIfAbsent(attrs, "error_body", clip(api.Body, maxErrorBody))
 		}
 		return
 	}
@@ -66,7 +70,7 @@ func enrichWithSDKError(err error, attrs map[string]string) {
 	if errors.As(err, &rve) && rve != nil {
 		setIfAbsent(attrs, "status_code", strconv.Itoa(rve.StatusCode))
 		if rve.Body != "" {
-			setIfAbsent(attrs, "error_body", rve.Body)
+			setIfAbsent(attrs, "error_body", clip(rve.Body, maxErrorBody))
 		}
 		return
 	}
@@ -80,9 +84,17 @@ func enrichWithSDKError(err error, attrs map[string]string) {
 		// fully-wrapped chain). For ErrorResponse with no populated
 		// fields this returns the bare "{}" we've been chasing — recording
 		// that explicitly is the whole point.
-		setIfAbsent(attrs, "error_body", eer.Error())
+		setIfAbsent(attrs, "error_body", clip(eer.Error(), maxErrorBody))
 		return
 	}
+}
+
+// clip cuts s to n bytes and marks the cut.
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "…"
 }
 
 // requestID is the X-Request-ID the server echoed on the response behind err,
