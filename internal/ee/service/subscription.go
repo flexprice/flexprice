@@ -892,8 +892,9 @@ func (s *subscriptionService) ActivateDraftSubscription(ctx context.Context, sub
 			start = lo.Latest(item.StartDate, newStartDate)
 		}
 
-		priceHasOwnStart := price.StartDate != nil && !price.StartDate.Equal(draftStart)
-		if priceHasOwnStart {
+		ownPrice := price.EntityType == types.PRICE_ENTITY_TYPE_SUBSCRIPTION && price.EntityID == sub.ID
+		priceCopiedDraftStart := ownPrice && price.StartDate != nil && price.StartDate.Equal(draftStart)
+		if !priceCopiedDraftStart {
 			start = price.LineItemStart(start)
 		}
 
