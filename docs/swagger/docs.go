@@ -23269,7 +23269,6 @@ const docTemplate = `{
             "type": "object",
             "required": [
                 "amount_due",
-                "billing_reason",
                 "currency",
                 "customer_id",
                 "subtotal",
@@ -23289,7 +23288,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "billing_reason": {
-                    "description": "billing_reason indicates why this invoice was created. Required: a subscription invoice is computed for its own period or the next one depending on it (SUBSCRIPTION_CREATE bills the period in advance, SUBSCRIPTION_CYCLE closes it).",
+                    "description": "billing_reason indicates why this invoice was created. Required when invoice_type is SUBSCRIPTION: SUBSCRIPTION_CREATE bills the period in advance, SUBSCRIPTION_CYCLE closes it and bills the next period in advance.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/types.InvoiceBillingReason"

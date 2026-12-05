@@ -24687,7 +24687,6 @@
       "CreateInvoiceRequest": {
         "required": [
           "amount_due",
-          "billing_reason",
           "currency",
           "customer_id",
           "subtotal",
