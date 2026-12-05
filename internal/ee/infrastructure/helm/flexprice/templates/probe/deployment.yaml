@@ -1,7 +1,6 @@
 {{- if .Values.e2eprobe.enabled }}
-# e2eprobe — the suite-driven synthetic probe (internal/ee/e2eprobe).
-# It runs beside the previous generation (templates/probe) until that one is
-# retired; give it its own API key, secret and, ideally, environment.
+# e2eprobe — the suite-driven synthetic probe (internal/ee/e2eprobe). Give it
+# its own API key and, ideally, its own environment.
 #
 # Single replica by design: the ledger that predicts every usage total assumes
 # one sender, and personas are provisioned by one process. `maxSurge: 0`

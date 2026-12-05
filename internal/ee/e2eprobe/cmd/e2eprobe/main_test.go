@@ -225,11 +225,10 @@ func TestDescribeCommand_RendersBeforeReportingValidationErrors(t *testing.T) {
 	}
 }
 
-// TestOnceCommand_BootstrapsWhenOnlyCredentialsAreSet stands a fake API in for
-// signup, environments and key minting, then answers everything else 503 while
-// recording the key the probe presents.
-func TestOnceCommand_BootstrapsWhenOnlyCredentialsAreSet(t *testing.T) {
-	seen := make(chan string, 1)
+// fakeBootstrapAPI stands in for signup, environments and key minting; every
+// other path is answered by other.
+func fakeBootstrapAPI(t *testing.T, other http.HandlerFunc) *httptest.Server {
+	t.Helper()
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /auth/signup", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"token":"jwt-abc","user_id":"user_1","tenant_id":"tenant_1"}`))
@@ -245,15 +244,47 @@ func TestOnceCommand_BootstrapsWhenOnlyCredentialsAreSet(t *testing.T) {
 		w.WriteHeader(http.StatusCreated)
 		_, _ = w.Write([]byte(`{"secret":{"id":"secret_1"},"api_key":"sk_minted"}`))
 	})
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/", other)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// TestBootstrapIfNeeded_HandsTheKeyToTheOperatorNotTheLog: outside a cluster
+// the minted key goes to the writer the caller chose, never through the log,
+// which the support bundle replays.
+func TestBootstrapIfNeeded_HandsTheKeyToTheOperatorNotTheLog(t *testing.T) {
+	srv := fakeBootstrapAPI(t, http.NotFound)
+	cfg := &e2eprobe.Config{APIHost: srv.URL, Email: "probe@example.test", Password: "password12345"}
+	lg, err := logger.New("info")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keyOut bytes.Buffer
+	if err := bootstrapIfNeeded(context.Background(), cfg, lg, "run-test", &keyOut); err != nil {
+		t.Fatalf("bootstrap: %v", err)
+	}
+	if cfg.APIKey != "sk_minted" || !strings.Contains(keyOut.String(), "sk_minted") {
+		t.Fatalf("key = %q, operator output = %q", cfg.APIKey, keyOut.String())
+	}
+	for _, line := range lg.Recent() {
+		if strings.Contains(line, "sk_minted") {
+			t.Fatalf("the minted key must not be logged: %s", line)
+		}
+	}
+}
+
+// TestOnceCommand_BootstrapsWhenOnlyCredentialsAreSet answers everything after
+// the mint with 503 while recording the key the probe presents.
+func TestOnceCommand_BootstrapsWhenOnlyCredentialsAreSet(t *testing.T) {
+	seen := make(chan string, 1)
+	srv := fakeBootstrapAPI(t, func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case seen <- r.Header.Get("x-api-key"):
 		default:
 		}
 		http.Error(w, "down", http.StatusServiceUnavailable)
 	})
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
 	t.Setenv("E2EPROBE_API_HOST", srv.URL)
 	t.Setenv("E2EPROBE_API_KEY", "")
 	t.Setenv("E2EPROBE_EMAIL", "probe@example.test")

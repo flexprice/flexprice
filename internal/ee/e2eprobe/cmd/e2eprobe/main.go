@@ -67,7 +67,8 @@ func resolveAPIKey(ctx context.Context, cfg *e2eprobe.Config, store bootstrap.Se
 }
 
 // bootstrapIfNeeded mints and persists an API key when none is configured.
-func bootstrapIfNeeded(ctx context.Context, cfg *e2eprobe.Config, lg *logger.Logger, runID string) error {
+// Outside a cluster the key is written to keyOut for the operator to keep.
+func bootstrapIfNeeded(ctx context.Context, cfg *e2eprobe.Config, lg *logger.Logger, runID string, keyOut io.Writer) error {
 	if !cfg.NeedsBootstrap() {
 		return nil
 	}
@@ -83,10 +84,11 @@ func bootstrapIfNeeded(ctx context.Context, cfg *e2eprobe.Config, lg *logger.Log
 	}
 	cfg.APIKey = key
 	if !inCluster {
-		// No Secret exists outside a cluster, so hand the operator the
-		// credential they would otherwise have no way to keep.
-		lg.Info(ctx, "bootstrap complete (not in-cluster): store this key as E2EPROBE_API_KEY to skip bootstrap next run",
-			"api_key", cfg.APIKey, "tenant_id", cfg.TenantID, "environment_id", cfg.EnvironmentID)
+		// No Secret exists outside a cluster: the key goes to the operator on
+		// keyOut, never through the log, which the support bundle replays.
+		fmt.Fprintf(keyOut, "E2EPROBE_API_KEY=%s\n", cfg.APIKey)
+		lg.Info(ctx, "bootstrap complete (not in-cluster): the minted key was written out; store it as E2EPROBE_API_KEY to skip bootstrap next run",
+			"tenant_id", cfg.TenantID, "environment_id", cfg.EnvironmentID)
 		return nil
 	}
 	lg.Info(ctx, "bootstrap complete: credential written to secret",
@@ -409,7 +411,7 @@ func run(cat *scenario.Catalog, suitePath string, only []string) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 	runID := fmt.Sprintf("e2eprobe-%d", time.Now().Unix())
-	if err := bootstrapIfNeeded(ctx, cfg, lg, runID); err != nil {
+	if err := bootstrapIfNeeded(ctx, cfg, lg, runID, os.Stderr); err != nil {
 		return err
 	}
 
@@ -491,7 +493,7 @@ func once(cat *scenario.Catalog, suitePath, scenarioName, personaName string, as
 	defer cancel()
 	runID := fmt.Sprintf("e2eprobe-once-%d", time.Now().Unix())
 	// Without a key the probe signs up and mints one, exactly as run does.
-	if err := bootstrapIfNeeded(ctx, cfg, lg, runID); err != nil {
+	if err := bootstrapIfNeeded(ctx, cfg, lg, runID, errOut); err != nil {
 		return err
 	}
 	rt, err := newRuntime(cat, cfg, s, newClient(ctx, cfg, lg), lg, runID, runtimeOptions{})
