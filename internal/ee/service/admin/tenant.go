@@ -11,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/tenant"
 	"github.com/flexprice/flexprice/internal/domain/user"
 	"github.com/flexprice/flexprice/internal/ee/service"
+	"github.com/flexprice/flexprice/internal/ee/service/selfbilling"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -24,14 +25,22 @@ type TenantService interface {
 	ListTenants(ctx context.Context, req admindto.ListTenantsRequest) (*admindto.ListTenantsResponse, error)
 	// GetTenant returns one tenant with its billing details and metadata.
 	GetTenant(ctx context.Context, tenantID string) (*admindto.TenantDetailResponse, error)
+	// UpdateTenantStatus changes a tenant's internal status and syncs its Flexprice Cloud subscription.
+	UpdateTenantStatus(ctx context.Context, tenantID string, req admindto.UpdateTenantStatusRequest) (*admindto.TenantDetailResponse, error)
 }
 
 type tenantService struct {
 	service.ServiceParams
+	selfBilling selfbilling.Service
+	settings    service.SettingsService
 }
 
-func NewTenantService(params service.ServiceParams) TenantService {
-	return &tenantService{ServiceParams: params}
+func NewTenantService(params service.ServiceParams, selfBilling selfbilling.Service, settings service.SettingsService) TenantService {
+	return &tenantService{
+		ServiceParams: params,
+		selfBilling:   selfBilling,
+		settings:      settings,
+	}
 }
 
 func (s *tenantService) CreateTenant(ctx context.Context, req admindto.CreateTenantRequest) (*admindto.CreateTenantResponse, error) {
@@ -57,6 +66,9 @@ func (s *tenantService) CreateTenant(ctx context.Context, req admindto.CreateTen
 	ctx = types.SetUserID(ctx, userID)
 
 	newTenant := (&dto.CreateTenantRequest{ID: tenantID, Name: req.TenantName}).ToTenant(ctx)
+	if req.CreateProduction {
+		newTenant = tenant.NewBuilder(newTenant).WithInternalStatus(types.TenantInternalStatusActive).Build()
+	}
 	owner := newOwner(ctx, userID, req.Email)
 	envs := newEnvironments(ctx, req.CreateProduction)
 
@@ -72,6 +84,14 @@ func (s *tenantService) CreateTenant(ctx context.Context, req admindto.CreateTen
 				return err
 			}
 		}
+		if req.CreateProduction {
+			settingCtx := types.SetEnvironmentID(ctx, "")
+			if _, err := s.settings.UpdateSettingByKey(settingCtx, types.SettingKeyTenantConfig, &dto.UpdateSettingRequest{
+				Value: map[string]interface{}{"production": 1},
+			}); err != nil {
+				return err
+			}
+		}
 		return nil
 	})
 	if err != nil {
@@ -80,7 +100,11 @@ func (s *tenantService) CreateTenant(ctx context.Context, req admindto.CreateTen
 	}
 
 	// Only after the commit: provisioning calls Flexprice Cloud, and a rollback could not recall it.
-	s.SelfBilling.OnTenantCreated(ctx, tenantID, newTenant.Name, req.Email)
+	if req.CreateProduction {
+		s.selfBilling.OnActiveTenantCreated(ctx, tenantID, newTenant.Name, req.Email)
+	} else {
+		s.SelfBilling.OnTenantCreated(ctx, tenantID, newTenant.Name, req.Email)
+	}
 
 	s.Logger.Info(ctx, "created tenant", "tenant_id", tenantID, "user_id", userID, "production", req.CreateProduction)
 	return admindto.NewCreateTenantResponse(dto.NewTenantResponse(newTenant), owner, envs), nil
@@ -169,6 +193,18 @@ func (s *tenantService) tenantIDByEmail(ctx context.Context, search string) (str
 
 func (s *tenantService) GetTenant(ctx context.Context, tenantID string) (*admindto.TenantDetailResponse, error) {
 	t, err := s.TenantRepo.GetByID(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	return admindto.NewTenantDetailResponse(t), nil
+}
+
+func (s *tenantService) UpdateTenantStatus(ctx context.Context, tenantID string, req admindto.UpdateTenantStatusRequest) (*admindto.TenantDetailResponse, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	ctx = types.SetEnvironmentID(types.SetTenantID(ctx, tenantID), "")
+	t, err := s.selfBilling.SetTenantStatus(ctx, tenantID, req.InternalStatus)
 	if err != nil {
 		return nil, err
 	}
