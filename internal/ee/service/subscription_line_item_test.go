@@ -1355,6 +1355,21 @@ func (s *SubscriptionLineItemServiceSuite) TestAddSubscriptionLineItem_WithCreat
 		}
 	}
 	s.True(found, "expected a ONE_OFF proration invoice to be created")
+
+	// A draft defers proration to its activation invoice: no invoice, no payment.
+	draft := *s.testData.subscription
+	draft.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION)
+	draft.SubscriptionStatus = types.SubscriptionStatusDraft
+	s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(ctx, &draft, nil))
+
+	_, err = s.service.AddSubscriptionLineItem(ctx, draft.ID, req)
+	s.NoError(err)
+	draftInvoices, listErr := s.GetStores().InvoiceRepo.List(ctx, &types.InvoiceFilter{
+		QueryFilter:    types.NewDefaultQueryFilter(),
+		SubscriptionID: draft.ID,
+	})
+	s.NoError(listErr)
+	s.Empty(draftInvoices)
 }
 
 // TestAddSubscriptionLineItem_NoneProration_NoInvoiceCreated confirms that
