@@ -238,3 +238,30 @@ func TestNewTenantDetailResponse_NoBillingDetailsOrMetadata(t *testing.T) {
 	}`, string(body))
 	assert.Nil(t, NewTenantDetailResponse(nil))
 }
+
+func TestUpdateTenantStatusRequest_Validate(t *testing.T) {
+	cases := []struct {
+		name    string
+		req     *UpdateTenantStatusRequest
+		wantErr bool
+	}{
+		{name: "active", req: &UpdateTenantStatusRequest{InternalStatus: types.TenantInternalStatusActive}},
+		{name: "trialing", req: &UpdateTenantStatusRequest{InternalStatus: types.TenantInternalStatusTrialing}},
+		{name: "suspended", req: &UpdateTenantStatusRequest{InternalStatus: types.TenantInternalStatusSuspended}},
+		{name: "empty status", req: &UpdateTenantStatusRequest{}, wantErr: true},
+		{name: "unknown status", req: &UpdateTenantStatusRequest{InternalStatus: "deleted"}, wantErr: true},
+		{name: "nil request", req: nil, wantErr: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.req.Validate()
+			if tc.wantErr {
+				require.Error(t, err)
+				assert.True(t, ierr.IsValidation(err))
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}

@@ -307,10 +307,12 @@ const (
 
 	// InvoiceBillingReasonSubscriptionPaused records a period, or part of one, during which the
 	// subscription was paused. It has no line items, is never computed and is always SKIPPED.
+	// No longer created; kept for invoices raised by immediate pauses before single-invoice billing.
 	InvoiceBillingReasonSubscriptionPaused InvoiceBillingReason = "SUBSCRIPTION_PAUSED"
 
 	// InvoiceBillingReasonSubscriptionResume is the first invoice after a paused subscription resumes.
 	// Compute: advance charges from the resume time to the next billing date (ReferencePointPeriodStart).
+	// No longer created; kept for invoices raised by resumes before single-invoice billing.
 	InvoiceBillingReasonSubscriptionResume InvoiceBillingReason = "SUBSCRIPTION_RESUME"
 
 	// InvoiceBillingReasonBillingTerms is an invoice that carries only billing-term instalments (separate delivery).
@@ -451,6 +453,8 @@ type InvoiceConfig struct {
 	FinalizationDelaySeconds               int                 `json:"finalization_delay_seconds,omitempty" validate:"omitempty,min=0"` // Seconds to wait after invoice creation before finalization. 0 = immediate.
 	AutoFinalize                           bool                `json:"auto_finalize"`                                                   // When false, drafts are not finalized at period end and wait for a manual finalize. Defaults to true.
 	IncludeZeroValueLineItems              bool                `json:"include_zero_value_line_items"`                                   // Keep usage line items with zero quantity and zero amount on the invoice. Skipped by default.
+	// When false, period-end drafts are not computed.
+	AutoProcess bool `json:"auto_process"`
 }
 
 // Validate implements SettingConfig interface
@@ -579,7 +583,7 @@ type InvoiceFilter struct {
 }
 
 // MaxInvoiceListLimitWithLineItems caps page size when line items are loaded, since each invoice can carry many lines.
-const MaxInvoiceListLimitWithLineItems = 50
+const MaxInvoiceListLimitWithLineItems = 100
 
 // NewInvoiceFilter creates a new invoice filter with default options
 func NewInvoiceFilter() *InvoiceFilter {
