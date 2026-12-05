@@ -43369,26 +43369,6 @@ const docTemplate = `{
                 }
             }
         },
-        "webhookDto.Meter": {
-            "type": "object",
-            "properties": {
-                "aggregation": {
-                    "$ref": "#/definitions/meter.Aggregation"
-                },
-                "event_name": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "reset_usage": {
-                    "$ref": "#/definitions/types.ResetUsage"
-                }
-            }
-        },
         "webhookDto.Payment": {
             "type": "object",
             "properties": {
@@ -43516,86 +43496,6 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string"
-                },
-                "prices": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/webhookDto.Price"
-                    }
-                }
-            }
-        },
-        "webhookDto.Price": {
-            "type": "object",
-            "properties": {
-                "amount": {
-                    "type": "string"
-                },
-                "billing_cadence": {
-                    "$ref": "#/definitions/types.BillingCadence"
-                },
-                "billing_model": {
-                    "$ref": "#/definitions/types.BillingModel"
-                },
-                "billing_period": {
-                    "$ref": "#/definitions/types.BillingPeriod"
-                },
-                "billing_period_count": {
-                    "type": "integer"
-                },
-                "currency": {
-                    "type": "string"
-                },
-                "description": {
-                    "type": "string"
-                },
-                "display_amount": {
-                    "type": "string"
-                },
-                "display_name": {
-                    "type": "string"
-                },
-                "display_price_unit_amount": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "invoice_cadence": {
-                    "$ref": "#/definitions/types.InvoiceCadence"
-                },
-                "lookup_key": {
-                    "type": "string"
-                },
-                "metadata": {
-                    "$ref": "#/definitions/price.JSONBMetadata"
-                },
-                "meter": {
-                    "$ref": "#/definitions/webhookDto.Meter"
-                },
-                "meter_id": {
-                    "type": "string"
-                },
-                "price_unit": {
-                    "type": "string"
-                },
-                "price_unit_amount": {
-                    "type": "string"
-                },
-                "tier_mode": {
-                    "$ref": "#/definitions/types.BillingTier"
-                },
-                "tiers": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/price.PriceTier"
-                    }
-                },
-                "transform_quantity": {
-                    "$ref": "#/definitions/price.JSONBTransformQuantity"
-                },
-                "type": {
-                    "$ref": "#/definitions/types.PriceType"
                 }
             }
         },
@@ -43804,12 +43704,6 @@ const docTemplate = `{
                 "invoicing_customer_id": {
                     "type": "string"
                 },
-                "line_items": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/webhookDto.SubscriptionLineItem"
-                    }
-                },
                 "lookup_key": {
                     "type": "string"
                 },
@@ -43823,7 +43717,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.PauseStatus"
                 },
                 "plan": {
-                    "description": "Plan, LineItems and CouponAssociations are populated only on the invoice\nwebhook (newInvoiceSubscription), where a consumer needs to price a line.",
+                    "description": "Plan and CouponAssociations are populated only on the invoice webhook (newInvoiceSubscription).",
                     "allOf": [
                         {
                             "$ref": "#/definitions/webhookDto.Plan"
@@ -43846,74 +43740,6 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "trial_start": {
-                    "type": "string"
-                }
-            }
-        },
-        "webhookDto.SubscriptionLineItem": {
-            "type": "object",
-            "properties": {
-                "billing_period": {
-                    "$ref": "#/definitions/types.BillingPeriod"
-                },
-                "billing_period_count": {
-                    "type": "integer"
-                },
-                "currency": {
-                    "type": "string"
-                },
-                "display_name": {
-                    "type": "string"
-                },
-                "end_date": {
-                    "type": "string"
-                },
-                "entity_id": {
-                    "type": "string"
-                },
-                "entity_type": {
-                    "$ref": "#/definitions/types.SubscriptionLineItemEntityType"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "invoice_cadence": {
-                    "$ref": "#/definitions/types.InvoiceCadence"
-                },
-                "metadata": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
-                    }
-                },
-                "meter_display_name": {
-                    "type": "string"
-                },
-                "meter_id": {
-                    "type": "string"
-                },
-                "plan_display_name": {
-                    "type": "string"
-                },
-                "price": {
-                    "$ref": "#/definitions/webhookDto.Price"
-                },
-                "price_id": {
-                    "type": "string"
-                },
-                "price_type": {
-                    "$ref": "#/definitions/types.PriceType"
-                },
-                "price_unit": {
-                    "type": "string"
-                },
-                "quantity": {
-                    "type": "string"
-                },
-                "start_date": {
-                    "type": "string"
-                },
-                "subscription_id": {
                     "type": "string"
                 }
             }
