@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/shopspring/decimal"
 )
 
 type Repository interface {
@@ -16,6 +17,8 @@ type Repository interface {
 	GetForUpdate(ctx context.Context, id string) (*Subscription, error)
 	Update(ctx context.Context, subscription *Subscription) error
 	UpdatePlan(ctx context.Context, id string, planID string) error
+	// UpdateMarkupPercent writes markup_percent and nothing else; nil clears it.
+	UpdateMarkupPercent(ctx context.Context, id string, percent *decimal.Decimal) error
 	Delete(ctx context.Context, id string) error
 	List(ctx context.Context, filter *types.SubscriptionFilter) ([]*Subscription, error)
 	Count(ctx context.Context, filter *types.SubscriptionFilter) (int, error)
