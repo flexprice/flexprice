@@ -876,19 +876,27 @@ func (s *subscriptionService) ActivateDraftSubscription(ctx context.Context, sub
 	sub.CurrentPeriodStart = sub.StartDate
 	sub.CurrentPeriodEnd = nextBillingDate
 
-	// Update line item start dates and end dates
+	// A start equal to the draft's moves to the new start; any other is explicit and kept, e.g. draft Dec 5 activated Dec 1: Dec 5 -> Dec 1, a price from Feb 1 stays Feb 1.
+	oldStartDate := newStartDate.Add(-startShift).Truncate(time.Second)
 	for _, item := range sub.LineItems {
-		// Get price to check if it has a start date
 		price, err := s.PriceRepo.Get(ctx, item.PriceID)
 		if err != nil {
 			return nil, err
 		}
-		// A price created for this draft started with it, so its line item moves by the same shift as the start.
-		if price.EntityType == types.PRICE_ENTITY_TYPE_SUBSCRIPTION && price.EntityID == sub.ID && price.StartDate != nil {
-			item.StartDate = price.StartDate.Add(startShift)
-			continue
+
+		start := newStartDate
+		if !item.StartDate.Truncate(time.Second).Equal(oldStartDate) {
+			start = lo.Latest(item.StartDate, newStartDate)
 		}
-		item.StartDate = price.LineItemStart(sub.StartDate)
+		if price.StartDate != nil && !price.StartDate.Truncate(time.Second).Equal(oldStartDate) {
+			start = price.LineItemStart(start)
+		}
+
+		// A one-time item is active for one second after its start, so its end moves with it.
+		if item.BillingPeriod == types.BILLING_PERIOD_ONETIME && !item.EndDate.IsZero() {
+			item.EndDate = item.EndDate.Add(start.Sub(item.StartDate))
+		}
+		item.StartDate = start
 	}
 
 	invoiceService := NewInvoiceService(s.ServiceParams)
