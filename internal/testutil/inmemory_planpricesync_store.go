@@ -627,7 +627,7 @@ func hasSubscriptionPriceFor(subPrices []*price.Price, planPrice *price.Price) b
 func withoutMarkupCopies(subPrices []*price.Price) []*price.Price {
 	overrides := make([]*price.Price, 0, len(subPrices))
 	for _, sp := range subPrices {
-		if sp.MarkupSourcePriceID == "" {
+		if !sp.IsMarkedUp() {
 			overrides = append(overrides, sp)
 		}
 	}
@@ -649,7 +649,7 @@ func (r *InMemoryPlanPriceSyncStore) markupCopies(ctx context.Context) map[strin
 	copies := make(map[string]*price.Price)
 	for _, subPrices := range r.subscriptionPricesBySub(ctx) {
 		for _, sp := range subPrices {
-			if sp.MarkupSourcePriceID != "" {
+			if sp.IsMarkedUp() {
 				copies[sp.ID] = sp
 			}
 		}
