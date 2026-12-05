@@ -199,12 +199,17 @@ func (s *checkoutSessionService) fetchProviderPaymentState(
 		return nil, nil
 	}
 
-	provider, err := s.resolveCheckoutProvider(ctx, session.PaymentProvider)
+	gatewayCtx, err := NewBillingEntityService(s.ServiceParams).ScopeToPayment(ctx, p)
 	if err != nil {
 		return nil, err
 	}
 
-	state, err := provider.FetchPaymentState(ctx, req)
+	provider, err := s.resolveCheckoutProvider(gatewayCtx, session.PaymentProvider)
+	if err != nil {
+		return nil, err
+	}
+
+	state, err := provider.FetchPaymentState(gatewayCtx, req)
 	if err != nil {
 		if ierr.IsNotImplemented(err) {
 			// This provider reconciles by webhook only. Not a failure.
