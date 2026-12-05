@@ -262,8 +262,11 @@ func (Price) Fields() []ent.Field {
 			Optional().
 			Nillable(),
 
-		// Set only on a subscription's marked-up price: the exact price version it was made from.
-		// parent_price_id holds the first version of the charge for every version, so it cannot say which.
+		// The exact price version a subscription's marked-up price was made from. Set only on marked-up
+		// prices, which is how price sync tells them from hand-typed overrides.
+		// parent_price_id cannot hold it: that always points at the first version of the charge, so every
+		// marked-up price of one charge would look the same. Sync needs the version to end the line item
+		// of the version that ended, and to see that the new version already has its marked-up price.
 		field.String("markup_source_price_id").
 			SchemaType(map[string]string{
 				"postgres": "varchar(50)",
