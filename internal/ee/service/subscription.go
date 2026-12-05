@@ -348,6 +348,12 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 		}
 	}
 
+	if sub.MarkupPercent != nil {
+		if err = s.applyMarkup(ctx, sub, lineItems, priceMap); err != nil {
+			return nil, err
+		}
+	}
+
 	if err := s.validateLineItemCommitments(ctx, lineItems); err != nil {
 		return nil, err
 	}
