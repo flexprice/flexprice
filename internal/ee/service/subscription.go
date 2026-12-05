@@ -876,8 +876,9 @@ func (s *subscriptionService) ActivateDraftSubscription(ctx context.Context, sub
 	sub.CurrentPeriodStart = sub.StartDate
 	sub.CurrentPeriodEnd = nextBillingDate
 
-	// A start equal to the draft's moves to the new start; any other is explicit and kept, e.g. draft Dec 5 activated Dec 1: Dec 5 -> Dec 1, a price from Feb 1 stays Feb 1.
-	oldStartDate := newStartDate.Add(-startShift).Truncate(time.Second)
+	// Line items copied the draft's start, so they move with the subscription; explicit later dates are kept.
+	// e.g. a draft created Dec 5 is activated from Nov 1: its Dec 5 items now start Nov 1, an item set to Feb 1 stays Feb 1.
+	draftStart := newStartDate.Add(-startShift)
 	for _, item := range sub.LineItems {
 		price, err := s.PriceRepo.Get(ctx, item.PriceID)
 		if err != nil {
@@ -885,10 +886,14 @@ func (s *subscriptionService) ActivateDraftSubscription(ctx context.Context, sub
 		}
 
 		start := newStartDate
-		if !item.StartDate.Truncate(time.Second).Equal(oldStartDate) {
+
+		itemHasOwnStart := !item.StartDate.Equal(draftStart)
+		if itemHasOwnStart {
 			start = lo.Latest(item.StartDate, newStartDate)
 		}
-		if price.StartDate != nil && !price.StartDate.Truncate(time.Second).Equal(oldStartDate) {
+
+		priceHasOwnStart := price.StartDate != nil && !price.StartDate.Equal(draftStart)
+		if priceHasOwnStart {
 			start = price.LineItemStart(start)
 		}
 
