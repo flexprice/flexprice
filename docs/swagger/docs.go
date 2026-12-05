@@ -25652,6 +25652,10 @@ const docTemplate = `{
                 "lookup_key": {
                     "type": "string"
                 },
+                "markup_percent": {
+                    "description": "MarkupPercent raises every usage price from the plan by this percentage for this subscription.\nGreater than 0 and at most 1000, with at most 2 decimal places. Cannot be used with phases.",
+                    "type": "string"
+                },
                 "metadata": {
                     "type": "object",
                     "additionalProperties": {
@@ -27273,6 +27277,9 @@ const docTemplate = `{
                 },
                 "line_item_change_params": {
                     "$ref": "#/definitions/SubModifyLineItemChangeRequest"
+                },
+                "markup_params": {
+                    "$ref": "#/definitions/SubModifyMarkupParams"
                 },
                 "quantity_change_params": {
                     "$ref": "#/definitions/SubModifyQuantityChangeRequest"
@@ -30675,6 +30682,10 @@ const docTemplate = `{
                     "description": "LookupKey used for looking up the price in the database",
                     "type": "string"
                 },
+                "markup_source_price_id": {
+                    "description": "MarkupSourcePriceID is the plan or addon price a subscription's marked-up price was made from.\nEmpty on every other price.",
+                    "type": "string"
+                },
                 "metadata": {
                     "$ref": "#/definitions/price.JSONBMetadata"
                 },
@@ -32645,6 +32656,37 @@ const docTemplate = `{
                 }
             }
         },
+        "SubModifyMarkupAction": {
+            "type": "string",
+            "enum": [
+                "set",
+                "remove"
+            ],
+            "x-enum-varnames": [
+                "SubModifyMarkupActionSet",
+                "SubModifyMarkupActionRemove"
+            ]
+        },
+        "SubModifyMarkupParams": {
+            "type": "object",
+            "required": [
+                "action"
+            ],
+            "properties": {
+                "action": {
+                    "description": "Required. \"set\" to add or change the markup; \"remove\" to bill the standard rates again.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/SubModifyMarkupAction"
+                        }
+                    ]
+                },
+                "markup_percent": {
+                    "description": "Required when action=\"set\". Greater than 0 and at most 1000, with at most 2 decimal places.",
+                    "type": "string"
+                }
+            }
+        },
         "SubModifyQuantityChangeRequest": {
             "type": "object",
             "required": [
@@ -33387,7 +33429,8 @@ const docTemplate = `{
                 "coupon",
                 "tax",
                 "addon",
-                "line_item_change"
+                "line_item_change",
+                "markup"
             ],
             "x-enum-varnames": [
                 "SubscriptionModifyTypeInheritance",
@@ -33397,7 +33440,8 @@ const docTemplate = `{
                 "SubscriptionModifyTypeCoupon",
                 "SubscriptionModifyTypeTax",
                 "SubscriptionModifyTypeAddon",
-                "SubscriptionModifyTypeLineItemChange"
+                "SubscriptionModifyTypeLineItemChange",
+                "SubscriptionModifyTypeMarkup"
             ]
         },
         "SubscriptionPauseResponse": {
@@ -33858,6 +33902,10 @@ const docTemplate = `{
                     "description": "LookupKey is the key used to lookup the subscription in our system",
                     "type": "string"
                 },
+                "markup_percent": {
+                    "description": "MarkupPercent is the percentage added to the plan's usage prices. Nil means no markup.",
+                    "type": "string"
+                },
                 "metadata": {
                     "$ref": "#/definitions/types.Metadata"
                 },
@@ -34128,6 +34176,10 @@ const docTemplate = `{
                 },
                 "lookup_key": {
                     "description": "LookupKey is the key used to lookup the subscription in our system",
+                    "type": "string"
+                },
+                "markup_percent": {
+                    "description": "MarkupPercent is the percentage added to the plan's usage prices. Nil means no markup.",
                     "type": "string"
                 },
                 "metadata": {
@@ -39475,9 +39527,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                604800000000000,
+                3600000000000,
                 7200000000000,
-                3600000000000
+                604800000000000
             ],
             "properties": {
                 "unit": {
@@ -39488,9 +39540,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "CollectionsPaidWindow",
+                "EntitlementGrantMinDuration",
                 "ExportWorkflowTimeout",
-                "EntitlementGrantMinDuration"
+                "CollectionsPaidWindow"
             ]
         },
         "types.DurationUnit": {
@@ -44279,6 +44331,10 @@ const docTemplate = `{
                 },
                 "lookup_key": {
                     "description": "LookupKey used for looking up the price in the database",
+                    "type": "string"
+                },
+                "markup_source_price_id": {
+                    "description": "MarkupSourcePriceID is the plan or addon price a subscription's marked-up price was made from.\nEmpty on every other price.",
                     "type": "string"
                 },
                 "metadata": {
