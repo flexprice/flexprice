@@ -23269,6 +23269,7 @@ const docTemplate = `{
             "type": "object",
             "required": [
                 "amount_due",
+                "billing_reason",
                 "currency",
                 "customer_id",
                 "subtotal",
@@ -23288,7 +23289,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "billing_reason": {
-                    "description": "billing_reason indicates why this invoice was created (subscription_cycle, manual, etc.)",
+                    "description": "billing_reason indicates why this invoice was created. Required: a subscription invoice is computed for its own period or the next one depending on it (SUBSCRIPTION_CREATE bills the period in advance, SUBSCRIPTION_CYCLE closes it).",
                     "allOf": [
                         {
                             "$ref": "#/definitions/types.InvoiceBillingReason"
@@ -37452,6 +37453,9 @@ const docTemplate = `{
                 "outbound": {
                     "description": "Outbound from FlexPrice to external provider",
                     "type": "boolean"
+                },
+                "outbound_options": {
+                    "$ref": "#/definitions/types.OutboundOptions"
                 }
             }
         },
@@ -38533,6 +38537,12 @@ const docTemplate = `{
                 "LineItemGroupingPerChargePeriod",
                 "LineItemGroupingPerBillingPeriod"
             ]
+        },
+        "types.Metadata": {
+            "type": "object",
+            "additionalProperties": {
+                "type": "string"
+            }
         },
         "types.MetadataCustomField": {
             "type": "object",
@@ -42491,10 +42501,12 @@ const docTemplate = `{
                 }
             }
         },
-        "types.Metadata": {
+        "types.OutboundOptions": {
             "type": "object",
-            "additionalProperties": {
-                "type": "string"
+            "properties": {
+                "sync_automatically": {
+                    "type": "boolean"
+                }
             }
         },
         "types.PaymentAttemptError": {

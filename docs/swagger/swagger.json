@@ -23021,6 +23021,7 @@
             "type": "object",
             "required": [
                 "amount_due",
+                "billing_reason",
                 "currency",
                 "customer_id",
                 "subtotal",
@@ -23040,7 +23041,7 @@
                     "type": "string"
                 },
                 "billing_reason": {
-                    "description": "billing_reason indicates why this invoice was created (subscription_cycle, manual, etc.)",
+                    "description": "billing_reason indicates why this invoice was created. Required: a subscription invoice is computed for its own period or the next one depending on it (SUBSCRIPTION_CREATE bills the period in advance, SUBSCRIPTION_CYCLE closes it).",
                     "$ref": "#/definitions/types.InvoiceBillingReason"
                 },
                 "checkout": {
@@ -36448,6 +36449,9 @@
                 "outbound": {
                     "description": "Outbound from FlexPrice to external provider",
                     "type": "boolean"
+                },
+                "outbound_options": {
+                    "$ref": "#/definitions/types.OutboundOptions"
                 }
             }
         },
@@ -37493,6 +37497,12 @@
                 "LineItemGroupingPerChargePeriod",
                 "LineItemGroupingPerBillingPeriod"
             ]
+        },
+        "types.Metadata": {
+            "type": "object",
+            "additionalProperties": {
+                "type": "string"
+            }
         },
         "types.MetadataCustomField": {
             "type": "object",
@@ -41343,10 +41353,12 @@
                 }
             }
         },
-        "types.Metadata": {
+        "types.OutboundOptions": {
             "type": "object",
-            "additionalProperties": {
-                "type": "string"
+            "properties": {
+                "sync_automatically": {
+                    "type": "boolean"
+                }
             }
         },
         "types.PaymentAttemptError": {

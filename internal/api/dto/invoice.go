@@ -119,8 +119,8 @@ type CreateInvoiceRequest struct {
 	// period_end is the end date of the billing period
 	PeriodEnd *time.Time `json:"period_end,omitempty"`
 
-	// billing_reason indicates why this invoice was created (subscription_cycle, manual, etc.)
-	BillingReason types.InvoiceBillingReason `json:"billing_reason"`
+	// billing_reason indicates why this invoice was created. Required: a subscription invoice is computed for its own period or the next one depending on it (SUBSCRIPTION_CREATE bills the period in advance, SUBSCRIPTION_CYCLE closes it).
+	BillingReason types.InvoiceBillingReason `json:"billing_reason" binding:"required"`
 
 	// invoice_status represents the current status of the invoice (draft, finalized, etc.)
 	InvoiceStatus *types.InvoiceStatus `json:"invoice_status,omitempty"`
