@@ -631,6 +631,14 @@ func (s *addonChangeService) persistAttaches(ctx context.Context, config *addonC
 		return err
 	}
 
+	if sub.MarkupPercent != nil {
+		for _, attach := range config.getAttaches() {
+			if err := s.sub.applyMarkup(ctx, sub, attach.getLineItems(), attach.getPriceMap()); err != nil {
+				return err
+			}
+		}
+	}
+
 	for _, attach := range config.getAttaches() {
 		association := attach.getAssociation()
 		if attach.isReplayAttach() {

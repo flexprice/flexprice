@@ -838,11 +838,25 @@ func (s *addonService) createAddonSyncLineItems(
 		return 0, 0, err
 	}
 	overridden := make(map[addonOverrideKey]struct{}, len(overridePrices))
+	// A marked-up copy is replaced by the sync, not treated as an override: its line item counts as
+	// a line item on the addon price it was made from.
+	markupSource := make(map[string]string)
 	for _, op := range overridePrices {
+		if op.MarkupSourcePriceID != "" {
+			markupSource[op.ID] = op.MarkupSourcePriceID
+			continue
+		}
 		if op.ParentPriceID == "" {
 			continue
 		}
 		overridden[addonOverrideKey{subscriptionID: op.EntityID, rootPriceID: op.ParentPriceID}] = struct{}{}
+	}
+	for _, li := range existingItems {
+		source, onCopy := markupSource[li.PriceID]
+		if !onCopy || li.AddonAssociationID == nil {
+			continue
+		}
+		existing[addonLineItemKey{associationID: *li.AddonAssociationID, priceID: source}] = struct{}{}
 	}
 
 	usageResponses := lo.Map(activeUsagePrices, func(p *domainPrice.Price, _ int) *dto.PriceResponse {
@@ -868,7 +882,15 @@ func (s *addonService) createAddonSyncLineItems(
 			// it is checked and inserted under the commitments lock, and a violating price is logged and skipped.
 			if price.Type == types.PRICE_TYPE_USAGE {
 				found++
-				ok, err := createPriceSyncLine(ctx, s.ServiceParams, sub, price, lineItem, nil)
+				var contractPrice *dto.CreatePriceRequest
+				if sub.MarkupPercent != nil {
+					contractPrice, err = buildMarkupPriceRequest(pr, *sub.MarkupPercent, sub.ID)
+					if err != nil {
+						return found, created, err
+					}
+				}
+
+				ok, err := createPriceSyncLine(ctx, s.ServiceParams, sub, price, lineItem, contractPrice)
 				if err != nil {
 					return found, created, err
 				}
