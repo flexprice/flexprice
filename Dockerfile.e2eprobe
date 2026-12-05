@@ -31,7 +31,9 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 
 # Final stage
 FROM alpine:3.24
-RUN apk --no-cache add ca-certificates tzdata && \
+# Pick up base-package fixes the tag lags.
+RUN apk --no-cache upgrade && \
+    apk --no-cache add ca-certificates tzdata && \
     addgroup -S app && adduser -S -G app app
 
 WORKDIR /app
