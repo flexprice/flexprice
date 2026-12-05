@@ -3486,8 +3486,9 @@ definitions:
       billing_reason:
         allOf:
         - $ref: '#/definitions/types.InvoiceBillingReason'
-        description: billing_reason indicates why this invoice was created (subscription_cycle,
-          manual, etc.)
+        description: 'billing_reason indicates why this invoice was created. Required
+          when invoice_type is SUBSCRIPTION: SUBSCRIPTION_CREATE bills the period
+          in advance, SUBSCRIPTION_CYCLE closes it and bills the next period in advance.'
       checkout:
         allOf:
         - $ref: '#/definitions/CheckoutParams'
@@ -13759,6 +13760,8 @@ definitions:
       outbound:
         description: Outbound from FlexPrice to external provider
         type: boolean
+      outbound_options:
+        $ref: '#/definitions/types.OutboundOptions'
     type: object
   types.EntityType:
     enum:
@@ -14607,6 +14610,10 @@ definitions:
     x-enum-varnames:
     - LineItemGroupingPerChargePeriod
     - LineItemGroupingPerBillingPeriod
+  types.Metadata:
+    additionalProperties:
+      type: string
+    type: object
   types.MetadataCustomField:
     properties:
       field:
@@ -17600,9 +17607,10 @@ definitions:
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
     type: object
-  types.Metadata:
-    additionalProperties:
-      type: string
+  types.OutboundOptions:
+    properties:
+      sync_automatically:
+        type: boolean
     type: object
   types.PaymentAttemptError:
     properties:
