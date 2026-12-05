@@ -225,8 +225,60 @@ func (r *addonPriceSyncRepository) TerminateEndedAddonLineItems(
 		SetSpanError(span, err)
 		return 0, ierr.WithError(err).Mark(ierr.ErrDatabase)
 	}
+
+	// Same rule for a subscription's marked-up copies: the line ends with the addon price the copy was made from.
+	markupQuery := fmt.Sprintf(`
+		UPDATE subscription_line_items li
+		SET end_date   = GREATEST(COALESCE(li.start_date, p.end_date), p.end_date),
+		    updated_at = NOW(),
+		    updated_by = $4
+		FROM prices p, prices mp, addon_associations aa
+		WHERE li.tenant_id          = $1
+		  AND li.environment_id     = $2
+		  AND li.status             = '%s'
+		  AND li.entity_type        = '%s'
+		  AND li.addon_association_id = ANY($5)
+		  AND li.price_id           = mp.id
+		  AND mp.tenant_id          = $1
+		  AND mp.environment_id     = $2
+		  AND mp.status             = '%s'
+		  AND mp.entity_type        = '%s'
+		  AND mp.entity_id          = li.subscription_id
+		  AND mp.markup_source_price_id = p.id
+		  AND p.tenant_id           = $1
+		  AND p.environment_id      = $2
+		  AND p.entity_id           = $3
+		  AND p.entity_type         = '%s'
+		  AND p.type                = '%s'
+		  AND p.end_date IS NOT NULL
+		  AND aa.id                 = li.addon_association_id
+		  AND aa.tenant_id          = $1
+		  AND aa.environment_id     = $2
+		  AND (li.end_date IS NULL OR (aa.end_date IS NOT NULL AND li.end_date > p.end_date))
+	`,
+		string(types.StatusPublished),
+		string(types.SubscriptionLineItemEntityTypeAddon),
+		string(types.StatusPublished),
+		string(types.PRICE_ENTITY_TYPE_SUBSCRIPTION),
+		string(types.PRICE_ENTITY_TYPE_ADDON),
+		string(types.PRICE_TYPE_USAGE),
+	)
+
+	markupResult, qerr := r.client.Writer(ctx).ExecContext(ctx, markupQuery, tenantID, environmentID, p.AddonID, userID, pq.Array(p.AssociationIDs))
+	if qerr != nil {
+		SetSpanError(span, qerr)
+		return 0, ierr.WithError(qerr).
+			WithHint("Failed to terminate ended addon line items").
+			Mark(ierr.ErrDatabase)
+	}
+	markupRows, err := markupResult.RowsAffected()
+	if err != nil {
+		SetSpanError(span, err)
+		return 0, ierr.WithError(err).Mark(ierr.ErrDatabase)
+	}
+
 	SetSpanSuccess(span)
-	return int(n), nil
+	return int(n + markupRows), nil
 }
 
 // StampAssociations forwards synced_price_sequence to TargetSeq for the given

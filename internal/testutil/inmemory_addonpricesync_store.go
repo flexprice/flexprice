@@ -207,6 +207,21 @@ func (r *InMemoryAddonPriceSyncStore) TerminateEndedAddonLineItems(
 		return 0, nil
 	}
 
+	// A subscription's marked-up copy ends with the addon price it was made from.
+	copySource := make(map[string]*price.Price)
+	if r.priceStore != nil {
+		r.priceStore.mu.RLock()
+		for _, sp := range r.priceStore.items {
+			if sp == nil || sp.Status != types.StatusPublished || sp.EntityType != types.PRICE_ENTITY_TYPE_SUBSCRIPTION {
+				continue
+			}
+			if _, ended := endedPrice[sp.MarkupSourcePriceID]; ended && scopedByCtx(ctx, sp.TenantID, sp.EnvironmentID) {
+				copySource[sp.ID] = sp
+			}
+		}
+		r.priceStore.mu.RUnlock()
+	}
+
 	assocSet := make(map[string]struct{}, len(p.AssociationIDs))
 	for _, id := range p.AssociationIDs {
 		assocSet[id] = struct{}{}
@@ -239,7 +254,11 @@ func (r *InMemoryAddonPriceSyncStore) TerminateEndedAddonLineItems(
 		if _, ok := assocSet[*li.AddonAssociationID]; !ok {
 			continue
 		}
-		pp, ok := endedPrice[li.PriceID]
+		addonPriceID := li.PriceID
+		if copied, isCopy := copySource[li.PriceID]; isCopy && copied.EntityID == li.SubscriptionID {
+			addonPriceID = copied.MarkupSourcePriceID
+		}
+		pp, ok := endedPrice[addonPriceID]
 		if !ok || pp.EndDate == nil {
 			continue
 		}
