@@ -878,6 +878,7 @@ func (s *subscriptionChangeService) createNewSubscription(
 		PaymentTermsType:   currentSub.PaymentTermsType,
 		PaymentTermsDays:   currentSub.PaymentTermsDays,
 		Settings:           currentSub.Settings,
+		MarkupPercent:      currentSub.MarkupPercent,
 		Workflow:           lo.ToPtr(types.TemporalSubscriptionCreationWorkflow),
 		Inheritance:        inheritance,
 		SubscriptionCreationConfig: dto.SubscriptionCreationConfig{
