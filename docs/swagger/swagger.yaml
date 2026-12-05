@@ -8042,6 +8042,7 @@ definitions:
         - customers
         - credits
         - usage
+        - payments
       default_shape:
         enum:
         - timeseries
@@ -8098,6 +8099,7 @@ definitions:
         - money
         - count
         - days
+        - percent
       variant_label:
         type: string
       variant_of:
@@ -13477,8 +13479,8 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 604800000000000
     - 3600000000000
+    - 604800000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -13486,8 +13488,8 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - CollectionsPaidWindow
     - EntitlementGrantMinDuration
+    - CollectionsPaidWindow
   types.DurationUnit:
     enum:
     - second
@@ -14646,6 +14648,12 @@ definitions:
     - credit_topups
     - net_billing
     - active_customers
+    - checkout_sessions
+    - checkout_conversion_rate
+    - payments
+    - payment_volume
+    - payments_collected
+    - refunds
     type: string
     x-enum-varnames:
     - MetricUsageQuantity
@@ -14661,6 +14669,12 @@ definitions:
     - MetricCreditTopups
     - MetricNetBilling
     - MetricActiveCustomers
+    - MetricCheckoutSessions
+    - MetricCheckoutConversion
+    - MetricPayments
+    - MetricPaymentVolume
+    - MetricPaymentsCollected
+    - MetricRefunds
   types.ModifySubscriptionLineItem:
     properties:
       amount:
@@ -15210,6 +15224,7 @@ definitions:
     - customers
     - credits
     - usage
+    - payments
     type: string
     x-enum-varnames:
     - ReportCategoryBilling
@@ -15217,6 +15232,7 @@ definitions:
     - ReportCategoryCustomers
     - ReportCategoryCredits
     - ReportCategoryUsage
+    - ReportCategoryPayments
   types.ReportKind:
     enum:
     - flow
@@ -15232,11 +15248,13 @@ definitions:
     - money
     - count
     - days
+    - percent
     type: string
     x-enum-varnames:
     - ReportValueTypeMoney
     - ReportValueTypeCount
     - ReportValueTypeDays
+    - ReportValueTypePercent
   types.ReportingUnit:
     properties:
       conversion_rate:

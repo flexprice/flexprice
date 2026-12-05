@@ -29531,7 +29531,8 @@ const docTemplate = `{
                         "receivables",
                         "customers",
                         "credits",
-                        "usage"
+                        "usage",
+                        "payments"
                     ],
                     "allOf": [
                         {
@@ -29617,7 +29618,8 @@ const docTemplate = `{
                     "enum": [
                         "money",
                         "count",
-                        "days"
+                        "days",
+                        "percent"
                     ],
                     "allOf": [
                         {
@@ -37074,8 +37076,8 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                604800000000000,
-                3600000000000
+                3600000000000,
+                604800000000000
             ],
             "properties": {
                 "unit": {
@@ -37086,8 +37088,8 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "CollectionsPaidWindow",
-                "EntitlementGrantMinDuration"
+                "EntitlementGrantMinDuration",
+                "CollectionsPaidWindow"
             ]
         },
         "types.DurationUnit": {
@@ -38583,7 +38585,13 @@ const docTemplate = `{
                 "credit_consumption",
                 "credit_topups",
                 "net_billing",
-                "active_customers"
+                "active_customers",
+                "checkout_sessions",
+                "checkout_conversion_rate",
+                "payments",
+                "payment_volume",
+                "payments_collected",
+                "refunds"
             ],
             "x-enum-varnames": [
                 "MetricUsageQuantity",
@@ -38598,7 +38606,13 @@ const docTemplate = `{
                 "MetricCreditConsumption",
                 "MetricCreditTopups",
                 "MetricNetBilling",
-                "MetricActiveCustomers"
+                "MetricActiveCustomers",
+                "MetricCheckoutSessions",
+                "MetricCheckoutConversion",
+                "MetricPayments",
+                "MetricPaymentVolume",
+                "MetricPaymentsCollected",
+                "MetricRefunds"
             ]
         },
         "types.ModifySubscriptionLineItem": {
@@ -39330,14 +39344,16 @@ const docTemplate = `{
                 "receivables",
                 "customers",
                 "credits",
-                "usage"
+                "usage",
+                "payments"
             ],
             "x-enum-varnames": [
                 "ReportCategoryBilling",
                 "ReportCategoryReceivables",
                 "ReportCategoryCustomers",
                 "ReportCategoryCredits",
-                "ReportCategoryUsage"
+                "ReportCategoryUsage",
+                "ReportCategoryPayments"
             ]
         },
         "types.ReportKind": {
@@ -39358,12 +39374,14 @@ const docTemplate = `{
             "enum": [
                 "money",
                 "count",
-                "days"
+                "days",
+                "percent"
             ],
             "x-enum-varnames": [
                 "ReportValueTypeMoney",
                 "ReportValueTypeCount",
-                "ReportValueTypeDays"
+                "ReportValueTypeDays",
+                "ReportValueTypePercent"
             ]
         },
         "types.ReportingUnit": {
