@@ -768,6 +768,11 @@ func (p *Price) HasParentPrice() bool {
 	return p.ParentPriceID != ""
 }
 
+// IsMarkedUp reports whether this is a subscription's marked-up price, which price sync replaces.
+func (p *Price) IsMarkedUp() bool {
+	return p.MarkupSourcePriceID != ""
+}
+
 // GetRootPriceID returns the root price ID for this price
 // ParentPriceID always points to the original plan price (root)
 // If ParentPriceID is set, returns it; otherwise returns the price ID itself
