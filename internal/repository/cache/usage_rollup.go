@@ -10,7 +10,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/usagerollup"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/samber/lo"
 )
 
 const usageRollupHourLayout = "2006010215"
@@ -18,12 +17,6 @@ const usageRollupHourLayout = "2006010215"
 type hourlyUsageRepository struct {
 	cache       rediscache.RedisCache
 	usageRollup config.UsageRollupConfig
-}
-
-// activeSetTTL outlives the last checkpoint run that reads an hour's active set: that run's cutoff
-// is the hour plus LateWindow, and it fires LateWindow + CutoffGrace later. One hour of slack.
-func activeSetTTL(c config.UsageRollupConfig) time.Duration {
-	return 2*c.GetLateWindow() + c.GetCutoffGrace() + time.Hour
 }
 
 // NewHourlyUsageRepository returns the Redis-backed usagerollup.Repository. Without Redis it returns nil,
@@ -45,16 +38,15 @@ func NewHourlyUsageRepository(cfg *config.Configuration, redisCache rediscache.R
 // usageRollupKeys names the Redis keys for one hour of a customer's usage. GenerateKey adds tenant and
 // environment from ctx; the cache adds its key prefix.
 type usageRollupKeys struct {
-	qty, max, active, field string
+	qty, max, field string
 }
 
 func newUsageRollupKeys(ctx context.Context, b usagerollup.HourlyUsage) usageRollupKeys {
 	hour := b.Hour.UTC().Format(usageRollupHourLayout)
 	return usageRollupKeys{
-		qty:    rediscache.GenerateKey(ctx, rediscache.PrefixUsageRollupQty, b.ExternalCustomerID, hour),
-		max:    rediscache.GenerateKey(ctx, rediscache.PrefixUsageRollupMax, b.ExternalCustomerID, hour),
-		active: rediscache.GenerateKey(ctx, rediscache.PrefixUsageRollupActive, hour),
-		field:  usageRollupField(b),
+		qty:   rediscache.GenerateKey(ctx, rediscache.PrefixUsageRollupQty, b.ExternalCustomerID, hour),
+		max:   rediscache.GenerateKey(ctx, rediscache.PrefixUsageRollupMax, b.ExternalCustomerID, hour),
+		field: usageRollupField(b),
 	}
 }
 
@@ -73,13 +65,14 @@ func (s *hourlyUsageRepository) Increment(ctx context.Context, usage []usageroll
 	if types.GetTenantID(ctx) == "" || types.GetEnvironmentID(ctx) == "" {
 		return fmt.Errorf("usage rollup increment: tenant and environment are required")
 	}
+	span, ctx := rediscache.StartRedisCacheSpan(ctx, "usage_rollup", "increment", map[string]interface{}{"entries": len(usage)})
+	defer rediscache.FinishSpan(span)
 
 	// TODO(FLE-2405): go-redis retries a pipeline whose reply was lost, which can apply an increment twice.
 	// If Redis usage comes out above ClickHouse, give the repository a client with MaxRetries -1.
-	hourlyUsageTTL, activeTTL := s.usageRollup.GetHourlyUsageTTL(), activeSetTTL(s.usageRollup)
+	hourlyUsageTTL := s.usageRollup.GetHourlyUsageTTL()
 	var increments []rediscache.HashIncrement
 	var maxima []rediscache.MaxScore
-	var activeCustomers []rediscache.SetMember
 	for _, b := range mergeHourlyUsage(usage) {
 		keys := newUsageRollupKeys(ctx, b)
 		if b.Aggregation == types.AggregationMax {
@@ -87,16 +80,14 @@ func (s *hourlyUsageRepository) Increment(ctx context.Context, usage []usageroll
 		} else {
 			increments = append(increments, rediscache.HashIncrement{Key: keys.qty, Field: keys.field, Value: b.Quantity.InexactFloat64(), TTL: hourlyUsageTTL})
 		}
-		activeCustomers = append(activeCustomers, rediscache.SetMember{Key: keys.active, Member: b.ExternalCustomerID, TTL: activeTTL})
 	}
 
-	if err := s.cache.HSetIncrementBulk(ctx, increments); err != nil {
-		return fmt.Errorf("usage rollup increment: %w", err)
+	err := s.cache.HSetIncrementBulk(ctx, increments)
+	if err == nil {
+		err = s.cache.SetMaxBulk(ctx, maxima)
 	}
-	if err := s.cache.SetMaxBulk(ctx, maxima); err != nil {
-		return fmt.Errorf("usage rollup increment: %w", err)
-	}
-	if err := s.cache.AddToSetBulk(ctx, lo.Uniq(activeCustomers)); err != nil {
+	if err != nil {
+		rediscache.SetSpanError(span, err)
 		return fmt.Errorf("usage rollup increment: %w", err)
 	}
 	return nil

@@ -22,10 +22,9 @@ type InMemoryRedis struct {
 	mu     sync.RWMutex
 	values map[string]inMemoryRedisEntry
 
-	// Hashes, sorted-set maxima and sets written by the bulk methods. TTLs are not modelled.
+	// Hashes and sorted-set maxima written by the bulk methods. TTLs are not modelled.
 	hashes map[string]map[string]decimal.Decimal
 	maxima map[string]map[string]float64
-	sets   map[string]map[string]struct{}
 }
 
 type inMemoryRedisEntry struct {
@@ -226,21 +225,6 @@ func (r *InMemoryRedis) SetMaxBulk(_ context.Context, items []cache.MaxScore) er
 	return nil
 }
 
-func (r *InMemoryRedis) AddToSetBulk(_ context.Context, items []cache.SetMember) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for _, item := range items {
-		if r.sets == nil {
-			r.sets = make(map[string]map[string]struct{})
-		}
-		if r.sets[item.Key] == nil {
-			r.sets[item.Key] = make(map[string]struct{})
-		}
-		r.sets[item.Key][item.Member] = struct{}{}
-	}
-	return nil
-}
-
 // HashField returns a field written by HSetIncrementBulk, for assertions.
 func (r *InMemoryRedis) HashField(key, field string) decimal.Decimal {
 	r.mu.RLock()
@@ -254,12 +238,4 @@ func (r *InMemoryRedis) MaxScore(key, member string) (float64, bool) {
 	defer r.mu.RUnlock()
 	score, ok := r.maxima[key][member]
 	return score, ok
-}
-
-// SetHas reports whether AddToSetBulk added member to the set at key, for assertions.
-func (r *InMemoryRedis) SetHas(key, member string) bool {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	_, ok := r.sets[key][member]
-	return ok
 }

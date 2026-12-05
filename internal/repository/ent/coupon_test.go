@@ -228,5 +228,4 @@ func (noopRedisCache) GetBulk(_ context.Context, keys []string) (map[string]inte
 }
 
 func (noopRedisCache) HSetIncrementBulk(context.Context, []cache.HashIncrement) error { return nil }
-func (noopRedisCache) SetMaxBulk(context.Context, []cache.MaxScore) error         { return nil }
-func (noopRedisCache) AddToSetBulk(context.Context, []cache.SetMember) error      { return nil }
+func (noopRedisCache) SetMaxBulk(context.Context, []cache.MaxScore) error             { return nil }
