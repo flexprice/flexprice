@@ -72,6 +72,7 @@ const (
 	IntegrationProviderTypeAWSMarketplace   IntegrationProviderType = "aws_marketplace"
 	IntegrationProviderTypeGCPMarketplace   IntegrationProviderType = "gcp_marketplace"
 	IntegrationProviderTypeAzureMarketplace IntegrationProviderType = "azure_marketplace"
+	IntegrationProviderTypeMoyasar          IntegrationProviderType = "moyasar"
 )
 
 func (p IntegrationProviderType) Validate() error {
@@ -87,10 +88,11 @@ func (p IntegrationProviderType) Validate() error {
 		IntegrationProviderTypeAWSMarketplace,
 		IntegrationProviderTypeGCPMarketplace,
 		IntegrationProviderTypeAzureMarketplace,
+		IntegrationProviderTypeMoyasar,
 	}
 	if !lo.Contains(allowed, p) {
 		return ierr.NewError("invalid provider type").
-			WithHint("Provider type must be one of: stripe, razorpay, paypal, quickbooks, zoho_books, paddle, aws_marketplace, gcp_marketplace, azure_marketplace").
+			WithHint("Provider type must be one of: stripe, razorpay, paypal, quickbooks, zoho_books, paddle, aws_marketplace, gcp_marketplace, azure_marketplace, moyasar").
 			Mark(ierr.ErrValidation)
 	}
 	return nil

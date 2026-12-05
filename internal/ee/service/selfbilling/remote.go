@@ -24,8 +24,7 @@ import (
 const (
 	remoteTimeout = 15 * time.Second
 
-	// trialCurrency and trialBillingPeriod are the self-serve plan's defaults on Flexprice Cloud.
-	trialCurrency      = "usd"
+	// trialBillingPeriod is the self-serve plan's default on Flexprice Cloud.
 	trialBillingPeriod = sdktypes.BillingPeriodMonthly
 
 	// trialPaymentBehavior keeps a trial whose trial-end invoice is unpaid incomplete; Cloud's default_active would activate it.
@@ -49,6 +48,7 @@ type remoteClient struct {
 	defaultPlanID string
 	planIDs       []string
 	provider      sdktypes.CheckoutPaymentProvider
+	currency      string
 }
 
 func newRemoteClient(cfg config.BillingConfig) *remoteClient {
@@ -63,6 +63,7 @@ func newRemoteClient(cfg config.BillingConfig) *remoteClient {
 		defaultPlanID: cfg.DefaultPlanID,
 		planIDs:       cfg.PlanIDs,
 		provider:      sdktypes.CheckoutPaymentProvider(cfg.CheckoutProvider()),
+		currency:      cfg.BillingCurrency(),
 	}
 }
 
@@ -112,7 +113,7 @@ func (c *remoteClient) CreateTrial(ctx context.Context, extID string) error {
 	req := sdktypes.CreateSubscriptionRequest{
 		ExternalCustomerID: lo.ToPtr(extID),
 		PlanID:             c.defaultPlanID,
-		Currency:           trialCurrency,
+		Currency:           c.currency,
 		BillingPeriod:      trialBillingPeriod,
 		PaymentBehavior:    lo.ToPtr(trialPaymentBehavior),
 	}
@@ -128,7 +129,7 @@ func (c *remoteClient) StartPlanCheckout(ctx context.Context, in checkoutInput) 
 	req := sdktypes.CreateSubscriptionRequest{
 		ExternalCustomerID: lo.ToPtr(in.extID),
 		PlanID:             in.planID,
-		Currency:           trialCurrency,
+		Currency:           c.currency,
 		BillingPeriod:      trialBillingPeriod,
 		TrialPeriodDays:    lo.ToPtr(int64(0)),
 		Checkout: &sdktypes.CheckoutParams{

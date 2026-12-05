@@ -12992,11 +12992,13 @@ definitions:
     - razorpay
     - chargebee
     - stripe
+    - moyasar
     type: string
     x-enum-varnames:
     - CheckoutPaymentProviderRazorpay
     - CheckoutPaymentProviderChargebee
     - CheckoutPaymentProviderStripe
+    - CheckoutPaymentProviderMoyasar
   types.CheckoutPaymentProviderConfig:
     properties:
       collection_method:

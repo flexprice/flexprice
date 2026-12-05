@@ -190,6 +190,7 @@ func TestBillingConfig_IsSelfBillingEnabled(t *testing.T) {
 		{"http 127.0.0.1", with(func(c *BillingConfig) { c.APIHost = "http://127.0.0.1:8080/v1" }), true},
 		{"http ::1", with(func(c *BillingConfig) { c.APIHost = "http://[::1]:8080/v1" }), true},
 		{"explicit provider", with(func(c *BillingConfig) { c.PaymentProvider = types.CheckoutPaymentProviderRazorpay }), true},
+		{"moyasar provider", with(func(c *BillingConfig) { c.PaymentProvider = types.CheckoutPaymentProviderMoyasar }), true},
 		{"unknown provider", with(func(c *BillingConfig) { c.PaymentProvider = "paypal" }), false},
 		{"legacy only", BillingConfig{TenantID: "t_billing", EnvironmentID: "env"}, false},
 	}
@@ -203,6 +204,11 @@ func TestBillingConfig_IsSelfBillingEnabled(t *testing.T) {
 func TestBillingConfig_CheckoutProvider(t *testing.T) {
 	assert.Equal(t, types.CheckoutPaymentProviderStripe, BillingConfig{}.CheckoutProvider())
 	assert.Equal(t, types.CheckoutPaymentProviderChargebee, BillingConfig{PaymentProvider: types.CheckoutPaymentProviderChargebee}.CheckoutProvider())
+}
+
+func TestBillingConfig_BillingCurrency(t *testing.T) {
+	assert.Equal(t, "usd", BillingConfig{}.BillingCurrency())
+	assert.Equal(t, "sar", BillingConfig{Currency: "SAR"}.BillingCurrency())
 }
 
 func TestBillingConfig_UsageLookback(t *testing.T) {

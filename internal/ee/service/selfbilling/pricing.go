@@ -128,7 +128,7 @@ func (c *remoteClient) planOffer(ctx context.Context, plan *sdktypes.PlanRespons
 
 	for i := range plan.Prices {
 		p := &plan.Prices[i]
-		if !activePricing(lo.FromPtr(p.Status), p.StartDate, p.EndDate, now) || !strings.EqualFold(lo.FromPtr(p.Currency), trialCurrency) {
+		if !activePricing(lo.FromPtr(p.Status), p.StartDate, p.EndDate, now) || !strings.EqualFold(lo.FromPtr(p.Currency), c.currency) {
 			continue
 		}
 
