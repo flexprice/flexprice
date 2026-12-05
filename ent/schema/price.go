@@ -262,7 +262,8 @@ func (Price) Fields() []ent.Field {
 			Optional().
 			Nillable(),
 
-		// Set only on a subscription's marked-up copy: the plan price it was made from.
+		// Set only on a subscription's marked-up price: the exact price version it was made from.
+		// parent_price_id holds the first version of the charge for every version, so it cannot say which.
 		field.String("markup_source_price_id").
 			SchemaType(map[string]string{
 				"postgres": "varchar(50)",
