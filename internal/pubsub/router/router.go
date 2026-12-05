@@ -79,6 +79,12 @@ func createDLQPublisher(cfg *config.Configuration, logger *logger.Logger) (messa
 	saramaConfig.Producer.Return.Successes = true
 	saramaConfig.Producer.Return.Errors = true
 
+	codec, err := kafka.ParseCompression(kc.Compression)
+	if err != nil {
+		return nil, err
+	}
+	saramaConfig.Producer.Compression = codec
+
 	publisher, err := watermillKafka.NewPublisher(
 		watermillKafka.PublisherConfig{
 			Brokers:               kc.Brokers,

@@ -84,7 +84,7 @@ const unparseableBody = "[redacted: unparseable body]"
 // isSensitiveKey matches header names and body keys.
 func isSensitiveKey(name string) bool {
 	name = strings.ReplaceAll(strings.ToLower(name), "-", "_")
-	for _, part := range []string{"authorization", "api_key", "apikey", "cookie", "secret", "token", "signature", "password", "private_key"} {
+	for _, part := range []string{"authorization", "api_key", "apikey", "cookie", "secret", "token", "signature", "password", "private_key", "verification_code"} {
 		if strings.Contains(name, part) {
 			return true
 		}

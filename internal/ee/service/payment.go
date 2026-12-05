@@ -587,6 +587,39 @@ func (s *paymentService) UpdatePayment(ctx context.Context, id string, req dto.U
 				WithHint("This payment cannot be voided until the gateway reports its outcome").
 				Mark(ierr.ErrInvalidOperation)
 		}
+		if target == types.PaymentStatusVoided && observedStatus != target && p.PaymentMethodType == types.PaymentMethodTypePaymentLink {
+			// The link closed below must be the one the voided payment keeps.
+			if req.GatewayTrackingID != nil || req.PaymentGateway != nil {
+				return nil, ierr.NewError("cannot change the gateway while voiding a payment").
+					WithHint("Void the payment and change its gateway details in separate requests").
+					WithReportableDetails(map[string]interface{}{
+						"payment_id": id,
+					}).
+					Mark(ierr.ErrValidation)
+			}
+			session, err := NewCheckoutSessionService(s.ServiceParams).GetByPaymentID(ctx, p.ID)
+			if err != nil {
+				return nil, err
+			}
+			if session != nil && !session.CheckoutStatus.IsTerminal() {
+				return nil, ierr.NewError("payment belongs to an open checkout session").
+					WithHint("This payment ends with its checkout session").
+					WithReportableDetails(map[string]interface{}{
+						"payment_id": id,
+						"session_id": session.ID,
+					}).
+					Mark(ierr.ErrInvalidOperation)
+			}
+			// A voided payment's link must not stay payable at the gateway.
+			if !s.closeProviderLink(ctx, p.DestinationID, p) {
+				return nil, ierr.NewError("payment link could not be closed at the gateway").
+					WithHint("This payment cannot be voided while its payment link can still be paid").
+					WithReportableDetails(map[string]interface{}{
+						"payment_id": id,
+					}).
+					Mark(ierr.ErrInvalidOperation)
+			}
+		}
 		p.PaymentStatus = target
 	}
 	if req.PaymentGateway != nil {
@@ -1405,28 +1438,7 @@ func toSavedPaymentMethod(
 		InstantlyChargeable: m.Active && m.InstantlyChargeable,
 	}
 
-	if m.Card != nil {
-		out.Card = &dto.SavedCardDetails{
-			Brand:    m.Card.Brand,
-			Last4:    m.Card.Last4,
-			ExpMonth: m.Card.ExpMonth,
-			ExpYear:  m.Card.ExpYear,
-		}
-	}
-
-	if m.UPI != nil {
-		out.UPI = &dto.SavedUPIDetails{VPA: m.UPI.VPA}
-	}
-
-	if m.BankAccount != nil {
-		out.BankAccount = &dto.SavedBankAccountDetails{
-			Bank:        m.BankAccount.Bank,
-			IFSC:        m.BankAccount.IFSC,
-			Last4:       m.BankAccount.Last4,
-			AccountType: m.BankAccount.AccountType,
-			AuthType:    m.BankAccount.AuthType,
-		}
-	}
+	out.Card, out.UPI, out.BankAccount = m.Card, m.UPI, m.BankAccount
 
 	if m.Recurring != nil {
 		out.Recurring = &dto.SavedRecurringPaymentDetails{
@@ -1514,14 +1526,13 @@ func (s *paymentService) VoidOpenPaymentLinks(ctx context.Context, invoiceID, re
 			if session != nil {
 				continue
 			}
-			if !s.closeProviderLink(runCtx, invoiceID, p) {
-				continue
-			}
-			if _, err := s.UpdatePayment(runCtx, p.ID, dto.UpdatePaymentRequest{
+			// UpdatePayment closes the link first; a link it could not close keeps its payment.
+			_, err = s.UpdatePayment(runCtx, p.ID, dto.UpdatePaymentRequest{
 				PaymentStatus: lo.ToPtr(string(types.PaymentStatusVoided)),
 				VoidedAt:      lo.ToPtr(clock.Now()),
 				Metadata:      lo.ToPtr(lo.Assign(p.Metadata, types.Metadata{"void_reason": reason})),
-			}); err != nil {
+			})
+			if err != nil && !ierr.IsInvalidOperation(err) {
 				s.Logger.Error(runCtx, "failed to void payment link",
 					"error", err, "invoice_id", invoiceID, "payment_id", p.ID, "reason", reason)
 			}
