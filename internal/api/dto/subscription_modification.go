@@ -236,6 +236,7 @@ const (
 	SubscriptionModifyTypeTax              SubscriptionModifyType = "tax"
 	SubscriptionModifyTypeAddon            SubscriptionModifyType = "addon"
 	SubscriptionModifyTypeLineItemChange   SubscriptionModifyType = "line_item_change"
+	SubscriptionModifyTypeMarkup           SubscriptionModifyType = "markup"
 )
 
 type SubscriptionModificationAction string
@@ -251,6 +252,14 @@ type SubModifyCouponAction string
 const (
 	SubModifyCouponActionAdd    SubModifyCouponAction = "add"
 	SubModifyCouponActionRemove SubModifyCouponAction = "remove"
+)
+
+// SubModifyMarkupAction is the action to perform on a subscription's markup.
+type SubModifyMarkupAction string
+
+const (
+	SubModifyMarkupActionSet    SubModifyMarkupAction = "set"
+	SubModifyMarkupActionRemove SubModifyMarkupAction = "remove"
 )
 
 // SubModifyTaxAction is the action to perform on a tax association.
@@ -384,6 +393,38 @@ func (r *SubModifyCouponParams) Validate() error {
 	default:
 		return ierr.NewError("unknown coupon action: " + string(r.Action)).
 			WithHint("Valid values: add, remove").
+			Mark(ierr.ErrValidation)
+	}
+	return nil
+}
+
+// SubModifyMarkupParams is the payload for setting or removing a subscription's markup.
+// The change applies from now: usage before it keeps the rate it had.
+type SubModifyMarkupParams struct {
+	// Required. "set" to add or change the markup; "remove" to bill the standard rates again.
+	Action SubModifyMarkupAction `json:"action" binding:"required"`
+	// Required when action="set". Greater than 0, at most 2 decimal places.
+	MarkupPercent *decimal.Decimal `json:"markup_percent,omitempty" swaggertype:"string"`
+}
+
+func (r *SubModifyMarkupParams) Validate() error {
+	switch r.Action {
+	case SubModifyMarkupActionSet:
+		if r.MarkupPercent == nil {
+			return ierr.NewError("markup_percent is required for action 'set'").
+				WithHint("markup_percent is required for action 'set'").
+				Mark(ierr.ErrValidation)
+		}
+		return checkMarkupPercent(*r.MarkupPercent)
+	case SubModifyMarkupActionRemove:
+		if r.MarkupPercent != nil {
+			return ierr.NewError("markup_percent is not allowed for action 'remove'").
+				WithHint("markup_percent is not allowed for action 'remove'").
+				Mark(ierr.ErrValidation)
+		}
+	default:
+		return ierr.NewError("unknown markup action: " + string(r.Action)).
+			WithHint("Valid values: set, remove").
 			Mark(ierr.ErrValidation)
 	}
 	return nil
@@ -549,6 +590,7 @@ type ExecuteSubscriptionModifyRequest struct {
 	TrialEndParams         *SubModifyTrialEndRequest        `json:"trial_end_params,omitempty"`
 	CouponParams           *SubModifyCouponParams           `json:"coupon_params,omitempty"`
 	TaxParams              *SubModifyTaxParams              `json:"tax_params,omitempty"`
+	MarkupParams           *SubModifyMarkupParams           `json:"markup_params,omitempty"`
 	AddonParams            *SubModifyAddonParams            `json:"addon_params,omitempty"`
 	BulkAddonParams        *SubModifyBulkAddonParams        `json:"addon_bulk_params,omitempty"`
 	Checkout               *CheckoutParams                  `json:"checkout,omitempty"`
@@ -599,6 +641,13 @@ func (r *ExecuteSubscriptionModifyRequest) Validate() error {
 				Mark(ierr.ErrValidation)
 		}
 		err = r.TaxParams.Validate()
+	case SubscriptionModifyTypeMarkup:
+		if r.MarkupParams == nil {
+			return ierr.NewError("markup_params is required for type 'markup'").
+				WithHint("Provide markup_params with an action of set or remove").
+				Mark(ierr.ErrValidation)
+		}
+		err = r.MarkupParams.Validate()
 	case SubscriptionModifyTypeAddon:
 		// One addon or several: addon_params changes a single addon, addon_bulk_params
 		// changes a set of them as one netted document. Exactly one of the two.
@@ -619,7 +668,7 @@ func (r *ExecuteSubscriptionModifyRequest) Validate() error {
 		}
 	default:
 		return ierr.NewError("unknown modification type: " + string(r.Type)).
-			WithHint("Valid values: inheritance, quantity_change, line_item_change, grouped_invoicing, trial_end, coupon, tax, addon").
+			WithHint("Valid values: inheritance, quantity_change, line_item_change, grouped_invoicing, trial_end, coupon, tax, addon, markup").
 			Mark(ierr.ErrValidation)
 	}
 	if err != nil {

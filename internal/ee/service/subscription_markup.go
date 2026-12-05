@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/price"
@@ -101,4 +102,60 @@ func (s *subscriptionService) applyMarkup(
 		item.PriceID = created.ID
 	}
 	return nil
+}
+
+// moveLineItemToPrice makes a line item bill priceID from effective on. A line item that has already started
+// is ended there and replaced by a successor; one that has not started yet is repointed in place.
+func (s *subscriptionService) moveLineItemToPrice(
+	ctx context.Context,
+	sub *subscription.Subscription,
+	lineItemID string,
+	priceID string,
+	effective time.Time,
+) ([]dto.ChangedLineItem, error) {
+	locked, err := s.SubscriptionLineItemRepo.GetForUpdate(ctx, lineItemID)
+	if err != nil {
+		return nil, err
+	}
+
+	if !locked.StartDate.Before(effective) {
+		locked.PriceID = priceID
+		if err := s.SubscriptionLineItemRepo.Update(ctx, locked); err != nil {
+			return nil, err
+		}
+
+		return []dto.ChangedLineItem{{
+			ID:           locked.ID,
+			PriceID:      priceID,
+			Quantity:     locked.Quantity,
+			StartDate:    optionalTimePtr(locked.StartDate),
+			EndDate:      optionalTimePtr(locked.EndDate),
+			ChangeAction: dto.ChangedLineItemActionUpdated,
+		}}, nil
+	}
+
+	ended := *locked
+	if _, err := s.deleteSubscriptionLineItem(ctx, lineItemID, dto.DeleteSubscriptionLineItemRequest{EffectiveFrom: &effective}); err != nil {
+		return nil, err
+	}
+
+	replacement := (&dto.UpdateSubscriptionLineItemRequest{}).ToSubscriptionLineItem(ctx, &ended, priceID)
+	replacement.StartDate = effective
+	replacement.EndDate = ended.EndDate
+	replacement.PredecessorLineItemID = lo.ToPtr(lineItemID)
+	replacement.SuccessorLineItemID = nil
+	clearLineItemMetadataIDs(replacement, lineageMetadataKeys...)
+	if err := s.SubscriptionLineItemRepo.Create(ctx, replacement); err != nil {
+		return nil, err
+	}
+
+	cut, err := s.SubscriptionLineItemRepo.Get(ctx, lineItemID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.linkReplacementVersion(ctx, sub, cut, nil, replacement); err != nil {
+		return nil, err
+	}
+
+	return changedLineItemPair(&ended, replacement, effective, replacement.EndDate), nil
 }
