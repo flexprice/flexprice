@@ -2389,12 +2389,24 @@ definitions:
         type: string
       customer_id:
         type: string
+      document:
+        $ref: '#/definitions/types.ContractDocument'
       ended_at:
         type: string
+      environment_id:
+        type: string
+      extraction:
+        type: object
+      extraction_error:
+        type: string
+      extraction_status:
+        $ref: '#/definitions/types.ContractExtractionStatus'
       id:
         type: string
       status:
         $ref: '#/definitions/types.Status'
+      tenant_id:
+        type: string
       term_end:
         type: string
       term_start:
@@ -14409,7 +14421,9 @@ definitions:
         description: period_start_lte filters invoices with period_start <= value
         type: string
       skip_line_items:
-        description: SkipLineItems if true, will not include line items in the response
+        description: |-
+          SkipLineItems if true, will not include line items in the response.
+          Pages that include line items are limited to MaxInvoiceListLimitWithLineItems invoices.
         type: boolean
       sort:
         items:
@@ -14589,6 +14603,10 @@ definitions:
     x-enum-varnames:
     - LineItemGroupingPerChargePeriod
     - LineItemGroupingPerBillingPeriod
+  types.Metadata:
+    additionalProperties:
+      type: string
+    type: object
   types.MetadataCustomField:
     properties:
       field:
@@ -15808,6 +15826,10 @@ definitions:
         allOf:
         - $ref: '#/definitions/types.AWSMarketplaceSyncConfig'
         description: AWSMarketplace connection metadata
+      credit_note:
+        allOf:
+        - $ref: '#/definitions/types.EntitySyncConfig'
+        description: Credit note sync (Zoho Books only), outbound only
       customer:
         $ref: '#/definitions/types.EntitySyncConfig'
       deal:
@@ -17541,6 +17563,31 @@ definitions:
     - CollectionsColumnChasing
     - CollectionsColumnHeld
     - CollectionsColumnPaidThisWeek
+  types.ContractDocument:
+    properties:
+      file_name:
+        type: string
+      key:
+        type: string
+      media_type:
+        type: string
+      sha256:
+        type: string
+      size_bytes:
+        type: integer
+    type: object
+  types.ContractExtractionStatus:
+    enum:
+    - pending
+    - processing
+    - completed
+    - failed
+    type: string
+    x-enum-varnames:
+    - ContractExtractionStatusPending
+    - ContractExtractionStatusProcessing
+    - ContractExtractionStatusCompleted
+    - ContractExtractionStatusFailed
   types.EmailType:
     enum:
     - invoice
@@ -17568,10 +17615,6 @@ definitions:
         type: array
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
-    type: object
-  types.Metadata:
-    additionalProperties:
-      type: string
     type: object
   types.PaymentAttemptError:
     properties:
@@ -21008,6 +21051,45 @@ paths:
       tags:
       - Contracts
       x-scope: read
+  /contracts/upload:
+    post:
+      consumes:
+      - multipart/form-data
+      description: Use when you have a signed contract file to read. Stores the file,
+        creates a draft contract with extraction_status pending and queues AI extraction.
+        Poll GET /contracts/{id} until extraction_status is completed or failed.
+      operationId: uploadContract
+      parameters:
+      - description: Contract file (PDF, PNG or JPG, up to 20 MB)
+        in: formData
+        name: file
+        required: true
+        type: file
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/ContractResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "503":
+          description: Contract processing unavailable
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Upload contract
+      tags:
+      - Contracts
+      x-scope: write
   /costs:
     post:
       consumes:

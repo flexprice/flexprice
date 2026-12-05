@@ -3954,6 +3954,84 @@
         "x-codegen-request-body-name": "filter"
       }
     },
+    "/contracts/upload": {
+      "post": {
+        "tags": [
+          "Contracts"
+        ],
+        "summary": "Upload contract",
+        "description": "Use when you have a signed contract file to read. Stores the file, creates a draft contract with extraction_status pending and queues AI extraction. Poll GET /contracts/{id} until extraction_status is completed or failed.",
+        "operationId": "uploadContract",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "required": [
+                  "file"
+                ],
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "description": "Contract file (PDF, PNG or JPG, up to 20 MB)",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Contract processing unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "write"
+      }
+    },
     "/contracts/{id}": {
       "get": {
         "tags": [
@@ -23288,15 +23366,34 @@
           "customer_id": {
             "type": "string"
           },
+          "document": {
+            "$ref": "#/components/schemas/types.ContractDocument"
+          },
           "ended_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "environment_id": {
+            "type": "string"
+          },
+          "extraction": {
+            "type": "object",
+            "properties": {}
+          },
+          "extraction_error": {
+            "type": "string"
+          },
+          "extraction_status": {
+            "$ref": "#/components/schemas/types.ContractExtractionStatus"
           },
           "id": {
             "type": "string"
           },
           "status": {
             "$ref": "#/components/schemas/types.Status"
+          },
+          "tenant_id": {
+            "type": "string"
           },
           "term_end": {
             "type": "string",
@@ -39218,7 +39315,7 @@
           },
           "skip_line_items": {
             "type": "boolean",
-            "description": "SkipLineItems if true, will not include line items in the response"
+            "description": "SkipLineItems if true, will not include line items in the response.\nPages that include line items are limited to MaxInvoiceListLimitWithLineItems invoices."
           },
           "sort": {
             "type": "array",
@@ -39436,6 +39533,13 @@
           "LineItemGroupingPerBillingPeriod"
         ],
         "x-speakeasy-name-override": "LineItemGrouping"
+      },
+      "types.Metadata": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        },
+        "x-speakeasy-name-override": "Metadata"
       },
       "types.MetadataCustomField": {
         "type": "object",
@@ -41117,6 +41221,9 @@
         "properties": {
           "aws_marketplace": {
             "$ref": "#/components/schemas/types.AWSMarketplaceSyncConfig"
+          },
+          "credit_note": {
+            "$ref": "#/components/schemas/types.EntitySyncConfig"
           },
           "customer": {
             "$ref": "#/components/schemas/types.EntitySyncConfig"
@@ -43416,6 +43523,43 @@
         ],
         "x-speakeasy-name-override": "CollectionsColumnKey"
       },
+      "types.ContractDocument": {
+        "type": "object",
+        "properties": {
+          "file_name": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "media_type": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "type": "integer"
+          }
+        },
+        "x-speakeasy-name-override": "ContractDocument"
+      },
+      "types.ContractExtractionStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "processing",
+          "completed",
+          "failed"
+        ],
+        "x-enum-varnames": [
+          "ContractExtractionStatusPending",
+          "ContractExtractionStatusProcessing",
+          "ContractExtractionStatusCompleted",
+          "ContractExtractionStatusFailed"
+        ],
+        "x-speakeasy-name-override": "ContractExtractionStatus"
+      },
       "types.EmailType": {
         "type": "string",
         "enum": [
@@ -43460,13 +43604,6 @@
           }
         },
         "x-speakeasy-name-override": "ListResponse-dto_WalletResponse"
-      },
-      "types.Metadata": {
-        "type": "object",
-        "additionalProperties": {
-          "type": "string"
-        },
-        "x-speakeasy-name-override": "Metadata"
       },
       "types.PaymentAttemptError": {
         "type": "object",
