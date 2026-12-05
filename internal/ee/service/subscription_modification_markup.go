@@ -179,7 +179,7 @@ func (s *subscriptionModificationService) resolveMarkupChange(
 		source := current
 		if current.EntityType == types.PRICE_ENTITY_TYPE_SUBSCRIPTION {
 			// A subscription price with no source is a hand-typed override; the markup leaves it alone.
-			if current.MarkupSourcePriceID == "" {
+			if !current.IsMarkedUp() {
 				continue
 			}
 
