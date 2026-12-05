@@ -354,6 +354,46 @@ func (s *CommitmentServiceSuite) TestPlanSync_SkipsPriceBreakingCommitment() {
 	s.NotContains(priceIDs, s.fx.priceOtherMeterInGroup.ID)
 }
 
+// On a subscription with a markup, a price the commitment refuses leaves no marked-up copy behind.
+func (s *CommitmentServiceSuite) TestPlanSync_MarkupSkipsPriceBreakingCommitment() {
+	ctx := s.GetContext()
+	s.quantityCommitmentOnAPIOnlyGroup()
+	sub, err := s.GetStores().SubscriptionRepo.Get(ctx, s.fx.sub.ID)
+	s.Require().NoError(err)
+	sub.SubscriptionType = types.SubscriptionTypeStandalone
+	sub.MarkupPercent = lo.ToPtr(dec("25"))
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+	s.Require().NoError(s.GetStores().PlanRepo.Create(ctx, &plan.Plan{
+		ID:            "plan_cmt",
+		Name:          "Plan",
+		EnvironmentID: types.GetEnvironmentID(ctx),
+		BaseModel:     types.GetDefaultBaseModel(ctx),
+	}))
+
+	storage := *s.fx.priceOtherMeterInGroup
+	storage.ID, storage.Sequence = "price_plan_storage_new", 1
+	api := *s.fx.priceAPI
+	api.ID, api.GroupID, api.Sequence = "price_plan_api_new", s.fx.groupAPIOnly.ID, 2
+	s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, &storage))
+	s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, &api))
+
+	params := fullServiceParams(&s.BaseServiceTestSuite)
+	params.PlanPriceSyncRepo = s.GetStores().PlanPriceSyncRepo
+	_, err = NewPlanService(params).SyncPlanPricesV2(ctx, "plan_cmt")
+	s.Require().NoError(err)
+
+	copies, err := s.GetStores().PriceRepo.List(ctx, types.NewNoLimitPriceFilter().
+		WithEntityType(types.PRICE_ENTITY_TYPE_SUBSCRIPTION).
+		WithEntityIDs([]string{s.fx.sub.ID}))
+	s.Require().NoError(err)
+	sources := make([]string, 0, len(copies))
+	for _, c := range copies {
+		sources = append(sources, c.MarkupSourcePriceID)
+	}
+	s.Contains(sources, api.ID)
+	s.NotContains(sources, storage.ID)
+}
+
 func (s *CommitmentServiceSuite) TestLineItemUpdate_RejectsLegacyCommitmentInScope() {
 	req := validReq(s.fx.sub.ID, "")
 	req.Scope = dto.CommitmentScopeInput{EntityType: types.CommitmentScopeMeter, EntityID: s.fx.meterAPI.ID}

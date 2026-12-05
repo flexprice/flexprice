@@ -90,6 +90,7 @@ func (r *subscriptionRepository) Create(ctx context.Context, sub *domainSub.Subs
 		SetNillableCommitmentAmount(sub.CommitmentAmount).
 		SetNillableOverageFactor(sub.OverageFactor).
 		SetNillableAutoInvoiceThreshold(sub.AutoInvoiceThreshold).
+		SetNillableMarkupPercent(sub.MarkupPercent).
 		SetNillableCommitmentDuration(sub.CommitmentDuration).
 		SetStatus(string(sub.Status)).
 		SetCreatedBy(sub.CreatedBy).
