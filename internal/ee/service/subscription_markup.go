@@ -74,7 +74,7 @@ func buildMarkupPriceRequest(p *dto.PriceResponse, percent decimal.Decimal, subI
 	return req, nil
 }
 
-// applyMarkup moves every plan usage line item that is still on a plan price to a marked-up price of the subscription.
+// applyMarkup moves every usage line item that still bills a price in priceMap to a marked-up price of the subscription.
 func (s *subscriptionService) applyMarkup(
 	ctx context.Context,
 	sub *subscription.Subscription,
@@ -83,12 +83,12 @@ func (s *subscriptionService) applyMarkup(
 ) error {
 	priceService := NewPriceService(s.ServiceParams)
 	for _, item := range lineItems {
-		planPrice, onPlanPrice := priceMap[item.PriceID]
-		if !onPlanPrice || item.PriceType != types.PRICE_TYPE_USAGE || item.EntityType != types.SubscriptionLineItemEntityTypePlan {
+		source, onSource := priceMap[item.PriceID]
+		if !onSource || item.PriceType != types.PRICE_TYPE_USAGE {
 			continue
 		}
 
-		req, err := buildMarkupPriceRequest(planPrice, *sub.MarkupPercent, sub.ID)
+		req, err := buildMarkupPriceRequest(source, *sub.MarkupPercent, sub.ID)
 		if err != nil {
 			return err
 		}
