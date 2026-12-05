@@ -407,7 +407,7 @@ func (s *AnalyticsServiceSuite) insertUsage(ctx context.Context, meterID string,
 			MeterID:  meterID,
 			QtyTotal: decimal.NewFromFloat(qty),
 		},
-	}))
+	}, 0))
 }
 
 // insertUsageForCustomer inserts one meter_usage row stamped with an
@@ -426,7 +426,7 @@ func (s *AnalyticsServiceSuite) insertUsageForCustomer(ctx context.Context, mete
 			MeterID:  meterID,
 			QtyTotal: decimal.NewFromFloat(qty),
 		},
-	}))
+	}, 0))
 }
 
 // drVars returns the "dr" date_range variable as a single-element

@@ -65,6 +65,22 @@ func (r *inMemoryRedisLocker) AcquireLock(ctx context.Context, key string, expir
 	}, nil
 }
 
+func (r *inMemoryRedisLocker) AcquireLocks(ctx context.Context, keys []string, ttl time.Duration) ([]cache.Lock, error) {
+	locks := make([]cache.Lock, len(keys))
+	var firstErr error
+	for i, key := range keys {
+		lock, err := r.AcquireLock(ctx, key, ttl)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		locks[i] = lock
+	}
+	return locks, firstErr
+}
+
 type inMemoryRedisLock struct {
 	locker     *inMemoryRedisLocker
 	key        string

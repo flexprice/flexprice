@@ -330,7 +330,7 @@ func (s *RevenueRollupSuite) seedWorkedExample(ctx context.Context) {
 			UniqueHash: fmt.Sprintf("%s:%s", mtr.EventName, id),
 		})
 	}
-	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, records))
+	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, records, 0))
 }
 
 func (s *RevenueRollupSuite) TestRollupSubscription_WorkedExampleReconciles() {
@@ -377,7 +377,7 @@ func (s *RevenueRollupSuite) TestRollupSubscription_WorkedExampleReconciles() {
 			Timestamp: lastDay, IngestedAt: lastDay,
 		},
 		MeterID: "meter_rollup_wk", QtyTotal: decimal.NewFromInt(5000), UniqueHash: "wk_extra:" + id,
-	}}))
+	}}, 0))
 
 	s.NoError(s.svc.RollupSubscription(ctx, s.sub.ID))
 	rows3, err := s.store.ListBySubscriptionPeriod(ctx, s.sub.ID, s.periodStart, s.periodEnd, types.FactProvisional)
@@ -444,7 +444,7 @@ func (s *RevenueRollupSuite) TestRollupSubscription_OverageSplitsPerDay() {
 			UniqueHash: fmt.Sprintf("api_call_rollup_wk_extra:%s", id),
 		})
 	}
-	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, extra))
+	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, extra, 0))
 
 	core, observedLogs := observer.New(zapcore.InfoLevel)
 	params := s.serviceParams()
@@ -1460,7 +1460,7 @@ func (s *RevenueRollupSuite) seedLineCommitmentSubscription(ctx context.Context)
 			})
 		}
 	}
-	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, records))
+	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, records, 0))
 }
 
 // TestE2E_LineItemCommitment: line-level commitments fold true-up/overage into
@@ -1976,7 +1976,7 @@ func (s *RevenueRollupSuite) TestScanScopeFor_FailsOpen() {
 			EventName: "orphan", Timestamp: ts, IngestedAt: ts,
 		},
 		MeterID: "meter_orphan", QtyTotal: decimal.NewFromInt(1), UniqueHash: "orphan:" + id,
-	}}))
+	}}, 0))
 	s.True(svc.scanScopeFor(ctx, req).full, "usage with no customer id must widen the scan")
 }
 
@@ -2075,7 +2075,7 @@ func (s *RevenueRollupSuite) TestIncrementalMatchesFullRebuild() {
 			Timestamp: ts, IngestedAt: time.Now().UTC(),
 		},
 		MeterID: "meter_rollup_wk", QtyTotal: decimal.NewFromInt(3000), UniqueHash: "inc_extra:" + id,
-	}}))
+	}}, 0))
 
 	_, err = incSvc.RollupDirty(ctx, types.RollupDirtyRequest{Since: time.Now().UTC().Add(-time.Minute)})
 	s.NoError(err)

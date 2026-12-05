@@ -78,6 +78,22 @@ func (webhookTestLocker) AcquireLock(_ context.Context, _ string, _ time.Duratio
 	return webhookTestLock{}, nil
 }
 
+func (l webhookTestLocker) AcquireLocks(ctx context.Context, keys []string, ttl time.Duration) ([]cache.Lock, error) {
+	locks := make([]cache.Lock, len(keys))
+	var firstErr error
+	for i, key := range keys {
+		lock, err := l.AcquireLock(ctx, key, ttl)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		locks[i] = lock
+	}
+	return locks, firstErr
+}
+
 // ── inline entityintegrationmapping.Repository fake ──────────────────────────
 
 type webhookTestMappingStore struct{}

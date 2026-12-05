@@ -174,7 +174,7 @@ func (s *MeterUsageServiceSuite) insertMeterUsage(ctx context.Context, meterID, 
 			MeterID:  meterID,
 			QtyTotal: decimal.NewFromFloat(qty),
 		},
-	}))
+	}, 0))
 }
 
 // createLineItem creates and stores a subscription line item.
@@ -446,7 +446,7 @@ func (s *MeterUsageServiceSuite) insertMeterUsageWithProps(
 			MeterID:  meterID,
 			QtyTotal: decimal.NewFromFloat(qty),
 		},
-	}))
+	}, 0))
 }
 
 // insertMeterUsageFull is the most flexible inserter: lets the test specify
@@ -471,7 +471,7 @@ func (s *MeterUsageServiceSuite) insertMeterUsageFull(
 			QtyTotal:   decimal.NewFromFloat(qty),
 			UniqueHash: uniqueHash,
 		},
-	}))
+	}, 0))
 }
 
 // createMeterWithAggregation creates a custom meter with the given aggregation type.

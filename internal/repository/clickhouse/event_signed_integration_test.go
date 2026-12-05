@@ -34,7 +34,7 @@ func TestSignedSumUsageIntegration(t *testing.T) {
 		require.NoError(t, raw.InsertEvent(ctx, &event))
 		records = append(records, &events.MeterUsage{Event: event, MeterID: meterID, QtyTotal: decimal.NewFromInt(quantity)})
 	}
-	require.NoError(t, persisted.BulkInsertMeterUsage(ctx, records))
+	require.NoError(t, persisted.BulkInsertMeterUsage(ctx, records, 0))
 	stored, err := persisted.GetUsage(ctx, &events.MeterUsageQueryParams{
 		TenantID: scope, EnvironmentID: scope, ExternalCustomerID: scope, MeterID: meterID,
 		AggregationType: types.AggregationSum, StartTime: at, EndTime: at.Add(time.Hour), UseFinal: true,
