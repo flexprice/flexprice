@@ -136,7 +136,11 @@ type Price struct {
 	// ParentPriceID references the root price (always set for price lineage tracking)
 	ParentPriceID string `db:"parent_price_id" json:"parent_price_id,omitempty"`
 
-	// MarkupSourcePriceID is the plan price a subscription's marked-up copy was made from
+	// MarkupSourcePriceID is the exact price version a subscription's marked-up price was made from.
+	// It is set only on marked-up prices, which is how price sync tells them from hand-typed overrides.
+	// ParentPriceID cannot hold it: that always points at the first version of the charge, so every
+	// marked-up price of one charge would look the same. Sync needs the version to end the line item
+	// of the version that ended, and to see that the new version already has its marked-up price.
 	MarkupSourcePriceID string `db:"markup_source_price_id" json:"markup_source_price_id,omitempty"`
 
 	// GroupID references the group this price belongs to
