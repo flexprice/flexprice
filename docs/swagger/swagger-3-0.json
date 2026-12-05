@@ -27126,6 +27126,7 @@
           },
           "next_usage_reset_at": {
             "type": "string",
+            "description": "Deprecated for grant-based features: use grant_state allowances' valid_to. Still the next reset time for legacy metered features.",
             "format": "date-time"
           },
           "sources": {
