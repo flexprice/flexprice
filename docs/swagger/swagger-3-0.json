@@ -25439,6 +25439,10 @@
           "lookup_key": {
             "type": "string"
           },
+          "markup_percent": {
+            "type": "string",
+            "description": "MarkupPercent raises every usage price from the plan by this percentage for this subscription.\nGreater than 0, at most 2 decimal places. Cannot be used with phases."
+          },
           "metadata": {
             "type": "object",
             "additionalProperties": {
@@ -26895,6 +26899,9 @@
           },
           "line_item_change_params": {
             "$ref": "#/components/schemas/SubModifyLineItemChangeRequest"
+          },
+          "markup_params": {
+            "$ref": "#/components/schemas/SubModifyMarkupParams"
           },
           "quantity_change_params": {
             "$ref": "#/components/schemas/SubModifyQuantityChangeRequest"
@@ -30143,6 +30150,10 @@
             "type": "string",
             "description": "LookupKey used for looking up the price in the database"
           },
+          "markup_source_price_id": {
+            "type": "string",
+            "description": "MarkupSourcePriceID is the plan or addon price a subscription's marked-up price was made from.\nEmpty on every other price."
+          },
           "metadata": {
             "$ref": "#/components/schemas/price.JSONBMetadata"
           },
@@ -31847,6 +31858,32 @@
           }
         }
       },
+      "SubModifyMarkupAction": {
+        "type": "string",
+        "enum": [
+          "set",
+          "remove"
+        ],
+        "x-enum-varnames": [
+          "SubModifyMarkupActionSet",
+          "SubModifyMarkupActionRemove"
+        ]
+      },
+      "SubModifyMarkupParams": {
+        "required": [
+          "action"
+        ],
+        "type": "object",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/SubModifyMarkupAction"
+          },
+          "markup_percent": {
+            "type": "string",
+            "description": "Required when action=\"set\". Greater than 0, at most 2 decimal places."
+          }
+        }
+      },
       "SubModifyQuantityChangeRequest": {
         "required": [
           "line_items"
@@ -32479,7 +32516,8 @@
           "coupon",
           "tax",
           "addon",
-          "line_item_change"
+          "line_item_change",
+          "markup"
         ],
         "x-enum-varnames": [
           "SubscriptionModifyTypeInheritance",
@@ -32489,7 +32527,8 @@
           "SubscriptionModifyTypeCoupon",
           "SubscriptionModifyTypeTax",
           "SubscriptionModifyTypeAddon",
-          "SubscriptionModifyTypeLineItemChange"
+          "SubscriptionModifyTypeLineItemChange",
+          "SubscriptionModifyTypeMarkup"
         ]
       },
       "SubscriptionPauseResponse": {
@@ -32933,6 +32972,10 @@
             "type": "string",
             "description": "LookupKey is the key used to lookup the subscription in our system"
           },
+          "markup_percent": {
+            "type": "string",
+            "description": "MarkupPercent is the percentage added to the plan's usage prices. Nil means no markup."
+          },
           "metadata": {
             "$ref": "#/components/schemas/types.Metadata"
           },
@@ -33179,6 +33222,10 @@
           "lookup_key": {
             "type": "string",
             "description": "LookupKey is the key used to lookup the subscription in our system"
+          },
+          "markup_percent": {
+            "type": "string",
+            "description": "MarkupPercent is the percentage added to the plan's usage prices. Nil means no markup."
           },
           "metadata": {
             "$ref": "#/components/schemas/types.Metadata"
@@ -37951,12 +37998,12 @@
           }
         },
         "enum": [
-          "604800000000000",
-          "3600000000000"
+          "3600000000000",
+          "604800000000000"
         ],
         "x-enum-varnames": [
-          "CollectionsPaidWindow",
-          "EntitlementGrantMinDuration"
+          "EntitlementGrantMinDuration",
+          "CollectionsPaidWindow"
         ],
         "x-speakeasy-name-override": "Duration"
       },
@@ -42839,6 +42886,10 @@
           "lookup_key": {
             "type": "string",
             "description": "LookupKey used for looking up the price in the database"
+          },
+          "markup_source_price_id": {
+            "type": "string",
+            "description": "MarkupSourcePriceID is the plan or addon price a subscription's marked-up price was made from.\nEmpty on every other price."
           },
           "metadata": {
             "$ref": "#/components/schemas/price.JSONBMetadata"
