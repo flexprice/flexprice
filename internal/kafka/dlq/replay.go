@@ -318,6 +318,11 @@ func newPublisher(cfg *config.Configuration) (message.Publisher, error) {
 	}
 	saramaCfg.Producer.Return.Successes = true
 	saramaCfg.Producer.Return.Errors = true
+	codec, err := kafka.ParseCompression(cfg.Kafka.Compression)
+	if err != nil {
+		return nil, err
+	}
+	saramaCfg.Producer.Compression = codec
 	return watermillKafka.NewPublisher(
 		watermillKafka.PublisherConfig{
 			Brokers:               cfg.Kafka.Brokers,

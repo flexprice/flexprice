@@ -55,8 +55,17 @@ func (a *AWSMarketplaceSyncConfig) Validate() error {
 
 // EntitySyncConfig defines sync direction for an entity
 type EntitySyncConfig struct {
-	Inbound  bool `json:"inbound"`  // Inbound from external provider to FlexPrice
-	Outbound bool `json:"outbound"` // Outbound from FlexPrice to external provider
+	Inbound         bool             `json:"inbound"`  // Inbound from external provider to FlexPrice
+	Outbound        bool             `json:"outbound"` // Outbound from FlexPrice to external provider
+	OutboundOptions *OutboundOptions `json:"outbound_options,omitempty"`
+}
+
+type OutboundOptions struct {
+	SyncAutomatically *bool `json:"sync_automatically,omitempty"`
+}
+
+func (o *OutboundOptions) IsSyncAutomatic() bool {
+	return o == nil || lo.FromPtrOr(o.SyncAutomatically, true)
 }
 
 // InvoiceSyncSettings controls how invoices are transformed during outbound sync.

@@ -23,6 +23,7 @@ func TestAutoBindEnvCategories(t *testing.T) {
 	t.Setenv("FLEXPRICE_KAFKA_TLS_CA_CERT_FILE", "/etc/kafka-ca/ca.crt")  // no default tag
 	t.Setenv("FLEXPRICE_KAFKA_TLS_SERVER_NAME", "broker.internal")        // no default tag
 	t.Setenv("FLEXPRICE_KAFKA_SECONDARY_CONSUMER_GROUP", "gmk-dualwrite") // pointer struct field
+	t.Setenv("FLEXPRICE_KAFKA_COMPRESSION", "zstd")
 
 	cfg, err := NewConfig()
 	if err != nil {
@@ -44,6 +45,7 @@ func TestAutoBindEnvCategories(t *testing.T) {
 		// against the OS trust store instead.
 		{"kafka.tls_ca_cert_file", cfg.Kafka.TLSCACertFile, "/etc/kafka-ca/ca.crt"},
 		{"kafka.tls_server_name", cfg.Kafka.TLSServerName, "broker.internal"},
+		{"kafka.compression", cfg.Kafka.Compression, "zstd"},
 	}
 	for _, c := range cases {
 		if c.got != c.want {
