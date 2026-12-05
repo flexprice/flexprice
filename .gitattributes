@@ -1,0 +1,6 @@
+
+# Generated implementation is collapsed; schemas and templates remain reviewable.
+ent/** linguist-generated=true
+ent/schema/** linguist-generated=false
+ent/template/** linguist-generated=false
+docs/swagger/** linguist-generated=true

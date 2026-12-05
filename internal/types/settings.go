@@ -44,6 +44,7 @@ const (
 	SettingKeyBillingEntityConfig         SettingKey = "billing_entity_config"
 	SettingKeyEmailNotificationConfig     SettingKey = "email_notification_config"
 	SettingKeyCollectionsConfig           SettingKey = "collections_config"
+	SettingKeyPlaybooksConfig             SettingKey = "playbooks_config"
 )
 
 func (s *SettingKey) Validate() error {
@@ -74,6 +75,7 @@ func (s *SettingKey) Validate() error {
 		SettingKeyBillingEntityConfig,
 		SettingKeyEmailNotificationConfig,
 		SettingKeyCollectionsConfig,
+		SettingKeyPlaybooksConfig,
 	}
 
 	if !lo.Contains(allowedKeys, *s) {
@@ -1000,6 +1002,11 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 			},
 			Description: "How Flexprice emails customers in this environment",
 		},
+		SettingKeyPlaybooksConfig: {
+			Key:          SettingKeyPlaybooksConfig,
+			DefaultValue: map[string]interface{}{"timezone": "UTC", "send_time": "09:00", "review_policy": "per_step"},
+			Description:  "Tenant-wide collection playbook scheduling and review policy",
+		},
 		SettingKeyCollectionsConfig: {
 			Key:          SettingKeyCollectionsConfig,
 			DefaultValue: map[string]interface{}{"enabled": false},
@@ -1194,6 +1201,13 @@ func ValidateSettingValue(key SettingKey, value map[string]interface{}) error {
 	case SettingKeyEmailNotificationConfig:
 		// Lenient here: a partial update fragment may omit fields the merged result already has.
 		return nil
+
+	case SettingKeyPlaybooksConfig:
+		cfg, err := utils.ToStruct[PlaybooksConfig](value)
+		if err != nil {
+			return err
+		}
+		return cfg.Validate()
 
 	case SettingKeyCollectionsConfig:
 		cfg, err := utils.ToStruct[CollectionsConfig](value)
