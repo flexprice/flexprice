@@ -299,6 +299,11 @@ func AutoInvoiceThreshold(v decimal.Decimal) predicate.Subscription {
 	return predicate.Subscription(sql.FieldEQ(FieldAutoInvoiceThreshold, v))
 }
 
+// MarkupPercent applies equality check predicate on the "markup_percent" field. It's identical to MarkupPercentEQ.
+func MarkupPercent(v decimal.Decimal) predicate.Subscription {
+	return predicate.Subscription(sql.FieldEQ(FieldMarkupPercent, v))
+}
+
 // SyncedPriceSequence applies equality check predicate on the "synced_price_sequence" field. It's identical to SyncedPriceSequenceEQ.
 func SyncedPriceSequence(v int64) predicate.Subscription {
 	return predicate.Subscription(sql.FieldEQ(FieldSyncedPriceSequence, v))
@@ -3070,6 +3075,56 @@ func AutoInvoiceThresholdIsNil() predicate.Subscription {
 // AutoInvoiceThresholdNotNil applies the NotNil predicate on the "auto_invoice_threshold" field.
 func AutoInvoiceThresholdNotNil() predicate.Subscription {
 	return predicate.Subscription(sql.FieldNotNull(FieldAutoInvoiceThreshold))
+}
+
+// MarkupPercentEQ applies the EQ predicate on the "markup_percent" field.
+func MarkupPercentEQ(v decimal.Decimal) predicate.Subscription {
+	return predicate.Subscription(sql.FieldEQ(FieldMarkupPercent, v))
+}
+
+// MarkupPercentNEQ applies the NEQ predicate on the "markup_percent" field.
+func MarkupPercentNEQ(v decimal.Decimal) predicate.Subscription {
+	return predicate.Subscription(sql.FieldNEQ(FieldMarkupPercent, v))
+}
+
+// MarkupPercentIn applies the In predicate on the "markup_percent" field.
+func MarkupPercentIn(vs ...decimal.Decimal) predicate.Subscription {
+	return predicate.Subscription(sql.FieldIn(FieldMarkupPercent, vs...))
+}
+
+// MarkupPercentNotIn applies the NotIn predicate on the "markup_percent" field.
+func MarkupPercentNotIn(vs ...decimal.Decimal) predicate.Subscription {
+	return predicate.Subscription(sql.FieldNotIn(FieldMarkupPercent, vs...))
+}
+
+// MarkupPercentGT applies the GT predicate on the "markup_percent" field.
+func MarkupPercentGT(v decimal.Decimal) predicate.Subscription {
+	return predicate.Subscription(sql.FieldGT(FieldMarkupPercent, v))
+}
+
+// MarkupPercentGTE applies the GTE predicate on the "markup_percent" field.
+func MarkupPercentGTE(v decimal.Decimal) predicate.Subscription {
+	return predicate.Subscription(sql.FieldGTE(FieldMarkupPercent, v))
+}
+
+// MarkupPercentLT applies the LT predicate on the "markup_percent" field.
+func MarkupPercentLT(v decimal.Decimal) predicate.Subscription {
+	return predicate.Subscription(sql.FieldLT(FieldMarkupPercent, v))
+}
+
+// MarkupPercentLTE applies the LTE predicate on the "markup_percent" field.
+func MarkupPercentLTE(v decimal.Decimal) predicate.Subscription {
+	return predicate.Subscription(sql.FieldLTE(FieldMarkupPercent, v))
+}
+
+// MarkupPercentIsNil applies the IsNil predicate on the "markup_percent" field.
+func MarkupPercentIsNil() predicate.Subscription {
+	return predicate.Subscription(sql.FieldIsNull(FieldMarkupPercent))
+}
+
+// MarkupPercentNotNil applies the NotNil predicate on the "markup_percent" field.
+func MarkupPercentNotNil() predicate.Subscription {
+	return predicate.Subscription(sql.FieldNotNull(FieldMarkupPercent))
 }
 
 // SyncedPriceSequenceEQ applies the EQ predicate on the "synced_price_sequence" field.

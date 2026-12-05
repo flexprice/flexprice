@@ -5,6 +5,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
@@ -364,12 +365,14 @@ func (s *commitmentService) sameOverage(ctx context.Context, a, b *commitment.Co
 // createPriceSyncLine inserts a price-sync usage line item in the same transaction as the commitment attach
 // check, under the subscription's commitments lock. A violation is logged and the line skipped, so one
 // subscription never fails the whole sync; it reports whether the line was created.
+// A non-nil contractPrice is created in that transaction and the line item bills it instead of p.
 func createPriceSyncLine(
 	ctx context.Context,
 	params ServiceParams,
 	sub *subscription.Subscription,
 	p *price.Price,
 	li *subscription.SubscriptionLineItem,
+	contractPrice *dto.CreatePriceRequest,
 ) (bool, error) {
 	svc := newCommitmentService(params)
 	var commitmentID string
@@ -378,6 +381,15 @@ func createPriceSyncLine(
 		commitmentID, checkErr = svc.checkPriceAttach(txCtx, sub, p, li.StartDate, lineEnd(li))
 		if checkErr != nil {
 			return checkErr
+		}
+
+		if contractPrice != nil {
+			created, err := NewPriceService(params).CreatePrice(txCtx, *contractPrice)
+			if err != nil {
+				return err
+			}
+
+			li.PriceID = created.ID
 		}
 
 		return params.SubscriptionLineItemRepo.Create(txCtx, li)

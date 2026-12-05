@@ -241,6 +241,11 @@ func ParentPriceID(v string) predicate.Price {
 	return predicate.Price(sql.FieldEQ(FieldParentPriceID, v))
 }
 
+// MarkupSourcePriceID applies equality check predicate on the "markup_source_price_id" field. It's identical to MarkupSourcePriceIDEQ.
+func MarkupSourcePriceID(v string) predicate.Price {
+	return predicate.Price(sql.FieldEQ(FieldMarkupSourcePriceID, v))
+}
+
 // StartDate applies equality check predicate on the "start_date" field. It's identical to StartDateEQ.
 func StartDate(v time.Time) predicate.Price {
 	return predicate.Price(sql.FieldEQ(FieldStartDate, v))
@@ -2610,6 +2615,81 @@ func ParentPriceIDEqualFold(v string) predicate.Price {
 // ParentPriceIDContainsFold applies the ContainsFold predicate on the "parent_price_id" field.
 func ParentPriceIDContainsFold(v string) predicate.Price {
 	return predicate.Price(sql.FieldContainsFold(FieldParentPriceID, v))
+}
+
+// MarkupSourcePriceIDEQ applies the EQ predicate on the "markup_source_price_id" field.
+func MarkupSourcePriceIDEQ(v string) predicate.Price {
+	return predicate.Price(sql.FieldEQ(FieldMarkupSourcePriceID, v))
+}
+
+// MarkupSourcePriceIDNEQ applies the NEQ predicate on the "markup_source_price_id" field.
+func MarkupSourcePriceIDNEQ(v string) predicate.Price {
+	return predicate.Price(sql.FieldNEQ(FieldMarkupSourcePriceID, v))
+}
+
+// MarkupSourcePriceIDIn applies the In predicate on the "markup_source_price_id" field.
+func MarkupSourcePriceIDIn(vs ...string) predicate.Price {
+	return predicate.Price(sql.FieldIn(FieldMarkupSourcePriceID, vs...))
+}
+
+// MarkupSourcePriceIDNotIn applies the NotIn predicate on the "markup_source_price_id" field.
+func MarkupSourcePriceIDNotIn(vs ...string) predicate.Price {
+	return predicate.Price(sql.FieldNotIn(FieldMarkupSourcePriceID, vs...))
+}
+
+// MarkupSourcePriceIDGT applies the GT predicate on the "markup_source_price_id" field.
+func MarkupSourcePriceIDGT(v string) predicate.Price {
+	return predicate.Price(sql.FieldGT(FieldMarkupSourcePriceID, v))
+}
+
+// MarkupSourcePriceIDGTE applies the GTE predicate on the "markup_source_price_id" field.
+func MarkupSourcePriceIDGTE(v string) predicate.Price {
+	return predicate.Price(sql.FieldGTE(FieldMarkupSourcePriceID, v))
+}
+
+// MarkupSourcePriceIDLT applies the LT predicate on the "markup_source_price_id" field.
+func MarkupSourcePriceIDLT(v string) predicate.Price {
+	return predicate.Price(sql.FieldLT(FieldMarkupSourcePriceID, v))
+}
+
+// MarkupSourcePriceIDLTE applies the LTE predicate on the "markup_source_price_id" field.
+func MarkupSourcePriceIDLTE(v string) predicate.Price {
+	return predicate.Price(sql.FieldLTE(FieldMarkupSourcePriceID, v))
+}
+
+// MarkupSourcePriceIDContains applies the Contains predicate on the "markup_source_price_id" field.
+func MarkupSourcePriceIDContains(v string) predicate.Price {
+	return predicate.Price(sql.FieldContains(FieldMarkupSourcePriceID, v))
+}
+
+// MarkupSourcePriceIDHasPrefix applies the HasPrefix predicate on the "markup_source_price_id" field.
+func MarkupSourcePriceIDHasPrefix(v string) predicate.Price {
+	return predicate.Price(sql.FieldHasPrefix(FieldMarkupSourcePriceID, v))
+}
+
+// MarkupSourcePriceIDHasSuffix applies the HasSuffix predicate on the "markup_source_price_id" field.
+func MarkupSourcePriceIDHasSuffix(v string) predicate.Price {
+	return predicate.Price(sql.FieldHasSuffix(FieldMarkupSourcePriceID, v))
+}
+
+// MarkupSourcePriceIDIsNil applies the IsNil predicate on the "markup_source_price_id" field.
+func MarkupSourcePriceIDIsNil() predicate.Price {
+	return predicate.Price(sql.FieldIsNull(FieldMarkupSourcePriceID))
+}
+
+// MarkupSourcePriceIDNotNil applies the NotNil predicate on the "markup_source_price_id" field.
+func MarkupSourcePriceIDNotNil() predicate.Price {
+	return predicate.Price(sql.FieldNotNull(FieldMarkupSourcePriceID))
+}
+
+// MarkupSourcePriceIDEqualFold applies the EqualFold predicate on the "markup_source_price_id" field.
+func MarkupSourcePriceIDEqualFold(v string) predicate.Price {
+	return predicate.Price(sql.FieldEqualFold(FieldMarkupSourcePriceID, v))
+}
+
+// MarkupSourcePriceIDContainsFold applies the ContainsFold predicate on the "markup_source_price_id" field.
+func MarkupSourcePriceIDContainsFold(v string) predicate.Price {
+	return predicate.Price(sql.FieldContainsFold(FieldMarkupSourcePriceID, v))
 }
 
 // StartDateEQ applies the EQ predicate on the "start_date" field.

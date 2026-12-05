@@ -668,6 +668,10 @@ type CreateSubscriptionRequest struct {
 	// Standalone subscriptions only; all plan prices must be usage-based. Immutable after creation.
 	AutoInvoiceThreshold *decimal.Decimal `json:"auto_invoice_threshold,omitempty" swaggertype:"string"`
 
+	// MarkupPercent raises every usage price from the plan by this percentage for this subscription.
+	// Greater than 0, at most 2 decimal places. Cannot be used with phases.
+	MarkupPercent *decimal.Decimal `json:"markup_percent,omitempty" swaggertype:"string"`
+
 	// IncludePriceIDs selects which plan prices to attach. Nil/omitted attaches matching-cadence
 	// prices plus ONETIME; [] attaches none (LineItems extras still apply); a non-empty list
 	// attaches only those IDs. Each listed ID must belong to the plan, match the subscription
@@ -1100,6 +1104,44 @@ func (r *CreateSubscriptionRequest) validateCheckoutCompatibility() error {
 	return nil
 }
 
+func (r *CreateSubscriptionRequest) validateMarkupPercent() error {
+	if r.MarkupPercent == nil {
+		return nil
+	}
+
+	if err := checkMarkupPercent(*r.MarkupPercent); err != nil {
+		return err
+	}
+
+	if len(r.Phases) > 0 {
+		return ierr.NewError("markup_percent cannot be used with phases").
+			WithHint("markup_percent cannot be used with phases").
+			Mark(ierr.ErrValidation)
+	}
+
+	return nil
+}
+
+// checkMarkupPercent accepts a markup percentage greater than 0 with at most 2 decimal places.
+func checkMarkupPercent(percent decimal.Decimal) error {
+	details := map[string]any{"markup_percent": percent.String()}
+	if !percent.IsPositive() {
+		return ierr.NewError("markup_percent must be greater than 0").
+			WithHint("markup_percent must be greater than 0").
+			WithReportableDetails(details).
+			Mark(ierr.ErrValidation)
+	}
+
+	if !percent.Equal(percent.Round(2)) {
+		return ierr.NewError("markup_percent can have at most 2 decimal places").
+			WithHint("markup_percent can have at most 2 decimal places").
+			WithReportableDetails(details).
+			Mark(ierr.ErrValidation)
+	}
+
+	return nil
+}
+
 // validateCommitments checks each inline commitment's shape on a copy, so no write happens for a bad request.
 // The subscription ID, unknown until create, stands in as "pending".
 func (r *CreateSubscriptionRequest) validateCommitments() error {
@@ -1165,6 +1207,10 @@ func (r *CreateSubscriptionRequest) Validate() error {
 				"auto_invoice_threshold": r.AutoInvoiceThreshold.String(),
 			}).
 			Mark(ierr.ErrValidation)
+	}
+
+	if err := r.validateMarkupPercent(); err != nil {
+		return err
 	}
 
 	if err := r.validateCommitments(); err != nil {
@@ -1695,6 +1741,10 @@ func (r *CreateSubscriptionRequest) ToSubscription(ctx context.Context) *subscri
 
 	if r.AutoInvoiceThreshold != nil {
 		sub.AutoInvoiceThreshold = r.AutoInvoiceThreshold
+	}
+
+	if r.MarkupPercent != nil {
+		sub.MarkupPercent = r.MarkupPercent
 	}
 
 	return sub
