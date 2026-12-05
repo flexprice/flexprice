@@ -604,6 +604,20 @@ func (_c *SubscriptionCreate) SetNillableAutoInvoiceThreshold(v *decimal.Decimal
 	return _c
 }
 
+// SetMarkupPercent sets the "markup_percent" field.
+func (_c *SubscriptionCreate) SetMarkupPercent(v decimal.Decimal) *SubscriptionCreate {
+	_c.mutation.SetMarkupPercent(v)
+	return _c
+}
+
+// SetNillableMarkupPercent sets the "markup_percent" field if the given value is not nil.
+func (_c *SubscriptionCreate) SetNillableMarkupPercent(v *decimal.Decimal) *SubscriptionCreate {
+	if v != nil {
+		_c.SetMarkupPercent(*v)
+	}
+	return _c
+}
+
 // SetSyncedPriceSequence sets the "synced_price_sequence" field.
 func (_c *SubscriptionCreate) SetSyncedPriceSequence(v int64) *SubscriptionCreate {
 	_c.mutation.SetSyncedPriceSequence(v)
@@ -1242,6 +1256,10 @@ func (_c *SubscriptionCreate) createSpec() (*Subscription, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.AutoInvoiceThreshold(); ok {
 		_spec.SetField(subscription.FieldAutoInvoiceThreshold, field.TypeOther, value)
 		_node.AutoInvoiceThreshold = &value
+	}
+	if value, ok := _c.mutation.MarkupPercent(); ok {
+		_spec.SetField(subscription.FieldMarkupPercent, field.TypeOther, value)
+		_node.MarkupPercent = &value
 	}
 	if value, ok := _c.mutation.SyncedPriceSequence(); ok {
 		_spec.SetField(subscription.FieldSyncedPriceSequence, field.TypeInt64, value)

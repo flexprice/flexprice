@@ -262,6 +262,14 @@ func (Price) Fields() []ent.Field {
 			Optional().
 			Nillable(),
 
+		// Set only on a subscription's marked-up copy: the plan price it was made from.
+		field.String("markup_source_price_id").
+			SchemaType(map[string]string{
+				"postgres": "varchar(50)",
+			}).
+			Optional().
+			Nillable(),
+
 		field.Time("start_date").
 			Nillable().
 			Default(time.Now).
@@ -334,5 +342,8 @@ func (Price) Indexes() []ent.Index {
 		// Scoped to SUBSCRIPTION-scoped published rows to keep the index small.
 		index.Fields("tenant_id", "environment_id", "entity_id", "parent_price_id").
 			Annotations(entsql.IndexWhere("(((status)::text = 'published'::text) AND ((entity_type)::text = 'SUBSCRIPTION'::text))")),
+		// Covers the markup-copy probes in the plan-price sync: by (entity_id = sub_id, markup_source_price_id = plan_price_id).
+		index.Fields("tenant_id", "environment_id", "entity_id", "markup_source_price_id").
+			Annotations(entsql.IndexWhere("(((status)::text = 'published'::text) AND ((entity_type)::text = 'SUBSCRIPTION'::text) AND (markup_source_price_id IS NOT NULL))")),
 	}
 }

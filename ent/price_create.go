@@ -469,6 +469,20 @@ func (_c *PriceCreate) SetNillableParentPriceID(v *string) *PriceCreate {
 	return _c
 }
 
+// SetMarkupSourcePriceID sets the "markup_source_price_id" field.
+func (_c *PriceCreate) SetMarkupSourcePriceID(v string) *PriceCreate {
+	_c.mutation.SetMarkupSourcePriceID(v)
+	return _c
+}
+
+// SetNillableMarkupSourcePriceID sets the "markup_source_price_id" field if the given value is not nil.
+func (_c *PriceCreate) SetNillableMarkupSourcePriceID(v *string) *PriceCreate {
+	if v != nil {
+		_c.SetMarkupSourcePriceID(*v)
+	}
+	return _c
+}
+
 // SetStartDate sets the "start_date" field.
 func (_c *PriceCreate) SetStartDate(v time.Time) *PriceCreate {
 	_c.mutation.SetStartDate(v)
@@ -971,6 +985,10 @@ func (_c *PriceCreate) createSpec() (*Price, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.ParentPriceID(); ok {
 		_spec.SetField(price.FieldParentPriceID, field.TypeString, value)
 		_node.ParentPriceID = &value
+	}
+	if value, ok := _c.mutation.MarkupSourcePriceID(); ok {
+		_spec.SetField(price.FieldMarkupSourcePriceID, field.TypeString, value)
+		_node.MarkupSourcePriceID = &value
 	}
 	if value, ok := _c.mutation.StartDate(); ok {
 		_spec.SetField(price.FieldStartDate, field.TypeTime, value)

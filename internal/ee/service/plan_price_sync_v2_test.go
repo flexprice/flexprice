@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/domain/plan"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
@@ -156,4 +157,95 @@ func (s *PlanPriceSyncV2Suite) TestSync_TerminatesOnlyPricesEndedSinceSyncedSequ
 		s.Require().NoError(err)
 		s.Equal(int64(13), sub.SyncedPriceSequence)
 	}
+}
+
+// A marked-up copy is replaced when its plan price gets a new version; a hand-typed override is left alone.
+func (s *PlanPriceSyncV2Suite) TestSync_ReplacesMarkupCopies() {
+	ctx := s.GetContext()
+	prices := s.GetStores().PriceRepo
+	subs := s.GetStores().SubscriptionRepo
+	s.Require().NoError(s.GetStores().PlanRepo.Create(ctx, &plan.Plan{
+		ID:            "plan_sync",
+		Name:          "Plan",
+		EnvironmentID: types.GetEnvironmentID(ctx),
+		BaseModel:     types.GetDefaultBaseModel(ctx),
+	}))
+	s.Require().NoError(s.GetStores().MeterRepo.CreateMeter(ctx, &meter.Meter{
+		ID:            "meter_sync",
+		Name:          "Sync meter",
+		EventName:     "sync_event",
+		EnvironmentID: types.GetEnvironmentID(ctx),
+		BaseModel:     types.GetDefaultBaseModel(ctx),
+	}))
+	s.createPrice("price_v1", types.PRICE_TYPE_USAGE, 11, &oldPriceEnd)
+
+	v1, err := prices.Get(ctx, "price_v1")
+	s.Require().NoError(err)
+	v2 := *v1
+	v2.ID, v2.ParentPriceID, v2.Sequence = "price_v2", "price_v1", 12
+	v2.Amount, v2.StartDate, v2.EndDate = decimal.RequireFromString("1.2"), lo.ToPtr(oldPriceEnd), nil
+	s.Require().NoError(prices.Create(ctx, &v2))
+
+	contractPrice := func(id, subID, source string) {
+		p := *v1
+		p.ID, p.EntityType, p.EntityID = id, types.PRICE_ENTITY_TYPE_SUBSCRIPTION, subID
+		p.ParentPriceID, p.MarkupSourcePriceID, p.EndDate = "price_v1", source, nil
+		s.Require().NoError(prices.Create(ctx, &p))
+	}
+	contractPrice("copy_v1", "sub_markup", "price_v1")
+	contractPrice("override_v1", "sub_override", "")
+
+	s.createSub("sub_markup", 10, "copy_v1")
+	s.createSub("sub_override", 10, "override_v1")
+	s.createSub("sub_plain", 10, "price_v1")
+	for _, id := range []string{"sub_markup", "sub_override"} {
+		sub, err := subs.Get(ctx, id)
+		s.Require().NoError(err)
+		sub.MarkupPercent = lo.ToPtr(decimal.NewFromInt(25))
+		s.Require().NoError(subs.Update(ctx, sub))
+	}
+
+	resp, err := s.svc.SyncPlanPricesV2(ctx, "plan_sync")
+	s.Require().NoError(err)
+	s.Equal(2, resp.Summary.LineItemsCreated, "sub_markup and sub_plain each get a line for price_v2")
+	s.Equal(2, resp.Summary.LineItemsTerminated, "the lines on copy_v1 and price_v1 end")
+
+	copiesOfV2 := func() []*price.Price {
+		all, err := prices.List(ctx, types.NewNoLimitPriceFilter().
+			WithEntityType(types.PRICE_ENTITY_TYPE_SUBSCRIPTION).
+			WithEntityIDs([]string{"sub_markup"}))
+		s.Require().NoError(err)
+		return lo.Filter(all, func(p *price.Price, _ int) bool { return p.MarkupSourcePriceID == "price_v2" })
+	}
+	copies := copiesOfV2()
+	s.Require().Len(copies, 1)
+	s.Equal("1.5", copies[0].Amount.String())
+	s.Equal("price_v1", copies[0].ParentPriceID)
+
+	_, items, err := subs.GetWithLineItems(ctx, "sub_markup")
+	s.Require().NoError(err)
+	byPrice := lo.KeyBy(items, func(li *subscription.SubscriptionLineItem) string { return li.PriceID })
+	s.Require().Len(byPrice, 2)
+	s.True(byPrice["copy_v1"].EndDate.Equal(oldPriceEnd))
+	s.True(byPrice[copies[0].ID].StartDate.Equal(oldPriceEnd))
+	s.True(byPrice[copies[0].ID].EndDate.IsZero())
+
+	override := s.lineItemEnds("sub_override")
+	s.Require().Len(override, 1)
+	s.True(override["override_v1"].IsZero())
+
+	plain := s.lineItemEnds("sub_plain")
+	s.True(plain["price_v1"].Equal(oldPriceEnd))
+	s.Require().Contains(plain, "price_v2")
+
+	// A re-run from the old sequence finds the copy of price_v2 and writes nothing.
+	sub, err := subs.Get(ctx, "sub_markup")
+	s.Require().NoError(err)
+	sub.SyncedPriceSequence = 10
+	s.Require().NoError(subs.Update(ctx, sub))
+
+	resp, err = s.svc.SyncPlanPricesV2(ctx, "plan_sync")
+	s.Require().NoError(err)
+	s.Equal(0, resp.Summary.LineItemsCreated)
+	s.Len(copiesOfV2(), 1)
 }

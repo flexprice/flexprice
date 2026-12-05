@@ -137,8 +137,17 @@ func (r *planPriceSyncRepository) ListPlanLineItemsToCreateV2(
 			      WHERE sp.tenant_id = $1 AND sp.environment_id = $2
 			        AND sp.status = '%s'
 			        AND sp.entity_type = '%s' AND sp.entity_id = s.id
+			        AND sp.markup_source_price_id IS NULL
 			        AND ( sp.parent_price_id = p.id
 			           OR (NULLIF(p.parent_price_id, '') IS NOT NULL AND sp.parent_price_id = p.parent_price_id) )
+			  )
+			  -- A marked-up copy of this plan price already exists on the sub.
+			  AND NOT EXISTS (
+			      SELECT 1 FROM prices mp
+			      WHERE mp.tenant_id = $1 AND mp.environment_id = $2
+			        AND mp.status = '%s'
+			        AND mp.entity_type = '%s' AND mp.entity_id = s.id
+			        AND mp.markup_source_price_id = p.id
 			  )
 			  AND NOT EXISTS (
 			      SELECT 1 FROM subscription_line_items li
@@ -163,6 +172,8 @@ func (r *planPriceSyncRepository) ListPlanLineItemsToCreateV2(
 		string(types.StatusPublished),
 		string(types.PRICE_ENTITY_TYPE_PLAN),
 		string(types.PRICE_TYPE_USAGE),
+		string(types.StatusPublished),
+		string(types.PRICE_ENTITY_TYPE_SUBSCRIPTION),
 		string(types.StatusPublished),
 		string(types.PRICE_ENTITY_TYPE_SUBSCRIPTION),
 		string(types.StatusPublished),
@@ -284,8 +295,62 @@ func (r *planPriceSyncRepository) TerminatePlanPricesLineItemsV2(
 		SetSpanError(span, err)
 		return 0, ierr.WithError(err).Mark(ierr.ErrDatabase)
 	}
+
+	// Same rule for a sub's marked-up copies: the line item ends with the plan price the copy was made from.
+	markupQuery := fmt.Sprintf(`
+		UPDATE subscription_line_items li
+		SET end_date   = GREATEST(COALESCE(li.start_date, p.end_date), p.end_date),
+		    updated_at = NOW(),
+		    updated_by = $4
+		FROM subscriptions s, prices p, prices mp
+		WHERE s.tenant_id        = $1
+		  AND s.environment_id   = $2
+		  AND s.id               = ANY($5)
+		  AND p.tenant_id        = $1
+		  AND p.environment_id   = $2
+		  AND p.entity_id        = $3
+		  AND p.entity_type      = '%s'
+		  AND p.end_date IS NOT NULL
+		  AND p.sequence         > s.synced_price_sequence
+		  AND mp.tenant_id       = $1
+		  AND mp.environment_id  = $2
+		  AND mp.status          = '%s'
+		  AND mp.entity_type     = '%s'
+		  AND mp.entity_id       = s.id
+		  AND mp.markup_source_price_id = p.id
+		  AND li.tenant_id       = $1
+		  AND li.environment_id  = $2
+		  AND li.status          = '%s'
+		  AND li.entity_type     = '%s'
+		  AND li.end_date IS NULL
+		  AND li.subscription_id = s.id
+		  AND li.price_id        = mp.id
+	`,
+		string(types.PRICE_ENTITY_TYPE_PLAN),
+		string(types.StatusPublished),
+		string(types.PRICE_ENTITY_TYPE_SUBSCRIPTION),
+		string(types.StatusPublished),
+		string(types.SubscriptionLineItemEntityTypePlan),
+	)
+
+	markupResult, qerr := r.client.Writer(ctx).ExecContext(
+		ctx, markupQuery,
+		tenantID, environmentID, p.PlanID, userID, pq.Array(p.SubIDs),
+	)
+	if qerr != nil {
+		SetSpanError(span, qerr)
+		return 0, ierr.WithError(qerr).
+			WithHint("Failed to terminate V2 plan line items").
+			Mark(ierr.ErrDatabase)
+	}
+	markupRows, err := markupResult.RowsAffected()
+	if err != nil {
+		SetSpanError(span, err)
+		return 0, ierr.WithError(err).Mark(ierr.ErrDatabase)
+	}
+
 	SetSpanSuccess(span)
-	return int(n), nil
+	return int(n + markupRows), nil
 }
 
 // CountUnsyncedSubscriptions returns how many of the plan's subscriptions are

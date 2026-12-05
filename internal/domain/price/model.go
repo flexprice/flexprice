@@ -136,6 +136,9 @@ type Price struct {
 	// ParentPriceID references the root price (always set for price lineage tracking)
 	ParentPriceID string `db:"parent_price_id" json:"parent_price_id,omitempty"`
 
+	// MarkupSourcePriceID is the plan price a subscription's marked-up copy was made from
+	MarkupSourcePriceID string `db:"markup_source_price_id" json:"markup_source_price_id,omitempty"`
+
 	// GroupID references the group this price belongs to
 	GroupID string `db:"group_id" json:"group_id,omitempty"`
 
@@ -208,6 +211,7 @@ func (p *Price) CopyWith(ctx context.Context, overrides *PriceCloneOverrides) *P
 	} else {
 		out.ParentPriceID = "" // clear so cloned prices do not retain source lineage
 	}
+	out.MarkupSourcePriceID = ""
 	if overrides.GroupID != nil {
 		out.GroupID = lo.FromPtr(overrides.GroupID)
 	}
@@ -563,6 +567,7 @@ func FromEnt(e *ent.Price) *Price {
 		EntityType:             e.EntityType,
 		EntityID:               e.EntityID,
 		ParentPriceID:          lo.FromPtr(e.ParentPriceID),
+		MarkupSourcePriceID:    lo.FromPtr(e.MarkupSourcePriceID),
 		GroupID:                lo.FromPtr(e.GroupID),
 		ProductID:              lo.FromPtr(e.ProductID),
 		StartDate:              e.StartDate,

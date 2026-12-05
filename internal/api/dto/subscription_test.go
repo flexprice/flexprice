@@ -246,6 +246,44 @@ func TestCreateSubscriptionRequestValidate_AutoInvoiceThreshold(t *testing.T) {
 	})
 }
 
+func TestCreateSubscriptionRequestValidate_MarkupPercent(t *testing.T) {
+	tests := []struct {
+		name    string
+		percent string
+		phased  bool
+		wantErr string
+	}{
+		{name: "whole number", percent: "25"},
+		{name: "two decimal places", percent: "0.01"},
+		{name: "trailing zeros", percent: "12.500"},
+		{name: "zero", percent: "0", wantErr: "markup_percent must be greater than 0"},
+		{name: "negative", percent: "-5", wantErr: "markup_percent must be greater than 0"},
+		{name: "three decimal places", percent: "12.345", wantErr: "markup_percent can have at most 2 decimal places"},
+		{name: "with a phase", percent: "25", phased: true, wantErr: "markup_percent cannot be used with phases"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := baseCreateSubscriptionRequest()
+			req.MarkupPercent = lo.ToPtr(decimal.RequireFromString(tt.percent))
+			if tt.phased {
+				req.Phases = []SubscriptionPhaseCreateRequest{{StartDate: time.Now()}}
+			}
+
+			err := req.Validate()
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Fatalf("expected no error, got: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("expected %q, got: %v", tt.wantErr, err)
+			}
+		})
+	}
+}
+
 func TestSubscriptionInheritanceConfig_Validate_GroupedInvoicingChildrenToCreate(t *testing.T) {
 	t.Run("rejects combining with subscriptions_ids_for_grouped_invoicing", func(t *testing.T) {
 		c := &SubscriptionInheritanceConfig{
