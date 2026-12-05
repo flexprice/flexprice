@@ -3,6 +3,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -390,6 +391,7 @@ func (s *CustomerServiceSuite) TestUpdateCustomer() {
 		wantPersons   int
 		wantGrace     *int
 		wantNoSetting bool
+		wantSettings  *types.SettingsOverride
 	}{
 		{
 			name: "valid_update",
@@ -503,6 +505,87 @@ func (s *CustomerServiceSuite) TestUpdateCustomer() {
 			wantGrace: lo.ToPtr(0),
 		},
 		{
+			name:    "settings_providers_added",
+			id:      "cust-1",
+			request: dto.UpdateCustomerRequest{Settings: invoiceSyncOff(types.SecretProviderStripe)},
+			wantSettings: &types.SettingsOverride{
+				SubscriptionConfig: &types.SubscriptionConfigOverride{GracePeriodDays: lo.ToPtr(0), AutoCancellationEnabled: lo.ToPtr(false)},
+				IntegrationSync:    invoiceSyncOff(types.SecretProviderStripe).IntegrationSync,
+			},
+		},
+		{
+			name: "settings_grace_update_keeps_providers",
+			id:   "cust-1",
+			request: dto.UpdateCustomerRequest{
+				Settings: &types.SettingsOverride{SubscriptionConfig: &types.SubscriptionConfigOverride{GracePeriodDays: lo.ToPtr(5)}},
+			},
+			wantSettings: &types.SettingsOverride{
+				SubscriptionConfig: &types.SubscriptionConfigOverride{GracePeriodDays: lo.ToPtr(5), AutoCancellationEnabled: lo.ToPtr(false)},
+				IntegrationSync:    invoiceSyncOff(types.SecretProviderStripe).IntegrationSync,
+			},
+		},
+		{
+			name:          "settings_invalid_provider",
+			id:            "cust-1",
+			request:       dto.UpdateCustomerRequest{Settings: invoiceSyncOff(types.SecretProviderS3)},
+			expectedError: true,
+			errorCode:     ierr.ErrCodeValidation,
+		},
+		{
+			name:    "settings_empty_list_clears_providers",
+			id:      "cust-1",
+			request: dto.UpdateCustomerRequest{Settings: invoiceSyncOff()},
+			wantSettings: &types.SettingsOverride{
+				SubscriptionConfig: &types.SubscriptionConfigOverride{GracePeriodDays: lo.ToPtr(5), AutoCancellationEnabled: lo.ToPtr(false)},
+			},
+		},
+		{
+			name:    "settings_providers_replaced",
+			id:      "cust-1",
+			request: dto.UpdateCustomerRequest{Settings: invoiceSyncOff(types.SecretProviderRazorpay, types.SecretProviderZohoBooks)},
+			wantSettings: &types.SettingsOverride{
+				SubscriptionConfig: &types.SubscriptionConfigOverride{GracePeriodDays: lo.ToPtr(5), AutoCancellationEnabled: lo.ToPtr(false)},
+				IntegrationSync:    invoiceSyncOff(types.SecretProviderRazorpay, types.SecretProviderZohoBooks).IntegrationSync,
+			},
+		},
+		{
+			name:         "settings_key_cleared",
+			id:           "cust-1",
+			request:      dto.UpdateCustomerRequest{Settings: &types.SettingsOverride{SubscriptionConfig: &types.SubscriptionConfigOverride{}}},
+			wantSettings: invoiceSyncOff(types.SecretProviderRazorpay, types.SecretProviderZohoBooks),
+		},
+		{
+			name:          "settings_unknown_key_rejected",
+			id:            "cust-1",
+			request:       dto.UpdateCustomerRequest{Settings: settingsJSON(`{"integration_syncs": {"invoice": {"disabled_providers": []}}}`)},
+			expectedError: true,
+			errorCode:     ierr.ErrCodeValidation,
+		},
+		{
+			name:          "settings_nested_empty_object_clears_it",
+			id:            "cust-1",
+			request:       dto.UpdateCustomerRequest{Settings: settingsJSON(`{"integration_sync": {"invoice": {}}}`)},
+			wantNoSetting: true,
+		},
+		{
+			name: "settings_restored",
+			id:   "cust-1",
+			request: dto.UpdateCustomerRequest{Settings: settingsJSON(
+				`{"subscription_config": {"grace_period_days": 3}, "integration_sync": {"invoice": {"disabled_providers": ["stripe"]}}}`)},
+			wantSettings: &types.SettingsOverride{
+				SubscriptionConfig: &types.SubscriptionConfigOverride{GracePeriodDays: lo.ToPtr(3)},
+				IntegrationSync:    invoiceSyncOff(types.SecretProviderStripe).IntegrationSync,
+			},
+		},
+		{
+			name:    "settings_null_key_clears_only_that_key",
+			id:      "cust-1",
+			request: dto.UpdateCustomerRequest{Settings: settingsJSON(`{"integration_sync": null}`)},
+			wantSettings: &types.SettingsOverride{
+				SubscriptionConfig: &types.SubscriptionConfigOverride{GracePeriodDays: lo.ToPtr(3)},
+			},
+		},
+		{
 			name:          "settings_cleared",
 			id:            "cust-1",
 			request:       dto.UpdateCustomerRequest{Settings: &types.SettingsOverride{}},
@@ -548,6 +631,9 @@ func (s *CustomerServiceSuite) TestUpdateCustomer() {
 				}
 				if tc.wantNoSetting {
 					s.Nil(resp.Customer.Settings)
+				}
+				if tc.wantSettings != nil {
+					s.Equal(tc.wantSettings, resp.Customer.Settings)
 				}
 				if tc.wantPersons > 0 {
 					s.Len(resp.Customer.ContactPersons, tc.wantPersons)
@@ -984,4 +1070,21 @@ func TestStripeFieldsChanged(t *testing.T) {
 			assert.Equal(t, tt.want, stripeFieldsChanged(&before, &after))
 		})
 	}
+}
+
+func invoiceSyncOff(providers ...types.SecretProvider) *types.SettingsOverride {
+	if providers == nil {
+		providers = []types.SecretProvider{}
+	}
+	return &types.SettingsOverride{IntegrationSync: &types.IntegrationSyncOverride{
+		Invoice: &types.EntitySyncOverride{DisabledProviders: providers},
+	}}
+}
+
+func settingsJSON(raw string) *types.SettingsOverride {
+	var settings types.SettingsOverride
+	if err := json.Unmarshal([]byte(raw), &settings); err != nil {
+		panic(err)
+	}
+	return &settings
 }

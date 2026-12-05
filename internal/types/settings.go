@@ -1,6 +1,9 @@
 package types
 
 import (
+	"bytes"
+	"encoding/json"
+	"reflect"
 	"strings"
 	"time"
 
@@ -105,6 +108,112 @@ type SubscriptionConfig struct {
 // SettingsOverride holds the environment settings a customer or subscription overrides; unset fields inherit.
 type SettingsOverride struct {
 	SubscriptionConfig *SubscriptionConfigOverride `json:"subscription_config,omitempty"`
+	IntegrationSync    *IntegrationSyncOverride    `json:"integration_sync,omitempty"`
+
+	unknownKeys []string
+}
+
+// settingsOverrideKeys are the JSON keys SettingsOverride accepts.
+var settingsOverrideKeys = func() []string {
+	t := reflect.TypeOf(SettingsOverride{})
+	keys := make([]string, 0, t.NumField())
+	for i := 0; i < t.NumField(); i++ {
+		if name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ","); name != "" && name != "-" {
+			keys = append(keys, name)
+		}
+	}
+	return keys
+}()
+
+// UnmarshalJSON keeps unknown keys for Validate to reject, so a misspelt key is not read as
+// an empty update that clears every override. A key sent as null clears only that key.
+func (s *SettingsOverride) UnmarshalJSON(data []byte) error {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+
+	s.unknownKeys = nil
+	for key, value := range raw {
+		if !lo.Contains(settingsOverrideKeys, key) {
+			s.unknownKeys = append(s.unknownKeys, key)
+			continue
+		}
+		if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+			raw[key] = json.RawMessage("{}")
+		}
+	}
+
+	known, err := json.Marshal(raw)
+	if err != nil {
+		return err
+	}
+	type plain SettingsOverride
+	return json.Unmarshal(known, (*plain)(s))
+}
+
+// IntegrationSyncOverride turns off syncing to chosen providers.
+type IntegrationSyncOverride struct {
+	Invoice *EntitySyncOverride `json:"invoice,omitempty"`
+}
+
+// EntitySyncOverride lists the providers an entity is not pushed to.
+// No omitempty: an empty list must reach the update merge to clear the stored one.
+type EntitySyncOverride struct {
+	// Providers that do not receive these invoices; send an empty list to clear it.
+	DisabledProviders []SecretProvider `json:"disabled_providers"`
+}
+
+// InvoiceSyncProviders are the providers a finalized invoice is pushed to; the invoice sync dispatch starts one sync per provider here.
+var InvoiceSyncProviders = []SecretProvider{
+	SecretProviderStripe,
+	SecretProviderRazorpay,
+	SecretProviderChargebee,
+	SecretProviderQuickBooks,
+	SecretProviderHubSpot,
+	SecretProviderMoyasar,
+	SecretProviderNomod,
+	SecretProviderPaddle,
+	SecretProviderZohoBooks,
+	SecretProviderWhop,
+	SecretProviderTabs,
+}
+
+// Validate checks the override values that struct tags cannot.
+func (s *SettingsOverride) Validate() error {
+	if s == nil {
+		return nil
+	}
+	if len(s.unknownKeys) > 0 {
+		return ierr.NewErrorf("unknown settings key: %s", strings.Join(s.unknownKeys, ", ")).
+			WithHintf("Settings accept only %s", strings.Join(settingsOverrideKeys, ", ")).
+			Mark(ierr.ErrValidation)
+	}
+	if s.IntegrationSync == nil || s.IntegrationSync.Invoice == nil {
+		return nil
+	}
+	for _, provider := range s.IntegrationSync.Invoice.DisabledProviders {
+		if lo.Contains(InvoiceSyncProviders, provider) {
+			continue
+		}
+
+		allowed := make([]string, 0, len(InvoiceSyncProviders))
+		for _, p := range InvoiceSyncProviders {
+			allowed = append(allowed, string(p))
+		}
+		return ierr.NewErrorf("invalid invoice sync provider: %s", provider).
+			WithHintf("Invoice sync can be turned off only for %s", strings.Join(allowed, ", ")).
+			Mark(ierr.ErrValidation)
+	}
+	return nil
+}
+
+// DisablesInvoiceSync reports whether the override turns off invoice sync to provider.
+func (s *SettingsOverride) DisablesInvoiceSync(provider SecretProvider) bool {
+	if s == nil || s.IntegrationSync == nil || s.IntegrationSync.Invoice == nil {
+		return false
+	}
+	return lo.Contains(s.IntegrationSync.Invoice.DisabledProviders, provider)
 }
 
 // SubscriptionConfigOverride is the overridable subset of SubscriptionConfig.

@@ -18,6 +18,7 @@ import (
 type InvoiceSyncActivities struct {
 	integrationFactory *integration.Factory
 	customerService    interfaces.CustomerService
+	invoiceService     interfaces.InvoiceService
 	entityScope        interfaces.BillingEntityScope
 	logger             *logger.Logger
 }
@@ -26,12 +27,14 @@ type InvoiceSyncActivities struct {
 func NewInvoiceSyncActivities(
 	integrationFactory *integration.Factory,
 	customerService interfaces.CustomerService,
+	invoiceService interfaces.InvoiceService,
 	entityScope interfaces.BillingEntityScope,
 	logger *logger.Logger,
 ) *InvoiceSyncActivities {
 	return &InvoiceSyncActivities{
 		integrationFactory: integrationFactory,
 		customerService:    customerService,
+		invoiceService:     invoiceService,
 		entityScope:        entityScope,
 		logger:             logger,
 	}
@@ -98,6 +101,11 @@ func (a *InvoiceSyncActivities) SyncInvoiceToWhop(
 
 	ctx, err := billingentity.ScopeActivity(ctx, a.entityScope, "", input.InvoiceID, "")
 	if err != nil {
+		return err
+	}
+
+	disabled, err := a.invoiceService.IsInvoiceSyncDisabled(ctx, input.InvoiceID, types.SecretProviderWhop)
+	if err != nil || disabled {
 		return err
 	}
 

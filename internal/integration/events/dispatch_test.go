@@ -500,3 +500,10 @@ func TestPushCreditNoteVendorSync_OwnedConnection(t *testing.T) {
 		require.Zero(t, connRepo.calls)
 	})
 }
+
+// The settings API accepts exactly the providers the dispatch syncs invoices to.
+func TestInvoiceVendorTriggersMatchInvoiceSyncProviders(t *testing.T) {
+	triggers := invoiceVendorTriggers(context.Background(), nil, nil, nil, nil, invoiceVendorSyncInput{})
+	providers := lo.Map(triggers, func(trigger providerTrigger, _ int) types.SecretProvider { return trigger.provider })
+	require.ElementsMatch(t, types.InvoiceSyncProviders, providers)
+}

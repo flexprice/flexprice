@@ -16,13 +16,15 @@ import (
 
 type InvoiceSyncActivities struct {
 	integrationFactory *integration.Factory
+	invoiceService     interfaces.InvoiceService
 	entityScope        interfaces.BillingEntityScope
 	logger             *logger.Logger
 }
 
-func NewInvoiceSyncActivities(integrationFactory *integration.Factory, entityScope interfaces.BillingEntityScope, logger *logger.Logger) *InvoiceSyncActivities {
+func NewInvoiceSyncActivities(integrationFactory *integration.Factory, invoiceService interfaces.InvoiceService, entityScope interfaces.BillingEntityScope, logger *logger.Logger) *InvoiceSyncActivities {
 	return &InvoiceSyncActivities{
 		integrationFactory: integrationFactory,
+		invoiceService:     invoiceService,
 		entityScope:        entityScope,
 		logger:             logger,
 	}
@@ -34,6 +36,11 @@ func (a *InvoiceSyncActivities) SyncInvoiceToTabs(ctx context.Context, input mod
 
 	ctx, err := billingentity.ScopeActivity(ctx, a.entityScope, "", input.InvoiceID, "")
 	if err != nil {
+		return err
+	}
+
+	disabled, err := a.invoiceService.IsInvoiceSyncDisabled(ctx, input.InvoiceID, types.SecretProviderTabs)
+	if err != nil || disabled {
 		return err
 	}
 

@@ -158,7 +158,10 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 			WithReportableDetails(map[string]interface{}{"plan_id": req.PlanID, "status": plan.Status}).
 			Mark(ierr.ErrValidation)
 	}
-	sub := req.ToSubscription(ctx)
+	sub, err := req.ToSubscription(ctx)
+	if err != nil {
+		return nil, err
+	}
 	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
 	ccCfg, err := GetSetting[types.CustomCurrencyConfig](settingsSvc, ctx, types.SettingKeyCustomCurrencyConfig)
 	if err != nil {
@@ -2136,7 +2139,11 @@ func (s *subscriptionService) UpdateSubscription(ctx context.Context, subscripti
 	}
 
 	if req.Settings != nil {
-		subscription.Settings = dto.MergeSettingsOverride(subscription.Settings, req.Settings)
+		settings, err := dto.MergeSettingsOverride(subscription.Settings, req.Settings)
+		if err != nil {
+			return nil, err
+		}
+		subscription.Settings = settings
 	}
 
 	// req.Validate has checked the payment terms.

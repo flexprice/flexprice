@@ -15498,6 +15498,8 @@ definitions:
     type: object
   types.SettingsOverride:
     properties:
+      integration_sync:
+        $ref: '#/definitions/types.IntegrationSyncOverride'
       subscription_config:
         $ref: '#/definitions/types.SubscriptionConfigOverride'
     type: object
@@ -17587,6 +17589,15 @@ definitions:
     x-enum-varnames:
     - EmailTypeInvoice
     - EmailTypeInvoicePaymentReminder
+  types.EntitySyncOverride:
+    properties:
+      disabled_providers:
+        description: Providers that do not receive these invoices; send an empty list
+          to clear it.
+        items:
+          $ref: '#/definitions/types.SecretProvider'
+        type: array
+    type: object
   types.InstrumentDetails:
     properties:
       bank:
@@ -17597,6 +17608,11 @@ definitions:
         $ref: '#/definitions/types.PaymentAttemptMethod'
       wallet:
         $ref: '#/definitions/types.WalletDetails'
+    type: object
+  types.IntegrationSyncOverride:
+    properties:
+      invoice:
+        $ref: '#/definitions/types.EntitySyncOverride'
     type: object
   types.ListResponse-dto_WalletResponse:
     properties:

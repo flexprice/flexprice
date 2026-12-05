@@ -2139,6 +2139,42 @@ func (s *invoiceService) ProcessDraftInvoice(ctx context.Context, id string, pay
 	return nil
 }
 
+func (s *invoiceService) IsInvoiceSyncDisabled(ctx context.Context, invoiceID string, provider types.SecretProvider) (bool, error) {
+	inv, err := s.InvoiceRepo.Get(ctx, invoiceID)
+	if err != nil {
+		return false, err
+	}
+
+	disabled := false
+	if inv.SubscriptionID != nil {
+		// A deleted subscription is archived and not found; it has no override to apply.
+		sub, err := s.SubRepo.Get(ctx, *inv.SubscriptionID)
+		if err != nil && !ierr.IsNotFound(err) {
+			return false, err
+		}
+		disabled = sub != nil && sub.Settings.DisablesInvoiceSync(provider)
+	}
+
+	// The invoice's customer is the one billed, which is who the provider receives the invoice for.
+	if !disabled {
+		cust, err := s.CustomerRepo.Get(ctx, inv.CustomerID)
+		if err != nil {
+			return false, err
+		}
+		disabled = cust.Settings.DisablesInvoiceSync(provider)
+	}
+	if !disabled {
+		return false, nil
+	}
+
+	s.Logger.Info(ctx, "invoice sync to the provider is turned off for the customer or subscription",
+		"invoice_id", inv.ID,
+		"customer_id", inv.CustomerID,
+		"subscription_id", lo.FromPtr(inv.SubscriptionID),
+		"provider", provider)
+	return true, nil
+}
+
 // SyncInvoiceToStripeIfEnabled syncs the invoice to Stripe if Stripe connection is enabled.
 func (s *invoiceService) SyncInvoiceToStripeIfEnabled(ctx context.Context, invoiceID string, collectionMethod string) error {
 	inv, err := s.InvoiceRepo.Get(ctx, invoiceID)
@@ -2664,6 +2700,11 @@ func (s *invoiceService) SyncInvoiceToZohoBooksIfEnabled(ctx context.Context, in
 func (s *invoiceService) SyncInvoiceToMoyasarIfEnabled(ctx context.Context, inv *invoice.Invoice) error {
 	ctx, err := NewBillingEntityService(s.ServiceParams).ScopeToInvoice(ctx, inv.ID)
 	if err != nil {
+		return err
+	}
+
+	disabled, err := s.IsInvoiceSyncDisabled(ctx, inv.ID, types.SecretProviderMoyasar)
+	if err != nil || disabled {
 		return err
 	}
 
@@ -4528,6 +4569,20 @@ func (s *invoiceService) PublishInvoiceSyncWebhook(ctx context.Context, invoiceI
 		internal.Error = syncErr
 	} else if !s.hasInvoiceMapping(ctx, invoiceID, provider) {
 		return
+	}
+
+	// An invoice synced before its provider was turned off keeps the mapping, so a skipped resync must not report success.
+	if syncErr == "" {
+		disabled, err := s.IsInvoiceSyncDisabled(ctx, invoiceID, provider)
+		if err != nil {
+			s.Logger.Error(ctx, "failed to check invoice sync opt-out for the sync webhook",
+				"error", err,
+				"invoice_id", invoiceID,
+				"provider", provider)
+		}
+		if disabled {
+			return
+		}
 	}
 
 	event, err := types.NewWebhookEvent(eventName).

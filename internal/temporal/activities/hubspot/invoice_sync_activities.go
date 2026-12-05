@@ -16,6 +16,7 @@ import (
 // InvoiceSyncActivities contains all HubSpot invoice sync activities
 type InvoiceSyncActivities struct {
 	integrationFactory *integration.Factory
+	invoiceService     interfaces.InvoiceService
 	entityScope        interfaces.BillingEntityScope
 	logger             *logger.Logger
 }
@@ -23,11 +24,13 @@ type InvoiceSyncActivities struct {
 // NewInvoiceSyncActivities creates a new instance of InvoiceSyncActivities
 func NewInvoiceSyncActivities(
 	integrationFactory *integration.Factory,
+	invoiceService interfaces.InvoiceService,
 	entityScope interfaces.BillingEntityScope,
 	logger *logger.Logger,
 ) *InvoiceSyncActivities {
 	return &InvoiceSyncActivities{
 		integrationFactory: integrationFactory,
+		invoiceService:     invoiceService,
 		entityScope:        entityScope,
 		logger:             logger,
 	}
@@ -51,6 +54,11 @@ func (a *InvoiceSyncActivities) SyncInvoiceToHubSpot(
 
 	ctx, err := billingentity.ScopeActivity(ctx, a.entityScope, input.CustomerID, input.InvoiceID, "")
 	if err != nil {
+		return err
+	}
+
+	disabled, err := a.invoiceService.IsInvoiceSyncDisabled(ctx, input.InvoiceID, types.SecretProviderHubSpot)
+	if err != nil || disabled {
 		return err
 	}
 
