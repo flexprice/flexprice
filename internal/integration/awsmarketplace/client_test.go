@@ -80,6 +80,11 @@ func setupFakeECSTaskRoleEnv(t *testing.T, accessKey, secretKey, token string) {
 	t.Setenv("AWS_PROFILE", "")
 	t.Setenv("AWS_CONFIG_FILE", t.TempDir()+"/missing-config")
 	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", t.TempDir()+"/missing-credentials")
+	t.Setenv("AWS_WEB_IDENTITY_TOKEN_FILE", "")
+	t.Setenv("AWS_ROLE_ARN", "")
+	t.Setenv("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "")
+	t.Setenv("AWS_CONTAINER_AUTHORIZATION_TOKEN", "")
+	t.Setenv("AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE", "")
 	t.Setenv("AWS_CONTAINER_CREDENTIALS_FULL_URI", ecsSrv.URL)
 	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
 }
