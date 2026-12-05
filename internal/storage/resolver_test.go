@@ -152,6 +152,7 @@ func TestResolver_SignerFor(t *testing.T) {
 	}{
 		{"gcs invoice uses GCS.SignerServiceAccountEmail", ProviderGCS, PurposeInvoice, "invoice-signer@flexprice-project.iam.gserviceaccount.com"},
 		{"gcs export uses FlexpriceGCSExports.SignerServiceAccountEmail", ProviderGCS, PurposeExport, "export-signer@flexprice-project.iam.gserviceaccount.com"},
+		{"gcs public asset has no signer", ProviderGCS, PurposePublicAsset, ""},
 		{"s3 invoice has no signer", ProviderS3, PurposeInvoice, ""},
 		{"s3 export has no signer", ProviderS3, PurposeExport, ""},
 	}
