@@ -38345,6 +38345,9 @@
           "outbound": {
             "type": "boolean",
             "description": "Outbound from FlexPrice to external provider"
+          },
+          "outbound_options": {
+            "$ref": "#/components/schemas/types.OutboundOptions"
           }
         },
         "x-speakeasy-name-override": "EntitySyncConfig"
@@ -39449,6 +39452,13 @@
           "LineItemGroupingPerBillingPeriod"
         ],
         "x-speakeasy-name-override": "LineItemGrouping"
+      },
+      "types.Metadata": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        },
+        "x-speakeasy-name-override": "Metadata"
       },
       "types.MetadataCustomField": {
         "type": "object",
@@ -43484,12 +43494,14 @@
         },
         "x-speakeasy-name-override": "ListResponse-dto_WalletResponse"
       },
-      "types.Metadata": {
+      "types.OutboundOptions": {
         "type": "object",
-        "additionalProperties": {
-          "type": "string"
+        "properties": {
+          "sync_automatically": {
+            "type": "boolean"
+          }
         },
-        "x-speakeasy-name-override": "Metadata"
+        "x-speakeasy-name-override": "OutboundOptions"
       },
       "types.PaymentAttemptError": {
         "type": "object",

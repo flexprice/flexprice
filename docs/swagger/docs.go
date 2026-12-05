@@ -23288,7 +23288,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "billing_reason": {
-                    "description": "billing_reason indicates why this invoice was created (subscription_cycle, manual, etc.)",
+                    "description": "billing_reason indicates why this invoice was created. Required when invoice_type is SUBSCRIPTION: SUBSCRIPTION_CREATE bills the period in advance, SUBSCRIPTION_CYCLE closes it and bills the next period in advance.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/types.InvoiceBillingReason"
@@ -37452,6 +37452,9 @@ const docTemplate = `{
                 "outbound": {
                     "description": "Outbound from FlexPrice to external provider",
                     "type": "boolean"
+                },
+                "outbound_options": {
+                    "$ref": "#/definitions/types.OutboundOptions"
                 }
             }
         },
@@ -38533,6 +38536,12 @@ const docTemplate = `{
                 "LineItemGroupingPerChargePeriod",
                 "LineItemGroupingPerBillingPeriod"
             ]
+        },
+        "types.Metadata": {
+            "type": "object",
+            "additionalProperties": {
+                "type": "string"
+            }
         },
         "types.MetadataCustomField": {
             "type": "object",
@@ -42491,10 +42500,12 @@ const docTemplate = `{
                 }
             }
         },
-        "types.Metadata": {
+        "types.OutboundOptions": {
             "type": "object",
-            "additionalProperties": {
-                "type": "string"
+            "properties": {
+                "sync_automatically": {
+                    "type": "boolean"
+                }
             }
         },
         "types.PaymentAttemptError": {

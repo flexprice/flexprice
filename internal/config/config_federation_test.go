@@ -157,3 +157,112 @@ func TestFlexpriceS3ExportsConfig_Validate_TableDriven(t *testing.T) {
 		})
 	}
 }
+
+func TestAWSMarketplaceConfig_ResolvedCredentialSource(t *testing.T) {
+	tests := []struct {
+		name string
+		cfg  config.AWSMarketplaceConfig
+		want string
+	}{
+		{
+			name: "unset defaults to static",
+			cfg:  config.AWSMarketplaceConfig{},
+			want: config.CredentialSourceStatic,
+		},
+		{
+			name: "explicit static",
+			cfg: config.AWSMarketplaceConfig{
+				CredentialSource: config.CredentialSourceStatic,
+			},
+			want: config.CredentialSourceStatic,
+		},
+		{
+			name: "explicit ambient overrides static keys",
+			cfg: config.AWSMarketplaceConfig{
+				CredentialSource: config.CredentialSourceAmbient,
+				AccessKeyID:      "AKIAEXAMPLE",
+				SecretAccessKey:  "secret",
+			},
+			want: config.CredentialSourceAmbient,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, tt.cfg.ResolvedCredentialSource())
+		})
+	}
+}
+
+func TestAWSMarketplaceConfig_Validate(t *testing.T) {
+	tests := []struct {
+		name          string
+		cfg           config.AWSMarketplaceConfig
+		wantErr       bool
+		wantStructErr bool
+	}{
+		{
+			name: "ambient with region and no static keys passes",
+			cfg: config.AWSMarketplaceConfig{
+				Region:           "us-east-1",
+				CredentialSource: config.CredentialSourceAmbient,
+			},
+			wantErr: false,
+		},
+		{
+			name: "ambient without region fails",
+			cfg: config.AWSMarketplaceConfig{
+				CredentialSource: config.CredentialSourceAmbient,
+			},
+			wantErr: true,
+		},
+		{
+			name: "static default with region and both keys passes",
+			cfg: config.AWSMarketplaceConfig{
+				Region:          "us-east-1",
+				AccessKeyID:     "AKIAEXAMPLE",
+				SecretAccessKey: "secret",
+			},
+			wantErr: false,
+		},
+		{
+			name: "static default with missing keys fails",
+			cfg: config.AWSMarketplaceConfig{
+				Region: "us-east-1",
+			},
+			wantErr: true,
+		},
+		{
+			name:    "empty config fails",
+			cfg:     config.AWSMarketplaceConfig{},
+			wantErr: true,
+		},
+		{
+			name: "invalid credential source fails both struct and custom validation",
+			cfg: config.AWSMarketplaceConfig{
+				Region:           "us-east-1",
+				CredentialSource: "iam_role",
+			},
+			wantErr:       true,
+			wantStructErr: true,
+		},
+	}
+
+	v := validator.New()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.wantStructErr {
+				assert.Error(t, v.Struct(tt.cfg))
+			} else {
+				assert.NoError(t, v.Struct(tt.cfg))
+			}
+
+			err := tt.cfg.Validate()
+			if tt.wantErr {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+			}
+		})
+	}
+}

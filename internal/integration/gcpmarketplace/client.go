@@ -9,9 +9,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awsConfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
@@ -72,24 +74,17 @@ type Client interface {
 	Report(ctx context.Context, svc *servicecontrol.Service, in UsageReportInput) (*ReportResult, error)
 }
 
-// client is itself the externalaccount.AwsSecurityCredentialsSupplier for every WifSession call: it
-// supplies the AWS side of the federation exchange explicitly (Flexprice's own static caller
-// identity, config: marketplace.aws.*, assuming the one shared flexprice-gcp-metering-role that
-// every tenant's GCP project trusts — config: marketplace.gcp.flexprice_aws_account_id/role_name).
-// This is deliberately the same "static creds assume a target role" shape
-// awsmarketplace.Client.AssumeRole already uses, instead of letting Google's library fall back to
-// the ambient AWS credential chain (env vars, then the EC2/ECS instance-metadata endpoint) — that
-// chain's last step is unreachable off EC2/ECS and stalls for seconds before failing, exactly what
-// AWSMarketplaceConfig's own doc comment explains AWS Marketplace avoids for the same reason. Using
-// an explicit supplier means this works identically in local dev, CI, and prod regardless of what
-// host the process happens to run on, and never depends on an IAM role being attached to whatever
-// compute is running it.
+// client implements externalaccount.AwsSecurityCredentialsSupplier by assuming the shared
+// flexprice-gcp-metering role using marketplace.aws.* (static keys by default, or ambient AWS
+// default chain when credential_source=ambient).
 type client struct {
-	awsCfg    config.AWSMarketplaceConfig
-	roleArn   string
-	region    string
-	credCache *aws.CredentialsCache
-	logger    *logger.Logger
+	awsCfg      config.AWSMarketplaceConfig
+	roleArn     string
+	region      string
+	mu          sync.Mutex
+	credCache   *aws.CredentialsCache
+	stsEndpoint string
+	logger      *logger.Logger
 }
 
 // NewClient builds a GCP Marketplace client. Unlike awsmarketplace.Client, there is nothing
@@ -104,27 +99,54 @@ func NewClient(conf *config.Configuration, log *logger.Logger) Client {
 		roleArn = fmt.Sprintf("arn:aws:iam::%s:role/%s", gcpCfg.FlexpriceAWSAccountID, gcpCfg.FlexpriceAWSRoleName)
 	}
 
-	stsClient := sts.NewFromConfig(aws.Config{
-		Region: awsCfg.Region,
-		Credentials: credentials.NewStaticCredentialsProvider(
-			awsCfg.AccessKeyID, awsCfg.SecretAccessKey, awsCfg.SessionToken,
-		),
-	})
-	provider := stscreds.NewAssumeRoleProvider(stsClient, roleArn, func(o *stscreds.AssumeRoleOptions) {
-		o.RoleSessionName = "flexprice-gcp-marketplace-metering"
-	})
-
 	return &client{
 		awsCfg:  awsCfg,
 		roleArn: roleArn,
 		region:  awsCfg.Region,
-		// Wrapped in a CredentialsCache (not called directly) so the assumed session is reused
-		// across every WifSession call — potentially many, one per GCP connection, in a single
-		// reporting-cron run — instead of a fresh AssumeRole per connection. The cache handles its
-		// own thread-safe refresh once the session nears expiry.
-		credCache: aws.NewCredentialsCache(provider),
-		logger:    log,
+		logger:  log,
 	}
+}
+
+func (c *client) getCredCache(ctx context.Context) (*aws.CredentialsCache, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if c.credCache != nil {
+		return c.credCache, nil
+	}
+
+	var baseCfg aws.Config
+	if c.awsCfg.ResolvedCredentialSource() == config.CredentialSourceAmbient {
+		var err error
+		baseCfg, err = awsConfig.LoadDefaultConfig(ctx, awsConfig.WithRegion(c.awsCfg.Region))
+		if err != nil {
+			return nil, ierr.WithError(err).
+				WithHint("Failed to load ambient AWS credentials for GCP Marketplace.").
+				Mark(ierr.ErrSystem)
+		}
+	} else {
+		baseCfg = aws.Config{
+			Region: c.awsCfg.Region,
+			Credentials: credentials.NewStaticCredentialsProvider(
+				c.awsCfg.AccessKeyID, c.awsCfg.SecretAccessKey, c.awsCfg.SessionToken,
+			),
+		}
+	}
+
+	var stsOpts []func(*sts.Options)
+	if c.stsEndpoint != "" {
+		stsOpts = append(stsOpts, func(o *sts.Options) {
+			o.BaseEndpoint = aws.String(c.stsEndpoint)
+		})
+	}
+
+	stsClient := sts.NewFromConfig(baseCfg, stsOpts...)
+	provider := stscreds.NewAssumeRoleProvider(stsClient, c.roleArn, func(o *stscreds.AssumeRoleOptions) {
+		o.RoleSessionName = "flexprice-gcp-marketplace-metering"
+	})
+
+	c.credCache = aws.NewCredentialsCache(provider)
+	return c.credCache, nil
 }
 
 // AwsRegion implements externalaccount.AwsSecurityCredentialsSupplier.
@@ -132,13 +154,10 @@ func (c *client) AwsRegion(_ context.Context, _ externalaccount.SupplierOptions)
 	return c.region, nil
 }
 
-// AwsSecurityCredentials implements externalaccount.AwsSecurityCredentialsSupplier — see the client
-// struct's doc comment for why this assumes a role explicitly instead of reading ambient credentials.
+// AwsSecurityCredentials implements externalaccount.AwsSecurityCredentialsSupplier.
 func (c *client) AwsSecurityCredentials(ctx context.Context, _ externalaccount.SupplierOptions) (*externalaccount.AwsSecurityCredentials, error) {
-	if c.awsCfg.AccessKeyID == "" || c.awsCfg.SecretAccessKey == "" || c.awsCfg.Region == "" {
-		return nil, ierr.NewError("aws marketplace credentials are not configured").
-			WithHint("Flexprice's own AWS credentials are missing. Set marketplace.aws.region, marketplace.aws.access_key_id and marketplace.aws.secret_access_key.").
-			Mark(ierr.ErrSystem)
+	if err := c.awsCfg.Validate(); err != nil {
+		return nil, err
 	}
 	if c.roleArn == "" {
 		return nil, ierr.NewError("flexprice gcp metering role is not configured").
@@ -146,12 +165,18 @@ func (c *client) AwsSecurityCredentials(ctx context.Context, _ externalaccount.S
 			Mark(ierr.ErrSystem)
 	}
 
-	creds, err := c.credCache.Retrieve(ctx)
+	cache, err := c.getCredCache(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	creds, err := cache.Retrieve(ctx)
 	if err != nil {
 		// AWS embeds the role ARN in AccessDenied text; strip only that, keep the reason verbatim.
 		reason := utils.RedactSecrets(err.Error(), c.roleArn)
 		c.logger.Error(ctx, "gcp marketplace failed to assume the flexprice gcp metering role",
 			"region", c.awsCfg.Region,
+			"credential_source", c.awsCfg.ResolvedCredentialSource(),
 			"error", reason)
 		return nil, ierr.NewError(reason).
 			WithHint("Verify marketplace.aws credentials and the flexprice-gcp-metering role's trust policy.").
