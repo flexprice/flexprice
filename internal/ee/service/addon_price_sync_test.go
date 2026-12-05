@@ -6,6 +6,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/domain/addon"
 	"github.com/flexprice/flexprice/internal/domain/addonassociation"
+	"github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/testutil"
@@ -35,6 +36,7 @@ func (s *AddonPriceSyncSuite) SetupTest() {
 		AddonAssociationRepo:     s.GetStores().AddonAssociationRepo,
 		AddonPriceSyncRepo:       s.GetStores().AddonPriceSyncRepo,
 		PriceRepo:                s.GetStores().PriceRepo,
+		MeterRepo:                s.GetStores().MeterRepo,
 		SubRepo:                  s.GetStores().SubscriptionRepo,
 		CommitmentRepo:           s.GetStores().CommitmentRepo,
 		BillingTermRepo:          s.GetStores().BillingTermRepo,
@@ -468,6 +470,65 @@ func (s *AddonPriceSyncSuite) TestPerSubscriptionOverride_Preserved() {
 	s.True(s.activePriceIDs("sub-b")["a-p2"])
 	s.True(s.endedPriceIDs("sub-b")["a-p1"])
 	s.Equal(1, resp.Summary.LineItemsCreated)
+}
+
+// A subscription's marked-up copy is replaced when its addon price gets a new version, and a re-run writes nothing.
+func (s *AddonPriceSyncSuite) TestMarkupCopy_ReplacedOnNewVersion() {
+	ctx := s.GetContext()
+	stores := s.GetStores()
+	s.NoError(stores.MeterRepo.CreateMeter(ctx, &meter.Meter{
+		ID:        "meter-a",
+		Name:      "Meter",
+		EventName: "event-a",
+		BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+	s.mkAddon("addon-a")
+	s.mkPrice("a-p1", "addon-a", 2, types.PRICE_TYPE_USAGE, lo.ToPtr(tPast1), "")
+	s.mkPrice("a-p2", "addon-a", 3, types.PRICE_TYPE_USAGE, nil, "a-p1")
+	successor, err := stores.PriceRepo.Get(ctx, "a-p2")
+	s.Require().NoError(err)
+	successor.MeterID, successor.Amount = "meter-a", decimal.NewFromInt(2)
+	successor.InvoiceCadence, successor.BillingCadence = types.InvoiceCadenceArrear, types.BILLING_CADENCE_RECURRING
+	s.Require().NoError(stores.PriceRepo.Update(ctx, successor, false))
+
+	s.mkSubOverridePrice("copy-a1", "sub-m", "a-p1", 4)
+	copied, err := stores.PriceRepo.Get(ctx, "copy-a1")
+	s.Require().NoError(err)
+	copied.MarkupSourcePriceID = "a-p1"
+	s.Require().NoError(stores.PriceRepo.Update(ctx, copied, false))
+
+	s.mkSub("sub-m", types.SubscriptionStatusActive)
+	sub, err := stores.SubscriptionRepo.Get(ctx, "sub-m")
+	s.Require().NoError(err)
+	sub.MarkupPercent = lo.ToPtr(decimal.NewFromInt(25))
+	s.Require().NoError(stores.SubscriptionRepo.Update(ctx, sub))
+	s.mkAssoc("aa-m", "addon-a", "sub-m", 1, types.AddonStatusActive, nil)
+	s.mkLineItem("li-m1", "addon-a", "sub-m", "aa-m", "copy-a1", tPast30, time.Time{})
+
+	resp, err := s.svc.SyncAddonPrices(ctx, "addon-a")
+	s.Require().NoError(err)
+	s.Equal(1, resp.Summary.LineItemsCreated)
+	s.Equal(1, resp.Summary.LineItemsTerminated)
+	s.True(s.endedPriceIDs("sub-m")["copy-a1"])
+
+	live := lo.Filter(s.lineItems("sub-m"), func(li *subscription.SubscriptionLineItem, _ int) bool { return li.EndDate.IsZero() })
+	s.Require().Len(live, 1)
+	created, err := stores.PriceRepo.Get(ctx, live[0].PriceID)
+	s.Require().NoError(err)
+	s.Equal(types.PRICE_ENTITY_TYPE_SUBSCRIPTION, created.EntityType)
+	s.Equal("a-p2", created.MarkupSourcePriceID)
+	s.Equal("a-p1", created.ParentPriceID)
+	s.Equal("2.5", created.Amount.String())
+
+	assoc, err := stores.AddonAssociationRepo.GetByID(ctx, "aa-m")
+	s.Require().NoError(err)
+	assoc.SyncedPriceSequence = 1
+	s.Require().NoError(stores.AddonAssociationRepo.Update(ctx, assoc))
+
+	again, err := s.svc.SyncAddonPrices(ctx, "addon-a")
+	s.Require().NoError(err)
+	s.Equal(0, again.Summary.LineItemsCreated)
+	s.Len(s.lineItems("sub-m"), 2)
 }
 
 // TC-7: re-running the sync is a no-op once associations are stamped.
