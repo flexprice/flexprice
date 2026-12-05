@@ -17,7 +17,7 @@ Links: FLE-2316 · Billing entities P1 ERD · Billing entities P2 ERD
 
 **UC1 — Tenant admin sets an environment's logo and icon.**
 1. Opens the console's settings for the environment (for example, a sandbox used for a proof of concept, or production).
-2. Uploads a logo, an icon, or both.
+2. Picks a logo or an icon file and sees it previewed where customers will see it. Confirming uploads it.
 3. That environment's hosted invoice pages and customer portal show them on the next load (UC3, UC4); its PDFs rendered from then on show them too (UC5). Other environments are unaffected.
 
 Variation: the file is rejected (not PNG or JPEG, too large, too small, or an icon that is not square); the message names the problem and the current asset stays.
@@ -26,7 +26,7 @@ Variation: an API client uploads, removes or reads the assets through the API in
 
 **UC2 — Tenant admin gives a billing entity its own logo and icon.**
 1. With billing entities enabled, opens a billing entity in the console.
-2. Uploads a logo, an icon, or both.
+2. Picks a logo or an icon file and sees it previewed where customers will see it. Confirming uploads it.
 3. That entity's invoices, and the portal of customers it bills, use the entity's assets.
 
 Variation: the entity has only one of the two; its surfaces use only that asset (for example, its icon next to its name) and never mix in the environment's.
@@ -95,7 +95,7 @@ Variation: the invoice's PDF comes from a connected billing provider or an exter
 | FR-6 | A tenant admin or API client can remove the logo or the icon. | UC1 | After removal, reading the environment returns no URL for that asset and surfaces show its fallback (FR-12–FR-16). |
 | FR-7 | Reading an environment's branding returns absolute logo and icon URLs, or none for an asset not uploaded. | UC1 | Read after upload and after removal returns the expected URLs. |
 | FR-8 | FR-1–FR-7 also apply to a billing entity's logo and icon. Entity uploads and removals are rejected unless billing entities are enabled for the environment, as other billing entity reads and writes are. | UC2 | With billing entities enabled, an entity upload succeeds and reads back; in an environment where they are not enabled, it is rejected with the existing "not enabled" message. |
-| FR-9 | The console's environment settings and billing entity page let an admin upload, replace and remove each asset and show the current one. | UC1, UC2 | In the console, uploading, replacing and removing each asset is reflected after reload. |
+| FR-9 | The console's environment settings and billing entity page let an admin upload, replace and remove each asset and show the current one. A picked file is first previewed in the hosted invoice header, the customer portal header and the top of the invoice PDF (an icon: beside the issuer's name, in a browser tab and on the PDF), and is uploaded only when the admin confirms. | UC1, UC2 | In the console, uploading, replacing and removing each asset is reflected after reload. Cancelling the preview uploads nothing and leaves the current asset. |
 
 **Choosing the issuer's assets**
 
@@ -151,7 +151,7 @@ Variation: the invoice's PDF comes from a connected billing provider or an exter
 | The existing public route group requires a hosted invoice token on every request and marks responses `no-store`. | Existing hosted invoice API | The image endpoint must sit outside that group to serve without a token and with NFR-8's caching. |
 | Environments and billing entities are not recorded in the activity log. | Activity log | Asset uploads and removals leave no activity entry in v1. |
 | A rendered PDF is stored and re-rendered only on a forced regeneration. | Existing invoice PDFs | FR-16 and NFR-10 follow from this. |
-| The console calls most of the API through the SDK, which publishes only on a manual release; environment calls, the hosted invoice page and the portal use plain requests, since the SDK has no routes for them. | Portal repo, release process | The billing entity upload screen (FR-9) waits for an SDK release; the environment screen and the hosted page and portal changes (FR-12–FR-14) do not. |
+| The console calls most of the API through the SDK, which publishes only on a manual release; environment calls, the hosted invoice page and the portal use plain requests, since the SDK has no routes for them. | Portal repo, release process | Every branding call, the billing entity screen's included, is a plain request, so nothing in FR-9 or FR-12–FR-14 waits for an SDK release; the calls move to the SDK once a release carries the routes. |
 | Customer invoice emails are live and carry no logo. | Invoice emails | Only the reuse described in Scope is built now. |
 
 ## 7. Current state – what we reuse
@@ -401,12 +401,12 @@ The template fills its existing top-left image slot with the logo. With only an 
 
 | Surface | Change | States |
 |---|---|---|
-| Console, environment settings | A Branding panel for the current environment with Logo and Icon rows: current image, Upload or Replace (PNG/JPEG picker), Remove. It calls the environment routes with a plain request, like the console's existing environment calls, not a settings key. | Empty, uploading, set, error (backend message shown as is). |
-| Console, billing entity page | The same block for the entity. Already hidden while billing entities are off. | As above. |
+| Console, environment settings | A Branding tab under Organization, beside the organisation's profile, for the current environment, with Logo and Icon rows: current image, Upload or Replace (PNG/JPEG picker), Remove. A picked file opens the preview (FR-9) with Use this logo or Use this icon, Choose another file and Cancel; only the first uploads. It calls the environment routes with a plain request, like the console's existing environment calls, not a settings key. | Empty, previewing, uploading, set, error (the backend's message, shown as is inside the preview). |
+| Console, billing entity page | The same block and preview on the entity's Branding tab, beside its details. Already hidden while billing entities are off. | As above. |
 | Hosted invoice page | Header: logo; else icon next to the name; else the name (FR-12). Tab: set the page icon to `icon_url` once it has loaded; otherwise keep the static Flexprice favicon (FR-13). | Loading state unchanged. An image that fails to load is treated as not uploaded: the header and tab switch to the no-asset layout. |
 | Customer portal | Load `/customer/portal/branding`. Header: logo; else icon next to the name; else the name; then a muted "Billing" (FR-14). Pass the name to the portal shell so the invoice sheet, contact line, no-payment notice and plans card name the issuer; the square mark shows the icon or nothing (FR-18). Tab as on the hosted page. | If the branding call fails, today's header and wording stay. An image that fails to load is treated as not uploaded, as on the hosted page. |
 
-Alt text on every logo and icon is the issuer's name (NFR-12). Only the billing entity screen needs the SDK release (section 6).
+Alt text on every logo and icon is the issuer's name (NFR-12). The console adds no checks of its own on how an image looks: the admin judges it from the preview, and the API's rules (FR-2–FR-4, NFR-2) are the only rejections.
 
 ## 10. Cross-cutting concerns
 <!-- erd:locked -->
@@ -442,9 +442,8 @@ Alt text on every logo and icon is the issuer's name (NFR-12). Only the billing 
 | Public image URLs reveal the tenant ID to anyone who sees a page or, later, an email. | Medium / Low | The ID grants nothing without an API key or session token; URLs carry no other data. |
 | A rebranded billing entity shows its new logo next to its old frozen name on earlier finalized invoices. | Medium / Low | Accepted: the logo is read live by decision. |
 | A PDF rendered during a storage read failure is stored without branding and stays that way. | Low / Medium | The failure is logged; a forced regeneration restores the branding. |
-| A phone-photo JPEG with an orientation tag shows rotated once metadata is stripped. | Low / Low | Logos are rarely photos; the console preview shows the stored result so the tenant can re-upload. |
-| Stored images are never deleted, so storage only grows. | Low / Low | At most 512 KB per upload; tenant-scoped paths would allow a later clean-up of removed tenants. |
-| The billing entity upload screen waits for a manual SDK release. | Medium / Low | Ship the environment screen, hosted page and portal first; they don't use the SDK. |
+| A phone-photo JPEG with an orientation tag shows rotated once metadata is stripped. | Low / Low | Logos are rarely photos. The preview draws the picked file upright, so the difference shows only after saving, when the field shows the stored image and the tenant can replace it. |
+| Stored images are never deleted, so storage only grows. | Low / Low | Each upload is capped at 512 KB, though the stored image can be larger (section 9.1); tenant-scoped paths would allow a later clean-up of removed tenants. |
 
 **Open questions**
 
