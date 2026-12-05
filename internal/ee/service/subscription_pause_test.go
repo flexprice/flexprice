@@ -1321,7 +1321,9 @@ func (s *SubscriptionPauseSuite) TestClosedPeriod_AnnualAdvanceFeeCreditsProrate
 // Monthly advance charges on a quarterly subscription refund the paused share of each month, not of
 // the whole quarter: a pause over the second half of the first month refunds half of that month.
 func (s *SubscriptionPauseSuite) TestClosedPeriod_AdvanceCreditUsesEachChargePeriod() {
-	quarterStart := time.Now().UTC().Truncate(time.Second).AddDate(0, -3, -5)
+	// Day 10 keeps month edges real, e.g. a start on Aug 31 makes AddDate land on Oct 1 while the period ends Sep 30.
+	now := time.Now().UTC()
+	quarterStart := time.Date(now.Year(), now.Month(), 10, 0, 0, 0, 0, time.UTC).AddDate(0, -4, 0)
 	quarterEnd := quarterStart.AddDate(0, 3, 0)
 	firstMonthEnd := quarterStart.AddDate(0, 1, 0)
 	pausedFrom := quarterStart.AddDate(0, 0, 15)
