@@ -264,6 +264,184 @@ var (
 			},
 		},
 	}
+	// AutomationsColumns holds the columns for the "automations" table.
+	AutomationsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by", Type: field.TypeString, Nullable: true},
+		{Name: "updated_by", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "resource_type", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "state", Type: field.TypeString, Default: "draft", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "version", Type: field.TypeInt, Default: 1},
+		{Name: "draft_revision_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "published_revision_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "trigger_type", Type: field.TypeString, Default: "manual", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "trigger_event", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(100)"}},
+		{Name: "name", Type: field.TypeString, Default: "", SchemaType: map[string]string{"postgres": "varchar(255)"}},
+	}
+	// AutomationsTable holds the schema information for the "automations" table.
+	AutomationsTable = &schema.Table{
+		Name:       "automations",
+		Columns:    AutomationsColumns,
+		PrimaryKey: []*schema.Column{AutomationsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "idx_automations_state",
+				Unique:  false,
+				Columns: []*schema.Column{AutomationsColumns[1], AutomationsColumns[7], AutomationsColumns[9], AutomationsColumns[0]},
+			},
+			{
+				Name:    "idx_automations_trigger_event",
+				Unique:  false,
+				Columns: []*schema.Column{AutomationsColumns[1], AutomationsColumns[7], AutomationsColumns[14]},
+			},
+		},
+	}
+	// AutomationRevisionsColumns holds the columns for the "automation_revisions" table.
+	AutomationRevisionsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by", Type: field.TypeString, Nullable: true},
+		{Name: "updated_by", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "automation_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "revision_number", Type: field.TypeInt},
+		{Name: "state", Type: field.TypeString, Default: "draft", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "name", Type: field.TypeString, Default: "", SchemaType: map[string]string{"postgres": "varchar(255)"}},
+		{Name: "description", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "trigger", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "target", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "steps", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "settings", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "published_at", Type: field.TypeTime, Nullable: true},
+		{Name: "published_by", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+	}
+	// AutomationRevisionsTable holds the schema information for the "automation_revisions" table.
+	AutomationRevisionsTable = &schema.Table{
+		Name:       "automation_revisions",
+		Columns:    AutomationRevisionsColumns,
+		PrimaryKey: []*schema.Column{AutomationRevisionsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "uq_automation_revisions_number",
+				Unique:  true,
+				Columns: []*schema.Column{AutomationRevisionsColumns[1], AutomationRevisionsColumns[7], AutomationRevisionsColumns[8], AutomationRevisionsColumns[9]},
+			},
+		},
+	}
+	// AutomationRunsColumns holds the columns for the "automation_runs" table.
+	AutomationRunsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by", Type: field.TypeString, Nullable: true},
+		{Name: "updated_by", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "automation_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "revision_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "trigger_type", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "occurrence_key", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(255)"}},
+		{Name: "workflow_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(255)"}},
+		{Name: "rerun_of", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "repeat_effects", Type: field.TypeBool, Default: false},
+		{Name: "target_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "evaluated_at", Type: field.TypeTime},
+		{Name: "execution_status", Type: field.TypeString, Default: "running", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "business_outcome", Type: field.TypeString, Default: "running", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "evaluated_count", Type: field.TypeInt, Default: 0},
+		{Name: "matched_count", Type: field.TypeInt, Default: 0},
+		{Name: "started_at", Type: field.TypeTime},
+		{Name: "ended_at", Type: field.TypeTime, Nullable: true},
+		{Name: "error", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
+	}
+	// AutomationRunsTable holds the schema information for the "automation_runs" table.
+	AutomationRunsTable = &schema.Table{
+		Name:       "automation_runs",
+		Columns:    AutomationRunsColumns,
+		PrimaryKey: []*schema.Column{AutomationRunsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "uq_automation_runs_occurrence",
+				Unique:  true,
+				Columns: []*schema.Column{AutomationRunsColumns[1], AutomationRunsColumns[7], AutomationRunsColumns[8], AutomationRunsColumns[11]},
+			},
+			{
+				Name:    "idx_automation_runs_started",
+				Unique:  false,
+				Columns: []*schema.Column{AutomationRunsColumns[1], AutomationRunsColumns[7], AutomationRunsColumns[8], AutomationRunsColumns[21]},
+			},
+		},
+	}
+	// AutomationStepResultsColumns holds the columns for the "automation_step_results" table.
+	AutomationStepResultsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by", Type: field.TypeString, Nullable: true},
+		{Name: "updated_by", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "automation_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "run_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "revision_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "step_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(64)"}},
+		{Name: "step_type", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "action", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "target_type", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "target_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "state", Type: field.TypeString, Default: "pending", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "reason", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "outcome", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(30)"}},
+		{Name: "effect_key", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(255)"}},
+		{Name: "attempts", Type: field.TypeInt, Default: 0},
+		{Name: "result_ref", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "output", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "error", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "started_at", Type: field.TypeTime, Nullable: true},
+		{Name: "ended_at", Type: field.TypeTime, Nullable: true},
+		{Name: "deadline", Type: field.TypeTime, Nullable: true},
+		{Name: "decision", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "decided_by", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "decided_at", Type: field.TypeTime, Nullable: true},
+		{Name: "decision_note", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "title", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
+	}
+	// AutomationStepResultsTable holds the schema information for the "automation_step_results" table.
+	AutomationStepResultsTable = &schema.Table{
+		Name:       "automation_step_results",
+		Columns:    AutomationStepResultsColumns,
+		PrimaryKey: []*schema.Column{AutomationStepResultsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "uq_automation_step_results_target",
+				Unique:  true,
+				Columns: []*schema.Column{AutomationStepResultsColumns[1], AutomationStepResultsColumns[7], AutomationStepResultsColumns[9], AutomationStepResultsColumns[11], AutomationStepResultsColumns[15]},
+			},
+			{
+				Name:    "uq_automation_step_results_effect",
+				Unique:  true,
+				Columns: []*schema.Column{AutomationStepResultsColumns[1], AutomationStepResultsColumns[7], AutomationStepResultsColumns[19]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "effect_key IS NOT NULL",
+				},
+			},
+			{
+				Name:    "idx_automation_step_results_state",
+				Unique:  false,
+				Columns: []*schema.Column{AutomationStepResultsColumns[1], AutomationStepResultsColumns[7], AutomationStepResultsColumns[8], AutomationStepResultsColumns[12], AutomationStepResultsColumns[16]},
+			},
+		},
+	}
 	// BillingEntitiesColumns holds the columns for the "billing_entities" table.
 	BillingEntitiesColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
@@ -3834,6 +4012,10 @@ var (
 		AlertSettingsTable,
 		AnalyticsViewsTable,
 		AuthsTable,
+		AutomationsTable,
+		AutomationRevisionsTable,
+		AutomationRunsTable,
+		AutomationStepResultsTable,
 		BillingEntitiesTable,
 		BillingInstalmentsTable,
 		BillingSequencesTable,

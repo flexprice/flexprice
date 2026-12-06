@@ -22,6 +22,10 @@ import (
 	"github.com/flexprice/flexprice/ent/alertsettings"
 	"github.com/flexprice/flexprice/ent/analyticsview"
 	"github.com/flexprice/flexprice/ent/auth"
+	"github.com/flexprice/flexprice/ent/automation"
+	"github.com/flexprice/flexprice/ent/automationrevision"
+	"github.com/flexprice/flexprice/ent/automationrun"
+	"github.com/flexprice/flexprice/ent/automationstepresult"
 	"github.com/flexprice/flexprice/ent/billingentity"
 	"github.com/flexprice/flexprice/ent/billinginstalment"
 	"github.com/flexprice/flexprice/ent/billingsequence"
@@ -112,6 +116,14 @@ type Client struct {
 	AnalyticsView *AnalyticsViewClient
 	// Auth is the client for interacting with the Auth builders.
 	Auth *AuthClient
+	// Automation is the client for interacting with the Automation builders.
+	Automation *AutomationClient
+	// AutomationRevision is the client for interacting with the AutomationRevision builders.
+	AutomationRevision *AutomationRevisionClient
+	// AutomationRun is the client for interacting with the AutomationRun builders.
+	AutomationRun *AutomationRunClient
+	// AutomationStepResult is the client for interacting with the AutomationStepResult builders.
+	AutomationStepResult *AutomationStepResultClient
 	// BillingEntity is the client for interacting with the BillingEntity builders.
 	BillingEntity *BillingEntityClient
 	// BillingInstalment is the client for interacting with the BillingInstalment builders.
@@ -264,6 +276,10 @@ func (c *Client) init() {
 	c.AlertSettings = NewAlertSettingsClient(c.config)
 	c.AnalyticsView = NewAnalyticsViewClient(c.config)
 	c.Auth = NewAuthClient(c.config)
+	c.Automation = NewAutomationClient(c.config)
+	c.AutomationRevision = NewAutomationRevisionClient(c.config)
+	c.AutomationRun = NewAutomationRunClient(c.config)
+	c.AutomationStepResult = NewAutomationStepResultClient(c.config)
 	c.BillingEntity = NewBillingEntityClient(c.config)
 	c.BillingInstalment = NewBillingInstalmentClient(c.config)
 	c.BillingSequence = NewBillingSequenceClient(c.config)
@@ -430,6 +446,10 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		AlertSettings:                    NewAlertSettingsClient(cfg),
 		AnalyticsView:                    NewAnalyticsViewClient(cfg),
 		Auth:                             NewAuthClient(cfg),
+		Automation:                       NewAutomationClient(cfg),
+		AutomationRevision:               NewAutomationRevisionClient(cfg),
+		AutomationRun:                    NewAutomationRunClient(cfg),
+		AutomationStepResult:             NewAutomationStepResultClient(cfg),
 		BillingEntity:                    NewBillingEntityClient(cfg),
 		BillingInstalment:                NewBillingInstalmentClient(cfg),
 		BillingSequence:                  NewBillingSequenceClient(cfg),
@@ -523,6 +543,10 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		AlertSettings:                    NewAlertSettingsClient(cfg),
 		AnalyticsView:                    NewAnalyticsViewClient(cfg),
 		Auth:                             NewAuthClient(cfg),
+		Automation:                       NewAutomationClient(cfg),
+		AutomationRevision:               NewAutomationRevisionClient(cfg),
+		AutomationRun:                    NewAutomationRunClient(cfg),
+		AutomationStepResult:             NewAutomationStepResultClient(cfg),
 		BillingEntity:                    NewBillingEntityClient(cfg),
 		BillingInstalment:                NewBillingInstalmentClient(cfg),
 		BillingSequence:                  NewBillingSequenceClient(cfg),
@@ -620,7 +644,8 @@ func (c *Client) Close() error {
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
 		c.AccountingPeriod, c.Addon, c.AddonAssociation, c.AlertLogs, c.AlertSettings,
-		c.AnalyticsView, c.Auth, c.BillingEntity, c.BillingInstalment,
+		c.AnalyticsView, c.Auth, c.Automation, c.AutomationRevision, c.AutomationRun,
+		c.AutomationStepResult, c.BillingEntity, c.BillingInstalment,
 		c.BillingSequence, c.BillingTerm, c.CheckoutSession, c.Commitment,
 		c.Connection, c.Contract, c.ContractAssociation, c.Costsheet, c.Coupon,
 		c.CouponApplication, c.CouponAssociation, c.CreditGrant,
@@ -646,7 +671,8 @@ func (c *Client) Use(hooks ...Hook) {
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
 		c.AccountingPeriod, c.Addon, c.AddonAssociation, c.AlertLogs, c.AlertSettings,
-		c.AnalyticsView, c.Auth, c.BillingEntity, c.BillingInstalment,
+		c.AnalyticsView, c.Auth, c.Automation, c.AutomationRevision, c.AutomationRun,
+		c.AutomationStepResult, c.BillingEntity, c.BillingInstalment,
 		c.BillingSequence, c.BillingTerm, c.CheckoutSession, c.Commitment,
 		c.Connection, c.Contract, c.ContractAssociation, c.Costsheet, c.Coupon,
 		c.CouponApplication, c.CouponAssociation, c.CreditGrant,
@@ -684,6 +710,14 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.AnalyticsView.mutate(ctx, m)
 	case *AuthMutation:
 		return c.Auth.mutate(ctx, m)
+	case *AutomationMutation:
+		return c.Automation.mutate(ctx, m)
+	case *AutomationRevisionMutation:
+		return c.AutomationRevision.mutate(ctx, m)
+	case *AutomationRunMutation:
+		return c.AutomationRun.mutate(ctx, m)
+	case *AutomationStepResultMutation:
+		return c.AutomationStepResult.mutate(ctx, m)
 	case *BillingEntityMutation:
 		return c.BillingEntity.mutate(ctx, m)
 	case *BillingInstalmentMutation:
@@ -1783,6 +1817,538 @@ func (c *AuthClient) mutate(ctx context.Context, m *AuthMutation) (Value, error)
 		return (&AuthDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown Auth mutation op: %q", m.Op())
+	}
+}
+
+// AutomationClient is a client for the Automation schema.
+type AutomationClient struct {
+	config
+}
+
+// NewAutomationClient returns a client for the Automation from the given config.
+func NewAutomationClient(c config) *AutomationClient {
+	return &AutomationClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `automation.Hooks(f(g(h())))`.
+func (c *AutomationClient) Use(hooks ...Hook) {
+	c.hooks.Automation = append(c.hooks.Automation, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `automation.Intercept(f(g(h())))`.
+func (c *AutomationClient) Intercept(interceptors ...Interceptor) {
+	c.inters.Automation = append(c.inters.Automation, interceptors...)
+}
+
+// Create returns a builder for creating a Automation entity.
+func (c *AutomationClient) Create() *AutomationCreate {
+	mutation := newAutomationMutation(c.config, OpCreate)
+	return &AutomationCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of Automation entities.
+func (c *AutomationClient) CreateBulk(builders ...*AutomationCreate) *AutomationCreateBulk {
+	return &AutomationCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *AutomationClient) MapCreateBulk(slice any, setFunc func(*AutomationCreate, int)) *AutomationCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &AutomationCreateBulk{err: fmt.Errorf("calling to AutomationClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*AutomationCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &AutomationCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for Automation.
+func (c *AutomationClient) Update() *AutomationUpdate {
+	mutation := newAutomationMutation(c.config, OpUpdate)
+	return &AutomationUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *AutomationClient) UpdateOne(_m *Automation) *AutomationUpdateOne {
+	mutation := newAutomationMutation(c.config, OpUpdateOne, withAutomation(_m))
+	return &AutomationUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *AutomationClient) UpdateOneID(id string) *AutomationUpdateOne {
+	mutation := newAutomationMutation(c.config, OpUpdateOne, withAutomationID(id))
+	return &AutomationUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for Automation.
+func (c *AutomationClient) Delete() *AutomationDelete {
+	mutation := newAutomationMutation(c.config, OpDelete)
+	return &AutomationDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *AutomationClient) DeleteOne(_m *Automation) *AutomationDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *AutomationClient) DeleteOneID(id string) *AutomationDeleteOne {
+	builder := c.Delete().Where(automation.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &AutomationDeleteOne{builder}
+}
+
+// Query returns a query builder for Automation.
+func (c *AutomationClient) Query() *AutomationQuery {
+	return &AutomationQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeAutomation},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a Automation entity by its id.
+func (c *AutomationClient) Get(ctx context.Context, id string) (*Automation, error) {
+	return c.Query().Where(automation.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *AutomationClient) GetX(ctx context.Context, id string) *Automation {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *AutomationClient) Hooks() []Hook {
+	return c.hooks.Automation
+}
+
+// Interceptors returns the client interceptors.
+func (c *AutomationClient) Interceptors() []Interceptor {
+	return c.inters.Automation
+}
+
+func (c *AutomationClient) mutate(ctx context.Context, m *AutomationMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&AutomationCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&AutomationUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&AutomationUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&AutomationDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown Automation mutation op: %q", m.Op())
+	}
+}
+
+// AutomationRevisionClient is a client for the AutomationRevision schema.
+type AutomationRevisionClient struct {
+	config
+}
+
+// NewAutomationRevisionClient returns a client for the AutomationRevision from the given config.
+func NewAutomationRevisionClient(c config) *AutomationRevisionClient {
+	return &AutomationRevisionClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `automationrevision.Hooks(f(g(h())))`.
+func (c *AutomationRevisionClient) Use(hooks ...Hook) {
+	c.hooks.AutomationRevision = append(c.hooks.AutomationRevision, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `automationrevision.Intercept(f(g(h())))`.
+func (c *AutomationRevisionClient) Intercept(interceptors ...Interceptor) {
+	c.inters.AutomationRevision = append(c.inters.AutomationRevision, interceptors...)
+}
+
+// Create returns a builder for creating a AutomationRevision entity.
+func (c *AutomationRevisionClient) Create() *AutomationRevisionCreate {
+	mutation := newAutomationRevisionMutation(c.config, OpCreate)
+	return &AutomationRevisionCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of AutomationRevision entities.
+func (c *AutomationRevisionClient) CreateBulk(builders ...*AutomationRevisionCreate) *AutomationRevisionCreateBulk {
+	return &AutomationRevisionCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *AutomationRevisionClient) MapCreateBulk(slice any, setFunc func(*AutomationRevisionCreate, int)) *AutomationRevisionCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &AutomationRevisionCreateBulk{err: fmt.Errorf("calling to AutomationRevisionClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*AutomationRevisionCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &AutomationRevisionCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for AutomationRevision.
+func (c *AutomationRevisionClient) Update() *AutomationRevisionUpdate {
+	mutation := newAutomationRevisionMutation(c.config, OpUpdate)
+	return &AutomationRevisionUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *AutomationRevisionClient) UpdateOne(_m *AutomationRevision) *AutomationRevisionUpdateOne {
+	mutation := newAutomationRevisionMutation(c.config, OpUpdateOne, withAutomationRevision(_m))
+	return &AutomationRevisionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *AutomationRevisionClient) UpdateOneID(id string) *AutomationRevisionUpdateOne {
+	mutation := newAutomationRevisionMutation(c.config, OpUpdateOne, withAutomationRevisionID(id))
+	return &AutomationRevisionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for AutomationRevision.
+func (c *AutomationRevisionClient) Delete() *AutomationRevisionDelete {
+	mutation := newAutomationRevisionMutation(c.config, OpDelete)
+	return &AutomationRevisionDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *AutomationRevisionClient) DeleteOne(_m *AutomationRevision) *AutomationRevisionDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *AutomationRevisionClient) DeleteOneID(id string) *AutomationRevisionDeleteOne {
+	builder := c.Delete().Where(automationrevision.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &AutomationRevisionDeleteOne{builder}
+}
+
+// Query returns a query builder for AutomationRevision.
+func (c *AutomationRevisionClient) Query() *AutomationRevisionQuery {
+	return &AutomationRevisionQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeAutomationRevision},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a AutomationRevision entity by its id.
+func (c *AutomationRevisionClient) Get(ctx context.Context, id string) (*AutomationRevision, error) {
+	return c.Query().Where(automationrevision.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *AutomationRevisionClient) GetX(ctx context.Context, id string) *AutomationRevision {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *AutomationRevisionClient) Hooks() []Hook {
+	return c.hooks.AutomationRevision
+}
+
+// Interceptors returns the client interceptors.
+func (c *AutomationRevisionClient) Interceptors() []Interceptor {
+	return c.inters.AutomationRevision
+}
+
+func (c *AutomationRevisionClient) mutate(ctx context.Context, m *AutomationRevisionMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&AutomationRevisionCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&AutomationRevisionUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&AutomationRevisionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&AutomationRevisionDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown AutomationRevision mutation op: %q", m.Op())
+	}
+}
+
+// AutomationRunClient is a client for the AutomationRun schema.
+type AutomationRunClient struct {
+	config
+}
+
+// NewAutomationRunClient returns a client for the AutomationRun from the given config.
+func NewAutomationRunClient(c config) *AutomationRunClient {
+	return &AutomationRunClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `automationrun.Hooks(f(g(h())))`.
+func (c *AutomationRunClient) Use(hooks ...Hook) {
+	c.hooks.AutomationRun = append(c.hooks.AutomationRun, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `automationrun.Intercept(f(g(h())))`.
+func (c *AutomationRunClient) Intercept(interceptors ...Interceptor) {
+	c.inters.AutomationRun = append(c.inters.AutomationRun, interceptors...)
+}
+
+// Create returns a builder for creating a AutomationRun entity.
+func (c *AutomationRunClient) Create() *AutomationRunCreate {
+	mutation := newAutomationRunMutation(c.config, OpCreate)
+	return &AutomationRunCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of AutomationRun entities.
+func (c *AutomationRunClient) CreateBulk(builders ...*AutomationRunCreate) *AutomationRunCreateBulk {
+	return &AutomationRunCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *AutomationRunClient) MapCreateBulk(slice any, setFunc func(*AutomationRunCreate, int)) *AutomationRunCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &AutomationRunCreateBulk{err: fmt.Errorf("calling to AutomationRunClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*AutomationRunCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &AutomationRunCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for AutomationRun.
+func (c *AutomationRunClient) Update() *AutomationRunUpdate {
+	mutation := newAutomationRunMutation(c.config, OpUpdate)
+	return &AutomationRunUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *AutomationRunClient) UpdateOne(_m *AutomationRun) *AutomationRunUpdateOne {
+	mutation := newAutomationRunMutation(c.config, OpUpdateOne, withAutomationRun(_m))
+	return &AutomationRunUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *AutomationRunClient) UpdateOneID(id string) *AutomationRunUpdateOne {
+	mutation := newAutomationRunMutation(c.config, OpUpdateOne, withAutomationRunID(id))
+	return &AutomationRunUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for AutomationRun.
+func (c *AutomationRunClient) Delete() *AutomationRunDelete {
+	mutation := newAutomationRunMutation(c.config, OpDelete)
+	return &AutomationRunDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *AutomationRunClient) DeleteOne(_m *AutomationRun) *AutomationRunDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *AutomationRunClient) DeleteOneID(id string) *AutomationRunDeleteOne {
+	builder := c.Delete().Where(automationrun.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &AutomationRunDeleteOne{builder}
+}
+
+// Query returns a query builder for AutomationRun.
+func (c *AutomationRunClient) Query() *AutomationRunQuery {
+	return &AutomationRunQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeAutomationRun},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a AutomationRun entity by its id.
+func (c *AutomationRunClient) Get(ctx context.Context, id string) (*AutomationRun, error) {
+	return c.Query().Where(automationrun.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *AutomationRunClient) GetX(ctx context.Context, id string) *AutomationRun {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *AutomationRunClient) Hooks() []Hook {
+	return c.hooks.AutomationRun
+}
+
+// Interceptors returns the client interceptors.
+func (c *AutomationRunClient) Interceptors() []Interceptor {
+	return c.inters.AutomationRun
+}
+
+func (c *AutomationRunClient) mutate(ctx context.Context, m *AutomationRunMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&AutomationRunCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&AutomationRunUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&AutomationRunUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&AutomationRunDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown AutomationRun mutation op: %q", m.Op())
+	}
+}
+
+// AutomationStepResultClient is a client for the AutomationStepResult schema.
+type AutomationStepResultClient struct {
+	config
+}
+
+// NewAutomationStepResultClient returns a client for the AutomationStepResult from the given config.
+func NewAutomationStepResultClient(c config) *AutomationStepResultClient {
+	return &AutomationStepResultClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `automationstepresult.Hooks(f(g(h())))`.
+func (c *AutomationStepResultClient) Use(hooks ...Hook) {
+	c.hooks.AutomationStepResult = append(c.hooks.AutomationStepResult, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `automationstepresult.Intercept(f(g(h())))`.
+func (c *AutomationStepResultClient) Intercept(interceptors ...Interceptor) {
+	c.inters.AutomationStepResult = append(c.inters.AutomationStepResult, interceptors...)
+}
+
+// Create returns a builder for creating a AutomationStepResult entity.
+func (c *AutomationStepResultClient) Create() *AutomationStepResultCreate {
+	mutation := newAutomationStepResultMutation(c.config, OpCreate)
+	return &AutomationStepResultCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of AutomationStepResult entities.
+func (c *AutomationStepResultClient) CreateBulk(builders ...*AutomationStepResultCreate) *AutomationStepResultCreateBulk {
+	return &AutomationStepResultCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *AutomationStepResultClient) MapCreateBulk(slice any, setFunc func(*AutomationStepResultCreate, int)) *AutomationStepResultCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &AutomationStepResultCreateBulk{err: fmt.Errorf("calling to AutomationStepResultClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*AutomationStepResultCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &AutomationStepResultCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for AutomationStepResult.
+func (c *AutomationStepResultClient) Update() *AutomationStepResultUpdate {
+	mutation := newAutomationStepResultMutation(c.config, OpUpdate)
+	return &AutomationStepResultUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *AutomationStepResultClient) UpdateOne(_m *AutomationStepResult) *AutomationStepResultUpdateOne {
+	mutation := newAutomationStepResultMutation(c.config, OpUpdateOne, withAutomationStepResult(_m))
+	return &AutomationStepResultUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *AutomationStepResultClient) UpdateOneID(id string) *AutomationStepResultUpdateOne {
+	mutation := newAutomationStepResultMutation(c.config, OpUpdateOne, withAutomationStepResultID(id))
+	return &AutomationStepResultUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for AutomationStepResult.
+func (c *AutomationStepResultClient) Delete() *AutomationStepResultDelete {
+	mutation := newAutomationStepResultMutation(c.config, OpDelete)
+	return &AutomationStepResultDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *AutomationStepResultClient) DeleteOne(_m *AutomationStepResult) *AutomationStepResultDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *AutomationStepResultClient) DeleteOneID(id string) *AutomationStepResultDeleteOne {
+	builder := c.Delete().Where(automationstepresult.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &AutomationStepResultDeleteOne{builder}
+}
+
+// Query returns a query builder for AutomationStepResult.
+func (c *AutomationStepResultClient) Query() *AutomationStepResultQuery {
+	return &AutomationStepResultQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeAutomationStepResult},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a AutomationStepResult entity by its id.
+func (c *AutomationStepResultClient) Get(ctx context.Context, id string) (*AutomationStepResult, error) {
+	return c.Query().Where(automationstepresult.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *AutomationStepResultClient) GetX(ctx context.Context, id string) *AutomationStepResult {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *AutomationStepResultClient) Hooks() []Hook {
+	return c.hooks.AutomationStepResult
+}
+
+// Interceptors returns the client interceptors.
+func (c *AutomationStepResultClient) Interceptors() []Interceptor {
+	return c.inters.AutomationStepResult
+}
+
+func (c *AutomationStepResultClient) mutate(ctx context.Context, m *AutomationStepResultMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&AutomationStepResultCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&AutomationStepResultUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&AutomationStepResultUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&AutomationStepResultDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown AutomationStepResult mutation op: %q", m.Op())
 	}
 }
 
@@ -11325,7 +11891,8 @@ func (c *WorkflowExecutionClient) mutate(ctx context.Context, m *WorkflowExecuti
 type (
 	hooks struct {
 		AccountingPeriod, Addon, AddonAssociation, AlertLogs, AlertSettings,
-		AnalyticsView, Auth, BillingEntity, BillingInstalment, BillingSequence,
+		AnalyticsView, Auth, Automation, AutomationRevision, AutomationRun,
+		AutomationStepResult, BillingEntity, BillingInstalment, BillingSequence,
 		BillingTerm, CheckoutSession, Commitment, Connection, Contract,
 		ContractAssociation, Costsheet, Coupon, CouponApplication, CouponAssociation,
 		CreditGrant, CreditGrantApplication, CreditNote, CreditNoteLineItem, Customer,
@@ -11343,7 +11910,8 @@ type (
 	}
 	inters struct {
 		AccountingPeriod, Addon, AddonAssociation, AlertLogs, AlertSettings,
-		AnalyticsView, Auth, BillingEntity, BillingInstalment, BillingSequence,
+		AnalyticsView, Auth, Automation, AutomationRevision, AutomationRun,
+		AutomationStepResult, BillingEntity, BillingInstalment, BillingSequence,
 		BillingTerm, CheckoutSession, Commitment, Connection, Contract,
 		ContractAssociation, Costsheet, Coupon, CouponApplication, CouponAssociation,
 		CreditGrant, CreditGrantApplication, CreditNote, CreditNoteLineItem, Customer,
