@@ -112,7 +112,7 @@ func withScope(ctx context.Context, input models.ContractExtractionWorkflowInput
 	if input.UserID != "" {
 		ctx = types.SetUserID(ctx, input.UserID)
 	}
-	return ctx
+	return types.WithForceWriter(ctx)
 }
 
 func isPermanent(err error) bool {
