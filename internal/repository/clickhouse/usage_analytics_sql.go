@@ -35,10 +35,12 @@ type breakdownSQLBuilder struct {
 	args   []any
 	keys   []usageanalytics.Key // distinct keys in first-use order; alias k<i>
 	window bool                 // priced rows carry their time window as w
+	// pinJoinOrder keeps lines as the join's in-memory side; set only when the server has the setting.
+	pinJoinOrder bool
 }
 
-func buildBreakdownSQL(params *usageanalytics.QueryParams) *breakdownSQL {
-	b := &breakdownSQLBuilder{params: params, query: params.Query}
+func buildBreakdownSQL(params *usageanalytics.QueryParams, pinJoinOrder bool) *breakdownSQL {
+	b := &breakdownSQLBuilder{params: params, query: params.Query, pinJoinOrder: pinJoinOrder}
 	b.collectKeys()
 
 	var sb strings.Builder
@@ -56,8 +58,8 @@ func buildBreakdownSQL(params *usageanalytics.QueryParams) *breakdownSQL {
 }
 
 // buildPointsSQL returns amount per window for each page row (pageGroups, in GroupBy order).
-func buildPointsSQL(params *usageanalytics.QueryParams, pageGroups [][]string) *breakdownSQL {
-	b := &breakdownSQLBuilder{params: params, query: params.Query, window: true}
+func buildPointsSQL(params *usageanalytics.QueryParams, pageGroups [][]string, pinJoinOrder bool) *breakdownSQL {
+	b := &breakdownSQLBuilder{params: params, query: params.Query, window: true, pinJoinOrder: pinJoinOrder}
 	b.collectKeys()
 	groupCols := b.groupAliases()
 
@@ -97,11 +99,17 @@ func (b *breakdownSQLBuilder) windowExpr() string {
 }
 
 // settings caps memory like every meter_usage query and, with dedupe, keeps FINAL within partitions.
+// Pinning the join order stops the planner from swapping meter_usage into the hash table: it
+// underestimates one customer's rows and would hash millions of events instead of a few hundred lines.
 func (b *breakdownSQLBuilder) settings() string {
+	settings := "\nSETTINGS " + maxMemoryUsageSetting
 	if b.query.Deduplicate {
-		return "\nSETTINGS " + maxMemoryUsageSetting + ", do_not_merge_across_partitions_select_final = 1"
+		settings += ", do_not_merge_across_partitions_select_final = 1"
 	}
-	return "\nSETTINGS " + maxMemoryUsageSetting
+	if b.pinJoinOrder {
+		settings += ", " + joinSwapTableSetting + " = 'false'"
+	}
+	return settings
 }
 
 func (b *breakdownSQLBuilder) bind(name string, value any) string {

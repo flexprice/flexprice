@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clickhouse"
@@ -13,10 +14,17 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+// joinSwapTableSetting lets the planner swap join sides. ClickHouse versions before it reject the
+// name as an unknown setting, so it is sent only when system.settings lists it.
+const joinSwapTableSetting = "query_plan_join_swap_table"
+
 // usageAnalyticsRepository implements usageanalytics.Repository on meter_usage.
 type usageAnalyticsRepository struct {
 	store  *clickhouse.ClickHouseStore
 	logger *logger.Logger
+
+	mu                sync.Mutex
+	serverHasJoinSwap *bool // nil until read from the server
 }
 
 func NewUsageAnalyticsRepository(store *clickhouse.ClickHouseStore, logger *logger.Logger) usageanalytics.Repository {
@@ -41,7 +49,13 @@ func (r *usageAnalyticsRepository) GetBreakdown(ctx context.Context, params *usa
 	})
 	defer FinishSpan(span)
 
-	result, err := r.run(ctx, params)
+	pinJoinOrder, err := r.hasJoinSwapSetting(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, err
+	}
+
+	result, err := r.run(ctx, params, pinJoinOrder)
 	if err != nil {
 		SetSpanError(span, err)
 		return nil, err
@@ -53,7 +67,7 @@ func (r *usageAnalyticsRepository) GetBreakdown(ctx context.Context, params *usa
 		q.Limit, q.Offset = 1, 0
 		first, err := r.run(ctx, &usageanalytics.QueryParams{
 			TenantID: params.TenantID, EnvironmentID: params.EnvironmentID, Query: &q, Lines: params.Lines,
-		})
+		}, pinJoinOrder)
 		if err != nil {
 			SetSpanError(span, err)
 			return nil, err
@@ -62,7 +76,7 @@ func (r *usageAnalyticsRepository) GetBreakdown(ctx context.Context, params *usa
 	}
 
 	if params.Query.WindowSize != "" && len(result.Items) > 0 {
-		if err := r.addPoints(ctx, params, result); err != nil {
+		if err := r.addPoints(ctx, params, result, pinJoinOrder); err != nil {
 			SetSpanError(span, err)
 			return nil, err
 		}
@@ -72,9 +86,27 @@ func (r *usageAnalyticsRepository) GetBreakdown(ctx context.Context, params *usa
 	return result, nil
 }
 
-func (r *usageAnalyticsRepository) run(ctx context.Context, params *usageanalytics.QueryParams) (*usageanalytics.Result, error) {
+// hasJoinSwapSetting reports whether the server knows joinSwapTableSetting, reading it once.
+func (r *usageAnalyticsRepository) hasJoinSwapSetting(ctx context.Context) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.serverHasJoinSwap != nil {
+		return *r.serverHasJoinSwap, nil
+	}
+	var count uint64
+	if err := r.store.GetConn().QueryRow(ctx, "SELECT count() FROM system.settings WHERE name = ?", joinSwapTableSetting).Scan(&count); err != nil {
+		return false, ierr.WithError(err).
+			WithHint("Failed to read ClickHouse settings").
+			Mark(ierr.ErrDatabase)
+	}
+	has := count > 0
+	r.serverHasJoinSwap = &has
+	return has, nil
+}
+
+func (r *usageAnalyticsRepository) run(ctx context.Context, params *usageanalytics.QueryParams, pinJoinOrder bool) (*usageanalytics.Result, error) {
 	q := params.Query
-	built := buildBreakdownSQL(params)
+	built := buildBreakdownSQL(params, pinJoinOrder)
 
 	rows, err := r.store.GetConn().Query(ctx, built.query, built.args...)
 	if err != nil {
@@ -170,7 +202,7 @@ func (r *usageAnalyticsRepository) run(ctx context.Context, params *usageanalyti
 }
 
 // addPoints reads amount per window for the page rows.
-func (r *usageAnalyticsRepository) addPoints(ctx context.Context, params *usageanalytics.QueryParams, result *usageanalytics.Result) error {
+func (r *usageAnalyticsRepository) addPoints(ctx context.Context, params *usageanalytics.QueryParams, result *usageanalytics.Result, pinJoinOrder bool) error {
 	q := params.Query
 	groupID := func(group []string) string { b, _ := json.Marshal(group); return string(b) } // injective, unlike a separator
 	rowByGroup := make(map[string]*usageanalytics.Row, len(result.Items))
@@ -180,7 +212,7 @@ func (r *usageAnalyticsRepository) addPoints(ctx context.Context, params *usagea
 		pageGroups = append(pageGroups, result.Items[i].Group)
 	}
 
-	built := buildPointsSQL(params, pageGroups)
+	built := buildPointsSQL(params, pageGroups, pinJoinOrder)
 	rows, err := r.store.GetConn().Query(ctx, built.query, built.args...)
 	if err != nil {
 		return ierr.WithError(err).
