@@ -795,11 +795,11 @@ func propsString(m map[string]string) string {
 // GetDistinctMeterIDs
 // ---------------------------------------------------------------------------
 
-func (s *InMemoryMeterUsageStore) GetUsageByCustomerAndMeter(_ context.Context, params *events.MeterUsageQueryParams) ([]*events.MeterTotals, error) {
+func (s *InMemoryMeterUsageStore) GetUsageByCustomerAndMeter(_ context.Context, params *events.MeterUsageQueryParams) ([]*events.MeterTotal, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	byCustomerMeter := make(map[string]*events.MeterTotals)
+	byCustomerMeter := make(map[string]*events.MeterTotal)
 	seen := make(map[string]struct{})
 	for _, r := range s.records {
 		if !matchRecord(r, params) {
@@ -812,17 +812,24 @@ func (s *InMemoryMeterUsageStore) GetUsageByCustomerAndMeter(_ context.Context, 
 		seen[key] = struct{}{}
 		customerMeter := r.ExternalCustomerID + "|" + r.MeterID
 		t, ok := byCustomerMeter[customerMeter]
-		if !ok {
-			t = &events.MeterTotals{ExternalCustomerID: r.ExternalCustomerID, MeterID: r.MeterID, Max: r.QtyTotal}
+		switch {
+		case !ok:
+			t = &events.MeterTotal{ExternalCustomerID: r.ExternalCustomerID, MeterID: r.MeterID, Quantity: r.QtyTotal}
+			if params.AggregationType == types.AggregationCount {
+				t.Quantity = decimal.NewFromInt(1)
+			}
 			byCustomerMeter[customerMeter] = t
-		}
-		t.Sum = t.Sum.Add(r.QtyTotal)
-		t.Count++
-		if r.QtyTotal.GreaterThan(t.Max) {
-			t.Max = r.QtyTotal
+		case params.AggregationType == types.AggregationCount:
+			t.Quantity = t.Quantity.Add(decimal.NewFromInt(1))
+		case params.AggregationType == types.AggregationMax:
+			if r.QtyTotal.GreaterThan(t.Quantity) {
+				t.Quantity = r.QtyTotal
+			}
+		default:
+			t.Quantity = t.Quantity.Add(r.QtyTotal)
 		}
 	}
-	totals := make([]*events.MeterTotals, 0, len(byCustomerMeter))
+	totals := make([]*events.MeterTotal, 0, len(byCustomerMeter))
 	for _, t := range byCustomerMeter {
 		totals = append(totals, t)
 	}
@@ -1164,6 +1171,9 @@ func (s *InMemoryMeterUsageStore) GetUsageActivitySince(_ context.Context, param
 			continue
 		}
 		if !params.TimestampAfter.IsZero() && r.Timestamp.Before(params.TimestampAfter) {
+			continue
+		}
+		if !params.TimestampBefore.IsZero() && !r.Timestamp.Before(params.TimestampBefore) {
 			continue
 		}
 		// external_customer_id, mirroring the ClickHouse column. MeterUsage

@@ -648,7 +648,7 @@ func buildWorkerConfig(
 			cron.revenueRecognition.BackfillRevenueActivity,
 			cron.selfBillingHourly.SelfBillingHourlyActivity,
 			cron.usageCheckpoint.ListUsageCheckpointEnvironmentsActivity,
-			cron.usageCheckpoint.UsageCheckpointEnvironmentActivity,
+			cron.usageCheckpoint.CheckpointEnvironmentUsageActivity,
 			cron.commitment.BillDueInstalmentsActivity,
 			cron.emailDispatch.DispatchEmailsActivity,
 		)

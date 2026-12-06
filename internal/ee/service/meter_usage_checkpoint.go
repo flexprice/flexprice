@@ -264,30 +264,56 @@ func (s *usageCheckpointService) ActiveEnvironments(ctx context.Context) ([]Usag
 }
 
 func (s *usageCheckpointService) UpdateCustomerCheckpoints(ctx context.Context, cutoff time.Time) (*UsageCheckpointResult, error) {
-	if s.HourlyUsageRepo == nil {
-		return nil, ierr.NewError("usage rollup repository is not configured").
-			WithHint("Usage checkpoints need Redis; fix the redis config or disable usage_rollup.").
-			Mark(ierr.ErrSystem)
-	}
 	// Only the hour this run finalizes: a customer missed by a failed run is caught up the next time
 	// they are active, from their watermark.
-	externalCustomerIDs, err := s.HourlyUsageRepo.ListActiveCustomers(ctx, cutoff.Add(-time.Hour))
+	activity, err := s.MeterUsageRepo.GetUsageActivitySince(ctx, &events.UsageActivityParams{
+		TenantID:        types.GetTenantID(ctx),
+		EnvironmentID:   types.GetEnvironmentID(ctx),
+		TimestampAfter:  cutoff.Add(-time.Hour),
+		TimestampBefore: cutoff,
+	})
 	if err != nil {
-		return nil, ierr.WithError(err).WithHint("Failed to read active customers from the usage rollup").Mark(ierr.ErrSystem)
+		return nil, err
+	}
+	metersByAggregation, err := s.checkpointMeters(ctx)
+	if err != nil {
+		return nil, err
 	}
 
-	result := &UsageCheckpointResult{Customers: len(externalCustomerIDs), Outcomes: make(map[string]int)}
-	for _, batch := range lo.Chunk(externalCustomerIDs, checkpointBatchSize) {
-		if err := s.updateCustomerCheckpoints(ctx, batch, cutoff, result); err != nil {
+	result := &UsageCheckpointResult{Customers: len(activity.ExternalCustomerIDs), Outcomes: make(map[string]int)}
+	for _, batch := range lo.Chunk(activity.ExternalCustomerIDs, checkpointBatchSize) {
+		if err := s.updateCustomerCheckpoints(ctx, batch, cutoff, metersByAggregation, result); err != nil {
 			return nil, err
 		}
 	}
 	return result, nil
 }
 
+// checkpointMeters groups the environment's meter IDs by aggregation, leaving out meters a period total does
+// not hold: unsupported aggregations and never-reset SUM meters, which keep running totals instead.
+func (s *usageCheckpointService) checkpointMeters(ctx context.Context) (map[types.AggregationType][]string, error) {
+	meters, err := s.MeterRepo.List(ctx, types.NewNoLimitMeterFilter())
+	if err != nil {
+		return nil, err
+	}
+	metersByAggregation := make(map[types.AggregationType][]string)
+	for _, m := range meters {
+		if usagerollup.SupportsAggregation(m.Aggregation.Type) && !keepsRunningAggregate(m) {
+			metersByAggregation[m.Aggregation.Type] = append(metersByAggregation[m.Aggregation.Type], m.ID)
+		}
+	}
+	return metersByAggregation, nil
+}
+
 // updateCustomerCheckpoints brings up to checkpointBatchSize customers up to cutoff: three Postgres reads,
-// one ClickHouse read per distinct window and one Postgres transaction.
-func (s *usageCheckpointService) updateCustomerCheckpoints(ctx context.Context, externalCustomerIDs []string, cutoff time.Time, result *UsageCheckpointResult) error {
+// one ClickHouse read per distinct window and aggregation, and one Postgres transaction.
+func (s *usageCheckpointService) updateCustomerCheckpoints(
+	ctx context.Context,
+	externalCustomerIDs []string,
+	cutoff time.Time,
+	metersByAggregation map[types.AggregationType][]string,
+	result *UsageCheckpointResult,
+) error {
 	customerFilter := types.NewNoLimitCustomerFilter()
 	customerFilter.ExternalIDs = externalCustomerIDs
 	customers, err := s.CustomerRepo.List(ctx, customerFilter)
@@ -355,7 +381,7 @@ func (s *usageCheckpointService) updateCustomerCheckpoints(ctx context.Context, 
 		return nil
 	}
 
-	if err := s.addWindowUsage(ctx, customersByWindow, periodStarts, updates); err != nil {
+	if err := s.addWindowUsage(ctx, customersByWindow, periodStarts, metersByAggregation, updates); err != nil {
 		return err
 	}
 	applied, err := s.MeterUsageCheckpointRepo.UpdateCustomerCheckpoints(ctx, lo.Values(updates))
@@ -378,82 +404,43 @@ func (s *usageCheckpointService) updateCustomerCheckpoints(ctx context.Context, 
 	return nil
 }
 
-// addWindowUsage reads each window's usage from ClickHouse, once for all customers sharing it, and adds it
-// to their updates under every billing period it belongs to. Meters a period total does not hold (deleted,
-// unsupported or never reset) are left out.
+// addWindowUsage reads each window's usage from ClickHouse, once per aggregation for all customers sharing
+// the window, and adds it to their updates under every billing period it belongs to.
 func (s *usageCheckpointService) addWindowUsage(
 	ctx context.Context,
 	customersByWindow map[usageWindow][]string,
 	periodStarts map[customerWindow][]time.Time,
+	metersByAggregation map[types.AggregationType][]string,
 	updates map[string]*meterusagecheckpoint.CustomerCheckpointUpdate,
 ) error {
-	type windowRow struct {
-		window usageWindow
-		total  *events.MeterTotals
-	}
-	var rows []windowRow
 	for window, externalCustomerIDs := range customersByWindow {
-		totals, err := s.MeterUsageRepo.GetUsageByCustomerAndMeter(ctx, &events.MeterUsageQueryParams{
-			TenantID:            types.GetTenantID(ctx),
-			EnvironmentID:       types.GetEnvironmentID(ctx),
-			ExternalCustomerIDs: externalCustomerIDs,
-			StartTime:           window.start,
-			EndTime:             window.end,
-			// Stored totals, so FINAL merges duplicate rows.
-			UseFinal: true,
-		})
-		if err != nil {
-			return err
-		}
-		for _, t := range totals {
-			rows = append(rows, windowRow{window: window, total: t})
-		}
-	}
-	if len(rows) == 0 {
-		return nil
-	}
-
-	meters, err := s.MeterRepo.ListByIDs(ctx, lo.Uniq(lo.Map(rows, func(r windowRow, _ int) string { return r.total.MeterID })))
-	if err != nil {
-		return err
-	}
-	aggregationByMeter := make(map[string]types.AggregationType, len(meters))
-	for _, m := range meters {
-		// Never-reset SUM meters keep running totals instead, and the read path doesn't use them.
-		if usagerollup.SupportsAggregation(m.Aggregation.Type) && !keepsRunningAggregate(m) {
-			aggregationByMeter[m.ID] = m.Aggregation.Type
-		}
-	}
-	for _, r := range rows {
-		aggregation, ok := aggregationByMeter[r.total.MeterID]
-		if !ok {
-			continue
-		}
-		update := updates[r.total.ExternalCustomerID]
-		for _, start := range periodStarts[customerWindow{externalCustomerID: r.total.ExternalCustomerID, window: r.window}] {
-			update.Totals = append(update.Totals, meterusagecheckpoint.PeriodTotal{
-				PeriodStart:     start,
-				MeterID:         r.total.MeterID,
-				AggregationType: aggregation,
-				Quantity:        addWindowTotal(aggregation, decimal.Zero, false, r.total),
+		for aggregation, meterIDs := range metersByAggregation {
+			totals, err := s.MeterUsageRepo.GetUsageByCustomerAndMeter(ctx, &events.MeterUsageQueryParams{
+				TenantID:            types.GetTenantID(ctx),
+				EnvironmentID:       types.GetEnvironmentID(ctx),
+				ExternalCustomerIDs: externalCustomerIDs,
+				MeterIDs:            meterIDs,
+				AggregationType:     aggregation,
+				StartTime:           window.start,
+				EndTime:             window.end,
+				// Stored totals, so FINAL merges duplicate rows.
+				UseFinal: true,
 			})
+			if err != nil {
+				return err
+			}
+			for _, t := range totals {
+				update := updates[t.ExternalCustomerID]
+				for _, start := range periodStarts[customerWindow{externalCustomerID: t.ExternalCustomerID, window: window}] {
+					update.Totals = append(update.Totals, meterusagecheckpoint.PeriodTotal{
+						PeriodStart:     start,
+						MeterID:         t.MeterID,
+						AggregationType: aggregation,
+						Quantity:        t.Quantity,
+					})
+				}
+			}
 		}
 	}
 	return nil
-}
-
-// addWindowTotal merges one window's total into a stored total. hasStored is false for a new row,
-// so a MAX of negative values is not clamped to zero.
-func addWindowTotal(aggregation types.AggregationType, stored decimal.Decimal, hasStored bool, window *events.MeterTotals) decimal.Decimal {
-	switch aggregation {
-	case types.AggregationCount:
-		return stored.Add(decimal.NewFromInt(int64(window.Count)))
-	case types.AggregationMax:
-		if !hasStored || window.Max.GreaterThan(stored) {
-			return window.Max
-		}
-		return stored
-	default:
-		return stored.Add(window.Sum)
-	}
 }

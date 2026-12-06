@@ -627,21 +627,29 @@ func (s *usageRollupService) PeriodQuantities(ctx context.Context, sub *subscrip
 		redisFrom = lo.Earliest(redisFrom, snapshot.AggregatedUntil)
 	}
 	clickhouseWindows, hours := planUsageReads(from, end, redisFrom, ongoing)
+	metersByAggregation := make(map[types.AggregationType][]string)
+	for meterID, m := range meters {
+		metersByAggregation[m.Aggregation.Type] = append(metersByAggregation[m.Aggregation.Type], meterID)
+	}
 	for _, window := range clickhouseWindows {
 		metrics.RecordCounter(ctx, metrics.UsageRollupGapQueries, 1)
-		totals, err := s.MeterUsageRepo.GetUsageByCustomerAndMeter(ctx, &events.MeterUsageQueryParams{
-			TenantID:            types.GetTenantID(ctx),
-			EnvironmentID:       types.GetEnvironmentID(ctx),
-			ExternalCustomerIDs: []string{customerAndAddons.ExternalCustomerID},
-			UseFinal:            true,
-			StartTime:           window.start,
-			EndTime:             window.end,
-		})
-		if err != nil {
-			return nil, err
-		}
-		for _, total := range totals {
-			addMeterTotal(quantities, meters, total)
+		for aggregation, meterIDs := range metersByAggregation {
+			totals, err := s.MeterUsageRepo.GetUsageByCustomerAndMeter(ctx, &events.MeterUsageQueryParams{
+				TenantID:            types.GetTenantID(ctx),
+				EnvironmentID:       types.GetEnvironmentID(ctx),
+				ExternalCustomerIDs: []string{customerAndAddons.ExternalCustomerID},
+				MeterIDs:            meterIDs,
+				AggregationType:     aggregation,
+				UseFinal:            true,
+				StartTime:           window.start,
+				EndTime:             window.end,
+			})
+			if err != nil {
+				return nil, err
+			}
+			for _, total := range totals {
+				addMeterQuantity(quantities, meters, total.MeterID, total.Quantity)
+			}
 		}
 	}
 	hourlyUsage, err := s.HourlyUsageRepo.ListCustomerHourlyUsage(ctx, customerAndAddons.ExternalCustomerID, hours)
@@ -649,19 +657,27 @@ func (s *usageRollupService) PeriodQuantities(ctx context.Context, sub *subscrip
 		return nil, err
 	}
 	for _, b := range hourlyUsage {
-		addMeterTotal(quantities, meters, &events.MeterTotals{MeterID: b.MeterID, Sum: b.Quantity, Count: uint64(b.Quantity.IntPart()), Max: b.Quantity})
+		addMeterQuantity(quantities, meters, b.MeterID, b.Quantity)
 	}
 	return quantities, nil
 }
 
-// addMeterTotal folds one window's total into the quantity of its meter, skipping meters not in meters.
-func addMeterTotal(quantities map[string]decimal.Decimal, meters map[string]*meter.Meter, total *events.MeterTotals) {
-	m, charged := meters[total.MeterID]
+// addMeterQuantity folds one window's quantity into its meter's: MAX keeps the higher value, SUM and COUNT
+// add. Meters not in meters are skipped.
+func addMeterQuantity(quantities map[string]decimal.Decimal, meters map[string]*meter.Meter, meterID string, quantity decimal.Decimal) {
+	m, charged := meters[meterID]
 	if !charged {
 		return
 	}
-	stored, hasStored := quantities[total.MeterID]
-	quantities[total.MeterID] = addWindowTotal(m.Aggregation.Type, stored, hasStored, total)
+	stored, hasStored := quantities[meterID]
+	if m.Aggregation.Type == types.AggregationMax && hasStored && stored.GreaterThan(quantity) {
+		return
+	}
+	if m.Aggregation.Type == types.AggregationMax {
+		quantities[meterID] = quantity
+		return
+	}
+	quantities[meterID] = stored.Add(quantity)
 }
 
 // planUsageReads splits [from, end) into ranges read from ClickHouse and whole hours read from Redis.

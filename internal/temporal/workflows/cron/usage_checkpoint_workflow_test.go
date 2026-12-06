@@ -41,12 +41,12 @@ func TestUsageCheckpointWorkflow(t *testing.T) {
 			ts := &testsuite.WorkflowTestSuite{}
 			env := ts.NewTestWorkflowEnvironment()
 			env.RegisterActivityWithOptions(listUsageCheckpointEnvironmentsStub, activity.RegisterOptions{Name: ActivityListUsageCheckpointEnvironments})
-			env.RegisterActivityWithOptions(usageCheckpointEnvironmentStub, activity.RegisterOptions{Name: ActivityUsageCheckpointEnvironment})
+			env.RegisterActivityWithOptions(usageCheckpointEnvironmentStub, activity.RegisterOptions{Name: ActivityCheckpointEnvironmentUsage})
 			env.OnActivity(ActivityListUsageCheckpointEnvironments, mock.Anything).Return(environments, nil)
 
 			var mu sync.Mutex
 			var inputs []cronModels.UsageCheckpointEnvironmentInput
-			env.OnActivity(ActivityUsageCheckpointEnvironment, mock.Anything, mock.Anything).Return(
+			env.OnActivity(ActivityCheckpointEnvironmentUsage, mock.Anything, mock.Anything).Return(
 				func(_ context.Context, input cronModels.UsageCheckpointEnvironmentInput) error {
 					mu.Lock()
 					inputs = append(inputs, input)

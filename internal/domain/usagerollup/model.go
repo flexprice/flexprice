@@ -37,6 +37,4 @@ type Repository interface {
 	Increment(ctx context.Context, usage []HourlyUsage) error
 	// ListCustomerHourlyUsage reads one customer's usage for the given hours in one round trip.
 	ListCustomerHourlyUsage(ctx context.Context, externalCustomerID string, hours []time.Time) ([]HourlyUsage, error)
-	// ListActiveCustomers returns the external customer IDs with usage in the UTC hour starting at hour.
-	ListActiveCustomers(ctx context.Context, hour time.Time) ([]string, error)
 }

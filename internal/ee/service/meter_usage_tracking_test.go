@@ -559,7 +559,6 @@ type fakeHourlyUsageRepository struct {
 	calls  int
 	usage  []usagerollup.HourlyUsage
 	err    error
-	active map[time.Time][]string
 	hourly map[time.Time][]usagerollup.HourlyUsage
 }
 
@@ -569,10 +568,6 @@ func (f *fakeHourlyUsageRepository) ListCustomerHourlyUsage(_ context.Context, _
 		usage = append(usage, f.hourly[hour]...)
 	}
 	return usage, f.err
-}
-
-func (f *fakeHourlyUsageRepository) ListActiveCustomers(_ context.Context, hour time.Time) ([]string, error) {
-	return f.active[hour], f.err
 }
 
 func (f *fakeHourlyUsageRepository) Increment(_ context.Context, usage []usagerollup.HourlyUsage) error {
