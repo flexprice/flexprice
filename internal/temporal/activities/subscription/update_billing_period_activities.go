@@ -310,11 +310,10 @@ func (s *BillingActivities) advanceGroupedInvoicingChildrenPeriod(
 	return children, nil
 }
 
-// Lets late-arriving events and pipeline lag settle after a period ends.
+// Lets late-arriving events and pipeline lag settle.
 const processInvoiceStartDelay = 1 * time.Hour
 
-// invoiceStartDelay is how long an invoice waits before it is computed and finalized: until an hour after its period ends.
-// e.g. a period that ended in September starts at once; one that ended 20 minutes ago waits 40 more minutes.
+// invoiceStartDelay waits until an hour after the period ends, e.g. a period ended in September starts at once, one ended 20 min ago waits 40 min.
 func invoiceStartDelay(periodEnd *time.Time, now time.Time) time.Duration {
 	if periodEnd == nil {
 		return processInvoiceStartDelay
@@ -422,8 +421,7 @@ func (s *BillingActivities) CheckCancellationActivity(
 
 	shouldCancel := false
 	var cancelledAt *time.Time
-	// The period passed is the new current one and can still be running, so the subscription ends only once that date has passed.
-	// e.g. caught up on Nov 28 into its last quarter ending Jan 10: it stays active until Jan 10.
+	// The period passed is the new current one, so cancel only once the date has passed, e.g. entering a last quarter ending Jan 10 keeps it active until Jan 10.
 	now := clock.Now()
 
 	// Check for cancellation at period end
