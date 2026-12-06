@@ -65,8 +65,11 @@ func (c *contractIngestService) MarkCustomerMatchUnavailable(ctx context.Context
 }
 
 func (c *contractIngestService) initialMatch() *extraction.CustomerMatch {
-	if !c.matchingEnabled() {
+	if c.config != nil && !c.config.CustomerMatch.Enabled {
 		return &extraction.CustomerMatch{Status: CustomerMatchUnavailable, Reason: "Customer matching is turned off"}
+	}
+	if !c.matchingEnabled() {
+		return &extraction.CustomerMatch{Status: CustomerMatchUnavailable, Reason: "Customer matching is unavailable"}
 	}
 
 	return &extraction.CustomerMatch{Status: CustomerMatchPending}

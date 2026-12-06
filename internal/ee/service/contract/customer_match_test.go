@@ -316,18 +316,24 @@ func TestMatchCustomer_NoCustomerDetails(t *testing.T) {
 }
 
 func TestMatchCustomer_DisabledMarksUnavailableAtExtraction(t *testing.T) {
-	for name, configure := range map[string]func(*ingestFixture){
-		"turned off":     func(f *ingestFixture) { f.svc.config.CustomerMatch.Enabled = false },
-		"not configured": func(f *ingestFixture) { f.matcher.configured = false },
-	} {
-		t.Run(name, func(t *testing.T) {
+	tests := []struct {
+		name       string
+		configure  func(*ingestFixture)
+		wantReason string
+	}{
+		{name: "turned off", configure: func(f *ingestFixture) { f.svc.config.CustomerMatch.Enabled = false }, wantReason: "Customer matching is turned off"},
+		{name: "not configured", configure: func(f *ingestFixture) { f.matcher.configured = false }, wantReason: "Customer matching is unavailable"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
 			ctx := testutil.SetupContext()
 			f := newIngestFixture()
-			configure(f)
+			tt.configure(f)
 			id := extractedContract(t, ctx, f)
 
 			match, _ := storedMatch(t, ctx, f, id)
 			require.Equal(t, CustomerMatchUnavailable, match.Status)
+			require.Equal(t, tt.wantReason, match.Reason)
 			require.NoError(t, f.svc.MatchCustomer(ctx, id))
 			require.Empty(t, f.matcher.requests)
 		})
