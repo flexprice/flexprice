@@ -137,7 +137,7 @@ func TestBuildBreakdownSQL_Invariants(t *testing.T) {
 			require.NoError(t, tt.query.Validate())
 			built := buildBreakdownSQL(&usageanalytics.QueryParams{
 				TenantID: "tenant_1", EnvironmentID: "env_1", Query: tt.query, Lines: tt.lines,
-			}, false)
+			})
 			requireSQLInvariants(t, built, tt.query.Deduplicate)
 			require.Contains(t, built.query, "LIMIT @limit OFFSET @offset")
 			require.Equal(t, tt.query.Limit, boundArg(t, built, "limit"))
@@ -149,7 +149,7 @@ func TestBuildBreakdownSQL_Invariants(t *testing.T) {
 func TestLinesCTEPricesEachCustomerOnce(t *testing.T) {
 	l := testLine("li_1", "m_tokens", oct1, nov1, "0.002")
 	l.ExternalCustomerIDs = []string{"cust_a", "cust_a"}
-	built := buildBreakdownSQL(&usageanalytics.QueryParams{TenantID: "t", EnvironmentID: "e", Query: testQuery(nil), Lines: []usageanalytics.LineWindow{l}}, false)
+	built := buildBreakdownSQL(&usageanalytics.QueryParams{TenantID: "t", EnvironmentID: "e", Query: testQuery(nil), Lines: []usageanalytics.LineWindow{l}})
 	for _, a := range built.args {
 		if nv := a.(driver.NamedValue); nv.Name == "line_customer_ids" {
 			require.Equal(t, []string{"cust_a"}, nv.Value)
@@ -157,18 +157,6 @@ func TestLinesCTEPricesEachCustomerOnce(t *testing.T) {
 		}
 	}
 	t.Fatal("line_customer_ids not bound")
-}
-
-func TestBreakdownSQLPinsJoinOrderOnlyWhenAsked(t *testing.T) {
-	params := &usageanalytics.QueryParams{
-		TenantID: "tenant_1", EnvironmentID: "env_1", Query: testQuery(nil),
-		Lines: []usageanalytics.LineWindow{testLine("li_1", "m_tokens", oct1, nov1, "0.002")},
-	}
-	pin := joinSwapTableSetting + " = 'false'"
-	require.Contains(t, buildBreakdownSQL(params, true).query, pin)
-	require.Contains(t, buildPointsSQL(params, [][]string{{"alice"}}, true).query, pin)
-	require.NotContains(t, buildBreakdownSQL(params, false).query, joinSwapTableSetting)
-	require.NotContains(t, buildPointsSQL(params, [][]string{{"alice"}}, false).query, joinSwapTableSetting)
 }
 
 func TestBuildPointsSQL_Invariants(t *testing.T) {
@@ -186,7 +174,7 @@ func TestBuildPointsSQL_Invariants(t *testing.T) {
 	built := buildPointsSQL(&usageanalytics.QueryParams{
 		TenantID: "tenant_1", EnvironmentID: "env_1", Query: q,
 		Lines: []usageanalytics.LineWindow{testLine("li_1", "m_tokens", oct1, nov1, "0.002")},
-	}, [][]string{{"alice", "api"}, {"", "sdk"}}, false)
+	}, [][]string{{"alice", "api"}, {"", "sdk"}})
 	requireSQLInvariants(t, built, true)
 	require.Equal(t, [][]string{{"alice", "api"}, {"", "sdk"}}, boundArg(t, built, "page_groups"))
 }

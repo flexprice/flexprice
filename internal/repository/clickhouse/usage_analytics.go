@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	clickhouse_go "github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/flexprice/flexprice/internal/clickhouse"
 	"github.com/flexprice/flexprice/internal/domain/usageanalytics"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -49,13 +50,18 @@ func (r *usageAnalyticsRepository) GetBreakdown(ctx context.Context, params *usa
 	})
 	defer FinishSpan(span)
 
-	pinJoinOrder, err := r.hasJoinSwapSetting(ctx)
+	// Pin the join order for every query below: the planner underestimates one customer's rows and
+	// would swap meter_usage into the hash table, hashing millions of events instead of a few hundred lines.
+	hasJoinSwap, err := r.hasJoinSwapSetting(ctx)
 	if err != nil {
 		SetSpanError(span, err)
 		return nil, err
 	}
+	if hasJoinSwap {
+		ctx = clickhouse_go.Context(ctx, clickhouse_go.WithSettings(clickhouse_go.Settings{joinSwapTableSetting: "false"}))
+	}
 
-	result, err := r.run(ctx, params, pinJoinOrder)
+	result, err := r.run(ctx, params)
 	if err != nil {
 		SetSpanError(span, err)
 		return nil, err
@@ -67,7 +73,7 @@ func (r *usageAnalyticsRepository) GetBreakdown(ctx context.Context, params *usa
 		q.Limit, q.Offset = 1, 0
 		first, err := r.run(ctx, &usageanalytics.QueryParams{
 			TenantID: params.TenantID, EnvironmentID: params.EnvironmentID, Query: &q, Lines: params.Lines,
-		}, pinJoinOrder)
+		})
 		if err != nil {
 			SetSpanError(span, err)
 			return nil, err
@@ -76,7 +82,7 @@ func (r *usageAnalyticsRepository) GetBreakdown(ctx context.Context, params *usa
 	}
 
 	if params.Query.WindowSize != "" && len(result.Items) > 0 {
-		if err := r.addPoints(ctx, params, result, pinJoinOrder); err != nil {
+		if err := r.addPoints(ctx, params, result); err != nil {
 			SetSpanError(span, err)
 			return nil, err
 		}
@@ -104,9 +110,9 @@ func (r *usageAnalyticsRepository) hasJoinSwapSetting(ctx context.Context) (bool
 	return has, nil
 }
 
-func (r *usageAnalyticsRepository) run(ctx context.Context, params *usageanalytics.QueryParams, pinJoinOrder bool) (*usageanalytics.Result, error) {
+func (r *usageAnalyticsRepository) run(ctx context.Context, params *usageanalytics.QueryParams) (*usageanalytics.Result, error) {
 	q := params.Query
-	built := buildBreakdownSQL(params, pinJoinOrder)
+	built := buildBreakdownSQL(params)
 
 	rows, err := r.store.GetConn().Query(ctx, built.query, built.args...)
 	if err != nil {
@@ -202,7 +208,7 @@ func (r *usageAnalyticsRepository) run(ctx context.Context, params *usageanalyti
 }
 
 // addPoints reads amount per window for the page rows.
-func (r *usageAnalyticsRepository) addPoints(ctx context.Context, params *usageanalytics.QueryParams, result *usageanalytics.Result, pinJoinOrder bool) error {
+func (r *usageAnalyticsRepository) addPoints(ctx context.Context, params *usageanalytics.QueryParams, result *usageanalytics.Result) error {
 	q := params.Query
 	groupID := func(group []string) string { b, _ := json.Marshal(group); return string(b) } // injective, unlike a separator
 	rowByGroup := make(map[string]*usageanalytics.Row, len(result.Items))
@@ -212,7 +218,7 @@ func (r *usageAnalyticsRepository) addPoints(ctx context.Context, params *usagea
 		pageGroups = append(pageGroups, result.Items[i].Group)
 	}
 
-	built := buildPointsSQL(params, pageGroups, pinJoinOrder)
+	built := buildPointsSQL(params, pageGroups)
 	rows, err := r.store.GetConn().Query(ctx, built.query, built.args...)
 	if err != nil {
 		return ierr.WithError(err).
