@@ -11,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/alertlogs"
 	domainAnalytics "github.com/flexprice/flexprice/internal/domain/analytics"
 	"github.com/flexprice/flexprice/internal/domain/auth"
+	"github.com/flexprice/flexprice/internal/domain/automation"
 	"github.com/flexprice/flexprice/internal/domain/billingentity"
 	"github.com/flexprice/flexprice/internal/domain/billingterm"
 	domainCheckout "github.com/flexprice/flexprice/internal/domain/checkout"
@@ -169,6 +170,7 @@ type ServiceParams struct {
 	JournalService               journalsvc.JournalService
 	BillingEntityRepo            billingentity.Repository
 	InvoiceReminderRepo          collections.InvoiceReminderRepository
+	AutomationRepo               automation.Repository
 	CollectionsRepo              collections.CollectionsRepository
 	EventDeletionRequestRepo     events.DeletionRequestRepository
 	EventDeletionLogRepo         events.DeletedEventsLogRepository
@@ -303,6 +305,7 @@ func NewServiceParams(
 	journalService journalsvc.JournalService,
 	billingEntityRepo billingentity.Repository,
 	invoiceReminderRepo collections.InvoiceReminderRepository,
+	automationRepo automation.Repository,
 	collectionsRepo collections.CollectionsRepository,
 	eventDeletionRequestRepo events.DeletionRequestRepository,
 	eventDeletionLogRepo events.DeletedEventsLogRepository,
@@ -400,6 +403,7 @@ func NewServiceParams(
 		JournalService:               journalService,
 		BillingEntityRepo:            billingEntityRepo,
 		InvoiceReminderRepo:          invoiceReminderRepo,
+		AutomationRepo:               automationRepo,
 		CollectionsRepo:              collectionsRepo,
 		EventDeletionRequestRepo:     eventDeletionRequestRepo,
 		EventDeletionLogRepo:         eventDeletionLogRepo,

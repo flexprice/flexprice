@@ -59,6 +59,9 @@ type EmailNotificationService interface {
 	// out cannot be withdrawn and returns a version conflict.
 	CancelReminderEmail(ctx context.Context, key string) error
 
+	// QueuePlaybookEmail queues a message a Playbook step sends; a repeated key returns the queued email.
+	QueuePlaybookEmail(ctx context.Context, m PlaybookEmail) (*emaillog.EmailLog, error)
+
 	// RegisterHandler registers the email-events consumer that auto-sends emails for finalized invoices.
 	RegisterHandler(router *pubsubRouter.Router, cfg *config.Configuration)
 }
@@ -555,6 +558,8 @@ func (s *emailNotificationService) compose(ctx context.Context, e *emaillog.Emai
 		return s.composeInvoiceEmail(ctx, e, allowMissingAttachments)
 	case types.EmailTemplateInvoicePaymentReminder:
 		return s.composeReminderEmail(ctx, e)
+	case types.EmailTemplatePlaybookMessage:
+		return s.composePlaybookEmail(ctx, e)
 	default:
 		return nil, ierr.NewErrorf("no composer for email template %s", e.TemplateKey).
 			WithHint("This email type cannot be sent").

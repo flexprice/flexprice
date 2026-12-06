@@ -212,6 +212,11 @@ func partialUpdateCases() []partialUpdateCase {
 				"auto_send":          "map[enabled:false entities:[invoice]]",
 			},
 		},
+		{
+			key:      types.SettingKeyPlaybooksConfig,
+			requests: []map[string]interface{}{{"require_review": false}},
+			want:     map[string]string{"require_review": "false"},
+		},
 	}
 }
 

@@ -44,6 +44,7 @@ const (
 	SettingKeyBillingEntityConfig         SettingKey = "billing_entity_config"
 	SettingKeyEmailNotificationConfig     SettingKey = "email_notification_config"
 	SettingKeyCollectionsConfig           SettingKey = "collections_config"
+	SettingKeyPlaybooksConfig             SettingKey = "playbooks_config"
 )
 
 func (s *SettingKey) Validate() error {
@@ -74,6 +75,7 @@ func (s *SettingKey) Validate() error {
 		SettingKeyBillingEntityConfig,
 		SettingKeyEmailNotificationConfig,
 		SettingKeyCollectionsConfig,
+		SettingKeyPlaybooksConfig,
 	}
 
 	if !lo.Contains(allowedKeys, *s) {
@@ -1005,6 +1007,11 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 			DefaultValue: map[string]interface{}{"enabled": false},
 			Description:  "Enable Collections (the board and payment reminders); needs emails to be enabled",
 		},
+		SettingKeyPlaybooksConfig: {
+			Key:          SettingKeyPlaybooksConfig,
+			DefaultValue: map[string]interface{}{"require_review": true},
+			Description:  "Company controls every Playbook must follow",
+		},
 	}, nil
 }
 
@@ -1202,6 +1209,13 @@ func ValidateSettingValue(key SettingKey, value map[string]interface{}) error {
 		}
 		return cfg.Validate()
 
+	case SettingKeyPlaybooksConfig:
+		cfg, err := utils.ToStruct[PlaybooksConfig](value)
+		if err != nil {
+			return err
+		}
+		return cfg.Validate()
+
 	default:
 		return ierr.NewErrorf("unknown setting key: %s", key).
 			WithHintf("Unknown setting key: %s", key).
@@ -1358,6 +1372,16 @@ type CollectionsConfig struct {
 }
 
 func (c CollectionsConfig) Validate() error {
+	return nil
+}
+
+// PlaybooksConfig holds the company controls every Playbook follows. RequireReview makes every customer
+// message a Playbook sends wait for a person's approval; a Playbook can ask for more review, never less.
+type PlaybooksConfig struct {
+	RequireReview bool `json:"require_review"`
+}
+
+func (c PlaybooksConfig) Validate() error {
 	return nil
 }
 
