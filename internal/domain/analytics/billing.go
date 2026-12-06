@@ -91,6 +91,7 @@ var billingMetrics = map[types.Metric]*BillingMetric{
 		Metric:     types.MetricPayments,
 		Dimensions: paymentDimensions,
 		Shapes:     types.AllShapes,
+		Currency:   true,
 	},
 	types.MetricPaymentVolume: {
 		Metric:     types.MetricPaymentVolume,
@@ -101,6 +102,12 @@ var billingMetrics = map[types.Metric]*BillingMetric{
 	types.MetricPaymentsCollected: {
 		Metric:     types.MetricPaymentsCollected,
 		Dimensions: paymentDimensions,
+		Shapes:     types.AllShapes,
+		Currency:   true,
+	},
+	types.MetricPaymentFailures: {
+		Metric:     types.MetricPaymentFailures,
+		Dimensions: []string{"failure_reason", "failure_source", "payment_gateway", "payment_method_type", "payment_outcome", "payment_origin", "currency"},
 		Shapes:     types.AllShapes,
 		Currency:   true,
 	},

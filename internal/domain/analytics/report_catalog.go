@@ -203,6 +203,18 @@ var reportCatalog = []ReportCatalogEntry{
 		SupportsCompare: true,
 	},
 	{
+		Key:             types.MetricPaymentFailures,
+		Name:            "Payment failures",
+		Description:     "Failed payment attempts by gateway reason, source and the payment's final outcome",
+		Category:        types.ReportCategoryPayments,
+		Kind:            types.ReportKindFlow,
+		ValueType:       types.ReportValueTypeCount,
+		Improvement:     types.ImprovementLower,
+		DefaultShape:    types.ShapeBreakdown,
+		Grains:          []types.Grain{types.GrainDay, types.GrainWeek, types.GrainMonth},
+		SupportsCompare: true,
+	},
+	{
 		Key:             types.MetricRefunds,
 		Name:            "Refunds",
 		Description:     "Amount of successful refunds by the day they succeeded",
@@ -242,6 +254,10 @@ var dimensionLabels = map[string]string{
 	"payment_gateway":      "Gateway",
 	"payment_method_type":  "Payment method",
 	"refund_reason":        "Reason",
+	"failure_reason":       "Failure reason",
+	"failure_source":       "Failure source",
+	"payment_origin":       "Started from",
+	"payment_outcome":      "Payment outcome",
 }
 
 // Shapes and dimensions come from the billing metric.

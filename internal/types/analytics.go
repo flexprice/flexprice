@@ -123,6 +123,7 @@ const (
 	MetricPayments           Metric = "payments"
 	MetricPaymentVolume      Metric = "payment_volume"
 	MetricPaymentsCollected  Metric = "payments_collected"
+	MetricPaymentFailures    Metric = "payment_failures"
 	MetricRefunds            Metric = "refunds"
 )
 

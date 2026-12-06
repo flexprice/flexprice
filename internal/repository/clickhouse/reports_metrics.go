@@ -92,6 +92,24 @@ func latestRows(db, table string) string {
 		" ORDER BY id, _peerdb_version DESC LIMIT 1 BY id"
 }
 
+// attemptError reads one field of a payment attempt's error_details.
+func attemptError(key string) string {
+	return "nullIf(JSONExtractString(ifNull(toString(a.error_details), ''), '" + key + "'), '')"
+}
+
+// attemptsFrom labels each attempt with its gateway failure reason and source, and its payment's
+// currency, gateway, method, final outcome and whether a checkout session started it.
+func attemptsFrom(db string) string {
+	return "SELECT a.*, " +
+		"coalesce(" + attemptError("reason") + ", " + attemptError("code") + ", 'unknown') AS failure_reason, " +
+		"lower(coalesce(" + attemptError("source") + ", 'unknown')) AS failure_source, " +
+		"p.currency AS currency, p.payment_gateway AS payment_gateway, p.payment_method_type AS payment_method_type, " +
+		paymentStatusGroupExpr + " AS payment_outcome, " +
+		"if((p.tenant_id, p.environment_id, p.id) IN (SELECT tenant_id, environment_id, ifNull(checkout_payment_id, '') FROM (" + latestRows(db, "checkout_sessions") + ")), 'checkout', 'other') AS payment_origin " +
+		"FROM (" + latestRows(db, "payment_attempts") + ") AS a " +
+		"INNER JOIN (SELECT id, tenant_id, environment_id, currency, payment_gateway, payment_method_type, payment_status FROM (" + latestRows(db, "payments") + ") WHERE _peerdb_is_deleted = 0) AS p ON p.id = a.payment_id"
+}
+
 // paymentsFrom labels each payment with its status group, flow and channel.
 // Invoices in any status count, so a payment on a deleted invoice keeps its purpose; one with no invoice is left out.
 // collected_at falls back to created_at for older payments without succeeded_at.
@@ -260,6 +278,13 @@ var billingSQLs = map[types.Metric]*billingSQL{
 		Agg:     "sum",
 		Arg:     "amount",
 		Where:   paymentsCollectedWhere,
+	},
+	types.MetricPaymentFailures: {
+		From:    attemptsFrom,
+		TimeCol: "created_at",
+		Measure: "count()",
+		Agg:     "count",
+		Where:   []string{"payment_status = '" + string(types.PaymentStatusFailed) + "'"},
 	},
 	types.MetricRefunds: {
 		From:    func(db string) string { return latestRows(db, "refunds") },

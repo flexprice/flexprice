@@ -573,6 +573,11 @@ func TestReportsRepository_PaymentReports(t *testing.T) {
 			refund_reason String, payment_gateway String, currency String, amount Decimal(20, 9),
 			succeeded_at Nullable(DateTime64(6)), _peerdb_is_deleted UInt8, _peerdb_version Int64
 		) ENGINE = ReplacingMergeTree(_peerdb_version) ORDER BY id`,
+		`CREATE TABLE ` + db + `.payment_attempts (
+			id String, tenant_id String, environment_id String, status String, payment_id String, payment_status String,
+			attempt_number Int64, error_message Nullable(String), error_details Nullable(String), created_at DateTime64(6),
+			_peerdb_is_deleted UInt8, _peerdb_version Int64
+		) ENGINE = ReplacingMergeTree(_peerdb_version) ORDER BY id`,
 		`CREATE TABLE ` + db + `.checkout_sessions (
 			id String, tenant_id String, environment_id String, status String, checkout_payment_id String,
 			_peerdb_is_deleted UInt8, _peerdb_version Int64
@@ -619,7 +624,14 @@ func TestReportsRepository_PaymentReports(t *testing.T) {
 		('r1','t1','e1','published','SUCCEEDED','DUPLICATE','stripe','usd',15,'2026-09-25 00:00:00',0,1),
 		('r2','t1','e1','published','FAILED','DUPLICATE','stripe','usd',99,NULL,0,1),
 		('r3','t1','e1','published','SUCCEEDED','OTHER','','usd',5,'2026-09-26 00:00:00',0,1)`))
-	mergeTables(t, admin, db, "payments", "checkout_sessions", "invoices", "refunds")
+	require.NoError(t, admin.GetConn().Exec(ctx, `INSERT INTO `+db+`.payment_attempts VALUES
+		('a1','t1','e1','published','p4','FAILED',1,NULL,'{"code":"BAD_REQUEST_ERROR","source":"bank","reason":"card_declined"}','2026-09-10 00:00:00',0,1),
+		('a2','t1','e1','published','p10','FAILED',1,NULL,'{"code":"card_declined","source":"card_error","reason":"insufficient_funds"}','2026-09-10 00:00:00',0,1),
+		('a3','t1','e1','published','p3','FAILED',1,'timeout',NULL,'2026-09-10 06:00:00',0,1),
+		('a4','t1','e1','published','p3','SUCCEEDED',2,NULL,NULL,'2026-09-11 00:00:00',0,1),
+		('a5','t1','e1','published','p1','FAILED',1,NULL,'{"source":"customer","reason":"payment_cancelled"}','2026-09-10 00:00:00',0,1),
+		('a6','t1','e1','published','p6','FAILED',1,NULL,NULL,'2026-09-10 00:00:00',0,1)`))
+	mergeTables(t, admin, db, "payments", "payment_attempts", "checkout_sessions", "invoices", "refunds")
 	// Newer, unmerged versions: p5 is now paid, and a second copy of i2 must not double its payments.
 	require.NoError(t, admin.GetConn().Exec(ctx, `INSERT INTO `+db+`.payments VALUES
 		('p5','t1','e1','published','i3','SUCCEEDED','PAYMENT_LINK','stripe','usd',25,NULL,'2026-09-10 00:00:00','2026-09-21 00:00:00',0,2)`))
@@ -643,15 +655,15 @@ func TestReportsRepository_PaymentReports(t *testing.T) {
 
 	// Archived payments are left out, by status or payment_status; checkout payments count by their invoice.
 	assert.ElementsMatch(t, [][]string{
-		{"new_subscription", "payment_link", "paid", "1"},
-		{"new_subscription", "payment_link", "pending", "1"},
-		{"renewal", "auto_charge", "paid", "1"},
-		{"renewal", "auto_charge", "failed", "1"},
-		{"renewal", "payment_link", "paid", "1"},
-		{"one_off", "offline", "paid", "1"},
-		{"topup", "other", "paid", "1"},
-		{"upgrade", "other", "failed", "1"},
-		{"new_subscription", "auto_charge", "paid", "1"},
+		{"new_subscription", "payment_link", "paid", "usd", "1"},
+		{"new_subscription", "payment_link", "pending", "usd", "1"},
+		{"renewal", "auto_charge", "paid", "usd", "1"},
+		{"renewal", "auto_charge", "failed", "usd", "1"},
+		{"renewal", "payment_link", "paid", "usd", "1"},
+		{"one_off", "offline", "paid", "usd", "1"},
+		{"topup", "other", "paid", "usd", "1"},
+		{"upgrade", "other", "failed", "usd", "1"},
+		{"new_subscription", "auto_charge", "paid", "usd", "1"},
 	}, run(types.MetricPayments, "payment_flow", "payment_channel", "payment_status_group"))
 
 	assert.ElementsMatch(t, [][]string{
@@ -669,4 +681,19 @@ func TestReportsRepository_PaymentReports(t *testing.T) {
 	}, run(types.MetricPaymentsCollected, "payment_flow"))
 
 	assert.ElementsMatch(t, [][]string{{"DUPLICATE", "usd", "15"}, {"OTHER", "usd", "5"}}, run(types.MetricRefunds, "refund_reason"))
+
+	// Failed attempts only; p3's failed attempt counts as recovered because the payment was paid, and its free-text message is not a reason.
+	assert.ElementsMatch(t, [][]string{
+		{"card_declined", "bank", "failed", "usd", "1"},
+		{"insufficient_funds", "card_error", "failed", "usd", "1"},
+		{"payment_cancelled", "customer", "paid", "usd", "1"},
+		{"unknown", "unknown", "paid", "usd", "2"},
+	}, run(types.MetricPaymentFailures, "failure_reason", "failure_source", "payment_outcome"))
+
+	// Only p1 was started by a checkout session of this tenant; cs3 points at p6 from another tenant.
+	assert.ElementsMatch(t, [][]string{
+		{"checkout", "usd", "1"},
+		{"other", "usd", "4"},
+	}, run(types.MetricPaymentFailures, "payment_origin"))
+
 }
