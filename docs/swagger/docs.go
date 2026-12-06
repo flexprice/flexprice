@@ -38591,6 +38591,7 @@ const docTemplate = `{
                 "payments",
                 "payment_volume",
                 "payments_collected",
+                "payment_failures",
                 "refunds"
             ],
             "x-enum-varnames": [
@@ -38612,6 +38613,7 @@ const docTemplate = `{
                 "MetricPayments",
                 "MetricPaymentVolume",
                 "MetricPaymentsCollected",
+                "MetricPaymentFailures",
                 "MetricRefunds"
             ]
         },

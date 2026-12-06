@@ -14652,6 +14652,7 @@ definitions:
     - payments
     - payment_volume
     - payments_collected
+    - payment_failures
     - refunds
     type: string
     x-enum-varnames:
@@ -14673,6 +14674,7 @@ definitions:
     - MetricPayments
     - MetricPaymentVolume
     - MetricPaymentsCollected
+    - MetricPaymentFailures
     - MetricRefunds
   types.ModifySubscriptionLineItem:
     properties:

@@ -37551,6 +37551,7 @@
                 "payments",
                 "payment_volume",
                 "payments_collected",
+                "payment_failures",
                 "refunds"
             ],
             "x-enum-varnames": [
@@ -37572,6 +37573,7 @@
                 "MetricPayments",
                 "MetricPaymentVolume",
                 "MetricPaymentsCollected",
+                "MetricPaymentFailures",
                 "MetricRefunds"
             ]
         },
