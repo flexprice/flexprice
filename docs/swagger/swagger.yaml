@@ -411,6 +411,321 @@ definitions:
     - metrics
     - shape
     type: object
+  automation.BranchCase:
+    properties:
+      steps:
+        items:
+          $ref: '#/definitions/automation.Step'
+        type: array
+      when:
+        $ref: '#/definitions/automation.Expr'
+    type: object
+  automation.Definition:
+    properties:
+      settings:
+        $ref: '#/definitions/automation.Settings'
+      steps:
+        $ref: '#/definitions/automation.Step'
+      target:
+        $ref: '#/definitions/automation.Target'
+      trigger:
+        $ref: '#/definitions/automation.Trigger'
+    type: object
+  automation.Expr:
+    properties:
+      all:
+        items:
+          $ref: '#/definitions/automation.Expr'
+        type: array
+      any:
+        items:
+          $ref: '#/definitions/automation.Expr'
+        type: array
+      field:
+        type: string
+      not:
+        $ref: '#/definitions/automation.Expr'
+      op:
+        type: string
+      value:
+        items:
+          type: integer
+        type: array
+    type: object
+  automation.FieldSpec:
+    properties:
+      label:
+        type: string
+      options:
+        items:
+          type: string
+        type: array
+      path:
+        type: string
+      type:
+        $ref: '#/definitions/automation.FieldType'
+    type: object
+  automation.FieldType:
+    enum:
+    - string
+    - enum
+    - number
+    - money
+    - time
+    - bool
+    type: string
+    x-enum-varnames:
+    - FieldString
+    - FieldEnum
+    - FieldNumber
+    - FieldMoney
+    - FieldTime
+    - FieldBool
+  automation.InputSpec:
+    properties:
+      label:
+        type: string
+      name:
+        type: string
+      options:
+        items:
+          type: string
+        type: array
+      required:
+        type: boolean
+      template:
+        description: Template inputs may contain {{field}} references.
+        type: boolean
+      type:
+        $ref: '#/definitions/automation.FieldType'
+    type: object
+  automation.Issue:
+    properties:
+      code:
+        type: string
+      message:
+        type: string
+      path:
+        type: string
+    type: object
+  automation.ResourceSpec:
+    properties:
+      events:
+        items:
+          type: string
+        type: array
+      fields:
+        items:
+          $ref: '#/definitions/automation.FieldSpec'
+        type: array
+      label:
+        type: string
+      metadata_prefixes:
+        items:
+          type: string
+        type: array
+      name:
+        type: string
+    type: object
+  automation.Retry:
+    properties:
+      max_attempts:
+        type: integer
+    type: object
+  automation.Revision:
+    properties:
+      automation_id:
+        type: string
+      created_at:
+        type: string
+      created_by:
+        type: string
+      definition:
+        $ref: '#/definitions/automation.Definition'
+      description:
+        type: string
+      environment_id:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+      published_at:
+        type: string
+      published_by:
+        type: string
+      revision_number:
+        type: integer
+      state:
+        type: string
+      status:
+        $ref: '#/definitions/types.Status'
+      tenant_id:
+        type: string
+      updated_at:
+        type: string
+      updated_by:
+        type: string
+    type: object
+  automation.Run:
+    properties:
+      automation_id:
+        type: string
+      business_outcome:
+        type: string
+      created_at:
+        type: string
+      created_by:
+        type: string
+      ended_at:
+        type: string
+      environment_id:
+        type: string
+      error:
+        type: string
+      evaluated_at:
+        type: string
+      evaluated_count:
+        type: integer
+      execution_status:
+        type: string
+      id:
+        type: string
+      matched_count:
+        type: integer
+      occurrence_key:
+        type: string
+      repeat_effects:
+        type: boolean
+      rerun_of:
+        type: string
+      revision_id:
+        type: string
+      started_at:
+        type: string
+      status:
+        $ref: '#/definitions/types.Status'
+      target_id:
+        type: string
+      tenant_id:
+        type: string
+      trigger_type:
+        type: string
+      updated_at:
+        type: string
+      updated_by:
+        type: string
+      workflow_id:
+        type: string
+    type: object
+  automation.Schedule:
+    properties:
+      day_of_month:
+        type: integer
+      day_of_week:
+        type: integer
+      frequency:
+        type: string
+      local_time:
+        type: string
+      minute:
+        description: Minute is the minute past the hour for hourly schedules.
+        type: integer
+      timezone:
+        type: string
+    type: object
+  automation.Settings:
+    properties:
+      failure_policy:
+        type: string
+      max_concurrency:
+        type: integer
+      participation:
+        type: string
+      reentry:
+        type: string
+    type: object
+  automation.Step:
+    properties:
+      action:
+        description: action
+        type: string
+      cases:
+        description: branch
+        items:
+          $ref: '#/definitions/automation.BranchCase'
+        type: array
+      default:
+        items:
+          $ref: '#/definitions/automation.Step'
+        type: array
+      duration:
+        description: wait
+        type: string
+      id:
+        type: string
+      inputs:
+        additionalProperties:
+          items:
+            type: integer
+          type: array
+        type: object
+      mode:
+        description: group
+        type: string
+      name:
+        type: string
+      on_timeout:
+        type: string
+      reason:
+        description: exit
+        type: string
+      retry:
+        $ref: '#/definitions/automation.Retry'
+      review:
+        type: string
+      steps:
+        items:
+          $ref: '#/definitions/automation.Step'
+        type: array
+      timeout:
+        type: string
+      title:
+        description: approval
+        type: string
+      type:
+        type: string
+      until:
+        $ref: '#/definitions/automation.WaitUntil'
+      when:
+        allOf:
+        - $ref: '#/definitions/automation.Expr'
+        description: When is the step's eligibility gate. A false gate skips the step.
+    type: object
+  automation.Target:
+    properties:
+      filter:
+        $ref: '#/definitions/automation.Expr'
+      resource:
+        type: string
+    type: object
+  automation.Trigger:
+    properties:
+      event:
+        description: Event is a registered system event name, for event triggers.
+        type: string
+      schedule:
+        $ref: '#/definitions/automation.Schedule'
+      type:
+        type: string
+    type: object
+  automation.WaitUntil:
+    properties:
+      field:
+        type: string
+      offset:
+        type: string
+    type: object
   billingterm.Instalment:
     properties:
       amount:
@@ -1414,6 +1729,125 @@ definitions:
       status:
         $ref: '#/definitions/types.DebugTrackerStatus'
     type: object
+  AutomationResponse:
+    properties:
+      created_at:
+        type: string
+      created_by:
+        type: string
+      draft:
+        $ref: '#/definitions/automation.Revision'
+      draft_revision_id:
+        type: string
+      environment_id:
+        type: string
+      id:
+        type: string
+      issues:
+        description: Issues block publishing the draft (or the published version when
+          there is no draft).
+        items:
+          $ref: '#/definitions/automation.Issue'
+        type: array
+      name:
+        type: string
+      next_run_at:
+        type: string
+      published:
+        $ref: '#/definitions/automation.Revision'
+      published_revision_id:
+        type: string
+      resource_type:
+        type: string
+      state:
+        type: string
+      status:
+        $ref: '#/definitions/types.Status'
+      tenant_id:
+        type: string
+      trigger_event:
+        type: string
+      trigger_type:
+        type: string
+      updated_at:
+        type: string
+      updated_by:
+        type: string
+      version:
+        type: integer
+    type: object
+  AutomationStatsResponse:
+    properties:
+      by_outcome:
+        additionalProperties:
+          type: integer
+        type: object
+      evaluated:
+        type: integer
+      matched:
+        type: integer
+      runs:
+        type: integer
+      since:
+        type: string
+      steps:
+        items:
+          $ref: '#/definitions/StepSummary'
+        type: array
+    type: object
+  AutomationSummary:
+    properties:
+      created_at:
+        type: string
+      created_by:
+        type: string
+      description:
+        type: string
+      draft_revision_id:
+        type: string
+      environment_id:
+        type: string
+      has_draft_changes:
+        type: boolean
+      id:
+        type: string
+      issues:
+        items:
+          $ref: '#/definitions/automation.Issue'
+        type: array
+      last_run:
+        $ref: '#/definitions/automation.Run'
+      name:
+        type: string
+      next_run_at:
+        type: string
+      published_revision_id:
+        type: string
+      published_revision_number:
+        type: integer
+      resource_type:
+        type: string
+      state:
+        type: string
+      status:
+        $ref: '#/definitions/types.Status'
+      tenant_id:
+        type: string
+      trigger_event:
+        type: string
+      trigger_summary:
+        type: string
+      trigger_type:
+        type: string
+      updated_at:
+        type: string
+      updated_by:
+        type: string
+      version:
+        type: integer
+      waiting_approvals:
+        type: integer
+    type: object
   AzureMarketplaceAgreement:
     properties:
       beneficiary_account_id:
@@ -1746,6 +2180,54 @@ definitions:
     required:
     - type
     - value
+    type: object
+  CatalogAction:
+    properties:
+      available:
+        type: boolean
+      description:
+        type: string
+      inputs:
+        items:
+          $ref: '#/definitions/automation.InputSpec'
+        type: array
+      label:
+        type: string
+      name:
+        type: string
+      repeating:
+        description: |-
+          Repeating effects may happen again in a later business cycle (one per day); one-off effects happen once
+          per target.
+        type: boolean
+      resources:
+        items:
+          type: string
+        type: array
+      supports_review:
+        description: SupportsReview actions honour the step's review policy and the
+          tenant's controls.
+        type: boolean
+      unavailable_reason:
+        type: string
+    type: object
+  CatalogControls:
+    properties:
+      require_review:
+        type: boolean
+    type: object
+  CatalogResponse:
+    properties:
+      actions:
+        items:
+          $ref: '#/definitions/CatalogAction'
+        type: array
+      controls:
+        $ref: '#/definitions/CatalogControls'
+      resources:
+        items:
+          $ref: '#/definitions/automation.ResourceSpec'
+        type: array
     type: object
   ChangedAddonAssociation:
     properties:
@@ -2748,6 +3230,19 @@ definitions:
     - config
     - entity_id
     - entity_type
+    type: object
+  CreateAutomationRequest:
+    properties:
+      definition:
+        $ref: '#/definitions/automation.Definition'
+      description:
+        type: string
+      name:
+        maxLength: 255
+        type: string
+    required:
+    - definition
+    - name
     type: object
   CreateBillingEntityRequest:
     properties:
@@ -4833,6 +5328,19 @@ definitions:
       subscription_line_item_lookup:
         $ref: '#/definitions/SubscriptionLineItemLookupResult'
     type: object
+  DecideRequest:
+    properties:
+      decision:
+        enum:
+        - approved
+        - rejected
+        type: string
+      note:
+        maxLength: 2000
+        type: string
+    required:
+    - decision
+    type: object
   DeleteCostsheetResponse:
     properties:
       id:
@@ -4921,6 +5429,15 @@ definitions:
     - entity_id
     - entity_type
     - provider_type
+    type: object
+  DeliveryView:
+    properties:
+      reason:
+        type: string
+      sent_at:
+        type: string
+      status:
+        type: string
     type: object
   EmailLogResponse:
     properties:
@@ -6902,6 +7419,19 @@ definitions:
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
     type: object
+  ListAutomationsResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/AutomationSummary'
+        type: array
+      limit:
+        type: integer
+      offset:
+        type: integer
+      total:
+        type: integer
+    type: object
   ListBillingEntitiesResponse:
     properties:
       items:
@@ -7016,6 +7546,32 @@ definitions:
         x-nullable: true
       summary:
         $ref: '#/definitions/ReminderSummary'
+    type: object
+  ListResultsResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/StepResultView'
+        type: array
+      limit:
+        type: integer
+      offset:
+        type: integer
+      total:
+        type: integer
+    type: object
+  ListRunsResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/automation.Run'
+        type: array
+      limit:
+        type: integer
+      offset:
+        type: integer
+      total:
+        type: integer
     type: object
   ListSecretsResponse:
     properties:
@@ -7540,6 +8096,74 @@ definitions:
       token:
         type: string
       url:
+        type: string
+    type: object
+  PreviewAutomationRequest:
+    properties:
+      limit:
+        description: Limit caps how many matching records are returned with their
+          step decisions.
+        maximum: 100
+        minimum: 1
+        type: integer
+      version:
+        description: Version is "draft" (default) or "published".
+        enum:
+        - draft
+        - published
+        type: string
+    type: object
+  PreviewAutomationResponse:
+    properties:
+      evaluated:
+        type: integer
+      issues:
+        items:
+          $ref: '#/definitions/automation.Issue'
+        type: array
+      matched:
+        type: integer
+      matches:
+        items:
+          $ref: '#/definitions/PreviewMatch'
+        type: array
+      non_matches:
+        items:
+          $ref: '#/definitions/PreviewMatch'
+        type: array
+      revision_id:
+        type: string
+      side_effects:
+        type: boolean
+      step_matches:
+        additionalProperties:
+          type: integer
+        type: object
+      truncated:
+        description: Truncated is set when more records exist than preview scans.
+        type: boolean
+    type: object
+  PreviewDecision:
+    properties:
+      decision:
+        description: |-
+          Decision is eligible, not_eligible, review (eligible but waits for a person) or depends (decided later,
+          after a wait or an earlier step).
+        type: string
+      reason:
+        type: string
+      step_id:
+        type: string
+    type: object
+  PreviewMatch:
+    properties:
+      label:
+        type: string
+      steps:
+        items:
+          $ref: '#/definitions/PreviewDecision'
+        type: array
+      target_id:
         type: string
     type: object
   PriceFeatureResponse:
@@ -8437,6 +9061,82 @@ definitions:
       pob_id:
         type: string
     type: object
+  RunResponse:
+    properties:
+      automation_id:
+        type: string
+      business_outcome:
+        type: string
+      created_at:
+        type: string
+      created_by:
+        type: string
+      ended_at:
+        type: string
+      environment_id:
+        type: string
+      error:
+        type: string
+      evaluated_at:
+        type: string
+      evaluated_count:
+        type: integer
+      execution_status:
+        type: string
+      id:
+        type: string
+      matched_count:
+        type: integer
+      occurrence_key:
+        type: string
+      repeat_effects:
+        type: boolean
+      rerun_of:
+        type: string
+      revision_id:
+        type: string
+      revision_number:
+        type: integer
+      started_at:
+        type: string
+      status:
+        $ref: '#/definitions/types.Status'
+      steps:
+        items:
+          $ref: '#/definitions/StepSummary'
+        type: array
+      target_id:
+        type: string
+      targets:
+        type: integer
+      tenant_id:
+        type: string
+      trigger_type:
+        type: string
+      updated_at:
+        type: string
+      updated_by:
+        type: string
+      workflow_id:
+        type: string
+    type: object
+  SaveDraftRequest:
+    properties:
+      definition:
+        $ref: '#/definitions/automation.Definition'
+      description:
+        type: string
+      expected_version:
+        minimum: 1
+        type: integer
+      name:
+        maxLength: 255
+        type: string
+    required:
+    - definition
+    - expected_version
+    - name
+    type: object
   SavedPaymentMethod:
     properties:
       bank_account:
@@ -8775,6 +9475,107 @@ definitions:
         description: usage is the total usage amount from this source (optional, for
           additional context)
         type: string
+    type: object
+  StartRunRequest:
+    properties:
+      repeat_effects:
+        type: boolean
+      rerun_of:
+        description: RerunOf repeats a past run's evaluation; RepeatEffects also repeats
+          effects that already happened.
+        type: string
+      target_id:
+        type: string
+    type: object
+  StepResultView:
+    properties:
+      action:
+        type: string
+      attempts:
+        type: integer
+      automation_id:
+        type: string
+      created_at:
+        type: string
+      created_by:
+        type: string
+      deadline:
+        type: string
+      decided_at:
+        type: string
+      decided_by:
+        type: string
+      decision:
+        type: string
+      decision_note:
+        type: string
+      delivery:
+        $ref: '#/definitions/DeliveryView'
+      effect_key:
+        type: string
+      ended_at:
+        type: string
+      environment_id:
+        type: string
+      error:
+        type: string
+      id:
+        type: string
+      outcome:
+        type: string
+      output:
+        additionalProperties: true
+        type: object
+      reason:
+        type: string
+      result_ref:
+        additionalProperties: true
+        type: object
+      revision_id:
+        type: string
+      run_id:
+        type: string
+      started_at:
+        type: string
+      state:
+        type: string
+      status:
+        $ref: '#/definitions/types.Status'
+      step_id:
+        type: string
+      step_type:
+        type: string
+      target_id:
+        type: string
+      target_type:
+        type: string
+      tenant_id:
+        type: string
+      title:
+        type: string
+      updated_at:
+        type: string
+      updated_by:
+        type: string
+    type: object
+  StepSummary:
+    properties:
+      by_outcome:
+        additionalProperties:
+          type: integer
+        type: object
+      by_reason:
+        additionalProperties:
+          type: integer
+        type: object
+      by_state:
+        additionalProperties:
+          type: integer
+        type: object
+      step_id:
+        type: string
+      total:
+        type: integer
     type: object
   StripePaymentGatewayOptions:
     properties:
@@ -11686,6 +12487,14 @@ definitions:
       type:
         $ref: '#/definitions/types.UserType'
     type: object
+  VersionedRequest:
+    properties:
+      expected_version:
+        minimum: 1
+        type: integer
+    required:
+    - expected_version
+    type: object
   ViewQueryRequest:
     properties:
       variables:
@@ -13577,10 +14386,12 @@ definitions:
     enum:
     - invoice_finalized
     - invoice_payment_reminder
+    - playbook_message
     type: string
     x-enum-varnames:
     - EmailTemplateInvoiceFinalized
     - EmailTemplateInvoicePaymentReminder
+    - EmailTemplatePlaybookMessage
   types.EmailTrigger:
     enum:
     - auto
@@ -19738,6 +20549,522 @@ paths:
       tags:
       - Analytics
       x-scope: read
+  /automations:
+    get:
+      operationId: listPlaybooks
+      parameters:
+      - description: 'Comma-separated states: draft, active, paused, archived'
+        in: query
+        name: state
+        type: string
+      - description: Resource type
+        in: query
+        name: resource
+        type: string
+      - description: Name contains
+        in: query
+        name: search
+        type: string
+      - description: Page size
+        in: query
+        name: limit
+        type: integer
+      - description: Offset
+        in: query
+        name: offset
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ListAutomationsResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List Playbooks
+      tags:
+      - Playbooks
+    post:
+      operationId: createPlaybook
+      parameters:
+      - description: Playbook
+        in: body
+        name: playbook
+        required: true
+        schema:
+          $ref: '#/definitions/CreateAutomationRequest'
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/AutomationResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Create a Playbook with a draft
+      tags:
+      - Playbooks
+  /automations/{id}:
+    get:
+      operationId: getPlaybook
+      parameters:
+      - description: Playbook ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/AutomationResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get a Playbook with its draft and published versions
+      tags:
+      - Playbooks
+  /automations/{id}/archive:
+    post:
+      operationId: archivePlaybook
+      parameters:
+      - description: Playbook ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Expected version
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/VersionedRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/AutomationResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: 'Archive: stop new runs and cancel waiting work; history is kept'
+      tags:
+      - Playbooks
+  /automations/{id}/draft:
+    put:
+      operationId: savePlaybookDraft
+      parameters:
+      - description: Playbook ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Draft
+        in: body
+        name: draft
+        required: true
+        schema:
+          $ref: '#/definitions/SaveDraftRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/AutomationResponse'
+        "409":
+          description: Changed by someone else
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Save the draft; the published version does not change
+      tags:
+      - Playbooks
+  /automations/{id}/draft/discard:
+    post:
+      operationId: discardPlaybookDraft
+      parameters:
+      - description: Playbook ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Expected version
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/VersionedRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/AutomationResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Discard unpublished changes
+      tags:
+      - Playbooks
+  /automations/{id}/pause:
+    post:
+      operationId: pausePlaybook
+      parameters:
+      - description: Playbook ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Expected version
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/VersionedRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/AutomationResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Pause scheduled and event runs
+      tags:
+      - Playbooks
+  /automations/{id}/preview:
+    post:
+      operationId: previewPlaybook
+      parameters:
+      - description: Playbook ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Version and sample size
+        in: body
+        name: body
+        schema:
+          $ref: '#/definitions/PreviewAutomationRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/PreviewAutomationResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Evaluate a version against current records without any effect
+      tags:
+      - Playbooks
+  /automations/{id}/publish:
+    post:
+      operationId: publishPlaybook
+      parameters:
+      - description: Playbook ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Expected version
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/VersionedRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/AutomationResponse'
+        "400":
+          description: Configuration problems
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Publish the draft for new runs
+      tags:
+      - Playbooks
+  /automations/{id}/resume:
+    post:
+      operationId: resumePlaybook
+      parameters:
+      - description: Playbook ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Expected version
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/VersionedRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/AutomationResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Resume the published version
+      tags:
+      - Playbooks
+  /automations/{id}/revisions:
+    get:
+      operationId: listPlaybookRevisions
+      parameters:
+      - description: Playbook ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/automation.Revision'
+            type: array
+      security:
+      - ApiKeyAuth: []
+      summary: List a Playbook's versions
+      tags:
+      - Playbooks
+  /automations/{id}/revisions/{revision_id}/restore:
+    post:
+      operationId: restorePlaybookRevision
+      parameters:
+      - description: Playbook ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Revision ID
+        in: path
+        name: revision_id
+        required: true
+        type: string
+      - description: Expected version
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/VersionedRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/AutomationResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Copy an earlier version into the draft
+      tags:
+      - Playbooks
+  /automations/{id}/runs:
+    get:
+      operationId: listPlaybookRuns
+      parameters:
+      - description: Playbook ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Comma-separated business outcomes
+        in: query
+        name: outcome
+        type: string
+      - description: Page size
+        in: query
+        name: limit
+        type: integer
+      - description: Offset
+        in: query
+        name: offset
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ListRunsResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List a Playbook's runs, newest first
+      tags:
+      - Playbooks
+    post:
+      operationId: startPlaybookRun
+      parameters:
+      - description: Playbook ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: One record, or a rerun
+        in: body
+        name: body
+        schema:
+          $ref: '#/definitions/StartRunRequest'
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/automation.Run'
+      security:
+      - ApiKeyAuth: []
+      summary: Run the published version now
+      tags:
+      - Playbooks
+  /automations/{id}/stats:
+    get:
+      operationId: getPlaybookStats
+      parameters:
+      - description: Playbook ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Days to look back (default 30)
+        in: query
+        name: days
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/AutomationStatsResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Summarise a Playbook's runs and step outcomes
+      tags:
+      - Playbooks
+  /automations/approvals:
+    get:
+      operationId: listPlaybookApprovals
+      parameters:
+      - description: Playbook ID
+        in: query
+        name: automation_id
+        type: string
+      - description: Page size
+        in: query
+        name: limit
+        type: integer
+      - description: Offset
+        in: query
+        name: offset
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ListResultsResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List reviews and approvals waiting for a decision
+      tags:
+      - Playbooks
+  /automations/catalog:
+    get:
+      operationId: getPlaybookCatalog
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/CatalogResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List what Playbooks can select and do
+      tags:
+      - Playbooks
+  /automations/results/{result_id}/decision:
+    post:
+      operationId: decidePlaybookStep
+      parameters:
+      - description: Step result ID
+        in: path
+        name: result_id
+        required: true
+        type: string
+      - description: Decision
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/DecideRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/StepResultView'
+        "409":
+          description: Already decided or past its deadline
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Approve or reject a waiting review or approval
+      tags:
+      - Playbooks
+  /automations/runs/{run_id}:
+    get:
+      operationId: getPlaybookRun
+      parameters:
+      - description: Run ID
+        in: path
+        name: run_id
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/RunResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get a run with per-step counts
+      tags:
+      - Playbooks
+  /automations/runs/{run_id}/results:
+    get:
+      operationId: listPlaybookRunResults
+      parameters:
+      - description: Run ID
+        in: path
+        name: run_id
+        required: true
+        type: string
+      - description: Step
+        in: query
+        name: step_id
+        type: string
+      - description: Record
+        in: query
+        name: target_id
+        type: string
+      - description: Comma-separated states
+        in: query
+        name: state
+        type: string
+      - description: Page size
+        in: query
+        name: limit
+        type: integer
+      - description: Offset
+        in: query
+        name: offset
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ListResultsResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List a run's step results
+      tags:
+      - Playbooks
   /billing-entities:
     get:
       consumes:

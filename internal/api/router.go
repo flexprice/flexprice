@@ -43,6 +43,7 @@ type Handlers struct {
 	Feature                  *v1.FeatureHandler
 	Activity                 *v1.ActivityHandler
 	Collections              *v1.CollectionsHandler
+	Automation               *v1.AutomationHandler
 	Reminders                *v1.ReminderHandler
 	Entitlement              *v1.EntitlementHandler
 	CreditGrant              *v1.CreditGrantHandler
@@ -574,6 +575,31 @@ func NewRouter(
 			collectionsRoutes.GET("/reminders/:id", read(types.EntityCollections, types.ActionRead), handlers.Reminders.GetReminder)
 			collectionsRoutes.PUT("/reminders/update/:id", write(types.EntityCollections, types.ActionWrite), handlers.Reminders.UpdateReminder)
 			collectionsRoutes.PUT("/reminders/bulk-update", write(types.EntityCollections, types.ActionWrite), handlers.Reminders.BulkUpdateReminders)
+		}
+
+		playbooks := v1Private.Group("/automations")
+		{
+			r, w := read(types.EntityPlaybook, types.ActionRead), write(types.EntityPlaybook, types.ActionWrite)
+			playbooks.GET("/catalog", r, handlers.Automation.Catalog)
+			playbooks.GET("/approvals", r, handlers.Automation.ListApprovals)
+			playbooks.POST("/results/:result_id/decision", w, handlers.Automation.Decide)
+			playbooks.GET("/runs/:run_id", r, handlers.Automation.GetRun)
+			playbooks.GET("/runs/:run_id/results", r, handlers.Automation.ListRunResults)
+			playbooks.POST("", w, handlers.Automation.Create)
+			playbooks.GET("", r, handlers.Automation.List)
+			playbooks.GET("/:id", r, handlers.Automation.Get)
+			playbooks.PUT("/:id/draft", w, handlers.Automation.SaveDraft)
+			playbooks.POST("/:id/draft/discard", w, handlers.Automation.DiscardDraft)
+			playbooks.POST("/:id/publish", w, handlers.Automation.Publish)
+			playbooks.POST("/:id/pause", w, handlers.Automation.Pause)
+			playbooks.POST("/:id/resume", w, handlers.Automation.Resume)
+			playbooks.POST("/:id/archive", w, handlers.Automation.Archive)
+			playbooks.GET("/:id/revisions", r, handlers.Automation.ListRevisions)
+			playbooks.POST("/:id/revisions/:revision_id/restore", w, handlers.Automation.RestoreRevision)
+			playbooks.POST("/:id/preview", r, handlers.Automation.Preview)
+			playbooks.POST("/:id/runs", w, handlers.Automation.StartRun)
+			playbooks.GET("/:id/runs", r, handlers.Automation.ListRuns)
+			playbooks.GET("/:id/stats", r, handlers.Automation.Stats)
 		}
 
 		checkoutSessions := v1Private.Group("/checkout/sessions")

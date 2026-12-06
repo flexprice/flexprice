@@ -30,6 +30,7 @@ var Module = fx.Options(
 	fx.Provide(
 		provideWebhookPublisher,
 		provideEventCascader,
+		provideEventListener,
 		handler.NewHandler,
 		providePayloadBuilderFactory,
 		NewWebhookService,
@@ -47,6 +48,11 @@ func provideEventCascader(
 		cascaderules.NewEntitlementCascadeRule(entitlementService, logger),
 		cascaderules.NewCommitmentCascadeRule(logger),
 	)
+}
+
+// provideEventListener starts Playbook runs whose trigger is the consumed event.
+func provideEventListener(automationService service.AutomationService) handler.EventListener {
+	return automationService
 }
 
 // providePayloadBuilderFactory creates a new payload builder factory with all required services

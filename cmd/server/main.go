@@ -182,6 +182,7 @@ func main() {
 			repository.NewBillingInstalmentRepository,
 			repository.NewBillingEntityRepository,
 			repository.NewInvoiceReminderRepository,
+			repository.NewAutomationRepository,
 			repository.NewCollectionsRepository,
 			repository.NewPaymentRepository,
 			repository.NewPaymentMethodRepository,
@@ -340,6 +341,7 @@ func main() {
 			service.NewIntegrationSyncService,
 			service.NewTaxService,
 			service.NewFXRateService,
+			provideAutomationService,
 			service.NewBillingEntityService,
 			provideBillingEntityScope,
 			service.NewHostedInvoiceTokenService,
@@ -448,6 +450,7 @@ func provideHandlers(
 	svixClient *svix.Client,
 	taxService service.TaxService,
 	fxRateService service.FXRateService,
+	automationService service.AutomationService,
 	billingEntityService service.BillingEntityService,
 	couponService service.CouponService,
 	commitmentService service.CommitmentService,
@@ -519,6 +522,7 @@ func provideHandlers(
 		Secret:                   v1.NewSecretHandler(secretService, logger),
 		Tax:                      v1.NewTaxHandler(taxService, logger),
 		FXRate:                   v1.NewFXRateHandler(fxRateService, logger),
+		Automation:               v1.NewAutomationHandler(automationService, logger),
 		BillingEntity:            v1.NewBillingEntityHandler(billingEntityService, logger),
 		Onboarding:               v1.NewOnboardingHandler(onboardingService, logger),
 		AIPricing:                v1.NewAIPricingHandler(geminiPricingService, logger),
@@ -970,4 +974,9 @@ func enrichServiceParams(base service.ServiceParams, revenueFacts interfaces.Rev
 
 func provideBillingEntityScope(s service.BillingEntityService) interfaces.BillingEntityScope {
 	return s
+}
+
+// provideAutomationService builds the Playbooks service; it manages each Playbook's Temporal schedule.
+func provideAutomationService(params service.ServiceParams, temporalClient client.TemporalClient) service.AutomationService {
+	return service.NewAutomationService(params, temporalClient)
 }
