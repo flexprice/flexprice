@@ -29,10 +29,11 @@ type Box struct {
 func (t Term) IsSet() bool { return t.Value != "" }
 
 type Extraction struct {
-	Result *Result `json:"result"`
-	Model  string  `json:"model"`
-	JobID  string  `json:"job_id,omitempty"`
-	Usage  *Usage  `json:"usage"`
+	SchemaVersion int     `json:"schema_version"`
+	Result        *Result `json:"result"`
+	Model         string  `json:"model"`
+	JobID         string  `json:"job_id,omitempty"`
+	Usage         *Usage  `json:"usage"`
 }
 
 type Usage struct {

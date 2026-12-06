@@ -54,10 +54,11 @@ func (s *ContractExtractionService) Extract(ctx context.Context, req *extraction
 		"fields", usage.Fields,
 		"duration_seconds", usage.DurationSeconds)
 	return &extraction.Extraction{
-		Result: result,
-		Model:  s.model(resp),
-		JobID:  resp.JobID,
-		Usage:  usage,
+		SchemaVersion: schemaVersion,
+		Result:        result,
+		Model:         s.model(resp),
+		JobID:         resp.JobID,
+		Usage:         usage,
 	}, nil
 }
 
