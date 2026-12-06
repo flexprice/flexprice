@@ -1323,7 +1323,14 @@ func (s *SubscriptionPauseSuite) TestClosedPeriod_AnnualAdvanceFeeCreditsProrate
 func (s *SubscriptionPauseSuite) TestClosedPeriod_AdvanceCreditUsesEachChargePeriod() {
 	quarterStart := time.Now().UTC().Truncate(time.Second).AddDate(0, -3, -5)
 	quarterEnd := quarterStart.AddDate(0, 3, 0)
-	firstMonthEnd := quarterStart.AddDate(0, 1, 0)
+	firstMonthEnd, err := types.NextBillingDate(&types.NextBillingDateParams{
+		CurrentPeriodStart: quarterStart,
+		BillingAnchor:      quarterStart,
+		Unit:               1,
+		Period:             types.BILLING_PERIOD_MONTHLY,
+		Timezone:           "UTC",
+	})
+	s.Require().NoError(err)
 	pausedFrom := quarterStart.AddDate(0, 0, 15)
 	sub := s.subscriptionWithCharges("subs_quarterly_advance_credit", quarterStart, quarterEnd, chargeAdvance)
 	sub.BillingPeriod = types.BILLING_PERIOD_QUARTER

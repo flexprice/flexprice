@@ -507,6 +507,9 @@ flexprice_s3_imports:
 marketplace:
   aws:
     region: "" # Set via FLEXPRICE_MARKETPLACE_AWS_REGION env var
+    # "static" (default) uses access_key_id/secret_access_key; "ambient" uses the AWS default
+    # credential chain (ECS task IAM role, EKS IRSA / Pod Identity, EC2 instance profile).
+    credential_source: "" # Set via FLEXPRICE_MARKETPLACE_AWS_CREDENTIAL_SOURCE env var ("static" or "ambient")
     access_key_id: "" # Set via FLEXPRICE_MARKETPLACE_AWS_ACCESS_KEY_ID env var
     secret_access_key: "" # Set via FLEXPRICE_MARKETPLACE_AWS_SECRET_ACCESS_KEY env var
     # session_token only for temporary (ASIA...) keys; leave unset for a long-lived AKIA... key.
