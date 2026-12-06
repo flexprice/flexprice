@@ -41,11 +41,4 @@ const (
 
 const ResponseFormatJSONSchema = "json_schema"
 
-const (
-	PluginFileParser    = "file-parser"
-	PDFEngineNative     = "native"
-	PDFEngineMistralOCR = "mistral-ocr"
-	PDFEngineCloudflare = "cloudflare-ai"
-)
-
 const dataCollectionDeny = "deny"

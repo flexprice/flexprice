@@ -142,7 +142,6 @@ type OpenRouterConfig struct {
 	APIKey         string `mapstructure:"api_key" validate:"omitempty"`
 	BaseURL        string `mapstructure:"base_url" validate:"omitempty"`
 	Model          string `mapstructure:"model" validate:"omitempty"`
-	PDFEngine      string `mapstructure:"pdf_engine" validate:"omitempty"`
 	TimeoutSeconds int    `mapstructure:"timeout_seconds" validate:"omitempty"`
 	ZDR            bool   `mapstructure:"zdr"`
 	// DataCollection is OpenRouter's provider data policy: "deny" (default) or "allow", which free models need.
