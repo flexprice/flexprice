@@ -3,7 +3,9 @@ package svix
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 
 	"github.com/flexprice/flexprice/internal/config"
@@ -86,6 +88,10 @@ func (c *Client) GetOrCreateApplication(ctx context.Context, tenantID, environme
 		Name: appID,
 		Uid:  &appID,
 	}, &svix.ApplicationCreateOptions{})
+	var svixErr *svix.Error
+	if errors.As(err, &svixErr) && svixErr.Status() == http.StatusConflict {
+		return appID, nil
+	}
 	if err != nil {
 		return "", fmt.Errorf("failed to create application: %w", err)
 	}

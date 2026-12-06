@@ -311,23 +311,55 @@ type MarketplaceConfig struct {
 	GCP GCPMarketplaceConfig `mapstructure:"gcp" validate:"omitempty"`
 }
 
-// AWSMarketplaceConfig holds Flexprice's OWN AWS identity — the caller that assumes each tenant's
-// role. sts:AssumeRole is an authenticated API: the tenant's trust policy names this principal, so
-// these credentials are what signs the AssumeRole request. They are unrelated to the tenant's
-// role_arn/external_id, which are the assume *target*, stored per-connection.
+// AWSMarketplaceConfig holds Flexprice's own AWS caller identity used to sign sts:AssumeRole
+// requests for tenant marketplace roles (and the shared GCP metering role).
 //
-// These are set explicitly rather than resolved from the ambient AWS credential chain: the chain
-// ends at the EC2 instance-metadata endpoint, which is unreachable off EC2 and stalls for seconds
-// before failing — turning connection creation into a hang on any non-EC2 host.
+// CredentialSource selects how that caller identity is obtained:
+//   - "static" (default when unset): explicit access_key_id/secret_access_key (optional session_token
+//     for temporary ASIA... keys; omit for long-lived AKIA... keys).
+//   - "ambient": AWS SDK default credential chain (ECS task role, EKS IRSA/Pod Identity, EC2 instance profile).
 //
-// SessionToken is only set when the credentials are temporary (an ASIA... key from STS/SSO). A
-// long-lived AKIA... IAM user key has no session token, and sending a non-empty one with it makes
-// AWS reject the request.
+// Defaulting to "static" keeps unconfigured non-AWS deployments from probing EC2 instance metadata.
 type AWSMarketplaceConfig struct {
-	Region          string `mapstructure:"region" validate:"omitempty"`
-	AccessKeyID     string `mapstructure:"access_key_id" validate:"omitempty"`
-	SecretAccessKey string `mapstructure:"secret_access_key" validate:"omitempty"`
-	SessionToken    string `mapstructure:"session_token" validate:"omitempty"`
+	Region           string `mapstructure:"region" validate:"omitempty"`
+	AccessKeyID      string `mapstructure:"access_key_id" validate:"omitempty"`
+	SecretAccessKey  string `mapstructure:"secret_access_key" validate:"omitempty"`
+	SessionToken     string `mapstructure:"session_token" validate:"omitempty"`
+	CredentialSource string `mapstructure:"credential_source" validate:"omitempty,oneof=static ambient"`
+}
+
+// ResolvedCredentialSource returns the effective credential source, defaulting to static when unset.
+func (c *AWSMarketplaceConfig) ResolvedCredentialSource() string {
+	if c.CredentialSource != "" {
+		return c.CredentialSource
+	}
+	return CredentialSourceStatic
+}
+
+// Validate checks that the configured credential source has all required fields set.
+func (c *AWSMarketplaceConfig) Validate() error {
+	if c.Region == "" {
+		return ierr.NewError("aws marketplace credentials are not configured").
+			WithHint("Flexprice's own AWS credentials are missing. Set marketplace.aws.region and either marketplace.aws.access_key_id + marketplace.aws.secret_access_key, or set marketplace.aws.credential_source to \"ambient\" to use a task/workload IAM role.").
+			Mark(ierr.ErrSystem)
+	}
+
+	switch c.ResolvedCredentialSource() {
+	case CredentialSourceStatic:
+		if c.AccessKeyID == "" || c.SecretAccessKey == "" {
+			return ierr.NewError("aws marketplace credentials are not configured").
+				WithHint("Flexprice's own AWS credentials are missing. Set marketplace.aws.region, marketplace.aws.access_key_id and marketplace.aws.secret_access_key, or set marketplace.aws.credential_source to \"ambient\" to use a task/workload IAM role.").
+				Mark(ierr.ErrSystem)
+		}
+	case CredentialSourceAmbient:
+		// Credentials resolve via the AWS default chain at call time.
+	default:
+		return ierr.NewError("invalid marketplace.aws.credential_source").
+			WithHint("marketplace.aws.credential_source must be \"static\" or \"ambient\".").
+			Mark(ierr.ErrSystem)
+	}
+
+	return nil
 }
 
 // GCPMarketplaceConfig holds the two values Flexprice renders into the tenant-facing Workload
