@@ -55,13 +55,14 @@ var (
 var (
 	paymentTrigger = "JSONExtractString(ifNull(toString(p.metadata), ''), '" + types.MetadataKeyPaymentTrigger + "')"
 	paymentSource  = "JSONExtractString(ifNull(toString(p.metadata), ''), 'payment_source')"
-	// Older auto-charges carry payment_source; newer ones payment_trigger.
+	// Older auto-charges carry payment_source; newer ones payment_trigger. Imports from a gateway
+	// (e.g. paddle_external) are external even when stored as payment links.
 	paymentChannelExpr = "multiIf(" + paymentTrigger + " = '" + types.PaymentTriggerInvoiceAutoCharge + "' OR " +
 		paymentSource + " IN ('" + types.PaymentTriggerInvoiceAutoCharge + "', 'subscription_auto_payment'), 'auto_charge', " +
+		"endsWith(" + paymentSource + ", '_external'), 'external', " +
 		"p.payment_method_type = '" + string(types.PaymentMethodTypePaymentLink) + "', 'payment_link', " +
 		"p.payment_method_type = '" + string(types.PaymentMethodTypeOffline) + "', 'offline', " +
-		"p.payment_method_type = '" + string(types.PaymentMethodTypeCredits) + "', 'credits', " +
-		"endsWith(" + paymentSource + ", '_external'), 'external', 'other')"
+		"p.payment_method_type = '" + string(types.PaymentMethodTypeCredits) + "', 'credits', 'other')"
 	paymentStatusGroupExpr = "multiIf(p.payment_status IN ('" + string(types.PaymentStatusSucceeded) + "', '" + string(types.PaymentStatusOverpaid) + "'), 'paid', " +
 		"p.payment_status IN ('" + string(types.PaymentStatusRefunded) + "', '" + string(types.PaymentStatusPartiallyRefunded) + "'), 'refunded', " +
 		"lower(p.payment_status))"
@@ -83,6 +84,8 @@ var (
 		types.PaymentStatusSucceeded, types.PaymentStatusOverpaid, types.PaymentStatusRefunded, types.PaymentStatusPartiallyRefunded,
 	}) + ")"}
 	refundsWhere = []string{"refund_status = '" + string(types.RefundStatusSucceeded) + "'"}
+	// What the gateway refunded, which can be less than requested; older rows never set it.
+	refundedAmount = "if(settled_amount > 0, settled_amount, amount)"
 )
 
 // latestRows keeps each id's newest copied version; the caller's status and deleted filters apply to it.
@@ -289,9 +292,9 @@ var billingSQLs = map[types.Metric]*billingSQL{
 	types.MetricRefunds: {
 		From:    func(db string) string { return latestRows(db, "refunds") },
 		TimeCol: "succeeded_at",
-		Measure: "sum(amount)",
+		Measure: "sum(" + refundedAmount + ")",
 		Agg:     "sum",
-		Arg:     "amount",
+		Arg:     refundedAmount,
 		Where:   refundsWhere,
 	},
 	types.MetricEventsVolume: {Build: buildEventsVolume},

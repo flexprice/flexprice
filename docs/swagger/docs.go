@@ -29615,6 +29615,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "value_type": {
+                    "description": "Percent values are fractions from 0 to 1.",
                     "enum": [
                         "money",
                         "count",

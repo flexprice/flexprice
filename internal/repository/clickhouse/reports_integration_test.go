@@ -571,7 +571,7 @@ func TestReportsRepository_PaymentReports(t *testing.T) {
 		`CREATE TABLE ` + db + `.refunds (
 			id String, tenant_id String, environment_id String, status String, refund_status String,
 			refund_reason String, payment_gateway String, currency String, amount Decimal(20, 9),
-			succeeded_at Nullable(DateTime64(6)), _peerdb_is_deleted UInt8, _peerdb_version Int64
+			settled_amount Decimal(20, 9), succeeded_at Nullable(DateTime64(6)), _peerdb_is_deleted UInt8, _peerdb_version Int64
 		) ENGINE = ReplacingMergeTree(_peerdb_version) ORDER BY id`,
 		`CREATE TABLE ` + db + `.payment_attempts (
 			id String, tenant_id String, environment_id String, status String, payment_id String, payment_status String,
@@ -612,6 +612,7 @@ func TestReportsRepository_PaymentReports(t *testing.T) {
 		pay("p10", "i6", "FAILED", "CARD", "NULL", 20, "published"),
 		pay("p11", "i7", "SUCCEEDED", "CARD", auto, 30, "published"),
 		pay("p12", "i_gone", "SUCCEEDED", "CARD", "NULL", 5, "published"),
+		pay("p13", "i4", "SUCCEEDED", "PAYMENT_LINK", `'{"payment_source":"paddle_external"}'`, 3, "published"),
 	}, ",")))
 	require.NoError(t, admin.GetConn().Exec(ctx, `INSERT INTO `+db+`.checkout_sessions VALUES
 		('cs1','t1','e1','published','p1',0,1), ('cs2','t1','e1','published','p2',0,1), ('cs3','t2','e1','published','p6',0,1)`))
@@ -621,9 +622,10 @@ func TestReportsRepository_PaymentReports(t *testing.T) {
 		('i5','t1','e1','published','','{"wallet_transaction_id":"wtx_1"}',0,1), ('i6','t1','e1','published','SUBSCRIPTION_UPDATE',NULL,0,1),
 		('i7','t1','e1','deleted','SUBSCRIPTION_CREATE',NULL,0,1)`))
 	require.NoError(t, admin.GetConn().Exec(ctx, `INSERT INTO `+db+`.refunds VALUES
-		('r1','t1','e1','published','SUCCEEDED','DUPLICATE','stripe','usd',15,'2026-09-25 00:00:00',0,1),
-		('r2','t1','e1','published','FAILED','DUPLICATE','stripe','usd',99,NULL,0,1),
-		('r3','t1','e1','published','SUCCEEDED','OTHER','','usd',5,'2026-09-26 00:00:00',0,1)`))
+		('r1','t1','e1','published','SUCCEEDED','DUPLICATE','stripe','usd',15,15,'2026-09-25 00:00:00',0,1),
+		('r2','t1','e1','published','FAILED','DUPLICATE','stripe','usd',99,0,NULL,0,1),
+		('r3','t1','e1','published','SUCCEEDED','OTHER','','usd',5,0,'2026-09-26 00:00:00',0,1),
+		('r4','t1','e1','published','SUCCEEDED','DUPLICATE','stripe','usd',20,12,'2026-09-27 00:00:00',0,1)`))
 	require.NoError(t, admin.GetConn().Exec(ctx, `INSERT INTO `+db+`.payment_attempts VALUES
 		('a1','t1','e1','published','p4','FAILED',1,NULL,'{"code":"BAD_REQUEST_ERROR","source":"bank","reason":"card_declined"}','2026-09-10 00:00:00',0,1),
 		('a2','t1','e1','published','p10','FAILED',1,NULL,'{"code":"card_declined","source":"card_error","reason":"insufficient_funds"}','2026-09-10 00:00:00',0,1),
@@ -661,13 +663,14 @@ func TestReportsRepository_PaymentReports(t *testing.T) {
 		{"renewal", "auto_charge", "failed", "usd", "1"},
 		{"renewal", "payment_link", "paid", "usd", "1"},
 		{"one_off", "offline", "paid", "usd", "1"},
+		{"one_off", "external", "paid", "usd", "1"},
 		{"topup", "other", "paid", "usd", "1"},
 		{"upgrade", "other", "failed", "usd", "1"},
 		{"new_subscription", "auto_charge", "paid", "usd", "1"},
 	}, run(types.MetricPayments, "payment_flow", "payment_channel", "payment_status_group"))
 
 	assert.ElementsMatch(t, [][]string{
-		{"paid", "usd", "212"},
+		{"paid", "usd", "215"},
 		{"pending", "usd", "100"},
 		{"failed", "usd", "60"},
 	}, run(types.MetricPaymentVolume, "payment_status_group"))
@@ -676,11 +679,12 @@ func TestReportsRepository_PaymentReports(t *testing.T) {
 	assert.ElementsMatch(t, [][]string{
 		{"new_subscription", "usd", "130"},
 		{"renewal", "usd", "65"},
-		{"one_off", "usd", "7"},
+		{"one_off", "usd", "10"},
 		{"topup", "usd", "10"},
 	}, run(types.MetricPaymentsCollected, "payment_flow"))
 
-	assert.ElementsMatch(t, [][]string{{"DUPLICATE", "usd", "15"}, {"OTHER", "usd", "5"}}, run(types.MetricRefunds, "refund_reason"))
+	// r4 settled for less than requested; r3 predates settled amounts and counts its amount.
+	assert.ElementsMatch(t, [][]string{{"DUPLICATE", "usd", "27"}, {"OTHER", "usd", "5"}}, run(types.MetricRefunds, "refund_reason"))
 
 	// Failed attempts only; p3's failed attempt counts as recovered because the payment was paid, and its free-text message is not a reason.
 	assert.ElementsMatch(t, [][]string{
