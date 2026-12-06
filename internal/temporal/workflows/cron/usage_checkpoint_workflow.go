@@ -10,7 +10,7 @@ import (
 
 const (
 	ActivityListUsageCheckpointEnvironments = "ListUsageCheckpointEnvironmentsActivity"
-	ActivityUsageCheckpointEnvironment      = "UsageCheckpointEnvironmentActivity"
+	ActivityCheckpointEnvironmentUsage      = "CheckpointEnvironmentUsageActivity"
 
 	// usageCheckpointEnvironmentTimeout stays below the hourly interval; the schedule skips overlapping runs.
 	usageCheckpointEnvironmentTimeout = 50 * time.Minute
@@ -48,7 +48,7 @@ func UsageCheckpointWorkflow(ctx workflow.Context, _ cronModels.UsageCheckpointW
 	})
 	futures := make([]workflow.Future, 0, len(environments))
 	for _, environment := range environments {
-		futures = append(futures, workflow.ExecuteActivity(envCtx, ActivityUsageCheckpointEnvironment, cronModels.UsageCheckpointEnvironmentInput{
+		futures = append(futures, workflow.ExecuteActivity(envCtx, ActivityCheckpointEnvironmentUsage, cronModels.UsageCheckpointEnvironmentInput{
 			TenantID:      environment.TenantID,
 			EnvironmentID: environment.EnvironmentID,
 			ScheduledTime: scheduledTime,

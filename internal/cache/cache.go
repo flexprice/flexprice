@@ -64,10 +64,6 @@ type RedisCache interface {
 	HSetIncrementBulk(ctx context.Context, items []HashIncrement) error
 	// SetMaxBulk raises each member's sorted-set score to the given score when it is higher.
 	SetMaxBulk(ctx context.Context, items []MaxScore) error
-	// AddToSetBulk adds each member to its set.
-	AddToSetBulk(ctx context.Context, items []SetMember) error
-	// SetMembers returns the members of the set at key; a missing key returns none.
-	SetMembers(ctx context.Context, key string) ([]string, error)
 }
 
 // HashIncrement adds Value to Field of the hash at Key and sets the key's TTL.
@@ -83,13 +79,6 @@ type MaxScore struct {
 	Key    string
 	Member string
 	Score  float64
-	TTL    time.Duration
-}
-
-// SetMember adds Member to the set at Key and sets the key's TTL.
-type SetMember struct {
-	Key    string
-	Member string
 	TTL    time.Duration
 }
 
@@ -152,10 +141,9 @@ const (
 	PrefixPublishedConnections = "published_connections:"
 	PrefixMeterFeature         = "meter:feature:v1:"
 	PrefixReportResult         = "report_result:v1:"
-	// Usage rollup: a customer's hourly SUM/COUNT hash and MAX sorted set, and an hour's active customers.
-	PrefixUsageRollupQty    = "usage_rollup_qty:v1:"
-	PrefixUsageRollupMax    = "usage_rollup_max:v1:"
-	PrefixUsageRollupActive = "usage_rollup_active:v1:"
+	// Usage rollup: a customer's hourly SUM/COUNT hash and MAX sorted set.
+	PrefixUsageRollupQty = "usage_rollup_qty:v1:"
+	PrefixUsageRollupMax = "usage_rollup_max:v1:"
 )
 
 // GenerateKey creates a cache key from a prefix and a set of parameters

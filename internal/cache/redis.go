@@ -419,33 +419,3 @@ func (c *redisCacheImpl) SetMaxBulk(ctx context.Context, items []MaxScore) error
 	}
 	return nil
 }
-
-func (c *redisCacheImpl) AddToSetBulk(ctx context.Context, items []SetMember) error {
-	if c == nil || c.client == nil {
-		return errRedisUnavailable
-	}
-	if len(items) == 0 {
-		return nil
-	}
-	pipe := c.client.Pipeline()
-	for _, item := range items {
-		key := c.GetRedisKey(item.Key)
-		pipe.SAdd(ctx, key, item.Member)
-		pipe.Expire(ctx, key, item.TTL)
-	}
-	if _, err := pipe.Exec(ctx); err != nil {
-		return fmt.Errorf("redis set members: %w", err)
-	}
-	return nil
-}
-
-func (c *redisCacheImpl) SetMembers(ctx context.Context, key string) ([]string, error) {
-	if c == nil || c.client == nil {
-		return nil, errRedisUnavailable
-	}
-	members, err := c.client.SMembers(ctx, c.GetRedisKey(key)).Result()
-	if err != nil {
-		return nil, fmt.Errorf("redis set members: %w", err)
-	}
-	return members, nil
-}

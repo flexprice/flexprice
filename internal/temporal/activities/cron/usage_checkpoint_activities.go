@@ -34,8 +34,8 @@ func (a *UsageCheckpointActivities) ListUsageCheckpointEnvironmentsActivity(ctx 
 	return result, nil
 }
 
-// UsageCheckpointEnvironmentActivity brings one environment's per-period totals up to the cutoff of input.ScheduledTime.
-func (a *UsageCheckpointActivities) UsageCheckpointEnvironmentActivity(ctx context.Context, input cronModels.UsageCheckpointEnvironmentInput) error {
+// CheckpointEnvironmentUsageActivity brings one environment's per-period totals up to the cutoff of input.ScheduledTime.
+func (a *UsageCheckpointActivities) CheckpointEnvironmentUsageActivity(ctx context.Context, input cronModels.UsageCheckpointEnvironmentInput) error {
 	ctx = context.WithValue(ctx, types.CtxTenantID, input.TenantID)
 	ctx = context.WithValue(ctx, types.CtxEnvironmentID, input.EnvironmentID)
 	cutoff := a.config.UsageRollup.Cutoff(input.ScheduledTime)

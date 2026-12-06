@@ -17,28 +17,25 @@ import (
 func TestNewUsageRollupKeys(t *testing.T) {
 	hour := time.Date(2026, 11, 18, 13, 0, 0, 0, time.UTC)
 	tests := []struct {
-		name       string
-		usage      usagerollup.HourlyUsage
-		wantQty    string
-		wantMax    string
-		wantActive string
-		wantField  string
+		name      string
+		usage     usagerollup.HourlyUsage
+		wantQty   string
+		wantMax   string
+		wantField string
 	}{
 		{
-			name:       "sum",
-			usage:      usagerollup.HourlyUsage{ExternalCustomerID: "cust_1", Hour: hour, MeterID: "meter_a", Aggregation: types.AggregationSum},
-			wantQty:    "tenant_1:env_1:usage_rollup_qty:v1::cust_1:2026111813",
-			wantMax:    "tenant_1:env_1:usage_rollup_max:v1::cust_1:2026111813",
-			wantActive: "tenant_1:env_1:usage_rollup_active:v1::2026111813",
-			wantField:  "sum:meter_a",
+			name:      "sum",
+			usage:     usagerollup.HourlyUsage{ExternalCustomerID: "cust_1", Hour: hour, MeterID: "meter_a", Aggregation: types.AggregationSum},
+			wantQty:   "tenant_1:env_1:usage_rollup_qty:v1::cust_1:2026111813",
+			wantMax:   "tenant_1:env_1:usage_rollup_max:v1::cust_1:2026111813",
+			wantField: "sum:meter_a",
 		},
 		{
-			name:       "count with a non-UTC hour",
-			usage:      usagerollup.HourlyUsage{ExternalCustomerID: "cust_1", Hour: hour.In(time.FixedZone("IST", 5*3600+1800)), MeterID: "meter_b", Aggregation: types.AggregationCount},
-			wantQty:    "tenant_1:env_1:usage_rollup_qty:v1::cust_1:2026111813",
-			wantMax:    "tenant_1:env_1:usage_rollup_max:v1::cust_1:2026111813",
-			wantActive: "tenant_1:env_1:usage_rollup_active:v1::2026111813",
-			wantField:  "count:meter_b",
+			name:      "count with a non-UTC hour",
+			usage:     usagerollup.HourlyUsage{ExternalCustomerID: "cust_1", Hour: hour.In(time.FixedZone("IST", 5*3600+1800)), MeterID: "meter_b", Aggregation: types.AggregationCount},
+			wantQty:   "tenant_1:env_1:usage_rollup_qty:v1::cust_1:2026111813",
+			wantMax:   "tenant_1:env_1:usage_rollup_max:v1::cust_1:2026111813",
+			wantField: "count:meter_b",
 		},
 	}
 	for _, tt := range tests {
@@ -46,7 +43,6 @@ func TestNewUsageRollupKeys(t *testing.T) {
 			keys := newUsageRollupKeys(types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_1"), "env_1"), tt.usage)
 			require.Equal(t, tt.wantQty, keys.qty)
 			require.Equal(t, tt.wantMax, keys.max)
-			require.Equal(t, tt.wantActive, keys.active)
 			require.Equal(t, tt.wantField, keys.field)
 		})
 	}
@@ -82,15 +78,6 @@ func TestNewHourlyUsageRepositoryWithoutRedis(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
-}
-
-func TestActiveSetOutlivesLastRead(t *testing.T) {
-	var c config.UsageRollupConfig
-	hour := time.Date(2026, 11, 18, 9, 0, 0, 0, time.UTC)
-	run := hour.Add(time.Hour + c.GetLateWindow() + c.GetCutoffGrace())
-	require.True(t, c.Cutoff(run).Equal(hour.Add(time.Hour)), "this run checkpoints the hour")
-	require.True(t, hour.Add(activeSetTTL(c)).After(run.Add(30*time.Minute)),
-		"a set written at the start of its hour must outlive the run that reads it, with room for a retry")
 }
 
 func TestMergeHourlyUsage(t *testing.T) {
@@ -188,5 +175,4 @@ func TestIncrementWritesHourlyUsage(t *testing.T) {
 	maxScore, ok := redis.MaxScore("tenant_1:env_1:usage_rollup_max:v1::cust_1:2026111813", "meter_max")
 	require.True(t, ok)
 	require.Equal(t, float64(9), maxScore)
-	require.True(t, redis.SetHas("tenant_1:env_1:usage_rollup_active:v1::2026111813", "cust_1"))
 }
