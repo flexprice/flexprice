@@ -614,8 +614,7 @@ openrouter:
   api_key: ""
   base_url: "https://openrouter.ai/api/v1"
   model: "google/gemini-2.5-pro"
-  pdf_engine: ""
-  timeout_seconds: 300
+  timeout_seconds: 60
   zdr: true
   data_collection: "deny" # "allow" only for free models in local testing: they log prompts
 

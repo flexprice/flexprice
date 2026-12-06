@@ -27,6 +27,7 @@ func (c *contractIngestService) enrich(result *extraction.Result) error {
 	if result == nil {
 		return ierr.NewError("result is required").Mark(ierr.ErrValidation)
 	}
+
 	result.Derived = c.derive(result)
 	result.ToCheck = c.countToCheck(result, c.reviewThreshold)
 	return nil

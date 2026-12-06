@@ -37,6 +37,7 @@ func (c *contractIngestService) MatchCustomer(ctx context.Context, contractID st
 	if err := c.saveMatch(ctx, contract, out, match); err != nil {
 		return err
 	}
+
 	c.logger.Info(ctx, "contract customer matched",
 		"contract_id", contractID,
 		"status", match.Status,
@@ -65,6 +66,7 @@ func (c *contractIngestService) initialMatch() *extraction.CustomerMatch {
 	if !c.matchingEnabled() {
 		return &extraction.CustomerMatch{Status: CustomerMatchUnavailable, Reason: "Customer matching is turned off"}
 	}
+
 	return &extraction.CustomerMatch{Status: CustomerMatchPending}
 }
 
@@ -83,6 +85,7 @@ func (c *contractIngestService) findCustomer(ctx context.Context, cust extractio
 	if err != nil {
 		return nil, err
 	}
+
 	return c.verify(ctx, req, res)
 }
 

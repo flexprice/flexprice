@@ -26,8 +26,10 @@ func ContractExtractionWorkflow(ctx workflow.Context, input models.ContractExtra
 		return err
 	}
 
+	// Covers two Reducto calls (upload, extract) at reducto.timeout_seconds (300s) each, plus the S3 read and DB writes.
 	extractCtx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
-		StartToCloseTimeout: 10 * time.Minute,
+		StartToCloseTimeout: 12 * time.Minute,
+		HeartbeatTimeout:    time.Minute,
 		RetryPolicy: &temporal.RetryPolicy{
 			InitialInterval:    10 * time.Second,
 			BackoffCoefficient: 2.0,
@@ -48,6 +50,7 @@ func ContractExtractionWorkflow(ctx workflow.Context, input models.ContractExtra
 		StartToCloseTimeout: time.Minute,
 		RetryPolicy:         &temporal.RetryPolicy{MaximumAttempts: 5},
 	})
+
 	markInput := models.MarkContractExtractionFailedInput{ContractExtractionWorkflowInput: input, Reason: failureReason(err)}
 	if markErr := workflow.ExecuteActivity(failCtx, ActivityMarkContractExtractionFailed, markInput).Get(failCtx, nil); markErr != nil {
 		logger.Error("Marking contract extraction failed did not succeed", "contract_id", input.ContractID, "error", markErr)
@@ -59,8 +62,10 @@ func ContractExtractionWorkflow(ctx workflow.Context, input models.ContractExtra
 // and never fails the extraction.
 func matchCustomer(ctx workflow.Context, input models.ContractExtractionWorkflowInput) {
 	logger := workflow.GetLogger(ctx)
+	// customer_match.timeout_seconds (60s) bounds the agent; the rest covers the DB reads and write.
 	matchCtx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
 		StartToCloseTimeout: 2 * time.Minute,
+		HeartbeatTimeout:    time.Minute,
 		RetryPolicy: &temporal.RetryPolicy{
 			InitialInterval:    5 * time.Second,
 			BackoffCoefficient: 2.0,
@@ -72,6 +77,7 @@ func matchCustomer(ctx workflow.Context, input models.ContractExtractionWorkflow
 	if err == nil {
 		return
 	}
+
 	logger.Error("Contract customer match failed", "contract_id", input.ContractID, "error", err)
 
 	disconnected, _ := workflow.NewDisconnectedContext(ctx)
@@ -79,6 +85,7 @@ func matchCustomer(ctx workflow.Context, input models.ContractExtractionWorkflow
 		StartToCloseTimeout: time.Minute,
 		RetryPolicy:         &temporal.RetryPolicy{MaximumAttempts: 5},
 	})
+
 	markInput := models.MarkCustomerMatchUnavailableInput{ContractExtractionWorkflowInput: input, Reason: failureReason(err)}
 	if markErr := workflow.ExecuteActivity(markCtx, ActivityMarkCustomerMatchUnavailable, markInput).Get(markCtx, nil); markErr != nil {
 		logger.Error("Marking customer match unavailable did not succeed", "contract_id", input.ContractID, "error", markErr)

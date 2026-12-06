@@ -2,11 +2,13 @@ package contract
 
 import (
 	"context"
+	"time"
 
 	cerrors "github.com/cockroachdb/errors"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/temporal/activities/heartbeat"
 	"github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
 	"go.temporal.io/sdk/temporal"
@@ -16,6 +18,7 @@ const (
 	errTypeContractExtraction = "ContractExtractionError"
 	errTypeCustomerMatch      = "ContractCustomerMatchError"
 	defaultFailureReason      = "Contract extraction failed"
+	heartbeatInterval         = 10 * time.Second
 )
 
 type ExtractionActivities struct {
@@ -32,6 +35,7 @@ func (a *ExtractionActivities) ExtractContract(ctx context.Context, input models
 		return temporal.NewNonRetryableApplicationError(reason(err), errTypeContractExtraction, err)
 	}
 	ctx = withScope(ctx, input)
+	defer heartbeat.Start(ctx, heartbeatInterval)()
 
 	if err := a.ingest.Process(ctx, input.ContractID); err != nil {
 		a.logger.Error(ctx, "ExtractContract activity failed",
@@ -69,6 +73,7 @@ func (a *ExtractionActivities) MatchContractCustomer(ctx context.Context, input 
 		return temporal.NewNonRetryableApplicationError(reason(err), errTypeCustomerMatch, err)
 	}
 	ctx = withScope(ctx, input)
+	defer heartbeat.Start(ctx, heartbeatInterval)()
 
 	if err := a.ingest.MatchCustomer(ctx, input.ContractID); err != nil {
 		a.logger.Error(ctx, "MatchContractCustomer activity failed",
