@@ -99,8 +99,8 @@ func NewMeterUsageQueryBuilder() *MeterUsageQueryBuilder {
 }
 
 // BuildQuery constructs a complete single-meter query with optional windowing.
-// The aggregator provides aggExpr (e.g. "SUM(qty_total)") and countExpr (e.g. "COUNT(DISTINCT id)").
-func (qb *MeterUsageQueryBuilder) BuildQuery(aggExpr, countExpr string, params *events.MeterUsageQueryParams) string {
+// The aggregator provides aggExpr (e.g. "SUM(qty_total)").
+func (qb *MeterUsageQueryBuilder) BuildQuery(aggExpr string, params *events.MeterUsageQueryParams) string {
 	windowExpr := formatWindowSizeWithBillingAnchor(params.WindowSize, params.BillingAnchor, params.Timezone)
 	where, _ := qb.BuildWhereClause(params)
 	finalClause, settings := qb.BuildFinalClause(params.UseFinal)
@@ -110,23 +110,23 @@ func (qb *MeterUsageQueryBuilder) BuildQuery(aggExpr, countExpr string, params *
 			SELECT
 				%s AS window_start,
 				%s AS value,
-				%s AS event_count
+				count() AS event_count
 			FROM meter_usage %s
 			WHERE %s
 			GROUP BY window_start
 			ORDER BY window_start ASC
 			%s
-		`, windowExpr, aggExpr, countExpr, finalClause, where, settings)
+		`, windowExpr, aggExpr, finalClause, where, settings)
 	}
 
 	return fmt.Sprintf(`
 		SELECT
 			%s AS value,
-			%s AS event_count
+			count() AS event_count
 		FROM meter_usage %s
 		WHERE %s
 		%s
-	`, aggExpr, countExpr, finalClause, where, settings)
+	`, aggExpr, finalClause, where, settings)
 }
 
 // BuildWhereClause constructs the WHERE conditions and parameterized args
@@ -265,14 +265,6 @@ func (qb *MeterUsageQueryBuilder) BuildFinalClause(useFinal bool) (finalClause s
 	return "", ""
 }
 
-// FINAL rows are unique; count suffices.
-func eventCountExpr(useFinal bool) string {
-	if useFinal {
-		return "count()"
-	}
-	return "COUNT(DISTINCT id)"
-}
-
 // BuildBucketedQuery constructs a windowed aggregation query for bucketed meters (MAX/SUM with bucket_size).
 // Mirrors the feature_usage getWindowedQuery logic but operates on the meter_usage table.
 //
@@ -326,7 +318,7 @@ func (qb *MeterUsageQueryBuilder) BuildBucketedQuery(params *events.MeterUsageQu
 					%s as bucket_start,
 					%s,
 					%s(qty_total) as group_value,
-					%s as group_event_count
+					count() as group_event_count
 				FROM %s
 				WHERE %s
 				GROUP BY bucket_start, %s
@@ -340,7 +332,7 @@ func (qb *MeterUsageQueryBuilder) BuildBucketedQuery(params *events.MeterUsageQu
 			FROM per_group
 			ORDER BY bucket_start, %s
 			%s
-		`, bucketWindow, dimSelects, aggFunc, eventCountExpr(params.UseFinal), tableRef, where, dimGroupBy, dimGroupBy, settings)
+		`, bucketWindow, dimSelects, aggFunc, tableRef, where, dimGroupBy, dimGroupBy, settings)
 
 		return query, args
 	}
@@ -351,7 +343,7 @@ func (qb *MeterUsageQueryBuilder) BuildBucketedQuery(params *events.MeterUsageQu
 			SELECT
 				%s as bucket_start,
 				%s(qty_total) as %s,
-				%s as bucket_event_count
+				count() as bucket_event_count
 			FROM %s
 			WHERE %s
 			GROUP BY bucket_start
@@ -368,7 +360,7 @@ func (qb *MeterUsageQueryBuilder) BuildBucketedQuery(params *events.MeterUsageQu
 		%s
 	`,
 		bucketTableName,
-		bucketWindow, aggFunc, bucketColumnName, eventCountExpr(params.UseFinal),
+		bucketWindow, aggFunc, bucketColumnName,
 		tableRef, where,
 		bucketColumnName, bucketTableName,
 		bucketTableName,
@@ -425,7 +417,7 @@ func (qb *MeterUsageQueryBuilder) BuildBucketedAggregateQuery(params *events.Met
 				%s as bucket_start,
 				%s,
 				%s(qty_total) as bucket_value,
-				%s as bucket_event_count
+				count() as bucket_event_count
 			FROM %s
 			WHERE %s
 			GROUP BY bucket_start, %s
@@ -439,7 +431,7 @@ func (qb *MeterUsageQueryBuilder) BuildBucketedAggregateQuery(params *events.Met
 		ORDER BY %s
 		%s
 	`,
-		bucketWindow, dimSelects, aggFunc, eventCountExpr(params.UseFinal), tableRef, where, dimAliases,
+		bucketWindow, dimSelects, aggFunc, tableRef, where, dimAliases,
 		dimAliases, dimAliases, dimAliases, settings)
 
 	return query, args, dims
@@ -490,13 +482,13 @@ func (qb *MeterUsageQueryBuilder) BuildBucketedPointsQuery(
 		SELECT
 			%s as bucket_start,
 			%s(qty_total) as bucket_value,
-			%s as bucket_event_count
+			count() as bucket_event_count
 		FROM %s
 		WHERE %s
 		GROUP BY bucket_start
 		ORDER BY bucket_start
 		%s
-	`, bucketWindow, aggFunc, eventCountExpr(params.UseFinal), tableRef, extraWhere, settings)
+	`, bucketWindow, aggFunc, tableRef, extraWhere, settings)
 
 	return query, args
 }
@@ -624,7 +616,7 @@ func (qb *MeterUsageQueryBuilder) BuildDetailedPointsQuery(
 		return "", nil
 	}
 
-	aggColumns := buildMeterUsageAggregationColumns(params.AggregationTypes, params.UseFinal)
+	aggColumns := buildMeterUsageAggregationColumns(params.AggregationTypes)
 	finalClause, settings := qb.BuildFinalClause(params.UseFinal)
 	where, args := qb.BuildDetailedWhereClause(params)
 
