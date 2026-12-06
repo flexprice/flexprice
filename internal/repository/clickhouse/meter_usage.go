@@ -651,16 +651,18 @@ func (r *MeterUsageRepository) fetchBucketedComboPoints(
 	return pts, nil
 }
 
-func (r *MeterUsageRepository) GetUsageByCustomerAndMeter(ctx context.Context, params *events.MeterUsageQueryParams) ([]*events.MeterTotals, error) {
-	if params == nil || len(params.ExternalCustomerIDs) == 0 || params.StartTime.IsZero() || params.EndTime.IsZero() {
-		return nil, ierr.NewError("external customer ids and a start and end time are required").Mark(ierr.ErrValidation)
+func (r *MeterUsageRepository) GetUsageByCustomerAndMeter(ctx context.Context, params *events.MeterUsageQueryParams) ([]*events.MeterTotal, error) {
+	if params == nil || len(params.ExternalCustomerIDs) == 0 || len(params.MeterIDs) == 0 || params.StartTime.IsZero() || params.EndTime.IsZero() {
+		return nil, ierr.NewError("external customer ids, meter ids and a start and end time are required").Mark(ierr.ErrValidation)
 	}
-
 	span := StartRepositorySpan(ctx, "meter_usage", "get_usage_by_customer_and_meter", map[string]interface{}{
 		"external_customer_ids": len(params.ExternalCustomerIDs),
+		"meter_ids":             len(params.MeterIDs),
+		"aggregation":           params.AggregationType,
 	})
 	defer FinishSpan(span)
 
+	quantity, _ := getMeterUsageAggExprs(GetMeterUsageAggregator(params.AggregationType), params.UseFinal)
 	where, args := r.qb.BuildWhereClause(params)
 	finalClause, finalSettings := r.qb.BuildFinalClause(params.UseFinal)
 	settings := "SETTINGS max_memory_usage = 96636764160"
@@ -668,12 +670,12 @@ func (r *MeterUsageRepository) GetUsageByCustomerAndMeter(ctx context.Context, p
 		settings = finalSettings + ", max_memory_usage = 96636764160"
 	}
 	query := fmt.Sprintf(`
-		SELECT external_customer_id, meter_id, SUM(qty_total), COUNT(DISTINCT id), MAX(qty_total)
+		SELECT external_customer_id, meter_id, %s
 		FROM meter_usage %s
 		WHERE %s
 		GROUP BY external_customer_id, meter_id
 		%s
-	`, finalClause, where, settings)
+	`, quantity, finalClause, where, settings)
 
 	rows, err := r.store.GetConn().Query(ctx, query, args...)
 	if err != nil {
@@ -682,10 +684,10 @@ func (r *MeterUsageRepository) GetUsageByCustomerAndMeter(ctx context.Context, p
 	}
 	defer rows.Close()
 
-	var totals []*events.MeterTotals
+	var totals []*events.MeterTotal
 	for rows.Next() {
-		t := &events.MeterTotals{}
-		if err := rows.Scan(&t.ExternalCustomerID, &t.MeterID, &t.Sum, &t.Count, &t.Max); err != nil {
+		t := &events.MeterTotal{}
+		if err := rows.Scan(&t.ExternalCustomerID, &t.MeterID, &t.Quantity); err != nil {
 			SetSpanError(span, err)
 			return nil, ierr.WithError(err).WithHint("Failed to scan meter totals row").Mark(ierr.ErrDatabase)
 		}

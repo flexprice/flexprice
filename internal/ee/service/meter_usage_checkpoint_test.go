@@ -128,14 +128,15 @@ var checkpointPeriodStart = time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 
 func checkpointHour(h int) time.Time { return checkpointPeriodStart.Add(time.Duration(h) * time.Hour) }
 
-// countingMeterUsageStore counts GetUsageByCustomerAndMeter calls to prove customers sharing a window share a query.
+// countingMeterUsageStore counts GetUsageByCustomerAndMeter calls to prove customers sharing a window share
+// its queries: one per checkpointed aggregation (SUM, COUNT, MAX).
 type countingMeterUsageStore struct {
 	*testutil.InMemoryMeterUsageStore
 	totalsCalls int
 	finalCalls  int
 }
 
-func (s *countingMeterUsageStore) GetUsageByCustomerAndMeter(ctx context.Context, params *events.MeterUsageQueryParams) ([]*events.MeterTotals, error) {
+func (s *countingMeterUsageStore) GetUsageByCustomerAndMeter(ctx context.Context, params *events.MeterUsageQueryParams) ([]*events.MeterTotal, error) {
 	s.totalsCalls++
 	if params.UseFinal {
 		s.finalCalls++
@@ -147,7 +148,6 @@ type checkpointHarness struct {
 	svc         *usageCheckpointService
 	usage       *countingMeterUsageStore
 	checkpoints *testutil.InMemoryMeterUsageCheckpointStore
-	usageRollup *fakeHourlyUsageRepository
 }
 
 // newCheckpointHarness seeds customers cust_1 and cust_2 (internal cus_1 and cus_2), each with one
@@ -189,7 +189,6 @@ func newCheckpointHarness(t *testing.T, periodEnd time.Time) *checkpointHarness 
 	h := &checkpointHarness{
 		usage:       &countingMeterUsageStore{InMemoryMeterUsageStore: testutil.NewInMemoryMeterUsageStore()},
 		checkpoints: testutil.NewInMemoryMeterUsageCheckpointStore(),
-		usageRollup: &fakeHourlyUsageRepository{active: map[time.Time][]string{}},
 	}
 	h.svc = &usageCheckpointService{ServiceParams: ServiceParams{
 		Logger:                   logger.NewNoopLogger(),
@@ -199,13 +198,12 @@ func newCheckpointHarness(t *testing.T, periodEnd time.Time) *checkpointHarness 
 		MeterRepo:                meters,
 		MeterUsageRepo:           h.usage,
 		MeterUsageCheckpointRepo: h.checkpoints,
-		HourlyUsageRepo:          h.usageRollup,
 		RedisCache:               testutil.NewInMemoryRedis(),
 	}}
 	return h
 }
 
-// ingest adds one usage row for every meter at ts and marks the customer active in that hour.
+// ingest adds one usage row for every meter at ts.
 func (h *checkpointHarness) ingest(t *testing.T, externalCustomerID, id string, ts time.Time, qty int64) {
 	t.Helper()
 	var records []*events.MeterUsage
@@ -219,8 +217,6 @@ func (h *checkpointHarness) ingest(t *testing.T, externalCustomerID, id string, 
 		})
 	}
 	require.NoError(t, h.usage.BulkInsertMeterUsage(usageRollupCtx(), records))
-	hour := ts.UTC().Truncate(time.Hour)
-	h.usageRollup.active[hour] = append(h.usageRollup.active[hour], externalCustomerID)
 }
 
 // totals returns a customer's totals for the November period by meter and requires their watermark is at wantUntil.
@@ -277,8 +273,8 @@ func TestUsageCheckpointReadsSharedWindowOnce(t *testing.T) {
 
 	_, err := h.svc.UpdateCustomerCheckpoints(usageRollupCtx(), checkpointHour(7))
 	require.NoError(t, err)
-	require.Equal(t, 1, h.usage.totalsCalls, "both customers start from the period start, so one query covers them")
-	require.Equal(t, 1, h.usage.finalCalls, "stored totals read with FINAL")
+	require.Equal(t, 3, h.usage.totalsCalls, "both customers start from the period start, so one window's queries cover them")
+	require.Equal(t, 3, h.usage.finalCalls, "stored totals read with FINAL")
 	require.Equal(t, map[string]string{"m_sum": "4", "m_count": "1", "m_max": "4"}, h.totals(t, "cus_1", checkpointHour(7)))
 	require.Equal(t, map[string]string{"m_sum": "7", "m_count": "1", "m_max": "7"}, h.totals(t, "cus_2", checkpointHour(7)))
 }
@@ -294,7 +290,7 @@ func TestUsageCheckpointGroupsCustomersByWindow(t *testing.T) {
 	h.ingest(t, "cust_2", "e3", checkpointHour(7), 3)
 	_, err = h.svc.UpdateCustomerCheckpoints(usageRollupCtx(), checkpointHour(8))
 	require.NoError(t, err)
-	require.Equal(t, 2, h.usage.totalsCalls, "cust_1 adds [07:00, 08:00) while new cust_2 reads from the period start")
+	require.Equal(t, 6, h.usage.totalsCalls, "cust_1 adds [07:00, 08:00) while new cust_2 reads from the period start")
 	require.Equal(t, map[string]string{"m_sum": "5", "m_count": "2", "m_max": "4"}, h.totals(t, "cus_1", checkpointHour(8)))
 	require.Equal(t, map[string]string{"m_sum": "3", "m_count": "1", "m_max": "3"}, h.totals(t, "cus_2", checkpointHour(8)))
 }
@@ -382,10 +378,4 @@ func TestUsageCheckpointActiveEnvironments(t *testing.T) {
 	got, err = svc.ActiveEnvironments(context.Background())
 	require.NoError(t, err)
 	require.Empty(t, got, "the master switch off lists nothing")
-}
-
-func TestUsageCheckpointWithoutStore(t *testing.T) {
-	svc := &usageCheckpointService{ServiceParams: ServiceParams{Logger: logger.NewNoopLogger(), Config: &config.Configuration{}}}
-	_, err := svc.UpdateCustomerCheckpoints(context.Background(), checkpointHour(7))
-	require.ErrorContains(t, err, "usage rollup repository is not configured")
 }
