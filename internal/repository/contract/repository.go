@@ -14,6 +14,7 @@ type Repository interface {
 	GetBySubscriptionID(ctx context.Context, subscriptionID string) (*domainContract.Contract, error)
 	ListAssociations(ctx context.Context, contractID string) ([]*domainContract.Association, error)
 	Update(ctx context.Context, c *domainContract.Contract) error
+	MarkExtractionFailed(ctx context.Context, id, reason string) error
 	List(ctx context.Context, filter *Filter) ([]*domainContract.Contract, error)
 	Count(ctx context.Context, filter *Filter) (int, error)
 }

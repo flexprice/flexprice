@@ -127,7 +127,6 @@ func (c *contractIngestService) Upload(ctx context.Context, req *UploadRequest) 
 		WithCreatedAt(now).
 		WithUpdatedAt(now).
 		Build()
-	// Cleanup must finish even when the client has gone away.
 	cleanupCtx := context.WithoutCancel(ctx)
 	if err := c.contracts.Create(ctx, contract); err != nil {
 		if delErr := store.Delete(cleanupCtx, key); delErr != nil {
@@ -222,10 +221,11 @@ func (c *contractIngestService) MarkFailed(ctx context.Context, contractID, reas
 	if contract.ExtractionStatus() == types.ContractExtractionStatusCompleted {
 		return nil
 	}
-	return c.contracts.Update(ctx, domainContract.NewBuilder(contract).
-		WithExtractionStatus(types.ContractExtractionStatusFailed).
-		WithExtractionError(c.truncate(reason, maxErrorLength)).
-		Build())
+	err = c.contracts.MarkExtractionFailed(ctx, contractID, c.truncate(reason, maxErrorLength))
+	if ierr.IsNotFound(err) {
+		return nil
+	}
+	return err
 }
 
 func (c *contractIngestService) enqueue(ctx context.Context, contractID string) error {

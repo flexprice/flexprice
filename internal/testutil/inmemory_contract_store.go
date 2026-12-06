@@ -70,6 +70,22 @@ func (s *InMemoryContractStore) Update(ctx context.Context, c *contract.Contract
 	return s.InMemoryStore.Update(ctx, c.ID(), contract.NewBuilder(c).Build())
 }
 
+func (s *InMemoryContractStore) MarkExtractionFailed(ctx context.Context, id, reason string) error {
+	c, err := s.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if c.ExtractionStatus() == types.ContractExtractionStatusCompleted {
+		return ierr.NewError("contract extraction already completed").
+			WithHintf("Contract with ID %s was not found", id).
+			Mark(ierr.ErrNotFound)
+	}
+	return s.Update(ctx, contract.NewBuilder(c).
+		WithExtractionStatus(types.ContractExtractionStatusFailed).
+		WithExtractionError(reason).
+		Build())
+}
+
 func (s *InMemoryContractStore) List(ctx context.Context, filter *contractRepo.Filter) ([]*contract.Contract, error) {
 	if filter == nil {
 		filter = contractRepo.NewFilter()

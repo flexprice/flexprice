@@ -26,7 +26,6 @@ func ContractExtractionWorkflow(ctx workflow.Context, input models.ContractExtra
 		return err
 	}
 
-	// Covers two Reducto calls (upload, extract) at reducto.timeout_seconds (300s) each, plus the S3 read and DB writes.
 	extractCtx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
 		StartToCloseTimeout: 12 * time.Minute,
 		HeartbeatTimeout:    time.Minute,
@@ -62,7 +61,6 @@ func ContractExtractionWorkflow(ctx workflow.Context, input models.ContractExtra
 // and never fails the extraction.
 func matchCustomer(ctx workflow.Context, input models.ContractExtractionWorkflowInput) {
 	logger := workflow.GetLogger(ctx)
-	// customer_match.timeout_seconds (60s) bounds the agent; the rest covers the DB reads and write.
 	matchCtx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
 		StartToCloseTimeout: 2 * time.Minute,
 		HeartbeatTimeout:    time.Minute,

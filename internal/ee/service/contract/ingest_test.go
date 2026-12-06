@@ -337,6 +337,23 @@ func TestMarkFailed(t *testing.T) {
 	require.NoError(t, f.svc.MarkFailed(ctx, c.ID(), "late failure"))
 	stored, _ = f.contracts.GetByID(ctx, c.ID())
 	require.Equal(t, types.ContractExtractionStatusCompleted, stored.ExtractionStatus(), "a completed contract is never marked failed")
+
+	f.svc.contracts = &staleReadRepo{InMemoryContractStore: f.contracts, stale: domainContract.NewBuilder(stored).
+		WithExtractionStatus(types.ContractExtractionStatusProcessing).Build()}
+	require.NoError(t, f.svc.MarkFailed(ctx, c.ID(), "cancelled"))
+	stored, _ = f.contracts.GetByID(ctx, c.ID())
+	require.Equal(t, types.ContractExtractionStatusCompleted, stored.ExtractionStatus(), "an extraction that completes during the write is kept")
+	require.NotEmpty(t, stored.Extraction())
+	require.Empty(t, stored.ExtractionError())
+}
+
+type staleReadRepo struct {
+	*testutil.InMemoryContractStore
+	stale *domainContract.Contract
+}
+
+func (r *staleReadRepo) GetByID(context.Context, string) (*domainContract.Contract, error) {
+	return r.stale, nil
 }
 
 func newBuilderWithoutDocument(c *domainContract.Contract) *domainContract.Contract {
