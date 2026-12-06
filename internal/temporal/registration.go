@@ -2,6 +2,7 @@ package temporal
 
 import (
 	"fmt"
+	playbookActivities "github.com/flexprice/flexprice/internal/temporal/activities/playbook"
 
 	"github.com/flexprice/flexprice/internal/clickhouse"
 	"github.com/flexprice/flexprice/internal/ee/service"
@@ -318,6 +319,9 @@ func RegisterWorkflowsAndActivities(
 	// both are event-driven, low-frequency-per-customer, short-lived workflows.
 	alertActs := alertActivities.NewAlertActivities(params, params.Logger)
 
+	// Playbook activities: run binding, record selection and each step's work.
+	playbookActs := playbookActivities.NewActivities(params)
+
 	// Environment clone activities
 	envActivities := environmentActivities.NewEnvironmentActivities(params)
 
@@ -419,6 +423,7 @@ func RegisterWorkflowsAndActivities(
 			alertActs,
 			marketplaceFlushActivities,
 			zohoCreditNoteSyncActivities,
+			playbookActs,
 		)
 		if err := registerWorker(temporalService, config); err != nil {
 			return fmt.Errorf("failed to register worker for task queue %s: %w", taskQueue, err)
@@ -472,6 +477,7 @@ func buildWorkerConfig(
 	alertActs *alertActivities.AlertActivities,
 	marketplaceFlushActivities *marketplaceActivities.FlushActivities,
 	zohoCreditNoteSyncActivities *zohoActivities.CreditNoteSyncActivities,
+	playbookActs *playbookActivities.Activities,
 ) WorkerConfig {
 	workflowsList := []interface{}{}
 	// Add tracking activity to all task queues
@@ -626,8 +632,21 @@ func buildWorkerConfig(
 			workflows.EnvironmentCloneWorkflow,
 			workflows.BillingEntityEnableWorkflow,
 			workflows.UsageAlertWorkflow,
+			workflows.PlaybookRunWorkflow,
+			workflows.PlaybookTargetWorkflow,
 		)
 		activitiesList = append(activitiesList,
+			playbookActs.PlaybookBindRun,
+			playbookActs.PlaybookSelectPage,
+			playbookActs.PlaybookFinishRun,
+			playbookActs.PlaybookCheckStep,
+			playbookActs.PlaybookRecordStep,
+			playbookActs.PlaybookExecuteAction,
+			playbookActs.PlaybookCompleteReview,
+			playbookActs.PlaybookOpenApproval,
+			playbookActs.PlaybookCloseApproval,
+			playbookActs.PlaybookResolveWait,
+			playbookActs.PlaybookChooseBranch,
 			customerActivities.CreateCustomerActivity,
 			customerActivities.CreateWalletActivity,
 			customerActivities.CreateSubscriptionActivity,
