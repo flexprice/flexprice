@@ -32,10 +32,9 @@ const (
 	EvidenceEmailDomain   = "email_domain"
 	EvidenceAddress       = "address"
 	EvidenceContactPerson = "contact_person"
-	EvidenceExternalID    = "external_id"
 )
 
 var evidenceKinds = []string{
 	EvidenceExactName, EvidenceNameVariant, EvidenceEmailExact, EvidenceEmailDomain,
-	EvidenceAddress, EvidenceContactPerson, EvidenceExternalID,
+	EvidenceAddress, EvidenceContactPerson,
 }

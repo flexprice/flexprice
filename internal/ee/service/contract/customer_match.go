@@ -19,6 +19,8 @@ const (
 	runnerUpMargin            = 10
 )
 
+var identityEvidence = []string{customermatch.EvidenceExactName, customermatch.EvidenceEmailExact, customermatch.EvidenceEmailDomain}
+
 // MatchCustomer runs the matching agent for a completed extraction and stores its verified answer.
 // It does nothing once the match has left the pending state, so retries are safe.
 func (c *contractIngestService) MatchCustomer(ctx context.Context, contractID string) error {
@@ -104,7 +106,7 @@ func (c *contractIngestService) verify(ctx context.Context, req *customermatch.M
 			return nil, err
 		}
 		evidence, dropped := c.checkEvidence(req, record, cand.Evidence)
-		unsupported[record.ID] = dropped > 0 || len(evidence) == 0
+		unsupported[record.ID] = dropped > 0 || !lo.Some(evidence, identityEvidence)
 		confidence := max(0, cand.Confidence-dropped*unverifiedEvidencePenalty)
 		if confidence < c.possibleThreshold() {
 			continue
@@ -167,21 +169,18 @@ func (c *contractIngestService) evidenceHolds(req *customermatch.MatchRequest, r
 	case customermatch.EvidenceEmailDomain:
 		domain := c.directory.companyDomain(req.BillingEmail)
 		return domain != "" && domain == c.directory.companyDomain(record.Email)
-	case customermatch.EvidenceAddress:
-		return c.addressMatches(req.BillingAddress, record)
-	default:
+	case customermatch.EvidenceAddress, customermatch.EvidenceContactPerson:
+		text, stored := req.BillingAddress, record.City
+		if evidence == customermatch.EvidenceContactPerson {
+			text, stored = req.PrimaryContact, record.Contact
+		}
+		want := c.directory.normalizeName(stored)
+		return want != "" && strings.Contains(" "+c.directory.normalizeName(text)+" ", " "+want+" ")
+	case customermatch.EvidenceNameVariant:
 		return true
-	}
-}
-
-// addressMatches reports whether the contract address names the stored customer's city as whole words.
-// A customer with no stored city cannot support an address claim.
-func (c *contractIngestService) addressMatches(address string, record *customermatch.CustomerRecord) bool {
-	city := c.directory.normalizeName(record.City)
-	if city == "" {
+	default:
 		return false
 	}
-	return strings.Contains(" "+c.directory.normalizeName(address)+" ", " "+city+" ")
 }
 
 func (c *contractIngestService) loadExtraction(ctx context.Context, contractID string) (*domainContract.Contract, *extraction.Extraction, error) {

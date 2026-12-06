@@ -64,7 +64,8 @@ func (s *storeCustomerService) GetCustomers(ctx context.Context, filter *types.C
 func seedCustomers(t *testing.T, ctx context.Context, store *testutil.InMemoryCustomerStore) {
 	t.Helper()
 	rows := []*customer.Customer{
-		{ID: "cust_nw", Name: "Northwind Health", Email: "ap@northwindhealth.org", AddressCity: "Seattle"},
+		{ID: "cust_nw", Name: "Northwind Health", Email: "ap@northwindhealth.org", AddressCity: "Seattle",
+			ContactPersons: []*customer.ContactPerson{{FirstName: "Dana", LastName: "Whitfield", IsPrimary: true}}},
 		{ID: "cust_nw_eu", Name: "Northwind Health Europe", Email: "eu@northwind.eu"},
 		{ID: "cust_old", Name: "Northwind Old", Email: "old@northwindhealth.org", BaseModel: types.BaseModel{Status: types.StatusArchived}},
 		{ID: "cust_gmail", Name: "Solo Founder", Email: "solo@gmail.com"},
@@ -146,6 +147,34 @@ func TestMatchCustomer_Statuses(t *testing.T) {
 				candidate("cust_nw_eu", 99, customermatch.EvidenceNameVariant, customermatch.EvidenceAddress),
 			}},
 			wantStatus: CustomerMatchPossible, wantConf: 84, wantCands: []string{"cust_nw_eu"}, wantCheck: 1,
+		},
+		{
+			name: "a name variant alone is not linked",
+			result: &customermatch.MatchResult{BestCustomerID: "cust_nw", Candidates: []customermatch.Candidate{
+				candidate("cust_nw", 95, customermatch.EvidenceNameVariant),
+			}},
+			wantStatus: CustomerMatchPossible, wantConf: 95, wantCands: []string{"cust_nw"}, wantCheck: 1,
+		},
+		{
+			name: "a claim the code cannot check is dropped",
+			result: &customermatch.MatchResult{BestCustomerID: "cust_nw", Candidates: []customermatch.Candidate{
+				candidate("cust_nw", 95, customermatch.EvidenceExactName, "tax_id"),
+			}},
+			wantStatus: CustomerMatchPossible, wantConf: 80, wantCands: []string{"cust_nw"}, wantCheck: 1,
+		},
+		{
+			name: "a contact person that matches the stored contact holds",
+			result: &customermatch.MatchResult{BestCustomerID: "cust_nw", Candidates: []customermatch.Candidate{
+				candidate("cust_nw", 95, customermatch.EvidenceExactName, customermatch.EvidenceContactPerson),
+			}},
+			wantStatus: CustomerMatchExisting, wantID: "cust_nw", wantConf: 95, wantCands: []string{"cust_nw"},
+		},
+		{
+			name: "a contact person claim without a stored contact is dropped",
+			result: &customermatch.MatchResult{BestCustomerID: "cust_nw_eu", Candidates: []customermatch.Candidate{
+				candidate("cust_nw_eu", 95, customermatch.EvidenceNameVariant, customermatch.EvidenceContactPerson),
+			}},
+			wantStatus: CustomerMatchPossible, wantConf: 80, wantCands: []string{"cust_nw_eu"}, wantCheck: 1,
 		},
 		{
 			name: "no best answer stays possible",
