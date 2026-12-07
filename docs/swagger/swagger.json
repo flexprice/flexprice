@@ -17212,7 +17212,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "One row per money arrival: every bank statement line in any status (kind bank_transaction; opening it shows the payments its confirmation wrote per invoice or wallet), and every invoice payment no bank line wrote, such as a gateway or recorded payment (kind payment). A confirmed bank line stays one row; its payments are not listed separately. Newest money first. view picks a tab: needs_review and unmatched are pending bank lines (with and without a suggestion for a person), matched is confirmed lines and settled payments, excluded is ignored and duplicate lines. include=summary adds tab counts and per-currency totals (never summed across currencies) and available_currencies. file_sha256 (repeated or comma-separated, from GET /bank-transactions/imports) keeps only those statement files' bank lines, in the list and the summary; payments have no file and are left out.",
+                "description": "One row per money arrival: every bank statement line in any status (kind bank_transaction; opening it shows the payments its confirmation wrote per invoice or wallet), and every invoice payment no bank line wrote, such as a gateway or recorded payment (kind payment). A confirmed bank line stays one row; its payments are not listed separately. Newest money first. view picks a tab: needs_review is every pending bank line (with or without a suggestion; lines of a file still being classified join once classified), matched is confirmed lines and settled payments, excluded is ignored and duplicate lines. include=summary adds tab counts and per-currency totals (never summed across currencies) and available_currencies. file_sha256 (repeated or comma-separated, from GET /bank-transactions/imports) keeps only those statement files' bank lines, in the list and the summary; payments have no file and are left out.",
                 "produces": [
                     "application/json"
                 ],
@@ -17382,7 +17382,6 @@
                         "enum": [
                             "all",
                             "needs_review",
-                            "unmatched",
                             "matched",
                             "excluded"
                         ],
@@ -17390,7 +17389,6 @@
                         "x-enum-varnames": [
                             "PaymentViewAll",
                             "PaymentViewNeedsReview",
-                            "PaymentViewUnmatched",
                             "PaymentViewMatched",
                             "PaymentViewExcluded"
                         ],
@@ -46456,14 +46454,12 @@
             "enum": [
                 "all",
                 "needs_review",
-                "unmatched",
                 "matched",
                 "excluded"
             ],
             "x-enum-varnames": [
                 "PaymentViewAll",
                 "PaymentViewNeedsReview",
-                "PaymentViewUnmatched",
                 "PaymentViewMatched",
                 "PaymentViewExcluded"
             ]

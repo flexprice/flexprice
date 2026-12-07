@@ -1,0 +1,109 @@
+//go:build pgintegration
+
+package ent_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/lib/pq"
+	"github.com/samber/lo"
+	"github.com/stretchr/testify/require"
+
+	"github.com/flexprice/flexprice/internal/logger"
+	entrepo "github.com/flexprice/flexprice/internal/repository/ent"
+	"github.com/flexprice/flexprice/internal/types"
+)
+
+// bankLineSpec is one bank_transactions row written straight to the table.
+type bankLineSpec struct {
+	id, file, name, currency, state, evidence string
+	customerID                                *string
+	createdAt                                 time.Time
+	classified                                bool
+}
+
+func insertBankLine(t *testing.T, f *reminderFixture, ctx context.Context, l bankLineSpec) {
+	t.Helper()
+	var classifiedAt *time.Time
+	if l.classified {
+		classifiedAt = &l.createdAt
+	}
+	_, err := f.client.Writer(ctx).ExecContext(ctx,
+		`INSERT INTO bank_transactions (id, tenant_id, environment_id, status, created_at, updated_at, fingerprint, amount, currency,
+		   value_date, reconciliation_status, file_sha256, file_name, classified_at, customer_id, match_evidence)
+		 VALUES ($1,$2,$3,'published',$4,$4,$5,10,$6,$4,$7,$8,$9,$10,$11,$12::jsonb)`,
+		l.id, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), l.createdAt, "fp_"+l.id, l.currency, l.state, l.file, l.name,
+		classifiedAt, l.customerID, lo.CoalesceOrEmpty(l.evidence, "{}"))
+	require.NoError(t, err)
+}
+
+// The statement-file list groups by file with its first name, the file filter keeps only those files' lines, and the
+// summary's auto-match columns and the progress's retryable count read the stored evidence.
+func TestTransactionRepositoryStatementFiles(t *testing.T) {
+	f := newReminderFixture(t)
+	t.Cleanup(func() {
+		_, err := f.client.Writer(context.Background()).ExecContext(context.Background(),
+			"DELETE FROM bank_transactions WHERE tenant_id = ANY($1)", pq.Array([]string{types.GetTenantID(f.ctx), types.GetTenantID(f.other)}))
+		require.NoError(t, err)
+	})
+	repo := entrepo.NewTransactionRepository(f.client, logger.NewNoopLogger())
+	fileA, fileB := "a_"+f.run, "b_"+f.run
+	early, late := f.asOf.Add(-2*time.Hour), f.asOf.Add(-time.Hour)
+	for _, l := range []bankLineSpec{
+		{id: "btxn_a1_" + f.run, file: fileA, name: "first.csv", currency: "usd", state: "CONFIRMED", createdAt: early, classified: true, evidence: `{"auto_applied": true}`},
+		{id: "btxn_a2_" + f.run, file: fileA, name: "renamed.csv", currency: "usd", state: "PENDING", createdAt: early.Add(time.Minute), classified: true, evidence: `{"ai_status": "FAILED"}`},
+		{id: "btxn_a3_" + f.run, file: fileA, name: "renamed.csv", currency: "usd", state: "PENDING", createdAt: early.Add(time.Minute), classified: true, evidence: `{"ai_status": "TIMED_OUT"}`, customerID: lo.ToPtr("cust_chosen")},
+		{id: "btxn_b1_" + f.run, file: fileB, name: "second.csv", currency: "usd", state: "PENDING", createdAt: late},
+		{id: "btxn_b2_" + f.run, file: fileB, name: "second.csv", currency: "eur", state: "PENDING", createdAt: late},
+	} {
+		insertBankLine(t, f, f.ctx, l)
+	}
+	insertBankLine(t, f, f.other, bankLineSpec{id: "btxn_other_" + f.run, file: fileA, name: "other.csv", currency: "usd", state: "PENDING", createdAt: late})
+
+	files, total, err := repo.ListImports(f.ctx, types.NewDefaultQueryFilter())
+	require.NoError(t, err)
+	require.Equal(t, 2, total, "another tenant's line of the same file is not counted")
+	require.Len(t, files, 2)
+	require.Equal(t, fileB, files[0].ContentSHA256, "newest import first")
+	require.Equal(t, []string{"eur", "usd"}, files[0].Currencies)
+	require.Equal(t, 2, files[0].Pending)
+	require.Equal(t, fileA, files[1].ContentSHA256)
+	require.Equal(t, "first.csv", files[1].FileName, "the name at first import")
+	require.Equal(t, 3, files[1].Lines)
+	require.Equal(t, 2, files[1].Pending)
+
+	page, total, err := repo.ListImports(f.ctx, &types.QueryFilter{Limit: lo.ToPtr(1), Offset: lo.ToPtr(1)})
+	require.NoError(t, err)
+	require.Equal(t, 2, total)
+	require.Len(t, page, 1)
+	require.Equal(t, fileA, page[0].ContentSHA256)
+
+	for name, tc := range map[string]struct {
+		files []string
+		want  int
+	}{"one file": {[]string{fileA}, 3}, "two files": {[]string{fileA, fileB}, 5}} {
+		list, err := repo.List(f.ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), FileSHA256: tc.files})
+		require.NoError(t, err, name)
+		require.Equal(t, tc.want, list.Total, name)
+	}
+
+	summary, err := repo.Summary(f.ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), FileSHA256: []string{fileA}})
+	require.NoError(t, err)
+	require.Equal(t, 3, summary.Counts[types.PaymentViewAll])
+	require.Equal(t, 2, summary.Counts[types.PaymentViewNeedsReview])
+	require.Equal(t, 1, summary.Counts[types.PaymentViewMatched])
+	usd := summary.AutoMatch["usd"]
+	require.NotNil(t, usd)
+	require.Equal(t, 1, usd.AutoApplied.Count)
+	require.Equal(t, 0, usd.ConfirmedByPerson.Count)
+	require.Equal(t, 2, usd.Pending.Count)
+	require.Equal(t, 3, usd.CustomerPayments.Count)
+	require.Nil(t, summary.AutoMatch["eur"], "file B is filtered out")
+
+	progress, err := repo.ImportProgress(f.ctx, fileA)
+	require.NoError(t, err)
+	require.Equal(t, "first.csv", progress.FileName)
+	require.Equal(t, 1, progress.AIRetryable, "the failed line; not the timed-out one a person chose a customer for")
+}

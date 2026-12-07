@@ -223,7 +223,8 @@ signal gives `UNKNOWN_CUSTOMER`. Neither carries invoice candidates. Invoice amo
   `AI` 0.60, `NONE` 0. `classification_version` is `v4`.
 - `suggested_split` is built for EXACT, LIKELY, MULTIPLE, PARTIAL and OVERPAYMENT: the candidates' amounts, and the
   rest of the line as `credit_amount`. Verdicts that need a person suggest none.
-- Needs review: every classification except `UNKNOWN_CUSTOMER` and `NO_MATCHING_INVOICE` (Unmatched).
+- Needs review is every PENDING line, whatever its classification (`UNKNOWN_CUSTOMER` and `NO_MATCHING_INVOICE`
+  included): each one waits for a person.
 - An invoice finalized or voided re-classifies that customer's pending lines.
 
 ## 7. AI
@@ -364,9 +365,12 @@ unaffected.
 | GET | `/payments` | existing list, plus the `bank_transaction_id` field and filter |
 
 Each `/transactions` row carries `kind`, `status`, `customer`, `matched_by` and either `bank_transaction` or `payment`
-(with `invoice_number`). The summary, under every filter but `view`, has tab counts, per-currency
+(with `invoice_number`). The summary, under every filter but `view`, has tab counts (`all`, `needs_review`, `matched`, `excluded`), per-currency
 `needs_review_amount`, `unmatched_cash` (pending lines) and `matched_in_range`, and `available_currencies`; amounts are
-never summed across currencies. Full fields and errors are in the Transactions API contract.
+never summed across currencies. `auto_match`, per currency, counts the customer payments among the bank lines (lines
+not ignored, not duplicates and not `NOT_CUSTOMER_PAYMENT`) by how they were matched: `auto_applied`,
+`confirmed_by_person` and `pending`, each `{count, amount}`, and `customer_payments`, their total and the denominator
+of an auto-match rate; raw numbers, no percentages. Full fields and errors are in the Transactions API contract.
 
 Code: `internal/ee/service/banktransaction` holds the services (confirm and undo, list, batch, candidates, classify,
 classifier, payer AI, reclassifier, import and progress, the statement readers). It takes `banktransaction.Params`
@@ -405,9 +409,15 @@ Service tests on in-memory stores, `-race` clean:
 - the `/payments` guard; payment rows never classified or sent to the AI, `matched_by`;
 - the union and summary; classification, AI stage and fallbacks; progress and Resume;
 - aliases: account, name, latest wins, forgotten on undo;
-- after-commit side effects and rollback.
+- after-commit side effects and rollback;
+- auto-apply: every condition of the rule (table-driven), the 0.90 boundary and floor, off by default, two
+  `EXACT_MATCH` lines for one invoice, after import, reclassify and Resume, the system actor on lines and payments, a
+  failure left for a person, undo, and the `auto_match` numbers;
+- Postgres (`-tags pgintegration`): the statement-file list, the `file_sha256` filter, the summary's auto-match columns
+  and the progress's retryable count.
 
-Rollout: run the migrations and set the OpenRouter key. Without a key, matching runs on rules only.
+Rollout: run the migrations and set the OpenRouter key. Without a key, matching runs on rules only. Auto-apply stays
+off until an environment turns `bank_transaction_auto_apply` on.
 
 ## 14. Open questions and follow-ups
 

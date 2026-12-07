@@ -32,15 +32,6 @@ const (
 	MatchClassificationNotCustomerPayment MatchClassification = "NOT_CUSTOMER_PAYMENT"
 )
 
-// NeedsReview reports whether the classification carries a suggestion or an exception a person must look at.
-func (c MatchClassification) NeedsReview() bool {
-	switch c {
-	case MatchClassificationUnknownCustomer, MatchClassificationNoMatchingInvoice, "":
-		return false
-	}
-	return true
-}
-
 // MatchRule is the ladder step that produced a classification; it is the confidence label shown with a suggestion.
 type MatchRule string
 
@@ -70,14 +61,13 @@ type PaymentView string
 const (
 	PaymentViewAll         PaymentView = "all"
 	PaymentViewNeedsReview PaymentView = "needs_review"
-	PaymentViewUnmatched   PaymentView = "unmatched"
 	PaymentViewMatched     PaymentView = "matched"
 	PaymentViewExcluded    PaymentView = "excluded"
 )
 
 func (v PaymentView) Valid() bool {
 	switch v {
-	case "", PaymentViewAll, PaymentViewNeedsReview, PaymentViewUnmatched, PaymentViewMatched, PaymentViewExcluded:
+	case "", PaymentViewAll, PaymentViewNeedsReview, PaymentViewMatched, PaymentViewExcluded:
 		return true
 	}
 	return false
@@ -264,7 +254,7 @@ type TransactionFilter struct {
 	// Include=summary adds tab counts and per-currency totals.
 	Include TransactionListInclude `form:"include" json:"include,omitempty" validate:"omitempty,oneof=summary"`
 	// ProcessingFiles are statement files whose classification run is in flight; their lines without a classification
-	// yet are left out of the needs review and unmatched tabs. Internal only.
+	// yet are left out of the needs review tab. Internal only.
 	ProcessingFiles []string `form:"-" json:"-"`
 }
 

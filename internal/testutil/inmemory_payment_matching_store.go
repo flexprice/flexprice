@@ -198,7 +198,7 @@ func (s *InMemoryTransactionStore) Summary(ctx context.Context, filter *types.Tr
 	for _, r := range rows {
 		summary.Counts[types.PaymentViewAll]++
 		s.tallyAutoMatch(summary, r)
-		for _, view := range []types.PaymentView{types.PaymentViewNeedsReview, types.PaymentViewUnmatched, types.PaymentViewMatched, types.PaymentViewExcluded} {
+		for _, view := range []types.PaymentView{types.PaymentViewNeedsReview, types.PaymentViewMatched, types.PaymentViewExcluded} {
 			if r.views[view] {
 				summary.Counts[view]++
 			}
@@ -302,10 +302,8 @@ func (s *InMemoryTransactionStore) filtered(ctx context.Context, filter *types.T
 		bank := r.kind == types.TransactionKindBankTransaction
 		pending := bank && r.state == string(types.BankTransactionStatusPending)
 		processing := pending && r.classification == "" && lo.Contains(filter.ProcessingFiles, r.fileSHA256)
-		reviewable := r.classification.NeedsReview()
 		r.views = map[types.PaymentView]bool{
-			types.PaymentViewNeedsReview: pending && !processing && reviewable,
-			types.PaymentViewUnmatched:   pending && !processing && !reviewable,
+			types.PaymentViewNeedsReview: pending && !processing,
 			types.PaymentViewMatched: (bank && r.state == string(types.BankTransactionStatusConfirmed)) ||
 				(!bank && lo.Contains([]string{"SUCCEEDED", "OVERPAID", "PARTIALLY_REFUNDED"}, r.state)),
 			types.PaymentViewExcluded: bank && (r.state == string(types.BankTransactionStatusIgnored) || r.state == string(types.BankTransactionStatusDuplicate)),

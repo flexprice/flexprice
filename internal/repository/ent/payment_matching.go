@@ -225,13 +225,9 @@ SELECT 'payment', p.id, p.amount, lower(p.currency), COALESCE(p.succeeded_at, p.
     AND p.destination_type = 'INVOICE') t`
 
 const (
-	txBank    = `t.kind = 'bank_transaction'`
-	txPayment = `t.kind = 'payment'`
-	// txReviewable are the classifications that carry a suggestion or an exception for a person.
-	txReviewable = `t.classification IN ('EXACT_MATCH','PARTIAL_PAYMENT','MULTIPLE_INVOICES','OVERPAYMENT','LIKELY_MATCH',` +
-		`'AMBIGUOUS_MATCH','DOUBLE_PAYMENT','CURRENCY_MISMATCH','DUPLICATE_SUSPECT','NOT_CUSTOMER_PAYMENT','CUSTOMER_UNCLEAR')`
-	txNeedsReview = `(` + txBank + ` AND t.state = 'PENDING' AND ` + txReviewable + `)`
-	txUnmatched   = `(` + txBank + ` AND t.state = 'PENDING' AND (t.classification IS NULL OR NOT ` + txReviewable + `))`
+	txBank        = `t.kind = 'bank_transaction'`
+	txPayment     = `t.kind = 'payment'`
+	txNeedsReview = `(` + txBank + ` AND t.state = 'PENDING')`
 	txMatched     = `((` + txBank + ` AND t.state = 'CONFIRMED') OR (` + txPayment + ` AND t.state IN ('SUCCEEDED','OVERPAID','PARTIALLY_REFUNDED')))`
 	txExcluded    = `(` + txBank + ` AND t.state IN ('IGNORED','DUPLICATE'))`
 	// txCustomerPayment are the bank lines an auto-match rate counts: not excluded and not NOT_CUSTOMER_PAYMENT.
@@ -302,13 +298,9 @@ func (q *txQuery) arg(v interface{}) string {
 	return fmt.Sprintf("$%d", len(q.args))
 }
 
-// needsReview and unmatched are the two tabs a line still being classified stays out of.
+// needsReview is every pending bank line, except one still being classified.
 func (q *txQuery) needsReview() string {
 	return `(` + txNeedsReview + ` AND ` + q.notProcessingCondition() + `)`
-}
-
-func (q *txQuery) unmatched() string {
-	return `(` + txUnmatched + ` AND ` + q.notProcessingCondition() + `)`
 }
 
 // notProcessingCondition is false for a line whose file is still being classified and that has no classification yet.
@@ -327,8 +319,6 @@ func (q *txQuery) viewCondition(view types.PaymentView) string {
 	switch view {
 	case types.PaymentViewNeedsReview:
 		return q.needsReview()
-	case types.PaymentViewUnmatched:
-		return q.unmatched()
 	case types.PaymentViewMatched:
 		return txMatched
 	case types.PaymentViewExcluded:
@@ -406,7 +396,6 @@ func (r *transactionRepository) Summary(ctx context.Context, filter *types.Trans
 	sql := `SELECT t.currency,
   count(*),
   count(*) FILTER (WHERE ` + q.needsReview() + `),
-  count(*) FILTER (WHERE ` + q.unmatched() + `),
   count(*) FILTER (WHERE ` + txMatched + `),
   count(*) FILTER (WHERE ` + txExcluded + `),
   COALESCE(sum(t.amount) FILTER (WHERE ` + q.needsReview() + `), 0),
@@ -433,17 +422,16 @@ FROM ` + txRows + q.whereSQL() + ` GROUP BY 1`
 	}
 	for rows.Next() {
 		var currency string
-		var all, review, unmatched, matched, excluded int
+		var all, review, matched, excluded int
 		var reviewAmount, unmatchedCash, matchedAmount decimal.Decimal
 		auto := &paymentmatching.AutoMatch{}
-		if err := rows.Scan(&currency, &all, &review, &unmatched, &matched, &excluded, &reviewAmount, &unmatchedCash, &matchedAmount,
+		if err := rows.Scan(&currency, &all, &review, &matched, &excluded, &reviewAmount, &unmatchedCash, &matchedAmount,
 			&auto.AutoApplied.Count, &auto.AutoApplied.Amount, &auto.ConfirmedByPerson.Count, &auto.ConfirmedByPerson.Amount,
 			&auto.Pending.Count, &auto.Pending.Amount, &auto.CustomerPayments.Count, &auto.CustomerPayments.Amount); err != nil {
 			return nil, ierr.WithError(err).WithHint("Failed to summarize transactions").Mark(ierr.ErrDatabase)
 		}
 		summary.Counts[types.PaymentViewAll] += all
 		summary.Counts[types.PaymentViewNeedsReview] += review
-		summary.Counts[types.PaymentViewUnmatched] += unmatched
 		summary.Counts[types.PaymentViewMatched] += matched
 		summary.Counts[types.PaymentViewExcluded] += excluded
 		summary.NeedsReviewAmount[currency] = reviewAmount

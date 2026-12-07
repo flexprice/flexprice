@@ -21,7 +21,7 @@ func (s *paymentMatchingService) ListTransactions(ctx context.Context, filter *t
 	filter.SplitLists()
 	if !filter.View.Valid() {
 		return nil, ierr.NewErrorf("unknown view %q", filter.View).
-			WithHint("view is one of all, needs_review, unmatched, matched, excluded").
+			WithHint("view is one of all, needs_review, matched, excluded").
 			Mark(ierr.ErrValidation)
 	}
 	if err := validator.ValidateRequest(filter); err != nil {

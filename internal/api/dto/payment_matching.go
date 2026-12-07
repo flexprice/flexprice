@@ -67,7 +67,7 @@ type TransactionSummaryResponse struct {
 
 func NewTransactionSummaryResponse(s *paymentmatching.TransactionSummary) *TransactionSummaryResponse {
 	counts := map[types.PaymentView]int{}
-	for _, view := range []types.PaymentView{types.PaymentViewAll, types.PaymentViewNeedsReview, types.PaymentViewUnmatched, types.PaymentViewMatched, types.PaymentViewExcluded} {
+	for _, view := range []types.PaymentView{types.PaymentViewAll, types.PaymentViewNeedsReview, types.PaymentViewMatched, types.PaymentViewExcluded} {
 		counts[view] = s.Counts[view]
 	}
 	return &TransactionSummaryResponse{

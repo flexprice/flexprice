@@ -120,8 +120,7 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 		s.Require().NoError(err)
 		s.Len(processingLines(list), 3)
 		s.Equal(3, list.Summary.Counts[types.PaymentViewAll], "processing lines still count in all")
-		s.Equal(0, list.Summary.Counts[types.PaymentViewUnmatched])
-		s.Equal(0, list.Summary.Counts[types.PaymentViewNeedsReview])
+		s.Equal(0, list.Summary.Counts[types.PaymentViewNeedsReview], "lines still being classified join the queue once classified")
 	})
 
 	release()
@@ -139,8 +138,9 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 		list, err := matching.ListTransactions(ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), Include: types.TransactionListIncludeSummary})
 		s.Require().NoError(err)
 		s.Empty(processingLines(list))
-		s.Equal(2, list.Summary.Counts[types.PaymentViewUnmatched], "the unknown payer and the payout")
-		s.Equal(1, list.Summary.Counts[types.PaymentViewNeedsReview], "the exact match")
+		s.Equal(3, list.Summary.Counts[types.PaymentViewNeedsReview], "the exact match, the unknown payer and the payout")
+		_, hasUnmatched := list.Summary.Counts["unmatched"]
+		s.False(hasUnmatched, "there is no unmatched tab")
 	})
 
 	s.Run("a file left half classified reads as interrupted and resumes", func() {
