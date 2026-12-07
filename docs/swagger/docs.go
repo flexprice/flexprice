@@ -8889,7 +8889,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when listing journal entries by period, event type, account, customer, contract, performance obligation or source. Returns a paginated list with lines.",
+                "description": "Use when listing journal entries by period, event type, entry status, account, customer, contract, performance obligation or source. Returns a paginated list with lines.",
                 "consumes": [
                     "application/json"
                 ],
@@ -11997,6 +11997,65 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
+            }
+        },
+        "/revenue_recognition/recalculate": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Recomputes non-finalized (preview and draft) revenue recognition journal entries against finalized history for one contract, one customer, or the whole environment. Finalized entries are never modified.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Revenue Recognition"
+                ],
+                "summary": "Recalculate revenue recognition",
+                "operationId": "recalculateRevenueRecognition",
+                "parameters": [
+                    {
+                        "description": "Scope: contract_id, customer_id, or empty for the whole environment",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/RecalculateRevenueRecognitionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/RecalculateRevenueRecognitionResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Contract or customer not found",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -28462,6 +28521,9 @@ const docTemplate = `{
                 "customer_id": {
                     "type": "string"
                 },
+                "entry_status": {
+                    "$ref": "#/definitions/types.JournalEntryStatus"
+                },
                 "event_type": {
                     "$ref": "#/definitions/types.JournalEventType"
                 },
@@ -30072,6 +30134,28 @@ const docTemplate = `{
                 "notify_customer": {
                     "description": "NotifyCustomer lets Razorpay SMS/email the payment link to the customer.",
                     "type": "boolean"
+                }
+            }
+        },
+        "RecalculateRevenueRecognitionRequest": {
+            "type": "object",
+            "properties": {
+                "as_of": {
+                    "type": "string"
+                },
+                "contract_id": {
+                    "type": "string"
+                },
+                "customer_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "RecalculateRevenueRecognitionResponse": {
+            "type": "object",
+            "properties": {
+                "status": {
+                    "type": "string"
                 }
             }
         },
@@ -42887,6 +42971,12 @@ const docTemplate = `{
                 "end_time": {
                     "type": "string"
                 },
+                "entry_statuses": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.JournalEntryStatus"
+                    }
+                },
                 "event_types": {
                     "type": "array",
                     "items": {
@@ -43894,6 +43984,19 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.WalletDetails"
                 }
             }
+        },
+        "types.JournalEntryStatus": {
+            "type": "string",
+            "enum": [
+                "preview",
+                "draft",
+                "finalized"
+            ],
+            "x-enum-varnames": [
+                "JournalEntryStatusPreview",
+                "JournalEntryStatusDraft",
+                "JournalEntryStatusFinalized"
+            ]
         },
         "types.ListResponse-dto_WalletResponse": {
             "type": "object",

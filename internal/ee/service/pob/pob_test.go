@@ -328,7 +328,7 @@ func TestEarnedToDate(t *testing.T) {
 	// A 100 credit note on usage, more than it earned, then its void: they cancel whichever is read first.
 	for i, eventType := range []types.JournalEventType{types.JournalEventCreditNoteFinalized, types.JournalEventCreditNoteVoided} {
 		require.NoError(t, journals.CreateWithLines(ctx, domainJournal.NewBuilder(nil).WithID("je_cn_"+string(eventType)).
-			WithEventType(eventType).WithSource(types.RevRecEntityTypeCreditNote, "cn_1").WithBusinessDate(at(4, 20)).WithCurrency("usd").
+			WithEventType(eventType).WithSource(types.RevRecEntityTypeCreditNote, "cn_1").WithEntryStatus(types.JournalEntryStatusDraft).WithBusinessDate(at(4, 20)).WithCurrency("usd").
 			WithLines([]*domainJournal.Line{
 				domainJournal.NewLineBuilder(nil).WithID("jl_d_" + string(eventType)).WithAccount(types.LedgerAccountDeferredRevenue).
 					WithDirection(lo.Ternary(i == 0, types.JournalDirectionDebit, types.JournalDirectionCredit)).WithAmount(decimal.NewFromInt(100)).WithPOBID("pob_sli_usage").Build(),

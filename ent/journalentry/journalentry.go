@@ -47,6 +47,8 @@ const (
 	FieldCurrency = "currency"
 	// FieldReversalOf holds the string denoting the reversal_of field in the database.
 	FieldReversalOf = "reversal_of"
+	// FieldEntryStatus holds the string denoting the entry_status field in the database.
+	FieldEntryStatus = "entry_status"
 	// Table holds the table name of the journalentry in the database.
 	Table = "journal_entries"
 )
@@ -71,6 +73,7 @@ var Columns = []string{
 	FieldContractID,
 	FieldCurrency,
 	FieldReversalOf,
+	FieldEntryStatus,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -108,6 +111,10 @@ var (
 	CustomerIDValidator func(string) error
 	// CurrencyValidator is a validator for the "currency" field. It is called by the builders before save.
 	CurrencyValidator func(string) error
+	// DefaultEntryStatus holds the default value on creation for the "entry_status" field.
+	DefaultEntryStatus string
+	// EntryStatusValidator is a validator for the "entry_status" field. It is called by the builders before save.
+	EntryStatusValidator func(string) error
 )
 
 // OrderOption defines the ordering options for the JournalEntry queries.
@@ -201,4 +208,9 @@ func ByCurrency(opts ...sql.OrderTermOption) OrderOption {
 // ByReversalOf orders the results by the reversal_of field.
 func ByReversalOf(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldReversalOf, opts...).ToFunc()
+}
+
+// ByEntryStatus orders the results by the entry_status field.
+func ByEntryStatus(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldEntryStatus, opts...).ToFunc()
 }

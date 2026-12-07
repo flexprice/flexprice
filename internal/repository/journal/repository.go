@@ -33,4 +33,8 @@ type Repository interface {
 	Count(ctx context.Context, filter *Filter) (int, error)
 	// SumLines nets matching lines per period, account, event type and group; earlier periods fold into one opening row.
 	SumLines(ctx context.Context, f *SumFilter) ([]*LineSum, error)
+	// SoftDeleteNonFinalized soft-deletes the given entries and their lines; fails if any entry is finalized.
+	SoftDeleteNonFinalized(ctx context.Context, ids []string) error
+	// MarkFinalized transitions all published draft entries in periodID to finalized.
+	MarkFinalized(ctx context.Context, periodID string) error
 }

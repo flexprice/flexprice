@@ -10790,7 +10790,7 @@
           "Journal Entries"
         ],
         "summary": "Query journal entries",
-        "description": "Use when listing journal entries by period, event type, account, customer, contract, performance obligation or source. Returns a paginated list with lines.",
+        "description": "Use when listing journal entries by period, event type, entry status, account, customer, contract, performance obligation or source. Returns a paginated list with lines.",
         "operationId": "queryJournalEntry",
         "requestBody": {
           "description": "Filter",
@@ -14120,6 +14120,76 @@
           }
         ],
         "x-scope": "write"
+      }
+    },
+    "/revenue_recognition/recalculate": {
+      "post": {
+        "tags": [
+          "Revenue Recognition"
+        ],
+        "summary": "Recalculate revenue recognition",
+        "description": "Recomputes non-finalized (preview and draft) revenue recognition journal entries against finalized history for one contract, one customer, or the whole environment. Finalized entries are never modified.",
+        "operationId": "recalculateRevenueRecognition",
+        "requestBody": {
+          "description": "Scope: contract_id, customer_id, or empty for the whole environment",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecalculateRevenueRecognitionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecalculateRevenueRecognitionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Contract or customer not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "write",
+        "x-codegen-request-body-name": "request"
       }
     },
     "/revenue_recognition/runs": {
@@ -29778,6 +29848,9 @@
           "customer_id": {
             "type": "string"
           },
+          "entry_status": {
+            "$ref": "#/components/schemas/types.JournalEntryStatus"
+          },
           "event_type": {
             "$ref": "#/components/schemas/types.JournalEventType"
           },
@@ -31371,6 +31444,28 @@
           "notify_customer": {
             "type": "boolean",
             "description": "NotifyCustomer lets Razorpay SMS/email the payment link to the customer."
+          }
+        }
+      },
+      "RecalculateRevenueRecognitionRequest": {
+        "type": "object",
+        "properties": {
+          "as_of": {
+            "type": "string"
+          },
+          "contract_id": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string"
+          }
+        }
+      },
+      "RecalculateRevenueRecognitionResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
           }
         }
       },
@@ -43992,6 +44087,12 @@
             "type": "string",
             "format": "date-time"
           },
+          "entry_statuses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/types.JournalEntryStatus"
+            }
+          },
           "event_types": {
             "type": "array",
             "items": {
@@ -44980,6 +45081,20 @@
           }
         },
         "x-speakeasy-name-override": "InstrumentDetails"
+      },
+      "types.JournalEntryStatus": {
+        "type": "string",
+        "enum": [
+          "preview",
+          "draft",
+          "finalized"
+        ],
+        "x-enum-varnames": [
+          "JournalEntryStatusPreview",
+          "JournalEntryStatusDraft",
+          "JournalEntryStatusFinalized"
+        ],
+        "x-speakeasy-name-override": "JournalEntryStatus"
       },
       "types.ListResponse-dto_WalletResponse": {
         "type": "object",
