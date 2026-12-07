@@ -1596,13 +1596,15 @@ const docTemplate = `{
                         "enum": [
                             "published",
                             "deleted",
-                            "archived"
+                            "archived",
+                            "suppressed"
                         ],
                         "type": "string",
                         "x-enum-varnames": [
                             "StatusPublished",
                             "StatusDeleted",
-                            "StatusArchived"
+                            "StatusArchived",
+                            "StatusSuppressed"
                         ],
                         "name": "status",
                         "in": "query"
@@ -5146,6 +5148,60 @@ const docTemplate = `{
                 }
             }
         },
+        "/customers/external/{external_id}/deletion-request": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when checking the open deletion request of a customer by your own customer id.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Customers"
+                ],
+                "summary": "Get customer deletion request by external ID",
+                "operationId": "getCustomerDeletionRequestByExternalID",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Customer external ID",
+                        "name": "external_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/CustomerDeletionRequestResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
         "/customers/external/{external_id}/entitlements": {
             "get": {
                 "security": [
@@ -5634,6 +5690,129 @@ const docTemplate = `{
                         }
                     }
                 }
+            }
+        },
+        "/customers/{id}/deletion-request": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when checking the open deletion request of a customer.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Customers"
+                ],
+                "summary": "Get customer deletion request",
+                "operationId": "getCustomerDeletionRequest",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Customer ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/CustomerDeletionRequestResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            },
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when a customer asks to be deleted. Records the request and suppresses the customer; repeat calls return the existing open request.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Customers"
+                ],
+                "summary": "Create customer deletion request",
+                "operationId": "createCustomerDeletionRequest",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Customer ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Deletion request",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/CreateCustomerDeletionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/CustomerDeletionRequestResponse"
+                        }
+                    },
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/CustomerDeletionRequestResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
             }
         },
         "/customers/{id}/entitlements": {
@@ -9016,13 +9195,15 @@ const docTemplate = `{
                         "enum": [
                             "published",
                             "deleted",
-                            "archived"
+                            "archived",
+                            "suppressed"
                         ],
                         "type": "string",
                         "x-enum-varnames": [
                             "StatusPublished",
                             "StatusDeleted",
-                            "StatusArchived"
+                            "StatusArchived",
+                            "StatusSuppressed"
                         ],
                         "name": "status",
                         "in": "query"
@@ -11235,13 +11416,15 @@ const docTemplate = `{
                         "enum": [
                             "published",
                             "deleted",
-                            "archived"
+                            "archived",
+                            "suppressed"
                         ],
                         "type": "string",
                         "x-enum-varnames": [
                             "StatusPublished",
                             "StatusDeleted",
-                            "StatusArchived"
+                            "StatusArchived",
+                            "StatusSuppressed"
                         ],
                         "name": "status",
                         "in": "query"
@@ -13967,13 +14150,15 @@ const docTemplate = `{
                         "enum": [
                             "published",
                             "deleted",
-                            "archived"
+                            "archived",
+                            "suppressed"
                         ],
                         "type": "string",
                         "x-enum-varnames": [
                             "StatusPublished",
                             "StatusDeleted",
-                            "StatusArchived"
+                            "StatusArchived",
+                            "StatusSuppressed"
                         ],
                         "name": "status",
                         "in": "query"
@@ -15029,13 +15214,15 @@ const docTemplate = `{
                         "enum": [
                             "published",
                             "deleted",
-                            "archived"
+                            "archived",
+                            "suppressed"
                         ],
                         "type": "string",
                         "x-enum-varnames": [
                             "StatusPublished",
                             "StatusDeleted",
-                            "StatusArchived"
+                            "StatusArchived",
+                            "StatusSuppressed"
                         ],
                         "name": "status",
                         "in": "query"
@@ -16473,13 +16660,15 @@ const docTemplate = `{
                         "enum": [
                             "published",
                             "deleted",
-                            "archived"
+                            "archived",
+                            "suppressed"
                         ],
                         "type": "string",
                         "x-enum-varnames": [
                             "StatusPublished",
                             "StatusDeleted",
-                            "StatusArchived"
+                            "StatusArchived",
+                            "StatusSuppressed"
                         ],
                         "name": "status",
                         "in": "query"
@@ -23233,6 +23422,17 @@ const docTemplate = `{
                 }
             }
         },
+        "CreateCustomerDeletionRequest": {
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "type": "string"
+                },
+                "requested_via": {
+                    "$ref": "#/definitions/types.CustomerDeletionRequestedVia"
+                }
+            }
+        },
         "CreateCustomerRequest": {
             "description": "Request object for creating a new customer in the system",
             "type": "object",
@@ -25231,6 +25431,61 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "value": {
+                    "type": "string"
+                }
+            }
+        },
+        "CustomerDeletionCategoryResponse": {
+            "type": "object",
+            "properties": {
+                "category": {
+                    "$ref": "#/definitions/types.CustomerDeletionCategoryType"
+                },
+                "disposition": {
+                    "$ref": "#/definitions/types.CustomerDeletionDisposition"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "legal_basis": {
+                    "type": "string"
+                },
+                "verified_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "CustomerDeletionRequestResponse": {
+            "type": "object",
+            "properties": {
+                "categories": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/CustomerDeletionCategoryResponse"
+                    }
+                },
+                "customer_id": {
+                    "type": "string"
+                },
+                "external_id": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "requested_at": {
+                    "type": "string"
+                },
+                "requested_via": {
+                    "$ref": "#/definitions/types.CustomerDeletionRequestedVia"
+                },
+                "state": {
+                    "$ref": "#/definitions/types.CustomerDeletionState"
+                },
+                "subject_ref": {
+                    "type": "string"
+                },
+                "suppressed_at": {
                     "type": "string"
                 }
             }
@@ -40669,12 +40924,14 @@ const docTemplate = `{
             "enum": [
                 "published",
                 "deleted",
-                "archived"
+                "archived",
+                "suppressed"
             ],
             "x-enum-varnames": [
                 "StatusPublished",
                 "StatusDeleted",
-                "StatusArchived"
+                "StatusArchived",
+                "StatusSuppressed"
             ]
         },
         "types.StorageExportConfig": {
@@ -43414,6 +43671,60 @@ const docTemplate = `{
                 "ContractExtractionStatusProcessing",
                 "ContractExtractionStatusCompleted",
                 "ContractExtractionStatusFailed"
+            ]
+        },
+        "types.CustomerDeletionCategoryType": {
+            "type": "string",
+            "enum": [
+                "customer_pg"
+            ],
+            "x-enum-varnames": [
+                "CustomerDeletionCategoryCustomerPG"
+            ]
+        },
+        "types.CustomerDeletionDisposition": {
+            "type": "string",
+            "enum": [
+                "pending",
+                "purged",
+                "redacted",
+                "retained"
+            ],
+            "x-enum-varnames": [
+                "CustomerDeletionDispositionPending",
+                "CustomerDeletionDispositionPurged",
+                "CustomerDeletionDispositionRedacted",
+                "CustomerDeletionDispositionRetained"
+            ]
+        },
+        "types.CustomerDeletionRequestedVia": {
+            "type": "string",
+            "enum": [
+                "api",
+                "written"
+            ],
+            "x-enum-varnames": [
+                "CustomerDeletionRequestedViaAPI",
+                "CustomerDeletionRequestedViaWritten"
+            ]
+        },
+        "types.CustomerDeletionState": {
+            "type": "string",
+            "enum": [
+                "pending_suppression",
+                "suppressed",
+                "redacting",
+                "completed",
+                "failed",
+                "cancelled"
+            ],
+            "x-enum-varnames": [
+                "CustomerDeletionStatePendingSuppression",
+                "CustomerDeletionStateSuppressed",
+                "CustomerDeletionStateRedacting",
+                "CustomerDeletionStateCompleted",
+                "CustomerDeletionStateFailed",
+                "CustomerDeletionStateCancelled"
             ]
         },
         "types.EmailType": {

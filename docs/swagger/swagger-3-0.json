@@ -1771,18 +1771,21 @@
               "enum": [
                 "published",
                 "deleted",
-                "archived"
+                "archived",
+                "suppressed"
               ],
               "x-enum-varnames": [
                 "StatusPublished",
                 "StatusDeleted",
-                "StatusArchived"
+                "StatusArchived",
+                "StatusSuppressed"
               ]
             },
             "x-enum-varnames": [
               "StatusPublished",
               "StatusDeleted",
-              "StatusArchived"
+              "StatusArchived",
+              "StatusSuppressed"
             ]
           }
         ],
@@ -6325,6 +6328,75 @@
         ]
       }
     },
+    "/customers/external/{external_id}/deletion-request": {
+      "get": {
+        "tags": [
+          "Customers"
+        ],
+        "summary": "Get customer deletion request by external ID",
+        "description": "Use when checking the open deletion request of a customer by your own customer id.",
+        "operationId": "getCustomerDeletionRequestByExternalID",
+        "parameters": [
+          {
+            "name": "external_id",
+            "in": "path",
+            "description": "Customer external ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerDeletionRequestResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "read"
+      }
+    },
     "/customers/external/{external_id}/entitlements": {
       "get": {
         "tags": [
@@ -6821,6 +6893,164 @@
             "ApiKeyAuth": []
           }
         ]
+      }
+    },
+    "/customers/{id}/deletion-request": {
+      "get": {
+        "tags": [
+          "Customers"
+        ],
+        "summary": "Get customer deletion request",
+        "description": "Use when checking the open deletion request of a customer.",
+        "operationId": "getCustomerDeletionRequest",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Customer ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerDeletionRequestResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "read"
+      },
+      "post": {
+        "tags": [
+          "Customers"
+        ],
+        "summary": "Create customer deletion request",
+        "description": "Use when a customer asks to be deleted. Records the request and suppresses the customer; repeat calls return the existing open request.",
+        "operationId": "createCustomerDeletionRequest",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Customer ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Deletion request",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCustomerDeletionRequest"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerDeletionRequestResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerDeletionRequestResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "write",
+        "x-codegen-request-body-name": "request"
       }
     },
     "/customers/{id}/entitlements": {
@@ -10938,18 +11168,21 @@
               "enum": [
                 "published",
                 "deleted",
-                "archived"
+                "archived",
+                "suppressed"
               ],
               "x-enum-varnames": [
                 "StatusPublished",
                 "StatusDeleted",
-                "StatusArchived"
+                "StatusArchived",
+                "StatusSuppressed"
               ]
             },
             "x-enum-varnames": [
               "StatusPublished",
               "StatusDeleted",
-              "StatusArchived"
+              "StatusArchived",
+              "StatusSuppressed"
             ]
           },
           {
@@ -13158,18 +13391,21 @@
               "enum": [
                 "published",
                 "deleted",
-                "archived"
+                "archived",
+                "suppressed"
               ],
               "x-enum-varnames": [
                 "StatusPublished",
                 "StatusDeleted",
-                "StatusArchived"
+                "StatusArchived",
+                "StatusSuppressed"
               ]
             },
             "x-enum-varnames": [
               "StatusPublished",
               "StatusDeleted",
-              "StatusArchived"
+              "StatusArchived",
+              "StatusSuppressed"
             ]
           }
         ],
@@ -17258,18 +17494,21 @@
               "enum": [
                 "published",
                 "deleted",
-                "archived"
+                "archived",
+                "suppressed"
               ],
               "x-enum-varnames": [
                 "StatusPublished",
                 "StatusDeleted",
-                "StatusArchived"
+                "StatusArchived",
+                "StatusSuppressed"
               ]
             },
             "x-enum-varnames": [
               "StatusPublished",
               "StatusDeleted",
-              "StatusArchived"
+              "StatusArchived",
+              "StatusSuppressed"
             ]
           },
           {
@@ -18109,18 +18348,21 @@
               "enum": [
                 "published",
                 "deleted",
-                "archived"
+                "archived",
+                "suppressed"
               ],
               "x-enum-varnames": [
                 "StatusPublished",
                 "StatusDeleted",
-                "StatusArchived"
+                "StatusArchived",
+                "StatusSuppressed"
               ]
             },
             "x-enum-varnames": [
               "StatusPublished",
               "StatusDeleted",
-              "StatusArchived"
+              "StatusArchived",
+              "StatusSuppressed"
             ]
           },
           {
@@ -19965,18 +20207,21 @@
               "enum": [
                 "published",
                 "deleted",
-                "archived"
+                "archived",
+                "suppressed"
               ],
               "x-enum-varnames": [
                 "StatusPublished",
                 "StatusDeleted",
-                "StatusArchived"
+                "StatusArchived",
+                "StatusSuppressed"
               ]
             },
             "x-enum-varnames": [
               "StatusPublished",
               "StatusDeleted",
-              "StatusArchived"
+              "StatusArchived",
+              "StatusSuppressed"
             ]
           },
           {
@@ -24730,6 +24975,17 @@
           }
         }
       },
+      "CreateCustomerDeletionRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "requested_via": {
+            "$ref": "#/components/schemas/types.CustomerDeletionRequestedVia"
+          }
+        }
+      },
       "CreateCustomerRequest": {
         "required": [
           "external_id",
@@ -26555,6 +26811,64 @@
           },
           "value": {
             "type": "string"
+          }
+        }
+      },
+      "CustomerDeletionCategoryResponse": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/types.CustomerDeletionCategoryType"
+          },
+          "disposition": {
+            "$ref": "#/components/schemas/types.CustomerDeletionDisposition"
+          },
+          "id": {
+            "type": "string"
+          },
+          "legal_basis": {
+            "type": "string"
+          },
+          "verified_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CustomerDeletionRequestResponse": {
+        "type": "object",
+        "properties": {
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerDeletionCategoryResponse"
+            }
+          },
+          "customer_id": {
+            "type": "string"
+          },
+          "external_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "requested_via": {
+            "$ref": "#/components/schemas/types.CustomerDeletionRequestedVia"
+          },
+          "state": {
+            "$ref": "#/components/schemas/types.CustomerDeletionState"
+          },
+          "subject_ref": {
+            "type": "string"
+          },
+          "suppressed_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -41696,12 +42010,14 @@
         "enum": [
           "published",
           "deleted",
-          "archived"
+          "archived",
+          "suppressed"
         ],
         "x-enum-varnames": [
           "StatusPublished",
           "StatusDeleted",
-          "StatusArchived"
+          "StatusArchived",
+          "StatusSuppressed"
         ],
         "x-speakeasy-name-override": "Status",
         "x-speakeasy-unknown-values": "allow"
@@ -44447,6 +44763,64 @@
           "ContractExtractionStatusFailed"
         ],
         "x-speakeasy-name-override": "ContractExtractionStatus"
+      },
+      "types.CustomerDeletionCategoryType": {
+        "type": "string",
+        "enum": [
+          "customer_pg"
+        ],
+        "x-enum-varnames": [
+          "CustomerDeletionCategoryCustomerPG"
+        ],
+        "x-speakeasy-name-override": "CustomerDeletionCategoryType"
+      },
+      "types.CustomerDeletionDisposition": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "purged",
+          "redacted",
+          "retained"
+        ],
+        "x-enum-varnames": [
+          "CustomerDeletionDispositionPending",
+          "CustomerDeletionDispositionPurged",
+          "CustomerDeletionDispositionRedacted",
+          "CustomerDeletionDispositionRetained"
+        ],
+        "x-speakeasy-name-override": "CustomerDeletionDisposition"
+      },
+      "types.CustomerDeletionRequestedVia": {
+        "type": "string",
+        "enum": [
+          "api",
+          "written"
+        ],
+        "x-enum-varnames": [
+          "CustomerDeletionRequestedViaAPI",
+          "CustomerDeletionRequestedViaWritten"
+        ],
+        "x-speakeasy-name-override": "CustomerDeletionRequestedVia"
+      },
+      "types.CustomerDeletionState": {
+        "type": "string",
+        "enum": [
+          "pending_suppression",
+          "suppressed",
+          "redacting",
+          "completed",
+          "failed",
+          "cancelled"
+        ],
+        "x-enum-varnames": [
+          "CustomerDeletionStatePendingSuppression",
+          "CustomerDeletionStateSuppressed",
+          "CustomerDeletionStateRedacting",
+          "CustomerDeletionStateCompleted",
+          "CustomerDeletionStateFailed",
+          "CustomerDeletionStateCancelled"
+        ],
+        "x-speakeasy-name-override": "CustomerDeletionState"
       },
       "types.EmailType": {
         "type": "string",

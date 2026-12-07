@@ -3280,6 +3280,13 @@ definitions:
     - invoice_id
     - reason
     type: object
+  CreateCustomerDeletionRequest:
+    properties:
+      reason:
+        type: string
+      requested_via:
+        $ref: '#/definitions/types.CustomerDeletionRequestedVia'
+    type: object
   CreateCustomerRequest:
     description: Request object for creating a new customer in the system
     properties:
@@ -4806,6 +4813,42 @@ definitions:
         description: '"feature", "meter", "event_name"'
         type: string
       value:
+        type: string
+    type: object
+  CustomerDeletionCategoryResponse:
+    properties:
+      category:
+        $ref: '#/definitions/types.CustomerDeletionCategoryType'
+      disposition:
+        $ref: '#/definitions/types.CustomerDeletionDisposition'
+      id:
+        type: string
+      legal_basis:
+        type: string
+      verified_at:
+        type: string
+    type: object
+  CustomerDeletionRequestResponse:
+    properties:
+      categories:
+        items:
+          $ref: '#/definitions/CustomerDeletionCategoryResponse'
+        type: array
+      customer_id:
+        type: string
+      external_id:
+        type: string
+      id:
+        type: string
+      requested_at:
+        type: string
+      requested_via:
+        $ref: '#/definitions/types.CustomerDeletionRequestedVia'
+      state:
+        $ref: '#/definitions/types.CustomerDeletionState'
+      subject_ref:
+        type: string
+      suppressed_at:
         type: string
     type: object
   CustomerEntitlementsResponse:
@@ -16043,11 +16086,13 @@ definitions:
     - published
     - deleted
     - archived
+    - suppressed
     type: string
     x-enum-varnames:
     - StatusPublished
     - StatusDeleted
     - StatusArchived
+    - StatusSuppressed
   types.StorageExportConfig:
     properties:
       bucket:
@@ -18116,6 +18161,48 @@ definitions:
     - ContractExtractionStatusProcessing
     - ContractExtractionStatusCompleted
     - ContractExtractionStatusFailed
+  types.CustomerDeletionCategoryType:
+    enum:
+    - customer_pg
+    type: string
+    x-enum-varnames:
+    - CustomerDeletionCategoryCustomerPG
+  types.CustomerDeletionDisposition:
+    enum:
+    - pending
+    - purged
+    - redacted
+    - retained
+    type: string
+    x-enum-varnames:
+    - CustomerDeletionDispositionPending
+    - CustomerDeletionDispositionPurged
+    - CustomerDeletionDispositionRedacted
+    - CustomerDeletionDispositionRetained
+  types.CustomerDeletionRequestedVia:
+    enum:
+    - api
+    - written
+    type: string
+    x-enum-varnames:
+    - CustomerDeletionRequestedViaAPI
+    - CustomerDeletionRequestedViaWritten
+  types.CustomerDeletionState:
+    enum:
+    - pending_suppression
+    - suppressed
+    - redacting
+    - completed
+    - failed
+    - cancelled
+    type: string
+    x-enum-varnames:
+    - CustomerDeletionStatePendingSuppression
+    - CustomerDeletionStateSuppressed
+    - CustomerDeletionStateRedacting
+    - CustomerDeletionStateCompleted
+    - CustomerDeletionStateFailed
+    - CustomerDeletionStateCancelled
   types.EmailType:
     enum:
     - invoice
@@ -20316,6 +20403,7 @@ paths:
         - published
         - deleted
         - archived
+        - suppressed
         in: query
         name: status
         type: string
@@ -20323,6 +20411,7 @@ paths:
         - StatusPublished
         - StatusDeleted
         - StatusArchived
+        - StatusSuppressed
       produces:
       - application/json
       responses:
@@ -22766,6 +22855,87 @@ paths:
       tags:
       - Customers
       x-scope: read
+  /customers/{id}/deletion-request:
+    get:
+      description: Use when checking the open deletion request of a customer.
+      operationId: getCustomerDeletionRequest
+      parameters:
+      - description: Customer ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/CustomerDeletionRequestResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get customer deletion request
+      tags:
+      - Customers
+      x-scope: read
+    post:
+      consumes:
+      - application/json
+      description: Use when a customer asks to be deleted. Records the request and
+        suppresses the customer; repeat calls return the existing open request.
+      operationId: createCustomerDeletionRequest
+      parameters:
+      - description: Customer ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Deletion request
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/CreateCustomerDeletionRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/CustomerDeletionRequestResponse'
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/CustomerDeletionRequestResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Create customer deletion request
+      tags:
+      - Customers
+      x-scope: write
   /customers/{id}/entitlements:
     get:
       description: Use when checking what a customer can access (e.g. feature gating
@@ -23016,6 +23186,42 @@ paths:
       summary: Get customer by external ID
       tags:
       - Customers
+  /customers/external/{external_id}/deletion-request:
+    get:
+      description: Use when checking the open deletion request of a customer by your
+        own customer id.
+      operationId: getCustomerDeletionRequestByExternalID
+      parameters:
+      - description: Customer external ID
+        in: path
+        name: external_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/CustomerDeletionRequestResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get customer deletion request by external ID
+      tags:
+      - Customers
+      x-scope: read
   /customers/external/{external_id}/entitlements:
     get:
       description: Use when checking entitlements by your app's customer id (e.g.
@@ -25337,6 +25543,7 @@ paths:
         - published
         - deleted
         - archived
+        - suppressed
         in: query
         name: status
         type: string
@@ -25344,6 +25551,7 @@ paths:
         - StatusPublished
         - StatusDeleted
         - StatusArchived
+        - StatusSuppressed
       - description: UpdatedAtGTE bounds updated_at, which every lifecycle change
           bumps.
         in: query
@@ -26810,6 +27018,7 @@ paths:
         - published
         - deleted
         - archived
+        - suppressed
         in: query
         name: status
         type: string
@@ -26817,6 +27026,7 @@ paths:
         - StatusPublished
         - StatusDeleted
         - StatusArchived
+        - StatusSuppressed
       produces:
       - application/json
       responses:
@@ -28652,6 +28862,7 @@ paths:
         - published
         - deleted
         - archived
+        - suppressed
         in: query
         name: status
         type: string
@@ -28659,6 +28870,7 @@ paths:
         - StatusPublished
         - StatusDeleted
         - StatusArchived
+        - StatusSuppressed
       - enum:
         - PENDING
         - PROCESSING
@@ -29362,6 +29574,7 @@ paths:
         - published
         - deleted
         - archived
+        - suppressed
         in: query
         name: status
         type: string
@@ -29369,6 +29582,7 @@ paths:
         - StatusPublished
         - StatusDeleted
         - StatusArchived
+        - StatusSuppressed
       - collectionFormat: csv
         in: query
         items:
@@ -30250,6 +30464,7 @@ paths:
         - published
         - deleted
         - archived
+        - suppressed
         in: query
         name: status
         type: string
@@ -30257,6 +30472,7 @@ paths:
         - StatusPublished
         - StatusDeleted
         - StatusArchived
+        - StatusSuppressed
       - enum:
         - INVOICE_PAYMENT
         - FREE_CREDIT_GRANT

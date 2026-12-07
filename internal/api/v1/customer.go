@@ -1,6 +1,8 @@
 package v1
 
 import (
+	"errors"
+	"io"
 	"net/http"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -14,6 +16,7 @@ import (
 
 type CustomerHandler struct {
 	service                         service.CustomerService
+	deletion                        service.CustomerDeletionService
 	billing                         service.BillingService
 	payment                         service.PaymentService
 	entityIntegrationMappingService service.EntityIntegrationMappingService
@@ -22,6 +25,7 @@ type CustomerHandler struct {
 
 func NewCustomerHandler(
 	service service.CustomerService,
+	deletion service.CustomerDeletionService,
 	billing service.BillingService,
 	payment service.PaymentService,
 	entityIntegrationMappingService service.EntityIntegrationMappingService,
@@ -29,6 +33,7 @@ func NewCustomerHandler(
 ) *CustomerHandler {
 	return &CustomerHandler{
 		service:                         service,
+		deletion:                        deletion,
 		billing:                         billing,
 		payment:                         payment,
 		entityIntegrationMappingService: entityIntegrationMappingService,
@@ -547,5 +552,89 @@ func (h *CustomerHandler) ListPaymentMethods(c *gin.Context) {
 		c.Error(err)
 		return
 	}
+	c.JSON(http.StatusOK, resp)
+}
+
+// @Summary Create customer deletion request
+// @ID createCustomerDeletionRequest
+// @Description Use when a customer asks to be deleted. Records the request and suppresses the customer; repeat calls return the existing open request.
+// @Tags Customers
+// @x-scope "write"
+// @Accept json
+// @Produce json
+// @Security ApiKeyAuth
+// @Param id path string true "Customer ID"
+// @Param request body dto.CreateCustomerDeletionRequest false "Deletion request"
+// @Success 201 {object} dto.CustomerDeletionRequestResponse
+// @Success 200 {object} dto.CustomerDeletionRequestResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 404 {object} ierr.ErrorResponse "Resource not found"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /customers/{id}/deletion-request [post]
+func (h *CustomerHandler) CreateCustomerDeletionRequest(c *gin.Context) {
+	var req dto.CreateCustomerDeletionRequest
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		c.Error(ierr.WithError(err).
+			WithHint("Invalid request format").
+			Mark(ierr.ErrValidation))
+		return
+	}
+
+	resp, created, err := h.deletion.CreateDeletionRequest(c.Request.Context(), c.Param("id"), &req)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+
+	if created {
+		c.JSON(http.StatusCreated, resp)
+		return
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+// @Summary Get customer deletion request
+// @ID getCustomerDeletionRequest
+// @Description Use when checking the open deletion request of a customer.
+// @Tags Customers
+// @x-scope "read"
+// @Produce json
+// @Security ApiKeyAuth
+// @Param id path string true "Customer ID"
+// @Success 200 {object} dto.CustomerDeletionRequestResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 404 {object} ierr.ErrorResponse "Resource not found"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /customers/{id}/deletion-request [get]
+func (h *CustomerHandler) GetCustomerDeletionRequest(c *gin.Context) {
+	resp, err := h.deletion.GetDeletionRequestByCustomerID(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+
+	c.JSON(http.StatusOK, resp)
+}
+
+// @Summary Get customer deletion request by external ID
+// @ID getCustomerDeletionRequestByExternalID
+// @Description Use when checking the open deletion request of a customer by your own customer id.
+// @Tags Customers
+// @x-scope "read"
+// @Produce json
+// @Security ApiKeyAuth
+// @Param external_id path string true "Customer external ID"
+// @Success 200 {object} dto.CustomerDeletionRequestResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 404 {object} ierr.ErrorResponse "Resource not found"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /customers/external/{external_id}/deletion-request [get]
+func (h *CustomerHandler) GetCustomerDeletionRequestByExternalID(c *gin.Context) {
+	resp, err := h.deletion.GetDeletionRequestByExternalID(c.Request.Context(), c.Param("external_id"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+
 	c.JSON(http.StatusOK, resp)
 }
