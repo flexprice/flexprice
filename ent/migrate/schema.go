@@ -2150,6 +2150,7 @@ var (
 		{Name: "total", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric(34,15)"}},
 		{Name: "aggregated_until", Type: field.TypeTime},
 		{Name: "period_start", Type: field.TypeTime, Nullable: true},
+		{Name: "segment_start", Type: field.TypeTime, Nullable: true},
 		{Name: "invoice_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 	}
 	// MeterUsageCheckpointsTable holds the schema information for the "meter_usage_checkpoints" table.
@@ -2167,9 +2168,9 @@ var (
 				},
 			},
 			{
-				Name:    "meterusagecheckpoint_period_total",
+				Name:    "meterusagecheckpoint_period_segment_total",
 				Unique:  true,
-				Columns: []*schema.Column{MeterUsageCheckpointsColumns[1], MeterUsageCheckpointsColumns[7], MeterUsageCheckpointsColumns[8], MeterUsageCheckpointsColumns[9], MeterUsageCheckpointsColumns[13]},
+				Columns: []*schema.Column{MeterUsageCheckpointsColumns[1], MeterUsageCheckpointsColumns[7], MeterUsageCheckpointsColumns[8], MeterUsageCheckpointsColumns[9], MeterUsageCheckpointsColumns[13], MeterUsageCheckpointsColumns[14]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "(period_start IS NOT NULL)",
 				},

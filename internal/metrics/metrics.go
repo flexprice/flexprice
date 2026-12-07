@@ -37,6 +37,7 @@ const (
 	UsageRollupReads         Name = "usage_rollup.reads"
 	UsageRollupGapQueries    Name = "usage_rollup.gap_queries"
 	UsageRollupShadowReads   Name = "usage_rollup.shadow_reads"
+	UsageSegmentRecomputes   Name = "usage_checkpoint.segment_recomputes"
 
 	ActivityDropped            Name = "activity.dropped"
 	ActivityUncaptured         Name = "activity.uncaptured"
@@ -68,6 +69,7 @@ var catalog = map[Name]definition{
 	UsageRollupReads:         {"Wallet usage reads: fast (from the usage rollup) or why they read ClickHouse instead", "{read}"},
 	UsageRollupGapQueries:    {"ClickHouse queries a fast wallet read made for usage not in the checkpoint or Redis", "{query}"},
 	UsageRollupShadowReads:   {"Shadow tenant wallet balances computed on both paths, by outcome (match, mismatch, ineligible, error)", "{read}"},
+	UsageSegmentRecomputes:   {"Meter segment recomputes after a line item change, by outcome (replaced, skipped, error)", "{meter}"},
 
 	ActivityDropped:            {"Activity entries dropped before reaching Kafka, by reason", "{entry}"},
 	ActivityUncaptured:         {"Bulk writes on a logged entity that returned only a row count, by entity", "{write}"},

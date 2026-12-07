@@ -191,13 +191,16 @@ func (s *UsageRollupSuite) TestCachedEntriesJSONRoundTrip() {
 	s.Require().Contains(decoded.Meters, "mtr_rt")
 	s.Equal(types.AggregationSum, decoded.Meters["mtr_rt"].Aggregation.Type)
 
-	snapshot := &usageSnapshot{AggregatedUntil: s.periodStart, Totals: map[string]decimal.Decimal{"mtr_rt": decimal.RequireFromString("12.5")}}
+	segmentStart := s.periodStart.Add(36 * time.Hour).UTC()
+	snapshot := &usageSnapshot{AggregatedUntil: s.periodStart, Segments: map[string]map[time.Time]decimal.Decimal{
+		"mtr_rt": {segmentStart: decimal.RequireFromString("12.5")},
+	}}
 	raw, err = json.Marshal(snapshot)
 	s.Require().NoError(err)
 	var decodedSnapshot usageSnapshot
 	s.Require().NoError(json.Unmarshal(raw, &decodedSnapshot))
 	s.True(s.periodStart.Equal(decodedSnapshot.AggregatedUntil))
-	s.Equal("12.5", decodedSnapshot.Totals["mtr_rt"].String())
+	s.Equal("12.5", decodedSnapshot.Segments["mtr_rt"][segmentStart].String(), "segment starts survive the JSON round trip")
 
 	fetched, err := s.svc.cachedCustomerAndAddons(ctx, sub)
 	s.Require().NoError(err)
@@ -505,11 +508,13 @@ func (s *UsageRollupSuite) periodQuantitiesWithCheckpointAt(aggregatedUntil func
 	s.Require().True(s.eligible(sub))
 	_, meters, err := s.svc.UsagePrices(ctx, sub)
 	s.Require().NoError(err)
-	quantities, err := s.svc.PeriodQuantities(ctx, sub, meters)
+	quantities, err := s.svc.PeriodQuantities(ctx, sub, meters, nil)
 	s.Require().NoError(err)
-	cachedQuantities, err := s.svc.PeriodQuantities(ctx, sub, meters)
+	cachedQuantities, err := s.svc.PeriodQuantities(ctx, sub, meters, nil)
 	s.Require().NoError(err)
-	return quantities["mtr_rt"], cachedQuantities["mtr_rt"]
+	first, _ = quantities.over(types.AggregationSum, "mtr_rt", sub.CurrentPeriodStart, sub.CurrentPeriodEnd)
+	cached, _ = cachedQuantities.over(types.AggregationSum, "mtr_rt", sub.CurrentPeriodStart, sub.CurrentPeriodEnd)
+	return first, cached
 }
 
 func (s *UsageRollupSuite) TestPeriodQuantitiesReadsUncheckpointedHoursFromRedis() {
@@ -523,6 +528,44 @@ func (s *UsageRollupSuite) TestPeriodQuantitiesReadsClickHouseBeforeOldestRedisH
 		return config.UsageRollupConfig{}.OldestRedisHour(time.Now()).Add(-time.Hour)
 	})
 	s.Equal("18", first.String(), "10 + 3 (ClickHouse; hours this old may have expired in Redis) + 4 + 1")
+}
+
+func (s *UsageRollupSuite) TestPeriodQuantitiesSplitsAtSegments() {
+	ctx := s.GetContext()
+	sub := s.seed(nil)
+	now := time.Now().UTC()
+	cutoff := config.UsageRollupConfig{}.Cutoff(now)
+	inClickHouse, inRedis := cutoff.Add(-2*time.Hour), cutoff.Add(time.Hour+20*time.Minute)
+	segments := map[string][]time.Time{"mtr_rt": {s.periodStart, inClickHouse, inRedis}}
+
+	for id, at := range map[string]time.Time{"evt_before": inClickHouse.Add(-30 * time.Minute), "evt_after": inClickHouse.Add(10 * time.Minute)} {
+		qty := int64(3)
+		if id == "evt_after" {
+			qty = 7
+		}
+		s.Require().NoError(s.svc.MeterUsageRepo.BulkInsertMeterUsage(ctx, []*events.MeterUsage{{
+			Event: events.Event{ID: id, TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx),
+				ExternalCustomerID: "ext_rt", Timestamp: at},
+			MeterID: "mtr_rt", QtyTotal: decimal.NewFromInt(qty),
+		}}))
+	}
+	usageRollup := s.svc.HourlyUsageRepo.(*fakeHourlyUsageRepository)
+	for hours, qty := range map[int]int64{0: 5, 1: 4, 2: 1} {
+		hour := cutoff.Add(time.Duration(hours) * time.Hour)
+		usageRollup.hourly[hour] = []usagerollup.HourlyUsage{{Hour: hour, MeterID: "mtr_rt", Aggregation: types.AggregationSum, Quantity: decimal.NewFromInt(qty)}}
+	}
+
+	_, meters, err := s.svc.UsagePrices(ctx, sub)
+	s.Require().NoError(err)
+	quantities, err := s.svc.PeriodQuantities(ctx, sub, meters, segments)
+	s.Require().NoError(err)
+	segment := func(from, to time.Time) string {
+		q, _ := quantities.over(types.AggregationSum, "mtr_rt", from, to)
+		return q.String()
+	}
+	s.Equal("3", segment(s.periodStart, inClickHouse))
+	s.Equal("16", segment(inClickHouse, inRedis), "ClickHouse splits exactly (7); the Redis hour holding the boundary (4) counts toward the segment it starts in, with the hour before (5)")
+	s.Equal("1", segment(inRedis, sub.CurrentPeriodEnd))
 }
 
 func (s *UsageRollupSuite) TestIsUsageRollupEligible() {

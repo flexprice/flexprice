@@ -145,7 +145,7 @@ const (
 	PrefixPublishedConnections      = "published_connections:"
 	PrefixMeterFeature              = "meter:feature:v1:"
 	PrefixReportResult              = "report_result:v1:"
-	PrefixUsageSnapshot             = "usage_snapshot:v1:"
+	PrefixUsageSnapshot             = "usage_snapshot:v2:"
 	PrefixUsageRollupEligibility    = "usage_rollup_eligibility:v1:"
 	PrefixUsageRollupEntityPrices   = "usage_rollup_entity_prices:v1:"
 	PrefixUsageRollupCustomerAddons = "usage_rollup_customer_addons:v1:"

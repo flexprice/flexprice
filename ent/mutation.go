@@ -60634,6 +60634,7 @@ type MeterUsageCheckpointMutation struct {
 	total            *decimal.Decimal
 	aggregated_until *time.Time
 	period_start     *time.Time
+	segment_start    *time.Time
 	invoice_id       *string
 	clearedFields    map[string]struct{}
 	done             bool
@@ -61265,6 +61266,55 @@ func (m *MeterUsageCheckpointMutation) ResetPeriodStart() {
 	delete(m.clearedFields, meterusagecheckpoint.FieldPeriodStart)
 }
 
+// SetSegmentStart sets the "segment_start" field.
+func (m *MeterUsageCheckpointMutation) SetSegmentStart(t time.Time) {
+	m.segment_start = &t
+}
+
+// SegmentStart returns the value of the "segment_start" field in the mutation.
+func (m *MeterUsageCheckpointMutation) SegmentStart() (r time.Time, exists bool) {
+	v := m.segment_start
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSegmentStart returns the old "segment_start" field's value of the MeterUsageCheckpoint entity.
+// If the MeterUsageCheckpoint object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MeterUsageCheckpointMutation) OldSegmentStart(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSegmentStart is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSegmentStart requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSegmentStart: %w", err)
+	}
+	return oldValue.SegmentStart, nil
+}
+
+// ClearSegmentStart clears the value of the "segment_start" field.
+func (m *MeterUsageCheckpointMutation) ClearSegmentStart() {
+	m.segment_start = nil
+	m.clearedFields[meterusagecheckpoint.FieldSegmentStart] = struct{}{}
+}
+
+// SegmentStartCleared returns if the "segment_start" field was cleared in this mutation.
+func (m *MeterUsageCheckpointMutation) SegmentStartCleared() bool {
+	_, ok := m.clearedFields[meterusagecheckpoint.FieldSegmentStart]
+	return ok
+}
+
+// ResetSegmentStart resets all changes to the "segment_start" field.
+func (m *MeterUsageCheckpointMutation) ResetSegmentStart() {
+	m.segment_start = nil
+	delete(m.clearedFields, meterusagecheckpoint.FieldSegmentStart)
+}
+
 // SetInvoiceID sets the "invoice_id" field.
 func (m *MeterUsageCheckpointMutation) SetInvoiceID(s string) {
 	m.invoice_id = &s
@@ -61348,7 +61398,7 @@ func (m *MeterUsageCheckpointMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *MeterUsageCheckpointMutation) Fields() []string {
-	fields := make([]string, 0, 14)
+	fields := make([]string, 0, 15)
 	if m.tenant_id != nil {
 		fields = append(fields, meterusagecheckpoint.FieldTenantID)
 	}
@@ -61388,6 +61438,9 @@ func (m *MeterUsageCheckpointMutation) Fields() []string {
 	if m.period_start != nil {
 		fields = append(fields, meterusagecheckpoint.FieldPeriodStart)
 	}
+	if m.segment_start != nil {
+		fields = append(fields, meterusagecheckpoint.FieldSegmentStart)
+	}
 	if m.invoice_id != nil {
 		fields = append(fields, meterusagecheckpoint.FieldInvoiceID)
 	}
@@ -61425,6 +61478,8 @@ func (m *MeterUsageCheckpointMutation) Field(name string) (ent.Value, bool) {
 		return m.AggregatedUntil()
 	case meterusagecheckpoint.FieldPeriodStart:
 		return m.PeriodStart()
+	case meterusagecheckpoint.FieldSegmentStart:
+		return m.SegmentStart()
 	case meterusagecheckpoint.FieldInvoiceID:
 		return m.InvoiceID()
 	}
@@ -61462,6 +61517,8 @@ func (m *MeterUsageCheckpointMutation) OldField(ctx context.Context, name string
 		return m.OldAggregatedUntil(ctx)
 	case meterusagecheckpoint.FieldPeriodStart:
 		return m.OldPeriodStart(ctx)
+	case meterusagecheckpoint.FieldSegmentStart:
+		return m.OldSegmentStart(ctx)
 	case meterusagecheckpoint.FieldInvoiceID:
 		return m.OldInvoiceID(ctx)
 	}
@@ -61564,6 +61621,13 @@ func (m *MeterUsageCheckpointMutation) SetField(name string, value ent.Value) er
 		}
 		m.SetPeriodStart(v)
 		return nil
+	case meterusagecheckpoint.FieldSegmentStart:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSegmentStart(v)
+		return nil
 	case meterusagecheckpoint.FieldInvoiceID:
 		v, ok := value.(string)
 		if !ok {
@@ -61613,6 +61677,9 @@ func (m *MeterUsageCheckpointMutation) ClearedFields() []string {
 	if m.FieldCleared(meterusagecheckpoint.FieldPeriodStart) {
 		fields = append(fields, meterusagecheckpoint.FieldPeriodStart)
 	}
+	if m.FieldCleared(meterusagecheckpoint.FieldSegmentStart) {
+		fields = append(fields, meterusagecheckpoint.FieldSegmentStart)
+	}
 	if m.FieldCleared(meterusagecheckpoint.FieldInvoiceID) {
 		fields = append(fields, meterusagecheckpoint.FieldInvoiceID)
 	}
@@ -61641,6 +61708,9 @@ func (m *MeterUsageCheckpointMutation) ClearField(name string) error {
 		return nil
 	case meterusagecheckpoint.FieldPeriodStart:
 		m.ClearPeriodStart()
+		return nil
+	case meterusagecheckpoint.FieldSegmentStart:
+		m.ClearSegmentStart()
 		return nil
 	case meterusagecheckpoint.FieldInvoiceID:
 		m.ClearInvoiceID()
@@ -61691,6 +61761,9 @@ func (m *MeterUsageCheckpointMutation) ResetField(name string) error {
 		return nil
 	case meterusagecheckpoint.FieldPeriodStart:
 		m.ResetPeriodStart()
+		return nil
+	case meterusagecheckpoint.FieldSegmentStart:
+		m.ResetSegmentStart()
 		return nil
 	case meterusagecheckpoint.FieldInvoiceID:
 		m.ResetInvoiceID()

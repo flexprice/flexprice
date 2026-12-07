@@ -165,7 +165,13 @@ func (s *InMemoryMeterUsageCheckpointStore) addPeriodTotals(ctx context.Context,
 		if err != nil {
 			return err
 		}
-		current, found := lo.Find(existing, func(c *meterusagecheckpoint.MeterUsageCheckpoint) bool { return c.MeterID == t.MeterID })
+		segmentStart := t.SegmentStart
+		if segmentStart.IsZero() {
+			segmentStart = t.PeriodStart
+		}
+		current, found := lo.Find(existing, func(c *meterusagecheckpoint.MeterUsageCheckpoint) bool {
+			return c.MeterID == t.MeterID && c.SegmentStart != nil && c.SegmentStart.Equal(segmentStart)
+		})
 		if found {
 			next := *current
 			next.AggregatedUntil = u.To
@@ -183,11 +189,50 @@ func (s *InMemoryMeterUsageCheckpointStore) addPeriodTotals(ctx context.Context,
 		row := &meterusagecheckpoint.MeterUsageCheckpoint{
 			ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_METER_USAGE_CHECKPOINT), CustomerID: u.CustomerID,
 			MeterID: t.MeterID, AggregationType: t.AggregationType, Total: t.Quantity, AggregatedUntil: u.To,
-			PeriodStart: &periodStart, EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+			PeriodStart: &periodStart, SegmentStart: &segmentStart, EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
 		}
 		if err := s.Create(ctx, row.ID, row); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (s *InMemoryMeterUsageCheckpointStore) ReplaceMeterSegments(
+	ctx context.Context,
+	replacements []*meterusagecheckpoint.MeterSegmentsReplacement,
+) ([]string, error) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	var skipped []string
+	for _, rep := range replacements {
+		if at, ok := s.watermarks[watermarkKey(ctx, rep.CustomerID)]; !ok || !at.Equal(rep.Watermark) {
+			skipped = append(skipped, rep.CustomerID)
+			continue
+		}
+		existing, err := s.ListPeriodTotals(ctx, rep.CustomerID, rep.PeriodStart)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range existing {
+			if c.MeterID == rep.MeterID {
+				if err := s.Delete(ctx, c.ID); err != nil {
+					return nil, err
+				}
+			}
+		}
+		for _, seg := range rep.Segments {
+			periodStart, segmentStart := rep.PeriodStart, seg.SegmentStart
+			row := &meterusagecheckpoint.MeterUsageCheckpoint{
+				ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_METER_USAGE_CHECKPOINT), CustomerID: rep.CustomerID,
+				MeterID: rep.MeterID, AggregationType: rep.AggregationType, Total: seg.Quantity, AggregatedUntil: rep.Watermark,
+				PeriodStart: &periodStart, SegmentStart: &segmentStart, EnvironmentID: types.GetEnvironmentID(ctx),
+				BaseModel: types.GetDefaultBaseModel(ctx),
+			}
+			if err := s.Create(ctx, row.ID, row); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return lo.Uniq(skipped), nil
 }

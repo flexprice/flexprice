@@ -19,6 +19,7 @@ type MeterUsageCheckpoint struct {
 	Total           decimal.Decimal       `json:"total"`
 	AggregatedUntil time.Time             `json:"aggregated_until"`
 	PeriodStart     *time.Time            `json:"period_start,omitempty"`
+	SegmentStart    *time.Time            `json:"segment_start,omitempty"`
 	InvoiceID       *string               `json:"invoice_id,omitempty"`
 	EnvironmentID   string                `json:"environment_id"`
 	types.BaseModel
@@ -36,6 +37,7 @@ func FromEnt(e *ent.MeterUsageCheckpoint) *MeterUsageCheckpoint {
 		Total:           e.Total,
 		AggregatedUntil: e.AggregatedUntil,
 		PeriodStart:     e.PeriodStart,
+		SegmentStart:    e.SegmentStart,
 		InvoiceID:       e.InvoiceID,
 		EnvironmentID:   e.EnvironmentID,
 		BaseModel: types.BaseModel{
