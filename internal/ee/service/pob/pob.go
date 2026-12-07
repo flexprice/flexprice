@@ -266,17 +266,21 @@ func (s *performanceObligationService) EarnedToDate(ctx context.Context, contrac
 		}
 		for i, asOf := range asOfs {
 			asOfDay := utils.LocalDay(asOf, loc)
+			// Each POB's credits are netted first and floored once, so a void and its credit note cancel in any order.
+			credited := map[string]decimal.Decimal{}
 			for _, e := range cnEntries {
 				if !e.BusinessDate().Before(asOfDay) {
 					continue
 				}
 				for _, l := range e.Lines() {
-					if l.Account() != types.LedgerAccountDeferredRevenue {
-						continue
+					if l.Account() == types.LedgerAccountDeferredRevenue {
+						credited[l.POBID()] = credited[l.POBID()].Add(l.Net())
 					}
-					if cur, ok := earned[i][l.POBID()]; ok {
-						earned[i][l.POBID()] = decimal.Max(cur.Add(l.Net()), decimal.Zero)
-					}
+				}
+			}
+			for pobID, net := range credited {
+				if cur, ok := earned[i][pobID]; ok {
+					earned[i][pobID] = decimal.Max(cur.Add(net), decimal.Zero)
 				}
 			}
 		}

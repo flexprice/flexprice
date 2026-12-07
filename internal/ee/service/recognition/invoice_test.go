@@ -6,9 +6,11 @@ import (
 
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	accountingperiodsvc "github.com/flexprice/flexprice/internal/ee/service/accountingperiod"
+	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -112,6 +114,7 @@ func TestInvoiceRecognizer_AmortizationConfig(t *testing.T) {
 	tests := []struct {
 		name       string
 		configured types.AmortizationMethod
+		unbilled   bool
 		want       map[string]string
 	}{
 		{
@@ -127,6 +130,11 @@ func TestInvoiceRecognizer_AmortizationConfig(t *testing.T) {
 			name:       "period_even override",
 			configured: types.AmortizationPeriodEven,
 			want:       map[string]string{"2026-01-31": "100", "2026-02-28": "100", "2026-03-31": "100"},
+		},
+		{
+			name:     "nothing before billing posts the invoice",
+			unbilled: true,
+			want:     map[string]string{},
 		},
 	}
 
@@ -176,8 +184,19 @@ func TestInvoiceRecognizer_AmortizationConfig(t *testing.T) {
 
 			periodStore := testutil.NewInMemoryAccountingPeriodStore()
 			periods := accountingperiodsvc.NewAccountingPeriodService(periodStore)
+			store := testutil.NewInMemoryJournalStore(periodStore)
+			if !tt.unbilled {
+				_, err := journalsvc.NewJournalService(store, periods).Post(ctx, domainJournal.NewBuilder(nil).
+					WithEventType(types.JournalEventInvoiceFinalized).WithSource(types.RevRecEntityTypeInvoice, inv.ID).
+					WithBusinessDate(d(2026, 1, 15)).WithCustomerID(inv.CustomerID).WithCurrency(inv.Currency).
+					WithLines(domainJournal.LinesFrom([]domainJournal.Posting{
+						{Account: types.LedgerAccountReceivable, Amount: decimal.NewFromInt(-300)},
+						{Account: types.LedgerAccountDeferredRevenue, Amount: decimal.NewFromInt(300)},
+					})).Build())
+				require.NoError(t, err)
+			}
 			r := NewInvoiceRecognizer(invoices, nil, testutil.NewInMemoryTaxAppliedStore(), testutil.NewInMemoryContractStore(),
-				testutil.NewInMemoryJournalStore(periodStore), periods, subs, testutil.NewInMemoryCustomerStore(), settingsStore)
+				store, periods, subs, testutil.NewInMemoryCustomerStore(), settingsStore)
 
 			entries, err := r.Recognize(ctx, inv.ID, d(2026, 5, 1), false)
 			require.NoError(t, err)
@@ -236,11 +255,11 @@ func TestRecognizerMatch(t *testing.T) {
 
 	iIDs, err := iRec.Match(ctx, ForecastFilter{Currency: "usd"})
 	require.NoError(t, err)
-	require.Equal(t, []string{"inv_usd_1", "inv_usd_2"}, iIDs)
+	require.Equal(t, []string{"inv_usd_1", "inv_usd_2", "inv_void"}, iIDs)
 
 	iCust, err := iRec.Match(ctx, ForecastFilter{Currency: "usd", CustomerIDs: []string{"cust_1"}})
 	require.NoError(t, err)
-	require.Equal(t, []string{"inv_usd_1"}, iCust)
+	require.Equal(t, []string{"inv_usd_1", "inv_void"}, iCust)
 
 	iScopedContract, err := iRec.Match(ctx, ForecastFilter{Currency: "usd", ContractIDs: []string{"contract_usd"}})
 	require.NoError(t, err)

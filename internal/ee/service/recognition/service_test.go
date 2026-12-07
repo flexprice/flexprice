@@ -2,6 +2,7 @@ package recognition
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -22,6 +23,7 @@ type stubRecognizer struct {
 	prepared   []string
 	recognized []string
 	entries    map[string][]*domainJournal.Entry
+	fail       string
 }
 
 func (s *stubRecognizer) Kind() RecognizerKind     { return s.kind }
@@ -38,6 +40,9 @@ func (s *stubRecognizer) Prepare(_ context.Context, id string) error {
 }
 func (s *stubRecognizer) Recognize(_ context.Context, id string, _ time.Time, _ bool) ([]*domainJournal.Entry, error) {
 	s.recognized = append(s.recognized, id)
+	if id == s.fail {
+		return nil, errors.New("recognize failed")
+	}
 	return s.entries[id], nil
 }
 
@@ -59,6 +64,7 @@ func TestRecognitionService_CursorResumesAcrossRecognizers(t *testing.T) {
 	tests := []struct {
 		name          string
 		resume        *RecognitionCursor
+		failContract  string
 		wantContracts []string
 		wantInvoices  []string
 		wantCursors   []RecognitionCursor
@@ -94,6 +100,18 @@ func TestRecognitionService_CursorResumesAcrossRecognizers(t *testing.T) {
 				{EnvironmentID: envID, Kind: RecognizerKindInvoice, UnitID: "inv_2"},
 			},
 		},
+		{
+			name:          "a failed unit holds the cursor before it, so a retry redoes it",
+			failContract:  "c_2",
+			wantContracts: []string{"c_1", "c_2"},
+			wantInvoices:  []string{"inv_1", "inv_2"},
+			wantCursors: []RecognitionCursor{
+				{EnvironmentID: envID, Kind: RecognizerKindContract, UnitID: "c_1"},
+				{EnvironmentID: envID, Kind: RecognizerKindContract, UnitID: "c_1"},
+				{EnvironmentID: envID, Kind: RecognizerKindContract, UnitID: "c_1"},
+				{EnvironmentID: envID, Kind: RecognizerKindContract, UnitID: "c_1"},
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -109,7 +127,7 @@ func TestRecognitionService_CursorResumesAcrossRecognizers(t *testing.T) {
 
 			periodStore := testutil.NewInMemoryAccountingPeriodStore()
 			journal := journalsvc.NewJournalService(testutil.NewInMemoryJournalStore(periodStore), accountingperiodsvc.NewAccountingPeriodService(periodStore))
-			cRec := &stubRecognizer{kind: RecognizerKindContract, due: []string{"c_1", "c_2"}}
+			cRec := &stubRecognizer{kind: RecognizerKindContract, due: []string{"c_1", "c_2"}, fail: tt.failContract}
 			iRec := &stubRecognizer{kind: RecognizerKindInvoice, due: []string{"inv_1", "inv_2"}}
 			billing := &stubBillingJournal{}
 
@@ -125,7 +143,11 @@ func TestRecognitionService_CursorResumesAcrossRecognizers(t *testing.T) {
 					}
 				},
 			})
-			require.NoError(t, err)
+			if tt.failContract != "" {
+				require.ErrorContains(t, err, tt.failContract)
+			} else {
+				require.NoError(t, err)
+			}
 			require.Equal(t, tt.wantContracts, cRec.recognized)
 			require.Equal(t, tt.wantInvoices, iRec.recognized)
 			require.Equal(t, tt.wantCursors, unitCursors)

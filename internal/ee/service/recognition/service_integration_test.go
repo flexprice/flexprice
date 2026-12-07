@@ -95,7 +95,7 @@ func newTestStack(t *testing.T, ctx context.Context, src testSources) *testStack
 	settingsStore := testutil.NewInMemorySettingsStore()
 	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, subs, invoices, taxes, testutil.NewInMemoryRevenueFactStore(), prices, settingsStore, store)
 	journal := journalsvc.NewJournalService(store, periods)
-	billing := journalsvc.NewBillingJournalService(journal, store, pobService, contracts, subs, customers, invoices,
+	billing := journalsvc.NewBillingJournalService(testutil.NewMockPostgresClient(nil), journal, store, pobService, contracts, subs, customers, invoices,
 		creditNotes, testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes)
 	cRec := NewContractRecognizer(contracts, pobs, pobService, periods, store, invoices, subs, customers)
 	iRec := NewInvoiceRecognizer(invoices, creditNotes, taxes, contracts, store, periods, subs, customers, settingsStore)
@@ -537,7 +537,7 @@ func TestRecognizeStandaloneInvoices(t *testing.T) {
 			require.NoError(t, st.subs.Create(ctx, &subscription.Subscription{ID: "subs_standalone", Timezone: "Asia/Kolkata", BaseModel: types.GetDefaultBaseModel(ctx)}))
 
 			run := func() []*domainJournal.Entry {
-				require.NoError(t, st.svc.recognizeEnvironment(ctx, RecognitionRunRequest{AsOf: asOf}, nil))
+				require.NoError(t, st.svc.recognizeEnvironment(ctx, RecognitionRunRequest{AsOf: asOf}, nil, &progress{}))
 				entries, err := st.store.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(),
 					SourceEntityType: types.RevRecEntityTypeInvoice, SourceEntityIDs: []string{inv.ID}})
 				require.NoError(t, err)
@@ -647,7 +647,7 @@ func TestRecognizeScoped(t *testing.T) {
 			require.NoError(t, st.subs.Create(ctx, &subscription.Subscription{ID: "subs_standalone", Timezone: "Asia/Kolkata", BaseModel: types.GetDefaultBaseModel(ctx)}))
 			require.NoError(t, st.customers.Create(ctx, &customer.Customer{ID: "cust_2", Timezone: "Asia/Kolkata", BaseModel: types.GetDefaultBaseModel(ctx)}))
 
-			err := st.svc.recognizeEnvironment(ctx, RecognitionRunRequest{AsOf: asOf, Scope: tt.scope}, nil)
+			err := st.svc.recognizeEnvironment(ctx, RecognitionRunRequest{AsOf: asOf, Scope: tt.scope}, nil, &progress{})
 			if tt.scope == (Scope{}) {
 				require.ErrorContains(t, err, "invoice inv_broken")
 			} else {

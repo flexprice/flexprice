@@ -618,13 +618,26 @@ func (c *contractIngestService) resolveProduct(ctx context.Context, id, lookupKe
 	return id, nil
 }
 
+// resolvePOBProducts names each POB's product by id. Invoice lines find their POB by product and recognition method,
+// so two POBs can't share both.
 func (c *contractIngestService) resolvePOBProducts(ctx context.Context, reqs []dto.CreatePOBRequest, productIDs map[string]string) ([]dto.CreatePOBRequest, error) {
 	resolved := make([]dto.CreatePOBRequest, 0, len(reqs))
+	seen := map[string]bool{}
 	for _, req := range reqs {
 		productID, err := c.resolveProduct(ctx, req.ProductID, req.ProductLookupKey, productIDs)
 		if err != nil {
 			return nil, err
 		}
+
+		key := productID + ":" + string(req.RecognitionMethod)
+		if seen[key] {
+			return nil, ierr.NewError("two performance obligations have the same product and recognition method").
+				WithHint("Invoice lines are matched to a performance obligation by product and recognition method; keep one obligation per pair").
+				WithReportableDetails(map[string]any{"product_id": productID, "recognition_method": req.RecognitionMethod}).
+				Mark(ierr.ErrValidation)
+		}
+		seen[key] = true
+
 		req.ProductID = productID
 		resolved = append(resolved, req)
 	}

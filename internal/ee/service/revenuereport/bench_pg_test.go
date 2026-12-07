@@ -61,7 +61,7 @@ func TestReportsAtScale(t *testing.T) {
 	customers := entRepo.NewCustomerRepository(client, log, redis)
 	creditNotes := entRepo.NewCreditNoteRepository(client, log, redis)
 	journal := journalsvc.NewJournalService(journals, periods)
-	billing := journalsvc.NewBillingJournalService(journal, journals, pobService, contracts, subs, customers, invoices,
+	billing := journalsvc.NewBillingJournalService(client, journal, journals, pobService, contracts, subs, customers, invoices,
 		creditNotes, entRepo.NewPaymentRepository(client, log, redis), entRepo.NewRefundRepository(client, log), taxes)
 	cRec := recognitionsvc.NewContractRecognizer(contracts, pobs, pobService, periods, journals, invoices, subs, customers)
 	iRec := recognitionsvc.NewInvoiceRecognizer(invoices, creditNotes, taxes, contracts, journals, periods, subs, customers, settingsStore)

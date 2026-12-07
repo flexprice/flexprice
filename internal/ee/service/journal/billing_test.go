@@ -469,8 +469,11 @@ func TestReconcile(t *testing.T) {
 			FinalizedAt: lo.ToPtr(finalizedAt), BaseModel: base,
 			LineItems: []*invoice.InvoiceLineItem{{ID: "l_" + id, SubscriptionLineItemID: lo.ToPtr(sli), PriceID: linePrice(lo.ToPtr(sli)), Amount: decimal.NewFromInt(100), BaseModel: base}}}
 	}
+	// The customer's other subscription is missing, so its invoice fails to post.
+	other := newInvoice("inv_other", "sli_1")
+	other.SubscriptionID = lo.ToPtr("subs_missing")
 	_, billing, store := newTestService(t, ctx, testSources{
-		invoices: []*invoice.Invoice{newInvoice("inv_ok", "sli_1"), newInvoice("inv_unsynced", "sli_unsynced")},
+		invoices: []*invoice.Invoice{newInvoice("inv_ok", "sli_1"), newInvoice("inv_unsynced", "sli_unsynced"), other},
 		creditNotes: []*creditnote.CreditNote{{ID: "cn_1", InvoiceID: "inv_ok", CustomerID: "cust_1", SubscriptionID: lo.ToPtr(testSubscriptionID),
 			CreditNoteStatus: types.CreditNoteStatusFinalized, CreditNoteType: types.CreditNoteTypeAdjustment, Currency: "usd",
 			TotalAmount: decimal.NewFromInt(10), FinalizedAt: lo.ToPtr(finalizedAt), BaseModel: base,
@@ -486,6 +489,7 @@ func TestReconcile(t *testing.T) {
 	for range 2 {
 		err := billing.Reconcile(ctx, time.Time{}, domainRecognition.Scope{})
 		require.ErrorContains(t, err, "invoice inv_unsynced")
+		require.ErrorContains(t, err, "invoice inv_other")
 
 		saved, err := store.InMemoryStore.List(ctx, nil, nil, nil)
 		require.NoError(t, err)
@@ -494,6 +498,44 @@ func TestReconcile(t *testing.T) {
 			types.JournalEventPaymentSucceeded, types.JournalEventRefundSucceeded,
 		}, lo.Map(saved, func(e *domainJournal.Entry, _ int) types.JournalEventType { return e.EventType() }))
 	}
+
+	// A contract-scoped run reconciles the contract's subscription, not the customer's other one.
+	err := billing.Reconcile(ctx, time.Time{}, domainRecognition.Scope{ContractID: "contract_1"})
+	require.ErrorContains(t, err, "invoice inv_unsynced")
+	require.NotContains(t, err.Error(), "inv_other")
+}
+
+// A void reverses its credit note as posted, though another credit note's void has since freed the deferred balance.
+func TestPostCreditNoteVoidReversesAsPosted(t *testing.T) {
+	ctx := testutil.SetupContext()
+	base := types.GetDefaultBaseModel(ctx)
+	inv := &invoice.Invoice{ID: "inv_1", CustomerID: "cust_1", SubscriptionID: lo.ToPtr(testSubscriptionID), Currency: "usd",
+		InvoiceStatus: types.InvoiceStatusFinalized, Subtotal: decimal.NewFromInt(100), Total: decimal.NewFromInt(100),
+		FinalizedAt: lo.ToPtr(finalizedAt), BaseModel: base,
+		LineItems: []*invoice.InvoiceLineItem{{ID: "l_pob", SubscriptionLineItemID: lo.ToPtr("sli_1"), PriceID: linePrice(lo.ToPtr("sli_1")), Amount: decimal.NewFromInt(100), BaseModel: base}}}
+	newCreditNote := func(id string, at time.Time) *creditnote.CreditNote {
+		return &creditnote.CreditNote{ID: id, InvoiceID: inv.ID, CustomerID: "cust_1", SubscriptionID: lo.ToPtr(testSubscriptionID),
+			CreditNoteStatus: types.CreditNoteStatusFinalized, CreditNoteType: types.CreditNoteTypeAdjustment, Currency: "usd",
+			TotalAmount: decimal.NewFromInt(100), FinalizedAt: lo.ToPtr(at), BaseModel: base,
+			LineItems: []*creditnote.CreditNoteLineItem{{ID: id + "_line", InvoiceLineItemID: "l_pob", Amount: decimal.NewFromInt(100), BaseModel: base}}}
+	}
+	_, billing, store := newTestService(t, ctx, testSources{invoices: []*invoice.Invoice{inv}})
+	require.NoError(t, billing.PostInvoice(ctx, inv))
+
+	// A takes the deferred 100, so B goes to contra; then A is voided the day B was issued.
+	a, b := newCreditNote("cn_a", finalizedAt), newCreditNote("cn_b", voidedAt)
+	require.NoError(t, billing.PostCreditNote(ctx, a))
+	require.NoError(t, billing.PostCreditNote(ctx, b))
+	a.CreditNoteStatus, a.VoidedAt = types.CreditNoteStatusVoided, lo.ToPtr(voidedAt)
+	require.NoError(t, billing.PostCreditNote(ctx, a))
+	b.CreditNoteStatus, b.VoidedAt = types.CreditNoteStatusVoided, lo.ToPtr(voidedAt)
+	require.NoError(t, billing.PostCreditNote(ctx, b))
+
+	entries, err := store.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(), SourceEntityIDs: []string{b.ID}})
+	require.NoError(t, err)
+	byType := lo.KeyBy(entries, func(e *domainJournal.Entry) types.JournalEventType { return e.EventType() })
+	require.ElementsMatch(t, []string{"debit contra_revenue 100 pob_1", "credit accounts_receivable 100"}, lineSummary(byType[types.JournalEventCreditNoteFinalized]))
+	require.ElementsMatch(t, []string{"credit contra_revenue 100 pob_1", "debit accounts_receivable 100"}, lineSummary(byType[types.JournalEventCreditNoteVoided]))
 }
 
 func TestPostCreditNoteStandalone(t *testing.T) {

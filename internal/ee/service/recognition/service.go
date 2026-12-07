@@ -101,6 +101,7 @@ func (s *recognitionService) RunRecognition(ctx context.Context, req Recognition
 		resume = nil
 	}
 
+	progress := &progress{report: req.OnProgress, last: lo.FromPtr(resume)}
 	var errs []error
 	for _, env := range envs {
 		var envResume *RecognitionCursor
@@ -112,7 +113,7 @@ func (s *recognitionService) RunRecognition(ctx context.Context, req Recognition
 		}
 
 		envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, env.TenantID), env.EnvironmentID)
-		errs = append(errs, unitError("environment", env.EnvironmentID, s.recognizeEnvironment(envCtx, req, envResume)))
+		errs = append(errs, unitError("environment", env.EnvironmentID, s.recognizeEnvironment(envCtx, req, envResume, progress)))
 	}
 
 	return errors.Join(errs...)
@@ -127,18 +128,14 @@ func (s *recognitionService) Backfill(ctx context.Context, req BackfillRequest) 
 	if envResume != nil {
 		unchanged = *envResume
 	}
-	onProgress := func(c RecognitionCursor) {
-		if req.OnProgress != nil {
-			req.OnProgress(c)
-		}
-	}
+	progress := &progress{report: req.OnProgress, last: unchanged}
 
 	syncErr := forEachPage(func(page *types.QueryFilter) ([]*subscription.Subscription, error) {
 		f := types.NewNoLimitSubscriptionFilter()
 		f.QueryFilter, f.SubscriptionStatus = page, types.AllSubscriptionStatuses()
 		return s.subRepo.List(ctx, f)
 	}, func(listed *subscription.Subscription) error {
-		defer onProgress(unchanged)
+		defer progress.advance(unchanged, nil)
 		sub, _, err := s.subRepo.GetWithLineItems(ctx, listed.ID)
 		if err != nil {
 			return unitError("subscription", listed.ID, err)
@@ -152,16 +149,11 @@ func (s *recognitionService) Backfill(ctx context.Context, req BackfillRequest) 
 		return unitError("subscription", sub.ID, err)
 	})
 
-	return errors.Join(syncErr, s.recognizeEnvironment(ctx, RecognitionRunRequest{AsOf: req.AsOf, OnProgress: req.OnProgress}, envResume))
+	return errors.Join(syncErr, s.recognizeEnvironment(ctx, RecognitionRunRequest{AsOf: req.AsOf}, envResume, progress))
 }
 
-func (s *recognitionService) recognizeEnvironment(ctx context.Context, req RecognitionRunRequest, resume *RecognitionCursor) error {
+func (s *recognitionService) recognizeEnvironment(ctx context.Context, req RecognitionRunRequest, resume *RecognitionCursor, progress *progress) error {
 	envID := types.GetEnvironmentID(ctx)
-	onProgress := func(c RecognitionCursor) {
-		if req.OnProgress != nil {
-			req.OnProgress(c)
-		}
-	}
 	unchanged := RecognitionCursor{EnvironmentID: envID}
 	if resume != nil {
 		unchanged = *resume
@@ -191,27 +183,31 @@ func (s *recognitionService) recognizeEnvironment(ctx context.Context, req Recog
 		ids, err := rec.Due(ctx, req.Since, req.AsOf, req.Scope)
 		if err != nil {
 			errs = append(errs, unitError(string(rec.Kind()), "due", err))
+			progress.advance(unchanged, err)
 			continue
 		}
 		if i == startIdx && afterUnit != "" {
 			ids = lo.Filter(ids, func(id string, _ int) bool { return id > afterUnit })
 		}
 		for _, id := range ids {
-			errs = append(errs, unitError(string(rec.Kind()), id, rec.Prepare(ctx, id)))
-			onProgress(unchanged)
+			err := rec.Prepare(ctx, id)
+			errs = append(errs, unitError(string(rec.Kind()), id, err))
+			progress.advance(unchanged, err)
 		}
 		plan = append(plan, pendingUnits{rec: rec, ids: ids})
 	}
 
 	if s.billingJournal != nil {
-		errs = append(errs, s.billingJournal.Reconcile(ctx, req.Since, req.Scope))
+		err := s.billingJournal.Reconcile(ctx, req.Since, req.Scope)
+		errs = append(errs, err)
+		progress.failed = progress.failed || err != nil
 	}
 
 	for _, item := range plan {
 		for _, id := range item.ids {
 			_, err := s.recognizeUnit(ctx, item.rec, id, req.AsOf)
 			errs = append(errs, unitError(string(item.rec.Kind()), id, err))
-			onProgress(RecognitionCursor{EnvironmentID: envID, Kind: item.rec.Kind(), UnitID: id})
+			progress.advance(RecognitionCursor{EnvironmentID: envID, Kind: item.rec.Kind(), UnitID: id}, err)
 		}
 	}
 
@@ -231,6 +227,26 @@ func (s *recognitionService) recognizeUnit(ctx context.Context, r Recognizer, id
 		return s.journalService.PostBatch(ctx, missing)
 	})
 	return missing, err
+}
+
+// progress reports the resume cursor. From the first failure on it repeats the last cursor before it, so a retry redoes
+// the failed unit; redoing the units after it is safe, since recognition posts only what is missing.
+type progress struct {
+	report func(RecognitionCursor)
+	last   RecognitionCursor
+	failed bool
+}
+
+func (p *progress) advance(c RecognitionCursor, err error) {
+	if err != nil {
+		p.failed = true
+	}
+	if !p.failed {
+		p.last = c
+	}
+	if p.report != nil {
+		p.report(p.last)
+	}
 }
 
 func forEachPage[T any](list func(page *types.QueryFilter) ([]T, error), fn func(T) error) error {
