@@ -178,6 +178,14 @@ func (r *InMemoryRedis) ForceCacheDelete(ctx context.Context, key string) {
 	delete(r.values, key)
 }
 
+func (r *InMemoryRedis) ForceCacheDeleteBulk(ctx context.Context, keys []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, key := range keys {
+		delete(r.values, key)
+	}
+}
+
 // GetBulk mirrors the Redis MGET contract over the in-memory map.
 func (r *InMemoryRedis) GetBulk(ctx context.Context, keys []string) (map[string]interface{}, []string) {
 	found := make(map[string]interface{}, len(keys))

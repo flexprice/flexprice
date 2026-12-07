@@ -60,6 +60,8 @@ type RedisCache interface {
 
 	// The bulk writes below send all their commands in one round trip and ignore the cache-enabled config.
 
+	// ForceCacheDeleteBulk removes the keys.
+	ForceCacheDeleteBulk(ctx context.Context, keys []string)
 	// HSetIncrementBulk adds each value to its hash field. Not idempotent: a retried pipeline can apply it twice.
 	HSetIncrementBulk(ctx context.Context, items []HashIncrement) error
 	// SetMaxBulk raises each member's sorted-set score to the given score when it is higher.
