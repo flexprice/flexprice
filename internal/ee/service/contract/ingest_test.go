@@ -470,7 +470,7 @@ func newCompleteFixture(t *testing.T, ctx context.Context, contract *domainContr
 }
 
 func draftContract() *domainContract.Builder {
-	return domainContract.NewBuilder(nil).WithContractStatus(types.ContractStatusDraft)
+	return domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).WithContractStatus(types.ContractStatusDraft)
 }
 
 // completeRequest completes contract_1 for cust_1 over the term, its contract value the POBs' allocations.
@@ -702,7 +702,7 @@ func TestCompleteDraft_Rejects(t *testing.T) {
 			r.PerformanceObligations = []dto.CreatePOBRequest{p}
 		}},
 		{name: "currency mismatch", contract: draftContract().WithCurrency("eur"), wantErr: ierr.IsValidation},
-		{name: "not a draft", contract: domainContract.NewBuilder(nil).WithContractStatus(types.ContractStatusActive), wantErr: ierr.IsInvalidOperation},
+		{name: "not a draft", contract: domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).WithContractStatus(types.ContractStatusActive), wantErr: ierr.IsInvalidOperation},
 		{name: "already completed", contract: draftContract(), twice: true, wantErr: ierr.IsInvalidOperation},
 	}
 	for _, tt := range tests {

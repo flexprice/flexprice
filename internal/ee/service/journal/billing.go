@@ -9,6 +9,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 
+	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/domain/creditnote"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
@@ -41,25 +42,26 @@ type sourceResolver struct {
 	pobService   pobsvc.PerformanceObligationService
 }
 
-func (r sourceResolver) resolve(ctx context.Context, customerID string, subscriptionID *string) (*time.Location, string, error) {
+// resolve is the source's timezone and the contract of its subscription, nil when it has none.
+func (r sourceResolver) resolve(ctx context.Context, customerID string, subscriptionID *string) (*time.Location, *domainContract.Contract, error) {
 	if subscriptionID == nil {
 		c, err := r.customerRepo.Get(ctx, customerID)
 		if err != nil {
-			return nil, "", err
+			return nil, nil, err
 		}
-		return types.LoadTimezone(c.Timezone), "", nil
+		return types.LoadTimezone(c.Timezone), nil, nil
 	}
 
 	sub, err := r.subRepo.Get(ctx, *subscriptionID)
 	if err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
 	c, err := r.contractRepo.GetBySubscriptionID(ctx, sub.ID)
 	if err != nil && !ierr.IsNotFound(err) {
-		return nil, "", err
+		return nil, nil, err
 	}
 
-	return types.LoadTimezone(sub.Timezone), c.ID(), nil
+	return types.LoadTimezone(sub.Timezone), c, nil
 }
 
 func (r sourceResolver) pobFor(contractID string) func(context.Context, *invoice.InvoiceLineItem) (string, error) {
@@ -119,10 +121,15 @@ func (s *billingJournalService) PostInvoice(ctx context.Context, inv *invoice.In
 		return nil
 	}
 
-	loc, contractID, err := s.resolver.resolve(ctx, inv.CustomerID, inv.SubscriptionID)
+	loc, c, err := s.resolver.resolve(ctx, inv.CustomerID, inv.SubscriptionID)
 	if err != nil {
 		return err
 	}
+	// A legacy contract's invoices, credit notes, payments and refunds post nothing.
+	if c.Legacy() {
+		return nil
+	}
+	contractID := c.ID()
 
 	revenuePostings, err := s.invoiceRevenuePostings(ctx, inv, s.resolver.pobFor(contractID))
 	if err != nil {
@@ -276,10 +283,15 @@ func (s *billingJournalService) PostCreditNote(ctx context.Context, cn *creditno
 		tax = tax.Add(t.TaxAmount)
 	}
 
-	loc, contractID, err := s.resolver.resolve(ctx, cn.CustomerID, cn.SubscriptionID)
+	loc, c, err := s.resolver.resolve(ctx, cn.CustomerID, cn.SubscriptionID)
 	if err != nil {
 		return err
 	}
+	// A legacy contract's invoices, credit notes, payments and refunds post nothing.
+	if c.Legacy() {
+		return nil
+	}
+	contractID := c.ID()
 
 	businessDate := utils.LocalDay(*cn.FinalizedAt, loc)
 	revenuePostings, err := s.creditNoteRevenuePostings(ctx, cn, cn.TotalAmount.Sub(tax), businessDate, s.resolver.pobFor(contractID))
@@ -468,10 +480,15 @@ func (s *billingJournalService) PostPayment(ctx context.Context, p *payment.Paym
 	if err != nil {
 		return err
 	}
-	loc, contractID, err := s.resolver.resolve(ctx, inv.CustomerID, inv.SubscriptionID)
+	loc, c, err := s.resolver.resolve(ctx, inv.CustomerID, inv.SubscriptionID)
 	if err != nil {
 		return err
 	}
+	// A legacy contract's invoices, credit notes, payments and refunds post nothing.
+	if c.Legacy() {
+		return nil
+	}
+	contractID := c.ID()
 
 	entry := func(eventType types.JournalEventType, at time.Time, postings []domainJournal.Posting, reversalOf string) *domainJournal.Entry {
 		return domainJournal.NewBuilder(nil).
@@ -515,10 +532,15 @@ func (s *billingJournalService) PostRefund(ctx context.Context, r *refund.Refund
 	if err != nil {
 		return err
 	}
-	loc, contractID, err := s.resolver.resolve(ctx, inv.CustomerID, inv.SubscriptionID)
+	loc, c, err := s.resolver.resolve(ctx, inv.CustomerID, inv.SubscriptionID)
 	if err != nil {
 		return err
 	}
+	// A legacy contract's invoices, credit notes, payments and refunds post nothing.
+	if c.Legacy() {
+		return nil
+	}
+	contractID := c.ID()
 
 	credit := lo.Ternary(r.RefundDestination == types.RefundDestinationWallet, types.LedgerAccountCustomerCredit, types.LedgerAccountCash)
 	postings := []domainJournal.Posting{

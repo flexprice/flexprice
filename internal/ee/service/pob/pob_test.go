@@ -46,7 +46,7 @@ func TestDerivePOB(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			existing := domainPOB.NewBuilder(nil).WithServiceEnd(tt.serviceEnd).WithPOBStatus(types.PerformanceObligationStatusDraft).Build()
-			c := domainContract.NewBuilder(nil).WithContractStatus(tt.contractStatus).Build()
+			c := domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).WithContractStatus(tt.contractStatus).Build()
 
 			got := derivePOB(existing, c, now)
 
@@ -73,7 +73,7 @@ func (s *POBServiceSuite) SetupTest() {
 	contracts := testutil.NewInMemoryContractStore()
 	s.pobRepo = testutil.NewInMemoryPOBStore(contracts)
 	s.pobService = NewPerformanceObligationService(s.pobRepo, contracts, nil, nil, nil, nil, nil, testutil.NewInMemorySettingsStore(), nil)
-	s.contract = domainContract.NewBuilder(nil).
+	s.contract = domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).
 		WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CONTRACT)).
 		WithContractStatus(types.ContractStatusDraft).
 		WithStatus(types.StatusPublished).
@@ -135,7 +135,7 @@ func TestCreateForContract_AmortizationConfig(t *testing.T) {
 			}
 
 			svc := NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil, nil, settingsStore, nil)
-			c := domainContract.NewBuilder(nil).WithID("contract_1").WithContractStatus(types.ContractStatusDraft).WithStatus(types.StatusPublished).Build()
+			c := domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).WithID("contract_1").WithContractStatus(types.ContractStatusDraft).WithStatus(types.StatusPublished).Build()
 
 			created, err := svc.CreateForContract(ctx, c, []dto.CreatePOBRequest{
 				{Name: "Platform", ProductID: "prod_platform", RecognitionMethod: types.RecognitionMethodStraightLine, ServiceStart: start, ServiceEnd: end, AllocatedAmount: decimal.NewFromInt(1200)},
@@ -239,6 +239,13 @@ func TestEarnedByPOB(t *testing.T) {
 			want: map[string]string{"pob_seats": "10"},
 		},
 		{
+			name: "a priced line with no subscription line item earns nothing, as it posts to revenue",
+			inputs: &earningInputs{invoices: []*invoice.Invoice{april, inv("inv_manual", types.InvoiceTypeOneOff, at(4, 1),
+				&invoice.InvoiceLineItem{ID: "l_manual", PriceID: lo.ToPtr("price_sli_seats"), Amount: d("500"), PeriodStart: lo.ToPtr(at(4, 1)), PeriodEnd: lo.ToPtr(at(5, 1))})}},
+			asOf: at(5, 1),
+			want: map[string]string{"pob_seats": "90", "pob_setup": "50"},
+		},
+		{
 			name: "inclusive tax comes off through the invoice's line nets",
 			inputs: &earningInputs{
 				invoices: []*invoice.Invoice{inv("inv_tax", types.InvoiceTypeSubscription, at(4, 1), line("l_tax", "sli_seats", "110", lo.ToPtr(at(4, 1)), lo.ToPtr(at(5, 1))))},
@@ -283,7 +290,7 @@ func TestEarnedToDate(t *testing.T) {
 	}
 	sub.LineItems = []*subscription.SubscriptionLineItem{lineItem("sli_seats", types.PRICE_TYPE_FIXED), lineItem("sli_usage", types.PRICE_TYPE_USAGE)}
 
-	c := domainContract.NewBuilder(nil).WithID("contract_1").WithContractStatus(types.ContractStatusActive).WithStatus(types.StatusPublished).Build()
+	c := domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).WithID("contract_1").WithContractStatus(types.ContractStatusActive).WithStatus(types.StatusPublished).Build()
 	require.NoError(t, contracts.CreateWithAssociation(ctx, c, domainContract.NewAssociationBuilder(nil).
 		WithID("contract_assoc_1").WithEntityType(types.RevRecEntityTypeSubscription).WithEntityID(sub.ID).WithStatus(types.StatusPublished).Build()))
 	// One POB per line item's Product: seats earn their 90 allocated over April straight line, usage what it bills.
@@ -338,7 +345,7 @@ func TestReconcileAndRead(t *testing.T) {
 	pobs := testutil.NewInMemoryPOBStore(contracts)
 	service := NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil, nil, nil, nil)
 
-	c := domainContract.NewBuilder(nil).WithID("contract_1").WithCustomerID("cust_1").WithContractStatus(types.ContractStatusActive).WithStatus(types.StatusPublished).Build()
+	c := domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).WithID("contract_1").WithCustomerID("cust_1").WithContractStatus(types.ContractStatusActive).WithStatus(types.StatusPublished).Build()
 	require.NoError(t, contracts.Create(ctx, c))
 	for id, method := range map[string]types.RecognitionMethod{"prod_platform": types.RecognitionMethodStraightLine, "prod_api": types.RecognitionMethodAsConsumed} {
 		require.NoError(t, pobs.Create(ctx, domainPOB.NewBuilder(nil).WithID("pob_"+id).WithContractID(c.ID()).WithProductID(id).WithName(id).

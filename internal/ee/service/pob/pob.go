@@ -361,6 +361,10 @@ func earnedByPOB(pricePOBs map[string]*domainPOB.PerformanceObligation, inputs *
 	for _, inv := range inputs.invoices {
 		nets := inv.LineNets(inputs.taxes)
 		for _, line := range inv.LineItems {
+			// A line with no subscription line item posts straight to revenue, so it earns nothing here.
+			if lo.FromPtr(line.SubscriptionLineItemID) == "" {
+				continue
+			}
 			p, ok := pricePOBs[lo.FromPtr(line.PriceID)]
 			if !ok {
 				continue
