@@ -419,9 +419,9 @@ func (s *CustomerService) linkExistingCustomerToStripe(ctx context.Context, exis
 		return err
 	}
 
+	// Any customer may hold the mapping: the external ID can have moved to another customer since the import.
 	filter := &types.EntityIntegrationMappingFilter{
 		QueryFilter:       types.NewNoLimitPublishedQueryFilter(),
-		EntityID:          existing.ID,
 		EntityType:        types.IntegrationEntityTypeCustomer,
 		ProviderTypes:     []string{string(types.SecretProviderStripe)},
 		ProviderEntityIDs: []string{stripeCustomer.ID},
@@ -429,9 +429,12 @@ func (s *CustomerService) linkExistingCustomerToStripe(ctx context.Context, exis
 	}
 
 	existingMapping, err := s.entityIntegrationMappingRepo.List(ctx, filter)
-	if err == nil && len(existingMapping) > 0 {
-		s.logger.Info(ctx, "FlexPrice customer and mapping already exist, skipping creation",
-			"flexprice_customer_id", existing.ID,
+	if err != nil {
+		return err
+	}
+	if len(existingMapping) > 0 {
+		s.logger.Info(ctx, "Stripe customer is already mapped, skipping creation",
+			"flexprice_customer_id", existingMapping[0].EntityID,
 			"stripe_customer_id", stripeCustomer.ID)
 		return nil
 	}

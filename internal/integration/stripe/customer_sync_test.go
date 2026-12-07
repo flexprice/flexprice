@@ -20,6 +20,7 @@ import (
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	stripeapi "github.com/stripe/stripe-go/v82"
@@ -93,12 +94,17 @@ func (r *syncTestMappingRepo) Create(_ context.Context, m *entityintegrationmapp
 	return r.createErr
 }
 
-func (r *syncTestMappingRepo) List(_ context.Context, _ *types.EntityIntegrationMappingFilter) ([]*entityintegrationmapping.EntityIntegrationMapping, error) {
+func (r *syncTestMappingRepo) List(_ context.Context, filter *types.EntityIntegrationMappingFilter) ([]*entityintegrationmapping.EntityIntegrationMapping, error) {
 	r.listCalls++
 	if r.listErr != nil {
 		return nil, r.listErr
 	}
-	return r.mappings, nil
+	if filter == nil || filter.EntityID == "" {
+		return r.mappings, nil
+	}
+	return lo.Filter(r.mappings, func(m *entityintegrationmapping.EntityIntegrationMapping, _ int) bool {
+		return m.EntityID == filter.EntityID
+	}), nil
 }
 
 // ── fake cache.Locker ────────────────────────────────────────────────────────
@@ -498,6 +504,13 @@ func TestCreateCustomerFromStripe_FailuresAndRepeatDelivery(t *testing.T) {
 			createErr:   alreadyExists,
 			byLookupKey: existing,
 			mappings:    existingMapping,
+		},
+		{
+			name:        "repeat delivery does not relink a Stripe customer mapped to another customer",
+			stripe:      &stripeapi.Customer{ID: "cus_repeat", Name: "Ada"},
+			createErr:   alreadyExists,
+			byLookupKey: existing,
+			mappings:    []*entityintegrationmapping.EntityIntegrationMapping{{EntityID: "cust_original", ProviderEntityID: "cus_repeat"}},
 		},
 		{
 			name:             "concurrent mapping creation counts as done",
