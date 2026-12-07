@@ -753,6 +753,31 @@ func (s *PaymentMatchingSuite) TestAliasesAreLearnedOnConfirmAndForgottenOnUndo(
 	s.Empty(aliases.Items, "undoing the confirmation that taught the alias deactivates it")
 }
 
+// A suppressed customer is never suggested: not through a learned alias, nor through an invoice the narration names.
+func (s *PaymentMatchingSuite) TestSuppressedCustomerIsNeverSuggested() {
+	ctx := s.GetContext()
+	first := s.importData(ctx, "s1.csv", []byte("Date,Narration,Payer,Remitter Account,Credit,Currency\n2026-11-20,NEFT CR 4471,Willow Media Pvt Ltd,50100999888,100.00,USD\n"), dto.PaymentImportRequest{BankAccountLabel: "Payer Bank"})
+	_, err := s.matching.Confirm(ctx, first.Rows[0].BankTransactionID, dto.ConfirmBankTransactionRequest{CustomerID: lo.ToPtr("cust_willow"), Split: split(100, 0)})
+	s.Require().NoError(err, "confirming teaches the account alias")
+
+	willow, err := s.GetStores().CustomerRepo.Get(ctx, "cust_willow")
+	s.Require().NoError(err)
+	willow.Status = types.StatusSuppressed
+	s.Require().NoError(s.GetStores().CustomerRepo.Update(ctx, willow))
+
+	csv := "Date,Narration,Payer,Remitter Account,Credit,Currency\n" +
+		"2026-11-25,NEFT CR 9911,WM STUDIOS,50100999888,100.00,USD\n" +
+		"2026-11-26,NEFT CR MOCK-OD-33-1,,,6579.00,USD\n"
+	done := s.importData(ctx, "s2.csv", []byte(csv), dto.PaymentImportRequest{BankAccountLabel: "Payer Bank"})
+	for _, row := range done.Rows {
+		line := s.line(ctx, row.BankTransactionID)
+		s.NotEqual("cust_willow", lo.FromPtr(line.SuggestedCustomerID), row.BankTransactionID)
+		for _, signal := range line.Evidence().CustomerSignals {
+			s.NotEqual("cust_willow", signal.CustomerID, "no signal names the suppressed customer")
+		}
+	}
+}
+
 func (s *PaymentMatchingSuite) TestClassifyLeavesPeoplesDecisionsAlone() {
 	ctx := s.GetContext()
 	s.importStatement(ctx, "acme-sandbox-statement-nov-1.csv")

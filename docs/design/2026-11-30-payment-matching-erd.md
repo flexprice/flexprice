@@ -226,6 +226,9 @@ signal gives `UNKNOWN_CUSTOMER`. Neither carries invoice candidates. Invoice amo
 - Needs review is every PENDING line, whatever its classification (`UNKNOWN_CUSTOMER` and `NO_MATCHING_INVOICE`
   included): each one waits for a person.
 - An invoice finalized or voided re-classifies that customer's pending lines.
+- A suppressed customer (`status = suppressed`, not readable through the customer repository) is never suggested:
+  aliases naming one and invoices of one are dropped before classifying, and the AI directory reads customers through
+  the same guard.
 
 ## 7. AI
 

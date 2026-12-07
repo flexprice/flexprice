@@ -79,6 +79,9 @@ func (s *paymentMatchingService) classify(ctx context.Context, scope classifySco
 	if err != nil {
 		return nil, err
 	}
+	// A suppressed customer's invoices are never offered: the classifier would name the customer.
+	ofReadable := func(inv *invoice.Invoice, _ int) bool { return resolver.readable(inv.CustomerID) }
+	openInvoices, paidInvoices = lo.Filter(openInvoices, ofReadable), lo.Filter(paidInvoices, ofReadable)
 
 	wantedLines := lo.SliceToMap(scope.lineIDs, func(id string) (string, bool) { return id, true })
 	wantedCustomers := lo.SliceToMap(scope.customerIDs, func(id string) (string, bool) { return id, true })
@@ -439,15 +442,13 @@ type customerResolver struct {
 	aliases   map[types.CustomerAliasKind]map[string]string
 	byName    map[string]string
 	ambiguous map[string]bool
-	// names are the loaded customers' names, for the evidence.
+	// names are the readable customers' names, for the evidence; a suppressed customer is never among them.
 	names map[string]string
 }
 
-// newCustomerResolver loads the aliases these lines' payer details map to, and the names of the customers of these
-// invoices (the only customers a line can be matched to), not every customer of the environment.
-// newCustomerResolver reads the aliases the lines' payers have and the names of the invoices' customers. A narrowed
-// run (some customers' invoices only) also reads the environment's customers sharing those names, so a name two
-// customers share stays ambiguous there too.
+// newCustomerResolver reads the aliases the lines' payers have and the names of the invoices' customers, keeping only
+// customers the repository lets us read (a suppressed one is not). A narrowed run (some customers' invoices only) also
+// reads the environment's customers sharing those names, so a name two customers share stays ambiguous there too.
 func (s *paymentMatchingService) newCustomerResolver(ctx context.Context, lines []*bankline.BankTransaction, invoices []*invoice.Invoice, narrowed bool) (*customerResolver, error) {
 	r := &customerResolver{service: s, aliases: map[types.CustomerAliasKind]map[string]string{}, byName: map[string]string{}, ambiguous: map[string]bool{}, names: map[string]string{}}
 
@@ -464,18 +465,32 @@ func (s *paymentMatchingService) newCustomerResolver(ctx context.Context, lines 
 		r.aliases[kind] = found
 	}
 
-	customerIDs := lo.Uniq(lo.Map(invoices, func(inv *invoice.Invoice, _ int) string { return inv.CustomerID }))
+	invoiceCustomers := lo.SliceToMap(invoices, func(inv *invoice.Invoice) (string, bool) { return inv.CustomerID, true })
+	customerIDs := lo.Keys(invoiceCustomers)
+	for _, found := range r.aliases {
+		customerIDs = append(customerIDs, lo.Values(found)...)
+	}
+	customerIDs = lo.Uniq(customerIDs)
 	if len(customerIDs) == 0 {
 		return r, nil
 	}
 	filter := types.NewNoLimitCustomerFilter()
 	filter.CustomerIDs = customerIDs
-	customers, err := s.CustomerRepo.List(ctx, filter)
+	readable, err := s.CustomerRepo.List(ctx, filter)
 	if err != nil {
 		return nil, err
 	}
-	for _, c := range customers {
-		r.addName(c)
+
+	var customers []*customer.Customer
+	for _, c := range readable {
+		r.names[c.ID] = c.Name
+		if invoiceCustomers[c.ID] {
+			customers = append(customers, c)
+			r.addName(c)
+		}
+	}
+	for kind, found := range r.aliases {
+		r.aliases[kind] = lo.PickBy(found, func(_ string, customerID string) bool { return r.readable(customerID) })
 	}
 	if narrowed {
 		if err := r.addNamesakes(ctx, customers); err != nil {
@@ -483,6 +498,12 @@ func (s *paymentMatchingService) newCustomerResolver(ctx context.Context, lines 
 		}
 	}
 	return r, nil
+}
+
+// readable reports a customer the repository returned, so one the classifier may name.
+func (r *customerResolver) readable(customerID string) bool {
+	_, ok := r.names[customerID]
+	return ok
 }
 
 // addNamesakes marks the names of these customers ambiguous when another customer of the environment has the same.
