@@ -1378,11 +1378,12 @@ func (s *WalletServiceSuite) TestGetWalletBalanceV2_UnpaidInvoicesBranchingByAll
 	)
 
 	tests := []struct {
-		name              string
-		walletType        types.WalletType
-		allowedPriceTypes []types.WalletConfigPriceType
-		wantRealtime      decimal.Decimal
-		wantUnpaidAmount  decimal.Decimal
+		name                           string
+		walletType                     types.WalletType
+		allowedPriceTypes              []types.WalletConfigPriceType
+		excludeInvoicedOverdraftAmount bool
+		wantRealtime                   decimal.Decimal
+		wantUnpaidAmount               decimal.Decimal
 	}{
 		{
 			name:              "postpaid_ignores_unpaid_invoices",
@@ -1428,6 +1429,23 @@ func (s *WalletServiceSuite) TestGetWalletBalanceV2_UnpaidInvoicesBranchingByAll
 			wantRealtime:     decimal.NewFromInt(1000).Sub(decimal.NewFromInt(85)),
 			wantUnpaidAmount: decimal.NewFromInt(115),
 		},
+		{
+			name:                           "prepaid_exclude_invoiced_overdraft_skips_unpaid_invoices",
+			walletType:                     types.WalletTypePrePaid,
+			allowedPriceTypes:              []types.WalletConfigPriceType{types.WalletConfigPriceTypeUsage},
+			excludeInvoicedOverdraftAmount: true,
+			// pending = live usage only = 0; unpaid invoices still reported
+			wantRealtime:     decimal.NewFromInt(1000),
+			wantUnpaidAmount: decimal.NewFromInt(115),
+		},
+		{
+			name:                           "prepaid_exclude_invoiced_overdraft_overrides_all_price_types",
+			walletType:                     types.WalletTypePrePaid,
+			allowedPriceTypes:              []types.WalletConfigPriceType{types.WalletConfigPriceTypeAll},
+			excludeInvoicedOverdraftAmount: true,
+			wantRealtime:                   decimal.NewFromInt(1000),
+			wantUnpaidAmount:               decimal.NewFromInt(115),
+		},
 	}
 
 	for _, tt := range tests {
@@ -1443,7 +1461,8 @@ func (s *WalletServiceSuite) TestGetWalletBalanceV2_UnpaidInvoicesBranchingByAll
 				TopupConversionRate: decimal.NewFromInt(1),
 				WalletStatus:        types.WalletStatusActive,
 				Config: types.WalletConfig{
-					AllowedPriceTypes: tt.allowedPriceTypes,
+					AllowedPriceTypes:              tt.allowedPriceTypes,
+					ExcludeInvoicedOverdraftAmount: tt.excludeInvoicedOverdraftAmount,
 				},
 				BaseModel: types.GetDefaultBaseModel(ctx),
 			}

@@ -37951,12 +37951,12 @@
           }
         },
         "enum": [
-          "604800000000000",
-          "3600000000000"
+          "3600000000000",
+          "604800000000000"
         ],
         "x-enum-varnames": [
-          "CollectionsPaidWindow",
-          "EntitlementGrantMinDuration"
+          "EntitlementGrantMinDuration",
+          "CollectionsPaidWindow"
         ],
         "x-speakeasy-name-override": "Duration"
       },
@@ -41773,6 +41773,10 @@
             "items": {
               "$ref": "#/components/schemas/types.WalletConfigPriceType"
             }
+          },
+          "exclude_invoiced_overdraft_amount": {
+            "type": "boolean",
+            "description": "ExcludeInvoicedOverdraftAmount drops unpaid invoice amounts from the\nreal-time balance; live usage still counts and the amount stays in the response"
           }
         },
         "x-speakeasy-name-override": "WalletConfig"

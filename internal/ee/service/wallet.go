@@ -3430,6 +3430,9 @@ func (s *walletService) pendingCharges(ctx context.Context, w *wallet.Wallet, us
 	}
 
 	pending := usageNetOfDraftCredits(usage, resp.CurrentPeriodCreditsApplied)
+	if w.Config.ExcludeInvoicedOverdraftAmount {
+		return pending, resp, nil
+	}
 	if lo.Contains(w.Config.AllowedPriceTypes, types.WalletConfigPriceTypeAll) || lo.Contains(w.Config.AllowedPriceTypes, types.WalletConfigPriceTypeFixed) {
 		return pending.Add(resp.TotalUnpaidAmount), resp, nil
 	}
