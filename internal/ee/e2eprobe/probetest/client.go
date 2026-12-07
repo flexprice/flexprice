@@ -107,6 +107,12 @@ func Forbidden() error {
 	return &sdkerrors.ErrorResponse{HTTPStatusCode: &status, Code: &code}
 }
 
+// Invalid is the 400 the API answers a write it refuses, with its message.
+func Invalid(message string) error {
+	status := int64(http.StatusBadRequest)
+	return &sdkerrors.ErrorResponse{HTTPStatusCode: &status, Message: &message}
+}
+
 // ServerError is a 5xx APIError, the shape infrastructure failures take.
 func ServerError(status int) error {
 	return sdkerrors.NewAPIError("server error", status, "", nil)

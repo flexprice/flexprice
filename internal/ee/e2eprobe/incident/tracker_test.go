@@ -645,29 +645,123 @@ func TestTracker_SetupIncidentSurvivesInconclusiveRuns(t *testing.T) {
 	}
 }
 
-func TestTracker_SetupSkipResolvesLikeAPassAndNeverBecomesCoverage(t *testing.T) {
+func TestTracker_SetupSkipKeepsAFailureOpenQuietly(t *testing.T) {
 	tr, rec, clock := newTestTracker(t, FileStore(""))
 	ctx := context.Background()
 	canary := Key{Scenario: "low-balance-alert", Persona: "alert-canary"}
 	for i := 0; i < 3; i++ {
-		tr.Observe(ctx, canary, e2eprobe.Fail("alert_not_fired", errors.New("no alert"), nil))
+		tr.Observe(ctx, canary, e2eprobe.Fail("webhook_not_delivered", errors.New("alert raised but no webhook reached the probe"), nil))
 		clock.Advance(10 * time.Minute)
 	}
 	waiting := e2eprobe.Skip("webhook", "alert raised; delivery cannot be judged until a webhook reaches this probe (see webhook-wiring)")
 	waiting.Setup = true
 	tr.Observe(ctx, canary, waiting)
-	if len(rec.events) != 2 || rec.events[1] != "resolved:low-balance-alert · alert-canary:failure" {
-		t.Fatalf("the product checks passed, so the failure incident resolves: %v", rec.events)
+	if len(rec.events) != 1 {
+		t.Fatalf("a run that could not judge delivery is no recovery: %v", rec.events)
+	}
+	if open := tr.Open(); len(open) != 1 || open[0].Kind != KindFailure || open[0].Summary != waiting.Summary() {
+		t.Fatalf("the incident stays open and says what the binding waits on: %+v", open)
 	}
 	for i := 0; i < 30; i++ {
 		clock.Advance(time.Hour)
 		tr.Observe(ctx, canary, waiting)
 		tr.Tick(ctx)
 	}
-	if len(rec.events) != 2 {
-		t.Fatalf("waiting on setup another scenario reports never becomes a coverage incident: %v", rec.events)
+	if len(rec.events) != 1 {
+		t.Fatalf("no reminder and no coverage incident while the binding waits on setup: %v", rec.events)
 	}
 	if st := tr.Snapshot().Bindings[canary.String()]; st.SkippingSince.IsZero() || st.Last.Reason == "" {
 		t.Fatalf("the digest still lists it as skipping with its reason: %+v", st)
+	}
+	tr.Observe(ctx, canary, e2eprobe.Pass())
+	if len(rec.events) != 2 || rec.events[1] != "resolved:low-balance-alert · alert-canary:failure" {
+		t.Fatalf("only a pass resolves it: %v", rec.events)
+	}
+}
+
+func TestTracker_SetupIncidentReclassifiesOnAJudgedFailure(t *testing.T) {
+	tr, rec, clock := newTestTracker(t, FileStore(""))
+	ctx := context.Background()
+	canary := Key{Scenario: "low-balance-alert", Persona: "alert-canary"}
+	tr.Observe(ctx, canary, e2eprobe.SetupNeeded("webhook_not_delivered", []string{"no webhook of any kind has reached this probe; route the tenant's webhooks"}, nil))
+	clock.Advance(30 * time.Minute)
+	judged := e2eprobe.Fail("webhook_not_delivered", errors.New("alert raised but no wallet.ongoing_balance.dropped webhook reached the probe"), nil)
+	tr.Observe(ctx, canary, judged)
+	want := []string{"opened:low-balance-alert · alert-canary:setup", "opened:low-balance-alert · alert-canary:failure"}
+	if !reflect.DeepEqual(rec.events, want) {
+		t.Fatalf("a failure the scenario judged (no API status behind it) reclassifies the setup incident: %v", rec.events)
+	}
+	if open := tr.Open(); open[0].Kind != KindFailure || open[0].Summary != judged.Summary() {
+		t.Fatalf("open = %+v", open)
+	}
+}
+
+func TestTracker_IncidentKeepsItsDiagnosticThroughAPIErrors(t *testing.T) {
+	tr, rec, clock := newTestTracker(t, FileStore(""))
+	rec.failNext = 1
+	ctx := context.Background()
+	preflight := Key{Scenario: "preflight"}
+	needs := []string{"connection stripe is not configured; connect it", "setting wallet_balance_alert_config.alert_enabled is false; enable it"}
+	tr.Observe(ctx, preflight, e2eprobe.SetupNeeded("preflight", needs, nil))
+	clock.Advance(6 * time.Hour)
+	tr.Observe(ctx, preflight, e2eprobe.Fail("connections", sdkerrors.NewAPIError("down", 503, "", nil), nil))
+	open := tr.Open()[0]
+	if !reflect.DeepEqual(open.Lines, needs) || open.Step != "preflight" {
+		t.Fatalf("the incident carries the needs it was judged on, not the latest error: %+v", open)
+	}
+	tr.Tick(ctx)
+	if len(rec.events) != 2 || rec.events[1] != "opened:preflight:setup" {
+		t.Fatalf("the undelivered open is retried: %v", rec.events)
+	}
+}
+
+func TestTracker_StampIgnoresAStaleRevision(t *testing.T) {
+	tr, rec, clock := newTestTracker(t, FileStore(""))
+	ctx := context.Background()
+	preflight := Key{Scenario: "preflight"}
+	for i := 0; i < 3; i++ {
+		tr.Observe(ctx, preflight, e2eprobe.Mismatch("preflight", []string{"fixtures provisioned"}, nil))
+		clock.Advance(10 * time.Minute)
+	}
+	stale := tr.Open()[0]
+	rec.failNext = 1
+	tr.Observe(ctx, preflight, e2eprobe.SetupNeeded("preflight", []string{"setting x is false; enable it"}, nil))
+	if open := tr.Open()[0]; !open.LastNotified.IsZero() || open.Revision == stale.Revision {
+		t.Fatalf("a reclassified incident is a new revision awaiting delivery: %+v", open)
+	}
+	// A reminder for the failure that was in flight during the reclassification lands now.
+	tr.mu.Lock()
+	tr.stamp(stale, clock.Now())
+	tr.mu.Unlock()
+	if !tr.Open()[0].LastNotified.IsZero() {
+		t.Fatal("a delivery of the previous revision must not mark the new one as notified")
+	}
+	tr.Tick(ctx)
+	if len(rec.events) != 3 || rec.events[2] != "opened:preflight:setup" {
+		t.Fatalf("the setup announcement is retried: %v", rec.events)
+	}
+}
+
+func TestTracker_RollupCoversAnUndeliveredBindingPage(t *testing.T) {
+	clock := &fakeClock{t: time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)}
+	rec := &recorder{}
+	eager := Policy{AfterFailures: 1, RenotifyEvery: 6 * time.Hour, SkipAfter: 24 * time.Hour}
+	tr, err := NewTracker(func(Key) Policy { return eager }, DefaultRollup(), rec, FileStore(""), clock.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	infra := e2eprobe.Fail("get", sdkerrors.NewAPIError("down", 503, "", nil), nil)
+	rec.failNext = 1
+	tr.Observe(ctx, Key{Scenario: "usage", Persona: "a"}, infra)
+	tr.Tick(ctx)
+	if len(rec.events) != 1 || rec.events[0] != "rejected:opened:usage · a:failure" {
+		t.Fatalf("setup: %v", rec.events)
+	}
+	tr.Observe(ctx, Key{Scenario: "usage", Persona: "b"}, infra)
+	tr.Observe(ctx, Key{Scenario: "wallet-debit", Persona: "wallet-a"}, infra)
+	tr.Tick(ctx)
+	if len(rec.events) != 2 || rec.events[1] != "opened:api:infra" {
+		t.Fatalf("once the rollup covers the binding its own page is not retried: %v", rec.events)
 	}
 }

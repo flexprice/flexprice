@@ -50,6 +50,7 @@ type Inbox struct {
 	events  []Event
 	waiters map[*waiter]struct{}
 	last    time.Time
+	due     time.Time
 }
 
 func New(o Options) *Inbox {
@@ -144,4 +145,22 @@ func (i *Inbox) LastReceived() time.Time {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	return i.last
+}
+
+// NoteDue records that the tenant owed the probe a webhook at that moment (a
+// clone was created, an alert fired), so silence after it is judged, not
+// waited out.
+func (i *Inbox) NoteDue(at time.Time) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if at.After(i.due) {
+		i.due = at
+	}
+}
+
+// LastDue is the newest moment a webhook was owed; zero when none was.
+func (i *Inbox) LastDue() time.Time {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return i.due
 }

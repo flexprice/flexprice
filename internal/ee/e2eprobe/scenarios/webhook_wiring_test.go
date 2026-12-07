@@ -61,3 +61,13 @@ func TestWebhookWiring_SilenceIsASetupNeed(t *testing.T) {
 		t.Fatalf("an unrouted tenant is an operator's job, not a product failure: %+v", r)
 	}
 }
+
+func TestWebhookWiring_JudgesOnceAnotherScenarioNotedADueWebhook(t *testing.T) {
+	d := newTestDeps(t)
+	d.advance(7 * time.Hour)
+	d.Inbox.NoteDue(d.now.Add(-time.Hour))
+	r := run(t, d, newWebhookWiring(d.Deps), "")
+	if !r.Setup || r.Step != "webhook_silence" {
+		t.Fatalf("no clone exists, but an alert fired and owed a webhook: %+v", r)
+	}
+}

@@ -187,3 +187,13 @@ func TestSlackNotifier_TransportErrorHidesTheWebhookURL(t *testing.T) {
 		t.Fatalf("a transport failure must keep the cause and drop the webhook URL, got %v", err)
 	}
 }
+
+func TestFormatOpened_RendersTheIncidentsDiagnosticNotTheLatestRun(t *testing.T) {
+	opened := time.Date(2026, 11, 19, 9, 0, 0, 0, time.UTC)
+	inc := Incident{Key: Key{Scenario: "usage", Persona: "taxed"}, Kind: KindFailure, OpenedAt: opened, Runs: 4, Step: "assert_usage", Lines: []string{"sum: want 30, got 20"}}
+	st := BindingState{Key: inc.Key, FailingSince: opened, Last: e2eprobe.Fail("get", errors.New("503 down"), nil)}
+	out := FormatOpened(inc, st, testIdentity)
+	if !strings.Contains(out, "• sum: want 30, got 20") || !strings.Contains(out, "step `assert_usage`") || strings.Contains(out, "503") {
+		t.Errorf("a retried open must describe what was judged, not the error that came after:\n%s", out)
+	}
+}

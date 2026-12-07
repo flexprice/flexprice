@@ -1,6 +1,7 @@
 package incident
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -64,8 +65,9 @@ func TestFormatDigest_ListsEveryNeedOfASetupIncident(t *testing.T) {
 	needs := []string{"connection stripe is not configured; connect stripe in the console", "setting wallet_balance_alert_config.alert_enabled is false, the suite expects true; change it in the console"}
 	d := Digest{
 		GeneratedAt: now,
-		Open:        []Incident{{Key: Key{Scenario: "preflight"}, Kind: KindSetup, OpenedAt: now.Add(-30 * time.Hour), Summary: "preflight: " + needs[0] + " (+1 more)", Runs: 5}},
-		Bindings:    []BindingState{{Key: Key{Scenario: "preflight"}, Runs: 5, Last: e2eprobe.SetupNeeded("preflight", needs, nil)}},
+		Open:        []Incident{{Key: Key{Scenario: "preflight"}, Kind: KindSetup, OpenedAt: now.Add(-30 * time.Hour), Summary: "preflight: " + needs[0] + " (+1 more)", Runs: 5, Lines: needs}},
+		// The binding's latest run is an API error: the digest still names every need.
+		Bindings: []BindingState{{Key: Key{Scenario: "preflight"}, Runs: 6, Last: e2eprobe.Fail("connections", errors.New("503"), nil)}},
 	}
 	out := FormatDigest(d, testIdentity)
 	for _, want := range []string{"Setup needed (1)", "• preflight · open 30h0m · 5 runs", "  - " + needs[0], "  - " + needs[1]} {

@@ -165,6 +165,8 @@ func (s *lowBalanceAlert) explainMissingWebhook(ctx context.Context, sc *scenari
 	if len(logs) == 0 {
 		return sc.Fail("alert_not_fired", fmt.Errorf("no low-balance alert was raised within %s after driving the balance below critical", s.webhookWait))
 	}
+	// The alert owed the probe a webhook from the drive on; webhook-wiring judges the silence from here.
+	sc.Inbox().NoteDue(since)
 	if sc.Inbox().LastReceived().IsZero() {
 		if wiring, ok := sc.Suite().ScenarioConfig("webhook-wiring"); ok && wiring.IsEnabled() {
 			return sc.SkipForSetup("webhook", "alert raised; delivery cannot be judged until a webhook reaches this probe (see webhook-wiring)")

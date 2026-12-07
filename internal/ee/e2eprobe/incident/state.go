@@ -31,6 +31,14 @@ type Incident struct {
 	LastNotified time.Time    `json:"last_notified"`
 	Summary      string       `json:"summary"`
 	Runs         int          `json:"runs"`
+	// Step and Lines are the diagnostic of the run that last judged the
+	// incident; an API error in between leaves them alone, so a retried
+	// announcement and the digest describe what was judged.
+	Step  string   `json:"step,omitempty"`
+	Lines []string `json:"lines,omitempty"`
+	// Revision counts reclassifications, so a delivery of an earlier kind
+	// cannot stamp the current one as notified.
+	Revision int `json:"revision,omitempty"`
 }
 
 // recentRuns bounds the per-binding history: two days of a 10-minute cadence.
@@ -154,6 +162,7 @@ func (st *BindingState) clone() BindingState {
 	}
 	if st.Incident != nil {
 		inc := *st.Incident
+		inc.Lines = append([]string(nil), st.Incident.Lines...)
 		cp.Incident = &inc
 	}
 	cp.Recent = make([]Run, len(st.Recent))

@@ -209,6 +209,9 @@ func TestLowBalanceAlert_SkipsDeliveryCheckWhileNoWebhookHasEverArrived(t *testi
 	if r.Status != e2eprobe.StatusSkip || !r.Setup || r.Step != "webhook" || !strings.Contains(r.Reason, "alert raised") || !strings.Contains(r.Reason, "webhook-wiring") {
 		t.Fatalf("with an empty inbox the alert fired but delivery cannot be judged: %+v", r)
 	}
+	if !d.Inbox.LastDue().Equal(testNow) {
+		t.Fatalf("the raised alert owed a webhook from the drive on, so webhook-wiring can judge the silence: %s", d.Inbox.LastDue())
+	}
 	if n := len(d.fc.Wallet.TopUps); n == 0 {
 		t.Error("the canary must still be refilled")
 	}

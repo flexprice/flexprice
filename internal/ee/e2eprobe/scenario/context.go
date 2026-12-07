@@ -127,9 +127,9 @@ func (c *Context) Blocked(step, reason string) e2eprobe.Result {
 	return e2eprobe.SetupNeeded(step, []string{reason}, c.copyAttrs())
 }
 
-// SkipForSetup reports a run whose product checks passed but whose last step
-// waits on setup another scenario reports: it resolves an open incident like
-// a pass and never becomes a coverage incident.
+// SkipForSetup reports a run that could not judge its last step until setup
+// another scenario reports is done: an open incident stays, saying so, without
+// reminders, and the skip never becomes a coverage incident.
 func (c *Context) SkipForSetup(step, reason string) e2eprobe.Result {
 	r := c.Skip(step, reason)
 	r.Setup = true

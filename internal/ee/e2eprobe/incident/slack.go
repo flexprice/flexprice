@@ -197,7 +197,7 @@ func FormatOpened(inc Incident, st BindingState, id Identity) string {
 	case KindCoverage:
 		b.WriteString(fmt.Sprintf("\n• skipping for %s: %s", humanDuration(inc.OpenedAt.Sub(st.SkippingSince)), st.Last.Reason))
 	default:
-		writeLines(&b, st.Last)
+		writeLines(&b, diagnostic(inc, st.Last))
 		b.WriteString("\n" + header(openedMeta(inc, st), formatAttrs(st.Last.Attrs)))
 	}
 	if line := id.Line(); line != "" {
@@ -206,13 +206,23 @@ func FormatOpened(inc Incident, st BindingState, id Identity) string {
 	return b.String()
 }
 
-// writeLines adds the mismatches, else the reason, capped so one bad hour
-// does not fill the channel.
-func writeLines(b *strings.Builder, last e2eprobe.Result) {
-	lines := last.Mismatches
-	if len(lines) == 0 && last.Reason != "" {
-		lines = []string{last.Reason}
+// diagnostic is what the incident was judged on, else what the latest run
+// found: state written before incidents carried their lines has only the latter.
+func diagnostic(inc Incident, last e2eprobe.Result) []string {
+	if len(inc.Lines) > 0 {
+		return inc.Lines
 	}
+	if len(last.Mismatches) > 0 {
+		return last.Mismatches
+	}
+	if last.Reason != "" {
+		return []string{last.Reason}
+	}
+	return nil
+}
+
+// writeLines adds the lines, capped so one bad hour does not fill the channel.
+func writeLines(b *strings.Builder, lines []string) {
 	for i, line := range lines {
 		if i == maxMismatchLines {
 			b.WriteString(fmt.Sprintf("\n• +%d more", len(lines)-maxMismatchLines))
@@ -229,8 +239,12 @@ func openedMeta(inc Incident, st BindingState) string {
 		return fmt.Sprintf("since %s · listed in the daily digest until fixed", inc.OpenedAt.UTC().Format(time.RFC3339))
 	}
 	meta := fmt.Sprintf("failing for %s (%d runs)", humanDuration(inc.OpenedAt.Sub(st.FailingSince)), inc.Runs)
-	if st.Last.Step != "" {
-		meta += fmt.Sprintf(" · step `%s`", st.Last.Step)
+	step := inc.Step
+	if step == "" {
+		step = st.Last.Step
+	}
+	if step != "" {
+		meta += fmt.Sprintf(" · step `%s`", step)
 	}
 	return meta
 }

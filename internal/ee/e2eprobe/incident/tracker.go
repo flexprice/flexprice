@@ -68,9 +68,9 @@ func (t *Tracker) Observe(ctx context.Context, k Key, r e2eprobe.Result) {
 	case r.Status == e2eprobe.StatusSkip:
 		st.Consecutive = 0
 		st.FailingSince = time.Time{}
-		if r.Setup {
-			// The product checks passed; only setup another scenario reports is missing.
-			out = t.resolve(st, now, out)
+		if r.Setup && st.Incident != nil && st.Incident.Kind != KindCoverage {
+			// Nothing was judged: the incident stays and says what the binding waits on.
+			st.Incident.Summary = r.Summary()
 		}
 		if st.SkippingSince.IsZero() {
 			st.SkippingSince = now
@@ -94,11 +94,11 @@ func (t *Tracker) Observe(ctx context.Context, k Key, r e2eprobe.Result) {
 		case r.Setup:
 			// A setup need is deterministic (the setting is there or it is not), so
 			// it opens on first sight instead of waiting out the failure thresholds.
-			out = t.open(st, KindSetup, r.Summary(), now, out)
+			out = t.open(st, KindSetup, r, now, out)
 		case r.Infra:
 			// Infrastructure failures page from Tick, after the rollup has had its say.
 		case meetsThresholds(st, t.policy(k), now):
-			out = t.open(st, KindFailure, r.Summary(), now, out)
+			out = t.open(st, KindFailure, r, now, out)
 		}
 	}
 	t.save()
@@ -106,27 +106,31 @@ func (t *Tracker) Observe(ctx context.Context, k Key, r e2eprobe.Result) {
 	t.deliver(ctx, out, now)
 }
 
-// refresh folds a failing run into the open incident. An API error verifies
-// nothing and only counts; a run whose class differs from the incident's
-// (setup need against product failure) reclassifies it in place and announces
-// the new severity, never a recovery.
+// refresh folds a failing run into the open incident. An error from the API
+// verifies nothing and only counts; a run that judged the product or the setup
+// becomes the incident's diagnostic, and one whose class differs from the
+// incident's (setup need against product failure) reclassifies it in place and
+// announces the new severity, never a recovery.
 func (t *Tracker) refresh(st *BindingState, r e2eprobe.Result, out []delivery) []delivery {
 	inc := st.Incident
 	inc.Runs = st.Consecutive
-	switch {
-	case r.Infra:
-		return out
-	case inc.Kind == KindSetup && !r.Setup && len(r.Mismatches) == 0:
-		// An error cannot say the setup is done either.
+	if r.Infra || (inc.Kind == KindSetup && !r.Setup && apiError(r)) {
 		return out
 	}
-	inc.Summary = r.Summary()
+	inc.Summary, inc.Step, inc.Lines = r.Summary(), r.Step, linesOf(r)
 	if kind := kindOf(r); kind != inc.Kind {
 		inc.Kind = kind
+		inc.Revision++
 		inc.LastNotified = time.Time{}
 		return append(out, delivery{kind: deliverOpened, inc: *inc, st: *st})
 	}
 	return out
+}
+
+// apiError reports a failure the API answered with a status rather than one
+// the scenario judged; the status is what Fail records off an SDK error.
+func apiError(r e2eprobe.Result) bool {
+	return r.Infra || r.Attrs["status_code"] != ""
 }
 
 func kindOf(r e2eprobe.Result) IncidentKind {
@@ -134,6 +138,17 @@ func kindOf(r e2eprobe.Result) IncidentKind {
 		return KindSetup
 	}
 	return KindFailure
+}
+
+// linesOf is what a run found: its mismatches, else its reason.
+func linesOf(r e2eprobe.Result) []string {
+	if len(r.Mismatches) > 0 {
+		return append([]string(nil), r.Mismatches...)
+	}
+	if r.Reason != "" {
+		return []string{r.Reason}
+	}
+	return nil
 }
 
 // Tick evaluates the infra rollup first, then pages infrastructure failures
@@ -158,16 +173,18 @@ func (t *Tracker) Tick(ctx context.Context) {
 		switch {
 		case st.Incident == nil && !st.SkippingSince.IsZero() && !st.Last.Setup && now.Sub(st.SkippingSince) >= policy.SkipAfter:
 			// A skip waiting on setup another scenario reports is not missing coverage.
-			out = t.open(st, KindCoverage, st.Last.Summary(), now, out)
+			out = t.open(st, KindCoverage, st.Last, now, out)
 		case st.Incident == nil && infraFailing(st) && t.state.Infra == nil && meetsThresholds(st, policy, now):
-			out = t.open(st, KindFailure, st.Last.Summary(), now, out)
+			out = t.open(st, KindFailure, st.Last, now, out)
 		case st.Incident == nil:
+		case infraFailing(st) && t.state.Infra != nil:
+			// Covered by the region-wide incident; its own page or reminder would only repeat it.
 		case st.Incident.LastNotified.IsZero():
 			out = append(out, delivery{kind: deliverOpened, inc: *st.Incident, st: *st})
 		case st.Incident.Kind != KindFailure || policy.RenotifyEvery <= 0:
 			// Setup and coverage wait for the digest; renotify_every 0 opts a scenario out.
-		case infraFailing(st) && t.state.Infra != nil:
-			// Covered by the region-wide incident; its own reminder would only repeat it.
+		case st.Last.Status == e2eprobe.StatusSkip && st.Last.Setup:
+			// Waiting on setup another scenario reports; the incident says so in the digest.
 		default:
 			remind = append(remind, *st.Incident)
 			due = due || reminderDue(*st.Incident, policy, now)
@@ -260,8 +277,8 @@ func reminderDue(inc Incident, policy Policy, now time.Time) bool {
 	return policy.RenotifyEvery > 0 && now.Sub(inc.LastNotified) >= policy.RenotifyEvery
 }
 
-func (t *Tracker) open(st *BindingState, kind IncidentKind, summary string, now time.Time, out []delivery) []delivery {
-	inc := Incident{ID: incidentID(st.Key, now), Key: st.Key, Kind: kind, OpenedAt: now, Summary: summary, Runs: st.Consecutive}
+func (t *Tracker) open(st *BindingState, kind IncidentKind, r e2eprobe.Result, now time.Time, out []delivery) []delivery {
+	inc := Incident{ID: incidentID(st.Key, now), Key: st.Key, Kind: kind, OpenedAt: now, Summary: r.Summary(), Runs: st.Consecutive, Step: r.Step, Lines: linesOf(r)}
 	st.Incident = &inc
 	return append(out, delivery{kind: deliverOpened, inc: inc, st: *st})
 }
@@ -330,7 +347,8 @@ func (t *Tracker) deliver(ctx context.Context, out []delivery, now time.Time) {
 	t.save()
 }
 
-// stamp marks a delivered open or reminder on the incident, if it is still the live one.
+// stamp marks a delivered open or reminder on the incident, if it is still the
+// live one in the same revision: a reclassification in flight is announced anew.
 func (t *Tracker) stamp(inc Incident, now time.Time) {
 	if inc.Key == infraKey {
 		if t.state.Infra != nil && t.state.Infra.ID == inc.ID {
@@ -338,7 +356,7 @@ func (t *Tracker) stamp(inc Incident, now time.Time) {
 		}
 		return
 	}
-	if st := t.state.Bindings[inc.Key.String()]; st != nil && st.Incident != nil && st.Incident.ID == inc.ID {
+	if st := t.state.Bindings[inc.Key.String()]; st != nil && st.Incident != nil && st.Incident.ID == inc.ID && st.Incident.Revision == inc.Revision {
 		st.Incident.LastNotified = now
 	}
 }

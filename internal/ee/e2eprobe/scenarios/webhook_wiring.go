@@ -10,9 +10,9 @@ import (
 )
 
 // webhookWiring notices a region whose webhooks never reach the probe: every
-// clone must produce at least a customer.created, so a long silence after
-// clones were made means the tenant is not wired to this inbox, which is a
-// setup need for the operator rather than a product failure.
+// clone must produce at least a customer.created and every alert a webhook,
+// so a long silence after one was owed means the tenant is not wired to this
+// inbox, which is a setup need for the operator rather than a product failure.
 type webhookWiring struct{}
 
 func newWebhookWiring(scenario.Deps) *webhookWiring { return &webhookWiring{} }
@@ -27,8 +27,8 @@ func (*webhookWiring) Run(_ context.Context, sc *scenario.Context) e2eprobe.Resu
 	if uptime < silence {
 		return sc.Skip("warmup", fmt.Sprintf("probe up for %s, silence threshold %s", uptime.Round(time.Minute), silence))
 	}
-	if sc.World().Ephemerals().Registered("customer") == 0 {
-		return sc.Skip("warmup", "no customer created yet, so no webhook was due")
+	if sc.World().Ephemerals().Registered("customer") == 0 && sc.Inbox().LastDue().IsZero() {
+		return sc.Skip("warmup", "no customer created and no alert fired yet, so no webhook was due")
 	}
 	last := sc.Inbox().LastReceived()
 	if !last.IsZero() {

@@ -165,7 +165,7 @@ const settingRefused = "the probe's API key may not change settings (HTTP 403); 
 
 // ensureSettings makes the tenant settings the suite declares hold, field by
 // field over the stored value. A refusal is recorded as a gap for preflight to
-// report; any other error is a provisioning error.
+// report; an API outage is a provisioning error.
 func (w *World) ensureSettings(ctx context.Context) error {
 	keys := make([]string, 0, len(w.suite.Tenant.Settings))
 	for key := range w.suite.Tenant.Settings {
@@ -191,10 +191,13 @@ func (w *World) ensureSettings(ctx context.Context) error {
 		case err == nil:
 			w.setSettingGap(key, "")
 			w.info(ctx, "world: tenant setting set", "key", key)
+		case e2eprobe.IsInfra(err):
+			return fmt.Errorf("update setting %s: %w", key, err)
 		case IsForbidden(err):
 			w.setSettingGap(key, settingRefused)
 		default:
-			return fmt.Errorf("update setting %s: %w", key, err)
+			// A refusal the API will repeat (a read-only key, a rejected value) is the operator's to resolve.
+			w.setSettingGap(key, fmt.Sprintf("the settings API refused the write (%s); change it in the console", e2eprobe.Brief(err)))
 		}
 	}
 	return nil

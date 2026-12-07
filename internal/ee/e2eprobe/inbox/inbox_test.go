@@ -83,3 +83,16 @@ func TestStats_CountsByType(t *testing.T) {
 		t.Error("empty inbox must report a zero last-received time")
 	}
 }
+
+func TestInbox_RemembersWhenAWebhookWasDue(t *testing.T) {
+	box := New(Options{})
+	if !box.LastDue().IsZero() {
+		t.Fatal("nothing is due on a fresh inbox")
+	}
+	at := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	box.NoteDue(at)
+	box.NoteDue(at.Add(-time.Hour))
+	if !box.LastDue().Equal(at) {
+		t.Fatalf("the newest due moment wins, got %s", box.LastDue())
+	}
+}

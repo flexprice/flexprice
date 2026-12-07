@@ -153,6 +153,13 @@ func TestFixtures_SettingWriteRefusedIsAGapNotAFailure(t *testing.T) {
 	if fc.TenantOps.Settings["wallet_balance_alert_config"]["alert_enabled"] != false {
 		t.Error("the stored value stays as the server has it")
 	}
+	fc.TenantOps.UpdateErr = probetest.Invalid("billing_entity_config cannot be changed through the settings API")
+	if err := w.Provision(context.Background()); err != nil {
+		t.Fatalf("a setting the API refuses to write is an operator's problem, not a provisioning error: %v", err)
+	}
+	if gap := w.SettingGap("wallet_balance_alert_config"); !strings.Contains(gap, "cannot be changed through the settings API") || !strings.Contains(gap, "console") {
+		t.Fatalf("gap = %q", gap)
+	}
 	fc.TenantOps.UpdateErr = probetest.ServerError(503)
 	if err := w.Provision(context.Background()); err == nil {
 		t.Fatal("an API outage during the write is a provisioning error, not a gap")
