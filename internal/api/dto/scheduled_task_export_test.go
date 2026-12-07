@@ -35,6 +35,10 @@ func TestCreateScheduledTaskRequestValidate(t *testing.T) {
 		{"30MIN with connection", `{"connection_id":"c1","entity_type":"invoice","interval":"30MIN","job_config":{"bucket":"b"}}`, true},
 		{"hourly with connection", `{"connection_id":"c1","entity_type":"invoice","interval":"hourly","job_config":{"bucket":"b"}}`, false},
 		{"name too long", `{"name":"` + strings.Repeat("a", 121) + `","entity_type":"invoice","interval":"daily"}`, true},
+		{"missing entity type", `{"interval":"daily"}`, true},
+		{"unknown entity type", `{"entity_type":"bogus","interval":"daily"}`, true},
+		{"unknown interval", `{"entity_type":"invoice","interval":"yearly"}`, true},
+		{"no connection bad compression", `{"entity_type":"invoice","interval":"daily","job_config":{"compression":"zip"}}`, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -60,6 +64,7 @@ func TestUpdateScheduledTaskRequestValidate(t *testing.T) {
 		{"enabled false", `{"enabled":false}`, false},
 		{"name", `{"name":"x"}`, false},
 		{"schedule", `{"schedule":{"timezone":"UTC"}}`, false},
+		{"name too long", `{"name":"` + strings.Repeat("a", 121) + `"}`, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

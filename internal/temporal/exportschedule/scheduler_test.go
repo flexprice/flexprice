@@ -21,13 +21,14 @@ import (
 
 type fakeHandle struct {
 	models.ScheduleHandle
-	err       error
-	desc      *client.ScheduleDescription
-	paused    int
-	unpaused  int
-	deleted   int
-	updated   *client.Schedule
-	describes int
+	err        error
+	unpauseErr error
+	desc       *client.ScheduleDescription
+	paused     int
+	unpaused   int
+	deleted    int
+	updated    *client.Schedule
+	describes  int
 }
 
 func (h *fakeHandle) Pause(context.Context, client.SchedulePauseOptions) error {
@@ -37,7 +38,7 @@ func (h *fakeHandle) Pause(context.Context, client.SchedulePauseOptions) error {
 
 func (h *fakeHandle) Unpause(context.Context, client.ScheduleUnpauseOptions) error {
 	h.unpaused++
-	return nil
+	return h.unpauseErr
 }
 
 func (h *fakeHandle) Delete(context.Context) error {
@@ -76,6 +77,7 @@ type fakeClient struct {
 	createErr error
 	started   *models.StartWorkflowOptions
 	args      []interface{}
+	startErr  error
 }
 
 func (c *fakeClient) GetScheduleHandle(_ context.Context, id string) models.ScheduleHandle {
@@ -96,6 +98,9 @@ func (run) GetRunID() string { return "run_1" }
 func (c *fakeClient) StartWorkflow(_ context.Context, o models.StartWorkflowOptions, _ interface{}, args ...interface{}) (models.WorkflowRun, error) {
 	c.started = &o
 	c.args = args
+	if c.startErr != nil {
+		return nil, c.startErr
+	}
 	return run{}, nil
 }
 
@@ -229,4 +234,63 @@ func TestSchedulerStartRun(t *testing.T) {
 	require.Equal(t, "u2", input.UserID)
 	require.Equal(t, []string{"acme"}, input.CustomerExternalIDs)
 	require.Nil(t, input.CustomStartTime)
+}
+
+func TestSchedulerRejectsIncompleteSchedule(t *testing.T) {
+	weekly := exportTask(types.ScheduledTaskIntervalWeekly, &types.ExportSchedule{Timezone: "UTC"})
+	c, s := newTestScheduler(&fakeHandle{})
+
+	require.True(t, ierr.IsValidation(s.Create(context.Background(), weekly)))
+	synced, err := s.UpdateSpec(context.Background(), weekly)
+	require.True(t, ierr.IsValidation(err))
+	require.False(t, synced)
+	require.Nil(t, c.created)
+	require.Empty(t, c.ids)
+}
+
+func TestSchedulerCreateFailure(t *testing.T) {
+	c, s := newTestScheduler(&fakeHandle{})
+	c.createErr = errors.New("unavailable")
+
+	err := s.Create(context.Background(), exportTask(types.ScheduledTaskIntervalDaily, nil))
+	require.True(t, ierr.IsInternal(err))
+	require.ErrorIs(t, err, c.createErr)
+}
+
+func TestSchedulerUnpauseFailure(t *testing.T) {
+	h := &fakeHandle{
+		desc:       &client.ScheduleDescription{Schedule: client.Schedule{State: &client.ScheduleState{Paused: true}}},
+		unpauseErr: errors.New("unavailable"),
+	}
+	_, s := newTestScheduler(h)
+
+	err := s.Resume(context.Background(), exportTask(types.ScheduledTaskIntervalDaily, nil))
+	require.True(t, ierr.IsInternal(err))
+	require.Equal(t, 1, h.unpaused)
+}
+
+func TestSchedulerStartRunFailure(t *testing.T) {
+	c, s := newTestScheduler(&fakeHandle{})
+	c.startErr = errors.New("unavailable")
+
+	id, err := s.StartRun(context.Background(), exportTask(types.ScheduledTaskIntervalDaily, nil), Run{WorkflowID: "task_1"})
+	require.True(t, ierr.IsInternal(err))
+	require.Empty(t, id)
+}
+
+func TestSchedulerUpdateSpecKeepsUnrelatedPolicy(t *testing.T) {
+	h := &fakeHandle{}
+	_, s := newTestScheduler(h)
+
+	synced, err := s.UpdateSpec(context.Background(), exportTask(types.ScheduledTaskIntervalHourly, nil))
+	require.NoError(t, err)
+	require.True(t, synced)
+	require.Equal(t, []string{"15 * * * *"}, h.updated.Spec.CronExpressions)
+	require.Nil(t, h.updated.Policy)
+
+	d := desired{policy: &client.SchedulePolicies{Overlap: enums.SCHEDULE_OVERLAP_POLICY_BUFFER_ALL, CatchupWindow: CatchupWindow}}
+	got := d.applyPolicy(&client.SchedulePolicies{PauseOnFailure: true})
+	require.True(t, got.PauseOnFailure)
+	require.Equal(t, enums.SCHEDULE_OVERLAP_POLICY_BUFFER_ALL, got.Overlap)
+	require.Equal(t, CatchupWindow, got.CatchupWindow)
 }

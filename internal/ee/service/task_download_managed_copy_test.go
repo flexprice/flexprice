@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"errors"
 	"strings"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
@@ -17,13 +19,22 @@ import (
 
 type downloadStore struct {
 	fakeImportStorage
-	bucket string
+	bucket     string
+	presignErr error
+}
+
+func (d *downloadStore) PresignGet(ctx context.Context, key string, ttl time.Duration) (string, error) {
+	if d.presignErr != nil {
+		return "", d.presignErr
+	}
+	return d.fakeImportStorage.PresignGet(ctx, key, ttl)
 }
 
 func (d *downloadStore) FileURL(key string) string { return "s3://" + d.bucket + "/" + key }
 
 type downloadResolver struct {
 	platform     storagetypes.Storage
+	platformErr  error
 	conn         storagetypes.Storage
 	platformCall int
 	connCall     int
@@ -31,6 +42,9 @@ type downloadResolver struct {
 
 func (r *downloadResolver) ForPlatform(context.Context, storage.Purpose) (storagetypes.Storage, error) {
 	r.platformCall++
+	if r.platformErr != nil {
+		return nil, r.platformErr
+	}
 	return r.platform, nil
 }
 func (r *downloadResolver) ForConnection(context.Context, string) (storagetypes.Storage, error) {
@@ -192,4 +206,48 @@ func (s *TaskServiceSuite) TestDownload_ConnectionPathUnchanged() {
 	require.Equal(t, "https://fake/some/run.csv", url)
 	require.Equal(t, 1, f.resolver.connCall)
 	require.Equal(t, 0, f.resolver.platformCall)
+}
+
+func (s *TaskServiceSuite) TestDownload_ManagedCopyRejectsNonExportAndMissingJobConfig() {
+	cases := map[string]func(*scheduledtask.ScheduledTask, *task.Task){
+		"import task":   func(_ *scheduledtask.ScheduledTask, tk *task.Task) { tk.TaskType = types.TaskTypeImport },
+		"no job config": func(st *scheduledtask.ScheduledTask, _ *task.Task) { st.JobConfig = nil },
+	}
+	for name, mutate := range cases {
+		s.Run(name, func() {
+			id := "t_" + strings.ReplaceAll(name, " ", "_")
+			st := managedScheduledTask("platform-bkt")
+			tk := exportTask(id, "")
+			mutate(st, tk)
+			f := s.newDownloadFixture(st, tk)
+			s.setFileURL(f, id, "s3://platform-bkt/"+f.prefix+"sched_1/run.csv")
+			s.requireRejected(f, id)
+		})
+	}
+}
+
+func (s *TaskServiceSuite) TestDownload_ManagedCopyStorageFailures() {
+	boom := errors.New("boom")
+	cases := []struct {
+		name        string
+		platformErr error
+		presignErr  error
+	}{
+		{name: "platform storage unavailable", platformErr: boom},
+		{name: "presign fails", presignErr: boom},
+	}
+	for _, tt := range cases {
+		s.Run(tt.name, func() {
+			id := "t_" + strings.ReplaceAll(tt.name, " ", "_")
+			f := s.newDownloadFixture(managedScheduledTask("platform-bkt"), exportTask(id, ""))
+			s.setFileURL(f, id, "s3://platform-bkt/"+f.prefix+"sched_1/run.csv")
+			f.resolver.platformErr = tt.platformErr
+			f.resolver.platform.(*downloadStore).presignErr = tt.presignErr
+
+			url, err := f.svc.GenerateDownloadURL(f.ctx, id)
+			s.Require().Empty(url)
+			s.Require().True(ierr.IsInternal(err), "got %v", err)
+			s.Require().ErrorIs(err, boom)
+		})
+	}
 }

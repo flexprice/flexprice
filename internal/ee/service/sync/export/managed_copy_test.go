@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"errors"
 	"io"
 	"strings"
 	"testing"
@@ -26,11 +27,17 @@ type recordingStore struct {
 	keys     []string
 	bodies   [][]byte
 	gzipped  []bool
+	// Overrides FileURL when set.
+	fileURL   string
+	uploadErr error
 }
 
 func (s *recordingStore) Provider() storage.Provider { return s.provider }
 
 func (s *recordingStore) FileURL(key string) string {
+	if s.fileURL != "" {
+		return s.fileURL
+	}
 	scheme := "s3"
 	if s.provider == storage.ProviderGCS {
 		scheme = "gs"
@@ -43,6 +50,9 @@ func (s *recordingStore) UploadStream(_ context.Context, req *storage.StreamUplo
 	if err != nil {
 		return nil, err
 	}
+	if s.uploadErr != nil {
+		return nil, s.uploadErr
+	}
 	s.keys = append(s.keys, req.Key)
 	s.bodies = append(s.bodies, body)
 	s.gzipped = append(s.gzipped, req.Gzipped)
@@ -51,27 +61,37 @@ func (s *recordingStore) UploadStream(_ context.Context, req *storage.StreamUplo
 
 type managedResolver struct {
 	storage.Resolver
-	platform   storage.Storage
-	connection storage.Storage
+	platform      storage.Storage
+	connection    storage.Storage
+	platformErr   error
+	connectionErr error
 }
 
 func (r managedResolver) ForPlatform(context.Context, storage.Purpose) (storage.Storage, error) {
-	return r.platform, nil
+	return r.platform, r.platformErr
 }
 
 func (r managedResolver) ForConnectionExport(context.Context, string, *types.S3JobConfig) (storage.Storage, error) {
-	return r.connection, nil
+	return r.connection, r.connectionErr
 }
 
 type panicConnRepo struct {
 	connection.Repository
-	calls   int
-	managed bool
+	calls    int
+	managed  bool
+	err      error
+	provider types.SecretProvider
 }
 
 func (r *panicConnRepo) Get(context.Context, string) (*connection.Connection, error) {
 	r.calls++
+	if r.err != nil {
+		return nil, r.err
+	}
 	conn := &connection.Connection{ProviderType: types.SecretProviderS3}
+	if r.provider != "" {
+		conn.ProviderType = r.provider
+	}
 	if r.managed {
 		conn.SyncConfig = &types.SyncConfig{Storage: &types.StorageExportConfig{IsFlexpriceManaged: true}}
 	}
@@ -85,6 +105,15 @@ func (csvExporter) PrepareData(context.Context, *dto.ExportRequest) ([]byte, int
 }
 
 func (csvExporter) GetFilenamePrefix() string { return "events" }
+
+type failingExporter struct {
+	csvExporter
+	err error
+}
+
+func (f failingExporter) PrepareData(context.Context, *dto.ExportRequest) ([]byte, int, error) {
+	return nil, 0, f.err
+}
 
 func managedRequest(managed bool, cfg *types.S3JobConfig) *dto.ExportRequest {
 	return &dto.ExportRequest{
@@ -224,6 +253,11 @@ func TestResolvePlatformStore_RejectsUncleanPrefix(t *testing.T) {
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "t1"), "e1")
 	_, err := svc.resolvePlatformExportStore(ctx, managedRequest(true, platformCfg("exports/t1/e1/st_1")))
 	require.NoError(t, err)
+	legacy := platformCfg("exports/t1/e1/st_1")
+	legacy.Provider = ""
+	store, err := svc.resolvePlatformExportStore(ctx, managedRequest(true, legacy))
+	require.NoError(t, err)
+	require.Equal(t, storage.ProviderS3, store.Provider())
 	for _, prefix := range []string{
 		"exports/t1/e1/./x",
 		"exports/t1/e1/../e2/x",
@@ -276,5 +310,100 @@ func TestExport_ManagedConnectionRechecksDestination(t *testing.T) {
 			}
 			require.NoError(t, err)
 		})
+	}
+}
+
+func TestExecuteExport_Failures(t *testing.T) {
+	boom := errors.New("boom")
+	cfg := platformCfg("exports/t1/e1/st_1")
+	tests := []struct {
+		name     string
+		managed  bool
+		cfg      *types.S3JobConfig
+		repo     *panicConnRepo
+		resolver managedResolver
+		exporter Exporter
+		appCfg   *config.Configuration
+		wantErr  func(error) bool
+		wantIs   error
+	}{
+		{name: "connection lookup fails", repo: &panicConnRepo{err: boom}, cfg: cfg, wantErr: ierr.IsDatabase},
+		{name: "unsupported provider", repo: &panicConnRepo{provider: types.SecretProviderStripe}, cfg: cfg, wantErr: ierr.IsValidation},
+		{name: "missing job config", managed: true, repo: &panicConnRepo{}, wantErr: ierr.IsValidation},
+		{
+			name: "platform storage unavailable", managed: true, repo: &panicConnRepo{}, cfg: cfg,
+			resolver: managedResolver{platformErr: boom}, wantErr: ierr.IsHTTPClient, wantIs: boom,
+		},
+		{
+			name: "connection storage unavailable", repo: &panicConnRepo{}, cfg: cfg,
+			resolver: managedResolver{connectionErr: boom}, wantErr: ierr.IsHTTPClient, wantIs: boom,
+		},
+		{
+			name: "platform file url unparsable", managed: true, repo: &panicConnRepo{}, cfg: cfg,
+			resolver: managedResolver{platform: &recordingStore{provider: storage.ProviderS3, fileURL: "not-a-url"}},
+			wantErr:  ierr.IsValidation,
+		},
+		{
+			name: "managed connection without config", repo: &panicConnRepo{managed: true}, cfg: cfg,
+			resolver: managedResolver{connection: &recordingStore{provider: storage.ProviderS3, bucket: "platform-bucket"}},
+			wantErr:  ierr.IsValidation,
+		},
+		{
+			name: "managed gcs connection checks gcs bucket", repo: &panicConnRepo{managed: true, provider: types.SecretProviderGCS},
+			cfg:      &types.S3JobConfig{Bucket: "platform-bucket", KeyPrefix: "t1/e1"},
+			resolver: managedResolver{connection: &recordingStore{provider: storage.ProviderGCS, bucket: "platform-bucket"}},
+			appCfg: &config.Configuration{
+				FlexpriceS3Exports:  config.FlexpriceS3ExportsConfig{Bucket: "platform-bucket"},
+				FlexpriceGCSExports: config.FlexpriceGCSExportsConfig{Bucket: "gcs-bucket"},
+			},
+			wantErr: ierr.IsValidation,
+		},
+		{
+			name: "prepare data fails", managed: true, repo: &panicConnRepo{}, cfg: cfg, exporter: failingExporter{err: boom},
+			resolver: managedResolver{platform: &recordingStore{provider: storage.ProviderS3, bucket: "platform-bucket"}},
+			wantIs:   boom,
+		},
+		{
+			name: "upload fails", managed: true, repo: &panicConnRepo{}, cfg: cfg,
+			resolver: managedResolver{platform: &recordingStore{provider: storage.ProviderS3, bucket: "platform-bucket", uploadErr: boom}},
+			wantErr:  ierr.IsHTTPClient, wantIs: boom,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := &ExportService{
+				connectionRepo:  tt.repo,
+				storageResolver: tt.resolver,
+				logger:          logger.NewNoopLogger(),
+				config:          tt.appCfg,
+			}
+			exporter := tt.exporter
+			if exporter == nil {
+				exporter = csvExporter{}
+			}
+
+			resp, err := svc.executeExport(context.Background(), managedRequest(tt.managed, tt.cfg), exporter)
+
+			require.Error(t, err)
+			require.Nil(t, resp)
+			if tt.wantErr != nil {
+				require.True(t, tt.wantErr(err), "got %v", err)
+			}
+			if tt.wantIs != nil {
+				require.ErrorIs(t, err, tt.wantIs)
+			}
+		})
+	}
+}
+
+func TestRunKeySuffix(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{"", ""},
+		{"task_123", "task_123"},
+		{"export-wf/run:aaaa1111", "run-aaaa1111"},
+		{"0123456789abcdefghij", "89abcdefghij"},
+	}
+	for _, tt := range tests {
+		require.Equal(t, tt.want, runKeySuffix(tt.in), tt.in)
 	}
 }

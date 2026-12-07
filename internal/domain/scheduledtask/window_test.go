@@ -41,6 +41,8 @@ func TestWindow(t *testing.T) {
 		{"manual", types.ScheduledTaskIntervalManual, nil, "2026-11-10T00:10:00Z", "2026-11-09T00:00:00Z", "2026-11-10T00:00:00Z", false},
 		{"catch-up", types.ScheduledTaskIntervalDaily, &types.ExportSchedule{Hour: 9, Timezone: "UTC"}, "2026-11-01T09:00:00Z", "2026-10-31T00:00:00Z", "2026-11-01T00:00:00Z", false},
 		{"daily nil schedule", types.ScheduledTaskIntervalDaily, nil, "2026-11-10T00:00:00Z", "", "", true},
+		{"unknown timezone", types.ScheduledTaskIntervalDaily, &types.ExportSchedule{Timezone: "Mars/Base"}, "2026-11-10T00:00:00Z", "", "", true},
+		{"interval without window", types.ScheduledTaskIntervalEvery15Minutes, &types.ExportSchedule{Timezone: "UTC"}, "2026-11-10T00:00:00Z", "", "", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -74,6 +76,9 @@ func TestCron(t *testing.T) {
 		{"monthly", types.ScheduledTaskIntervalMonthly, &types.ExportSchedule{Hour: 2, DayOfMonth: ip(1), Timezone: "UTC"}, "0 2 1 * *", false},
 		{"hourly", types.ScheduledTaskIntervalHourly, &types.ExportSchedule{Minute: 15, Timezone: "UTC"}, "15 * * * *", false},
 		{"manual", types.ScheduledTaskIntervalManual, nil, "", true},
+		{"weekly without day", types.ScheduledTaskIntervalWeekly, &types.ExportSchedule{Hour: 9, Timezone: "UTC"}, "", true},
+		{"monthly without day", types.ScheduledTaskIntervalMonthly, &types.ExportSchedule{Hour: 9, Timezone: "UTC"}, "", true},
+		{"interval without cron", types.ScheduledTaskIntervalEvery15Minutes, &types.ExportSchedule{Timezone: "UTC"}, "", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

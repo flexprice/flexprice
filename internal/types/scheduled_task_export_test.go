@@ -24,6 +24,8 @@ func TestExportScheduleValidate(t *testing.T) {
 		{"monthly dom 29", ScheduledTaskIntervalMonthly, ExportSchedule{DayOfMonth: intPtr(29), Timezone: "UTC"}, true},
 		{"monthly dom 28", ScheduledTaskIntervalMonthly, ExportSchedule{DayOfMonth: intPtr(28), Timezone: "UTC"}, false},
 		{"daily with dow", ScheduledTaskIntervalDaily, ExportSchedule{DayOfWeek: intPtr(1), Timezone: "UTC"}, true},
+		{"daily with dom", ScheduledTaskIntervalDaily, ExportSchedule{DayOfMonth: intPtr(1), Timezone: "UTC"}, true},
+		{"monthly missing dom", ScheduledTaskIntervalMonthly, ExportSchedule{Timezone: "UTC"}, true},
 		{"hour 24", ScheduledTaskIntervalDaily, ExportSchedule{Hour: 24, Timezone: "UTC"}, true},
 		{"minute 60", ScheduledTaskIntervalDaily, ExportSchedule{Minute: 60, Timezone: "UTC"}, true},
 		{"bad tz", ScheduledTaskIntervalDaily, ExportSchedule{Timezone: "Mars/Base"}, true},
@@ -121,5 +123,32 @@ func TestLocationBadTimezoneIsValidationError(t *testing.T) {
 	_, err := (&ExportSchedule{Timezone: "Mars/Base"}).Location()
 	if !ierr.IsValidation(err) {
 		t.Fatalf("want validation error, got %v", err)
+	}
+}
+
+func TestScheduledTaskIntervalValidate(t *testing.T) {
+	tests := []struct {
+		interval ScheduledTaskInterval
+		wantErr  bool
+	}{
+		{ScheduledTaskIntervalHourly, false},
+		{ScheduledTaskIntervalDaily, false},
+		{ScheduledTaskIntervalWeekly, false},
+		{ScheduledTaskIntervalMonthly, false},
+		{ScheduledTaskIntervalManual, false},
+		{ScheduledTaskIntervalEvery15Minutes, false},
+		{"", true},
+		{"yearly", true},
+	}
+	for _, tt := range tests {
+		t.Run(string(tt.interval), func(t *testing.T) {
+			err := tt.interval.Validate()
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err=%v wantErr=%v", err, tt.wantErr)
+			}
+			if err != nil && !ierr.IsValidation(err) {
+				t.Fatalf("want validation error, got %v", err)
+			}
+		})
 	}
 }
