@@ -872,7 +872,60 @@ func (s *PaymentMatchingSuite) TestTransactionsListAndSummary() {
 	_, err = s.matching.ListTransactions(ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), View: "nope"})
 	s.True(ierr.IsValidation(err))
 
-	s.importData(ctx, "inr.csv", []byte("Date,Narration,Credit,Currency\n2026-11-25,RTGS CR-GRANITE SYSTEMS INC-MOCK-ND-22,5000.00,INR\n"), dto.PaymentImportRequest{BankAccountLabel: "INR Bank"})
+	inr := s.importData(ctx, "inr.csv", []byte("Date,Narration,Credit,Currency\n2026-11-25,RTGS CR-GRANITE SYSTEMS INC-MOCK-ND-22,5000.00,INR\n"), dto.PaymentImportRequest{BankAccountLabel: "INR Bank"})
+
+	imports, err := s.imports.ListImports(ctx, types.NewDefaultQueryFilter())
+	s.Require().NoError(err)
+	s.Equal(2, imports.Pagination.Total)
+	s.Require().Len(imports.Items, 2)
+	s.Equal("inr.csv", imports.Items[0].FileName, "newest import first")
+	s.Equal(inr.ContentSHA256, imports.Items[0].ContentSHA256)
+	s.Equal(1, imports.Items[0].Lines)
+	s.Equal(1, imports.Items[0].Pending)
+	s.Equal([]string{"inr"}, imports.Items[0].Currencies)
+	s.Equal("acme-sandbox-statement-nov-1.csv", imports.Items[1].FileName)
+	s.Equal(12, imports.Items[1].Lines)
+	s.Equal(11, imports.Items[1].Pending, "the confirmed line is not pending")
+	s.Equal([]string{"usd"}, imports.Items[1].Currencies)
+
+	page, err := s.imports.ListImports(ctx, &types.QueryFilter{Limit: lo.ToPtr(1), Offset: lo.ToPtr(1)})
+	s.Require().NoError(err)
+	s.Equal(2, page.Pagination.Total)
+	s.Require().Len(page.Items, 1)
+	s.Equal(imports.Items[1].ContentSHA256, page.Items[0].ContentSHA256)
+
+	other, err := s.imports.ListImports(context.WithValue(ctx, types.CtxTenantID, "tenant_other"), types.NewDefaultQueryFilter())
+	s.Require().NoError(err)
+	s.Empty(other.Items, "another tenant sees none of these files")
+	s.Zero(other.Pagination.Total)
+
+	nov := imports.Items[1].ContentSHA256
+	byFile, err := s.matching.ListTransactions(ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), FileSHA256: []string{nov}, Include: types.TransactionListIncludeSummary})
+	s.Require().NoError(err)
+	s.Len(byFile.Items, 12, "the file's lines; the gateway payment has no file")
+	for _, item := range byFile.Items {
+		s.Equal(nov, lo.FromPtr(item.BankTransaction.FileSHA256), "each row names its statement file")
+		s.Equal("acme-sandbox-statement-nov-1.csv", lo.FromPtr(item.BankTransaction.FileName))
+	}
+	s.Equal(12, byFile.Summary.Counts[types.PaymentViewAll])
+	s.Equal(1, byFile.Summary.Counts[types.PaymentViewMatched], "the confirmed line; not the gateway payment")
+	s.Equal([]string{"usd"}, byFile.Summary.AvailableCurrencies)
+	_, hasINR := byFile.Summary.MatchedInRange["inr"]
+	s.False(hasINR, "the gateway payment is not in the file")
+	s.Require().NotNil(byFile.Summary.AutoMatch["usd"])
+	s.Equal(1, byFile.Summary.AutoMatch["usd"].ConfirmedByPerson.Count)
+	s.Nil(byFile.Summary.AutoMatch["inr"], "the inr file's line is left out")
+
+	for name, files := range map[string][]string{
+		"comma-separated": {nov + "," + inr.ContentSHA256},
+		"repeated":        {nov, inr.ContentSHA256},
+	} {
+		both, err := s.matching.ListTransactions(ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), FileSHA256: files, Include: types.TransactionListIncludeSummary})
+		s.Require().NoError(err, name)
+		s.Len(both.Items, 13, name)
+		s.Equal(13, both.Summary.Counts[types.PaymentViewAll], name)
+	}
+
 	candidates, err := s.matching.InvoiceCandidates(ctx, "inv_MOCK-ND-22")
 	s.Require().NoError(err)
 	s.Require().Len(candidates.Items, 1, "only the line naming the invoice in its currency; unrelated unknown payers stay out")

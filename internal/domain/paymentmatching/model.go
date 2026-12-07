@@ -74,6 +74,17 @@ type ImportedFile struct {
 	FileName        string    `json:"file_name"`
 }
 
+// StatementFile is one imported statement file, from the bank lines it wrote: its first name and import time, the
+// lines in total and still pending, and their currencies.
+type StatementFile struct {
+	ContentSHA256   string
+	FileName        string
+	FirstImportedAt time.Time
+	Lines           int
+	Pending         int
+	Currencies      []string
+}
+
 func baseModel(tenantID, status string, createdAt, updatedAt time.Time, createdBy, updatedBy string) types.BaseModel {
 	return types.BaseModel{
 		TenantID:  tenantID,

@@ -321,7 +321,7 @@ func (s *InMemoryTransactionStore) matches(r txRow, filter *types.TransactionFil
 		filter.ReconciliationStatus != "" && (r.kind != types.TransactionKindBankTransaction || r.state != string(filter.ReconciliationStatus)),
 		filter.CustomerID != "" && r.customerID != filter.CustomerID,
 		filter.Currency != "" && r.currency != strings.ToLower(filter.Currency),
-		filter.FileSHA256 != "" && r.fileSHA256 != filter.FileSHA256,
+		len(filter.FileSHA256) > 0 && (r.kind != types.TransactionKindBankTransaction || !lo.Contains(filter.FileSHA256, r.fileSHA256)),
 		len(filter.Classifications) > 0 && !lo.Contains(filter.Classifications, r.classification),
 		filter.ReceivedFrom != nil && r.receivedAt.Before(*filter.ReceivedFrom),
 		filter.ReceivedTo != nil && !r.receivedAt.Before(*filter.ReceivedTo):
@@ -335,6 +335,52 @@ func (s *InMemoryTransactionStore) matches(r txRow, filter *types.TransactionFil
 		return lo.SomeBy(r.text, func(t string) bool { return strings.Contains(strings.ToLower(t), lower) })
 	}
 	return true
+}
+
+// ListImports groups the visible bank lines by statement file, newest first import first, as the SQL does.
+func (s *InMemoryTransactionStore) ListImports(ctx context.Context, filter *types.QueryFilter) ([]*paymentmatching.StatementFile, int, error) {
+	lines, err := s.lines.List(ctx, types.NewNoLimitBankTransactionFilter())
+	if err != nil {
+		return nil, 0, err
+	}
+	byFile := map[string]*paymentmatching.StatementFile{}
+	for _, l := range lines {
+		sha := lo.FromPtr(l.FileSHA256)
+		if sha == "" {
+			continue
+		}
+		file, ok := byFile[sha]
+		if !ok {
+			file = &paymentmatching.StatementFile{ContentSHA256: sha, FileName: lo.FromPtr(l.FileName), FirstImportedAt: l.CreatedAt}
+			byFile[sha] = file
+		}
+		file.Lines++
+		if l.IsPending() {
+			file.Pending++
+		}
+		if l.CreatedAt.Before(file.FirstImportedAt) {
+			file.FirstImportedAt, file.FileName = l.CreatedAt, lo.FromPtr(l.FileName)
+		}
+		if currency := strings.ToLower(l.Currency); !lo.Contains(file.Currencies, currency) {
+			file.Currencies = append(file.Currencies, currency)
+		}
+	}
+
+	files := lo.Values(byFile)
+	sort.Slice(files, func(i, j int) bool {
+		if !files[i].FirstImportedAt.Equal(files[j].FirstImportedAt) {
+			return files[i].FirstImportedAt.After(files[j].FirstImportedAt)
+		}
+		return files[i].ContentSHA256 < files[j].ContentSHA256
+	})
+	for _, file := range files {
+		sort.Strings(file.Currencies)
+	}
+	total := len(files)
+	if !filter.IsUnlimited() {
+		files = lo.Subset(files, filter.GetOffset(), uint(filter.GetLimit()))
+	}
+	return files, total, nil
 }
 
 // ImportProgress counts how far one statement file's lines got, as the SQL does.

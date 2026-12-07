@@ -643,6 +643,7 @@ func NewRouter(
 		{
 			bankTransactions.POST("/imports/preview", middleware.BodyLimitMiddleware(middleware.MaxPaymentImportBodyBytes), write(types.EntityPayment, types.ActionWrite), handlers.PaymentMatching.PreviewImport)
 			bankTransactions.POST("/imports/commit", middleware.BodyLimitMiddleware(middleware.MaxPaymentImportBodyBytes), write(types.EntityPayment, types.ActionWrite), handlers.PaymentMatching.CommitImport)
+			bankTransactions.GET("/imports", observe(types.EntityPayment), handlers.PaymentMatching.ListImports)
 			bankTransactions.GET("/imports/:content_sha256/progress", observe(types.EntityPayment), handlers.PaymentMatching.GetImportProgress)
 			bankTransactions.POST("/imports/:content_sha256/classify", write(types.EntityPayment, types.ActionWrite), handlers.PaymentMatching.ResumeImportClassification)
 			bankTransactions.POST("/classify", write(types.EntityPayment, types.ActionWrite), handlers.PaymentMatching.Classify)

@@ -16,6 +16,7 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/validator"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 )
@@ -36,6 +37,8 @@ type PaymentImportService interface {
 	Progress(ctx context.Context, fileSHA256 string) (*dto.PaymentImportProgressResponse, error)
 	// Resume classifies a file's lines that are still unclassified, unless the file is already being classified.
 	Resume(ctx context.Context, fileSHA256 string) (*dto.PaymentImportProgressResponse, error)
+	// ListImports lists the statement files imported in the environment, newest first.
+	ListImports(ctx context.Context, filter *types.QueryFilter) (*dto.ListPaymentImportsResponse, error)
 }
 
 // PaymentImportUpload is a statement file and the choices sent with it.
@@ -256,6 +259,20 @@ func (s *paymentImportService) load(ctx context.Context, upload PaymentImportUpl
 		return nil, nil, err
 	}
 	return imp, saved, nil
+}
+
+func (s *paymentImportService) ListImports(ctx context.Context, filter *types.QueryFilter) (*dto.ListPaymentImportsResponse, error) {
+	if filter == nil {
+		filter = types.NewDefaultQueryFilter()
+	}
+	if err := validator.ValidateRequest(filter); err != nil {
+		return nil, err
+	}
+	files, total, err := s.TransactionRepo.ListImports(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	return dto.NewListPaymentImportsResponse(files, total, filter), nil
 }
 
 // importedFile is the earlier import of a file with this content hash, or nil when it was never imported.

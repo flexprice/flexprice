@@ -385,6 +385,40 @@ type PaymentImportAIProgress struct {
 	Retryable int `json:"retryable"`
 }
 
+// PaymentImportFileResponse is one imported statement file: filter transactions by it with file_sha256.
+type PaymentImportFileResponse struct {
+	ContentSHA256 string `json:"content_sha256"`
+	// FileName is the name the file was first imported under.
+	FileName        string    `json:"file_name"`
+	FirstImportedAt time.Time `json:"first_imported_at"`
+	// Lines counts the bank transactions the file wrote; Pending those still PENDING.
+	Lines   int `json:"lines"`
+	Pending int `json:"pending"`
+	// Currencies are the lines' currencies, lowercase; usually one.
+	Currencies []string `json:"currencies"`
+}
+
+// ListPaymentImportsResponse is the imported statement files, newest first.
+type ListPaymentImportsResponse struct {
+	Items      []*PaymentImportFileResponse `json:"items"`
+	Pagination types.PaginationResponse     `json:"pagination"`
+}
+
+func NewListPaymentImportsResponse(files []*paymentmatching.StatementFile, total int, filter *types.QueryFilter) *ListPaymentImportsResponse {
+	items := make([]*PaymentImportFileResponse, 0, len(files))
+	for _, f := range files {
+		items = append(items, &PaymentImportFileResponse{
+			ContentSHA256:   f.ContentSHA256,
+			FileName:        f.FileName,
+			FirstImportedAt: f.FirstImportedAt,
+			Lines:           f.Lines,
+			Pending:         f.Pending,
+			Currencies:      f.Currencies,
+		})
+	}
+	return &ListPaymentImportsResponse{Items: items, Pagination: types.NewPaginationResponse(total, filter.GetLimit(), filter.GetOffset())}
+}
+
 func NewPaymentImportResponse(i *paymentmatching.Import) *PaymentImportResponse {
 	return &PaymentImportResponse{
 		FileName:            i.FileName,

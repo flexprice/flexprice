@@ -28,4 +28,6 @@ type TransactionRepository interface {
 	Summary(ctx context.Context, filter *types.TransactionFilter) (*TransactionSummary, error)
 	// ImportProgress counts how far the classification of one statement file's lines got.
 	ImportProgress(ctx context.Context, fileSHA256 string) (*ImportProgress, error)
+	// ListImports lists the statement files bank lines came from, newest first, with the total count.
+	ListImports(ctx context.Context, filter *types.QueryFilter) ([]*StatementFile, int, error)
 }

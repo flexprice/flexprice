@@ -7727,6 +7727,15 @@ definitions:
           $ref: '#/definitions/billingterm.Instalment'
         type: array
     type: object
+  ListPaymentImportsResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/PaymentImportFileResponse'
+        type: array
+      pagination:
+        $ref: '#/definitions/types.PaginationResponse'
+    type: object
   ListPaymentsResponse:
     properties:
       items:
@@ -8099,6 +8108,27 @@ definitions:
           over-allowance call; 0 while the AI is not configured.
         type: integer
       skipped:
+        type: integer
+    type: object
+  PaymentImportFileResponse:
+    properties:
+      content_sha256:
+        type: string
+      currencies:
+        description: Currencies are the lines' currencies, lowercase; usually one.
+        items:
+          type: string
+        type: array
+      file_name:
+        description: FileName is the name the file was first imported under.
+        type: string
+      first_imported_at:
+        type: string
+      lines:
+        description: Lines counts the bank transactions the file wrote; Pending those
+          still PENDING.
+        type: integer
+      pending:
         type: integer
     type: object
   PaymentImportProgressResponse:
@@ -22305,6 +22335,39 @@ paths:
       summary: Confirm exact suggestions
       tags:
       - Transactions
+  /bank-transactions/imports:
+    get:
+      description: 'The statement files imported in this environment, newest first,
+        from the bank transactions they wrote: content_sha256, the name the file was
+        first imported under, first_imported_at, lines, pending (lines still PENDING)
+        and currencies. Filter GET /transactions by one or more files with file_sha256.'
+      operationId: listPaymentImports
+      parameters:
+      - description: Page size, default 50, at most 1000
+        in: query
+        name: limit
+        type: integer
+      - description: Offset
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ListPaymentImportsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List statement imports
+      tags:
+      - Transactions
+      x-scope: read
   /bank-transactions/imports/{content_sha256}/classify:
     post:
       description: 'Use when a statement import''s progress is interrupted (rows left
@@ -32638,7 +32701,10 @@ paths:
         picks a tab: needs_review and unmatched are pending bank lines (with and without
         a suggestion for a person), matched is confirmed lines and settled payments,
         excluded is ignored and duplicate lines. include=summary adds tab counts and
-        per-currency totals (never summed across currencies) and available_currencies.'
+        per-currency totals (never summed across currencies) and available_currencies.
+        file_sha256 (repeated or comma-separated, from GET /bank-transactions/imports)
+        keeps only those statement files'' bank lines, in the list and the summary;
+        payments have no file and are left out.'
       operationId: listTransactions
       parameters:
       - collectionFormat: csv
@@ -32674,10 +32740,14 @@ paths:
       - in: query
         name: expand
         type: string
-      - in: query
-        maxLength: 64
+      - collectionFormat: csv
+        description: FileSHA256 keeps bank lines from these statement files (payments
+          have none); comma-separated or repeated.
+        in: query
+        items:
+          type: string
         name: file_sha256
-        type: string
+        type: array
       - description: Include=summary adds tab counts and per-currency totals.
         enum:
         - summary

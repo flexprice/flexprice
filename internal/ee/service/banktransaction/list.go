@@ -18,7 +18,7 @@ func (s *paymentMatchingService) ListTransactions(ctx context.Context, filter *t
 	if filter.QueryFilter == nil {
 		filter.QueryFilter = types.NewDefaultQueryFilter()
 	}
-	filter.SplitClassifications()
+	filter.SplitLists()
 	if !filter.View.Valid() {
 		return nil, ierr.NewErrorf("unknown view %q", filter.View).
 			WithHint("view is one of all, needs_review, unmatched, matched, excluded").

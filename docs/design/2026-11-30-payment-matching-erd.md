@@ -89,7 +89,7 @@ settings API) merges the accounts it names under an advisory lock; the settings 
 | --- | --- |
 | `bank_transactions (tenant, env, fingerprint) WHERE published`, unique | import dedupe; concurrent uploads |
 | `bank_transactions (tenant, env, transaction_key) WHERE transaction_key IS NOT NULL AND published`, unique | one line per bank transaction id, enforced at insert |
-| `bank_transactions (tenant, env, file_sha256)` | import progress, Resume |
+| `bank_transactions (tenant, env, file_sha256)` | import progress, Resume, the imports list, the `file_sha256` filter |
 | `bank_transactions (tenant, env, reconciliation_status, value_date)` | classify's walk over pending lines; invoice candidates |
 | `payments (tenant, env, bank_transaction_id) WHERE NOT NULL` | a line's payments (drawer, undo, `can_undo`) |
 | `customer_aliases (tenant, env, kind, value_normalized) WHERE published`, unique | alias lookup |
@@ -353,11 +353,12 @@ unaffected.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/transactions` | bank lines and system-matched payments; `view`, `kind`, `reconciliation_status`, `customer_id`, `currency`, `q`, `received_from`, `received_to`, `file_sha256`, `classification`, `include=summary` |
+| GET | `/transactions` | bank lines and system-matched payments; `view`, `kind`, `reconciliation_status`, `customer_id`, `currency`, `q`, `received_from`, `received_to`, `file_sha256` (repeated or comma-separated; payments have no file and drop out), `classification`, `include=summary` |
 | GET, PUT | `/bank-transactions/{id}` | read; save customer and split |
 | POST | `/bank-transactions/{id}/confirm`, `/reopen`, `/ignore`, `/duplicate` | §9 |
 | POST | `/bank-transactions/confirm-batch` (`ids`, `received_from`, `received_to`, `currency`), `/classify` | bulk; `classify` without ids is a 400 above 1,000 pending lines |
 | POST, GET | `/bank-transactions/imports/preview`, `/commit`, `/{sha}/progress`, `/{sha}/classify` | import |
+| GET | `/bank-transactions/imports` | statement files, newest first, grouped from bank lines: `content_sha256`, `file_name` (the name at first import), `first_imported_at`, `lines`, `pending`, `currencies`; paginated |
 | GET | `/invoices/{id}/payment-candidates` | pending lines in the invoice's currency that could pay it, at most 50 |
 | GET, DELETE | `/customer-aliases`, `/customer-aliases/{id}` | aliases |
 | GET | `/payments` | existing list, plus the `bank_transaction_id` field and filter |

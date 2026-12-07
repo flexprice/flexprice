@@ -269,8 +269,8 @@ func newTxQuery(ctx context.Context, filter *types.TransactionFilter) *txQuery {
 	if filter.Currency != "" {
 		q.where = append(q.where, "t.currency = "+q.arg(strings.ToLower(filter.Currency)))
 	}
-	if filter.FileSHA256 != "" {
-		q.where = append(q.where, "t.file_sha256 = "+q.arg(filter.FileSHA256))
+	if len(filter.FileSHA256) > 0 {
+		q.where = append(q.where, "t.file_sha256 = ANY("+q.arg(pq.Array(filter.FileSHA256))+")")
 	}
 	if len(filter.Classifications) > 0 {
 		values := lo.Map(filter.Classifications, func(c types.MatchClassification, _ int) string { return string(c) })
@@ -537,6 +537,48 @@ func (r *transactionRepository) ImportProgress(ctx context.Context, fileSHA256 s
 		return nil, ierr.WithError(err).WithHint("Failed to read the import's progress").Mark(ierr.ErrDatabase)
 	}
 	return progress, nil
+}
+
+// ListImports groups the environment's bank lines by statement file, newest first import first.
+func (r *transactionRepository) ListImports(ctx context.Context, filter *types.QueryFilter) ([]*paymentmatching.StatementFile, int, error) {
+	const from = ` FROM bank_transactions b WHERE b.tenant_id = $1 AND b.environment_id = $2 AND b.status = 'published' AND b.file_sha256 IS NOT NULL`
+	args := []interface{}{types.GetTenantID(ctx), types.GetEnvironmentID(ctx)}
+	client := r.client.Reader(ctx)
+
+	var total int
+	countRows, err := client.QueryContext(ctx, `SELECT count(DISTINCT b.file_sha256)`+from, args...)
+	if err != nil {
+		return nil, 0, ierr.WithError(err).WithHint("Failed to count statement files").Mark(ierr.ErrDatabase)
+	}
+	if err := scanOne(countRows, &total); err != nil {
+		return nil, 0, ierr.WithError(err).WithHint("Failed to count statement files").Mark(ierr.ErrDatabase)
+	}
+
+	query := `SELECT b.file_sha256, COALESCE((array_agg(b.file_name ORDER BY b.created_at, b.id))[1], ''), min(b.created_at), count(*),` +
+		` count(*) FILTER (WHERE b.reconciliation_status = 'PENDING'),` +
+		` array_agg(DISTINCT lower(b.currency) ORDER BY lower(b.currency))` + from +
+		` GROUP BY b.file_sha256 ORDER BY min(b.created_at) DESC, b.file_sha256`
+	if !filter.IsUnlimited() {
+		query += fmt.Sprintf(" LIMIT %d OFFSET %d", filter.GetLimit(), filter.GetOffset())
+	}
+	rows, err := client.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, 0, ierr.WithError(err).WithHint("Failed to list statement files").Mark(ierr.ErrDatabase)
+	}
+	defer rows.Close() // #nosec G104 -- deferred close
+
+	var files []*paymentmatching.StatementFile
+	for rows.Next() {
+		file := &paymentmatching.StatementFile{}
+		if err := rows.Scan(&file.ContentSHA256, &file.FileName, &file.FirstImportedAt, &file.Lines, &file.Pending, pq.Array(&file.Currencies)); err != nil {
+			return nil, 0, ierr.WithError(err).WithHint("Failed to list statement files").Mark(ierr.ErrDatabase)
+		}
+		files = append(files, file)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, ierr.WithError(err).WithHint("Failed to list statement files").Mark(ierr.ErrDatabase)
+	}
+	return files, total, nil
 }
 
 // scanOne scans a single-row result and closes it, so its connection is free before the caller's next query.

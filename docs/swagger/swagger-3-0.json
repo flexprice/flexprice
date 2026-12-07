@@ -19971,6 +19971,62 @@
         "x-codegen-request-body-name": "request"
       }
     },
+    "/bank-transactions/imports": {
+      "get": {
+        "tags": [
+          "Transactions"
+        ],
+        "summary": "List statement imports",
+        "description": "The statement files imported in this environment, newest first, from the bank transactions they wrote: content_sha256, the name the file was first imported under, first_imported_at, lines, pending (lines still PENDING) and currencies. Filter GET /transactions by one or more files with file_sha256.",
+        "operationId": "listPaymentImports",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, default 50, at most 1000",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Offset",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListPaymentImportsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "read"
+      }
+    },
     "/bank-transactions/imports/commit": {
       "post": {
         "tags": [
@@ -20644,7 +20700,7 @@
           "Transactions"
         ],
         "summary": "List transactions",
-        "description": "One row per money arrival: every bank statement line in any status (kind bank_transaction; opening it shows the payments its confirmation wrote per invoice or wallet), and every invoice payment no bank line wrote, such as a gateway or recorded payment (kind payment). A confirmed bank line stays one row; its payments are not listed separately. Newest money first. view picks a tab: needs_review and unmatched are pending bank lines (with and without a suggestion for a person), matched is confirmed lines and settled payments, excluded is ignored and duplicate lines. include=summary adds tab counts and per-currency totals (never summed across currencies) and available_currencies.",
+        "description": "One row per money arrival: every bank statement line in any status (kind bank_transaction; opening it shows the payments its confirmation wrote per invoice or wallet), and every invoice payment no bank line wrote, such as a gateway or recorded payment (kind payment). A confirmed bank line stays one row; its payments are not listed separately. Newest money first. view picks a tab: needs_review and unmatched are pending bank lines (with and without a suggestion for a person), matched is confirmed lines and settled payments, excluded is ignored and duplicate lines. include=summary adds tab counts and per-currency totals (never summed across currencies) and available_currencies. file_sha256 (repeated or comma-separated, from GET /bank-transactions/imports) keeps only those statement files' bank lines, in the list and the summary; payments have no file and are left out.",
         "operationId": "listTransactions",
         "parameters": [
           {
@@ -20701,9 +20757,14 @@
           {
             "name": "file_sha256",
             "in": "query",
+            "description": "FileSHA256 keeps bank lines from these statement files (payments have none); comma-separated or repeated.",
+            "style": "form",
+            "explode": false,
             "schema": {
-              "maxLength": 64,
-              "type": "string"
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             }
           },
           {
@@ -32871,6 +32932,20 @@
           }
         }
       },
+      "ListPaymentImportsResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentImportFileResponse"
+            }
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/types.PaginationResponse"
+          }
+        }
+      },
       "ListPaymentsResponse": {
         "type": "object",
         "properties": {
@@ -33374,6 +33449,36 @@
             "description": "Retryable counts the lines Resume would ask the AI about again: no person's choice and a failed, timed-out or\nover-allowance call; 0 while the AI is not configured."
           },
           "skipped": {
+            "type": "integer"
+          }
+        }
+      },
+      "PaymentImportFileResponse": {
+        "type": "object",
+        "properties": {
+          "content_sha256": {
+            "type": "string"
+          },
+          "currencies": {
+            "type": "array",
+            "description": "Currencies are the lines' currencies, lowercase; usually one.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "file_name": {
+            "type": "string",
+            "description": "FileName is the name the file was first imported under."
+          },
+          "first_imported_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lines": {
+            "type": "integer",
+            "description": "Lines counts the bank transactions the file wrote; Pending those still PENDING."
+          },
+          "pending": {
             "type": "integer"
           }
         }

@@ -1607,6 +1607,53 @@
                 }
             }
         },
+        "/bank-transactions/imports": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "The statement files imported in this environment, newest first, from the bank transactions they wrote: content_sha256, the name the file was first imported under, first_imported_at, lines, pending (lines still PENDING) and currencies. Filter GET /transactions by one or more files with file_sha256.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Transactions"
+                ],
+                "summary": "List statement imports",
+                "operationId": "listPaymentImports",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Page size, default 50, at most 1000",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Offset",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ListPaymentImportsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
         "/bank-transactions/imports/commit": {
             "post": {
                 "security": [
@@ -17165,7 +17212,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "One row per money arrival: every bank statement line in any status (kind bank_transaction; opening it shows the payments its confirmation wrote per invoice or wallet), and every invoice payment no bank line wrote, such as a gateway or recorded payment (kind payment). A confirmed bank line stays one row; its payments are not listed separately. Newest money first. view picks a tab: needs_review and unmatched are pending bank lines (with and without a suggestion for a person), matched is confirmed lines and settled payments, excluded is ignored and duplicate lines. include=summary adds tab counts and per-currency totals (never summed across currencies) and available_currencies.",
+                "description": "One row per money arrival: every bank statement line in any status (kind bank_transaction; opening it shows the payments its confirmation wrote per invoice or wallet), and every invoice payment no bank line wrote, such as a gateway or recorded payment (kind payment). A confirmed bank line stays one row; its payments are not listed separately. Newest money first. view picks a tab: needs_review and unmatched are pending bank lines (with and without a suggestion for a person), matched is confirmed lines and settled payments, excluded is ignored and duplicate lines. include=summary adds tab counts and per-currency totals (never summed across currencies) and available_currencies. file_sha256 (repeated or comma-separated, from GET /bank-transactions/imports) keeps only those statement files' bank lines, in the list and the summary; payments have no file and are left out.",
                 "produces": [
                     "application/json"
                 ],
@@ -17218,8 +17265,12 @@
                         "in": "query"
                     },
                     {
-                        "maxLength": 64,
-                        "type": "string",
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "collectionFormat": "csv",
+                        "description": "FileSHA256 keeps bank lines from these statement files (payments have none); comma-separated or repeated.",
                         "name": "file_sha256",
                         "in": "query"
                     },
@@ -30679,6 +30730,20 @@
                 }
             }
         },
+        "ListPaymentImportsResponse": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PaymentImportFileResponse"
+                    }
+                },
+                "pagination": {
+                    "$ref": "#/definitions/types.PaginationResponse"
+                }
+            }
+        },
         "ListPaymentsResponse": {
             "type": "object",
             "properties": {
@@ -31183,6 +31248,35 @@
                     "type": "integer"
                 },
                 "skipped": {
+                    "type": "integer"
+                }
+            }
+        },
+        "PaymentImportFileResponse": {
+            "type": "object",
+            "properties": {
+                "content_sha256": {
+                    "type": "string"
+                },
+                "currencies": {
+                    "description": "Currencies are the lines' currencies, lowercase; usually one.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "file_name": {
+                    "description": "FileName is the name the file was first imported under.",
+                    "type": "string"
+                },
+                "first_imported_at": {
+                    "type": "string"
+                },
+                "lines": {
+                    "description": "Lines counts the bank transactions the file wrote; Pending those still PENDING.",
+                    "type": "integer"
+                },
+                "pending": {
                     "type": "integer"
                 }
             }

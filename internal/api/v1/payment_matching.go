@@ -31,7 +31,7 @@ func NewPaymentMatchingHandler(matching banktransaction.PaymentMatchingService, 
 
 // @Summary List transactions
 // @ID listTransactions
-// @Description One row per money arrival: every bank statement line in any status (kind bank_transaction; opening it shows the payments its confirmation wrote per invoice or wallet), and every invoice payment no bank line wrote, such as a gateway or recorded payment (kind payment). A confirmed bank line stays one row; its payments are not listed separately. Newest money first. view picks a tab: needs_review and unmatched are pending bank lines (with and without a suggestion for a person), matched is confirmed lines and settled payments, excluded is ignored and duplicate lines. include=summary adds tab counts and per-currency totals (never summed across currencies) and available_currencies.
+// @Description One row per money arrival: every bank statement line in any status (kind bank_transaction; opening it shows the payments its confirmation wrote per invoice or wallet), and every invoice payment no bank line wrote, such as a gateway or recorded payment (kind payment). A confirmed bank line stays one row; its payments are not listed separately. Newest money first. view picks a tab: needs_review and unmatched are pending bank lines (with and without a suggestion for a person), matched is confirmed lines and settled payments, excluded is ignored and duplicate lines. include=summary adds tab counts and per-currency totals (never summed across currencies) and available_currencies. file_sha256 (repeated or comma-separated, from GET /bank-transactions/imports) keeps only those statement files' bank lines, in the list and the summary; payments have no file and are left out.
 // @Tags Transactions
 // @Produce json
 // @Security ApiKeyAuth
@@ -338,6 +338,32 @@ func (h *PaymentMatchingHandler) CommitImport(c *gin.Context) {
 		return
 	}
 	resp, err := h.imports.Commit(c.Request.Context(), upload)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+// @Summary List statement imports
+// @ID listPaymentImports
+// @Description The statement files imported in this environment, newest first, from the bank transactions they wrote: content_sha256, the name the file was first imported under, first_imported_at, lines, pending (lines still PENDING) and currencies. Filter GET /transactions by one or more files with file_sha256.
+// @Tags Transactions
+// @Produce json
+// @Security ApiKeyAuth
+// @x-scope "read"
+// @Param limit query int false "Page size, default 50, at most 1000"
+// @Param offset query int false "Offset"
+// @Success 200 {object} dto.ListPaymentImportsResponse
+// @Failure 400 {object} ierr.ErrorResponse
+// @Router /bank-transactions/imports [get]
+func (h *PaymentMatchingHandler) ListImports(c *gin.Context) {
+	filter := types.NewDefaultQueryFilter()
+	if err := c.ShouldBindQuery(filter); err != nil {
+		c.Error(ierr.WithError(err).WithHint("Invalid filter parameters").Mark(ierr.ErrValidation))
+		return
+	}
+	resp, err := h.imports.ListImports(c.Request.Context(), filter)
 	if err != nil {
 		c.Error(err)
 		return

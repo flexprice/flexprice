@@ -257,7 +257,8 @@ type TransactionFilter struct {
 	Q                    string                `form:"q" json:"q,omitempty" validate:"omitempty,max=200"`
 	ReceivedFrom         *time.Time            `form:"received_from" json:"received_from,omitempty"`
 	ReceivedTo           *time.Time            `form:"received_to" json:"received_to,omitempty"`
-	FileSHA256           string                `form:"file_sha256" json:"file_sha256,omitempty" validate:"omitempty,max=64"`
+	// FileSHA256 keeps bank lines from these statement files (payments have none); comma-separated or repeated.
+	FileSHA256 []string `form:"file_sha256" json:"file_sha256,omitempty" validate:"omitempty,dive,max=64"`
 	// Classifications is sent comma-separated (classification=A,B) or repeated (classification=A&classification=B).
 	Classifications []MatchClassification `form:"classification" json:"classification,omitempty"`
 	// Include=summary adds tab counts and per-currency totals.
@@ -267,17 +268,31 @@ type TransactionFilter struct {
 	ProcessingFiles []string `form:"-" json:"-"`
 }
 
-// SplitClassifications splits comma-separated classification values, so both query encodings filter the same.
-func (f *TransactionFilter) SplitClassifications() {
-	var split []MatchClassification
-	for _, value := range f.Classifications {
-		for _, part := range strings.Split(string(value), ",") {
+// SplitLists splits comma-separated classification and file_sha256 values, so both query encodings filter the same.
+func (f *TransactionFilter) SplitLists() {
+	values := make([]string, 0, len(f.Classifications))
+	for _, c := range f.Classifications {
+		values = append(values, string(c))
+	}
+
+	var classifications []MatchClassification
+	for _, value := range splitComma(values) {
+		classifications = append(classifications, MatchClassification(value))
+	}
+	f.Classifications = classifications
+	f.FileSHA256 = splitComma(f.FileSHA256)
+}
+
+func splitComma(values []string) []string {
+	var split []string
+	for _, value := range values {
+		for _, part := range strings.Split(value, ",") {
 			if part = strings.TrimSpace(part); part != "" {
-				split = append(split, MatchClassification(part))
+				split = append(split, part)
 			}
 		}
 	}
-	f.Classifications = split
+	return split
 }
 
 // WithoutCurrency is the filter with its currency dropped, for listing the currencies the other filters leave.
