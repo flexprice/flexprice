@@ -158,6 +158,7 @@ func (s *billingJournalService) postInvoice(ctx context.Context, inv *invoice.In
 			WithCustomerID(inv.CustomerID).
 			WithContractID(contractID).
 			WithCurrency(inv.Currency).
+			WithEntryStatus(types.JournalEntryStatusDraft).
 			WithLines(domainJournal.LinesFrom(postings)).
 			Build()
 	}
@@ -339,6 +340,7 @@ func (s *billingJournalService) postCreditNote(ctx context.Context, cn *creditno
 			WithCustomerID(cn.CustomerID).
 			WithContractID(contractID).
 			WithCurrency(cn.Currency).
+			WithEntryStatus(types.JournalEntryStatusDraft).
 			WithLines(domainJournal.LinesFrom(postings)).
 			Build()
 	}
@@ -555,6 +557,7 @@ func (s *billingJournalService) PostPayment(ctx context.Context, p *payment.Paym
 			WithCustomerID(inv.CustomerID).
 			WithContractID(contractID).
 			WithCurrency(p.Currency).
+			WithEntryStatus(types.JournalEntryStatusDraft).
 			WithLines(domainJournal.LinesFrom(postings)).
 			Build()
 	}
@@ -611,6 +614,7 @@ func (s *billingJournalService) PostRefund(ctx context.Context, r *refund.Refund
 		WithCustomerID(inv.CustomerID).
 		WithContractID(contractID).
 		WithCurrency(r.Currency).
+		WithEntryStatus(types.JournalEntryStatusDraft).
 		WithLines(domainJournal.LinesFrom(postings)).
 		Build())
 	return err

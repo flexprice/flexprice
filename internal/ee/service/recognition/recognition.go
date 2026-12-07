@@ -8,6 +8,7 @@ import (
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
 	domainRecognition "github.com/flexprice/flexprice/internal/domain/recognition"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
+	journalRepo "github.com/flexprice/flexprice/internal/repository/journal"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
@@ -24,13 +25,19 @@ type ForecastFilter struct {
 	ContractIDs []string
 }
 
+type RecognizeOptions struct {
+	OpenMonth       bool
+	ExcludeStatuses []types.JournalEntryStatus
+}
+
 // Recognizer computes the recognition entries the journal is missing for one kind of unit; it never posts them.
 type Recognizer interface {
 	Kind() RecognizerKind
 	Due(ctx context.Context, since, asOf time.Time, scope Scope) ([]string, error)
 	Match(ctx context.Context, filter ForecastFilter) ([]string, error)
 	Prepare(ctx context.Context, id string) error
-	Recognize(ctx context.Context, id string, asOf time.Time, openMonth bool) ([]*domainJournal.Entry, error)
+	Recognize(ctx context.Context, id string, asOf time.Time, opts RecognizeOptions) ([]*domainJournal.Entry, error)
+	ReplaceFilter(id string, statuses []types.JournalEntryStatus) *journalRepo.Filter
 	LockKey(id string) string
 }
 
@@ -69,11 +76,28 @@ type ForecastRequest struct {
 	AsOf   time.Time
 }
 
+type RecalculateRequest struct {
+	Scope Scope
+	AsOf  time.Time
+}
+
 type RecognitionService interface {
 	Recognize(ctx context.Context, req RecognizeRequest) ([]*domainJournal.Entry, error)
 	RunRecognition(ctx context.Context, req RecognitionRunRequest) error
 	Backfill(ctx context.Context, req BackfillRequest) error
 	Forecast(ctx context.Context, req ForecastRequest) ([]*domainJournal.Entry, error)
+	Recalculate(ctx context.Context, req RecalculateRequest) error
+}
+
+func entryStatusForDate(lastDay, openMonthStart time.Time) types.JournalEntryStatus {
+	if !lastDay.Before(openMonthStart) {
+		return types.JournalEntryStatusPreview
+	}
+	return types.JournalEntryStatusDraft
+}
+
+func isRecognitionEvent(t types.JournalEventType) bool {
+	return t == types.JournalEventRevenueEarned || t == types.JournalEventRevenueOffset
 }
 
 type ContractRecognizer interface{ Recognizer }

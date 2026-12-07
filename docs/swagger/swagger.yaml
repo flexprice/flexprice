@@ -7059,6 +7059,8 @@ definitions:
         type: string
       customer_id:
         type: string
+      entry_status:
+        $ref: '#/definitions/types.JournalEntryStatus'
       event_type:
         $ref: '#/definitions/types.JournalEventType'
       id:
@@ -8188,6 +8190,20 @@ definitions:
         description: NotifyCustomer lets Razorpay SMS/email the payment link to the
           customer.
         type: boolean
+    type: object
+  RecalculateRevenueRecognitionRequest:
+    properties:
+      as_of:
+        type: string
+      contract_id:
+        type: string
+      customer_id:
+        type: string
+    type: object
+  RecalculateRevenueRecognitionResponse:
+    properties:
+      status:
+        type: string
     type: object
   RefundResponse:
     properties:
@@ -17610,6 +17626,10 @@ definitions:
         type: array
       end_time:
         type: string
+      entry_statuses:
+        items:
+          $ref: '#/definitions/types.JournalEntryStatus'
+        type: array
       event_types:
         items:
           $ref: '#/definitions/types.JournalEventType'
@@ -18395,6 +18415,16 @@ definitions:
       wallet:
         $ref: '#/definitions/types.WalletDetails'
     type: object
+  types.JournalEntryStatus:
+    enum:
+    - preview
+    - draft
+    - finalized
+    type: string
+    x-enum-varnames:
+    - JournalEntryStatusPreview
+    - JournalEntryStatusDraft
+    - JournalEntryStatusFinalized
   types.ListResponse-dto_WalletResponse:
     properties:
       items:
@@ -25772,8 +25802,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: Use when listing journal entries by period, event type, account,
-        customer, contract, performance obligation or source. Returns a paginated
+      description: Use when listing journal entries by period, event type, entry status,
+        account, customer, contract, performance obligation or source. Returns a paginated
         list with lines.
       operationId: queryJournalEntry
       parameters:
@@ -27815,6 +27845,46 @@ paths:
       summary: Retry refund
       tags:
       - Refunds
+      x-scope: write
+  /revenue_recognition/recalculate:
+    post:
+      consumes:
+      - application/json
+      description: Recomputes non-finalized (preview and draft) revenue recognition
+        journal entries against finalized history for one contract, one customer,
+        or the whole environment. Finalized entries are never modified.
+      operationId: recalculateRevenueRecognition
+      parameters:
+      - description: 'Scope: contract_id, customer_id, or empty for the whole environment'
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/RecalculateRevenueRecognitionRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/RecalculateRevenueRecognitionResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Contract or customer not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Recalculate revenue recognition
+      tags:
+      - Revenue Recognition
       x-scope: write
   /revenue_recognition/runs:
     post:

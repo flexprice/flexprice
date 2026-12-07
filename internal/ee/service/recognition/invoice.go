@@ -66,6 +66,15 @@ func (r *invoiceRecognizer) LockKey(id string) string {
 	return domainRecognition.InvoiceLockKey(id)
 }
 
+func (r *invoiceRecognizer) ReplaceFilter(id string, statuses []types.JournalEntryStatus) *journalRepo.Filter {
+	return &journalRepo.Filter{
+		SourceEntityType: types.RevRecEntityTypeInvoice,
+		SourceEntityIDs:  []string{id},
+		EventTypes:       []types.JournalEventType{types.JournalEventRevenueEarned},
+		EntryStatuses:    statuses,
+	}
+}
+
 func (r *invoiceRecognizer) Prepare(_ context.Context, _ string) error {
 	return nil
 }
@@ -192,7 +201,7 @@ func (r *invoiceRecognizer) isStandalone(ctx context.Context, subscriptionID str
 // Recognize is, for each month from the month the invoice was billed, the change in its earned-to-date as Dr deferred /
 // Cr revenue on the month's last day. Nothing earns before it is billed, so arrears catch up in that month.
 // e.g. a $1,200 annual invoice billed Jan 1: 101.92 on Jan 31; a Mar 1 arrears invoice for Jan–Feb: all of it on Mar 31.
-func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.Time, openMonth bool) ([]*domainJournal.Entry, error) {
+func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.Time, opts RecognizeOptions) ([]*domainJournal.Entry, error) {
 	inv, err := r.invoiceRepo.Get(ctx, id)
 	if err != nil || inv.FinalizedAt == nil {
 		return nil, err
@@ -227,7 +236,9 @@ func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.
 	}
 	nets := inv.LineNets(taxes)
 
-	ends, err := r.periodService.PeriodEnds(ctx, utils.LocalDay(lo.FromPtrOr(inv.IssueDate, *inv.FinalizedAt), loc), utils.LocalDay(asOf, loc), openMonth)
+	today := utils.LocalDay(asOf, loc)
+	openMonthStart := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
+	ends, err := r.periodService.PeriodEnds(ctx, utils.LocalDay(lo.FromPtrOr(inv.IssueDate, *inv.FinalizedAt), loc), today, opts.OpenMonth)
 	if err != nil || len(ends) == 0 {
 		return nil, err
 	}
@@ -240,6 +251,11 @@ func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.
 	})
 	if err != nil {
 		return nil, err
+	}
+	if len(opts.ExcludeStatuses) > 0 {
+		entries = lo.Reject(entries, func(e *domainJournal.Entry, _ int) bool {
+			return lo.Contains(opts.ExcludeStatuses, e.EntryStatus())
+		})
 	}
 
 	cnEntries, err := r.creditNoteDeferredEntries(ctx, inv.ID)
@@ -259,6 +275,7 @@ func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.
 	var missing []*domainJournal.Entry
 	for _, monthEnd := range ends {
 		lastDay := monthEnd.AddDate(0, 0, -1)
+		status := entryStatusForDate(lastDay, openMonthStart)
 		prior := recognizedBy(entries, lastDay)
 		cnDeferred := creditNoteDeferredDebit(cnEntries, lastDay)
 		delta := invoiceEarned(inv, nets, localMidnight(monthEnd, loc), loc, amortization, cnDeferred, prior).Round(precision).Sub(prior)
@@ -269,6 +286,7 @@ func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.
 			WithBusinessDate(lastDay).
 			WithCustomerID(inv.CustomerID).
 			WithCurrency(inv.Currency).
+			WithEntryStatus(status).
 			WithLines(domainJournal.LinesFrom([]domainJournal.Posting{
 				{Account: types.LedgerAccountDeferredRevenue, Amount: delta.Neg()},
 				{Account: types.LedgerAccountRevenue, Amount: delta},

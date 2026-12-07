@@ -31,10 +31,13 @@ type RunService interface {
 	StartRun(ctx context.Context, req *dto.StartRevenueRecognitionRunRequest) (*dto.RevenueRecognitionRunResponse, error)
 	// GetRun reports a run of the caller's environment.
 	GetRun(ctx context.Context, workflowID string) (*dto.RevenueRecognitionRunResponse, error)
+	// Recalculate recomputes non-finalized recognition entries for the requested scope against finalized history.
+	Recalculate(ctx context.Context, req *dto.RecalculateRevenueRecognitionRequest) (*dto.RecalculateRevenueRecognitionResponse, error)
 }
 
 type runService struct {
 	temporal     temporalservice.TemporalService
+	recognition  RecognitionService
 	contractRepo contractRepo.Repository
 	customerRepo customer.Repository
 	settingsRepo settings.Repository
@@ -42,11 +45,18 @@ type runService struct {
 
 func NewRunService(
 	temporal temporalservice.TemporalService,
+	recognition RecognitionService,
 	contractRepo contractRepo.Repository,
 	customerRepo customer.Repository,
 	settingsRepo settings.Repository,
 ) RunService {
-	return &runService{temporal: temporal, contractRepo: contractRepo, customerRepo: customerRepo, settingsRepo: settingsRepo}
+	return &runService{
+		temporal:     temporal,
+		recognition:  recognition,
+		contractRepo: contractRepo,
+		customerRepo: customerRepo,
+		settingsRepo: settingsRepo,
+	}
 }
 
 func (s *runService) StartRun(ctx context.Context, req *dto.StartRevenueRecognitionRunRequest) (*dto.RevenueRecognitionRunResponse, error) {
@@ -108,6 +118,35 @@ func (s *runService) GetRun(ctx context.Context, workflowID string) (*dto.Revenu
 		return nil, ierr.NewError("unexpected workflow description").Mark(ierr.ErrInternal)
 	}
 	return runResponse(workflowID, desc), nil
+}
+
+func (s *runService) Recalculate(ctx context.Context, req *dto.RecalculateRevenueRecognitionRequest) (*dto.RecalculateRevenueRecognitionResponse, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	if err := s.requireEnabled(ctx); err != nil {
+		return nil, err
+	}
+
+	switch {
+	case req.ContractID != "":
+		if _, err := s.contractRepo.GetByID(ctx, req.ContractID); err != nil {
+			return nil, err
+		}
+	case req.CustomerID != "":
+		if _, err := s.customerRepo.Get(ctx, req.CustomerID); err != nil {
+			return nil, err
+		}
+	}
+
+	if err := s.recognition.Recalculate(ctx, RecalculateRequest{
+		Scope: Scope{ContractID: req.ContractID, CustomerID: req.CustomerID},
+		AsOf:  lo.FromPtr(req.AsOf),
+	}); err != nil {
+		return nil, err
+	}
+
+	return &dto.RecalculateRevenueRecognitionResponse{Status: "completed"}, nil
 }
 
 // requireEnabled refuses a run while revenue recognition is off for the environment.

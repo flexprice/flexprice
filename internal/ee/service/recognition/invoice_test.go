@@ -187,7 +187,7 @@ func TestInvoiceRecognizer_AmortizationConfig(t *testing.T) {
 			store := testutil.NewInMemoryJournalStore(periodStore)
 			if !tt.unbilled {
 				_, err := journalsvc.NewJournalService(store, periods).Post(ctx, domainJournal.NewBuilder(nil).
-					WithEventType(types.JournalEventInvoiceFinalized).WithSource(types.RevRecEntityTypeInvoice, inv.ID).
+					WithEventType(types.JournalEventInvoiceFinalized).WithSource(types.RevRecEntityTypeInvoice, inv.ID).WithEntryStatus(types.JournalEntryStatusDraft).
 					WithBusinessDate(d(2026, 1, 15)).WithCustomerID(inv.CustomerID).WithCurrency(inv.Currency).
 					WithLines(domainJournal.LinesFrom([]domainJournal.Posting{
 						{Account: types.LedgerAccountReceivable, Amount: decimal.NewFromInt(-300)},
@@ -198,7 +198,7 @@ func TestInvoiceRecognizer_AmortizationConfig(t *testing.T) {
 			r := NewInvoiceRecognizer(invoices, nil, testutil.NewInMemoryTaxAppliedStore(), testutil.NewInMemoryContractStore(),
 				store, periods, subs, testutil.NewInMemoryCustomerStore(), settingsStore)
 
-			entries, err := r.Recognize(ctx, inv.ID, d(2026, 5, 1), false)
+			entries, err := r.Recognize(ctx, inv.ID, d(2026, 5, 1), RecognizeOptions{})
 			require.NoError(t, err)
 
 			got := map[string]string{}

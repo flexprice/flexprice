@@ -9,6 +9,7 @@ import (
 
 	"github.com/samber/lo"
 
+	"github.com/flexprice/flexprice/internal/clock"
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
@@ -59,7 +60,10 @@ func (s *recognitionService) Recognize(ctx context.Context, req RecognizeRequest
 		return nil, nil
 	}
 	if req.DryRun {
-		return rec.Recognize(ctx, req.ContractID, req.AsOf, true)
+		return rec.Recognize(ctx, req.ContractID, req.AsOf, RecognizeOptions{
+			OpenMonth:       true,
+			ExcludeStatuses: []types.JournalEntryStatus{types.JournalEntryStatusPreview},
+		})
 	}
 	return s.recognizeUnit(ctx, rec, req.ContractID, req.AsOf)
 }
@@ -72,7 +76,10 @@ func (s *recognitionService) Forecast(ctx context.Context, req ForecastRequest) 
 			return nil, err
 		}
 		for _, id := range ids {
-			entries, err := rec.Recognize(ctx, id, req.AsOf, true)
+			entries, err := rec.Recognize(ctx, id, req.AsOf, RecognizeOptions{
+				OpenMonth:       true,
+				ExcludeStatuses: []types.JournalEntryStatus{types.JournalEntryStatusPreview},
+			})
 			if err != nil {
 				return nil, err
 			}
@@ -80,6 +87,40 @@ func (s *recognitionService) Forecast(ctx context.Context, req ForecastRequest) 
 		}
 	}
 	return all, nil
+}
+
+func (s *recognitionService) Recalculate(ctx context.Context, req RecalculateRequest) error {
+	asOf := req.AsOf
+	if asOf.IsZero() {
+		asOf = clock.Now()
+	}
+
+	type pendingUnits struct {
+		rec Recognizer
+		ids []string
+	}
+	var errs []error
+	plan := make([]pendingUnits, 0, len(s.recognizers))
+	for _, rec := range s.recognizers {
+		ids, err := rec.Due(ctx, time.Time{}, asOf, req.Scope)
+		if err != nil {
+			errs = append(errs, unitError(string(rec.Kind()), "due", err))
+			continue
+		}
+		for _, id := range ids {
+			errs = append(errs, unitError(string(rec.Kind()), id, rec.Prepare(ctx, id)))
+		}
+		plan = append(plan, pendingUnits{rec: rec, ids: ids})
+	}
+
+	for _, item := range plan {
+		for _, id := range item.ids {
+			_, err := s.recalculateUnit(ctx, item.rec, id, asOf)
+			errs = append(errs, unitError(string(item.rec.Kind()), id, err))
+		}
+	}
+
+	return errors.Join(errs...)
 }
 
 func (s *recognitionService) RunRecognition(ctx context.Context, req RecognitionRunRequest) error {
@@ -215,18 +256,49 @@ func (s *recognitionService) recognizeEnvironment(ctx context.Context, req Recog
 }
 
 func (s *recognitionService) recognizeUnit(ctx context.Context, r Recognizer, id string, asOf time.Time) ([]*domainJournal.Entry, error) {
-	var missing []*domainJournal.Entry
+	var generated []*domainJournal.Entry
 	err := s.db.WithTx(ctx, func(ctx context.Context) error {
 		if err := s.db.LockWithWait(ctx, postgres.LockRequest{Key: r.LockKey(id)}); err != nil {
 			return err
 		}
+		previewStatuses := []types.JournalEntryStatus{types.JournalEntryStatusPreview}
 		var err error
-		if missing, err = r.Recognize(ctx, id, asOf, false); err != nil {
+		generated, err = r.Recognize(ctx, id, asOf, RecognizeOptions{
+			OpenMonth:       true,
+			ExcludeStatuses: previewStatuses,
+		})
+		if err != nil {
 			return err
 		}
-		return s.journalService.PostBatch(ctx, missing)
+		draftEntries, previewEntries := lo.FilterReject(generated, func(e *domainJournal.Entry, _ int) bool {
+			return e.EntryStatus() == types.JournalEntryStatusDraft
+		})
+		if err := s.journalService.ReplaceNonFinalized(ctx, r.ReplaceFilter(id, previewStatuses), previewEntries); err != nil {
+			return err
+		}
+		return s.journalService.PostBatch(ctx, draftEntries)
 	})
-	return missing, err
+	return generated, err
+}
+
+func (s *recognitionService) recalculateUnit(ctx context.Context, r Recognizer, id string, asOf time.Time) ([]*domainJournal.Entry, error) {
+	var generated []*domainJournal.Entry
+	err := s.db.WithTx(ctx, func(ctx context.Context) error {
+		if err := s.db.LockWithWait(ctx, postgres.LockRequest{Key: r.LockKey(id)}); err != nil {
+			return err
+		}
+		nonFinalized := []types.JournalEntryStatus{types.JournalEntryStatusPreview, types.JournalEntryStatusDraft}
+		var err error
+		generated, err = r.Recognize(ctx, id, asOf, RecognizeOptions{
+			OpenMonth:       true,
+			ExcludeStatuses: nonFinalized,
+		})
+		if err != nil {
+			return err
+		}
+		return s.journalService.ReplaceNonFinalized(ctx, r.ReplaceFilter(id, nonFinalized), generated)
+	})
+	return generated, err
 }
 
 // progress reports the resume cursor. From the first failure on it repeats the last cursor before it, so a retry redoes

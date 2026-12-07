@@ -10,6 +10,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	accountingperiodsvc "github.com/flexprice/flexprice/internal/ee/service/accountingperiod"
 	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
+	journalRepo "github.com/flexprice/flexprice/internal/repository/journal"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
@@ -38,12 +39,15 @@ func (s *stubRecognizer) Prepare(_ context.Context, id string) error {
 	s.prepared = append(s.prepared, id)
 	return nil
 }
-func (s *stubRecognizer) Recognize(_ context.Context, id string, _ time.Time, _ bool) ([]*domainJournal.Entry, error) {
+func (s *stubRecognizer) Recognize(_ context.Context, id string, _ time.Time, _ RecognizeOptions) ([]*domainJournal.Entry, error) {
 	s.recognized = append(s.recognized, id)
 	if id == s.fail {
 		return nil, errors.New("recognize failed")
 	}
 	return s.entries[id], nil
+}
+func (s *stubRecognizer) ReplaceFilter(id string, statuses []types.JournalEntryStatus) *journalRepo.Filter {
+	return &journalRepo.Filter{SourceEntityIDs: []string{id}, EntryStatuses: statuses}
 }
 
 type stubBillingJournal struct {
@@ -166,6 +170,7 @@ func TestRecognitionService_ForecastCombinesAllRecognizers(t *testing.T) {
 			WithSource(srcType, srcID).
 			WithBusinessDate(time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC)).
 			WithCurrency("usd").
+			WithEntryStatus(types.JournalEntryStatusDraft).
 			WithLines(domainJournal.LinesFrom([]domainJournal.Posting{
 				{Account: types.LedgerAccountDeferredRevenue, Amount: decimal.NewFromInt(-amount)},
 				{Account: types.LedgerAccountRevenue, Amount: decimal.NewFromInt(amount)},
