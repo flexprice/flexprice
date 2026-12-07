@@ -380,6 +380,19 @@ func (c *redisCacheImpl) ForceCacheDelete(ctx context.Context, key string) {
 	}
 }
 
+func (c *redisCacheImpl) ForceCacheDeleteBulk(ctx context.Context, keys []string) {
+	if c == nil || c.client == nil || len(keys) == 0 {
+		return
+	}
+	pipe := c.client.Pipeline()
+	for _, key := range keys {
+		pipe.Unlink(ctx, c.GetRedisKey(key))
+	}
+	if _, err := pipe.Exec(ctx); err != nil {
+		c.log.Error(ctx, "Redis UNLINK error", "keys", len(keys), "error", err)
+	}
+}
+
 var errRedisUnavailable = errors.New("redis is not available")
 
 func (c *redisCacheImpl) HSetIncrementBulk(ctx context.Context, items []HashIncrement) error {

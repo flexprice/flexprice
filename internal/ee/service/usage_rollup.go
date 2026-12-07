@@ -140,28 +140,25 @@ func (s *usageRollupService) ClearEligibility(ctx context.Context, entity UsageR
 	if !s.usageRollupEnabled(ctx) {
 		return
 	}
-	// Callers clear after their write commits; a client gone mid-request must not leave the flag set.
+	// A client gone mid-request must not leave the flag set.
 	ctx = context.WithoutCancel(ctx)
-	customerIDs, err := s.eligibilityCustomers(ctx, entity, entityID)
-	if err != nil {
-		s.Logger.Error(ctx, "usage rollup: failed to resolve customers to clear", "error", err, "entity", entity, "entity_id", entityID)
-		return
-	}
-	if err := s.CustomerRepo.ClearUsageRollupEligible(ctx, customerIDs); err != nil {
-		s.Logger.Error(ctx, "usage rollup: failed to clear eligibility", "error", err, "entity", entity, "entity_id", entityID)
-		return
-	}
-	if s.RedisCache == nil {
-		return
-	}
-	// Dropped after commit, so a read in between can't cache the old flag again.
-	dropCached := func() {
-		for _, customerID := range customerIDs {
-			s.RedisCache.ForceCacheDelete(ctx, usageRollupEligibilityKey(ctx, customerID))
+	// Run after the caller's write commits, so a read in between can't cache the old flag again.
+	clear := func() {
+		err := s.eachEligibilityPage(ctx, entity, entityID, func(customerIDs []string) error {
+			if err := s.CustomerRepo.ClearUsageRollupEligible(ctx, customerIDs); err != nil {
+				return err
+			}
+			if s.RedisCache != nil {
+				s.RedisCache.ForceCacheDeleteBulk(ctx, lo.Map(customerIDs, func(id string, _ int) string { return usageRollupEligibilityKey(ctx, id) }))
+			}
+			return nil
+		})
+		if err != nil {
+			s.Logger.Error(ctx, "usage rollup: failed to clear eligibility", "error", err, "entity", entity, "entity_id", entityID)
 		}
 	}
-	if !types.RegisterPostCommit(ctx, dropCached) {
-		dropCached()
+	if !types.RegisterPostCommit(ctx, clear) {
+		clear()
 	}
 }
 
@@ -219,38 +216,66 @@ func (s *usageRollupService) lineItemsChangedAsync(ctx context.Context, subscrip
 	}()
 }
 
-// eligibilityCustomers returns the customers whose billing a write to the entity can change.
-func (s *usageRollupService) eligibilityCustomers(ctx context.Context, entity UsageRollupEntity, entityID string) ([]string, error) {
+// eligibilityPageSize bounds the customers cleared per Postgres write and Redis round trip.
+const eligibilityPageSize = 1000
+
+// eachEligibilityPage calls clear with each page of the customers whose billing a write to the entity can change.
+// A plan or addon can have millions of subscriptions, so they are read a page at a time.
+func (s *usageRollupService) eachEligibilityPage(
+	ctx context.Context,
+	entity UsageRollupEntity,
+	entityID string,
+	clear func(customerIDs []string) error,
+) error {
 	switch entity {
 	case UsageRollupSubscription:
 		sub, err := s.SubRepo.Get(ctx, entityID)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		return []string{sub.CustomerID}, nil
+		return clear([]string{sub.CustomerID})
 	case UsageRollupPlan:
-		subs, err := s.SubRepo.List(ctx, &types.SubscriptionFilter{
-			QueryFilter:        types.NewNoLimitQueryFilter(),
-			PlanID:             entityID,
-			SubscriptionStatus: []types.SubscriptionStatus{types.SubscriptionStatusActive, types.SubscriptionStatusTrialing},
-		})
-		if err != nil {
-			return nil, err
+		for offset := 0; ; offset += eligibilityPageSize {
+			subs, err := s.SubRepo.List(ctx, &types.SubscriptionFilter{
+				QueryFilter:        &types.QueryFilter{Limit: lo.ToPtr(eligibilityPageSize), Offset: lo.ToPtr(offset), Sort: lo.ToPtr("created_at"), Order: lo.ToPtr("asc")},
+				PlanID:             entityID,
+				SubscriptionStatus: []types.SubscriptionStatus{types.SubscriptionStatusActive, types.SubscriptionStatusTrialing},
+			})
+			if err != nil {
+				return err
+			}
+			if len(subs) > 0 {
+				if err := clear(lo.Uniq(lo.Map(subs, func(sub *subscription.Subscription, _ int) string { return sub.CustomerID }))); err != nil {
+					return err
+				}
+			}
+			if len(subs) < eligibilityPageSize {
+				return nil
+			}
 		}
-		return lo.Uniq(lo.Map(subs, func(sub *subscription.Subscription, _ int) string { return sub.CustomerID })), nil
 	case UsageRollupAddon:
-		// An addon has few prices, so its live line items are few per subscription and carry the customer.
-		filter := types.NewNoLimitSubscriptionLineItemFilter()
-		filter.EntityIDs = []string{entityID}
-		filter.ActiveFilter = true
-		filter.CurrentPeriodStart = lo.ToPtr(clock.Now())
-		lineItems, err := s.SubscriptionLineItemRepo.List(ctx, filter)
-		if err != nil {
-			return nil, err
+		for offset := 0; ; offset += eligibilityPageSize {
+			filter := &types.SubscriptionLineItemFilter{
+				QueryFilter: &types.QueryFilter{Limit: lo.ToPtr(eligibilityPageSize), Offset: lo.ToPtr(offset), Sort: lo.ToPtr("created_at"), Order: lo.ToPtr("asc")},
+			}
+			filter.EntityIDs = []string{entityID}
+			filter.ActiveFilter = true
+			filter.CurrentPeriodStart = lo.ToPtr(clock.Now())
+			lineItems, err := s.SubscriptionLineItemRepo.List(ctx, filter)
+			if err != nil {
+				return err
+			}
+			if len(lineItems) > 0 {
+				if err := clear(lo.Uniq(lo.Map(lineItems, func(li *subscription.SubscriptionLineItem, _ int) string { return li.CustomerID }))); err != nil {
+					return err
+				}
+			}
+			if len(lineItems) < eligibilityPageSize {
+				return nil
+			}
 		}
-		return lo.Uniq(lo.Map(lineItems, func(li *subscription.SubscriptionLineItem, _ int) string { return li.CustomerID })), nil
 	default:
-		return nil, fmt.Errorf("usage rollup: unknown eligibility entity %q", entity)
+		return fmt.Errorf("usage rollup: unknown eligibility entity %q", entity)
 	}
 }
 
@@ -469,6 +494,8 @@ func readsUsageRollup(ctx context.Context, cfg *config.Configuration) bool {
 }
 
 // isEligible reads the flag from the cache, then Postgres, and evaluates it when a write has cleared it.
+// TODO: clear the flag when a subscription's billing period rolls over. Until then a customer made ineligible by a
+// commitment stays ineligible after it ends, and one eligible stays so when a commitment starts in a later period.
 func (s *usageRollupService) isEligible(ctx context.Context, customerID string) (bool, error) {
 	key := usageRollupEligibilityKey(ctx, customerID)
 	if cached, found := s.RedisCache.ForceCacheGet(ctx, key); found {

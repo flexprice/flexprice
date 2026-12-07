@@ -2,6 +2,7 @@ package service
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -466,6 +467,28 @@ func (s *UsageRollupSuite) TestClearEligibilitySkipsTenantsWithoutUsageRollup() 
 }
 
 // clearEligibility clears the entity's customers' flags, as a write to it does.
+// Clearing a plan pages through its subscriptions, so customers past the first page are cleared too.
+func (s *UsageRollupSuite) TestClearEligibilityPagesThroughPlanSubscriptions() {
+	ctx, st := s.GetContext(), s.GetStores()
+	n := eligibilityPageSize + 1
+	for i := 0; i < n; i++ {
+		id := fmt.Sprintf("%04d", i)
+		s.Require().NoError(st.CustomerRepo.Create(ctx, &customer.Customer{ID: "cus_page_" + id, ExternalID: "ext_page_" + id,
+			EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)}))
+		s.Require().NoError(st.SubscriptionRepo.Create(ctx, &subscription.Subscription{ID: "subs_page_" + id, CustomerID: "cus_page_" + id,
+			PlanID: "plan_page", SubscriptionStatus: types.SubscriptionStatusActive,
+			EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)}))
+		s.Require().NoError(st.CustomerRepo.SetUsageRollupEligible(ctx, "cus_page_"+id, true))
+	}
+
+	s.clearEligibility(UsageRollupPlan, "plan_page")
+	for _, id := range []string{"0000", fmt.Sprintf("%04d", n-1)} {
+		saved, err := st.CustomerRepo.GetUsageRollupEligible(ctx, "cus_page_"+id)
+		s.Require().NoError(err)
+		s.Nil(saved, "customer %s is cleared", id)
+	}
+}
+
 func (s *UsageRollupSuite) clearEligibility(entity UsageRollupEntity, entityID string) {
 	s.svc.ClearEligibility(s.GetContext(), entity, entityID)
 }
