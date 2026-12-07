@@ -2,9 +2,11 @@ package export
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/domain/task"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/require"
@@ -17,11 +19,15 @@ type memTaskRepo struct {
 	updated *task.Task
 	// Status in the writer; row may be a stale replica read.
 	writerStatus types.TaskStatus
+	failedErr    error
 }
 
 func (r *memTaskRepo) Get(context.Context, string) (*task.Task, error) { return r.row, nil }
 
 func (r *memTaskRepo) UpdateUnlessCompleted(_ context.Context, t *task.Task) (bool, error) {
+	if r.failedErr != nil {
+		return false, r.failedErr
+	}
 	if r.writerStatus == types.TaskStatusCompleted {
 		return false, nil
 	}
@@ -66,6 +72,16 @@ func TestUpdateTaskStatus_FailedRefusedByCompletedRow(t *testing.T) {
 			require.Nil(t, repo.updated)
 		})
 	}
+}
+
+func TestUpdateTaskStatus_FailedWriteErrorIsReturned(t *testing.T) {
+	repo := &memTaskRepo{row: &task.Task{TaskStatus: types.TaskStatusProcessing}, failedErr: errors.New("db down")}
+	a := NewTaskActivity(repo, logger.NewNoopLogger())
+
+	err := a.UpdateTaskStatus(context.Background(), UpdateTaskStatusInput{TaskID: "t1", Status: types.TaskStatusFailed, Error: "x"})
+
+	require.True(t, ierr.IsDatabase(err))
+	require.Nil(t, repo.updated)
 }
 
 func TestUpdateTaskStatus_FailedUpdatesProcessingRow(t *testing.T) {

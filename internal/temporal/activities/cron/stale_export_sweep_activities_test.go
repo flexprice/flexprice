@@ -205,3 +205,68 @@ func TestSweepStaleExportRuns_KeepsExistingDeliveries(t *testing.T) {
 	require.Equal(t, existing, got.Metadata["deliveries"])
 	require.Equal(t, "x", got.Metadata["view_updated_at"])
 }
+
+type faultyStore struct {
+	*testutil.InMemoryTaskStore
+	listErr   error
+	getErr    error
+	failNoop  bool
+	failCalls int
+}
+
+func (s *faultyStore) ListStaleExportTasks(ctx context.Context, olderThan time.Time, limit int) ([]task.StaleRef, error) {
+	if s.listErr != nil {
+		return nil, s.listErr
+	}
+	return s.InMemoryTaskStore.ListStaleExportTasks(ctx, olderThan, limit)
+}
+
+func (s *faultyStore) Get(ctx context.Context, id string) (*task.Task, error) {
+	if s.getErr != nil {
+		return nil, s.getErr
+	}
+	return s.InMemoryTaskStore.Get(ctx, id)
+}
+
+func (s *faultyStore) FailStaleExportTask(ctx context.Context, id string, olderThan time.Time, reason string) (bool, error) {
+	s.failCalls++
+	if s.failNoop {
+		return false, nil
+	}
+	return s.InMemoryTaskStore.FailStaleExportTask(ctx, id, olderThan, reason)
+}
+
+func TestSweepStaleExportRuns_RepoFaults(t *testing.T) {
+	tests := []struct {
+		name         string
+		store        func(base *testutil.InMemoryTaskStore) *faultyStore
+		wantErr      bool
+		wantFailed   int
+		wantFailCall int
+	}{
+		{"list error aborts", func(b *testutil.InMemoryTaskStore) *faultyStore {
+			return &faultyStore{InMemoryTaskStore: b, listErr: errors.New("list down")}
+		}, true, 0, 0},
+		{"get error skips row", func(b *testutil.InMemoryTaskStore) *faultyStore {
+			return &faultyStore{InMemoryTaskStore: b, getErr: errors.New("get down")}
+		}, true, 0, 0},
+		{"no progress on full page stops", func(b *testutil.InMemoryTaskStore) *faultyStore {
+			return &faultyStore{InMemoryTaskStore: b, failNoop: true}
+		}, false, 0, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			base := testutil.NewInMemoryTaskStore()
+			seedTask(t, base, "stuck", types.TaskTypeExport, types.TaskStatusProcessing, 3*time.Hour)
+			store := tt.store(base)
+
+			a := NewStaleExportSweepActivities(store, fakeScheduledTasks{}, logger.NewNoopLogger())
+			a.batchSize = 1
+			n, err := a.SweepStaleExportRunsActivity(context.Background())
+
+			require.Equal(t, tt.wantErr, err != nil)
+			require.Equal(t, tt.wantFailed, n)
+			require.Equal(t, tt.wantFailCall, store.failCalls)
+		})
+	}
+}

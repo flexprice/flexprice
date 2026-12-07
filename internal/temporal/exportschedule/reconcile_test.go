@@ -369,3 +369,82 @@ func TestReconcileExportSchedule_AlignsTimezonePolicyAndKeepsPause(t *testing.T)
 func TestReconcileMarkerKeyHasBuilderVersion(t *testing.T) {
 	require.Contains(t, reconcileMarkerKey(), fmt.Sprintf(":v%d:", builderVersion))
 }
+
+type failingEnvs struct{ environment.Repository }
+
+func (failingEnvs) List(context.Context, types.Filter) ([]*environment.Environment, error) {
+	return nil, errors.New("envs down")
+}
+
+type failingTasks struct{ scheduledtask.Repository }
+
+func (failingTasks) List(context.Context, *scheduledtask.ListFilters) ([]*scheduledtask.ScheduledTask, error) {
+	return nil, errors.New("tasks down")
+}
+
+func TestReconcilePass_ListFailuresFailPass(t *testing.T) {
+	tests := []struct {
+		name  string
+		envs  environment.Repository
+		tasks scheduledtask.Repository
+	}{
+		{"environment list fails", failingEnvs{}, fakeScheduledTasks{}},
+		{"scheduled task list fails", fakeEnvs{}, failingTasks{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := reconcilePass(context.Background(), rcHandles{}, fakeTenants{}, tt.envs, tt.tasks, logger.NewNoopLogger(), 10, 10)
+			require.ErrorContains(t, err, "listing failed")
+		})
+	}
+}
+
+func TestReconcileExportSchedule_BuildErrorAndForeignAction(t *testing.T) {
+	_, _, err := reconcileExportSchedule(context.Background(), rcHandles{}, &scheduledtask.ScheduledTask{ID: "s", Interval: types.ScheduledTaskIntervalWeekly, Schedule: &types.ExportSchedule{Timezone: "UTC"}})
+	require.ErrorContains(t, err, `build schedule "s"`)
+
+	h := &rcHandle{schedule: sdkclient.Schedule{}}
+	changed, _, err := reconcileExportSchedule(context.Background(), rcHandles{"s": h}, &scheduledtask.ScheduledTask{ID: "s", Interval: types.ScheduledTaskIntervalDaily})
+	require.NoError(t, err)
+	require.False(t, changed)
+	require.Zero(t, h.updates)
+}
+
+type fixedLocker struct{ lock cache.Lock }
+
+func (l fixedLocker) AcquireLock(context.Context, string, time.Duration) (cache.Lock, error) {
+	return l.lock, nil
+}
+
+type erroringLocker struct{}
+
+func (erroringLocker) AcquireLock(context.Context, string, time.Duration) (cache.Lock, error) {
+	return nil, errors.New("redis down")
+}
+
+type releaseFailLock struct{ released bool }
+
+func (*releaseFailLock) AcquiredSuccessfully() bool { return true }
+
+func (l *releaseFailLock) Release(context.Context) error {
+	l.released = true
+	return errors.New("release failed")
+}
+
+func TestReconcile_LockerFailureModes(t *testing.T) {
+	rows := []*scheduledtask.ScheduledTask{{ID: "s", TemporalScheduleID: "s", Interval: types.ScheduledTaskIntervalDaily}}
+
+	t.Run("locker error still runs", func(t *testing.T) {
+		h := &rcHandle{schedule: scheduleWithTimeout(60 * time.Minute)}
+		Reconcile(context.Background(), rcHandles{"s": h}, erroringLocker{}, fakeTenants{}, fakeEnvs{}, fakeScheduledTasks{rows: rows}, logger.NewNoopLogger())
+		require.Equal(t, 1, h.updates)
+	})
+
+	t.Run("release error is tolerated", func(t *testing.T) {
+		lock := &releaseFailLock{}
+		cancelled, cancel := context.WithCancel(context.Background())
+		cancel()
+		Reconcile(cancelled, rcHandles{}, fixedLocker{lock: lock}, flakyTenants{failures: 5, calls: new(int)}, fakeEnvs{}, fakeScheduledTasks{}, logger.NewNoopLogger())
+		require.True(t, lock.released)
+	})
+}
