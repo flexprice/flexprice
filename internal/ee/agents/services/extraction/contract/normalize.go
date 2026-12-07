@@ -1,9 +1,12 @@
 package contract
 
 import (
+	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
+	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 )
 
@@ -14,17 +17,22 @@ const (
 	waivedMarker = "waive"
 )
 
+var negatedWaiver = regexp.MustCompile(`(\bnot|\bnever|\bno|\bwithout|\bnon|n't)[\s-]+(be\s+)?waiv`)
+
+var genericChargeWords = map[string]bool{"fee": true, "fees": true, "charge": true, "charges": true}
+
 // markWaived raises the confidence of a zero amount when the contract says the fee is waived,
 // either in the charge's own evidence or in the overall billing structure.
 func (s *ContractExtractionService) markWaived(r *extraction.Result) {
-	structureWaives := s.mentionsWaiver(r.Billing.Structure.Value, r.Billing.Structure.Quote)
+	structureWaivers := s.waiverClauses(r.Billing.Structure.Value, r.Billing.Structure.Quote)
 	for i := range r.Charges {
 		ch := &r.Charges[i]
 		amount, err := decimal.NewFromString(ch.Amount.Value)
 		if err != nil || !amount.IsZero() {
 			continue
 		}
-		if !structureWaives && !s.mentionsWaiver(ch.Amount.Quote, ch.Name.Quote, ch.Name.Value) {
+		ownWaiver := len(s.waiverClauses(ch.Amount.Quote, ch.Name.Quote, ch.Name.Value)) > 0
+		if !ownWaiver && !s.namesCharge(structureWaivers, ch.Name.Value) {
 			continue
 		}
 		ch.Amount.Confidence = max(ch.Amount.Confidence, highLabelConfidence)
@@ -50,10 +58,28 @@ func (s *ContractExtractionService) assumeAdvance(r *extraction.Result) {
 	}
 }
 
-func (s *ContractExtractionService) mentionsWaiver(texts ...string) bool {
+func (s *ContractExtractionService) waiverClauses(texts ...string) []string {
+	clauses := []string{}
 	for _, t := range texts {
-		if strings.Contains(strings.ToLower(t), waivedMarker) {
-			return true
+		for _, clause := range strings.FieldsFunc(strings.ToLower(t), func(r rune) bool { return r == ';' || r == '.' || r == '\n' }) {
+			if strings.Contains(clause, waivedMarker) && !negatedWaiver.MatchString(clause) {
+				clauses = append(clauses, clause)
+			}
+		}
+	}
+	return clauses
+}
+
+func (s *ContractExtractionService) namesCharge(clauses []string, name string) bool {
+	words := func(text string) []string {
+		return strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	}
+	for _, clause := range clauses {
+		clauseWords := words(clause)
+		for _, word := range words(name) {
+			if !genericChargeWords[word] && lo.Contains(clauseWords, word) {
+				return true
+			}
 		}
 	}
 	return false

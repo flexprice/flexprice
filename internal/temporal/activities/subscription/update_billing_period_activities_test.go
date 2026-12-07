@@ -586,45 +586,58 @@ func (s *BillingActivitiesSuite) TestCheckCancellationActivity_WhilePausedComple
 	}
 }
 
-// A backdated fixed-term subscription caught up into its last period: the period ends on the end date, which is
-// still ahead, so the subscription stays active until that date passes.
-func (s *BillingActivitiesSuite) TestCheckCancellationActivity_FutureEndDateKeepsSubscriptionActive() {
-	ctx := types.SetEnvironmentID(s.GetContext(), "env_check_cancellation_future_end")
-	periodStart := s.testData.now.Add(-60 * 24 * time.Hour)
-	endDate := s.testData.now.Add(7 * 24 * time.Hour)
-	sub := &subscription.Subscription{
-		ID:                 "sub_check_cancellation_future_end",
-		CustomerID:         s.testData.customer.ID,
-		PlanID:             s.testData.plan.ID,
-		SubscriptionStatus: types.SubscriptionStatusActive,
-		Currency:           "usd",
-		BillingAnchor:      periodStart,
-		BillingCycle:       types.BillingCycleAnniversary,
-		StartDate:          periodStart.Add(-270 * 24 * time.Hour),
-		EndDate:            lo.ToPtr(endDate),
-		CurrentPeriodStart: periodStart,
-		CurrentPeriodEnd:   endDate,
-		BillingPeriod:      types.BILLING_PERIOD_QUARTER,
-		BillingPeriodCount: 1,
-		BaseModel:          types.GetDefaultBaseModel(ctx),
-		EnvironmentID:      types.GetEnvironmentID(ctx),
+// A subscription in its last period stays active until the end date passes, then the next run cancels it.
+func (s *BillingActivitiesSuite) TestCheckCancellationActivity_CancelsOnlyAfterEndDate() {
+	tests := []struct {
+		name          string
+		endOffset     time.Duration
+		wantCancelled bool
+	}{
+		{name: "future_end", endOffset: 7 * 24 * time.Hour, wantCancelled: false},
+		{name: "past_end", endOffset: -time.Minute, wantCancelled: true},
 	}
-	s.NoError(s.GetStores().SubscriptionRepo.Create(ctx, sub))
+	for _, tt := range tests {
+		ctx := types.SetEnvironmentID(s.GetContext(), "env_check_cancellation_"+tt.name)
+		endDate := s.testData.now.Add(tt.endOffset)
+		periodStart := endDate.Add(-90 * 24 * time.Hour)
+		sub := &subscription.Subscription{
+			ID:                 "sub_check_cancellation_" + tt.name,
+			CustomerID:         s.testData.customer.ID,
+			PlanID:             s.testData.plan.ID,
+			SubscriptionStatus: types.SubscriptionStatusActive,
+			Currency:           "usd",
+			BillingAnchor:      periodStart,
+			BillingCycle:       types.BillingCycleAnniversary,
+			StartDate:          periodStart.Add(-270 * 24 * time.Hour),
+			EndDate:            lo.ToPtr(endDate),
+			CurrentPeriodStart: periodStart,
+			CurrentPeriodEnd:   endDate,
+			BillingPeriod:      types.BILLING_PERIOD_QUARTER,
+			BillingPeriodCount: 1,
+			BaseModel:          types.GetDefaultBaseModel(ctx),
+			EnvironmentID:      types.GetEnvironmentID(ctx),
+		}
+		s.NoError(s.GetStores().SubscriptionRepo.Create(ctx, sub))
 
-	output, err := s.activities.CheckCancellationActivity(ctx, subscriptionModels.CheckSubscriptionCancellationActivityInput{
-		SubscriptionID: sub.ID,
-		TenantID:       types.GetTenantID(ctx),
-		EnvironmentID:  types.GetEnvironmentID(ctx),
-		UserID:         types.GetUserID(ctx),
-		Period:         dto.Period{Start: periodStart, End: endDate},
-	})
-	s.Require().NoError(err)
-	s.False(output.IsCancelled)
+		output, err := s.activities.CheckCancellationActivity(ctx, subscriptionModels.CheckSubscriptionCancellationActivityInput{
+			SubscriptionID: sub.ID,
+			TenantID:       types.GetTenantID(ctx),
+			EnvironmentID:  types.GetEnvironmentID(ctx),
+			UserID:         types.GetUserID(ctx),
+			Period:         dto.Period{Start: periodStart, End: endDate},
+		})
+		s.Require().NoError(err, tt.name)
+		s.Equal(tt.wantCancelled, output.IsCancelled, tt.name)
 
-	stored, err := s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
-	s.Require().NoError(err)
-	s.Equal(types.SubscriptionStatusActive, stored.SubscriptionStatus)
-	s.Nil(stored.CancelledAt)
+		stored, err := s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
+		s.Require().NoError(err, tt.name)
+		if tt.wantCancelled {
+			s.Equal(types.SubscriptionStatusCancelled, stored.SubscriptionStatus, tt.name)
+		} else {
+			s.Equal(types.SubscriptionStatusActive, stored.SubscriptionStatus, tt.name)
+			s.Nil(stored.CancelledAt, tt.name)
+		}
+	}
 }
 
 func (s *BillingActivitiesSuite) TestUpdateCurrentPeriodActivity_QuietNeverCycleOpensAndEvaluatesOnce() {

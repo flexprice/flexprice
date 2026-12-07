@@ -36,6 +36,7 @@ func TestExtract_UploadsThenExtractsWithCitations(t *testing.T) {
 	require.Equal(t, systemPrompt, req.Instructions.SystemPrompt)
 	require.True(t, json.Valid(req.Instructions.Schema))
 
+	require.Equal(t, schemaVersion, out.SchemaVersion)
 	require.Equal(t, "reducto/extract", out.Model)
 	require.Equal(t, "job-1", out.JobID)
 	require.Equal(t, 14, out.Usage.Pages)
@@ -106,6 +107,8 @@ func TestExtract_Errors(t *testing.T) {
 		{name: "unsupported type", fr: &fakeReducto{}, req: &extraction.ExtractRequest{MediaType: "application/msword", Data: []byte("x")}, matches: ierr.IsValidation},
 		{name: "upload fails", fr: &fakeReducto{uploadErr: ierr.NewError("down").Mark(ierr.ErrServiceUnavailable)}, req: pdfRequest(), matches: ierr.IsServiceUnavailable},
 		{name: "extract fails", fr: &fakeReducto{uploadResp: &reducto.UploadResponse{FileID: "reducto://a"}, extractErr: ierr.NewError("rate").Mark(ierr.ErrTooManyRequests)}, req: pdfRequest(), matches: ierr.IsTooManyRequests},
+		{name: "null result", fr: &fakeReducto{uploadResp: &reducto.UploadResponse{FileID: "reducto://a"}, extractResp: &reducto.ExtractResponse{Result: json.RawMessage(`null`)}}, req: pdfRequest(), matches: ierr.IsHTTPClient},
+		{name: "list result", fr: &fakeReducto{uploadResp: &reducto.UploadResponse{FileID: "reducto://a"}, extractResp: &reducto.ExtractResponse{Result: json.RawMessage(`[{}]`)}}, req: pdfRequest(), matches: ierr.IsHTTPClient},
 		{name: "result in wrong shape", fr: &fakeReducto{uploadResp: &reducto.UploadResponse{FileID: "reducto://a"}, extractResp: &reducto.ExtractResponse{Result: json.RawMessage(`{"charges":"not a list"}`)}}, req: pdfRequest(), matches: ierr.IsHTTPClient},
 	}
 	for _, tt := range tests {

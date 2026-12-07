@@ -23713,7 +23713,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "billing_reason": {
-                    "description": "billing_reason indicates why this invoice was created (subscription_cycle, manual, etc.)",
+                    "description": "billing_reason indicates why this invoice was created. Required when invoice_type is SUBSCRIPTION: SUBSCRIPTION_CREATE bills the period in advance, SUBSCRIPTION_CYCLE closes it and bills the next period in advance.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/types.InvoiceBillingReason"
@@ -38006,8 +38006,8 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                604800000000000,
-                3600000000000
+                3600000000000,
+                604800000000000
             ],
             "properties": {
                 "unit": {
@@ -38018,8 +38018,8 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "CollectionsPaidWindow",
-                "EntitlementGrantMinDuration"
+                "EntitlementGrantMinDuration",
+                "CollectionsPaidWindow"
             ]
         },
         "types.DurationUnit": {
@@ -38384,6 +38384,9 @@ const docTemplate = `{
                 "outbound": {
                     "description": "Outbound from FlexPrice to external provider",
                     "type": "boolean"
+                },
+                "outbound_options": {
+                    "$ref": "#/definitions/types.OutboundOptions"
                 }
             }
         },
@@ -43461,6 +43464,14 @@ const docTemplate = `{
                 },
                 "pagination": {
                     "$ref": "#/definitions/types.PaginationResponse"
+                }
+            }
+        },
+        "types.OutboundOptions": {
+            "type": "object",
+            "properties": {
+                "sync_automatically": {
+                    "type": "boolean"
                 }
             }
         },

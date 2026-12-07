@@ -403,6 +403,40 @@ func (r *repository) UpdateReview(ctx context.Context, c *domainContract.Contrac
 	return version + 1, nil
 }
 
+func (r *repository) MarkExtractionFailed(ctx context.Context, id, reason string) error {
+	span := entRepo.StartRepositorySpan(ctx, "contract", "mark_extraction_failed", map[string]interface{}{
+		"contract_id": id,
+	})
+	defer entRepo.FinishSpan(span)
+
+	_, err := r.client.Writer(ctx).Contract.UpdateOneID(id).
+		Where(
+			entContract.TenantID(types.GetTenantID(ctx)),
+			entContract.EnvironmentID(types.GetEnvironmentID(ctx)),
+			entContract.Or(
+				entContract.ExtractionStatusIsNil(),
+				entContract.ExtractionStatusNEQ(string(types.ContractExtractionStatusCompleted)),
+			),
+		).
+		SetExtractionStatus(string(types.ContractExtractionStatusFailed)).
+		SetExtractionError(reason).
+		SetUpdatedAt(clock.Now()).
+		SetUpdatedBy(types.GetUserID(ctx)).
+		Save(ctx)
+	if err != nil {
+		entRepo.SetSpanError(span, err)
+		if ent.IsNotFound(err) {
+			return r.readError(err, "contract_id", id)
+		}
+		return ierr.WithError(err).
+			WithHint("Failed to update contract").
+			Mark(ierr.ErrDatabase)
+	}
+
+	entRepo.SetSpanSuccess(span)
+	return nil
+}
+
 func (r *repository) readError(err error, key, value string) error {
 	if ent.IsNotFound(err) {
 		return ierr.WithError(err).

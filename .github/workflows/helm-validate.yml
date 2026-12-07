@@ -85,6 +85,54 @@ jobs:
             --set secrets.existingSecret=flexprice-secrets \
             | kubeconform -strict -ignore-missing-schemas -skip "$SKIP_KINDS" -summary -
 
+      - name: helm template + kubeconform (probe enabled with a suite)
+        run: |
+          set -euo pipefail
+          helm template flexprice internal/ee/infrastructure/helm/flexprice \
+            --set secrets.existingSecret=test \
+            --set e2eprobe.enabled=true \
+            --set e2eprobe.bootstrap.enabled=true \
+            --set e2eprobe.suite.version=1 \
+            | tee /tmp/e2eprobe-render.yaml \
+            | kubeconform -strict -ignore-missing-schemas -skip "$SKIP_KINDS" -summary -
+          grep -q 'E2EPROBE_SUITE_FILE' /tmp/e2eprobe-render.yaml
+          grep -q 'e2eprobe-suite' /tmp/e2eprobe-render.yaml
+          grep -q 'checksum/suite' /tmp/e2eprobe-render.yaml
+          grep -q 'name: flexprice-e2eprobe-bootstrap$' /tmp/e2eprobe-render.yaml
+          grep -q 'name: flexprice-e2eprobe$' /tmp/e2eprobe-render.yaml
+
+      - name: helm template + kubeconform (probe with a persistent state volume)
+        run: |
+          set -euo pipefail
+          helm template flexprice internal/ee/infrastructure/helm/flexprice \
+            --set secrets.existingSecret=test \
+            --set e2eprobe.enabled=true \
+            --set e2eprobe.state.persistence.enabled=true \
+            | tee /tmp/e2eprobe-pvc.yaml \
+            | kubeconform -strict -ignore-missing-schemas -skip "$SKIP_KINDS" -summary -
+          grep -q 'kind: PersistentVolumeClaim' /tmp/e2eprobe-pvc.yaml
+          grep -q '/var/lib/e2eprobe/state.json' /tmp/e2eprobe-pvc.yaml
+
+      # A region's values written for the previous probe (per-check env toggles,
+      # no suite, no state block) must keep rendering, and a suite passed with
+      # --set-file must land in the ConfigMap as written.
+      - name: helm template (previous probe's values shape; suite from a file)
+        run: |
+          set -euo pipefail
+          helm template flexprice internal/ee/infrastructure/helm/flexprice \
+            --set secrets.existingSecret=test \
+            --set e2eprobe.enabled=true \
+            --set e2eprobe.env.E2EPROBE_CHECK_USAGE_ENABLED=false \
+            --set e2eprobe.env.E2EPROBE_PAYMENTS_PROVIDERS=stripe \
+            | grep -q 'E2EPROBE_CHECK_USAGE_ENABLED'
+          helm template flexprice internal/ee/infrastructure/helm/flexprice \
+            --set secrets.existingSecret=test \
+            --set e2eprobe.enabled=true \
+            --set-file e2eprobe.suite=internal/ee/e2eprobe/cmd/e2eprobe/suite.example.yaml \
+            | tee /tmp/e2eprobe-suite-file.yaml \
+            | kubeconform -strict -ignore-missing-schemas -skip "$SKIP_KINDS" -summary -
+          grep -q 'payer-stripe' /tmp/e2eprobe-suite-file.yaml
+
       - name: helm lint (values-gce.example)
         run: helm lint internal/ee/infrastructure/helm/flexprice -f internal/ee/infrastructure/helm/values-gce.example.yaml
 

@@ -64,7 +64,8 @@ func (s *storeCustomerService) GetCustomers(ctx context.Context, filter *types.C
 func seedCustomers(t *testing.T, ctx context.Context, store *testutil.InMemoryCustomerStore) {
 	t.Helper()
 	rows := []*customer.Customer{
-		{ID: "cust_nw", Name: "Northwind Health", Email: "ap@northwindhealth.org", AddressCity: "Seattle"},
+		{ID: "cust_nw", Name: "Northwind Health", Email: "ap@northwindhealth.org", AddressCity: "Seattle",
+			ContactPersons: []*customer.ContactPerson{{FirstName: "Dana", LastName: "Whitfield", IsPrimary: true}}},
 		{ID: "cust_nw_eu", Name: "Northwind Health Europe", Email: "eu@northwind.eu"},
 		{ID: "cust_old", Name: "Northwind Old", Email: "old@northwindhealth.org", BaseModel: types.BaseModel{Status: types.StatusArchived}},
 		{ID: "cust_gmail", Name: "Solo Founder", Email: "solo@gmail.com"},
@@ -146,6 +147,34 @@ func TestMatchCustomer_Statuses(t *testing.T) {
 				candidate("cust_nw_eu", 99, customermatch.EvidenceNameVariant, customermatch.EvidenceAddress),
 			}},
 			wantStatus: CustomerMatchPossible, wantConf: 84, wantCands: []string{"cust_nw_eu"}, wantCheck: 1,
+		},
+		{
+			name: "a name variant alone is not linked",
+			result: &customermatch.MatchResult{BestCustomerID: "cust_nw", Candidates: []customermatch.Candidate{
+				candidate("cust_nw", 95, customermatch.EvidenceNameVariant),
+			}},
+			wantStatus: CustomerMatchPossible, wantConf: 95, wantCands: []string{"cust_nw"}, wantCheck: 1,
+		},
+		{
+			name: "a claim the code cannot check is dropped",
+			result: &customermatch.MatchResult{BestCustomerID: "cust_nw", Candidates: []customermatch.Candidate{
+				candidate("cust_nw", 95, customermatch.EvidenceExactName, "tax_id"),
+			}},
+			wantStatus: CustomerMatchPossible, wantConf: 80, wantCands: []string{"cust_nw"}, wantCheck: 1,
+		},
+		{
+			name: "a contact person that matches the stored contact holds",
+			result: &customermatch.MatchResult{BestCustomerID: "cust_nw", Candidates: []customermatch.Candidate{
+				candidate("cust_nw", 95, customermatch.EvidenceExactName, customermatch.EvidenceContactPerson),
+			}},
+			wantStatus: CustomerMatchExisting, wantID: "cust_nw", wantConf: 95, wantCands: []string{"cust_nw"},
+		},
+		{
+			name: "a contact person claim without a stored contact is dropped",
+			result: &customermatch.MatchResult{BestCustomerID: "cust_nw_eu", Candidates: []customermatch.Candidate{
+				candidate("cust_nw_eu", 95, customermatch.EvidenceNameVariant, customermatch.EvidenceContactPerson),
+			}},
+			wantStatus: CustomerMatchPossible, wantConf: 80, wantCands: []string{"cust_nw_eu"}, wantCheck: 1,
 		},
 		{
 			name: "no best answer stays possible",
@@ -287,18 +316,24 @@ func TestMatchCustomer_NoCustomerDetails(t *testing.T) {
 }
 
 func TestMatchCustomer_DisabledMarksUnavailableAtExtraction(t *testing.T) {
-	for name, configure := range map[string]func(*ingestFixture){
-		"turned off":     func(f *ingestFixture) { f.svc.config.CustomerMatch.Enabled = false },
-		"not configured": func(f *ingestFixture) { f.matcher.configured = false },
-	} {
-		t.Run(name, func(t *testing.T) {
+	tests := []struct {
+		name       string
+		configure  func(*ingestFixture)
+		wantReason string
+	}{
+		{name: "turned off", configure: func(f *ingestFixture) { f.svc.config.CustomerMatch.Enabled = false }, wantReason: "Customer matching is turned off"},
+		{name: "not configured", configure: func(f *ingestFixture) { f.matcher.configured = false }, wantReason: "Customer matching is unavailable"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
 			ctx := testutil.SetupContext()
 			f := newIngestFixture()
-			configure(f)
+			tt.configure(f)
 			id := extractedContract(t, ctx, f)
 
 			match, _ := storedMatch(t, ctx, f, id)
 			require.Equal(t, CustomerMatchUnavailable, match.Status)
+			require.Equal(t, tt.wantReason, match.Reason)
 			require.NoError(t, f.svc.MatchCustomer(ctx, id))
 			require.Empty(t, f.matcher.requests)
 		})

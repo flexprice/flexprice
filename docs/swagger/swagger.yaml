@@ -3658,8 +3658,9 @@ definitions:
       billing_reason:
         allOf:
         - $ref: '#/definitions/types.InvoiceBillingReason'
-        description: billing_reason indicates why this invoice was created (subscription_cycle,
-          manual, etc.)
+        description: 'billing_reason indicates why this invoice was created. Required
+          when invoice_type is SUBSCRIPTION: SUBSCRIPTION_CREATE bills the period
+          in advance, SUBSCRIPTION_CYCLE closes it and bills the next period in advance.'
       checkout:
         allOf:
         - $ref: '#/definitions/CheckoutParams'
@@ -13990,8 +13991,8 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 604800000000000
     - 3600000000000
+    - 604800000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -13999,8 +14000,8 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - CollectionsPaidWindow
     - EntitlementGrantMinDuration
+    - CollectionsPaidWindow
   types.DurationUnit:
     enum:
     - second
@@ -14273,6 +14274,8 @@ definitions:
       outbound:
         description: Outbound from FlexPrice to external provider
         type: boolean
+      outbound_options:
+        $ref: '#/definitions/types.OutboundOptions'
     type: object
   types.EntityType:
     enum:
@@ -18142,6 +18145,11 @@ definitions:
         type: array
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
+    type: object
+  types.OutboundOptions:
+    properties:
+      sync_automatically:
+        type: boolean
     type: object
   types.PaymentAttemptError:
     properties:

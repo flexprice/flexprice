@@ -17,6 +17,7 @@ type Repository interface {
 	Update(ctx context.Context, c *domainContract.Contract) error
 	// UpdateReview stores the contract's review and name if the stored version is still version, and returns the new version.
 	UpdateReview(ctx context.Context, c *domainContract.Contract, version int) (int, error)
+	MarkExtractionFailed(ctx context.Context, id, reason string) error
 	List(ctx context.Context, filter *Filter) ([]*domainContract.Contract, error)
 	Count(ctx context.Context, filter *Filter) (int, error)
 }

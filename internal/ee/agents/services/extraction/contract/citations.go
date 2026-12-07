@@ -3,6 +3,7 @@ package contract
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"math"
 	"strconv"
 	"strings"
@@ -19,6 +20,9 @@ func (s *ContractExtractionService) toResult(raw json.RawMessage) (*extraction.R
 	var tree any
 	if err := dec.Decode(&tree); err != nil {
 		return nil, s.shapeError(err)
+	}
+	if _, ok := tree.(map[string]any); !ok {
+		return nil, s.shapeError(errors.New("extraction result is not an object"))
 	}
 
 	converted, err := json.Marshal(s.convert(tree, nil))
