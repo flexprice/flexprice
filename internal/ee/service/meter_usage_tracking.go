@@ -238,6 +238,11 @@ func stampIngestedAt(records []*events.MeterUsage) {
 // meters, and issues a single BulkInsertMeterUsage. Malformed rows inside the
 // batch are skipped so healthy siblings still land in ClickHouse.
 func (s *meterUsageTrackingService) processBulkMessage(ctx context.Context, msg *message.Message) (err error) {
+	// Already metered from the events topic.
+	if msg.Metadata.Get(batchOriginKey) == batchOriginForwarded {
+		return nil
+	}
+
 	var batch events.EventBatch
 	if err := json.Unmarshal(msg.Payload, &batch); err != nil {
 		s.Logger.Error(ctx, "failed to unmarshal bulk meter usage batch",
