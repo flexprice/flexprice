@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/cockroachdb/errors"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 )
@@ -90,6 +91,17 @@ func TestExportSourceConfig_ValidateCustomerFilter(t *testing.T) {
 	require.NoError(t, (&ExportSourceConfig{CustomerFilter: cf}).Validate(ScheduledTaskEntityTypeInvoice))
 	require.Error(t, (&ExportSourceConfig{CustomerFilter: cf}).Validate(ScheduledTaskEntityTypeEvents))
 	require.Error(t, (&ExportSourceConfig{ViewID: "v", CustomerFilter: cf}).Validate(ScheduledTaskEntityTypeAnalyticsView))
+	require.Error(t, (&ExportSourceConfig{ReportKey: "k", CustomerFilter: cf}).Validate(ScheduledTaskEntityTypeInvoice))
+	require.NoError(t, (*ExportSourceConfig)(nil).Validate(ScheduledTaskEntityTypeInvoice))
+	require.Error(t, (*ExportSourceConfig)(nil).Validate(ScheduledTaskEntityTypeReport))
+	require.Error(t, (&ExportSourceConfig{ViewID: "v"}).Validate(ScheduledTaskEntityTypeReport))
+	require.Error(t, (&ExportSourceConfig{ReportKey: "k"}).Validate(ScheduledTaskEntityTypeReport))
+	require.NoError(t, (&ExportSourceConfig{ReportKey: "k", ReportParams: &ReportParams{Shape: "s"}, CustomerFilter: cf}).Validate(ScheduledTaskEntityTypeReport))
+	require.Error(t, (&ExportSourceConfig{}).Validate(ScheduledTaskEntityTypeAnalyticsView))
+	require.Same(t, cf, (&ExportSourceConfig{CustomerFilter: cf}).GetCustomerFilter())
+	require.Nil(t, (*ExportSourceConfig)(nil).GetCustomerFilter())
+	require.Error(t, ScheduledTaskEntityType("nope").Validate())
+	require.Error(t, ScheduledTaskEntityType("").Validate())
 	require.NoError(t, ScheduledTaskEntityTypeCustomers.Validate())
 	require.NoError(t, ExportOriginConsole.Validate())
 	require.NoError(t, ExportOriginCustomersPage.Validate())
@@ -115,4 +127,37 @@ func TestExportSourceConfig_UnmarshalStrictCustomerFilter(t *testing.T) {
 	err := json.Unmarshal([]byte(`{"customer_filter":{"emial":"a@b.co"}}`), &cfg)
 	require.Error(t, err)
 	require.Equal(t, "Unknown customer filter field: emial", errors.GetAllHints(err)[0])
+
+	require.Error(t, json.Unmarshal([]byte(`{"customer_filter":{"email":5}}`), &cfg))
+	require.Error(t, json.Unmarshal([]byte(`{"customer_filter":"x"}`), &cfg))
+	require.Error(t, json.Unmarshal([]byte(`{"view_id":5}`), &cfg))
+}
+
+func TestScheduledTaskEntityType_FilteredCustomerCaps(t *testing.T) {
+	tests := []struct {
+		entity      ScheduledTaskEntityType
+		allowed     bool
+		maxCustomer int
+	}{
+		{ScheduledTaskEntityTypeCustomers, true, 0},
+		{ScheduledTaskEntityTypeReport, true, MaxReportFilteredCustomers},
+		{ScheduledTaskEntityTypeInvoice, true, MaxExportFilteredCustomers},
+		{ScheduledTaskEntityTypeWalletLedger, true, MaxExportFilteredCustomers},
+		{ScheduledTaskEntityTypeEvents, false, MaxExportFilteredCustomers},
+		{ScheduledTaskEntityTypeAnalyticsView, false, MaxExportFilteredCustomers},
+	}
+	for _, tt := range tests {
+		t.Run(string(tt.entity), func(t *testing.T) {
+			require.Equal(t, tt.allowed, tt.entity.AllowsCustomerFilter())
+			require.Equal(t, tt.maxCustomer, tt.entity.MaxFilteredCustomers())
+		})
+	}
+
+	capErr := FilteredCustomersCapError(7)
+	require.True(t, ierr.IsValidation(capErr))
+	require.Equal(t, "Filter matches more than 7 customers; narrow it", errors.GetAllHints(capErr)[0])
+
+	exportErr := CustomersExportCapError(9)
+	require.True(t, ierr.IsValidation(exportErr))
+	require.Equal(t, "Export has more than 9 customers; narrow the customer filter", errors.GetAllHints(exportErr)[0])
 }
