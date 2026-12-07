@@ -114,17 +114,21 @@ func (s *usageRollupService) ClearEligibility(ctx context.Context, entity UsageR
 	ctx = context.WithoutCancel(ctx)
 	// Run after the caller's write commits, so a read in between can't cache the old flag again.
 	clear := func() {
-		err := s.eachEligibilityPage(ctx, entity, entityID, func(customerIDs []string) error {
-			if err := s.CustomerRepo.ClearUsageRollupEligible(ctx, customerIDs); err != nil {
-				return err
+		for offset := 0; ; offset += eligibilityPageSize {
+			customerIDs, more, err := s.eligibilityCustomers(ctx, entity, entityID, offset)
+			if err == nil && len(customerIDs) > 0 {
+				err = s.CustomerRepo.ClearUsageRollupEligible(ctx, customerIDs)
 			}
-			if s.RedisCache != nil {
+			if err != nil {
+				s.Logger.Error(ctx, "usage rollup: failed to clear eligibility", "error", err, "entity", entity, "entity_id", entityID)
+				return
+			}
+			if s.RedisCache != nil && len(customerIDs) > 0 {
 				s.RedisCache.ForceCacheDeleteBulk(ctx, lo.Map(customerIDs, func(id string, _ int) string { return usageRollupEligibilityKey(ctx, id) }))
 			}
-			return nil
-		})
-		if err != nil {
-			s.Logger.Error(ctx, "usage rollup: failed to clear eligibility", "error", err, "entity", entity, "entity_id", entityID)
+			if !more {
+				return
+			}
 		}
 	}
 	if !types.RegisterPostCommit(ctx, clear) {
@@ -135,63 +139,46 @@ func (s *usageRollupService) ClearEligibility(ctx context.Context, entity UsageR
 // eligibilityPageSize bounds the customers cleared per Postgres write and Redis round trip.
 const eligibilityPageSize = 1000
 
-// eachEligibilityPage calls clear with each page of the customers whose billing a write to the entity can change.
-// A plan or addon can have millions of subscriptions, so they are read a page at a time.
-func (s *usageRollupService) eachEligibilityPage(
+// eligibilityCustomers returns the page at offset of the customers whose billing a write to the entity can change,
+// and whether more pages follow. A plan or addon can have millions of subscriptions.
+func (s *usageRollupService) eligibilityCustomers(
 	ctx context.Context,
 	entity UsageRollupEntity,
 	entityID string,
-	clear func(customerIDs []string) error,
-) error {
+	offset int,
+) ([]string, bool, error) {
+	page := &types.QueryFilter{Limit: lo.ToPtr(eligibilityPageSize), Offset: lo.ToPtr(offset), Sort: lo.ToPtr("created_at"), Order: lo.ToPtr("asc")}
 	switch entity {
 	case UsageRollupSubscription:
 		sub, err := s.SubRepo.Get(ctx, entityID)
 		if err != nil {
-			return err
+			return nil, false, err
 		}
-		return clear([]string{sub.CustomerID})
+		return []string{sub.CustomerID}, false, nil
 	case UsageRollupPlan:
-		for offset := 0; ; offset += eligibilityPageSize {
-			subs, err := s.SubRepo.List(ctx, &types.SubscriptionFilter{
-				QueryFilter:        &types.QueryFilter{Limit: lo.ToPtr(eligibilityPageSize), Offset: lo.ToPtr(offset), Sort: lo.ToPtr("created_at"), Order: lo.ToPtr("asc")},
-				PlanID:             entityID,
-				SubscriptionStatus: []types.SubscriptionStatus{types.SubscriptionStatusActive, types.SubscriptionStatusTrialing},
-			})
-			if err != nil {
-				return err
-			}
-			if len(subs) > 0 {
-				if err := clear(lo.Uniq(lo.Map(subs, func(sub *subscription.Subscription, _ int) string { return sub.CustomerID }))); err != nil {
-					return err
-				}
-			}
-			if len(subs) < eligibilityPageSize {
-				return nil
-			}
+		subs, err := s.SubRepo.List(ctx, &types.SubscriptionFilter{
+			QueryFilter:        page,
+			PlanID:             entityID,
+			SubscriptionStatus: []types.SubscriptionStatus{types.SubscriptionStatusActive, types.SubscriptionStatusTrialing},
+		})
+		if err != nil {
+			return nil, false, err
 		}
+		return lo.Uniq(lo.Map(subs, func(sub *subscription.Subscription, _ int) string { return sub.CustomerID })),
+			len(subs) == eligibilityPageSize, nil
 	case UsageRollupAddon:
-		for offset := 0; ; offset += eligibilityPageSize {
-			filter := &types.SubscriptionLineItemFilter{
-				QueryFilter: &types.QueryFilter{Limit: lo.ToPtr(eligibilityPageSize), Offset: lo.ToPtr(offset), Sort: lo.ToPtr("created_at"), Order: lo.ToPtr("asc")},
-			}
-			filter.EntityIDs = []string{entityID}
-			filter.ActiveFilter = true
-			filter.CurrentPeriodStart = lo.ToPtr(clock.Now())
-			lineItems, err := s.SubscriptionLineItemRepo.List(ctx, filter)
-			if err != nil {
-				return err
-			}
-			if len(lineItems) > 0 {
-				if err := clear(lo.Uniq(lo.Map(lineItems, func(li *subscription.SubscriptionLineItem, _ int) string { return li.CustomerID }))); err != nil {
-					return err
-				}
-			}
-			if len(lineItems) < eligibilityPageSize {
-				return nil
-			}
+		filter := &types.SubscriptionLineItemFilter{QueryFilter: page}
+		filter.EntityIDs = []string{entityID}
+		filter.ActiveFilter = true
+		filter.CurrentPeriodStart = lo.ToPtr(clock.Now())
+		lineItems, err := s.SubscriptionLineItemRepo.List(ctx, filter)
+		if err != nil {
+			return nil, false, err
 		}
+		return lo.Uniq(lo.Map(lineItems, func(li *subscription.SubscriptionLineItem, _ int) string { return li.CustomerID })),
+			len(lineItems) == eligibilityPageSize, nil
 	default:
-		return fmt.Errorf("usage rollup: unknown eligibility entity %q", entity)
+		return nil, false, fmt.Errorf("usage rollup: unknown eligibility entity %q", entity)
 	}
 }
 
