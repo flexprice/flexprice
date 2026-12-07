@@ -25,11 +25,7 @@ func NewPaginationResponse(total, limit, offset int) PaginationResponse {
 // NewListResponse creates a new list response with pagination
 func NewListResponse[T any](items []T, total, limit, offset int) ListResponse[T] {
 	return ListResponse[T]{
-		Items: items,
-		Pagination: PaginationResponse{
-			Total:  total,
-			Limit:  limit,
-			Offset: offset,
-		},
+		Items:      items,
+		Pagination: NewPaginationResponse(total, limit, offset),
 	}
 }
