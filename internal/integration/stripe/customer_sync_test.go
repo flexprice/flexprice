@@ -20,6 +20,7 @@ import (
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	stripeapi "github.com/stripe/stripe-go/v82"
@@ -74,12 +75,18 @@ type syncTestMappingRepo struct {
 	listErr   error
 }
 
-func (r *syncTestMappingRepo) List(_ context.Context, _ *types.EntityIntegrationMappingFilter) ([]*entityintegrationmapping.EntityIntegrationMapping, error) {
+func (r *syncTestMappingRepo) List(_ context.Context, f *types.EntityIntegrationMappingFilter) ([]*entityintegrationmapping.EntityIntegrationMapping, error) {
 	r.listCalls++
 	if r.listErr != nil {
 		return nil, r.listErr
 	}
-	return r.mappings, nil
+	return lo.Filter(r.mappings, func(m *entityintegrationmapping.EntityIntegrationMapping, _ int) bool {
+		if len(f.ProviderEntityIDs) > 0 && !lo.Contains(f.ProviderEntityIDs, m.ProviderEntityID) {
+			return false
+		}
+		conn := lo.FromPtr(m.ConnectionID)
+		return f.ConnectionID == "" || conn == "" || conn == f.ConnectionID
+	}), nil
 }
 
 // ── fake cache.Locker ────────────────────────────────────────────────────────
@@ -180,9 +187,19 @@ func TestEnsureCustomerSyncedToStripe(t *testing.T) {
 			lockAcquiredOnCall: 1,
 			metadata:           map[string]string{"stripe_customer_id": metaCus},
 			mappings: []*entityintegrationmapping.EntityIntegrationMapping{
-				{EntityID: customerID, ProviderEntityID: mappedCus},
+				{EntityID: customerID, ProviderEntityID: mappedCus, ConnectionID: lo.ToPtr("conn_test")},
+				{EntityID: customerID, ProviderEntityID: metaCus, ConnectionID: lo.ToPtr("conn_other")},
 			},
 			wantStripeID: mappedCus,
+		},
+		{
+			name:               "an unmapped id in metadata is an operator override and is kept",
+			lockAcquiredOnCall: 1,
+			metadata:           map[string]string{"stripe_customer_id": metaCus},
+			mappings: []*entityintegrationmapping.EntityIntegrationMapping{
+				{EntityID: customerID, ProviderEntityID: mappedCus, ConnectionID: lo.ToPtr("conn_test")},
+			},
+			wantStripeID: metaCus,
 		},
 		{
 			name:               "lock held by a concurrent sync is retried until released",
