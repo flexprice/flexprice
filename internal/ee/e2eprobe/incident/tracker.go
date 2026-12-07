@@ -76,7 +76,7 @@ func (t *Tracker) Observe(ctx context.Context, k Key, r e2eprobe.Result) {
 		if r.Infra {
 			t.state.InfraSeen[k.String()] = now
 		}
-		if st.Incident != nil && st.Incident.Kind == KindCoverage {
+		if st.Incident != nil && outgrown(st.Incident.Kind, r) {
 			out = t.resolve(st, now, out)
 		}
 		st.SkippingSince = time.Time{}
@@ -88,6 +88,10 @@ func (t *Tracker) Observe(ctx context.Context, k Key, r e2eprobe.Result) {
 		case st.Incident != nil:
 			st.Incident.Runs = st.Consecutive
 			st.Incident.Summary = r.Summary()
+		case r.Setup:
+			// A setup need is deterministic (the setting is there or it is not), so
+			// it opens on first sight instead of waiting out the failure thresholds.
+			out = t.open(st, KindSetup, r.Summary(), now, out)
 		case r.Infra:
 			// Infrastructure failures page from Tick, after the rollup has had its say.
 		case meetsThresholds(st, t.policy(k), now):
@@ -99,14 +103,37 @@ func (t *Tracker) Observe(ctx context.Context, k Key, r e2eprobe.Result) {
 	t.deliver(ctx, out, now)
 }
 
+// outgrown reports an open incident whose kind no longer describes the run:
+// a setup incident once the run fails on the product, a failure incident once
+// only setup is missing, a coverage incident once the run evaluates at all.
+func outgrown(kind IncidentKind, r e2eprobe.Result) bool {
+	switch kind {
+	case KindCoverage:
+		return true
+	case KindSetup:
+		return !r.Setup
+	case KindFailure:
+		return r.Setup
+	}
+	return false
+}
+
 // Tick evaluates the infra rollup first, then pages infrastructure failures
 // that are not covered by it, opens coverage incidents, retries undelivered
-// messages and sends reminders.
+// messages and sends one reminder for every open failure once the oldest of
+// them reaches its renotify window. Setup and coverage incidents never
+// remind; the digest lists them.
 func (t *Tracker) Tick(ctx context.Context) {
 	t.mu.Lock()
 	now := t.now()
 	var out []delivery
 	out = t.evaluateInfra(now, out)
+	var remind []Incident
+	due := false
+	if inc := t.state.Infra; inc != nil && !inc.LastNotified.IsZero() {
+		remind = append(remind, *inc)
+		due = due || reminderDue(*inc, t.policy(infraKey), now)
+	}
 	for _, key := range t.sortedKeys() {
 		st := t.state.Bindings[key]
 		policy := t.policy(st.Key)
@@ -115,11 +142,20 @@ func (t *Tracker) Tick(ctx context.Context) {
 			out = t.open(st, KindCoverage, st.Last.Summary(), now, out)
 		case st.Incident == nil && infraFailing(st) && t.state.Infra == nil && meetsThresholds(st, policy, now):
 			out = t.open(st, KindFailure, st.Last.Summary(), now, out)
-		case st.Incident != nil && infraFailing(st) && t.state.Infra != nil:
-			// Covered by the region-wide incident; its own reminders would only repeat it.
+		case st.Incident == nil:
+		case st.Incident.LastNotified.IsZero():
+			out = append(out, delivery{kind: deliverOpened, inc: *st.Incident, st: *st})
+		case st.Incident.Kind != KindFailure || policy.RenotifyEvery <= 0:
+			// Setup and coverage wait for the digest; renotify_every 0 opts a scenario out.
+		case infraFailing(st) && t.state.Infra != nil:
+			// Covered by the region-wide incident; its own reminder would only repeat it.
 		default:
-			out = t.remind(st.Incident, *st, policy, now, out)
+			remind = append(remind, *st.Incident)
+			due = due || reminderDue(*st.Incident, policy, now)
 		}
+	}
+	if due {
+		out = append(out, delivery{kind: deliverReminded, reminder: Reminder{At: now, Incidents: remind}})
 	}
 	for _, p := range t.state.PendingResolved {
 		out = append(out, delivery{kind: deliverResolved, inc: p.Incident, st: p.Binding, closedAt: p.ClosedAt, retry: true})
@@ -193,23 +229,16 @@ func (t *Tracker) evaluateInfra(now time.Time, out []delivery) []delivery {
 	case t.state.Infra != nil:
 		t.state.Infra.Runs = len(affected)
 		t.state.Infra.Summary = summary
-		return t.remind(t.state.Infra, synthetic, t.policy(infraKey), now, out)
+		if t.state.Infra.LastNotified.IsZero() {
+			return append(out, delivery{kind: deliverOpened, inc: *t.state.Infra, st: synthetic})
+		}
 	}
 	return out
 }
 
-// remind retries an undelivered open first; otherwise it reminds once per
-// renotify window.
-func (t *Tracker) remind(inc *Incident, st BindingState, policy Policy, now time.Time, out []delivery) []delivery {
-	switch {
-	case inc == nil:
-		return out
-	case inc.LastNotified.IsZero():
-		return append(out, delivery{kind: deliverOpened, inc: *inc, st: st})
-	case policy.RenotifyEvery <= 0 || now.Sub(inc.LastNotified) < policy.RenotifyEvery:
-		return out
-	}
-	return append(out, delivery{kind: deliverReminded, inc: *inc, st: st})
+// reminderDue reports an announced incident whose renotify window has passed.
+func reminderDue(inc Incident, policy Policy, now time.Time) bool {
+	return policy.RenotifyEvery > 0 && now.Sub(inc.LastNotified) >= policy.RenotifyEvery
 }
 
 func (t *Tracker) open(st *BindingState, kind IncidentKind, summary string, now time.Time, out []delivery) []delivery {
@@ -241,7 +270,8 @@ type delivery struct {
 	inc      Incident
 	st       BindingState
 	closedAt time.Time
-	retry    bool // a resolution already waiting on the pending list
+	reminder Reminder // the incidents a reminder carries
+	retry    bool     // a resolution already waiting on the pending list
 }
 
 // deliver sends what the locked phase decided and records the outcome: a
@@ -257,7 +287,7 @@ func (t *Tracker) deliver(ctx context.Context, out []delivery, now time.Time) {
 		case deliverOpened:
 			errs[i] = t.notifier.Opened(ctx, d.inc, d.st)
 		case deliverReminded:
-			errs[i] = t.notifier.Reminded(ctx, d.inc, d.st)
+			errs[i] = t.notifier.Reminded(ctx, d.reminder)
 		case deliverResolved:
 			errs[i] = t.notifier.Resolved(ctx, d.inc, d.st, d.closedAt)
 		}
@@ -270,7 +300,11 @@ func (t *Tracker) deliver(ctx context.Context, out []delivery, now time.Time) {
 			t.forgetResolution(d.inc.ID)
 		case d.kind == deliverResolved && !d.retry:
 			t.state.PendingResolved = append(t.state.PendingResolved, Resolution{Incident: d.inc, Binding: d.st, ClosedAt: d.closedAt})
-		case d.kind != deliverResolved && errs[i] == nil:
+		case d.kind == deliverReminded && errs[i] == nil:
+			for _, inc := range d.reminder.Incidents {
+				t.stamp(inc, now)
+			}
+		case d.kind == deliverOpened && errs[i] == nil:
 			t.stamp(d.inc, now)
 		}
 	}

@@ -77,3 +77,26 @@ func TestContext_CloneUsesPersonaAndScenario(t *testing.T) {
 		t.Error("a tenant-level context cannot clone")
 	}
 }
+
+func TestContext_NeedsMakeASetupResultUnlessSomethingAlsoFailed(t *testing.T) {
+	deps, _ := newDeps(t, true)
+	sc := NewContext(deps, nil, "preflight")
+	sc.Need("connection stripe present", true, "connect it in the console")
+	sc.Need("setting wallet_balance_alert_config.alert_enabled is false", false, "enable it in the console")
+	r := sc.Result("preflight")
+	if r.Status != e2eprobe.StatusFail || !r.Setup || r.Step != "preflight" || len(r.Mismatches) != 1 || r.Attrs["scenario"] != "preflight" {
+		t.Fatalf("result = %+v", r)
+	}
+	if r.Mismatches[0] != "setting wallet_balance_alert_config.alert_enabled is false; enable it in the console" {
+		t.Errorf("need text = %q", r.Mismatches[0])
+	}
+	sc.Truth("fixtures provisioned", false)
+	r = sc.Result("preflight")
+	if r.Setup || len(r.Mismatches) != 2 || r.Mismatches[0] != "fixtures provisioned" {
+		t.Fatalf("a product failure outranks setup needs: %+v", r)
+	}
+	blocked := sc.Blocked("webhook_silence", "no webhook received for 6h; route the tenant's webhooks to this probe")
+	if blocked.Status != e2eprobe.StatusFail || !blocked.Setup || blocked.Step != "webhook_silence" || blocked.Reason != "no webhook received for 6h; route the tenant's webhooks to this probe" || blocked.Attrs["scenario"] != "preflight" {
+		t.Fatalf("blocked = %+v", blocked)
+	}
+}

@@ -328,7 +328,7 @@ func newRuntime(cat *scenario.Catalog, cfg *e2eprobe.Config, s *suite.Suite, cli
 	}
 	notifiers := []incident.Notifier{incident.LogNotifier(lg)}
 	if opts.slack && (cfg.Slack.BotToken != "" || cfg.Slack.WebhookURL != "") {
-		notifiers = append(notifiers, incident.SlackNotifier(cfg.Slack.WebhookURL, cfg.Slack.BotToken, cfg.Slack.Channel, nil, lg))
+		notifiers = append(notifiers, incident.SlackNotifier(incident.SlackOptions{WebhookURL: cfg.Slack.WebhookURL, BotToken: cfg.Slack.BotToken, Channel: cfg.Slack.Channel, Logger: lg}))
 	}
 	if opts.otelIncidents && opts.tracer != nil {
 		notifiers = append(notifiers, incident.OTELNotifier(opts.tracer))

@@ -21,9 +21,10 @@ func (c *fakeClock) Advance(d time.Duration) { c.t = c.t.Add(d) }
 // recorder keeps one line per notification so tests assert order and count;
 // failNext rejects that many deliveries first, as a Slack outage would.
 type recorder struct {
-	events   []string
-	opened   []Incident
-	failNext int
+	events    []string
+	opened    []Incident
+	reminders []Reminder
+	failNext  int
 }
 
 func (r *recorder) deliver(line string) error {
@@ -40,8 +41,13 @@ func (r *recorder) Opened(_ context.Context, inc Incident, _ BindingState) error
 	r.opened = append(r.opened, inc)
 	return r.deliver(fmt.Sprintf("opened:%s:%s", inc.Key, inc.Kind))
 }
-func (r *recorder) Reminded(_ context.Context, inc Incident, _ BindingState) error {
-	return r.deliver(fmt.Sprintf("reminded:%s", inc.Key))
+func (r *recorder) Reminded(_ context.Context, rem Reminder) error {
+	r.reminders = append(r.reminders, rem)
+	keys := make([]string, 0, len(rem.Incidents))
+	for _, inc := range rem.Incidents {
+		keys = append(keys, inc.Key.String())
+	}
+	return r.deliver("reminded:" + strings.Join(keys, ","))
 }
 func (r *recorder) Resolved(_ context.Context, inc Incident, _ BindingState, _ time.Time) error {
 	return r.deliver(fmt.Sprintf("resolved:%s:%s", inc.Key, inc.Kind))
@@ -132,6 +138,82 @@ func TestTracker_RemindsOnTick(t *testing.T) {
 	tr.Tick(ctx)
 	if len(rec.events) != 2 || rec.events[1] != "reminded:usage · taxed" {
 		t.Fatalf("expected one reminder after 6h, got %v", rec.events)
+	}
+	if len(rec.reminders) != 1 || !rec.reminders[0].At.Equal(clock.Now()) {
+		t.Fatalf("a reminder carries the time it was sent, so durations read as of now: %+v", rec.reminders)
+	}
+}
+
+func TestTracker_ReminderBundlesEveryOpenIncident(t *testing.T) {
+	tr, rec, clock := newTestTracker(t, FileStore(""))
+	ctx := context.Background()
+	usageA := Key{Scenario: "usage", Persona: "a"}
+	for i := 0; i < 3; i++ {
+		tr.Observe(ctx, usageTaxed, fail("assert"))
+		clock.Advance(10 * time.Minute)
+	}
+	clock.Advance(2 * time.Hour)
+	for i := 0; i < 3; i++ {
+		tr.Observe(ctx, usageA, fail("assert"))
+		clock.Advance(10 * time.Minute)
+	}
+	clock.Advance(4 * time.Hour)
+	tr.Tick(ctx)
+	if len(rec.events) != 3 || rec.events[2] != "reminded:usage · a,usage · taxed" {
+		t.Fatalf("the first reminder due carries every open incident, got %v", rec.events)
+	}
+	clock.Advance(2*time.Hour + 30*time.Minute)
+	tr.Tick(ctx)
+	if len(rec.events) != 3 {
+		t.Fatalf("an incident carried along is stamped too, so it does not remind alone later: %v", rec.events)
+	}
+	clock.Advance(3*time.Hour + 30*time.Minute)
+	tr.Tick(ctx)
+	if len(rec.events) != 4 || rec.events[3] != "reminded:usage · a,usage · taxed" {
+		t.Fatalf("one bundled reminder per renotify window, got %v", rec.events)
+	}
+}
+
+func TestTracker_SetupOpensAtOnceAndOnlyTheDigestRepeatsIt(t *testing.T) {
+	tr, rec, clock := newTestTracker(t, FileStore(""))
+	ctx := context.Background()
+	preflight := Key{Scenario: "preflight"}
+	need := "setting wallet_balance_alert_config.alert_enabled is false; enable it in the console"
+	tr.Observe(ctx, preflight, e2eprobe.SetupNeeded("preflight", []string{need}, nil))
+	if len(rec.events) != 1 || rec.events[0] != "opened:preflight:setup" {
+		t.Fatalf("a setup need is deterministic and opens on first sight, got %v", rec.events)
+	}
+	if open := tr.Open(); len(open) != 1 || open[0].Kind != KindSetup || open[0].Summary != "preflight: "+need {
+		t.Fatalf("open = %+v", open)
+	}
+	clock.Advance(48 * time.Hour)
+	tr.Tick(ctx)
+	tr.Tick(ctx)
+	if len(rec.events) != 1 {
+		t.Fatalf("setup incidents never remind; the digest lists them: %v", rec.events)
+	}
+	if d := tr.Digest(nil); len(d.Open) != 1 || d.Open[0].Kind != KindSetup {
+		t.Fatalf("digest = %+v", d.Open)
+	}
+	tr.Observe(ctx, preflight, e2eprobe.Pass())
+	if len(rec.events) != 2 || rec.events[1] != "resolved:preflight:setup" {
+		t.Fatalf("expected the setup incident to resolve, got %v", rec.events)
+	}
+}
+
+func TestTracker_CoverageIncidentsDoNotRemind(t *testing.T) {
+	tr, rec, clock := newTestTracker(t, FileStore(""))
+	ctx := context.Background()
+	tr.Observe(ctx, usageTaxed, e2eprobe.Skip("window", "partial hour"))
+	clock.Advance(25 * time.Hour)
+	tr.Tick(ctx)
+	if len(rec.events) != 1 || rec.events[0] != "opened:usage · taxed:coverage" {
+		t.Fatalf("setup: %v", rec.events)
+	}
+	clock.Advance(7 * time.Hour)
+	tr.Tick(ctx)
+	if len(rec.events) != 1 {
+		t.Fatalf("a coverage incident is informational and does not remind: %v", rec.events)
 	}
 }
 

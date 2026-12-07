@@ -18,6 +18,9 @@ const (
 	KindFailure  IncidentKind = "failure"
 	KindCoverage IncidentKind = "coverage"
 	KindInfra    IncidentKind = "infra"
+	// KindSetup is a tenant setting or probe wiring the suite expects and an
+	// operator must provide; it opens at once and only the digest repeats it.
+	KindSetup IncidentKind = "setup"
 )
 
 type Incident struct {
@@ -41,6 +44,7 @@ type Run struct {
 	Step       string          `json:"step,omitempty"`
 	Reason     string          `json:"reason,omitempty"`
 	Infra      bool            `json:"infra,omitempty"`
+	Setup      bool            `json:"setup,omitempty"`
 	Duration   time.Duration   `json:"duration,omitempty"`
 	Mismatches int             `json:"mismatches,omitempty"`
 	// Attrs are the ids a failing or skipping run touched (customer, invoice,
@@ -68,7 +72,7 @@ func (st *BindingState) remember(at time.Time, r e2eprobe.Result) {
 	if len(reason) > 200 {
 		reason = reason[:200]
 	}
-	run := Run{At: at, Status: r.Status, Step: r.Step, Reason: reason, Infra: r.Infra, Duration: r.Duration, Mismatches: len(r.Mismatches)}
+	run := Run{At: at, Status: r.Status, Step: r.Step, Reason: reason, Infra: r.Infra, Setup: r.Setup, Duration: r.Duration, Mismatches: len(r.Mismatches)}
 	if r.Status != e2eprobe.StatusPass {
 		run.Attrs = clipAttrs(r.Attrs)
 	}

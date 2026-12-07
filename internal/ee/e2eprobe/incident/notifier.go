@@ -4,17 +4,25 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/logger"
 )
+
+// Reminder is one "still open" message carrying every incident a reminder may
+// repeat, sent when the oldest of them reached its renotify window.
+type Reminder struct {
+	At        time.Time
+	Incidents []Incident
+}
 
 // Notifier receives incident transitions and the periodic digest. A returned
 // error means the message did not reach its audience; the tracker retries
 // opens and reminders on its next tick.
 type Notifier interface {
 	Opened(ctx context.Context, inc Incident, st BindingState) error
-	Reminded(ctx context.Context, inc Incident, st BindingState) error
+	Reminded(ctx context.Context, r Reminder) error
 	Resolved(ctx context.Context, inc Incident, st BindingState, closedAt time.Time) error
 	Digest(ctx context.Context, d Digest) error
 }
@@ -54,8 +62,8 @@ func (m multi) Opened(ctx context.Context, inc Incident, st BindingState) error 
 	return m.each(func(n Notifier) error { return n.Opened(ctx, inc, st) })
 }
 
-func (m multi) Reminded(ctx context.Context, inc Incident, st BindingState) error {
-	return m.each(func(n Notifier) error { return n.Reminded(ctx, inc, st) })
+func (m multi) Reminded(ctx context.Context, r Reminder) error {
+	return m.each(func(n Notifier) error { return n.Reminded(ctx, r) })
 }
 
 func (m multi) Resolved(ctx context.Context, inc Incident, st BindingState, closedAt time.Time) error {
@@ -86,14 +94,15 @@ func (l logNotifier) Opened(ctx context.Context, inc Incident, st BindingState) 
 	return nil
 }
 
-func (l logNotifier) Reminded(ctx context.Context, inc Incident, _ BindingState) error {
-	l.lg.Info(ctx, "e2eprobe incident still open",
+func (l logNotifier) Reminded(ctx context.Context, r Reminder) error {
+	keys := make([]string, 0, len(r.Incidents))
+	for _, inc := range r.Incidents {
+		keys = append(keys, inc.Key.String())
+	}
+	l.lg.Info(ctx, "e2eprobe incidents still open",
 		"event", "e2eprobe.incident.reminded",
-		"binding", inc.Key.String(),
-		"kind", string(inc.Kind),
-		"runs", inc.Runs,
-		"summary", inc.Summary,
-		"opened_at", inc.OpenedAt.Format(time.RFC3339),
+		"count", len(r.Incidents),
+		"incidents", strings.Join(keys, ","),
 	)
 	return nil
 }
@@ -113,7 +122,7 @@ func (l logNotifier) Digest(ctx context.Context, d Digest) error {
 		"event", "e2eprobe.digest",
 		"open_incidents", len(d.Open),
 		"bindings", len(d.Bindings),
-		"digest", FormatDigest(d),
+		"digest", FormatDigest(d, Identity{}),
 	)
 	return nil
 }
