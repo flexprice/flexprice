@@ -714,7 +714,7 @@ func (r *invoiceRepository) UpdateDraftInvoicePeriod(ctx context.Context, id str
 			invoice.TenantID(types.GetTenantID(ctx)),
 			invoice.EnvironmentID(types.GetEnvironmentID(ctx)),
 			invoice.Status(string(types.StatusPublished)),
-			invoice.InvoiceStatus(types.InvoiceStatusDraft),
+			invoice.InvoiceStatusIn(types.InvoiceStatusDraft, types.InvoiceStatusSkipped),
 		).
 		SetPeriodEnd(periodEnd).
 		SetIssueDate(issueDate).

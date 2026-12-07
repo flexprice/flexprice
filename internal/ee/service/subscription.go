@@ -4648,6 +4648,10 @@ func (s *subscriptionService) PauseSubscription(
 			EndDate:                  lockedSub.EndDate,
 			OriginalCurrentPeriodEnd: lockedSub.CurrentPeriodEnd,
 		}
+		// Marked paused before the draft moves, so a period invoice SKIPPED at $0 moves with it.
+		lockedSub.SubscriptionStatus = types.SubscriptionStatusPaused
+		lockedSub.PauseStatus = types.PauseStatusActive
+		lockedSub.ActivePauseID = lo.ToPtr(pause.ID)
 		invoiceService := NewInvoiceService(s.ServiceParams)
 		if cancelAt.Before(lockedSub.CurrentPeriodEnd) {
 			if _, err := invoiceService.MoveCycleDraft(txCtx, lockedSub, cancelAt, types.InvoiceBillingReasonSubscriptionCycle); err != nil {
@@ -4655,9 +4659,6 @@ func (s *subscriptionService) PauseSubscription(
 			}
 		}
 
-		lockedSub.SubscriptionStatus = types.SubscriptionStatusPaused
-		lockedSub.PauseStatus = types.PauseStatusActive
-		lockedSub.ActivePauseID = lo.ToPtr(pause.ID)
 		if err := s.updateSubscriptionForCancellation(txCtx, lockedSub, cancelReq.CancellationType, cancelAt, cancelReq.Reason); err != nil {
 			return err
 		}
