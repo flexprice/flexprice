@@ -66,6 +66,7 @@ import (
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
+	recognitionsvc "github.com/flexprice/flexprice/internal/ee/service/recognition"
 	"github.com/flexprice/flexprice/internal/email"
 	"github.com/flexprice/flexprice/internal/httpclient"
 	"github.com/flexprice/flexprice/internal/integration"
@@ -171,6 +172,8 @@ type ServiceParams struct {
 	POBService                   pobsvc.PerformanceObligationService
 	JournalRepo                  journalRepo.Repository
 	JournalService               journalsvc.JournalService
+	BillingJournalService        journalsvc.BillingJournalService
+	RecognitionService           recognitionsvc.RecognitionService
 	BillingEntityRepo            billingentity.Repository
 	InvoiceReminderRepo          collections.InvoiceReminderRepository
 	CollectionsRepo              collections.CollectionsRepository
@@ -307,6 +310,8 @@ func NewServiceParams(
 	pobService pobsvc.PerformanceObligationService,
 	journalRepo journalRepo.Repository,
 	journalService journalsvc.JournalService,
+	billingJournalService journalsvc.BillingJournalService,
+	recognitionService recognitionsvc.RecognitionService,
 	billingEntityRepo billingentity.Repository,
 	invoiceReminderRepo collections.InvoiceReminderRepository,
 	collectionsRepo collections.CollectionsRepository,
@@ -406,6 +411,8 @@ func NewServiceParams(
 		POBService:                   pobService,
 		JournalRepo:                  journalRepo,
 		JournalService:               journalService,
+		BillingJournalService:        billingJournalService,
+		RecognitionService:           recognitionService,
 		BillingEntityRepo:            billingEntityRepo,
 		InvoiceReminderRepo:          invoiceReminderRepo,
 		CollectionsRepo:              collectionsRepo,

@@ -1,0 +1,260 @@
+package recognition
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sort"
+	"time"
+
+	"github.com/samber/lo"
+
+	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
+	"github.com/flexprice/flexprice/internal/domain/settings"
+	"github.com/flexprice/flexprice/internal/domain/subscription"
+	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
+	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
+	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
+	"github.com/flexprice/flexprice/internal/postgres"
+	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/utils"
+)
+
+type recognitionService struct {
+	db              postgres.IClient
+	recognizers     []Recognizer
+	journalService  journalsvc.JournalService
+	billingJournal  journalsvc.BillingJournalService
+	contractService contractsvc.ContractService
+	pobService      pobsvc.PerformanceObligationService
+	subRepo         subscription.Repository
+	settingsRepo    settings.Repository
+}
+
+func NewRecognitionService(
+	db postgres.IClient,
+	recognizers []Recognizer,
+	journalService journalsvc.JournalService,
+	billingJournal journalsvc.BillingJournalService,
+	contractService contractsvc.ContractService,
+	pobService pobsvc.PerformanceObligationService,
+	subRepo subscription.Repository,
+	settingsRepo settings.Repository,
+) RecognitionService {
+	return &recognitionService{
+		db:              db,
+		recognizers:     recognizers,
+		journalService:  journalService,
+		billingJournal:  billingJournal,
+		contractService: contractService,
+		pobService:      pobService,
+		subRepo:         subRepo,
+		settingsRepo:    settingsRepo,
+	}
+}
+
+func (s *recognitionService) Recognize(ctx context.Context, req RecognizeRequest) ([]*domainJournal.Entry, error) {
+	rec, ok := lo.Find(s.recognizers, func(r Recognizer) bool { return r.Kind() == RecognizerKindContract })
+	if !ok {
+		return nil, nil
+	}
+	if req.DryRun {
+		return rec.Recognize(ctx, req.ContractID, req.AsOf, true)
+	}
+	return s.recognizeUnit(ctx, rec, req.ContractID, req.AsOf)
+}
+
+func (s *recognitionService) Forecast(ctx context.Context, req ForecastRequest) ([]*domainJournal.Entry, error) {
+	var all []*domainJournal.Entry
+	for _, rec := range s.recognizers {
+		ids, err := rec.Match(ctx, req.Filter)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range ids {
+			entries, err := rec.Recognize(ctx, id, req.AsOf, true)
+			if err != nil {
+				return nil, err
+			}
+			all = append(all, entries...)
+		}
+	}
+	return all, nil
+}
+
+func (s *recognitionService) RunRecognition(ctx context.Context, req RecognitionRunRequest) error {
+	configs, err := s.settingsRepo.ListAllTenantEnvSettingsByKey(ctx, types.SettingKeyRevenueRecognitionConfig)
+	if err != nil {
+		return err
+	}
+	envs := lo.Filter(configs, func(c *types.TenantEnvConfig, _ int) bool {
+		cfg, err := utils.ToStruct[types.RevenueRecognitionConfig](c.Config)
+		return err == nil && cfg.Enabled && c.TenantID != "" && c.EnvironmentID != "" &&
+			(req.TenantID == "" || c.TenantID == req.TenantID) && (req.EnvironmentID == "" || c.EnvironmentID == req.EnvironmentID)
+	})
+	sort.Slice(envs, func(i, j int) bool {
+		return envs[i].TenantID+envs[i].EnvironmentID < envs[j].TenantID+envs[j].EnvironmentID
+	})
+
+	resume := req.Resume
+	if resume != nil && !lo.ContainsBy(envs, func(c *types.TenantEnvConfig) bool { return c.EnvironmentID == resume.EnvironmentID }) {
+		resume = nil
+	}
+
+	var errs []error
+	for _, env := range envs {
+		var envResume *RecognitionCursor
+		if resume != nil {
+			if env.EnvironmentID != resume.EnvironmentID {
+				continue
+			}
+			envResume, resume = resume, nil
+		}
+
+		envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, env.TenantID), env.EnvironmentID)
+		errs = append(errs, unitError("environment", env.EnvironmentID, s.recognizeEnvironment(envCtx, req, envResume)))
+	}
+
+	return errors.Join(errs...)
+}
+
+func (s *recognitionService) Backfill(ctx context.Context, req BackfillRequest) error {
+	var envResume *RecognitionCursor
+	if req.Resume != nil && req.Resume.EnvironmentID == types.GetEnvironmentID(ctx) {
+		envResume = req.Resume
+	}
+	unchanged := RecognitionCursor{EnvironmentID: types.GetEnvironmentID(ctx)}
+	if envResume != nil {
+		unchanged = *envResume
+	}
+	onProgress := func(c RecognitionCursor) {
+		if req.OnProgress != nil {
+			req.OnProgress(c)
+		}
+	}
+
+	syncErr := forEachPage(func(page *types.QueryFilter) ([]*subscription.Subscription, error) {
+		f := types.NewNoLimitSubscriptionFilter()
+		f.QueryFilter, f.SubscriptionStatus = page, types.AllSubscriptionStatuses()
+		return s.subRepo.List(ctx, f)
+	}, func(listed *subscription.Subscription) error {
+		defer onProgress(unchanged)
+		sub, _, err := s.subRepo.GetWithLineItems(ctx, listed.ID)
+		if err != nil {
+			return unitError("subscription", listed.ID, err)
+		}
+
+		c, err := s.contractService.SyncForSubscription(ctx, sub)
+		if err == nil && c != nil {
+			_, err = s.pobService.SyncForContract(ctx, c)
+		}
+
+		return unitError("subscription", sub.ID, err)
+	})
+
+	return errors.Join(syncErr, s.recognizeEnvironment(ctx, RecognitionRunRequest{AsOf: req.AsOf, OnProgress: req.OnProgress}, envResume))
+}
+
+func (s *recognitionService) recognizeEnvironment(ctx context.Context, req RecognitionRunRequest, resume *RecognitionCursor) error {
+	envID := types.GetEnvironmentID(ctx)
+	onProgress := func(c RecognitionCursor) {
+		if req.OnProgress != nil {
+			req.OnProgress(c)
+		}
+	}
+	unchanged := RecognitionCursor{EnvironmentID: envID}
+	if resume != nil {
+		unchanged = *resume
+	}
+
+	startIdx := 0
+	afterUnit := ""
+	if resume != nil && (resume.Kind != "" || resume.UnitID != "") {
+		if resume.Kind != "" {
+			if idx := lo.IndexOf(lo.Map(s.recognizers, func(r Recognizer, _ int) RecognizerKind { return r.Kind() }), resume.Kind); idx >= 0 {
+				startIdx = idx
+				afterUnit = resume.UnitID
+			}
+		} else {
+			afterUnit = resume.UnitID
+		}
+	}
+
+	type pendingUnits struct {
+		rec Recognizer
+		ids []string
+	}
+	var errs []error
+	plan := make([]pendingUnits, 0, len(s.recognizers)-startIdx)
+	for i := startIdx; i < len(s.recognizers); i++ {
+		rec := s.recognizers[i]
+		ids, err := rec.Due(ctx, req.Since, req.AsOf, req.Scope)
+		if err != nil {
+			errs = append(errs, unitError(string(rec.Kind()), "due", err))
+			continue
+		}
+		if i == startIdx && afterUnit != "" {
+			ids = lo.Filter(ids, func(id string, _ int) bool { return id > afterUnit })
+		}
+		for _, id := range ids {
+			errs = append(errs, unitError(string(rec.Kind()), id, rec.Prepare(ctx, id)))
+			onProgress(unchanged)
+		}
+		plan = append(plan, pendingUnits{rec: rec, ids: ids})
+	}
+
+	if s.billingJournal != nil {
+		errs = append(errs, s.billingJournal.Reconcile(ctx, req.Since, req.Scope))
+	}
+
+	for _, item := range plan {
+		for _, id := range item.ids {
+			_, err := s.recognizeUnit(ctx, item.rec, id, req.AsOf)
+			errs = append(errs, unitError(string(item.rec.Kind()), id, err))
+			onProgress(RecognitionCursor{EnvironmentID: envID, Kind: item.rec.Kind(), UnitID: id})
+		}
+	}
+
+	return errors.Join(errs...)
+}
+
+func (s *recognitionService) recognizeUnit(ctx context.Context, r Recognizer, id string, asOf time.Time) ([]*domainJournal.Entry, error) {
+	var missing []*domainJournal.Entry
+	err := s.db.WithTx(ctx, func(ctx context.Context) error {
+		if err := s.db.LockWithWait(ctx, postgres.LockRequest{Key: r.LockKey(id)}); err != nil {
+			return err
+		}
+		var err error
+		if missing, err = r.Recognize(ctx, id, asOf, false); err != nil {
+			return err
+		}
+		return s.journalService.PostBatch(ctx, missing)
+	})
+	return missing, err
+}
+
+func forEachPage[T any](list func(page *types.QueryFilter) ([]T, error), fn func(T) error) error {
+	const pageSize = 500
+	var errs []error
+	for offset := 0; ; offset += pageSize {
+		page := types.NewDefaultQueryFilter()
+		page.Limit, page.Offset = lo.ToPtr(pageSize), lo.ToPtr(offset)
+		items, err := list(page)
+		if err != nil {
+			return errors.Join(append(errs, err)...)
+		}
+		for _, item := range items {
+			errs = append(errs, fn(item))
+		}
+		if len(items) < pageSize {
+			return errors.Join(errs...)
+		}
+	}
+}
+
+func unitError(kind, id string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("%s %s: %w", kind, id, err)
+}

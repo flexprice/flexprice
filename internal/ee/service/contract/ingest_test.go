@@ -463,7 +463,7 @@ func newCompleteFixture(t *testing.T, ctx context.Context, contract *domainContr
 	catalog := &fakeCatalogServices{}
 	require.NoError(t, contracts.Create(ctx, contract.WithID("contract_1").WithStatus(types.StatusPublished).Build()))
 
-	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil)
+	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil, nil, nil, nil)
 	svc := NewContractIngestService(contracts, testutil.NewMockPostgresClient(nil), subs, NewContractService(contracts), pobService,
 		nil, nil, nil, catalog, catalog, plans, &config.Configuration{}, logger.NewNoopLogger()).(*contractIngestService)
 	return &completeFixture{svc: svc, pobs: pobs, subs: subs, plans: plans, catalog: catalog}
@@ -510,7 +510,7 @@ func onceFixed(value string) dto.BillingTermInput {
 
 func platformPOB(amount int64) dto.CreatePOBRequest {
 	return dto.CreatePOBRequest{Name: "Platform", ProductID: "prod_platform", RecognitionMethod: types.RecognitionMethodStraightLine,
-		ServiceStart: termStart, ServiceEnd: lo.ToPtr(termEnd), AllocatedAmount: decimal.NewFromInt(amount)}
+		ServiceStart: termStart, ServiceEnd: termEnd, AllocatedAmount: decimal.NewFromInt(amount)}
 }
 
 func TestCompleteDraft_AttachesDraftSubscriptionAndPOBs(t *testing.T) {
@@ -565,7 +565,7 @@ func TestCompleteDraft_CreatesCustomerAndCatalog(t *testing.T) {
 	ctx := testutil.SetupContext()
 	f := newCompleteFixture(t, ctx, draftContract())
 	req := completeRequest(false, dto.CreatePOBRequest{Name: "Agent usage", ProductLookupKey: "agent_usage",
-		RecognitionMethod: types.RecognitionMethodAsConsumed, ServiceStart: termStart})
+		RecognitionMethod: types.RecognitionMethodAsConsumed, ServiceStart: termStart, ServiceEnd: termEnd})
 	req.CustomerID = ""
 	req.Customer = &dto.CreateCustomerRequest{ExternalID: "acme", Name: "Acme"}
 	req.Products = []dto.CreateProductRequest{{Name: "Agent usage", LookupKey: "agent_usage"}}

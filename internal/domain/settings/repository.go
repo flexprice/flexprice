@@ -3,7 +3,9 @@ package settings
 import (
 	"context"
 
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/utils"
 )
 
 // Repository defines the interface for settings persistence operations
@@ -24,4 +26,22 @@ type Repository interface {
 
 	// Config operations
 	ListAllTenantEnvSettingsByKey(ctx context.Context, key types.SettingKey) ([]*types.TenantEnvConfig, error)
+}
+
+func GetRevenueRecognitionConfig(ctx context.Context, repo Repository) (types.RevenueRecognitionConfig, error) {
+	var cfg types.RevenueRecognitionConfig
+	if repo == nil {
+		return cfg, nil
+	}
+	setting, err := repo.GetByKey(ctx, types.SettingKeyRevenueRecognitionConfig)
+	if err != nil {
+		if ierr.IsNotFound(err) {
+			return cfg, nil
+		}
+		return cfg, err
+	}
+	if setting == nil {
+		return cfg, nil
+	}
+	return utils.ToStruct[types.RevenueRecognitionConfig](setting.Value)
 }
