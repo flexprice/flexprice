@@ -989,8 +989,11 @@ func (l *commitmentLoader) priceAndMeter(
 	ctx context.Context,
 	item *subscription.SubscriptionLineItem,
 ) (*price.Price, *meter.Meter, error) {
+	// A projected period prices past the usage read, so the charge copy's flat fees, prorated to the read, don't apply.
+	projected := !l.usageEnd.IsZero() && l.usageEnd.Before(l.periodEnd)
+
 	var p *price.Price
-	if charges := l.charges[item.ID]; len(charges) > 0 && charges[0].Price != nil {
+	if charges := l.charges[item.ID]; len(charges) > 0 && charges[0].Price != nil && !projected {
 		p = charges[0].Price
 	}
 
@@ -1023,6 +1026,14 @@ func (l *commitmentLoader) priceAndMeter(
 		).
 			WithHint("Commitments cannot cover bucketed prices whose meter groups usage by a property").
 			Mark(ierr.ErrInvalidOperation)
+	}
+
+	if projected {
+		window := types.Period{Start: item.GetPeriodStart(l.periodStart), End: item.GetPeriodEnd(l.periodEnd)}
+		var err error
+		if p, err = prorateUsageFlatFees(l.sub, item, p, m, window); err != nil {
+			return nil, nil, err
+		}
 	}
 
 	return p, m, nil
