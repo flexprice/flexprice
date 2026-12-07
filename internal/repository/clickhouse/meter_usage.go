@@ -955,7 +955,9 @@ func buildMeterUsageAggregationColumns(aggTypes []types.AggregationType) []strin
 
 	var primaryExpr string
 	switch {
-	case aggSet[types.AggregationSum]:
+	case aggSet[types.AggregationSum], aggSet[types.AggregationSumWithMultiplier], aggSet[types.AggregationWeightedSum]:
+		// qty_total is already multiplied or weighted at write time, so every
+		// SUM-shaped meter reads the same column, as GetMeterUsageAggregator does.
 		primaryExpr = "SUM(qty_total)"
 	case aggSet[types.AggregationCount]:
 		primaryExpr = "COUNT(DISTINCT id)"
