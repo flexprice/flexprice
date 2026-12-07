@@ -290,7 +290,8 @@ func (s *usageCheckpointService) UpdateCustomerCheckpoints(ctx context.Context, 
 }
 
 // checkpointMeters groups the environment's meter IDs by aggregation, leaving out meters a period total does
-// not hold: unsupported aggregations and never-reset SUM meters, which keep running totals instead.
+// not hold: unsupported aggregations, never-reset SUM meters, which keep running totals instead, and bucketed
+// meters, which bill each bucket separately.
 func (s *usageCheckpointService) checkpointMeters(ctx context.Context) (map[types.AggregationType][]string, error) {
 	meters, err := s.MeterRepo.List(ctx, types.NewNoLimitMeterFilter())
 	if err != nil {
@@ -298,7 +299,7 @@ func (s *usageCheckpointService) checkpointMeters(ctx context.Context) (map[type
 	}
 	metersByAggregation := make(map[types.AggregationType][]string)
 	for _, m := range meters {
-		if usagerollup.SupportsAggregation(m.Aggregation.Type) && !keepsRunningAggregate(m) {
+		if usagerollup.SupportsAggregation(m.Aggregation.Type) && !keepsRunningAggregate(m) && !m.HasBucketSize() {
 			metersByAggregation[m.Aggregation.Type] = append(metersByAggregation[m.Aggregation.Type], m.ID)
 		}
 	}
