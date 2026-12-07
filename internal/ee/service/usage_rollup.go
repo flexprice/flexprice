@@ -35,10 +35,9 @@ type UsageRollupService interface {
 	// UsagePrices returns the usage prices of sub's plan and addons that match its currency and billing
 	// period, and their meters, both by meter ID. Call it only for a subscription on the usage rollup path.
 	UsagePrices(ctx context.Context, sub *subscription.Subscription) (map[string]*price.Price, map[string]*meter.Meter, error)
-	// PeriodQuantities returns sub's current-period usage of each meter in meters, by segment. segments holds each
-	// meter's segment starts; a meter without them is one segment from the period start. Call it only for a
-	// subscription on the usage rollup path.
-	PeriodQuantities(ctx context.Context, sub *subscription.Subscription, meters map[string]*meter.Meter, segments map[string][]time.Time) (segmentQuantities, error)
+	// PeriodQuantities returns sub's current-period quantity of each meter in meters that has usage.
+	// Call it only for a subscription on the usage rollup path.
+	PeriodQuantities(ctx context.Context, sub *subscription.Subscription, meters map[string]*meter.Meter) (map[string]decimal.Decimal, error)
 }
 
 // UsageRollupEntity is the kind of entity whose write changes which customers are on the usage rollup path.
@@ -108,11 +107,11 @@ type usageRollupEntityPrices struct {
 	Meters map[string]*meter.Meter `json:"meters"`
 }
 
-// usageSnapshot is a period's checkpoint: the time its totals run to and each meter's total by segment start.
-// Exported fields: it is stored as JSON.
+// usageSnapshot is a period's checkpoint: the time its totals run to and each meter's total. Exported fields: it is
+// stored as JSON.
 type usageSnapshot struct {
-	AggregatedUntil time.Time                                `json:"aggregated_until"`
-	Segments        map[string]map[time.Time]decimal.Decimal `json:"segments"`
+	AggregatedUntil time.Time                  `json:"aggregated_until"`
+	Totals          map[string]decimal.Decimal `json:"totals"`
 }
 
 type usageRollupService struct {
@@ -594,12 +593,7 @@ func (s *usageRollupService) entityUsagePrices(ctx context.Context, entityID str
 
 // PeriodQuantities reads the checkpoint total, then ClickHouse for any range neither the checkpoint nor
 // Redis holds, then Redis.
-func (s *usageRollupService) PeriodQuantities(
-	ctx context.Context,
-	sub *subscription.Subscription,
-	meters map[string]*meter.Meter,
-	segments map[string][]time.Time,
-) (segmentQuantities, error) {
+func (s *usageRollupService) PeriodQuantities(ctx context.Context, sub *subscription.Subscription, meters map[string]*meter.Meter) (map[string]decimal.Decimal, error) {
 	customerAndAddons, err := s.cachedCustomerAndAddons(ctx, sub)
 	if err != nil {
 		return nil, err
@@ -618,15 +612,10 @@ func (s *usageRollupService) PeriodQuantities(
 		end = sub.CurrentPeriodEnd
 	}
 
-	periodStart := sub.CurrentPeriodStart.UTC()
-	quantities := make(segmentQuantities)
-	for meterID, totals := range snapshot.Segments {
-		m, charged := meters[meterID]
-		if !charged {
-			continue
-		}
-		for segmentStart, total := range totals {
-			quantities.add(m.Aggregation.Type, meterID, segmentStart, total)
+	quantities := make(map[string]decimal.Decimal)
+	for meterID, total := range snapshot.Totals {
+		if _, charged := meters[meterID]; charged {
+			quantities[meterID] = total
 		}
 	}
 	// Hours past the checkpoint but before the cutoff (the job hasn't reached this customer yet, or
@@ -642,30 +631,24 @@ func (s *usageRollupService) PeriodQuantities(
 	for meterID, m := range meters {
 		metersByAggregation[m.Aggregation.Type] = append(metersByAggregation[m.Aggregation.Type], meterID)
 	}
-	var boundaries []time.Time
-	for _, starts := range segments {
-		boundaries = append(boundaries, starts...)
-	}
 	for _, window := range clickhouseWindows {
-		for _, piece := range splitWindow(window, boundaries) {
-			metrics.RecordCounter(ctx, metrics.UsageRollupGapQueries, 1)
-			for aggregation, meterIDs := range metersByAggregation {
-				totals, err := s.MeterUsageRepo.GetUsageByCustomerAndMeter(ctx, &events.MeterUsageQueryParams{
-					TenantID:            types.GetTenantID(ctx),
-					EnvironmentID:       types.GetEnvironmentID(ctx),
-					ExternalCustomerIDs: []string{customerAndAddons.ExternalCustomerID},
-					MeterIDs:            meterIDs,
-					AggregationType:     aggregation,
-					UseFinal:            true,
-					StartTime:           piece.start,
-					EndTime:             piece.end,
-				})
-				if err != nil {
-					return nil, err
-				}
-				for _, total := range totals {
-					quantities.add(aggregation, total.MeterID, latestStart(segments[total.MeterID], periodStart, piece.start), total.Quantity)
-				}
+		metrics.RecordCounter(ctx, metrics.UsageRollupGapQueries, 1)
+		for aggregation, meterIDs := range metersByAggregation {
+			totals, err := s.MeterUsageRepo.GetUsageByCustomerAndMeter(ctx, &events.MeterUsageQueryParams{
+				TenantID:            types.GetTenantID(ctx),
+				EnvironmentID:       types.GetEnvironmentID(ctx),
+				ExternalCustomerIDs: []string{customerAndAddons.ExternalCustomerID},
+				MeterIDs:            meterIDs,
+				AggregationType:     aggregation,
+				UseFinal:            true,
+				StartTime:           window.start,
+				EndTime:             window.end,
+			})
+			if err != nil {
+				return nil, err
+			}
+			for _, total := range totals {
+				addMeterQuantity(quantities, meters, total.MeterID, total.Quantity)
 			}
 		}
 	}
@@ -674,14 +657,27 @@ func (s *usageRollupService) PeriodQuantities(
 		return nil, err
 	}
 	for _, b := range hourlyUsage {
-		m, charged := meters[b.MeterID]
-		if !charged {
-			continue
-		}
-		// Redis cannot split an hour, so the hour holding a boundary counts toward the segment it starts in.
-		quantities.add(m.Aggregation.Type, b.MeterID, latestStart(segments[b.MeterID], periodStart, b.Hour), b.Quantity)
+		addMeterQuantity(quantities, meters, b.MeterID, b.Quantity)
 	}
 	return quantities, nil
+}
+
+// addMeterQuantity folds one window's quantity into its meter's: MAX keeps the higher value, SUM and COUNT
+// add. Meters not in meters are skipped.
+func addMeterQuantity(quantities map[string]decimal.Decimal, meters map[string]*meter.Meter, meterID string, quantity decimal.Decimal) {
+	m, charged := meters[meterID]
+	if !charged {
+		return
+	}
+	stored, hasStored := quantities[meterID]
+	if m.Aggregation.Type == types.AggregationMax && hasStored && stored.GreaterThan(quantity) {
+		return
+	}
+	if m.Aggregation.Type == types.AggregationMax {
+		quantities[meterID] = quantity
+		return
+	}
+	quantities[meterID] = stored.Add(quantity)
 }
 
 // planUsageReads splits [from, end) into ranges read from ClickHouse and whole hours read from Redis.
@@ -750,16 +746,15 @@ func (s *usageRollupService) periodSnapshot(ctx context.Context, customerID stri
 	if err != nil {
 		return nil, err
 	}
-	snapshot.Segments = make(map[string]map[time.Time]decimal.Decimal, len(rows))
+	snapshot.Totals = make(map[string]decimal.Decimal, len(rows))
+	// A meter has a row per segment: MAX keeps the highest, SUM and COUNT add.
 	for _, row := range rows {
-		segmentStart := periodStart.UTC()
-		if row.SegmentStart != nil {
-			segmentStart = row.SegmentStart.UTC()
+		stored, found := snapshot.Totals[row.MeterID]
+		if found && row.AggregationType == types.AggregationMax {
+			snapshot.Totals[row.MeterID] = decimal.Max(stored, row.Total)
+			continue
 		}
-		if snapshot.Segments[row.MeterID] == nil {
-			snapshot.Segments[row.MeterID] = make(map[time.Time]decimal.Decimal)
-		}
-		snapshot.Segments[row.MeterID][segmentStart] = row.Total
+		snapshot.Totals[row.MeterID] = stored.Add(row.Total)
 	}
 	s.RedisCache.ForceCacheSet(ctx, key, snapshot, usageSnapshotTTL)
 	return snapshot, nil

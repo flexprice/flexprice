@@ -228,6 +228,9 @@ func (_u *MeterUsageCheckpointUpdate) sqlSave(ctx context.Context) (_node int, e
 	if _u.mutation.SegmentStartCleared() {
 		_spec.ClearField(meterusagecheckpoint.FieldSegmentStart, field.TypeTime)
 	}
+	if _u.mutation.SegmentEndCleared() {
+		_spec.ClearField(meterusagecheckpoint.FieldSegmentEnd, field.TypeTime)
+	}
 	if value, ok := _u.mutation.InvoiceID(); ok {
 		_spec.SetField(meterusagecheckpoint.FieldInvoiceID, field.TypeString, value)
 	}
@@ -481,6 +484,9 @@ func (_u *MeterUsageCheckpointUpdateOne) sqlSave(ctx context.Context) (_node *Me
 	}
 	if _u.mutation.SegmentStartCleared() {
 		_spec.ClearField(meterusagecheckpoint.FieldSegmentStart, field.TypeTime)
+	}
+	if _u.mutation.SegmentEndCleared() {
+		_spec.ClearField(meterusagecheckpoint.FieldSegmentEnd, field.TypeTime)
 	}
 	if value, ok := _u.mutation.InvoiceID(); ok {
 		_spec.SetField(meterusagecheckpoint.FieldInvoiceID, field.TypeString, value)

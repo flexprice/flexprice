@@ -195,6 +195,36 @@ func (r *meterUsageCheckpointRepository) ListPeriodTotals(
 	}), nil
 }
 
+func (r *meterUsageCheckpointRepository) ListCustomerPeriodTotals(
+	ctx context.Context,
+	customerIDs []string,
+) ([]*domainCheckpoint.MeterUsageCheckpoint, error) {
+	if len(customerIDs) == 0 {
+		return nil, nil
+	}
+	span := StartRepositorySpan(ctx, "meter_usage_checkpoint", "list_customer_period_totals", map[string]interface{}{
+		"customers": len(customerIDs),
+	})
+	defer FinishSpan(span)
+
+	rows, err := r.client.Writer(ctx).MeterUsageCheckpoint.Query().
+		Where(
+			meterusagecheckpoint.TenantID(types.GetTenantID(ctx)),
+			meterusagecheckpoint.EnvironmentID(types.GetEnvironmentID(ctx)),
+			meterusagecheckpoint.CustomerIDIn(customerIDs...),
+			meterusagecheckpoint.PeriodStartNotNil(),
+			meterusagecheckpoint.Status(string(types.StatusPublished)),
+		).
+		All(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).WithHint("Failed to list per-period meter usage totals").Mark(ierr.ErrDatabase)
+	}
+	return lo.Map(rows, func(row *ent.MeterUsageCheckpoint, _ int) *domainCheckpoint.MeterUsageCheckpoint {
+		return domainCheckpoint.FromEnt(row)
+	}), nil
+}
+
 func (r *meterUsageCheckpointRepository) ListMeterUsageCheckpointWatermarks(
 	ctx context.Context,
 	customerIDs []string,
@@ -242,11 +272,12 @@ RETURNING w.customer_id`
 const addPeriodTotalsSQL = `
 INSERT INTO meter_usage_checkpoints
 	(id, tenant_id, environment_id, status, created_at, updated_at, created_by, updated_by,
-	 customer_id, meter_id, aggregation_type, total, aggregated_until, period_start, segment_start)
+	 customer_id, meter_id, aggregation_type, total, aggregated_until, period_start, segment_start, segment_end)
 SELECT v.id, $1, $2, $3, $4, $4, NULLIF($5, ''), NULLIF($5, ''),
-	v.customer_id, v.meter_id, v.aggregation_type, v.quantity, v.to_ts, v.period_start, v.segment_start
-FROM unnest($6::text[], $7::text[], $8::text[], $9::text[], $10::numeric[], $11::timestamptz[], $12::timestamptz[], $14::timestamptz[])
-	AS v(id, customer_id, meter_id, aggregation_type, quantity, period_start, to_ts, segment_start)
+	v.customer_id, v.meter_id, v.aggregation_type, v.quantity, v.to_ts, v.period_start, v.segment_start, v.segment_end
+FROM unnest($6::text[], $7::text[], $8::text[], $9::text[], $10::numeric[], $11::timestamptz[], $12::timestamptz[],
+	$14::timestamptz[], $15::timestamptz[])
+	AS v(id, customer_id, meter_id, aggregation_type, quantity, period_start, to_ts, segment_start, segment_end)
 ON CONFLICT (tenant_id, environment_id, customer_id, meter_id, period_start, segment_start) WHERE period_start IS NOT NULL
 DO UPDATE SET
 	total = CASE WHEN meter_usage_checkpoints.aggregation_type = $13
@@ -256,12 +287,10 @@ DO UPDATE SET
 	updated_at = EXCLUDED.updated_at,
 	updated_by = EXCLUDED.updated_by`
 
-// Deletes the customers' totals of the given billing periods, before a recompute writes them again.
+// Deletes per-period rows a recompute replaces.
 const deletePeriodTotalsSQL = `
-DELETE FROM meter_usage_checkpoints c
-USING unnest($3::text[], $4::timestamptz[]) AS v(customer_id, period_start)
-WHERE c.tenant_id = $1 AND c.environment_id = $2 AND c.period_start IS NOT NULL
-	AND c.customer_id = v.customer_id AND c.period_start = v.period_start`
+DELETE FROM meter_usage_checkpoints
+WHERE tenant_id = $1 AND environment_id = $2 AND period_start IS NOT NULL AND id = ANY($3::text[])`
 
 func (r *meterUsageCheckpointRepository) UpdateCustomerCheckpoints(
 	ctx context.Context,
@@ -308,25 +337,20 @@ func (r *meterUsageCheckpointRepository) UpdateCustomerCheckpoints(
 			return err
 		}
 
-		// The watermark rows stay locked until commit, so the job cannot add to these periods in between.
-		var replaceCustomers, replacePeriods []string
+		// The watermark rows stay locked until commit, so the job cannot add to these rows in between.
+		var deleteIDs []string
 		for _, u := range updates {
-			if !applied[u.CustomerID] {
-				continue
-			}
-			for _, periodStart := range u.ReplacePeriods {
-				replaceCustomers = append(replaceCustomers, u.CustomerID)
-				replacePeriods = append(replacePeriods, formatTimestamp(periodStart))
+			if applied[u.CustomerID] {
+				deleteIDs = append(deleteIDs, u.DeleteTotalIDs...)
 			}
 		}
-		if len(replaceCustomers) > 0 {
-			if _, err := db.ExecContext(txCtx, deletePeriodTotalsSQL, tenantID, environmentID,
-				pq.Array(replaceCustomers), pq.Array(replacePeriods)); err != nil {
+		if len(deleteIDs) > 0 {
+			if _, err := db.ExecContext(txCtx, deletePeriodTotalsSQL, tenantID, environmentID, pq.Array(deleteIDs)); err != nil {
 				return err
 			}
 		}
 
-		var totalIDs, totalCustomers, meters, aggregations, quantities, periodStarts, segmentStarts, totalTos []string
+		var totalIDs, totalCustomers, meters, aggregations, quantities, periodStarts, segmentStarts, segmentEnds, totalTos []string
 		for _, u := range updates {
 			if !applied[u.CustomerID] {
 				continue
@@ -338,7 +362,8 @@ func (r *meterUsageCheckpointRepository) UpdateCustomerCheckpoints(
 				aggregations = append(aggregations, string(t.AggregationType))
 				quantities = append(quantities, t.Quantity.String())
 				periodStarts = append(periodStarts, formatTimestamp(t.PeriodStart))
-				segmentStarts = append(segmentStarts, formatTimestamp(segmentStartOrPeriod(t.SegmentStart, t.PeriodStart)))
+				segmentStarts = append(segmentStarts, formatTimestamp(t.SegmentStart))
+				segmentEnds = append(segmentEnds, formatTimestamp(t.SegmentEnd))
 				totalTos = append(totalTos, formatTimestamp(u.To))
 			}
 		}
@@ -347,7 +372,7 @@ func (r *meterUsageCheckpointRepository) UpdateCustomerCheckpoints(
 		}
 		_, err = db.ExecContext(txCtx, addPeriodTotalsSQL, tenantID, environmentID, published, now, userID,
 			pq.Array(totalIDs), pq.Array(totalCustomers), pq.Array(meters), pq.Array(aggregations),
-			pq.Array(quantities), pq.Array(periodStarts), pq.Array(totalTos), string(types.AggregationMax), pq.Array(segmentStarts))
+			pq.Array(quantities), pq.Array(periodStarts), pq.Array(totalTos), string(types.AggregationMax), pq.Array(segmentStarts), pq.Array(segmentEnds))
 		return err
 	})
 	if err != nil {
@@ -356,14 +381,6 @@ func (r *meterUsageCheckpointRepository) UpdateCustomerCheckpoints(
 	}
 	SetSpanSuccess(span)
 	return len(applied), nil
-}
-
-// segmentStartOrPeriod is the segment a total belongs to; a period with no boundaries is one segment.
-func segmentStartOrPeriod(segmentStart, periodStart time.Time) time.Time {
-	if segmentStart.IsZero() {
-		return periodStart
-	}
-	return segmentStart
 }
 
 func formatTimestamp(t time.Time) string {

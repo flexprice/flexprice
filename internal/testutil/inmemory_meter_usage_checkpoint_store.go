@@ -118,6 +118,17 @@ func (s *InMemoryMeterUsageCheckpointStore) ListPeriodTotals(
 	}, nil)
 }
 
+func (s *InMemoryMeterUsageCheckpointStore) ListCustomerPeriodTotals(
+	ctx context.Context,
+	customerIDs []string,
+) ([]*meterusagecheckpoint.MeterUsageCheckpoint, error) {
+	return s.List(ctx, nil, func(ctx context.Context, c *meterusagecheckpoint.MeterUsageCheckpoint, _ interface{}) bool {
+		return c.TenantID == types.GetTenantID(ctx) &&
+			c.EnvironmentID == types.GetEnvironmentID(ctx) && c.Status == types.StatusPublished &&
+			lo.Contains(customerIDs, c.CustomerID) && c.PeriodStart != nil
+	}, nil)
+}
+
 func watermarkKey(ctx context.Context, customerID string) string {
 	return types.GetTenantID(ctx) + "|" + types.GetEnvironmentID(ctx) + "|" + customerID
 }
@@ -152,8 +163,10 @@ func (s *InMemoryMeterUsageCheckpointStore) UpdateCustomerCheckpoints(
 		}
 		s.watermarks[key] = u.To
 		applied++
-		if err := s.deletePeriodTotals(ctx, u.CustomerID, u.ReplacePeriods); err != nil {
-			return applied, err
+		for _, id := range u.DeleteTotalIDs {
+			if err := s.Delete(ctx, id); err != nil {
+				return applied, err
+			}
 		}
 		if err := s.addPeriodTotals(ctx, u); err != nil {
 			return applied, err
@@ -168,10 +181,7 @@ func (s *InMemoryMeterUsageCheckpointStore) addPeriodTotals(ctx context.Context,
 		if err != nil {
 			return err
 		}
-		segmentStart := t.SegmentStart
-		if segmentStart.IsZero() {
-			segmentStart = t.PeriodStart
-		}
+		segmentStart, segmentEnd := t.SegmentStart, t.SegmentEnd
 		current, found := lo.Find(existing, func(c *meterusagecheckpoint.MeterUsageCheckpoint) bool {
 			return c.MeterID == t.MeterID && c.SegmentStart != nil && c.SegmentStart.Equal(segmentStart)
 		})
@@ -192,25 +202,11 @@ func (s *InMemoryMeterUsageCheckpointStore) addPeriodTotals(ctx context.Context,
 		row := &meterusagecheckpoint.MeterUsageCheckpoint{
 			ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_METER_USAGE_CHECKPOINT), CustomerID: u.CustomerID,
 			MeterID: t.MeterID, AggregationType: t.AggregationType, Total: t.Quantity, AggregatedUntil: u.To,
-			PeriodStart: &periodStart, SegmentStart: &segmentStart, EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+			PeriodStart: &periodStart, SegmentStart: &segmentStart, SegmentEnd: &segmentEnd,
+			EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
 		}
 		if err := s.Create(ctx, row.ID, row); err != nil {
 			return err
-		}
-	}
-	return nil
-}
-
-func (s *InMemoryMeterUsageCheckpointStore) deletePeriodTotals(ctx context.Context, customerID string, periodStarts []time.Time) error {
-	for _, periodStart := range periodStarts {
-		rows, err := s.ListPeriodTotals(ctx, customerID, periodStart)
-		if err != nil {
-			return err
-		}
-		for _, row := range rows {
-			if err := s.Delete(ctx, row.ID); err != nil {
-				return err
-			}
 		}
 	}
 	return nil

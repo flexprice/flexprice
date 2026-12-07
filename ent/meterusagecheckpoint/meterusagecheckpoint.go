@@ -41,6 +41,8 @@ const (
 	FieldPeriodStart = "period_start"
 	// FieldSegmentStart holds the string denoting the segment_start field in the database.
 	FieldSegmentStart = "segment_start"
+	// FieldSegmentEnd holds the string denoting the segment_end field in the database.
+	FieldSegmentEnd = "segment_end"
 	// FieldInvoiceID holds the string denoting the invoice_id field in the database.
 	FieldInvoiceID = "invoice_id"
 	// Table holds the table name of the meterusagecheckpoint in the database.
@@ -64,6 +66,7 @@ var Columns = []string{
 	FieldAggregatedUntil,
 	FieldPeriodStart,
 	FieldSegmentStart,
+	FieldSegmentEnd,
 	FieldInvoiceID,
 }
 
@@ -174,6 +177,11 @@ func ByPeriodStart(opts ...sql.OrderTermOption) OrderOption {
 // BySegmentStart orders the results by the segment_start field.
 func BySegmentStart(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldSegmentStart, opts...).ToFunc()
+}
+
+// BySegmentEnd orders the results by the segment_end field.
+func BySegmentEnd(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSegmentEnd, opts...).ToFunc()
 }
 
 // ByInvoiceID orders the results by the invoice_id field.

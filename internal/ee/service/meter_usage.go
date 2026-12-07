@@ -505,10 +505,9 @@ func (s *meterUsageService) usageRollupMeterUsage(ctx context.Context, sub *subs
 		return nil, false
 	}
 	prices, meters, err := usageRollup.UsagePrices(ctx, sub)
-	var quantities segmentQuantities
+	var quantities map[string]decimal.Decimal
 	if err == nil {
-		// Eligible line items run the whole period, so each meter is read as one segment.
-		quantities, err = usageRollup.PeriodQuantities(ctx, sub, meters, nil)
+		quantities, err = usageRollup.PeriodQuantities(ctx, sub, meters)
 	}
 	if err != nil {
 		metrics.RecordCounter(ctx, metrics.UsageRollupReads, 1, metrics.L(metrics.KeyOutcome, usageRollupReadError))
@@ -525,7 +524,7 @@ func usageRollupSubscriptionMeterUsage(
 	sub *subscription.Subscription,
 	pricesByMeter map[string]*price.Price,
 	meters map[string]*meter.Meter,
-	quantities segmentQuantities,
+	quantities map[string]decimal.Decimal,
 ) *SubscriptionMeterUsage {
 	result := &SubscriptionMeterUsage{
 		Subscription:   sub,
@@ -537,7 +536,7 @@ func usageRollupSubscriptionMeterUsage(
 	}
 	for meterID, p := range pricesByMeter {
 		result.PriceMap[p.ID] = p
-		quantity, hasUsage := quantities.over(meters[meterID].Aggregation.Type, meterID, sub.CurrentPeriodStart, sub.CurrentPeriodEnd)
+		quantity, hasUsage := quantities[meterID]
 		if !hasUsage {
 			continue
 		}

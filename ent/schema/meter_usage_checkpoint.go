@@ -69,9 +69,13 @@ func (MeterUsageCheckpoint) Fields() []ent.Field {
 			Nillable().
 			Immutable(),
 
-		// Set on per-period rows: the start of the segment the total covers, from it to the next line-item
-		// boundary of the meter or the watermark.
+		// Set on per-period rows: the span the total covers, the meter's usage line item dates clipped to the
+		// billing period. The total holds usage in it up to the customer's watermark.
 		field.Time("segment_start").
+			Optional().
+			Nillable().
+			Immutable(),
+		field.Time("segment_end").
 			Optional().
 			Nillable().
 			Immutable(),
