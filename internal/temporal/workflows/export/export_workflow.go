@@ -12,6 +12,9 @@ import (
 
 var temporalScheduledStartTimeKey = temporal.NewSearchAttributeKeyTime("TemporalScheduledStartTime")
 
+// IngestionLag delays scheduled runs after window end.
+const IngestionLag = 15 * time.Minute
+
 // ExecuteExportWorkflowInput represents input for the export workflow
 type ExecuteExportWorkflowInput struct {
 	ScheduledTaskID string
@@ -154,6 +157,13 @@ func ExecuteExportWorkflow(ctx workflow.Context, input ExecuteExportWorkflowInpu
 	}
 
 	logger.Info("Task created in database", "task_id", taskID)
+
+	// Let late events land first.
+	if wait := taskDetails.EndTime.Add(IngestionLag).Sub(workflow.Now(ctx)); ok && wait > 0 && wait <= IngestionLag {
+		if err := workflow.Sleep(ctx, wait); err != nil {
+			return nil, err
+		}
+	}
 
 	// ================================================================================
 	// STEP 4: Update Task to Processing

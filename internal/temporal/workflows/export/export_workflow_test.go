@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
 )
 
@@ -63,5 +64,60 @@ func TestExecuteExportWorkflow_CopiesManagedCopyToExportInput(t *testing.T) {
 		require.True(t, env.IsWorkflowCompleted())
 		require.NoError(t, env.GetWorkflowError())
 		require.Equal(t, managed, got.ManagedCopy)
+	}
+}
+
+func TestExecuteExportWorkflow_WaitsIngestionLagAfterWindowEnd(t *testing.T) {
+	tests := []struct {
+		name      string
+		scheduled bool
+		endOffset time.Duration
+		wantWait  time.Duration
+	}{
+		{name: "scheduled run at window end", scheduled: true, endOffset: 0, wantWait: IngestionLag},
+		{name: "scheduled run past lag", scheduled: true, endOffset: -IngestionLag, wantWait: 0},
+		{name: "legacy window ends later", scheduled: true, endOffset: time.Hour, wantWait: 0},
+		{name: "force run", scheduled: false, endOffset: 0, wantWait: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ts := &testsuite.WorkflowTestSuite{}
+			env := ts.NewTestWorkflowEnvironment()
+			register := func(fn any, name string) {
+				env.RegisterActivityWithOptions(fn, activity.RegisterOptions{Name: name})
+			}
+			register(getDetailsStub, "GetScheduledTaskDetails")
+			register(createTaskStub, "CreateTask")
+			register(updateStatusStub, "UpdateTaskStatus")
+			register(exportDataStub, "ExportData")
+			register(completeTaskStub, "CompleteTask")
+
+			start := env.Now()
+			if tt.scheduled {
+				require.NoError(t, env.SetTypedSearchAttributesOnStart(temporal.NewSearchAttributes(temporalScheduledStartTimeKey.ValueSet(start))))
+			}
+			end := start.Add(tt.endOffset)
+			env.OnActivity("GetScheduledTaskDetails", mock.Anything, mock.Anything).Return(&export.ScheduledTaskDetails{
+				ScheduledTaskID: "st_1", TenantID: "t1", EnvID: "e1", Enabled: true,
+				EntityType: types.ScheduledTaskEntityTypeEvents,
+				StartTime:  end.Add(-time.Hour), EndTime: end,
+			}, nil)
+			env.OnActivity("CreateTask", mock.Anything, mock.Anything).Return(&export.CreateTaskOutput{TaskID: "task_1"}, nil)
+			env.OnActivity("UpdateTaskStatus", mock.Anything, mock.Anything).Return(nil)
+			env.OnActivity("CompleteTask", mock.Anything, mock.Anything).Return(nil)
+
+			var exportedAt time.Time
+			env.OnActivity("ExportData", mock.Anything, mock.Anything).Return(
+				func(context.Context, export.ExportDataInput) (*export.ExportDataOutput, error) {
+					exportedAt = env.Now()
+					return &export.ExportDataOutput{FileURL: "s3://b/k", RecordCount: 1}, nil
+				})
+
+			env.ExecuteWorkflow(ExecuteExportWorkflow, ExecuteExportWorkflowInput{ScheduledTaskID: "st_1", TenantID: "t1", EnvID: "e1"})
+
+			require.True(t, env.IsWorkflowCompleted())
+			require.NoError(t, env.GetWorkflowError())
+			require.Equal(t, tt.wantWait, exportedAt.Sub(start).Truncate(time.Second))
+		})
 	}
 }
