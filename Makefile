@@ -195,6 +195,10 @@ migrate-local:
 
 .PHONY: test test-verbose test-coverage
 
+.PHONY: test-schedules
+test-schedules:
+	go test -race -count=1 -timeout=120s ./internal/temporal ./internal/temporal/service ./cmd/server -run 'Test(TemporalScheduleSetup.*|AllTemporalScheduleConfigs.*|EnsureSchedules|StartTemporalWorkerStopsAfterScheduleFailure)$$'
+
 # Run go test, stream output, then print a short failure summary at the end.
 # Usage: $(call run-go-test,<go test args...>)
 define run-go-test
