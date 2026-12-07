@@ -59,9 +59,9 @@ func (r *customerDeletionRepository) Create(ctx context.Context, request *domain
 			SetCustomerID(request.CustomerID).
 			SetExternalID(request.ExternalID).
 			SetSubjectRef(request.SubjectRef).
-			SetState(request.State.String()).
+			SetState(request.State).
 			SetRequestedAt(request.RequestedAt).
-			SetRequestedVia(request.RequestedVia.String()).
+			SetRequestedVia(request.RequestedVia).
 			SetStatus(string(request.Status)).
 			SetCreatedBy(request.CreatedBy).
 			SetUpdatedBy(request.UpdatedBy)
@@ -110,8 +110,8 @@ func (r *customerDeletionRepository) Create(ctx context.Context, request *domain
 				SetTenantID(tenantID).
 				SetEnvironmentID(environmentID).
 				SetRequestID(request.ID).
-				SetCategory(category.Category.String()).
-				SetDisposition(category.Disposition.String()).
+				SetCategory(category.Category).
+				SetDisposition(category.Disposition).
 				SetStatus(string(category.Status)).
 				SetCreatedBy(category.CreatedBy).
 				SetUpdatedBy(category.UpdatedBy)
@@ -168,7 +168,7 @@ func (r *customerDeletionRepository) GetByCustomerID(ctx context.Context, custom
 			customerdeletionrequest.CustomerID(customerID),
 			customerdeletionrequest.TenantID(types.GetTenantID(ctx)),
 			customerdeletionrequest.EnvironmentID(types.GetEnvironmentID(ctx)),
-			customerdeletionrequest.StateIn(domaincd.OpenStateValues()...),
+			customerdeletionrequest.StateIn(domaincd.OpenStates()...),
 			customerdeletionrequest.StatusEQ(string(types.StatusPublished)),
 		).
 		Only(ctx)
@@ -287,12 +287,12 @@ func (r *customerDeletionRepository) UpdateState(ctx context.Context, requestID 
 		Update().
 		Where(
 			customerdeletionrequest.ID(requestID),
-			customerdeletionrequest.State(from.String()),
+			customerdeletionrequest.State(from),
 			customerdeletionrequest.TenantID(types.GetTenantID(ctx)),
 			customerdeletionrequest.EnvironmentID(types.GetEnvironmentID(ctx)),
 			customerdeletionrequest.StatusEQ(string(types.StatusPublished)),
 		).
-		SetState(to.String())
+		SetState(to)
 
 	// Purge key must not outlive request
 	if domaincd.IsTerminalState(to) {

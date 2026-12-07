@@ -7,6 +7,7 @@ import (
 
 	"entgo.io/ent/dialect/sql"
 	"github.com/flexprice/flexprice/ent/predicate"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // ID filters vertices based on their ID field.
@@ -105,13 +106,15 @@ func RequestID(v string) predicate.CustomerDeletionCategory {
 }
 
 // Category applies equality check predicate on the "category" field. It's identical to CategoryEQ.
-func Category(v string) predicate.CustomerDeletionCategory {
-	return predicate.CustomerDeletionCategory(sql.FieldEQ(FieldCategory, v))
+func Category(v types.CustomerDeletionCategoryType) predicate.CustomerDeletionCategory {
+	vc := string(v)
+	return predicate.CustomerDeletionCategory(sql.FieldEQ(FieldCategory, vc))
 }
 
 // Disposition applies equality check predicate on the "disposition" field. It's identical to DispositionEQ.
-func Disposition(v string) predicate.CustomerDeletionCategory {
-	return predicate.CustomerDeletionCategory(sql.FieldEQ(FieldDisposition, v))
+func Disposition(v types.CustomerDeletionDisposition) predicate.CustomerDeletionCategory {
+	vc := string(v)
+	return predicate.CustomerDeletionCategory(sql.FieldEQ(FieldDisposition, vc))
 }
 
 // LegalBasis applies equality check predicate on the "legal_basis" field. It's identical to LegalBasisEQ.
@@ -625,133 +628,171 @@ func RequestIDContainsFold(v string) predicate.CustomerDeletionCategory {
 }
 
 // CategoryEQ applies the EQ predicate on the "category" field.
-func CategoryEQ(v string) predicate.CustomerDeletionCategory {
-	return predicate.CustomerDeletionCategory(sql.FieldEQ(FieldCategory, v))
+func CategoryEQ(v types.CustomerDeletionCategoryType) predicate.CustomerDeletionCategory {
+	vc := string(v)
+	return predicate.CustomerDeletionCategory(sql.FieldEQ(FieldCategory, vc))
 }
 
 // CategoryNEQ applies the NEQ predicate on the "category" field.
-func CategoryNEQ(v string) predicate.CustomerDeletionCategory {
-	return predicate.CustomerDeletionCategory(sql.FieldNEQ(FieldCategory, v))
+func CategoryNEQ(v types.CustomerDeletionCategoryType) predicate.CustomerDeletionCategory {
+	vc := string(v)
+	return predicate.CustomerDeletionCategory(sql.FieldNEQ(FieldCategory, vc))
 }
 
 // CategoryIn applies the In predicate on the "category" field.
-func CategoryIn(vs ...string) predicate.CustomerDeletionCategory {
-	return predicate.CustomerDeletionCategory(sql.FieldIn(FieldCategory, vs...))
+func CategoryIn(vs ...types.CustomerDeletionCategoryType) predicate.CustomerDeletionCategory {
+	v := make([]any, len(vs))
+	for i := range v {
+		v[i] = string(vs[i])
+	}
+	return predicate.CustomerDeletionCategory(sql.FieldIn(FieldCategory, v...))
 }
 
 // CategoryNotIn applies the NotIn predicate on the "category" field.
-func CategoryNotIn(vs ...string) predicate.CustomerDeletionCategory {
-	return predicate.CustomerDeletionCategory(sql.FieldNotIn(FieldCategory, vs...))
+func CategoryNotIn(vs ...types.CustomerDeletionCategoryType) predicate.CustomerDeletionCategory {
+	v := make([]any, len(vs))
+	for i := range v {
+		v[i] = string(vs[i])
+	}
+	return predicate.CustomerDeletionCategory(sql.FieldNotIn(FieldCategory, v...))
 }
 
 // CategoryGT applies the GT predicate on the "category" field.
-func CategoryGT(v string) predicate.CustomerDeletionCategory {
-	return predicate.CustomerDeletionCategory(sql.FieldGT(FieldCategory, v))
+func CategoryGT(v types.CustomerDeletionCategoryType) predicate.CustomerDeletionCategory {
+	vc := string(v)
+	return predicate.CustomerDeletionCategory(sql.FieldGT(FieldCategory, vc))
 }
 
 // CategoryGTE applies the GTE predicate on the "category" field.
-func CategoryGTE(v string) predicate.CustomerDeletionCategory {
-	return predicate.CustomerDeletionCategory(sql.FieldGTE(FieldCategory, v))
+func CategoryGTE(v types.CustomerDeletionCategoryType) predicate.CustomerDeletionCategory {
+	vc := string(v)
+	return predicate.CustomerDeletionCategory(sql.FieldGTE(FieldCategory, vc))
 }
 
 // CategoryLT applies the LT predicate on the "category" field.
-func CategoryLT(v string) predicate.CustomerDeletionCategory {
-	return predicate.CustomerDeletionCategory(sql.FieldLT(FieldCategory, v))
+func CategoryLT(v types.CustomerDeletionCategoryType) predicate.CustomerDeletionCategory {
+	vc := string(v)
+	return predicate.CustomerDeletionCategory(sql.FieldLT(FieldCategory, vc))
 }
 
 // CategoryLTE applies the LTE predicate on the "category" field.
-func CategoryLTE(v string) predicate.CustomerDeletionCategory {
-	return predicate.CustomerDeletionCategory(sql.FieldLTE(FieldCategory, v))
+func CategoryLTE(v types.CustomerDeletionCategoryType) predicate.CustomerDeletionCategory {
+	vc := string(v)
+	return predicate.CustomerDeletionCategory(sql.FieldLTE(FieldCategory, vc))
 }
 
 // CategoryContains applies the Contains predicate on the "category" field.
-func CategoryContains(v string) predicate.CustomerDeletionCategory {
-	return predicate.CustomerDeletionCategory(sql.FieldContains(FieldCategory, v))
+func CategoryContains(v types.CustomerDeletionCategoryType) predicate.CustomerDeletionCategory {
+	vc := string(v)
+	return predicate.CustomerDeletionCategory(sql.FieldContains(FieldCategory, vc))
 }
 
 // CategoryHasPrefix applies the HasPrefix predicate on the "category" field.
-func CategoryHasPrefix(v string) predicate.CustomerDeletionCategory {
-	return predicate.CustomerDeletionCategory(sql.FieldHasPrefix(FieldCategory, v))
+func CategoryHasPrefix(v types.CustomerDeletionCategoryType) predicate.CustomerDeletionCategory {
+	vc := string(v)
+	return predicate.CustomerDeletionCategory(sql.FieldHasPrefix(FieldCategory, vc))
 }
 
 // CategoryHasSuffix applies the HasSuffix predicate on the "category" field.
-func CategoryHasSuffix(v string) predicate.CustomerDeletionCategory {
-	return predicate.CustomerDeletionCategory(sql.FieldHasSuffix(FieldCategory, v))
+func CategoryHasSuffix(v types.CustomerDeletionCategoryType) predicate.CustomerDeletionCategory {
+	vc := string(v)
+	return predicate.CustomerDeletionCategory(sql.FieldHasSuffix(FieldCategory, vc))
 }
 
 // CategoryEqualFold applies the EqualFold predicate on the "category" field.
-func CategoryEqualFold(v string) predicate.CustomerDeletionCategory {
-	return predicate.CustomerDeletionCategory(sql.FieldEqualFold(FieldCategory, v))
+func CategoryEqualFold(v types.CustomerDeletionCategoryType) predicate.CustomerDeletionCategory {
+	vc := string(v)
+	return predicate.CustomerDeletionCategory(sql.FieldEqualFold(FieldCategory, vc))
 }
 
 // CategoryContainsFold applies the ContainsFold predicate on the "category" field.
-func CategoryContainsFold(v string) predicate.CustomerDeletionCategory {
-	return predicate.CustomerDeletionCategory(sql.FieldContainsFold(FieldCategory, v))
+func CategoryContainsFold(v types.CustomerDeletionCategoryType) predicate.CustomerDeletionCategory {
+	vc := string(v)
+	return predicate.CustomerDeletionCategory(sql.FieldContainsFold(FieldCategory, vc))
 }
 
 // DispositionEQ applies the EQ predicate on the "disposition" field.
-func DispositionEQ(v string) predicate.CustomerDeletionCategory {
-	return predicate.CustomerDeletionCategory(sql.FieldEQ(FieldDisposition, v))
+func DispositionEQ(v types.CustomerDeletionDisposition) predicate.CustomerDeletionCategory {
+	vc := string(v)
+	return predicate.CustomerDeletionCategory(sql.FieldEQ(FieldDisposition, vc))
 }
 
 // DispositionNEQ applies the NEQ predicate on the "disposition" field.
-func DispositionNEQ(v string) predicate.CustomerDeletionCategory {
-	return predicate.CustomerDeletionCategory(sql.FieldNEQ(FieldDisposition, v))
+func DispositionNEQ(v types.CustomerDeletionDisposition) predicate.CustomerDeletionCategory {
+	vc := string(v)
+	return predicate.CustomerDeletionCategory(sql.FieldNEQ(FieldDisposition, vc))
 }
 
 // DispositionIn applies the In predicate on the "disposition" field.
-func DispositionIn(vs ...string) predicate.CustomerDeletionCategory {
-	return predicate.CustomerDeletionCategory(sql.FieldIn(FieldDisposition, vs...))
+func DispositionIn(vs ...types.CustomerDeletionDisposition) predicate.CustomerDeletionCategory {
+	v := make([]any, len(vs))
+	for i := range v {
+		v[i] = string(vs[i])
+	}
+	return predicate.CustomerDeletionCategory(sql.FieldIn(FieldDisposition, v...))
 }
 
 // DispositionNotIn applies the NotIn predicate on the "disposition" field.
-func DispositionNotIn(vs ...string) predicate.CustomerDeletionCategory {
-	return predicate.CustomerDeletionCategory(sql.FieldNotIn(FieldDisposition, vs...))
+func DispositionNotIn(vs ...types.CustomerDeletionDisposition) predicate.CustomerDeletionCategory {
+	v := make([]any, len(vs))
+	for i := range v {
+		v[i] = string(vs[i])
+	}
+	return predicate.CustomerDeletionCategory(sql.FieldNotIn(FieldDisposition, v...))
 }
 
 // DispositionGT applies the GT predicate on the "disposition" field.
-func DispositionGT(v string) predicate.CustomerDeletionCategory {
-	return predicate.CustomerDeletionCategory(sql.FieldGT(FieldDisposition, v))
+func DispositionGT(v types.CustomerDeletionDisposition) predicate.CustomerDeletionCategory {
+	vc := string(v)
+	return predicate.CustomerDeletionCategory(sql.FieldGT(FieldDisposition, vc))
 }
 
 // DispositionGTE applies the GTE predicate on the "disposition" field.
-func DispositionGTE(v string) predicate.CustomerDeletionCategory {
-	return predicate.CustomerDeletionCategory(sql.FieldGTE(FieldDisposition, v))
+func DispositionGTE(v types.CustomerDeletionDisposition) predicate.CustomerDeletionCategory {
+	vc := string(v)
+	return predicate.CustomerDeletionCategory(sql.FieldGTE(FieldDisposition, vc))
 }
 
 // DispositionLT applies the LT predicate on the "disposition" field.
-func DispositionLT(v string) predicate.CustomerDeletionCategory {
-	return predicate.CustomerDeletionCategory(sql.FieldLT(FieldDisposition, v))
+func DispositionLT(v types.CustomerDeletionDisposition) predicate.CustomerDeletionCategory {
+	vc := string(v)
+	return predicate.CustomerDeletionCategory(sql.FieldLT(FieldDisposition, vc))
 }
 
 // DispositionLTE applies the LTE predicate on the "disposition" field.
-func DispositionLTE(v string) predicate.CustomerDeletionCategory {
-	return predicate.CustomerDeletionCategory(sql.FieldLTE(FieldDisposition, v))
+func DispositionLTE(v types.CustomerDeletionDisposition) predicate.CustomerDeletionCategory {
+	vc := string(v)
+	return predicate.CustomerDeletionCategory(sql.FieldLTE(FieldDisposition, vc))
 }
 
 // DispositionContains applies the Contains predicate on the "disposition" field.
-func DispositionContains(v string) predicate.CustomerDeletionCategory {
-	return predicate.CustomerDeletionCategory(sql.FieldContains(FieldDisposition, v))
+func DispositionContains(v types.CustomerDeletionDisposition) predicate.CustomerDeletionCategory {
+	vc := string(v)
+	return predicate.CustomerDeletionCategory(sql.FieldContains(FieldDisposition, vc))
 }
 
 // DispositionHasPrefix applies the HasPrefix predicate on the "disposition" field.
-func DispositionHasPrefix(v string) predicate.CustomerDeletionCategory {
-	return predicate.CustomerDeletionCategory(sql.FieldHasPrefix(FieldDisposition, v))
+func DispositionHasPrefix(v types.CustomerDeletionDisposition) predicate.CustomerDeletionCategory {
+	vc := string(v)
+	return predicate.CustomerDeletionCategory(sql.FieldHasPrefix(FieldDisposition, vc))
 }
 
 // DispositionHasSuffix applies the HasSuffix predicate on the "disposition" field.
-func DispositionHasSuffix(v string) predicate.CustomerDeletionCategory {
-	return predicate.CustomerDeletionCategory(sql.FieldHasSuffix(FieldDisposition, v))
+func DispositionHasSuffix(v types.CustomerDeletionDisposition) predicate.CustomerDeletionCategory {
+	vc := string(v)
+	return predicate.CustomerDeletionCategory(sql.FieldHasSuffix(FieldDisposition, vc))
 }
 
 // DispositionEqualFold applies the EqualFold predicate on the "disposition" field.
-func DispositionEqualFold(v string) predicate.CustomerDeletionCategory {
-	return predicate.CustomerDeletionCategory(sql.FieldEqualFold(FieldDisposition, v))
+func DispositionEqualFold(v types.CustomerDeletionDisposition) predicate.CustomerDeletionCategory {
+	vc := string(v)
+	return predicate.CustomerDeletionCategory(sql.FieldEqualFold(FieldDisposition, vc))
 }
 
 // DispositionContainsFold applies the ContainsFold predicate on the "disposition" field.
-func DispositionContainsFold(v string) predicate.CustomerDeletionCategory {
-	return predicate.CustomerDeletionCategory(sql.FieldContainsFold(FieldDisposition, v))
+func DispositionContainsFold(v types.CustomerDeletionDisposition) predicate.CustomerDeletionCategory {
+	vc := string(v)
+	return predicate.CustomerDeletionCategory(sql.FieldContainsFold(FieldDisposition, vc))
 }
 
 // LegalBasisEQ applies the EQ predicate on the "legal_basis" field.

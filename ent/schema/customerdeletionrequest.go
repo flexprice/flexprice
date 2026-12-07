@@ -6,6 +6,7 @@ import (
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
 	baseMixin "github.com/flexprice/flexprice/ent/schema/mixin"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // CustomerDeletionRequest holds the schema definition for the CustomerDeletionRequest entity.
@@ -54,6 +55,7 @@ func (CustomerDeletionRequest) Fields() []ent.Field {
 				"postgres": "varchar(30)",
 			}).
 			NotEmpty().
+			GoType(types.CustomerDeletionState("")).
 			Comment("Request lifecycle: suppressed, redacting, completed, failed. Unrelated to the status column"),
 		field.Time("requested_at").
 			Comment("SLA clock start"),
@@ -78,6 +80,7 @@ func (CustomerDeletionRequest) Fields() []ent.Field {
 				"postgres": "varchar(20)",
 			}).
 			NotEmpty().
+			GoType(types.CustomerDeletionRequestedVia("")).
 			Comment("Channel the request arrived through: api or written"),
 		field.JSON("retention_policy", map[string]interface{}{}).
 			Optional().

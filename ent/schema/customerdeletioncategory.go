@@ -5,6 +5,7 @@ import (
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
 	baseMixin "github.com/flexprice/flexprice/ent/schema/mixin"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // CustomerDeletionCategory holds the schema definition for the CustomerDeletionCategory entity.
@@ -40,12 +41,14 @@ func (CustomerDeletionCategory) Fields() []ent.Field {
 				"postgres": "varchar(60)",
 			}).
 			NotEmpty().
+			GoType(types.CustomerDeletionCategoryType("")).
 			Comment("Touchpoint: customer_pg, events_ch, meter_usage_ch, invoice_pdfs, etc"),
 		field.String("disposition").
 			SchemaType(map[string]string{
 				"postgres": "varchar(30)",
 			}).
 			NotEmpty().
+			GoType(types.CustomerDeletionDisposition("")).
 			Comment("Outcome for this touchpoint: pending, purged, redacted, retained"),
 		field.Text("legal_basis").
 			Optional().

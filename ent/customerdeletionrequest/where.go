@@ -7,6 +7,7 @@ import (
 
 	"entgo.io/ent/dialect/sql"
 	"github.com/flexprice/flexprice/ent/predicate"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // ID filters vertices based on their ID field.
@@ -115,8 +116,9 @@ func SubjectRef(v string) predicate.CustomerDeletionRequest {
 }
 
 // State applies equality check predicate on the "state" field. It's identical to StateEQ.
-func State(v string) predicate.CustomerDeletionRequest {
-	return predicate.CustomerDeletionRequest(sql.FieldEQ(FieldState, v))
+func State(v types.CustomerDeletionState) predicate.CustomerDeletionRequest {
+	vc := string(v)
+	return predicate.CustomerDeletionRequest(sql.FieldEQ(FieldState, vc))
 }
 
 // RequestedAt applies equality check predicate on the "requested_at" field. It's identical to RequestedAtEQ.
@@ -145,8 +147,9 @@ func IrreversibleStartedAt(v time.Time) predicate.CustomerDeletionRequest {
 }
 
 // RequestedVia applies equality check predicate on the "requested_via" field. It's identical to RequestedViaEQ.
-func RequestedVia(v string) predicate.CustomerDeletionRequest {
-	return predicate.CustomerDeletionRequest(sql.FieldEQ(FieldRequestedVia, v))
+func RequestedVia(v types.CustomerDeletionRequestedVia) predicate.CustomerDeletionRequest {
+	vc := string(v)
+	return predicate.CustomerDeletionRequest(sql.FieldEQ(FieldRequestedVia, vc))
 }
 
 // FailureReason applies equality check predicate on the "failure_reason" field. It's identical to FailureReasonEQ.
@@ -805,68 +808,87 @@ func SubjectRefContainsFold(v string) predicate.CustomerDeletionRequest {
 }
 
 // StateEQ applies the EQ predicate on the "state" field.
-func StateEQ(v string) predicate.CustomerDeletionRequest {
-	return predicate.CustomerDeletionRequest(sql.FieldEQ(FieldState, v))
+func StateEQ(v types.CustomerDeletionState) predicate.CustomerDeletionRequest {
+	vc := string(v)
+	return predicate.CustomerDeletionRequest(sql.FieldEQ(FieldState, vc))
 }
 
 // StateNEQ applies the NEQ predicate on the "state" field.
-func StateNEQ(v string) predicate.CustomerDeletionRequest {
-	return predicate.CustomerDeletionRequest(sql.FieldNEQ(FieldState, v))
+func StateNEQ(v types.CustomerDeletionState) predicate.CustomerDeletionRequest {
+	vc := string(v)
+	return predicate.CustomerDeletionRequest(sql.FieldNEQ(FieldState, vc))
 }
 
 // StateIn applies the In predicate on the "state" field.
-func StateIn(vs ...string) predicate.CustomerDeletionRequest {
-	return predicate.CustomerDeletionRequest(sql.FieldIn(FieldState, vs...))
+func StateIn(vs ...types.CustomerDeletionState) predicate.CustomerDeletionRequest {
+	v := make([]any, len(vs))
+	for i := range v {
+		v[i] = string(vs[i])
+	}
+	return predicate.CustomerDeletionRequest(sql.FieldIn(FieldState, v...))
 }
 
 // StateNotIn applies the NotIn predicate on the "state" field.
-func StateNotIn(vs ...string) predicate.CustomerDeletionRequest {
-	return predicate.CustomerDeletionRequest(sql.FieldNotIn(FieldState, vs...))
+func StateNotIn(vs ...types.CustomerDeletionState) predicate.CustomerDeletionRequest {
+	v := make([]any, len(vs))
+	for i := range v {
+		v[i] = string(vs[i])
+	}
+	return predicate.CustomerDeletionRequest(sql.FieldNotIn(FieldState, v...))
 }
 
 // StateGT applies the GT predicate on the "state" field.
-func StateGT(v string) predicate.CustomerDeletionRequest {
-	return predicate.CustomerDeletionRequest(sql.FieldGT(FieldState, v))
+func StateGT(v types.CustomerDeletionState) predicate.CustomerDeletionRequest {
+	vc := string(v)
+	return predicate.CustomerDeletionRequest(sql.FieldGT(FieldState, vc))
 }
 
 // StateGTE applies the GTE predicate on the "state" field.
-func StateGTE(v string) predicate.CustomerDeletionRequest {
-	return predicate.CustomerDeletionRequest(sql.FieldGTE(FieldState, v))
+func StateGTE(v types.CustomerDeletionState) predicate.CustomerDeletionRequest {
+	vc := string(v)
+	return predicate.CustomerDeletionRequest(sql.FieldGTE(FieldState, vc))
 }
 
 // StateLT applies the LT predicate on the "state" field.
-func StateLT(v string) predicate.CustomerDeletionRequest {
-	return predicate.CustomerDeletionRequest(sql.FieldLT(FieldState, v))
+func StateLT(v types.CustomerDeletionState) predicate.CustomerDeletionRequest {
+	vc := string(v)
+	return predicate.CustomerDeletionRequest(sql.FieldLT(FieldState, vc))
 }
 
 // StateLTE applies the LTE predicate on the "state" field.
-func StateLTE(v string) predicate.CustomerDeletionRequest {
-	return predicate.CustomerDeletionRequest(sql.FieldLTE(FieldState, v))
+func StateLTE(v types.CustomerDeletionState) predicate.CustomerDeletionRequest {
+	vc := string(v)
+	return predicate.CustomerDeletionRequest(sql.FieldLTE(FieldState, vc))
 }
 
 // StateContains applies the Contains predicate on the "state" field.
-func StateContains(v string) predicate.CustomerDeletionRequest {
-	return predicate.CustomerDeletionRequest(sql.FieldContains(FieldState, v))
+func StateContains(v types.CustomerDeletionState) predicate.CustomerDeletionRequest {
+	vc := string(v)
+	return predicate.CustomerDeletionRequest(sql.FieldContains(FieldState, vc))
 }
 
 // StateHasPrefix applies the HasPrefix predicate on the "state" field.
-func StateHasPrefix(v string) predicate.CustomerDeletionRequest {
-	return predicate.CustomerDeletionRequest(sql.FieldHasPrefix(FieldState, v))
+func StateHasPrefix(v types.CustomerDeletionState) predicate.CustomerDeletionRequest {
+	vc := string(v)
+	return predicate.CustomerDeletionRequest(sql.FieldHasPrefix(FieldState, vc))
 }
 
 // StateHasSuffix applies the HasSuffix predicate on the "state" field.
-func StateHasSuffix(v string) predicate.CustomerDeletionRequest {
-	return predicate.CustomerDeletionRequest(sql.FieldHasSuffix(FieldState, v))
+func StateHasSuffix(v types.CustomerDeletionState) predicate.CustomerDeletionRequest {
+	vc := string(v)
+	return predicate.CustomerDeletionRequest(sql.FieldHasSuffix(FieldState, vc))
 }
 
 // StateEqualFold applies the EqualFold predicate on the "state" field.
-func StateEqualFold(v string) predicate.CustomerDeletionRequest {
-	return predicate.CustomerDeletionRequest(sql.FieldEqualFold(FieldState, v))
+func StateEqualFold(v types.CustomerDeletionState) predicate.CustomerDeletionRequest {
+	vc := string(v)
+	return predicate.CustomerDeletionRequest(sql.FieldEqualFold(FieldState, vc))
 }
 
 // StateContainsFold applies the ContainsFold predicate on the "state" field.
-func StateContainsFold(v string) predicate.CustomerDeletionRequest {
-	return predicate.CustomerDeletionRequest(sql.FieldContainsFold(FieldState, v))
+func StateContainsFold(v types.CustomerDeletionState) predicate.CustomerDeletionRequest {
+	vc := string(v)
+	return predicate.CustomerDeletionRequest(sql.FieldContainsFold(FieldState, vc))
 }
 
 // RequestedAtEQ applies the EQ predicate on the "requested_at" field.
@@ -1110,68 +1132,87 @@ func IrreversibleStartedAtNotNil() predicate.CustomerDeletionRequest {
 }
 
 // RequestedViaEQ applies the EQ predicate on the "requested_via" field.
-func RequestedViaEQ(v string) predicate.CustomerDeletionRequest {
-	return predicate.CustomerDeletionRequest(sql.FieldEQ(FieldRequestedVia, v))
+func RequestedViaEQ(v types.CustomerDeletionRequestedVia) predicate.CustomerDeletionRequest {
+	vc := string(v)
+	return predicate.CustomerDeletionRequest(sql.FieldEQ(FieldRequestedVia, vc))
 }
 
 // RequestedViaNEQ applies the NEQ predicate on the "requested_via" field.
-func RequestedViaNEQ(v string) predicate.CustomerDeletionRequest {
-	return predicate.CustomerDeletionRequest(sql.FieldNEQ(FieldRequestedVia, v))
+func RequestedViaNEQ(v types.CustomerDeletionRequestedVia) predicate.CustomerDeletionRequest {
+	vc := string(v)
+	return predicate.CustomerDeletionRequest(sql.FieldNEQ(FieldRequestedVia, vc))
 }
 
 // RequestedViaIn applies the In predicate on the "requested_via" field.
-func RequestedViaIn(vs ...string) predicate.CustomerDeletionRequest {
-	return predicate.CustomerDeletionRequest(sql.FieldIn(FieldRequestedVia, vs...))
+func RequestedViaIn(vs ...types.CustomerDeletionRequestedVia) predicate.CustomerDeletionRequest {
+	v := make([]any, len(vs))
+	for i := range v {
+		v[i] = string(vs[i])
+	}
+	return predicate.CustomerDeletionRequest(sql.FieldIn(FieldRequestedVia, v...))
 }
 
 // RequestedViaNotIn applies the NotIn predicate on the "requested_via" field.
-func RequestedViaNotIn(vs ...string) predicate.CustomerDeletionRequest {
-	return predicate.CustomerDeletionRequest(sql.FieldNotIn(FieldRequestedVia, vs...))
+func RequestedViaNotIn(vs ...types.CustomerDeletionRequestedVia) predicate.CustomerDeletionRequest {
+	v := make([]any, len(vs))
+	for i := range v {
+		v[i] = string(vs[i])
+	}
+	return predicate.CustomerDeletionRequest(sql.FieldNotIn(FieldRequestedVia, v...))
 }
 
 // RequestedViaGT applies the GT predicate on the "requested_via" field.
-func RequestedViaGT(v string) predicate.CustomerDeletionRequest {
-	return predicate.CustomerDeletionRequest(sql.FieldGT(FieldRequestedVia, v))
+func RequestedViaGT(v types.CustomerDeletionRequestedVia) predicate.CustomerDeletionRequest {
+	vc := string(v)
+	return predicate.CustomerDeletionRequest(sql.FieldGT(FieldRequestedVia, vc))
 }
 
 // RequestedViaGTE applies the GTE predicate on the "requested_via" field.
-func RequestedViaGTE(v string) predicate.CustomerDeletionRequest {
-	return predicate.CustomerDeletionRequest(sql.FieldGTE(FieldRequestedVia, v))
+func RequestedViaGTE(v types.CustomerDeletionRequestedVia) predicate.CustomerDeletionRequest {
+	vc := string(v)
+	return predicate.CustomerDeletionRequest(sql.FieldGTE(FieldRequestedVia, vc))
 }
 
 // RequestedViaLT applies the LT predicate on the "requested_via" field.
-func RequestedViaLT(v string) predicate.CustomerDeletionRequest {
-	return predicate.CustomerDeletionRequest(sql.FieldLT(FieldRequestedVia, v))
+func RequestedViaLT(v types.CustomerDeletionRequestedVia) predicate.CustomerDeletionRequest {
+	vc := string(v)
+	return predicate.CustomerDeletionRequest(sql.FieldLT(FieldRequestedVia, vc))
 }
 
 // RequestedViaLTE applies the LTE predicate on the "requested_via" field.
-func RequestedViaLTE(v string) predicate.CustomerDeletionRequest {
-	return predicate.CustomerDeletionRequest(sql.FieldLTE(FieldRequestedVia, v))
+func RequestedViaLTE(v types.CustomerDeletionRequestedVia) predicate.CustomerDeletionRequest {
+	vc := string(v)
+	return predicate.CustomerDeletionRequest(sql.FieldLTE(FieldRequestedVia, vc))
 }
 
 // RequestedViaContains applies the Contains predicate on the "requested_via" field.
-func RequestedViaContains(v string) predicate.CustomerDeletionRequest {
-	return predicate.CustomerDeletionRequest(sql.FieldContains(FieldRequestedVia, v))
+func RequestedViaContains(v types.CustomerDeletionRequestedVia) predicate.CustomerDeletionRequest {
+	vc := string(v)
+	return predicate.CustomerDeletionRequest(sql.FieldContains(FieldRequestedVia, vc))
 }
 
 // RequestedViaHasPrefix applies the HasPrefix predicate on the "requested_via" field.
-func RequestedViaHasPrefix(v string) predicate.CustomerDeletionRequest {
-	return predicate.CustomerDeletionRequest(sql.FieldHasPrefix(FieldRequestedVia, v))
+func RequestedViaHasPrefix(v types.CustomerDeletionRequestedVia) predicate.CustomerDeletionRequest {
+	vc := string(v)
+	return predicate.CustomerDeletionRequest(sql.FieldHasPrefix(FieldRequestedVia, vc))
 }
 
 // RequestedViaHasSuffix applies the HasSuffix predicate on the "requested_via" field.
-func RequestedViaHasSuffix(v string) predicate.CustomerDeletionRequest {
-	return predicate.CustomerDeletionRequest(sql.FieldHasSuffix(FieldRequestedVia, v))
+func RequestedViaHasSuffix(v types.CustomerDeletionRequestedVia) predicate.CustomerDeletionRequest {
+	vc := string(v)
+	return predicate.CustomerDeletionRequest(sql.FieldHasSuffix(FieldRequestedVia, vc))
 }
 
 // RequestedViaEqualFold applies the EqualFold predicate on the "requested_via" field.
-func RequestedViaEqualFold(v string) predicate.CustomerDeletionRequest {
-	return predicate.CustomerDeletionRequest(sql.FieldEqualFold(FieldRequestedVia, v))
+func RequestedViaEqualFold(v types.CustomerDeletionRequestedVia) predicate.CustomerDeletionRequest {
+	vc := string(v)
+	return predicate.CustomerDeletionRequest(sql.FieldEqualFold(FieldRequestedVia, vc))
 }
 
 // RequestedViaContainsFold applies the ContainsFold predicate on the "requested_via" field.
-func RequestedViaContainsFold(v string) predicate.CustomerDeletionRequest {
-	return predicate.CustomerDeletionRequest(sql.FieldContainsFold(FieldRequestedVia, v))
+func RequestedViaContainsFold(v types.CustomerDeletionRequestedVia) predicate.CustomerDeletionRequest {
+	vc := string(v)
+	return predicate.CustomerDeletionRequest(sql.FieldContainsFold(FieldRequestedVia, vc))
 }
 
 // RetentionPolicyIsNil applies the IsNil predicate on the "retention_policy" field.

@@ -13,6 +13,7 @@ import (
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/customerdeletioncategory"
 	"github.com/flexprice/flexprice/ent/predicate"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // CustomerDeletionCategoryUpdate is the builder for updating CustomerDeletionCategory entities.
@@ -83,13 +84,13 @@ func (_u *CustomerDeletionCategoryUpdate) SetNillableRequestID(v *string) *Custo
 }
 
 // SetCategory sets the "category" field.
-func (_u *CustomerDeletionCategoryUpdate) SetCategory(v string) *CustomerDeletionCategoryUpdate {
+func (_u *CustomerDeletionCategoryUpdate) SetCategory(v types.CustomerDeletionCategoryType) *CustomerDeletionCategoryUpdate {
 	_u.mutation.SetCategory(v)
 	return _u
 }
 
 // SetNillableCategory sets the "category" field if the given value is not nil.
-func (_u *CustomerDeletionCategoryUpdate) SetNillableCategory(v *string) *CustomerDeletionCategoryUpdate {
+func (_u *CustomerDeletionCategoryUpdate) SetNillableCategory(v *types.CustomerDeletionCategoryType) *CustomerDeletionCategoryUpdate {
 	if v != nil {
 		_u.SetCategory(*v)
 	}
@@ -97,13 +98,13 @@ func (_u *CustomerDeletionCategoryUpdate) SetNillableCategory(v *string) *Custom
 }
 
 // SetDisposition sets the "disposition" field.
-func (_u *CustomerDeletionCategoryUpdate) SetDisposition(v string) *CustomerDeletionCategoryUpdate {
+func (_u *CustomerDeletionCategoryUpdate) SetDisposition(v types.CustomerDeletionDisposition) *CustomerDeletionCategoryUpdate {
 	_u.mutation.SetDisposition(v)
 	return _u
 }
 
 // SetNillableDisposition sets the "disposition" field if the given value is not nil.
-func (_u *CustomerDeletionCategoryUpdate) SetNillableDisposition(v *string) *CustomerDeletionCategoryUpdate {
+func (_u *CustomerDeletionCategoryUpdate) SetNillableDisposition(v *types.CustomerDeletionDisposition) *CustomerDeletionCategoryUpdate {
 	if v != nil {
 		_u.SetDisposition(*v)
 	}
@@ -211,12 +212,12 @@ func (_u *CustomerDeletionCategoryUpdate) check() error {
 		}
 	}
 	if v, ok := _u.mutation.Category(); ok {
-		if err := customerdeletioncategory.CategoryValidator(v); err != nil {
+		if err := customerdeletioncategory.CategoryValidator(string(v)); err != nil {
 			return &ValidationError{Name: "category", err: fmt.Errorf(`ent: validator failed for field "CustomerDeletionCategory.category": %w`, err)}
 		}
 	}
 	if v, ok := _u.mutation.Disposition(); ok {
-		if err := customerdeletioncategory.DispositionValidator(v); err != nil {
+		if err := customerdeletioncategory.DispositionValidator(string(v)); err != nil {
 			return &ValidationError{Name: "disposition", err: fmt.Errorf(`ent: validator failed for field "CustomerDeletionCategory.disposition": %w`, err)}
 		}
 	}
@@ -355,13 +356,13 @@ func (_u *CustomerDeletionCategoryUpdateOne) SetNillableRequestID(v *string) *Cu
 }
 
 // SetCategory sets the "category" field.
-func (_u *CustomerDeletionCategoryUpdateOne) SetCategory(v string) *CustomerDeletionCategoryUpdateOne {
+func (_u *CustomerDeletionCategoryUpdateOne) SetCategory(v types.CustomerDeletionCategoryType) *CustomerDeletionCategoryUpdateOne {
 	_u.mutation.SetCategory(v)
 	return _u
 }
 
 // SetNillableCategory sets the "category" field if the given value is not nil.
-func (_u *CustomerDeletionCategoryUpdateOne) SetNillableCategory(v *string) *CustomerDeletionCategoryUpdateOne {
+func (_u *CustomerDeletionCategoryUpdateOne) SetNillableCategory(v *types.CustomerDeletionCategoryType) *CustomerDeletionCategoryUpdateOne {
 	if v != nil {
 		_u.SetCategory(*v)
 	}
@@ -369,13 +370,13 @@ func (_u *CustomerDeletionCategoryUpdateOne) SetNillableCategory(v *string) *Cus
 }
 
 // SetDisposition sets the "disposition" field.
-func (_u *CustomerDeletionCategoryUpdateOne) SetDisposition(v string) *CustomerDeletionCategoryUpdateOne {
+func (_u *CustomerDeletionCategoryUpdateOne) SetDisposition(v types.CustomerDeletionDisposition) *CustomerDeletionCategoryUpdateOne {
 	_u.mutation.SetDisposition(v)
 	return _u
 }
 
 // SetNillableDisposition sets the "disposition" field if the given value is not nil.
-func (_u *CustomerDeletionCategoryUpdateOne) SetNillableDisposition(v *string) *CustomerDeletionCategoryUpdateOne {
+func (_u *CustomerDeletionCategoryUpdateOne) SetNillableDisposition(v *types.CustomerDeletionDisposition) *CustomerDeletionCategoryUpdateOne {
 	if v != nil {
 		_u.SetDisposition(*v)
 	}
@@ -496,12 +497,12 @@ func (_u *CustomerDeletionCategoryUpdateOne) check() error {
 		}
 	}
 	if v, ok := _u.mutation.Category(); ok {
-		if err := customerdeletioncategory.CategoryValidator(v); err != nil {
+		if err := customerdeletioncategory.CategoryValidator(string(v)); err != nil {
 			return &ValidationError{Name: "category", err: fmt.Errorf(`ent: validator failed for field "CustomerDeletionCategory.category": %w`, err)}
 		}
 	}
 	if v, ok := _u.mutation.Disposition(); ok {
-		if err := customerdeletioncategory.DispositionValidator(v); err != nil {
+		if err := customerdeletioncategory.DispositionValidator(string(v)); err != nil {
 			return &ValidationError{Name: "disposition", err: fmt.Errorf(`ent: validator failed for field "CustomerDeletionCategory.disposition": %w`, err)}
 		}
 	}

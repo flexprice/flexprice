@@ -26,14 +26,6 @@ func OpenStates() []types.CustomerDeletionState {
 	return append([]types.CustomerDeletionState(nil), openStates...)
 }
 
-func OpenStateValues() []string {
-	values := make([]string, len(openStates))
-	for i, state := range openStates {
-		values[i] = state.String()
-	}
-	return values
-}
-
 func IsOpenState(state types.CustomerDeletionState) bool {
 	return slices.Contains(openStates, state)
 }
@@ -106,13 +98,13 @@ func FromEnt(r *ent.CustomerDeletionRequest) *CustomerDeletionRequest {
 		CustomerID:            r.CustomerID,
 		ExternalID:            r.ExternalID,
 		SubjectRef:            r.SubjectRef,
-		State:                 types.CustomerDeletionState(r.State),
+		State:                 r.State,
 		RequestedAt:           r.RequestedAt,
 		SuppressedAt:          r.SuppressedAt,
 		RedactedAt:            r.RedactedAt,
 		CooldownUntil:         r.CooldownUntil,
 		IrreversibleStartedAt: r.IrreversibleStartedAt,
-		RequestedVia:          types.CustomerDeletionRequestedVia(r.RequestedVia),
+		RequestedVia:          r.RequestedVia,
 		RetentionPolicy:       r.RetentionPolicy,
 		FailureReason:         r.FailureReason,
 		EnvironmentID:         r.EnvironmentID,
@@ -134,8 +126,8 @@ func CategoryFromEnt(c *ent.CustomerDeletionCategory) *CustomerDeletionCategory 
 	return &CustomerDeletionCategory{
 		ID:                 c.ID,
 		RequestID:          c.RequestID,
-		Category:           types.CustomerDeletionCategoryType(c.Category),
-		Disposition:        types.CustomerDeletionDisposition(c.Disposition),
+		Category:           c.Category,
+		Disposition:        c.Disposition,
 		LegalBasis:         c.LegalBasis,
 		VerifiedAt:         c.VerifiedAt,
 		VerificationResult: c.VerificationResult,

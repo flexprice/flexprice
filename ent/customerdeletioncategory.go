@@ -11,6 +11,7 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
 	"github.com/flexprice/flexprice/ent/customerdeletioncategory"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // CustomerDeletionCategory is the model entity for the CustomerDeletionCategory schema.
@@ -35,9 +36,9 @@ type CustomerDeletionCategory struct {
 	// Parent customer deletion request ID
 	RequestID string `json:"request_id,omitempty"`
 	// Touchpoint: customer_pg, events_ch, meter_usage_ch, invoice_pdfs, etc
-	Category string `json:"category,omitempty"`
+	Category types.CustomerDeletionCategoryType `json:"category,omitempty"`
 	// Outcome for this touchpoint: pending, purged, redacted, retained
-	Disposition string `json:"disposition,omitempty"`
+	Disposition types.CustomerDeletionDisposition `json:"disposition,omitempty"`
 	// Required when disposition is retained, otherwise null
 	LegalBasis string `json:"legal_basis,omitempty"`
 	// VerifiedAt holds the value of the "verified_at" field.
@@ -131,13 +132,13 @@ func (_m *CustomerDeletionCategory) assignValues(columns []string, values []any)
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field category", values[i])
 			} else if value.Valid {
-				_m.Category = value.String
+				_m.Category = types.CustomerDeletionCategoryType(value.String)
 			}
 		case customerdeletioncategory.FieldDisposition:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field disposition", values[i])
 			} else if value.Valid {
-				_m.Disposition = value.String
+				_m.Disposition = types.CustomerDeletionDisposition(value.String)
 			}
 		case customerdeletioncategory.FieldLegalBasis:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -221,10 +222,10 @@ func (_m *CustomerDeletionCategory) String() string {
 	builder.WriteString(_m.RequestID)
 	builder.WriteString(", ")
 	builder.WriteString("category=")
-	builder.WriteString(_m.Category)
+	builder.WriteString(fmt.Sprintf("%v", _m.Category))
 	builder.WriteString(", ")
 	builder.WriteString("disposition=")
-	builder.WriteString(_m.Disposition)
+	builder.WriteString(fmt.Sprintf("%v", _m.Disposition))
 	builder.WriteString(", ")
 	builder.WriteString("legal_basis=")
 	builder.WriteString(_m.LegalBasis)

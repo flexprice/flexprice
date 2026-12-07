@@ -34984,8 +34984,8 @@ type CustomerDeletionCategoryMutation struct {
 	updated_by          *string
 	environment_id      *string
 	request_id          *string
-	category            *string
-	disposition         *string
+	category            *types.CustomerDeletionCategoryType
+	disposition         *types.CustomerDeletionDisposition
 	legal_basis         *string
 	verified_at         *time.Time
 	verification_result *map[string]interface{}
@@ -35427,12 +35427,12 @@ func (m *CustomerDeletionCategoryMutation) ResetRequestID() {
 }
 
 // SetCategory sets the "category" field.
-func (m *CustomerDeletionCategoryMutation) SetCategory(s string) {
-	m.category = &s
+func (m *CustomerDeletionCategoryMutation) SetCategory(tdct types.CustomerDeletionCategoryType) {
+	m.category = &tdct
 }
 
 // Category returns the value of the "category" field in the mutation.
-func (m *CustomerDeletionCategoryMutation) Category() (r string, exists bool) {
+func (m *CustomerDeletionCategoryMutation) Category() (r types.CustomerDeletionCategoryType, exists bool) {
 	v := m.category
 	if v == nil {
 		return
@@ -35443,7 +35443,7 @@ func (m *CustomerDeletionCategoryMutation) Category() (r string, exists bool) {
 // OldCategory returns the old "category" field's value of the CustomerDeletionCategory entity.
 // If the CustomerDeletionCategory object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *CustomerDeletionCategoryMutation) OldCategory(ctx context.Context) (v string, err error) {
+func (m *CustomerDeletionCategoryMutation) OldCategory(ctx context.Context) (v types.CustomerDeletionCategoryType, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldCategory is only allowed on UpdateOne operations")
 	}
@@ -35463,12 +35463,12 @@ func (m *CustomerDeletionCategoryMutation) ResetCategory() {
 }
 
 // SetDisposition sets the "disposition" field.
-func (m *CustomerDeletionCategoryMutation) SetDisposition(s string) {
-	m.disposition = &s
+func (m *CustomerDeletionCategoryMutation) SetDisposition(tdd types.CustomerDeletionDisposition) {
+	m.disposition = &tdd
 }
 
 // Disposition returns the value of the "disposition" field in the mutation.
-func (m *CustomerDeletionCategoryMutation) Disposition() (r string, exists bool) {
+func (m *CustomerDeletionCategoryMutation) Disposition() (r types.CustomerDeletionDisposition, exists bool) {
 	v := m.disposition
 	if v == nil {
 		return
@@ -35479,7 +35479,7 @@ func (m *CustomerDeletionCategoryMutation) Disposition() (r string, exists bool)
 // OldDisposition returns the old "disposition" field's value of the CustomerDeletionCategory entity.
 // If the CustomerDeletionCategory object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *CustomerDeletionCategoryMutation) OldDisposition(ctx context.Context) (v string, err error) {
+func (m *CustomerDeletionCategoryMutation) OldDisposition(ctx context.Context) (v types.CustomerDeletionDisposition, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldDisposition is only allowed on UpdateOne operations")
 	}
@@ -35854,14 +35854,14 @@ func (m *CustomerDeletionCategoryMutation) SetField(name string, value ent.Value
 		m.SetRequestID(v)
 		return nil
 	case customerdeletioncategory.FieldCategory:
-		v, ok := value.(string)
+		v, ok := value.(types.CustomerDeletionCategoryType)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetCategory(v)
 		return nil
 	case customerdeletioncategory.FieldDisposition:
-		v, ok := value.(string)
+		v, ok := value.(types.CustomerDeletionDisposition)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
@@ -36083,13 +36083,13 @@ type CustomerDeletionRequestMutation struct {
 	customer_id             *string
 	external_id             *string
 	subject_ref             *string
-	state                   *string
+	state                   *types.CustomerDeletionState
 	requested_at            *time.Time
 	suppressed_at           *time.Time
 	redacted_at             *time.Time
 	cooldown_until          *time.Time
 	irreversible_started_at *time.Time
-	requested_via           *string
+	requested_via           *types.CustomerDeletionRequestedVia
 	retention_policy        *map[string]interface{}
 	failure_reason          *string
 	clearedFields           map[string]struct{}
@@ -36628,12 +36628,12 @@ func (m *CustomerDeletionRequestMutation) ResetSubjectRef() {
 }
 
 // SetState sets the "state" field.
-func (m *CustomerDeletionRequestMutation) SetState(s string) {
-	m.state = &s
+func (m *CustomerDeletionRequestMutation) SetState(tds types.CustomerDeletionState) {
+	m.state = &tds
 }
 
 // State returns the value of the "state" field in the mutation.
-func (m *CustomerDeletionRequestMutation) State() (r string, exists bool) {
+func (m *CustomerDeletionRequestMutation) State() (r types.CustomerDeletionState, exists bool) {
 	v := m.state
 	if v == nil {
 		return
@@ -36644,7 +36644,7 @@ func (m *CustomerDeletionRequestMutation) State() (r string, exists bool) {
 // OldState returns the old "state" field's value of the CustomerDeletionRequest entity.
 // If the CustomerDeletionRequest object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *CustomerDeletionRequestMutation) OldState(ctx context.Context) (v string, err error) {
+func (m *CustomerDeletionRequestMutation) OldState(ctx context.Context) (v types.CustomerDeletionState, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldState is only allowed on UpdateOne operations")
 	}
@@ -36896,12 +36896,12 @@ func (m *CustomerDeletionRequestMutation) ResetIrreversibleStartedAt() {
 }
 
 // SetRequestedVia sets the "requested_via" field.
-func (m *CustomerDeletionRequestMutation) SetRequestedVia(s string) {
-	m.requested_via = &s
+func (m *CustomerDeletionRequestMutation) SetRequestedVia(tdrv types.CustomerDeletionRequestedVia) {
+	m.requested_via = &tdrv
 }
 
 // RequestedVia returns the value of the "requested_via" field in the mutation.
-func (m *CustomerDeletionRequestMutation) RequestedVia() (r string, exists bool) {
+func (m *CustomerDeletionRequestMutation) RequestedVia() (r types.CustomerDeletionRequestedVia, exists bool) {
 	v := m.requested_via
 	if v == nil {
 		return
@@ -36912,7 +36912,7 @@ func (m *CustomerDeletionRequestMutation) RequestedVia() (r string, exists bool)
 // OldRequestedVia returns the old "requested_via" field's value of the CustomerDeletionRequest entity.
 // If the CustomerDeletionRequest object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *CustomerDeletionRequestMutation) OldRequestedVia(ctx context.Context) (v string, err error) {
+func (m *CustomerDeletionRequestMutation) OldRequestedVia(ctx context.Context) (v types.CustomerDeletionRequestedVia, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldRequestedVia is only allowed on UpdateOne operations")
 	}
@@ -37294,7 +37294,7 @@ func (m *CustomerDeletionRequestMutation) SetField(name string, value ent.Value)
 		m.SetSubjectRef(v)
 		return nil
 	case customerdeletionrequest.FieldState:
-		v, ok := value.(string)
+		v, ok := value.(types.CustomerDeletionState)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
@@ -37336,7 +37336,7 @@ func (m *CustomerDeletionRequestMutation) SetField(name string, value ent.Value)
 		m.SetIrreversibleStartedAt(v)
 		return nil
 	case customerdeletionrequest.FieldRequestedVia:
-		v, ok := value.(string)
+		v, ok := value.(types.CustomerDeletionRequestedVia)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}

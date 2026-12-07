@@ -13,6 +13,7 @@ import (
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/customerdeletionrequest"
 	"github.com/flexprice/flexprice/ent/predicate"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // CustomerDeletionRequestUpdate is the builder for updating CustomerDeletionRequest entities.
@@ -109,13 +110,13 @@ func (_u *CustomerDeletionRequestUpdate) ClearSubjectRef() *CustomerDeletionRequ
 }
 
 // SetState sets the "state" field.
-func (_u *CustomerDeletionRequestUpdate) SetState(v string) *CustomerDeletionRequestUpdate {
+func (_u *CustomerDeletionRequestUpdate) SetState(v types.CustomerDeletionState) *CustomerDeletionRequestUpdate {
 	_u.mutation.SetState(v)
 	return _u
 }
 
 // SetNillableState sets the "state" field if the given value is not nil.
-func (_u *CustomerDeletionRequestUpdate) SetNillableState(v *string) *CustomerDeletionRequestUpdate {
+func (_u *CustomerDeletionRequestUpdate) SetNillableState(v *types.CustomerDeletionState) *CustomerDeletionRequestUpdate {
 	if v != nil {
 		_u.SetState(*v)
 	}
@@ -217,13 +218,13 @@ func (_u *CustomerDeletionRequestUpdate) ClearIrreversibleStartedAt() *CustomerD
 }
 
 // SetRequestedVia sets the "requested_via" field.
-func (_u *CustomerDeletionRequestUpdate) SetRequestedVia(v string) *CustomerDeletionRequestUpdate {
+func (_u *CustomerDeletionRequestUpdate) SetRequestedVia(v types.CustomerDeletionRequestedVia) *CustomerDeletionRequestUpdate {
 	_u.mutation.SetRequestedVia(v)
 	return _u
 }
 
 // SetNillableRequestedVia sets the "requested_via" field if the given value is not nil.
-func (_u *CustomerDeletionRequestUpdate) SetNillableRequestedVia(v *string) *CustomerDeletionRequestUpdate {
+func (_u *CustomerDeletionRequestUpdate) SetNillableRequestedVia(v *types.CustomerDeletionRequestedVia) *CustomerDeletionRequestUpdate {
 	if v != nil {
 		_u.SetRequestedVia(*v)
 	}
@@ -306,12 +307,12 @@ func (_u *CustomerDeletionRequestUpdate) defaults() {
 // check runs all checks and user-defined validators on the builder.
 func (_u *CustomerDeletionRequestUpdate) check() error {
 	if v, ok := _u.mutation.State(); ok {
-		if err := customerdeletionrequest.StateValidator(v); err != nil {
+		if err := customerdeletionrequest.StateValidator(string(v)); err != nil {
 			return &ValidationError{Name: "state", err: fmt.Errorf(`ent: validator failed for field "CustomerDeletionRequest.state": %w`, err)}
 		}
 	}
 	if v, ok := _u.mutation.RequestedVia(); ok {
-		if err := customerdeletionrequest.RequestedViaValidator(v); err != nil {
+		if err := customerdeletionrequest.RequestedViaValidator(string(v)); err != nil {
 			return &ValidationError{Name: "requested_via", err: fmt.Errorf(`ent: validator failed for field "CustomerDeletionRequest.requested_via": %w`, err)}
 		}
 	}
@@ -506,13 +507,13 @@ func (_u *CustomerDeletionRequestUpdateOne) ClearSubjectRef() *CustomerDeletionR
 }
 
 // SetState sets the "state" field.
-func (_u *CustomerDeletionRequestUpdateOne) SetState(v string) *CustomerDeletionRequestUpdateOne {
+func (_u *CustomerDeletionRequestUpdateOne) SetState(v types.CustomerDeletionState) *CustomerDeletionRequestUpdateOne {
 	_u.mutation.SetState(v)
 	return _u
 }
 
 // SetNillableState sets the "state" field if the given value is not nil.
-func (_u *CustomerDeletionRequestUpdateOne) SetNillableState(v *string) *CustomerDeletionRequestUpdateOne {
+func (_u *CustomerDeletionRequestUpdateOne) SetNillableState(v *types.CustomerDeletionState) *CustomerDeletionRequestUpdateOne {
 	if v != nil {
 		_u.SetState(*v)
 	}
@@ -614,13 +615,13 @@ func (_u *CustomerDeletionRequestUpdateOne) ClearIrreversibleStartedAt() *Custom
 }
 
 // SetRequestedVia sets the "requested_via" field.
-func (_u *CustomerDeletionRequestUpdateOne) SetRequestedVia(v string) *CustomerDeletionRequestUpdateOne {
+func (_u *CustomerDeletionRequestUpdateOne) SetRequestedVia(v types.CustomerDeletionRequestedVia) *CustomerDeletionRequestUpdateOne {
 	_u.mutation.SetRequestedVia(v)
 	return _u
 }
 
 // SetNillableRequestedVia sets the "requested_via" field if the given value is not nil.
-func (_u *CustomerDeletionRequestUpdateOne) SetNillableRequestedVia(v *string) *CustomerDeletionRequestUpdateOne {
+func (_u *CustomerDeletionRequestUpdateOne) SetNillableRequestedVia(v *types.CustomerDeletionRequestedVia) *CustomerDeletionRequestUpdateOne {
 	if v != nil {
 		_u.SetRequestedVia(*v)
 	}
@@ -716,12 +717,12 @@ func (_u *CustomerDeletionRequestUpdateOne) defaults() {
 // check runs all checks and user-defined validators on the builder.
 func (_u *CustomerDeletionRequestUpdateOne) check() error {
 	if v, ok := _u.mutation.State(); ok {
-		if err := customerdeletionrequest.StateValidator(v); err != nil {
+		if err := customerdeletionrequest.StateValidator(string(v)); err != nil {
 			return &ValidationError{Name: "state", err: fmt.Errorf(`ent: validator failed for field "CustomerDeletionRequest.state": %w`, err)}
 		}
 	}
 	if v, ok := _u.mutation.RequestedVia(); ok {
-		if err := customerdeletionrequest.RequestedViaValidator(v); err != nil {
+		if err := customerdeletionrequest.RequestedViaValidator(string(v)); err != nil {
 			return &ValidationError{Name: "requested_via", err: fmt.Errorf(`ent: validator failed for field "CustomerDeletionRequest.requested_via": %w`, err)}
 		}
 	}

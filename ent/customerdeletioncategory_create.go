@@ -11,6 +11,7 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/customerdeletioncategory"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // CustomerDeletionCategoryCreate is the builder for creating a CustomerDeletionCategory entity.
@@ -117,13 +118,13 @@ func (_c *CustomerDeletionCategoryCreate) SetRequestID(v string) *CustomerDeleti
 }
 
 // SetCategory sets the "category" field.
-func (_c *CustomerDeletionCategoryCreate) SetCategory(v string) *CustomerDeletionCategoryCreate {
+func (_c *CustomerDeletionCategoryCreate) SetCategory(v types.CustomerDeletionCategoryType) *CustomerDeletionCategoryCreate {
 	_c.mutation.SetCategory(v)
 	return _c
 }
 
 // SetDisposition sets the "disposition" field.
-func (_c *CustomerDeletionCategoryCreate) SetDisposition(v string) *CustomerDeletionCategoryCreate {
+func (_c *CustomerDeletionCategoryCreate) SetDisposition(v types.CustomerDeletionDisposition) *CustomerDeletionCategoryCreate {
 	_c.mutation.SetDisposition(v)
 	return _c
 }
@@ -252,7 +253,7 @@ func (_c *CustomerDeletionCategoryCreate) check() error {
 		return &ValidationError{Name: "category", err: errors.New(`ent: missing required field "CustomerDeletionCategory.category"`)}
 	}
 	if v, ok := _c.mutation.Category(); ok {
-		if err := customerdeletioncategory.CategoryValidator(v); err != nil {
+		if err := customerdeletioncategory.CategoryValidator(string(v)); err != nil {
 			return &ValidationError{Name: "category", err: fmt.Errorf(`ent: validator failed for field "CustomerDeletionCategory.category": %w`, err)}
 		}
 	}
@@ -260,7 +261,7 @@ func (_c *CustomerDeletionCategoryCreate) check() error {
 		return &ValidationError{Name: "disposition", err: errors.New(`ent: missing required field "CustomerDeletionCategory.disposition"`)}
 	}
 	if v, ok := _c.mutation.Disposition(); ok {
-		if err := customerdeletioncategory.DispositionValidator(v); err != nil {
+		if err := customerdeletioncategory.DispositionValidator(string(v)); err != nil {
 			return &ValidationError{Name: "disposition", err: fmt.Errorf(`ent: validator failed for field "CustomerDeletionCategory.disposition": %w`, err)}
 		}
 	}

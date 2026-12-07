@@ -11,6 +11,7 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/customerdeletionrequest"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // CustomerDeletionRequestCreate is the builder for creating a CustomerDeletionRequest entity.
@@ -145,7 +146,7 @@ func (_c *CustomerDeletionRequestCreate) SetNillableSubjectRef(v *string) *Custo
 }
 
 // SetState sets the "state" field.
-func (_c *CustomerDeletionRequestCreate) SetState(v string) *CustomerDeletionRequestCreate {
+func (_c *CustomerDeletionRequestCreate) SetState(v types.CustomerDeletionState) *CustomerDeletionRequestCreate {
 	_c.mutation.SetState(v)
 	return _c
 }
@@ -213,7 +214,7 @@ func (_c *CustomerDeletionRequestCreate) SetNillableIrreversibleStartedAt(v *tim
 }
 
 // SetRequestedVia sets the "requested_via" field.
-func (_c *CustomerDeletionRequestCreate) SetRequestedVia(v string) *CustomerDeletionRequestCreate {
+func (_c *CustomerDeletionRequestCreate) SetRequestedVia(v types.CustomerDeletionRequestedVia) *CustomerDeletionRequestCreate {
 	_c.mutation.SetRequestedVia(v)
 	return _c
 }
@@ -328,7 +329,7 @@ func (_c *CustomerDeletionRequestCreate) check() error {
 		return &ValidationError{Name: "state", err: errors.New(`ent: missing required field "CustomerDeletionRequest.state"`)}
 	}
 	if v, ok := _c.mutation.State(); ok {
-		if err := customerdeletionrequest.StateValidator(v); err != nil {
+		if err := customerdeletionrequest.StateValidator(string(v)); err != nil {
 			return &ValidationError{Name: "state", err: fmt.Errorf(`ent: validator failed for field "CustomerDeletionRequest.state": %w`, err)}
 		}
 	}
@@ -339,7 +340,7 @@ func (_c *CustomerDeletionRequestCreate) check() error {
 		return &ValidationError{Name: "requested_via", err: errors.New(`ent: missing required field "CustomerDeletionRequest.requested_via"`)}
 	}
 	if v, ok := _c.mutation.RequestedVia(); ok {
-		if err := customerdeletionrequest.RequestedViaValidator(v); err != nil {
+		if err := customerdeletionrequest.RequestedViaValidator(string(v)); err != nil {
 			return &ValidationError{Name: "requested_via", err: fmt.Errorf(`ent: validator failed for field "CustomerDeletionRequest.requested_via": %w`, err)}
 		}
 	}

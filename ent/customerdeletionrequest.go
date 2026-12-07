@@ -11,6 +11,7 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
 	"github.com/flexprice/flexprice/ent/customerdeletionrequest"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // CustomerDeletionRequest is the model entity for the CustomerDeletionRequest schema.
@@ -39,7 +40,7 @@ type CustomerDeletionRequest struct {
 	// HMAC-SHA256 hex of external_id; survives redaction
 	SubjectRef string `json:"subject_ref,omitempty"`
 	// Request lifecycle: suppressed, redacting, completed, failed. Unrelated to the status column
-	State string `json:"state,omitempty"`
+	State types.CustomerDeletionState `json:"state,omitempty"`
 	// SLA clock start
 	RequestedAt time.Time `json:"requested_at,omitempty"`
 	// Stage (a) proof: reads suppressed
@@ -51,7 +52,7 @@ type CustomerDeletionRequest struct {
 	// Cancellation is forbidden from this point on
 	IrreversibleStartedAt *time.Time `json:"irreversible_started_at,omitempty"`
 	// Channel the request arrived through: api or written
-	RequestedVia string `json:"requested_via,omitempty"`
+	RequestedVia types.CustomerDeletionRequestedVia `json:"requested_via,omitempty"`
 	// Retention policy as applied, snapshotted at request time; not a config pointer
 	RetentionPolicy map[string]interface{} `json:"retention_policy,omitempty"`
 	// FailureReason holds the value of the "failure_reason" field.
@@ -155,7 +156,7 @@ func (_m *CustomerDeletionRequest) assignValues(columns []string, values []any) 
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field state", values[i])
 			} else if value.Valid {
-				_m.State = value.String
+				_m.State = types.CustomerDeletionState(value.String)
 			}
 		case customerdeletionrequest.FieldRequestedAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
@@ -195,7 +196,7 @@ func (_m *CustomerDeletionRequest) assignValues(columns []string, values []any) 
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field requested_via", values[i])
 			} else if value.Valid {
-				_m.RequestedVia = value.String
+				_m.RequestedVia = types.CustomerDeletionRequestedVia(value.String)
 			}
 		case customerdeletionrequest.FieldRetentionPolicy:
 			if value, ok := values[i].(*[]byte); !ok {
@@ -278,7 +279,7 @@ func (_m *CustomerDeletionRequest) String() string {
 	builder.WriteString(_m.SubjectRef)
 	builder.WriteString(", ")
 	builder.WriteString("state=")
-	builder.WriteString(_m.State)
+	builder.WriteString(fmt.Sprintf("%v", _m.State))
 	builder.WriteString(", ")
 	builder.WriteString("requested_at=")
 	builder.WriteString(_m.RequestedAt.Format(time.ANSIC))
@@ -304,7 +305,7 @@ func (_m *CustomerDeletionRequest) String() string {
 	}
 	builder.WriteString(", ")
 	builder.WriteString("requested_via=")
-	builder.WriteString(_m.RequestedVia)
+	builder.WriteString(fmt.Sprintf("%v", _m.RequestedVia))
 	builder.WriteString(", ")
 	builder.WriteString("retention_policy=")
 	builder.WriteString(fmt.Sprintf("%v", _m.RetentionPolicy))

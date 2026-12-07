@@ -67,13 +67,13 @@ func TestFromEntMapsEveryField(t *testing.T) {
 		CustomerID:            "cust_1",
 		ExternalID:            "acme-1",
 		SubjectRef:            "deadbeef",
-		State:                 types.CustomerDeletionStateSuppressed.String(),
+		State:                 types.CustomerDeletionStateSuppressed,
 		RequestedAt:           now,
 		SuppressedAt:          &later,
 		RedactedAt:            &later,
 		CooldownUntil:         &later,
 		IrreversibleStartedAt: &later,
-		RequestedVia:          types.CustomerDeletionRequestedViaAPI.String(),
+		RequestedVia:          types.CustomerDeletionRequestedViaAPI,
 		RetentionPolicy:       map[string]interface{}{"k": "v"},
 		FailureReason:         "boom",
 		EnvironmentID:         "env_1",
@@ -111,8 +111,8 @@ func TestCategoryFromEntMapsEveryField(t *testing.T) {
 	got := CategoryFromEnt(&ent.CustomerDeletionCategory{
 		ID:                 "cat_1",
 		RequestID:          "cdr_1",
-		Category:           types.CustomerDeletionCategoryCustomerPG.String(),
-		Disposition:        types.CustomerDeletionDispositionRetained.String(),
+		Category:           types.CustomerDeletionCategoryCustomerPG,
+		Disposition:        types.CustomerDeletionDispositionRetained,
 		LegalBasis:         "tax",
 		VerifiedAt:         &now,
 		VerificationResult: map[string]interface{}{"ok": true},
@@ -135,7 +135,7 @@ func TestCategoryFromEntMapsEveryField(t *testing.T) {
 
 func TestCategoryListFromEnt(t *testing.T) {
 	got := CategoryListFromEnt([]*ent.CustomerDeletionCategory{
-		{ID: "cat_1", Category: types.CustomerDeletionCategoryCustomerPG.String()},
+		{ID: "cat_1", Category: types.CustomerDeletionCategoryCustomerPG},
 		{ID: "cat_2", Category: "other"},
 	})
 
