@@ -2151,6 +2151,7 @@ var (
 		{Name: "aggregated_until", Type: field.TypeTime},
 		{Name: "period_start", Type: field.TypeTime, Nullable: true},
 		{Name: "segment_start", Type: field.TypeTime, Nullable: true},
+		{Name: "segment_end", Type: field.TypeTime, Nullable: true},
 		{Name: "invoice_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 	}
 	// MeterUsageCheckpointsTable holds the schema information for the "meter_usage_checkpoints" table.

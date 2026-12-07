@@ -584,7 +584,7 @@ func (s *planService) SyncPlanPrices(ctx context.Context, planID string) (*dto.S
 	creationTotalDuration := time.Since(creationStartTime)
 
 	// This sync does not track which subscriptions it changed, so every subscription of the plan is recomputed;
-	// customers with no line item change behind their checkpoint cost no ClickHouse read.
+	// the recompute reads only segments that changed or have no row yet.
 	if lineItemsCreated+lineItemsTerminated > 0 && s.Config != nil && s.Config.UsageRollup.IsEnabledForTenant(types.GetTenantID(ctx)) {
 		subs, err := s.SubRepo.List(ctx, &types.SubscriptionFilter{
 			QueryFilter:        types.NewNoLimitQueryFilter(),

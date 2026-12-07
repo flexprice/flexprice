@@ -26,6 +26,7 @@ type MeterUsageCheckpointWatermark struct {
 type PeriodTotal struct {
 	PeriodStart     time.Time
 	SegmentStart    time.Time
+	SegmentEnd      time.Time
 	MeterID         string
 	AggregationType types.AggregationType
 	Quantity        decimal.Decimal
@@ -38,13 +39,12 @@ type CustomerCheckpointUpdate struct {
 	From   time.Time
 	To     time.Time
 	Totals []PeriodTotal
-	// ReplacePeriods are billing periods whose stored totals are deleted before Totals are added, so Totals
-	// replace them. A recompute sets it, with To equal to From.
-	ReplacePeriods []time.Time
+	// DeleteTotalIDs are per-period rows deleted before Totals are added. A recompute sets it, with To equal to From.
+	DeleteTotalIDs []string
 }
 
 // Repository stores running totals, one per customer, meter and instant, and per-period
-// totals, one per customer, meter and billing period.
+// totals, one per customer, meter, billing period and segment.
 type Repository interface {
 	// GetLatestBefore returns the newest running total with aggregated_until < params.Before,
 	// or nil when there is none. Checkpoints of another aggregation type are not returned.
@@ -57,6 +57,9 @@ type Repository interface {
 
 	// ListPeriodTotals returns the customer's per-period rows for one billing period.
 	ListPeriodTotals(ctx context.Context, customerID string, periodStart time.Time) ([]*MeterUsageCheckpoint, error)
+
+	// ListCustomerPeriodTotals returns the customers' per-period rows of every billing period.
+	ListCustomerPeriodTotals(ctx context.Context, customerIDs []string) ([]*MeterUsageCheckpoint, error)
 
 	// ListMeterUsageCheckpointWatermarks returns the watermarks of the given customers.
 	ListMeterUsageCheckpointWatermarks(ctx context.Context, customerIDs []string) ([]*MeterUsageCheckpointWatermark, error)

@@ -565,7 +565,11 @@ type fakeHourlyUsageRepository struct {
 func (f *fakeHourlyUsageRepository) ListCustomerHourlyUsage(_ context.Context, _ string, hours []time.Time) ([]usagerollup.HourlyUsage, error) {
 	var usage []usagerollup.HourlyUsage
 	for _, hour := range hours {
-		usage = append(usage, f.hourly[hour]...)
+		// Stamped with their hour, as the Redis repository returns them.
+		for _, u := range f.hourly[hour] {
+			u.Hour = hour
+			usage = append(usage, u)
+		}
 	}
 	return usage, f.err
 }

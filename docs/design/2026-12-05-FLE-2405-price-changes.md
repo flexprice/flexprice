@@ -20,45 +20,38 @@ wallet the way billing does: from the subscription's line items, each over its o
 
 ```
 meter_usage_checkpoint (period rows)
-  + segment_start  timestamptz NOT NULL   -- = period_start for the first segment
+  + segment_start, segment_end  timestamptz   -- the meter's usage line item dates, clipped to the period
   unique (tenant, env, customer, meter, period_start, segment_start) WHERE period_start IS NOT NULL
   -- replaces meterusagecheckpoint_period_total; index built CONCURRENTLY (statement_timeout=0)
 ```
 
-Watermark stays one per customer.
+A row holds the meter's usage in [segment_start, segment_end) up to the customer's watermark. Watermark stays one
+per customer. The migration drops existing period rows and watermarks; the next job run rebuilds them.
 
-## Segment boundaries
+## Segments
 
 ```
-boundaries(meter, periodStart, periodEnd) =
-  sorted(uniq({periodStart} ∪ {li.StartDate, li.EndDate of the meter's usage line items} ∩ [periodStart, periodEnd)))
-
-segmentStart(meter, t) = latest b in boundaries(meter) with b <= t
+meterSegments(subs, line items) -> []{meter, periodStart, start, end}:
+  per period and meter: cut [periodStart, periodEnd) at the usage line items' start and end dates;
+  keep the spans a line item covers
 ```
 
 ## Hourly checkpoint job (`meter_usage_checkpoint.go`)
 
 ```
 per batch of 500 customers:
-  load subscriptions (as today) + their usage line items      # one extra Postgres read
-  for each customer, each period start:
-    window = [max(watermark, periodStart), to)
-    pieces = split(window, ∪ boundaries of the period's meters)  # usually one piece
-    for piece in pieces:
-      customersByWindow[piece] += customer          # shared ClickHouse read, as today
-  for each (customer, meter, piece) total:
-    add to row (period_start, segmentStart(meter, piece.start))  # create the row if the segment just began
+  load customers, subscriptions, usage line items, watermarks
+  for each customer, each segment:
+    window = [max(watermark, segment.start), min(to, segment.end))   # skip if empty
+  group the windows: one ClickHouse query per window and aggregation, shared by the batch
+  add each (customer, meter) total to its segment's row
 ```
 
-A segment's end is not stored. A row covers [segment_start, min(next boundary, watermark)), and both the job and
-the read derive the next boundary from the same line items. The read never needs the end: a line item's range is
-always whole segments, because its start and end are boundaries.
-
-Boundaries are read from line items on every run, so a change ahead of the watermark is picked up with no trigger.
+Segments are read from line items on every run, so a change ahead of the watermark is picked up with no trigger.
 
 Example: meter A, period from Nov 1, rate change at Nov 10 14:00, watermark Nov 10 13:00, `to` Nov 10 15:00.
-Boundaries {Nov 1, Nov 10 14:00}; the window splits into [13:00, 14:00) added to the Nov 1 row and [14:00, 15:00)
-creating the Nov 10 14:00 row; the watermark moves to 15:00.
+Segments [Nov 1, Nov 10 14:00) and [Nov 10 14:00, Dec 1); the job adds [13:00, 14:00) to the first row, creates
+the second with [14:00, 15:00), and moves the watermark to 15:00.
 
 ## Wallet read (`usage_rollup.go`)
 
@@ -95,23 +88,19 @@ Example: change at 14:20, watermark 11:00, now 16:05. [11:00, cutoff) from Click
 ```
 RecomputeCustomerSegments(ctx, customerIDs):          # meter_usage_checkpoint.go
   for each customer batch (500), up to 3 attempts while a watermark moved:
-    load customers, subs, usage line items, watermarks (same loader as the job)
-    for each customer with a watermark, each period start < watermark:
-      read [periodStart, watermark) cut at the period's boundaries (same reads as the job: addWindowUsage)
-    UpdateCustomerCheckpoints with From = To = watermark and ReplacePeriods = those periods:
-      the watermark upsert applies only if it is still at From, and locks the row until commit;
-      then the periods' rows are deleted and the new totals inserted
-    drop the snapshot cache of the replaced periods
+    load the batch (same loader as the job) and the customers' stored period rows
+    for each customer with a watermark, comparing segments that start before it:
+      stored row whose (meter, period, start, end) is not a current segment -> delete
+      current segment with no stored row -> read [start, min(end, watermark)) from ClickHouse, insert
+    UpdateCustomerCheckpoints with From = To = watermark: applies only if the watermark is still at From,
+      locks it until commit, deletes the rows, inserts the new ones
 ```
 
-The recompute is the job's own read and write, run over the checkpointed part of the period with replace instead of
-add. Every meter of the period is reread, so trigger callers do not need to know T, and a backdated subscription or
-a removed boundary needs no special case.
-Segments are read directly, never derived by subtraction: MAX totals cannot be subtracted.
-Idempotent: a rerun reads the same segments and replaces the same rows.
+Only changed segments are read, so a price change on one meter rereads that meter alone. A removed boundary needs no
+special case: the two old rows are deleted and the merged segment is read. Idempotent: a rerun finds nothing to change.
 
-Example: meter A has a row for [1, 15) and the price changes at day 10. The recompute reads [1, 10) and [10, 15)
-and replaces the period's rows. The watermark stays at 15.
+Example: meter A has a row for [1, 31) and the price changes at day 10, watermark day 15. The row is deleted;
+[1, 10) and [10, 15) are read and inserted as rows [1, 10) and [10, 31). The watermark stays at 15.
 
 ## Triggers
 
@@ -130,9 +119,10 @@ recompute for their customers. Failures are logged and counted (`usage_checkpoin
 | Case | Proves |
 |---|---|
 | Rate change at T mid-window | job writes two segment rows; read = old×before + new×after |
-| Backdated sync behind watermark | meter's row split at sync time; watermark unchanged; other meters get the same totals |
+| Backdated sync behind watermark | meter's row split at sync time; watermark unchanged; other meters not reread |
 | Hourly job advances during recompute | watermark check fails, the replacement is skipped and retried (real Postgres test) |
-| Future-dated change | recompute leaves the rows as they were; job splits on arrival |
+| Future-dated change | the shortened segment is reread with the same total; job splits on arrival |
+| Change reverted | both rows replaced by one segment |
 | Override from T and backdated override | same as sync, inline trigger |
 | Backdated subscription create | new meters filled from start; previously missed usage is counted |
 | MAX / COUNT_UNIQUE meter split | segments read directly, totals correct |
@@ -143,7 +133,7 @@ recompute for their customers. Failures are logged and counted (`usage_checkpoin
 
 | PR | Contents | Est. lines |
 |---|---|---|
-| PR5: segments | schema + index, repo (`segment_start`, `ReplacePeriods`), hourly job split, `RecomputeCustomerSegments`, segment-aware snapshot and gap read, metrics | ~470 + tests |
+| PR5: segments | schema + index, repo (`segment_start`, `segment_end`, `DeleteTotalIDs`), hourly job per segment, `RecomputeCustomerSegments`, snapshot merges a meter's segment rows, metrics | ~400 + tests |
 | PR6: line items and triggers | price the read from the subscription's line items (cached per subscription), per-line-item usage; drop `price_changed` / mid-period / override eligibility; `LineItemsChanged` from plan sync and subscription writes | ~250 + tests |
 
 Eligibility stays until PR6, so PR5 changes nothing customer-facing: subscriptions with price changes only join

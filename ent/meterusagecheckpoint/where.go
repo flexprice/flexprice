@@ -137,6 +137,11 @@ func SegmentStart(v time.Time) predicate.MeterUsageCheckpoint {
 	return predicate.MeterUsageCheckpoint(sql.FieldEQ(FieldSegmentStart, v))
 }
 
+// SegmentEnd applies equality check predicate on the "segment_end" field. It's identical to SegmentEndEQ.
+func SegmentEnd(v time.Time) predicate.MeterUsageCheckpoint {
+	return predicate.MeterUsageCheckpoint(sql.FieldEQ(FieldSegmentEnd, v))
+}
+
 // InvoiceID applies equality check predicate on the "invoice_id" field. It's identical to InvoiceIDEQ.
 func InvoiceID(v string) predicate.MeterUsageCheckpoint {
 	return predicate.MeterUsageCheckpoint(sql.FieldEQ(FieldInvoiceID, v))
@@ -969,6 +974,56 @@ func SegmentStartIsNil() predicate.MeterUsageCheckpoint {
 // SegmentStartNotNil applies the NotNil predicate on the "segment_start" field.
 func SegmentStartNotNil() predicate.MeterUsageCheckpoint {
 	return predicate.MeterUsageCheckpoint(sql.FieldNotNull(FieldSegmentStart))
+}
+
+// SegmentEndEQ applies the EQ predicate on the "segment_end" field.
+func SegmentEndEQ(v time.Time) predicate.MeterUsageCheckpoint {
+	return predicate.MeterUsageCheckpoint(sql.FieldEQ(FieldSegmentEnd, v))
+}
+
+// SegmentEndNEQ applies the NEQ predicate on the "segment_end" field.
+func SegmentEndNEQ(v time.Time) predicate.MeterUsageCheckpoint {
+	return predicate.MeterUsageCheckpoint(sql.FieldNEQ(FieldSegmentEnd, v))
+}
+
+// SegmentEndIn applies the In predicate on the "segment_end" field.
+func SegmentEndIn(vs ...time.Time) predicate.MeterUsageCheckpoint {
+	return predicate.MeterUsageCheckpoint(sql.FieldIn(FieldSegmentEnd, vs...))
+}
+
+// SegmentEndNotIn applies the NotIn predicate on the "segment_end" field.
+func SegmentEndNotIn(vs ...time.Time) predicate.MeterUsageCheckpoint {
+	return predicate.MeterUsageCheckpoint(sql.FieldNotIn(FieldSegmentEnd, vs...))
+}
+
+// SegmentEndGT applies the GT predicate on the "segment_end" field.
+func SegmentEndGT(v time.Time) predicate.MeterUsageCheckpoint {
+	return predicate.MeterUsageCheckpoint(sql.FieldGT(FieldSegmentEnd, v))
+}
+
+// SegmentEndGTE applies the GTE predicate on the "segment_end" field.
+func SegmentEndGTE(v time.Time) predicate.MeterUsageCheckpoint {
+	return predicate.MeterUsageCheckpoint(sql.FieldGTE(FieldSegmentEnd, v))
+}
+
+// SegmentEndLT applies the LT predicate on the "segment_end" field.
+func SegmentEndLT(v time.Time) predicate.MeterUsageCheckpoint {
+	return predicate.MeterUsageCheckpoint(sql.FieldLT(FieldSegmentEnd, v))
+}
+
+// SegmentEndLTE applies the LTE predicate on the "segment_end" field.
+func SegmentEndLTE(v time.Time) predicate.MeterUsageCheckpoint {
+	return predicate.MeterUsageCheckpoint(sql.FieldLTE(FieldSegmentEnd, v))
+}
+
+// SegmentEndIsNil applies the IsNil predicate on the "segment_end" field.
+func SegmentEndIsNil() predicate.MeterUsageCheckpoint {
+	return predicate.MeterUsageCheckpoint(sql.FieldIsNull(FieldSegmentEnd))
+}
+
+// SegmentEndNotNil applies the NotNil predicate on the "segment_end" field.
+func SegmentEndNotNil() predicate.MeterUsageCheckpoint {
+	return predicate.MeterUsageCheckpoint(sql.FieldNotNull(FieldSegmentEnd))
 }
 
 // InvoiceIDEQ applies the EQ predicate on the "invoice_id" field.

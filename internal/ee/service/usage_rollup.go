@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sort"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -12,6 +13,7 @@ import (
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/domain/meter"
+	"github.com/flexprice/flexprice/internal/domain/meterusagecheckpoint"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/usagerollup"
@@ -38,10 +40,9 @@ type UsageRollupService interface {
 	// UsageLineItems returns sub's usage line items in its current period with their prices and meters, through
 	// the cache. Call it only for a subscription on the usage rollup path.
 	UsageLineItems(ctx context.Context, sub *subscription.Subscription) (*usageRollupLineItems, error)
-	// PeriodQuantities returns sub's current-period usage of each meter in meters, by segment. segments holds each
-	// meter's segment starts; a meter without them is one segment from the period start. Call it only for a
+	// PeriodQuantities returns sub's current-period usage of each segment with usage. Call it only for a
 	// subscription on the usage rollup path.
-	PeriodQuantities(ctx context.Context, sub *subscription.Subscription, meters map[string]*meter.Meter, segments map[string][]time.Time) (segmentQuantities, error)
+	PeriodQuantities(ctx context.Context, sub *subscription.Subscription, segments []meterSegment, meters map[string]*meter.Meter) (map[meterSegment]decimal.Decimal, error)
 }
 
 // UsageRollupEntity is the kind of entity whose write changes which customers are on the usage rollup path.
@@ -113,11 +114,18 @@ type usageRollupLineItems struct {
 	Meters      map[string]*meter.Meter              `json:"meters"`
 }
 
-// usageSnapshot is a period's checkpoint: the time its totals run to and each meter's total by segment start.
-// Exported fields: it is stored as JSON.
+// usageSnapshot is a period's checkpoint: the time its totals run to and its segment rows. Exported fields: it is
+// stored as JSON.
 type usageSnapshot struct {
-	AggregatedUntil time.Time                                `json:"aggregated_until"`
-	Segments        map[string]map[time.Time]decimal.Decimal `json:"segments"`
+	AggregatedUntil time.Time          `json:"aggregated_until"`
+	Rows            []usageSnapshotRow `json:"rows"`
+}
+
+// usageSnapshotRow is one meter's checkpointed total of the segment starting at SegmentStart.
+type usageSnapshotRow struct {
+	MeterID      string          `json:"meter_id"`
+	SegmentStart time.Time       `json:"segment_start"`
+	Total        decimal.Decimal `json:"total"`
 }
 
 type usageRollupService struct {
@@ -572,14 +580,14 @@ func (s *usageRollupService) cachedCustomerAndAddons(ctx context.Context, sub *s
 	return value, nil
 }
 
-// PeriodQuantities reads the checkpoint total, then ClickHouse for any range neither the checkpoint nor
-// Redis holds, then Redis.
+// PeriodQuantities reads the checkpoint rows, then ClickHouse for any range neither the checkpoint nor Redis holds,
+// then Redis, adding each total to the meter's segment that holds it.
 func (s *usageRollupService) PeriodQuantities(
 	ctx context.Context,
 	sub *subscription.Subscription,
+	segments []meterSegment,
 	meters map[string]*meter.Meter,
-	segments map[string][]time.Time,
-) (segmentQuantities, error) {
+) (map[meterSegment]decimal.Decimal, error) {
 	customerAndAddons, err := s.cachedCustomerAndAddons(ctx, sub)
 	if err != nil {
 		return nil, err
@@ -598,16 +606,27 @@ func (s *usageRollupService) PeriodQuantities(
 		end = sub.CurrentPeriodEnd
 	}
 
-	periodStart := sub.CurrentPeriodStart.UTC()
-	quantities := make(segmentQuantities)
-	for meterID, totals := range snapshot.Segments {
+	quantities := make(map[meterSegment]decimal.Decimal)
+	// add folds usage at t into the meter's segment holding t: MAX keeps the higher value, SUM and COUNT add.
+	add := func(meterID string, t time.Time, quantity decimal.Decimal) {
 		m, charged := meters[meterID]
-		if !charged {
-			continue
+		segment, found := lo.Find(segments, func(seg meterSegment) bool {
+			return seg.meterID == meterID && !t.Before(seg.start) && t.Before(seg.end)
+		})
+		if !charged || !found {
+			return
 		}
-		for segmentStart, total := range totals {
-			quantities.add(m.Aggregation.Type, meterID, segmentStart, total)
+		stored, hasStored := quantities[segment]
+		if hasStored && m.Aggregation.Type == types.AggregationMax {
+			quantities[segment] = decimal.Max(stored, quantity)
+			return
 		}
+		quantities[segment] = stored.Add(quantity)
+	}
+
+	// A row the recompute has not yet split after a line item change counts toward the segment it starts in.
+	for _, row := range snapshot.Rows {
+		add(row.MeterID, row.SegmentStart, row.Total)
 	}
 	// Hours past the checkpoint but before the cutoff (the job hasn't reached this customer yet, or
 	// missed a run) are still in Redis; read them there instead of ClickHouse. The checkpoint replaces
@@ -623,8 +642,8 @@ func (s *usageRollupService) PeriodQuantities(
 		metersByAggregation[m.Aggregation.Type] = append(metersByAggregation[m.Aggregation.Type], meterID)
 	}
 	var boundaries []time.Time
-	for _, starts := range segments {
-		boundaries = append(boundaries, starts...)
+	for _, seg := range segments {
+		boundaries = append(boundaries, seg.start, seg.end)
 	}
 	for _, window := range clickhouseWindows {
 		for _, piece := range splitWindow(window, boundaries) {
@@ -644,7 +663,7 @@ func (s *usageRollupService) PeriodQuantities(
 					return nil, err
 				}
 				for _, total := range totals {
-					quantities.add(aggregation, total.MeterID, latestStart(segments[total.MeterID], periodStart, piece.start), total.Quantity)
+					add(total.MeterID, piece.start, total.Quantity)
 				}
 			}
 		}
@@ -653,15 +672,26 @@ func (s *usageRollupService) PeriodQuantities(
 	if err != nil {
 		return nil, err
 	}
+	// Redis cannot split an hour, so the hour holding a boundary counts toward the segment it starts in.
 	for _, b := range hourlyUsage {
-		m, charged := meters[b.MeterID]
-		if !charged {
-			continue
-		}
-		// Redis cannot split an hour, so the hour holding a boundary counts toward the segment it starts in.
-		quantities.add(m.Aggregation.Type, b.MeterID, latestStart(segments[b.MeterID], periodStart, b.Hour), b.Quantity)
+		add(b.MeterID, b.Hour, b.Quantity)
 	}
 	return quantities, nil
+}
+
+// splitWindow cuts w at every boundary strictly inside it, so no piece crosses a segment edge.
+func splitWindow(w usageWindow, boundaries []time.Time) []usageWindow {
+	sorted := lo.Uniq(boundaries)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Before(sorted[j]) })
+	pieces := make([]usageWindow, 0, 1)
+	start := w.start
+	for _, b := range sorted {
+		if b.After(start) && b.Before(w.end) {
+			pieces = append(pieces, usageWindow{start: start, end: b})
+			start = b
+		}
+	}
+	return append(pieces, usageWindow{start: start, end: w.end})
 }
 
 // planUsageReads splits [from, end) into ranges read from ClickHouse and whole hours read from Redis.
@@ -730,17 +760,9 @@ func (s *usageRollupService) periodSnapshot(ctx context.Context, customerID stri
 	if err != nil {
 		return nil, err
 	}
-	snapshot.Segments = make(map[string]map[time.Time]decimal.Decimal, len(rows))
-	for _, row := range rows {
-		segmentStart := periodStart.UTC()
-		if row.SegmentStart != nil {
-			segmentStart = row.SegmentStart.UTC()
-		}
-		if snapshot.Segments[row.MeterID] == nil {
-			snapshot.Segments[row.MeterID] = make(map[time.Time]decimal.Decimal)
-		}
-		snapshot.Segments[row.MeterID][segmentStart] = row.Total
-	}
+	snapshot.Rows = lo.Map(rows, func(row *meterusagecheckpoint.MeterUsageCheckpoint, _ int) usageSnapshotRow {
+		return usageSnapshotRow{MeterID: row.MeterID, SegmentStart: lo.FromPtr(row.SegmentStart).UTC(), Total: row.Total}
+	})
 	s.RedisCache.ForceCacheSet(ctx, key, snapshot, usageSnapshotTTL)
 	return snapshot, nil
 }

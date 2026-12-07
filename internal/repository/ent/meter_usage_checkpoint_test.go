@@ -86,7 +86,8 @@ func TestMeterUsageCheckpointRepositoryUpdateCustomerCheckpoints(t *testing.T) {
 	periodStart := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	hour := func(h int) time.Time { return periodStart.Add(time.Duration(h) * time.Hour) }
 	total := func(meterID string, aggregation types.AggregationType, qty int64) meterusagecheckpoint.PeriodTotal {
-		return meterusagecheckpoint.PeriodTotal{PeriodStart: periodStart, MeterID: meterID, AggregationType: aggregation, Quantity: decimal.NewFromInt(qty)}
+		return meterusagecheckpoint.PeriodTotal{PeriodStart: periodStart, SegmentStart: periodStart, SegmentEnd: periodStart.AddDate(0, 1, 0),
+			MeterID: meterID, AggregationType: aggregation, Quantity: decimal.NewFromInt(qty)}
 	}
 	update := func(customerID string, from, to time.Time, totals ...meterusagecheckpoint.PeriodTotal) *meterusagecheckpoint.CustomerCheckpointUpdate {
 		return &meterusagecheckpoint.CustomerCheckpointUpdate{CustomerID: customerID, From: from, To: to, Totals: totals}
@@ -161,53 +162,62 @@ func TestMeterUsageCheckpointRepositorySegments(t *testing.T) {
 	repo := NewMeterUsageCheckpointRepository(client, logger.NewNoopLogger())
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), types.GenerateUUIDWithPrefix("tenant")), "env_segments")
 	periodStart := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	periodEnd := periodStart.AddDate(0, 1, 0)
 	hour := func(h int) time.Time { return periodStart.Add(time.Duration(h) * time.Hour) }
-	segment := func(meterID string, segmentStart time.Time, qty int64) meterusagecheckpoint.PeriodTotal {
-		return meterusagecheckpoint.PeriodTotal{PeriodStart: periodStart, SegmentStart: segmentStart, MeterID: meterID, AggregationType: types.AggregationSum, Quantity: decimal.NewFromInt(qty)}
+	segment := func(meterID string, start, end time.Time, qty int64) meterusagecheckpoint.PeriodTotal {
+		return meterusagecheckpoint.PeriodTotal{PeriodStart: periodStart, SegmentStart: start, SegmentEnd: end,
+			MeterID: meterID, AggregationType: types.AggregationSum, Quantity: decimal.NewFromInt(qty)}
 	}
-	segments := func(customerID string) map[string]string {
-		rows, err := repo.ListPeriodTotals(ctx, customerID, periodStart)
+	// rows returns cust_seg's rows by meter@start-end, and their IDs.
+	rows := func() (map[string]string, map[string]string) {
+		stored, err := repo.ListCustomerPeriodTotals(ctx, []string{"cust_seg"})
 		require.NoError(t, err)
-		got := map[string]string{}
-		for _, r := range rows {
-			got[r.MeterID+"@"+r.SegmentStart.UTC().Format("15:04")] = r.Total.String()
+		totals, ids := map[string]string{}, map[string]string{}
+		for _, r := range stored {
+			key := r.MeterID + "@" + r.SegmentStart.UTC().Format("15:04") + "-" + r.SegmentEnd.UTC().Format("01-02")
+			totals[key], ids[key] = r.Total.String(), r.ID
 		}
-		return got
+		return totals, ids
 	}
 
 	n, err := repo.UpdateCustomerCheckpoints(ctx, []*meterusagecheckpoint.CustomerCheckpointUpdate{{
 		CustomerID: "cust_seg", To: hour(4),
-		Totals: []meterusagecheckpoint.PeriodTotal{segment("m_a", periodStart, 5), segment("m_a", hour(2), 3), {PeriodStart: periodStart, MeterID: "m_b", AggregationType: types.AggregationSum, Quantity: decimal.NewFromInt(1)}},
+		Totals: []meterusagecheckpoint.PeriodTotal{segment("m_a", periodStart, hour(2), 5), segment("m_a", hour(2), periodEnd, 3), segment("m_b", periodStart, periodEnd, 1)},
 	}})
 	require.NoError(t, err)
 	require.Equal(t, 1, n)
-	require.Equal(t, map[string]string{"m_a@00:00": "5", "m_a@02:00": "3", "m_b@00:00": "1"}, segments("cust_seg"),
-		"one row per segment; a total with no segment start is the period's first segment")
+	totals, _ := rows()
+	require.Equal(t, map[string]string{"m_a@00:00-11-01": "5", "m_a@02:00-12-01": "3", "m_b@00:00-12-01": "1"}, totals, "one row per segment, with its end")
 
 	_, err = repo.UpdateCustomerCheckpoints(ctx, []*meterusagecheckpoint.CustomerCheckpointUpdate{{
-		CustomerID: "cust_seg", From: hour(4), To: hour(5), Totals: []meterusagecheckpoint.PeriodTotal{segment("m_a", hour(2), 4)},
+		CustomerID: "cust_seg", From: hour(4), To: hour(5), Totals: []meterusagecheckpoint.PeriodTotal{segment("m_a", hour(2), periodEnd, 4)},
 	}})
 	require.NoError(t, err)
-	require.Equal(t, "7", segments("cust_seg")["m_a@02:00"], "the job adds to the segment's row")
+	totals, ids := rows()
+	require.Equal(t, "7", totals["m_a@02:00-12-01"], "the job adds to the segment's row")
 
+	// A recompute merges m_a's two segments back into one.
 	replace := func(watermark time.Time) (int, error) {
 		return repo.UpdateCustomerCheckpoints(ctx, []*meterusagecheckpoint.CustomerCheckpointUpdate{{
-			CustomerID: "cust_seg", From: watermark, To: watermark, ReplacePeriods: []time.Time{periodStart},
-			Totals: []meterusagecheckpoint.PeriodTotal{segment("m_a", periodStart, 2), segment("m_a", hour(1), 10)},
+			CustomerID: "cust_seg", From: watermark, To: watermark,
+			DeleteTotalIDs: []string{ids["m_a@00:00-11-01"], ids["m_a@02:00-12-01"]},
+			Totals:         []meterusagecheckpoint.PeriodTotal{segment("m_a", periodStart, periodEnd, 12)},
 		}})
 	}
 	n, err = replace(hour(4))
 	require.NoError(t, err)
-	require.Zero(t, n, "the watermark moved to 05:00 since the totals were read")
-	require.Equal(t, map[string]string{"m_a@00:00": "5", "m_a@02:00": "7", "m_b@00:00": "1"}, segments("cust_seg"), "a skipped replacement changes nothing")
+	require.Zero(t, n, "the watermark moved to 05:00 since the rows were read")
+	totals, _ = rows()
+	require.Equal(t, map[string]string{"m_a@00:00-11-01": "5", "m_a@02:00-12-01": "7", "m_b@00:00-12-01": "1"}, totals, "a skipped recompute changes nothing")
 
 	n, err = replace(hour(5))
 	require.NoError(t, err)
 	require.Equal(t, 1, n)
-	require.Equal(t, map[string]string{"m_a@00:00": "2", "m_a@01:00": "10"}, segments("cust_seg"),
-		"the period's rows are replaced by the new totals")
+	totals, _ = rows()
+	require.Equal(t, map[string]string{"m_a@00:00-12-01": "12", "m_b@00:00-12-01": "1"}, totals,
+		"the deleted rows are replaced; m_b is untouched")
 
 	watermarks, err := repo.ListMeterUsageCheckpointWatermarks(ctx, []string{"cust_seg"})
 	require.NoError(t, err)
-	require.True(t, watermarks[0].AggregatedUntil.Equal(hour(5)), "a replacement never moves the watermark")
+	require.True(t, watermarks[0].AggregatedUntil.Equal(hour(5)), "a recompute never moves the watermark")
 }

@@ -203,15 +203,17 @@ func (s *UsageRollupSuite) TestCachedEntriesJSONRoundTrip() {
 	s.Equal(types.AggregationSum, decoded.Meters["mtr_rt"].Aggregation.Type)
 
 	segmentStart := s.periodStart.Add(36 * time.Hour).UTC()
-	snapshot := &usageSnapshot{AggregatedUntil: s.periodStart, Segments: map[string]map[time.Time]decimal.Decimal{
-		"mtr_rt": {segmentStart: decimal.RequireFromString("12.5")},
+	snapshot := &usageSnapshot{AggregatedUntil: s.periodStart, Rows: []usageSnapshotRow{
+		{MeterID: "mtr_rt", SegmentStart: segmentStart, Total: decimal.RequireFromString("12.5")},
 	}}
 	raw, err = json.Marshal(snapshot)
 	s.Require().NoError(err)
 	var decodedSnapshot usageSnapshot
 	s.Require().NoError(json.Unmarshal(raw, &decodedSnapshot))
 	s.True(s.periodStart.Equal(decodedSnapshot.AggregatedUntil))
-	s.Equal("12.5", decodedSnapshot.Segments["mtr_rt"][segmentStart].String(), "segment starts survive the JSON round trip")
+	s.Require().Len(decodedSnapshot.Rows, 1)
+	s.True(segmentStart.Equal(decodedSnapshot.Rows[0].SegmentStart), "segment starts survive the JSON round trip")
+	s.Equal("12.5", decodedSnapshot.Rows[0].Total.String())
 
 	fetched, err := s.svc.cachedCustomerAndAddons(ctx, sub)
 	s.Require().NoError(err)
@@ -506,7 +508,8 @@ func (s *UsageRollupSuite) periodQuantitiesWithCheckpointAt(aggregatedUntil func
 	cutoff := config.UsageRollupConfig{}.Cutoff(now)
 	_, err := s.svc.MeterUsageCheckpointRepo.UpdateCustomerCheckpoints(ctx, []*meterusagecheckpoint.CustomerCheckpointUpdate{{
 		CustomerID: sub.CustomerID, To: aggregatedUntil(cutoff),
-		Totals: []meterusagecheckpoint.PeriodTotal{{PeriodStart: s.periodStart, MeterID: "mtr_rt", AggregationType: types.AggregationSum, Quantity: decimal.NewFromInt(10)}},
+		Totals: []meterusagecheckpoint.PeriodTotal{{PeriodStart: s.periodStart, SegmentStart: s.periodStart, SegmentEnd: sub.CurrentPeriodEnd,
+			MeterID: "mtr_rt", AggregationType: types.AggregationSum, Quantity: decimal.NewFromInt(10)}},
 	}})
 	s.Require().NoError(err)
 	// ClickHouse holds the checkpointed 10 too, so the recompute clearEligibility starts writes the same total.
@@ -527,13 +530,13 @@ func (s *UsageRollupSuite) periodQuantitiesWithCheckpointAt(aggregatedUntil func
 	s.Require().True(s.eligible(sub))
 	lineItems, err := s.svc.UsageLineItems(ctx, sub)
 	s.Require().NoError(err)
-	quantities, err := s.svc.PeriodQuantities(ctx, sub, lineItems.Meters, nil)
+	segments := meterSegments([]*subscription.Subscription{sub}, map[string][]*subscription.SubscriptionLineItem{sub.ID: lineItems.LineItems})
+	s.Require().Len(segments, 1, "one line item over the whole period")
+	quantities, err := s.svc.PeriodQuantities(ctx, sub, segments, lineItems.Meters)
 	s.Require().NoError(err)
-	cachedQuantities, err := s.svc.PeriodQuantities(ctx, sub, lineItems.Meters, nil)
+	cachedQuantities, err := s.svc.PeriodQuantities(ctx, sub, segments, lineItems.Meters)
 	s.Require().NoError(err)
-	first, _ = quantities.over(types.AggregationSum, "mtr_rt", sub.CurrentPeriodStart, sub.CurrentPeriodEnd)
-	cached, _ = cachedQuantities.over(types.AggregationSum, "mtr_rt", sub.CurrentPeriodStart, sub.CurrentPeriodEnd)
-	return first, cached
+	return quantities[segments[0]], cachedQuantities[segments[0]]
 }
 
 func (s *UsageRollupSuite) TestPeriodQuantitiesReadsUncheckpointedHoursFromRedis() {
@@ -555,7 +558,12 @@ func (s *UsageRollupSuite) TestPeriodQuantitiesSplitsAtSegments() {
 	now := time.Now().UTC()
 	cutoff := config.UsageRollupConfig{}.Cutoff(now)
 	inClickHouse, inRedis := cutoff.Add(-2*time.Hour), cutoff.Add(time.Hour+20*time.Minute)
-	segments := map[string][]time.Time{"mtr_rt": {s.periodStart, inClickHouse, inRedis}}
+	segment := func(start, end time.Time) meterSegment {
+		return meterSegment{meterID: "mtr_rt", periodStart: s.periodStart.UTC(), start: start, end: end}
+	}
+	segments := []meterSegment{
+		segment(s.periodStart.UTC(), inClickHouse), segment(inClickHouse, inRedis), segment(inRedis, sub.CurrentPeriodEnd.UTC()),
+	}
 
 	for id, at := range map[string]time.Time{"evt_before": inClickHouse.Add(-30 * time.Minute), "evt_after": inClickHouse.Add(10 * time.Minute)} {
 		qty := int64(3)
@@ -576,15 +584,11 @@ func (s *UsageRollupSuite) TestPeriodQuantitiesSplitsAtSegments() {
 
 	lineItems, err := s.svc.UsageLineItems(ctx, sub)
 	s.Require().NoError(err)
-	quantities, err := s.svc.PeriodQuantities(ctx, sub, lineItems.Meters, segments)
+	quantities, err := s.svc.PeriodQuantities(ctx, sub, segments, lineItems.Meters)
 	s.Require().NoError(err)
-	segment := func(from, to time.Time) string {
-		q, _ := quantities.over(types.AggregationSum, "mtr_rt", from, to)
-		return q.String()
-	}
-	s.Equal("3", segment(s.periodStart, inClickHouse))
-	s.Equal("16", segment(inClickHouse, inRedis), "ClickHouse splits exactly (7); the Redis hour holding the boundary (4) counts toward the segment it starts in, with the hour before (5)")
-	s.Equal("1", segment(inRedis, sub.CurrentPeriodEnd))
+	s.Equal("3", quantities[segments[0]].String())
+	s.Equal("16", quantities[segments[1]].String(), "ClickHouse splits exactly (7); the Redis hour holding the boundary (4) counts toward the segment it starts in, with the hour before (5)")
+	s.Equal("1", quantities[segments[2]].String())
 }
 
 func (s *UsageRollupSuite) TestIsUsageRollupEligible() {
@@ -712,19 +716,24 @@ func (s *UsageRollupSuite) TestSubscriptionWriteRecomputesSegments() {
 	}}))
 	_, err := s.svc.MeterUsageCheckpointRepo.UpdateCustomerCheckpoints(ctx, []*meterusagecheckpoint.CustomerCheckpointUpdate{{
 		CustomerID: sub.CustomerID, To: s.periodStart.AddDate(0, 0, 5),
-		Totals: []meterusagecheckpoint.PeriodTotal{{PeriodStart: s.periodStart, MeterID: "mtr_rt", AggregationType: types.AggregationSum, Quantity: decimal.NewFromInt(4)}},
+		Totals: []meterusagecheckpoint.PeriodTotal{{PeriodStart: s.periodStart, SegmentStart: s.periodStart, SegmentEnd: sub.CurrentPeriodEnd,
+			MeterID: "mtr_rt", AggregationType: types.AggregationSum, Quantity: decimal.NewFromInt(4)}},
 	}})
 	s.Require().NoError(err)
+	// A price change on day 3: the line item ends and a new one starts.
 	li, err := st.SubscriptionLineItemRepo.Get(ctx, "subli_rt")
 	s.Require().NoError(err)
 	li.EndDate = change
 	s.Require().NoError(st.SubscriptionLineItemRepo.Update(ctx, li))
+	next := *li
+	next.ID, next.StartDate, next.EndDate = "subli_rt_next", change, time.Time{}
+	s.Require().NoError(st.SubscriptionLineItemRepo.Create(ctx, &next))
 
 	s.clearEligibility(UsageRollupSubscription, sub.ID)
 	s.Eventually(func() bool {
 		rows, err := s.svc.MeterUsageCheckpointRepo.ListPeriodTotals(ctx, sub.CustomerID, s.periodStart)
 		return err == nil && len(rows) == 1 && rows[0].SegmentStart.Equal(change) && rows[0].Total.Equal(decimal.NewFromInt(4))
-	}, 5*time.Second, 20*time.Millisecond, "the usage after the line item ended is moved to its own segment")
+	}, 5*time.Second, 20*time.Millisecond, "the usage after the change is moved to the new line item's segment")
 }
 
 func TestPlanUsageReads(t *testing.T) {

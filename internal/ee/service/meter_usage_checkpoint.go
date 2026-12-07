@@ -235,12 +235,6 @@ type usageWindow struct {
 	start, end time.Time
 }
 
-// customerWindow is one customer's usage in one window.
-type customerWindow struct {
-	externalCustomerID string
-	window             usageWindow
-}
-
 func (s *usageCheckpointService) ActiveEnvironments(ctx context.Context) ([]UsageCheckpointEnvironment, error) {
 	usageRollup := s.Config.UsageRollup
 	if !usageRollup.Enabled {
@@ -279,49 +273,88 @@ func (s *usageCheckpointService) UpdateCustomerCheckpoints(ctx context.Context, 
 	if err != nil {
 		return nil, err
 	}
-	metersByAggregation, err := s.checkpointMeters(ctx)
+	aggregations, err := s.checkpointMeters(ctx)
 	if err != nil {
 		return nil, err
 	}
 
 	result := &UsageCheckpointResult{Customers: len(activity.ExternalCustomerIDs), Outcomes: make(map[string]int)}
 	for _, batch := range lo.Chunk(activity.ExternalCustomerIDs, checkpointBatchSize) {
-		if err := s.updateCustomerCheckpoints(ctx, batch, cutoff, metersByAggregation, result); err != nil {
+		if err := s.updateCustomerCheckpoints(ctx, batch, cutoff, aggregations, result); err != nil {
 			return nil, err
 		}
 	}
 	return result, nil
 }
 
-// checkpointMeters groups the environment's meter IDs by aggregation, leaving out meters a period total does
-// not hold: unsupported aggregations and never-reset SUM meters, which keep running totals instead.
-func (s *usageCheckpointService) checkpointMeters(ctx context.Context) (map[types.AggregationType][]string, error) {
+// checkpointMeters returns the aggregation of each meter a period total holds, leaving out unsupported
+// aggregations, never-reset SUM meters, which keep running totals instead, and bucketed meters, which bill
+// each bucket separately.
+func (s *usageCheckpointService) checkpointMeters(ctx context.Context) (map[string]types.AggregationType, error) {
 	meters, err := s.MeterRepo.List(ctx, types.NewNoLimitMeterFilter())
 	if err != nil {
 		return nil, err
 	}
-	metersByAggregation := make(map[types.AggregationType][]string)
+	aggregations := make(map[string]types.AggregationType)
 	for _, m := range meters {
-		if usagerollup.SupportsAggregation(m.Aggregation.Type) && !keepsRunningAggregate(m) {
-			metersByAggregation[m.Aggregation.Type] = append(metersByAggregation[m.Aggregation.Type], m.ID)
+		if usagerollup.SupportsAggregation(m.Aggregation.Type) && !keepsRunningAggregate(m) && !m.HasBucketSize() {
+			aggregations[m.ID] = m.Aggregation.Type
 		}
 	}
-	return metersByAggregation, nil
+	return aggregations, nil
+}
+
+// meterSegment is the span of a usage line item within its subscription's current billing period.
+type meterSegment struct {
+	meterID     string
+	periodStart time.Time
+	start, end  time.Time
+}
+
+// meterSegments returns each usage line item's segment in its subscription's current period.
+func meterSegments(subs []*subscription.Subscription, lineItemsBySub map[string][]*subscription.SubscriptionLineItem) []meterSegment {
+	var segments []meterSegment
+	for _, sub := range subs {
+		for _, li := range lineItemsBySub[sub.ID] {
+			if segment, ok := lineItemSegment(li, sub.CurrentPeriodStart, sub.CurrentPeriodEnd); ok {
+				segments = append(segments, segment)
+			}
+		}
+	}
+	// Two subscriptions in one period can carry the same meter over the same span.
+	return lo.Uniq(segments)
+}
+
+// lineItemSegment is a usage line item's span within the billing period, if it has one.
+func lineItemSegment(li *subscription.SubscriptionLineItem, periodStart, periodEnd time.Time) (meterSegment, bool) {
+	if li.PriceType != types.PRICE_TYPE_USAGE || li.MeterID == "" {
+		return meterSegment{}, false
+	}
+	periodStart, periodEnd = periodStart.UTC(), periodEnd.UTC()
+	start, end := types.LatestOf(periodStart, li.StartDate.UTC()), periodEnd
+	if !li.EndDate.IsZero() {
+		end = types.EarliestOf(periodEnd, li.EndDate.UTC())
+	}
+	return meterSegment{meterID: li.MeterID, periodStart: periodStart, start: start, end: end}, end.After(start)
 }
 
 // checkpointBatch is what a checkpoint run reads from Postgres for a batch of customers.
 type checkpointBatch struct {
 	customers      []*customer.Customer
 	subsByCustomer map[string][]*subscription.Subscription
-	// segments is each customer's segments from their usage line items, by external customer ID.
-	segments map[string]periodSegments
+	// segments is each customer's segments of checkpointed meters, by customer ID.
+	segments map[string][]meterSegment
 	// watermarks is how far each customer is checkpointed, by customer ID. A customer never checkpointed has none.
 	watermarks map[string]time.Time
 }
 
 // loadCheckpointBatch reads the customers matching filter, their active subscriptions and line items, and their
 // watermarks. It returns nil when no customer matches.
-func (s *usageCheckpointService) loadCheckpointBatch(ctx context.Context, filter *types.CustomerFilter) (*checkpointBatch, error) {
+func (s *usageCheckpointService) loadCheckpointBatch(
+	ctx context.Context,
+	filter *types.CustomerFilter,
+	aggregations map[string]types.AggregationType,
+) (*checkpointBatch, error) {
 	customers, err := s.CustomerRepo.List(ctx, filter)
 	if err != nil || len(customers) == 0 {
 		return nil, err
@@ -347,38 +380,25 @@ func (s *usageCheckpointService) loadCheckpointBatch(ctx context.Context, filter
 	batch := &checkpointBatch{
 		customers:      customers,
 		subsByCustomer: lo.GroupBy(subs, func(sub *subscription.Subscription) string { return sub.CustomerID }),
-		segments:       make(map[string]periodSegments, len(customers)),
+		segments:       make(map[string][]meterSegment, len(customers)),
 		watermarks: lo.SliceToMap(watermarks, func(w *meterusagecheckpoint.MeterUsageCheckpointWatermark) (string, time.Time) {
 			return w.CustomerID, w.AggregatedUntil.UTC()
 		}),
 	}
 	for _, cust := range customers {
-		batch.segments[cust.ExternalID] = newPeriodSegments(batch.subsByCustomer[cust.ID], lineItemsBySub)
+		batch.segments[cust.ID] = lo.Filter(meterSegments(batch.subsByCustomer[cust.ID], lineItemsBySub), func(seg meterSegment, _ int) bool {
+			_, checkpointed := aggregations[seg.meterID]
+			return checkpointed
+		})
 	}
 	return batch, nil
 }
 
-// windowReads is what a run reads from ClickHouse: the customers to read per window, and the billing periods each
-// customer's usage in a window belongs to.
-type windowReads struct {
-	customers    map[usageWindow][]string
-	periodStarts map[customerWindow][]time.Time
-}
-
-func newWindowReads() *windowReads {
-	return &windowReads{customers: make(map[usageWindow][]string), periodStarts: make(map[customerWindow][]time.Time)}
-}
-
-// add reads the customer's usage in window, which belongs to the period starting at periodStart, split at the
-// period's segment boundaries.
-func (r *windowReads) add(externalCustomerID string, segments periodSegments, periodStart time.Time, window usageWindow) {
-	for _, piece := range splitWindow(window, segments.boundaries(periodStart)) {
-		key := customerWindow{externalCustomerID: externalCustomerID, window: piece}
-		if len(r.periodStarts[key]) == 0 {
-			r.customers[piece] = append(r.customers[piece], externalCustomerID)
-		}
-		r.periodStarts[key] = append(r.periodStarts[key], periodStart)
-	}
+// segmentRead is the part of a segment a run reads from ClickHouse.
+type segmentRead struct {
+	externalCustomerID string
+	segment            meterSegment
+	window             usageWindow
 }
 
 // updateCustomerCheckpoints brings up to checkpointBatchSize customers up to cutoff: four Postgres reads,
@@ -387,18 +407,18 @@ func (s *usageCheckpointService) updateCustomerCheckpoints(
 	ctx context.Context,
 	externalCustomerIDs []string,
 	cutoff time.Time,
-	metersByAggregation map[types.AggregationType][]string,
+	aggregations map[string]types.AggregationType,
 	result *UsageCheckpointResult,
 ) error {
 	customerFilter := types.NewNoLimitCustomerFilter()
 	customerFilter.ExternalIDs = externalCustomerIDs
-	batch, err := s.loadCheckpointBatch(ctx, customerFilter)
+	batch, err := s.loadCheckpointBatch(ctx, customerFilter, aggregations)
 	if err != nil || batch == nil {
 		return err
 	}
 
 	updates := make(map[string]*meterusagecheckpoint.CustomerCheckpointUpdate)
-	reads := newWindowReads()
+	var reads []segmentRead
 	for _, cust := range batch.customers {
 		customerSubs := batch.subsByCustomer[cust.ID]
 		if len(customerSubs) == 0 {
@@ -411,17 +431,15 @@ func (s *usageCheckpointService) updateCustomerCheckpoints(
 		for _, sub := range customerSubs {
 			to = types.EarliestOf(to, sub.CurrentPeriodEnd.UTC())
 		}
-		segments := batch.segments[cust.ExternalID]
-		windowed := false
-		for periodStart := range segments {
-			window := usageWindow{start: types.LatestOf(watermark, periodStart), end: to}
-			if !window.end.After(window.start) {
-				continue
+		customerReads := 0
+		for _, seg := range batch.segments[cust.ID] {
+			window := usageWindow{start: types.LatestOf(watermark, seg.start), end: types.EarliestOf(to, seg.end)}
+			if window.end.After(window.start) {
+				reads = append(reads, segmentRead{externalCustomerID: cust.ExternalID, segment: seg, window: window})
+				customerReads++
 			}
-			reads.add(cust.ExternalID, segments, periodStart, window)
-			windowed = true
 		}
-		if !windowed {
+		if customerReads == 0 {
 			result.record(ctx, usageCheckpointCurrent, 1)
 			continue
 		}
@@ -431,17 +449,16 @@ func (s *usageCheckpointService) updateCustomerCheckpoints(
 		return nil
 	}
 
-	if err := s.addWindowUsage(ctx, reads, batch.segments, metersByAggregation, updates); err != nil {
+	if err := s.readSegments(ctx, reads, aggregations, updates); err != nil {
 		return err
 	}
 	applied, err := s.MeterUsageCheckpointRepo.UpdateCustomerCheckpoints(ctx, lo.Values(updates))
 	if err != nil {
 		return err
 	}
-	// Reads cache each period's totals and watermark; drop them so the next read picks up the new ones.
 	for _, cust := range batch.customers {
 		if _, ok := updates[cust.ExternalID]; ok {
-			s.dropSnapshots(ctx, cust.ID, lo.Keys(batch.segments[cust.ExternalID]))
+			s.dropSnapshots(ctx, cust.ID, batch.subsByCustomer[cust.ID])
 		}
 	}
 	result.record(ctx, usageCheckpointUpdated, applied)
@@ -449,28 +466,32 @@ func (s *usageCheckpointService) updateCustomerCheckpoints(
 	return nil
 }
 
-// addWindowUsage reads each window's usage from ClickHouse, once per aggregation for all customers sharing
-// the window, and adds it to their updates under the segment of every billing period it belongs to.
-func (s *usageCheckpointService) addWindowUsage(
+// readSegments reads the usage of every read from ClickHouse, one query per window and aggregation for all reads
+// sharing the window, and adds it to the customer's update as its segment's total.
+func (s *usageCheckpointService) readSegments(
 	ctx context.Context,
-	reads *windowReads,
-	segments map[string]periodSegments,
-	metersByAggregation map[types.AggregationType][]string,
+	reads []segmentRead,
+	aggregations map[string]types.AggregationType,
 	updates map[string]*meterusagecheckpoint.CustomerCheckpointUpdate,
 ) error {
-	// Two windows of one segment add to one row, so they are merged first: one write may touch a row once.
-	type totalKey struct {
-		externalCustomerID, meterID string
-		periodStart, segmentStart   time.Time
-	}
-	merged := make(map[totalKey]*meterusagecheckpoint.PeriodTotal)
-	for window, externalCustomerIDs := range reads.customers {
-		for aggregation, meterIDs := range metersByAggregation {
+	type customerMeter struct{ externalCustomerID, meterID string }
+	for window, windowReads := range lo.GroupBy(reads, func(r segmentRead) usageWindow { return r.window }) {
+		// A customer with two billing periods can read one meter for both in the same window.
+		segments := make(map[customerMeter][]meterSegment)
+		meterIDs := make(map[types.AggregationType][]string)
+		for _, r := range windowReads {
+			key := customerMeter{externalCustomerID: r.externalCustomerID, meterID: r.segment.meterID}
+			segments[key] = append(segments[key], r.segment)
+			aggregation := aggregations[r.segment.meterID]
+			meterIDs[aggregation] = append(meterIDs[aggregation], r.segment.meterID)
+		}
+		customerIDs := lo.Uniq(lo.Map(windowReads, func(r segmentRead, _ int) string { return r.externalCustomerID }))
+		for aggregation, ids := range meterIDs {
 			totals, err := s.MeterUsageRepo.GetUsageByCustomerAndMeter(ctx, &events.MeterUsageQueryParams{
 				TenantID:            types.GetTenantID(ctx),
 				EnvironmentID:       types.GetEnvironmentID(ctx),
-				ExternalCustomerIDs: externalCustomerIDs,
-				MeterIDs:            meterIDs,
+				ExternalCustomerIDs: customerIDs,
+				MeterIDs:            lo.Uniq(ids),
 				AggregationType:     aggregation,
 				StartTime:           window.start,
 				EndTime:             window.end,
@@ -481,37 +502,26 @@ func (s *usageCheckpointService) addWindowUsage(
 				return err
 			}
 			for _, t := range totals {
-				for _, start := range reads.periodStarts[customerWindow{externalCustomerID: t.ExternalCustomerID, window: window}] {
-					key := totalKey{
-						externalCustomerID: t.ExternalCustomerID, meterID: t.MeterID, periodStart: start,
-						segmentStart: segments[t.ExternalCustomerID].segmentStart(start, t.MeterID, window.start),
-					}
-					if total, ok := merged[key]; ok {
-						total.Quantity = mergeQuantity(aggregation, total.Quantity, true, t.Quantity)
-						continue
-					}
-					merged[key] = &meterusagecheckpoint.PeriodTotal{
-						PeriodStart: start, SegmentStart: key.segmentStart, MeterID: t.MeterID,
-						AggregationType: aggregation, Quantity: t.Quantity,
-					}
+				update := updates[t.ExternalCustomerID]
+				for _, seg := range segments[customerMeter{externalCustomerID: t.ExternalCustomerID, meterID: t.MeterID}] {
+					update.Totals = append(update.Totals, meterusagecheckpoint.PeriodTotal{
+						PeriodStart: seg.periodStart, SegmentStart: seg.start, SegmentEnd: seg.end,
+						MeterID: t.MeterID, AggregationType: aggregation, Quantity: t.Quantity,
+					})
 				}
 			}
 		}
 	}
-	for key, total := range merged {
-		update := updates[key.externalCustomerID]
-		update.Totals = append(update.Totals, *total)
-	}
 	return nil
 }
 
-// dropSnapshots drops the wallet read's cached totals of the customer's periods.
-func (s *usageCheckpointService) dropSnapshots(ctx context.Context, customerID string, periodStarts []time.Time) {
+// dropSnapshots drops the wallet read's cached totals of the subscriptions' current periods.
+func (s *usageCheckpointService) dropSnapshots(ctx context.Context, customerID string, subs []*subscription.Subscription) {
 	if s.RedisCache == nil {
 		return
 	}
-	for _, periodStart := range periodStarts {
-		s.RedisCache.ForceCacheDelete(ctx, usageSnapshotKey(ctx, customerID, periodStart))
+	for _, sub := range subs {
+		s.RedisCache.ForceCacheDelete(ctx, usageSnapshotKey(ctx, customerID, sub.CurrentPeriodStart.UTC()))
 	}
 }
 
@@ -539,14 +549,14 @@ func (s *usageCheckpointService) usageLineItems(ctx context.Context, subs []*sub
 const recomputeAttempts = 3
 
 func (s *usageCheckpointService) RecomputeCustomerSegments(ctx context.Context, customerIDs []string) error {
-	metersByAggregation, err := s.checkpointMeters(ctx)
+	aggregations, err := s.checkpointMeters(ctx)
 	if err != nil {
 		return err
 	}
 	for _, batch := range lo.Chunk(lo.Uniq(customerIDs), checkpointBatchSize) {
 		skipped := 0
 		for attempt := 0; attempt < recomputeAttempts; attempt++ {
-			if skipped, err = s.recomputeSegments(ctx, batch, metersByAggregation); err != nil || skipped == 0 {
+			if skipped, err = s.recomputeSegments(ctx, batch, aggregations); err != nil || skipped == 0 {
 				break
 			}
 		}
@@ -562,38 +572,61 @@ func (s *usageCheckpointService) RecomputeCustomerSegments(ctx context.Context, 
 	return nil
 }
 
-// recomputeSegments rereads each customer's checkpointed periods, [period start, watermark), from ClickHouse split
-// at the current segments, and replaces the stored totals. The watermark stays where it is. It returns how many
-// customers were skipped because the hourly job moved their watermark meanwhile.
+// recomputeSegments compares each customer's stored segment rows with the segments of their current line items, up
+// to the watermark: a row whose segment is gone is deleted, and a new segment is read from ClickHouse and inserted.
+// The watermark stays where it is. It returns how many customers were skipped because the hourly job moved their
+// watermark meanwhile.
 func (s *usageCheckpointService) recomputeSegments(
 	ctx context.Context,
 	customerIDs []string,
-	metersByAggregation map[types.AggregationType][]string,
+	aggregations map[string]types.AggregationType,
 ) (int, error) {
 	customerFilter := types.NewNoLimitCustomerFilter()
 	customerFilter.CustomerIDs = customerIDs
-	batch, err := s.loadCheckpointBatch(ctx, customerFilter)
+	batch, err := s.loadCheckpointBatch(ctx, customerFilter, aggregations)
 	if err != nil || batch == nil {
 		return 0, err
 	}
+	stored, err := s.MeterUsageCheckpointRepo.ListCustomerPeriodTotals(ctx, customerIDs)
+	if err != nil {
+		return 0, err
+	}
+	storedByCustomer := lo.GroupBy(stored, func(row *meterusagecheckpoint.MeterUsageCheckpoint) string { return row.CustomerID })
 
 	updates := make(map[string]*meterusagecheckpoint.CustomerCheckpointUpdate)
-	reads := newWindowReads()
+	var reads []segmentRead
 	for _, cust := range batch.customers {
 		watermark, checkpointed := batch.watermarks[cust.ID]
 		if !checkpointed {
 			continue
 		}
+		current := lo.Filter(batch.segments[cust.ID], func(seg meterSegment, _ int) bool { return seg.start.Before(watermark) })
+		periodStarts := lo.Map(batch.subsByCustomer[cust.ID], func(sub *subscription.Subscription, _ int) time.Time {
+			return sub.CurrentPeriodStart.UTC()
+		})
+		var storedSegments []meterSegment
 		update := &meterusagecheckpoint.CustomerCheckpointUpdate{CustomerID: cust.ID, From: watermark, To: watermark}
-		segments := batch.segments[cust.ExternalID]
-		for periodStart := range segments {
-			if !watermark.After(periodStart) {
+		for _, row := range storedByCustomer[cust.ID] {
+			seg := storedSegment(row)
+			if !lo.Contains(periodStarts, seg.periodStart) {
 				continue
 			}
-			update.ReplacePeriods = append(update.ReplacePeriods, periodStart)
-			reads.add(cust.ExternalID, segments, periodStart, usageWindow{start: periodStart, end: watermark})
+			storedSegments = append(storedSegments, seg)
+			if !lo.Contains(current, seg) {
+				update.DeleteTotalIDs = append(update.DeleteTotalIDs, row.ID)
+			}
 		}
-		if len(update.ReplacePeriods) > 0 {
+		newReads := 0
+		for _, seg := range current {
+			if !lo.Contains(storedSegments, seg) {
+				reads = append(reads, segmentRead{
+					externalCustomerID: cust.ExternalID, segment: seg,
+					window: usageWindow{start: seg.start, end: types.EarliestOf(seg.end, watermark)},
+				})
+				newReads++
+			}
+		}
+		if newReads > 0 || len(update.DeleteTotalIDs) > 0 {
 			updates[cust.ExternalID] = update
 		}
 	}
@@ -601,7 +634,7 @@ func (s *usageCheckpointService) recomputeSegments(
 		return 0, nil
 	}
 
-	if err := s.addWindowUsage(ctx, reads, batch.segments, metersByAggregation, updates); err != nil {
+	if err := s.readSegments(ctx, reads, aggregations, updates); err != nil {
 		return 0, err
 	}
 	applied, err := s.MeterUsageCheckpointRepo.UpdateCustomerCheckpoints(ctx, lo.Values(updates))
@@ -610,9 +643,19 @@ func (s *usageCheckpointService) recomputeSegments(
 		return 0, err
 	}
 	for _, update := range updates {
-		s.dropSnapshots(ctx, update.CustomerID, update.ReplacePeriods)
+		s.dropSnapshots(ctx, update.CustomerID, batch.subsByCustomer[update.CustomerID])
 	}
 	metrics.RecordCounter(ctx, metrics.UsageSegmentRecomputes, int64(applied), metrics.L(metrics.KeyOutcome, "replaced"))
 	metrics.RecordCounter(ctx, metrics.UsageSegmentRecomputes, int64(len(updates)-applied), metrics.L(metrics.KeyOutcome, "skipped"))
 	return len(updates) - applied, nil
+}
+
+// storedSegment is the segment a stored per-period row holds.
+func storedSegment(row *meterusagecheckpoint.MeterUsageCheckpoint) meterSegment {
+	return meterSegment{
+		meterID:     row.MeterID,
+		periodStart: lo.FromPtr(row.PeriodStart).UTC(),
+		start:       lo.FromPtr(row.SegmentStart).UTC(),
+		end:         lo.FromPtr(row.SegmentEnd).UTC(),
+	}
 }

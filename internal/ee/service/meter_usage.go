@@ -505,10 +505,10 @@ func (s *meterUsageService) usageRollupMeterUsage(ctx context.Context, sub *subs
 		return nil, false
 	}
 	lineItems, err := usageRollup.UsageLineItems(ctx, sub)
-	var quantities segmentQuantities
+	var quantities map[meterSegment]decimal.Decimal
 	if err == nil {
-		segments := newPeriodSegments([]*subscription.Subscription{sub}, map[string][]*subscription.SubscriptionLineItem{sub.ID: lineItems.LineItems})
-		quantities, err = usageRollup.PeriodQuantities(ctx, sub, lineItems.Meters, segments[sub.CurrentPeriodStart.UTC()])
+		segments := meterSegments([]*subscription.Subscription{sub}, map[string][]*subscription.SubscriptionLineItem{sub.ID: lineItems.LineItems})
+		quantities, err = usageRollup.PeriodQuantities(ctx, sub, segments, lineItems.Meters)
 	}
 	if err != nil {
 		metrics.RecordCounter(ctx, metrics.UsageRollupReads, 1, metrics.L(metrics.KeyOutcome, usageRollupReadError))
@@ -520,8 +520,12 @@ func (s *meterUsageService) usageRollupMeterUsage(ctx context.Context, sub *subs
 }
 
 // usageRollupSubscriptionMeterUsage builds the usage of each usage line item with usage, priced by its own price
-// over the part of the current period it covers.
-func usageRollupSubscriptionMeterUsage(sub *subscription.Subscription, lineItems *usageRollupLineItems, quantities segmentQuantities) *SubscriptionMeterUsage {
+// over its segment of the current period.
+func usageRollupSubscriptionMeterUsage(
+	sub *subscription.Subscription,
+	lineItems *usageRollupLineItems,
+	quantities map[meterSegment]decimal.Decimal,
+) *SubscriptionMeterUsage {
 	result := &SubscriptionMeterUsage{
 		Subscription:   sub,
 		LineItemUsages: make([]*LineItemMeterUsage, 0, len(lineItems.LineItems)),
@@ -535,12 +539,9 @@ func usageRollupSubscriptionMeterUsage(sub *subscription.Subscription, lineItems
 		if p == nil || m == nil {
 			continue
 		}
-		start, end := types.LatestOf(li.StartDate, sub.CurrentPeriodStart), sub.CurrentPeriodEnd
-		if !li.EndDate.IsZero() {
-			end = types.EarliestOf(li.EndDate, end)
-		}
-		quantity, hasUsage := quantities.over(m.Aggregation.Type, li.MeterID, start, end)
-		if !end.After(start) || !hasUsage {
+		segment, ok := lineItemSegment(li, sub.CurrentPeriodStart, sub.CurrentPeriodEnd)
+		quantity, hasUsage := quantities[segment]
+		if !ok || !hasUsage {
 			continue
 		}
 		result.LineItemUsages = append(result.LineItemUsages, &LineItemMeterUsage{
@@ -548,8 +549,8 @@ func usageRollupSubscriptionMeterUsage(sub *subscription.Subscription, lineItems
 			MeterID:     li.MeterID,
 			Meter:       m,
 			Price:       p,
-			PeriodStart: start,
-			PeriodEnd:   end,
+			PeriodStart: segment.start,
+			PeriodEnd:   segment.end,
 			Usage:       quantity,
 		})
 	}
