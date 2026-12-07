@@ -2381,6 +2381,17 @@ definitions:
         $ref: '#/definitions/CreateCustomerRequest'
       customer_id:
         type: string
+      payment_terms_days:
+        description: PaymentTermsDays is the days after the issue date an invoice
+          falls due; only with DAYS.
+        maximum: 365
+        minimum: 1
+        type: integer
+      payment_terms_type:
+        allOf:
+        - $ref: '#/definitions/types.PaymentTermsType'
+        description: PaymentTermsType sets when the subscription's invoices fall due.
+          Omit to use the tenant's.
       performance_obligations:
         items:
           $ref: '#/definitions/CreatePOBRequest'

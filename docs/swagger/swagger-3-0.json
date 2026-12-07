@@ -23610,6 +23610,15 @@
           "customer_id": {
             "type": "string"
           },
+          "payment_terms_days": {
+            "maximum": 365,
+            "minimum": 1,
+            "type": "integer",
+            "description": "PaymentTermsDays is the days after the issue date an invoice falls due; only with DAYS."
+          },
+          "payment_terms_type": {
+            "$ref": "#/components/schemas/types.PaymentTermsType"
+          },
           "performance_obligations": {
             "type": "array",
             "items": {

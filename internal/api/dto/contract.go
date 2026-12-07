@@ -99,6 +99,10 @@ type CompleteDraftRequest struct {
 	TermEnd    time.Time              `json:"term_end" validate:"required"`
 	// Timezone is the IANA timezone the contract, its customer and subscription bill in.
 	Timezone string `json:"timezone" validate:"required,timezone"`
+	// PaymentTermsType sets when the subscription's invoices fall due. Omit to use the tenant's.
+	PaymentTermsType *types.PaymentTermsType `json:"payment_terms_type,omitempty"`
+	// PaymentTermsDays is the days after the issue date an invoice falls due; only with DAYS.
+	PaymentTermsDays *int `json:"payment_terms_days,omitempty" minimum:"1" maximum:"365"`
 	// PlanID defaults to a shared plan with no prices.
 	PlanID   string                 `json:"plan_id,omitempty"`
 	Products []CreateProductRequest `json:"products,omitempty" validate:"omitempty,dive"`
@@ -146,6 +150,9 @@ func (r *CompleteDraftRequest) Validate() error {
 		return ierr.NewError("contract term_end must be after term_start").
 			WithHint("A contract's term must end after it starts").
 			Mark(ierr.ErrValidation)
+	}
+	if _, err := types.ResolvePaymentTerms(nil, r.PaymentTermsType, r.PaymentTermsDays); err != nil {
+		return err
 	}
 	for _, ch := range r.Charges {
 		if err := ch.Validate(); err != nil {

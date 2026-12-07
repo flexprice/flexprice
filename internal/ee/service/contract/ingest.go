@@ -399,6 +399,8 @@ func (c *contractIngestService) CompleteDraft(ctx context.Context, contractID st
 			BillingCycle:       types.BillingCycleAnniversary,
 			SubscriptionStatus: types.SubscriptionStatusDraft,
 			LineItems:          lineItems,
+			PaymentTermsType:   req.PaymentTermsType,
+			PaymentTermsDays:   req.PaymentTermsDays,
 		}
 		if subReq.PlanID == "" {
 			subReq.PlanID, err = c.contractPlanID(ctx)
@@ -559,7 +561,7 @@ func (c *contractIngestService) resolvePOBProducts(ctx context.Context, reqs []d
 		req.ProductID = productID
 		resolved = append(resolved, req)
 	}
-	
+
 	return resolved, nil
 }
 

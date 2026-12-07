@@ -457,6 +457,8 @@ func completeRequest(activate bool, pobs ...dto.CreatePOBRequest) *dto.CompleteD
 		TermStart:              lo.ToPtr(termStart),
 		TermEnd:                termEnd,
 		Timezone:               "Asia/Kolkata",
+		PaymentTermsType:       lo.ToPtr(types.PaymentTermsTypeDays),
+		PaymentTermsDays:       lo.ToPtr(30),
 		Charges:                []dto.CreateContractChargeRequest{platformCharge("1200", types.BILLING_PERIOD_MONTHLY, 1, recurringRemainder())},
 		PerformanceObligations: pobs,
 		Activate:               activate,
@@ -510,6 +512,8 @@ func TestCompleteDraft_AttachesDraftSubscriptionAndPOBs(t *testing.T) {
 	require.Empty(t, *sub.IncludePriceIDs, "no plan prices are attached")
 	require.Equal(t, types.BILLING_PERIOD_MONTHLY, sub.BillingPeriod)
 	require.Equal(t, 1, sub.BillingPeriodCount)
+	require.Equal(t, types.PaymentTermsTypeDays, *sub.PaymentTermsType)
+	require.Equal(t, 30, *sub.PaymentTermsDays)
 	require.Len(t, sub.LineItems, 1)
 	price := sub.LineItems[0].Price
 	require.Equal(t, "prod_platform", price.ProductID)
@@ -603,6 +607,9 @@ func TestCompleteDraft_Rejects(t *testing.T) {
 			term := recurringRemainder()
 			term.StartDate = lo.ToPtr(termStart.AddDate(0, 1, 0))
 			r.Charges = []dto.CreateContractChargeRequest{platformCharge("900", types.BILLING_PERIOD_QUARTER, 1, term)}
+		}},
+		{name: "payment terms days without DAYS", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
+			r.PaymentTermsType = lo.ToPtr(types.PaymentTermsTypeEndOfMonth)
 		}},
 		{name: "no timezone", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
 			r.Timezone = ""

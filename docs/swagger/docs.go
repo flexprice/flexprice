@@ -22047,6 +22047,20 @@ const docTemplate = `{
                 "customer_id": {
                     "type": "string"
                 },
+                "payment_terms_days": {
+                    "description": "PaymentTermsDays is the days after the issue date an invoice falls due; only with DAYS.",
+                    "type": "integer",
+                    "maximum": 365,
+                    "minimum": 1
+                },
+                "payment_terms_type": {
+                    "description": "PaymentTermsType sets when the subscription's invoices fall due. Omit to use the tenant's.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.PaymentTermsType"
+                        }
+                    ]
+                },
                 "performance_obligations": {
                     "type": "array",
                     "items": {
