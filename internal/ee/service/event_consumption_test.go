@@ -11,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/pubsub"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -134,19 +135,103 @@ func TestEventConsumption_SingleScope(t *testing.T) {
 		{"env mismatch", "tA", "e1", mkEvt("a", "tA", "e2"), 0},
 	}
 	for _, tt := range tests {
+		payload, err := json.Marshal(tt.evt)
+		require.NoError(t, err)
+		ctx := context.WithValue(context.Background(), types.CtxTenantID, tt.mdTenant)
+		ctx = context.WithValue(ctx, types.CtxEnvironmentID, tt.mdEnv)
+
 		t.Run(tt.name, func(t *testing.T) {
 			repo := &recordingEventRepo{}
 			s := &eventConsumptionService{
 				ServiceParams: ServiceParams{Logger: logger.NewNoopLogger(), Config: &config.Configuration{}},
 				eventRepo:     repo,
 			}
-			payload, err := json.Marshal(tt.evt)
-			require.NoError(t, err)
-			ctx := context.WithValue(context.Background(), types.CtxTenantID, tt.mdTenant)
-			ctx = context.WithValue(ctx, types.CtxEnvironmentID, tt.mdEnv)
 
 			require.NoError(t, s.processMessage(ctx, message.NewMessage("m1", payload)))
 			assert.Len(t, repo.inserted, tt.want)
+		})
+
+		t.Run(tt.name+"/batch_to_bulk", func(t *testing.T) {
+			repo := &recordingEventRepo{}
+			bus := &recordingPubSub{}
+			cfg := &config.Configuration{Kafka: config.KafkaConfig{TopicBulk: "events_bulk", BulkMaxBatchSize: 200}}
+			s := &eventConsumptionService{
+				ServiceParams: ServiceParams{Logger: logger.NewNoopLogger(), Config: cfg},
+				eventRepo:     repo,
+				pubSub:        bus,
+			}
+			s.bulkBatcher = newEventBatcher(1, 60_000, s.publishBatchLocal, s.Logger)
+			defer s.bulkBatcher.Close()
+
+			require.NoError(t, s.processMessageBatchToBulk(ctx, message.NewMessage("m1", payload)))
+			require.Len(t, bus.published, tt.want)
+
+			for _, pub := range bus.published {
+				assert.Equal(t, "events_bulk", pub.topic)
+				bulkCtx := context.WithValue(context.Background(), types.CtxTenantID, pub.msg.Metadata.Get("tenant_id"))
+				bulkCtx = context.WithValue(bulkCtx, types.CtxEnvironmentID, pub.msg.Metadata.Get("environment_id"))
+				require.NoError(t, s.processBulkMessage(bulkCtx, pub.msg))
+			}
+			require.Len(t, repo.inserted, tt.want)
+			if tt.want > 0 {
+				assert.Equal(t, tt.evt.ID, repo.inserted[0].ID)
+				assert.Equal(t, "tA", repo.inserted[0].TenantID)
+				assert.Equal(t, "e1", repo.inserted[0].EnvironmentID)
+			}
+		})
+	}
+}
+
+type publishedMsg struct {
+	topic string
+	msg   *message.Message
+}
+
+type recordingPubSub struct {
+	pubsub.PubSub
+	published []publishedMsg
+}
+
+func (r *recordingPubSub) Publish(_ context.Context, topic string, msg *message.Message) error {
+	r.published = append(r.published, publishedMsg{topic: topic, msg: msg})
+	return nil
+}
+
+func TestValidateBatchToBulk(t *testing.T) {
+	valid := func() *config.Configuration {
+		return &config.Configuration{
+			Kafka:                  config.KafkaConfig{TopicBulk: "events_bulk"},
+			BulkEventConsumption:   config.BulkEventConsumptionConfig{Enabled: true, Topic: "events_bulk"},
+			BulkMeterUsageTracking: config.BulkMeterUsageTrackingConfig{Enabled: false, Topic: "events_bulk"},
+		}
+	}
+	tests := []struct {
+		name    string
+		mutate  func(c *config.Configuration)
+		wantErr string
+	}{
+		{"valid", func(c *config.Configuration) {}, ""},
+		{"bulk meter on other topic", func(c *config.Configuration) {
+			c.BulkMeterUsageTracking.Enabled = true
+			c.BulkMeterUsageTracking.Topic = "other"
+		}, ""},
+		{"empty topic_bulk", func(c *config.Configuration) { c.Kafka.TopicBulk = "" }, "kafka.topic_bulk must be set"},
+		{"bulk consumer off", func(c *config.Configuration) { c.BulkEventConsumption.Enabled = false }, "bulk_event_consumption.enabled"},
+		{"bulk consumer other topic", func(c *config.Configuration) { c.BulkEventConsumption.Topic = "raw_events" }, "must equal kafka.topic_bulk"},
+		{"bulk meter double counts", func(c *config.Configuration) { c.BulkMeterUsageTracking.Enabled = true }, "bulk_meter_usage_tracking"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := valid()
+			tt.mutate(cfg)
+
+			err := validateBatchToBulk(cfg)
+			if tt.wantErr == "" {
+				assert.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.wantErr)
 		})
 	}
 }

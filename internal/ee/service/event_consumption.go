@@ -12,6 +12,7 @@ import (
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	kafkapub "github.com/flexprice/flexprice/internal/kafka"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/metrics"
 	"github.com/flexprice/flexprice/internal/pubsub"
@@ -37,6 +38,12 @@ type EventConsumptionService interface {
 	// bulk-inserts every event in the batch into the events table in one call.
 	RegisterBulkHandler(router *pubsubRouter.Router, cfg *config.Configuration)
 
+	// RegisterHandlerBatchToBulk replaces RegisterHandler when batch_to_bulk is on.
+	RegisterHandlerBatchToBulk(router *pubsubRouter.Router, cfg *config.Configuration)
+
+	// CloseBatcher flushes the batch-to-bulk batcher.
+	CloseBatcher()
+
 	// Process a raw event payload (used for AWS Lambda and direct processing)
 	ProcessRawEvent(ctx context.Context, payload []byte) error
 }
@@ -50,6 +57,7 @@ type eventConsumptionService struct {
 	eventRepo      events.Repository
 	tracingService *tracing.Service
 	deletionWindow EventDeletionWindowService
+	bulkBatcher    *eventBatcher
 }
 
 // NewEventConsumptionService creates a new event consumption service
@@ -287,6 +295,11 @@ func (s *eventConsumptionService) RegisterHandler(
 		return
 	}
 
+	if cfg.EventProcessing.BatchToBulk {
+		s.Logger.Info(context.Background(), "event consumption handler skipped, batch_to_bulk enabled")
+		return
+	}
+
 	// Add throttle middleware to this specific handler
 	throttle := middleware.NewThrottle(cfg.EventProcessing.RateLimit, time.Second)
 
@@ -468,6 +481,125 @@ func (s *eventConsumptionService) processMessage(ctx context.Context, msg *messa
 	)
 
 	return nil
+}
+
+// validateBatchToBulk rejects configs that strand or double-count events.
+func validateBatchToBulk(cfg *config.Configuration) error {
+	topic := cfg.Kafka.TopicBulk
+	if topic == "" {
+		return fmt.Errorf("kafka.topic_bulk must be set")
+	}
+	if !cfg.BulkEventConsumption.Enabled {
+		return fmt.Errorf("bulk_event_consumption.enabled must be true")
+	}
+	if cfg.BulkEventConsumption.Topic != topic {
+		return fmt.Errorf("bulk_event_consumption.topic %q must equal kafka.topic_bulk %q", cfg.BulkEventConsumption.Topic, topic)
+	}
+	// Per-event meter tracking still reads events.
+	if cfg.BulkMeterUsageTracking.Enabled && cfg.BulkMeterUsageTracking.Topic == topic {
+		return fmt.Errorf("bulk_meter_usage_tracking must not consume kafka.topic_bulk %q", topic)
+	}
+	return nil
+}
+
+// RegisterHandlerBatchToBulk consumes the events topic and republishes batches to topic_bulk.
+func (s *eventConsumptionService) RegisterHandlerBatchToBulk(
+	router *pubsubRouter.Router,
+	cfg *config.Configuration,
+) {
+	if !cfg.EventProcessing.Enabled || !cfg.EventProcessing.BatchToBulk {
+		return
+	}
+
+	if err := validateBatchToBulk(cfg); err != nil {
+		s.Logger.Fatal(context.Background(), "invalid batch_to_bulk configuration", "error", err)
+		return
+	}
+
+	s.bulkBatcher = newEventBatcher(
+		cfg.EventProcessing.BatchFlushSize,
+		cfg.EventProcessing.BatchFlushMillis,
+		s.publishBatchLocal,
+		s.Logger,
+	)
+
+	throttle := middleware.NewThrottle(cfg.EventProcessing.RateLimit, time.Second)
+
+	router.AddNoPublishHandler(
+		"event_consumption_batch_to_bulk_handler",
+		cfg.EventProcessing.Topic,
+		cfg.EventProcessing.TopicDLQ,
+		s.pubSub,
+		s.processMessageBatchToBulk,
+		throttle.Middleware,
+	)
+
+	s.Logger.Info(context.Background(), "registered batch-to-bulk handler",
+		"topic", cfg.EventProcessing.Topic,
+		"topic_bulk", cfg.Kafka.TopicBulk,
+		"flush_size", cfg.EventProcessing.BatchFlushSize,
+		"flush_millis", cfg.EventProcessing.BatchFlushMillis,
+	)
+}
+
+// publishBatchLocal writes batches to the local cluster only.
+func (s *eventConsumptionService) publishBatchLocal(ctx context.Context, evts []*events.Event) error {
+	msgs, err := kafkapub.BatchMessages(evts, &s.Config.Kafka)
+	if err != nil {
+		return err
+	}
+
+	for _, msg := range msgs {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := s.pubSub.Publish(ctx, s.Config.Kafka.TopicBulk, msg); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// processMessageBatchToBulk acks only after the event's batch is published.
+func (s *eventConsumptionService) processMessageBatchToBulk(ctx context.Context, msg *message.Message) error {
+	var event events.Event
+	if err := json.Unmarshal(msg.Payload, &event); err != nil {
+		s.Logger.Error(ctx, "failed to unmarshal event",
+			"error", err,
+			"payload", string(msg.Payload),
+		)
+		s.tracingService.CaptureException(ctx, err)
+		if !s.shouldRetryError(err) {
+			return fmt.Errorf("non-retriable unmarshal error: %w", err)
+		}
+		return err
+	}
+
+	tenantID := types.GetTenantID(ctx)
+	environmentID := types.GetEnvironmentID(ctx)
+	if scopeConflict(event.TenantID, tenantID) || scopeConflict(event.EnvironmentID, environmentID) {
+		dropScopeMismatch(ctx, s.Logger, "events", "dropping event: scope mismatch",
+			1, event.TenantID, event.EnvironmentID,
+			"event_id", event.ID,
+			"message_uuid", msg.UUID,
+		)
+		return nil
+	}
+	if event.TenantID == "" {
+		event.TenantID = tenantID
+	}
+	if event.EnvironmentID == "" {
+		event.EnvironmentID = environmentID
+	}
+
+	return s.bulkBatcher.Enqueue(ctx, []*events.Event{&event})
+}
+
+// CloseBatcher flushes pending batches. Nil-safe.
+func (s *eventConsumptionService) CloseBatcher() {
+	if s.bulkBatcher != nil {
+		s.bulkBatcher.Close()
+	}
 }
 
 // ProcessRawEvent processes a raw event payload (used for AWS Lambda and direct processing)
