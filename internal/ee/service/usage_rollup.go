@@ -34,6 +34,9 @@ type UsageRollupService interface {
 	// LineItemsChanged recomputes the checkpointed segments of the subscriptions' customers after their line items
 	// changed. Failures are logged, never returned.
 	LineItemsChanged(ctx context.Context, subscriptionIDs []string)
+	// LineItemsChangedAfterCommit runs LineItemsChanged off the request once the caller's write commits, for a
+	// subscription write that may have changed its line items.
+	LineItemsChangedAfterCommit(ctx context.Context, subscriptionIDs []string)
 	// IsUsageRollupEligible reports whether this read of sub is on the usage rollup path: a wallet read, for a tenant
 	// with the usage rollup enabled, and a customer whose flag is set.
 	IsUsageRollupEligible(ctx context.Context, sub *subscription.Subscription, source types.UsageSource) bool
@@ -139,7 +142,7 @@ func (s *usageRollupService) ClearEligibility(ctx context.Context, entity UsageR
 	}
 	// Callers clear after their write commits; a client gone mid-request must not leave the flag set.
 	ctx = context.WithoutCancel(ctx)
-	customerIDs, subscriptionIDs, err := s.eligibilityCustomers(ctx, entity, entityID)
+	customerIDs, err := s.eligibilityCustomers(ctx, entity, entityID)
 	if err != nil {
 		s.Logger.Error(ctx, "usage rollup: failed to resolve customers to clear", "error", err, "entity", entity, "entity_id", entityID)
 		return
@@ -151,18 +154,14 @@ func (s *usageRollupService) ClearEligibility(ctx context.Context, entity UsageR
 	if s.RedisCache == nil {
 		return
 	}
-	// Dropped after commit, so a read in between can't cache the old flag again. A subscription write may have
-	// changed its line items behind the watermark, so its segments are recomputed too.
-	afterCommit := func() {
+	// Dropped after commit, so a read in between can't cache the old flag again.
+	dropCached := func() {
 		for _, customerID := range customerIDs {
 			s.RedisCache.ForceCacheDelete(ctx, usageRollupEligibilityKey(ctx, customerID))
 		}
-		if entity == UsageRollupSubscription {
-			s.lineItemsChangedAsync(ctx, subscriptionIDs)
-		}
 	}
-	if !types.RegisterPostCommit(ctx, afterCommit) {
-		afterCommit()
+	if !types.RegisterPostCommit(ctx, dropCached) {
+		dropCached()
 	}
 }
 
@@ -184,6 +183,16 @@ func (s *usageRollupService) LineItemsChanged(ctx context.Context, subscriptionI
 		metrics.RecordCounter(ctx, metrics.UsageSegmentRecomputes, int64(len(subscriptionIDs)), metrics.L(metrics.KeyOutcome, "error"))
 		s.Logger.Error(ctx, "usage rollup: failed to recompute segments after a line item change", "error", err,
 			"subscription_ids", subscriptionIDs)
+	}
+}
+
+func (s *usageRollupService) LineItemsChangedAfterCommit(ctx context.Context, subscriptionIDs []string) {
+	if !s.usageRollupEnabled(ctx) || len(subscriptionIDs) == 0 {
+		return
+	}
+	run := func() { s.lineItemsChangedAsync(ctx, subscriptionIDs) }
+	if !types.RegisterPostCommit(ctx, run) {
+		run()
 	}
 }
 
@@ -210,16 +219,15 @@ func (s *usageRollupService) lineItemsChangedAsync(ctx context.Context, subscrip
 	}()
 }
 
-// eligibilityCustomers returns the customers whose billing a write to the entity can change, and their
-// subscriptions it touches.
-func (s *usageRollupService) eligibilityCustomers(ctx context.Context, entity UsageRollupEntity, entityID string) ([]string, []string, error) {
+// eligibilityCustomers returns the customers whose billing a write to the entity can change.
+func (s *usageRollupService) eligibilityCustomers(ctx context.Context, entity UsageRollupEntity, entityID string) ([]string, error) {
 	switch entity {
 	case UsageRollupSubscription:
 		sub, err := s.SubRepo.Get(ctx, entityID)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		return []string{sub.CustomerID}, []string{sub.ID}, nil
+		return []string{sub.CustomerID}, nil
 	case UsageRollupPlan:
 		subs, err := s.SubRepo.List(ctx, &types.SubscriptionFilter{
 			QueryFilter:        types.NewNoLimitQueryFilter(),
@@ -227,10 +235,9 @@ func (s *usageRollupService) eligibilityCustomers(ctx context.Context, entity Us
 			SubscriptionStatus: []types.SubscriptionStatus{types.SubscriptionStatusActive, types.SubscriptionStatusTrialing},
 		})
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		return lo.Uniq(lo.Map(subs, func(sub *subscription.Subscription, _ int) string { return sub.CustomerID })),
-			lo.Map(subs, func(sub *subscription.Subscription, _ int) string { return sub.ID }), nil
+		return lo.Uniq(lo.Map(subs, func(sub *subscription.Subscription, _ int) string { return sub.CustomerID })), nil
 	case UsageRollupAddon:
 		// An addon has few prices, so its live line items are few per subscription and carry the customer.
 		filter := types.NewNoLimitSubscriptionLineItemFilter()
@@ -239,12 +246,11 @@ func (s *usageRollupService) eligibilityCustomers(ctx context.Context, entity Us
 		filter.CurrentPeriodStart = lo.ToPtr(clock.Now())
 		lineItems, err := s.SubscriptionLineItemRepo.List(ctx, filter)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		return lo.Uniq(lo.Map(lineItems, func(li *subscription.SubscriptionLineItem, _ int) string { return li.CustomerID })),
-			lo.Uniq(lo.Map(lineItems, func(li *subscription.SubscriptionLineItem, _ int) string { return li.SubscriptionID })), nil
+		return lo.Uniq(lo.Map(lineItems, func(li *subscription.SubscriptionLineItem, _ int) string { return li.CustomerID })), nil
 	default:
-		return nil, nil, fmt.Errorf("usage rollup: unknown eligibility entity %q", entity)
+		return nil, fmt.Errorf("usage rollup: unknown eligibility entity %q", entity)
 	}
 }
 
