@@ -273,13 +273,15 @@ func (s *usageRollupService) commitmentReason(ctx context.Context, sub *subscrip
 	return "", nil
 }
 
-// activeAddonIDs returns the addons associated with sub in its current period.
+// activeAddonIDs returns the addons associated with sub in its current period. A cancelled addon still counts until
+// its end date, as billing keeps its entitlements until then.
 func (s *usageRollupService) activeAddonIDs(ctx context.Context, sub *subscription.Subscription) ([]string, error) {
 	associations, err := NewAddonService(s.ServiceParams).GetActiveAddonAssociation(ctx, dto.GetActiveAddonAssociationRequest{
-		EntityID:   sub.ID,
-		EntityType: types.AddonAssociationEntityTypeSubscription,
-		StartDate:  lo.ToPtr(sub.CurrentPeriodStart),
-		EndDate:    lo.ToPtr(sub.CurrentPeriodEnd),
+		EntityID:      sub.ID,
+		EntityType:    types.AddonAssociationEntityTypeSubscription,
+		StartDate:     lo.ToPtr(sub.CurrentPeriodStart),
+		EndDate:       lo.ToPtr(sub.CurrentPeriodEnd),
+		AddonStatuses: []types.AddonStatus{types.AddonStatusActive, types.AddonStatusCancelled},
 	})
 	if err != nil {
 		return nil, err
