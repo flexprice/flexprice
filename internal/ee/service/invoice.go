@@ -969,20 +969,7 @@ func (s *invoiceService) getInvoiceWithLineItems(ctx context.Context, id string)
 }
 
 func (s *invoiceService) GetInvoiceWithoutLineItems(ctx context.Context, id string) (*invoice.Invoice, error) {
-	filter := types.NewInvoiceFilter()
-	filter.InvoiceIDs = []string{id}
-	filter.SkipLineItems = true
-
-	invoices, err := s.InvoiceRepo.List(types.WithForceWriter(ctx), filter)
-	if err != nil {
-		return nil, err
-	}
-	if len(invoices) == 0 {
-		return nil, ierr.NewErrorf("invoice %s not found", id).
-			WithHintf("invoice %s not found", id).
-			Mark(ierr.ErrNotFound)
-	}
-	return invoices[0], nil
+	return s.InvoiceRepo.GetWithoutLineItems(ctx, id)
 }
 
 func (s *invoiceService) GetInvoice(ctx context.Context, id string) (*dto.InvoiceResponse, error) {
