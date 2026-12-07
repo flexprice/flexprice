@@ -69,6 +69,20 @@ func (_u *ContractUpdate) ClearUpdatedBy() *ContractUpdate {
 	return _u
 }
 
+// SetName sets the "name" field.
+func (_u *ContractUpdate) SetName(v string) *ContractUpdate {
+	_u.mutation.SetName(v)
+	return _u
+}
+
+// SetNillableName sets the "name" field if the given value is not nil.
+func (_u *ContractUpdate) SetNillableName(v *string) *ContractUpdate {
+	if v != nil {
+		_u.SetName(*v)
+	}
+	return _u
+}
+
 // SetTermStart sets the "term_start" field.
 func (_u *ContractUpdate) SetTermStart(v time.Time) *ContractUpdate {
 	_u.mutation.SetTermStart(v)
@@ -329,6 +343,9 @@ func (_u *ContractUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.CustomerIDCleared() {
 		_spec.ClearField(contract.FieldCustomerID, field.TypeString)
 	}
+	if value, ok := _u.mutation.Name(); ok {
+		_spec.SetField(contract.FieldName, field.TypeString, value)
+	}
 	if _u.mutation.CurrencyCleared() {
 		_spec.ClearField(contract.FieldCurrency, field.TypeString)
 	}
@@ -446,6 +463,20 @@ func (_u *ContractUpdateOne) SetNillableUpdatedBy(v *string) *ContractUpdateOne 
 // ClearUpdatedBy clears the value of the "updated_by" field.
 func (_u *ContractUpdateOne) ClearUpdatedBy() *ContractUpdateOne {
 	_u.mutation.ClearUpdatedBy()
+	return _u
+}
+
+// SetName sets the "name" field.
+func (_u *ContractUpdateOne) SetName(v string) *ContractUpdateOne {
+	_u.mutation.SetName(v)
+	return _u
+}
+
+// SetNillableName sets the "name" field if the given value is not nil.
+func (_u *ContractUpdateOne) SetNillableName(v *string) *ContractUpdateOne {
+	if v != nil {
+		_u.SetName(*v)
+	}
 	return _u
 }
 
@@ -738,6 +769,9 @@ func (_u *ContractUpdateOne) sqlSave(ctx context.Context) (_node *Contract, err 
 	}
 	if _u.mutation.CustomerIDCleared() {
 		_spec.ClearField(contract.FieldCustomerID, field.TypeString)
+	}
+	if value, ok := _u.mutation.Name(); ok {
+		_spec.SetField(contract.FieldName, field.TypeString, value)
 	}
 	if _u.mutation.CurrencyCleared() {
 		_spec.ClearField(contract.FieldCurrency, field.TypeString)

@@ -2,9 +2,7 @@ package contract
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"strings"
 
 	"github.com/flexprice/flexprice/internal/clock"
 
@@ -15,7 +13,6 @@ import (
 	"github.com/flexprice/flexprice/ent"
 	entContract "github.com/flexprice/flexprice/ent/contract"
 	entContractAssociation "github.com/flexprice/flexprice/ent/contractassociation"
-	entCustomer "github.com/flexprice/flexprice/ent/customer"
 	"github.com/flexprice/flexprice/ent/predicate"
 	"github.com/flexprice/flexprice/ent/schema"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
@@ -56,6 +53,7 @@ func (r *repository) Create(ctx context.Context, c *domainContract.Contract) err
 		SetNillableTermEnd(c.TermEnd()).
 		SetNillableEndedAt(c.EndedAt()).
 		SetContractStatus(string(c.ContractStatus())).
+		SetName(c.Name()).
 		SetCreatedBy(types.GetUserID(ctx)).
 		SetUpdatedBy(types.GetUserID(ctx)).
 		SetCreatedAt(c.CreatedAt()).
@@ -343,11 +341,29 @@ func (r *repository) Update(ctx context.Context, c *domainContract.Contract) err
 			Mark(ierr.ErrDatabase)
 	}
 
+	// Once a review is saved, the name is the reviewer's and only UpdateReview writes it.
+	err := r.client.Writer(ctx).Contract.Update().
+		Where(
+			entContract.ID(c.ID()),
+			entContract.TenantID(types.GetTenantID(ctx)),
+			entContract.EnvironmentID(types.GetEnvironmentID(ctx)),
+			entContract.ReviewVersion(0),
+		).
+		SetName(c.Name()).
+		Exec(ctx)
+	if err != nil {
+		entRepo.SetSpanError(span, err)
+		return ierr.WithError(err).
+			WithHint("Failed to update contract").
+			Mark(ierr.ErrDatabase)
+	}
+
 	entRepo.SetSpanSuccess(span)
 	return nil
 }
 
-func (r *repository) UpdateReview(ctx context.Context, id string, review json.RawMessage, version int) (int, error) {
+func (r *repository) UpdateReview(ctx context.Context, c *domainContract.Contract, version int) (int, error) {
+	id := c.ID()
 	span := entRepo.StartRepositorySpan(ctx, "contract", "update_review", map[string]interface{}{
 		"contract_id": id,
 	})
@@ -359,7 +375,8 @@ func (r *repository) UpdateReview(ctx context.Context, id string, review json.Ra
 			entContract.EnvironmentID(types.GetEnvironmentID(ctx)),
 			entContract.ReviewVersion(version),
 		).
-		SetReview(types.NewContractJSON(review)).
+		SetReview(types.NewContractJSON(c.Review())).
+		SetName(c.Name()).
 		SetReviewVersion(version + 1).
 		SetUpdatedAt(clock.Now()).
 		SetUpdatedBy(types.GetUserID(ctx)).
@@ -479,9 +496,6 @@ func (o queryOptions) applyEntityQueryOptions(ctx context.Context, f *Filter, qu
 	if f.EndedAtGTE != nil {
 		query = query.Where(entContract.EndedAtGTE(*f.EndedAtGTE))
 	}
-	if term := strings.TrimSpace(f.Search); term != "" {
-		query = query.Where(searchPredicate(ctx, term))
-	}
 	if f.TimeRangeFilter != nil {
 		if f.StartTime != nil {
 			query = query.Where(entContract.CreatedAtGTE(*f.StartTime))
@@ -517,33 +531,6 @@ func (o queryOptions) applyEntityQueryOptions(ctx context.Context, f *Filter, qu
 
 	return query, nil
 }
-
-// searchPredicate matches contracts whose document file name or customer's name contains term, ignoring case.
-func searchPredicate(ctx context.Context, term string) predicate.Contract {
-	pattern := "%" + likeEscaper.Replace(term) + "%"
-	return func(s *sql.Selector) {
-		customers := sql.Table(entCustomer.Table)
-		s.Where(sql.Or(
-			sql.P(func(b *sql.Builder) {
-				b.WriteString(s.C(entContract.FieldDocument) + "->>'file_name' ILIKE ").Arg(pattern)
-			}),
-			sql.In(s.C(entContract.FieldCustomerID),
-				sql.Select(customers.C(entCustomer.FieldID)).
-					From(customers).
-					Where(sql.And(
-						sql.EQ(customers.C(entCustomer.FieldTenantID), types.GetTenantID(ctx)),
-						sql.EQ(customers.C(entCustomer.FieldEnvironmentID), types.GetEnvironmentID(ctx)),
-						sql.P(func(b *sql.Builder) {
-							b.WriteString(customers.C(entCustomer.FieldName) + " ILIKE ").Arg(pattern)
-						}),
-					)),
-			),
-		))
-	}
-}
-
-// likeEscaper escapes LIKE wildcards so a search term matches literally.
-var likeEscaper = strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`)
 
 // subscriptionsPredicate matches contracts with a published association to any of the subscriptions.
 func subscriptionsPredicate(ctx context.Context, subscriptionIDs []string) predicate.Contract {

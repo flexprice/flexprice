@@ -751,12 +751,16 @@ func init() {
 	contractDescEnvironmentID := contractMixinFields1[0].Descriptor()
 	// contract.DefaultEnvironmentID holds the default value on creation for the environment_id field.
 	contract.DefaultEnvironmentID = contractDescEnvironmentID.Default.(string)
+	// contractDescName is the schema descriptor for name field.
+	contractDescName := contractFields[2].Descriptor()
+	// contract.DefaultName holds the default value on creation for the name field.
+	contract.DefaultName = contractDescName.Default.(string)
 	// contractDescContractStatus is the schema descriptor for contract_status field.
-	contractDescContractStatus := contractFields[6].Descriptor()
+	contractDescContractStatus := contractFields[7].Descriptor()
 	// contract.ContractStatusValidator is a validator for the "contract_status" field. It is called by the builders before save.
 	contract.ContractStatusValidator = contractDescContractStatus.Validators[0].(func(string) error)
 	// contractDescReviewVersion is the schema descriptor for review_version field.
-	contractDescReviewVersion := contractFields[12].Descriptor()
+	contractDescReviewVersion := contractFields[13].Descriptor()
 	// contract.DefaultReviewVersion holds the default value on creation for the review_version field.
 	contract.DefaultReviewVersion = contractDescReviewVersion.Default.(int)
 	// contract.ReviewVersionValidator is a validator for the "review_version" field. It is called by the builders before save.

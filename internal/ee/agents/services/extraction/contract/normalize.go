@@ -43,10 +43,10 @@ func (s *ContractExtractionService) markWaived(r *extraction.Result) {
 func (s *ContractExtractionService) assumeAdvance(r *extraction.Result) {
 	for i := range r.Charges {
 		t := &r.Charges[i].BillingTiming
-		if t.IsSet() {
+		if t.IsSet() || len(t.Options) > 0 {
 			continue
 		}
-		*t = extraction.Term{Value: BillingTimingAdvance, Options: []string{}, Note: noteTimingAssumed, Derived: true}
+		*t = extraction.Term{Value: BillingTimingAdvance, Options: []string{}, Note: s.appendNote(t.Note, noteTimingAssumed), Derived: true}
 	}
 }
 

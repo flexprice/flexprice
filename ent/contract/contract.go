@@ -29,6 +29,8 @@ const (
 	FieldEnvironmentID = "environment_id"
 	// FieldCustomerID holds the string denoting the customer_id field in the database.
 	FieldCustomerID = "customer_id"
+	// FieldName holds the string denoting the name field in the database.
+	FieldName = "name"
 	// FieldCurrency holds the string denoting the currency field in the database.
 	FieldCurrency = "currency"
 	// FieldTermStart holds the string denoting the term_start field in the database.
@@ -66,6 +68,7 @@ var Columns = []string{
 	FieldUpdatedBy,
 	FieldEnvironmentID,
 	FieldCustomerID,
+	FieldName,
 	FieldCurrency,
 	FieldTermStart,
 	FieldTermEnd,
@@ -102,6 +105,8 @@ var (
 	UpdateDefaultUpdatedAt func() time.Time
 	// DefaultEnvironmentID holds the default value on creation for the "environment_id" field.
 	DefaultEnvironmentID string
+	// DefaultName holds the default value on creation for the "name" field.
+	DefaultName string
 	// ContractStatusValidator is a validator for the "contract_status" field. It is called by the builders before save.
 	ContractStatusValidator func(string) error
 	// DefaultReviewVersion holds the default value on creation for the "review_version" field.
@@ -156,6 +161,11 @@ func ByEnvironmentID(opts ...sql.OrderTermOption) OrderOption {
 // ByCustomerID orders the results by the customer_id field.
 func ByCustomerID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCustomerID, opts...).ToFunc()
+}
+
+// ByName orders the results by the name field.
+func ByName(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldName, opts...).ToFunc()
 }
 
 // ByCurrency orders the results by the currency field.

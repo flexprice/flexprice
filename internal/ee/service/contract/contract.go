@@ -81,9 +81,8 @@ func (s *contractService) GetContract(ctx context.Context, id string) (*dto.Cont
 		return nil, err
 	}
 	resp := dto.NewContractResponse(c).WithAssociations(associations)
-	resp.Name = s.contractName(c)
 	resp.DocumentTitle = s.documentTitle(c)
-	resp.Extraction = s.withContractName(resp.Extraction, resp.Name)
+	resp.Extraction = s.withContractName(resp.Extraction, c.Name())
 	return resp, nil
 }
 
@@ -111,7 +110,6 @@ func (s *contractService) GetContracts(ctx context.Context, filter *contractRepo
 	return &dto.ListContractsResponse{
 		Items: lo.Map(contracts, func(c *domainContract.Contract, _ int) *dto.ContractResponse {
 			resp := dto.NewContractResponse(c).WithoutExtraction()
-			resp.Name = s.contractName(c)
 			resp.DocumentTitle = s.documentTitle(c)
 			return resp
 		}),
@@ -149,32 +147,6 @@ func (s *contractService) createForSubscription(ctx context.Context, sub *subscr
 		return nil, err
 	}
 	return c, nil
-}
-
-// contractName is the name the reviewer gave the contract, else "Customer · Contract type · Start month"; empty for none read.
-func (s *contractService) contractName(c *domainContract.Contract) string {
-	var doc reviewDoc
-	if raw := c.Review(); len(raw) > 0 && json.Unmarshal(raw, &doc) == nil {
-		if name := strings.TrimSpace(doc.Values[contractNamePath]); name != "" {
-			return name
-		}
-	}
-	var out extraction.Extraction
-	if raw := c.Extraction(); len(raw) > 0 && json.Unmarshal(raw, &out) == nil && out.Result != nil {
-		r := *out.Result
-		// The reviewer's corrections to what the name is built from.
-		for path, term := range map[string]*extraction.Term{
-			"customer.legal_name": &r.Customer.LegalName,
-			"term.effective_date": &r.Term.EffectiveDate,
-			"contract_type":       &r.ContractType,
-		} {
-			if v, ok := doc.Values[path]; ok {
-				term.Value = v
-			}
-		}
-		return suggestedContractName(&r)
-	}
-	return ""
 }
 
 const contractNamePath = "contract_name"

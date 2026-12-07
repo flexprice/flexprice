@@ -19417,11 +19417,6 @@ const docTemplate = `{
                         "desc"
                     ]
                 },
-                "search": {
-                    "description": "Search matches the contract's document file name or its customer's name, ignoring case.",
-                    "type": "string",
-                    "maxLength": 255
-                },
                 "sort": {
                     "type": "array",
                     "items": {
@@ -22128,7 +22123,8 @@ const docTemplate = `{
             "properties": {
                 "delivery_date": {
                     "description": "DeliveryDate is YYYY-MM-DD, point_in_time only.",
-                    "type": "string"
+                    "type": "string",
+                    "format": "date"
                 },
                 "kind": {
                     "description": "Kind is fixed; only fixed promises count towards the contract value.",
@@ -22169,11 +22165,13 @@ const docTemplate = `{
                     ]
                 },
                 "service_end": {
-                    "type": "string"
+                    "type": "string",
+                    "format": "date"
                 },
                 "service_start": {
                     "description": "ServiceStart and ServiceEnd are a straight_line period, YYYY-MM-DD.",
-                    "type": "string"
+                    "type": "string",
+                    "format": "date"
                 },
                 "source": {
                     "description": "Source is the charge Ferry AI proposed the promise from, e.g. charges[0]; empty for one added by hand.",

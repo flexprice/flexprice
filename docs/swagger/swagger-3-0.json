@@ -21092,11 +21092,6 @@
               "desc"
             ]
           },
-          "search": {
-            "maxLength": 255,
-            "type": "string",
-            "description": "Search matches the contract's document file name or its customer's name, ignoring case."
-          },
           "sort": {
             "type": "array",
             "items": {
@@ -23684,7 +23679,7 @@
           "delivery_date": {
             "type": "string",
             "description": "DeliveryDate is YYYY-MM-DD, point_in_time only.",
-            "format": "date-time"
+            "format": "date"
           },
           "kind": {
             "type": "string",
@@ -23726,12 +23721,12 @@
           },
           "service_end": {
             "type": "string",
-            "format": "date-time"
+            "format": "date"
           },
           "service_start": {
             "type": "string",
             "description": "ServiceStart and ServiceEnd are a straight_line period, YYYY-MM-DD.",
-            "format": "date-time"
+            "format": "date"
           },
           "source": {
             "type": "string",

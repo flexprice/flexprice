@@ -3,7 +3,6 @@ package contract
 import (
 	"context"
 	"encoding/json"
-	"strings"
 	"testing"
 	"time"
 
@@ -202,9 +201,6 @@ func (s *ContractServiceSuite) TestGetContractsFilters() {
 		{name: "by subscription", filter: &contractRepo.Filter{SubscriptionIDs: []string{draft.ID}}, wantIDs: []string{draftContract.ID()}},
 		{name: "by contract status", filter: &contractRepo.Filter{ContractStatuses: []types.ContractStatus{types.ContractStatusActive}}, wantIDs: []string{activeContract.ID()}},
 		{name: "by customer", filter: &contractRepo.Filter{CustomerIDs: []string{"cust_other"}}, wantIDs: []string{}},
-		{name: "by search with no document matching", filter: &contractRepo.Filter{Search: "msa"}, wantIDs: []string{}},
-		{name: "search of 255 characters", filter: &contractRepo.Filter{Search: strings.Repeat("é", 255)}, wantIDs: []string{}},
-		{name: "search over 255 characters", filter: &contractRepo.Filter{Search: strings.Repeat("é", 256)}, wantErr: true},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
@@ -226,30 +222,11 @@ func (s *ContractServiceSuite) TestGetContractsFilters() {
 
 func (s *ContractServiceSuite) TestContractName() {
 	now := time.Now().UTC()
-	newContract := func(extraction, review string) string {
-		b := domainContract.NewBuilder(nil).
-			WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CONTRACT)).
-			WithTenantID(types.GetTenantID(s.ctx)).
-			WithEnvironmentID(types.GetEnvironmentID(s.ctx)).
-			WithContractStatus(types.ContractStatusDraft).
-			WithStatus(types.StatusPublished).
-			WithExtractionStatus(types.ContractExtractionStatusCompleted).
-			WithExtraction(json.RawMessage(extraction)).
-			WithCreatedAt(now).
-			WithUpdatedAt(now)
-		if review != "" {
-			b = b.WithReview(json.RawMessage(review))
-		}
-		c := b.Build()
-		s.Require().NoError(s.contractRepo.Create(s.ctx, c))
-		return c.ID()
-	}
 	harbor := `{"result":{"contract_type":{"value":"new"},"documents":[{"type":"msa","title":"Hosted Services Agreement"},{"type":"order_form","title":"PLATFORM LICENSE & MASTER SERVICES AGREEMENT ORDER FORM"}],` +
 		`"customer":{"legal_name":{"value":"Harbor Labs Ltd. D/B/A Beacon.AI"}},"term":{"effective_date":{"value":"2026-06-10"}}}}`
 	tests := []struct {
 		name       string
 		extraction string
-		review     string
 		want       string
 		wantTitle  string
 	}{
@@ -258,23 +235,40 @@ func (s *ContractServiceSuite) TestContractName() {
 			extraction: `{"result":{"contract_type":{"value":"renewal"},"documents":[{"type":"order_form"}],` +
 				`"customer":{"legal_name":{"value":"Northwind, Inc"}},"term":{"effective_date":{"value":"2025-07-10"}}}}`,
 			want: "Northwind · Renewal · Jul 2025"},
-		{name: "corrections are used", extraction: harbor, review: `{"values":{"term.effective_date":"2026-07-01"}}`, want: "Beacon.AI · Order Form · Jul 2026", wantTitle: "PLATFORM LICENSE & MASTER SERVICES AGREEMENT ORDER FORM"},
-		{name: "the reviewer's name wins", extraction: harbor, review: `{"values":{"contract_name":"Beacon MSA"}}`, want: "Beacon MSA", wantTitle: "PLATFORM LICENSE & MASTER SERVICES AGREEMENT ORDER FORM"},
 		{name: "no customer read", extraction: `{"result":{}}`, want: ""},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
-			id := newContract(tt.extraction, tt.review)
-			resp, err := s.contractService.GetContract(s.ctx, id)
+			var out extraction.Extraction
+			s.Require().NoError(json.Unmarshal([]byte(tt.extraction), &out))
+			s.Equal(tt.want, suggestedContractName(out.Result))
+
+			c := domainContract.NewBuilder(nil).
+				WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CONTRACT)).
+				WithTenantID(types.GetTenantID(s.ctx)).
+				WithEnvironmentID(types.GetEnvironmentID(s.ctx)).
+				WithContractStatus(types.ContractStatusDraft).
+				WithStatus(types.StatusPublished).
+				WithExtractionStatus(types.ContractExtractionStatusCompleted).
+				WithExtraction(json.RawMessage(tt.extraction)).
+				WithName(tt.want).
+				WithCreatedAt(now).
+				WithUpdatedAt(now).
+				Build()
+			s.Require().NoError(s.contractRepo.Create(s.ctx, c))
+
+			resp, err := s.contractService.GetContract(s.ctx, c.ID())
 			s.Require().NoError(err)
 			s.Equal(tt.want, resp.Name)
 			s.Equal(tt.wantTitle, resp.DocumentTitle)
-			// An extraction read before contracts were named carries the name too, so Overview shows it.
 			if tt.want != "" {
-				var out extraction.Extraction
 				s.Require().NoError(json.Unmarshal(resp.Extraction, &out))
-				s.Equal(tt.want, out.Result.ContractName.Value)
+				s.Equal(tt.want, out.Result.ContractName.Value, "an extraction read before contracts were named carries the name too")
 			}
+			list, err := s.contractService.GetContracts(s.ctx, &contractRepo.Filter{ContractIDs: []string{c.ID()}})
+			s.Require().NoError(err)
+			s.Require().Len(list.Items, 1)
+			s.Equal(tt.want, list.Items[0].Name)
 		})
 	}
 }

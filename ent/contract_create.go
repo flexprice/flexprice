@@ -125,6 +125,20 @@ func (_c *ContractCreate) SetNillableCustomerID(v *string) *ContractCreate {
 	return _c
 }
 
+// SetName sets the "name" field.
+func (_c *ContractCreate) SetName(v string) *ContractCreate {
+	_c.mutation.SetName(v)
+	return _c
+}
+
+// SetNillableName sets the "name" field if the given value is not nil.
+func (_c *ContractCreate) SetNillableName(v *string) *ContractCreate {
+	if v != nil {
+		_c.SetName(*v)
+	}
+	return _c
+}
+
 // SetCurrency sets the "currency" field.
 func (_c *ContractCreate) SetCurrency(v string) *ContractCreate {
 	_c.mutation.SetCurrency(v)
@@ -304,6 +318,10 @@ func (_c *ContractCreate) defaults() {
 		v := contract.DefaultEnvironmentID
 		_c.mutation.SetEnvironmentID(v)
 	}
+	if _, ok := _c.mutation.Name(); !ok {
+		v := contract.DefaultName
+		_c.mutation.SetName(v)
+	}
 	if _, ok := _c.mutation.ReviewVersion(); !ok {
 		v := contract.DefaultReviewVersion
 		_c.mutation.SetReviewVersion(v)
@@ -328,6 +346,9 @@ func (_c *ContractCreate) check() error {
 	}
 	if _, ok := _c.mutation.UpdatedAt(); !ok {
 		return &ValidationError{Name: "updated_at", err: errors.New(`ent: missing required field "Contract.updated_at"`)}
+	}
+	if _, ok := _c.mutation.Name(); !ok {
+		return &ValidationError{Name: "name", err: errors.New(`ent: missing required field "Contract.name"`)}
 	}
 	if _, ok := _c.mutation.ContractStatus(); !ok {
 		return &ValidationError{Name: "contract_status", err: errors.New(`ent: missing required field "Contract.contract_status"`)}
@@ -411,6 +432,10 @@ func (_c *ContractCreate) createSpec() (*Contract, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.CustomerID(); ok {
 		_spec.SetField(contract.FieldCustomerID, field.TypeString, value)
 		_node.CustomerID = value
+	}
+	if value, ok := _c.mutation.Name(); ok {
+		_spec.SetField(contract.FieldName, field.TypeString, value)
+		_node.Name = value
 	}
 	if value, ok := _c.mutation.Currency(); ok {
 		_spec.SetField(contract.FieldCurrency, field.TypeString, value)

@@ -2,8 +2,6 @@ package testutil
 
 import (
 	"context"
-	"encoding/json"
-	"strings"
 	"sync"
 
 	"github.com/flexprice/flexprice/internal/domain/contract"
@@ -70,7 +68,7 @@ func (s *InMemoryContractStore) ListAssociations(ctx context.Context, contractID
 	}, nil)
 }
 
-// Update keeps the stored review, as the ent repository does.
+// Update keeps the stored review, and the name once a review is saved, as the ent repository does.
 func (s *InMemoryContractStore) Update(ctx context.Context, c *contract.Contract) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -78,13 +76,16 @@ func (s *InMemoryContractStore) Update(ctx context.Context, c *contract.Contract
 	if err != nil {
 		return err
 	}
+	name := lo.Ternary(stored.ReviewVersion() == 0, c.Name(), stored.Name())
 	return s.InMemoryStore.Update(ctx, c.ID(), contract.NewBuilder(c).
 		WithReview(stored.Review()).
 		WithReviewVersion(stored.ReviewVersion()).
+		WithName(name).
 		Build())
 }
 
-func (s *InMemoryContractStore) UpdateReview(ctx context.Context, id string, review json.RawMessage, version int) (int, error) {
+func (s *InMemoryContractStore) UpdateReview(ctx context.Context, c *contract.Contract, version int) (int, error) {
+	id := c.ID()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	stored, err := s.GetByID(ctx, id)
@@ -96,7 +97,7 @@ func (s *InMemoryContractStore) UpdateReview(ctx context.Context, id string, rev
 			WithHint("The review was changed by someone else. Reload it and try again").
 			Mark(ierr.ErrVersionConflict)
 	}
-	next := contract.NewBuilder(stored).WithReview(review).WithReviewVersion(version + 1).Build()
+	next := contract.NewBuilder(stored).WithReview(c.Review()).WithName(c.Name()).WithReviewVersion(version + 1).Build()
 	if err := s.InMemoryStore.Update(ctx, id, next); err != nil {
 		return 0, err
 	}
@@ -136,11 +137,6 @@ func (s *InMemoryContractStore) filterFn(ctx context.Context, c *contract.Contra
 		return false
 	}
 	if f.EndedAtGTE != nil && (c.EndedAt() == nil || c.EndedAt().Before(*f.EndedAtGTE)) {
-		return false
-	}
-	// The store has no customers to join, so a search matches the document's file name only.
-	if term := strings.ToLower(strings.TrimSpace(f.Search)); term != "" &&
-		(c.Document() == nil || !strings.Contains(strings.ToLower(c.Document().FileName), term)) {
 		return false
 	}
 	if len(f.SubscriptionIDs) > 0 {

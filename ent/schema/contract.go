@@ -38,6 +38,9 @@ func (Contract) Fields() []ent.Field {
 			Immutable().
 			Optional(),
 
+		field.String("name").
+			Default(""),
+
 		field.String("currency").
 			SchemaType(map[string]string{
 				"postgres": "varchar(3)",

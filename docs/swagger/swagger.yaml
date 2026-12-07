@@ -624,11 +624,6 @@ definitions:
         - asc
         - desc
         type: string
-      search:
-        description: Search matches the contract's document file name or its customer's
-          name, ignoring case.
-        maxLength: 255
-        type: string
       sort:
         items:
           $ref: '#/definitions/types.SortCondition'
@@ -2481,6 +2476,7 @@ definitions:
     properties:
       delivery_date:
         description: DeliveryDate is YYYY-MM-DD, point_in_time only.
+        format: date
         type: string
       kind:
         description: Kind is fixed; only fixed promises count towards the contract
@@ -2518,9 +2514,11 @@ definitions:
         - year
         type: string
       service_end:
+        format: date
         type: string
       service_start:
         description: ServiceStart and ServiceEnd are a straight_line period, YYYY-MM-DD.
+        format: date
         type: string
       source:
         description: Source is the charge Ferry AI proposed the promise from, e.g.

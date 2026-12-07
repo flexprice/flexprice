@@ -52,6 +52,9 @@ func TestAssumeAdvance(t *testing.T) {
 		{name: "stated in arrears kept", timing: term(BillingTimingArrears), wantValue: BillingTimingArrears},
 		{name: "stated in advance kept", timing: term(BillingTimingAdvance), wantValue: BillingTimingAdvance},
 		{name: "not stated assumed in advance", timing: extraction.Term{Options: []string{}}, wantValue: BillingTimingAdvance, wantDerived: true, wantNote: noteTimingAssumed},
+		{name: "ambiguous options kept", timing: extraction.Term{Options: []string{BillingTimingAdvance, BillingTimingArrears}}},
+		{name: "value not allowed assumed in advance with its note", timing: extraction.Term{Options: []string{}, Note: `Read as "quarterly", which is not an allowed value.`},
+			wantValue: BillingTimingAdvance, wantDerived: true, wantNote: `Read as "quarterly", which is not an allowed value. ` + noteTimingAssumed},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

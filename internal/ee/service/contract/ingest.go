@@ -209,6 +209,7 @@ func (c *contractIngestService) Process(ctx context.Context, contractID string) 
 	contract = domainContract.NewBuilder(contract).
 		WithExtraction(raw).
 		WithExtractionStatus(types.ContractExtractionStatusCompleted).
+		WithName(suggestedContractName(out.Result)).
 		Build()
 	if err := c.contracts.Update(ctx, contract); err != nil {
 		return err

@@ -51,6 +51,7 @@ func NewContractResponse(c *contract.Contract) *ContractResponse {
 		TenantID:         c.TenantID(),
 		EnvironmentID:    c.EnvironmentID(),
 		CustomerID:       c.CustomerID(),
+		Name:             c.Name(),
 		Currency:         c.Currency(),
 		TermStart:        c.TermStart(),
 		TermEnd:          c.TermEnd(),
@@ -129,10 +130,10 @@ type ContractReviewPromise struct {
 	ServiceDuration     int    `json:"service_duration,omitempty"`
 	ServiceDurationUnit string `json:"service_duration_unit,omitempty" validate:"omitempty,oneof=day month year"`
 	// ServiceStart and ServiceEnd are a straight_line period, YYYY-MM-DD.
-	ServiceStart string `json:"service_start,omitempty"`
-	ServiceEnd   string `json:"service_end,omitempty"`
+	ServiceStart string `json:"service_start,omitempty" format:"date"`
+	ServiceEnd   string `json:"service_end,omitempty" format:"date"`
 	// DeliveryDate is YYYY-MM-DD, point_in_time only.
-	DeliveryDate string `json:"delivery_date,omitempty"`
+	DeliveryDate string `json:"delivery_date,omitempty" format:"date"`
 }
 
 type ContractReviewCustomer struct {

@@ -2,13 +2,10 @@ package contract
 
 import (
 	"time"
-	"unicode/utf8"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 )
-
-const maxSearchLength = 255
 
 // Filter represents the filter options for contracts
 type Filter struct {
@@ -23,8 +20,6 @@ type Filter struct {
 	SubscriptionIDs  []string               `json:"subscription_ids,omitempty" form:"subscription_ids" validate:"omitempty"`
 	ContractStatuses []types.ContractStatus `json:"contract_statuses,omitempty" form:"contract_statuses" validate:"omitempty"`
 	EndedAtGTE       *time.Time             `json:"ended_at_gte,omitempty" form:"ended_at_gte" validate:"omitempty"`
-	// Search matches the contract's document file name or its customer's name, ignoring case.
-	Search string `json:"search,omitempty" form:"search" validate:"omitempty,max=255"`
 }
 
 func NewFilter() *Filter {
@@ -41,11 +36,6 @@ func (f *Filter) Validate() error {
 		if err := f.TimeRangeFilter.Validate(); err != nil {
 			return err
 		}
-	}
-	if utf8.RuneCountInString(f.Search) > maxSearchLength {
-		return ierr.NewError("search is too long").
-			WithHintf("Search can be at most %d characters", maxSearchLength).
-			Mark(ierr.ErrValidation)
 	}
 	for _, ids := range [][]string{f.ContractIDs, f.CustomerIDs, f.SubscriptionIDs} {
 		for _, id := range ids {
