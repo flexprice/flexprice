@@ -51,11 +51,7 @@ func NewProviderHTTPClient(timeout time.Duration, log *logger.Logger, provider s
 
 // NewProviderClient is NewDefaultClient with provider call logging.
 func NewProviderClient(log *logger.Logger, provider string) Client {
-	return NewProviderClientWithTimeout(30*time.Second, log, provider)
-}
-
-func NewProviderClientWithTimeout(timeout time.Duration, log *logger.Logger, provider string) Client {
-	return &DefaultClient{client: NewProviderHTTPClient(timeout, log, provider)}
+	return &DefaultClient{client: NewProviderHTTPClient(30*time.Second, log, provider)}
 }
 
 func (t *loggingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
