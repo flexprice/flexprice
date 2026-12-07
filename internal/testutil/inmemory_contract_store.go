@@ -94,6 +94,8 @@ func (s *InMemoryContractStore) UpdateReview(ctx context.Context, c *contract.Co
 }
 
 func (s *InMemoryContractStore) MarkExtractionFailed(ctx context.Context, id, reason string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	c, err := s.GetByID(ctx, id)
 	if err != nil {
 		return err
@@ -103,7 +105,7 @@ func (s *InMemoryContractStore) MarkExtractionFailed(ctx context.Context, id, re
 			WithHintf("Contract with ID %s was not found", id).
 			Mark(ierr.ErrNotFound)
 	}
-	return s.Update(ctx, contract.NewBuilder(c).
+	return s.InMemoryStore.Update(ctx, id, contract.NewBuilder(c).
 		WithExtractionStatus(types.ContractExtractionStatusFailed).
 		WithExtractionError(reason).
 		Build())

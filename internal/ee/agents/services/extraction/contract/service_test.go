@@ -88,6 +88,20 @@ func TestExtract_ConfidenceFallsBackToLabelAndUsesWeakestCitation(t *testing.T) 
 	require.Equal(t, highLabelConfidence, s.confidence([]reducto.Citation{{Confidence: reducto.ConfidenceHigh}}))
 }
 
+func TestToTerm_QuotesTheFirstCitationWithABox(t *testing.T) {
+	s := extractor()
+	got := s.toTerm(reducto.Field{Value: []byte(`"USD"`), Citations: []reducto.Citation{
+		{Content: "unplaced"},
+		{Content: " Fees are in USD ", BBox: &reducto.BoundingBox{Page: 3}},
+	}})
+	require.Equal(t, "Fees are in USD", got.Quote)
+	require.Equal(t, 3, got.Page)
+
+	got = s.toTerm(reducto.Field{Value: []byte(`"USD"`), Citations: []reducto.Citation{{Content: "unplaced"}}})
+	require.Equal(t, "unplaced", got.Quote)
+	require.Zero(t, got.Page)
+}
+
 func TestExtract_ImageUploadsWithItsMediaType(t *testing.T) {
 	fr := &fakeReducto{uploadResp: &reducto.UploadResponse{FileID: "reducto://img.png"}, extractResp: extractResponse(t, northwindCited())}
 	_, err := newTestService(fr).Extract(context.Background(), &extraction.ExtractRequest{MediaType: MediaTypePNG, Data: []byte{0x89, 'P', 'N', 'G'}})
