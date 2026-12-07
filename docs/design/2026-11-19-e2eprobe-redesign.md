@@ -335,9 +335,10 @@ skipping-since and the open incident, if any:
   run that fails on the API changes nothing about it; a run that judges the other class
   (setup need against product failure) reclassifies the incident in place and announces the new
   severity, never a recovery. `Context.SkipForSetup` is a skip that leaves an open incident open and
-  quiet, saying what the binding waits on, and never becomes a coverage incident; only a pass
-  resolves it. An incident carries the step and lines of the run that judged it, so a retried
-  announcement and the digest describe the judgement, not an API error that came after.
+  quiet, recording what the binding waits on beside its verdict, and never becomes a coverage
+  incident; a pass resolves it and a judgement of the other class reclassifies it. An incident is
+  narrated by its verdict, the run that last judged it (step, lines, ids): a retried announcement
+  and the digest describe that judgement, never an API error or a skip that came after.
 - **Infrastructure rollup**: results whose error is a 5xx, timeout or connection failure count
   toward one region-level incident when three or more bindings see them within a window; their
   individual failures do not page while the rollup is open.

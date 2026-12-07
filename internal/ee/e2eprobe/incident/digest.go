@@ -60,9 +60,12 @@ func FormatDigest(d Digest, id Identity) string {
 		b.WriteString(fmt.Sprintf("\n%s (%d)", section.heading, len(open)))
 		for _, inc := range open {
 			b.WriteString(fmt.Sprintf("\n• %s · open %s · %d runs", inc.Key, humanDuration(d.GeneratedAt.Sub(inc.OpenedAt)), inc.Runs))
-			needs := inc.Lines
+			needs := inc.Verdict.Mismatches
 			if inc.Kind != KindSetup || len(needs) == 0 {
 				b.WriteString(" · " + inc.Summary)
+				if inc.WaitingOn != "" {
+					b.WriteString(" · waiting on: " + inc.WaitingOn)
+				}
 				continue
 			}
 			for _, need := range needs {

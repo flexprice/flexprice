@@ -188,12 +188,20 @@ func TestSlackNotifier_TransportErrorHidesTheWebhookURL(t *testing.T) {
 	}
 }
 
-func TestFormatOpened_RendersTheIncidentsDiagnosticNotTheLatestRun(t *testing.T) {
+func TestFormatOpened_RendersTheIncidentsVerdictNotTheLatestRun(t *testing.T) {
 	opened := time.Date(2026, 11, 19, 9, 0, 0, 0, time.UTC)
-	inc := Incident{Key: Key{Scenario: "usage", Persona: "taxed"}, Kind: KindFailure, OpenedAt: opened, Runs: 4, Step: "assert_usage", Lines: []string{"sum: want 30, got 20"}}
-	st := BindingState{Key: inc.Key, FailingSince: opened, Last: e2eprobe.Fail("get", errors.New("503 down"), nil)}
+	verdict := e2eprobe.Mismatch("assert_usage", []string{"sum: want 30, got 20"}, map[string]string{"subscription_id": "sub_A"})
+	inc := Incident{Key: Key{Scenario: "usage", Persona: "taxed"}, Kind: KindFailure, OpenedAt: opened, Runs: 4, Verdict: verdict}
+	st := BindingState{Key: inc.Key, FailingSince: opened, Last: e2eprobe.Fail("get", errors.New("503 down"), map[string]string{"subscription_id": "sub_B"})}
 	out := FormatOpened(inc, st, testIdentity)
-	if !strings.Contains(out, "• sum: want 30, got 20") || !strings.Contains(out, "step `assert_usage`") || strings.Contains(out, "503") {
-		t.Errorf("a retried open must describe what was judged, not the error that came after:\n%s", out)
+	for _, want := range []string{"• sum: want 30, got 20", "step `assert_usage`", "subscription_id=sub_A"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	for _, stale := range []string{"503", "sub_B"} {
+		if strings.Contains(out, stale) {
+			t.Errorf("a retried open must describe the run that judged, not the error after it; found %q in:\n%s", stale, out)
+		}
 	}
 }

@@ -153,13 +153,14 @@ func (i *Inbox) LastReceived() time.Time {
 func (i *Inbox) NoteDue(at time.Time) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	if at.After(i.due) {
+	if i.due.IsZero() || at.Before(i.due) {
 		i.due = at
 	}
 }
 
-// LastDue is the newest moment a webhook was owed; zero when none was.
-func (i *Inbox) LastDue() time.Time {
+// FirstDue is the earliest moment a webhook was owed, where silence is
+// measured from; zero when none was.
+func (i *Inbox) FirstDue() time.Time {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	return i.due

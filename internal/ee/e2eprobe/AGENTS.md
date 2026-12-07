@@ -78,9 +78,10 @@ Inside `Run`:
   the settings the suite declares and records a refusal as `SettingGap`.
 - `sc.SkipForSetup(step, reason)` when the last step cannot be judged until
   setup another scheduled scenario reports is done (low-balance-alert awaiting
-  webhooks while webhook-wiring is in the suite): an open incident stays open
-  and quiet, its summary saying what the binding waits on, and the skip never
-  becomes a coverage incident. Only a pass resolves it.
+  webhooks while webhook-wiring is in the suite): an open incident keeps its
+  verdict, records the wait and stays quiet, and the skip never becomes a
+  coverage incident. A pass resolves it; a judgement of the other class
+  reclassifies it.
 - `sc.Attr(k, v)` for every id you touch; attrs show up in Slack and the digest.
 - One-shot work goes through `sc.Clone(ctx)`: a throwaway customer stamped from the
   persona's traits and registered for the janitor. Never reset a persona's state.
@@ -130,7 +131,10 @@ region rollup first and pages a binding only when no rollup covers it.
 
 Every message follows one grammar (severity · binding · where; bullets; numbers
 and ids; tenant and environment), with the `Identity` read at send time so a
-tenant discovered after boot still shows. Reminders are one `STILL OPEN`
+tenant discovered after boot still shows. An incident is narrated by its
+`Verdict`, the run that last judged it: announcements, retries and the digest
+read step, lines and ids from there, never from the binding's latest run, which
+an API error or a skip may have overwritten. Reminders are one `STILL OPEN`
 message per renotify window carrying every open failure; setup and coverage
 incidents do not remind. Keep new kinds inside that grammar: add a `severity`
 in `slack.go` and a section in `digest.go`, not a new message shape.

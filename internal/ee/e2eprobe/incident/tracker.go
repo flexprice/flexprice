@@ -14,6 +14,10 @@ import (
 // Tracker owns the incident state machine for every binding. Transitions are
 // decided under the lock and notifications are delivered after it is released,
 // so a slow Slack never stalls the runner.
+//
+// An incident is narrated by its verdict, the run that last judged it; a
+// binding's latest run only counts and is never what an announcement, a
+// reminder or the digest describe.
 type Tracker struct {
 	mu       sync.Mutex
 	policy   func(Key) Policy
@@ -69,8 +73,8 @@ func (t *Tracker) Observe(ctx context.Context, k Key, r e2eprobe.Result) {
 		st.Consecutive = 0
 		st.FailingSince = time.Time{}
 		if r.Setup && st.Incident != nil && st.Incident.Kind != KindCoverage {
-			// Nothing was judged: the incident stays and says what the binding waits on.
-			st.Incident.Summary = r.Summary()
+			// Nothing was judged: the incident keeps its verdict and records the wait.
+			st.Incident.WaitingOn = r.Reason
 		}
 		if st.SkippingSince.IsZero() {
 			st.SkippingSince = now
@@ -108,16 +112,16 @@ func (t *Tracker) Observe(ctx context.Context, k Key, r e2eprobe.Result) {
 
 // refresh folds a failing run into the open incident. An error from the API
 // verifies nothing and only counts; a run that judged the product or the setup
-// becomes the incident's diagnostic, and one whose class differs from the
+// becomes the incident's verdict, and one whose class differs from the
 // incident's (setup need against product failure) reclassifies it in place and
 // announces the new severity, never a recovery.
 func (t *Tracker) refresh(st *BindingState, r e2eprobe.Result, out []delivery) []delivery {
 	inc := st.Incident
 	inc.Runs = st.Consecutive
-	if r.Infra || (inc.Kind == KindSetup && !r.Setup && apiError(r)) {
+	if apiError(r) {
 		return out
 	}
-	inc.Summary, inc.Step, inc.Lines = r.Summary(), r.Step, linesOf(r)
+	inc.Verdict, inc.Summary, inc.WaitingOn = verdictOf(r), r.Summary(), ""
 	if kind := kindOf(r); kind != inc.Kind {
 		inc.Kind = kind
 		inc.Revision++
@@ -140,15 +144,13 @@ func kindOf(r e2eprobe.Result) IncidentKind {
 	return KindFailure
 }
 
-// linesOf is what a run found: its mismatches, else its reason.
-func linesOf(r e2eprobe.Result) []string {
-	if len(r.Mismatches) > 0 {
-		return append([]string(nil), r.Mismatches...)
-	}
-	if r.Reason != "" {
-		return []string{r.Reason}
-	}
-	return nil
+// verdictOf is the run as the incident keeps it: no error value, ids clipped
+// so the state file stays small.
+func verdictOf(r e2eprobe.Result) e2eprobe.Result {
+	r = cloneResult(r)
+	r.Err = nil
+	r.Attrs = clipAttrs(r.Attrs)
+	return r
 }
 
 // Tick evaluates the infra rollup first, then pages infrastructure failures
@@ -183,8 +185,8 @@ func (t *Tracker) Tick(ctx context.Context) {
 			out = append(out, delivery{kind: deliverOpened, inc: *st.Incident, st: *st})
 		case st.Incident.Kind != KindFailure || policy.RenotifyEvery <= 0:
 			// Setup and coverage wait for the digest; renotify_every 0 opts a scenario out.
-		case st.Last.Status == e2eprobe.StatusSkip && st.Last.Setup:
-			// Waiting on setup another scenario reports; the incident says so in the digest.
+		case st.Incident.WaitingOn != "":
+			// Waiting on setup another scenario reports; the digest says so.
 		default:
 			remind = append(remind, *st.Incident)
 			due = due || reminderDue(*st.Incident, policy, now)
@@ -278,7 +280,7 @@ func reminderDue(inc Incident, policy Policy, now time.Time) bool {
 }
 
 func (t *Tracker) open(st *BindingState, kind IncidentKind, r e2eprobe.Result, now time.Time, out []delivery) []delivery {
-	inc := Incident{ID: incidentID(st.Key, now), Key: st.Key, Kind: kind, OpenedAt: now, Summary: r.Summary(), Runs: st.Consecutive, Step: r.Step, Lines: linesOf(r)}
+	inc := Incident{ID: incidentID(st.Key, now), Key: st.Key, Kind: kind, OpenedAt: now, Summary: r.Summary(), Runs: st.Consecutive, Verdict: verdictOf(r)}
 	st.Incident = &inc
 	return append(out, delivery{kind: deliverOpened, inc: inc, st: *st})
 }

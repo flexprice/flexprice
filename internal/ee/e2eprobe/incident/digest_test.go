@@ -65,7 +65,7 @@ func TestFormatDigest_ListsEveryNeedOfASetupIncident(t *testing.T) {
 	needs := []string{"connection stripe is not configured; connect stripe in the console", "setting wallet_balance_alert_config.alert_enabled is false, the suite expects true; change it in the console"}
 	d := Digest{
 		GeneratedAt: now,
-		Open:        []Incident{{Key: Key{Scenario: "preflight"}, Kind: KindSetup, OpenedAt: now.Add(-30 * time.Hour), Summary: "preflight: " + needs[0] + " (+1 more)", Runs: 5, Lines: needs}},
+		Open:        []Incident{{Key: Key{Scenario: "preflight"}, Kind: KindSetup, OpenedAt: now.Add(-30 * time.Hour), Summary: "preflight: " + needs[0] + " (+1 more)", Runs: 5, Verdict: e2eprobe.SetupNeeded("preflight", needs, nil)}},
 		// The binding's latest run is an API error: the digest still names every need.
 		Bindings: []BindingState{{Key: Key{Scenario: "preflight"}, Runs: 6, Last: e2eprobe.Fail("connections", errors.New("503"), nil)}},
 	}
@@ -77,5 +77,19 @@ func TestFormatDigest_ListsEveryNeedOfASetupIncident(t *testing.T) {
 	}
 	if strings.Contains(out, "+1 more") {
 		t.Errorf("the digest is the only repeat of a setup need, so it names every one:\n%s", out)
+	}
+}
+
+func TestFormatDigest_ShowsWhatAFailureWaitsOn(t *testing.T) {
+	now := time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
+	d := Digest{
+		GeneratedAt: now,
+		Open: []Incident{{Key: Key{Scenario: "low-balance-alert", Persona: "alert-canary"}, Kind: KindFailure, OpenedAt: now.Add(-3 * time.Hour), Runs: 6,
+			Summary: "webhook_not_delivered: alert raised but no webhook reached the probe", WaitingOn: "alert raised; delivery cannot be judged until a webhook reaches this probe (see webhook-wiring)"}},
+	}
+	out := FormatDigest(d, testIdentity)
+	want := "• low-balance-alert · alert-canary · open 3h0m · 6 runs · webhook_not_delivered: alert raised but no webhook reached the probe · waiting on: alert raised; delivery cannot be judged until a webhook reaches this probe (see webhook-wiring)"
+	if !strings.Contains(out, want) {
+		t.Errorf("the verdict stays and the wait is reported beside it:\n%s", out)
 	}
 }

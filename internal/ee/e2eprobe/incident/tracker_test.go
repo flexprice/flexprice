@@ -659,8 +659,8 @@ func TestTracker_SetupSkipKeepsAFailureOpenQuietly(t *testing.T) {
 	if len(rec.events) != 1 {
 		t.Fatalf("a run that could not judge delivery is no recovery: %v", rec.events)
 	}
-	if open := tr.Open(); len(open) != 1 || open[0].Kind != KindFailure || open[0].Summary != waiting.Summary() {
-		t.Fatalf("the incident stays open and says what the binding waits on: %+v", open)
+	if open := tr.Open(); len(open) != 1 || open[0].Kind != KindFailure || open[0].Summary != "webhook_not_delivered: alert raised but no webhook reached the probe" || open[0].WaitingOn != waiting.Reason {
+		t.Fatalf("the incident keeps its verdict and records what the binding waits on: %+v", open)
 	}
 	for i := 0; i < 30; i++ {
 		clock.Advance(time.Hour)
@@ -672,6 +672,12 @@ func TestTracker_SetupSkipKeepsAFailureOpenQuietly(t *testing.T) {
 	}
 	if st := tr.Snapshot().Bindings[canary.String()]; st.SkippingSince.IsZero() || st.Last.Reason == "" {
 		t.Fatalf("the digest still lists it as skipping with its reason: %+v", st)
+	}
+	tr.Observe(ctx, canary, e2eprobe.Fail("balance", sdkerrors.NewAPIError("down", 503, "", nil), nil))
+	clock.Advance(7 * time.Hour)
+	tr.Tick(ctx)
+	if len(rec.events) != 1 || tr.Open()[0].WaitingOn != waiting.Reason {
+		t.Fatalf("an API error in between does not end the wait: %v %+v", rec.events, tr.Open()[0])
 	}
 	tr.Observe(ctx, canary, e2eprobe.Pass())
 	if len(rec.events) != 2 || rec.events[1] != "resolved:low-balance-alert · alert-canary:failure" {
@@ -696,7 +702,7 @@ func TestTracker_SetupIncidentReclassifiesOnAJudgedFailure(t *testing.T) {
 	}
 }
 
-func TestTracker_IncidentKeepsItsDiagnosticThroughAPIErrors(t *testing.T) {
+func TestTracker_IncidentKeepsItsVerdictThroughAPIErrors(t *testing.T) {
 	tr, rec, clock := newTestTracker(t, FileStore(""))
 	rec.failNext = 1
 	ctx := context.Background()
@@ -706,12 +712,23 @@ func TestTracker_IncidentKeepsItsDiagnosticThroughAPIErrors(t *testing.T) {
 	clock.Advance(6 * time.Hour)
 	tr.Observe(ctx, preflight, e2eprobe.Fail("connections", sdkerrors.NewAPIError("down", 503, "", nil), nil))
 	open := tr.Open()[0]
-	if !reflect.DeepEqual(open.Lines, needs) || open.Step != "preflight" {
+	if !reflect.DeepEqual(open.Verdict.Mismatches, needs) || open.Verdict.Step != "preflight" {
 		t.Fatalf("the incident carries the needs it was judged on, not the latest error: %+v", open)
 	}
 	tr.Tick(ctx)
 	if len(rec.events) != 2 || rec.events[1] != "opened:preflight:setup" {
 		t.Fatalf("the undelivered open is retried: %v", rec.events)
+	}
+
+	change := Key{Scenario: "line-item-change", Persona: "baseline-a"}
+	for i := 0; i < 3; i++ {
+		tr.Observe(ctx, change, e2eprobe.Mismatch("assert_line_items", []string{"line items: want 3, got 2"}, map[string]string{"ephemeral_customer_id": "cust_A"}))
+		clock.Advance(10 * time.Minute)
+	}
+	tr.Observe(ctx, change, e2eprobe.Fail("get_subscription", sdkerrors.NewAPIError("forbidden", 403, "", nil), map[string]string{"ephemeral_customer_id": "cust_B"}))
+	open = tr.Snapshot().Bindings[change.String()].Incident.clone()
+	if open.Verdict.Step != "assert_line_items" || open.Verdict.Attrs["ephemeral_customer_id"] != "cust_A" || open.Summary != "assert_line_items: line items: want 3, got 2" {
+		t.Fatalf("a failure incident keeps the run that judged it, ids included, through an API error: %+v", open)
 	}
 }
 

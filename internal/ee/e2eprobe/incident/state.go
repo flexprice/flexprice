@@ -31,11 +31,13 @@ type Incident struct {
 	LastNotified time.Time    `json:"last_notified"`
 	Summary      string       `json:"summary"`
 	Runs         int          `json:"runs"`
-	// Step and Lines are the diagnostic of the run that last judged the
-	// incident; an API error in between leaves them alone, so a retried
-	// announcement and the digest describe what was judged.
-	Step  string   `json:"step,omitempty"`
-	Lines []string `json:"lines,omitempty"`
+	// Verdict is the run that last judged the incident: its step, lines and
+	// ids narrate every announcement and the digest. An API error or a skip in
+	// between never replaces it, so what is reported is always a judgement.
+	Verdict e2eprobe.Result `json:"verdict,omitzero"`
+	// WaitingOn is the setup another scenario reports that the binding's last
+	// run waited on; reminders pause while it is set and a judgement clears it.
+	WaitingOn string `json:"waiting_on,omitempty"`
 	// Revision counts reclassifications, so a delivery of an earlier kind
 	// cannot stamp the current one as notified.
 	Revision int `json:"revision,omitempty"`
@@ -153,16 +155,9 @@ func (s *State) clone() State {
 // clone copies the binding so a snapshot shares no map or slice with the tracker.
 func (st *BindingState) clone() BindingState {
 	cp := *st
-	cp.Last.Mismatches = append([]string(nil), st.Last.Mismatches...)
-	if st.Last.Attrs != nil {
-		cp.Last.Attrs = make(map[string]string, len(st.Last.Attrs))
-		for k, v := range st.Last.Attrs {
-			cp.Last.Attrs[k] = v
-		}
-	}
+	cp.Last = cloneResult(st.Last)
 	if st.Incident != nil {
-		inc := *st.Incident
-		inc.Lines = append([]string(nil), st.Incident.Lines...)
+		inc := st.Incident.clone()
 		cp.Incident = &inc
 	}
 	cp.Recent = make([]Run, len(st.Recent))
@@ -171,6 +166,18 @@ func (st *BindingState) clone() BindingState {
 		cp.Recent[i] = run
 	}
 	return cp
+}
+
+func (inc *Incident) clone() Incident {
+	cp := *inc
+	cp.Verdict = cloneResult(inc.Verdict)
+	return cp
+}
+
+func cloneResult(r e2eprobe.Result) e2eprobe.Result {
+	r.Mismatches = append([]string(nil), r.Mismatches...)
+	r.Attrs = maps.Clone(r.Attrs)
+	return r
 }
 
 // Store persists tracker state so a restart keeps open incidents.

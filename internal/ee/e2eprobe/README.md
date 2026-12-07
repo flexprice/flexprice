@@ -212,8 +212,9 @@ is announced once and afterwards repeated only by the digest. Provisioning
 first writes the settings the suite declares itself (a bootstrapped key belongs
 to a super-admin user, which the settings API accepts); only a refused write
 becomes a need. A scenario whose last step waits on setup another scenario reports skips
-without ever becoming a coverage incident; an incident it had open stays open
-and quiet until a pass.
+without ever becoming a coverage incident; an incident it had open keeps its
+verdict, shows the wait in the digest and stays quiet until a pass resolves it
+or a judgement of the other class reclassifies it.
 
 Every Slack message reads the same way: the severity, the binding and where the
 probe runs; what is wrong, one bullet per line; the numbers and ids behind it;

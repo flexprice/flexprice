@@ -62,12 +62,15 @@ func TestWebhookWiring_SilenceIsASetupNeed(t *testing.T) {
 	}
 }
 
-func TestWebhookWiring_JudgesOnceAnotherScenarioNotedADueWebhook(t *testing.T) {
+func TestWebhookWiring_MeasuresSilenceFromTheFirstWebhookOwed(t *testing.T) {
 	d := newTestDeps(t)
 	d.advance(7 * time.Hour)
 	d.Inbox.NoteDue(d.now.Add(-time.Hour))
-	r := run(t, d, newWebhookWiring(d.Deps), "")
-	if !r.Setup || r.Step != "webhook_silence" {
-		t.Fatalf("no clone exists, but an alert fired and owed a webhook: %+v", r)
+	if r := run(t, d, newWebhookWiring(d.Deps), ""); r.Status != e2eprobe.StatusSkip || r.Step != "warmup" || r.Setup {
+		t.Fatalf("an alert owed a webhook an hour ago; the six-hour silence has not run out: %+v", r)
+	}
+	d.advance(5*time.Hour + time.Minute)
+	if r := run(t, d, newWebhookWiring(d.Deps), ""); !r.Setup || r.Step != "webhook_silence" {
+		t.Fatalf("no clone exists, but a webhook has been owed for longer than the silence: %+v", r)
 	}
 }

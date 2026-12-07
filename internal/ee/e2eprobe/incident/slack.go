@@ -197,8 +197,9 @@ func FormatOpened(inc Incident, st BindingState, id Identity) string {
 	case KindCoverage:
 		b.WriteString(fmt.Sprintf("\n• skipping for %s: %s", humanDuration(inc.OpenedAt.Sub(st.SkippingSince)), st.Last.Reason))
 	default:
-		writeLines(&b, diagnostic(inc, st.Last))
-		b.WriteString("\n" + header(openedMeta(inc, st), formatAttrs(st.Last.Attrs)))
+		judged := verdict(inc, st.Last)
+		writeLines(&b, linesOf(judged))
+		b.WriteString("\n" + header(openedMeta(inc, st.FailingSince, judged.Step), formatAttrs(judged.Attrs)))
 	}
 	if line := id.Line(); line != "" {
 		b.WriteString("\n" + line)
@@ -206,17 +207,22 @@ func FormatOpened(inc Incident, st BindingState, id Identity) string {
 	return b.String()
 }
 
-// diagnostic is what the incident was judged on, else what the latest run
-// found: state written before incidents carried their lines has only the latter.
-func diagnostic(inc Incident, last e2eprobe.Result) []string {
-	if len(inc.Lines) > 0 {
-		return inc.Lines
+// verdict is the run the incident was judged on, else the latest run: state
+// written before incidents carried a verdict has only the latter.
+func verdict(inc Incident, last e2eprobe.Result) e2eprobe.Result {
+	if inc.Verdict.Status != "" {
+		return inc.Verdict
 	}
-	if len(last.Mismatches) > 0 {
-		return last.Mismatches
+	return last
+}
+
+// linesOf is what a run found: its mismatches, else its reason.
+func linesOf(r e2eprobe.Result) []string {
+	if len(r.Mismatches) > 0 {
+		return r.Mismatches
 	}
-	if last.Reason != "" {
-		return []string{last.Reason}
+	if r.Reason != "" {
+		return []string{r.Reason}
 	}
 	return nil
 }
@@ -234,15 +240,11 @@ func writeLines(b *strings.Builder, lines []string) {
 
 // openedMeta is the numbers behind a failure, or for a setup need how it will
 // be repeated: never as a reminder, only in the digest.
-func openedMeta(inc Incident, st BindingState) string {
+func openedMeta(inc Incident, failingSince time.Time, step string) string {
 	if inc.Kind == KindSetup {
 		return fmt.Sprintf("since %s · listed in the daily digest until fixed", inc.OpenedAt.UTC().Format(time.RFC3339))
 	}
-	meta := fmt.Sprintf("failing for %s (%d runs)", humanDuration(inc.OpenedAt.Sub(st.FailingSince)), inc.Runs)
-	step := inc.Step
-	if step == "" {
-		step = st.Last.Step
-	}
+	meta := fmt.Sprintf("failing for %s (%d runs)", humanDuration(inc.OpenedAt.Sub(failingSince)), inc.Runs)
 	if step != "" {
 		meta += fmt.Sprintf(" · step `%s`", step)
 	}

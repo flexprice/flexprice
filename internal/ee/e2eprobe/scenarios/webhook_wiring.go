@@ -27,10 +27,18 @@ func (*webhookWiring) Run(_ context.Context, sc *scenario.Context) e2eprobe.Resu
 	if uptime < silence {
 		return sc.Skip("warmup", fmt.Sprintf("probe up for %s, silence threshold %s", uptime.Round(time.Minute), silence))
 	}
-	if sc.World().Ephemerals().Registered("customer") == 0 && sc.Inbox().LastDue().IsZero() {
-		return sc.Skip("warmup", "no customer created and no alert fired yet, so no webhook was due")
-	}
 	last := sc.Inbox().LastReceived()
+	if sc.World().Ephemerals().Registered("customer") == 0 {
+		// Without clones the only webhooks owed are the ones other scenarios
+		// noted; silence counts from the first of them.
+		owed := sc.Inbox().FirstDue()
+		switch {
+		case owed.IsZero():
+			return sc.Skip("warmup", "no customer created and no alert fired yet, so no webhook was due")
+		case last.IsZero() && sc.Now().Sub(owed) < silence:
+			return sc.Skip("warmup", fmt.Sprintf("a webhook has been owed for %s, silence threshold %s", sc.Now().Sub(owed).Round(time.Minute), silence))
+		}
+	}
 	if !last.IsZero() {
 		sc.Attr("last_webhook", last.UTC().Format(time.RFC3339))
 	}
