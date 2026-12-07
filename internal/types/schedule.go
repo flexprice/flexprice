@@ -10,7 +10,7 @@ import (
 )
 
 // ExportWorkflowTimeout bounds one export run, queue wait included.
-const ExportWorkflowTimeout = 90 * time.Minute
+const ExportWorkflowTimeout = 2 * time.Hour
 
 // ScheduleID is the Temporal server schedule ID for a recurring workflow.
 type ScheduleID string
