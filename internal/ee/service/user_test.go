@@ -21,6 +21,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/user"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/rbac"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -74,6 +75,18 @@ func (f *fakeInviteProvider) EmailConfirmed(context.Context, string) (bool, erro
 func (f *fakeInviteProvider) RemoveUser(_ context.Context, userID string) error {
 	f.removed = append(f.removed, userID)
 	return nil
+}
+
+// commitLostDB runs the transaction body, then fails the commit as if its acknowledgement was lost.
+type commitLostDB struct {
+	postgres.IClient
+}
+
+func (d commitLostDB) WithTx(ctx context.Context, fn func(context.Context) error) error {
+	if err := fn(ctx); err != nil {
+		return err
+	}
+	return cockroachErrors.New("committing transaction: connection reset")
 }
 
 type UserServiceSuite struct {
@@ -657,6 +670,21 @@ func (s *UserServiceSuite) TestInviteUser_EmailInvite() {
 		s.Error(err)
 		s.Nil(created)
 		s.Equal([]string{"supabase-user-1"}, fake.removed)
+	})
+
+	s.Run("a lost commit acknowledgement keeps the saved invite", func() {
+		fake := &fakeInviteProvider{}
+		svc, userRepo := newService(fake)
+		svc.db = commitLostDB{IClient: testutil.NewMockPostgresClient(testLogger(s.T()))}
+
+		created, _, err := invite(svc, ctx, "sam@acme.com", redirectTo)
+
+		s.Require().NoError(err)
+		s.Equal("supabase-user-1", created.ID)
+		s.Equal([]string{redirectTo}, fake.sentTo)
+		s.Empty(fake.removed, "the account must stay while the member row exists")
+		_, err = userRepo.GetByID(ctx, "supabase-user-1")
+		s.NoError(err)
 	})
 
 	s.Run("a cancelled request still finishes the invite", func() {

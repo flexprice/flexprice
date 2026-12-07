@@ -687,11 +687,16 @@ func (s *userService) resendInvite(ctx context.Context, sender authProvider.Invi
 
 // saveAndEmailInvite saves the member and emails the invite together, removing the provider's account if either fails.
 func (s *userService) saveAndEmailInvite(ctx context.Context, provider authProvider.Provider, sender authProvider.InviteSender, member *user.User, redirectTo string) error {
+	sent := false
 	err := s.db.WithTx(ctx, func(txCtx context.Context) error {
 		if err := s.userRepo.Create(txCtx, member); err != nil {
 			return err
 		}
-		return sender.SendInvite(txCtx, member.Email, redirectTo)
+		if err := sender.SendInvite(txCtx, member.Email, redirectTo); err != nil {
+			return err
+		}
+		sent = true
+		return nil
 	})
 	if err == nil {
 		return nil
@@ -699,6 +704,12 @@ func (s *userService) saveAndEmailInvite(ctx context.Context, provider authProvi
 
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), inviteCleanupTimeout)
 	defer cancel()
+	// Only the commit failed, and it may still have landed: a saved member keeps its account.
+	if sent {
+		if _, getErr := s.userRepo.GetByID(types.WithForceWriter(cleanupCtx), member.ID); getErr == nil {
+			return nil
+		}
+	}
 	if removeErr := provider.RemoveUser(cleanupCtx, member.ID); removeErr != nil {
 		s.logger.Error(ctx, "failed to remove the invited user from the auth provider",
 			"error", removeErr,
