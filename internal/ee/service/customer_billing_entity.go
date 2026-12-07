@@ -152,7 +152,7 @@ func (s *customerService) ChangeBillingEntity(ctx context.Context, id string, re
 		// Providers that do not create the customer on first invoice or payment need it pushed
 		// to the new entity's connections now.
 		if err := syncService.syncCustomer(ctx, member.ID); err != nil {
-			s.Logger.Warn(ctx, "failed to sync customer to the new billing entity's connections",
+			s.Logger.Error(ctx, "failed to sync customer to the new billing entity's connections",
 				"customer_id", member.ID,
 				"billing_entity_id", resp.ToBillingEntityID,
 				"error", err)
