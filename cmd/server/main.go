@@ -733,7 +733,7 @@ func startServer(
 		}
 		// Register all handlers and start router once
 		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, cfg, true)
-		startRouter(lc, router, log)
+		startRouter(lc, router, log, eventConsumptionSvc)
 		startTemporalWorker(lc, log, temporalClient, temporalService, params, webhookService, chStore, contractIngest)
 
 		// Registered last so fx's reverse-order stop drains HTTP before deps close.
@@ -741,7 +741,7 @@ func startServer(
 	case types.ModeAPI:
 		// Register all handlers and start router once (no event consumption)
 		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, cfg, false)
-		startRouter(lc, router, log)
+		startRouter(lc, router, log, eventConsumptionSvc)
 
 		// Registered last so fx's reverse-order stop drains HTTP before deps close.
 		startAPIServer(lc, r, cfg, log)
@@ -751,7 +751,7 @@ func startServer(
 		// published by temporal activities (e.g. invoice finalization) are
 		// consumed and delivered via Svix/native in the same process.
 		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, cfg, false)
-		startRouter(lc, router, log)
+		startRouter(lc, router, log, eventConsumptionSvc)
 		startTemporalWorker(lc, log, temporalClient, temporalService, params, webhookService, chStore, contractIngest)
 	case types.ModeConsumer:
 		if consumer == nil {
@@ -760,7 +760,7 @@ func startServer(
 
 		// Register all handlers and start router once
 		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, cfg, true)
-		startRouter(lc, router, log)
+		startRouter(lc, router, log, eventConsumptionSvc)
 	case types.ModeAdmin:
 		startAPIServer(lc, adminRouter, cfg, log)
 	default:
@@ -882,6 +882,7 @@ func registerRouterHandlers(
 		webhookService.RegisterHandler(router)
 		integrationEventService.RegisterHandler(router)
 		eventConsumptionSvc.RegisterHandler(router, cfg)
+		eventConsumptionSvc.RegisterHandlerBatchToBulk(router, cfg)
 		eventConsumptionSvc.RegisterHandlerLazy(router, cfg)
 		eventConsumptionSvc.RegisterHandlerReplay(router, cfg)
 		eventConsumptionSvc.RegisterBulkHandler(router, cfg)
@@ -899,6 +900,7 @@ func startRouter(
 	lc fx.Lifecycle,
 	router *pubsubRouter.Router,
 	logger *logger.Logger,
+	eventConsumptionSvc service.EventConsumptionService,
 ) {
 	lc.Append(fx.Hook{
 		OnStart: func(ctx context.Context) error {
@@ -912,7 +914,10 @@ func startRouter(
 		},
 		OnStop: func(ctx context.Context) error {
 			logger.Info(ctx, "stopping message router")
-			return router.Close()
+			// Router first: no Enqueue after batcher closes.
+			err := router.Close()
+			eventConsumptionSvc.CloseBatcher()
+			return err
 		},
 	})
 }
