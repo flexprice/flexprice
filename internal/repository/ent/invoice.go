@@ -1433,8 +1433,8 @@ func (r *invoiceRepository) GetInvoicesForExport(ctx context.Context, tenantID, 
 	return result, nil
 }
 
-// ListPendingInvoicesByProvider returns finalized+unpaid invoices for tenant/env pairs
-// that have an active connection for the given provider.
+// ListPendingInvoicesByProvider returns finalized+unpaid invoices already synced to
+// an active connection of the given provider.
 func (r *invoiceRepository) ListPendingInvoicesByProvider(ctx context.Context, provider types.SecretProvider) ([]domainInvoice.PendingProviderInvoice, error) {
 	span := StartRepositorySpan(ctx, "invoice", "list_pending_invoices_by_provider", map[string]interface{}{
 		"provider": provider,
@@ -1444,8 +1444,16 @@ func (r *invoiceRepository) ListPendingInvoicesByProvider(ctx context.Context, p
 	const query = `
 		SELECT i.id, i.tenant_id, i.environment_id
 		FROM invoices i
+		INNER JOIN entity_integration_mappings m
+			ON  m.tenant_id      = i.tenant_id
+			AND m.environment_id = i.environment_id
+			AND m.entity_id      = i.id
+			AND m.entity_type    = $4
+			AND m.provider_type  = $1
+			AND m.status         = 'published'
 		INNER JOIN connections c
-			ON  c.tenant_id      = i.tenant_id
+			ON  c.id             = m.connection_id
+			AND c.tenant_id      = i.tenant_id
 			AND c.environment_id = i.environment_id
 		WHERE c.provider_type  = $1
 		  AND c.status         = 'published'
@@ -1457,6 +1465,7 @@ func (r *invoiceRepository) ListPendingInvoicesByProvider(ctx context.Context, p
 		string(provider),
 		string(types.InvoiceStatusFinalized),
 		string(types.PaymentStatusPending),
+		string(types.IntegrationEntityTypeInvoice),
 	)
 	if err != nil {
 		SetSpanError(span, err)
