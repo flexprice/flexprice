@@ -153,7 +153,8 @@ func (*lowBalanceAlert) drive(ctx context.Context, sc *scenario.Context, units i
 }
 
 // explainMissingWebhook separates an alert the server never raised from one
-// whose webhook never reached the probe.
+// whose webhook never reached the probe. While no webhook of any kind has
+// arrived, delivery cannot be judged: webhook-wiring owns that finding.
 func (s *lowBalanceAlert) explainMissingWebhook(ctx context.Context, sc *scenario.Context, walletID string, since time.Time) e2eprobe.Result {
 	entity := types.AlertEntityTypeWallet
 	logs, err := sc.Client().Alerts().QueryLogs(ctx, types.AlertLogFilter{EntityType: &entity, EntityID: &walletID, StartTime: &since})
@@ -162,6 +163,9 @@ func (s *lowBalanceAlert) explainMissingWebhook(ctx context.Context, sc *scenari
 	}
 	if len(logs) == 0 {
 		return sc.Fail("alert_not_fired", fmt.Errorf("no low-balance alert was raised within %s after driving the balance below critical", s.webhookWait))
+	}
+	if sc.Inbox().LastReceived().IsZero() {
+		return sc.Skip("webhook", "alert raised; delivery cannot be judged until a webhook reaches this probe (see webhook-wiring)")
 	}
 	return sc.Fail("webhook_not_delivered", errors.New("alert raised but no "+droppedWebhook+" webhook reached the probe"))
 }
