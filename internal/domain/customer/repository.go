@@ -14,6 +14,8 @@ type Repository interface {
 	Count(ctx context.Context, filter *types.CustomerFilter) (int, error)
 	ListAll(ctx context.Context, filter *types.CustomerFilter) ([]*Customer, error)
 	Update(ctx context.Context, customer *Customer) error
+	// UpdateBillingEntity writes only billing_entity_id and metadata.
+	UpdateBillingEntity(ctx context.Context, customer *Customer) error
 	Delete(ctx context.Context, customer *Customer) error
 	GetByLookupKey(ctx context.Context, lookupKey string) (*Customer, error)
 	// AssignDefaultBillingEntities sets up to limit (all when limit <= 0) of the environment's customers

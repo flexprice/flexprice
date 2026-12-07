@@ -82,7 +82,7 @@ func (s *customerService) ChangeBillingEntity(ctx context.Context, id string, re
 
 		updated = customer.NewCustomerBuilder(cust).WithBillingEntityID(lo.ToPtr(target.ID)).Build()
 		writeCtx := activity.WithAction(txCtx, updated.ID, activity.CustomerBillingEntityChanged)
-		if err := s.CustomerRepo.Update(writeCtx, updated); err != nil {
+		if err := s.CustomerRepo.UpdateBillingEntity(writeCtx, updated); err != nil {
 			return err
 		}
 

@@ -211,6 +211,24 @@ func (s *CustomerBillingEntitySuite) TestRejections() {
 	}
 }
 
+func (s *CustomerBillingEntitySuite) TestStaleCustomerUpdateKeepsNewEntity() {
+	s.setup(types.BillingEntityModeEnabled)
+	ctx := s.GetContext()
+	s.addCustomer("c1", "be_us")
+	stale, err := s.GetStores().CustomerRepo.Get(ctx, "c1")
+	s.Require().NoError(err)
+
+	_, err = s.change("c1", "be_eu")
+	s.Require().NoError(err)
+
+	stale.Name = "Renamed"
+	s.Require().NoError(s.GetStores().CustomerRepo.Update(ctx, stale))
+	stored, err := s.GetStores().CustomerRepo.Get(ctx, "c1")
+	s.Require().NoError(err)
+	s.Equal("Renamed", stored.Name)
+	s.Equal("be_eu", lo.FromPtr(stored.BillingEntityID))
+}
+
 func (s *CustomerBillingEntitySuite) TestAllowsLinkedCustomerAlreadyInTarget() {
 	s.setup(types.BillingEntityModeEnabled)
 	ctx := s.GetContext()
