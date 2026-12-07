@@ -28,6 +28,14 @@ type Tx struct {
 	AnalyticsView *AnalyticsViewClient
 	// Auth is the client for interacting with the Auth builders.
 	Auth *AuthClient
+	// Automation is the client for interacting with the Automation builders.
+	Automation *AutomationClient
+	// AutomationRevision is the client for interacting with the AutomationRevision builders.
+	AutomationRevision *AutomationRevisionClient
+	// AutomationRun is the client for interacting with the AutomationRun builders.
+	AutomationRun *AutomationRunClient
+	// AutomationStepResult is the client for interacting with the AutomationStepResult builders.
+	AutomationStepResult *AutomationStepResultClient
 	// BillingEntity is the client for interacting with the BillingEntity builders.
 	BillingEntity *BillingEntityClient
 	// BillingInstalment is the client for interacting with the BillingInstalment builders.
@@ -300,6 +308,10 @@ func (tx *Tx) init() {
 	tx.AlertSettings = NewAlertSettingsClient(tx.config)
 	tx.AnalyticsView = NewAnalyticsViewClient(tx.config)
 	tx.Auth = NewAuthClient(tx.config)
+	tx.Automation = NewAutomationClient(tx.config)
+	tx.AutomationRevision = NewAutomationRevisionClient(tx.config)
+	tx.AutomationRun = NewAutomationRunClient(tx.config)
+	tx.AutomationStepResult = NewAutomationStepResultClient(tx.config)
 	tx.BillingEntity = NewBillingEntityClient(tx.config)
 	tx.BillingInstalment = NewBillingInstalmentClient(tx.config)
 	tx.BillingSequence = NewBillingSequenceClient(tx.config)

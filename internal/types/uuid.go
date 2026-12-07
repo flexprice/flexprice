@@ -153,6 +153,12 @@ const (
 	UUID_PREFIX_BILLING_ENTITY     = "be"
 	UUID_PREFIX_INVOICE_REMINDER   = "irem"
 
+	// Playbooks
+	UUID_PREFIX_AUTOMATION             = "pbk"
+	UUID_PREFIX_AUTOMATION_REVISION    = "pbrev"
+	UUID_PREFIX_AUTOMATION_RUN         = "pbrun"
+	UUID_PREFIX_AUTOMATION_STEP_RESULT = "pbres"
+
 	// UUID_PREFIX_EMAIL_LOG prefixes customer email log ids, also used as the provider idempotency key.
 	UUID_PREFIX_EMAIL_LOG = "email"
 

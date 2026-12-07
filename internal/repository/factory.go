@@ -12,6 +12,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/alertlogs"
 	domainAnalytics "github.com/flexprice/flexprice/internal/domain/analytics"
 	"github.com/flexprice/flexprice/internal/domain/auth"
+	"github.com/flexprice/flexprice/internal/domain/automation"
 	"github.com/flexprice/flexprice/internal/domain/billingentity"
 	"github.com/flexprice/flexprice/internal/domain/billingterm"
 	"github.com/flexprice/flexprice/internal/domain/checkout"
@@ -207,6 +208,10 @@ func NewBillingInstalmentRepository(p RepositoryParams) billingterm.InstalmentRe
 
 func NewBillingEntityRepository(p RepositoryParams) billingentity.Repository {
 	return entRepo.NewBillingEntityRepository(p.EntClient, p.Logger)
+}
+
+func NewAutomationRepository(p RepositoryParams) automation.Repository {
+	return entRepo.NewAutomationRepository(p.EntClient, p.Logger)
 }
 
 func NewInvoiceReminderRepository(p RepositoryParams) collections.InvoiceReminderRepository {

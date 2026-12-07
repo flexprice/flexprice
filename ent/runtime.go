@@ -12,6 +12,10 @@ import (
 	"github.com/flexprice/flexprice/ent/alertsettings"
 	"github.com/flexprice/flexprice/ent/analyticsview"
 	"github.com/flexprice/flexprice/ent/auth"
+	"github.com/flexprice/flexprice/ent/automation"
+	"github.com/flexprice/flexprice/ent/automationrevision"
+	"github.com/flexprice/flexprice/ent/automationrun"
+	"github.com/flexprice/flexprice/ent/automationstepresult"
 	"github.com/flexprice/flexprice/ent/billingentity"
 	"github.com/flexprice/flexprice/ent/billinginstalment"
 	"github.com/flexprice/flexprice/ent/billingsequence"
@@ -354,6 +358,206 @@ func init() {
 	auth.DefaultUpdatedAt = authDescUpdatedAt.Default.(func() time.Time)
 	// auth.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
 	auth.UpdateDefaultUpdatedAt = authDescUpdatedAt.UpdateDefault.(func() time.Time)
+	automationMixin := schema.Automation{}.Mixin()
+	automationMixinFields0 := automationMixin[0].Fields()
+	_ = automationMixinFields0
+	automationMixinFields1 := automationMixin[1].Fields()
+	_ = automationMixinFields1
+	automationFields := schema.Automation{}.Fields()
+	_ = automationFields
+	// automationDescTenantID is the schema descriptor for tenant_id field.
+	automationDescTenantID := automationMixinFields0[0].Descriptor()
+	// automation.TenantIDValidator is a validator for the "tenant_id" field. It is called by the builders before save.
+	automation.TenantIDValidator = automationDescTenantID.Validators[0].(func(string) error)
+	// automationDescStatus is the schema descriptor for status field.
+	automationDescStatus := automationMixinFields0[1].Descriptor()
+	// automation.DefaultStatus holds the default value on creation for the status field.
+	automation.DefaultStatus = automationDescStatus.Default.(string)
+	// automationDescCreatedAt is the schema descriptor for created_at field.
+	automationDescCreatedAt := automationMixinFields0[2].Descriptor()
+	// automation.DefaultCreatedAt holds the default value on creation for the created_at field.
+	automation.DefaultCreatedAt = automationDescCreatedAt.Default.(func() time.Time)
+	// automationDescUpdatedAt is the schema descriptor for updated_at field.
+	automationDescUpdatedAt := automationMixinFields0[3].Descriptor()
+	// automation.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	automation.DefaultUpdatedAt = automationDescUpdatedAt.Default.(func() time.Time)
+	// automation.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	automation.UpdateDefaultUpdatedAt = automationDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// automationDescEnvironmentID is the schema descriptor for environment_id field.
+	automationDescEnvironmentID := automationMixinFields1[0].Descriptor()
+	// automation.DefaultEnvironmentID holds the default value on creation for the environment_id field.
+	automation.DefaultEnvironmentID = automationDescEnvironmentID.Default.(string)
+	// automationDescResourceType is the schema descriptor for resource_type field.
+	automationDescResourceType := automationFields[1].Descriptor()
+	// automation.ResourceTypeValidator is a validator for the "resource_type" field. It is called by the builders before save.
+	automation.ResourceTypeValidator = automationDescResourceType.Validators[0].(func(string) error)
+	// automationDescState is the schema descriptor for state field.
+	automationDescState := automationFields[2].Descriptor()
+	// automation.DefaultState holds the default value on creation for the state field.
+	automation.DefaultState = automationDescState.Default.(string)
+	// automationDescVersion is the schema descriptor for version field.
+	automationDescVersion := automationFields[3].Descriptor()
+	// automation.DefaultVersion holds the default value on creation for the version field.
+	automation.DefaultVersion = automationDescVersion.Default.(int)
+	// automationDescTriggerType is the schema descriptor for trigger_type field.
+	automationDescTriggerType := automationFields[6].Descriptor()
+	// automation.DefaultTriggerType holds the default value on creation for the trigger_type field.
+	automation.DefaultTriggerType = automationDescTriggerType.Default.(string)
+	// automationDescName is the schema descriptor for name field.
+	automationDescName := automationFields[8].Descriptor()
+	// automation.DefaultName holds the default value on creation for the name field.
+	automation.DefaultName = automationDescName.Default.(string)
+	automationrevisionMixin := schema.AutomationRevision{}.Mixin()
+	automationrevisionMixinFields0 := automationrevisionMixin[0].Fields()
+	_ = automationrevisionMixinFields0
+	automationrevisionMixinFields1 := automationrevisionMixin[1].Fields()
+	_ = automationrevisionMixinFields1
+	automationrevisionFields := schema.AutomationRevision{}.Fields()
+	_ = automationrevisionFields
+	// automationrevisionDescTenantID is the schema descriptor for tenant_id field.
+	automationrevisionDescTenantID := automationrevisionMixinFields0[0].Descriptor()
+	// automationrevision.TenantIDValidator is a validator for the "tenant_id" field. It is called by the builders before save.
+	automationrevision.TenantIDValidator = automationrevisionDescTenantID.Validators[0].(func(string) error)
+	// automationrevisionDescStatus is the schema descriptor for status field.
+	automationrevisionDescStatus := automationrevisionMixinFields0[1].Descriptor()
+	// automationrevision.DefaultStatus holds the default value on creation for the status field.
+	automationrevision.DefaultStatus = automationrevisionDescStatus.Default.(string)
+	// automationrevisionDescCreatedAt is the schema descriptor for created_at field.
+	automationrevisionDescCreatedAt := automationrevisionMixinFields0[2].Descriptor()
+	// automationrevision.DefaultCreatedAt holds the default value on creation for the created_at field.
+	automationrevision.DefaultCreatedAt = automationrevisionDescCreatedAt.Default.(func() time.Time)
+	// automationrevisionDescUpdatedAt is the schema descriptor for updated_at field.
+	automationrevisionDescUpdatedAt := automationrevisionMixinFields0[3].Descriptor()
+	// automationrevision.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	automationrevision.DefaultUpdatedAt = automationrevisionDescUpdatedAt.Default.(func() time.Time)
+	// automationrevision.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	automationrevision.UpdateDefaultUpdatedAt = automationrevisionDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// automationrevisionDescEnvironmentID is the schema descriptor for environment_id field.
+	automationrevisionDescEnvironmentID := automationrevisionMixinFields1[0].Descriptor()
+	// automationrevision.DefaultEnvironmentID holds the default value on creation for the environment_id field.
+	automationrevision.DefaultEnvironmentID = automationrevisionDescEnvironmentID.Default.(string)
+	// automationrevisionDescAutomationID is the schema descriptor for automation_id field.
+	automationrevisionDescAutomationID := automationrevisionFields[1].Descriptor()
+	// automationrevision.AutomationIDValidator is a validator for the "automation_id" field. It is called by the builders before save.
+	automationrevision.AutomationIDValidator = automationrevisionDescAutomationID.Validators[0].(func(string) error)
+	// automationrevisionDescState is the schema descriptor for state field.
+	automationrevisionDescState := automationrevisionFields[3].Descriptor()
+	// automationrevision.DefaultState holds the default value on creation for the state field.
+	automationrevision.DefaultState = automationrevisionDescState.Default.(string)
+	// automationrevisionDescName is the schema descriptor for name field.
+	automationrevisionDescName := automationrevisionFields[4].Descriptor()
+	// automationrevision.DefaultName holds the default value on creation for the name field.
+	automationrevision.DefaultName = automationrevisionDescName.Default.(string)
+	automationrunMixin := schema.AutomationRun{}.Mixin()
+	automationrunMixinFields0 := automationrunMixin[0].Fields()
+	_ = automationrunMixinFields0
+	automationrunMixinFields1 := automationrunMixin[1].Fields()
+	_ = automationrunMixinFields1
+	automationrunFields := schema.AutomationRun{}.Fields()
+	_ = automationrunFields
+	// automationrunDescTenantID is the schema descriptor for tenant_id field.
+	automationrunDescTenantID := automationrunMixinFields0[0].Descriptor()
+	// automationrun.TenantIDValidator is a validator for the "tenant_id" field. It is called by the builders before save.
+	automationrun.TenantIDValidator = automationrunDescTenantID.Validators[0].(func(string) error)
+	// automationrunDescStatus is the schema descriptor for status field.
+	automationrunDescStatus := automationrunMixinFields0[1].Descriptor()
+	// automationrun.DefaultStatus holds the default value on creation for the status field.
+	automationrun.DefaultStatus = automationrunDescStatus.Default.(string)
+	// automationrunDescCreatedAt is the schema descriptor for created_at field.
+	automationrunDescCreatedAt := automationrunMixinFields0[2].Descriptor()
+	// automationrun.DefaultCreatedAt holds the default value on creation for the created_at field.
+	automationrun.DefaultCreatedAt = automationrunDescCreatedAt.Default.(func() time.Time)
+	// automationrunDescUpdatedAt is the schema descriptor for updated_at field.
+	automationrunDescUpdatedAt := automationrunMixinFields0[3].Descriptor()
+	// automationrun.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	automationrun.DefaultUpdatedAt = automationrunDescUpdatedAt.Default.(func() time.Time)
+	// automationrun.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	automationrun.UpdateDefaultUpdatedAt = automationrunDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// automationrunDescEnvironmentID is the schema descriptor for environment_id field.
+	automationrunDescEnvironmentID := automationrunMixinFields1[0].Descriptor()
+	// automationrun.DefaultEnvironmentID holds the default value on creation for the environment_id field.
+	automationrun.DefaultEnvironmentID = automationrunDescEnvironmentID.Default.(string)
+	// automationrunDescAutomationID is the schema descriptor for automation_id field.
+	automationrunDescAutomationID := automationrunFields[1].Descriptor()
+	// automationrun.AutomationIDValidator is a validator for the "automation_id" field. It is called by the builders before save.
+	automationrun.AutomationIDValidator = automationrunDescAutomationID.Validators[0].(func(string) error)
+	// automationrunDescRevisionID is the schema descriptor for revision_id field.
+	automationrunDescRevisionID := automationrunFields[2].Descriptor()
+	// automationrun.RevisionIDValidator is a validator for the "revision_id" field. It is called by the builders before save.
+	automationrun.RevisionIDValidator = automationrunDescRevisionID.Validators[0].(func(string) error)
+	// automationrunDescRepeatEffects is the schema descriptor for repeat_effects field.
+	automationrunDescRepeatEffects := automationrunFields[7].Descriptor()
+	// automationrun.DefaultRepeatEffects holds the default value on creation for the repeat_effects field.
+	automationrun.DefaultRepeatEffects = automationrunDescRepeatEffects.Default.(bool)
+	// automationrunDescExecutionStatus is the schema descriptor for execution_status field.
+	automationrunDescExecutionStatus := automationrunFields[10].Descriptor()
+	// automationrun.DefaultExecutionStatus holds the default value on creation for the execution_status field.
+	automationrun.DefaultExecutionStatus = automationrunDescExecutionStatus.Default.(string)
+	// automationrunDescBusinessOutcome is the schema descriptor for business_outcome field.
+	automationrunDescBusinessOutcome := automationrunFields[11].Descriptor()
+	// automationrun.DefaultBusinessOutcome holds the default value on creation for the business_outcome field.
+	automationrun.DefaultBusinessOutcome = automationrunDescBusinessOutcome.Default.(string)
+	// automationrunDescEvaluatedCount is the schema descriptor for evaluated_count field.
+	automationrunDescEvaluatedCount := automationrunFields[12].Descriptor()
+	// automationrun.DefaultEvaluatedCount holds the default value on creation for the evaluated_count field.
+	automationrun.DefaultEvaluatedCount = automationrunDescEvaluatedCount.Default.(int)
+	// automationrunDescMatchedCount is the schema descriptor for matched_count field.
+	automationrunDescMatchedCount := automationrunFields[13].Descriptor()
+	// automationrun.DefaultMatchedCount holds the default value on creation for the matched_count field.
+	automationrun.DefaultMatchedCount = automationrunDescMatchedCount.Default.(int)
+	automationstepresultMixin := schema.AutomationStepResult{}.Mixin()
+	automationstepresultMixinFields0 := automationstepresultMixin[0].Fields()
+	_ = automationstepresultMixinFields0
+	automationstepresultMixinFields1 := automationstepresultMixin[1].Fields()
+	_ = automationstepresultMixinFields1
+	automationstepresultFields := schema.AutomationStepResult{}.Fields()
+	_ = automationstepresultFields
+	// automationstepresultDescTenantID is the schema descriptor for tenant_id field.
+	automationstepresultDescTenantID := automationstepresultMixinFields0[0].Descriptor()
+	// automationstepresult.TenantIDValidator is a validator for the "tenant_id" field. It is called by the builders before save.
+	automationstepresult.TenantIDValidator = automationstepresultDescTenantID.Validators[0].(func(string) error)
+	// automationstepresultDescStatus is the schema descriptor for status field.
+	automationstepresultDescStatus := automationstepresultMixinFields0[1].Descriptor()
+	// automationstepresult.DefaultStatus holds the default value on creation for the status field.
+	automationstepresult.DefaultStatus = automationstepresultDescStatus.Default.(string)
+	// automationstepresultDescCreatedAt is the schema descriptor for created_at field.
+	automationstepresultDescCreatedAt := automationstepresultMixinFields0[2].Descriptor()
+	// automationstepresult.DefaultCreatedAt holds the default value on creation for the created_at field.
+	automationstepresult.DefaultCreatedAt = automationstepresultDescCreatedAt.Default.(func() time.Time)
+	// automationstepresultDescUpdatedAt is the schema descriptor for updated_at field.
+	automationstepresultDescUpdatedAt := automationstepresultMixinFields0[3].Descriptor()
+	// automationstepresult.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	automationstepresult.DefaultUpdatedAt = automationstepresultDescUpdatedAt.Default.(func() time.Time)
+	// automationstepresult.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	automationstepresult.UpdateDefaultUpdatedAt = automationstepresultDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// automationstepresultDescEnvironmentID is the schema descriptor for environment_id field.
+	automationstepresultDescEnvironmentID := automationstepresultMixinFields1[0].Descriptor()
+	// automationstepresult.DefaultEnvironmentID holds the default value on creation for the environment_id field.
+	automationstepresult.DefaultEnvironmentID = automationstepresultDescEnvironmentID.Default.(string)
+	// automationstepresultDescAutomationID is the schema descriptor for automation_id field.
+	automationstepresultDescAutomationID := automationstepresultFields[1].Descriptor()
+	// automationstepresult.AutomationIDValidator is a validator for the "automation_id" field. It is called by the builders before save.
+	automationstepresult.AutomationIDValidator = automationstepresultDescAutomationID.Validators[0].(func(string) error)
+	// automationstepresultDescRunID is the schema descriptor for run_id field.
+	automationstepresultDescRunID := automationstepresultFields[2].Descriptor()
+	// automationstepresult.RunIDValidator is a validator for the "run_id" field. It is called by the builders before save.
+	automationstepresult.RunIDValidator = automationstepresultDescRunID.Validators[0].(func(string) error)
+	// automationstepresultDescRevisionID is the schema descriptor for revision_id field.
+	automationstepresultDescRevisionID := automationstepresultFields[3].Descriptor()
+	// automationstepresult.RevisionIDValidator is a validator for the "revision_id" field. It is called by the builders before save.
+	automationstepresult.RevisionIDValidator = automationstepresultDescRevisionID.Validators[0].(func(string) error)
+	// automationstepresultDescStepID is the schema descriptor for step_id field.
+	automationstepresultDescStepID := automationstepresultFields[4].Descriptor()
+	// automationstepresult.StepIDValidator is a validator for the "step_id" field. It is called by the builders before save.
+	automationstepresult.StepIDValidator = automationstepresultDescStepID.Validators[0].(func(string) error)
+	// automationstepresultDescState is the schema descriptor for state field.
+	automationstepresultDescState := automationstepresultFields[9].Descriptor()
+	// automationstepresult.DefaultState holds the default value on creation for the state field.
+	automationstepresult.DefaultState = automationstepresultDescState.Default.(string)
+	// automationstepresultDescAttempts is the schema descriptor for attempts field.
+	automationstepresultDescAttempts := automationstepresultFields[13].Descriptor()
+	// automationstepresult.DefaultAttempts holds the default value on creation for the attempts field.
+	automationstepresult.DefaultAttempts = automationstepresultDescAttempts.Default.(int)
 	billingentityMixin := schema.BillingEntity{}.Mixin()
 	billingentityMixinFields0 := billingentityMixin[0].Fields()
 	_ = billingentityMixinFields0

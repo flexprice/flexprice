@@ -1526,6 +1526,800 @@ const docTemplate = `{
                 "x-scope": "read"
             }
         },
+        "/automations": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "Playbooks"
+                ],
+                "summary": "List Playbooks",
+                "operationId": "listPlaybooks",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Comma-separated states: draft, active, paused, archived",
+                        "name": "state",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Resource type",
+                        "name": "resource",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Name contains",
+                        "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Offset",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ListAutomationsResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "Playbooks"
+                ],
+                "summary": "Create a Playbook with a draft",
+                "operationId": "createPlaybook",
+                "parameters": [
+                    {
+                        "description": "Playbook",
+                        "name": "playbook",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/CreateAutomationRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/AutomationResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/automations/approvals": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "Playbooks"
+                ],
+                "summary": "List reviews and approvals waiting for a decision",
+                "operationId": "listPlaybookApprovals",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Playbook ID",
+                        "name": "automation_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Record ID, exactly",
+                        "name": "target_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Offset",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ListResultsResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/automations/catalog": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "Playbooks"
+                ],
+                "summary": "List what Playbooks can select and do",
+                "operationId": "getPlaybookCatalog",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/CatalogResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/automations/results/{result_id}/decision": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "Playbooks"
+                ],
+                "summary": "Approve or reject a waiting review or approval",
+                "operationId": "decidePlaybookStep",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Step result ID",
+                        "name": "result_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Decision",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/DecideRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/StepResultView"
+                        }
+                    },
+                    "409": {
+                        "description": "Already decided or past its deadline",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/automations/runs/{run_id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "Playbooks"
+                ],
+                "summary": "Get a run with per-step counts",
+                "operationId": "getPlaybookRun",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Run ID",
+                        "name": "run_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/RunResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/automations/runs/{run_id}/results": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "Playbooks"
+                ],
+                "summary": "List a run's step results",
+                "operationId": "listPlaybookRunResults",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Run ID",
+                        "name": "run_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Step",
+                        "name": "step_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Record",
+                        "name": "target_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Comma-separated states",
+                        "name": "state",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Offset",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ListResultsResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/automations/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "Playbooks"
+                ],
+                "summary": "Get a Playbook with its draft and published versions",
+                "operationId": "getPlaybook",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Playbook ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/AutomationResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/automations/{id}/archive": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "Playbooks"
+                ],
+                "summary": "Archive: stop new runs and cancel waiting work; history is kept",
+                "operationId": "archivePlaybook",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Playbook ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Expected version",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/VersionedRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/AutomationResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/automations/{id}/draft": {
+            "put": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "Playbooks"
+                ],
+                "summary": "Save the draft; the published version does not change",
+                "operationId": "savePlaybookDraft",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Playbook ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Draft",
+                        "name": "draft",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/SaveDraftRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/AutomationResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Changed by someone else",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/automations/{id}/draft/discard": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "Playbooks"
+                ],
+                "summary": "Discard unpublished changes",
+                "operationId": "discardPlaybookDraft",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Playbook ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Expected version",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/VersionedRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/AutomationResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/automations/{id}/pause": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "Playbooks"
+                ],
+                "summary": "Pause scheduled and event runs",
+                "operationId": "pausePlaybook",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Playbook ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Expected version",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/VersionedRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/AutomationResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/automations/{id}/preview": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "Playbooks"
+                ],
+                "summary": "Evaluate a version against current records without any effect",
+                "operationId": "previewPlaybook",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Playbook ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Version",
+                        "name": "body",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/PreviewAutomationRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PreviewAutomationResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/automations/{id}/publish": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "Playbooks"
+                ],
+                "summary": "Publish the draft for new runs",
+                "operationId": "publishPlaybook",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Playbook ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Expected version",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/VersionedRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/AutomationResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Configuration problems",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/automations/{id}/resume": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "Playbooks"
+                ],
+                "summary": "Resume the published version",
+                "operationId": "resumePlaybook",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Playbook ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Expected version",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/VersionedRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/AutomationResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/automations/{id}/revisions": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "Playbooks"
+                ],
+                "summary": "List a Playbook's versions",
+                "operationId": "listPlaybookRevisions",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Playbook ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/automation.Revision"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/automations/{id}/revisions/{revision_id}/restore": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "Playbooks"
+                ],
+                "summary": "Copy an earlier version into the draft",
+                "operationId": "restorePlaybookRevision",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Playbook ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Revision ID",
+                        "name": "revision_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Expected version",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/VersionedRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/AutomationResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/automations/{id}/runs": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "Playbooks"
+                ],
+                "summary": "List a Playbook's runs, newest first",
+                "operationId": "listPlaybookRuns",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Playbook ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Comma-separated business outcomes",
+                        "name": "outcome",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Offset",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ListRunsResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "Playbooks"
+                ],
+                "summary": "Run the published version now",
+                "operationId": "startPlaybookRun",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Playbook ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "One record, or a rerun",
+                        "name": "body",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/StartRunRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/automation.Run"
+                        }
+                    }
+                }
+            }
+        },
         "/billing-entities": {
             "get": {
                 "security": [
@@ -18909,6 +19703,475 @@ const docTemplate = `{
                 }
             }
         },
+        "automation.BranchCase": {
+            "type": "object",
+            "properties": {
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/automation.Step"
+                    }
+                },
+                "when": {
+                    "$ref": "#/definitions/automation.Expr"
+                }
+            }
+        },
+        "automation.Definition": {
+            "type": "object",
+            "properties": {
+                "settings": {
+                    "$ref": "#/definitions/automation.Settings"
+                },
+                "steps": {
+                    "$ref": "#/definitions/automation.Step"
+                },
+                "target": {
+                    "$ref": "#/definitions/automation.Target"
+                },
+                "trigger": {
+                    "$ref": "#/definitions/automation.Trigger"
+                }
+            }
+        },
+        "automation.Expr": {
+            "type": "object",
+            "properties": {
+                "all": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/automation.Expr"
+                    }
+                },
+                "any": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/automation.Expr"
+                    }
+                },
+                "field": {
+                    "type": "string"
+                },
+                "not": {
+                    "$ref": "#/definitions/automation.Expr"
+                },
+                "op": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                }
+            }
+        },
+        "automation.FieldSpec": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "options": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "path": {
+                    "type": "string"
+                },
+                "type": {
+                    "$ref": "#/definitions/automation.FieldType"
+                }
+            }
+        },
+        "automation.FieldType": {
+            "type": "string",
+            "enum": [
+                "string",
+                "enum",
+                "number",
+                "money",
+                "time",
+                "bool"
+            ],
+            "x-enum-varnames": [
+                "FieldString",
+                "FieldEnum",
+                "FieldNumber",
+                "FieldMoney",
+                "FieldTime",
+                "FieldBool"
+            ]
+        },
+        "automation.InputSpec": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "options": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "required": {
+                    "type": "boolean"
+                },
+                "template": {
+                    "description": "Template inputs may contain {{field}} references.",
+                    "type": "boolean"
+                },
+                "type": {
+                    "$ref": "#/definitions/automation.FieldType"
+                }
+            }
+        },
+        "automation.Issue": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                }
+            }
+        },
+        "automation.ResourceSpec": {
+            "type": "object",
+            "properties": {
+                "events": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/automation.FieldSpec"
+                    }
+                },
+                "label": {
+                    "type": "string"
+                },
+                "metadata_prefixes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "automation.Retry": {
+            "type": "object",
+            "properties": {
+                "max_attempts": {
+                    "type": "integer"
+                }
+            }
+        },
+        "automation.Revision": {
+            "type": "object",
+            "properties": {
+                "automation_id": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "definition": {
+                    "$ref": "#/definitions/automation.Definition"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "environment_id": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "published_at": {
+                    "type": "string"
+                },
+                "published_by": {
+                    "type": "string"
+                },
+                "revision_number": {
+                    "type": "integer"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/types.Status"
+                },
+                "tenant_id": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "updated_by": {
+                    "type": "string"
+                }
+            }
+        },
+        "automation.Run": {
+            "type": "object",
+            "properties": {
+                "automation_id": {
+                    "type": "string"
+                },
+                "business_outcome": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "ended_at": {
+                    "type": "string"
+                },
+                "environment_id": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "evaluated_at": {
+                    "type": "string"
+                },
+                "evaluated_count": {
+                    "type": "integer"
+                },
+                "execution_status": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "matched_count": {
+                    "type": "integer"
+                },
+                "occurrence_key": {
+                    "type": "string"
+                },
+                "repeat_effects": {
+                    "type": "boolean"
+                },
+                "rerun_of": {
+                    "type": "string"
+                },
+                "revision_id": {
+                    "type": "string"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/types.Status"
+                },
+                "target_id": {
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "type": "string"
+                },
+                "trigger_type": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "updated_by": {
+                    "type": "string"
+                },
+                "workflow_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "automation.Schedule": {
+            "type": "object",
+            "properties": {
+                "day_of_month": {
+                    "type": "integer"
+                },
+                "day_of_week": {
+                    "type": "integer"
+                },
+                "frequency": {
+                    "type": "string"
+                },
+                "local_time": {
+                    "type": "string"
+                },
+                "timezone": {
+                    "type": "string"
+                }
+            }
+        },
+        "automation.Settings": {
+            "type": "object",
+            "properties": {
+                "failure_policy": {
+                    "type": "string"
+                },
+                "max_concurrency": {
+                    "type": "integer"
+                },
+                "participation": {
+                    "type": "string"
+                },
+                "reentry": {
+                    "type": "string"
+                }
+            }
+        },
+        "automation.Step": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "description": "action",
+                    "type": "string"
+                },
+                "cases": {
+                    "description": "branch",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/automation.BranchCase"
+                    }
+                },
+                "default": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/automation.Step"
+                    }
+                },
+                "duration": {
+                    "description": "wait",
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "inputs": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer"
+                        }
+                    }
+                },
+                "mode": {
+                    "description": "group",
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "on_timeout": {
+                    "type": "string"
+                },
+                "reason": {
+                    "description": "exit",
+                    "type": "string"
+                },
+                "retry": {
+                    "$ref": "#/definitions/automation.Retry"
+                },
+                "review": {
+                    "type": "string"
+                },
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/automation.Step"
+                    }
+                },
+                "timeout": {
+                    "type": "string"
+                },
+                "title": {
+                    "description": "approval",
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                },
+                "until": {
+                    "$ref": "#/definitions/automation.WaitUntil"
+                },
+                "when": {
+                    "description": "When is the step's eligibility gate. A false gate skips the step.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/automation.Expr"
+                        }
+                    ]
+                }
+            }
+        },
+        "automation.Target": {
+            "type": "object",
+            "properties": {
+                "filter": {
+                    "$ref": "#/definitions/automation.Expr"
+                },
+                "resource": {
+                    "type": "string"
+                }
+            }
+        },
+        "automation.Trigger": {
+            "type": "object",
+            "properties": {
+                "event": {
+                    "description": "Event is a registered system event name, for event triggers.",
+                    "type": "string"
+                },
+                "schedule": {
+                    "$ref": "#/definitions/automation.Schedule"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "automation.WaitUntil": {
+            "type": "object",
+            "properties": {
+                "field": {
+                    "type": "string"
+                },
+                "offset": {
+                    "type": "string"
+                }
+            }
+        },
         "billingterm.Instalment": {
             "type": "object",
             "properties": {
@@ -20383,6 +21646,143 @@ const docTemplate = `{
                 }
             }
         },
+        "AutomationResponse": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "draft": {
+                    "$ref": "#/definitions/automation.Revision"
+                },
+                "draft_revision_id": {
+                    "type": "string"
+                },
+                "environment_id": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "issues": {
+                    "description": "Issues block publishing the draft (or the published version when there is no draft).",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/automation.Issue"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "next_run_at": {
+                    "type": "string"
+                },
+                "published": {
+                    "$ref": "#/definitions/automation.Revision"
+                },
+                "published_revision_id": {
+                    "type": "string"
+                },
+                "resource_type": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/types.Status"
+                },
+                "tenant_id": {
+                    "type": "string"
+                },
+                "trigger_event": {
+                    "type": "string"
+                },
+                "trigger_type": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "updated_by": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "AutomationSummary": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "draft_revision_id": {
+                    "type": "string"
+                },
+                "environment_id": {
+                    "type": "string"
+                },
+                "has_draft_changes": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "last_run": {
+                    "$ref": "#/definitions/automation.Run"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "published_revision_id": {
+                    "type": "string"
+                },
+                "published_revision_number": {
+                    "type": "integer"
+                },
+                "resource_type": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/types.Status"
+                },
+                "tenant_id": {
+                    "type": "string"
+                },
+                "trigger_event": {
+                    "type": "string"
+                },
+                "trigger_summary": {
+                    "type": "string"
+                },
+                "trigger_type": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "updated_by": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "integer"
+                },
+                "waiting_approvals": {
+                    "type": "integer"
+                }
+            }
+        },
         "AzureMarketplaceAgreement": {
             "type": "object",
             "required": [
@@ -20859,6 +22259,74 @@ const docTemplate = `{
                 },
                 "value": {
                     "type": "string"
+                }
+            }
+        },
+        "CatalogAction": {
+            "type": "object",
+            "properties": {
+                "available": {
+                    "type": "boolean"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "inputs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/automation.InputSpec"
+                    }
+                },
+                "label": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "repeating": {
+                    "description": "Repeating effects may happen again in a later business cycle (one per day); one-off effects happen once\nper target.",
+                    "type": "boolean"
+                },
+                "resources": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "supports_review": {
+                    "description": "SupportsReview actions honour the step's review policy and the tenant's controls.",
+                    "type": "boolean"
+                },
+                "unavailable_reason": {
+                    "type": "string"
+                }
+            }
+        },
+        "CatalogControls": {
+            "type": "object",
+            "properties": {
+                "require_review": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "CatalogResponse": {
+            "type": "object",
+            "properties": {
+                "actions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/CatalogAction"
+                    }
+                },
+                "controls": {
+                    "$ref": "#/definitions/CatalogControls"
+                },
+                "resources": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/automation.ResourceSpec"
+                    }
                 }
             }
         },
@@ -22322,6 +23790,25 @@ const docTemplate = `{
                             "$ref": "#/definitions/types.AlertEntityType"
                         }
                     ]
+                }
+            }
+        },
+        "CreateAutomationRequest": {
+            "type": "object",
+            "required": [
+                "definition",
+                "name"
+            ],
+            "properties": {
+                "definition": {
+                    "$ref": "#/definitions/automation.Definition"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string",
+                    "maxLength": 255
                 }
             }
         },
@@ -25080,6 +26567,25 @@ const docTemplate = `{
                 }
             }
         },
+        "DecideRequest": {
+            "type": "object",
+            "required": [
+                "decision"
+            ],
+            "properties": {
+                "decision": {
+                    "type": "string",
+                    "enum": [
+                        "approved",
+                        "rejected"
+                    ]
+                },
+                "note": {
+                    "type": "string",
+                    "maxLength": 2000
+                }
+            }
+        },
         "DeleteCostsheetResponse": {
             "type": "object",
             "properties": {
@@ -25196,6 +26702,20 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.IntegrationEntityType"
                 },
                 "provider_type": {
+                    "type": "string"
+                }
+            }
+        },
+        "DeliveryView": {
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "type": "string"
+                },
+                "sent_at": {
+                    "type": "string"
+                },
+                "status": {
                     "type": "string"
                 }
             }
@@ -27896,6 +29416,26 @@ const docTemplate = `{
                 }
             }
         },
+        "ListAutomationsResponse": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/AutomationSummary"
+                    }
+                },
+                "limit": {
+                    "type": "integer"
+                },
+                "offset": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
         "ListBillingEntitiesResponse": {
             "type": "object",
             "properties": {
@@ -28069,6 +29609,46 @@ const docTemplate = `{
                 },
                 "summary": {
                     "$ref": "#/definitions/ReminderSummary"
+                }
+            }
+        },
+        "ListResultsResponse": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/StepResultView"
+                    }
+                },
+                "limit": {
+                    "type": "integer"
+                },
+                "offset": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "ListRunsResponse": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/automation.Run"
+                    }
+                },
+                "limit": {
+                    "type": "integer"
+                },
+                "offset": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
                 }
             }
         },
@@ -28820,6 +30400,93 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "url": {
+                    "type": "string"
+                }
+            }
+        },
+        "PreviewAutomationRequest": {
+            "type": "object",
+            "properties": {
+                "version": {
+                    "description": "Version is \"draft\" (default) or \"published\".",
+                    "type": "string",
+                    "enum": [
+                        "draft",
+                        "published"
+                    ]
+                }
+            }
+        },
+        "PreviewAutomationResponse": {
+            "type": "object",
+            "properties": {
+                "evaluated": {
+                    "type": "integer"
+                },
+                "issues": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/automation.Issue"
+                    }
+                },
+                "matched": {
+                    "type": "integer"
+                },
+                "matches": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PreviewMatch"
+                    }
+                },
+                "non_matches": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PreviewMatch"
+                    }
+                },
+                "revision_id": {
+                    "type": "string"
+                },
+                "step_matches": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
+                "truncated": {
+                    "description": "Truncated is set when more records exist than preview scans.",
+                    "type": "boolean"
+                }
+            }
+        },
+        "PreviewDecision": {
+            "type": "object",
+            "properties": {
+                "decision": {
+                    "description": "Decision is eligible, not_eligible, review (eligible but waits for a person) or depends (decided later,\nafter a wait or an earlier step).",
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "step_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "PreviewMatch": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PreviewDecision"
+                    }
+                },
+                "target_id": {
                     "type": "string"
                 }
             }
@@ -30078,6 +31745,116 @@ const docTemplate = `{
                 }
             }
         },
+        "RunResponse": {
+            "type": "object",
+            "properties": {
+                "automation_id": {
+                    "type": "string"
+                },
+                "business_outcome": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "ended_at": {
+                    "type": "string"
+                },
+                "environment_id": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "evaluated_at": {
+                    "type": "string"
+                },
+                "evaluated_count": {
+                    "type": "integer"
+                },
+                "execution_status": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "matched_count": {
+                    "type": "integer"
+                },
+                "occurrence_key": {
+                    "type": "string"
+                },
+                "repeat_effects": {
+                    "type": "boolean"
+                },
+                "rerun_of": {
+                    "type": "string"
+                },
+                "revision_id": {
+                    "type": "string"
+                },
+                "revision_number": {
+                    "type": "integer"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/types.Status"
+                },
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/StepSummary"
+                    }
+                },
+                "target_id": {
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "type": "string"
+                },
+                "trigger_type": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "updated_by": {
+                    "type": "string"
+                },
+                "workflow_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "SaveDraftRequest": {
+            "type": "object",
+            "required": [
+                "definition",
+                "expected_version",
+                "name"
+            ],
+            "properties": {
+                "definition": {
+                    "$ref": "#/definitions/automation.Definition"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "expected_version": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "name": {
+                    "type": "string",
+                    "maxLength": 255
+                }
+            }
+        },
         "SavedPaymentMethod": {
             "type": "object",
             "properties": {
@@ -30567,6 +32344,156 @@ const docTemplate = `{
                 "usage": {
                     "description": "usage is the total usage amount from this source (optional, for additional context)",
                     "type": "string"
+                }
+            }
+        },
+        "StartRunRequest": {
+            "type": "object",
+            "properties": {
+                "repeat_effects": {
+                    "type": "boolean"
+                },
+                "rerun_of": {
+                    "description": "RerunOf repeats a past run's evaluation; RepeatEffects also repeats effects that already happened.",
+                    "type": "string"
+                },
+                "target_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "StepResultView": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string"
+                },
+                "attempts": {
+                    "type": "integer"
+                },
+                "automation_id": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "deadline": {
+                    "type": "string"
+                },
+                "decided_at": {
+                    "type": "string"
+                },
+                "decided_by": {
+                    "type": "string"
+                },
+                "decision": {
+                    "type": "string"
+                },
+                "decision_note": {
+                    "type": "string"
+                },
+                "delivery": {
+                    "$ref": "#/definitions/DeliveryView"
+                },
+                "effect_key": {
+                    "type": "string"
+                },
+                "ended_at": {
+                    "type": "string"
+                },
+                "environment_id": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "outcome": {
+                    "type": "string"
+                },
+                "output": {
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "result_ref": {
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "revision_id": {
+                    "type": "string"
+                },
+                "run_id": {
+                    "type": "string"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/types.Status"
+                },
+                "step_id": {
+                    "type": "string"
+                },
+                "step_type": {
+                    "type": "string"
+                },
+                "target_id": {
+                    "type": "string"
+                },
+                "target_type": {
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "updated_by": {
+                    "type": "string"
+                }
+            }
+        },
+        "StepSummary": {
+            "type": "object",
+            "properties": {
+                "by_outcome": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
+                "by_reason": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
+                "by_state": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
+                "step_id": {
+                    "type": "string"
+                },
+                "total": {
+                    "type": "integer"
                 }
             }
         },
@@ -34615,6 +36542,18 @@ const docTemplate = `{
                 }
             }
         },
+        "VersionedRequest": {
+            "type": "object",
+            "required": [
+                "expected_version"
+            ],
+            "properties": {
+                "expected_version": {
+                    "type": "integer",
+                    "minimum": 1
+                }
+            }
+        },
         "ViewQueryRequest": {
             "type": "object",
             "properties": {
@@ -37074,8 +39013,8 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                604800000000000,
-                3600000000000
+                3600000000000,
+                604800000000000
             ],
             "properties": {
                 "unit": {
@@ -37086,8 +39025,8 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "CollectionsPaidWindow",
-                "EntitlementGrantMinDuration"
+                "EntitlementGrantMinDuration",
+                "CollectionsPaidWindow"
             ]
         },
         "types.DurationUnit": {
@@ -37208,11 +39147,13 @@ const docTemplate = `{
             "type": "string",
             "enum": [
                 "invoice_finalized",
-                "invoice_payment_reminder"
+                "invoice_payment_reminder",
+                "playbook_message"
             ],
             "x-enum-varnames": [
                 "EmailTemplateInvoiceFinalized",
-                "EmailTemplateInvoicePaymentReminder"
+                "EmailTemplateInvoicePaymentReminder",
+                "EmailTemplatePlaybookMessage"
             ]
         },
         "types.EmailTrigger": {

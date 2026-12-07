@@ -32,6 +32,12 @@ type Handler interface {
 	DeliverWebhook(ctx context.Context, event *types.WebhookEvent) error
 }
 
+// EventListener reacts to every consumed system event, after delivery. It must not block for long and
+// must be safe to call more than once for the same event.
+type EventListener interface {
+	HandleSystemEvent(ctx context.Context, event *types.WebhookEvent)
+}
+
 // handler implements handler.Handler using watermill's gochannel
 type handler struct {
 	pubSub          pubsub.PubSub
@@ -45,6 +51,7 @@ type handler struct {
 	systemEventRepo *repoent.SystemEventRepository
 	cascader        EventCascader
 	telemetry       *telemetry.Reporter
+	listener        EventListener
 }
 
 // NewHandler creates a new memory-based handler
@@ -59,6 +66,7 @@ func NewHandler(
 	systemEventRepo *repoent.SystemEventRepository,
 	cascader EventCascader,
 	telemetryReporter *telemetry.Reporter,
+	listener EventListener,
 ) (Handler, error) {
 	return &handler{
 		pubSub:          pubSub,
@@ -72,6 +80,7 @@ func NewHandler(
 		systemEventRepo: systemEventRepo,
 		cascader:        cascader,
 		telemetry:       telemetryReporter,
+		listener:        listener,
 	}, nil
 }
 
@@ -260,6 +269,10 @@ func (h *handler) processMessage(ctx context.Context, msg *message.Message) erro
 
 	if h.telemetry != nil {
 		h.telemetry.ReportEvent(ctx, &event)
+	}
+
+	if h.listener != nil {
+		h.listener.HandleSystemEvent(ctx, &event)
 	}
 
 	return nil

@@ -69,6 +69,8 @@ const (
 	TemporalChargebeeInvoiceSyncWorkflow                   TemporalWorkflowType = "ChargebeeInvoiceSyncWorkflow"
 	TemporalComputeInvoiceWorkflow                         TemporalWorkflowType = "ComputeInvoiceWorkflow"
 	TemporalCustomerOnboardingWorkflow                     TemporalWorkflowType = "CustomerOnboardingWorkflow"
+	TemporalPlaybookRunWorkflow                            TemporalWorkflowType = "PlaybookRunWorkflow"
+	TemporalPlaybookTargetWorkflow                         TemporalWorkflowType = "PlaybookTargetWorkflow"
 	TemporalDraftAndComputeSubscriptionInvoiceWorkflow     TemporalWorkflowType = "DraftAndComputeSubscriptionInvoiceWorkflow"
 	TemporalEnvironmentCloneWorkflow                       TemporalWorkflowType = "EnvironmentCloneWorkflow"
 	TemporalBillingEntityEnableWorkflow                    TemporalWorkflowType = "BillingEntityEnableWorkflow"
@@ -150,6 +152,9 @@ var workflowTypesExcludedFromTrackingCore = []TemporalWorkflowType{
 	// from tracking to avoid ballooning workflow_execution rows. Bring back into tracking
 	// if observability beyond Temporal UI is needed.
 	TemporalUsageAlertWorkflow,
+	// Playbook runs and per-record paths report into automation_runs and automation_step_results.
+	TemporalPlaybookRunWorkflow,
+	TemporalPlaybookTargetWorkflow,
 }
 
 // WorkflowTypesExcludedFromTracking are workflow types that are not persisted to the
@@ -178,6 +183,8 @@ func (w TemporalWorkflowType) Validate() error {
 		TemporalChargebeeInvoiceSyncWorkflow,
 		TemporalComputeInvoiceWorkflow,
 		TemporalCustomerOnboardingWorkflow,
+		TemporalPlaybookRunWorkflow,
+		TemporalPlaybookTargetWorkflow,
 		TemporalDraftAndComputeSubscriptionInvoiceWorkflow,
 		TemporalEnvironmentCloneWorkflow,
 		TemporalBillingEntityEnableWorkflow,
@@ -255,7 +262,8 @@ func (w TemporalWorkflowType) TaskQueue() TemporalTaskQueue {
 		return TemporalTaskQueueSubscription
 	case TemporalProcessInvoiceWorkflow, TemporalFinalizeDraftInvoiceWorkflow, TemporalScheduleDraftFinalizationWorkflow, TemporalComputeInvoiceWorkflow, TemporalDraftAndComputeSubscriptionInvoiceWorkflow:
 		return TemporalTaskQueueInvoice
-	case TemporalCustomerOnboardingWorkflow, TemporalPrepareProcessedEventsWorkflow, TemporalEnvironmentCloneWorkflow, TemporalUsageAlertWorkflow, TemporalBillingEntityEnableWorkflow:
+	case TemporalCustomerOnboardingWorkflow, TemporalPrepareProcessedEventsWorkflow, TemporalEnvironmentCloneWorkflow, TemporalUsageAlertWorkflow, TemporalBillingEntityEnableWorkflow,
+		TemporalPlaybookRunWorkflow, TemporalPlaybookTargetWorkflow:
 		return TemporalTaskQueueWorkflows
 	case TemporalReprocessRawEventsWorkflow, TemporalReplayDLQWorkflow:
 		return TemporalTaskQueueReprocessEvents
@@ -341,6 +349,8 @@ func GetWorkflowsForTaskQueue(taskQueue TemporalTaskQueue) []TemporalWorkflowTyp
 			TemporalEnvironmentCloneWorkflow,
 			TemporalUsageAlertWorkflow,
 			TemporalBillingEntityEnableWorkflow,
+			TemporalPlaybookRunWorkflow,
+			TemporalPlaybookTargetWorkflow,
 		}
 	case TemporalTaskQueueReprocessEvents:
 		return []TemporalWorkflowType{
