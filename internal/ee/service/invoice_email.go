@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/flexprice/flexprice/internal/email/render"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 )
@@ -38,7 +40,7 @@ const (
 	emailPDFUnavailable  = "unavailable"
 )
 
-func (s *emailNotificationService) SendInvoiceEmail(ctx context.Context, invoiceID string, req *dto.SendInvoiceEmailRequest) (*dto.EmailLogResponse, error) {
+func (s *invoiceService) SendInvoiceEmail(ctx context.Context, invoiceID string, req *dto.SendInvoiceEmailRequest) (*dto.EmailLogResponse, error) {
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
@@ -75,7 +77,7 @@ func (s *emailNotificationService) SendInvoiceEmail(ctx context.Context, invoice
 		return nil, err
 	}
 
-	e, err := s.queue(ctx, outgoingEmail{
+	e, err := NewEmailNotificationService(s.ServiceParams).Queue(ctx, OutgoingEmail{
 		entityType:     types.SystemEntityTypeInvoice,
 		entityID:       inv.ID,
 		customerID:     inv.CustomerID,
@@ -106,7 +108,7 @@ func (s *emailNotificationService) SendInvoiceEmail(ctx context.Context, invoice
 
 // findInvoiceEmailReplay returns the email already sent with key, or nil when the key is unused.
 // A key used for another invoice is refused.
-func (s *emailNotificationService) findInvoiceEmailReplay(ctx context.Context, invoiceID string, key *string) (*emaillog.EmailLog, error) {
+func (s *invoiceService) findInvoiceEmailReplay(ctx context.Context, invoiceID string, key *string) (*emaillog.EmailLog, error) {
 	if key == nil {
 		return nil, nil
 	}
@@ -126,7 +128,7 @@ func (s *emailNotificationService) findInvoiceEmailReplay(ctx context.Context, i
 	return existing, nil
 }
 
-func (s *emailNotificationService) SendAutoInvoiceEmail(ctx context.Context, invoiceID string) error {
+func (s *invoiceService) SendAutoInvoiceEmail(ctx context.Context, invoiceID string) error {
 	if !s.Config.Email.IsProviderConfigured() {
 		return nil
 	}
@@ -156,7 +158,7 @@ func (s *emailNotificationService) SendAutoInvoiceEmail(ctx context.Context, inv
 		return err
 	}
 
-	out := outgoingEmail{
+	out := OutgoingEmail{
 		entityType:  types.SystemEntityTypeInvoice,
 		entityID:    inv.ID,
 		customerID:  inv.CustomerID,
@@ -171,7 +173,7 @@ func (s *emailNotificationService) SendAutoInvoiceEmail(ctx context.Context, inv
 		out.skipReason = "Invoice total is zero"
 	}
 
-	_, err = s.queue(ctx, out)
+	_, err = NewEmailNotificationService(s.ServiceParams).Queue(ctx, out)
 	if ierr.IsAlreadyExists(err) {
 		s.Logger.Info(ctx, "automatic invoice email already recorded", "invoice_id", invoiceID)
 		return nil
@@ -179,7 +181,17 @@ func (s *emailNotificationService) SendAutoInvoiceEmail(ctx context.Context, inv
 	return err
 }
 
-func (s *emailNotificationService) ListInvoiceEmails(ctx context.Context, invoiceID string) (*dto.ListEmailLogsResponse, error) {
+// emailFinalizedInvoice sends the automatic email for the invoice in an invoice-finalized event.
+func (s *invoiceService) emailFinalizedInvoice(ctx context.Context, event types.WebhookEvent) error {
+	var payload webhookDto.InternalInvoiceEvent
+	if err := json.Unmarshal(event.Payload, &payload); err != nil || payload.InvoiceID == "" {
+		s.Logger.Error(ctx, "invalid invoice payload, dropping auto email", "error", err, "event_id", event.ID)
+		return nil
+	}
+	return s.SendAutoInvoiceEmail(ctx, payload.InvoiceID)
+}
+
+func (s *invoiceService) ListInvoiceEmails(ctx context.Context, invoiceID string) (*dto.ListEmailLogsResponse, error) {
 	if _, err := s.InvoiceRepo.Get(ctx, invoiceID); err != nil {
 		return nil, err
 	}
@@ -187,12 +199,11 @@ func (s *emailNotificationService) ListInvoiceEmails(ctx context.Context, invoic
 	filter := types.NewEmailLogFilter()
 	filter.EntityType = types.SystemEntityTypeInvoice
 	filter.EntityIDs = []string{invoiceID}
-	return s.ListEmails(ctx, filter)
+	return NewEmailNotificationService(s.ServiceParams).ListEmails(ctx, filter)
 }
 
-func (s *emailNotificationService) composeInvoiceEmail(ctx context.Context, e *emaillog.EmailLog, allowMissingAttachments bool) (*composedEmail, error) {
-	invoiceSvc := NewInvoiceService(s.ServiceParams)
-	inv, err := invoiceSvc.GetInvoice(ctx, e.EntityID)
+func (s *invoiceService) composeInvoiceEmail(ctx context.Context, e *emaillog.EmailLog, allowMissingAttachments bool) (*composedEmail, error) {
+	inv, err := s.GetInvoice(ctx, e.EntityID)
 	if err != nil {
 		return nil, err
 	}
@@ -201,7 +212,7 @@ func (s *emailNotificationService) composeInvoiceEmail(ctx context.Context, e *e
 			WithHint("The invoice was voided before the email was sent").
 			Mark(ierr.ErrInvalidOperation)
 	}
-	if err := invoiceSvc.WithHostedInvoiceURLs(ctx, inv); err != nil {
+	if err := s.WithHostedInvoiceURLs(ctx, inv); err != nil {
 		return nil, err
 	}
 
@@ -218,7 +229,7 @@ func (s *emailNotificationService) composeInvoiceEmail(ctx context.Context, e *e
 	view := invoiceEmailView(inv, merchant, paidWith, clock.Now())
 	composed := &composedEmail{metadata: map[string]string{}}
 
-	if err := s.attachInvoiceFile(ctx, e, invoiceSvc, inv, &view, composed, allowMissingAttachments); err != nil {
+	if err := s.attachInvoiceFile(ctx, e, inv, &view, composed, allowMissingAttachments); err != nil {
 		return nil, err
 	}
 
@@ -230,7 +241,7 @@ func (s *emailNotificationService) composeInvoiceEmail(ctx context.Context, e *e
 
 // attachInvoiceFile adds the invoice PDF to an email as the environment's settings say. A PDF that cannot be produced
 // is a retryable error, until the email has waited long enough (allowMissing) and goes out without it.
-func (s *emailNotificationService) attachInvoiceFile(ctx context.Context, e *emaillog.EmailLog, invoiceSvc InvoiceService, inv *dto.InvoiceResponse, view *render.Invoice, composed *composedEmail, allowMissing bool) error {
+func (s *invoiceService) attachInvoiceFile(ctx context.Context, e *emaillog.EmailLog, inv *dto.InvoiceResponse, view *render.Invoice, composed *composedEmail, allowMissing bool) error {
 	cfg, err := GetSetting[types.EmailNotificationConfig](NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyEmailNotificationConfig)
 	if err != nil {
 		return err
@@ -239,7 +250,7 @@ func (s *emailNotificationService) attachInvoiceFile(ctx context.Context, e *ema
 		composed.metadata[emailMetaPDF] = emailPDFDisabled
 		return nil
 	}
-	if err := attachInvoicePDF(ctx, invoiceSvc.(*invoiceService), &inv.Invoice, view, composed); err != nil {
+	if err := attachInvoicePDF(ctx, s, &inv.Invoice, view, composed); err != nil {
 		if !allowMissing {
 			return ierr.WithError(errAttachmentUnavailable).
 				WithMessagef("invoice pdf: %v", err).
@@ -286,7 +297,7 @@ func attachInvoicePDF(ctx context.Context, invoiceSvc *invoiceService, inv *invo
 }
 
 // invoicePaidWith names how the invoice was last paid, as the hosted invoice page does.
-func (s *emailNotificationService) invoicePaidWith(ctx context.Context, invoiceID string) (string, error) {
+func (s *invoiceService) invoicePaidWith(ctx context.Context, invoiceID string) (string, error) {
 	filter := types.NewNoLimitPaymentFilter()
 	filter.DestinationType = lo.ToPtr(string(types.PaymentDestinationTypeInvoice))
 	filter.DestinationID = lo.ToPtr(invoiceID)

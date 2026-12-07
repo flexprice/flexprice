@@ -434,7 +434,7 @@ func (s *reminderService) queueEmail(ctx context.Context, row collections.Invoic
 	if next.ReminderStatus != types.ReminderStatusApproved || next.ApprovedAt == nil {
 		return nil
 	}
-	_, err := NewEmailNotificationService(s.ServiceParams).QueueReminderEmail(ctx, ReminderEmail{
+	_, err := s.queueReminderEmail(ctx, ReminderEmail{
 		InvoiceID:  row.InvoiceID,
 		CustomerID: row.CustomerID,
 		ReminderID: next.ID,
@@ -452,7 +452,7 @@ func (s *reminderService) cancelEmail(ctx context.Context, row collections.Invoi
 	if prev == nil || prev.ReminderStatus != types.ReminderStatusApproved || prev.ApprovedAt == nil || next.ReminderStatus == types.ReminderStatusApproved {
 		return nil
 	}
-	return NewEmailNotificationService(s.ServiceParams).CancelReminderEmail(ctx, reminderEmailKey(row.InvoiceID, prev.ID, *prev.ApprovedAt))
+	return s.cancelReminderEmail(ctx, reminderEmailKey(row.InvoiceID, prev.ID, *prev.ApprovedAt))
 }
 
 func (s *reminderService) render(r collections.InvoiceWithReminder, c *customer.Customer, rc reminderCtx, tone types.ReminderTone) (reminderMail, error) {

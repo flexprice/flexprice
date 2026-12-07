@@ -23,15 +23,14 @@ import (
 
 // EmailNotificationService sends emails to customers and records each one in email_log.
 type EmailNotificationService interface {
-	// SendInvoiceEmail queues the email for a finalized invoice; DispatchEmails sends it.
-	SendInvoiceEmail(ctx context.Context, invoiceID string, req *dto.SendInvoiceEmailRequest) (*dto.EmailLogResponse, error)
+	// Queue checks the sender and recipients and records the email as queued for DispatchEmails.
+	// An automatic email that cannot be sent is recorded as skipped, with the reason; one with no
+	// Reply-To is not recorded at all and returns a nil email.
+	Queue(ctx context.Context, email OutgoingEmail) (*emaillog.EmailLog, error)
 
-	// SendAutoInvoiceEmail queues the email for a finalized invoice when the environment's auto-send
-	// setting covers invoices. A second call for the same invoice is a no-op.
-	SendAutoInvoiceEmail(ctx context.Context, invoiceID string) error
-
-	// ListInvoiceEmails returns the emails sent for an invoice, newest first.
-	ListInvoiceEmails(ctx context.Context, invoiceID string) (*dto.ListEmailLogsResponse, error)
+	// Withdraw skips the queued email with this idempotency key; a missing email is a no-op. sent reports
+	// an email that already went out, which cannot be withdrawn.
+	Withdraw(ctx context.Context, idempotencyKey string, reason string) (sent bool, err error)
 
 	// ListEmails returns the emails matching filter, newest first unless it sorts otherwise.
 	ListEmails(ctx context.Context, filter *types.EmailLogFilter) (*dto.ListEmailLogsResponse, error)
@@ -51,15 +50,7 @@ type EmailNotificationService interface {
 	// Events for another region, events without tenant tags and events for unknown emails are dropped.
 	HandleDeliveryWebhook(ctx context.Context, provider types.EmailProvider, body []byte, header http.Header) error
 
-	// QueueReminderEmail queues the email of an approved payment reminder with its text frozen at approval.
-	// It fails when emails are off for the deployment or environment, or the tenant has no reply-to email.
-	QueueReminderEmail(ctx context.Context, reminder ReminderEmail) (*emaillog.EmailLog, error)
-
-	// CancelReminderEmail withdraws the email of a reminder approval being undone. An email that already went
-	// out cannot be withdrawn and returns a version conflict.
-	CancelReminderEmail(ctx context.Context, key string) error
-
-	// RegisterHandler registers the email-events consumer that auto-sends emails for finalized invoices.
+	// RegisterHandler registers the email-events consumer, which routes each system event to the service that emails for it.
 	RegisterHandler(router *pubsubRouter.Router, cfg *config.Configuration)
 }
 
@@ -71,8 +62,8 @@ func NewEmailNotificationService(params ServiceParams) EmailNotificationService 
 	return &emailNotificationService{ServiceParams: params}
 }
 
-// outgoingEmail is what every email type supplies to queue an email.
-type outgoingEmail struct {
+// OutgoingEmail is what every email type supplies to queue an email.
+type OutgoingEmail struct {
 	entityType  types.SystemEntityType
 	entityID    string
 	customerID  string
@@ -121,10 +112,7 @@ func (s *emailNotificationService) ListEmails(ctx context.Context, filter *types
 	return &resp, nil
 }
 
-// queue checks the sender and recipients and records the email as queued for DispatchEmails.
-// An automatic email that cannot be sent is recorded as skipped, with the reason; one with no
-// Reply-To is not recorded at all and returns a nil email.
-func (s *emailNotificationService) queue(ctx context.Context, out outgoingEmail) (*emaillog.EmailLog, error) {
+func (s *emailNotificationService) Queue(ctx context.Context, out OutgoingEmail) (*emaillog.EmailLog, error) {
 	if !s.Config.Email.IsProviderConfigured() {
 		return nil, ierr.NewError("customer emails are disabled").
 			WithHint("Emails to customers are not enabled in this deployment").
@@ -281,6 +269,31 @@ func (s *emailNotificationService) DeliverEmail(ctx context.Context, emailLogID 
 	return nil
 }
 
+func (s *emailNotificationService) Withdraw(ctx context.Context, idempotencyKey string, reason string) (bool, error) {
+	e, err := s.EmailLogRepo.GetByIdempotencyKey(ctx, idempotencyKey)
+	if ierr.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+
+	sent := false
+	err = s.transition(ctx, e.ID, func(cur *emaillog.EmailLog) *emaillog.EmailLog {
+		switch {
+		case cur.DeliveryStatus == types.EmailDeliveryStatusQueued:
+			return emaillog.NewEmailLogBuilder(cur).
+				WithDeliveryStatus(types.EmailDeliveryStatusSkipped).
+				WithStatusReason(reason).
+				Build()
+		case !cur.DeliveryStatus.IsFinal():
+			sent = true
+		}
+		return nil
+	})
+	return sent, err
+}
+
 func (s *emailNotificationService) MarkEmailFailed(ctx context.Context, emailLogID string, reason string) error {
 	return s.transition(ctx, emailLogID, func(cur *emaillog.EmailLog) *emaillog.EmailLog {
 		if cur.DeliveryStatus != types.EmailDeliveryStatusQueued {
@@ -400,9 +413,9 @@ func (s *emailNotificationService) transition(ctx context.Context, id string, ch
 func (s *emailNotificationService) compose(ctx context.Context, e *emaillog.EmailLog, allowMissingAttachments bool) (*composedEmail, error) {
 	switch e.TemplateKey {
 	case types.EmailTemplateInvoiceFinalized:
-		return s.composeInvoiceEmail(ctx, e, allowMissingAttachments)
+		return NewInvoiceService(s.ServiceParams).(*invoiceService).composeInvoiceEmail(ctx, e, allowMissingAttachments)
 	case types.EmailTemplateInvoicePaymentReminder:
-		return s.composeReminderEmail(ctx, e)
+		return NewReminderService(s.ServiceParams).(*reminderService).composeReminderEmail(ctx, e)
 	default:
 		return nil, ierr.NewErrorf("no composer for email template %s", e.TemplateKey).
 			WithHint("This email type cannot be sent").

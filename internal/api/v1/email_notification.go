@@ -16,11 +16,12 @@ import (
 // EmailNotificationHandler handles emails sent to customers.
 type EmailNotificationHandler struct {
 	emailNotificationService service.EmailNotificationService
+	invoiceService           service.InvoiceService
 	logger                   *logger.Logger
 }
 
-func NewEmailNotificationHandler(emailNotificationService service.EmailNotificationService, logger *logger.Logger) *EmailNotificationHandler {
-	return &EmailNotificationHandler{emailNotificationService: emailNotificationService, logger: logger}
+func NewEmailNotificationHandler(emailNotificationService service.EmailNotificationService, invoiceService service.InvoiceService, logger *logger.Logger) *EmailNotificationHandler {
+	return &EmailNotificationHandler{emailNotificationService: emailNotificationService, invoiceService: invoiceService, logger: logger}
 }
 
 // SendInvoiceEmail godoc
@@ -53,7 +54,7 @@ func (h *EmailNotificationHandler) SendInvoiceEmail(c *gin.Context) {
 		}
 	}
 
-	resp, err := h.emailNotificationService.SendInvoiceEmail(c.Request.Context(), id, &req)
+	resp, err := h.invoiceService.SendInvoiceEmail(c.Request.Context(), id, &req)
 	if err != nil {
 		c.Error(err)
 		return
@@ -80,7 +81,7 @@ func (h *EmailNotificationHandler) ListInvoiceEmails(c *gin.Context) {
 		return
 	}
 
-	resp, err := h.emailNotificationService.ListInvoiceEmails(c.Request.Context(), id)
+	resp, err := h.invoiceService.ListInvoiceEmails(c.Request.Context(), id)
 	if err != nil {
 		c.Error(err)
 		return
