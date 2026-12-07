@@ -20,6 +20,8 @@ import (
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/storage"
 	"github.com/flexprice/flexprice/internal/types"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 	"go.temporal.io/sdk/temporal"
 )
 
@@ -106,6 +108,11 @@ func (a *ExportActivity) ExportData(ctx context.Context, input ExportDataInput) 
 		"env_id", input.EnvID,
 		"start_time", input.StartTime,
 		"end_time", input.EndTime)
+
+	trace.SpanFromContext(ctx).SetAttributes(
+		attribute.String("tenant_id", input.TenantID),
+		attribute.String("environment_id", input.EnvID),
+	)
 
 	// Add tenant and environment to context for repository queries
 	ctx = types.SetTenantID(ctx, input.TenantID)
