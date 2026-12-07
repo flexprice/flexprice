@@ -342,7 +342,7 @@ func (s *PaymentService) ProcessExternalMoyasarPayment(
 	}
 
 	// Step 2: Create external payment record
-	err = s.createExternalPaymentRecord(ctx, payment, flexpriceInvoiceID, paymentService)
+	err = s.createExternalPaymentRecord(ctx, payment, flexpriceInvoiceID, types.PaymentStatusSucceeded, paymentService)
 	if err != nil {
 		s.logger.Error(ctx, "failed to create external payment record",
 			"error", err,
@@ -378,6 +378,41 @@ func (s *PaymentService) ProcessExternalMoyasarPayment(
 	return nil
 }
 
+// RecordFailedExternalMoyasarPayment records a declined Moyasar-hosted invoice payment as a FAILED payment.
+// The invoice is left unpaid so the customer can retry on the same Moyasar invoice.
+func (s *PaymentService) RecordFailedExternalMoyasarPayment(
+	ctx context.Context,
+	payment *MoyasarPayment,
+	flexpriceInvoiceID string,
+	paymentService interfaces.PaymentService,
+	invoiceService interfaces.InvoiceService,
+) error {
+	exists, err := s.PaymentExistsByGatewayPaymentID(ctx, payment.ID, paymentService)
+	if err != nil {
+		return err
+	}
+	if exists {
+		s.logger.Info(ctx, "payment already exists for this Moyasar payment, skipping",
+			"moyasar_payment_id", payment.ID,
+			"flexprice_invoice_id", flexpriceInvoiceID)
+		return nil
+	}
+
+	// A decline on an invoice already paid elsewhere is not a failure of the invoice.
+	inv, err := invoiceService.GetInvoice(ctx, flexpriceInvoiceID)
+	if err != nil {
+		return err
+	}
+	if inv.PaymentStatus == types.PaymentStatusSucceeded || inv.PaymentStatus == types.PaymentStatusOverpaid {
+		s.logger.Info(ctx, "Moyasar payment failed on an invoice already paid in FlexPrice, skipping",
+			"moyasar_payment_id", payment.ID,
+			"flexprice_invoice_id", flexpriceInvoiceID)
+		return nil
+	}
+
+	return s.createExternalPaymentRecord(ctx, payment, flexpriceInvoiceID, types.PaymentStatusFailed, paymentService)
+}
+
 // syncMoyasarInvoiceStatus updates the moyasar_invoice_status key in the FlexPrice invoice metadata
 // to reflect the current Moyasar payment status. Failures are non-fatal — logged by the caller.
 func (s *PaymentService) SyncMoyasarInvoiceStatus(
@@ -403,11 +438,12 @@ func (s *PaymentService) SyncMoyasarInvoiceStatus(
 	return err
 }
 
-// createExternalPaymentRecord creates a payment record for an external Moyasar payment
+// createExternalPaymentRecord creates a payment record for an external Moyasar payment in its final status
 func (s *PaymentService) createExternalPaymentRecord(
 	ctx context.Context,
 	payment *MoyasarPayment,
 	invoiceID string,
+	status types.PaymentStatus,
 	paymentService interfaces.PaymentService,
 ) error {
 	moyasarPaymentID := payment.ID
@@ -425,7 +461,8 @@ func (s *PaymentService) createExternalPaymentRecord(
 		"moyasar_payment_id", moyasarPaymentID,
 		"invoice_id", invoiceID,
 		"amount", amount.String(),
-		"currency", payment.Currency)
+		"currency", payment.Currency,
+		"status", status)
 
 	// Create payment record with Moyasar gateway - use import alias for dto
 	gatewayType := types.PaymentGatewayTypeMoyasar
@@ -436,7 +473,7 @@ func (s *PaymentService) createExternalPaymentRecord(
 		Amount:            amount,
 		Currency:          strings.ToUpper(payment.Currency),
 		PaymentGateway:    &gatewayType,
-		ProcessPayment:    false, // Don't process - already succeeded in Moyasar
+		ProcessPayment:    false, // Don't process - already settled in Moyasar
 		PaymentMethodID:   paymentMethodID,
 		Metadata: types.Metadata{
 			"payment_source":     "moyasar_external",
@@ -454,12 +491,20 @@ func (s *PaymentService) createExternalPaymentRecord(
 		return err
 	}
 
-	// Update payment to succeeded status
 	now := clock.Now()
 	updateReq := apidto.UpdatePaymentRequest{
-		PaymentStatus:    lo.ToPtr(string(types.PaymentStatusSucceeded)),
+		PaymentStatus:    lo.ToPtr(string(status)),
 		GatewayPaymentID: lo.ToPtr(moyasarPaymentID),
-		SucceededAt:      lo.ToPtr(now),
+	}
+	if status == types.PaymentStatusFailed {
+		errorMessage := "Payment failed"
+		if payment.Source != nil && payment.Source.Message != "" {
+			errorMessage = payment.Source.Message
+		}
+		updateReq.FailedAt = lo.ToPtr(now)
+		updateReq.ErrorMessage = lo.ToPtr(errorMessage)
+	} else {
+		updateReq.SucceededAt = lo.ToPtr(now)
 	}
 
 	_, err = paymentService.UpdatePayment(ctx, paymentResp.ID, updateReq)
