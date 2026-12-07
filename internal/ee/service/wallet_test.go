@@ -4199,6 +4199,47 @@ func (s *WalletServiceSuite) TestWalletTopupConfig_RejectsNegativeLimit() {
 	s.ErrorContains(err, "cannot be negative", "a negative limit must be rejected on its own merits")
 }
 
+// TestWalletBalanceConfig_APIDispatch covers the three separate switches a new setting key has to
+// be registered in — types.ValidateSettingValue plus the service's Get/Update dispatchers — none
+// of which the generic GetSetting/UpdateSetting helpers exercise.
+func (s *WalletServiceSuite) TestWalletBalanceConfig_APIDispatch() {
+	svc := NewSettingsService(s.service.(*walletService).ServiceParams)
+
+	updateResp, err := svc.UpdateSettingByKey(s.GetContext(), types.SettingKeyWalletBalanceConfig, &dto.UpdateSettingRequest{
+		Value: map[string]interface{}{"exclude_invoiced_overdraft_amount": true},
+	})
+	s.NoError(err, "UpdateSettingByKey must recognize wallet_balance_config")
+	s.Equal(types.SettingKeyWalletBalanceConfig, updateResp.Key)
+
+	getResp, err := svc.GetSettingByKey(s.GetContext(), types.SettingKeyWalletBalanceConfig)
+	s.NoError(err, "GetSettingByKey must recognize wallet_balance_config")
+	s.Equal(true, getResp.Value["exclude_invoiced_overdraft_amount"])
+}
+
+// The environment's wallet_balance_config seeds new wallets; the wallet's own flag takes over from there.
+func (s *WalletServiceSuite) TestCreateWallet_SeedsExcludeInvoicedOverdraftFromSetting() {
+	s.NoError(s.GetStores().CustomerRepo.Create(s.GetContext(), &customer.Customer{
+		ID:         "customer-seed-wbcfg",
+		ExternalID: "ext-seed-wbcfg",
+		Name:       "Seeded Config Customer",
+		Email:      "seedwbcfg@test.com",
+		BaseModel:  types.GetDefaultBaseModel(s.GetContext()),
+	}))
+
+	svc := NewSettingsService(s.service.(*walletService).ServiceParams).(*settingsService)
+	s.NoError(UpdateSetting(svc, s.GetContext(), types.SettingKeyWalletBalanceConfig, types.WalletBalanceConfig{
+		ExcludeInvoicedOverdraftAmount: true,
+	}))
+
+	resp, err := s.service.CreateWallet(s.GetContext(), &dto.CreateWalletRequest{
+		CustomerID: "customer-seed-wbcfg",
+		Currency:   "usd",
+	})
+	s.NoError(err)
+	s.Require().NotNil(resp.Config)
+	s.True(resp.Config.ExcludeInvoicedOverdraftAmount, "new wallet must inherit the environment default")
+}
+
 func (s *WalletServiceSuite) TestFreeCreditLimit_DefaultIsUnlimited() {
 	_, err := s.service.TopUpWallet(s.GetContext(), s.testData.wallet.ID, &dto.TopUpWalletRequest{
 		CreditsToAdd:      decimal.NewFromInt(100000),

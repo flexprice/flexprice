@@ -254,6 +254,14 @@ func (s *walletService) CreateWallet(ctx context.Context, req *dto.CreateWalletR
 		return nil, err
 	}
 
+	wbCfg, err := GetSetting[types.WalletBalanceConfig](settingsSvc, ctx, types.SettingKeyWalletBalanceConfig)
+	if err != nil {
+		return nil, err
+	}
+	if wbCfg.ExcludeInvoicedOverdraftAmount {
+		w.Config.ExcludeInvoicedOverdraftAmount = true
+	}
+
 	for _, existing := range existingWallets {
 		if existing.WalletStatus == types.WalletStatusActive && existing.Currency == w.Currency && existing.WalletType == w.WalletType {
 			return nil, ierr.NewError("customer already has an active wallet with the same currency and wallet type").
