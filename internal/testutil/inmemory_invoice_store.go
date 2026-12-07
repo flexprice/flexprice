@@ -317,7 +317,7 @@ func (s *InMemoryInvoiceStore) UpdateDraftInvoicePeriod(ctx context.Context, id 
 	if err != nil {
 		return err
 	}
-	if inv.InvoiceStatus != types.InvoiceStatusDraft {
+	if inv.InvoiceStatus != types.InvoiceStatusDraft && inv.InvoiceStatus != types.InvoiceStatusSkipped {
 		return ierr.NewError("draft invoice not found").WithHint("Only a draft invoice can have its period moved").Mark(ierr.ErrNotFound)
 	}
 	updated := copyInvoice(inv)
