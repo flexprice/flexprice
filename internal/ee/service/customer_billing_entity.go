@@ -11,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
@@ -123,9 +124,9 @@ func customerBillingEntityLockKey(ctx context.Context, customerID string) string
 	return fmt.Sprintf("customer_billing_entity:%s:%s:%s", types.GetTenantID(ctx), types.GetEnvironmentID(ctx), customerID)
 }
 
-// requireNoCrossEntityInvoicing keeps the invariant that a subscription's customer and its
-// invoicing customer share one billing entity: every customer linked through a live
-// subscription must already belong to the target entity.
+// requireNoCrossEntityInvoicing keeps the invariant that customers billed together share one
+// billing entity: every customer linked through a live subscription (invoicing customer or
+// grouped-invoicing parent/child) must already belong to the target entity.
 func (s *customerService) requireNoCrossEntityInvoicing(ctx context.Context, beService *billingEntityService, customerID, targetEntityID string) error {
 	liveStatuses := lo.Without(types.AllSubscriptionStatuses(), types.SubscriptionStatusCancelled)
 
@@ -146,13 +147,40 @@ func (s *customerService) requireNoCrossEntityInvoicing(ctx context.Context, beS
 		return err
 	}
 
+	parentIDs := lo.Uniq(lo.FilterMap(owned, func(sub *subscription.Subscription, _ int) (string, bool) {
+		id := lo.FromPtr(sub.ParentSubscriptionID)
+		return id, id != ""
+	}))
+	parents := make([]*subscription.Subscription, 0, len(parentIDs))
+	if len(parentIDs) > 0 {
+		parents, err = s.SubRepo.ListAll(ctx, &types.SubscriptionFilter{
+			QueryFilter:        types.NewNoLimitQueryFilter(),
+			SubscriptionIDs:    parentIDs,
+			SubscriptionStatus: liveStatuses,
+		})
+		if err != nil {
+			return err
+		}
+	}
+	children := make([]*subscription.Subscription, 0)
+	if len(owned) > 0 {
+		children, err = s.SubRepo.ListAll(ctx, &types.SubscriptionFilter{
+			QueryFilter:           types.NewNoLimitQueryFilter(),
+			ParentSubscriptionIDs: lo.Map(owned, func(sub *subscription.Subscription, _ int) string { return sub.ID }),
+			SubscriptionStatus:    liveStatuses,
+		})
+		if err != nil {
+			return err
+		}
+	}
+
 	linked := make([]string, 0)
 	for _, sub := range owned {
 		if other := lo.FromPtr(sub.InvoicingCustomerID); other != "" && other != customerID {
 			linked = append(linked, other)
 		}
 	}
-	for _, sub := range invoiced {
+	for _, sub := range lo.Flatten([][]*subscription.Subscription{invoiced, parents, children}) {
 		if sub.CustomerID != customerID {
 			linked = append(linked, sub.CustomerID)
 		}

@@ -179,6 +179,38 @@ func (s *CustomerBillingEntitySuite) TestRejections() {
 			},
 		},
 		{
+			name: "grouped_under_parent_in_old_entity", mode: types.BillingEntityModeEnabled, target: "be_eu",
+			arrange: func() {
+				ctx := s.GetContext()
+				s.addCustomer("c_parent", "be_us")
+				for _, sub := range []*subscription.Subscription{
+					{ID: "sub_parent", CustomerID: "c_parent"},
+					{ID: "sub_child", CustomerID: "c1", ParentSubscriptionID: lo.ToPtr("sub_parent")},
+				} {
+					sub.SubscriptionStatus = types.SubscriptionStatusActive
+					sub.EnvironmentID = types.GetEnvironmentID(ctx)
+					sub.BaseModel = types.GetDefaultBaseModel(ctx)
+					s.Require().NoError(s.GetStores().SubscriptionRepo.Create(ctx, sub))
+				}
+			},
+		},
+		{
+			name: "groups_child_in_old_entity", mode: types.BillingEntityModeEnabled, target: "be_eu",
+			arrange: func() {
+				ctx := s.GetContext()
+				s.addCustomer("c_child", "be_us")
+				for _, sub := range []*subscription.Subscription{
+					{ID: "sub_parent", CustomerID: "c1"},
+					{ID: "sub_child", CustomerID: "c_child", ParentSubscriptionID: lo.ToPtr("sub_parent")},
+				} {
+					sub.SubscriptionStatus = types.SubscriptionStatusActive
+					sub.EnvironmentID = types.GetEnvironmentID(ctx)
+					sub.BaseModel = types.GetDefaultBaseModel(ctx)
+					s.Require().NoError(s.GetStores().SubscriptionRepo.Create(ctx, sub))
+				}
+			},
+		},
+		{
 			name: "open_checkout_session", mode: types.BillingEntityModeEnabled, target: "be_eu",
 			arrange: func() {
 				ctx := s.GetContext()
