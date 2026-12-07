@@ -190,22 +190,22 @@ func TestMeterUsageCheckpointRepositorySegments(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "7", segments("cust_seg")["m_a@02:00"], "the job adds to the segment's row")
 
-	replacement := func(watermark time.Time) *meterusagecheckpoint.MeterSegmentsReplacement {
-		return &meterusagecheckpoint.MeterSegmentsReplacement{
-			CustomerID: "cust_seg", Watermark: watermark, PeriodStart: periodStart, MeterID: "m_a", AggregationType: types.AggregationSum,
-			Segments: []meterusagecheckpoint.SegmentTotal{{SegmentStart: periodStart, Quantity: decimal.NewFromInt(2)}, {SegmentStart: hour(1), Quantity: decimal.NewFromInt(10)}},
-		}
+	replace := func(watermark time.Time) (int, error) {
+		return repo.UpdateCustomerCheckpoints(ctx, []*meterusagecheckpoint.CustomerCheckpointUpdate{{
+			CustomerID: "cust_seg", From: watermark, To: watermark, ReplacePeriods: []time.Time{periodStart},
+			Totals: []meterusagecheckpoint.PeriodTotal{segment("m_a", periodStart, 2), segment("m_a", hour(1), 10)},
+		}})
 	}
-	skipped, err := repo.ReplaceMeterSegments(ctx, []*meterusagecheckpoint.MeterSegmentsReplacement{replacement(hour(4))})
+	n, err = replace(hour(4))
 	require.NoError(t, err)
-	require.Equal(t, []string{"cust_seg"}, skipped, "the watermark moved to 05:00 since the totals were read")
+	require.Zero(t, n, "the watermark moved to 05:00 since the totals were read")
 	require.Equal(t, map[string]string{"m_a@00:00": "5", "m_a@02:00": "7", "m_b@00:00": "1"}, segments("cust_seg"), "a skipped replacement changes nothing")
 
-	skipped, err = repo.ReplaceMeterSegments(ctx, []*meterusagecheckpoint.MeterSegmentsReplacement{replacement(hour(5))})
+	n, err = replace(hour(5))
 	require.NoError(t, err)
-	require.Empty(t, skipped)
-	require.Equal(t, map[string]string{"m_a@00:00": "2", "m_a@01:00": "10", "m_b@00:00": "1"}, segments("cust_seg"),
-		"the meter's rows are replaced; other meters are kept")
+	require.Equal(t, 1, n)
+	require.Equal(t, map[string]string{"m_a@00:00": "2", "m_a@01:00": "10"}, segments("cust_seg"),
+		"the period's rows are replaced by the new totals")
 
 	watermarks, err := repo.ListMeterUsageCheckpointWatermarks(ctx, []string{"cust_seg"})
 	require.NoError(t, err)

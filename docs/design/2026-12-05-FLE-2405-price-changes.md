@@ -94,24 +94,24 @@ Example: change at 14:20, watermark 11:00, now 16:05. [11:00, cutoff) from Click
 
 ```
 RecomputeCustomerSegments(ctx, customerIDs):          # meter_usage_checkpoint.go
-  for each customer batch (500), up to 3 attempts for customers whose watermark moved:
-    load subs, usage line items, watermarks
-    for each period start < watermark, each meter with line items:
-      recompute if a line item starts/ends inside (periodStart, watermark)
-              or the meter has no rows in the period (backdated subscription, or no usage yet)
-      segments = [periodStart, watermark) cut at the meter's boundaries
-    ClickHouse: one query per segment window and aggregation, shared by every customer and meter that has it (FINAL)
-    ReplaceMeterSegments: lock watermarks FOR UPDATE; skip a customer whose watermark moved;
-                          delete the meter's rows for the period; insert the new ones
+  for each customer batch (500), up to 3 attempts while a watermark moved:
+    load customers, subs, usage line items, watermarks (same loader as the job)
+    for each customer with a watermark, each period start < watermark:
+      read [periodStart, watermark) cut at the period's boundaries (same reads as the job: addWindowUsage)
+    UpdateCustomerCheckpoints with From = To = watermark and ReplacePeriods = those periods:
+      the watermark upsert applies only if it is still at From, and locks the row until commit;
+      then the periods' rows are deleted and the new totals inserted
     drop the snapshot cache of the replaced periods
 ```
 
-Trigger callers do not need to know T: the recompute finds the meters whose segments changed from the line items.
+The recompute is the job's own read and write, run over the checkpointed part of the period with replace instead of
+add. Every meter of the period is reread, so trigger callers do not need to know T, and a backdated subscription or
+a removed boundary needs no special case.
 Segments are read directly, never derived by subtraction: MAX totals cannot be subtracted.
 Idempotent: a rerun reads the same segments and replaces the same rows.
 
 Example: meter A has a row for [1, 15) and the price changes at day 10. The recompute reads [1, 10) and [10, 15)
-and replaces the row with two rows. The watermark stays at 15; other meters are untouched.
+and replaces the period's rows. The watermark stays at 15.
 
 ## Triggers
 
@@ -130,9 +130,9 @@ recompute for their customers. Failures are logged and counted (`usage_checkpoin
 | Case | Proves |
 |---|---|
 | Rate change at T mid-window | job writes two segment rows; read = old×before + new×after |
-| Backdated sync behind watermark | meter's row split at sync time; watermark unchanged; other meters untouched |
+| Backdated sync behind watermark | meter's row split at sync time; watermark unchanged; other meters get the same totals |
 | Hourly job advances during recompute | watermark check fails, the replacement is skipped and retried (real Postgres test) |
-| Future-dated change | no recompute; job splits on arrival |
+| Future-dated change | recompute leaves the rows as they were; job splits on arrival |
 | Override from T and backdated override | same as sync, inline trigger |
 | Backdated subscription create | new meters filled from start; previously missed usage is counted |
 | MAX / COUNT_UNIQUE meter split | segments read directly, totals correct |
@@ -143,7 +143,7 @@ recompute for their customers. Failures are logged and counted (`usage_checkpoin
 
 | PR | Contents | Est. lines |
 |---|---|---|
-| PR5: segments | schema + index, repo (`segment_start`, `ReplaceMeterSegments`), hourly job split, `RecomputeCustomerSegments`, segment-aware snapshot and gap read, metrics | ~470 + tests |
+| PR5: segments | schema + index, repo (`segment_start`, `ReplacePeriods`), hourly job split, `RecomputeCustomerSegments`, segment-aware snapshot and gap read, metrics | ~470 + tests |
 | PR6: line items and triggers | price the read from the subscription's line items (cached per subscription), per-line-item usage; drop `price_changed` / mid-period / override eligibility; `LineItemsChanged` from plan sync and subscription writes | ~250 + tests |
 
 Eligibility stays until PR6, so PR5 changes nothing customer-facing: subscriptions with price changes only join

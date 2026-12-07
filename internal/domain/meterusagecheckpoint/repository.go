@@ -38,23 +38,9 @@ type CustomerCheckpointUpdate struct {
 	From   time.Time
 	To     time.Time
 	Totals []PeriodTotal
-}
-
-// SegmentTotal is a meter's usage from SegmentStart to the next boundary or the watermark.
-type SegmentTotal struct {
-	SegmentStart time.Time
-	Quantity     decimal.Decimal
-}
-
-// MeterSegmentsReplacement replaces one meter's segment rows in one billing period of a customer with Segments,
-// read from the period start up to Watermark.
-type MeterSegmentsReplacement struct {
-	CustomerID      string
-	Watermark       time.Time
-	PeriodStart     time.Time
-	MeterID         string
-	AggregationType types.AggregationType
-	Segments        []SegmentTotal
+	// ReplacePeriods are billing periods whose stored totals are deleted before Totals are added, so Totals
+	// replace them. A recompute sets it, with To equal to From.
+	ReplacePeriods []time.Time
 }
 
 // Repository stores running totals, one per customer, meter and instant, and per-period
@@ -79,9 +65,4 @@ type Repository interface {
 	// keeps the higher value. An update whose watermark is no longer at From is skipped, so a retry or
 	// an overlapping run never adds usage twice. It returns the number of updates applied.
 	UpdateCustomerCheckpoints(ctx context.Context, updates []*CustomerCheckpointUpdate) (int, error)
-
-	// ReplaceMeterSegments applies every replacement in one transaction. A replacement whose customer's
-	// watermark is no longer at its Watermark is skipped, so usage the job added meanwhile is never lost. It
-	// returns the customers whose replacements were skipped.
-	ReplaceMeterSegments(ctx context.Context, replacements []*MeterSegmentsReplacement) ([]string, error)
 }
