@@ -337,3 +337,15 @@ func TestProvision_RecordsSubscriptionStartAndTenant(t *testing.T) {
 		t.Errorf("the tenant and environment come from the customer responses, got %q %q", tenant, env)
 	}
 }
+
+func TestProvision_AdoptedDraftStartsWhenActivated(t *testing.T) {
+	w, fc := newWorld(t, suite.Default())
+	adoptLegacy(t, fc, "e2eprobe-committed", types.SubscriptionResponse{StartDate: probetest.Ptr(testStart.Add(-48 * time.Hour)), SubscriptionStatus: types.SubscriptionStatusDraft.ToPointer()})
+	if err := w.Provision(context.Background()); err != nil {
+		t.Fatalf("provision: %v", err)
+	}
+	committed, _ := w.Persona("committed")
+	if !committed.SubscriptionStart().Equal(testStart) {
+		t.Errorf("a draft starts when the probe activates it, not when it was drafted: got %s", committed.SubscriptionStart())
+	}
+}

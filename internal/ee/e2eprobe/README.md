@@ -205,10 +205,14 @@ incident when it has failed `after_failures` times in a row **and** for
 `after_duration`. A binding that skips for `skip_after` opens a coverage
 incident. Infrastructure errors (5xx, timeouts) never page per binding; three or
 more bindings seeing them within 15 minutes open one region-level incident. A
-result a scenario marks as a setup need (a tenant setting the suite expects, a
-connection, webhooks that never reach the probe) opens a setup incident on first
-sight: it is an operator's job, not a product failure, so it is announced once
-and afterwards repeated only by the digest.
+result a scenario marks as a setup need (a connection, a tenant setting the
+probe may not write, webhooks that never reach the probe) opens a setup
+incident on first sight: it is an operator's job, not a product failure, so it
+is announced once and afterwards repeated only by the digest. Provisioning
+first writes the settings the suite declares itself (a bootstrapped key belongs
+to a super-admin user, which the settings API accepts); only a refused write
+becomes a need. A scenario that passed its own checks but waits on setup another
+scenario reports skips without ever becoming a coverage incident.
 
 Every Slack message reads the same way: the severity, the binding and where the
 probe runs; what is wrong, one bullet per line; the numbers and ids behind it;

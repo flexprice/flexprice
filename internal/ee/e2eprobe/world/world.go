@@ -39,10 +39,13 @@ type World struct {
 	// alerts can name them without an extra call or configuration.
 	tenantID      string
 	environmentID string
+	// settingGaps says, per setting key, why the probe could not make the
+	// suite's value hold; preflight reports it with the fix.
+	settingGaps map[string]string
 }
 
 func New(c e2eprobe.Client, s *suite.Suite, runID string, lg *logger.Logger) *World {
-	w := &World{client: c, suite: s, runID: runID, lg: lg, fixtures: newFixtures(), personas: map[string]*Persona{}, eph: NewEphemerals(), now: time.Now}
+	w := &World{client: c, suite: s, runID: runID, lg: lg, fixtures: newFixtures(), personas: map[string]*Persona{}, eph: NewEphemerals(), now: time.Now, settingGaps: map[string]string{}}
 	for _, spec := range s.Personas {
 		w.personas[spec.Name] = newPersona(spec)
 	}
@@ -105,6 +108,23 @@ func (w *World) Tenant() (tenantID, environmentID string) {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
 	return w.tenantID, w.environmentID
+}
+
+// SettingGap explains why the suite's value for a setting does not hold, or "".
+func (w *World) SettingGap(key string) string {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	return w.settingGaps[key]
+}
+
+func (w *World) setSettingGap(key, reason string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if reason == "" {
+		delete(w.settingGaps, key)
+		return
+	}
+	w.settingGaps[key] = reason
 }
 
 func (w *World) recordTenant(c *types.CustomerResponse) {

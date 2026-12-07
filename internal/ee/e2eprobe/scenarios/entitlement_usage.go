@@ -79,8 +79,9 @@ func (s *entitlementUsage) Run(ctx context.Context, sc *scenario.Context) e2epro
 		}
 		sc.Attr("period_start", start.Format(time.RFC3339))
 		// Only ticks wholly inside the period and old enough to have been
-		// aggregated count, so the bound stays a bound.
-		window := ledger.Window{Start: start.Add(sc.Tick()), End: sc.Now().Add(-s.settle)}
+		// aggregated count, so the bound stays a bound: the first counted tick
+		// begins at the first tick boundary at or after the period start.
+		window := ledger.Window{Start: ledger.CeilTick(start, sc.Tick()), End: sc.Now().Add(-s.settle)}
 		ticks := sc.Ledger().Ticks(p.Name(), window)
 		count, _ := e2eprobe.MeterByKey("count")
 		expected := ledger.NewOracle(profile, sc.Tick()).Expect(count, ticks)

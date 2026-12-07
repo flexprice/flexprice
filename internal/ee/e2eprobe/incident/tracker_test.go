@@ -598,3 +598,76 @@ func TestTracker_KeepsRecentRunsBounded(t *testing.T) {
 		t.Fatalf("a passing run keeps no attributes, got %+v", last[0].Attrs)
 	}
 }
+
+func TestTracker_ReclassifiesInPlaceInsteadOfRecovering(t *testing.T) {
+	tr, rec, clock := newTestTracker(t, FileStore(""))
+	ctx := context.Background()
+	preflight := Key{Scenario: "preflight"}
+	for i := 0; i < 3; i++ {
+		tr.Observe(ctx, preflight, e2eprobe.Mismatch("preflight", []string{"fixtures provisioned"}, nil))
+		clock.Advance(10 * time.Minute)
+	}
+	id := tr.Open()[0].ID
+	need := "setting wallet_balance_alert_config.alert_enabled is false; enable it"
+	tr.Observe(ctx, preflight, e2eprobe.SetupNeeded("preflight", []string{need}, nil))
+	want := []string{"opened:preflight:failure", "opened:preflight:setup"}
+	if !reflect.DeepEqual(rec.events, want) {
+		t.Fatalf("a failure that turns out to be setup is announced as setup, never recovered: %v", rec.events)
+	}
+	if open := tr.Open(); len(open) != 1 || open[0].ID != id || open[0].Kind != KindSetup || open[0].Summary != "preflight: "+need {
+		t.Fatalf("the incident must keep its identity and change kind: %+v", open)
+	}
+	tr.Observe(ctx, preflight, e2eprobe.Mismatch("preflight", []string{"fixtures provisioned"}, nil))
+	want = append(want, "opened:preflight:failure")
+	if !reflect.DeepEqual(rec.events, want) {
+		t.Fatalf("setup done but the product failing is announced as failing, never as setup complete: %v", rec.events)
+	}
+	if open := tr.Open(); open[0].ID != id || open[0].Kind != KindFailure {
+		t.Fatalf("open = %+v", open)
+	}
+}
+
+func TestTracker_SetupIncidentSurvivesInconclusiveRuns(t *testing.T) {
+	tr, rec, clock := newTestTracker(t, FileStore(""))
+	ctx := context.Background()
+	preflight := Key{Scenario: "preflight"}
+	need := "setting wallet_balance_alert_config.alert_enabled is false; enable it"
+	tr.Observe(ctx, preflight, e2eprobe.SetupNeeded("preflight", []string{need}, nil))
+	clock.Advance(6 * time.Hour)
+	tr.Observe(ctx, preflight, e2eprobe.Fail("connections", sdkerrors.NewAPIError("down", 503, "", nil), nil))
+	clock.Advance(6 * time.Hour)
+	tr.Observe(ctx, preflight, e2eprobe.Fail("settings", sdkerrors.NewAPIError("forbidden", 403, "", nil), nil))
+	if len(rec.events) != 1 {
+		t.Fatalf("an API error verifies nothing, so the setup incident stands: %v", rec.events)
+	}
+	if open := tr.Open(); len(open) != 1 || open[0].Kind != KindSetup || open[0].Summary != "preflight: "+need || open[0].Runs != 3 {
+		t.Fatalf("open = %+v", open)
+	}
+}
+
+func TestTracker_SetupSkipResolvesLikeAPassAndNeverBecomesCoverage(t *testing.T) {
+	tr, rec, clock := newTestTracker(t, FileStore(""))
+	ctx := context.Background()
+	canary := Key{Scenario: "low-balance-alert", Persona: "alert-canary"}
+	for i := 0; i < 3; i++ {
+		tr.Observe(ctx, canary, e2eprobe.Fail("alert_not_fired", errors.New("no alert"), nil))
+		clock.Advance(10 * time.Minute)
+	}
+	waiting := e2eprobe.Skip("webhook", "alert raised; delivery cannot be judged until a webhook reaches this probe (see webhook-wiring)")
+	waiting.Setup = true
+	tr.Observe(ctx, canary, waiting)
+	if len(rec.events) != 2 || rec.events[1] != "resolved:low-balance-alert · alert-canary:failure" {
+		t.Fatalf("the product checks passed, so the failure incident resolves: %v", rec.events)
+	}
+	for i := 0; i < 30; i++ {
+		clock.Advance(time.Hour)
+		tr.Observe(ctx, canary, waiting)
+		tr.Tick(ctx)
+	}
+	if len(rec.events) != 2 {
+		t.Fatalf("waiting on setup another scenario reports never becomes a coverage incident: %v", rec.events)
+	}
+	if st := tr.Snapshot().Bindings[canary.String()]; st.SkippingSince.IsZero() || st.Last.Reason == "" {
+		t.Fatalf("the digest still lists it as skipping with its reason: %+v", st)
+	}
+}

@@ -3,6 +3,7 @@ package scenario
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe"
@@ -98,5 +99,14 @@ func TestContext_NeedsMakeASetupResultUnlessSomethingAlsoFailed(t *testing.T) {
 	blocked := sc.Blocked("webhook_silence", "no webhook received for 6h; route the tenant's webhooks to this probe")
 	if blocked.Status != e2eprobe.StatusFail || !blocked.Setup || blocked.Step != "webhook_silence" || blocked.Reason != "no webhook received for 6h; route the tenant's webhooks to this probe" || blocked.Attrs["scenario"] != "preflight" {
 		t.Fatalf("blocked = %+v", blocked)
+	}
+}
+
+func TestContext_SkipForSetupIsASkipFlaggedSetup(t *testing.T) {
+	deps, _ := newDeps(t, true)
+	sc := NewContext(deps, nil, "low-balance-alert")
+	r := sc.SkipForSetup("webhook", "alert raised; delivery cannot be judged until a webhook reaches this probe (see webhook-wiring)")
+	if r.Status != e2eprobe.StatusSkip || !r.Setup || r.Step != "webhook" || !strings.Contains(r.Reason, "webhook-wiring") || r.Attrs["scenario"] != "low-balance-alert" {
+		t.Fatalf("result = %+v", r)
 	}
 }

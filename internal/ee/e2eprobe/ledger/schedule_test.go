@@ -71,3 +71,20 @@ func ids(evs []types.IngestEventRequest) []string {
 	}
 	return out
 }
+
+func TestCeilTick_FirstBoundaryAtOrAfter(t *testing.T) {
+	tick := 10 * time.Minute
+	cases := []struct {
+		at   time.Time
+		want time.Time
+	}{
+		{time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC), time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)},
+		{time.Date(2026, 12, 7, 12, 3, 45, 0, time.UTC), time.Date(2026, 12, 7, 12, 10, 0, 0, time.UTC)},
+		{time.Date(2026, 12, 7, 12, 9, 59, 999, time.UTC), time.Date(2026, 12, 7, 12, 10, 0, 0, time.UTC)},
+	}
+	for _, tc := range cases {
+		if got := CeilTick(tc.at, tick); !got.Equal(tc.want) {
+			t.Errorf("CeilTick(%s) = %s, want %s", tc.at, got, tc.want)
+		}
+	}
+}

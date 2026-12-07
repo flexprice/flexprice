@@ -100,6 +100,13 @@ func Conflict() error {
 	return &sdkerrors.ErrorResponse{HTTPStatusCode: &status, Code: &code}
 }
 
+// Forbidden is the 403 the settings API answers a key that is not a super admin's.
+func Forbidden() error {
+	status := int64(http.StatusForbidden)
+	code := types.ErrorCodePermissionDenied
+	return &sdkerrors.ErrorResponse{HTTPStatusCode: &status, Code: &code}
+}
+
 // ServerError is a 5xx APIError, the shape infrastructure failures take.
 func ServerError(status int) error {
 	return sdkerrors.NewAPIError("server error", status, "", nil)
@@ -571,7 +578,7 @@ func (f *Subscriptions) Query(_ context.Context, filter types.SubscriptionFilter
 	return &dtos.QuerySubscriptionResponse{ListSubscriptionsResponse: &types.ListSubscriptionsResponse{Items: matched}}, nil
 }
 
-func (f *Subscriptions) ActivateSubscription(_ context.Context, id string, _ types.ActivateDraftSubscriptionRequest) (*dtos.ActivateSubscriptionResponse, error) {
+func (f *Subscriptions) ActivateSubscription(_ context.Context, id string, req types.ActivateDraftSubscriptionRequest) (*dtos.ActivateSubscriptionResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.ActivateErr != nil {
@@ -583,9 +590,11 @@ func (f *Subscriptions) ActivateSubscription(_ context.Context, id string, _ typ
 	}
 	status := types.SubscriptionStatusActive
 	sub.SubscriptionStatus = &status
+	// Activation restarts the subscription at the requested date, as the server does.
+	sub.StartDate = ptrTime(req.StartDate)
 	f.Items[id] = sub
 	f.Activated = append(f.Activated, id)
-	return &dtos.ActivateSubscriptionResponse{}, nil
+	return &dtos.ActivateSubscriptionResponse{SubscriptionResponse: &sub}, nil
 }
 
 func (f *Subscriptions) GetEntitlements(_ context.Context, id string, _ []string) (*dtos.GetSubscriptionEntitlementsResponse, error) {
@@ -1278,8 +1287,16 @@ type Tenant struct {
 
 	Connections    []e2eprobe.Connection
 	Settings       map[string]map[string]any
+	Updates        []SettingUpdate
 	ConnectionsErr error
 	SettingsErr    error
+	UpdateErr      error
+}
+
+// SettingUpdate is one setting write the fake received.
+type SettingUpdate struct {
+	Key   string
+	Value map[string]any
 }
 
 func (f *Tenant) ListConnections(_ context.Context) ([]e2eprobe.Connection, error) {
@@ -1302,6 +1319,25 @@ func (f *Tenant) GetSetting(_ context.Context, key string) (map[string]any, erro
 		return nil, NotFound()
 	}
 	return v, nil
+}
+
+// UpdateSetting merges value over the stored setting, creating the key, as the server does.
+func (f *Tenant) UpdateSetting(_ context.Context, key string, value map[string]any) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.UpdateErr != nil {
+		return f.UpdateErr
+	}
+	stored := f.Settings[key]
+	if stored == nil {
+		stored = map[string]any{}
+	}
+	for k, v := range value {
+		stored[k] = v
+	}
+	f.Settings[key] = stored
+	f.Updates = append(f.Updates, SettingUpdate{Key: key, Value: value})
+	return nil
 }
 
 // ── Raw ───────────────────────────────────────────────────────────────

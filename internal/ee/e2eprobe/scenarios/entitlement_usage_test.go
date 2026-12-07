@@ -132,6 +132,24 @@ func TestEntitlementUsage_PeriodComesFromTheSubscriptionWhenTheSummaryHasNone(t 
 	}
 }
 
+func TestEntitlementUsage_CountsTheFirstTickWhollyInsideAnAlignedPeriod(t *testing.T) {
+	d := newTestDeps(t)
+	featureID := d.World.Fixtures().FeatureID("count")
+	// The period starts on a tick boundary: the batch that closes one tick later
+	// lies wholly inside it and must be expected along with the later one.
+	periodStartedAt(t, d, testNow.Add(-2*time.Hour))
+	for _, age := range []time.Duration{3 * time.Hour, 2 * time.Hour, 110 * time.Minute, time.Hour} {
+		d.Ledger.Record("entitled", testNow.Add(-age))
+	}
+	d.fc.Customer.UsageSummary = func(dtos.GetCustomerUsageSummaryRequest) (*dtos.GetCustomerUsageSummaryResponse, error) {
+		return usageSummary(featureID, "5", true, 100), nil
+	}
+	r := run(t, d, newEntitlementUsage(d.Deps), "entitled")
+	if r.Status != e2eprobe.StatusFail || len(r.Mismatches) != 1 || !strings.Contains(r.Mismatches[0], "current usage 5 >= 10") {
+		t.Fatalf("result = %+v", r)
+	}
+}
+
 func TestEntitlementUsage_MismatchOnHardLimit(t *testing.T) {
 	d := newTestDeps(t)
 	featureID := d.World.Fixtures().FeatureID("count")

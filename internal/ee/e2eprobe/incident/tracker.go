@@ -68,6 +68,10 @@ func (t *Tracker) Observe(ctx context.Context, k Key, r e2eprobe.Result) {
 	case r.Status == e2eprobe.StatusSkip:
 		st.Consecutive = 0
 		st.FailingSince = time.Time{}
+		if r.Setup {
+			// The product checks passed; only setup another scenario reports is missing.
+			out = t.resolve(st, now, out)
+		}
 		if st.SkippingSince.IsZero() {
 			st.SkippingSince = now
 		}
@@ -76,7 +80,7 @@ func (t *Tracker) Observe(ctx context.Context, k Key, r e2eprobe.Result) {
 		if r.Infra {
 			t.state.InfraSeen[k.String()] = now
 		}
-		if st.Incident != nil && outgrown(st.Incident.Kind, r) {
+		if st.Incident != nil && st.Incident.Kind == KindCoverage {
 			out = t.resolve(st, now, out)
 		}
 		st.SkippingSince = time.Time{}
@@ -86,8 +90,7 @@ func (t *Tracker) Observe(ctx context.Context, k Key, r e2eprobe.Result) {
 		}
 		switch {
 		case st.Incident != nil:
-			st.Incident.Runs = st.Consecutive
-			st.Incident.Summary = r.Summary()
+			out = t.refresh(st, r, out)
 		case r.Setup:
 			// A setup need is deterministic (the setting is there or it is not), so
 			// it opens on first sight instead of waiting out the failure thresholds.
@@ -103,19 +106,34 @@ func (t *Tracker) Observe(ctx context.Context, k Key, r e2eprobe.Result) {
 	t.deliver(ctx, out, now)
 }
 
-// outgrown reports an open incident whose kind no longer describes the run:
-// a setup incident once the run fails on the product, a failure incident once
-// only setup is missing, a coverage incident once the run evaluates at all.
-func outgrown(kind IncidentKind, r e2eprobe.Result) bool {
-	switch kind {
-	case KindCoverage:
-		return true
-	case KindSetup:
-		return !r.Setup
-	case KindFailure:
-		return r.Setup
+// refresh folds a failing run into the open incident. An API error verifies
+// nothing and only counts; a run whose class differs from the incident's
+// (setup need against product failure) reclassifies it in place and announces
+// the new severity, never a recovery.
+func (t *Tracker) refresh(st *BindingState, r e2eprobe.Result, out []delivery) []delivery {
+	inc := st.Incident
+	inc.Runs = st.Consecutive
+	switch {
+	case r.Infra:
+		return out
+	case inc.Kind == KindSetup && !r.Setup && len(r.Mismatches) == 0:
+		// An error cannot say the setup is done either.
+		return out
 	}
-	return false
+	inc.Summary = r.Summary()
+	if kind := kindOf(r); kind != inc.Kind {
+		inc.Kind = kind
+		inc.LastNotified = time.Time{}
+		return append(out, delivery{kind: deliverOpened, inc: *inc, st: *st})
+	}
+	return out
+}
+
+func kindOf(r e2eprobe.Result) IncidentKind {
+	if r.Setup {
+		return KindSetup
+	}
+	return KindFailure
 }
 
 // Tick evaluates the infra rollup first, then pages infrastructure failures
@@ -138,7 +156,8 @@ func (t *Tracker) Tick(ctx context.Context) {
 		st := t.state.Bindings[key]
 		policy := t.policy(st.Key)
 		switch {
-		case st.Incident == nil && !st.SkippingSince.IsZero() && now.Sub(st.SkippingSince) >= policy.SkipAfter:
+		case st.Incident == nil && !st.SkippingSince.IsZero() && !st.Last.Setup && now.Sub(st.SkippingSince) >= policy.SkipAfter:
+			// A skip waiting on setup another scenario reports is not missing coverage.
 			out = t.open(st, KindCoverage, st.Last.Summary(), now, out)
 		case st.Incident == nil && infraFailing(st) && t.state.Infra == nil && meetsThresholds(st, policy, now):
 			out = t.open(st, KindFailure, st.Last.Summary(), now, out)

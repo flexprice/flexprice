@@ -74,6 +74,12 @@ Inside `Run`:
   Setup needs open a `setup` incident on first sight, never remind and are
   repeated by the digest only; a product mismatch on the same run outranks them.
   Use them for what only an operator can change, never for a wrong answer.
+  Before reporting a need, let provisioning try: `world.ensureSettings` writes
+  the settings the suite declares and records a refusal as `SettingGap`.
+- `sc.SkipForSetup(step, reason)` when the product checks passed but the last
+  step waits on setup another scheduled scenario reports (low-balance-alert
+  awaiting webhooks while webhook-wiring is in the suite): it resolves an open
+  incident like a pass and never becomes a coverage incident.
 - `sc.Attr(k, v)` for every id you touch; attrs show up in Slack and the digest.
 - One-shot work goes through `sc.Clone(ctx)`: a throwaway customer stamped from the
   persona's traits and registered for the janitor. Never reset a persona's state.

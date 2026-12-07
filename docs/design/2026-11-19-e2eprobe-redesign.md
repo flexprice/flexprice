@@ -329,9 +329,13 @@ skipping-since and the open incident, if any:
 - **Resolve** on the next pass: one message with the outage length.
 - **Coverage incident** when a binding skips continuously for `skip_after`.
 - **Setup incident** when a scenario marks its result as a setup need (`Context.Need`,
-  `Context.Blocked`): a tenant setting the suite expects, a connection, webhook silence. It is
-  deterministic and an operator's to fix, so it opens on first sight, is repeated only by the
-  digest and recovers as `SETUP COMPLETE`.
+  `Context.Blocked`): a connection, a tenant setting provisioning could not write, webhook
+  silence. It is deterministic and an operator's to fix, so it opens on first sight, is repeated
+  only by the digest (which names every outstanding need) and recovers as `SETUP COMPLETE`. A
+  run that fails on the API changes nothing about it; a run that judges the other class
+  (setup need against product failure) reclassifies the incident in place and announces the new
+  severity, never a recovery. `Context.SkipForSetup` is a skip that resolves an open incident
+  like a pass and never becomes a coverage incident.
 - **Infrastructure rollup**: results whose error is a 5xx, timeout or connection failure count
   toward one region-level incident when three or more bindings see them within a window; their
   individual failures do not page while the rollup is open.

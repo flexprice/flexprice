@@ -18,8 +18,13 @@ var digestSections = []struct {
 }
 
 // FormatDigest renders the periodic summary for Slack and the log: totals,
-// open incidents by severity, skipping bindings with their reasons.
+// open incidents by severity, skipping bindings with their reasons. The digest
+// is the only repeat of a setup incident, so it names every outstanding need.
 func FormatDigest(d Digest, id Identity) string {
+	byKey := make(map[string]BindingState, len(d.Bindings))
+	for _, st := range d.Bindings {
+		byKey[st.Key.String()] = st
+	}
 	var b strings.Builder
 	b.WriteString(":clipboard: *DIGEST*")
 	if where := id.Where(); where != "" {
@@ -58,7 +63,15 @@ func FormatDigest(d Digest, id Identity) string {
 		}
 		b.WriteString(fmt.Sprintf("\n%s (%d)", section.heading, len(open)))
 		for _, inc := range open {
-			b.WriteString(fmt.Sprintf("\n• %s · open %s · %d runs · %s", inc.Key, humanDuration(d.GeneratedAt.Sub(inc.OpenedAt)), inc.Runs, inc.Summary))
+			b.WriteString(fmt.Sprintf("\n• %s · open %s · %d runs", inc.Key, humanDuration(d.GeneratedAt.Sub(inc.OpenedAt)), inc.Runs))
+			needs := byKey[inc.Key.String()].Last.Mismatches
+			if inc.Kind != KindSetup || len(needs) == 0 {
+				b.WriteString(" · " + inc.Summary)
+				continue
+			}
+			for _, need := range needs {
+				b.WriteString("\n  - " + need)
+			}
 		}
 	}
 	b.WriteString(fmt.Sprintf("\nSkipping (%d)", len(skipping)))

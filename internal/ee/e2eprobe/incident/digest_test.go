@@ -58,3 +58,22 @@ func TestFormatDigest_GroupsOpenIncidentsBySeverity(t *testing.T) {
 		t.Errorf("empty sections are left out:\n%s", out)
 	}
 }
+
+func TestFormatDigest_ListsEveryNeedOfASetupIncident(t *testing.T) {
+	now := time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
+	needs := []string{"connection stripe is not configured; connect stripe in the console", "setting wallet_balance_alert_config.alert_enabled is false, the suite expects true; change it in the console"}
+	d := Digest{
+		GeneratedAt: now,
+		Open:        []Incident{{Key: Key{Scenario: "preflight"}, Kind: KindSetup, OpenedAt: now.Add(-30 * time.Hour), Summary: "preflight: " + needs[0] + " (+1 more)", Runs: 5}},
+		Bindings:    []BindingState{{Key: Key{Scenario: "preflight"}, Runs: 5, Last: e2eprobe.SetupNeeded("preflight", needs, nil)}},
+	}
+	out := FormatDigest(d, testIdentity)
+	for _, want := range []string{"Setup needed (1)", "• preflight · open 30h0m · 5 runs", "  - " + needs[0], "  - " + needs[1]} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "+1 more") {
+		t.Errorf("the digest is the only repeat of a setup need, so it names every one:\n%s", out)
+	}
+}

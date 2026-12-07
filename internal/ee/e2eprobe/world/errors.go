@@ -28,6 +28,25 @@ func IsNotFound(err error) bool {
 	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound
 }
 
+// IsForbidden matches a 403 or a permission_denied code: the caller's key may
+// not do this, so retrying will not help.
+func IsForbidden(err error) bool {
+	if err == nil {
+		return false
+	}
+	var errResp *sdkerrors.ErrorResponse
+	if errors.As(err, &errResp) {
+		if errResp.HTTPStatusCode != nil && *errResp.HTTPStatusCode == http.StatusForbidden {
+			return true
+		}
+		if errResp.Code != nil && *errResp.Code == types.ErrorCodePermissionDenied {
+			return true
+		}
+	}
+	var apiErr *sdkerrors.APIError
+	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusForbidden
+}
+
 // IsAlreadyExists matches a 409 or an already_exists code, for create-only idempotency.
 func IsAlreadyExists(err error) bool {
 	if err == nil {
