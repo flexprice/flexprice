@@ -1,15 +1,12 @@
 package service
 
 import (
-	"archive/zip"
 	"bytes"
 	"crypto/sha256"
 	"encoding/csv"
 	"encoding/hex"
-	"encoding/xml"
 	"fmt"
 	"io"
-	"path"
 	"regexp"
 	"sort"
 	"strconv"
@@ -21,6 +18,7 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
+	"github.com/xuri/excelize/v2"
 )
 
 // statementParser reads bank statement files (CSV or XLSX), detects their columns and turns rows into credits.
@@ -77,8 +75,6 @@ const (
 	// statementMaxRows and statementMaxColumns bound what one statement may hold.
 	statementMaxRows    = 50000
 	statementMaxColumns = 256
-	// xlsxMaxColumn is the last column a worksheet can have (XFD).
-	xlsxMaxColumn = 16384
 	// statementHeaderScanRows is how many leading rows are searched for the header row.
 	statementHeaderScanRows = 60
 	// statementMaxSheets bounds how many sheets of a workbook are read.
@@ -120,9 +116,6 @@ var (
 
 	// numericDatePattern is a date written as three numbers whose first two could be day or month.
 	numericDatePattern = regexp.MustCompile(`^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})$`)
-
-	// xlsxCellRef is a cell reference such as "C7".
-	xlsxCellRef = regexp.MustCompile(`^([A-Z]{1,3})([1-9][0-9]{0,6})$`)
 
 	// narrationRailWords open a bank narration (payment rail, direction, channel) and are never part of the payer.
 	narrationRailWords = map[string]bool{
@@ -339,42 +332,35 @@ func (p *statementParser) delimiter(data []byte) rune {
 	return best
 }
 
-// readXLSX reads the worksheets of an XLSX file (up to statementMaxSheets) in tab order with their tab names,
-// resolving shared strings and writing date-formatted cells as ISO dates. Every part it reads shares one unpacked-size
-// budget.
+// readXLSX reads the worksheets of an XLSX file (up to statementMaxSheets) in tab order with their tab names. All of
+// its parts together may unpack to xlsxMaxUnpackedBytes. Date-formatted cells become ISO dates (1900 or 1904 base) and
+// number cells are written plainly.
 func (p *statementParser) readXLSX(data []byte) ([]types.StatementSheet, error) {
-	zipped, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	book, err := excelize.OpenReader(bytes.NewReader(data), excelize.Options{UnzipSizeLimit: xlsxMaxUnpackedBytes, UnzipXMLSizeLimit: xlsxMaxUnpackedBytes})
 	if err != nil {
+		if strings.Contains(err.Error(), "unzip size exceeds") {
+			return nil, ierr.WithError(err).WithHintf("The XLSX file unpacks to more than %d MB; split the statement", xlsxMaxUnpackedBytes>>20).Mark(ierr.ErrValidation)
+		}
 		return nil, ierr.WithError(err).WithHint("The file is not a readable XLSX").Mark(ierr.ErrValidation)
 	}
-	files := lo.SliceToMap(zipped.File, func(f *zip.File) (string, *zip.File) { return f.Name, f })
-	budget := &xlsxBudget{remaining: xlsxMaxUnpackedBytes}
+	defer book.Close() // #nosec G104 -- read-only workbook
 
-	book, err := p.readXLSXWorkbook(files, budget)
-	if err != nil {
-		return nil, err
-	}
-	if len(book.sheets) == 0 {
+	names := book.GetSheetList()
+	if len(names) == 0 {
 		return nil, ierr.NewError("xlsx has no worksheet").WithHint("The XLSX file has no worksheet").Mark(ierr.ErrValidation)
 	}
-	var shared []string
-	if f := files["xl/sharedStrings.xml"]; f != nil {
-		if shared, err = p.readSharedStrings(f, budget); err != nil {
-			return nil, err
-		}
-	}
-	dateStyles, err := p.readDateStyles(files["xl/styles.xml"], budget)
+	props, err := book.GetWorkbookProps()
 	if err != nil {
-		return nil, err
+		return nil, ierr.WithError(err).WithHint("The XLSX file is damaged").Mark(ierr.ErrValidation)
 	}
-
-	result := make([]types.StatementSheet, 0, min(len(book.sheets), statementMaxSheets))
-	for _, sheet := range book.sheets[:min(len(book.sheets), statementMaxSheets)] {
-		records, err := p.readSheet(sheet.file, xlsxCells{shared: shared, dateStyles: dateStyles, date1904: book.date1904}, budget)
+	cells := &xlsxCells{book: book, date1904: lo.FromPtr(props.Date1904), dateStyles: map[int]bool{}}
+	result := make([]types.StatementSheet, 0, min(len(names), statementMaxSheets))
+	for _, name := range names[:min(len(names), statementMaxSheets)] {
+		records, err := p.readSheet(cells, name)
 		if err != nil {
 			return nil, err
 		}
-		result = append(result, types.StatementSheet{Name: sheet.name, Records: records})
+		result = append(result, types.StatementSheet{Name: name, Records: records})
 	}
 	return result, nil
 }
@@ -387,169 +373,91 @@ const (
 	xlsxMaxDigits   = 40
 )
 
-// xlsxBudget is how many unpacked bytes an XLSX may still read.
-type xlsxBudget struct {
-	remaining int64
+// xlsxCells turns a workbook's raw cell values into text: date-formatted numbers by its date base, by cell style.
+type xlsxCells struct {
+	book       *excelize.File
+	date1904   bool
+	dateStyles map[int]bool
 }
 
-func (b *xlsxBudget) Read(r io.Reader) io.Reader {
-	return &xlsxBudgetReader{r: r, budget: b}
-}
-
-type xlsxBudgetReader struct {
-	r      io.Reader
-	budget *xlsxBudget
-}
-
-func (r *xlsxBudgetReader) Read(buf []byte) (int, error) {
-	if r.budget.remaining <= 0 {
-		return 0, errXLSXTooLarge
-	}
-	if int64(len(buf)) > r.budget.remaining {
-		buf = buf[:r.budget.remaining]
-	}
-	n, err := r.r.Read(buf)
-	r.budget.remaining -= int64(n)
-	return n, err
-}
-
-var errXLSXTooLarge = ierr.NewErrorf("xlsx unpacks to more than %d MB", xlsxMaxUnpackedBytes>>20).
-	WithHint("The XLSX file is too large once unpacked; split the statement").
-	Mark(ierr.ErrValidation)
-
-// xlsxWorkbook is the workbook's worksheets in tab order, and whether its dates count from 1904.
-type xlsxWorkbook struct {
-	sheets   []xlsxSheet
-	date1904 bool
-}
-
-type xlsxSheet struct {
-	name string
-	file *zip.File
-}
-
-// readXLSXWorkbook resolves the worksheets through xl/workbook.xml and its relationships. A file without them falls
-// back to the worksheet parts in part-name order, named after their parts.
-func (p *statementParser) readXLSXWorkbook(files map[string]*zip.File, budget *xlsxBudget) (*xlsxWorkbook, error) {
-	book := &xlsxWorkbook{}
-	workbookFile, relsFile := files["xl/workbook.xml"], files["xl/_rels/workbook.xml.rels"]
-	if workbookFile != nil && relsFile != nil {
-		var workbook struct {
-			Properties struct {
-				Date1904 string `xml:"date1904,attr"`
-			} `xml:"workbookPr"`
-			Sheets []struct {
-				Name  string     `xml:"name,attr"`
-				Attrs []xml.Attr `xml:",any,attr"`
-			} `xml:"sheets>sheet"`
-		}
-		var rels struct {
-			Items []struct {
-				ID     string `xml:"Id,attr"`
-				Target string `xml:"Target,attr"`
-			} `xml:"Relationship"`
-		}
-		if err := p.decodeXML(workbookFile, &workbook, budget); err != nil {
-			return nil, err
-		}
-		if err := p.decodeXML(relsFile, &rels, budget); err != nil {
-			return nil, err
-		}
-		book.date1904 = workbook.Properties.Date1904 == "1" || workbook.Properties.Date1904 == "true"
-		targets := lo.SliceToMap(rels.Items, func(r struct {
-			ID     string `xml:"Id,attr"`
-			Target string `xml:"Target,attr"`
-		}) (string, string) {
-			return r.ID, r.Target
-		})
-		for _, sheet := range workbook.Sheets {
-			attr, ok := lo.Find(sheet.Attrs, func(a xml.Attr) bool { return a.Name.Local == "id" })
-			if !ok {
-				continue
-			}
-			target := targets[attr.Value]
-			part := lo.Ternary(strings.HasPrefix(target, "/"), strings.TrimPrefix(target, "/"), path.Join("xl", target))
-			if f := files[part]; f != nil {
-				book.sheets = append(book.sheets, xlsxSheet{name: sheet.Name, file: f})
-			}
-		}
-		if len(book.sheets) > 0 {
-			return book, nil
-		}
-	}
-
-	for name, f := range files {
-		if strings.HasPrefix(name, "xl/worksheets/") && path.Ext(name) == ".xml" {
-			book.sheets = append(book.sheets, xlsxSheet{name: strings.TrimSuffix(path.Base(name), ".xml"), file: f})
-		}
-	}
-	sort.Slice(book.sheets, func(i, j int) bool {
-		return p.sheetNumber(book.sheets[i].file.Name) < p.sheetNumber(book.sheets[j].file.Name)
-	})
-	return book, nil
-}
-
-// sheetNumber orders worksheet parts as sheet1, sheet2, ..., sheet10.
-func (p *statementParser) sheetNumber(name string) int {
-	digits := strings.TrimFunc(path.Base(name), func(r rune) bool { return r < '0' || r > '9' })
-	n, err := strconv.Atoi(digits)
+// readSheet reads a worksheet's rows as raw text, refusing more rows or columns than a statement may have.
+func (p *statementParser) readSheet(cells *xlsxCells, name string) ([][]string, error) {
+	rows, err := cells.book.Rows(name)
 	if err != nil {
-		return 1 << 30
+		return nil, ierr.WithError(err).WithHint("The XLSX worksheet could not be read").Mark(ierr.ErrValidation)
 	}
-	return n
-}
+	defer rows.Close() // #nosec G104 -- read-only rows
 
-func (p *statementParser) readSharedStrings(f *zip.File, budget *xlsxBudget) ([]string, error) {
-	var doc struct {
-		Items []struct {
-			Text string `xml:"t"`
-			Runs []struct {
-				Text string `xml:"t"`
-			} `xml:"r"`
-		} `xml:"si"`
-	}
-	if err := p.decodeXML(f, &doc, budget); err != nil {
-		return nil, err
-	}
-	shared := make([]string, len(doc.Items))
-	for i, item := range doc.Items {
-		var text strings.Builder
-		text.WriteString(item.Text)
-		for _, run := range item.Runs {
-			text.WriteString(run.Text)
+	var records [][]string
+	for rows.Next() {
+		if len(records) >= statementMaxRows {
+			return nil, ierr.NewErrorf("worksheet has more than %d rows", statementMaxRows).
+				WithHintf("A statement can have up to %d rows; split the file", statementMaxRows).
+				Mark(ierr.ErrValidation)
 		}
-		shared[i] = text.String()
+		record, err := rows.Columns(excelize.Options{RawCellValue: true})
+		if err != nil {
+			return nil, ierr.WithError(err).WithHint("The XLSX file is damaged").Mark(ierr.ErrValidation)
+		}
+		if len(record) > statementMaxColumns {
+			return nil, ierr.NewErrorf("row has %d columns", len(record)).
+				WithHintf("A statement can have up to %d columns", statementMaxColumns).
+				Mark(ierr.ErrValidation)
+		}
+		for col, value := range record {
+			ref, err := excelize.CoordinatesToCellName(col+1, len(records)+1)
+			if err != nil {
+				return nil, ierr.WithError(err).WithHint("The XLSX file is damaged").Mark(ierr.ErrValidation)
+			}
+			if record[col], err = p.cellText(cells, name, ref, value); err != nil {
+				return nil, err
+			}
+		}
+		records = append(records, record)
 	}
-	return shared, nil
+	if err := rows.Error(); err != nil {
+		return nil, ierr.WithError(err).WithHint("The XLSX file is damaged").Mark(ierr.ErrValidation)
+	}
+	return records, nil
 }
 
-// readDateStyles reports, per cell style index, whether its number format shows a date.
-func (p *statementParser) readDateStyles(f *zip.File, budget *xlsxBudget) ([]bool, error) {
-	if f == nil {
-		return nil, nil
+// cellText is a cell's text: a number cell written plainly, or as an ISO date when its style shows a date; text as is.
+func (p *statementParser) cellText(cells *xlsxCells, sheet, ref, value string) (string, error) {
+	if value == "" {
+		return value, nil
 	}
-	var doc struct {
-		Formats []struct {
-			ID   int    `xml:"numFmtId,attr"`
-			Code string `xml:"formatCode,attr"`
-		} `xml:"numFmts>numFmt"`
-		Styles []struct {
-			FormatID int `xml:"numFmtId,attr"`
-		} `xml:"cellXfs>xf"`
+	kind, err := cells.book.GetCellType(sheet, ref)
+	if err != nil {
+		return "", ierr.WithError(err).WithHint("The XLSX file is damaged").Mark(ierr.ErrValidation)
 	}
-	if err := p.decodeXML(f, &doc, budget); err != nil {
-		return nil, err
+	if kind != excelize.CellTypeNumber && kind != excelize.CellTypeUnset {
+		return value, nil
 	}
-	custom := map[int]string{}
-	for _, format := range doc.Formats {
-		custom[format.ID] = format.Code
+	style, err := cells.book.GetCellStyle(sheet, ref)
+	if err != nil {
+		return "", ierr.WithError(err).WithHint("The XLSX file is damaged").Mark(ierr.ErrValidation)
 	}
-	dates := make([]bool, len(doc.Styles))
-	for i, style := range doc.Styles {
-		code, ok := custom[style.FormatID]
-		dates[i] = lo.Ternary(ok, p.isDateFormat(code), p.isBuiltInDateFormat(style.FormatID))
+	isDate := p.isDateStyle(cells, style)
+	serial, parseErr := strconv.ParseFloat(strings.TrimSpace(value), 64)
+	if !isDate || parseErr != nil || serial < 0 || serial > 2958465 {
+		return p.normalizeNumber(value), nil
 	}
-	return dates, nil
+	epoch := lo.Ternary(cells.date1904, time.Date(1904, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC))
+	return epoch.AddDate(0, 0, int(serial)).Format("2006-01-02"), nil
+}
+
+// isDateStyle reports a cell style whose number format shows a date, remembering each style's answer. A style the
+// workbook does not define (no styles part) shows no date.
+func (p *statementParser) isDateStyle(cells *xlsxCells, index int) bool {
+	if isDate, ok := cells.dateStyles[index]; ok {
+		return isDate
+	}
+	isDate := false
+	if style, err := cells.book.GetStyle(index); err == nil {
+		isDate = lo.Ternary(style.CustomNumFmt != nil, p.isDateFormat(lo.FromPtr(style.CustomNumFmt)), p.isBuiltInDateFormat(style.NumFmt))
+	}
+	cells.dateStyles[index] = isDate
+	return isDate
 }
 
 // isBuiltInDateFormat reports the built-in number formats that show a date (ECMA-376 18.8.30, with the East Asian ids).
@@ -576,92 +484,6 @@ func (p *statementParser) isDateFormat(code string) bool {
 	return strings.ContainsAny(strings.ToLower(plain.String()), "dy")
 }
 
-// xlsxCells is what turns a worksheet's raw cell values into text.
-type xlsxCells struct {
-	shared     []string
-	dateStyles []bool
-	date1904   bool
-}
-
-func (p *statementParser) readSheet(f *zip.File, cells xlsxCells, budget *xlsxBudget) ([][]string, error) {
-	var doc struct {
-		Rows []struct {
-			Cells []struct {
-				Ref    string `xml:"r,attr"`
-				Type   string `xml:"t,attr"`
-				Style  string `xml:"s,attr"`
-				Value  string `xml:"v"`
-				Inline string `xml:"is>t"`
-			} `xml:"c"`
-		} `xml:"sheetData>row"`
-	}
-	if err := p.decodeXML(f, &doc, budget); err != nil {
-		return nil, err
-	}
-	if len(doc.Rows) > statementMaxRows {
-		return nil, ierr.NewErrorf("worksheet has %d rows", len(doc.Rows)).
-			WithHintf("A statement can have up to %d rows; split the file", statementMaxRows).
-			Mark(ierr.ErrValidation)
-	}
-
-	records := make([][]string, 0, len(doc.Rows))
-	for _, row := range doc.Rows {
-		var record []string
-		for _, cell := range row.Cells {
-			// A cell without a reference sits right after the previous one.
-			col := len(record)
-			if cell.Ref != "" {
-				parsed, err := p.columnIndex(cell.Ref)
-				if err != nil {
-					return nil, err
-				}
-				col = parsed
-			}
-			if col >= statementMaxColumns {
-				return nil, ierr.NewErrorf("cell %q is beyond column %d", cell.Ref, statementMaxColumns).
-					WithHintf("A statement can have up to %d columns", statementMaxColumns).
-					Mark(ierr.ErrValidation)
-			}
-			for len(record) <= col {
-				record = append(record, "")
-			}
-			switch cell.Type {
-			case "s":
-				i, err := strconv.Atoi(cell.Value)
-				if err != nil || i < 0 || i >= len(cells.shared) {
-					return nil, ierr.NewErrorf("cell %q points at a missing shared string", cell.Ref).
-						WithHint("The XLSX file is damaged").
-						Mark(ierr.ErrValidation)
-				}
-				record[col] = cells.shared[i]
-			case "inlineStr":
-				record[col] = cell.Inline
-			case "", "n":
-				record[col] = p.numberCell(cell.Value, cell.Style, cells)
-			default:
-				record[col] = cell.Value
-			}
-		}
-		records = append(records, record)
-	}
-	return records, nil
-}
-
-// numberCell writes a number cell: an ISO date when its style shows a date (counted from 1900 or 1904 as the workbook
-// says), else the number written plainly.
-func (p *statementParser) numberCell(value, style string, cells xlsxCells) string {
-	index, err := strconv.Atoi(style)
-	if err != nil || index < 0 || index >= len(cells.dateStyles) || !cells.dateStyles[index] {
-		return p.normalizeNumber(value)
-	}
-	serial, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
-	if err != nil || serial < 0 || serial > 2958465 {
-		return value
-	}
-	epoch := lo.Ternary(cells.date1904, time.Date(1904, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC))
-	return epoch.AddDate(0, 0, int(serial)).Format("2006-01-02")
-}
-
 // normalizeNumber writes a spreadsheet number plainly: "1.2345E4" → "12345", "0.30000000000000004" → "0.3". A
 // fraction of exactly three digits gets a fourth zero ("1.234" → "1.2340"), so it never reads as a thousands group.
 // A value that is not a number, or too large or too precise to write out, is "#NUM!", as spreadsheets show it.
@@ -681,37 +503,6 @@ func (p *statementParser) normalizeNumber(value string) string {
 		text += "0"
 	}
 	return text
-}
-
-// columnIndex turns a cell reference such as "C7" into a zero-based column; anything else is rejected.
-func (p *statementParser) columnIndex(ref string) (int, error) {
-	match := xlsxCellRef.FindStringSubmatch(ref)
-	if match == nil {
-		return 0, ierr.NewErrorf("invalid cell reference %q", ref).WithHint("The XLSX file is damaged").Mark(ierr.ErrValidation)
-	}
-	col := 0
-	for _, r := range match[1] {
-		col = col*26 + int(r-'A'+1)
-	}
-	if col > xlsxMaxColumn {
-		return 0, ierr.NewErrorf("cell reference %q is beyond the last column", ref).WithHint("The XLSX file is damaged").Mark(ierr.ErrValidation)
-	}
-	return col - 1, nil
-}
-
-func (p *statementParser) decodeXML(f *zip.File, into interface{}, budget *xlsxBudget) error {
-	rc, err := f.Open()
-	if err != nil {
-		return ierr.WithError(err).WithHint("The XLSX file is damaged").Mark(ierr.ErrValidation)
-	}
-	defer rc.Close() // #nosec G104 -- read-only zip entry
-	if err := xml.NewDecoder(budget.Read(rc)).Decode(into); err != nil {
-		if budget.remaining <= 0 {
-			return errXLSXTooLarge
-		}
-		return ierr.WithError(err).WithHint("The XLSX file is damaged").Mark(ierr.ErrValidation)
-	}
-	return nil
 }
 
 // detect maps headers to fields by the words they contain; each header maps to at most one field.

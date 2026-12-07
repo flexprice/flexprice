@@ -167,7 +167,11 @@ flowchart LR
   `ALREADY_IMPORTED` (fingerprint) or `CONFLICT` (transaction key, also a second row of the same file); writes each
   `NEW` row as a PENDING line; remembers the account's settings. Lines written before a failed insert are still
   classified. A row in a currency Flexprice does not know is `UNPARSEABLE`.
-- Parsing limits: an XLSX's parts may unpack to 64 MB together; worksheets are read in tab order with their tab names;
+- Readers: XLSX with excelize (`xuri/excelize/v2`), legacy XLS with `pbnjay/grate`, CSV, HTML tables and XML
+  Spreadsheet 2003 files (both often saved as .xls by Indian banks) with our own readers. grate's XLSX reader was not
+  used: it ignores the 1904 date base, sizes its grid from the file's own dimension and has no unpack limit.
+- Parsing limits: an XLSX's parts may unpack to 64 MB together (excelize's unzip limit) and a worksheet may have 50,000
+  rows and 256 columns; worksheets are read in tab order with their tab names;
   date-formatted cells become ISO dates (1900 or 1904 base); a number cell is written plainly, a three-digit fraction
   with a fourth zero so it never reads as a thousands group, and a number with an exponent beyond ±30 or more than 40
   digits is `#NUM!`. Legacy XLS is capped at 5 MB, 50,000 rows and 256 columns. Amounts accept thousands and Indian

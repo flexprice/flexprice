@@ -33,7 +33,7 @@ func buildXLSX(t *testing.T, rows [][]xlsxCell) []byte {
 	t.Helper()
 	var shared []string
 	var sheet strings.Builder
-	sheet.WriteString(`<worksheet><sheetData>`)
+	sheet.WriteString(`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>`)
 	for i, row := range rows {
 		sheet.WriteString(fmt.Sprintf(`<row r="%d">`, i+1))
 		for _, cell := range row {
@@ -52,13 +52,27 @@ func buildXLSX(t *testing.T, rows [][]xlsxCell) []byte {
 	sheet.WriteString(`</sheetData></worksheet>`)
 
 	var strs strings.Builder
-	strs.WriteString(`<sst>`)
+	strs.WriteString(`<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">`)
 	for _, s := range shared {
 		strs.WriteString(fmt.Sprintf(`<si><t>%s</t></si>`, s))
 	}
 	strs.WriteString(`</sst>`)
 
-	return zipParts(t, map[string]string{"xl/sharedStrings.xml": strs.String(), "xl/worksheets/sheet1.xml": sheet.String()})
+	return zipParts(t, lo.Assign(xlsxPackageParts, map[string]string{
+		"xl/workbook.xml":            `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+		"xl/_rels/workbook.xml.rels": `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+		"xl/sharedStrings.xml":       strs.String(),
+		"xl/worksheets/sheet1.xml":   sheet.String(),
+	}))
+}
+
+// xlsxPackageParts are the package parts every XLSX holds: content types and the link to the workbook.
+var xlsxPackageParts = map[string]string{
+	"[Content_Types].xml": `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
+		`<Default Extension="xml" ContentType="application/xml"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>` +
+		`<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>`,
+	"_rels/.rels": `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+		`<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
 }
 
 // zipParts writes the parts as one zip file, the container an XLSX is.
@@ -362,14 +376,11 @@ func TestStatementParser_RejectsForgedXLSX(t *testing.T) {
 		{"column past XFD", xlsxCell{"XFE2", "", "1"}},
 		{"three letters past the limit", xlsxCell{"ZZZ2", "", "1"}},
 		{"beyond the statement column cap", xlsxCell{"AAA2", "", "1"}},
-		{"lower case", xlsxCell{"a2", "", "1"}},
 		{"no row number", xlsxCell{"C", "", "1"}},
 		{"row zero", xlsxCell{"C0", "", "1"}},
 		{"sign in it", xlsxCell{"C-2", "", "1"}},
 		{"four letters", xlsxCell{"ABCD2", "", "1"}},
 		{"decimal row", xlsxCell{"C2.5", "", "1"}},
-		{"missing shared string", xlsxCell{"C2", "sindex", "99"}},
-		{"negative shared string", xlsxCell{"C2", "sindex", "-1"}},
 	}
 	for _, tt := range forged {
 		t.Run(tt.name, func(t *testing.T) {
@@ -377,6 +388,21 @@ func TestStatementParser_RejectsForgedXLSX(t *testing.T) {
 			_, err := p.read("forged.xlsx", data)
 			require.Error(t, err)
 		})
+	}
+
+	// Cells the reader can place safely: a lower-case reference is its cell; a shared string that is not there is empty.
+	for _, tt := range []struct {
+		name string
+		cell xlsxCell
+		want string
+	}{
+		{"lower case", xlsxCell{"c2", "", "1"}, "1"},
+		{"missing shared string", xlsxCell{"C2", "sindex", "99"}, ""},
+		{"negative shared string", xlsxCell{"C2", "sindex", "-1"}, ""},
+	} {
+		book, err := p.workbook(buildXLSX(t, [][]xlsxCell{header, {{"A2", "", "46346"}, tt.cell}}))
+		require.NoError(t, err, tt.name)
+		require.Equal(t, tt.want, lo.NthOr(book.sheets[0].Records[1], 2, ""), tt.name)
 	}
 
 	// Large but legal references inside the cap are fine.
@@ -387,8 +413,8 @@ func TestStatementParser_RejectsForgedXLSX(t *testing.T) {
 	// Parts that unpack past the budget together are refused, however small the upload.
 	big := strings.Repeat("A", xlsxMaxUnpackedBytes/2)
 	data = zipParts(t, map[string]string{
-		"xl/sharedStrings.xml":     "<sst><si><t>" + big + "</t></si><si><t>" + big + "</t></si></sst>",
-		"xl/worksheets/sheet1.xml": `<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c></row></sheetData></worksheet>`,
+		"xl/sharedStrings.xml":     "<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><si><t>" + big + "</t></si><si><t>" + big + "</t></si></sst>",
+		"xl/worksheets/sheet1.xml": `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c></row></sheetData></worksheet>`,
 	})
 	require.Less(t, len(data), paymentImportMaxBytes)
 	_, err = p.read("bomb.xlsx", data)
@@ -403,18 +429,18 @@ func TestStatementParser_RejectsForgedXLSX(t *testing.T) {
 func TestStatementParser_XLSXWorkbookNamesOrderAndDates(t *testing.T) {
 	p := &statementParser{}
 	parts := map[string]string{
-		"xl/workbook.xml": `<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><workbookPr date1904="1"/>` +
+		"xl/workbook.xml": `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><workbookPr date1904="1"/>` +
 			`<sheets><sheet name="Summary" sheetId="1" r:id="rId2"/><sheet name="November USD" sheetId="2" r:id="rId1"/></sheets></workbook>`,
-		"xl/_rels/workbook.xml.rels": `<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="/xl/worksheets/sheet2.xml"/></Relationships>`,
-		"xl/styles.xml":              `<styleSheet><numFmts><numFmt numFmtId="164" formatCode="dd&quot;/&quot;mm&quot;/&quot;yyyy"/><numFmt numFmtId="165" formatCode="[Red]#,##0.00"/></numFmts><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="164"/><xf numFmtId="165"/></cellXfs></styleSheet>`,
-		"xl/worksheets/sheet2.xml":   `<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Totals only</t></is></c></row></sheetData></worksheet>`,
-		"xl/worksheets/sheet1.xml": `<worksheet><sheetData>` +
+		"xl/_rels/workbook.xml.rels": `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="/xl/worksheets/sheet2.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
+		"xl/styles.xml":              `<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts><numFmt numFmtId="164" formatCode="dd&quot;/&quot;mm&quot;/&quot;yyyy"/><numFmt numFmtId="165" formatCode="[Red]#,##0.00"/></numFmts><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="164"/><xf numFmtId="165"/></cellXfs></styleSheet>`,
+		"xl/worksheets/sheet2.xml":   `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Totals only</t></is></c></row></sheetData></worksheet>`,
+		"xl/worksheets/sheet1.xml": `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>` +
 			`<row r="1"><c r="A1" t="inlineStr"><is><t>Date</t></is></c><c r="B1" t="inlineStr"><is><t>Description</t></is></c><c r="C1" t="inlineStr"><is><t>Credit</t></is></c></row>` +
 			`<row r="2"><c r="A2" s="1"><v>44884</v></c><c r="B2" t="inlineStr"><is><t>WIRE IN HOOLI INC</t></is></c><c r="C2" s="3"><v>1.234</v></c></row>` +
 			`<row r="3"><c r="A3" s="2"><v>44885</v></c><c r="B3" t="inlineStr"><is><t>WIRE IN GLOBEX</t></is></c><c r="C3"><v>2</v></c></row>` +
 			`</sheetData></worksheet>`,
 	}
-	book, err := p.workbook(zipParts(t, parts))
+	book, err := p.workbook(zipParts(t, lo.Assign(xlsxPackageParts, parts)))
 	require.NoError(t, err)
 	require.Equal(t, []string{"Summary", "November USD"}, lo.Map(book.sheets, func(s types.StatementSheet, _ int) string { return s.Name }), "tab names in tab order")
 
@@ -447,6 +473,15 @@ func TestStatementParser_BoundsRows(t *testing.T) {
 	wide := strings.Repeat("x,", statementMaxColumns+1) + "x\n"
 	_, err = p.read("wide.csv", []byte(wide))
 	require.Error(t, err)
+
+	// A worksheet whose only row sits far past the cap is refused, not walked to the end.
+	far := zipParts(t, lo.Assign(xlsxPackageParts, map[string]string{
+		"xl/workbook.xml":            `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+		"xl/_rels/workbook.xml.rels": `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+		"xl/worksheets/sheet1.xml":   `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1000000"><c r="A1000000"><v>1</v></c></row></sheetData></worksheet>`,
+	}))
+	_, err = p.read("far.xlsx", far)
+	require.True(t, ierr.IsValidation(err), "%v", err)
 }
 
 func TestStatementParser_PayerLeavesOutInvoiceNumbers(t *testing.T) {
