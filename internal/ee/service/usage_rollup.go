@@ -143,7 +143,7 @@ func (s *usageRollupService) ClearEligibility(ctx context.Context, entity UsageR
 	// A client gone mid-request must not leave the flag set.
 	ctx = context.WithoutCancel(ctx)
 	// Run after the caller's write commits, so a read in between can't cache the old flag again.
-	clear := func() {
+	clearEligibility := func() {
 		for offset := 0; ; offset += eligibilityPageSize {
 			customerIDs, more, err := s.eligibilityCustomers(ctx, entity, entityID, offset)
 			if err == nil && len(customerIDs) > 0 {
@@ -161,8 +161,8 @@ func (s *usageRollupService) ClearEligibility(ctx context.Context, entity UsageR
 			}
 		}
 	}
-	if !types.RegisterPostCommit(ctx, clear) {
-		clear()
+	if !types.RegisterPostCommit(ctx, clearEligibility) {
+		clearEligibility()
 	}
 }
 
@@ -614,15 +614,8 @@ func (s *usageRollupService) PeriodQuantities(
 	for _, row := range snapshot.Rows {
 		add(row.MeterID, row.SegmentStart, row.Total)
 	}
-	// Hours past the checkpoint but before the cutoff (the job hasn't reached this customer yet, or
-	// missed a run) are still in Redis; read them there instead of ClickHouse. The checkpoint replaces
-	// them with ClickHouse's totals when it lands.
-	usageRollup := s.Config.UsageRollup
-	redisFrom := usageRollup.Cutoff(now)
-	if !snapshot.AggregatedUntil.IsZero() && !snapshot.AggregatedUntil.Before(usageRollup.OldestRedisHour(now)) {
-		redisFrom = lo.Earliest(redisFrom, snapshot.AggregatedUntil)
-	}
-	clickhouseWindows, hours := planUsageReads(from, end, redisFrom, ongoing)
+	// Usage before the cutoff that the checkpoint does not hold yet (the job is behind) is read from ClickHouse.
+	clickhouseWindows, hours := planUsageReads(from, end, s.Config.UsageRollup.Cutoff(now), ongoing)
 	metersByAggregation := make(map[types.AggregationType][]string)
 	for meterID, m := range meters {
 		metersByAggregation[m.Aggregation.Type] = append(metersByAggregation[m.Aggregation.Type], meterID)
