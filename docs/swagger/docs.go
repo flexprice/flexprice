@@ -37074,8 +37074,8 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                3600000000000,
-                604800000000000
+                604800000000000,
+                3600000000000
             ],
             "properties": {
                 "unit": {
@@ -37086,8 +37086,8 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "EntitlementGrantMinDuration",
-                "CollectionsPaidWindow"
+                "CollectionsPaidWindow",
+                "EntitlementGrantMinDuration"
             ]
         },
         "types.DurationUnit": {
@@ -40776,10 +40776,6 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/types.WalletConfigPriceType"
                     }
-                },
-                "exclude_invoiced_overdraft_amount": {
-                    "description": "ExcludeInvoicedOverdraftAmount drops unpaid invoice amounts from the\nreal-time balance; live usage still counts and the amount stays in the response",
-                    "type": "boolean"
                 }
             }
         },

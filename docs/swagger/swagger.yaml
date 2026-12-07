@@ -13477,8 +13477,8 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 3600000000000
     - 604800000000000
+    - 3600000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -13486,8 +13486,8 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - EntitlementGrantMinDuration
     - CollectionsPaidWindow
+    - EntitlementGrantMinDuration
   types.DurationUnit:
     enum:
     - second
@@ -16304,11 +16304,6 @@ definitions:
         items:
           $ref: '#/definitions/types.WalletConfigPriceType'
         type: array
-      exclude_invoiced_overdraft_amount:
-        description: |-
-          ExcludeInvoicedOverdraftAmount drops unpaid invoice amounts from the
-          real-time balance; live usage still counts and the amount stays in the response
-        type: boolean
     type: object
   types.WalletConfigPriceType:
     enum:

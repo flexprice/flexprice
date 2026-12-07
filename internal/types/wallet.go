@@ -296,10 +296,6 @@ type WalletConfig struct {
 	// AllowedPriceTypes is a list of price types that are allowed for the wallet
 	// nil means all price types are allowed
 	AllowedPriceTypes []WalletConfigPriceType `json:"allowed_price_types,omitempty"`
-
-	// ExcludeInvoicedOverdraftAmount drops unpaid invoice amounts from the
-	// real-time balance; live usage still counts and the amount stays in the response
-	ExcludeInvoicedOverdraftAmount bool `json:"exclude_invoiced_overdraft_amount,omitempty"`
 }
 
 func GetDefaultWalletConfig() *WalletConfig {

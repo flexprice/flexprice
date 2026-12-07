@@ -254,14 +254,6 @@ func (s *walletService) CreateWallet(ctx context.Context, req *dto.CreateWalletR
 		return nil, err
 	}
 
-	wbCfg, err := GetSetting[types.WalletBalanceConfig](settingsSvc, ctx, types.SettingKeyWalletBalanceConfig)
-	if err != nil {
-		return nil, err
-	}
-	if wbCfg.ExcludeInvoicedOverdraftAmount {
-		w.Config.ExcludeInvoicedOverdraftAmount = true
-	}
-
 	for _, existing := range existingWallets {
 		if existing.WalletStatus == types.WalletStatusActive && existing.Currency == w.Currency && existing.WalletType == w.WalletType {
 			return nil, ierr.NewError("customer already has an active wallet with the same currency and wallet type").
@@ -3438,7 +3430,12 @@ func (s *walletService) pendingCharges(ctx context.Context, w *wallet.Wallet, us
 	}
 
 	pending := usageNetOfDraftCredits(usage, resp.CurrentPeriodCreditsApplied)
-	if w.Config.ExcludeInvoicedOverdraftAmount {
+	wbCfg, err := GetSetting[types.WalletBalanceConfig](
+		NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyWalletBalanceConfig)
+	if err != nil {
+		return decimal.Zero, nil, err
+	}
+	if wbCfg.ExcludeInvoicedOverdraftAmount {
 		return pending, resp, nil
 	}
 	if lo.Contains(w.Config.AllowedPriceTypes, types.WalletConfigPriceTypeAll) || lo.Contains(w.Config.AllowedPriceTypes, types.WalletConfigPriceTypeFixed) {

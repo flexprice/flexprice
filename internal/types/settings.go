@@ -636,11 +636,11 @@ func (c WalletTopupConfig) Validate() error {
 	return nil
 }
 
-// WalletBalanceConfig holds environment defaults for how a wallet's real-time
-// balance reads; each field seeds new wallets at creation.
+// WalletBalanceConfig governs how the real-time balance reads for every wallet
+// in the environment.
 type WalletBalanceConfig struct {
-	// ExcludeInvoicedOverdraftAmount makes new wallets start with unpaid invoice
-	// amounts out of the real-time balance (see WalletConfig).
+	// ExcludeInvoicedOverdraftAmount drops unpaid invoice amounts from the
+	// real-time balance; live usage still counts and the amount stays in the response.
 	ExcludeInvoicedOverdraftAmount bool `json:"exclude_invoiced_overdraft_amount"`
 }
 
@@ -989,7 +989,7 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 		SettingKeyWalletBalanceConfig: {
 			Key:          SettingKeyWalletBalanceConfig,
 			DefaultValue: defaultWalletBalanceConfigMap,
-			Description:  "Defaults seeded into new wallets' config; today only whether unpaid invoice amounts count against the real-time balance",
+			Description:  "How the real-time balance computes for every wallet in the environment; today only whether unpaid invoice amounts count against it",
 		},
 		SettingKeyCustomCurrencyConfig: {
 			Key: SettingKeyCustomCurrencyConfig,
