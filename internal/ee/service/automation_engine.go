@@ -416,6 +416,11 @@ func (s *automationEngine) ExecuteAction(ctx context.Context, in models.Playbook
 	if err != nil || out != nil {
 		return out, err
 	}
+	if pc, ok := exec.(prechecker); ok {
+		if reason := pc.Precheck(facts); reason != "" {
+			return s.finish(ctx, r, automation.ResultSkipped, reason, "")
+		}
+	}
 	key := effectKey(in, spec)
 	if done, err := s.alreadyDone(ctx, r, key); err != nil || done != nil {
 		return done, err

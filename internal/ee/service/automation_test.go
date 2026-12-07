@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -224,9 +225,17 @@ func TestPlaybookSelectionAndIndependentSteps(t *testing.T) {
 	require.Equal(t, "day_1", run.Steps[0].StepID, "steps are listed in configured order")
 }
 
-// A settled invoice is re-checked before the effect and skipped; nothing is sent.
+// A settled invoice is re-checked before the effect and skipped; nothing is sent. With review required it is
+// skipped before anyone is asked to review it.
 func TestPlaybookRechecksBeforeEffect(t *testing.T) {
+	for _, review := range []bool{false, true} {
+		t.Run(fmt.Sprintf("review=%v", review), func(t *testing.T) { rechecksBeforeEffect(t, review) })
+	}
+}
+
+func rechecksBeforeEffect(t *testing.T, review bool) {
 	f := newPlaybookFixture(t)
+	f.setReview(t, review)
 	f.customer(t, f.ctx, "cus_a", "Acme", "ap@acme.test")
 	f.overdue(t, f.ctx, "inv_day7", "cus_a", 7000, 7)
 	live := f.published(t, dailyReminders)

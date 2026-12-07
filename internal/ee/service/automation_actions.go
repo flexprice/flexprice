@@ -84,6 +84,12 @@ type actionExecutor interface {
 	Execute(ctx context.Context, run actionRun) (actionEffect, error)
 }
 
+// prechecker is an action that can tell from the record alone that it no longer applies, so the record is
+// skipped before anyone is asked to review it.
+type prechecker interface {
+	Precheck(f automation.Facts) (skipReason string)
+}
+
 func emailInputs() []automation.InputSpec {
 	return []automation.InputSpec{
 		{Name: "subject", Label: "Subject", Type: automation.FieldString, Required: true, Template: true},
@@ -127,9 +133,16 @@ func invoiceOwed(f automation.Facts) bool {
 		remaining.Amount.IsPositive()
 }
 
+func (a sendInvoiceReminder) Precheck(f automation.Facts) string {
+	if !invoiceOwed(f) {
+		return "settled"
+	}
+	return ""
+}
+
 func (a sendInvoiceReminder) Execute(ctx context.Context, run actionRun) (actionEffect, error) {
-	if !invoiceOwed(run.Facts) {
-		return actionEffect{SkipReason: "settled"}, nil
+	if reason := a.Precheck(run.Facts); reason != "" {
+		return actionEffect{SkipReason: reason}, nil
 	}
 	customerID := customerIDOf(run.Resource, run.Facts)
 	return emailCustomer(ctx, a.p, customerID, types.EmailTypeInvoicePaymentReminder, func(to []string) (*emaillog.EmailLog, error) {
