@@ -11,7 +11,7 @@ import (
 
 func TestIngest_SendsOneBulkBatchAndRecords(t *testing.T) {
 	d := newTestDeps(t)
-	d.now = testNow.Add(3 * time.Minute)
+	d.now = testNow.Add(13 * time.Minute)
 	r := run(t, d, newIngest(d.Deps), "taxed")
 	if r.Status != e2eprobe.StatusPass {
 		t.Fatalf("result = %+v", r)
@@ -33,7 +33,7 @@ func TestIngest_SendsOneBulkBatchAndRecords(t *testing.T) {
 
 func TestIngest_SecondRunInSameTickIsNoop(t *testing.T) {
 	d := newTestDeps(t)
-	d.now = testNow.Add(3 * time.Minute)
+	d.now = testNow.Add(13 * time.Minute)
 	run(t, d, newIngest(d.Deps), "taxed")
 	d.advance(2 * time.Minute)
 	if r := run(t, d, newIngest(d.Deps), "taxed"); r.Status != e2eprobe.StatusPass {
@@ -51,6 +51,7 @@ func TestIngest_SecondRunInSameTickIsNoop(t *testing.T) {
 
 func TestIngest_FailureIsInfraOn503(t *testing.T) {
 	d := newTestDeps(t)
+	d.now = testNow.Add(13 * time.Minute)
 	d.fc.Event.IngestErr = probetest.ServerError(503)
 	r := run(t, d, newIngest(d.Deps), "taxed")
 	if r.Status != e2eprobe.StatusFail || r.Step != "ingest_bulk" || !r.Infra {
@@ -70,16 +71,16 @@ func TestIngest_SkipsPersonaWithoutProfile(t *testing.T) {
 
 func TestIngest_BackfillsMissedTicks(t *testing.T) {
 	d := newTestDeps(t)
-	d.now = testNow.Add(3 * time.Minute)
+	d.now = testNow.Add(13 * time.Minute)
 	run(t, d, newIngest(d.Deps), "taxed")
-	d.now = testNow.Add(33 * time.Minute)
+	d.now = testNow.Add(43 * time.Minute)
 	if r := run(t, d, newIngest(d.Deps), "taxed"); r.Status != e2eprobe.StatusPass {
 		t.Fatalf("result = %+v", r)
 	}
 	if len(d.fc.Event.Batches) != 4 {
 		t.Fatalf("missed ticks must be backfilled: %d batches, want 4", len(d.fc.Event.Batches))
 	}
-	for _, offset := range []time.Duration{10 * time.Minute, 20 * time.Minute, 30 * time.Minute} {
+	for _, offset := range []time.Duration{20 * time.Minute, 30 * time.Minute, 40 * time.Minute} {
 		if !d.Ledger.Recorded("taxed", testNow.Add(offset)) {
 			t.Errorf("tick %s not recorded", testNow.Add(offset))
 		}
@@ -88,5 +89,24 @@ func TestIngest_BackfillsMissedTicks(t *testing.T) {
 	run(t, d, newIngest(d.Deps), "taxed")
 	if len(d.fc.Event.Batches) != 10 {
 		t.Fatalf("backfill is bounded to six ticks: %d batches, want 10", len(d.fc.Event.Batches))
+	}
+}
+
+func TestIngest_FirstBatchNeverPredatesTheSubscription(t *testing.T) {
+	d := newTestDeps(t)
+	// The subscription started at testNow; the tick that closed at testNow lies wholly before it.
+	d.now = testNow.Add(7 * time.Minute)
+	if r := run(t, d, newIngest(d.Deps), "taxed"); r.Status != e2eprobe.StatusPass || r.Attrs["events"] != "0" {
+		t.Fatalf("a cold start must not send events the subscription cannot own: %+v", r)
+	}
+	if len(d.fc.Event.Batches) != 0 || d.Ledger.Recorded("taxed", testNow) {
+		t.Fatalf("batches = %d, recorded = %v", len(d.fc.Event.Batches), d.Ledger.Recorded("taxed", testNow))
+	}
+	d.now = testNow.Add(13 * time.Minute)
+	if r := run(t, d, newIngest(d.Deps), "taxed"); r.Status != e2eprobe.StatusPass || r.Attrs["events"] != "27" {
+		t.Fatalf("the first tick inside the subscription is sent: %+v", r)
+	}
+	if len(d.fc.Event.Batches) != 1 || !d.Ledger.Recorded("taxed", testNow.Add(10*time.Minute)) {
+		t.Fatalf("batches = %d", len(d.fc.Event.Batches))
 	}
 }

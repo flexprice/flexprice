@@ -96,3 +96,14 @@ func TestTrait_Valid(t *testing.T) {
 		t.Errorf("expected 12 traits, got %d", len(Traits()))
 	}
 }
+
+func TestSetupNeeded_IsAFailureFlaggedSetup(t *testing.T) {
+	needs := []string{"connection stripe missing; connect it in the console", "setting wallet_balance_alert_config.alert_enabled is false; enable it"}
+	r := SetupNeeded("preflight", needs, map[string]string{"scenario": "preflight"})
+	if r.Status != StatusFail || !r.Setup || r.Infra || r.Step != "preflight" || r.Reason != needs[0] || len(r.Mismatches) != 2 || r.Attrs["scenario"] != "preflight" {
+		t.Fatalf("result = %+v", r)
+	}
+	if got := r.Summary(); got != "preflight: "+needs[0]+" (+1 more)" {
+		t.Errorf("summary = %q", got)
+	}
+}

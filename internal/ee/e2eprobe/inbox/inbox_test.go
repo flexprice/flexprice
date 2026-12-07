@@ -83,3 +83,17 @@ func TestStats_CountsByType(t *testing.T) {
 		t.Error("empty inbox must report a zero last-received time")
 	}
 }
+
+func TestInbox_RemembersWhenAWebhookWasFirstDue(t *testing.T) {
+	box := New(Options{})
+	if !box.FirstDue().IsZero() {
+		t.Fatal("nothing is due on a fresh inbox")
+	}
+	at := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	box.NoteDue(at)
+	box.NoteDue(at.Add(time.Hour))
+	box.NoteDue(at.Add(-time.Hour))
+	if !box.FirstDue().Equal(at.Add(-time.Hour)) {
+		t.Fatalf("silence is measured from the first webhook owed, got %s", box.FirstDue())
+	}
+}

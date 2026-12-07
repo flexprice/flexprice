@@ -2375,6 +2375,32 @@ definitions:
       id:
         type: string
     type: object
+  ContractProductCandidate:
+    properties:
+      description:
+        type: string
+      lookup_key:
+        type: string
+      name:
+        type: string
+      product_id:
+        type: string
+      reason:
+        description: Reason is exact_name, lookup_key or similar_name.
+        type: string
+    type: object
+  ContractProductMatch:
+    properties:
+      candidates:
+        items:
+          $ref: '#/definitions/ContractProductCandidate'
+        type: array
+      product_id:
+        type: string
+      status:
+        description: Status is matched, possible, new or unavailable.
+        type: string
+    type: object
   ContractResponse:
     properties:
       associations:
@@ -2389,18 +2415,162 @@ definitions:
         type: string
       customer_id:
         type: string
+      document:
+        $ref: '#/definitions/types.ContractDocument'
+      document_title:
+        description: DocumentTitle is the title printed on the contract's main document,
+          as read.
+        type: string
       ended_at:
         type: string
+      environment_id:
+        type: string
+      extraction:
+        type: object
+      extraction_error:
+        type: string
+      extraction_status:
+        $ref: '#/definitions/types.ContractExtractionStatus'
       id:
+        type: string
+      name:
+        description: 'Name is the contract''s name: the reviewer''s, else "Customer
+          · Contract type · Start month".'
         type: string
       status:
         $ref: '#/definitions/types.Status'
+      tenant_id:
+        type: string
       term_end:
         type: string
       term_start:
         type: string
       updated_at:
         type: string
+    type: object
+  ContractReviewCustomer:
+    properties:
+      choice:
+        enum:
+        - existing
+        - new
+        type: string
+      customer_id:
+        type: string
+    required:
+    - choice
+    type: object
+  ContractReviewProduct:
+    properties:
+      choice:
+        enum:
+        - existing
+        - new
+        type: string
+      product_id:
+        type: string
+    required:
+    - choice
+    type: object
+  ContractReviewPromise:
+    properties:
+      delivery_date:
+        description: DeliveryDate is YYYY-MM-DD, point_in_time only.
+        format: date
+        type: string
+      kind:
+        description: Kind is fixed; only fixed promises count towards the contract
+          value.
+        enum:
+        - fixed
+        type: string
+      name:
+        description: Name is what the promise is called; Ferry AI names it after its
+          product.
+        type: string
+      product_id:
+        description: ProductID is an existing product; leave it empty for a new product
+          named ProductName.
+        type: string
+      product_name:
+        type: string
+      recognition:
+        description: |-
+          Recognition is straight_line (over ServiceDuration, or from ServiceStart to ServiceEnd) or point_in_time
+          (on DeliveryDate).
+        enum:
+        - straight_line
+        - point_in_time
+        type: string
+      service_duration:
+        description: |-
+          ServiceDuration is a straight_line duration in ServiceDurationUnit (day, month or year), counted from the
+          contract's effective date; set it or the period, never both.
+        type: integer
+      service_duration_unit:
+        enum:
+        - day
+        - month
+        - year
+        type: string
+      service_end:
+        format: date
+        type: string
+      service_start:
+        description: ServiceStart and ServiceEnd are a straight_line period, YYYY-MM-DD.
+        format: date
+        type: string
+      source:
+        description: Source is the charge Ferry AI proposed the promise from, e.g.
+          charges[0]; empty for one added by hand.
+        type: string
+      value:
+        description: Value is a plain decimal in the contract's currency.
+        type: string
+    required:
+    - kind
+    - recognition
+    - value
+    type: object
+  ContractReviewResponse:
+    properties:
+      confirmed:
+        items:
+          type: string
+        type: array
+      contract_id:
+        type: string
+      customer:
+        $ref: '#/definitions/ContractReviewCustomer'
+      edited:
+        items:
+          type: string
+        type: array
+      product_matches:
+        additionalProperties:
+          $ref: '#/definitions/ContractProductMatch'
+        description: ProductMatches suggests existing products for every charge, by
+          charge path.
+        type: object
+      products:
+        additionalProperties:
+          $ref: '#/definitions/ContractReviewProduct'
+        description: Products holds the saved product decisions by charge path.
+        type: object
+      promises:
+        description: 'Promises are the performance obligations: the saved ones, or
+          one per charge until saved.'
+        items:
+          $ref: '#/definitions/ContractReviewPromise'
+        type: array
+      result:
+        $ref: '#/definitions/extraction.Result'
+      suggested_promises:
+        description: SuggestedPromises are Ferry AI's promises, one per charge, whatever
+          has been saved.
+        items:
+          $ref: '#/definitions/ContractReviewPromise'
+        type: array
     type: object
   CostAnalyticItem:
     properties:
@@ -8437,6 +8607,54 @@ definitions:
       pob_id:
         type: string
     type: object
+  SaveContractReviewRequest:
+    properties:
+      add_charges:
+        description: AddCharges appends a blank charge of each kind after the existing
+          ones; charges step only.
+        items:
+          enum:
+          - recurring_fixed
+          - one_time
+          type: string
+        type: array
+      confirmed:
+        description: Confirmed replaces the step's confirmed term paths; omit it to
+          keep them.
+        items:
+          type: string
+        type: array
+      customer:
+        allOf:
+        - $ref: '#/definitions/ContractReviewCustomer'
+        description: Customer is the customer decision, saved on the customer step
+          only.
+      products:
+        additionalProperties:
+          $ref: '#/definitions/ContractReviewProduct'
+        description: |-
+          Products replaces the product decisions by charge path, e.g. "charges[0]"; charges step only.
+          Omit it to keep them.
+        type: object
+      promises:
+        description: Promises replaces the performance obligations; promises step
+          only. Omit it to keep them.
+        items:
+          $ref: '#/definitions/ContractReviewPromise'
+        type: array
+      removed_charges:
+        description: RemovedCharges replaces the removed charge paths, e.g. "charges[1]";
+          charges step only. Omit it to keep them.
+        items:
+          type: string
+        type: array
+      values:
+        additionalProperties:
+          type: string
+        description: 'Values sets terms of this step by path, e.g. "charges[0].amount":
+          "184000". "" clears a term.'
+        type: object
+    type: object
   SavedPaymentMethod:
     properties:
       bank_account:
@@ -12094,6 +12312,300 @@ definitions:
     - ErrCodeServiceUnavailable
     - ErrCodeTooManyRequests
     - ErrCodeNotImplemented
+  extraction.Billing:
+    properties:
+      currency:
+        $ref: '#/definitions/extraction.Term'
+      invoice_day:
+        $ref: '#/definitions/extraction.Term'
+      late_fee:
+        $ref: '#/definitions/extraction.Term'
+      payment_terms:
+        $ref: '#/definitions/extraction.Term'
+      structure:
+        $ref: '#/definitions/extraction.Term'
+      tax:
+        $ref: '#/definitions/extraction.Term'
+    type: object
+  extraction.Box:
+    properties:
+      height:
+        type: number
+      left:
+        type: number
+      page:
+        type: integer
+      top:
+        type: number
+      width:
+        type: number
+    type: object
+  extraction.Charge:
+    properties:
+      added:
+        description: Added marks a charge the reviewer added; Removed one the reviewer
+          took out. Set on the review only.
+        type: boolean
+      amount:
+        $ref: '#/definitions/extraction.Term'
+      amount_period:
+        $ref: '#/definitions/extraction.Term'
+      billing_period:
+        $ref: '#/definitions/extraction.Term'
+      billing_timing:
+        $ref: '#/definitions/extraction.Term'
+      delivery_date:
+        $ref: '#/definitions/extraction.Term'
+      included_quantity:
+        $ref: '#/definitions/extraction.Term'
+      kind:
+        type: string
+      name:
+        $ref: '#/definitions/extraction.Term'
+      promise_name:
+        allOf:
+        - $ref: '#/definitions/extraction.Term'
+        description: PromiseName is what the customer is promised for the charge.
+      removed:
+        type: boolean
+      revenue_recognition:
+        $ref: '#/definitions/extraction.Term'
+      service_end:
+        $ref: '#/definitions/extraction.Term'
+      service_months:
+        $ref: '#/definitions/extraction.Term'
+      service_start:
+        allOf:
+        - $ref: '#/definitions/extraction.Term'
+        description: |-
+          ServiceStart, ServiceEnd and ServiceMonths bound a recurring charge's service; DeliveryDate is when a
+          one-time charge is delivered.
+      tiers:
+        items:
+          $ref: '#/definitions/extraction.Tier'
+        type: array
+      trigger:
+        $ref: '#/definitions/extraction.Term'
+      unit:
+        $ref: '#/definitions/extraction.Term'
+    type: object
+  extraction.Commitment:
+    properties:
+      amount:
+        $ref: '#/definitions/extraction.Term'
+      covers:
+        $ref: '#/definitions/extraction.Term'
+      period:
+        $ref: '#/definitions/extraction.Term'
+      shortfall:
+        $ref: '#/definitions/extraction.Term'
+    type: object
+  extraction.ContractTerm:
+    properties:
+      auto_renew:
+        $ref: '#/definitions/extraction.Term'
+      cancellation:
+        $ref: '#/definitions/extraction.Term'
+      effective_date:
+        $ref: '#/definitions/extraction.Term'
+      end_date:
+        $ref: '#/definitions/extraction.Term'
+      notice_days:
+        $ref: '#/definitions/extraction.Term'
+      renewal_price_change:
+        $ref: '#/definitions/extraction.Term'
+      renewal_term_months:
+        $ref: '#/definitions/extraction.Term'
+      signed_date:
+        $ref: '#/definitions/extraction.Term'
+      term_months:
+        $ref: '#/definitions/extraction.Term'
+    type: object
+  extraction.Credit:
+    properties:
+      amount:
+        $ref: '#/definitions/extraction.Term'
+      expiry:
+        $ref: '#/definitions/extraction.Term'
+      kind:
+        $ref: '#/definitions/extraction.Term'
+    type: object
+  extraction.Customer:
+    properties:
+      billing_address:
+        $ref: '#/definitions/extraction.Term'
+      billing_email:
+        $ref: '#/definitions/extraction.Term'
+      legal_name:
+        $ref: '#/definitions/extraction.Term'
+      primary_contact:
+        $ref: '#/definitions/extraction.Term'
+    type: object
+  extraction.CustomerMatch:
+    properties:
+      candidates:
+        items:
+          $ref: '#/definitions/extraction.MatchCandidate'
+        type: array
+      confidence:
+        type: integer
+      customer_id:
+        type: string
+      matched_on:
+        items:
+          type: string
+        type: array
+      model:
+        type: string
+      name:
+        type: string
+      reason:
+        type: string
+      status:
+        type: string
+      steps:
+        type: integer
+    type: object
+  extraction.Derived:
+    properties:
+      end_date:
+        $ref: '#/definitions/extraction.Term'
+      invoice_schedules:
+        items:
+          $ref: '#/definitions/extraction.InvoiceSchedule'
+        type: array
+      notice_deadline:
+        $ref: '#/definitions/extraction.Term'
+    type: object
+  extraction.Document:
+    properties:
+      page_end:
+        type: integer
+      page_start:
+        type: integer
+      title:
+        type: string
+      type:
+        type: string
+    type: object
+  extraction.InvoiceSchedule:
+    properties:
+      amount_per_invoice:
+        type: string
+      charge_index:
+        type: integer
+      charge_name:
+        type: string
+      dates:
+        items:
+          type: string
+        type: array
+    type: object
+  extraction.MatchCandidate:
+    properties:
+      confidence:
+        type: integer
+      customer_id:
+        type: string
+      email:
+        type: string
+      matched_on:
+        items:
+          type: string
+        type: array
+      name:
+        type: string
+      reason:
+        type: string
+    type: object
+  extraction.Result:
+    properties:
+      billing:
+        $ref: '#/definitions/extraction.Billing'
+      charges:
+        items:
+          $ref: '#/definitions/extraction.Charge'
+        type: array
+      commitments:
+        items:
+          $ref: '#/definitions/extraction.Commitment'
+        type: array
+      contract_name:
+        $ref: '#/definitions/extraction.Term'
+      contract_type:
+        $ref: '#/definitions/extraction.Term'
+      contract_value:
+        $ref: '#/definitions/extraction.Term'
+      credits:
+        items:
+          $ref: '#/definitions/extraction.Credit'
+        type: array
+      customer:
+        $ref: '#/definitions/extraction.Customer'
+      customer_match:
+        $ref: '#/definitions/extraction.CustomerMatch'
+      derived:
+        $ref: '#/definitions/extraction.Derived'
+      documents:
+        items:
+          $ref: '#/definitions/extraction.Document'
+        type: array
+      doubts:
+        items:
+          type: string
+        type: array
+      term:
+        $ref: '#/definitions/extraction.ContractTerm'
+      to_check:
+        $ref: '#/definitions/extraction.ToCheck'
+    type: object
+  extraction.Term:
+    properties:
+      boxes:
+        items:
+          $ref: '#/definitions/extraction.Box'
+        type: array
+      confidence:
+        type: integer
+      derived:
+        type: boolean
+      note:
+        type: string
+      options:
+        items:
+          type: string
+        type: array
+      page:
+        type: integer
+      quote:
+        type: string
+      value:
+        type: string
+    type: object
+  extraction.Tier:
+    properties:
+      flat_amount:
+        type: string
+      unit_amount:
+        type: string
+      up_to:
+        type: string
+    type: object
+  extraction.ToCheck:
+    properties:
+      charges:
+        type: integer
+      customer:
+        type: integer
+      overview:
+        type: integer
+      promises:
+        type: integer
+      terms:
+        type: integer
+      total:
+        type: integer
+    type: object
   Addon:
     properties:
       created_at:
@@ -17579,6 +18091,31 @@ definitions:
     - CollectionsColumnChasing
     - CollectionsColumnHeld
     - CollectionsColumnPaidThisWeek
+  types.ContractDocument:
+    properties:
+      file_name:
+        type: string
+      key:
+        type: string
+      media_type:
+        type: string
+      sha256:
+        type: string
+      size_bytes:
+        type: integer
+    type: object
+  types.ContractExtractionStatus:
+    enum:
+    - pending
+    - processing
+    - completed
+    - failed
+    type: string
+    x-enum-varnames:
+    - ContractExtractionStatusPending
+    - ContractExtractionStatusProcessing
+    - ContractExtractionStatusCompleted
+    - ContractExtractionStatusFailed
   types.EmailType:
     enum:
     - invoice
@@ -21012,6 +21549,100 @@ paths:
       tags:
       - Contracts
       x-scope: read
+  /contracts/{id}/review:
+    get:
+      description: Use to load the reviewer's working copy of an uploaded contract's
+        terms, with derived values and what is left to check. Before the first save
+        it is the extraction.
+      operationId: getContractReview
+      parameters:
+      - description: Contract ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ContractReviewResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get contract review
+      tags:
+      - Contracts
+      x-scope: read
+  /contracts/{id}/review/{step}:
+    put:
+      consumes:
+      - application/json
+      description: 'Use to save one review step (overview, customer, charges, promises
+        or terms) of an uploaded contract: edited term values, confirmed terms, on
+        the customer step the customer decision, on the charges step added and removed
+        charges, and on the promises step the performance obligations.'
+      operationId: saveContractReviewStep
+      parameters:
+      - description: Contract ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Review step
+        enum:
+        - overview
+        - customer
+        - charges
+        - promises
+        - terms
+        in: path
+        name: step
+        required: true
+        type: string
+      - description: Step edits
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/SaveContractReviewRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ContractReviewResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Save contract review step
+      tags:
+      - Contracts
+      x-scope: write
   /contracts/search:
     post:
       consumes:
@@ -21047,6 +21678,45 @@ paths:
       tags:
       - Contracts
       x-scope: read
+  /contracts/upload:
+    post:
+      consumes:
+      - multipart/form-data
+      description: Use when you have a signed contract file to read. Stores the file,
+        creates a draft contract with extraction_status pending and queues AI extraction.
+        Poll GET /contracts/{id} until extraction_status is completed or failed.
+      operationId: uploadContract
+      parameters:
+      - description: Contract file (PDF, PNG or JPG, up to 20 MB)
+        in: formData
+        name: file
+        required: true
+        type: file
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/ContractResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "503":
+          description: Contract processing unavailable
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Upload contract
+      tags:
+      - Contracts
+      x-scope: write
   /costs:
     post:
       consumes:

@@ -475,6 +475,29 @@ func (r *invoiceRepository) Get(ctx context.Context, id string) (*domainInvoice.
 	})
 	defer FinishSpan(span)
 
+	invoiceData, err := r.GetWithoutLineItems(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+
+	// TODO: This is done to ensure backwards compatibility with the old repository.
+	// We should remove this once we migrate all callers to use the new repository.
+	invLineitemRepo := NewInvoiceLineItemRepository(r.client, r.logger)
+	items, err := invLineitemRepo.ListByInvoiceID(ctx, id)
+	if err != nil {
+		r.logger.Error(ctx, "failed to get invoice line items", "error", err)
+		return nil, ierr.WithError(err).WithHint("failed to get invoice line items").Mark(ierr.ErrDatabase)
+	}
+	invoiceData.LineItems = items
+	return invoiceData, nil
+}
+
+func (r *invoiceRepository) GetWithoutLineItems(ctx context.Context, id string) (*domainInvoice.Invoice, error) {
+	span := StartRepositorySpan(ctx, "invoice", "get_without_line_items", map[string]interface{}{
+		"invoice_id": id,
+	})
+	defer FinishSpan(span)
+
 	r.logger.Debug(ctx, "getting invoice", "id", id)
 
 	invoice, err := r.client.Writer(ctx).Invoice.Query().
@@ -495,18 +518,7 @@ func (r *invoiceRepository) Get(ctx context.Context, id string) (*domainInvoice.
 		return nil, ierr.WithError(err).WithHint("getting invoice failed").Mark(ierr.ErrDatabase)
 	}
 
-	invoiceData := domainInvoice.FromEnt(invoice)
-
-	// TODO: This is done to ensure backwards compatibility with the old repository.
-	// We should remove this once we migrate all callers to use the new repository.
-	invLineitemRepo := NewInvoiceLineItemRepository(r.client, r.logger)
-	items, err := invLineitemRepo.ListByInvoiceID(ctx, id)
-	if err != nil {
-		r.logger.Error(ctx, "failed to get invoice line items", "error", err)
-		return nil, ierr.WithError(err).WithHint("failed to get invoice line items").Mark(ierr.ErrDatabase)
-	}
-	invoiceData.LineItems = items
-	return invoiceData, nil
+	return domainInvoice.FromEnt(invoice), nil
 }
 
 // GetForUpdate retrieves an invoice with a row-level lock (SELECT FOR UPDATE).
@@ -702,7 +714,7 @@ func (r *invoiceRepository) UpdateDraftInvoicePeriod(ctx context.Context, id str
 			invoice.TenantID(types.GetTenantID(ctx)),
 			invoice.EnvironmentID(types.GetEnvironmentID(ctx)),
 			invoice.Status(string(types.StatusPublished)),
-			invoice.InvoiceStatus(types.InvoiceStatusDraft),
+			invoice.InvoiceStatusIn(types.InvoiceStatusDraft, types.InvoiceStatusSkipped),
 		).
 		SetPeriodEnd(periodEnd).
 		SetIssueDate(issueDate).

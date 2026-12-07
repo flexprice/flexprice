@@ -23,6 +23,7 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -215,6 +216,10 @@ func (s *BillingActivitiesSuite) TestCheckCancellationActivity_TerminatesResourc
 	s.NoError(err)
 	s.Require().NotEmpty(associationsBefore)
 	s.Equal(types.AddonStatusActive, associationsBefore[0].AddonStatus)
+
+	// The period ends and its scheduled cancellation time passes before the workflow runs.
+	scheduledSub.CancelAt = lo.ToPtr(s.testData.now.Add(-time.Minute))
+	s.NoError(s.GetStores().SubscriptionRepo.Update(ctx, scheduledSub))
 
 	// Drive the Temporal activity directly, as ProcessSubscriptionBillingWorkflow would,
 	// with a period whose End is at/after CancelAt so it decides to cancel.
@@ -581,6 +586,60 @@ func (s *BillingActivitiesSuite) TestCheckCancellationActivity_WhilePausedComple
 	}
 }
 
+// A subscription in its last period stays active until the end date passes, then the next run cancels it.
+func (s *BillingActivitiesSuite) TestCheckCancellationActivity_CancelsOnlyAfterEndDate() {
+	tests := []struct {
+		name          string
+		endOffset     time.Duration
+		wantCancelled bool
+	}{
+		{name: "future_end", endOffset: 7 * 24 * time.Hour, wantCancelled: false},
+		{name: "past_end", endOffset: -time.Minute, wantCancelled: true},
+	}
+	for _, tt := range tests {
+		ctx := types.SetEnvironmentID(s.GetContext(), "env_check_cancellation_"+tt.name)
+		endDate := s.testData.now.Add(tt.endOffset)
+		periodStart := endDate.Add(-90 * 24 * time.Hour)
+		sub := &subscription.Subscription{
+			ID:                 "sub_check_cancellation_" + tt.name,
+			CustomerID:         s.testData.customer.ID,
+			PlanID:             s.testData.plan.ID,
+			SubscriptionStatus: types.SubscriptionStatusActive,
+			Currency:           "usd",
+			BillingAnchor:      periodStart,
+			BillingCycle:       types.BillingCycleAnniversary,
+			StartDate:          periodStart.Add(-270 * 24 * time.Hour),
+			EndDate:            lo.ToPtr(endDate),
+			CurrentPeriodStart: periodStart,
+			CurrentPeriodEnd:   endDate,
+			BillingPeriod:      types.BILLING_PERIOD_QUARTER,
+			BillingPeriodCount: 1,
+			BaseModel:          types.GetDefaultBaseModel(ctx),
+			EnvironmentID:      types.GetEnvironmentID(ctx),
+		}
+		s.NoError(s.GetStores().SubscriptionRepo.Create(ctx, sub))
+
+		output, err := s.activities.CheckCancellationActivity(ctx, subscriptionModels.CheckSubscriptionCancellationActivityInput{
+			SubscriptionID: sub.ID,
+			TenantID:       types.GetTenantID(ctx),
+			EnvironmentID:  types.GetEnvironmentID(ctx),
+			UserID:         types.GetUserID(ctx),
+			Period:         dto.Period{Start: periodStart, End: endDate},
+		})
+		s.Require().NoError(err, tt.name)
+		s.Equal(tt.wantCancelled, output.IsCancelled, tt.name)
+
+		stored, err := s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
+		s.Require().NoError(err, tt.name)
+		if tt.wantCancelled {
+			s.Equal(types.SubscriptionStatusCancelled, stored.SubscriptionStatus, tt.name)
+		} else {
+			s.Equal(types.SubscriptionStatusActive, stored.SubscriptionStatus, tt.name)
+			s.Nil(stored.CancelledAt, tt.name)
+		}
+	}
+}
+
 func (s *BillingActivitiesSuite) TestUpdateCurrentPeriodActivity_QuietNeverCycleOpensAndEvaluatesOnce() {
 	s.WithEnvironment("env_rollover_grants")
 	ctx := s.GetContext()
@@ -745,4 +804,23 @@ func (s *BillingActivitiesSuite) TestUpdateCurrentPeriodActivity_DoesNotRefreshC
 		PeriodStart: time.Now().UTC(), PeriodEnd: time.Now().UTC().AddDate(0, 1, 0),
 	})
 	s.NoError(err)
+}
+
+func TestInvoiceStartDelay(t *testing.T) {
+	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name      string
+		periodEnd *time.Time
+		want      time.Duration
+	}{
+		{name: "no period end waits the full hour", periodEnd: nil, want: time.Hour},
+		{name: "a period that ended months ago starts at once", periodEnd: lo.ToPtr(time.Date(2026, 9, 10, 0, 0, 0, 0, time.UTC)), want: 0},
+		{name: "a period that just ended waits out the rest of the hour", periodEnd: lo.ToPtr(now.Add(-20 * time.Minute)), want: 40 * time.Minute},
+		{name: "a period ending later waits an hour past its end", periodEnd: lo.ToPtr(now.Add(time.Hour)), want: 2 * time.Hour},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.want, invoiceStartDelay(tt.periodEnd, now))
+		})
+	}
 }

@@ -402,8 +402,11 @@ func NewRouter(
 
 		contract := v1Private.Group("/contracts")
 		{
+			contract.POST("/upload", write(types.EntityContract, types.ActionWrite), handlers.Contract.UploadContract)
 			contract.POST("/search", handlers.Contract.QueryContracts)
 			contract.GET("/:id", handlers.Contract.GetContract)
+			contract.GET("/:id/review", handlers.Contract.GetContractReview)
+			contract.PUT("/:id/review/:step", write(types.EntityContract, types.ActionWrite), handlers.Contract.SaveContractReviewStep)
 		}
 
 		performanceObligation := v1Private.Group("/performance_obligations")

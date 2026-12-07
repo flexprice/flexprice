@@ -26,9 +26,7 @@ func (r *recordingNotifier) Opened(ctx context.Context, _ incident.Incident, _ i
 	r.openedCtxErr = append(r.openedCtxErr, ctx.Err())
 	return nil
 }
-func (r *recordingNotifier) Reminded(context.Context, incident.Incident, incident.BindingState) error {
-	return nil
-}
+func (r *recordingNotifier) Reminded(context.Context, incident.Reminder) error { return nil }
 func (r *recordingNotifier) Resolved(context.Context, incident.Incident, incident.BindingState, time.Time) error {
 	atomic.AddInt32(&r.resolved, 1)
 	return nil

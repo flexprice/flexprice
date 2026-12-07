@@ -29,6 +29,8 @@ const (
 	FieldEnvironmentID = "environment_id"
 	// FieldCustomerID holds the string denoting the customer_id field in the database.
 	FieldCustomerID = "customer_id"
+	// FieldName holds the string denoting the name field in the database.
+	FieldName = "name"
 	// FieldCurrency holds the string denoting the currency field in the database.
 	FieldCurrency = "currency"
 	// FieldTermStart holds the string denoting the term_start field in the database.
@@ -39,6 +41,16 @@ const (
 	FieldEndedAt = "ended_at"
 	// FieldContractStatus holds the string denoting the contract_status field in the database.
 	FieldContractStatus = "contract_status"
+	// FieldDocument holds the string denoting the document field in the database.
+	FieldDocument = "document"
+	// FieldExtractionStatus holds the string denoting the extraction_status field in the database.
+	FieldExtractionStatus = "extraction_status"
+	// FieldExtraction holds the string denoting the extraction field in the database.
+	FieldExtraction = "extraction"
+	// FieldExtractionError holds the string denoting the extraction_error field in the database.
+	FieldExtractionError = "extraction_error"
+	// FieldReview holds the string denoting the review field in the database.
+	FieldReview = "review"
 	// Table holds the table name of the contract in the database.
 	Table = "contracts"
 )
@@ -54,11 +66,17 @@ var Columns = []string{
 	FieldUpdatedBy,
 	FieldEnvironmentID,
 	FieldCustomerID,
+	FieldName,
 	FieldCurrency,
 	FieldTermStart,
 	FieldTermEnd,
 	FieldEndedAt,
 	FieldContractStatus,
+	FieldDocument,
+	FieldExtractionStatus,
+	FieldExtraction,
+	FieldExtractionError,
+	FieldReview,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -84,10 +102,8 @@ var (
 	UpdateDefaultUpdatedAt func() time.Time
 	// DefaultEnvironmentID holds the default value on creation for the "environment_id" field.
 	DefaultEnvironmentID string
-	// CustomerIDValidator is a validator for the "customer_id" field. It is called by the builders before save.
-	CustomerIDValidator func(string) error
-	// CurrencyValidator is a validator for the "currency" field. It is called by the builders before save.
-	CurrencyValidator func(string) error
+	// DefaultName holds the default value on creation for the "name" field.
+	DefaultName string
 	// ContractStatusValidator is a validator for the "contract_status" field. It is called by the builders before save.
 	ContractStatusValidator func(string) error
 )
@@ -140,6 +156,11 @@ func ByCustomerID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCustomerID, opts...).ToFunc()
 }
 
+// ByName orders the results by the name field.
+func ByName(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldName, opts...).ToFunc()
+}
+
 // ByCurrency orders the results by the currency field.
 func ByCurrency(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCurrency, opts...).ToFunc()
@@ -163,4 +184,14 @@ func ByEndedAt(opts ...sql.OrderTermOption) OrderOption {
 // ByContractStatus orders the results by the contract_status field.
 func ByContractStatus(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldContractStatus, opts...).ToFunc()
+}
+
+// ByExtractionStatus orders the results by the extraction_status field.
+func ByExtractionStatus(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldExtractionStatus, opts...).ToFunc()
+}
+
+// ByExtractionError orders the results by the extraction_error field.
+func ByExtractionError(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldExtractionError, opts...).ToFunc()
 }

@@ -9,6 +9,14 @@ Chart versions are independent of the application (`appVersion`) version —
 `Chart.yaml#version` bumps on every chart change, `appVersion` follows the
 FlexPrice app release.
 
+## [1.12.0] - 2026-12-07
+
+### Added
+- **`e2eprobe.region`** — the label the probe puts on every alert, on `/status`
+  and in its support bundle, so several regions posting to one Slack channel can
+  be told apart. Rendered as `E2EPROBE_REGION`; empty keeps the API host as the
+  label. Inert when unset.
+
 ## [1.11.0] - 2026-11-21
 
 ### Changed

@@ -148,7 +148,7 @@ function main() {
     if (!schema || typeof schema !== 'object') continue;
     const props = getProperties(schema);
     for (const [propName, prop] of Object.entries(props)) {
-      if (prop && prop.type === 'string' && prop.format !== 'date-time' && TIMESTAMP_RE.test(propName)) {
+      if (prop && prop.type === 'string' && !prop.format && TIMESTAMP_RE.test(propName)) {
         prop.format = 'date-time';
         dtCount++;
       }

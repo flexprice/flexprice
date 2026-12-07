@@ -3,6 +3,7 @@ package world
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 
@@ -129,6 +130,9 @@ func (f *Fixtures) setTaxRateID(id string) {
 
 func (w *World) provisionFixtures(ctx context.Context) error {
 	fx := w.Fixtures()
+	if err := w.ensureSettings(ctx); err != nil {
+		return err
+	}
 	if err := w.ensureFeatures(ctx, fx); err != nil {
 		return err
 	}
@@ -152,6 +156,49 @@ func (w *World) provisionFixtures(ctx context.Context) error {
 	if err := w.ensureGrant(ctx, fx); err != nil {
 		w.info(ctx, "world: grant entitlement unavailable; granted persona will record a gap", "error", err.Error())
 		fx.set(func(f *Fixtures) { f.grantID = "" })
+	}
+	return nil
+}
+
+// settingRefused is what preflight reports when the probe's key may not change settings.
+const settingRefused = "the probe's API key may not change settings (HTTP 403); change it in the console, or mint the key as a super-admin user so the probe sets it itself"
+
+// ensureSettings makes the tenant settings the suite declares hold, field by
+// field over the stored value. A refusal is recorded as a gap for preflight to
+// report; an API outage is a provisioning error.
+func (w *World) ensureSettings(ctx context.Context) error {
+	keys := make([]string, 0, len(w.suite.Tenant.Settings))
+	for key := range w.suite.Tenant.Settings {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		current, err := w.client.Tenant().GetSetting(ctx, key)
+		if err != nil && !IsNotFound(err) {
+			return fmt.Errorf("get setting %s: %w", key, err)
+		}
+		update := map[string]any{}
+		for field, want := range w.suite.Tenant.Settings[key] {
+			if fmt.Sprint(current[field]) != fmt.Sprint(want) {
+				update[field] = want
+			}
+		}
+		if len(update) == 0 {
+			w.setSettingGap(key, "")
+			continue
+		}
+		switch err := w.client.Tenant().UpdateSetting(ctx, key, update); {
+		case err == nil:
+			w.setSettingGap(key, "")
+			w.info(ctx, "world: tenant setting set", "key", key)
+		case e2eprobe.IsInfra(err):
+			return fmt.Errorf("update setting %s: %w", key, err)
+		case IsForbidden(err):
+			w.setSettingGap(key, settingRefused)
+		default:
+			// A refusal the API will repeat (a read-only key, a rejected value) is the operator's to resolve.
+			w.setSettingGap(key, fmt.Sprintf("the settings API refused the write (%s); change it in the console", e2eprobe.Brief(err)))
+		}
 	}
 	return nil
 }

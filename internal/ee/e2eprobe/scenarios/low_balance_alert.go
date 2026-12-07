@@ -153,7 +153,9 @@ func (*lowBalanceAlert) drive(ctx context.Context, sc *scenario.Context, units i
 }
 
 // explainMissingWebhook separates an alert the server never raised from one
-// whose webhook never reached the probe.
+// whose webhook never reached the probe. While no webhook of any kind has
+// arrived, delivery cannot be judged: webhook-wiring owns that finding when
+// the suite schedules it, else this scenario reports the setup need itself.
 func (s *lowBalanceAlert) explainMissingWebhook(ctx context.Context, sc *scenario.Context, walletID string, since time.Time) e2eprobe.Result {
 	entity := types.AlertEntityTypeWallet
 	logs, err := sc.Client().Alerts().QueryLogs(ctx, types.AlertLogFilter{EntityType: &entity, EntityID: &walletID, StartTime: &since})
@@ -162,6 +164,14 @@ func (s *lowBalanceAlert) explainMissingWebhook(ctx context.Context, sc *scenari
 	}
 	if len(logs) == 0 {
 		return sc.Fail("alert_not_fired", fmt.Errorf("no low-balance alert was raised within %s after driving the balance below critical", s.webhookWait))
+	}
+	// The alert owed the probe a webhook from the drive on; webhook-wiring judges the silence from here.
+	sc.Inbox().NoteDue(since)
+	if sc.Inbox().LastReceived().IsZero() {
+		if wiring, ok := sc.Suite().ScenarioConfig("webhook-wiring"); ok && wiring.IsEnabled() {
+			return sc.SkipForSetup("webhook", "alert raised; delivery cannot be judged until a webhook reaches this probe (see webhook-wiring)")
+		}
+		return sc.Blocked("webhook_not_delivered", "alert raised, but no webhook of any kind has reached this probe; route the tenant's webhooks to this probe's /webhook (webhook.tenants in the server config, or a Svix endpoint)")
 	}
 	return sc.Fail("webhook_not_delivered", errors.New("alert raised but no "+droppedWebhook+" webhook reached the probe"))
 }

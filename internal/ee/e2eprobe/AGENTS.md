@@ -68,6 +68,20 @@ Inside `Run`:
   reason must say what would make it run.
 - `sc.Fail(step, err)` for API errors. Infrastructure errors are classified
   automatically and feed the region-level rollup instead of paging.
+- `sc.Need(what, ok, fix)` for a setup item the tenant or the probe's wiring
+  lacks (a setting the suite expects, a connection, a webhook route), with the
+  fix an operator applies; `sc.Blocked(step, reason)` returns one straight away.
+  Setup needs open a `setup` incident on first sight, never remind and are
+  repeated by the digest only; a product mismatch on the same run outranks them.
+  Use them for what only an operator can change, never for a wrong answer.
+  Before reporting a need, let provisioning try: `world.ensureSettings` writes
+  the settings the suite declares and records a refusal as `SettingGap`.
+- `sc.SkipForSetup(step, reason)` when the last step cannot be judged until
+  setup another scheduled scenario reports is done (low-balance-alert awaiting
+  webhooks while webhook-wiring is in the suite): an open incident keeps its
+  verdict, records the wait and stays quiet, and the skip never becomes a
+  coverage incident. A pass resolves it; a judgement of the other class
+  reclassifies it.
 - `sc.Attr(k, v)` for every id you touch; attrs show up in Slack and the digest.
 - One-shot work goes through `sc.Clone(ctx)`: a throwaway customer stamped from the
   persona's traits and registered for the janitor. Never reset a persona's state.
@@ -114,6 +128,16 @@ Formatting lives in `incident/slack.go` and `incident/digest.go`.
 its next tick, so a sink must return a rejection rather than log and swallow
 it. Infrastructure failures never page from `Observe`: the tick evaluates the
 region rollup first and pages a binding only when no rollup covers it.
+
+Every message follows one grammar (severity · binding · where; bullets; numbers
+and ids; tenant and environment), with the `Identity` read at send time so a
+tenant discovered after boot still shows. An incident is narrated by its
+`Verdict`, the run that last judged it: announcements, retries and the digest
+read step, lines and ids from there, never from the binding's latest run, which
+an API error or a skip may have overwritten. Reminders are one `STILL OPEN`
+message per renotify window carrying every open failure; setup and coverage
+incidents do not remind. Keep new kinds inside that grammar: add a `severity`
+in `slack.go` and a section in `digest.go`, not a new message shape.
 
 ## 6a. Developer loop
 

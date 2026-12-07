@@ -181,6 +181,8 @@ func TestResolveBinding_NeedsAPersonaOnlyWhenAmbiguous(t *testing.T) {
 func TestRunOnce_RunsOneBindingAgainstTheFake(t *testing.T) {
 	cat := newCatalog()
 	fc := probetest.New()
+	// The fake's subscriptions start an hour ago, so the first tick is theirs to own.
+	fc.Clock = func() time.Time { return time.Now().Add(-time.Hour) }
 	rt, err := newRuntime(cat, &e2eprobe.Config{}, suite.Default(), fc, logger.Noop(), "run-test", runtimeOptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -378,5 +380,36 @@ func TestFetchBundle_WritesTheProbesBundle(t *testing.T) {
 	}
 	if err := fetchBundle(context.Background(), srv.URL+"/nope", &out); err == nil {
 		t.Fatal("a non-200 answer must be an error, not a bundle")
+	}
+}
+
+func TestProbeIdentity_RegionThenHostAndTheWorldsTenant(t *testing.T) {
+	cat := newCatalog()
+	cfg := &e2eprobe.Config{APIHost: "https://api-dev.cloud.flexprice.io/v1"}
+	rt, err := newRuntime(cat, cfg, suite.Default(), probetest.New(), logger.Noop(), "run-test", runtimeOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity := probeIdentity(cfg, rt.world)
+	if got := identity(); got.Where() != "api-dev.cloud.flexprice.io" || got.TenantID != "" {
+		t.Fatalf("before provisioning only the host is known, got %+v", got)
+	}
+	if err := rt.world.Provision(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := identity(); got.TenantID != probetest.TenantID || got.EnvironmentID != probetest.EnvironmentID {
+		t.Fatalf("the tenant and environment come from the API once a customer was read, got %+v", got)
+	}
+	cfg.Region, cfg.TenantID, cfg.EnvironmentID = "staging-mumbai", "tnt_cfg", "env_cfg"
+	if got := identity(); got.Where() != "staging-mumbai" || got.TenantID != "tnt_cfg" || got.EnvironmentID != "env_cfg" {
+		t.Fatalf("configured values win, got %+v", got)
+	}
+}
+
+func TestPrintResult_NamesSetupNeeds(t *testing.T) {
+	var out bytes.Buffer
+	printResult(&out, suite.Binding{Scenario: "preflight"}, e2eprobe.SetupNeeded("preflight", []string{"setting x is false; enable it"}, nil))
+	if !strings.HasPrefix(out.String(), "preflight: SETUP NEEDED at preflight") || !strings.Contains(out.String(), "  - setting x is false; enable it") {
+		t.Fatalf("output = %q", out.String())
 	}
 }

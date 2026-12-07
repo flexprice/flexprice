@@ -58,6 +58,7 @@ type InvoiceService interface {
 	CreateSubscriptionInvoice(ctx context.Context, req *dto.CreateSubscriptionInvoiceRequest, paymentParams *dto.PaymentParameters, flowType types.InvoiceFlowType, isDraftSubscription bool) (*dto.InvoiceResponse, *subscription.Subscription, error)
 	CreateDraftInvoiceForSubscription(ctx context.Context, req dto.CreateSubscriptionDraftInvoiceRequest) (*dto.InvoiceResponse, error)
 	ComputeInvoice(ctx context.Context, invoiceID string, req *dto.InvoiceComputeRequest) (*invoice.Invoice, bool, error)
+	GetInvoiceWithoutLineItems(ctx context.Context, id string) (*invoice.Invoice, error)
 	// GetOrComputeCurrentPeriodDraft gets or creates the subscription's cycle draft for its current
 	// period and computes it. skipped is true when the period is already invoiced or has no charges.
 	GetOrComputeCurrentPeriodDraft(ctx context.Context, sub *subscription.Subscription) (inv *invoice.Invoice, skipped bool, err error)
@@ -591,7 +592,7 @@ func (s *invoiceService) VoidCycleDraft(ctx context.Context, sub *subscription.S
 
 // currentCycleDraft returns the subscription's open cycle draft for its current period, or nil.
 func (s *invoiceService) currentCycleDraft(ctx context.Context, sub *subscription.Subscription) (*invoice.Invoice, error) {
-	draft, err := s.InvoiceRepo.GetForPeriod(ctx, sub.ID, sub.CurrentPeriodStart, sub.CurrentPeriodEnd,
+	periodInvoice, err := s.InvoiceRepo.GetForPeriod(ctx, sub.ID, sub.CurrentPeriodStart, sub.CurrentPeriodEnd,
 		string(types.InvoiceBillingReasonSubscriptionCycle))
 	if ierr.IsNotFound(err) {
 		return nil, nil
@@ -599,10 +600,12 @@ func (s *invoiceService) currentCycleDraft(ctx context.Context, sub *subscriptio
 	if err != nil {
 		return nil, err
 	}
-	if draft.InvoiceStatus != types.InvoiceStatusDraft {
+	// A paused subscription's invoice is SKIPPED mid-period while its active time bills $0, and is still the period's one invoice.
+	skippedWhilePaused := sub.ActivePauseID != nil && periodInvoice.InvoiceStatus == types.InvoiceStatusSkipped
+	if periodInvoice.InvoiceStatus != types.InvoiceStatusDraft && !skippedWhilePaused {
 		return nil, nil
 	}
-	return draft, nil
+	return periodInvoice, nil
 }
 
 func (s *invoiceService) ListOpenCycleDrafts(ctx context.Context, subscriptionID string, startedBefore time.Time) ([]*invoice.Invoice, error) {
@@ -965,6 +968,10 @@ func (s *invoiceService) getInvoiceWithLineItems(ctx context.Context, id string)
 	}
 	inv.LineItems = lineItems
 	return inv, nil
+}
+
+func (s *invoiceService) GetInvoiceWithoutLineItems(ctx context.Context, id string) (*invoice.Invoice, error) {
+	return s.InvoiceRepo.GetWithoutLineItems(ctx, id)
 }
 
 func (s *invoiceService) GetInvoice(ctx context.Context, id string) (*dto.InvoiceResponse, error) {

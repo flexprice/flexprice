@@ -34,9 +34,9 @@ var sensitiveKeyParts = []string{
 }
 
 // sensitiveKeys match exactly: "number" is a card PAN, "month"/"year" its expiry, "contact"
-// a Razorpay phone, "value" a custom field's value.
+// a Razorpay phone, "value" a custom field's value, "content" an LLM prompt or reply.
 var sensitiveKeys = map[string]bool{
-	"number": true, "pin": true, "otp": true, "contact": true, "company": true, "value": true,
+	"number": true, "pin": true, "otp": true, "contact": true, "company": true, "value": true, "content": true,
 	"ip": true, "pan": true, "dob": true, "city": true, "zip": true, "line1": true,
 	"line2": true, "line3": true, "objectid": true, "gst": true,
 	"month": true, "year": true, "expmonth": true, "expyear": true, "verificationcode": true,

@@ -14,6 +14,15 @@ func TickEnd(now time.Time, interval time.Duration) time.Time {
 	return now.UTC().Truncate(interval)
 }
 
+// CeilTick is the first tick boundary at or after t.
+func CeilTick(t time.Time, interval time.Duration) time.Time {
+	floor := t.UTC().Truncate(interval)
+	if floor.Before(t) {
+		return floor.Add(interval)
+	}
+	return floor
+}
+
 // Window is a half-open range [Start, End).
 type Window struct {
 	Start time.Time

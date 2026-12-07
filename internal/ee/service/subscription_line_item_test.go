@@ -1209,6 +1209,18 @@ func (s *SubscriptionLineItemServiceSuite) TestAddSubscriptionLineItem_Success()
 
 	_, err = s.GetStores().SubscriptionLineItemRepo.Get(ctx, resp.SubscriptionLineItem.ID)
 	s.NoError(err)
+
+	// A draft takes line items too; they start when it is activated.
+	draft := *s.testData.subscription
+	draft.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION)
+	draft.SubscriptionStatus = types.SubscriptionStatusDraft
+	s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(ctx, &draft, nil))
+
+	resp, err = s.service.AddSubscriptionLineItem(ctx, draft.ID, req)
+	s.NoError(err)
+	s.Equal(draft.ID, resp.SubscriptionLineItem.SubscriptionID)
+	s.Equal(price2.ID, resp.SubscriptionLineItem.PriceID)
+	s.True(resp.SubscriptionLineItem.Quantity.Equal(decimal.NewFromInt(2)))
 }
 
 // TestAddSubscriptionLineItem_InlinePriceZeroDefaultsToMinQuantity verifies that when an
@@ -1343,6 +1355,21 @@ func (s *SubscriptionLineItemServiceSuite) TestAddSubscriptionLineItem_WithCreat
 		}
 	}
 	s.True(found, "expected a ONE_OFF proration invoice to be created")
+
+	// A draft defers proration to its activation invoice: no invoice, no payment.
+	draft := *s.testData.subscription
+	draft.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION)
+	draft.SubscriptionStatus = types.SubscriptionStatusDraft
+	s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(ctx, &draft, nil))
+
+	_, err = s.service.AddSubscriptionLineItem(ctx, draft.ID, req)
+	s.NoError(err)
+	draftInvoices, listErr := s.GetStores().InvoiceRepo.List(ctx, &types.InvoiceFilter{
+		QueryFilter:    types.NewDefaultQueryFilter(),
+		SubscriptionID: draft.ID,
+	})
+	s.NoError(listErr)
+	s.Empty(draftInvoices)
 }
 
 // TestAddSubscriptionLineItem_NoneProration_NoInvoiceCreated confirms that
@@ -1584,6 +1611,10 @@ func (s *SubscriptionLineItemServiceSuite) TestAddSubscriptionLineItem_Validatio
 		BaseModel:          types.GetDefaultBaseModel(ctx),
 	}
 	s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(ctx, subWithEnd, nil))
+	cancelled := *subWithEnd
+	cancelled.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION)
+	cancelled.SubscriptionStatus = types.SubscriptionStatusCancelled
+	s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(ctx, &cancelled, nil))
 
 	validInlinePrice := &dto.SubscriptionPriceCreateRequest{
 		Type:               types.PRICE_TYPE_FIXED,
@@ -1692,6 +1723,12 @@ func (s *SubscriptionLineItemServiceSuite) TestAddSubscriptionLineItem_Validatio
 				SkipEntitlementCheck: true,
 			},
 			wantErrCont: "quantity must be non-negative",
+		},
+		{
+			name:        "cancelled subscription",
+			subID:       cancelled.ID,
+			req:         dto.CreateSubscriptionLineItemRequest{PriceID: s.testData.price.ID, SkipEntitlementCheck: true},
+			wantErrCont: "subscription is not active",
 		},
 	}
 

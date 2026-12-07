@@ -67,9 +67,31 @@ func (c *dryRunClient) Payments() PaymentOps {
 	return &dryRunPayments{inner: c.inner.Payments(), lg: c.lg}
 }
 
-// Alerts and Tenant are read-only — delegate directly.
-func (c *dryRunClient) Alerts() AlertOps  { return c.inner.Alerts() }
-func (c *dryRunClient) Tenant() TenantOps { return c.inner.Tenant() }
+// Alerts are read-only — delegate directly.
+func (c *dryRunClient) Alerts() AlertOps { return c.inner.Alerts() }
+func (c *dryRunClient) Tenant() TenantOps {
+	return &dryRunTenant{inner: c.inner.Tenant(), lg: c.lg}
+}
+
+// ── Tenant ────────────────────────────────────────────────────────────
+
+type dryRunTenant struct {
+	inner TenantOps
+	lg    *logger.Logger
+}
+
+func (d *dryRunTenant) ListConnections(ctx context.Context) ([]Connection, error) {
+	return d.inner.ListConnections(ctx)
+}
+
+func (d *dryRunTenant) GetSetting(ctx context.Context, key string) (map[string]any, error) {
+	return d.inner.GetSetting(ctx, key)
+}
+
+func (d *dryRunTenant) UpdateSetting(ctx context.Context, key string, _ map[string]any) error {
+	dryLog(ctx, d.lg, "Tenant.UpdateSetting", "key", key)
+	return nil
+}
 
 func (c *dryRunClient) Raw() RawOps { return &dryRunRaw{inner: c.inner.Raw(), lg: c.lg} }
 

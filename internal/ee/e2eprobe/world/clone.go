@@ -85,7 +85,7 @@ func (w *World) Clone(ctx context.Context, p *Persona, scenario string) (*Epheme
 	}
 	eph.subscriptionID = *sub.SubscriptionResponse.ID
 	w.eph.Register("subscription", eph.subscriptionID, now)
-	if err := w.activateDraft(ctx, eph.subscriptionID, sub.SubscriptionResponse.SubscriptionStatus); err != nil {
+	if _, err := w.activateDraft(ctx, eph.subscriptionID, sub.SubscriptionResponse.SubscriptionStatus); err != nil {
 		return nil, fmt.Errorf("clone %s: %w", ext, err)
 	}
 
