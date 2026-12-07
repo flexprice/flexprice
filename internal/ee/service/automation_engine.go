@@ -22,8 +22,6 @@ type AutomationEngine interface {
 	BindRun(ctx context.Context, in models.PlaybookBindRunInput) (*models.PlaybookBindRunResult, error)
 	SelectPage(ctx context.Context, in models.PlaybookSelectPageInput) (*models.PlaybookSelectPageResult, error)
 	FinishRun(ctx context.Context, in models.PlaybookFinishRunInput) error
-	// ReportProgress records the counts selected so far on a running run, so they are visible before it ends.
-	ReportProgress(ctx context.Context, in models.PlaybookFinishRunInput) error
 
 	CheckStep(ctx context.Context, in models.PlaybookStepInput) (*models.PlaybookStepOutcome, error)
 	RecordStep(ctx context.Context, in models.PlaybookStepInput) (*models.PlaybookStepOutcome, error)
@@ -60,6 +58,14 @@ func (s *automationEngine) adapter(resource string) (resourceAdapter, error) {
 // ── runs ─────────────────────────────────────────────────────────────────────
 
 func (s *automationEngine) BindRun(ctx context.Context, in models.PlaybookBindRunInput) (*models.PlaybookBindRunResult, error) {
+	if in.RunID != "" {
+		// An existing run continues with its pinned revision, even if the Playbook was paused or archived since.
+		run, err := s.AutomationRepo.GetRun(ctx, in.RunID)
+		if err != nil {
+			return nil, err
+		}
+		return s.bound(ctx, run)
+	}
 	a, err := s.AutomationRepo.Get(ctx, in.AutomationID)
 	if err != nil {
 		return nil, err
@@ -97,7 +103,11 @@ func (s *automationEngine) BindRun(ctx context.Context, in models.PlaybookBindRu
 	if err != nil {
 		return nil, err
 	}
-	// The run keeps the revision it was first bound to, even if a newer one was published since.
+	return s.bound(ctx, run)
+}
+
+// bound is a run with the revision it was first bound to, even if a newer one was published since.
+func (s *automationEngine) bound(ctx context.Context, run *automation.Run) (*models.PlaybookBindRunResult, error) {
 	rev, err := s.AutomationRepo.GetRevision(ctx, run.RevisionID)
 	if err != nil {
 		return nil, err
@@ -127,28 +137,42 @@ func (s *automationEngine) SelectPage(ctx context.Context, in models.PlaybookSel
 		return nil, err
 	}
 	out := &models.PlaybookSelectPageResult{Matched: []string{}}
+	if err := s.selectInto(ctx, in, run, rev, ad, out); err != nil {
+		return nil, err
+	}
+	if run.ExecutionStatus == automation.ExecRunning {
+		// Totals so far, so a run in progress shows them; absolute values keep a retried page from counting twice.
+		run.EvaluatedCount, run.MatchedCount = in.Evaluated+out.Evaluated, in.Matched+len(out.Matched)
+		if err := s.AutomationRepo.UpdateRun(ctx, run); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func (s *automationEngine) selectInto(ctx context.Context, in models.PlaybookSelectPageInput, run *automation.Run, rev *automation.Revision, ad resourceAdapter, out *models.PlaybookSelectPageResult) error {
 	if run.TargetID != nil {
 		facts, found, err := ad.Load(ctx, *run.TargetID, run.EvaluatedAt)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		out.Done, out.Scanned = true, 1
 		if !found {
-			return out, nil
+			return nil
 		}
 		out.Evaluated = 1
 		ok, err := automation.Evaluate(rev.Definition.Target.Filter, facts)
 		if err != nil {
-			return nil, ierr.WithError(err).WithHint("The Playbook's filter could not be evaluated").Mark(ierr.ErrValidation)
+			return ierr.WithError(err).WithHint("The Playbook's filter could not be evaluated").Mark(ierr.ErrValidation)
 		}
 		if ok {
 			out.Matched = append(out.Matched, *run.TargetID)
 		}
-		return out, nil
+		return nil
 	}
 	page, err := ad.Page(ctx, in.Offset, in.Limit, run.EvaluatedAt)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	out.Scanned = len(page)
 	out.Done = len(page) < in.Limit
@@ -160,13 +184,13 @@ func (s *automationEngine) SelectPage(ctx context.Context, in models.PlaybookSel
 		out.Evaluated++
 		ok, err := automation.Evaluate(rev.Definition.Target.Filter, rec.Facts)
 		if err != nil {
-			return nil, ierr.WithError(err).WithHint("The Playbook's filter could not be evaluated").Mark(ierr.ErrValidation)
+			return ierr.WithError(err).WithHint("The Playbook's filter could not be evaluated").Mark(ierr.ErrValidation)
 		}
 		if ok {
 			out.Matched = append(out.Matched, rec.ID)
 		}
 	}
-	return out, nil
+	return nil
 }
 
 func (s *automationEngine) FinishRun(ctx context.Context, in models.PlaybookFinishRunInput) error {
@@ -194,19 +218,6 @@ func (s *automationEngine) FinishRun(ctx context.Context, in models.PlaybookFini
 		}
 		run.BusinessOutcome = businessOutcome(in.Matched, counts)
 	}
-	return s.AutomationRepo.UpdateRun(ctx, run)
-}
-
-func (s *automationEngine) ReportProgress(ctx context.Context, in models.PlaybookFinishRunInput) error {
-	run, err := s.AutomationRepo.GetRun(ctx, in.RunID)
-	if err != nil {
-		return err
-	}
-	if run.ExecutionStatus != automation.ExecRunning {
-		return nil
-	}
-	// Absolute values from the workflow, so a retried report never counts twice.
-	run.EvaluatedCount, run.MatchedCount = in.Evaluated, in.Matched
 	return s.AutomationRepo.UpdateRun(ctx, run)
 }
 
@@ -263,7 +274,7 @@ func (s *automationEngine) newResult(ctx context.Context, in models.PlaybookStep
 func outcomeOf(r *automation.StepResult) *models.PlaybookStepOutcome {
 	return &models.PlaybookStepOutcome{
 		ResultID: r.ID, State: r.State, Reason: lo.FromPtr(r.Reason), Found: true, Eligible: true,
-		Output: r.Output, Deadline: r.Deadline, Decision: lo.FromPtr(r.Decision), Error: lo.FromPtr(r.Error),
+		Output: r.Output, Deadline: r.Deadline, Decision: lo.FromPtr(r.Decision),
 	}
 }
 
@@ -292,18 +303,13 @@ func (s *automationEngine) upsert(ctx context.Context, in models.PlaybookStepInp
 	return r, err
 }
 
-// facts reloads the record now; found is false when it no longer exists.
-func (s *automationEngine) facts(ctx context.Context, in models.PlaybookStepInput) (automation.Facts, bool, error) {
+// gate reloads the record now and checks cond. It records why the step is skipped.
+func (s *automationEngine) gate(ctx context.Context, in models.PlaybookStepInput, r *automation.StepResult, cond *automation.Expr) (automation.Facts, *models.PlaybookStepOutcome, error) {
 	ad, err := s.adapter(in.Resource)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
-	return ad.Load(ctx, in.TargetID, clock.Now())
-}
-
-// gate reloads the record and checks the step's condition. It records why the step is skipped.
-func (s *automationEngine) gate(ctx context.Context, in models.PlaybookStepInput, r *automation.StepResult, cond *automation.Expr) (automation.Facts, *models.PlaybookStepOutcome, error) {
-	f, found, err := s.facts(ctx, in)
+	f, found, err := ad.Load(ctx, in.TargetID, clock.Now())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -382,12 +388,14 @@ func (s *automationEngine) needsReview(ctx context.Context, spec automation.Acti
 	if policy == automation.ReviewRequire {
 		return true, nil
 	}
-	cfg, err := GetSetting[types.PlaybooksConfig](NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyPlaybooksConfig)
-	if err != nil {
-		return false, err
-	}
 	// inherit and automatic_if_allowed both follow the company control; the control can only add review.
-	return cfg.RequireReview, nil
+	return companyRequiresReview(ctx, s.ServiceParams)
+}
+
+// companyRequiresReview reads the company control that makes every customer message wait for a person.
+func companyRequiresReview(ctx context.Context, p ServiceParams) (bool, error) {
+	cfg, err := GetSetting[types.PlaybooksConfig](NewSettingsService(p).(*settingsService), ctx, types.SettingKeyPlaybooksConfig)
+	return cfg.RequireReview, err
 }
 
 func (s *automationEngine) ExecuteAction(ctx context.Context, in models.PlaybookStepInput) (*models.PlaybookStepOutcome, error) {
@@ -525,7 +533,7 @@ func (s *automationEngine) CompleteReview(ctx context.Context, in models.Playboo
 	case automation.DecisionApproved:
 	case automation.DecisionRejected:
 		return s.finish(ctx, r, automation.ResultSkipped, automation.ReasonRejected, "")
-	case automation.DecisionTimedOut, automation.DecisionCancelled:
+	case automation.DecisionTimedOut:
 		return s.finish(ctx, r, automation.ResultSkipped, automation.ReasonTimedOut, "")
 	default:
 		return outcomeOf(r), nil
@@ -537,8 +545,10 @@ func (s *automationEngine) CompleteReview(ctx context.Context, in models.Playboo
 	r.State = automation.ResultRunning
 	r.Reason = lo.ToPtr(automation.ReasonApproved)
 	r.Attempts++
-	// Facts may have changed while the review waited; check again before acting.
-	facts, out, err := s.gate(ctx, in.PlaybookStepInput, r, in.Step.When)
+	// The record may have changed while the review waited; reload it before acting. The step's condition is not
+	// checked again (a day-1 reminder approved the next day is still the day-1 reminder); the action re-checks
+	// that its effect still applies, for example that the invoice is still owed.
+	facts, out, err := s.gate(ctx, in.PlaybookStepInput, r, nil)
 	if err != nil || out != nil {
 		return out, err
 	}

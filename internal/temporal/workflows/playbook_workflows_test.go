@@ -49,7 +49,6 @@ func (s *PlaybookWorkflowSuite) SetupTest() {
 	reg(noop[models.PlaybookBindRunInput, models.PlaybookBindRunResult], models.ActivityPlaybookBindRun)
 	reg(noop[models.PlaybookSelectPageInput, models.PlaybookSelectPageResult], models.ActivityPlaybookSelectPage)
 	reg(func(context.Context, models.PlaybookFinishRunInput) error { return nil }, models.ActivityPlaybookFinishRun)
-	reg(func(context.Context, models.PlaybookFinishRunInput) error { return nil }, models.ActivityPlaybookReportProgress)
 	for _, name := range []string{models.ActivityPlaybookCheckStep, models.ActivityPlaybookRecordStep, models.ActivityPlaybookExecuteAction,
 		models.ActivityPlaybookOpenApproval, models.ActivityPlaybookResolveWait, models.ActivityPlaybookChooseBranch} {
 		reg(noop[models.PlaybookStepInput, models.PlaybookStepOutcome], name)
@@ -114,7 +113,7 @@ func (s *PlaybookWorkflowSuite) TestParallelStepsAreIndependent() {
 
 // With isolation, a failed parallel step does not stop its siblings.
 func (s *PlaybookWorkflowSuite) TestParallelFailureIsIsolated() {
-	s.actions(map[string]models.PlaybookStepOutcome{"a": {State: automation.ResultFailed, Error: "boom"}})
+	s.actions(map[string]models.PlaybookStepOutcome{"a": {State: automation.ResultFailed}})
 	s.target(steps(s.T(), `{"id": "root", "type": "group", "mode": "parallel", "steps": [
 		{"id": "a", "type": "action", "action": "x"}, {"id": "b", "type": "action", "action": "x"}]}`), automation.Settings{})
 	s.ElementsMatch([]string{"a", "b"}, s.log.executed)
@@ -122,7 +121,7 @@ func (s *PlaybookWorkflowSuite) TestParallelFailureIsIsolated() {
 
 // In order: a failed step stops the path, and the steps after it are recorded as skipped with the reason.
 func (s *PlaybookWorkflowSuite) TestSequentialStopsAtFailure() {
-	s.actions(map[string]models.PlaybookStepOutcome{"wallet": {State: automation.ResultFailed, Error: "no currency"}})
+	s.actions(map[string]models.PlaybookStepOutcome{"wallet": {State: automation.ResultFailed}})
 	s.target(steps(s.T(), `{"id": "root", "type": "group", "mode": "sequential", "steps": [
 		{"id": "wallet", "type": "action", "action": "create_wallet"},
 		{"id": "subscription", "type": "action", "action": "create_subscription"},
@@ -159,11 +158,10 @@ func (s *PlaybookWorkflowSuite) TestReviewWaitsForDecision() {
 			return &models.PlaybookStepOutcome{State: automation.ResultSucceeded, Found: true}, nil
 		})
 	s.env.RegisterDelayedCallback(func() {
-		s.env.SignalWorkflow(models.PlaybookDecisionSignal, models.PlaybookDecision{ResultID: "res_final", Decision: automation.DecisionApproved})
+		s.env.SignalWorkflow(models.PlaybookDecisionSignal, models.PlaybookDecision{ResultID: "res_final"})
 	}, time.Hour)
 	s.target(steps(s.T(), `{"id": "final", "type": "action", "action": "send_invoice_reminder"}`), automation.Settings{})
 	s.Equal("res_final", got.ResultID)
-	s.Equal(automation.DecisionApproved, got.Decision)
 	s.False(got.TimedOut)
 }
 
@@ -180,7 +178,6 @@ func (s *PlaybookWorkflowSuite) TestReviewTimesOut() {
 		})
 	s.target(steps(s.T(), `{"id": "final", "type": "action", "action": "send_invoice_reminder"}`), automation.Settings{})
 	s.True(got.TimedOut)
-	s.Empty(got.Decision)
 }
 
 // A rejected approval exits the path: the renewal step after it never runs.
@@ -191,11 +188,11 @@ func (s *PlaybookWorkflowSuite) TestRejectedApprovalExits() {
 		&models.PlaybookStepOutcome{ResultID: "res_approval", State: automation.ResultWaiting, Found: true, Deadline: &deadline}, nil)
 	s.env.OnActivity(models.ActivityPlaybookCloseApproval, mock.Anything, mock.Anything).Return(
 		func(_ context.Context, in models.PlaybookDecisionInput) (*models.PlaybookStepOutcome, error) {
-			return &models.PlaybookStepOutcome{State: automation.ResultSucceeded, Found: true, Decision: in.Decision}, nil
+			return &models.PlaybookStepOutcome{State: automation.ResultSucceeded, Found: true, Decision: automation.DecisionRejected}, nil
 		})
 	s.actions(nil)
 	s.env.RegisterDelayedCallback(func() {
-		s.env.SignalWorkflow(models.PlaybookDecisionSignal, models.PlaybookDecision{ResultID: "res_approval", Decision: automation.DecisionRejected})
+		s.env.SignalWorkflow(models.PlaybookDecisionSignal, models.PlaybookDecision{ResultID: "res_approval"})
 	}, time.Minute)
 	s.target(steps(s.T(), `{"id": "root", "type": "group", "mode": "sequential", "steps": [
 		{"id": "approval", "type": "approval", "title": "Renew?", "timeout": "P2D"},

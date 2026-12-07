@@ -15,7 +15,6 @@ const (
 	ActivityPlaybookBindRun        = "PlaybookBindRun"
 	ActivityPlaybookSelectPage     = "PlaybookSelectPage"
 	ActivityPlaybookFinishRun      = "PlaybookFinishRun"
-	ActivityPlaybookReportProgress = "PlaybookReportProgress"
 	ActivityPlaybookCheckStep      = "PlaybookCheckStep"
 	ActivityPlaybookRecordStep     = "PlaybookRecordStep"
 	ActivityPlaybookExecuteAction  = "PlaybookExecuteAction"
@@ -58,9 +57,11 @@ func (i PlaybookRunWorkflowInput) Validate() error {
 	return nil
 }
 
-// PlaybookBindRunInput creates (or recovers) the run row and pins its revision.
+// PlaybookBindRunInput creates (or recovers) the run row and pins its revision. With RunID set (a run started
+// by the API, or continued as new) it loads that run, whatever the Playbook's state is now.
 type PlaybookBindRunInput struct {
 	PlaybookScope
+	RunID         string    `json:"run_id,omitempty"`
 	AutomationID  string    `json:"automation_id"`
 	TriggerType   string    `json:"trigger_type"`
 	OccurrenceKey string    `json:"occurrence_key"`
@@ -86,12 +87,15 @@ type PlaybookBindRunResult struct {
 	Finished bool `json:"finished,omitempty"`
 }
 
-// PlaybookSelectPageInput evaluates one page of candidates.
+// PlaybookSelectPageInput evaluates one page of candidates. Evaluated and Matched are the run's totals before
+// this page; the page adds its own and records the new totals on the run, so they show while it runs.
 type PlaybookSelectPageInput struct {
 	PlaybookScope
-	RunID  string `json:"run_id"`
-	Offset int    `json:"offset"`
-	Limit  int    `json:"limit"`
+	RunID     string `json:"run_id"`
+	Offset    int    `json:"offset"`
+	Limit     int    `json:"limit"`
+	Evaluated int    `json:"evaluated"`
+	Matched   int    `json:"matched"`
 }
 
 // PlaybookSelectPageResult lists the page's matching records.
@@ -159,22 +163,19 @@ type PlaybookStepOutcome struct {
 	// Decision is set when an approval or review was already decided.
 	Decision string `json:"decision,omitempty"`
 	// CaseIndex is the branch case chosen: -1 for default, -2 for none.
-	CaseIndex int    `json:"case_index"`
-	Error     string `json:"error,omitempty"`
+	CaseIndex int `json:"case_index"`
 }
 
-// PlaybookDecisionInput completes a review or approval.
+// PlaybookDecisionInput completes a review or approval. The decision itself is read from the database.
 type PlaybookDecisionInput struct {
 	PlaybookStepInput
 	ResultID string `json:"result_id"`
-	Decision string `json:"decision"`
 	TimedOut bool   `json:"timed_out,omitempty"`
 }
 
 // PlaybookDecision is the signal sent when a person decides a review or approval.
 type PlaybookDecision struct {
 	ResultID string `json:"result_id"`
-	Decision string `json:"decision"`
 }
 
 // PlaybookScheduleID is the Temporal schedule of a Playbook with a schedule trigger.

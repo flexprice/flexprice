@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func testCatalog() StaticCatalog {
+func testCatalog() staticCatalog {
 	invoice := ResourceSpec{
 		Name: "invoice", Label: "Invoice",
 		Fields: []FieldSpec{
@@ -42,11 +42,11 @@ func testCatalog() StaticCatalog {
 		{Name: "subject", Label: "Subject", Type: FieldString, Required: true, Template: true},
 		{Name: "body", Label: "Message", Type: FieldString, Required: true, Template: true},
 	}
-	return StaticCatalog{
+	return staticCatalog{
 		Resources: map[string]ResourceSpec{"invoice": invoice, "subscription": subscription, "customer": customer},
 		Actions: map[string]ActionSpec{
 			"send_invoice_reminder": {Name: "send_invoice_reminder", Label: "Send payment reminder", Resources: []string{"invoice"}, SupportsReview: true,
-				Inputs: append([]InputSpec{{Name: "tone", Label: "Tone", Type: FieldEnum, Options: []string{"friendly", "firm", "final"}}}, email...)},
+				Inputs: email},
 			"notify_team": {Name: "notify_team", Label: "Notify a teammate", Resources: []string{"invoice", "customer", "subscription"}, Repeating: true,
 				Inputs: append([]InputSpec{{Name: "to", Label: "Email address", Type: FieldString, Required: true}}, email...)},
 			"create_wallet": {Name: "create_wallet", Label: "Create a wallet", Resources: []string{"customer"},
@@ -75,27 +75,27 @@ var examples = map[string]string{
 	    {"field": "invoice.amount_remaining", "op": "gt", "value": {"amount": "0", "currency": "USD"}}]}},
 	  "steps": {"id": "root", "type": "group", "mode": "parallel", "steps": [
 	    {"id": "day_1", "type": "action", "action": "send_invoice_reminder", "when": {"field": "invoice.days_overdue", "op": "eq", "value": 1},
-	     "inputs": {"tone": "friendly", "subject": "A reminder about invoice {{invoice.number}}", "body": "Hello"}},
+	     "inputs": {"subject": "A reminder about invoice {{invoice.number}}", "body": "Hello"}},
 	    {"id": "day_7", "type": "action", "action": "send_invoice_reminder", "when": {"field": "invoice.days_overdue", "op": "eq", "value": 7},
-	     "inputs": {"tone": "firm", "subject": "Invoice {{invoice.number}} is a week overdue", "body": "Hello"}},
+	     "inputs": {"subject": "Invoice {{invoice.number}} is a week overdue", "body": "Hello"}},
 	    {"id": "day_14", "type": "action", "action": "send_invoice_reminder", "when": {"field": "invoice.days_overdue", "op": "eq", "value": 14},
-	     "inputs": {"tone": "final", "subject": "Final notice", "body": "Hello"}, "review": "require_review"}]},
+	     "inputs": {"subject": "Final notice", "body": "Hello"}, "review": "require_review"}]},
 	  "settings": {"participation": "occurrence"}}`,
 	"B soft reminder, wait, branch": `{
 	  "trigger": {"type": "schedule", "schedule": {"frequency": "daily", "local_time": "09:00", "timezone": "Asia/Kolkata"}},
 	  "target": {"resource": "invoice", "filter": {"field": "invoice.days_overdue", "op": "eq", "value": 1}},
 	  "steps": {"id": "root", "type": "group", "mode": "sequential", "steps": [
-	    {"id": "soft", "type": "action", "action": "send_invoice_reminder", "inputs": {"tone": "friendly", "subject": "s", "body": "b"}},
+	    {"id": "soft", "type": "action", "action": "send_invoice_reminder", "inputs": {"subject": "s", "body": "b"}},
 	    {"id": "wait_3d", "type": "wait", "duration": "P3D"},
 	    {"id": "stop_if_paid", "type": "exit", "reason": "settled",
 	     "when": {"field": "invoice.amount_remaining", "op": "lte", "value": {"amount": "0", "currency": "USD"}}},
 	    {"id": "by_segment", "type": "branch",
 	     "cases": [
 	       {"when": {"field": "invoice.customer.segment", "op": "eq", "value": "reliable"},
-	        "steps": [{"id": "gentle", "type": "action", "action": "send_invoice_reminder", "inputs": {"tone": "friendly", "subject": "s", "body": "b"}}]},
+	        "steps": [{"id": "gentle", "type": "action", "action": "send_invoice_reminder", "inputs": {"subject": "s", "body": "b"}}]},
 	       {"when": {"field": "invoice.customer.segment", "op": "eq", "value": "chronic_late"},
 	        "steps": [{"id": "escalate", "type": "action", "action": "notify_team", "inputs": {"to": "ar@example.com", "subject": "Escalate {{invoice.number}}", "body": "b"}}]}],
-	     "default": [{"id": "firm", "type": "action", "action": "send_invoice_reminder", "inputs": {"tone": "firm", "subject": "s", "body": "b"}}]}]},
+	     "default": [{"id": "firm", "type": "action", "action": "send_invoice_reminder", "inputs": {"subject": "s", "body": "b"}}]}]},
 	  "settings": {"participation": "resource"}}`,
 	"C onboarding": `{
 	  "trigger": {"type": "event", "event": "customer.created"},
@@ -270,4 +270,25 @@ func TestDefinitionRoundTrip(t *testing.T) {
 	assert.Equal(t, "root,soft,wait_3d,stop_if_paid,by_segment,gentle,escalate,firm", strings.Join(ids, ","))
 	assert.Equal(t, ParticipationResource, back.Settings.WithDefaults().Participation)
 	assert.Equal(t, 10, back.Settings.WithDefaults().MaxConcurrency)
+}
+
+// staticCatalog is a Catalog over fixed specs, with an optional availability check.
+type staticCatalog struct {
+	Resources   map[string]ResourceSpec
+	Actions     map[string]ActionSpec
+	Unavailable map[string]string
+}
+
+func (c staticCatalog) Resource(name string) (ResourceSpec, bool) {
+	r, ok := c.Resources[name]
+	return r, ok
+}
+
+func (c staticCatalog) Action(name string) (ActionSpec, bool) {
+	a, ok := c.Actions[name]
+	return a, ok
+}
+
+func (c staticCatalog) ActionAvailable(name string) string {
+	return c.Unavailable[name]
 }

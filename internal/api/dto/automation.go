@@ -48,8 +48,6 @@ func (r *VersionedRequest) Validate() error { return validator.ValidateRequest(r
 type PreviewAutomationRequest struct {
 	// Version is "draft" (default) or "published".
 	Version string `json:"version,omitempty" validate:"omitempty,oneof=draft published"`
-	// Limit caps how many matching records are returned with their step decisions.
-	Limit int `json:"limit,omitempty" validate:"omitempty,min=1,max=100"`
 }
 
 func (r *PreviewAutomationRequest) Validate() error { return validator.ValidateRequest(r) }
@@ -82,14 +80,11 @@ func (r *DecideRequest) Validate() error { return validator.ValidateRequest(r) }
 // AutomationSummary is one row of the Playbooks list.
 type AutomationSummary struct {
 	*automation.Automation
-	Description      *string            `json:"description,omitempty"`
-	Trigger          string             `json:"trigger_summary"`
-	PublishedNumber  *int               `json:"published_revision_number,omitempty"`
-	HasDraftChanges  bool               `json:"has_draft_changes"`
-	LastRun          *automation.Run    `json:"last_run,omitempty"`
-	NextRunAt        *time.Time         `json:"next_run_at,omitempty"`
-	WaitingApprovals int                `json:"waiting_approvals"`
-	Issues           []automation.Issue `json:"issues"`
+	Trigger          string          `json:"trigger_summary"`
+	PublishedNumber  *int            `json:"published_revision_number,omitempty"`
+	HasDraftChanges  bool            `json:"has_draft_changes"`
+	LastRun          *automation.Run `json:"last_run,omitempty"`
+	WaitingApprovals int             `json:"waiting_approvals"`
 }
 
 // ListAutomationsResponse is a page of Playbooks.
@@ -156,7 +151,6 @@ type PreviewAutomationResponse struct {
 	NonMatches  []PreviewMatch     `json:"non_matches"`
 	StepMatches map[string]int     `json:"step_matches"`
 	Issues      []automation.Issue `json:"issues"`
-	SideEffects bool               `json:"side_effects"`
 }
 
 // ListRunsResponse is a page of runs.
@@ -181,7 +175,6 @@ type RunResponse struct {
 	*automation.Run
 	RevisionNumber int           `json:"revision_number"`
 	Steps          []StepSummary `json:"steps"`
-	Targets        int           `json:"targets"`
 }
 
 // StepResultView is a step result with the owning service's delivery status for messages.
@@ -203,14 +196,4 @@ type ListResultsResponse struct {
 	Total  int               `json:"total"`
 	Limit  int               `json:"limit"`
 	Offset int               `json:"offset"`
-}
-
-// AutomationStatsResponse summarises an automation over a period.
-type AutomationStatsResponse struct {
-	Since     time.Time      `json:"since"`
-	Runs      int            `json:"runs"`
-	ByOutcome map[string]int `json:"by_outcome"`
-	Evaluated int            `json:"evaluated"`
-	Matched   int            `json:"matched"`
-	Steps     []StepSummary  `json:"steps"`
 }

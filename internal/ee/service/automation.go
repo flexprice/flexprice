@@ -41,7 +41,6 @@ type AutomationService interface {
 	ListRuns(ctx context.Context, f automation.RunFilter) (*dto.ListRunsResponse, error)
 	GetRun(ctx context.Context, runID string) (*dto.RunResponse, error)
 	ListResults(ctx context.Context, f automation.ResultFilter) (*dto.ListResultsResponse, error)
-	Stats(ctx context.Context, id string, days int) (*dto.AutomationStatsResponse, error)
 	Decide(ctx context.Context, resultID string, req *dto.DecideRequest) (*dto.StepResultView, error)
 
 	// HandleSystemEvent starts runs of active Playbooks whose trigger is this event.
@@ -78,11 +77,11 @@ func (s *automationService) Catalog(ctx context.Context) (*dto.CatalogResponse, 
 		why := cat.actions[name].Unavailable(ctx)
 		out.Actions = append(out.Actions, dto.CatalogAction{ActionSpec: cat.actions[name].Spec(), Available: why == "", UnavailableReason: why})
 	}
-	cfg, err := GetSetting[types.PlaybooksConfig](NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyPlaybooksConfig)
+	review, err := companyRequiresReview(ctx, s.ServiceParams)
 	if err != nil {
 		return nil, err
 	}
-	out.Controls.RequireReview = cfg.RequireReview
+	out.Controls.RequireReview = review
 	return out, nil
 }
 
@@ -176,22 +175,16 @@ func (s *automationService) List(ctx context.Context, f automation.ListFilter) (
 	}
 	out := &dto.ListAutomationsResponse{Items: []*dto.AutomationSummary{}, Total: total, Limit: f.Limit, Offset: f.Offset}
 	for _, a := range list {
-		item := &dto.AutomationSummary{Automation: a, HasDraftChanges: a.DraftRevisionID != nil, Issues: []automation.Issue{}}
-		var rev *automation.Revision
-		if a.PublishedRevisionID != nil {
-			if rev, err = s.AutomationRepo.GetRevision(ctx, *a.PublishedRevisionID); err != nil {
+		item := &dto.AutomationSummary{Automation: a, HasDraftChanges: a.DraftRevisionID != nil}
+		// The list describes the published version, or the draft when nothing is published yet.
+		if revID := lo.CoalesceOrEmpty(lo.FromPtr(a.PublishedRevisionID), lo.FromPtr(a.DraftRevisionID)); revID != "" {
+			rev, err := s.AutomationRepo.GetRevision(ctx, revID)
+			if err != nil {
 				return nil, err
 			}
-			item.PublishedNumber = lo.ToPtr(rev.RevisionNumber)
-		}
-		if a.DraftRevisionID != nil {
-			if rev, err = s.AutomationRepo.GetRevision(ctx, *a.DraftRevisionID); err != nil {
-				return nil, err
+			if a.PublishedRevisionID != nil {
+				item.PublishedNumber = lo.ToPtr(rev.RevisionNumber)
 			}
-			item.Issues = lo.CoalesceSliceOrEmpty(automation.Validate(&rev.Definition, s.catalog(ctx), rev.Name, true), []automation.Issue{})
-		}
-		if rev != nil {
-			item.Description = rev.Description
 			item.Trigger = describeTrigger(rev.Definition.Trigger)
 		}
 		runs, _, err := s.AutomationRepo.ListRuns(ctx, automation.RunFilter{AutomationID: a.ID, Limit: 1})
@@ -201,12 +194,11 @@ func (s *automationService) List(ctx context.Context, f automation.ListFilter) (
 		if len(runs) > 0 {
 			item.LastRun = runs[0]
 		}
-		_, waiting, err := s.AutomationRepo.ListResults(ctx, automation.ResultFilter{AutomationID: a.ID, States: []string{automation.ResultWaiting}, Undecided: true, Limit: 1})
+		_, waiting, err := s.AutomationRepo.ListResults(ctx, automation.ResultFilter{AutomationID: a.ID, States: []string{automation.ResultWaiting}, AwaitingDecision: true, Limit: 1})
 		if err != nil {
 			return nil, err
 		}
 		item.WaitingApprovals = waiting
-		item.NextRunAt = s.nextRunAt(ctx, a)
 		out.Items = append(out.Items, item)
 	}
 	return out, nil
@@ -220,7 +212,7 @@ func describeTrigger(t automation.Trigger) string {
 		}
 		switch t.Schedule.Frequency {
 		case automation.FrequencyHourly:
-			return "Every hour"
+			return "Every hour, on the hour"
 		case automation.FrequencyDaily:
 			return fmt.Sprintf("Daily at %s %s", t.Schedule.LocalTime, t.Schedule.Timezone)
 		case automation.FrequencyWeekly:
@@ -519,7 +511,7 @@ func cronOf(sch *automation.Schedule) string {
 	}
 	switch sch.Frequency {
 	case automation.FrequencyHourly:
-		return fmt.Sprintf("%d * * * *", lo.FromPtr(sch.Minute))
+		return "0 * * * *"
 	case automation.FrequencyWeekly:
 		return fmt.Sprintf("%s %s * * %d", mm, hh, lo.FromPtr(sch.DayOfWeek))
 	case automation.FrequencyMonthly:
@@ -539,14 +531,14 @@ func (s *automationService) syncSchedule(ctx context.Context, a *automation.Auto
 	desc, err := handle.Describe(ctx)
 	var nf *serviceerror.NotFound
 	exists := err == nil
-	if err != nil && !strings.Contains(err.Error(), "not found") && !errorsAs(err, &nf) {
+	if err != nil && !ierr.As(err, &nf) {
 		return ierr.WithError(err).WithHint("The Playbook's schedule could not be read").Mark(ierr.ErrServiceUnavailable)
 	}
 	wantSchedule := rev != nil && rev.Definition.Trigger.Type == automation.TriggerSchedule && rev.Definition.Trigger.Schedule != nil &&
 		(a.State == automation.StateActive || a.State == automation.StatePaused)
 	if !wantSchedule {
 		if exists {
-			if err := handle.Delete(ctx); err != nil && !errorsAs(err, &nf) {
+			if err := handle.Delete(ctx); err != nil && !ierr.As(err, &nf) {
 				return ierr.WithError(err).WithHint("The Playbook's schedule could not be removed").Mark(ierr.ErrServiceUnavailable)
 			}
 		}
@@ -629,7 +621,7 @@ func (s *automationService) Preview(ctx context.Context, id string, req *dto.Pre
 	if err != nil {
 		return nil, err
 	}
-	limit := lo.Ternary(req.Limit > 0, req.Limit, 25)
+	const sampleSize = 25
 	cat := s.catalog(ctx)
 	out := &dto.PreviewAutomationResponse{
 		RevisionID: rev.ID, Matches: []dto.PreviewMatch{}, NonMatches: []dto.PreviewMatch{}, StepMatches: map[string]int{},
@@ -640,7 +632,7 @@ func (s *automationService) Preview(ctx context.Context, id string, req *dto.Pre
 		return out, nil
 	}
 	now := clock.Now()
-	review, err := s.previewReview(ctx)
+	review, err := companyRequiresReview(ctx, s.ServiceParams)
 	if err != nil {
 		return nil, err
 	}
@@ -669,7 +661,7 @@ func (s *automationService) Preview(ctx context.Context, id string, req *dto.Pre
 					out.StepMatches[d.StepID]++
 				}
 			}
-			if len(out.Matches) < limit {
+			if len(out.Matches) < sampleSize {
 				out.Matches = append(out.Matches, dto.PreviewMatch{TargetID: rec.ID, Label: label, Steps: decisions})
 			}
 		}
@@ -679,11 +671,6 @@ func (s *automationService) Preview(ctx context.Context, id string, req *dto.Pre
 	}
 	out.Truncated = true
 	return out, nil
-}
-
-func (s *automationService) previewReview(ctx context.Context) (bool, error) {
-	cfg, err := GetSetting[types.PlaybooksConfig](NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyPlaybooksConfig)
-	return cfg.RequireReview, err
 }
 
 func previewLabel(resource string, rec automationRecord) string {
@@ -821,9 +808,6 @@ func (s *automationService) HandleSystemEvent(ctx context.Context, event *types.
 		return
 	}
 	for _, a := range list {
-		if a.TriggerType != automation.TriggerEvent || string(entityTypeOf(a.ResourceType)) != string(event.EntityType) {
-			continue
-		}
 		_, err := s.startRun(ctx, a, models.PlaybookRunWorkflowInput{
 			PlaybookScope: models.PlaybookScope{TenantID: event.TenantID, EnvironmentID: event.EnvironmentID},
 			AutomationID:  a.ID, TriggerType: automation.RunTriggerEvent,
@@ -890,21 +874,7 @@ func (s *automationService) GetRun(ctx context.Context, runID string) (*dto.RunR
 	i := 0
 	rev.Definition.Steps.Walk(func(st *automation.Step) { pos[st.ID] = i; i++ })
 	sort.SliceStable(steps, func(a, b int) bool { return pos[steps[a].StepID] < pos[steps[b].StepID] })
-	_, targets, err := s.AutomationRepo.ListResults(ctx, automation.ResultFilter{RunID: run.ID, StepID: firstStepID(rev.Definition.Steps), Limit: 1})
-	if err != nil {
-		return nil, err
-	}
-	return &dto.RunResponse{Run: run, RevisionNumber: rev.RevisionNumber, Steps: steps, Targets: targets}, nil
-}
-
-func firstStepID(st *automation.Step) string {
-	id := ""
-	st.Walk(func(s *automation.Step) {
-		if id == "" && s.Type != automation.StepGroup {
-			id = s.ID
-		}
-	})
-	return id
+	return &dto.RunResponse{Run: run, RevisionNumber: rev.RevisionNumber, Steps: steps}, nil
 }
 
 func (s *automationService) ListResults(ctx context.Context, f automation.ResultFilter) (*dto.ListResultsResponse, error) {
@@ -928,55 +898,11 @@ func (s *automationService) ListResults(ctx context.Context, f automation.Result
 	return out, nil
 }
 
-func (s *automationService) Stats(ctx context.Context, id string, days int) (*dto.AutomationStatsResponse, error) {
-	if days <= 0 || days > 365 {
-		days = 30
-	}
-	if _, err := s.AutomationRepo.Get(ctx, id); err != nil {
-		return nil, err
-	}
-	since := clock.Now().Add(-time.Duration(days) * 24 * time.Hour)
-	out := &dto.AutomationStatsResponse{Since: since, ByOutcome: map[string]int{}}
-	for offset := 0; ; offset += 100 {
-		runs, _, err := s.AutomationRepo.ListRuns(ctx, automation.RunFilter{AutomationID: id, Limit: 100, Offset: offset})
-		if err != nil {
-			return nil, err
-		}
-		stop := len(runs) < 100
-		for _, r := range runs {
-			if r.StartedAt.Before(since) {
-				stop = true
-				break
-			}
-			out.Runs++
-			out.ByOutcome[r.BusinessOutcome]++
-			out.Evaluated += r.EvaluatedCount
-			out.Matched += r.MatchedCount
-		}
-		if stop {
-			break
-		}
-	}
-	counts, err := s.AutomationRepo.CountResultsByAutomation(ctx, id, since)
-	if err != nil {
-		return nil, err
-	}
-	out.Steps = summarise(counts)
-	return out, nil
-}
-
 // Decide records a person's decision on a waiting review or approval; the first decision wins. The record's
 // workflow is then told, so it continues without waiting for the timeout.
 func (s *automationService) Decide(ctx context.Context, resultID string, req *dto.DecideRequest) (*dto.StepResultView, error) {
 	if err := req.Validate(); err != nil {
 		return nil, err
-	}
-	cur, err := s.AutomationRepo.GetResult(ctx, resultID)
-	if err != nil {
-		return nil, err
-	}
-	if cur.State != automation.ResultWaiting || cur.Deadline == nil {
-		return nil, ierr.NewError("nothing to decide").WithHint("This step is not waiting for a decision.").Mark(ierr.ErrVersionConflict)
 	}
 	r, err := s.AutomationRepo.DecideApproval(ctx, resultID, req.Decision, lo.EmptyableToPtr(types.GetUserID(ctx)), req.Note, clock.Now())
 	if err != nil {
@@ -984,7 +910,7 @@ func (s *automationService) Decide(ctx context.Context, resultID string, req *dt
 	}
 	if temporal := temporalservice.GetGlobalTemporalService(); temporal != nil {
 		if wid, err := s.targetWorkflowID(ctx, r); err == nil {
-			if err := temporal.SignalWorkflow(ctx, wid, "", models.PlaybookDecisionSignal, models.PlaybookDecision{ResultID: r.ID, Decision: req.Decision}); err != nil {
+			if err := temporal.SignalWorkflow(ctx, wid, "", models.PlaybookDecisionSignal, models.PlaybookDecision{ResultID: r.ID}); err != nil {
 				// The decision is stored; the workflow reads it when its wait ends.
 				s.Logger.Info(ctx, "playbook decision not signalled", "result_id", r.ID, "workflow_id", wid, "reason", err.Error())
 			}
@@ -992,5 +918,3 @@ func (s *automationService) Decide(ctx context.Context, resultID string, req *dt
 	}
 	return &dto.StepResultView{StepResult: r}, nil
 }
-
-func errorsAs(err error, target any) bool { return ierr.As(err, target) }

@@ -257,7 +257,7 @@ func (h *AutomationHandler) RestoreRevision(c *gin.Context) {
 // @Tags Playbooks
 // @Security ApiKeyAuth
 // @Param id path string true "Playbook ID"
-// @Param body body dto.PreviewAutomationRequest false "Version and sample size"
+// @Param body body dto.PreviewAutomationRequest false "Version"
 // @Success 200 {object} dto.PreviewAutomationResponse
 // @Router /automations/{id}/preview [post]
 func (h *AutomationHandler) Preview(c *gin.Context) {
@@ -306,20 +306,6 @@ func (h *AutomationHandler) ListRuns(c *gin.Context) {
 	respond(c, http.StatusOK, resp, err)
 }
 
-// Stats godoc
-// @Summary Summarise a Playbook's runs and step outcomes
-// @ID getPlaybookStats
-// @Tags Playbooks
-// @Security ApiKeyAuth
-// @Param id path string true "Playbook ID"
-// @Param days query int false "Days to look back (default 30)"
-// @Success 200 {object} dto.AutomationStatsResponse
-// @Router /automations/{id}/stats [get]
-func (h *AutomationHandler) Stats(c *gin.Context) {
-	resp, err := h.service.Stats(c.Request.Context(), c.Param("id"), intQuery(c, "days", 30))
-	respond(c, http.StatusOK, resp, err)
-}
-
 // GetRun godoc
 // @Summary Get a run with per-step counts
 // @ID getPlaybookRun
@@ -360,14 +346,15 @@ func (h *AutomationHandler) ListRunResults(c *gin.Context) {
 // @Tags Playbooks
 // @Security ApiKeyAuth
 // @Param automation_id query string false "Playbook ID"
-// @Param target_id query string false "Record ID"
+// @Param target_id query string false "Record ID, exactly"
 // @Param limit query int false "Page size"
 // @Param offset query int false "Offset"
 // @Success 200 {object} dto.ListResultsResponse
 // @Router /automations/approvals [get]
 func (h *AutomationHandler) ListApprovals(c *gin.Context) {
 	resp, err := h.service.ListResults(c.Request.Context(), automation.ResultFilter{
-		AutomationID: c.Query("automation_id"), States: []string{automation.ResultWaiting},
+		AutomationID: c.Query("automation_id"), TargetID: c.Query("target_id"),
+		States: []string{automation.ResultWaiting}, AwaitingDecision: true,
 		Limit: intQuery(c, "limit", 50), Offset: intQuery(c, "offset", 0),
 	})
 	respond(c, http.StatusOK, resp, err)

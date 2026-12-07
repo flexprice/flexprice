@@ -9,6 +9,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/automation"
+	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	workflowModels "github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
@@ -83,8 +84,6 @@ type actionExecutor interface {
 	Execute(ctx context.Context, run actionRun) (actionEffect, error)
 }
 
-var toneOptions = []string{string(types.ReminderToneFriendly), string(types.ReminderToneFirm), string(types.ReminderToneFinal)}
-
 func emailInputs() []automation.InputSpec {
 	return []automation.InputSpec{
 		{Name: "subject", Label: "Subject", Type: automation.FieldString, Required: true, Template: true},
@@ -113,9 +112,7 @@ func (a sendInvoiceReminder) Spec() automation.ActionSpec {
 		Description:    "Emails the invoice's billing contact a payment reminder with a link to the invoice. It is not sent if the invoice is paid by then.",
 		Resources:      []string{ResourceInvoice},
 		SupportsReview: true,
-		Inputs: append([]automation.InputSpec{
-			{Name: "tone", Label: "Tone", Type: automation.FieldEnum, Options: toneOptions},
-		}, emailInputs()...),
+		Inputs:         emailInputs(),
 	}
 }
 
@@ -134,37 +131,48 @@ func (a sendInvoiceReminder) Execute(ctx context.Context, run actionRun) (action
 	if !invoiceOwed(run.Facts) {
 		return actionEffect{SkipReason: "settled"}, nil
 	}
-	customerID, _ := run.Facts["invoice.customer.id"].(string)
-	c, err := a.p.CustomerRepo.Get(ctx, customerID)
+	customerID := customerIDOf(run.Resource, run.Facts)
+	return emailCustomer(ctx, a.p, customerID, types.EmailTypeInvoicePaymentReminder, func(to []string) (*emaillog.EmailLog, error) {
+		return NewEmailNotificationService(a.p).QueueReminderEmail(ctx, ReminderEmail{
+			InvoiceID:  run.TargetID,
+			CustomerID: customerID,
+			ReminderID: run.ResultID,
+			Recipients: to,
+			Subject:    run.input("subject"),
+			Body:       run.input("body"),
+			ApprovedAt: run.ApprovedAt,
+		})
+	})
+}
+
+// emailCustomer queues an email to the customer's contacts for emailType and records it as the effect.
+func emailCustomer(ctx context.Context, p ServiceParams, customerID string, emailType types.EmailType, queue func(to []string) (*emaillog.EmailLog, error)) (actionEffect, error) {
+	c, err := p.CustomerRepo.Get(ctx, customerID)
 	if err != nil {
 		return actionEffect{}, err
 	}
-	recipients := c.EmailRecipients(types.EmailTypeInvoicePaymentReminder)
-	if len(recipients) == 0 {
+	to := c.EmailRecipients(emailType)
+	if len(to) == 0 {
 		return actionEffect{}, ierr.NewError("customer has no email address").
-			WithHint("The customer has no email address for payment reminders.").
+			WithHint("The customer has no email address.").
 			Mark(ierr.ErrValidation)
 	}
-	e, err := NewEmailNotificationService(a.p).QueueReminderEmail(ctx, ReminderEmail{
-		InvoiceID:  run.TargetID,
-		CustomerID: customerID,
-		ReminderID: run.ResultID,
-		Recipients: recipients,
-		Subject:    run.input("subject"),
-		Body:       run.input("body"),
-		ApprovedAt: run.ApprovedAt,
-	})
+	return queuedEffect(queue(to))
+}
+
+// queuedEffect records a queued email as a step's effect; a nil email means the tenant cannot send one.
+func queuedEffect(e *emaillog.EmailLog, err error) (actionEffect, error) {
 	if err != nil {
 		return actionEffect{}, err
 	}
 	if e == nil {
 		return actionEffect{}, ierr.NewError("email not queued").
-			WithHint("The tenant has no reply-to email, so the reminder could not be sent.").
+			WithHint("The tenant has no reply-to email, so the message could not be sent.").
 			Mark(ierr.ErrInvalidOperation)
 	}
 	return actionEffect{
 		Outcome: OutcomeQueued,
-		Ref:     map[string]interface{}{"type": "email", "email_log_id": e.ID, "to": recipients},
+		Ref:     map[string]interface{}{"type": "email", "email_log_id": e.ID, "to": e.ToAddresses},
 		Output:  map[string]any{"email_log_id": e.ID},
 	}, nil
 }
@@ -205,25 +213,17 @@ func entityTypeOf(resource string) types.SystemEntityType {
 
 func (a sendEmail) Execute(ctx context.Context, run actionRun) (actionEffect, error) {
 	customerID := customerIDOf(run.Resource, run.Facts)
-	c, err := a.p.CustomerRepo.Get(ctx, customerID)
-	if err != nil {
-		return actionEffect{}, err
-	}
 	emailType := types.EmailTypeInvoice
 	if run.Resource == ResourceInvoice {
 		emailType = types.EmailTypeInvoicePaymentReminder
 	}
-	recipients := c.EmailRecipients(emailType)
-	if len(recipients) == 0 {
-		return actionEffect{}, ierr.NewError("customer has no email address").
-			WithHint("The customer has no email address.").
-			Mark(ierr.ErrValidation)
-	}
-	return queuePlaybookEmail(ctx, a.p, run, customerID, recipients)
+	return emailCustomer(ctx, a.p, customerID, emailType, func(to []string) (*emaillog.EmailLog, error) {
+		return queuePlaybookEmail(ctx, a.p, run, customerID, to)
+	})
 }
 
-func queuePlaybookEmail(ctx context.Context, p ServiceParams, run actionRun, customerID string, to []string) (actionEffect, error) {
-	e, err := NewEmailNotificationService(p).QueuePlaybookEmail(ctx, PlaybookEmail{
+func queuePlaybookEmail(ctx context.Context, p ServiceParams, run actionRun, customerID string, to []string) (*emaillog.EmailLog, error) {
+	return NewEmailNotificationService(p).QueuePlaybookEmail(ctx, PlaybookEmail{
 		EntityType: entityTypeOf(run.Resource),
 		EntityID:   run.TargetID,
 		CustomerID: customerID,
@@ -233,19 +233,6 @@ func queuePlaybookEmail(ctx context.Context, p ServiceParams, run actionRun, cus
 		Key:        "playbook:" + run.EffectKey,
 		ResultID:   run.ResultID,
 	})
-	if err != nil {
-		return actionEffect{}, err
-	}
-	if e == nil {
-		return actionEffect{}, ierr.NewError("email not queued").
-			WithHint("The tenant has no reply-to email, so the message could not be sent.").
-			Mark(ierr.ErrInvalidOperation)
-	}
-	return actionEffect{
-		Outcome: OutcomeQueued,
-		Ref:     map[string]interface{}{"type": "email", "email_log_id": e.ID, "to": to},
-		Output:  map[string]any{"email_log_id": e.ID},
-	}, nil
 }
 
 // ── notify_team ──────────────────────────────────────────────────────────────
@@ -273,7 +260,7 @@ func (a notifyTeam) Execute(ctx context.Context, run actionRun) (actionEffect, e
 			WithHintf("%q is not an email address.", to).
 			Mark(ierr.ErrValidation)
 	}
-	return queuePlaybookEmail(ctx, a.p, run, customerIDOf(run.Resource, run.Facts), []string{to})
+	return queuedEffect(queuePlaybookEmail(ctx, a.p, run, customerIDOf(run.Resource, run.Facts), []string{to}))
 }
 
 // ── create_wallet ────────────────────────────────────────────────────────────
@@ -295,7 +282,7 @@ func (a createWallet) Spec() automation.ActionSpec {
 func (a createWallet) Unavailable(context.Context) string { return "" }
 
 func (a createWallet) Execute(ctx context.Context, run actionRun) (actionEffect, error) {
-	credits, _ := a.number(run)
+	credits, _ := run.number("initial_credits")
 	cfg := &workflowModels.CreateWalletActionConfig{
 		Action:               workflowModels.WorkflowActionCreateWallet,
 		Currency:             strings.ToLower(run.input("currency")),
@@ -322,10 +309,6 @@ func (a createWallet) Execute(ctx context.Context, run actionRun) (actionEffect,
 		Ref:     map[string]interface{}{"type": "wallet", "wallet_id": w.ID},
 		Output:  map[string]any{"wallet_id": w.ID},
 	}, nil
-}
-
-func (a createWallet) number(run actionRun) (decimal.Decimal, bool) {
-	return run.number("initial_credits")
 }
 
 // ── create_subscription ──────────────────────────────────────────────────────

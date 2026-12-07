@@ -162,6 +162,14 @@ func TestAutomationEffectsHappenOnce(t *testing.T) {
 	// Another tenant can use the same key: effect identity is scoped.
 	_, err = f.repo.FindEffect(f.other, key)
 	require.True(t, ierr.IsNotFound(err))
+
+	// A holder that failed never produced the effect, so a later run takes the key over.
+	r1.State = automation.ResultFailed
+	require.NoError(t, f.repo.UpdateResult(f.ctx, r1))
+	require.NoError(t, f.repo.ClaimEffect(f.ctx, r2.ID, key))
+	holder, err = f.repo.FindEffect(f.ctx, key)
+	require.NoError(t, err)
+	require.Equal(t, r2.ID, holder.ID)
 }
 
 func TestAutomationFirstDecisionWins(t *testing.T) {
@@ -194,6 +202,19 @@ func TestAutomationFirstDecisionWins(t *testing.T) {
 
 	_, err = f.repo.DecideApproval(f.other, r.ID, automation.DecisionRejected, nil, nil, time.Now())
 	require.Error(t, err, "another tenant cannot decide")
+
+	// The approvals inbox holds only undecided items with a deadline, not plain waits.
+	pending, _ := f.result(t, a, run, "approval_3", "sub_2", automation.ResultWaiting)
+	pending.Deadline = &deadline
+	require.NoError(t, f.repo.UpdateResult(f.ctx, pending))
+	f.result(t, a, run, "wait_3d", "sub_2", automation.ResultWaiting)
+	inbox, total, err := f.repo.ListResults(f.ctx, automation.ResultFilter{States: []string{automation.ResultWaiting}, AwaitingDecision: true})
+	require.NoError(t, err)
+	require.Equal(t, 1, total)
+	require.Equal(t, pending.ID, inbox[0].ID)
+	_, total, err = f.repo.ListResults(f.ctx, automation.ResultFilter{States: []string{automation.ResultWaiting}, AwaitingDecision: true, TargetID: "sub_1"})
+	require.NoError(t, err)
+	require.Zero(t, total)
 }
 
 func TestAutomationCountsByStep(t *testing.T) {

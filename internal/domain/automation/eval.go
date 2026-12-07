@@ -21,12 +21,6 @@ type Money struct {
 // (numbers), Money, time.Time, bool or nil.
 type Facts map[string]any
 
-// Get returns a field value, reading metadata maps for paths under "metadata.".
-func (f Facts) Get(path string) (any, bool) {
-	v, ok := f[path]
-	return v, ok
-}
-
 // Evaluate reports whether facts satisfy e. A nil expression is true. Comparing a missing field is false
 // (except not_exists); comparing money in different currencies is false.
 func Evaluate(e *Expr, facts Facts) (bool, error) {
@@ -61,7 +55,7 @@ func Evaluate(e *Expr, facts Facts) (bool, error) {
 }
 
 func compare(e *Expr, facts Facts) (bool, error) {
-	v, present := facts.Get(e.Field)
+	v, present := facts[e.Field]
 	present = present && v != nil
 	switch e.Op {
 	case OpExists:
@@ -249,7 +243,7 @@ func Render(s string, facts Facts, outputs map[string]map[string]any) string {
 			}
 			return ""
 		}
-		v, _ := facts.Get(ref)
+		v := facts[ref]
 		return FormatValue(v)
 	})
 }

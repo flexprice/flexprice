@@ -268,7 +268,16 @@ func (s *InMemoryAutomationStore) FindEffect(ctx context.Context, key string) (*
 
 func (s *InMemoryAutomationStore) ClaimEffect(ctx context.Context, resultID, key string) error {
 	if holder, err := s.FindEffect(ctx, key); err == nil && holder.ID != resultID {
-		return ierr.NewError("effect claimed").WithHint("This effect already happened").Mark(ierr.ErrAlreadyExists)
+		switch holder.State {
+		case automation.ResultFailed, automation.ResultSkipped, automation.ResultCancelled:
+			// The holder never produced the effect; release its key.
+			s.mu.Lock()
+			holder.EffectKey = nil
+			s.results[holder.ID] = *holder
+			s.mu.Unlock()
+		default:
+			return ierr.NewError("effect claimed").WithHint("This effect already happened").Mark(ierr.ErrAlreadyExists)
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -317,8 +326,8 @@ func (s *InMemoryAutomationStore) ListResults(ctx context.Context, f automation.
 		if !automationInScope(ctx, r.TenantID, r.EnvironmentID) ||
 			(f.AutomationID != "" && r.AutomationID != f.AutomationID) || (f.RunID != "" && r.RunID != f.RunID) ||
 			(f.StepID != "" && r.StepID != f.StepID) || (f.TargetID != "" && r.TargetID != f.TargetID) ||
-			(f.StepType != "" && r.StepType != f.StepType) || (len(f.States) > 0 && !lo.Contains(f.States, r.State)) ||
-			(f.Undecided && r.Decision != nil) {
+			(len(f.States) > 0 && !lo.Contains(f.States, r.State)) ||
+			(f.AwaitingDecision && (r.Deadline == nil || r.Decision != nil)) {
 			continue
 		}
 		cp := r
@@ -348,10 +357,4 @@ func (s *InMemoryAutomationStore) count(ctx context.Context, keep func(automatio
 
 func (s *InMemoryAutomationStore) CountResults(ctx context.Context, runID string) ([]automation.StepCount, error) {
 	return s.count(ctx, func(r automation.StepResult) bool { return r.RunID == runID }), nil
-}
-
-func (s *InMemoryAutomationStore) CountResultsByAutomation(ctx context.Context, automationID string, since time.Time) ([]automation.StepCount, error) {
-	return s.count(ctx, func(r automation.StepResult) bool {
-		return r.AutomationID == automationID && !r.CreatedAt.Before(since)
-	}), nil
 }

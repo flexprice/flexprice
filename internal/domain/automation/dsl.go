@@ -83,8 +83,6 @@ type Schedule struct {
 	Timezone   string `json:"timezone,omitempty"`
 	DayOfWeek  *int   `json:"day_of_week,omitempty"`
 	DayOfMonth *int   `json:"day_of_month,omitempty"`
-	// Minute is the minute past the hour for hourly schedules.
-	Minute *int `json:"minute,omitempty"`
 }
 
 // Target says which records are evaluated.

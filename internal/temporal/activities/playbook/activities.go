@@ -39,10 +39,6 @@ func (a *Activities) PlaybookFinishRun(ctx context.Context, in models.PlaybookFi
 	return a.engine.FinishRun(scoped(ctx, in.PlaybookScope), in)
 }
 
-func (a *Activities) PlaybookReportProgress(ctx context.Context, in models.PlaybookFinishRunInput) error {
-	return a.engine.ReportProgress(scoped(ctx, in.PlaybookScope), in)
-}
-
 func (a *Activities) PlaybookCheckStep(ctx context.Context, in models.PlaybookStepInput) (*models.PlaybookStepOutcome, error) {
 	return a.engine.CheckStep(scoped(ctx, in.PlaybookScope), in)
 }

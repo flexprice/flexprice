@@ -54,25 +54,22 @@ const (
 
 // Reasons recorded on step results.
 const (
-	ReasonConditionNotMet   = "condition_not_met"
-	ReasonAlreadyDone       = "already_done"
-	ReasonNoLongerEligible  = "no_longer_eligible"
-	ReasonRecordNotFound    = "record_not_found"
-	ReasonExited            = "exited"
-	ReasonApproved          = "approved"
-	ReasonRejected          = "rejected"
-	ReasonTimedOut          = "timed_out"
-	ReasonAwaitingReview    = "awaiting_review"
-	ReasonUpstreamFailed    = "upstream_failed"
-	ReasonAlreadyInProgress = "already_participating"
+	ReasonConditionNotMet = "condition_not_met"
+	ReasonAlreadyDone     = "already_done"
+	ReasonRecordNotFound  = "record_not_found"
+	ReasonExited          = "exited"
+	ReasonApproved        = "approved"
+	ReasonRejected        = "rejected"
+	ReasonTimedOut        = "timed_out"
+	ReasonAwaitingReview  = "awaiting_review"
+	ReasonUpstreamFailed  = "upstream_failed"
 )
 
 // Approval decisions.
 const (
-	DecisionApproved  = "approved"
-	DecisionRejected  = "rejected"
-	DecisionTimedOut  = "timed_out"
-	DecisionCancelled = "cancelled"
+	DecisionApproved = "approved"
+	DecisionRejected = "rejected"
+	DecisionTimedOut = "timed_out"
 )
 
 // Automation is a Playbook's stable identity and lifecycle.
@@ -192,12 +189,11 @@ type ResultFilter struct {
 	RunID        string
 	StepID       string
 	TargetID     string
-	StepType     string
 	States       []string
-	// Undecided leaves out reviews and approvals that already have a decision being processed.
-	Undecided bool
-	Limit     int
-	Offset    int
+	// AwaitingDecision keeps only reviews and approvals that wait for a person: a deadline and no decision yet.
+	AwaitingDecision bool
+	Limit            int
+	Offset           int
 }
 
 // StepCount is the number of results of one step in one state, outcome and reason.
@@ -237,7 +233,8 @@ type Repository interface {
 	GetResult(ctx context.Context, id string) (*StepResult, error)
 	// FindEffect returns the result that already claimed an effect key, if any.
 	FindEffect(ctx context.Context, effectKey string) (*StepResult, error)
-	// ClaimEffect sets a result's effect key; ErrAlreadyExists when another result holds it.
+	// ClaimEffect sets a result's effect key, taking it over from a result that failed, was skipped or was
+	// cancelled; ErrAlreadyExists when a result that succeeded or is still open holds it.
 	ClaimEffect(ctx context.Context, resultID, effectKey string) error
 	UpdateResult(ctx context.Context, r *StepResult) error
 	// DecideApproval records the first decision on a waiting approval or reviewed action (a waiting result with a
@@ -245,6 +242,4 @@ type Repository interface {
 	DecideApproval(ctx context.Context, id, decision string, by *string, note *string, at time.Time) (*StepResult, error)
 	ListResults(ctx context.Context, f ResultFilter) ([]*StepResult, int, error)
 	CountResults(ctx context.Context, runID string) ([]StepCount, error)
-	// CountResultsByAutomation counts results across an automation's runs started at or after since.
-	CountResultsByAutomation(ctx context.Context, automationID string, since time.Time) ([]StepCount, error)
 }

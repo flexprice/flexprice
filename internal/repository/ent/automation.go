@@ -529,7 +529,18 @@ func (r *automationRepository) FindEffect(ctx context.Context, effectKey string)
 
 func (r *automationRepository) ClaimEffect(ctx context.Context, resultID, effectKey string) error {
 	t, e := scope(ctx)
-	_, err := r.client.Writer(ctx).AutomationStepResult.Update().
+	c := r.client.Writer(ctx)
+	// A result that failed, was skipped (rejected, timed out) or was cancelled never produced the effect, so a
+	// later attempt may take its key.
+	if _, err := c.AutomationStepResult.Update().
+		Where(automationstepresult.TenantID(t), automationstepresult.EnvironmentID(e), automationstepresult.EffectKey(effectKey),
+			automationstepresult.StateIn(automation.ResultFailed, automation.ResultSkipped, automation.ResultCancelled)).
+		ClearEffectKey().
+		SetUpdatedAt(clock.Now()).
+		Save(ctx); err != nil {
+		return dbErr(err, "Failed to claim the effect")
+	}
+	_, err := c.AutomationStepResult.Update().
 		Where(automationstepresult.ID(resultID), automationstepresult.TenantID(t), automationstepresult.EnvironmentID(e)).
 		SetEffectKey(effectKey).
 		SetUpdatedAt(clock.Now()).
@@ -591,7 +602,7 @@ func (r *automationRepository) DecideApproval(ctx context.Context, id, decision 
 			automationstepresult.DecisionIsNil())
 	if decision == automation.DecisionApproved || decision == automation.DecisionRejected {
 		// The deadline is exclusive: a decision at or after it is late.
-		q = q.Where(automationstepresult.Or(automationstepresult.DeadlineIsNil(), automationstepresult.DeadlineGT(at)))
+		q = q.Where(automationstepresult.DeadlineGT(at))
 	}
 	upd := q.SetDecision(decision).SetDecidedAt(at).SetUpdatedAt(clock.Now())
 	if by != nil {
@@ -611,12 +622,10 @@ func (r *automationRepository) DecideApproval(ctx context.Context, id, decision 
 	if n == 0 {
 		hint := "This approval was already decided."
 		switch {
-		case cur.Deadline == nil:
-			hint = "This step does not wait for a decision."
-		case cur.Decision == nil && cur.Deadline != nil && !at.Before(*cur.Deadline):
+		case cur.Deadline == nil || (cur.Decision == nil && cur.State != automation.ResultWaiting):
+			hint = "This step is not waiting for a decision."
+		case cur.Decision == nil && !at.Before(*cur.Deadline):
 			hint = "The deadline for this approval has passed."
-		case cur.Decision == nil && cur.State != automation.ResultWaiting:
-			hint = "This approval is no longer waiting for a decision."
 		}
 		return cur, ierr.NewError("approval not pending").WithHint(hint).Mark(ierr.ErrVersionConflict)
 	}
@@ -639,14 +648,11 @@ func (r *automationRepository) ListResults(ctx context.Context, f automation.Res
 	if f.TargetID != "" {
 		q = q.Where(automationstepresult.TargetID(f.TargetID))
 	}
-	if f.StepType != "" {
-		q = q.Where(automationstepresult.StepType(f.StepType))
-	}
 	if len(f.States) > 0 {
 		q = q.Where(automationstepresult.StateIn(f.States...))
 	}
-	if f.Undecided {
-		q = q.Where(automationstepresult.DecisionIsNil())
+	if f.AwaitingDecision {
+		q = q.Where(automationstepresult.DeadlineNotNil(), automationstepresult.DecisionIsNil())
 	}
 	total, err := q.Clone().Count(ctx)
 	if err != nil {
@@ -668,13 +674,13 @@ func (r *automationRepository) ListResults(ctx context.Context, f automation.Res
 
 const countResultsSQL = `SELECT step_id, state, COALESCE(outcome, ''), COALESCE(reason, ''), COUNT(*)
 FROM automation_step_results
-WHERE tenant_id = $1 AND environment_id = $2 AND %s
+WHERE tenant_id = $1 AND environment_id = $2 AND run_id = $3
 GROUP BY step_id, state, COALESCE(outcome, ''), COALESCE(reason, '')
 ORDER BY step_id, state`
 
-func (r *automationRepository) countResults(ctx context.Context, where string, args ...any) ([]automation.StepCount, error) {
+func (r *automationRepository) CountResults(ctx context.Context, runID string) ([]automation.StepCount, error) {
 	t, e := scope(ctx)
-	rows, err := r.client.Reader(ctx).QueryContext(ctx, strings.Replace(countResultsSQL, "%s", where, 1), append([]any{t, e}, args...)...)
+	rows, err := r.client.Reader(ctx).QueryContext(ctx, countResultsSQL, t, e, runID)
 	if err != nil {
 		return nil, dbErr(err, "Failed to count step results")
 	}
@@ -691,14 +697,6 @@ func (r *automationRepository) countResults(ctx context.Context, where string, a
 		return nil, dbErr(err, "Failed to read step result counts")
 	}
 	return out, nil
-}
-
-func (r *automationRepository) CountResults(ctx context.Context, runID string) ([]automation.StepCount, error) {
-	return r.countResults(ctx, "run_id = $3", runID)
-}
-
-func (r *automationRepository) CountResultsByAutomation(ctx context.Context, automationID string, since time.Time) ([]automation.StepCount, error) {
-	return r.countResults(ctx, "automation_id = $3 AND created_at >= $4", automationID, since)
 }
 
 // ── conversions ──────────────────────────────────────────────────────────────

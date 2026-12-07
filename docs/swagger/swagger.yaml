@@ -628,9 +628,6 @@ definitions:
         type: string
       local_time:
         type: string
-      minute:
-        description: Minute is the minute past the hour for hourly schedules.
-        type: integer
       timezone:
         type: string
     type: object
@@ -1776,32 +1773,11 @@ definitions:
       version:
         type: integer
     type: object
-  AutomationStatsResponse:
-    properties:
-      by_outcome:
-        additionalProperties:
-          type: integer
-        type: object
-      evaluated:
-        type: integer
-      matched:
-        type: integer
-      runs:
-        type: integer
-      since:
-        type: string
-      steps:
-        items:
-          $ref: '#/definitions/StepSummary'
-        type: array
-    type: object
   AutomationSummary:
     properties:
       created_at:
         type: string
       created_by:
-        type: string
-      description:
         type: string
       draft_revision_id:
         type: string
@@ -1811,15 +1787,9 @@ definitions:
         type: boolean
       id:
         type: string
-      issues:
-        items:
-          $ref: '#/definitions/automation.Issue'
-        type: array
       last_run:
         $ref: '#/definitions/automation.Run'
       name:
-        type: string
-      next_run_at:
         type: string
       published_revision_id:
         type: string
@@ -8100,12 +8070,6 @@ definitions:
     type: object
   PreviewAutomationRequest:
     properties:
-      limit:
-        description: Limit caps how many matching records are returned with their
-          step decisions.
-        maximum: 100
-        minimum: 1
-        type: integer
       version:
         description: Version is "draft" (default) or "published".
         enum:
@@ -8133,8 +8097,6 @@ definitions:
         type: array
       revision_id:
         type: string
-      side_effects:
-        type: boolean
       step_matches:
         additionalProperties:
           type: integer
@@ -9107,8 +9069,6 @@ definitions:
         type: array
       target_id:
         type: string
-      targets:
-        type: integer
       tenant_id:
         type: string
       trigger_type:
@@ -20742,7 +20702,7 @@ paths:
         name: id
         required: true
         type: string
-      - description: Version and sample size
+      - description: Version
         in: body
         name: body
         schema:
@@ -20916,29 +20876,6 @@ paths:
       summary: Run the published version now
       tags:
       - Playbooks
-  /automations/{id}/stats:
-    get:
-      operationId: getPlaybookStats
-      parameters:
-      - description: Playbook ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Days to look back (default 30)
-        in: query
-        name: days
-        type: integer
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/AutomationStatsResponse'
-      security:
-      - ApiKeyAuth: []
-      summary: Summarise a Playbook's runs and step outcomes
-      tags:
-      - Playbooks
   /automations/approvals:
     get:
       operationId: listPlaybookApprovals
@@ -20947,7 +20884,7 @@ paths:
         in: query
         name: automation_id
         type: string
-      - description: Record ID
+      - description: Record ID, exactly
         in: query
         name: target_id
         type: string

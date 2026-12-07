@@ -341,7 +341,7 @@ func main() {
 			service.NewIntegrationSyncService,
 			service.NewTaxService,
 			service.NewFXRateService,
-			provideAutomationService,
+			service.NewAutomationService,
 			service.NewBillingEntityService,
 			provideBillingEntityScope,
 			service.NewHostedInvoiceTokenService,
@@ -974,9 +974,4 @@ func enrichServiceParams(base service.ServiceParams, revenueFacts interfaces.Rev
 
 func provideBillingEntityScope(s service.BillingEntityService) interfaces.BillingEntityScope {
 	return s
-}
-
-// provideAutomationService builds the Playbooks service; it manages each Playbook's Temporal schedule.
-func provideAutomationService(params service.ServiceParams, temporalClient client.TemporalClient) service.AutomationService {
-	return service.NewAutomationService(params, temporalClient)
 }

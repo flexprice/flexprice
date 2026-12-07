@@ -1638,7 +1638,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Record ID",
+                        "description": "Record ID, exactly",
                         "name": "target_id",
                         "in": "query"
                     },
@@ -2049,7 +2049,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Version and sample size",
+                        "description": "Version",
                         "name": "body",
                         "in": "body",
                         "schema": {
@@ -2315,43 +2315,6 @@ const docTemplate = `{
                         "description": "Accepted",
                         "schema": {
                             "$ref": "#/definitions/automation.Run"
-                        }
-                    }
-                }
-            }
-        },
-        "/automations/{id}/stats": {
-            "get": {
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ],
-                "tags": [
-                    "Playbooks"
-                ],
-                "summary": "Summarise a Playbook's runs and step outcomes",
-                "operationId": "getPlaybookStats",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Playbook ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "type": "integer",
-                        "description": "Days to look back (default 30)",
-                        "name": "days",
-                        "in": "query"
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/AutomationStatsResponse"
                         }
                     }
                 }
@@ -20065,10 +20028,6 @@ const docTemplate = `{
                 "local_time": {
                     "type": "string"
                 },
-                "minute": {
-                    "description": "Minute is the minute past the hour for hourly schedules.",
-                    "type": "integer"
-                },
                 "timezone": {
                     "type": "string"
                 }
@@ -21756,35 +21715,6 @@ const docTemplate = `{
                 }
             }
         },
-        "AutomationStatsResponse": {
-            "type": "object",
-            "properties": {
-                "by_outcome": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "integer"
-                    }
-                },
-                "evaluated": {
-                    "type": "integer"
-                },
-                "matched": {
-                    "type": "integer"
-                },
-                "runs": {
-                    "type": "integer"
-                },
-                "since": {
-                    "type": "string"
-                },
-                "steps": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/StepSummary"
-                    }
-                }
-            }
-        },
         "AutomationSummary": {
             "type": "object",
             "properties": {
@@ -21792,9 +21722,6 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "created_by": {
-                    "type": "string"
-                },
-                "description": {
                     "type": "string"
                 },
                 "draft_revision_id": {
@@ -21809,19 +21736,10 @@ const docTemplate = `{
                 "id": {
                     "type": "string"
                 },
-                "issues": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/automation.Issue"
-                    }
-                },
                 "last_run": {
                     "$ref": "#/definitions/automation.Run"
                 },
                 "name": {
-                    "type": "string"
-                },
-                "next_run_at": {
                     "type": "string"
                 },
                 "published_revision_id": {
@@ -30489,12 +30407,6 @@ const docTemplate = `{
         "PreviewAutomationRequest": {
             "type": "object",
             "properties": {
-                "limit": {
-                    "description": "Limit caps how many matching records are returned with their step decisions.",
-                    "type": "integer",
-                    "maximum": 100,
-                    "minimum": 1
-                },
                 "version": {
                     "description": "Version is \"draft\" (default) or \"published\".",
                     "type": "string",
@@ -30534,9 +30446,6 @@ const docTemplate = `{
                 },
                 "revision_id": {
                     "type": "string"
-                },
-                "side_effects": {
-                    "type": "boolean"
                 },
                 "step_matches": {
                     "type": "object",
@@ -31904,9 +31813,6 @@ const docTemplate = `{
                 },
                 "target_id": {
                     "type": "string"
-                },
-                "targets": {
-                    "type": "integer"
                 },
                 "tenant_id": {
                     "type": "string"

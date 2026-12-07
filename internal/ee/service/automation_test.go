@@ -65,9 +65,9 @@ const dailyReminders = `{
   "target": {"resource": "invoice", "filter": {"field": "invoice.amount_remaining", "op": "gt", "value": {"amount": "1000", "currency": "USD"}}},
   "steps": {"id": "root", "type": "group", "mode": "parallel", "steps": [
     {"id": "day_1", "type": "action", "action": "send_invoice_reminder", "when": {"field": "invoice.days_overdue", "op": "eq", "value": 1},
-     "inputs": {"tone": "friendly", "subject": "A reminder about {{invoice.number}}", "body": "Hello {{invoice.customer.name}}"}},
+     "inputs": {"subject": "A reminder about {{invoice.number}}", "body": "Hello {{invoice.customer.name}}"}},
     {"id": "day_7", "type": "action", "action": "send_invoice_reminder", "when": {"field": "invoice.days_overdue", "op": "eq", "value": 7},
-     "inputs": {"tone": "firm", "subject": "{{invoice.number}} is a week overdue", "body": "Please pay {{invoice.amount_remaining}}."}}]}}`
+     "inputs": {"subject": "{{invoice.number}} is a week overdue", "body": "Please pay {{invoice.amount_remaining}}."}}]}}`
 
 func (f *playbookFixture) published(t *testing.T, src string) *dto.AutomationResponse {
 	t.Helper()
@@ -265,16 +265,16 @@ func TestPlaybookReviewAndDecision(t *testing.T) {
 	require.NoError(t, err)
 	_, err = f.svc.Decide(f.ctx, out.ResultID, &dto.DecideRequest{Decision: automation.DecisionRejected})
 	requireKind(t, err, ierr.ErrVersionConflict)
-	inbox, err := f.svc.ListResults(f.ctx, automation.ResultFilter{States: []string{automation.ResultWaiting}, Undecided: true})
+	inbox, err := f.svc.ListResults(f.ctx, automation.ResultFilter{States: []string{automation.ResultWaiting}, AwaitingDecision: true})
 	require.NoError(t, err)
 	require.Zero(t, inbox.Total, "a decided review leaves the inbox before its workflow picks it up")
 
-	done, err := f.engine.CompleteReview(f.ctx, models.PlaybookDecisionInput{PlaybookStepInput: in, ResultID: out.ResultID, Decision: automation.DecisionApproved})
+	done, err := f.engine.CompleteReview(f.ctx, models.PlaybookDecisionInput{PlaybookStepInput: in, ResultID: out.ResultID})
 	require.NoError(t, err)
 	require.Equal(t, automation.ResultSucceeded, done.State)
 	require.Equal(t, automation.ReasonApproved, done.Reason, "a sent reminder no longer reads as waiting for review")
 	require.Len(t, f.emails(t, f.ctx, "inv_day7"), 1)
-	waiting, err = f.svc.ListResults(f.ctx, automation.ResultFilter{States: []string{automation.ResultWaiting}, Undecided: true})
+	waiting, err = f.svc.ListResults(f.ctx, automation.ResultFilter{States: []string{automation.ResultWaiting}, AwaitingDecision: true})
 	require.NoError(t, err)
 	require.Zero(t, waiting.Total)
 
@@ -345,7 +345,6 @@ func TestPlaybookPreviewHasNoEffects(t *testing.T) {
 	require.NoError(t, err)
 	p, err := f.svc.Preview(f.ctx, created.ID, &dto.PreviewAutomationRequest{})
 	require.NoError(t, err)
-	require.False(t, p.SideEffects)
 	require.Equal(t, 3, p.Evaluated)
 	require.Equal(t, 2, p.Matched)
 	require.Equal(t, map[string]int{"day_1": 1, "day_7": 1}, p.StepMatches)
@@ -440,4 +439,54 @@ func TestPlaybookCatalog(t *testing.T) {
 	reminder, _ := lo.Find(cat.Actions, func(a dto.CatalogAction) bool { return a.Name == ActionSendInvoiceReminder })
 	require.False(t, reminder.Available)
 	require.NotEmpty(t, reminder.UnavailableReason)
+}
+
+// A rejected review does not count as sent: a later run asks again. An approval given after the day changed
+// still sends the reminder it approved, because the step's day condition is not checked again.
+func TestPlaybookReviewAfterRejectionAndAcrossDays(t *testing.T) {
+	f := newPlaybookFixture(t)
+	f.setReview(t, true)
+	f.customer(t, f.ctx, "cus_a", "Acme", "ap@acme.test")
+	f.overdue(t, f.ctx, "inv_day7", "cus_a", 7000, 7)
+	live := f.published(t, dailyReminders)
+
+	in := f.step(f.bind(t, live.ID, "s1"), live.ID, "inv_day7", "day_7")
+	out, err := f.engine.ExecuteAction(f.ctx, in)
+	require.NoError(t, err)
+	_, err = f.svc.Decide(f.ctx, out.ResultID, &dto.DecideRequest{Decision: automation.DecisionRejected})
+	require.NoError(t, err)
+	done, err := f.engine.CompleteReview(f.ctx, models.PlaybookDecisionInput{PlaybookStepInput: in, ResultID: out.ResultID})
+	require.NoError(t, err)
+	require.Equal(t, automation.ReasonRejected, done.Reason)
+
+	in = f.step(f.bind(t, live.ID, "s2"), live.ID, "inv_day7", "day_7")
+	out, err = f.engine.ExecuteAction(f.ctx, in)
+	require.NoError(t, err)
+	require.Equal(t, automation.ResultWaiting, out.State, "the rejected reminder does not block a new review")
+
+	// The approver decides the next day: the invoice is now 8 days overdue.
+	inv, err := f.invoices.Get(f.ctx, "inv_day7")
+	require.NoError(t, err)
+	inv.DueDate = lo.ToPtr(inv.DueDate.Add(-day))
+	require.NoError(t, f.invoices.Update(f.ctx, inv))
+	_, err = f.svc.Decide(f.ctx, out.ResultID, &dto.DecideRequest{Decision: automation.DecisionApproved})
+	require.NoError(t, err)
+	done, err = f.engine.CompleteReview(f.ctx, models.PlaybookDecisionInput{PlaybookStepInput: in, ResultID: out.ResultID})
+	require.NoError(t, err)
+	require.Equal(t, automation.ResultSucceeded, done.State)
+	require.Len(t, f.emails(t, f.ctx, "inv_day7"), 1)
+}
+
+// A run that was started keeps going when the Playbook is paused before its next page.
+func TestPlaybookRunContinuesAfterPause(t *testing.T) {
+	f := newPlaybookFixture(t)
+	live := f.published(t, dailyReminders)
+	b := f.bind(t, live.ID, "s1")
+	_, err := f.svc.Pause(f.ctx, live.ID, &dto.VersionedRequest{ExpectedVersion: live.Version})
+	require.NoError(t, err)
+	again, err := f.engine.BindRun(f.ctx, models.PlaybookBindRunInput{RunID: b.RunID, AutomationID: live.ID, TriggerType: automation.RunTriggerSchedule})
+	require.NoError(t, err)
+	require.False(t, again.Skip)
+	require.Equal(t, b.RunID, again.RunID)
+	require.Equal(t, b.RevisionID, again.RevisionID)
 }

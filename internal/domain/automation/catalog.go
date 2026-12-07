@@ -94,27 +94,6 @@ type Catalog interface {
 	ActionAvailable(name string) string
 }
 
-// StaticCatalog is a Catalog over fixed specs, with an optional availability check.
-type StaticCatalog struct {
-	Resources   map[string]ResourceSpec
-	Actions     map[string]ActionSpec
-	Unavailable map[string]string
-}
-
-func (c StaticCatalog) Resource(name string) (ResourceSpec, bool) {
-	r, ok := c.Resources[name]
-	return r, ok
-}
-
-func (c StaticCatalog) Action(name string) (ActionSpec, bool) {
-	a, ok := c.Actions[name]
-	return a, ok
-}
-
-func (c StaticCatalog) ActionAvailable(name string) string {
-	return c.Unavailable[name]
-}
-
 // InputString reads a string input, or "" when it is missing or not a string.
 func InputString(inputs map[string]json.RawMessage, name string) string {
 	raw, ok := inputs[name]

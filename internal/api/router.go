@@ -599,7 +599,6 @@ func NewRouter(
 			playbooks.POST("/:id/preview", r, handlers.Automation.Preview)
 			playbooks.POST("/:id/runs", w, handlers.Automation.StartRun)
 			playbooks.GET("/:id/runs", r, handlers.Automation.ListRuns)
-			playbooks.GET("/:id/stats", r, handlers.Automation.Stats)
 		}
 
 		checkoutSessions := v1Private.Group("/checkout/sessions")

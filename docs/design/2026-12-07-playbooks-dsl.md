@@ -42,7 +42,7 @@ A Playbook revision stores four JSON documents [ERD §3, §5]:
 
 | Type | Fields | Behaviour |
 | -- | -- | -- |
-| `schedule` | `frequency` (`daily`, `weekly`, `monthly`, `hourly`), `local_time`, `timezone`, `day_of_week`, `day_of_month` | One Temporal schedule per published Playbook. Each fire is one logical occurrence. |
+| `schedule` | `frequency` (`daily`, `weekly`, `monthly`, `hourly`), `local_time`, `timezone`, `day_of_week`, `day_of_month` | One Temporal schedule per published Playbook. Each fire is one logical occurrence. Hourly schedules run on the hour. |
 | `manual` | none | Started from the API ("Run now"). Each request is one logical occurrence with its own ID. |
 | `event` | `event` (a registered system event name) | Started when that event is published for a record of the target resource; the population is that one record. |
 
@@ -131,7 +131,7 @@ Every step has a stable `id` (unique in the revision, `^[a-z0-9_]{1,64}$`), an o
   "type": "action",
   "action": "send_invoice_reminder",
   "when": { "field": "invoice.days_overdue", "op": "eq", "value": 7 },
-  "inputs": { "tone": "firm", "subject": "Invoice {{invoice.number}} is 7 days overdue", "body": "…" },
+  "inputs": { "subject": "Invoice {{invoice.number}} is 7 days overdue", "body": "…" },
   "review": "require_review",
   "retry": { "max_attempts": 3 }
 }
@@ -143,6 +143,9 @@ Every step has a stable `id` (unique in the revision, `^[a-z0-9_]{1,64}$`), an o
   references to an earlier step's output in the same sequential path.
 - `review` (actions that support it): `inherit`, `require_review` or `automatic_if_allowed`. The tenant's
   mandatory controls always win: a Playbook can ask for more review, never less [PRD §7].
+- After a review is approved the record is reloaded and the action re-checks that its effect still applies
+  (for example, the invoice is still owed). The step's `when` is not evaluated again, so a day-1 reminder
+  approved on day 2 is still sent.
 
 ### `wait`
 
@@ -158,7 +161,7 @@ A wait pauses that target's path. When it ends, later steps re-read the record, 
 
 ```json
 { "id": "renewal_approval", "type": "approval",
-  "title": "Approve renewal for {{customer.name}}",
+  "title": "Approve renewal for {{subscription.customer.name}}",
   "timeout": "P5D",
   "on_timeout": "exit" }
 ```
@@ -168,7 +171,7 @@ Creates one approval request and waits for a decision, the timeout, or the recor
 `continue`). A timeout is never an approval.
 
 **[IMPL] Ordering**: the first decision accepted by the database wins. The request row moves from `pending`
-to exactly one of `approved`, `rejected`, `timed_out` or `cancelled` in a single conditional update; a later
+to exactly one of `approved`, `rejected` or `timed_out` in a single conditional update; a later
 or repeated decision gets `409 Conflict` and causes no effect. The deadline is exclusive: a decision accepted
 at or after `deadline` is rejected.
 
@@ -236,8 +239,9 @@ always waits.
   repeating effects (`send_email`, `notify_team`, `update_metadata`). A repeating effect can therefore happen
   at most once per target per day.
 - Before calling the owning service, the step claims the key in `automation_step_results` (unique index). If
-  the key already has a succeeded or queued result, the step is recorded as `skipped` with reason
-  `already_done`.
+  the key is held by a result that succeeded or is still open (running, waiting for review), the step is
+  recorded as `skipped` with reason `already_done`. A key held by a result that failed, was skipped (rejected,
+  timed out) or was cancelled never produced the effect, so the new attempt takes it over.
 - Temporal retries the activity; retries never create a second result row. `attempts` counts them.
 - A **deliberate rerun** (API `POST /automations/{id}/runs` with `rerun_of` and `repeat_effects: true`) is
   recorded with its own run ID, trigger `rerun`, the run it repeats and the actor; its effect keys gain the rerun's
@@ -266,14 +270,16 @@ PlaybookTargetWorkflow  (one per target per occurrence, or per target for `resou
 - **Revision pinning** [ERD §6A]: the run row stores the revision ID before any effect. Recovery of the same
   run reuses it; a newly published revision is used only by new occurrences. A `resource` participation keeps
   its revision until its path ends.
-- **Participation identity**: the target workflow ID is
-  `playbook-target:<env>:<automation>:<run>:<target>` for `occurrence` participation and
-  `playbook-target:<env>:<automation>:<target>` for `resource` participation. Temporal rejects a second start
-  for a running ID, so a repeated scan finds the existing participation instead of creating another
-  [ERD trace 2].
-- **Population boundary** [ERD §6A]: each occurrence fixes `evaluated_at`. Pages are read in ID order with a
-  keyset cursor; records created after `evaluated_at` are excluded and enter the next occurrence. Values are
-  read while scanning (no snapshot); every effect re-checks current facts first.
+- **Participation identity**: the target workflow ID is `playbook-target-<run>-<target>` for `occurrence`
+  participation and `playbook-target-<automation>-<target>` for `resource` participation. Temporal rejects a
+  second start for a running ID, so a repeated scan leaves the existing participation alone instead of creating
+  another [ERD trace 2]; the scan records nothing for that record.
+- **Population boundary** [ERD §6A]: each occurrence fixes `evaluated_at`. Pages of 200 are read in creation
+  order by offset; records created after `evaluated_at` are excluded and enter the next occurrence. Values are
+  read while scanning (no snapshot); every effect re-checks current facts first. A record deleted during a scan
+  can shift the offset by one; that record is picked up by the next occurrence.
+- **Started runs finish**: a run that has started keeps its pinned revision until it ends, even if the
+  Playbook is paused or archived meanwhile (archive cancels the record paths that are still waiting).
 - **Temporal owns execution** [ERD §4]. Database rows are a projection for reporting. They never drive what
   runs next.
 
@@ -313,13 +319,13 @@ Retries are counted in `attempts`, never as extra rows.
   "steps": { "id": "root", "type": "group", "mode": "parallel", "steps": [
     { "id": "day_1", "type": "action", "action": "send_invoice_reminder",
       "when": { "field": "invoice.days_overdue", "op": "eq", "value": 1 },
-      "inputs": { "tone": "friendly", "subject": "A reminder about invoice {{invoice.number}}", "body": "…" } },
+      "inputs": { "subject": "A reminder about invoice {{invoice.number}}", "body": "…" } },
     { "id": "day_7", "type": "action", "action": "send_invoice_reminder",
       "when": { "field": "invoice.days_overdue", "op": "eq", "value": 7 },
-      "inputs": { "tone": "firm", "subject": "Invoice {{invoice.number}} is a week overdue", "body": "…" } },
+      "inputs": { "subject": "Invoice {{invoice.number}} is a week overdue", "body": "…" } },
     { "id": "day_14", "type": "action", "action": "send_invoice_reminder",
       "when": { "field": "invoice.days_overdue", "op": "eq", "value": 14 },
-      "inputs": { "tone": "final", "subject": "Final notice for invoice {{invoice.number}}", "body": "…" },
+      "inputs": { "subject": "Final notice for invoice {{invoice.number}}", "body": "…" },
       "review": "require_review" }
   ] },
   "settings": { "participation": "occurrence" }
@@ -341,18 +347,18 @@ Checks against the PRD and ERD:
   "trigger": { "type": "schedule", "schedule": { "frequency": "daily", "local_time": "09:00", "timezone": "UTC" } },
   "target": { "resource": "invoice", "filter": { "field": "invoice.days_overdue", "op": "eq", "value": 1 } },
   "steps": { "id": "root", "type": "group", "mode": "sequential", "steps": [
-    { "id": "soft", "type": "action", "action": "send_invoice_reminder", "inputs": { "tone": "friendly", "subject": "…", "body": "…" } },
+    { "id": "soft", "type": "action", "action": "send_invoice_reminder", "inputs": { "subject": "…", "body": "…" } },
     { "id": "wait_3d", "type": "wait", "duration": "P3D" },
     { "id": "stop_if_paid", "type": "exit", "reason": "settled",
       "when": { "field": "invoice.amount_remaining", "op": "lte", "value": { "amount": "0", "currency": "USD" } } },
     { "id": "by_segment", "type": "branch",
       "cases": [
         { "when": { "field": "invoice.customer.segment", "op": "eq", "value": "reliable" },
-          "steps": [ { "id": "gentle", "type": "action", "action": "send_invoice_reminder", "inputs": { "tone": "friendly", "subject": "…", "body": "…" } } ] },
+          "steps": [ { "id": "gentle", "type": "action", "action": "send_invoice_reminder", "inputs": { "subject": "…", "body": "…" } } ] },
         { "when": { "field": "invoice.customer.segment", "op": "eq", "value": "chronic_late" },
           "steps": [ { "id": "escalate", "type": "action", "action": "notify_team", "inputs": { "to": "ar@example.com", "subject": "Escalate {{invoice.number}}", "body": "…" } } ] }
       ],
-      "default": [ { "id": "firm", "type": "action", "action": "send_invoice_reminder", "inputs": { "tone": "firm", "subject": "…", "body": "…" } } ] }
+      "default": [ { "id": "firm", "type": "action", "action": "send_invoice_reminder", "inputs": { "subject": "…", "body": "…" } } ] }
   ] },
   "settings": { "participation": "resource" }
 }
@@ -388,7 +394,7 @@ reason `upstream_failed`), and the failure is shown on the wallet step. The last
     { "field": "subscription.days_until_period_end", "op": "lte", "value": 30 }
   ] } },
   "steps": { "id": "root", "type": "group", "mode": "sequential", "steps": [
-    { "id": "approval", "type": "approval", "title": "Renew {{subscription.id}} for {{customer.name}}?", "timeout": "P7D", "on_timeout": "exit" },
+    { "id": "approval", "type": "approval", "title": "Renew {{subscription.id}} for {{subscription.customer.name}}?", "timeout": "P7D", "on_timeout": "exit" },
     { "id": "still_active", "type": "exit", "reason": "no_longer_eligible",
       "when": { "field": "subscription.status", "op": "neq", "value": "active" } },
     { "id": "mark", "type": "action", "action": "update_metadata", "inputs": { "key": "renewal_approved", "value": "true" } }
@@ -400,7 +406,7 @@ reason `upstream_failed`), and the failure is shown on the wallet step. The last
 
 | ERD trace 2 scenario | Behaviour |
 | -- | -- |
-| Repeated scan finds the same subscription | The target workflow ID is per subscription, so the start is rejected and the scan records "already participating". |
+| Repeated scan finds the same subscription | The target workflow ID is per subscription, so the start is rejected and the existing path continues; nothing new is recorded. |
 | Approval before the deadline | The decision moves the request to `approved` once, then the subscription is reloaded before `mark` runs. |
 | Duplicate approval | `409 Conflict`; no second effect. |
 | Timeout | `on_timeout: exit`; never treated as approval. |
@@ -449,9 +455,9 @@ All under `/v1/automations`, permission entity `playbook` (read / write).
 | `POST /{id}/publish` · `/pause` · `/resume` · `/archive` | Lifecycle; publish validates and syncs the Temporal schedule |
 | `GET /{id}/revisions` · `POST /{id}/revisions/{rev}/restore` | Version history · copy an old version into the draft |
 | `POST /{id}/preview` | Effect-free evaluation: evaluated, matched, per-step matches, a sample with step decisions |
-| `POST /{id}/runs` · `GET /{id}/runs` · `GET /{id}/stats` | Run now (all records, one record, or a rerun) · run history · totals over N days |
+| `POST /{id}/runs` · `GET /{id}/runs` | Run now (all records, one record, or a rerun) · run history |
 | `GET /runs/{run_id}` · `GET /runs/{run_id}/results` | One run with per-step counts · step results with email delivery status |
-| `GET /approvals` · `POST /results/{id}/decision` | Waiting reviews and approvals · approve or reject (first decision wins; `409` after) |
+| `GET /approvals` · `POST /results/{id}/decision` | Reviews and approvals waiting for a decision (filter by Playbook or exact record ID) · approve or reject (first decision wins; `409` after) |
 
 ## 13. Known limitations
 

@@ -11,12 +11,6 @@ import (
 	"go.temporal.io/sdk/workflow"
 )
 
-// Workflow names; they must match the function names.
-const (
-	WorkflowPlaybookRun    = "PlaybookRunWorkflow"
-	WorkflowPlaybookTarget = "PlaybookTargetWorkflow"
-)
-
 // playbookPageSize is how many candidates one selection activity reads. Each page's targets are processed
 // before the next page, and the run continues as new between pages so its history stays bounded.
 const playbookPageSize = 200
@@ -48,7 +42,7 @@ func PlaybookRunWorkflow(ctx workflow.Context, in models.PlaybookRunWorkflowInpu
 
 	var bound models.PlaybookBindRunResult
 	if err := workflow.ExecuteActivity(actx, models.ActivityPlaybookBindRun, models.PlaybookBindRunInput{
-		PlaybookScope: in.PlaybookScope, AutomationID: in.AutomationID, TriggerType: in.TriggerType,
+		PlaybookScope: in.PlaybookScope, RunID: in.RunID, AutomationID: in.AutomationID, TriggerType: in.TriggerType,
 		OccurrenceKey: in.OccurrenceKey, WorkflowID: info.WorkflowExecution.ID, TargetID: in.TargetID,
 		RerunOf: in.RerunOf, RepeatEffects: in.RepeatEffects, Now: workflow.Now(ctx),
 	}).Get(ctx, &bound); err != nil {
@@ -72,6 +66,7 @@ func PlaybookRunWorkflow(ctx workflow.Context, in models.PlaybookRunWorkflowInpu
 	var page models.PlaybookSelectPageResult
 	if err := workflow.ExecuteActivity(actx, models.ActivityPlaybookSelectPage, models.PlaybookSelectPageInput{
 		PlaybookScope: in.PlaybookScope, RunID: in.RunID, Offset: in.Offset, Limit: playbookPageSize,
+		Evaluated: in.Evaluated, Matched: in.Matched,
 	}).Get(ctx, &page); err != nil {
 		if temporal.IsCanceledError(err) {
 			return finish("", true)
@@ -81,10 +76,6 @@ func PlaybookRunWorkflow(ctx workflow.Context, in models.PlaybookRunWorkflowInpu
 	}
 	in.Evaluated += page.Evaluated
 	in.Matched += len(page.Matched)
-	// Best effort: the counts so far are shown while the records are processed; the finish writes them again.
-	_ = workflow.ExecuteActivity(actx, models.ActivityPlaybookReportProgress, models.PlaybookFinishRunInput{
-		PlaybookScope: in.PlaybookScope, RunID: in.RunID, Evaluated: in.Evaluated, Matched: in.Matched,
-	}).Get(ctx, nil)
 
 	if err := runTargets(ctx, in, bound, page.Matched); err != nil {
 		if temporal.IsCanceledError(err) || errors.Is(ctx.Err(), workflow.ErrCanceled) {
@@ -164,11 +155,11 @@ type targetRun struct {
 // decisionRouter delivers decision signals to the step waiting for them, so parallel steps can each wait.
 type decisionRouter struct {
 	waiting map[string]workflow.Channel
-	pending map[string]string
+	pending map[string]bool
 }
 
 func newDecisionRouter(ctx workflow.Context) *decisionRouter {
-	r := &decisionRouter{waiting: map[string]workflow.Channel{}, pending: map[string]string{}}
+	r := &decisionRouter{waiting: map[string]workflow.Channel{}, pending: map[string]bool{}}
 	ch := workflow.GetSignalChannel(ctx, models.PlaybookDecisionSignal)
 	workflow.Go(ctx, func(gctx workflow.Context) {
 		for {
@@ -177,20 +168,21 @@ func newDecisionRouter(ctx workflow.Context) *decisionRouter {
 				return
 			}
 			if w, ok := r.waiting[d.ResultID]; ok {
-				w.SendAsync(d.Decision)
+				w.SendAsync(true)
 			} else {
-				r.pending[d.ResultID] = d.Decision
+				r.pending[d.ResultID] = true
 			}
 		}
 	})
 	return r
 }
 
-// wait blocks until a decision for resultID arrives or deadline passes; it returns the decision, or "" on timeout.
-func (r *decisionRouter) wait(ctx workflow.Context, resultID string, deadline time.Time) (string, error) {
-	if d, ok := r.pending[resultID]; ok {
+// wait blocks until a decision for resultID arrives or deadline passes; it reports whether a decision arrived.
+// The decision itself is read from the database by the next activity.
+func (r *decisionRouter) wait(ctx workflow.Context, resultID string, deadline time.Time) (bool, error) {
+	if r.pending[resultID] {
 		delete(r.pending, resultID)
-		return d, nil
+		return true, nil
 	}
 	ch := workflow.NewBufferedChannel(ctx, 1)
 	r.waiting[resultID] = ch
@@ -198,12 +190,12 @@ func (r *decisionRouter) wait(ctx workflow.Context, resultID string, deadline ti
 	timerCtx, cancelTimer := workflow.WithCancel(ctx)
 	defer cancelTimer()
 	timer := workflow.NewTimer(timerCtx, max(deadline.Sub(workflow.Now(ctx)), time.Second))
-	decision := ""
+	decided := false
 	sel := workflow.NewSelector(ctx)
-	sel.AddReceive(ch, func(c workflow.ReceiveChannel, _ bool) { c.Receive(ctx, &decision) })
+	sel.AddReceive(ch, func(c workflow.ReceiveChannel, _ bool) { c.Receive(ctx, &decided) })
 	sel.AddFuture(timer, func(workflow.Future) {})
 	sel.Select(ctx)
-	return decision, ctx.Err()
+	return decided, ctx.Err()
 }
 
 // PlaybookTargetWorkflow runs one record through the pinned step tree. Waits are timers; reviews and approvals
@@ -365,11 +357,11 @@ func (t *targetRun) action(ctx workflow.Context, st *automation.Step) (pathResul
 		return t.failed(ctx, st, err)
 	}
 	if out.State == automation.ResultWaiting {
-		decision, err := t.router.wait(ctx, out.ResultID, *out.Deadline)
+		decided, err := t.router.wait(ctx, out.ResultID, *out.Deadline)
 		if err != nil {
 			return pathFailed, err
 		}
-		din := models.PlaybookDecisionInput{PlaybookStepInput: t.input(st), ResultID: out.ResultID, Decision: decision, TimedOut: decision == ""}
+		din := models.PlaybookDecisionInput{PlaybookStepInput: t.input(st), ResultID: out.ResultID, TimedOut: !decided}
 		if err := workflow.ExecuteActivity(playbookActivityCtx(ctx, attempts), models.ActivityPlaybookCompleteReview, din).Get(ctx, &out); err != nil {
 			return t.failed(ctx, st, err)
 		}
@@ -422,11 +414,11 @@ func (t *targetRun) approval(ctx workflow.Context, st *automation.Step) (pathRes
 	}
 	decision := out.Decision
 	if out.State == automation.ResultWaiting {
-		d, err := t.router.wait(ctx, out.ResultID, *out.Deadline)
+		decided, err := t.router.wait(ctx, out.ResultID, *out.Deadline)
 		if err != nil {
 			return pathFailed, err
 		}
-		din := models.PlaybookDecisionInput{PlaybookStepInput: t.input(st), ResultID: out.ResultID, Decision: d, TimedOut: d == ""}
+		din := models.PlaybookDecisionInput{PlaybookStepInput: t.input(st), ResultID: out.ResultID, TimedOut: !decided}
 		if err := workflow.ExecuteActivity(playbookActivityCtx(ctx, 5), models.ActivityPlaybookCloseApproval, din).Get(ctx, &out); err != nil {
 			return t.failed(ctx, st, err)
 		}

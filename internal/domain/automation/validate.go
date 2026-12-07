@@ -115,10 +115,6 @@ func (v *validator) trigger(t Trigger) {
 			return
 		}
 		switch s.Frequency {
-		case FrequencyHourly:
-			if s.Minute != nil && (*s.Minute < 0 || *s.Minute > 59) {
-				v.add("trigger.schedule.minute", "invalid", "Pick a minute from 0 to 59.")
-			}
 		case FrequencyDaily, FrequencyWeekly, FrequencyMonthly:
 			if s.LocalTime == "" && v.publish {
 				v.add("trigger.schedule.local_time", "required", "Set the time of day, such as 09:00.")
@@ -336,7 +332,7 @@ func (v *validator) step(path string, s *Step, depth int, before []string) []str
 		case s.Duration != "" && s.Until != nil:
 			v.add(path, "invalid", "Wait for a duration or until a date, not both.")
 		case s.Duration != "":
-			v.duration(path+".duration", s.Duration, false)
+			v.duration(path+".duration", s.Duration)
 		case s.Until != nil:
 			f, ok := v.res.Field(s.Until.Field)
 			if !ok || f.Type != FieldTime {
@@ -358,7 +354,7 @@ func (v *validator) step(path string, s *Step, depth int, before []string) []str
 		if s.Timeout == "" && v.publish {
 			v.add(path+".timeout", "required", "Set how long to wait for a decision.")
 		} else if s.Timeout != "" {
-			v.duration(path+".timeout", s.Timeout, false)
+			v.duration(path+".timeout", s.Timeout)
 		}
 		if s.OnTimeout != "" && s.OnTimeout != OnTimeoutExit && s.OnTimeout != OnTimeoutContinue {
 			v.add(path+".on_timeout", "invalid", "On timeout, exit or continue.")
@@ -472,12 +468,12 @@ func (v *validator) templates(path, s string, before []string) {
 	}
 }
 
-func (v *validator) duration(path, s string, allowNegative bool) {
+func (v *validator) duration(path, s string) {
 	d, err := ParseDuration(s)
 	switch {
 	case err != nil:
 		v.add(path, "invalid", err.Error())
-	case d < 0 && !allowNegative:
+	case d < 0:
 		v.add(path, "invalid", "Use a positive duration.")
 	case d < MinWait || d > MaxWait:
 		v.add(path, "invalid", "Use a duration from 1 minute to 365 days.")
