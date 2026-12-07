@@ -5636,6 +5636,71 @@ const docTemplate = `{
                 }
             }
         },
+        "/customers/{id}/billing-entity": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when a customer was created under the wrong billing entity. Moves the customer and its draft invoices to the given entity; finalized, voided and skipped invoices keep their entity. Requires billing entities to be enabled.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Customers"
+                ],
+                "summary": "Change customer billing entity",
+                "operationId": "changeCustomerBillingEntity",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Customer ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Target billing entity",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/ChangeCustomerBillingEntityRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/CustomerResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Customer not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/customers/{id}/entitlements": {
             "get": {
                 "security": [
@@ -21053,6 +21118,22 @@ const docTemplate = `{
                 }
             }
         },
+        "ChangeCustomerBillingEntityRequest": {
+            "type": "object",
+            "required": [
+                "billing_entity_id"
+            ],
+            "properties": {
+                "billing_entity_id": {
+                    "description": "billing_entity_id is the billing entity that bills the customer from now on",
+                    "type": "string"
+                },
+                "reassign_tax_rates": {
+                    "description": "reassign_tax_rates replaces the customer's tax rates with the new entity's auto-apply default rates; existing rates are kept when false",
+                    "type": "boolean"
+                }
+            }
+        },
         "ChangedAddonAssociation": {
             "type": "object",
             "properties": {
@@ -33819,7 +33900,7 @@ const docTemplate = `{
                     "maxLength": 10
                 },
                 "billing_entity_id": {
-                    "description": "billing_entity_id cannot be changed; sending it is rejected",
+                    "description": "billing_entity_id cannot be changed here; sending it is rejected. Use POST /customers/{id}/billing-entity",
                     "type": "string"
                 },
                 "contact": {

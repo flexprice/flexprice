@@ -148,8 +148,21 @@ type UpdateCustomerRequest struct {
 	// integration_entity_mapping contains provider integration mappings for this customer
 	IntegrationEntityMapping []*CreateEntityIntegrationMappingRequest `json:"integration_entity_mapping,omitempty"`
 
-	// billing_entity_id cannot be changed; sending it is rejected
+	// billing_entity_id cannot be changed here; sending it is rejected. Use POST /customers/{id}/billing-entity
 	BillingEntityID *string `json:"billing_entity_id,omitempty"`
+}
+
+// ChangeCustomerBillingEntityRequest moves a customer to another billing entity
+type ChangeCustomerBillingEntityRequest struct {
+	// billing_entity_id is the billing entity that bills the customer from now on
+	BillingEntityID string `json:"billing_entity_id" binding:"required" validate:"required"`
+
+	// reassign_tax_rates replaces the customer's tax rates with the new entity's auto-apply default rates; existing rates are kept when false
+	ReassignTaxRates bool `json:"reassign_tax_rates,omitempty"`
+}
+
+func (r *ChangeCustomerBillingEntityRequest) Validate() error {
+	return validator.ValidateRequest(r)
 }
 
 // CustomerResponse represents the response for customer operations

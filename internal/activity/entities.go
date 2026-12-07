@@ -24,7 +24,7 @@ func Registrations() *Registry {
 			EntityType: types.SystemEntityTypeCustomer, EntName: "Customer",
 			Snapshot: snapshotOf(customer.FromEnt),
 			Label:    []string{"external_id"},
-			Actions:  []Action{CustomerArchived},
+			Actions:  []Action{CustomerArchived, CustomerBillingEntityChanged},
 		},
 		Registration{
 			EntityType: types.SystemEntityTypeSubscription, EntName: "Subscription",

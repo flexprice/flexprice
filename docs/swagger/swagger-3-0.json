@@ -6823,6 +6823,86 @@
         ]
       }
     },
+    "/customers/{id}/billing-entity": {
+      "post": {
+        "tags": [
+          "Customers"
+        ],
+        "summary": "Change customer billing entity",
+        "description": "Use when a customer was created under the wrong billing entity. Moves the customer and its draft invoices to the given entity; finalized, voided and skipped invoices keep their entity. Requires billing entities to be enabled.",
+        "operationId": "changeCustomerBillingEntity",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Customer ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Target billing entity",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeCustomerBillingEntityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Customer not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-codegen-request-body-name": "request"
+      }
+    },
     "/customers/{id}/entitlements": {
       "get": {
         "tags": [
@@ -22685,6 +22765,22 @@
           }
         }
       },
+      "ChangeCustomerBillingEntityRequest": {
+        "required": [
+          "billing_entity_id"
+        ],
+        "type": "object",
+        "properties": {
+          "billing_entity_id": {
+            "type": "string",
+            "description": "billing_entity_id is the billing entity that bills the customer from now on"
+          },
+          "reassign_tax_rates": {
+            "type": "boolean",
+            "description": "reassign_tax_rates replaces the customer's tax rates with the new entity's auto-apply default rates; existing rates are kept when false"
+          }
+        }
+      },
       "ChangedAddonAssociation": {
         "type": "object",
         "properties": {
@@ -34766,7 +34862,7 @@
           },
           "billing_entity_id": {
             "type": "string",
-            "description": "billing_entity_id cannot be changed; sending it is rejected"
+            "description": "billing_entity_id cannot be changed here; sending it is rejected. Use POST /customers/{id}/billing-entity"
           },
           "contact": {
             "maxLength": 20,

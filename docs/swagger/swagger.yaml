@@ -1747,6 +1747,19 @@ definitions:
     - type
     - value
     type: object
+  ChangeCustomerBillingEntityRequest:
+    properties:
+      billing_entity_id:
+        description: billing_entity_id is the billing entity that bills the customer
+          from now on
+        type: string
+      reassign_tax_rates:
+        description: reassign_tax_rates replaces the customer's tax rates with the
+          new entity's auto-apply default rates; existing rates are kept when false
+        type: boolean
+    required:
+    - billing_entity_id
+    type: object
   ChangedAddonAssociation:
     properties:
       addon_id:
@@ -11015,7 +11028,8 @@ definitions:
         maxLength: 10
         type: string
       billing_entity_id:
-        description: billing_entity_id cannot be changed; sending it is rejected
+        description: billing_entity_id cannot be changed here; sending it is rejected.
+          Use POST /customers/{id}/billing-entity
         type: string
       contact:
         description: contact is the updated contact number for the customer (e.g.
@@ -22766,6 +22780,51 @@ paths:
       tags:
       - Customers
       x-scope: read
+  /customers/{id}/billing-entity:
+    post:
+      consumes:
+      - application/json
+      description: Use when a customer was created under the wrong billing entity.
+        Moves the customer and its draft invoices to the given entity; finalized,
+        voided and skipped invoices keep their entity. Requires billing entities to
+        be enabled.
+      operationId: changeCustomerBillingEntity
+      parameters:
+      - description: Customer ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Target billing entity
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/ChangeCustomerBillingEntityRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/CustomerResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Customer not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Change customer billing entity
+      tags:
+      - Customers
   /customers/{id}/entitlements:
     get:
       description: Use when checking what a customer can access (e.g. feature gating

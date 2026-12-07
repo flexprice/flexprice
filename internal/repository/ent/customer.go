@@ -379,6 +379,10 @@ func (r *customerRepository) Update(ctx context.Context, c *domainCustomer.Custo
 	} else {
 		update.ClearSettings()
 	}
+	// Never cleared: only ChangeBillingEntity moves a customer to another entity.
+	if c.BillingEntityID != nil {
+		update.SetBillingEntityID(*c.BillingEntityID)
+	}
 
 	_, err := update.SaveReturning(ctx)
 
