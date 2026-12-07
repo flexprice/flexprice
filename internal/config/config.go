@@ -1065,12 +1065,6 @@ func (c UsageRollupConfig) GetHourlyUsageTTL() time.Duration {
 	return durationOrDefault(c.HourlyUsageTTL, DefaultUsageRollupHourlyUsageTTL)
 }
 
-// OldestRedisHour is the oldest hour whose usage is certain to still be in Redis: the TTL runs from
-// the last write, which is no earlier than the hour's start. Older hours may have expired.
-func (c UsageRollupConfig) OldestRedisHour(now time.Time) time.Time {
-	return now.UTC().Truncate(time.Hour).Add(-(c.GetHourlyUsageTTL() - time.Hour))
-}
-
 // Cutoff is the start of the oldest hour still kept in Redis. Usage stamped before it
 // is finalized (or about to be) by the checkpoint job and must not touch Redis.
 func (c UsageRollupConfig) Cutoff(now time.Time) time.Time {
