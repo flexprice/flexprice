@@ -102,7 +102,10 @@ func (s *paymentMatchingService) confirm(ctx context.Context, id string, req dto
 		line.ConfirmedBy, line.ConfirmedAt = lo.EmptyableToPtr(types.GetUserID(txCtx)), &now
 		line.UpdatedAt = now
 		confirmed = line
-		return s.BankTransactionRepo.Update(activity.WithAction(txCtx, line.ID, activity.BankTransactionConfirmed), line)
+		if err := s.BankTransactionRepo.Update(activity.WithAction(txCtx, line.ID, activity.BankTransactionConfirmed), line); err != nil {
+			return err
+		}
+		return s.refreshDisplaced(txCtx, line, customerID, split)
 	})
 	if err != nil {
 		return "", err
@@ -120,6 +123,48 @@ func (s *paymentMatchingService) confirm(ctx context.Context, id string, req dto
 func (s *paymentMatchingService) isExactSuggestion(line *banktransaction.BankTransaction, currency string) bool {
 	return line.IsPending() && lo.FromPtr(line.Classification) == types.MatchClassificationExactMatch && line.ChosenSplit() != nil &&
 		(currency == "" || types.IsMatchingCurrency(line.Currency, currency))
+}
+
+// refreshDisplaced suggests again, in the confirmation's transaction, the other pending lines whose suggestion (split
+// or candidates) names an invoice this confirmation pays, so none keeps pointing at money already placed.
+func (s *paymentMatchingService) refreshDisplaced(ctx context.Context, line *banktransaction.BankTransaction, customerID string, split *types.BankTransactionSplit) error {
+	paid := lo.SliceToMap(split.Lines, func(l types.BankTransactionSplitLine) (string, bool) { return l.InvoiceID, true })
+	if len(paid) == 0 {
+		return nil
+	}
+	open, err := s.pendingLines(ctx)
+	if err != nil {
+		return err
+	}
+	displaced := map[string]*types.DisplacedBy{}
+	for _, other := range open {
+		if other.ID == line.ID {
+			continue
+		}
+		// A suggestion names invoices in its split, or only as candidates when a person must choose.
+		var invoiceIDs []string
+		for _, c := range other.Evidence().Candidates {
+			if paid[c.InvoiceID] {
+				invoiceIDs = append(invoiceIDs, c.InvoiceID)
+			}
+		}
+		if other.SuggestedSplit != nil {
+			for _, l := range other.SuggestedSplit.Lines {
+				if paid[l.InvoiceID] {
+					invoiceIDs = append(invoiceIDs, l.InvoiceID)
+				}
+			}
+		}
+		invoiceIDs = lo.Uniq(invoiceIDs)
+		if len(invoiceIDs) > 0 {
+			displaced[other.ID] = &types.DisplacedBy{BankTransactionID: line.ID, ValueDate: line.ValueDate, InvoiceIDs: invoiceIDs}
+		}
+	}
+	if len(displaced) == 0 {
+		return nil
+	}
+	_, err = s.classify(ctx, classifyScope{lineIDs: lo.Keys(displaced), customerIDs: []string{customerID}, displaced: displaced})
+	return err
 }
 
 // payInvoice writes one split line: a SUCCEEDED payment for the invoice, applied under the invoice lock.
@@ -261,7 +306,15 @@ func (s *paymentMatchingService) Reopen(ctx context.Context, id string, req dto.
 		line.ConfirmedBy, line.ConfirmedAt = nil, nil
 		line.IgnoreReason, line.DuplicateOfID = &req.Reason, nil
 		line.UpdatedAt = clock.Now()
-		return s.BankTransactionRepo.Update(activity.WithAction(txCtx, line.ID, action), line)
+		if err := s.BankTransactionRepo.Update(activity.WithAction(txCtx, line.ID, action), line); err != nil {
+			return err
+		}
+		if undone == nil {
+			return nil
+		}
+		// The customer's invoices are open again: their pending lines, this one included, are suggested afresh.
+		_, err = s.classify(txCtx, classifyScope{customerIDs: []string{lo.FromPtr(undone.CustomerID)}})
+		return err
 	})
 	if err != nil {
 		return nil, err

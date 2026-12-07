@@ -64,7 +64,7 @@ Payment rows never go through matching: classify, the AI, the reclassify on invo
 | | `duplicate_of_id` | the line this one repeats |
 | Suggestion (matching only, only while PENDING) | `classification`, `classification_version`, `classified_at` | the verdict (§6) and when |
 | | `suggested_customer_id`, `suggested_split` | where matching would put the money |
-| | `match_evidence` | JSON: `customer_source`, `customer_signals`, `reasons`, `ai_status`, `ai`, `confidence`, `rule_fired`, `candidates`, `payer_guessed` |
+| | `match_evidence` | JSON: `customer_source`, `customer_signals`, `reasons`, `ai_status`, `ai`, `confidence`, `rule_fired`, `candidates`, `payer_guessed`, `displaced_by` |
 | Person's choice (frozen once CONFIRMED) | `customer_id`, `split` | the customer and split to confirm |
 | | `confirmed_by`, `confirmed_at` | set on confirm, cleared on undo |
 
@@ -273,6 +273,14 @@ Locks are taken in one order: the line, its invoices by id, then the wallet.
 4. `written_off_amount` stays on the line; no payment.
 5. The line becomes CONFIRMED with `confirmed_by` and `confirmed_at` (audit action `bank_transaction.confirmed`).
 
+In the same transaction, every other PENDING line whose suggestion (split or candidates) names an invoice this
+confirmation pays is suggested again against what the invoices now owe. A line left with no invoice stays with its
+customer as `DOUBLE_PAYMENT`, with `match_evidence.displaced_by` (`bank_transaction_id`, `value_date`, `invoice_ids`,
+`invoice_numbers`) and the reason "<invoices> already paid by the bank line of <date>; check whether this is a second
+payment"; later re-classifications keep it while no invoice is found. A split paying an invoice more than it owes is a
+409 ("Put no more on an invoice than it owes; keep the rest as credit or write it off"), checked again under the
+invoice lock, in `confirm-batch` too.
+
 After commit: payment journals and alias learning. Confirming a CONFIRMED line with the same or no choice returns it
 unchanged; another customer or split is 409 (a split naming an invoice twice is never the same). `confirm-batch`
 confirms exact suggestions, one transaction each, optionally only in one `currency`; each line is checked again under
@@ -285,7 +293,9 @@ invoice it paid, is synced to an external provider (has an integration mapping);
 SUCCEEDED or OVERPAID; when an invoice it paid is VOIDED (voiding moved that invoice's payments to the wallet, so undo
 would pay the money twice); or when the wallet credit is partly spent. `can_undo` and `undo_blocked_reason` show every
 one of these; the spent credit is checked again under the wallet lock. Otherwise it takes each payment's amount off its invoice, debits the wallet credit (`MANUAL_BALANCE_DEBIT`),
-voids the payments (metadata `bank_transaction_undone`), and returns the line to PENDING with its choice kept. The
+voids the payments (metadata `bank_transaction_undone`), and returns the line to PENDING with its choice kept. In the
+same transaction the customer's pending lines, this one included, are suggested again, so a line it displaced points
+at the reopened invoice once more. The
 reason goes in `ignore_reason`; the audit log records `bank_transaction.reversed` with who and when. What the invoices
 becoming paid triggered is not reversed.
 
@@ -358,8 +368,7 @@ Rollout: run the migrations and set the OpenRouter key. Without a key, matching 
 
 - Run statement imports and the reclassifier on Temporal, so runs survive restarts and work across pods.
 - Rate limits on `classify` and `confirm-batch`, and a cap on concurrent import runs per environment.
-- Refresh a suggestion an older line displaces in a narrowed run, and stop an import run from overwriting a newer
-  invoice refresh (review items on stale suggestions).
+- Stop an import run from overwriting a newer invoice refresh (review item on stale suggestions).
 - SQL debug logging binds bank values (payer names, narrations); redact bound values for every entity.
 - A journal entry for `WALLET` payments (money kept as credit).
 - An index for the customer `q` search (name, email, external id).

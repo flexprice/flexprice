@@ -19326,6 +19326,21 @@ definitions:
       value:
         type: string
     type: object
+  types.DisplacedBy:
+    properties:
+      bank_transaction_id:
+        type: string
+      invoice_ids:
+        items:
+          type: string
+        type: array
+      invoice_numbers:
+        items:
+          type: string
+        type: array
+      value_date:
+        type: string
+    type: object
   types.EmailType:
     enum:
     - invoice
@@ -19534,6 +19549,11 @@ definitions:
         description: 'CustomerSource is the signal the customer came from: payment
           (chosen by a person), alias, reference, ai, name, or empty when none.'
         type: string
+      displaced_by:
+        allOf:
+        - $ref: '#/definitions/types.DisplacedBy'
+        description: DisplacedBy is the confirmed bank line that paid the invoices
+          this line was suggested, when no other invoice is open.
       payer_guessed:
         description: PayerGuessed is set at import when the payer name was read out
           of the narration; such a name is never learned.

@@ -396,6 +396,8 @@ type classifyScope struct {
 	storeCustomerStage bool
 	// maxLines, when set, refuses an unscoped run over more pending lines than this.
 	maxLines int
+	// displaced are lines whose suggested invoices a confirmation just paid, by line.
+	displaced map[string]*types.DisplacedBy
 }
 
 func (s *paymentMatchingService) Classify(ctx context.Context, req dto.ClassifyBankTransactionsRequest) (*dto.ClassifyBankTransactionsResponse, error) {
@@ -466,7 +468,11 @@ func (s *paymentMatchingService) classify(ctx context.Context, scope classifySco
 		if !inScope(line) {
 			continue
 		}
-		if err := s.saveSuggestion(ctx, line, result, s.evidence(run, line, result, answer), run.now); err != nil {
+		evidence := s.evidence(run, line, result, answer)
+		if result, evidence.DisplacedBy = s.displacedResult(run, line, result, scope.displaced[line.ID]); evidence.DisplacedBy != nil {
+			evidence.Reasons = result.reasons
+		}
+		if err := s.saveSuggestion(ctx, line, result, evidence, run.now); err != nil {
 			return nil, err
 		}
 		resp.Classified++
@@ -637,6 +643,25 @@ func (s *paymentMatchingService) evidence(run *classifyRun, line *banktransactio
 		evidence.Reasons = append(evidence.Reasons, "AI unavailable; customer found by rules only")
 	}
 	return evidence
+}
+
+// displacedResult explains a line whose suggested invoices a confirmed line paid: with no other invoice proposed it is
+// a DOUBLE_PAYMENT naming the line that paid them. A displacement found earlier is kept while that still holds.
+func (s *paymentMatchingService) displacedResult(run *classifyRun, line *banktransaction.BankTransaction, result classifierResult, displaced *types.DisplacedBy) (classifierResult, *types.DisplacedBy) {
+	found := lo.CoalesceOrEmpty(displaced, line.Evidence().DisplacedBy)
+	if found == nil || len(result.candidates) > 0 || result.customerID == "" {
+		return result, nil
+	}
+	displaced = &types.DisplacedBy{BankTransactionID: found.BankTransactionID, ValueDate: found.ValueDate, InvoiceIDs: found.InvoiceIDs}
+	numbers := map[string]string{}
+	for _, inv := range append(append([]*invoice.Invoice(nil), run.open...), run.paid...) {
+		numbers[inv.ID] = lo.FromPtr(inv.InvoiceNumber)
+	}
+	displaced.InvoiceNumbers = lo.Map(displaced.InvoiceIDs, func(id string, _ int) string { return lo.CoalesceOrEmpty(numbers[id], id) })
+	result.classification, result.rule = types.MatchClassificationDoublePayment, types.MatchRuleNone
+	result.reasons = append([]string{fmt.Sprintf("%s already paid by the bank line of %s; check whether this is a second payment",
+		strings.Join(displaced.InvoiceNumbers, ", "), displaced.ValueDate.Format("2 Jan 2006"))}, result.reasons...)
+	return result, displaced
 }
 
 // needsAI reports a result whose customer the rules could not settle, which an AI reading may help with.

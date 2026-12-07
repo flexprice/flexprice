@@ -47068,6 +47068,29 @@ const docTemplate = `{
                 }
             }
         },
+        "types.DisplacedBy": {
+            "type": "object",
+            "properties": {
+                "bank_transaction_id": {
+                    "type": "string"
+                },
+                "invoice_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "invoice_numbers": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "value_date": {
+                    "type": "string"
+                }
+            }
+        },
         "types.EmailType": {
             "type": "string",
             "enum": [
@@ -47348,6 +47371,14 @@ const docTemplate = `{
                 "customer_source": {
                     "description": "CustomerSource is the signal the customer came from: payment (chosen by a person), alias, reference, ai, name, or empty when none.",
                     "type": "string"
+                },
+                "displaced_by": {
+                    "description": "DisplacedBy is the confirmed bank line that paid the invoices this line was suggested, when no other invoice is open.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.DisplacedBy"
+                        }
+                    ]
                 },
                 "payer_guessed": {
                     "description": "PayerGuessed is set at import when the payer name was read out of the narration; such a name is never learned.",

@@ -331,6 +331,16 @@ type MatchEvidence struct {
 	Candidates []MatchCandidate `json:"candidates,omitempty"`
 	// PayerGuessed is set at import when the payer name was read out of the narration; such a name is never learned.
 	PayerGuessed bool `json:"payer_guessed,omitempty"`
+	// DisplacedBy is the confirmed bank line that paid the invoices this line was suggested, when no other invoice is open.
+	DisplacedBy *DisplacedBy `json:"displaced_by,omitempty"`
+}
+
+// DisplacedBy names the confirmed bank line that paid invoices another pending line was suggested.
+type DisplacedBy struct {
+	BankTransactionID string    `json:"bank_transaction_id"`
+	ValueDate         time.Time `json:"value_date"`
+	InvoiceIDs        []string  `json:"invoice_ids"`
+	InvoiceNumbers    []string  `json:"invoice_numbers,omitempty"`
 }
 
 // CustomerSignal is one source naming a customer for a bank line, with what it saw.

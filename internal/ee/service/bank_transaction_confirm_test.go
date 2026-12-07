@@ -325,3 +325,61 @@ func (s *PaymentMatchingSuite) TestConfirmBatchKeepsToTheCurrency() {
 	s.Require().NoError(err)
 	s.Equal(3, usd.Confirmed)
 }
+
+// Two identical payments suggested the same invoice: confirming one re-suggests the other, which now says the invoice
+// is already paid and by which line; paying it again is a 409; undoing the confirmation suggests the invoice again.
+func (s *PaymentMatchingSuite) TestConfirmRefreshesSuggestionsItDisplaced() {
+	ctx := s.GetContext()
+	csv := "Date,Narration,Txn ID,Credit,Currency\n" +
+		"2026-11-12,IMPS CR JUNIPER ENERGY PVT LTD,TXN-JUN-1,7035.00,USD\n" +
+		"2026-11-26,IMPS CR JUNIPER ENERGY PVT LTD,TXN-JUN-2,7035.00,USD\n"
+	done := s.importData(ctx, "twins.csv", []byte(csv), dto.PaymentImportRequest{BankAccountLabel: "Twins Bank"})
+	first, second := done.Rows[0].BankTransactionID, done.Rows[1].BankTransactionID
+	for _, id := range []string{first, second} {
+		line := s.line(ctx, id)
+		s.Require().Equal(types.MatchClassificationLikelyMatch, lo.FromPtr(line.Classification))
+		s.Require().Equal("inv_MOCK-OD-45-1", line.SuggestedSplit.Lines[0].InvoiceID, "both suggest the one invoice")
+	}
+
+	_, err := s.matching.Confirm(ctx, second, dto.ConfirmBankTransactionRequest{})
+	s.Require().NoError(err)
+
+	displaced := s.line(ctx, first)
+	s.Equal(types.MatchClassificationDoublePayment, lo.FromPtr(displaced.Classification))
+	s.Equal("cust_juniper", lo.FromPtr(displaced.SuggestedCustomerID), "the line stays with the customer")
+	s.Nil(displaced.SuggestedSplit, "and is suggested no invoice")
+	s.Require().NotNil(displaced.MatchEvidence.DisplacedBy)
+	s.Equal(second, displaced.MatchEvidence.DisplacedBy.BankTransactionID)
+	s.Equal([]string{"inv_MOCK-OD-45-1"}, displaced.MatchEvidence.DisplacedBy.InvoiceIDs)
+	s.Equal([]string{"MOCK-OD-45-1"}, displaced.MatchEvidence.DisplacedBy.InvoiceNumbers)
+	s.Contains(displaced.MatchEvidence.Reasons[0], "MOCK-OD-45-1 already paid by the bank line of 26 Nov 2026")
+
+	_, err = s.matching.Confirm(ctx, first, dto.ConfirmBankTransactionRequest{CustomerID: lo.ToPtr("cust_juniper"), Split: split(0, 0, pays("inv_MOCK-OD-45-1", 7035))})
+	s.True(ierr.IsVersionConflict(err), "paying an invoice more than it owes is a 409: %v", err)
+	s.Contains(cerrors.FlattenHints(err), "Put no more on an invoice than it owes")
+	batch, err := s.matching.ConfirmBatch(ctx, dto.ConfirmBatchRequest{IDs: []string{first}})
+	s.Require().NoError(err)
+	s.Equal(1, batch.Skipped, "a batch leaves it for a person")
+
+	_, err = s.matching.Reopen(ctx, second, dto.BankTransactionReasonRequest{Reason: "wrong line"})
+	s.Require().NoError(err)
+	again := s.line(ctx, first)
+	s.Equal(types.MatchClassificationLikelyMatch, lo.FromPtr(again.Classification), "the invoice is open again")
+	s.Require().NotNil(again.SuggestedSplit)
+	s.Equal("inv_MOCK-OD-45-1", again.SuggestedSplit.Lines[0].InvoiceID)
+	s.Nil(again.MatchEvidence.DisplacedBy)
+
+	// A line that only named the invoices as candidates (ambiguous, no split) is refreshed too.
+	iris := "Date,Narration,Txn ID,Credit,Currency\n" +
+		"2026-11-18,WIRE IN IRIS ENERGY LLC REF MOCK-OD-44-2 MOCK-OD-44-3,TXN-IRIS-1,5000.00,USD\n" +
+		"2026-11-20,WIRE IN IRIS ENERGY LLC REF MOCK-OD-44-2 MOCK-OD-44-3,TXN-IRIS-2,13657.00,USD\n"
+	irisDone := s.importData(ctx, "iris.csv", []byte(iris), dto.PaymentImportRequest{BankAccountLabel: "Twins Bank"})
+	ambiguous, pays := irisDone.Rows[0].BankTransactionID, irisDone.Rows[1].BankTransactionID
+	s.Require().Equal(types.MatchClassificationAmbiguousMatch, lo.FromPtr(s.line(ctx, ambiguous).Classification))
+	_, err = s.matching.Confirm(ctx, pays, dto.ConfirmBankTransactionRequest{})
+	s.Require().NoError(err)
+	refreshed := s.line(ctx, ambiguous)
+	s.Equal(types.MatchClassificationDoublePayment, lo.FromPtr(refreshed.Classification))
+	s.Require().NotNil(refreshed.MatchEvidence.DisplacedBy)
+	s.ElementsMatch([]string{"inv_MOCK-OD-44-2", "inv_MOCK-OD-44-3"}, refreshed.MatchEvidence.DisplacedBy.InvoiceIDs)
+}

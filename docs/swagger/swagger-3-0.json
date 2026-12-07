@@ -48439,6 +48439,31 @@
         },
         "x-speakeasy-name-override": "DetectedCurrency"
       },
+      "types.DisplacedBy": {
+        "type": "object",
+        "properties": {
+          "bank_transaction_id": {
+            "type": "string"
+          },
+          "invoice_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "invoice_numbers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "value_date": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "x-speakeasy-name-override": "DisplacedBy"
+      },
       "types.EmailType": {
         "type": "string",
         "enum": [
@@ -48723,6 +48748,9 @@
           "customer_source": {
             "type": "string",
             "description": "CustomerSource is the signal the customer came from: payment (chosen by a person), alias, reference, ai, name, or empty when none."
+          },
+          "displaced_by": {
+            "$ref": "#/components/schemas/types.DisplacedBy"
           },
           "payer_guessed": {
             "type": "boolean",

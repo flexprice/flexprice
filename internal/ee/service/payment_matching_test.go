@@ -819,16 +819,16 @@ func (s *PaymentMatchingSuite) TestTransactionsListAndSummary() {
 		filter types.TransactionFilter
 		want   int
 	}{
-		"payer":          {types.TransactionFilter{Q: "hooli"}, 1},
-		"reference":      {types.TransactionFilter{Q: "FED20261123B12"}, 1},
-		"amount":         {types.TransactionFilter{Q: "6551"}, 2},
-		"customer":       {types.TransactionFilter{CustomerID: "cust_summit"}, 2},
-		"kind":           {types.TransactionFilter{Kind: types.TransactionKindPayment}, 1},
-		"status":         {types.TransactionFilter{ReconciliationStatus: types.BankTransactionStatusConfirmed}, 1},
-		"classification": {types.TransactionFilter{Classifications: []types.MatchClassification{types.MatchClassificationExactMatch}}, 3},
+		"payer":                            {types.TransactionFilter{Q: "hooli"}, 1},
+		"reference":                        {types.TransactionFilter{Q: "FED20261123B12"}, 1},
+		"amount":                           {types.TransactionFilter{Q: "6551"}, 2},
+		"customer":                         {types.TransactionFilter{CustomerID: "cust_summit"}, 2},
+		"kind":                             {types.TransactionFilter{Kind: types.TransactionKindPayment}, 1},
+		"status":                           {types.TransactionFilter{ReconciliationStatus: types.BankTransactionStatusConfirmed}, 1},
+		"classification":                   {types.TransactionFilter{Classifications: []types.MatchClassification{types.MatchClassificationExactMatch}}, 3},
 		"classifications, comma-separated": {types.TransactionFilter{Classifications: []types.MatchClassification{"EXACT_MATCH,PARTIAL_PAYMENT"}}, 4},
 		"classifications, repeated":        {types.TransactionFilter{Classifications: []types.MatchClassification{types.MatchClassificationExactMatch, types.MatchClassificationPartialPayment}}, 4},
-		"range":          {types.TransactionFilter{ReceivedFrom: lo.ToPtr(time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC))}, 3},
+		"range":                            {types.TransactionFilter{ReceivedFrom: lo.ToPtr(time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC))}, 3},
 	} {
 		filter := tc.filter
 		filter.QueryFilter = types.NewNoLimitQueryFilter()
