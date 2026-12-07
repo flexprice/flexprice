@@ -759,7 +759,7 @@ func init() {
 	// contract.DefaultName holds the default value on creation for the name field.
 	contract.DefaultName = contractDescName.Default.(string)
 	// contractDescContractStatus is the schema descriptor for contract_status field.
-	contractDescContractStatus := contractFields[7].Descriptor()
+	contractDescContractStatus := contractFields[8].Descriptor()
 	// contract.ContractStatusValidator is a validator for the "contract_status" field. It is called by the builders before save.
 	contract.ContractStatusValidator = contractDescContractStatus.Validators[0].(func(string) error)
 	contractassociationMixin := schema.ContractAssociation{}.Mixin()

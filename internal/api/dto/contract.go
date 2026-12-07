@@ -25,6 +25,7 @@ type ContractResponse struct {
 	Currency         string                         `json:"currency"`
 	TermStart        *time.Time                     `json:"term_start,omitempty"`
 	TermEnd          *time.Time                     `json:"term_end,omitempty"`
+	ContractValue    *decimal.Decimal               `json:"contract_value,omitempty" swaggertype:"string"`
 	EndedAt          *time.Time                     `json:"ended_at,omitempty"`
 	ContractStatus   types.ContractStatus           `json:"contract_status"`
 	Status           types.Status                   `json:"status"`
@@ -57,6 +58,7 @@ func NewContractResponse(c *contract.Contract) *ContractResponse {
 		Currency:         c.Currency(),
 		TermStart:        c.TermStart(),
 		TermEnd:          c.TermEnd(),
+		ContractValue:    c.ContractValue(),
 		EndedAt:          c.EndedAt(),
 		ContractStatus:   c.ContractStatus(),
 		Status:           c.Status(),
@@ -98,6 +100,8 @@ type CompleteDraftRequest struct {
 	Currency   string                 `json:"currency" validate:"required,len=3"`
 	TermStart  *time.Time             `json:"term_start" validate:"required"`
 	TermEnd    time.Time              `json:"term_end" validate:"required"`
+	// ContractValue is the agreed total; the performance obligations' allocations must add up to it. Omitted means 0.
+	ContractValue decimal.Decimal `json:"contract_value" swaggertype:"string"`
 	// Timezone is the IANA timezone the contract, its customer and subscription bill in.
 	Timezone string `json:"timezone" validate:"required,timezone"`
 	// PaymentTermsType sets when the subscription's invoices fall due. Omit to use the tenant's.
@@ -160,12 +164,43 @@ func (r *CompleteDraftRequest) Validate() error {
 			return err
 		}
 	}
+	if err := maxStoredDecimals(r.ContractValue, "contract_value"); err != nil {
+		return err
+	}
+
+	allocated := decimal.Zero
 	for _, p := range r.PerformanceObligations {
 		if err := p.Validate(); err != nil {
 			return err
 		}
+		allocated = allocated.Add(p.AllocatedAmount)
+	}
+	if r.ContractValue.IsNegative() || !allocated.Equal(r.ContractValue) {
+		return ierr.NewError("performance obligation allocations must add up to the contract value").
+			WithHint("Allocate the whole contract value across the performance obligations").
+			WithReportableDetails(map[string]any{"contract_value": r.ContractValue, "allocated": allocated}).
+			Mark(ierr.ErrValidation)
 	}
 	return nil
+}
+
+// maxStoredDecimals rejects an amount finer than the 8 decimal places it is stored with.
+func maxStoredDecimals(amount decimal.Decimal, field string) error {
+	if amount.Equal(amount.Truncate(8)) {
+		return nil
+	}
+	return ierr.NewErrorf("%s has more than 8 decimal places", field).
+		WithHint("Round the amount to at most 8 decimal places").
+		Mark(ierr.ErrValidation)
+}
+
+// ActivateContractRequest starts a completed draft contract and its subscriptions.
+type ActivateContractRequest struct {
+	TermStart time.Time `json:"term_start" validate:"required"`
+}
+
+func (r *ActivateContractRequest) Validate() error {
+	return validator.ValidateRequest(r)
 }
 
 func (r *CreateContractChargeRequest) Validate() error {
@@ -203,6 +238,9 @@ func (r *CreatePOBRequest) Validate() error {
 			WithHint("Allocate zero or more to each performance obligation").
 			WithReportableDetails(map[string]any{"name": r.Name}).
 			Mark(ierr.ErrValidation)
+	}
+	if err := maxStoredDecimals(r.AllocatedAmount, "allocated_amount"); err != nil {
+		return err
 	}
 	if r.ServiceEnd != nil && r.ServiceEnd.Before(r.ServiceStart) {
 		return ierr.NewError("service_end is before service_start").
