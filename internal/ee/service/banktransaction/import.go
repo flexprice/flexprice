@@ -80,8 +80,8 @@ func (s *paymentImportService) Preview(ctx context.Context, upload PaymentImport
 
 // Commit settles the person's choices exactly as a preview with the same file and choices would, then writes every
 // NEW credit as a PENDING bank transaction in batched inserts; nothing reaches payments or invoices until a person
-// confirms a line. A choice that does not work is a 400 and writes
-// nothing. Sending the same file twice is safe: its rows are ALREADY_IMPORTED the second time.
+// confirms a line. A choice that does not work is a 400 and writes nothing. A file with no NEW row writes nothing
+// either: 409 when its credits are already imported (the same file again), 400 when it has no readable credit.
 func (s *paymentImportService) Commit(ctx context.Context, upload PaymentImportUpload) (*dto.PaymentImportResponse, error) {
 	imp, saved, err := s.load(ctx, upload)
 	if err != nil {
@@ -94,6 +94,9 @@ func (s *paymentImportService) Commit(ctx context.Context, upload PaymentImportU
 		return nil, ierr.NewError("bank account is unknown").
 			WithHint("The statement does not say which bank account it is from; send bank_account_label").
 			Mark(ierr.ErrValidation)
+	}
+	if imp.NewLines == 0 {
+		return nil, s.errNothingToImport(imp)
 	}
 	if lo.FromPtr(imp.DateOrderSource) == types.StatementDateOrderSourceGuessed {
 		return nil, ierr.NewError("date order is ambiguous").
@@ -248,7 +251,40 @@ func (s *paymentImportService) load(ctx context.Context, upload PaymentImportUpl
 	if err := s.plan(ctx, imp, hints); err != nil {
 		return nil, nil, err
 	}
+	imp.NewLines = imp.Summary[string(types.StatementRowStatusNew)]
+	if imp.AlreadyImportedFile, err = s.importedFile(ctx, imp.ContentSHA256); err != nil {
+		return nil, nil, err
+	}
 	return imp, saved, nil
+}
+
+// importedFile is the earlier import of a file with this content hash, or nil when it was never imported.
+func (s *paymentImportService) importedFile(ctx context.Context, fileSHA256 string) (*paymentmatching.ImportedFile, error) {
+	counts, err := s.TransactionRepo.ImportProgress(ctx, fileSHA256)
+	if err != nil || counts.Total == 0 {
+		return nil, err
+	}
+	return &paymentmatching.ImportedFile{FirstImportedAt: counts.CreatedAt, Lines: counts.Total, FileName: counts.FileName}, nil
+}
+
+// errNothingToImport refuses a commit that would write no bank transaction: 409 when its credits are all imported
+// already (or conflict with earlier rows), 400 when the file has no readable credit at all.
+func (s *paymentImportService) errNothingToImport(imp *paymentmatching.Import) error {
+	details := map[string]any{"summary": imp.Summary}
+	imported := imp.Summary[string(types.StatementRowStatusAlreadyImported)] + imp.Summary[string(types.StatementRowStatusConflict)]
+	if imported == 0 {
+		return ierr.NewError("statement has no credit to import").
+			WithHint("Every row is a debit or unreadable; check the column mapping and the unreadable rows").
+			WithReportableDetails(details).
+			Mark(ierr.ErrValidation)
+	}
+	hint := "Every credit in this statement is already imported; there is nothing new to import"
+	if f := imp.AlreadyImportedFile; f != nil {
+		details["already_imported_file"] = f
+		hint = fmt.Sprintf("This file was already imported on %s as %s (%d bank transactions); there is nothing new to import",
+			f.FirstImportedAt.Format("2 Jan 2006"), f.FileName, f.Lines)
+	}
+	return ierr.NewError("statement is already imported").WithHint(hint).WithReportableDetails(details).Mark(ierr.ErrAlreadyExists)
 }
 
 // bankStatementAccounts reads the environment's remembered bank accounts.

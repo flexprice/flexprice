@@ -331,6 +331,10 @@ type PaymentImportResponse struct {
 	// created.
 	Summary map[string]int       `json:"summary"`
 	Rows    []types.StatementRow `json:"rows"`
+	// NewLines is how many rows a commit would write (the NEW rows); commit refuses a file with none.
+	NewLines int `json:"new_lines"`
+	// AlreadyImportedFile is this same file's earlier import in the environment, if any.
+	AlreadyImportedFile *paymentmatching.ImportedFile `json:"already_imported_file,omitempty"`
 	// ClassificationPending is set on a commit that created bank transactions: they are classified in the background,
 	// the AI reading each first. Poll GET /bank-transactions/imports/{content_sha256}/progress until it is ready.
 	ClassificationPending bool `json:"classification_pending,omitempty"`
@@ -392,6 +396,8 @@ func NewPaymentImportResponse(i *paymentmatching.Import) *PaymentImportResponse 
 		DateOrderSource:     i.DateOrderSource,
 		Summary:             i.Summary,
 		Rows:                i.Rows,
+		NewLines:            i.NewLines,
+		AlreadyImportedFile: i.AlreadyImportedFile,
 	}
 }
 

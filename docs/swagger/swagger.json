@@ -1614,7 +1614,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Reads the statement again with the choices sent, as a preview would, and imports its new credits as PENDING bank transactions, then classifies them. Nothing reaches payments or invoices until a line is confirmed. The mapping must name date, narration and amount columns; bank_account_label is required only when the statement states no account; date_order is required when the preview's date_order_source is GUESSED. Each line records the file in file_name and file_sha256. The account's mapping, date order and currency are remembered for its next statement. Sending the same file again imports nothing new: its rows are ALREADY_IMPORTED.",
+                "description": "Reads the statement again with the choices sent, as a preview would, and imports its new credits as PENDING bank transactions, then classifies them. Nothing reaches payments or invoices until a line is confirmed. The mapping must name date, narration and amount columns; bank_account_label is required only when the statement states no account; date_order is required when the preview's date_order_source is GUESSED. Each line records the file in file_name and file_sha256. The account's mapping, date order and currency are remembered for its next statement. A statement with no new row writes nothing: 409 when its credits are already imported (the same file again, or rows another file brought), 400 when it has no readable credit.",
                 "consumes": [
                     "multipart/form-data"
                 ],
@@ -1683,6 +1683,12 @@
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
                     }
                 }
             }
@@ -1694,7 +1700,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Reads a statement (CSV, XLSX, legacy XLS, or an HTML table or XML spreadsheet saved as .xls) and says what importing it would do: the format is read from the content, the header row is found after any title block, columns are mapped, and the bank account and currency are read from the statement or remembered from the account's last import. Columns it cannot map are listed in missing_columns and every row stays unparseable until they are mapped. Nothing is stored: to change a choice, send the file again with it. Only an unreadable or oversized file, or an invalid choice, is a 400.",
+                "description": "Reads a statement (CSV, XLSX, legacy XLS, or an HTML table or XML spreadsheet saved as .xls) and says what importing it would do: the format is read from the content, the header row is found after any title block, columns are mapped, and the bank account and currency are read from the statement or remembered from the account's last import. Columns it cannot map are listed in missing_columns and every row stays unparseable until they are mapped. Nothing is stored: to change a choice, send the file again with it. new_lines is how many rows a commit would write; already_imported_file is set when this same file (by content) was imported before. Only an unreadable or oversized file, or an invalid choice, is a 400.",
                 "consumes": [
                     "multipart/form-data"
                 ],
@@ -31242,6 +31248,10 @@
         "PaymentImportResponse": {
             "type": "object",
             "properties": {
+                "already_imported_file": {
+                    "description": "AlreadyImportedFile is this same file's earlier import in the environment, if any.",
+                    "$ref": "#/definitions/paymentmatching.ImportedFile"
+                },
                 "bank_account_label": {
                     "type": "string"
                 },
@@ -31291,6 +31301,10 @@
                     "items": {
                         "$ref": "#/definitions/types.StatementColumn"
                     }
+                },
+                "new_lines": {
+                    "description": "NewLines is how many rows a commit would write (the NEW rows); commit refuses a file with none.",
+                    "type": "integer"
                 },
                 "progress": {
                     "description": "Progress is the file's classification progress when the commit answered; commit only.",
@@ -44721,6 +44735,20 @@
                 },
                 "workflow_id": {
                     "type": "string"
+                }
+            }
+        },
+        "paymentmatching.ImportedFile": {
+            "type": "object",
+            "properties": {
+                "file_name": {
+                    "type": "string"
+                },
+                "first_imported_at": {
+                    "type": "string"
+                },
+                "lines": {
+                    "type": "integer"
                 }
             }
         },

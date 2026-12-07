@@ -60,6 +60,18 @@ type Import struct {
 	Sheets         []types.StatementSheet
 	Sheet          *string
 	HeaderRowIndex *int
+	// NewLines is how many rows importing would write as bank transactions (the NEW rows).
+	NewLines int
+	// AlreadyImportedFile is an earlier import of this same file, by content hash, in the environment.
+	AlreadyImportedFile *ImportedFile
+}
+
+// ImportedFile is a statement file whose content was imported before: when, how many bank transactions it wrote, and
+// the name it had.
+type ImportedFile struct {
+	FirstImportedAt time.Time `json:"first_imported_at"`
+	Lines           int       `json:"lines"`
+	FileName        string    `json:"file_name"`
 }
 
 func baseModel(tenantID, status string, createdAt, updatedAt time.Time, createdBy, updatedBy string) types.BaseModel {

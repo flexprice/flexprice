@@ -165,7 +165,10 @@ flowchart LR
 - Preview and commit read the same file with the same choices. Commit requires date, narration and amount columns,
   an account and a confirmed date order; caps files at 10 MB and 50,000 rows; marks rows already present
   `ALREADY_IMPORTED` (fingerprint) or `CONFLICT` (transaction key, also a second row of the same file); writes each
-  `NEW` row as a PENDING line; remembers the account's settings. Lines written before a failed insert are still
+  `NEW` row as a PENDING line; remembers the account's settings. Preview and commit report `new_lines` (the `NEW`
+  rows) and, when this same file (by `content_sha256`) was imported before, `already_imported_file`
+  (`first_imported_at`, `lines`, `file_name` at first import). A commit with no `NEW` row writes nothing: 409 when its credits are
+  already imported or conflict, 400 when the file has no readable credit. Lines written before a failed insert are still
   classified. A row in a currency Flexprice does not know is `UNPARSEABLE`.
 - Readers: XLSX with excelize (`xuri/excelize/v2`), legacy XLS with `pbnjay/grate`, CSV, HTML tables and XML
   Spreadsheet 2003 files (both often saved as .xls by Indian banks) with our own readers. grate's XLSX reader was not

@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	cerrors "github.com/cockroachdb/errors"
+
 	entschema "entgo.io/ent/dialect/sql/schema"
 	"github.com/flexprice/flexprice/ent/migrate"
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -254,9 +256,15 @@ func (s *PaymentMatchingSuite) TestStatementImportClassifiesAsTheREADMEExpects()
 	s.Equal(types.MatchClassificationExactMatch, got["WILLOW MEDIA"].Match.Classification)
 	s.Equal(types.MatchClassificationLikelyMatch, got["ORCHID ANALYTICS"].Match.Classification, "found by name, so a subset is only likely")
 
-	again := s.importStatement(ctx, "acme-sandbox-statement-nov-1.csv")
-	s.Equal(0, again.Summary["created"])
+	again, err := s.imports.Preview(ctx, upload("acme-sandbox-statement-nov-1.csv", readStatementFixture(s.T(), "acme-sandbox-statement-nov-1.csv"), dto.PaymentImportRequest{BankAccountLabel: "HDFC 1234"}))
+	s.Require().NoError(err)
 	s.Equal(12, again.Summary["ALREADY_IMPORTED"])
+	s.Equal(0, again.NewLines)
+	s.Require().NotNil(again.AlreadyImportedFile, "the same file was imported before")
+	s.Equal(12, again.AlreadyImportedFile.Lines)
+	s.Equal("acme-sandbox-statement-nov-1.csv", again.AlreadyImportedFile.FileName)
+	s.Equal(2, second.NewLines)
+	s.Nil(second.AlreadyImportedFile, "another file with some of the same rows is not the same file")
 }
 
 func (s *PaymentMatchingSuite) TestImportLifecycle() {
@@ -281,11 +289,28 @@ func (s *PaymentMatchingSuite) TestImportLifecycle() {
 		first, err := s.imports.Commit(ctx, upload("n.csv", data, dto.PaymentImportRequest{BankAccountLabel: "HDFC 1234"}))
 		s.Require().NoError(err)
 		s.Equal(12, first.Summary["created"])
-		again, err := s.imports.Commit(ctx, upload("n (1).csv", data, dto.PaymentImportRequest{BankAccountLabel: "HDFC 1234"}))
+		preview, err := s.imports.Preview(ctx, upload("n (1).csv", data, dto.PaymentImportRequest{BankAccountLabel: "HDFC 1234"}))
 		s.Require().NoError(err)
-		s.Equal(0, again.Summary["created"])
-		s.Equal(12, again.Summary["ALREADY_IMPORTED"])
-		s.NotEmpty(again.Rows[0].ExistingBankTransactionID)
+		s.Equal(12, preview.Summary["ALREADY_IMPORTED"])
+		s.Equal(0, preview.NewLines)
+		s.NotEmpty(preview.Rows[0].ExistingBankTransactionID)
+		s.Require().NotNil(preview.AlreadyImportedFile)
+		s.Equal("n.csv", preview.AlreadyImportedFile.FileName, "the name it had when first imported")
+
+		_, err = s.imports.Commit(ctx, upload("n (1).csv", data, dto.PaymentImportRequest{BankAccountLabel: "HDFC 1234"}))
+		s.True(ierr.IsAlreadyExists(err), "a commit with nothing new is a 409: %v", err)
+		s.Contains(cerrors.FlattenHints(err), "This file was already imported on")
+		s.Len(lines(), 12, "nothing more is written")
+	})
+
+	s.Run("a statement with no credit has nothing to import", func() {
+		debits := []byte("Date,Narration,Amount,Currency\n2026-11-20,ATM WDL,-500.00,USD\n")
+		preview, err := s.imports.Preview(ctx, upload("debits.csv", debits, dto.PaymentImportRequest{BankAccountLabel: "Debit Bank"}))
+		s.Require().NoError(err)
+		s.Equal(0, preview.NewLines)
+		s.Nil(preview.AlreadyImportedFile)
+		_, err = s.imports.Commit(ctx, upload("debits.csv", debits, dto.PaymentImportRequest{BankAccountLabel: "Debit Bank"}))
+		s.True(ierr.IsValidation(err), "a 400, not a silent no-op: %v", err)
 	})
 
 	s.Run("each line records the file it came from and who uploaded it, and writes no payment", func() {
@@ -387,8 +412,14 @@ func (s *PaymentMatchingSuite) TestImportLifecycle() {
 			header,
 			{{"A2", "", "46346"}, {"B2", "s", "NEFT CR-HDFC0001234-EMBER FOODS-INV MOCK-ND-45"}, {"C2", "s", "UTR HDFCN52026112000123"}, {"E2", "", "9065"}, {"F2", "", "259065"}, {"G2", "s", "USD"}},
 		})
-		done := s.importData(ctx, "n.xlsx", xlsx, dto.PaymentImportRequest{BankAccountLabel: "Override Bank"})
-		s.Equal(map[string]int{"ALREADY_IMPORTED": 1, "created": 0}, done.Summary)
+		preview, err := s.imports.Preview(ctx, upload("n.xlsx", xlsx, dto.PaymentImportRequest{BankAccountLabel: "Override Bank"}))
+		s.Require().NoError(err)
+		s.Equal(map[string]int{"ALREADY_IMPORTED": 1}, preview.Summary)
+		s.Equal(0, preview.NewLines)
+		s.Nil(preview.AlreadyImportedFile, "another file, though its one row was imported from the CSV")
+		_, err = s.imports.Commit(ctx, upload("n.xlsx", xlsx, dto.PaymentImportRequest{BankAccountLabel: "Override Bank"}))
+		s.True(ierr.IsAlreadyExists(err), "%v", err)
+		s.Contains(cerrors.FlattenHints(err), "Every credit in this statement is already imported")
 	})
 
 	s.Run("a bank transaction id is one line, in a file and across files", func() {
@@ -399,9 +430,11 @@ func (s *PaymentMatchingSuite) TestImportLifecycle() {
 		s.Equal("an earlier row of this file has the same transaction id", done.Rows[1].Error)
 
 		changed := strings.Replace(csv, "2000.00", "2100.00", 1)
-		again := s.importData(ctx, "t2.csv", []byte(changed), dto.PaymentImportRequest{BankAccountLabel: "Txn Bank"})
+		again, err := s.imports.Preview(ctx, upload("t2.csv", []byte(changed), dto.PaymentImportRequest{BankAccountLabel: "Txn Bank"}))
+		s.Require().NoError(err)
 		s.Equal(types.StatementRowStatusConflict, again.Rows[0].Status)
 		s.Equal(done.Rows[0].BankTransactionID, again.Rows[0].ExistingBankTransactionID)
+		s.Equal(0, again.NewLines)
 	})
 }
 

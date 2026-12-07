@@ -283,7 +283,7 @@ func (h *PaymentMatchingHandler) InvoiceCandidates(c *gin.Context) {
 
 // @Summary Preview a bank statement
 // @ID previewPaymentImport
-// @Description Reads a statement (CSV, XLSX, legacy XLS, or an HTML table or XML spreadsheet saved as .xls) and says what importing it would do: the format is read from the content, the header row is found after any title block, columns are mapped, and the bank account and currency are read from the statement or remembered from the account's last import. Columns it cannot map are listed in missing_columns and every row stays unparseable until they are mapped. Nothing is stored: to change a choice, send the file again with it. Only an unreadable or oversized file, or an invalid choice, is a 400.
+// @Description Reads a statement (CSV, XLSX, legacy XLS, or an HTML table or XML spreadsheet saved as .xls) and says what importing it would do: the format is read from the content, the header row is found after any title block, columns are mapped, and the bank account and currency are read from the statement or remembered from the account's last import. Columns it cannot map are listed in missing_columns and every row stays unparseable until they are mapped. Nothing is stored: to change a choice, send the file again with it. new_lines is how many rows a commit would write; already_imported_file is set when this same file (by content) was imported before. Only an unreadable or oversized file, or an invalid choice, is a 400.
 // @Tags Transactions
 // @Accept multipart/form-data
 // @Produce json
@@ -315,7 +315,7 @@ func (h *PaymentMatchingHandler) PreviewImport(c *gin.Context) {
 
 // @Summary Commit a bank statement
 // @ID commitPaymentImport
-// @Description Reads the statement again with the choices sent, as a preview would, and imports its new credits as PENDING bank transactions, then classifies them. Nothing reaches payments or invoices until a line is confirmed. The mapping must name date, narration and amount columns; bank_account_label is required only when the statement states no account; date_order is required when the preview's date_order_source is GUESSED. Each line records the file in file_name and file_sha256. The account's mapping, date order and currency are remembered for its next statement. Sending the same file again imports nothing new: its rows are ALREADY_IMPORTED.
+// @Description Reads the statement again with the choices sent, as a preview would, and imports its new credits as PENDING bank transactions, then classifies them. Nothing reaches payments or invoices until a line is confirmed. The mapping must name date, narration and amount columns; bank_account_label is required only when the statement states no account; date_order is required when the preview's date_order_source is GUESSED. Each line records the file in file_name and file_sha256. The account's mapping, date order and currency are remembered for its next statement. A statement with no new row writes nothing: 409 when its credits are already imported (the same file again, or rows another file brought), 400 when it has no readable credit.
 // @Tags Transactions
 // @Accept multipart/form-data
 // @Produce json
@@ -329,6 +329,7 @@ func (h *PaymentMatchingHandler) PreviewImport(c *gin.Context) {
 // @Param currency formData string false "Currency, when the statement does not state it"
 // @Success 200 {object} dto.PaymentImportResponse
 // @Failure 400 {object} ierr.ErrorResponse
+// @Failure 409 {object} ierr.ErrorResponse
 // @Router /bank-transactions/imports/commit [post]
 func (h *PaymentMatchingHandler) CommitImport(c *gin.Context) {
 	upload, err := paymentImportUpload(c)
