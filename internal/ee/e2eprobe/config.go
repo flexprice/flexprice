@@ -18,9 +18,12 @@ type Config struct {
 	Enabled bool
 	DryRun  bool
 
-	// TenantID and EnvironmentID are optional context for alerts.
+	// TenantID and EnvironmentID name the tenant in alerts; empty, the probe
+	// reads them off the first customer response. Region is the operator's
+	// label for this deployment; empty, alerts name the API host instead.
 	TenantID      string
 	EnvironmentID string
+	Region        string
 
 	// Email and Password enable signup bootstrap when APIKey is empty.
 	Email               string
@@ -81,6 +84,7 @@ func LoadConfig() (*Config, error) {
 		DryRun:              getBool("E2EPROBE_DRY_RUN", false),
 		TenantID:            os.Getenv("E2EPROBE_TENANT_ID"),
 		EnvironmentID:       os.Getenv("E2EPROBE_ENVIRONMENT_ID"),
+		Region:              os.Getenv("E2EPROBE_REGION"),
 		Email:               os.Getenv("E2EPROBE_EMAIL"),
 		Password:            os.Getenv("E2EPROBE_PASSWORD"),
 		BootstrapSecretName: os.Getenv("E2EPROBE_BOOTSTRAP_SECRET_NAME"),
