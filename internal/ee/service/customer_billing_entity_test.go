@@ -211,6 +211,23 @@ func (s *CustomerBillingEntitySuite) TestRejections() {
 	}
 }
 
+func (s *CustomerBillingEntitySuite) TestClearsGatewayCustomerIDs() {
+	s.setup(types.BillingEntityModeEnabled)
+	ctx := s.GetContext()
+	s.addCustomer("c1", "be_us")
+	cust, err := s.GetStores().CustomerRepo.Get(ctx, "c1")
+	s.Require().NoError(err)
+	cust.Metadata = map[string]string{"stripe_customer_id": "cus_old", "razorpay_customer_id": "cust_old", "crm": "keep"}
+	s.Require().NoError(s.GetStores().CustomerRepo.Update(ctx, cust))
+
+	_, err = s.change("c1", "be_eu")
+	s.Require().NoError(err)
+
+	stored, err := s.GetStores().CustomerRepo.Get(ctx, "c1")
+	s.Require().NoError(err)
+	s.Equal(map[string]string{"crm": "keep"}, stored.Metadata)
+}
+
 func (s *CustomerBillingEntitySuite) TestStaleCustomerUpdateKeepsNewEntity() {
 	s.setup(types.BillingEntityModeEnabled)
 	ctx := s.GetContext()

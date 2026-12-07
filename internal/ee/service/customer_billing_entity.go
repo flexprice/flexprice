@@ -80,7 +80,10 @@ func (s *customerService) ChangeBillingEntity(ctx context.Context, id string, re
 			return err
 		}
 
-		updated = customer.NewCustomerBuilder(cust).WithBillingEntityID(lo.ToPtr(target.ID)).Build()
+		updated = customer.NewCustomerBuilder(cust).
+			WithBillingEntityID(lo.ToPtr(target.ID)).
+			WithoutMetadataKeys(gatewayCustomerIDMetadataKeys...).
+			Build()
 		writeCtx := activity.WithAction(txCtx, updated.ID, activity.CustomerBillingEntityChanged)
 		if err := s.CustomerRepo.UpdateBillingEntity(writeCtx, updated); err != nil {
 			return err
@@ -104,6 +107,16 @@ func (s *customerService) ChangeBillingEntity(ctx context.Context, id string, re
 	}
 
 	return &dto.CustomerResponse{Customer: updated}, nil
+}
+
+// gatewayCustomerIDMetadataKeys are the provider customer ids cached on the customer. They
+// belong to the old entity's connections, so the new entity's sync must resolve or create its own.
+var gatewayCustomerIDMetadataKeys = []string{
+	"stripe_customer_id",
+	"razorpay_customer_id",
+	"chargebee_customer_id",
+	"nomod_customer_id",
+	"quickbooks_customer_id",
 }
 
 func customerBillingEntityLockKey(ctx context.Context, customerID string) string {

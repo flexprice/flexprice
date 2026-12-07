@@ -27,6 +27,15 @@ func (b *customerBuilder) WithBillingEntityID(id *string) *customerBuilder {
 	return b
 }
 
+// WithoutMetadataKeys removes the given metadata keys.
+func (b *customerBuilder) WithoutMetadataKeys(keys ...string) *customerBuilder {
+	if b == nil || b.c == nil || b.c.Metadata == nil {
+		return b
+	}
+	b.c.Metadata = lo.OmitByKeys(b.c.Metadata, keys)
+	return b
+}
+
 // Build returns the updated customer, or nil if the builder is nil.
 func (b *customerBuilder) Build() *Customer {
 	if b == nil {
