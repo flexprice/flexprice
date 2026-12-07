@@ -934,6 +934,58 @@ with matching verification evidence. Until then a retained invoice cannot be cla
 PII-free. The same question applies to `commitment.invoice_description` (§5.2).
 **Needs:** a decision, and it is cheap — this is one column's disposition.
 
+### 9.18 Cutoff precision at the request boundary
+`ingested_at` on `events` and `raw_events` defaults to second precision, while
+`requested_at` carries sub-second precision. An event ingested at `12:00:00.800` therefore
+compares as *before* a `requested_at` of `12:00:00.500`, so the cutoff deletes an event
+the contract says is out of scope. The window is under one second and only opens for
+events ingested in the same second as the request, but §2.4's evidence is a count against
+that same predicate, so the deletion and its verification agree with each other and the
+discrepancy is invisible.
+
+Options: compare at second granularity on both sides and accept that the boundary second
+is deleted wholesale; truncate `requested_at` to the second when it is recorded, making
+the rule "everything up to and including the request second"; or raise the column's
+precision, which is a schema change on the largest tables we have. The second is cheapest
+and makes the scope statement honest. **Needs:** a decision before the `events_ch` and
+`raw_events_ch` tickets; it changes the predicate both they and their verification use.
+
+### 9.19 Pre-request events that land after the cutoff
+A raw event stored before `requested_at` can be processed afterwards and written to
+`events` with a fresh `ingested_at` outside the cutoff. Deleting the `raw_events` row does
+not remove the later copy, so a re-onboarded customer can inherit history the request was
+supposed to erase — the outcome §4 exists to prevent.
+
+This is the same lineage problem as §9.15, one layer earlier: that section asks which
+clock bounds a derived `meter_usage` row, this one asks which clock bounds a derived
+`events` row. Both are answered by the same decision — carry the source event's ingestion
+time onto whatever is derived from it, or resolve the source event set before deleting and
+scope by those IDs. **Needs:** one decision covering §9.15, this item and §9.20 together;
+taking them separately will produce three inconsistent predicates.
+
+### 9.20 Derived rows arriving after verification passes
+A queued pre-request event can be processed after the mutation completes and the §2.4
+count returns 0, writing a new `meter_usage` row for an erased subject. Verification has
+already passed, the category is `purged`, and nothing looks again.
+
+A count proves a state at a point in time; it does not hold that state. Either processing
+is drained before the count is taken, or completion is deferred behind a quiet period, or
+a sweep re-checks after the queue is known empty. **Needs:** a decision, bundled with
+§9.19.
+
+### 9.21 Cache repopulation after the eviction
+§2.5 evicts `customer_cache` after the status commit. A read that began before that commit
+can still write its result afterwards, and the entry it writes outlives the request that
+wrote it, so the exposure is the full TTL rather than the in-flight read.
+
+With the FLE-1889 guards in place this cannot happen: both `Get` and `GetByLookupKey`
+filter on readable statuses before caching, so a suppressed row is never written back. The
+bound therefore rests entirely on those guards, which §2.5 states. What is undecided is
+whether that is enough on its own, or whether eviction should also be fenced — a version
+counter or a tombstone key — so the protection does not depend on every current and future
+read path remembering to filter. **Needs:** a decision; accepting the guard-only bound is
+defensible, but it should be an explicit choice rather than an inherited one.
+
 ---
 
 ## 10. What this unblocks
