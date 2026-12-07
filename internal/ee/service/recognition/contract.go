@@ -77,7 +77,7 @@ func (r *contractRecognizer) Match(ctx context.Context, filter ForecastFilter) (
 		return nil, err
 	}
 	ids := lo.FilterMap(contracts, func(c *domainContract.Contract, _ int) (string, bool) {
-		return c.ID(), filter.Currency == "" || c.Currency() == filter.Currency
+		return c.ID(), !c.Legacy() && (filter.Currency == "" || c.Currency() == filter.Currency)
 	})
 	sort.Strings(ids)
 	return ids, nil
@@ -85,9 +85,13 @@ func (r *contractRecognizer) Match(ctx context.Context, filter ForecastFilter) (
 
 // Due is the scoped contract, or every contract of the scoped customer; else every active contract, every contract
 // ended in the last two months (it may still owe its last month), and every contract of a subscription with an
-// invoice changed since `since`.
+// invoice changed since `since`. Legacy contracts are never due.
 func (r *contractRecognizer) Due(ctx context.Context, since, asOf time.Time, scope Scope) ([]string, error) {
 	if scope.ContractID != "" {
+		c, err := r.contractRepo.GetByID(ctx, scope.ContractID)
+		if err != nil || c.Legacy() {
+			return nil, err
+		}
 		return []string{scope.ContractID}, nil
 	}
 	if scope.CustomerID != "" {
@@ -95,9 +99,7 @@ func (r *contractRecognizer) Due(ctx context.Context, since, asOf time.Time, sco
 		if err != nil {
 			return nil, err
 		}
-		ids := lo.Map(contracts, func(c *domainContract.Contract, _ int) string { return c.ID() })
-		sort.Strings(ids)
-		return ids, nil
+		return dueIDs(contracts), nil
 	}
 
 	active, err := r.contractRepo.List(ctx, &contractRepo.Filter{
@@ -136,18 +138,29 @@ func (r *contractRecognizer) Due(ctx context.Context, since, asOf time.Time, sco
 		}
 	}
 
-	ids := lo.Uniq(lo.Map(append(append(active, ended...), billed...), func(c *domainContract.Contract, _ int) string { return c.ID() }))
+	return dueIDs(append(append(active, ended...), billed...)), nil
+}
+
+// dueIDs is the sorted, unique IDs of the contracts that are not legacy.
+func dueIDs(contracts []*domainContract.Contract) []string {
+	var ids []string
+	for _, c := range contracts {
+		if !c.Legacy() {
+			ids = append(ids, c.ID())
+		}
+	}
+	ids = lo.Uniq(ids)
 	sort.Strings(ids)
-	return ids, nil
+	return ids
 }
 
 // Recognize is, for each month of the contract's active and satisfied POBs, the recognition and offset each POB is
 // missing.
-// e.g. a $1,200 annual prepaid from Jan 1, as of Feb 1: Dr unbilled 100 / Cr revenue 100 and Dr deferred 100 / Cr unbilled
-// 100, dated Jan 31; a backdated cut of January to 90 later gives −10 and −10 for January.
+// e.g. a $1,200 annual prepaid from Jan 1, as of Feb 1: Dr deferred 100 / Cr revenue 100, dated Jan 31; usage billed
+// $90 for January that a credit note later cuts to $80 gives −10 for January.
 func (r *contractRecognizer) Recognize(ctx context.Context, id string, asOf time.Time, openMonth bool) ([]*domainJournal.Entry, error) {
 	c, err := r.contractRepo.GetByID(ctx, id)
-	if err != nil {
+	if err != nil || c.Legacy() {
 		return nil, err
 	}
 	pobs, err := r.pobRepo.List(ctx, &pobRepo.Filter{

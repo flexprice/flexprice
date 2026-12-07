@@ -209,10 +209,16 @@ func newTestService(t *testing.T, ctx context.Context, src testSources) (Journal
 	ist := "Asia/Kolkata"
 	require.NoError(t, subs.Create(ctx, &subscription.Subscription{ID: testSubscriptionID, Timezone: ist, BaseModel: types.GetDefaultBaseModel(ctx)}))
 	require.NoError(t, customers.Create(ctx, &customer.Customer{ID: "cust_1", Timezone: ist, BaseModel: types.GetDefaultBaseModel(ctx)}))
-	c := domainContract.NewBuilder(nil).WithID("contract_1").WithCustomerID("cust_1").WithCurrency("usd").
+	c := domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).WithID("contract_1").WithCustomerID("cust_1").WithCurrency("usd").
 		WithContractStatus(types.ContractStatusActive).WithStatus(types.StatusPublished).Build()
 	require.NoError(t, contracts.CreateWithAssociation(ctx, c, domainContract.NewAssociationBuilder(nil).
 		WithID("contract_assoc_1").WithEntityType(types.RevRecEntityTypeSubscription).WithEntityID(testSubscriptionID).WithStatus(types.StatusPublished).Build()))
+	// A contract made per subscription before contract upload, with no document; revenue recognition ignores it.
+	require.NoError(t, subs.Create(ctx, &subscription.Subscription{ID: "subs_legacy", Timezone: ist, BaseModel: types.GetDefaultBaseModel(ctx)}))
+	require.NoError(t, contracts.CreateWithAssociation(ctx, domainContract.NewBuilder(nil).WithID("contract_legacy").WithCustomerID("cust_1").
+		WithCurrency("usd").WithContractStatus(types.ContractStatusActive).WithStatus(types.StatusPublished).Build(),
+		domainContract.NewAssociationBuilder(nil).WithID("contract_assoc_legacy").WithEntityType(types.RevRecEntityTypeSubscription).
+			WithEntityID("subs_legacy").WithStatus(types.StatusPublished).Build()))
 	prices := testutil.NewInMemoryPriceStore()
 	require.NoError(t, prices.Create(ctx, &price.Price{ID: "price_sli_1", ProductID: "prod_1", Type: types.PRICE_TYPE_FIXED,
 		BillingPeriod: types.BILLING_PERIOD_MONTHLY, BaseModel: types.GetDefaultBaseModel(ctx)}))

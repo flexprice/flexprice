@@ -50,7 +50,7 @@ func (f *fakeTemporal) DescribeWorkflowExecution(context.Context, string, string
 func newRunFixture(t *testing.T, enabled bool) (*runService, *fakeTemporal) {
 	ctx := testutil.SetupContext()
 	contracts := testutil.NewInMemoryContractStore()
-	require.NoError(t, contracts.Create(ctx, domainContract.NewBuilder(nil).WithID("contract_1").WithContractStatus(types.ContractStatusActive).
+	require.NoError(t, contracts.Create(ctx, domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).WithID("contract_1").WithContractStatus(types.ContractStatusActive).
 		WithStatus(types.StatusPublished).Build()))
 	customers := testutil.NewInMemoryCustomerStore()
 	require.NoError(t, customers.Create(ctx, &customer.Customer{ID: "cust_1", BaseModel: types.GetDefaultBaseModel(ctx)}))

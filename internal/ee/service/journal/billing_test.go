@@ -140,6 +140,13 @@ func TestPostInvoice(t *testing.T) {
 			wantDate: "2026-01-15",
 		},
 		{
+			name: "a legacy contract's invoice posts nothing, though its line has no POB",
+			invoice: func() *invoice.Invoice {
+				return newInvoice("inv_legacy", lo.ToPtr("subs_legacy"), newLine("l_legacy", lo.ToPtr("sli_unsynced"), 100))
+			},
+			wantLines: map[types.JournalEventType][]string{},
+		},
+		{
 			name: "line item without a POB fails",
 			invoice: func() *invoice.Invoice {
 				return newInvoice("inv_6", sub, newLine("l_6", lo.ToPtr("sli_unsynced"), 100))

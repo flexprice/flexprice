@@ -115,8 +115,9 @@ func (r *invoiceRecognizer) Match(ctx context.Context, filter ForecastFilter) ([
 }
 
 // Due is every finalized or voided invoice of a subscription with no contract: all of the scoped customer's, none for a
-// scoped contract, else those that changed since `since` or whose period ended in the last two months (they may still
-// owe their last month).
+// scoped contract, else those that changed since `since` or the start of the previous month, or whose period ended in
+// the last two months (they may still owe their last month).
+// e.g. an invoice issued Apr 15 for January earns at Apr 30, so the May 1 run must still pick it up.
 func (r *invoiceRecognizer) Due(ctx context.Context, since, asOf time.Time, scope Scope) ([]string, error) {
 	if scope.ContractID != "" {
 		return nil, nil
@@ -136,7 +137,8 @@ func (r *invoiceRecognizer) Due(ctx context.Context, since, asOf time.Time, scop
 		candidates = all
 	} else {
 		changed := types.NewNoLimitInvoiceFilter()
-		changed.UpdatedAtGTE = &since
+		// A day before the previous month's start, so no timezone shifts an invoice out of it.
+		changed.UpdatedAtGTE = lo.ToPtr(lo.Earliest(since, asOf.AddDate(0, -1, -asOf.Day())))
 		changedInvoices, err := list(changed)
 		if err != nil {
 			return nil, err

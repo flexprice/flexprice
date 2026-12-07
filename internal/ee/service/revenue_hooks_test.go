@@ -212,7 +212,7 @@ func TestNotifySubscriptionChanged_SyncsOnlyWhenRevRecEnabled(t *testing.T) {
 			contractRepo := testutil.NewInMemoryContractStore()
 			if tt.linked {
 				require.NoError(t, contractRepo.CreateWithAssociation(ctx,
-					domainContract.NewBuilder(nil).WithID("contract_1").WithContractStatus(types.ContractStatusDraft).WithStatus(types.StatusPublished).Build(),
+					domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).WithID("contract_1").WithContractStatus(types.ContractStatusDraft).WithStatus(types.StatusPublished).Build(),
 					domainContract.NewAssociationBuilder(nil).WithID("contract_assoc_1").WithEntityType(types.RevRecEntityTypeSubscription).
 						WithEntityID(sub.ID).WithStatus(types.StatusPublished).Build()))
 			}

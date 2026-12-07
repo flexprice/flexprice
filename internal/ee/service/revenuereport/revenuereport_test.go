@@ -455,7 +455,7 @@ func TestGetWaterfallPending(t *testing.T) {
 	svc, recognizer, contracts := newTestService(t, ctx)
 
 	addContract := func(id, customerID, currency string, status types.ContractStatus) {
-		c := domainContract.NewBuilder(nil).WithID(id).WithCustomerID(customerID).WithCurrency(currency).
+		c := domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).WithID(id).WithCustomerID(customerID).WithCurrency(currency).
 			WithContractStatus(status).WithStatus(types.StatusPublished).Build()
 		a := domainContract.NewAssociationBuilder(nil).WithID("assoc_" + id).WithEntityType(types.RevRecEntityTypeSubscription).
 			WithEntityID("subs_" + id).WithStatus(types.StatusPublished).Build()
@@ -539,7 +539,7 @@ func TestGetWaterfallPending(t *testing.T) {
 func TestGetWaterfallScheduled(t *testing.T) {
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), types.DefaultTenantID), "env_test")
 	svc, recognizer, contracts := newTestService(t, ctx)
-	c := domainContract.NewBuilder(nil).WithID("contract_1").WithCustomerID("cust_acme").WithCurrency("usd").
+	c := domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).WithID("contract_1").WithCustomerID("cust_acme").WithCurrency("usd").
 		WithContractStatus(types.ContractStatusActive).WithStatus(types.StatusPublished).Build()
 	a := domainContract.NewAssociationBuilder(nil).WithID("assoc_1").WithEntityType(types.RevRecEntityTypeSubscription).
 		WithEntityID("subs_1").WithStatus(types.StatusPublished).Build()
@@ -620,7 +620,7 @@ func newE2EStack(t *testing.T, pobs ...e2ePOB) *e2eStack {
 
 	require.NoError(t, subs.Create(ctx, &subscription.Subscription{ID: "subs_1", Timezone: "UTC", BaseModel: types.GetDefaultBaseModel(ctx)}))
 	require.NoError(t, customers.Create(ctx, &customer.Customer{ID: "cust_1", Timezone: "UTC", BaseModel: types.GetDefaultBaseModel(ctx)}))
-	c := domainContract.NewBuilder(nil).WithID("contract_1").WithCustomerID("cust_1").WithCurrency("usd").
+	c := domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).WithID("contract_1").WithCustomerID("cust_1").WithCurrency("usd").
 		WithContractStatus(types.ContractStatusActive).WithStatus(types.StatusPublished).Build()
 	require.NoError(t, contracts.CreateWithAssociation(ctx, c, domainContract.NewAssociationBuilder(nil).
 		WithID("contract_assoc_1").WithEntityType(types.RevRecEntityTypeSubscription).WithEntityID("subs_1").WithStatus(types.StatusPublished).Build()))
@@ -835,7 +835,7 @@ func TestWaterfall_ContractAndStandalone(t *testing.T) {
 	require.NoError(t, subs.Create(ctx, &subscription.Subscription{ID: "subs_contract", Timezone: "UTC", BaseModel: base}))
 	require.NoError(t, subs.Create(ctx, &subscription.Subscription{ID: "subs_standalone", Timezone: "UTC", BaseModel: base}))
 
-	c := domainContract.NewBuilder(nil).WithID("contract_1").WithCustomerID("cust_contract").WithCurrency("usd").
+	c := domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).WithID("contract_1").WithCustomerID("cust_contract").WithCurrency("usd").
 		WithContractStatus(types.ContractStatusActive).WithStatus(types.StatusPublished).Build()
 	require.NoError(t, contracts.CreateWithAssociation(ctx, c, domainContract.NewAssociationBuilder(nil).
 		WithID("assoc_1").WithEntityType(types.RevRecEntityTypeSubscription).WithEntityID("subs_contract").WithStatus(types.StatusPublished).Build()))
