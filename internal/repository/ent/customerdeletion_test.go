@@ -80,17 +80,17 @@ func cdrFixture(ctx context.Context, id, customerID, externalID string) (*domain
 		CustomerID:      customerID,
 		ExternalID:      externalID,
 		SubjectRef:      "ref_" + customerID,
-		State:           domaincd.StateSuppressed,
+		State:           types.CustomerDeletionStateSuppressed,
 		RequestedAt:     now,
-		RequestedVia:    domaincd.RequestedViaAPI,
+		RequestedVia:    types.CustomerDeletionRequestedViaAPI,
 		RetentionPolicy: map[string]interface{}{},
 		BaseModel:       types.GetDefaultBaseModel(ctx),
 	}
 	categories := []*domaincd.CustomerDeletionCategory{
 		{
 			ID:          id + "_cat",
-			Category:    domaincd.CategoryCustomerPG,
-			Disposition: domaincd.DispositionPending,
+			Category:    types.CustomerDeletionCategoryCustomerPG,
+			Disposition: types.CustomerDeletionDispositionPending,
 			BaseModel:   types.GetDefaultBaseModel(ctx),
 		},
 	}
@@ -106,7 +106,7 @@ func TestCustomerDeletionCreateAndRead(t *testing.T) {
 	got, err := repo.GetByCustomerID(ctx, "cust_1")
 	require.NoError(t, err)
 	assert.Equal(t, "cdr_1", got.ID)
-	assert.Equal(t, domaincd.StateSuppressed, got.State)
+	assert.Equal(t, types.CustomerDeletionStateSuppressed, got.State)
 
 	byExternal, err := repo.GetByExternalID(ctx, "acme-1")
 	require.NoError(t, err)
@@ -115,7 +115,7 @@ func TestCustomerDeletionCreateAndRead(t *testing.T) {
 	stored, err := repo.ListCategories(ctx, "cdr_1")
 	require.NoError(t, err)
 	require.Len(t, stored, 1)
-	assert.Equal(t, domaincd.CategoryCustomerPG, stored[0].Category)
+	assert.Equal(t, types.CustomerDeletionCategoryCustomerPG, stored[0].Category)
 }
 
 func TestCustomerDeletionCreateRejectsZeroRequestedAt(t *testing.T) {
@@ -155,7 +155,7 @@ func TestCustomerDeletionRepeatErasureAfterCompletion(t *testing.T) {
 	first, categories := cdrFixture(ctx, "cdr_1", "cust_1", "acme-1")
 	require.NoError(t, repo.Create(ctx, first, categories))
 	require.NoError(t, repo.UpdateState(ctx, "cdr_1",
-		domaincd.StateSuppressed, domaincd.StateCompleted))
+		types.CustomerDeletionStateSuppressed, types.CustomerDeletionStateCompleted))
 
 	// Closed rows must not occupy the slot
 	_, err := repo.GetByCustomerID(ctx, "cust_1")
@@ -176,7 +176,7 @@ func TestCustomerDeletionTerminalTransitionClearsExternalID(t *testing.T) {
 	request, categories := cdrFixture(ctx, "cdr_1", "cust_1", "acme-1")
 	require.NoError(t, repo.Create(ctx, request, categories))
 	require.NoError(t, repo.UpdateState(ctx, "cdr_1",
-		domaincd.StateSuppressed, domaincd.StateCompleted))
+		types.CustomerDeletionStateSuppressed, types.CustomerDeletionStateCompleted))
 
 	_, err := repo.GetByExternalID(ctx, "acme-1")
 	require.Error(t, err)
@@ -189,10 +189,10 @@ func TestCustomerDeletionUpdateStateRejectsIllegalTransition(t *testing.T) {
 	request, categories := cdrFixture(ctx, "cdr_1", "cust_1", "acme-1")
 	require.NoError(t, repo.Create(ctx, request, categories))
 	require.NoError(t, repo.UpdateState(ctx, "cdr_1",
-		domaincd.StateSuppressed, domaincd.StateCompleted))
+		types.CustomerDeletionStateSuppressed, types.CustomerDeletionStateCompleted))
 
 	err := repo.UpdateState(ctx, "cdr_1",
-		domaincd.StateCompleted, domaincd.StatePendingSuppression)
+		types.CustomerDeletionStateCompleted, types.CustomerDeletionStatePendingSuppression)
 	require.Error(t, err)
 	assert.True(t, ierr.IsValidation(err), "unexpected error: %v", err)
 }
@@ -204,7 +204,7 @@ func TestCustomerDeletionUpdateStateRejectsWrongFromState(t *testing.T) {
 	require.NoError(t, repo.Create(ctx, request, categories))
 
 	err := repo.UpdateState(ctx, "cdr_1",
-		domaincd.StatePendingSuppression, domaincd.StateSuppressed)
+		types.CustomerDeletionStatePendingSuppression, types.CustomerDeletionStateSuppressed)
 	require.Error(t, err)
 	assert.True(t, ierr.IsNotFound(err), "unexpected error: %v", err)
 }
@@ -236,7 +236,7 @@ func TestCustomerDeletionReusedExternalIDAccepted(t *testing.T) {
 	first, categories := cdrFixture(ctx, "cdr_1", "cust_1", "acme-1")
 	require.NoError(t, repo.Create(ctx, first, categories))
 	require.NoError(t, repo.UpdateState(ctx, "cdr_1",
-		domaincd.StateSuppressed, domaincd.StateCompleted))
+		types.CustomerDeletionStateSuppressed, types.CustomerDeletionStateCompleted))
 
 	reuse, reuseCategories := cdrFixture(ctx, "cdr_2", "cust_2", "acme-1")
 	require.NoError(t, repo.Create(ctx, reuse, reuseCategories))

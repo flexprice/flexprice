@@ -39,10 +39,16 @@ func (r *customerDeletionRepository) Create(ctx context.Context, request *domain
 			Mark(ierr.ErrValidation)
 	}
 
+	span := StartRepositorySpan(ctx, "customer_deletion_request", "create", map[string]interface{}{
+		"request_id":  request.ID,
+		"customer_id": request.CustomerID,
+	})
+	defer FinishSpan(span)
+
 	tenantID := types.GetTenantID(ctx)
 	environmentID := types.GetEnvironmentID(ctx)
 
-	return r.client.WithTx(ctx, func(txCtx context.Context) error {
+	err := r.client.WithTx(ctx, func(txCtx context.Context) error {
 		client := r.client.Writer(txCtx)
 
 		create := client.CustomerDeletionRequest.
@@ -53,9 +59,9 @@ func (r *customerDeletionRepository) Create(ctx context.Context, request *domain
 			SetCustomerID(request.CustomerID).
 			SetExternalID(request.ExternalID).
 			SetSubjectRef(request.SubjectRef).
-			SetState(request.State).
+			SetState(request.State.String()).
 			SetRequestedAt(request.RequestedAt).
-			SetRequestedVia(request.RequestedVia).
+			SetRequestedVia(request.RequestedVia.String()).
 			SetStatus(string(request.Status)).
 			SetCreatedBy(request.CreatedBy).
 			SetUpdatedBy(request.UpdatedBy)
@@ -104,8 +110,8 @@ func (r *customerDeletionRepository) Create(ctx context.Context, request *domain
 				SetTenantID(tenantID).
 				SetEnvironmentID(environmentID).
 				SetRequestID(request.ID).
-				SetCategory(category.Category).
-				SetDisposition(category.Disposition).
+				SetCategory(category.Category.String()).
+				SetDisposition(category.Disposition.String()).
 				SetStatus(string(category.Status)).
 				SetCreatedBy(category.CreatedBy).
 				SetUpdatedBy(category.UpdatedBy)
@@ -126,7 +132,7 @@ func (r *customerDeletionRepository) Create(ctx context.Context, request *domain
 						WithHint("A category row already exists for this request and category").
 						WithReportableDetails(map[string]any{
 							"request_id": request.ID,
-							"category":   category.Category,
+							"category":   category.Category.String(),
 						}).
 						Mark(ierr.ErrAlreadyExists)
 				}
@@ -138,10 +144,23 @@ func (r *customerDeletionRepository) Create(ctx context.Context, request *domain
 
 		return nil
 	})
+
+	if err != nil {
+		SetSpanError(span, err)
+		return err
+	}
+
+	SetSpanSuccess(span)
+	return nil
 }
 
 // Closed rows accumulate per customer
 func (r *customerDeletionRepository) GetByCustomerID(ctx context.Context, customerID string) (*domaincd.CustomerDeletionRequest, error) {
+	span := StartRepositorySpan(ctx, "customer_deletion_request", "get_by_customer_id", map[string]interface{}{
+		"customer_id": customerID,
+	})
+	defer FinishSpan(span)
+
 	client := r.client.Reader(ctx)
 	request, err := client.CustomerDeletionRequest.
 		Query().
@@ -149,12 +168,14 @@ func (r *customerDeletionRepository) GetByCustomerID(ctx context.Context, custom
 			customerdeletionrequest.CustomerID(customerID),
 			customerdeletionrequest.TenantID(types.GetTenantID(ctx)),
 			customerdeletionrequest.EnvironmentID(types.GetEnvironmentID(ctx)),
-			customerdeletionrequest.StateIn(domaincd.OpenStates()...),
+			customerdeletionrequest.StateIn(domaincd.OpenStateValues()...),
 			customerdeletionrequest.StatusEQ(string(types.StatusPublished)),
 		).
 		Only(ctx)
 
 	if err != nil {
+		SetSpanError(span, err)
+
 		if ent.IsNotFound(err) {
 			return nil, ierr.NewError("customer deletion request not found").
 				WithHintf("No deletion request exists for customer %s", customerID).
@@ -168,11 +189,17 @@ func (r *customerDeletionRepository) GetByCustomerID(ctx context.Context, custom
 			Mark(ierr.ErrDatabase)
 	}
 
+	SetSpanSuccess(span)
 	return domaincd.FromEnt(request), nil
 }
 
 // Cleared snapshots are invisible
 func (r *customerDeletionRepository) GetByExternalID(ctx context.Context, externalID string) (*domaincd.CustomerDeletionRequest, error) {
+	span := StartRepositorySpan(ctx, "customer_deletion_request", "get_by_external_id", map[string]interface{}{
+		"external_id": externalID,
+	})
+	defer FinishSpan(span)
+
 	client := r.client.Reader(ctx)
 	request, err := client.CustomerDeletionRequest.
 		Query().
@@ -186,6 +213,8 @@ func (r *customerDeletionRepository) GetByExternalID(ctx context.Context, extern
 		First(ctx)
 
 	if err != nil {
+		SetSpanError(span, err)
+
 		if ent.IsNotFound(err) {
 			return nil, ierr.NewError("customer deletion request not found").
 				WithHintf("No deletion request exists for external ID %s", externalID).
@@ -199,10 +228,16 @@ func (r *customerDeletionRepository) GetByExternalID(ctx context.Context, extern
 			Mark(ierr.ErrDatabase)
 	}
 
+	SetSpanSuccess(span)
 	return domaincd.FromEnt(request), nil
 }
 
 func (r *customerDeletionRepository) ListCategories(ctx context.Context, requestID string) ([]*domaincd.CustomerDeletionCategory, error) {
+	span := StartRepositorySpan(ctx, "customer_deletion_category", "list_categories", map[string]interface{}{
+		"request_id": requestID,
+	})
+	defer FinishSpan(span)
+
 	client := r.client.Reader(ctx)
 	categories, err := client.CustomerDeletionCategory.
 		Query().
@@ -216,24 +251,35 @@ func (r *customerDeletionRepository) ListCategories(ctx context.Context, request
 		All(ctx)
 
 	if err != nil {
+		SetSpanError(span, err)
 		return nil, ierr.WithError(err).
 			WithHint("Failed to list customer deletion categories").
 			Mark(ierr.ErrDatabase)
 	}
 
+	SetSpanSuccess(span)
 	return domaincd.CategoryListFromEnt(categories), nil
 }
 
-func (r *customerDeletionRepository) UpdateState(ctx context.Context, requestID string, from, to string) error {
+func (r *customerDeletionRepository) UpdateState(ctx context.Context, requestID string, from, to types.CustomerDeletionState) error {
+	span := StartRepositorySpan(ctx, "customer_deletion_request", "update_state", map[string]interface{}{
+		"request_id": requestID,
+		"from":       from.String(),
+		"to":         to.String(),
+	})
+	defer FinishSpan(span)
+
 	if !domaincd.CanTransition(from, to) {
-		return ierr.NewError("illegal customer deletion state transition").
+		err := ierr.NewError("illegal customer deletion state transition").
 			WithHintf("Cannot transition a deletion request from %s to %s", from, to).
 			WithReportableDetails(map[string]any{
 				"request_id": requestID,
-				"from":       from,
-				"to":         to,
+				"from":       from.String(),
+				"to":         to.String(),
 			}).
 			Mark(ierr.ErrValidation)
+		SetSpanError(span, err)
+		return err
 	}
 
 	client := r.client.Writer(ctx)
@@ -241,12 +287,12 @@ func (r *customerDeletionRepository) UpdateState(ctx context.Context, requestID 
 		Update().
 		Where(
 			customerdeletionrequest.ID(requestID),
-			customerdeletionrequest.State(from),
+			customerdeletionrequest.State(from.String()),
 			customerdeletionrequest.TenantID(types.GetTenantID(ctx)),
 			customerdeletionrequest.EnvironmentID(types.GetEnvironmentID(ctx)),
 			customerdeletionrequest.StatusEQ(string(types.StatusPublished)),
 		).
-		SetState(to)
+		SetState(to.String())
 
 	// Purge key must not outlive request
 	if domaincd.IsTerminalState(to) {
@@ -256,21 +302,25 @@ func (r *customerDeletionRepository) UpdateState(ctx context.Context, requestID 
 	affected, err := update.Save(ctx)
 
 	if err != nil {
+		SetSpanError(span, err)
 		return ierr.WithError(err).
 			WithHint("Failed to update customer deletion request state").
 			Mark(ierr.ErrDatabase)
 	}
 
 	if affected == 0 {
-		return ierr.NewError("customer deletion request state transition rejected").
+		err := ierr.NewError("customer deletion request state transition rejected").
 			WithHintf("No request %s in state %s for this tenant and environment", requestID, from).
 			WithReportableDetails(map[string]any{
 				"request_id": requestID,
-				"from":       from,
-				"to":         to,
+				"from":       from.String(),
+				"to":         to.String(),
 			}).
 			Mark(ierr.ErrNotFound)
+		SetSpanError(span, err)
+		return err
 	}
 
+	SetSpanSuccess(span)
 	return nil
 }

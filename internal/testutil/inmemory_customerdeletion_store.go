@@ -191,13 +191,13 @@ func (s *InMemoryCustomerDeletionStore) Create(ctx context.Context, request *cus
 		}
 		seen[category.ID] = struct{}{}
 
-		pairKey := category.RequestID + "|" + category.Category
+		pairKey := category.RequestID + "|" + category.Category.String()
 		if _, dup := seen[pairKey]; dup {
 			return ierr.NewError("duplicate customer deletion category").
 				WithHintf("Category %s appears twice in request %s", category.Category, request.ID).
 				WithReportableDetails(map[string]any{
 					"request_id": request.ID,
-					"category":   category.Category,
+					"category":   category.Category.String(),
 				}).
 				Mark(ierr.ErrAlreadyExists)
 		}
@@ -305,14 +305,14 @@ func (s *InMemoryCustomerDeletionStore) ListCategories(ctx context.Context, requ
 	}), nil
 }
 
-func (s *InMemoryCustomerDeletionStore) UpdateState(ctx context.Context, requestID string, from, to string) error {
+func (s *InMemoryCustomerDeletionStore) UpdateState(ctx context.Context, requestID string, from, to types.CustomerDeletionState) error {
 	if !customerdeletion.CanTransition(from, to) {
 		return ierr.NewError("illegal customer deletion state transition").
 			WithHintf("Cannot transition a deletion request from %s to %s", from, to).
 			WithReportableDetails(map[string]any{
 				"request_id": requestID,
-				"from":       from,
-				"to":         to,
+				"from":       from.String(),
+				"to":         to.String(),
 			}).
 			Mark(ierr.ErrValidation)
 	}
@@ -326,8 +326,8 @@ func (s *InMemoryCustomerDeletionStore) UpdateState(ctx context.Context, request
 			WithHintf("No request %s in state %s for this tenant and environment", requestID, from).
 			WithReportableDetails(map[string]any{
 				"request_id": requestID,
-				"from":       from,
-				"to":         to,
+				"from":       from.String(),
+				"to":         to.String(),
 			}).
 			Mark(ierr.ErrNotFound)
 	}

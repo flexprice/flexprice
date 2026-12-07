@@ -27,18 +27,18 @@ func newSuppressedRequest(ctx context.Context, id, customerID, externalID string
 		ID:              id,
 		CustomerID:      customerID,
 		ExternalID:      externalID,
-		State:           customerdeletion.StateSuppressed,
+		State:           types.CustomerDeletionStateSuppressed,
 		RequestedAt:     now,
 		SuppressedAt:    &now,
-		RequestedVia:    customerdeletion.RequestedViaAPI,
+		RequestedVia:    types.CustomerDeletionRequestedViaAPI,
 		RetentionPolicy: map[string]interface{}{},
 		BaseModel:       types.GetDefaultBaseModel(ctx),
 	}
 	categories := []*customerdeletion.CustomerDeletionCategory{
 		{
 			ID:          id + "_cat",
-			Category:    customerdeletion.CategoryCustomerPG,
-			Disposition: customerdeletion.DispositionPending,
+			Category:    types.CustomerDeletionCategoryCustomerPG,
+			Disposition: types.CustomerDeletionDispositionPending,
 			BaseModel:   types.GetDefaultBaseModel(ctx),
 		},
 	}
@@ -55,15 +55,15 @@ func TestInMemoryCustomerDeletionStore_CreateAndRead(t *testing.T) {
 	got, err := store.GetByCustomerID(ctx, "cust_1")
 	require.NoError(t, err)
 	assert.Equal(t, "cdr_1", got.ID)
-	assert.Equal(t, customerdeletion.StateSuppressed, got.State)
+	assert.Equal(t, types.CustomerDeletionStateSuppressed, got.State)
 	assert.Equal(t, "acme-1", got.ExternalID)
 	assert.Equal(t, types.StatusPublished, got.Status)
 
 	cats, err := store.ListCategories(ctx, "cdr_1")
 	require.NoError(t, err)
 	require.Len(t, cats, 1)
-	assert.Equal(t, customerdeletion.CategoryCustomerPG, cats[0].Category)
-	assert.Equal(t, customerdeletion.DispositionPending, cats[0].Disposition)
+	assert.Equal(t, types.CustomerDeletionCategoryCustomerPG, cats[0].Category)
+	assert.Equal(t, types.CustomerDeletionDispositionPending, cats[0].Disposition)
 	assert.Equal(t, "cdr_1", cats[0].RequestID)
 }
 
@@ -92,7 +92,7 @@ func TestInMemoryCustomerDeletionStore_RepeatErasureAfterCompletionAccepted(t *t
 	first, categories := newSuppressedRequest(ctx, "cdr_1", "cust_1", "acme-1")
 	require.NoError(t, store.Create(ctx, first, categories))
 	require.NoError(t, store.UpdateState(ctx, "cdr_1",
-		customerdeletion.StateSuppressed, customerdeletion.StateCompleted))
+		types.CustomerDeletionStateSuppressed, types.CustomerDeletionStateCompleted))
 
 	// Ingestion is never fenced, so erased customers accrue new data
 	repeat, repeatCategories := newSuppressedRequest(ctx, "cdr_2", "cust_1", "acme-1")
@@ -102,7 +102,7 @@ func TestInMemoryCustomerDeletionStore_RepeatErasureAfterCompletionAccepted(t *t
 
 func TestInMemoryCustomerDeletionStore_SecondOpenRequestRejectedPerOpenState(t *testing.T) {
 	for _, state := range customerdeletion.OpenStates() {
-		t.Run(state, func(t *testing.T) {
+		t.Run(state.String(), func(t *testing.T) {
 			ctx := deletionCtx("tenant_a", "env_a")
 			store := NewInMemoryCustomerDeletionStore()
 
@@ -163,18 +163,18 @@ func TestInMemoryCustomerDeletionStore_UpdateState(t *testing.T) {
 	request, categories := newSuppressedRequest(ctx, "cdr_1", "cust_1", "acme-1")
 	require.NoError(t, store.Create(ctx, request, categories))
 
-	require.NoError(t, store.UpdateState(ctx, "cdr_1", customerdeletion.StateSuppressed, customerdeletion.StateRedacting))
+	require.NoError(t, store.UpdateState(ctx, "cdr_1", types.CustomerDeletionStateSuppressed, types.CustomerDeletionStateRedacting))
 
 	got, err := store.GetByCustomerID(ctx, "cust_1")
 	require.NoError(t, err)
-	assert.Equal(t, customerdeletion.StateRedacting, got.State)
+	assert.Equal(t, types.CustomerDeletionStateRedacting, got.State)
 
-	err = store.UpdateState(ctx, "cdr_1", customerdeletion.StateSuppressed, customerdeletion.StateCompleted)
+	err = store.UpdateState(ctx, "cdr_1", types.CustomerDeletionStateSuppressed, types.CustomerDeletionStateCompleted)
 	require.Error(t, err)
 
 	got, err = store.GetByCustomerID(ctx, "cust_1")
 	require.NoError(t, err)
-	assert.Equal(t, customerdeletion.StateRedacting, got.State)
+	assert.Equal(t, types.CustomerDeletionStateRedacting, got.State)
 }
 
 func TestInMemoryCustomerDeletionStore_TenantIsolation(t *testing.T) {
@@ -197,7 +197,7 @@ func TestInMemoryCustomerDeletionStore_TenantIsolation(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, cats)
 
-	err = store.UpdateState(ctxB, "cdr_1", customerdeletion.StateSuppressed, customerdeletion.StateRedacting)
+	err = store.UpdateState(ctxB, "cdr_1", types.CustomerDeletionStateSuppressed, types.CustomerDeletionStateRedacting)
 	require.Error(t, err)
 }
 
@@ -262,10 +262,10 @@ func TestInMemoryCustomerDeletionStore_ConcurrentUpdateStateFromSameState(t *tes
 	request, categories := newSuppressedRequest(ctx, "cdr_1", "cust_1", "acme-1")
 	require.NoError(t, store.Create(ctx, request, categories))
 
-	targets := []string{
-		customerdeletion.StateRedacting,
-		customerdeletion.StateCompleted,
-		customerdeletion.StateFailed,
+	targets := []types.CustomerDeletionState{
+		types.CustomerDeletionStateRedacting,
+		types.CustomerDeletionStateCompleted,
+		types.CustomerDeletionStateFailed,
 	}
 	const perTarget = 5
 	errs := make([]error, len(targets)*perTarget)
@@ -275,15 +275,15 @@ func TestInMemoryCustomerDeletionStore_ConcurrentUpdateStateFromSameState(t *tes
 		for j := 0; j < perTarget; j++ {
 			wg.Add(1)
 			idx := i*perTarget + j
-			go func(idx int, to string) {
+			go func(idx int, to types.CustomerDeletionState) {
 				defer wg.Done()
-				errs[idx] = store.UpdateState(ctx, "cdr_1", customerdeletion.StateSuppressed, to)
+				errs[idx] = store.UpdateState(ctx, "cdr_1", types.CustomerDeletionStateSuppressed, to)
 			}(idx, to)
 		}
 	}
 	wg.Wait()
 
-	winner := ""
+	var winner types.CustomerDeletionState
 	succeeded := 0
 	for idx, err := range errs {
 		if err == nil {
@@ -413,7 +413,7 @@ func TestInMemoryCustomerDeletionStore_GetByCustomerIDIgnoresClosedRequests(t *t
 	first, categories := newSuppressedRequest(ctx, "cdr_1", "cust_1", "acme-1")
 	require.NoError(t, store.Create(ctx, first, categories))
 	require.NoError(t, store.UpdateState(ctx, "cdr_1",
-		customerdeletion.StateSuppressed, customerdeletion.StateCompleted))
+		types.CustomerDeletionStateSuppressed, types.CustomerDeletionStateCompleted))
 
 	_, err := store.GetByCustomerID(ctx, "cust_1")
 	require.Error(t, err)
@@ -435,7 +435,7 @@ func TestInMemoryCustomerDeletionStore_TerminalTransitionClearsExternalID(t *tes
 	request, categories := newSuppressedRequest(ctx, "cdr_1", "cust_1", "acme-1")
 	require.NoError(t, store.Create(ctx, request, categories))
 	require.NoError(t, store.UpdateState(ctx, "cdr_1",
-		customerdeletion.StateSuppressed, customerdeletion.StateCompleted))
+		types.CustomerDeletionStateSuppressed, types.CustomerDeletionStateCompleted))
 
 	_, err := store.GetByExternalID(ctx, "acme-1")
 	require.Error(t, err)
@@ -449,10 +449,10 @@ func TestInMemoryCustomerDeletionStore_TerminalStateNeverReopens(t *testing.T) {
 	request, categories := newSuppressedRequest(ctx, "cdr_1", "cust_1", "acme-1")
 	require.NoError(t, store.Create(ctx, request, categories))
 	require.NoError(t, store.UpdateState(ctx, "cdr_1",
-		customerdeletion.StateSuppressed, customerdeletion.StateCompleted))
+		types.CustomerDeletionStateSuppressed, types.CustomerDeletionStateCompleted))
 
 	err := store.UpdateState(ctx, "cdr_1",
-		customerdeletion.StateCompleted, customerdeletion.StatePendingSuppression)
+		types.CustomerDeletionStateCompleted, types.CustomerDeletionStatePendingSuppression)
 	require.Error(t, err)
 	assert.True(t, ierr.IsValidation(err), "unexpected error: %v", err)
 }
@@ -464,8 +464,8 @@ func TestInMemoryCustomerDeletionStore_DuplicateCategoryPairRejected(t *testing.
 	request, categories := newSuppressedRequest(ctx, "cdr_1", "cust_1", "acme-1")
 	categories = append(categories, &customerdeletion.CustomerDeletionCategory{
 		ID:          "cdr_1_cat_dup",
-		Category:    customerdeletion.CategoryCustomerPG,
-		Disposition: customerdeletion.DispositionPending,
+		Category:    types.CustomerDeletionCategoryCustomerPG,
+		Disposition: types.CustomerDeletionDispositionPending,
 		BaseModel:   types.GetDefaultBaseModel(ctx),
 	})
 
@@ -491,13 +491,13 @@ func TestOpenStateListMatchesIndexPredicate(t *testing.T) {
 		assert.True(t, customerdeletion.IsOpenState(state))
 		assert.False(t, customerdeletion.IsTerminalState(state))
 	}
-	for _, state := range []string{
-		customerdeletion.StateCompleted,
-		customerdeletion.StateFailed,
-		customerdeletion.StateCancelled,
+	for _, state := range []types.CustomerDeletionState{
+		types.CustomerDeletionStateCompleted,
+		types.CustomerDeletionStateFailed,
+		types.CustomerDeletionStateCancelled,
 	} {
 		assert.True(t, customerdeletion.IsTerminalState(state))
 		assert.False(t, customerdeletion.IsOpenState(state))
-		assert.False(t, customerdeletion.CanTransition(state, customerdeletion.StatePendingSuppression))
+		assert.False(t, customerdeletion.CanTransition(state, types.CustomerDeletionStatePendingSuppression))
 	}
 }

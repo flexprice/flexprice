@@ -1,6 +1,10 @@
 package customerdeletion
 
-import "context"
+import (
+	"context"
+
+	"github.com/flexprice/flexprice/internal/types"
+)
 
 // All methods scope to environment
 type Repository interface {
@@ -12,5 +16,5 @@ type Repository interface {
 
 	ListCategories(ctx context.Context, requestID string) ([]*CustomerDeletionCategory, error)
 
-	UpdateState(ctx context.Context, requestID string, from, to string) error
+	UpdateState(ctx context.Context, requestID string, from, to types.CustomerDeletionState) error
 }

@@ -8,88 +8,91 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 )
 
-const (
-	StatePendingSuppression = "pending_suppression"
-	StateSuppressed         = "suppressed"
-	StateRedacting          = "redacting"
-	StateCompleted          = "completed"
-	StateFailed             = "failed"
-	StateCancelled          = "cancelled"
-)
-
 // Open states hold the one-request-per-customer slot
-var openStates = []string{StatePendingSuppression, StateSuppressed, StateRedacting}
-
-// Terminal states free the slot permanently
-var terminalStates = []string{StateCompleted, StateFailed, StateCancelled}
-
-func OpenStates() []string {
-	return append([]string(nil), openStates...)
+var openStates = []types.CustomerDeletionState{
+	types.CustomerDeletionStatePendingSuppression,
+	types.CustomerDeletionStateSuppressed,
+	types.CustomerDeletionStateRedacting,
 }
 
-func IsOpenState(state string) bool {
+// Terminal states free the slot permanently
+var terminalStates = []types.CustomerDeletionState{
+	types.CustomerDeletionStateCompleted,
+	types.CustomerDeletionStateFailed,
+	types.CustomerDeletionStateCancelled,
+}
+
+func OpenStates() []types.CustomerDeletionState {
+	return append([]types.CustomerDeletionState(nil), openStates...)
+}
+
+func OpenStateValues() []string {
+	values := make([]string, len(openStates))
+	for i, state := range openStates {
+		values[i] = state.String()
+	}
+	return values
+}
+
+func IsOpenState(state types.CustomerDeletionState) bool {
 	return slices.Contains(openStates, state)
 }
 
-func IsTerminalState(state string) bool {
+func IsTerminalState(state types.CustomerDeletionState) bool {
 	return slices.Contains(terminalStates, state)
 }
 
 // Terminal states never reopen
-var allowedTransitions = map[string][]string{
-	StatePendingSuppression: {StateSuppressed, StateFailed, StateCancelled},
-	StateSuppressed:         {StateRedacting, StateCompleted, StateFailed, StateCancelled},
-	StateRedacting:          {StateCompleted, StateFailed},
+var allowedTransitions = map[types.CustomerDeletionState][]types.CustomerDeletionState{
+	types.CustomerDeletionStatePendingSuppression: {
+		types.CustomerDeletionStateSuppressed,
+		types.CustomerDeletionStateFailed,
+		types.CustomerDeletionStateCancelled,
+	},
+	types.CustomerDeletionStateSuppressed: {
+		types.CustomerDeletionStateRedacting,
+		types.CustomerDeletionStateCompleted,
+		types.CustomerDeletionStateFailed,
+		types.CustomerDeletionStateCancelled,
+	},
+	types.CustomerDeletionStateRedacting: {
+		types.CustomerDeletionStateCompleted,
+		types.CustomerDeletionStateFailed,
+	},
 }
 
-func CanTransition(from, to string) bool {
+func CanTransition(from, to types.CustomerDeletionState) bool {
 	return slices.Contains(allowedTransitions[from], to)
 }
 
-const (
-	RequestedViaAPI     = "api"
-	RequestedViaWritten = "written"
-)
-
-const (
-	DispositionPending  = "pending"
-	DispositionPurged   = "purged"
-	DispositionRedacted = "redacted"
-	DispositionRetained = "retained"
-)
-
-const (
-	CategoryCustomerPG = "customer_pg"
-)
-
 type CustomerDeletionRequest struct {
-	ID                    string                 `db:"id" json:"id"`
-	CustomerID            string                 `db:"customer_id" json:"customer_id"`
-	ExternalID            string                 `db:"external_id" json:"external_id,omitempty"`
-	SubjectRef            string                 `db:"subject_ref" json:"subject_ref,omitempty"`
-	State                 string                 `db:"state" json:"state"`
-	RequestedAt           time.Time              `db:"requested_at" json:"requested_at"`
-	SuppressedAt          *time.Time             `db:"suppressed_at" json:"suppressed_at,omitempty"`
-	RedactedAt            *time.Time             `db:"redacted_at" json:"redacted_at,omitempty"`
-	CooldownUntil         *time.Time             `db:"cooldown_until" json:"cooldown_until,omitempty"`
-	IrreversibleStartedAt *time.Time             `db:"irreversible_started_at" json:"irreversible_started_at,omitempty"`
-	RequestedVia          string                 `db:"requested_via" json:"requested_via"`
-	RetentionPolicy       map[string]interface{} `db:"retention_policy" json:"retention_policy,omitempty"`
-	FailureReason         string                 `db:"failure_reason" json:"failure_reason,omitempty"`
-	EnvironmentID         string                 `db:"environment_id" json:"environment_id"`
+	ID                    string                             `db:"id" json:"id"`
+	CustomerID            string                             `db:"customer_id" json:"customer_id"`
+	ExternalID            string                             `db:"external_id" json:"external_id,omitempty"`
+	SubjectRef            string                             `db:"subject_ref" json:"subject_ref,omitempty"`
+	State                 types.CustomerDeletionState        `db:"state" json:"state"`
+	RequestedAt           time.Time                          `db:"requested_at" json:"requested_at"`
+	SuppressedAt          *time.Time                         `db:"suppressed_at" json:"suppressed_at,omitempty"`
+	RedactedAt            *time.Time                         `db:"redacted_at" json:"redacted_at,omitempty"`
+	CooldownUntil         *time.Time                         `db:"cooldown_until" json:"cooldown_until,omitempty"`
+	IrreversibleStartedAt *time.Time                         `db:"irreversible_started_at" json:"irreversible_started_at,omitempty"`
+	RequestedVia          types.CustomerDeletionRequestedVia `db:"requested_via" json:"requested_via"`
+	RetentionPolicy       map[string]interface{}             `db:"retention_policy" json:"retention_policy,omitempty"`
+	FailureReason         string                             `db:"failure_reason" json:"failure_reason,omitempty"`
+	EnvironmentID         string                             `db:"environment_id" json:"environment_id"`
 
 	types.BaseModel
 }
 
 type CustomerDeletionCategory struct {
-	ID                 string                 `db:"id" json:"id"`
-	RequestID          string                 `db:"request_id" json:"request_id"`
-	Category           string                 `db:"category" json:"category"`
-	Disposition        string                 `db:"disposition" json:"disposition"`
-	LegalBasis         string                 `db:"legal_basis" json:"legal_basis,omitempty"`
-	VerifiedAt         *time.Time             `db:"verified_at" json:"verified_at,omitempty"`
-	VerificationResult map[string]interface{} `db:"verification_result" json:"verification_result,omitempty"`
-	EnvironmentID      string                 `db:"environment_id" json:"environment_id"`
+	ID                 string                             `db:"id" json:"id"`
+	RequestID          string                             `db:"request_id" json:"request_id"`
+	Category           types.CustomerDeletionCategoryType `db:"category" json:"category"`
+	Disposition        types.CustomerDeletionDisposition  `db:"disposition" json:"disposition"`
+	LegalBasis         string                             `db:"legal_basis" json:"legal_basis,omitempty"`
+	VerifiedAt         *time.Time                         `db:"verified_at" json:"verified_at,omitempty"`
+	VerificationResult map[string]interface{}             `db:"verification_result" json:"verification_result,omitempty"`
+	EnvironmentID      string                             `db:"environment_id" json:"environment_id"`
 
 	types.BaseModel
 }
@@ -103,13 +106,13 @@ func FromEnt(r *ent.CustomerDeletionRequest) *CustomerDeletionRequest {
 		CustomerID:            r.CustomerID,
 		ExternalID:            r.ExternalID,
 		SubjectRef:            r.SubjectRef,
-		State:                 r.State,
+		State:                 types.CustomerDeletionState(r.State),
 		RequestedAt:           r.RequestedAt,
 		SuppressedAt:          r.SuppressedAt,
 		RedactedAt:            r.RedactedAt,
 		CooldownUntil:         r.CooldownUntil,
 		IrreversibleStartedAt: r.IrreversibleStartedAt,
-		RequestedVia:          r.RequestedVia,
+		RequestedVia:          types.CustomerDeletionRequestedVia(r.RequestedVia),
 		RetentionPolicy:       r.RetentionPolicy,
 		FailureReason:         r.FailureReason,
 		EnvironmentID:         r.EnvironmentID,
@@ -131,8 +134,8 @@ func CategoryFromEnt(c *ent.CustomerDeletionCategory) *CustomerDeletionCategory 
 	return &CustomerDeletionCategory{
 		ID:                 c.ID,
 		RequestID:          c.RequestID,
-		Category:           c.Category,
-		Disposition:        c.Disposition,
+		Category:           types.CustomerDeletionCategoryType(c.Category),
+		Disposition:        types.CustomerDeletionDisposition(c.Disposition),
 		LegalBasis:         c.LegalBasis,
 		VerifiedAt:         c.VerifiedAt,
 		VerificationResult: c.VerificationResult,
