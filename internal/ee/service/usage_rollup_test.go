@@ -509,7 +509,12 @@ func (s *UsageRollupSuite) periodQuantitiesWithCheckpointAt(aggregatedUntil func
 		Totals: []meterusagecheckpoint.PeriodTotal{{PeriodStart: s.periodStart, MeterID: "mtr_rt", AggregationType: types.AggregationSum, Quantity: decimal.NewFromInt(10)}},
 	}})
 	s.Require().NoError(err)
+	// ClickHouse holds the checkpointed 10 too, so the recompute clearEligibility starts writes the same total.
 	s.Require().NoError(s.svc.MeterUsageRepo.BulkInsertMeterUsage(ctx, []*events.MeterUsage{{
+		Event: events.Event{ID: "evt_checkpointed", TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx),
+			ExternalCustomerID: "ext_rt", Timestamp: s.periodStart.Add(time.Hour)},
+		MeterID: "mtr_rt", QtyTotal: decimal.NewFromInt(10),
+	}, {
 		Event: events.Event{ID: "evt_gap", TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx),
 			ExternalCustomerID: "ext_rt", Timestamp: cutoff.Add(-30 * time.Minute)},
 		MeterID: "mtr_rt", QtyTotal: decimal.NewFromInt(3),
