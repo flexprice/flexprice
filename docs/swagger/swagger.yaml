@@ -22892,7 +22892,8 @@ paths:
       consumes:
       - application/json
       description: Use when a customer asks to be deleted. Records the request and
-        suppresses the customer; repeat calls return the existing open request.
+        suppresses the customer, which becomes unreadable; repeat calls return the
+        existing open request.
       operationId: createCustomerDeletionRequest
       parameters:
       - description: Customer ID

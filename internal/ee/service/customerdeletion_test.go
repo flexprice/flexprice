@@ -1,10 +1,12 @@
 package service
 
 import (
+	"context"
 	"regexp"
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/domain/customer"
+	"github.com/flexprice/flexprice/internal/domain/customerdeletion"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -26,9 +28,65 @@ func (s *CustomerDeletionServiceSuite) SetupTest() {
 	s.repo = testutil.NewInMemoryCustomerDeletionStore()
 	s.svc = &customerDeletionService{ServiceParams: ServiceParams{
 		Config:               s.GetConfig(),
+		DB:                   s.GetDB(),
 		CustomerRepo:         s.GetStores().CustomerRepo,
 		CustomerDeletionRepo: s.repo,
 	}}
+}
+
+// missFirstProbeRepo simulates losing the create race.
+type missFirstProbeRepo struct {
+	*testutil.InMemoryCustomerDeletionStore
+	probed bool
+}
+
+func (m *missFirstProbeRepo) GetByCustomerID(ctx context.Context, customerID string) (*customerdeletion.CustomerDeletionRequest, error) {
+	if !m.probed {
+		m.probed = true
+		return nil, ierr.NewError("not found").Mark(ierr.ErrNotFound)
+	}
+	return m.InMemoryCustomerDeletionStore.GetByCustomerID(ctx, customerID)
+}
+
+func (s *CustomerDeletionServiceSuite) TestCreateSuppressesCustomer() {
+	s.newCustomer("cust_1", "ext_1")
+
+	_, _, err := s.svc.CreateDeletionRequest(s.GetContext(), "cust_1", nil)
+	s.NoError(err)
+
+	_, err = s.GetStores().CustomerRepo.Get(s.GetContext(), "cust_1")
+	s.True(ierr.IsNotFound(err))
+}
+
+func (s *CustomerDeletionServiceSuite) TestRepeatCreateAfterSuppressedReturnsExisting() {
+	s.newCustomer("cust_1", "ext_1")
+
+	first, _, err := s.svc.CreateDeletionRequest(s.GetContext(), "cust_1", nil)
+	s.NoError(err)
+
+	second, created, err := s.svc.CreateDeletionRequest(s.GetContext(), "cust_1", nil)
+	s.NoError(err)
+	s.False(created)
+	s.Equal(first.ID, second.ID)
+
+	requests, categories := s.repo.Counts(s.GetContext())
+	s.Equal(1, requests)
+	s.Equal(1, categories)
+}
+
+func (s *CustomerDeletionServiceSuite) TestCreateAlreadyExistsReturnsExisting() {
+	s.newCustomer("cust_1", "ext_1")
+	first, _, err := s.svc.CreateDeletionRequest(s.GetContext(), "cust_1", nil)
+	s.NoError(err)
+
+	// Loser still sees the customer as readable.
+	s.NoError(s.GetStores().CustomerRepo.UpdateStatus(s.GetContext(), "cust_1", types.StatusPublished))
+	s.svc.CustomerDeletionRepo = &missFirstProbeRepo{InMemoryCustomerDeletionStore: s.repo}
+	second, created, err := s.svc.CreateDeletionRequest(s.GetContext(), "cust_1", nil)
+	s.NoError(err)
+	s.False(created)
+	s.Equal(first.ID, second.ID)
+	s.Len(second.Categories, 1)
 }
 
 func (s *CustomerDeletionServiceSuite) newCustomer(id, externalID string) {
@@ -66,6 +124,9 @@ func (s *CustomerDeletionServiceSuite) TestRepeatCreateReturnsExisting() {
 	s.False(created)
 	s.Equal(first.ID, second.ID)
 	s.Len(second.Categories, 1)
+	requests, categories := s.repo.Counts(s.GetContext())
+	s.Equal(1, requests)
+	s.Equal(1, categories)
 }
 
 func (s *CustomerDeletionServiceSuite) TestCreateUnknownCustomerNotFound() {
@@ -106,4 +167,5 @@ func (s *CustomerDeletionServiceSuite) TestSubjectRef() {
 	s.Equal(ref, s.svc.subjectRef(ctx, "ext_1"))
 	s.NotEqual(ref, s.svc.subjectRef(ctx, "ext_2"))
 	s.NotEqual(ref, s.svc.subjectRef(types.SetTenantID(ctx, "tenant_other"), "ext_1"))
+	s.NotEqual(ref, s.svc.subjectRef(types.SetEnvironmentID(ctx, "env_other"), "ext_1"))
 }

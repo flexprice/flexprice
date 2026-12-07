@@ -557,7 +557,7 @@ func (h *CustomerHandler) ListPaymentMethods(c *gin.Context) {
 
 // @Summary Create customer deletion request
 // @ID createCustomerDeletionRequest
-// @Description Use when a customer asks to be deleted. Records the request and suppresses the customer; repeat calls return the existing open request.
+// @Description Use when a customer asks to be deleted. Records the request and suppresses the customer, which becomes unreadable; repeat calls return the existing open request.
 // @Tags Customers
 // @x-scope "write"
 // @Accept json

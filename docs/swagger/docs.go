@@ -5751,7 +5751,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when a customer asks to be deleted. Records the request and suppresses the customer; repeat calls return the existing open request.",
+                "description": "Use when a customer asks to be deleted. Records the request and suppresses the customer, which becomes unreadable; repeat calls return the existing open request.",
                 "consumes": [
                     "application/json"
                 ],
