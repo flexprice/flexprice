@@ -458,9 +458,9 @@ func TestRecomputeCustomerSegments(t *testing.T) {
 	h.usage.totalsCalls = 0
 	require.NoError(t, h.svc.RecomputeCustomerSegments(usageRollupCtx(), []string{"cus_1"}))
 	require.Equal(t, map[int]string{0: "4", 180: "9"}, h.segmentTotals(t), "the segment is split at 03:00 from ClickHouse")
-	require.Equal(t, 2, h.usage.totalsCalls, "one read per segment of the changed meter only")
+	require.Equal(t, 6, h.usage.totalsCalls, "the period up to the watermark is reread: two segments, one read per aggregation")
 	totals := h.totals(t, "cus_1", checkpointHour(7))
-	require.Equal(t, "2", totals["m_count"], "the watermark stays at 07:00 and other meters are untouched")
+	require.Equal(t, "2", totals["m_count"], "the watermark stays at 07:00 and meters without a change get the same totals")
 	require.Equal(t, "9", totals["m_max"])
 
 	require.NoError(t, h.svc.RecomputeCustomerSegments(usageRollupCtx(), []string{"cus_1"}))
@@ -472,7 +472,7 @@ func TestRecomputeCustomerSegments(t *testing.T) {
 	require.Equal(t, map[int]string{0: "4", 180: "10"}, h.segmentTotals(t), "the job keeps adding to the new segment")
 }
 
-func TestRecomputeCustomerSegmentsSkipsUnchangedAndUncheckpointed(t *testing.T) {
+func TestRecomputeCustomerSegmentsSkipsUncheckpointed(t *testing.T) {
 	h := newCheckpointHarness(t, checkpointPeriodStart.AddDate(0, 1, 0))
 	h.lineItem(t, "li_plan", checkpointPeriodStart, time.Time{})
 	h.ingest(t, "cust_1", "e1", checkpointHour(6), 4)
@@ -481,11 +481,9 @@ func TestRecomputeCustomerSegmentsSkipsUnchangedAndUncheckpointed(t *testing.T) 
 
 	_, err := h.svc.UpdateCustomerCheckpoints(usageRollupCtx(), checkpointHour(7))
 	require.NoError(t, err)
-	h.usage.totalsCalls = 0
 	h.lineItem(t, "li_future", checkpointHour(9), time.Time{})
 	require.NoError(t, h.svc.RecomputeCustomerSegments(usageRollupCtx(), []string{"cus_1"}))
-	require.Zero(t, h.usage.totalsCalls, "a change ahead of the watermark needs no recompute")
-	require.Equal(t, map[int]string{0: "4"}, h.segmentTotals(t))
+	require.Equal(t, map[int]string{0: "4"}, h.segmentTotals(t), "a change ahead of the watermark leaves the rows as they were")
 }
 
 func TestRecomputeCustomerSegmentsFillsBackdatedSubscription(t *testing.T) {
@@ -510,7 +508,7 @@ func TestRecomputeCustomerSegmentsFillsBackdatedSubscription(t *testing.T) {
 	}))
 
 	require.NoError(t, h.svc.RecomputeCustomerSegments(ctx, []string{"cus_1"}))
-	require.Equal(t, map[string]string{"m_sum": "11"}, h.periodTotals(t, "cus_1", backdatedStart, checkpointHour(7)),
+	require.Equal(t, map[string]string{"m_sum": "11", "m_count": "2", "m_max": "9"}, h.periodTotals(t, "cus_1", backdatedStart, checkpointHour(7)),
 		"the new period is filled from 02:00 to the watermark (9 + 2); the 01:00 usage is before it")
 	require.Equal(t, "15", h.totals(t, "cus_1", checkpointHour(7))["m_sum"], "the existing period is untouched")
 }

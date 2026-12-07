@@ -152,6 +152,9 @@ func (s *InMemoryMeterUsageCheckpointStore) UpdateCustomerCheckpoints(
 		}
 		s.watermarks[key] = u.To
 		applied++
+		if err := s.deletePeriodTotals(ctx, u.CustomerID, u.ReplacePeriods); err != nil {
+			return applied, err
+		}
 		if err := s.addPeriodTotals(ctx, u); err != nil {
 			return applied, err
 		}
@@ -198,41 +201,17 @@ func (s *InMemoryMeterUsageCheckpointStore) addPeriodTotals(ctx context.Context,
 	return nil
 }
 
-func (s *InMemoryMeterUsageCheckpointStore) ReplaceMeterSegments(
-	ctx context.Context,
-	replacements []*meterusagecheckpoint.MeterSegmentsReplacement,
-) ([]string, error) {
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-	var skipped []string
-	for _, rep := range replacements {
-		if at, ok := s.watermarks[watermarkKey(ctx, rep.CustomerID)]; !ok || !at.Equal(rep.Watermark) {
-			skipped = append(skipped, rep.CustomerID)
-			continue
-		}
-		existing, err := s.ListPeriodTotals(ctx, rep.CustomerID, rep.PeriodStart)
+func (s *InMemoryMeterUsageCheckpointStore) deletePeriodTotals(ctx context.Context, customerID string, periodStarts []time.Time) error {
+	for _, periodStart := range periodStarts {
+		rows, err := s.ListPeriodTotals(ctx, customerID, periodStart)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		for _, c := range existing {
-			if c.MeterID == rep.MeterID {
-				if err := s.Delete(ctx, c.ID); err != nil {
-					return nil, err
-				}
-			}
-		}
-		for _, seg := range rep.Segments {
-			periodStart, segmentStart := rep.PeriodStart, seg.SegmentStart
-			row := &meterusagecheckpoint.MeterUsageCheckpoint{
-				ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_METER_USAGE_CHECKPOINT), CustomerID: rep.CustomerID,
-				MeterID: rep.MeterID, AggregationType: rep.AggregationType, Total: seg.Quantity, AggregatedUntil: rep.Watermark,
-				PeriodStart: &periodStart, SegmentStart: &segmentStart, EnvironmentID: types.GetEnvironmentID(ctx),
-				BaseModel: types.GetDefaultBaseModel(ctx),
-			}
-			if err := s.Create(ctx, row.ID, row); err != nil {
-				return nil, err
+		for _, row := range rows {
+			if err := s.Delete(ctx, row.ID); err != nil {
+				return err
 			}
 		}
 	}
-	return lo.Uniq(skipped), nil
+	return nil
 }
