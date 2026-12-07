@@ -375,6 +375,7 @@ type fakeSubscriptions struct {
 	interfaces.SubscriptionService
 	created   []dto.CreateSubscriptionRequest
 	activated []dto.ActivateDraftSubscriptionRequest
+	billed    []string
 }
 
 func (f *fakeSubscriptions) CreateSubscription(ctx context.Context, req dto.CreateSubscriptionRequest) (*dto.SubscriptionResponse, error) {
@@ -385,6 +386,11 @@ func (f *fakeSubscriptions) CreateSubscription(ctx context.Context, req dto.Crea
 func (f *fakeSubscriptions) ActivateDraftSubscription(_ context.Context, _ string, req dto.ActivateDraftSubscriptionRequest) (*dto.SubscriptionResponse, error) {
 	f.activated = append(f.activated, req)
 	return &dto.SubscriptionResponse{}, nil
+}
+
+func (f *fakeSubscriptions) TriggerSubscriptionWorkflow(_ context.Context, subscriptionID string) (*dto.TriggerSubscriptionWorkflowResponse, error) {
+	f.billed = append(f.billed, subscriptionID)
+	return &dto.TriggerSubscriptionWorkflowResponse{}, nil
 }
 
 // fakeCatalogServices creates customers and products with IDs from their external ID and lookup key.
@@ -467,12 +473,18 @@ func draftContract() *domainContract.Builder {
 	return domainContract.NewBuilder(nil).WithContractStatus(types.ContractStatusDraft)
 }
 
+// completeRequest completes contract_1 for cust_1 over the term, its contract value the POBs' allocations.
 func completeRequest(activate bool, pobs ...dto.CreatePOBRequest) *dto.CompleteDraftRequest {
+	value := decimal.Zero
+	for _, p := range pobs {
+		value = value.Add(p.AllocatedAmount)
+	}
 	return &dto.CompleteDraftRequest{
 		CustomerID:             "cust_1",
 		Currency:               "usd",
 		TermStart:              lo.ToPtr(termStart),
 		TermEnd:                termEnd,
+		ContractValue:          value,
 		Timezone:               "Asia/Kolkata",
 		PaymentTermsType:       lo.ToPtr(types.PaymentTermsTypeDays),
 		PaymentTermsDays:       lo.ToPtr(30),
@@ -511,6 +523,7 @@ func TestCompleteDraft_AttachesDraftSubscriptionAndPOBs(t *testing.T) {
 	require.Equal(t, types.ContractStatusDraft, resp.ContractStatus)
 	require.Equal(t, "cust_1", resp.CustomerID)
 	require.Equal(t, "usd", resp.Currency)
+	require.Equal(t, "120", resp.ContractValue.String())
 	require.True(t, resp.TermStart.Equal(termStart))
 	require.True(t, resp.TermEnd.Equal(termEnd))
 	require.Len(t, resp.Associations, 1)
@@ -583,6 +596,7 @@ func TestCompleteDraft_ActivatesFromTermStart(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, f.subs.activated, 1)
 	require.True(t, f.subs.activated[0].StartDate.Equal(termStart))
+	require.Equal(t, []string{"subs_1"}, f.subs.billed, "activation bills the past periods at once")
 }
 
 func TestCompleteDraft_Rejects(t *testing.T) {
@@ -627,6 +641,16 @@ func TestCompleteDraft_Rejects(t *testing.T) {
 		}},
 		{name: "payment terms days without DAYS", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
 			r.PaymentTermsType = lo.ToPtr(types.PaymentTermsTypeEndOfMonth)
+		}},
+		{name: "allocations short of the contract value", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
+			r.PerformanceObligations = []dto.CreatePOBRequest{platformPOB(100)}
+			r.ContractValue = decimal.NewFromInt(120)
+		}},
+		{name: "contract value finer than stored", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
+			p := platformPOB(0)
+			p.AllocatedAmount = decimal.RequireFromString("0.000000001")
+			r.PerformanceObligations = []dto.CreatePOBRequest{p}
+			r.ContractValue = p.AllocatedAmount
 		}},
 		{name: "no timezone", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
 			r.Timezone = ""
@@ -836,4 +860,43 @@ func TestContractPlanID_CreatesThePlanOnce(t *testing.T) {
 	require.Equal(t, first, second)
 	require.Len(t, f.plans.created, 1)
 	require.Equal(t, contractPlanLookupKey, f.plans.created[0].LookupKey)
+}
+
+func TestActivate(t *testing.T) {
+	later := termStart.AddDate(0, 2, 0)
+	tests := []struct {
+		name     string
+		complete bool
+		start    time.Time
+		want     time.Time
+		wantErr  func(error) bool
+	}{
+		{name: "starts a completed draft on its term start", complete: true, start: later, want: later},
+		{name: "a start mid-second begins on the whole second", complete: true, start: later.Add(400 * time.Millisecond), want: later},
+		{name: "a draft not yet completed", start: later, wantErr: ierr.IsInvalidOperation},
+		{name: "a start after the term ends", complete: true, start: termEnd.AddDate(0, 0, 1), wantErr: ierr.IsValidation},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := testutil.SetupContext()
+			f := newCompleteFixture(t, ctx, draftContract().WithTermEnd(lo.ToPtr(termEnd)))
+			if tt.complete {
+				_, err := f.svc.CompleteDraft(ctx, "contract_1", completeRequest(false))
+				require.NoError(t, err)
+			}
+
+			resp, err := f.svc.Activate(ctx, "contract_1", &dto.ActivateContractRequest{TermStart: tt.start})
+			if tt.wantErr != nil {
+				require.True(t, tt.wantErr(err), "got %v", err)
+				require.Empty(t, f.subs.activated)
+				require.Empty(t, f.subs.billed)
+				return
+			}
+			require.NoError(t, err)
+			require.True(t, resp.TermStart.Equal(tt.want), "term start %s, want %s", resp.TermStart, tt.want)
+			require.Len(t, f.subs.activated, 1)
+			require.True(t, f.subs.activated[0].StartDate.Equal(tt.want), "the subscription starts with the contract")
+			require.Equal(t, []string{"subs_1"}, f.subs.billed, "activation bills the past periods at once")
+		})
+	}
 }
