@@ -124,14 +124,14 @@ func (h *CustomerHandler) ListCustomers(c *gin.Context) {
 
 // @Summary Change customer billing entity
 // @ID changeCustomerBillingEntity
-// @Description Use when a customer was created under the wrong billing entity. Moves the customer and its draft invoices to the given entity; finalized, voided and skipped invoices keep their entity. Requires billing entities to be enabled.
+// @Description Use when a customer was created under the wrong billing entity. Moves the customer, its grouped-invoicing children and their draft invoices to the given entity; finalized, voided and skipped invoices keep their entity. A customer billed through a parent is rejected; move the parent instead. Set dry_run to preview the move. Requires billing entities to be enabled.
 // @Tags Customers
 // @Accept json
 // @Produce json
 // @Security ApiKeyAuth
 // @Param id path string true "Customer ID"
 // @Param request body dto.ChangeCustomerBillingEntityRequest true "Target billing entity"
-// @Success 200 {object} dto.CustomerResponse
+// @Success 200 {object} dto.ChangeCustomerBillingEntityResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"
 // @Failure 404 {object} ierr.ErrorResponse "Customer not found"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"

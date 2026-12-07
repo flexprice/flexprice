@@ -1596,13 +1596,15 @@ const docTemplate = `{
                         "enum": [
                             "published",
                             "deleted",
-                            "archived"
+                            "archived",
+                            "suppressed"
                         ],
                         "type": "string",
                         "x-enum-varnames": [
                             "StatusPublished",
                             "StatusDeleted",
-                            "StatusArchived"
+                            "StatusArchived",
+                            "StatusSuppressed"
                         ],
                         "name": "status",
                         "in": "query"
@@ -5643,7 +5645,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when a customer was created under the wrong billing entity. Moves the customer and its draft invoices to the given entity; finalized, voided and skipped invoices keep their entity. Requires billing entities to be enabled.",
+                "description": "Use when a customer was created under the wrong billing entity. Moves the customer, its grouped-invoicing children and their draft invoices to the given entity; finalized, voided and skipped invoices keep their entity. A customer billed through a parent is rejected; move the parent instead. Set dry_run to preview the move. Requires billing entities to be enabled.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5677,7 +5679,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/CustomerResponse"
+                            "$ref": "#/definitions/ChangeCustomerBillingEntityResponse"
                         }
                     },
                     "400": {
@@ -9081,13 +9083,15 @@ const docTemplate = `{
                         "enum": [
                             "published",
                             "deleted",
-                            "archived"
+                            "archived",
+                            "suppressed"
                         ],
                         "type": "string",
                         "x-enum-varnames": [
                             "StatusPublished",
                             "StatusDeleted",
-                            "StatusArchived"
+                            "StatusArchived",
+                            "StatusSuppressed"
                         ],
                         "name": "status",
                         "in": "query"
@@ -11300,13 +11304,15 @@ const docTemplate = `{
                         "enum": [
                             "published",
                             "deleted",
-                            "archived"
+                            "archived",
+                            "suppressed"
                         ],
                         "type": "string",
                         "x-enum-varnames": [
                             "StatusPublished",
                             "StatusDeleted",
-                            "StatusArchived"
+                            "StatusArchived",
+                            "StatusSuppressed"
                         ],
                         "name": "status",
                         "in": "query"
@@ -14032,13 +14038,15 @@ const docTemplate = `{
                         "enum": [
                             "published",
                             "deleted",
-                            "archived"
+                            "archived",
+                            "suppressed"
                         ],
                         "type": "string",
                         "x-enum-varnames": [
                             "StatusPublished",
                             "StatusDeleted",
-                            "StatusArchived"
+                            "StatusArchived",
+                            "StatusSuppressed"
                         ],
                         "name": "status",
                         "in": "query"
@@ -15094,13 +15102,15 @@ const docTemplate = `{
                         "enum": [
                             "published",
                             "deleted",
-                            "archived"
+                            "archived",
+                            "suppressed"
                         ],
                         "type": "string",
                         "x-enum-varnames": [
                             "StatusPublished",
                             "StatusDeleted",
-                            "StatusArchived"
+                            "StatusArchived",
+                            "StatusSuppressed"
                         ],
                         "name": "status",
                         "in": "query"
@@ -16538,13 +16548,15 @@ const docTemplate = `{
                         "enum": [
                             "published",
                             "deleted",
-                            "archived"
+                            "archived",
+                            "suppressed"
                         ],
                         "type": "string",
                         "x-enum-varnames": [
                             "StatusPublished",
                             "StatusDeleted",
-                            "StatusArchived"
+                            "StatusArchived",
+                            "StatusSuppressed"
                         ],
                         "name": "status",
                         "in": "query"
@@ -21128,9 +21140,51 @@ const docTemplate = `{
                     "description": "billing_entity_id is the billing entity that bills the customer from now on",
                     "type": "string"
                 },
+                "dry_run": {
+                    "description": "dry_run validates the move and returns what it would change without writing anything",
+                    "type": "boolean"
+                },
                 "reassign_tax_rates": {
                     "description": "reassign_tax_rates replaces the customer's tax rates with the new entity's auto-apply default rates; existing rates are kept when false",
                     "type": "boolean"
+                }
+            }
+        },
+        "ChangeCustomerBillingEntityResponse": {
+            "type": "object",
+            "properties": {
+                "changed": {
+                    "description": "changed is false when the customer already belongs to the target entity",
+                    "type": "boolean"
+                },
+                "child_customer_ids": {
+                    "description": "child_customer_ids are the customers billed through this one (grouped or invoicing children) that move with it",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "customer": {
+                    "$ref": "#/definitions/CustomerResponse"
+                },
+                "dry_run": {
+                    "type": "boolean"
+                },
+                "from_billing_entity_id": {
+                    "type": "string"
+                },
+                "moved_draft_invoice_count": {
+                    "description": "moved_draft_invoice_count counts the drafts, across the customer and its children, that move to the target entity",
+                    "type": "integer"
+                },
+                "to_billing_entity_id": {
+                    "type": "string"
+                },
+                "warnings": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -40750,12 +40804,14 @@ const docTemplate = `{
             "enum": [
                 "published",
                 "deleted",
-                "archived"
+                "archived",
+                "suppressed"
             ],
             "x-enum-varnames": [
                 "StatusPublished",
                 "StatusDeleted",
-                "StatusArchived"
+                "StatusArchived",
+                "StatusSuppressed"
             ]
         },
         "types.StorageExportConfig": {

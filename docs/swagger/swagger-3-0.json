@@ -1771,18 +1771,21 @@
               "enum": [
                 "published",
                 "deleted",
-                "archived"
+                "archived",
+                "suppressed"
               ],
               "x-enum-varnames": [
                 "StatusPublished",
                 "StatusDeleted",
-                "StatusArchived"
+                "StatusArchived",
+                "StatusSuppressed"
               ]
             },
             "x-enum-varnames": [
               "StatusPublished",
               "StatusDeleted",
-              "StatusArchived"
+              "StatusArchived",
+              "StatusSuppressed"
             ]
           }
         ],
@@ -6829,7 +6832,7 @@
           "Customers"
         ],
         "summary": "Change customer billing entity",
-        "description": "Use when a customer was created under the wrong billing entity. Moves the customer and its draft invoices to the given entity; finalized, voided and skipped invoices keep their entity. Requires billing entities to be enabled.",
+        "description": "Use when a customer was created under the wrong billing entity. Moves the customer, its grouped-invoicing children and their draft invoices to the given entity; finalized, voided and skipped invoices keep their entity. A customer billed through a parent is rejected; move the parent instead. Set dry_run to preview the move. Requires billing entities to be enabled.",
         "operationId": "changeCustomerBillingEntity",
         "parameters": [
           {
@@ -6859,7 +6862,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CustomerResponse"
+                  "$ref": "#/components/schemas/ChangeCustomerBillingEntityResponse"
                 }
               }
             }
@@ -11018,18 +11021,21 @@
               "enum": [
                 "published",
                 "deleted",
-                "archived"
+                "archived",
+                "suppressed"
               ],
               "x-enum-varnames": [
                 "StatusPublished",
                 "StatusDeleted",
-                "StatusArchived"
+                "StatusArchived",
+                "StatusSuppressed"
               ]
             },
             "x-enum-varnames": [
               "StatusPublished",
               "StatusDeleted",
-              "StatusArchived"
+              "StatusArchived",
+              "StatusSuppressed"
             ]
           },
           {
@@ -13238,18 +13244,21 @@
               "enum": [
                 "published",
                 "deleted",
-                "archived"
+                "archived",
+                "suppressed"
               ],
               "x-enum-varnames": [
                 "StatusPublished",
                 "StatusDeleted",
-                "StatusArchived"
+                "StatusArchived",
+                "StatusSuppressed"
               ]
             },
             "x-enum-varnames": [
               "StatusPublished",
               "StatusDeleted",
-              "StatusArchived"
+              "StatusArchived",
+              "StatusSuppressed"
             ]
           }
         ],
@@ -17338,18 +17347,21 @@
               "enum": [
                 "published",
                 "deleted",
-                "archived"
+                "archived",
+                "suppressed"
               ],
               "x-enum-varnames": [
                 "StatusPublished",
                 "StatusDeleted",
-                "StatusArchived"
+                "StatusArchived",
+                "StatusSuppressed"
               ]
             },
             "x-enum-varnames": [
               "StatusPublished",
               "StatusDeleted",
-              "StatusArchived"
+              "StatusArchived",
+              "StatusSuppressed"
             ]
           },
           {
@@ -18189,18 +18201,21 @@
               "enum": [
                 "published",
                 "deleted",
-                "archived"
+                "archived",
+                "suppressed"
               ],
               "x-enum-varnames": [
                 "StatusPublished",
                 "StatusDeleted",
-                "StatusArchived"
+                "StatusArchived",
+                "StatusSuppressed"
               ]
             },
             "x-enum-varnames": [
               "StatusPublished",
               "StatusDeleted",
-              "StatusArchived"
+              "StatusArchived",
+              "StatusSuppressed"
             ]
           },
           {
@@ -20045,18 +20060,21 @@
               "enum": [
                 "published",
                 "deleted",
-                "archived"
+                "archived",
+                "suppressed"
               ],
               "x-enum-varnames": [
                 "StatusPublished",
                 "StatusDeleted",
-                "StatusArchived"
+                "StatusArchived",
+                "StatusSuppressed"
               ]
             },
             "x-enum-varnames": [
               "StatusPublished",
               "StatusDeleted",
-              "StatusArchived"
+              "StatusArchived",
+              "StatusSuppressed"
             ]
           },
           {
@@ -22775,9 +22793,51 @@
             "type": "string",
             "description": "billing_entity_id is the billing entity that bills the customer from now on"
           },
+          "dry_run": {
+            "type": "boolean",
+            "description": "dry_run validates the move and returns what it would change without writing anything"
+          },
           "reassign_tax_rates": {
             "type": "boolean",
             "description": "reassign_tax_rates replaces the customer's tax rates with the new entity's auto-apply default rates; existing rates are kept when false"
+          }
+        }
+      },
+      "ChangeCustomerBillingEntityResponse": {
+        "type": "object",
+        "properties": {
+          "changed": {
+            "type": "boolean",
+            "description": "changed is false when the customer already belongs to the target entity"
+          },
+          "child_customer_ids": {
+            "type": "array",
+            "description": "child_customer_ids are the customers billed through this one (grouped or invoicing children) that move with it",
+            "items": {
+              "type": "string"
+            }
+          },
+          "customer": {
+            "$ref": "#/components/schemas/CustomerResponse"
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "from_billing_entity_id": {
+            "type": "string"
+          },
+          "moved_draft_invoice_count": {
+            "type": "integer",
+            "description": "moved_draft_invoice_count counts the drafts, across the customer and its children, that move to the target entity"
+          },
+          "to_billing_entity_id": {
+            "type": "string"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -41792,12 +41852,14 @@
         "enum": [
           "published",
           "deleted",
-          "archived"
+          "archived",
+          "suppressed"
         ],
         "x-enum-varnames": [
           "StatusPublished",
           "StatusDeleted",
-          "StatusArchived"
+          "StatusArchived",
+          "StatusSuppressed"
         ],
         "x-speakeasy-name-override": "Status",
         "x-speakeasy-unknown-values": "allow"
