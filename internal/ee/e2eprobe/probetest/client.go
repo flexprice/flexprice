@@ -117,6 +117,12 @@ func addDecimal(a, b string) string {
 
 // ── Customers ─────────────────────────────────────────────────────────
 
+// TenantID and EnvironmentID are what every fake customer answers from.
+const (
+	TenantID      = "tnt_test"
+	EnvironmentID = "env_test"
+)
+
 type Customers struct {
 	client *Client
 	mu     sync.Mutex
@@ -138,7 +144,7 @@ type Customers struct {
 func (f *Customers) Add(ext, id string, metadata map[string]string, createdAt time.Time) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.Items[ext] = types.CustomerResponse{ID: Ptr(id), ExternalID: Ptr(ext), Name: Ptr(ext), Metadata: metadata, CreatedAt: ptrTime(createdAt)}
+	f.Items[ext] = types.CustomerResponse{ID: Ptr(id), ExternalID: Ptr(ext), Name: Ptr(ext), Metadata: metadata, CreatedAt: ptrTime(createdAt), TenantID: Ptr(TenantID), EnvironmentID: Ptr(EnvironmentID)}
 }
 
 // Internal returns the internal id of a stored customer, or "".
@@ -162,7 +168,7 @@ func (f *Customers) Create(_ context.Context, req types.CreateCustomerRequest) (
 	}
 	f.nextID++
 	id := fmt.Sprintf("cust_%d", f.nextID)
-	cust := types.CustomerResponse{ID: Ptr(id), ExternalID: Ptr(req.ExternalID), Name: Ptr(req.Name), Metadata: req.Metadata, CreatedAt: ptrTime(f.client.now())}
+	cust := types.CustomerResponse{ID: Ptr(id), ExternalID: Ptr(req.ExternalID), Name: Ptr(req.Name), Metadata: req.Metadata, CreatedAt: ptrTime(f.client.now()), TenantID: Ptr(TenantID), EnvironmentID: Ptr(EnvironmentID)}
 	f.Items[req.ExternalID] = cust
 	f.Created = append(f.Created, req)
 	return &dtos.CreateCustomerResponse{CustomerResponse: &cust}, nil

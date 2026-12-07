@@ -12,6 +12,7 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe"
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/logger"
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/suite"
+	"github.com/flexprice/go-sdk/v2/models/types"
 )
 
 const (
@@ -34,6 +35,10 @@ type World struct {
 	sweepers     map[string]OrphanSweeper
 	sweeperOrder []string
 	now          func() time.Time
+	// tenantID and environmentID are read off the first customer response, so
+	// alerts can name them without an extra call or configuration.
+	tenantID      string
+	environmentID string
 }
 
 func New(c e2eprobe.Client, s *suite.Suite, runID string, lg *logger.Logger) *World {
@@ -92,6 +97,25 @@ func (w *World) Personas() []*Persona {
 
 func (w *World) Ephemerals() *Ephemerals {
 	return w.eph
+}
+
+// Tenant is the tenant and environment the API answered from; empty until a
+// persona customer has been read or created.
+func (w *World) Tenant() (tenantID, environmentID string) {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	return w.tenantID, w.environmentID
+}
+
+func (w *World) recordTenant(c *types.CustomerResponse) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if c.TenantID != nil && *c.TenantID != "" {
+		w.tenantID = *c.TenantID
+	}
+	if c.EnvironmentID != nil && *c.EnvironmentID != "" {
+		w.environmentID = *c.EnvironmentID
+	}
 }
 
 // SetClock replaces the clock that stamps ephemerals and activation dates.

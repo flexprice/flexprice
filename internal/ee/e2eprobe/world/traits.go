@@ -95,6 +95,7 @@ func (w *World) ensureCustomer(ctx context.Context, p *Persona) error {
 		if resp.CustomerResponse != nil && resp.CustomerResponse.ID != nil {
 			id := *resp.CustomerResponse.ID
 			p.update(func(p *Persona) { p.customerID = id })
+			w.recordTenant(resp.CustomerResponse)
 		}
 		return nil
 	}
@@ -113,6 +114,7 @@ func (w *World) ensureCustomer(ctx context.Context, p *Persona) error {
 	if created.CustomerResponse != nil && created.CustomerResponse.ID != nil {
 		id := *created.CustomerResponse.ID
 		p.update(func(p *Persona) { p.customerID = id })
+		w.recordTenant(created.CustomerResponse)
 	}
 	return nil
 }
@@ -147,6 +149,18 @@ func primarySubscription(items []types.SubscriptionResponse, persona string) *ty
 		return &pool[0]
 	}
 	return nil
+}
+
+// startOf is when a subscription began: its start date, else the start of
+// the period it is in, else unknown.
+func startOf(sub *types.SubscriptionResponse) time.Time {
+	switch {
+	case sub.StartDate != nil:
+		return sub.StartDate.UTC()
+	case sub.CurrentPeriodStart != nil:
+		return sub.CurrentPeriodStart.UTC()
+	}
+	return time.Time{}
 }
 
 func monthly(sub types.SubscriptionResponse) bool {
@@ -192,7 +206,7 @@ func (w *World) ensureSubscription(ctx context.Context, fx *Fixtures, p *Persona
 		if err := w.activateDraft(ctx, subID, existing.SubscriptionStatus); err != nil {
 			return err
 		}
-		p.update(func(p *Persona) { p.subscriptionID = subID })
+		p.update(func(p *Persona) { p.subscriptionID, p.subscriptionStart = subID, startOf(existing) })
 		if p.Has(e2eprobe.TraitCommitment) {
 			p.setGap(e2eprobe.TraitCommitment, commitmentGap(existing, spec.Commitment))
 		}
@@ -243,7 +257,7 @@ func (w *World) ensureSubscription(ctx context.Context, fx *Fixtures, p *Persona
 	if err := w.activateDraft(ctx, subID, created.SubscriptionResponse.SubscriptionStatus); err != nil {
 		return err
 	}
-	p.update(func(p *Persona) { p.subscriptionID = subID })
+	p.update(func(p *Persona) { p.subscriptionID, p.subscriptionStart = subID, startOf(created.SubscriptionResponse) })
 	p.setGap(e2eprobe.TraitCommitment, "")
 	if p.Has(e2eprobe.TraitCoupon) && fx.CouponCode() != "" {
 		p.setGap(e2eprobe.TraitCoupon, "")
