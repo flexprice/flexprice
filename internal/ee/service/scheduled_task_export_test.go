@@ -1220,7 +1220,7 @@ func TestGetAndListScheduledTasks(t *testing.T) {
 
 	t.Run("list repo failure", func(t *testing.T) {
 		s := newExportService(&exportRepoFake{listErr: errBoom}, &exportTemporalFake{})
-		_, err := s.ListScheduledTasks(exportCtx(), nil, "", "", "", "")
+		_, err := s.ListScheduledTasks(exportCtx(), nil, "", "", "", "", "", "")
 		require.True(t, ierr.IsDatabase(err), "got %v", err)
 	})
 
@@ -1240,7 +1240,7 @@ func TestGetAndListScheduledTasks(t *testing.T) {
 			repo := &exportRepoFake{}
 			s := newExportService(repo, &exportTemporalFake{})
 
-			resp, err := s.ListScheduledTasks(exportCtx(), nil, "conn_1", types.ScheduledTaskEntityTypeInvoice, types.ScheduledTaskIntervalDaily, tt.enabled)
+			resp, err := s.ListScheduledTasks(exportCtx(), nil, "conn_1", types.ScheduledTaskEntityTypeInvoice, types.ScheduledTaskIntervalDaily, tt.enabled, "", "")
 			require.NoError(t, err)
 			require.Len(t, resp.Items, 1)
 			require.Equal(t, 1, resp.Pagination.Total)
