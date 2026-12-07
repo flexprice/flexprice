@@ -1148,6 +1148,12 @@ func (s *CustomerBillingEntitySuite) TestMovesChildrenWithParent() {
 			s.addSub("sub_invoiced", "c_invoiced", nil, lo.ToPtr("c1"))
 			s.addInvoice("inv_parent", "c1", types.InvoiceStatusDraft, nil)
 			s.addInvoice("inv_child", "c_grouped", types.InvoiceStatusDraft, nil)
+			s.addCustomer("c_inheriting", "be_us")
+			s.Require().NoError(s.GetStores().SubscriptionRepo.Create(s.GetContext(), &subscription.Subscription{
+				ID: "sub_inherited", CustomerID: "c_inheriting", ParentSubscriptionID: lo.ToPtr("sub_parent"),
+				SubscriptionType: types.SubscriptionTypeInherited, SubscriptionStatus: types.SubscriptionStatusActive,
+				EnvironmentID: types.GetEnvironmentID(s.GetContext()), BaseModel: types.GetDefaultBaseModel(s.GetContext()),
+			}))
 
 			resp, err := s.change("c1", "be_eu", dryRun)
 			s.Require().NoError(err)
@@ -1161,6 +1167,7 @@ func (s *CustomerBillingEntitySuite) TestMovesChildrenWithParent() {
 				s.Equal(want, s.customerEntity(id), id)
 			}
 			s.Equal(want, s.invoiceEntity("inv_child"))
+			s.Equal("be_us", s.customerEntity("c_inheriting"))
 		})
 	}
 }

@@ -267,7 +267,8 @@ func liveSubscriptionStatuses() []types.SubscriptionStatus {
 }
 
 // billingParents returns the other customers that bill this customer's live subscriptions,
-// through invoicing_customer_id or a grouped-invoicing parent subscription.
+// through invoicing_customer_id or a grouped-invoicing parent subscription. Inherited
+// subscriptions are not invoiced to the child, so they do not tie the two entities together.
 func (s *customerService) billingParents(ctx context.Context, customerID string) ([]string, error) {
 	owned, err := s.SubRepo.ListAll(ctx, &types.SubscriptionFilter{
 		QueryFilter:        types.NewNoLimitQueryFilter(),
@@ -281,6 +282,9 @@ func (s *customerService) billingParents(ctx context.Context, customerID string)
 	parentIDs := make([]string, 0)
 	parentSubIDs := make([]string, 0)
 	for _, sub := range owned {
+		if sub.SubscriptionType == types.SubscriptionTypeInherited {
+			continue
+		}
 		if other := lo.FromPtr(sub.InvoicingCustomerID); other != "" {
 			parentIDs = append(parentIDs, other)
 		}
@@ -332,7 +336,10 @@ func (s *customerService) billingChildren(ctx context.Context, customerID string
 			return nil, err
 		}
 	}
-	childIDs := lo.Map(append(invoiced, grouped...), func(sub *subscription.Subscription, _ int) string { return sub.CustomerID })
+	billed := lo.Reject(append(invoiced, grouped...), func(sub *subscription.Subscription, _ int) bool {
+		return sub.SubscriptionType == types.SubscriptionTypeInherited
+	})
+	childIDs := lo.Map(billed, func(sub *subscription.Subscription, _ int) string { return sub.CustomerID })
 	return lo.Without(lo.Uniq(childIDs), customerID), nil
 }
 
