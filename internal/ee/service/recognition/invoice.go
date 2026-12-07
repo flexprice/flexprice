@@ -63,7 +63,7 @@ func (r *invoiceRecognizer) Kind() RecognizerKind {
 }
 
 func (r *invoiceRecognizer) LockKey(id string) string {
-	return "revrec:invoice:" + id
+	return domainRecognition.InvoiceLockKey(id)
 }
 
 func (r *invoiceRecognizer) Prepare(_ context.Context, _ string) error {
@@ -75,7 +75,7 @@ func (r *invoiceRecognizer) Match(ctx context.Context, filter ForecastFilter) ([
 		return nil, nil
 	}
 	f := types.NewNoLimitInvoiceFilter()
-	f.InvoiceStatus = []types.InvoiceStatus{types.InvoiceStatusFinalized}
+	f.InvoiceStatus = []types.InvoiceStatus{types.InvoiceStatusFinalized, types.InvoiceStatusVoided}
 	f.Currency = filter.Currency
 	if len(filter.CustomerIDs) == 1 {
 		f.CustomerID = filter.CustomerIDs[0]
@@ -197,6 +197,23 @@ func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.
 	if err != nil || inv.FinalizedAt == nil {
 		return nil, err
 	}
+	// Revenue comes out of the deferred balance billing posted, so it waits for the invoice's billing entries.
+	billed, err := r.journalRepo.List(ctx, &journalRepo.Filter{
+		QueryFilter:      types.NewNoLimitQueryFilter(),
+		EventTypes:       []types.JournalEventType{types.JournalEventInvoiceFinalized, types.JournalEventInvoiceVoided},
+		SourceEntityType: types.RevRecEntityTypeInvoice,
+		SourceEntityIDs:  []string{inv.ID},
+	})
+	if err != nil {
+		return nil, err
+	}
+	wantBilled := 1
+	if inv.InvoiceStatus == types.InvoiceStatusVoided && inv.VoidedAt != nil {
+		wantBilled = 2
+	}
+	if len(billed) < wantBilled {
+		return nil, nil
+	}
 	loc, err := r.timezones.of(ctx, inv.CustomerID, lo.FromPtr(inv.SubscriptionID))
 	if err != nil {
 		return nil, err
@@ -266,9 +283,6 @@ func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.
 	return missing, nil
 }
 
-// invoiceEarned is what the invoice's subscription lines earned before asOf's local day, each line's net ratably over
-// its service period; a top-up earns nothing here, and a voided invoice nothing from its void on.
-// e.g. a $300 line over [Jan 1, Apr 1) before Feb 1 → 103.33; voided Jan 20 → 0 at Jan 31.
 func (r *invoiceRecognizer) creditNoteDeferredEntries(ctx context.Context, invoiceID string) ([]*domainJournal.Entry, error) {
 	if r.creditNoteRepo == nil {
 		return nil, nil
@@ -303,6 +317,9 @@ func creditNoteDeferredDebit(entries []*domainJournal.Entry, lastDay time.Time) 
 	return total
 }
 
+// invoiceEarned is what the invoice's subscription lines earned before asOf's local day, each line's net ratably over
+// its service period; a top-up earns nothing here, and a voided invoice nothing from its void on.
+// e.g. a $300 line over [Jan 1, Apr 1) before Feb 1 → 103.33; voided Jan 20 → 0 at Jan 31.
 func invoiceEarned(inv *invoice.Invoice, nets map[string]decimal.Decimal, asOf time.Time, loc *time.Location, amortization types.AmortizationMethod, cnDeferredDebit, priorRecognized decimal.Decimal) decimal.Decimal {
 	if inv.Metadata["wallet_transaction_id"] != "" {
 		return decimal.Zero

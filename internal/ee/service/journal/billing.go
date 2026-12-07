@@ -21,6 +21,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/taxapplied"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/postgres"
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
 	journalRepo "github.com/flexprice/flexprice/internal/repository/journal"
 	"github.com/flexprice/flexprice/internal/types"
@@ -74,6 +75,7 @@ func (r sourceResolver) pobFor(contractID string) func(context.Context, *invoice
 }
 
 type billingJournalService struct {
+	db             postgres.IClient
 	journal        JournalService
 	journalRepo    journalRepo.Repository
 	resolver       sourceResolver
@@ -86,6 +88,7 @@ type billingJournalService struct {
 }
 
 func NewBillingJournalService(
+	db postgres.IClient,
 	journal JournalService,
 	journalRepo journalRepo.Repository,
 	pobService pobsvc.PerformanceObligationService,
@@ -99,6 +102,7 @@ func NewBillingJournalService(
 	taxAppliedRepo taxapplied.Repository,
 ) BillingJournalService {
 	return &billingJournalService{
+		db:          db,
 		journal:     journal,
 		journalRepo: journalRepo,
 		resolver: sourceResolver{
@@ -131,6 +135,15 @@ func (s *billingJournalService) PostInvoice(ctx context.Context, inv *invoice.In
 	}
 	contractID := c.ID()
 
+	return s.db.WithTx(ctx, func(ctx context.Context) error {
+		if err := s.lock(ctx, contractID, inv.ID); err != nil {
+			return err
+		}
+		return s.postInvoice(ctx, inv, loc, contractID)
+	})
+}
+
+func (s *billingJournalService) postInvoice(ctx context.Context, inv *invoice.Invoice, loc *time.Location, contractID string) error {
 	revenuePostings, err := s.invoiceRevenuePostings(ctx, inv, s.resolver.pobFor(contractID))
 	if err != nil {
 		return err
@@ -159,11 +172,20 @@ func (s *billingJournalService) PostInvoice(ctx context.Context, inv *invoice.In
 		return err
 	}
 
-	if inv.InvoiceStatus != types.InvoiceStatusVoided || inv.VoidedAt == nil {
+	if inv.InvoiceStatus != types.InvoiceStatusVoided || inv.VoidedAt == nil || finalizeID == "" {
 		return nil
 	}
 
-	voidRevenuePostings, err := s.invoiceVoidRevenuePostings(ctx, inv.ID, utils.LocalDay(*inv.VoidedAt, loc), domainJournal.Reversed(revenuePostings))
+	finalized, err := s.postingsOf(ctx, finalizeID)
+	if err != nil {
+		return err
+	}
+	// The void reverses the revenue side as it was posted; the receivable and the prepaid credits both go to receivable.
+	finalizedRevenue := lo.Filter(finalized, func(p domainJournal.Posting, _ int) bool {
+		prepaidCredits := p.Account == types.LedgerAccountCustomerCredit && p.Amount.IsNegative()
+		return p.Account != types.LedgerAccountReceivable && !prepaidCredits
+	})
+	voidRevenuePostings, err := s.invoiceVoidRevenuePostings(ctx, inv.ID, utils.LocalDay(*inv.VoidedAt, loc), domainJournal.Reversed(finalizedRevenue))
 	if err != nil {
 		return err
 	}
@@ -271,6 +293,25 @@ func (s *billingJournalService) PostCreditNote(ctx context.Context, cn *creditno
 		return nil
 	}
 
+	loc, c, err := s.resolver.resolve(ctx, cn.CustomerID, cn.SubscriptionID)
+	if err != nil {
+		return err
+	}
+	// A legacy contract's invoices, credit notes, payments and refunds post nothing.
+	if c.Legacy() {
+		return nil
+	}
+	contractID := c.ID()
+
+	return s.db.WithTx(ctx, func(ctx context.Context) error {
+		if err := s.lock(ctx, contractID, cn.InvoiceID); err != nil {
+			return err
+		}
+		return s.postCreditNote(ctx, cn, loc, contractID)
+	})
+}
+
+func (s *billingJournalService) postCreditNote(ctx context.Context, cn *creditnote.CreditNote, loc *time.Location, contractID string) error {
 	taxFilter := types.NewNoLimitTaxAppliedFilter()
 	taxFilter.EntityType = types.TaxRateEntityTypeCreditNote
 	taxFilter.EntityIDs = []string{cn.ID}
@@ -282,16 +323,6 @@ func (s *billingJournalService) PostCreditNote(ctx context.Context, cn *creditno
 	for _, t := range taxes {
 		tax = tax.Add(t.TaxAmount)
 	}
-
-	loc, c, err := s.resolver.resolve(ctx, cn.CustomerID, cn.SubscriptionID)
-	if err != nil {
-		return err
-	}
-	// A legacy contract's invoices, credit notes, payments and refunds post nothing.
-	if c.Legacy() {
-		return nil
-	}
-	contractID := c.ID()
 
 	businessDate := utils.LocalDay(*cn.FinalizedAt, loc)
 	revenuePostings, err := s.creditNoteRevenuePostings(ctx, cn, cn.TotalAmount.Sub(tax), businessDate, s.resolver.pobFor(contractID))
@@ -322,12 +353,37 @@ func (s *billingJournalService) PostCreditNote(ctx context.Context, cn *creditno
 		return err
 	}
 
-	if cn.CreditNoteStatus != types.CreditNoteStatusVoided || cn.VoidedAt == nil {
+	if cn.CreditNoteStatus != types.CreditNoteStatusVoided || cn.VoidedAt == nil || finalizeID == "" {
 		return nil
 	}
 
-	_, err = s.journal.Post(ctx, entry(types.JournalEventCreditNoteVoided, *cn.VoidedAt, domainJournal.Reversed(finalizePostings), finalizeID))
+	// The void reverses the entry as it was posted; balances read now may split it differently.
+	finalized, err := s.postingsOf(ctx, finalizeID)
+	if err != nil {
+		return err
+	}
+	_, err = s.journal.Post(ctx, entry(types.JournalEventCreditNoteVoided, *cn.VoidedAt, domainJournal.Reversed(finalized), finalizeID))
 	return err
+}
+
+// lock takes the recognizer's lock on the contract, or on the standalone invoice, so posts that read a deferred balance
+// see each other's writes and recognition's.
+func (s *billingJournalService) lock(ctx context.Context, contractID, invoiceID string) error {
+	key := domainRecognition.InvoiceLockKey(invoiceID)
+	if contractID != "" {
+		key = domainRecognition.ContractLockKey(contractID)
+	}
+	return s.db.LockWithWait(ctx, postgres.LockRequest{Key: key})
+}
+
+func (s *billingJournalService) postingsOf(ctx context.Context, entryID string) ([]domainJournal.Posting, error) {
+	e, err := s.journalRepo.Get(ctx, entryID)
+	if err != nil {
+		return nil, err
+	}
+	return lo.Map(e.Lines(), func(l *domainJournal.Line, _ int) domainJournal.Posting {
+		return domainJournal.Posting{Account: l.Account(), Amount: l.Net(), POBID: l.POBID()}
+	}), nil
 }
 
 // creditNoteRevenuePostings debits DeferredRevenue up to available deferred balance, overflowing any remainder to ContraRevenue.
@@ -560,26 +616,33 @@ func (s *billingJournalService) PostRefund(ctx context.Context, r *refund.Refund
 	return err
 }
 
-// Reconcile posts missed billing entries since `since`; when scope is set, only that customer's
-// (or contract's customer's) invoices are reconciled so unrelated failures do not fail the run.
+// Reconcile posts missed billing entries since `since`; a scoped run reconciles only the contract's subscriptions' or
+// the customer's invoices, so unrelated failures do not fail it.
 func (s *billingJournalService) Reconcile(ctx context.Context, since time.Time, scope domainRecognition.Scope) error {
-	if scope != (domainRecognition.Scope{}) {
-		customerID := scope.CustomerID
-		if scope.ContractID != "" {
-			c, err := s.contractRepo.GetByID(ctx, scope.ContractID)
-			if err != nil {
-				return err
-			}
-			customerID = c.CustomerID()
-		}
-		if customerID == "" {
-			return nil
-		}
+	reconcile := func(f *types.InvoiceFilter) error {
 		return postChanged(func(page *types.QueryFilter) ([]*invoice.Invoice, error) {
-			f := types.NewNoLimitInvoiceFilter()
-			f.QueryFilter, f.UpdatedAtGTE, f.CustomerID = page, &since, customerID
+			f.QueryFilter, f.UpdatedAtGTE = page, &since
 			return s.invoiceRepo.List(ctx, f)
 		}, func(inv *invoice.Invoice) error { return sourceError("invoice", inv.ID, s.PostInvoice(ctx, inv)) })
+	}
+
+	if scope.ContractID != "" {
+		associations, err := s.contractRepo.ListAssociations(ctx, scope.ContractID)
+		if err != nil {
+			return err
+		}
+		var errs []error
+		for _, a := range associations {
+			f := types.NewNoLimitInvoiceFilter()
+			f.SubscriptionID = a.EntityID()
+			errs = append(errs, reconcile(f))
+		}
+		return errors.Join(errs...)
+	}
+	if scope.CustomerID != "" {
+		f := types.NewNoLimitInvoiceFilter()
+		f.CustomerID = scope.CustomerID
+		return reconcile(f)
 	}
 
 	return errors.Join(

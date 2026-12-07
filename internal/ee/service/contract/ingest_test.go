@@ -684,6 +684,10 @@ func TestCompleteDraft_Rejects(t *testing.T) {
 		{name: "term ends before it starts", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
 			r.TermEnd = termStart.AddDate(0, 0, -1)
 		}},
+		{name: "two POBs with the same product and method", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
+			r.PerformanceObligations = []dto.CreatePOBRequest{platformPOB(60), platformPOB(60)}
+			r.ContractValue = decimal.NewFromInt(120)
+		}},
 		{name: "negative allocation", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
 			r.PerformanceObligations = []dto.CreatePOBRequest{platformPOB(-1)}
 		}},

@@ -13,6 +13,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
 	domainPOB "github.com/flexprice/flexprice/internal/domain/pob"
+	domainRecognition "github.com/flexprice/flexprice/internal/domain/recognition"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	accountingperiodsvc "github.com/flexprice/flexprice/internal/ee/service/accountingperiod"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
@@ -59,7 +60,7 @@ func (r *contractRecognizer) Kind() RecognizerKind {
 }
 
 func (r *contractRecognizer) LockKey(id string) string {
-	return "revrec:contract:" + id
+	return domainRecognition.ContractLockKey(id)
 }
 
 func (r *contractRecognizer) Prepare(ctx context.Context, id string) error {

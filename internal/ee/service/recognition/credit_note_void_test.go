@@ -96,7 +96,7 @@ func TestStandaloneCreditNoteDeferredFirst(t *testing.T) {
 			require.NoError(t, st.billing.PostInvoice(ctx, inv))
 
 			// Recognize January ($10).
-			require.NoError(t, st.svc.recognizeEnvironment(ctx, RecognitionRunRequest{AsOf: feb1, Scope: Scope{CustomerID: "cust_1"}}, nil))
+			require.NoError(t, st.svc.recognizeEnvironment(ctx, RecognitionRunRequest{AsOf: feb1, Scope: Scope{CustomerID: "cust_1"}}, nil, &progress{}))
 
 			cn := &creditnote.CreditNote{
 				ID: "cn_1", InvoiceID: inv.ID, CustomerID: "cust_1", SubscriptionID: lo.ToPtr("subs_standalone"),
@@ -116,7 +116,7 @@ func TestStandaloneCreditNoteDeferredFirst(t *testing.T) {
 			}
 
 			// Recognize through year-end.
-			require.NoError(t, st.svc.recognizeEnvironment(ctx, RecognitionRunRequest{AsOf: nextJan1, Scope: Scope{CustomerID: "cust_1"}}, nil))
+			require.NoError(t, st.svc.recognizeEnvironment(ctx, RecognitionRunRequest{AsOf: nextJan1, Scope: Scope{CustomerID: "cust_1"}}, nil, &progress{}))
 
 			// Ignore contract_1's entries (only check standalone cust_1 invoice + credit note balances).
 			entries, err := st.store.InMemoryStore.List(ctx, nil, nil, nil)
@@ -172,14 +172,14 @@ func TestStandaloneInvoiceVoid(t *testing.T) {
 			require.NoError(t, st.billing.PostInvoice(ctx, inv))
 
 			if tt.recognizeFirst {
-				require.NoError(t, st.svc.recognizeEnvironment(ctx, RecognitionRunRequest{AsOf: feb1, Scope: Scope{CustomerID: "cust_1"}}, nil))
+				require.NoError(t, st.svc.recognizeEnvironment(ctx, RecognitionRunRequest{AsOf: feb1, Scope: Scope{CustomerID: "cust_1"}}, nil, &progress{}))
 			}
 
 			inv.InvoiceStatus = types.InvoiceStatusVoided
 			inv.VoidedAt = lo.ToPtr(tt.voidAt)
 			require.NoError(t, st.invoices.Update(ctx, inv))
 			require.NoError(t, st.billing.PostInvoice(ctx, inv))
-			require.NoError(t, st.svc.recognizeEnvironment(ctx, RecognitionRunRequest{AsOf: tt.asOf, Scope: Scope{CustomerID: "cust_1"}}, nil))
+			require.NoError(t, st.svc.recognizeEnvironment(ctx, RecognitionRunRequest{AsOf: tt.asOf, Scope: Scope{CustomerID: "cust_1"}}, nil, &progress{}))
 
 			entries, err := st.store.InMemoryStore.List(ctx, nil, nil, nil)
 			require.NoError(t, err)

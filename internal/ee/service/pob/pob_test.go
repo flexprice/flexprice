@@ -8,6 +8,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
 	domainPOB "github.com/flexprice/flexprice/internal/domain/pob"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/revenuefact"
@@ -280,7 +281,8 @@ func TestEarnedToDate(t *testing.T) {
 	invoices := testutil.NewInMemoryInvoiceStore()
 	facts := testutil.NewInMemoryRevenueFactStore()
 	prices := testutil.NewInMemoryPriceStore()
-	service := NewPerformanceObligationService(pobs, contracts, subs, invoices, testutil.NewInMemoryTaxAppliedStore(), facts, prices, nil, nil)
+	journals := testutil.NewInMemoryJournalStore(testutil.NewInMemoryAccountingPeriodStore())
+	service := NewPerformanceObligationService(pobs, contracts, subs, invoices, testutil.NewInMemoryTaxAppliedStore(), facts, prices, nil, journals)
 
 	sub := &subscription.Subscription{ID: "subs_1", Timezone: "UTC", BaseModel: types.GetDefaultBaseModel(ctx)}
 	require.NoError(t, subs.Create(ctx, sub))
@@ -323,6 +325,18 @@ func TestEarnedToDate(t *testing.T) {
 		NetAmount: decimal.NewFromInt(7), Day: at(5, 2), PeriodStart: at(5, 1), PeriodEnd: at(5, 31), DecompositionMode: types.Marginal,
 	}}))
 
+	// A 100 credit note on usage, more than it earned, then its void: they cancel whichever is read first.
+	for i, eventType := range []types.JournalEventType{types.JournalEventCreditNoteFinalized, types.JournalEventCreditNoteVoided} {
+		require.NoError(t, journals.CreateWithLines(ctx, domainJournal.NewBuilder(nil).WithID("je_cn_"+string(eventType)).
+			WithEventType(eventType).WithSource(types.RevRecEntityTypeCreditNote, "cn_1").WithBusinessDate(at(4, 20)).WithCurrency("usd").
+			WithLines([]*domainJournal.Line{
+				domainJournal.NewLineBuilder(nil).WithID("jl_d_" + string(eventType)).WithAccount(types.LedgerAccountDeferredRevenue).
+					WithDirection(lo.Ternary(i == 0, types.JournalDirectionDebit, types.JournalDirectionCredit)).WithAmount(decimal.NewFromInt(100)).WithPOBID("pob_sli_usage").Build(),
+				domainJournal.NewLineBuilder(nil).WithID("jl_ar_" + string(eventType)).WithAccount(types.LedgerAccountReceivable).
+					WithDirection(lo.Ternary(i == 0, types.JournalDirectionCredit, types.JournalDirectionDebit)).WithAmount(decimal.NewFromInt(100)).Build(),
+			}).Build()))
+	}
+
 	byDate, err := service.EarnedToDate(ctx, c.ID(), []time.Time{at(4, 16), at(5, 3)})
 	require.NoError(t, err)
 	require.Len(t, byDate, 2, "one map per asOf")
@@ -334,7 +348,7 @@ func TestEarnedToDate(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, earned, 2, "every POB of the contract is present")
 	require.Equal(t, "90", earned[seats.ID()].String(), "seats earn their allocation over April, whatever is billed or accrued")
-	require.Equal(t, "57", earned[usage.ID()].String(), "usage: April's invoiced 50 plus the May 2 accrual of 7")
+	require.Equal(t, "57", earned[usage.ID()].String(), "usage: April's invoiced 50 plus the May 2 accrual of 7; the voided credit note nets out")
 	require.Equal(t, "45", midApril[seats.ID()].String(), "15 of April's 30 days of the allocation")
 	require.Equal(t, "25", midApril[usage.ID()].String(), "usage earns daily: 15 of April's 30 days")
 }
