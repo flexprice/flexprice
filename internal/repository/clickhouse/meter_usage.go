@@ -956,8 +956,9 @@ func buildMeterUsageAggregationColumns(aggTypes []types.AggregationType) []strin
 	var primaryExpr string
 	switch {
 	case aggSet[types.AggregationSum], aggSet[types.AggregationSumWithMultiplier], aggSet[types.AggregationWeightedSum]:
-		// qty_total is already multiplied or weighted at write time, so every
-		// SUM-shaped meter reads the same column, as GetMeterUsageAggregator does.
+		// The same column the scalar billing aggregator sums, so analytics and
+		// billing agree: qty_total carries the multiplier from write time, and
+		// for WEIGHTED_SUM the raw value, since meter_usage is never time-weighted.
 		primaryExpr = "SUM(qty_total)"
 	case aggSet[types.AggregationCount]:
 		primaryExpr = "COUNT(DISTINCT id)"
