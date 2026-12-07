@@ -6968,7 +6968,7 @@
           "Customers"
         ],
         "summary": "Create customer deletion request",
-        "description": "Use when a customer asks to be deleted. Records the request and suppresses the customer, which becomes unreadable; repeat calls return the existing open request.",
+        "description": "Use when a customer asks to be deleted. Requires a human user with Super Admin access. Records the request and suppresses the customer, which becomes unreadable; repeat calls return the existing open request.",
         "operationId": "createCustomerDeletionRequest",
         "parameters": [
           {
@@ -7015,6 +7015,16 @@
           },
           "400": {
             "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Super Admin access required",
             "content": {
               "application/json": {
                 "schema": {
@@ -26844,9 +26854,6 @@
           "customer_id": {
             "type": "string"
           },
-          "external_id": {
-            "type": "string"
-          },
           "id": {
             "type": "string"
           },
@@ -39224,12 +39231,12 @@
           }
         },
         "enum": [
-          "3600000000000",
-          "604800000000000"
+          "604800000000000",
+          "3600000000000"
         ],
         "x-enum-varnames": [
-          "EntitlementGrantMinDuration",
-          "CollectionsPaidWindow"
+          "CollectionsPaidWindow",
+          "EntitlementGrantMinDuration"
         ],
         "x-speakeasy-name-override": "Duration"
       },

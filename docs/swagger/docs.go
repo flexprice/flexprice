@@ -5751,7 +5751,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when a customer asks to be deleted. Records the request and suppresses the customer, which becomes unreadable; repeat calls return the existing open request.",
+                "description": "Use when a customer asks to be deleted. Requires a human user with Super Admin access. Records the request and suppresses the customer, which becomes unreadable; repeat calls return the existing open request.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5795,6 +5795,12 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Super Admin access required",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -25464,9 +25470,6 @@ const docTemplate = `{
                 "customer_id": {
                     "type": "string"
                 },
-                "external_id": {
-                    "type": "string"
-                },
                 "id": {
                     "type": "string"
                 },
@@ -38249,8 +38252,8 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                3600000000000,
-                604800000000000
+                604800000000000,
+                3600000000000
             ],
             "properties": {
                 "unit": {
@@ -38261,8 +38264,8 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "EntitlementGrantMinDuration",
-                "CollectionsPaidWindow"
+                "CollectionsPaidWindow",
+                "EntitlementGrantMinDuration"
             ]
         },
         "types.DurationUnit": {

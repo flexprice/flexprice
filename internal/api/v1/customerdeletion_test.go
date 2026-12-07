@@ -50,7 +50,7 @@ func (s *stubCustomerDeletionService) GetDeletionRequestByExternalID(_ context.C
 	if s.err != nil {
 		return nil, s.err
 	}
-	return &dto.CustomerDeletionRequestResponse{ID: "cdr_1", ExternalID: externalID}, nil
+	return &dto.CustomerDeletionRequestResponse{ID: "cdr_1", SubjectRef: externalID}, nil
 }
 
 func newCustomerDeletionRouter(t *testing.T, svc *stubCustomerDeletionService) *gin.Engine {
@@ -119,7 +119,7 @@ func TestCustomerDeletionHandlerResponseHidesCompletion(t *testing.T) {
 	router.ServeHTTP(w, req)
 
 	require.Equal(t, http.StatusCreated, w.Code)
-	for _, field := range []string{"completed_at", "redacted_at", "cooldown_until", "irreversible_started_at", "failure_reason", "retention_policy"} {
+	for _, field := range []string{"external_id", "completed_at", "redacted_at", "cooldown_until", "irreversible_started_at", "failure_reason", "retention_policy"} {
 		require.NotContains(t, w.Body.String(), field)
 	}
 }

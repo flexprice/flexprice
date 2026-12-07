@@ -118,7 +118,7 @@ func (s *CustomerDeletionServiceSuite) TestCreateRecordsSuppressedWithOnePending
 	s.NoError(err)
 	s.True(created)
 	s.Equal(types.CustomerDeletionStateSuppressed, resp.State)
-	s.Equal("ext_1", resp.ExternalID)
+	s.Equal(s.svc.subjectRef(s.GetContext(), "ext_1"), resp.SubjectRef)
 	s.Equal(types.CustomerDeletionRequestedViaAPI, resp.RequestedVia)
 	s.Require().Len(resp.Categories, 1)
 	s.Equal(types.CustomerDeletionCategoryCustomerPG, resp.Categories[0].Category)

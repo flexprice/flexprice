@@ -29,7 +29,6 @@ type CustomerDeletionCategoryResponse struct {
 type CustomerDeletionRequestResponse struct {
 	ID           string                             `json:"id"`
 	CustomerID   string                             `json:"customer_id"`
-	ExternalID   string                             `json:"external_id"`
 	SubjectRef   string                             `json:"subject_ref"`
 	State        types.CustomerDeletionState        `json:"state"`
 	RequestedAt  time.Time                          `json:"requested_at"`
@@ -42,7 +41,6 @@ func NewCustomerDeletionRequestResponse(r *customerdeletion.CustomerDeletionRequ
 	resp := &CustomerDeletionRequestResponse{
 		ID:           r.ID,
 		CustomerID:   r.CustomerID,
-		ExternalID:   r.ExternalID,
 		SubjectRef:   r.SubjectRef,
 		State:        r.State,
 		RequestedAt:  r.RequestedAt,
