@@ -28,6 +28,7 @@ type Context struct {
 	scenario   string
 	attrs      map[string]string
 	mismatches []string
+	needs      []string
 }
 
 func NewContext(d Deps, p *world.Persona, scenarioName string) *Context {
@@ -98,14 +99,41 @@ func (c *Context) copyAttrs() map[string]string {
 	return out
 }
 
+// Need records a setup item the tenant or the probe's wiring lacks; fix says
+// what an operator configures. Needs alone make a setup result; a product
+// mismatch recorded on the same run outranks them.
+func (c *Context) Need(what string, ok bool, fix string) {
+	if !ok {
+		c.needs = append(c.needs, what+"; "+fix)
+	}
+}
+
 // Result passes when nothing mismatched, else fails at step with every line.
 func (c *Context) Result(step string) e2eprobe.Result {
-	if len(c.mismatches) == 0 {
-		r := e2eprobe.Pass()
-		r.Attrs = c.copyAttrs()
-		return r
+	switch {
+	case len(c.mismatches) > 0:
+		lines := append(append([]string(nil), c.mismatches...), c.needs...)
+		return e2eprobe.Mismatch(step, lines, c.copyAttrs())
+	case len(c.needs) > 0:
+		return e2eprobe.SetupNeeded(step, c.needs, c.copyAttrs())
 	}
-	return e2eprobe.Mismatch(step, c.mismatches, c.copyAttrs())
+	r := e2eprobe.Pass()
+	r.Attrs = c.copyAttrs()
+	return r
+}
+
+// Blocked reports a run that cannot judge the product until an operator wires something up.
+func (c *Context) Blocked(step, reason string) e2eprobe.Result {
+	return e2eprobe.SetupNeeded(step, []string{reason}, c.copyAttrs())
+}
+
+// SkipForSetup reports a run that could not judge its last step until setup
+// another scenario reports is done: an open incident stays, saying so, without
+// reminders, and the skip never becomes a coverage incident.
+func (c *Context) SkipForSetup(step, reason string) e2eprobe.Result {
+	r := c.Skip(step, reason)
+	r.Setup = true
+	return r
 }
 
 func (c *Context) Skip(step, reason string) e2eprobe.Result {

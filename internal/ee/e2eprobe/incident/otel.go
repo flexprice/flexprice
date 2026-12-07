@@ -36,8 +36,10 @@ func (o otelNotifier) Opened(ctx context.Context, inc Incident, _ BindingState) 
 	return nil
 }
 
-func (o otelNotifier) Reminded(ctx context.Context, inc Incident, _ BindingState) error {
-	o.span(ctx, "e2eprobe.incident.reminded", inc, true)
+func (o otelNotifier) Reminded(ctx context.Context, r Reminder) error {
+	for _, inc := range r.Incidents {
+		o.span(ctx, "e2eprobe.incident.reminded", inc, true)
+	}
 	return nil
 }
 

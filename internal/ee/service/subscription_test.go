@@ -9050,6 +9050,144 @@ func (s *SubscriptionServiceSuite) TestActivateDraftSubscription_WithAddons_Date
 	s.True(items[0].EndDate.IsZero(), "recurring addon EndDate should not be set after activation")
 }
 
+func (s *SubscriptionServiceSuite) TestActivateDraftSubscription_OwnPricesMoveWithStart() {
+	ctx := s.GetContext()
+
+	created := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	resp, err := s.service.CreateSubscription(ctx, dto.CreateSubscriptionRequest{
+		CustomerID:         s.testData.customer.ID,
+		PlanID:             s.testData.plan.ID,
+		StartDate:          lo.ToPtr(created),
+		Currency:           "usd",
+		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 1,
+		BillingCycle:       types.BillingCycleAnniversary,
+		CollectionMethod:   lo.ToPtr(types.CollectionMethodSendInvoice),
+		PaymentBehavior:    lo.ToPtr(types.PaymentBehaviorDefaultActive),
+		SubscriptionStatus: types.SubscriptionStatusDraft,
+		LineItems: []dto.CreateSubscriptionLineItemRequest{{Price: &dto.SubscriptionPriceCreateRequest{
+			Type: types.PRICE_TYPE_FIXED, PriceUnitType: types.PRICE_UNIT_TYPE_FIAT, Amount: lo.ToPtr(decimal.NewFromInt(1000)),
+			BillingPeriod: types.BILLING_PERIOD_MONTHLY, BillingPeriodCount: 1, BillingModel: types.BILLING_MODEL_FLAT_FEE,
+			InvoiceCadence: types.InvoiceCadenceAdvance,
+		}}},
+	})
+	s.Require().NoError(err)
+
+	backdated := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	_, err = s.service.ActivateDraftSubscription(ctx, resp.ID, dto.ActivateDraftSubscriptionRequest{StartDate: lo.ToPtr(backdated)})
+	s.Require().NoError(err)
+
+	liFilter := types.NewNoLimitSubscriptionLineItemFilter()
+	liFilter.SubscriptionIDs = []string{resp.ID}
+	items, err := s.GetStores().SubscriptionLineItemRepo.List(ctx, liFilter)
+	s.Require().NoError(err)
+	own := 0
+	for _, item := range items {
+		p, err := s.GetStores().PriceRepo.Get(ctx, item.PriceID)
+		s.Require().NoError(err)
+		if p.EntityType != types.PRICE_ENTITY_TYPE_SUBSCRIPTION {
+			continue
+		}
+		own++
+		s.True(item.StartDate.Equal(backdated), "the draft's own price bills from the activation, got %s", item.StartDate)
+	}
+	s.Equal(1, own)
+}
+
+func (s *SubscriptionServiceSuite) TestActivateDraftSubscription_KeepsExplicitStartsAndOneTimeEnds() {
+	ctx := s.GetContext()
+
+	created := time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC)
+	explicit := time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)
+	priceStart := time.Date(2026, 10, 25, 0, 0, 0, 0, time.UTC)
+	inline := func(period types.BillingPeriod) *dto.SubscriptionPriceCreateRequest {
+		return &dto.SubscriptionPriceCreateRequest{
+			Type: types.PRICE_TYPE_FIXED, PriceUnitType: types.PRICE_UNIT_TYPE_FIAT, Amount: lo.ToPtr(decimal.NewFromInt(500)),
+			BillingPeriod: period, BillingPeriodCount: 1, BillingModel: types.BILLING_MODEL_FLAT_FEE,
+			InvoiceCadence: types.InvoiceCadenceAdvance,
+		}
+	}
+	withStart := func(p *dto.SubscriptionPriceCreateRequest, start time.Time) *dto.SubscriptionPriceCreateRequest {
+		p.StartDate = lo.ToPtr(start)
+		return p
+	}
+	planDated := &price.Price{
+		ID:                 "price_plan_dated",
+		Amount:             decimal.NewFromInt(100),
+		Currency:           "usd",
+		EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
+		EntityID:           s.testData.plan.ID,
+		Type:               types.PRICE_TYPE_FIXED,
+		PriceUnitType:      types.PRICE_UNIT_TYPE_FIAT,
+		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 1,
+		BillingModel:       types.BILLING_MODEL_FLAT_FEE,
+		InvoiceCadence:     types.InvoiceCadenceAdvance,
+		StartDate:          lo.ToPtr(created),
+		BaseModel:          types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, planDated))
+
+	resp, err := s.service.CreateSubscription(ctx, dto.CreateSubscriptionRequest{
+		CustomerID:         s.testData.customer.ID,
+		PlanID:             s.testData.plan.ID,
+		StartDate:          lo.ToPtr(created),
+		Currency:           "usd",
+		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 1,
+		BillingCycle:       types.BillingCycleAnniversary,
+		CollectionMethod:   lo.ToPtr(types.CollectionMethodSendInvoice),
+		PaymentBehavior:    lo.ToPtr(types.PaymentBehaviorDefaultActive),
+		SubscriptionStatus: types.SubscriptionStatusDraft,
+		LineItems: []dto.CreateSubscriptionLineItemRequest{
+			{Price: inline(types.BILLING_PERIOD_ONETIME)},
+			{Price: inline(types.BILLING_PERIOD_MONTHLY), StartDate: lo.ToPtr(explicit)},
+			{Price: withStart(inline(types.BILLING_PERIOD_MONTHLY), priceStart)},
+		},
+	})
+	s.Require().NoError(err)
+
+	activated := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	_, err = s.service.ActivateDraftSubscription(ctx, resp.ID, dto.ActivateDraftSubscriptionRequest{StartDate: lo.ToPtr(activated)})
+	s.Require().NoError(err)
+
+	liFilter := types.NewNoLimitSubscriptionLineItemFilter()
+	liFilter.SubscriptionIDs = []string{resp.ID}
+	items, err := s.GetStores().SubscriptionLineItemRepo.List(ctx, liFilter)
+	s.Require().NoError(err)
+	var onetime, later, priced, plan int
+	for _, item := range items {
+		p, err := s.GetStores().PriceRepo.Get(ctx, item.PriceID)
+		s.Require().NoError(err)
+		if p.ID == planDated.ID {
+			plan++
+			s.True(item.StartDate.Equal(created), "a plan price start still floors the item, got %s", item.StartDate)
+			continue
+		}
+		if p.EntityType != types.PRICE_ENTITY_TYPE_SUBSCRIPTION {
+			continue
+		}
+		switch item.BillingPeriod {
+		case types.BILLING_PERIOD_ONETIME:
+			onetime++
+			s.True(item.StartDate.Equal(activated), "one-time fee starts at activation, got %s", item.StartDate)
+			s.True(item.EndDate.Equal(activated.Add(time.Second)), "one-time end follows its start, got %s", item.EndDate)
+		case types.BILLING_PERIOD_MONTHLY:
+			if p.StartDate != nil && p.StartDate.Equal(priceStart) {
+				priced++
+				s.True(item.StartDate.Equal(priceStart), "an explicit price start is kept, got %s", item.StartDate)
+				continue
+			}
+			later++
+			s.True(item.StartDate.Equal(explicit), "an explicit item start is kept, got %s", item.StartDate)
+		}
+	}
+	s.Equal(1, onetime)
+	s.Equal(1, later)
+	s.Equal(1, priced)
+	s.Equal(1, plan)
+}
+
 func (s *SubscriptionServiceSuite) TestActivateDraftSubscription_OnetimeAddon_EndDateRecomputed() {
 	ctx := s.GetContext()
 	subSvc := s.service.(*subscriptionService)

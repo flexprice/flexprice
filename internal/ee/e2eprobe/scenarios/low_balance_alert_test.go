@@ -87,6 +87,8 @@ func TestLowBalanceAlert_CachedBalanceIsInfra(t *testing.T) {
 func TestLowBalanceAlert_AttributesMissingWebhookToDeliveryWhenAlertLogged(t *testing.T) {
 	d := newTestDeps(t)
 	canary, _ := d.World.Persona("alert-canary")
+	// Other webhooks do arrive, so a missing one is a delivery problem.
+	d.Inbox.Record(inbox.Event{ReceivedAt: d.now.Add(-time.Hour), EventType: "customer.created", CustomerID: "cust_9"})
 	d.fc.Alert.Logs = []e2eprobe.AlertLog{{ID: "al_1", EntityType: "wallet", EntityID: canary.WalletID(), CreatedAt: d.now.Add(time.Second)}}
 	r := run(t, d, fastLowBalanceAlert(d), "alert-canary")
 	if r.Status != e2eprobe.StatusFail || r.Step != "webhook_not_delivered" || r.Infra {
@@ -196,5 +198,38 @@ func TestComputeDriveUnits(t *testing.T) {
 		if got := computeDriveUnits(tc.balance); got != tc.want {
 			t.Errorf("computeDriveUnits(%q) = %d, want %d", tc.balance, got, tc.want)
 		}
+	}
+}
+
+func TestLowBalanceAlert_SkipsDeliveryCheckWhileNoWebhookHasEverArrived(t *testing.T) {
+	d := newTestDeps(t)
+	canary, _ := d.World.Persona("alert-canary")
+	d.fc.Alert.Logs = []e2eprobe.AlertLog{{ID: "al_1", EntityType: "wallet", EntityID: canary.WalletID(), CreatedAt: d.now.Add(time.Second)}}
+	r := run(t, d, fastLowBalanceAlert(d), "alert-canary")
+	if r.Status != e2eprobe.StatusSkip || !r.Setup || r.Step != "webhook" || !strings.Contains(r.Reason, "alert raised") || !strings.Contains(r.Reason, "webhook-wiring") {
+		t.Fatalf("with an empty inbox the alert fired but delivery cannot be judged: %+v", r)
+	}
+	if !d.Inbox.FirstDue().Equal(testNow) {
+		t.Fatalf("the raised alert owed a webhook from the drive on, so webhook-wiring can judge the silence: %s", d.Inbox.FirstDue())
+	}
+	if n := len(d.fc.Wallet.TopUps); n == 0 {
+		t.Error("the canary must still be refilled")
+	}
+}
+
+func TestLowBalanceAlert_OwnsTheWiringNeedWhenNoScenarioReportsIt(t *testing.T) {
+	d := newTestDeps(t)
+	canary, _ := d.World.Persona("alert-canary")
+	kept := d.Suite.Scenarios[:0]
+	for _, sc := range d.Suite.Scenarios {
+		if sc.Name != "webhook-wiring" {
+			kept = append(kept, sc)
+		}
+	}
+	d.Suite.Scenarios = kept
+	d.fc.Alert.Logs = []e2eprobe.AlertLog{{ID: "al_1", EntityType: "wallet", EntityID: canary.WalletID(), CreatedAt: d.now.Add(time.Second)}}
+	r := run(t, d, fastLowBalanceAlert(d), "alert-canary")
+	if r.Status != e2eprobe.StatusFail || !r.Setup || r.Step != "webhook_not_delivered" || !strings.Contains(r.Reason, "/webhook") {
+		t.Fatalf("without webhook-wiring in the suite this scenario reports the setup need itself: %+v", r)
 	}
 }

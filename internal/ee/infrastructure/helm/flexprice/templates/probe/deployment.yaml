@@ -112,6 +112,10 @@ spec:
             - name: {{ $k }}
               value: {{ $v | quote }}
             {{- end }}
+            {{- with .Values.e2eprobe.region }}
+            - name: E2EPROBE_REGION
+              value: {{ . | quote }}
+            {{- end }}
             - name: E2EPROBE_API_KEY
               valueFrom:
                 secretKeyRef:

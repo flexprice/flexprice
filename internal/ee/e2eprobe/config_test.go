@@ -79,6 +79,7 @@ func TestLoadConfig_Overrides(t *testing.T) {
 	t.Setenv("E2EPROBE_WEBHOOK_TOKEN", "s3cret")
 	t.Setenv("E2EPROBE_TENANT_ID", "tenant_1")
 	t.Setenv("E2EPROBE_ENVIRONMENT_ID", "env_1")
+	t.Setenv("E2EPROBE_REGION", "staging-mumbai")
 	t.Setenv("E2EPROBE_DRY_RUN", "true")
 	t.Setenv("E2EPROBE_LOG_LEVEL", "debug")
 	c, err := LoadConfig()
@@ -86,7 +87,7 @@ func TestLoadConfig_Overrides(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.SuiteFile != "/etc/e2eprobe/suite.yaml" || c.StateFile != "/var/lib/e2eprobe/state.json" || c.WebhookToken != "s3cret" ||
-		c.TenantID != "tenant_1" || c.EnvironmentID != "env_1" || !c.DryRun || c.LogLevel != "debug" {
+		c.TenantID != "tenant_1" || c.EnvironmentID != "env_1" || c.Region != "staging-mumbai" || !c.DryRun || c.LogLevel != "debug" {
 		t.Errorf("overrides not applied: %+v", c)
 	}
 }

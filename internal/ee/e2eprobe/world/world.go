@@ -12,6 +12,7 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe"
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/logger"
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/suite"
+	"github.com/flexprice/go-sdk/v2/models/types"
 )
 
 const (
@@ -34,10 +35,17 @@ type World struct {
 	sweepers     map[string]OrphanSweeper
 	sweeperOrder []string
 	now          func() time.Time
+	// tenantID and environmentID are read off the first customer response, so
+	// alerts can name them without an extra call or configuration.
+	tenantID      string
+	environmentID string
+	// settingGaps says, per setting key, why the probe could not make the
+	// suite's value hold; preflight reports it with the fix.
+	settingGaps map[string]string
 }
 
 func New(c e2eprobe.Client, s *suite.Suite, runID string, lg *logger.Logger) *World {
-	w := &World{client: c, suite: s, runID: runID, lg: lg, fixtures: newFixtures(), personas: map[string]*Persona{}, eph: NewEphemerals(), now: time.Now}
+	w := &World{client: c, suite: s, runID: runID, lg: lg, fixtures: newFixtures(), personas: map[string]*Persona{}, eph: NewEphemerals(), now: time.Now, settingGaps: map[string]string{}}
 	for _, spec := range s.Personas {
 		w.personas[spec.Name] = newPersona(spec)
 	}
@@ -92,6 +100,42 @@ func (w *World) Personas() []*Persona {
 
 func (w *World) Ephemerals() *Ephemerals {
 	return w.eph
+}
+
+// Tenant is the tenant and environment the API answered from; empty until a
+// persona customer has been read or created.
+func (w *World) Tenant() (tenantID, environmentID string) {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	return w.tenantID, w.environmentID
+}
+
+// SettingGap explains why the suite's value for a setting does not hold, or "".
+func (w *World) SettingGap(key string) string {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	return w.settingGaps[key]
+}
+
+func (w *World) setSettingGap(key, reason string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if reason == "" {
+		delete(w.settingGaps, key)
+		return
+	}
+	w.settingGaps[key] = reason
+}
+
+func (w *World) recordTenant(c *types.CustomerResponse) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if c.TenantID != nil && *c.TenantID != "" {
+		w.tenantID = *c.TenantID
+	}
+	if c.EnvironmentID != nil && *c.EnvironmentID != "" {
+		w.environmentID = *c.EnvironmentID
+	}
 }
 
 // SetClock replaces the clock that stamps ephemerals and activation dates.

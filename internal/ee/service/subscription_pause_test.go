@@ -1115,6 +1115,128 @@ func (s *SubscriptionPauseSuite) TestPause_AgainAfterResume() {
 	s.Len(s.invoices(sub.ID), 1, "still one invoice for the period")
 }
 
+// A period invoice SKIPPED at $0 mid-period is still a paused subscription's one invoice: a grace pause moves it
+// to the auto-cancel and the resume moves it back, so no second invoice takes the period's key. A one-off
+// invoice is never picked up.
+func (s *SubscriptionPauseSuite) TestPause_SkippedPeriodInvoiceMovesWithGracePeriod() {
+	periodStart := time.Now().UTC().Truncate(time.Second).Add(-time.Minute)
+	periodEnd, err := types.NextBillingDate(&types.NextBillingDateParams{
+		CurrentPeriodStart: periodStart,
+		BillingAnchor:      periodStart,
+		Unit:               1,
+		Period:             types.BILLING_PERIOD_MONTHLY,
+		Timezone:           "UTC",
+	})
+	s.Require().NoError(err)
+	ctx := s.GetContext()
+
+	tests := []struct {
+		name      string
+		subID     string
+		charges   []string
+		skippedBy string
+	}{
+		{name: "skipped by a create_prorations pause", subID: "subs_skipped_by_pause", charges: []string{chargeArrear}, skippedBy: "pause"},
+		{name: "skipped by the daily recompute", subID: "subs_skipped_by_recompute", charges: []string{chargeUsage}, skippedBy: "recompute"},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			sub := s.subscriptionWithCharges(tt.subID, periodStart, periodEnd, tt.charges...)
+			if tt.skippedBy == "pause" {
+				s.pause(sub.ID, types.ProrationBehaviorCreateProrations)
+				_, err := s.service.ResumeSubscription(ctx, sub.ID, &dto.ResumeSubscriptionRequest{})
+				s.Require().NoError(err)
+			} else {
+				_, skipped, err := s.invoiceService.GetOrComputeCurrentPeriodDraft(ctx, s.subscription(sub.ID))
+				s.Require().NoError(err)
+				s.Require().True(skipped)
+				s.usage(sub, periodStart.Add(30*time.Second), 5)
+			}
+			oneOff, err := s.invoiceService.CreateEmptyDraftInvoice(ctx, dto.CreateDraftInvoiceRequest{
+				CustomerID:  sub.CustomerID,
+				InvoiceType: types.InvoiceTypeOneOff,
+				Currency:    "usd",
+			})
+			s.Require().NoError(err)
+
+			cycleInvoices := func() []*invoice.Invoice {
+				return lo.Filter(s.invoices(sub.ID), func(inv *invoice.Invoice, _ int) bool {
+					return inv.BillingReason == string(types.InvoiceBillingReasonSubscriptionCycle) &&
+						inv.InvoiceStatus != types.InvoiceStatusVoided
+				})
+			}
+			skippedInvoices := cycleInvoices()
+			s.Require().Len(skippedInvoices, 1)
+			s.Require().Equal(types.InvoiceStatusSkipped, skippedInvoices[0].InvoiceStatus)
+			periodInvoiceID := skippedInvoices[0].ID
+
+			paused, err := s.service.PauseSubscription(ctx, sub.ID, &dto.PauseSubscriptionRequest{PauseGracePeriodDays: lo.ToPtr(2)})
+			s.Require().NoError(err)
+			afterPause := cycleInvoices()
+			s.Require().Len(afterPause, 1, "the grace pause moves the period's invoice instead of raising another")
+			s.Equal(periodInvoiceID, afterPause[0].ID)
+			s.True(afterPause[0].PeriodEnd.Equal(lo.FromPtr(paused.Subscription.CancelAt)), "the invoice ends at the auto-cancel")
+
+			_, err = s.service.ResumeSubscription(ctx, sub.ID, &dto.ResumeSubscriptionRequest{})
+			s.Require().NoError(err)
+			afterResume := cycleInvoices()
+			s.Require().Len(afterResume, 1)
+			s.Equal(periodInvoiceID, afterResume[0].ID)
+			s.True(afterResume[0].PeriodEnd.Equal(periodEnd), "the invoice ends at the period end again")
+
+			keys := lo.FilterMap(s.invoices(sub.ID), func(inv *invoice.Invoice, _ int) (string, bool) {
+				return lo.FromPtr(inv.IdempotencyKey), inv.InvoiceStatus != types.InvoiceStatusVoided
+			})
+			s.Len(lo.Uniq(keys), len(keys), "no two live invoices share an idempotency key")
+
+			untouched, err := s.GetStores().InvoiceRepo.Get(ctx, oneOff.ID)
+			s.Require().NoError(err)
+			s.Equal(types.InvoiceStatusDraft, untouched.InvoiceStatus)
+			s.Nil(untouched.SubscriptionID)
+			s.Nil(untouched.PeriodEnd)
+		})
+	}
+}
+
+// Without a pause, cancels leave a period invoice SKIPPED at $0 as it is.
+func (s *SubscriptionPauseSuite) TestCancel_SkippedPeriodInvoiceLeftAsIsWhenNotPaused() {
+	periodStart, periodEnd := s.openPeriod()
+	ctx := s.GetContext()
+
+	tests := []struct {
+		name  string
+		subID string
+		req   *dto.CancelSubscriptionRequest
+	}{
+		{
+			name:  "scheduled cancel",
+			subID: "subs_skipped_scheduled_cancel",
+			req:   &dto.CancelSubscriptionRequest{CancellationType: types.CancellationTypeScheduledDate, CancelAt: lo.ToPtr(periodStart.AddDate(0, 0, 15))},
+		},
+		{
+			name:  "immediate cancel without an invoice",
+			subID: "subs_skipped_immediate_cancel",
+			req:   &dto.CancelSubscriptionRequest{CancellationType: types.CancellationTypeImmediate, CancelImmediatelyInvoicePolicy: types.CancelImmediatelyInvoicePolicySkip},
+		},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			sub := s.subscriptionWithCharges(tt.subID, periodStart, periodEnd, chargeUsage)
+			skippedInvoice, skipped, err := s.invoiceService.GetOrComputeCurrentPeriodDraft(ctx, sub)
+			s.Require().NoError(err)
+			s.Require().True(skipped)
+
+			_, err = s.service.CancelSubscription(ctx, sub.ID, tt.req)
+			s.Require().NoError(err)
+
+			after, err := s.GetStores().InvoiceRepo.Get(ctx, skippedInvoice.ID)
+			s.Require().NoError(err)
+			s.Equal(types.InvoiceStatusSkipped, after.InvoiceStatus)
+			s.True(after.PeriodEnd.Equal(periodEnd), "the SKIPPED invoice keeps its period end")
+		})
+	}
+}
+
 // Pause and resume each publish subscription.updated and their own event once.
 func (s *SubscriptionPauseSuite) TestPauseAndResume_PublishWebhooks() {
 	periodStart, periodEnd := s.openPeriod()

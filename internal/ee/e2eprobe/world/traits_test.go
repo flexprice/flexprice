@@ -318,3 +318,34 @@ func TestProvision_WalletFundingRetriesAfterFailure(t *testing.T) {
 		t.Fatalf("the next pass funds the adopted wallet without creating another: funded=%v ready=%v created=%d", funded, walletA.Ready(), len(fc.Wallet.Created))
 	}
 }
+
+func TestProvision_RecordsSubscriptionStartAndTenant(t *testing.T) {
+	w, fc := newWorld(t, suite.Default())
+	adoptLegacy(t, fc, "e2eprobe-committed", types.SubscriptionResponse{StartDate: probetest.Ptr(testStart.Add(-48 * time.Hour))})
+	if err := w.Provision(context.Background()); err != nil {
+		t.Fatalf("provision: %v", err)
+	}
+	fresh, _ := w.Persona("wallet-a")
+	if !fresh.SubscriptionStart().Equal(testStart) {
+		t.Errorf("a created subscription starts now, got %s", fresh.SubscriptionStart())
+	}
+	adopted, _ := w.Persona("committed")
+	if !adopted.SubscriptionStart().Equal(testStart.Add(-48 * time.Hour)) {
+		t.Errorf("an adopted subscription keeps its own start, got %s", adopted.SubscriptionStart())
+	}
+	if tenant, env := w.Tenant(); tenant != "tnt_test" || env != "env_test" {
+		t.Errorf("the tenant and environment come from the customer responses, got %q %q", tenant, env)
+	}
+}
+
+func TestProvision_AdoptedDraftStartsWhenActivated(t *testing.T) {
+	w, fc := newWorld(t, suite.Default())
+	adoptLegacy(t, fc, "e2eprobe-committed", types.SubscriptionResponse{StartDate: probetest.Ptr(testStart.Add(-48 * time.Hour)), SubscriptionStatus: types.SubscriptionStatusDraft.ToPointer()})
+	if err := w.Provision(context.Background()); err != nil {
+		t.Fatalf("provision: %v", err)
+	}
+	committed, _ := w.Persona("committed")
+	if !committed.SubscriptionStart().Equal(testStart) {
+		t.Errorf("a draft starts when the probe activates it, not when it was drafted: got %s", committed.SubscriptionStart())
+	}
+}

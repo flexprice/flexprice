@@ -15,6 +15,7 @@ import (
 // Status is the live view served at /status.
 type Status struct {
 	RunID     string              `json:"run_id"`
+	Identity  incident.Identity   `json:"identity"`
 	StartedAt time.Time           `json:"started_at"`
 	Bindings  []BindingStatus     `json:"bindings"`
 	Open      []incident.Incident `json:"open_incidents"`
@@ -48,6 +49,9 @@ func (r *Runner) Status() Status {
 		return bindings[i].Persona < bindings[j].Persona
 	})
 	st := Status{RunID: r.deps.RunID, StartedAt: started, Bindings: bindings, Open: r.tracker.Open()}
+	if r.opts.Identity != nil {
+		st.Identity = r.opts.Identity()
+	}
 	if r.deps.Inbox != nil {
 		st.Inbox = r.deps.Inbox.Stats()
 	}

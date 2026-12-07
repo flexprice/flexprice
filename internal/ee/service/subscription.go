@@ -876,14 +876,33 @@ func (s *subscriptionService) ActivateDraftSubscription(ctx context.Context, sub
 	sub.CurrentPeriodStart = sub.StartDate
 	sub.CurrentPeriodEnd = nextBillingDate
 
-	// Update line item start dates and end dates
+	// Line items copied the draft's start, so they move with the subscription; explicit later dates are kept.
+	// e.g. a draft created Dec 5 is activated from Nov 1: its Dec 5 items now start Nov 1, an item set to Feb 1 stays Feb 1.
+	draftStart := newStartDate.Add(-startShift)
 	for _, item := range sub.LineItems {
-		// Get price to check if it has a start date
 		price, err := s.PriceRepo.Get(ctx, item.PriceID)
 		if err != nil {
 			return nil, err
 		}
-		item.StartDate = price.LineItemStart(sub.StartDate)
+
+		start := newStartDate
+
+		itemHasOwnStart := !item.StartDate.Equal(draftStart)
+		if itemHasOwnStart {
+			start = lo.Latest(item.StartDate, newStartDate)
+		}
+
+		ownPrice := price.EntityType == types.PRICE_ENTITY_TYPE_SUBSCRIPTION && price.EntityID == sub.ID
+		priceCopiedDraftStart := ownPrice && price.StartDate != nil && price.StartDate.Equal(draftStart)
+		if !priceCopiedDraftStart {
+			start = price.LineItemStart(start)
+		}
+
+		// A one-time item is active for one second after its start, so its end moves with it.
+		if item.BillingPeriod == types.BILLING_PERIOD_ONETIME && !item.EndDate.IsZero() {
+			item.EndDate = item.EndDate.Add(start.Sub(item.StartDate))
+		}
+		item.StartDate = start
 	}
 
 	invoiceService := NewInvoiceService(s.ServiceParams)
@@ -4629,6 +4648,10 @@ func (s *subscriptionService) PauseSubscription(
 			EndDate:                  lockedSub.EndDate,
 			OriginalCurrentPeriodEnd: lockedSub.CurrentPeriodEnd,
 		}
+		// Marked paused before the draft moves, so a period invoice SKIPPED at $0 moves with it.
+		lockedSub.SubscriptionStatus = types.SubscriptionStatusPaused
+		lockedSub.PauseStatus = types.PauseStatusActive
+		lockedSub.ActivePauseID = lo.ToPtr(pause.ID)
 		invoiceService := NewInvoiceService(s.ServiceParams)
 		if cancelAt.Before(lockedSub.CurrentPeriodEnd) {
 			if _, err := invoiceService.MoveCycleDraft(txCtx, lockedSub, cancelAt, types.InvoiceBillingReasonSubscriptionCycle); err != nil {
@@ -4636,9 +4659,6 @@ func (s *subscriptionService) PauseSubscription(
 			}
 		}
 
-		lockedSub.SubscriptionStatus = types.SubscriptionStatusPaused
-		lockedSub.PauseStatus = types.PauseStatusActive
-		lockedSub.ActivePauseID = lo.ToPtr(pause.ID)
 		if err := s.updateSubscriptionForCancellation(txCtx, lockedSub, cancelReq.CancellationType, cancelAt, cancelReq.Reason); err != nil {
 			return err
 		}

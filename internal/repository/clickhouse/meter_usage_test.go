@@ -392,3 +392,39 @@ func (s *MeterUsageQuerySuite) TestEventCount_FinalUsesCount() {
 		})
 	}
 }
+
+// Every SUM-shaped aggregation reads the pre-multiplied qty_total, so a
+// SUM_WITH_MULTIPLIER or WEIGHTED_SUM meter must not fall through to the zero
+// default: the analytics path (windowed, grouped or filtered) would then report
+// 0 usage for it while the scalar billing path reports the right total.
+func (s *MeterUsageQuerySuite) TestAggregationColumns_PrimaryExpressionPerType() {
+	tests := []struct {
+		aggType types.AggregationType
+		want    string
+	}{
+		{types.AggregationSum, "SUM(qty_total) AS total_usage"},
+		{types.AggregationSumWithMultiplier, "SUM(qty_total) AS total_usage"},
+		{types.AggregationWeightedSum, "SUM(qty_total) AS total_usage"},
+		{types.AggregationCount, "COUNT(DISTINCT id) AS total_usage"},
+		{types.AggregationCountUnique, "COUNT(DISTINCT unique_hash) AS total_usage"},
+		{types.AggregationMax, "MAX(qty_total) AS total_usage"},
+		{types.AggregationAvg, "ifNotFinite(AVG(qty_total), 0) AS total_usage"},
+		{types.AggregationLatest, "argMax(qty_total, timestamp) AS total_usage"},
+	}
+	for _, tc := range tests {
+		s.Run(string(tc.aggType), func() {
+			columns := buildMeterUsageAggregationColumns([]types.AggregationType{tc.aggType})
+			s.Equal(tc.want, columns[0])
+		})
+	}
+	points, _ := s.qb.BuildDetailedPointsQuery(&events.MeterUsageDetailedAnalyticsParams{
+		TenantID:         "t1",
+		EnvironmentID:    "e1",
+		StartTime:        time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		EndTime:          time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
+		WindowSize:       types.WindowSizeHour,
+		AggregationTypes: []types.AggregationType{types.AggregationSumWithMultiplier},
+	}, nil)
+	s.Contains(points, "SUM(qty_total) AS total_usage")
+	s.NotContains(points, "toDecimal128(0, 9) AS total_usage")
+}

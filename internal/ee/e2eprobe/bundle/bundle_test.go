@@ -50,7 +50,10 @@ func newBuilder(t *testing.T) *Builder {
 		Status:     func() scenario.Status { return scenario.Status{RunID: "run-1", StartedAt: now} },
 		State:      func() incident.State { return incident.State{SavedAt: now} },
 		Logs:       func() []string { return []string{`{"msg":"one"}`} },
-		Now:        func() time.Time { return now.Add(time.Minute) },
+		Identity: func() incident.Identity {
+			return incident.Identity{Region: "staging-mumbai", TenantID: "tnt_1", EnvironmentID: "env_1"}
+		},
+		Now: func() time.Time { return now.Add(time.Minute) },
 	})
 }
 
@@ -68,6 +71,9 @@ func TestBuild_CollectsBuildSuiteStatusStateAndLogs(t *testing.T) {
 	}
 	if b.Status.RunID != "run-1" || b.State.SavedAt.IsZero() || len(b.RecentLogs) != 1 || b.GeneratedAt.Minute() != 1 {
 		t.Errorf("bundle = %+v", b)
+	}
+	if b.Identity.Region != "staging-mumbai" || b.Identity.TenantID != "tnt_1" || b.Identity.EnvironmentID != "env_1" {
+		t.Errorf("a bundle names the probe it came from: %+v", b.Identity)
 	}
 }
 

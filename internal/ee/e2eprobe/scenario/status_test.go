@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe"
+	"github.com/flexprice/flexprice/internal/ee/e2eprobe/incident"
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/suite"
 )
 
@@ -18,7 +19,9 @@ func TestHandler_ServesJSON(t *testing.T) {
 	registerStub(cat, "usage", []e2eprobe.Trait{e2eprobe.TraitEvents}, time.Hour, func(context.Context, *Context) e2eprobe.Result { return e2eprobe.Pass() })
 	tracker, _ := newTracker(t, deps)
 	b := suite.Binding{Scenario: "usage", Persona: "taxed", Every: time.Hour}
-	r, _ := NewRunner(cat, deps, []suite.Binding{b}, tracker, nil, Options{})
+	r, _ := NewRunner(cat, deps, []suite.Binding{b}, tracker, nil, Options{Identity: func() incident.Identity {
+		return incident.Identity{Region: "test-region", TenantID: "tnt_1"}
+	}})
 	r.RunOnce(context.Background(), b)
 	req := httptest.NewRequest(http.MethodGet, "/status", nil)
 	rec := httptest.NewRecorder()
@@ -32,6 +35,9 @@ func TestHandler_ServesJSON(t *testing.T) {
 	}
 	if st.RunID != "run-test" || len(st.Bindings) != 1 || st.Bindings[0].Scenario != "usage" || st.Bindings[0].Passes != 1 {
 		t.Errorf("status = %+v", st)
+	}
+	if st.Identity.Region != "test-region" || st.Identity.TenantID != "tnt_1" {
+		t.Errorf("status must say which probe this is: %+v", st.Identity)
 	}
 	req = httptest.NewRequest(http.MethodGet, "/history", nil)
 	rec = httptest.NewRecorder()

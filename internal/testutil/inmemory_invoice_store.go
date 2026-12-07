@@ -234,6 +234,15 @@ func (s *InMemoryInvoiceStore) Get(ctx context.Context, id string) (*invoice.Inv
 	return copyInvoice(inv), nil
 }
 
+func (s *InMemoryInvoiceStore) GetWithoutLineItems(ctx context.Context, id string) (*invoice.Invoice, error) {
+	inv, err := s.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	inv.LineItems = nil
+	return inv, nil
+}
+
 // GetForUpdate returns the invoice; the in-memory store has no row locking, so
 // it cannot provide real mutual exclusion (that is SELECT ... FOR UPDATE in
 // Postgres). It records the access so tests can assert that a code path takes
@@ -317,7 +326,7 @@ func (s *InMemoryInvoiceStore) UpdateDraftInvoicePeriod(ctx context.Context, id 
 	if err != nil {
 		return err
 	}
-	if inv.InvoiceStatus != types.InvoiceStatusDraft {
+	if inv.InvoiceStatus != types.InvoiceStatusDraft && inv.InvoiceStatus != types.InvoiceStatusSkipped {
 		return ierr.NewError("draft invoice not found").WithHint("Only a draft invoice can have its period moved").Mark(ierr.ErrNotFound)
 	}
 	updated := copyInvoice(inv)

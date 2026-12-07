@@ -12,19 +12,33 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/ee/e2eprobe"
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/logger"
 )
 
 const slackPostMessageURL = "https://slack.com/api/chat.postMessage"
 
-// SlackNotifier posts to an incoming webhook, or via chat.postMessage when a
-// bot token is set (the token wins and needs a channel).
-func SlackNotifier(webhookURL, botToken, channel string, client *http.Client, lg *logger.Logger) Notifier {
-	if client == nil {
-		client = &http.Client{Timeout: 5 * time.Second}
+// SlackOptions configure delivery: an incoming webhook, or chat.postMessage
+// when BotToken is set (the token wins and needs Channel). Identity is read at
+// send time, since the tenant is only known once the world is provisioned.
+type SlackOptions struct {
+	WebhookURL string
+	BotToken   string
+	Channel    string
+	Client     *http.Client
+	Logger     *logger.Logger
+	Identity   func() Identity
+}
+
+func SlackNotifier(o SlackOptions) Notifier {
+	if o.Client == nil {
+		o.Client = &http.Client{Timeout: 5 * time.Second}
 	}
-	n := &slackNotifier{endpoint: webhookURL, botToken: botToken, channel: channel, client: client, lg: lg}
-	if botToken != "" {
+	if o.Identity == nil {
+		o.Identity = func() Identity { return Identity{} }
+	}
+	n := &slackNotifier{endpoint: o.WebhookURL, botToken: o.BotToken, channel: o.Channel, client: o.Client, lg: o.Logger, identity: o.Identity}
+	if o.BotToken != "" {
 		n.endpoint = slackPostMessageURL
 	}
 	return n
@@ -36,22 +50,23 @@ type slackNotifier struct {
 	channel  string
 	client   *http.Client
 	lg       *logger.Logger
+	identity func() Identity
 }
 
 func (s *slackNotifier) Opened(ctx context.Context, inc Incident, st BindingState) error {
-	return s.post(ctx, FormatOpened(inc, st))
+	return s.post(ctx, FormatOpened(inc, st, s.identity()))
 }
 
-func (s *slackNotifier) Reminded(ctx context.Context, inc Incident, st BindingState) error {
-	return s.post(ctx, FormatReminded(inc, st))
+func (s *slackNotifier) Reminded(ctx context.Context, r Reminder) error {
+	return s.post(ctx, FormatReminder(r, s.identity()))
 }
 
 func (s *slackNotifier) Resolved(ctx context.Context, inc Incident, st BindingState, closedAt time.Time) error {
-	return s.post(ctx, FormatResolved(inc, st, closedAt))
+	return s.post(ctx, FormatResolved(inc, st, closedAt, s.identity()))
 }
 
 func (s *slackNotifier) Digest(ctx context.Context, d Digest) error {
-	return s.post(ctx, FormatDigest(d))
+	return s.post(ctx, FormatDigest(d, s.identity()))
 }
 
 // post delivers one message; the returned error names the failing step so the
@@ -115,29 +130,105 @@ func (s *slackNotifier) logErr(ctx context.Context, step string, err error) {
 	s.lg.Error(ctx, "slack delivery failed", "error", err.Error(), "step", step)
 }
 
-// hiddenAttrs stay in logs but are noise in an alert.
+// Every message follows one grammar: a header naming the severity, the
+// binding and where the probe runs; what is wrong, one bullet per line; the
+// numbers and ids behind it; and the tenant and environment last.
+
+// severity is how a kind of incident announces itself.
+type severity struct {
+	emoji string
+	word  string
+}
+
+func severityOf(kind IncidentKind) severity {
+	switch kind {
+	case KindInfra:
+		return severity{":fire:", "API ERRORS"}
+	case KindSetup:
+		return severity{":wrench:", "SETUP NEEDED"}
+	case KindCoverage:
+		return severity{":warning:", "NO COVERAGE"}
+	}
+	return severity{":rotating_light:", "FAILING"}
+}
+
+func recoveredWord(kind IncidentKind) string {
+	switch kind {
+	case KindSetup:
+		return "SETUP COMPLETE"
+	case KindCoverage:
+		return "RUNNING AGAIN"
+	}
+	return "RECOVERED"
+}
+
+// name is the bold binding, except for the region-wide rollup which has none.
+func name(inc Incident) string {
+	if inc.Kind == KindInfra {
+		return ""
+	}
+	return fmt.Sprintf("*%s*", inc.Key)
+}
+
+// header joins the non-empty parts with the separator every line uses.
+func header(parts ...string) string {
+	kept := parts[:0]
+	for _, p := range parts {
+		if p != "" {
+			kept = append(kept, p)
+		}
+	}
+	return strings.Join(kept, " · ")
+}
+
+// hiddenAttrs stay in logs but are noise in an alert; tenant and environment
+// come from the identity line instead.
 var hiddenAttrs = map[string]bool{"run_id": true, "tenant_id": true, "environment_id": true, "step": true}
 
 const maxMismatchLines = 5
 
-func FormatOpened(inc Incident, st BindingState) string {
+func FormatOpened(inc Incident, st BindingState, id Identity) string {
+	sev := severityOf(inc.Kind)
 	var b strings.Builder
+	b.WriteString(header(sev.emoji+" *"+sev.word+"*", name(inc), id.Where()))
 	switch inc.Kind {
-	case KindCoverage:
-		b.WriteString(fmt.Sprintf(":warning: *%s* skipping for %s · %s", inc.Key, humanDuration(inc.OpenedAt.Sub(st.SkippingSince)), st.Last.Reason))
-		return b.String()
 	case KindInfra:
-		b.WriteString(fmt.Sprintf(":rotating_light: *API infrastructure* · %s", inc.Summary))
-		return b.String()
+		b.WriteString("\n• " + inc.Summary)
+	case KindCoverage:
+		b.WriteString(fmt.Sprintf("\n• skipping for %s: %s", humanDuration(inc.OpenedAt.Sub(st.SkippingSince)), st.Last.Reason))
+	default:
+		judged := verdict(inc, st.Last)
+		writeLines(&b, linesOf(judged))
+		b.WriteString("\n" + header(openedMeta(inc, st.FailingSince, judged.Step), formatAttrs(judged.Attrs)))
 	}
-	b.WriteString(fmt.Sprintf(":rotating_light: *%s* failing for %s (%d runs)", inc.Key, humanDuration(inc.OpenedAt.Sub(st.FailingSince)), inc.Runs))
-	if st.Last.Step != "" {
-		b.WriteString(fmt.Sprintf(" · step `%s`", st.Last.Step))
+	if line := id.Line(); line != "" {
+		b.WriteString("\n" + line)
 	}
-	lines := st.Last.Mismatches
-	if len(lines) == 0 && st.Last.Reason != "" {
-		lines = []string{st.Last.Reason}
+	return b.String()
+}
+
+// verdict is the run the incident was judged on, else the latest run: state
+// written before incidents carried a verdict has only the latter.
+func verdict(inc Incident, last e2eprobe.Result) e2eprobe.Result {
+	if inc.Verdict.Status != "" {
+		return inc.Verdict
 	}
+	return last
+}
+
+// linesOf is what a run found: its mismatches, else its reason.
+func linesOf(r e2eprobe.Result) []string {
+	if len(r.Mismatches) > 0 {
+		return r.Mismatches
+	}
+	if r.Reason != "" {
+		return []string{r.Reason}
+	}
+	return nil
+}
+
+// writeLines adds the lines, capped so one bad hour does not fill the channel.
+func writeLines(b *strings.Builder, lines []string) {
 	for i, line := range lines {
 		if i == maxMismatchLines {
 			b.WriteString(fmt.Sprintf("\n• +%d more", len(lines)-maxMismatchLines))
@@ -145,19 +236,50 @@ func FormatOpened(inc Incident, st BindingState) string {
 		}
 		b.WriteString("\n• " + line)
 	}
-	if attrs := formatAttrs(st.Last.Attrs); attrs != "" {
-		b.WriteString("\n" + attrs)
+}
+
+// openedMeta is the numbers behind a failure, or for a setup need how it will
+// be repeated: never as a reminder, only in the digest.
+func openedMeta(inc Incident, failingSince time.Time, step string) string {
+	if inc.Kind == KindSetup {
+		return fmt.Sprintf("since %s · listed in the daily digest until fixed", inc.OpenedAt.UTC().Format(time.RFC3339))
+	}
+	meta := fmt.Sprintf("failing for %s (%d runs)", humanDuration(inc.OpenedAt.Sub(failingSince)), inc.Runs)
+	if step != "" {
+		meta += fmt.Sprintf(" · step `%s`", step)
+	}
+	return meta
+}
+
+// FormatReminder lists every open incident the reminder carries with how long
+// each has been open as of the moment it is sent.
+func FormatReminder(r Reminder, id Identity) string {
+	noun := "incidents"
+	if len(r.Incidents) == 1 {
+		noun = "incident"
+	}
+	var b strings.Builder
+	b.WriteString(header(":hourglass_flowing_sand: *STILL OPEN*", id.Where(), fmt.Sprintf("%d %s", len(r.Incidents), noun)))
+	for _, inc := range r.Incidents {
+		who := strings.TrimSpace(severityOf(inc.Kind).word + " " + name(inc))
+		b.WriteString("\n• " + header(who, fmt.Sprintf("open %s (%d runs)", humanDuration(r.At.Sub(inc.OpenedAt)), inc.Runs), inc.Summary))
+	}
+	if line := id.Line(); line != "" {
+		b.WriteString("\n" + line)
 	}
 	return b.String()
 }
 
-func FormatReminded(inc Incident, _ BindingState) string {
-	return fmt.Sprintf(":hourglass_flowing_sand: *%s* still open since %s (%s, %d runs) · %s",
-		inc.Key, inc.OpenedAt.UTC().Format(time.RFC3339), humanDuration(inc.LastNotified.Sub(inc.OpenedAt)), inc.Runs, inc.Summary)
-}
-
-func FormatResolved(inc Incident, _ BindingState, closedAt time.Time) string {
-	return fmt.Sprintf(":white_check_mark: *%s* recovered after %s", inc.Key, humanDuration(closedAt.Sub(inc.OpenedAt)))
+func FormatResolved(inc Incident, _ BindingState, closedAt time.Time, id Identity) string {
+	what := name(inc)
+	if inc.Kind == KindInfra {
+		what = severityOf(inc.Kind).word
+	}
+	out := header(":white_check_mark: *"+recoveredWord(inc.Kind)+"*", what, id.Where(), "after "+humanDuration(closedAt.Sub(inc.OpenedAt)))
+	if line := id.Line(); line != "" {
+		out += "\n" + line
+	}
+	return out
 }
 
 func formatAttrs(attrs map[string]string) string {
@@ -175,10 +297,15 @@ func formatAttrs(attrs map[string]string) string {
 	return strings.Join(parts, " · ")
 }
 
-// humanDuration rounds to minutes once past a minute, to seconds below it.
+// humanDuration reads as people say it: seconds under a minute, minutes under
+// an hour, else hours and minutes.
 func humanDuration(d time.Duration) string {
-	if d < time.Minute {
+	switch {
+	case d < time.Minute:
 		return d.Round(time.Second).String()
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d.Round(time.Minute).Minutes()))
 	}
-	return d.Round(time.Minute).String()
+	d = d.Round(time.Minute)
+	return fmt.Sprintf("%dh%dm", int(d.Hours()), int(d.Minutes())%60)
 }

@@ -15,6 +15,7 @@ type Persona struct {
 	spec              suite.Persona
 	customerID        string
 	subscriptionID    string
+	subscriptionStart time.Time
 	multiCadenceSubID string
 	walletID          string
 	unfundedWalletID  string // created but its opening balance never landed
@@ -42,6 +43,14 @@ func (p *Persona) SubscriptionID() string {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	return p.subscriptionID
+}
+
+// SubscriptionStart is when the primary subscription began; events stamped
+// before it are never attributed to the persona. Zero when unknown.
+func (p *Persona) SubscriptionStart() time.Time {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.subscriptionStart
 }
 
 // MultiCadenceSubID is the quarterly subscription of a multi_cadence persona.
@@ -117,7 +126,7 @@ func (p *Persona) unfunded() string {
 func (p *Persona) scratch() *Persona {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	cp := &Persona{spec: p.spec, customerID: p.customerID, subscriptionID: p.subscriptionID, multiCadenceSubID: p.multiCadenceSubID,
+	cp := &Persona{spec: p.spec, customerID: p.customerID, subscriptionID: p.subscriptionID, subscriptionStart: p.subscriptionStart, multiCadenceSubID: p.multiCadenceSubID,
 		walletID: p.walletID, unfundedWalletID: p.unfundedWalletID, taxActiveFrom: p.taxActiveFrom, gaps: make(map[e2eprobe.Trait]string, len(p.gaps))}
 	for k, v := range p.gaps {
 		cp.gaps[k] = v
@@ -130,7 +139,7 @@ func (p *Persona) adopt(s *Persona) {
 	defer s.mu.RUnlock()
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.customerID, p.subscriptionID, p.multiCadenceSubID = s.customerID, s.subscriptionID, s.multiCadenceSubID
+	p.customerID, p.subscriptionID, p.subscriptionStart, p.multiCadenceSubID = s.customerID, s.subscriptionID, s.subscriptionStart, s.multiCadenceSubID
 	p.walletID, p.unfundedWalletID, p.taxActiveFrom = s.walletID, s.unfundedWalletID, s.taxActiveFrom
 	p.gaps = make(map[e2eprobe.Trait]string, len(s.gaps))
 	for k, v := range s.gaps {
