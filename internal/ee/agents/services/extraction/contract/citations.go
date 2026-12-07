@@ -96,10 +96,13 @@ func (s *ContractExtractionService) toTerm(f reducto.Field) extraction.Term {
 		return t
 	}
 
-	first := f.Citations[0]
-	t.Quote = strings.TrimSpace(first.Content)
-	if first.BBox != nil {
-		t.Page = first.BBox.Page
+	anchor, ok := lo.Find(f.Citations, func(c reducto.Citation) bool { return c.BBox != nil })
+	if !ok {
+		anchor = f.Citations[0]
+	}
+	t.Quote = strings.TrimSpace(anchor.Content)
+	if anchor.BBox != nil {
+		t.Page = anchor.BBox.Page
 	}
 	t.Confidence = s.confidence(f.Citations)
 	for _, c := range f.Citations {
