@@ -38,6 +38,158 @@ const (
 	emailPDFUnavailable  = "unavailable"
 )
 
+func (s *emailNotificationService) SendInvoiceEmail(ctx context.Context, invoiceID string, req *dto.SendInvoiceEmailRequest) (*dto.EmailLogResponse, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	replayed, err := s.findInvoiceEmailReplay(ctx, invoiceID, req.IdempotencyKey)
+	if err != nil {
+		return nil, err
+	}
+	if replayed != nil {
+		return dto.NewEmailLogResponse(replayed), nil
+	}
+
+	inv, err := s.InvoiceRepo.Get(ctx, invoiceID)
+	if err != nil {
+		return nil, err
+	}
+	if inv.InvoiceStatus != types.InvoiceStatusFinalized {
+		return nil, ierr.NewError("invoice is not finalized").
+			WithHint("Only finalized invoices can be emailed").
+			WithReportableDetails(map[string]any{"invoice_id": invoiceID, "invoice_status": inv.InvoiceStatus}).
+			Mark(ierr.ErrInvalidOperation)
+	}
+
+	to := req.To
+	if len(to) == 0 {
+		cust, err := s.CustomerRepo.Get(ctx, inv.CustomerID)
+		if err != nil {
+			return nil, err
+		}
+		to = cust.EmailRecipients(types.EmailTypeInvoice)
+	}
+
+	merchant, err := invoiceMerchant(ctx, s.ServiceParams, inv)
+	if err != nil {
+		return nil, err
+	}
+
+	e, err := s.queue(ctx, outgoingEmail{
+		entityType:     types.SystemEntityTypeInvoice,
+		entityID:       inv.ID,
+		customerID:     inv.CustomerID,
+		templateKey:    types.EmailTemplateInvoiceFinalized,
+		trigger:        types.EmailTriggerManual,
+		subject:        invoiceEmailSubject(inv, merchant.Name),
+		to:             to,
+		cc:             req.CC,
+		senderName:     merchant.Name,
+		replyTo:        merchant.BillingDetails.ReplyToEmail(),
+		idempotencyKey: req.IdempotencyKey,
+	})
+	if err != nil && req.IdempotencyKey != nil && ierr.IsAlreadyExists(err) {
+		// Lost a race with a concurrent retry on the same key.
+		replayed, replayErr := s.findInvoiceEmailReplay(types.WithForceWriter(ctx), invoiceID, req.IdempotencyKey)
+		if replayErr != nil {
+			return nil, replayErr
+		}
+		if replayed != nil {
+			return dto.NewEmailLogResponse(replayed), nil
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return dto.NewEmailLogResponse(e), nil
+}
+
+// findInvoiceEmailReplay returns the email already sent with key, or nil when the key is unused.
+// A key used for another invoice is refused.
+func (s *emailNotificationService) findInvoiceEmailReplay(ctx context.Context, invoiceID string, key *string) (*emaillog.EmailLog, error) {
+	if key == nil {
+		return nil, nil
+	}
+	existing, err := s.EmailLogRepo.GetByIdempotencyKey(ctx, *key)
+	if ierr.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if existing.EntityID != invoiceID {
+		return nil, ierr.NewError("idempotency key used for another invoice").
+			WithHint("This idempotency key was already used to email another invoice").
+			WithReportableDetails(map[string]any{"idempotency_key": *key, "invoice_id": invoiceID}).
+			Mark(ierr.ErrValidation)
+	}
+	return existing, nil
+}
+
+func (s *emailNotificationService) SendAutoInvoiceEmail(ctx context.Context, invoiceID string) error {
+	if !s.Config.Email.IsProviderConfigured() {
+		return nil
+	}
+	cfg, err := GetSetting[types.EmailNotificationConfig](NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyEmailNotificationConfig)
+	if err != nil {
+		return err
+	}
+	if !cfg.AutoSends(types.SystemEntityTypeInvoice) {
+		return nil
+	}
+
+	// The invoice, and on onboarding flows its customer, can be moments old; read both from the primary.
+	inv, err := s.InvoiceRepo.Get(types.WithForceWriter(ctx), invoiceID)
+	if err != nil {
+		return err
+	}
+	if inv.InvoiceStatus != types.InvoiceStatusFinalized {
+		s.Logger.Info(ctx, "automatic invoice email not sent: invoice is not finalized", "invoice_id", invoiceID, "invoice_status", inv.InvoiceStatus)
+		return nil
+	}
+	cust, err := s.CustomerRepo.Get(types.WithForceWriter(ctx), inv.CustomerID)
+	if err != nil {
+		return err
+	}
+	merchant, err := invoiceMerchant(ctx, s.ServiceParams, inv)
+	if err != nil {
+		return err
+	}
+
+	out := outgoingEmail{
+		entityType:  types.SystemEntityTypeInvoice,
+		entityID:    inv.ID,
+		customerID:  inv.CustomerID,
+		templateKey: types.EmailTemplateInvoiceFinalized,
+		trigger:     types.EmailTriggerAuto,
+		subject:     invoiceEmailSubject(inv, merchant.Name),
+		to:          cust.EmailRecipients(types.EmailTypeInvoice),
+		senderName:  merchant.Name,
+		replyTo:     merchant.BillingDetails.ReplyToEmail(),
+	}
+	if inv.Total.IsZero() {
+		out.skipReason = "Invoice total is zero"
+	}
+
+	_, err = s.queue(ctx, out)
+	if ierr.IsAlreadyExists(err) {
+		s.Logger.Info(ctx, "automatic invoice email already recorded", "invoice_id", invoiceID)
+		return nil
+	}
+	return err
+}
+
+func (s *emailNotificationService) ListInvoiceEmails(ctx context.Context, invoiceID string) (*dto.ListEmailLogsResponse, error) {
+	if _, err := s.InvoiceRepo.Get(ctx, invoiceID); err != nil {
+		return nil, err
+	}
+
+	filter := types.NewEmailLogFilter()
+	filter.EntityType = types.SystemEntityTypeInvoice
+	filter.EntityIDs = []string{invoiceID}
+	return s.ListEmails(ctx, filter)
+}
+
 func (s *emailNotificationService) composeInvoiceEmail(ctx context.Context, e *emaillog.EmailLog, allowMissingAttachments bool) (*composedEmail, error) {
 	invoiceSvc := NewInvoiceService(s.ServiceParams)
 	inv, err := invoiceSvc.GetInvoice(ctx, e.EntityID)

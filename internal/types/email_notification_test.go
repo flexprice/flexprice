@@ -32,3 +32,11 @@ func TestEmailDeliveryStatus_CanMoveTo(t *testing.T) {
 		})
 	}
 }
+
+func TestEmailSendClassOf(t *testing.T) {
+	for _, key := range EmailTemplateKeys {
+		assert.Contains(t, emailTemplateSendClass, key, "template %s has no send class", key)
+		assert.Equal(t, EmailSendClassRequested, EmailSendClassOf(EmailTriggerManual, key))
+	}
+	assert.Equal(t, EmailSendClassBilling, EmailSendClassOf(EmailTriggerAuto, EmailTemplateInvoiceFinalized))
+}

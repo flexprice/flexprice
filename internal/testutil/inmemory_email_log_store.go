@@ -107,9 +107,10 @@ func (s *InMemoryEmailLogStore) ListQueued(ctx context.Context, limit int) ([]*e
 			e.DeliveryStatus == types.EmailDeliveryStatusQueued
 	})
 	sort.SliceStable(queued, func(i, j int) bool {
-		mi, mj := queued[i].Trigger == types.EmailTriggerManual, queued[j].Trigger == types.EmailTriggerManual
-		if mi != mj {
-			return mi
+		ci := types.EmailSendClassOf(queued[i].Trigger, queued[i].TemplateKey)
+		cj := types.EmailSendClassOf(queued[j].Trigger, queued[j].TemplateKey)
+		if ci != cj {
+			return ci < cj
 		}
 		return queued[i].CreatedAt.Before(queued[j].CreatedAt)
 	})

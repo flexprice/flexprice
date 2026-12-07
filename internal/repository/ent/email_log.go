@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"entgo.io/ent/dialect/sql"
 
@@ -271,6 +272,17 @@ func (r *emailLogRepository) ListEnvironmentsWithQueuedEmails(ctx context.Contex
 	return envs, nil
 }
 
+// sendClassExpr is each email's send class as SQL, built from the classes the template keys declare.
+func sendClassExpr(s *sql.Selector) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "CASE WHEN %s = '%s' THEN %d", s.C(emaillog.FieldTrigger), types.EmailTriggerManual, types.EmailSendClassRequested)
+	for _, key := range types.EmailTemplateKeys {
+		fmt.Fprintf(&b, " WHEN %s = '%s' THEN %d", s.C(emaillog.FieldTemplateKey), key, types.EmailSendClassOf(types.EmailTriggerAuto, key))
+	}
+	fmt.Fprintf(&b, " ELSE %d END", types.EmailSendClassInformational)
+	return b.String()
+}
+
 func (r *emailLogRepository) ListQueued(ctx context.Context, limit int) ([]*domainEmailLog.EmailLog, error) {
 	span := StartRepositorySpan(ctx, "email_log", "list_queued", map[string]interface{}{"limit": limit})
 	defer FinishSpan(span)
@@ -284,7 +296,7 @@ func (r *emailLogRepository) ListQueued(ctx context.Context, limit int) ([]*doma
 		).
 		Order(
 			func(s *sql.Selector) {
-				s.OrderExpr(sql.Expr(fmt.Sprintf("CASE WHEN %s = '%s' THEN 0 ELSE 1 END", s.C(emaillog.FieldTrigger), types.EmailTriggerManual)))
+				s.OrderExpr(sql.Expr(sendClassExpr(s)))
 			},
 			ent.Asc(emaillog.FieldCreatedAt),
 		).
