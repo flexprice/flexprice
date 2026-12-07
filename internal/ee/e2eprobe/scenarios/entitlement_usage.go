@@ -73,9 +73,15 @@ func (s *entitlementUsage) Run(ctx context.Context, sc *scenario.Context) e2epro
 
 	got := usageOf(summary)
 	if profile, ok := ledger.Lookup(p.Spec().Events); ok {
+		start, err := s.periodStart(ctx, sc, resp)
+		if err != nil {
+			return sc.Fail("subscription", err)
+		}
+		sc.Attr("period_start", start.Format(time.RFC3339))
 		// Only ticks wholly inside the period and old enough to have been
-		// aggregated count, so the bound stays a bound.
-		window := ledger.Window{Start: periodStart(resp, sc.Now()).Add(sc.Tick()), End: sc.Now().Add(-s.settle)}
+		// aggregated count, so the bound stays a bound: the first counted tick
+		// begins at the first tick boundary at or after the period start.
+		window := ledger.Window{Start: ledger.CeilTick(start, sc.Tick()), End: sc.Now().Add(-s.settle)}
 		ticks := sc.Ledger().Ticks(p.Name(), window)
 		count, _ := e2eprobe.MeterByKey("count")
 		expected := ledger.NewOracle(profile, sc.Tick()).Expect(count, ticks)
@@ -84,13 +90,27 @@ func (s *entitlementUsage) Run(ctx context.Context, sc *scenario.Context) e2epro
 	return sc.Result("assert_entitlement_usage")
 }
 
-// periodStart is the summary's billing period start, else the start of the current UTC month.
-func periodStart(resp *dtos.GetCustomerUsageSummaryResponse, now time.Time) time.Time {
+// periodStart is the summary's billing period start when the API sends one,
+// else the subscription's current period start (the API leaves the summary's
+// period empty today), else the start of the current UTC month.
+func (*entitlementUsage) periodStart(ctx context.Context, sc *scenario.Context, resp *dtos.GetCustomerUsageSummaryResponse) (time.Time, error) {
 	if p := resp.GetCustomerUsageSummaryResponse().GetPeriod(); p != nil && p.StartTime != nil {
-		return p.StartTime.UTC()
+		return p.StartTime.UTC(), nil
 	}
-	now = now.UTC()
-	return time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	sub, err := sc.Client().Subscriptions().Get(ctx, sc.Persona().SubscriptionID())
+	if err != nil {
+		return time.Time{}, err
+	}
+	if s := sub.GetSubscriptionResponse(); s != nil {
+		switch {
+		case s.CurrentPeriodStart != nil:
+			return s.CurrentPeriodStart.UTC(), nil
+		case s.StartDate != nil:
+			return s.StartDate.UTC(), nil
+		}
+	}
+	now := sc.Now().UTC()
+	return time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC), nil
 }
 
 // featureSummary finds the feature's entry in a usage summary.

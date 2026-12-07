@@ -77,9 +77,19 @@ func TestEntitlementUsage_PassesWithSoftLimitAndLowerBound(t *testing.T) {
 	}
 }
 
+// periodStartedAt moves the entitled persona's current period start in the fake.
+func periodStartedAt(t *testing.T, d *testDeps, at time.Time) {
+	t.Helper()
+	entitled, _ := d.World.Persona("entitled")
+	sub := d.fc.Subscription.Items[entitled.SubscriptionID()]
+	sub.CurrentPeriodStart = probetest.Ptr(at)
+	d.fc.Subscription.Items[entitled.SubscriptionID()] = sub
+}
+
 func TestEntitlementUsage_LowerBoundUsesLedger(t *testing.T) {
 	d := newTestDeps(t)
 	featureID := d.World.Fixtures().FeatureID("count")
+	periodStartedAt(t, d, testNow.Add(-4*time.Hour))
 	for _, age := range []time.Duration{3 * time.Hour, 2 * time.Hour, time.Hour} {
 		d.Ledger.Record("entitled", testNow.Add(-age))
 	}
@@ -92,6 +102,51 @@ func TestEntitlementUsage_LowerBoundUsesLedger(t *testing.T) {
 	}
 	if !strings.Contains(r.Mismatches[0], "current usage 14 >= 15") {
 		t.Errorf("mismatches = %v", r.Mismatches)
+	}
+}
+
+func TestEntitlementUsage_PeriodComesFromTheSubscriptionWhenTheSummaryHasNone(t *testing.T) {
+	d := newTestDeps(t)
+	featureID := d.World.Fixtures().FeatureID("count")
+	// The summary carries no period, so the subscription's current period bounds
+	// the ledger: the ticks at -3h and -2h predate it and must not be expected.
+	periodStartedAt(t, d, testNow.Add(-90*time.Minute))
+	for _, age := range []time.Duration{3 * time.Hour, 2 * time.Hour, time.Hour} {
+		d.Ledger.Record("entitled", testNow.Add(-age))
+	}
+	d.fc.Customer.UsageSummary = func(dtos.GetCustomerUsageSummaryRequest) (*dtos.GetCustomerUsageSummaryResponse, error) {
+		return usageSummary(featureID, "4", true, 100), nil
+	}
+	r := run(t, d, newEntitlementUsage(d.Deps), "entitled")
+	if r.Status != e2eprobe.StatusFail || len(r.Mismatches) != 1 || !strings.Contains(r.Mismatches[0], "current usage 4 >= 5") {
+		t.Fatalf("result = %+v", r)
+	}
+	if r.Attrs["period_start"] != testNow.Add(-90*time.Minute).Format(time.RFC3339) {
+		t.Errorf("attrs = %v", r.Attrs)
+	}
+	d.fc.Customer.UsageSummary = func(dtos.GetCustomerUsageSummaryRequest) (*dtos.GetCustomerUsageSummaryResponse, error) {
+		return usageSummary(featureID, "5", true, 100), nil
+	}
+	if r := run(t, d, newEntitlementUsage(d.Deps), "entitled"); r.Status != e2eprobe.StatusPass {
+		t.Fatalf("usage covering the period's ticks passes: %+v", r)
+	}
+}
+
+func TestEntitlementUsage_CountsTheFirstTickWhollyInsideAnAlignedPeriod(t *testing.T) {
+	d := newTestDeps(t)
+	featureID := d.World.Fixtures().FeatureID("count")
+	// The period starts on a tick boundary: the batch that closes one tick later
+	// lies wholly inside it and must be expected along with the later one.
+	periodStartedAt(t, d, testNow.Add(-2*time.Hour))
+	for _, age := range []time.Duration{3 * time.Hour, 2 * time.Hour, 110 * time.Minute, time.Hour} {
+		d.Ledger.Record("entitled", testNow.Add(-age))
+	}
+	d.fc.Customer.UsageSummary = func(dtos.GetCustomerUsageSummaryRequest) (*dtos.GetCustomerUsageSummaryResponse, error) {
+		return usageSummary(featureID, "5", true, 100), nil
+	}
+	r := run(t, d, newEntitlementUsage(d.Deps), "entitled")
+	if r.Status != e2eprobe.StatusFail || len(r.Mismatches) != 1 || !strings.Contains(r.Mismatches[0], "current usage 5 >= 10") {
+		t.Fatalf("result = %+v", r)
 	}
 }
 

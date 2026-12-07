@@ -9,7 +9,7 @@ defaults:
   alert:
     after_failures: 3        # consecutive failures before an incident opens
     after_duration: 20m      # and failing for at least this long
-    renotify_every: 6h       # reminders while an incident stays open
+    renotify_every: 6h       # one STILL OPEN message listing every open failure, this often
     skip_after: 24h          # a scenario skipping this long is a coverage incident
   load:
     max_events_per_day: 100000  # profile batches plus every flow's ingest; describe shows the split

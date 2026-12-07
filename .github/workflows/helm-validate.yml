@@ -93,9 +93,11 @@ jobs:
             --set e2eprobe.enabled=true \
             --set e2eprobe.bootstrap.enabled=true \
             --set e2eprobe.suite.version=1 \
+            --set e2eprobe.region=staging-mumbai \
             | tee /tmp/e2eprobe-render.yaml \
             | kubeconform -strict -ignore-missing-schemas -skip "$SKIP_KINDS" -summary -
           grep -q 'E2EPROBE_SUITE_FILE' /tmp/e2eprobe-render.yaml
+          grep -A1 'name: E2EPROBE_REGION' /tmp/e2eprobe-render.yaml | grep -q 'staging-mumbai'
           grep -q 'e2eprobe-suite' /tmp/e2eprobe-render.yaml
           grep -q 'checksum/suite' /tmp/e2eprobe-render.yaml
           grep -q 'name: flexprice-e2eprobe-bootstrap$' /tmp/e2eprobe-render.yaml

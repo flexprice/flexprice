@@ -22,8 +22,8 @@ func (s *sink) record(name string) error {
 	return s.err
 }
 
-func (s *sink) Opened(context.Context, Incident, BindingState) error   { return s.record("opened") }
-func (s *sink) Reminded(context.Context, Incident, BindingState) error { return s.record("reminded") }
+func (s *sink) Opened(context.Context, Incident, BindingState) error { return s.record("opened") }
+func (s *sink) Reminded(context.Context, Reminder) error             { return s.record("reminded") }
 func (s *sink) Resolved(context.Context, Incident, BindingState, time.Time) error {
 	return s.record("resolved")
 }

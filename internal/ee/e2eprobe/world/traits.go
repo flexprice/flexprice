@@ -95,6 +95,7 @@ func (w *World) ensureCustomer(ctx context.Context, p *Persona) error {
 		if resp.CustomerResponse != nil && resp.CustomerResponse.ID != nil {
 			id := *resp.CustomerResponse.ID
 			p.update(func(p *Persona) { p.customerID = id })
+			w.recordTenant(resp.CustomerResponse)
 		}
 		return nil
 	}
@@ -113,6 +114,7 @@ func (w *World) ensureCustomer(ctx context.Context, p *Persona) error {
 	if created.CustomerResponse != nil && created.CustomerResponse.ID != nil {
 		id := *created.CustomerResponse.ID
 		p.update(func(p *Persona) { p.customerID = id })
+		w.recordTenant(created.CustomerResponse)
 	}
 	return nil
 }
@@ -147,6 +149,18 @@ func primarySubscription(items []types.SubscriptionResponse, persona string) *ty
 		return &pool[0]
 	}
 	return nil
+}
+
+// startOf is when a subscription began: its start date, else the start of
+// the period it is in, else unknown.
+func startOf(sub *types.SubscriptionResponse) time.Time {
+	switch {
+	case sub.StartDate != nil:
+		return sub.StartDate.UTC()
+	case sub.CurrentPeriodStart != nil:
+		return sub.CurrentPeriodStart.UTC()
+	}
+	return time.Time{}
 }
 
 func monthly(sub types.SubscriptionResponse) bool {
@@ -189,10 +203,11 @@ func (w *World) ensureSubscription(ctx context.Context, fx *Fixtures, p *Persona
 	}
 	if existing := primarySubscription(items, p.Name()); existing != nil {
 		subID := *existing.ID
-		if err := w.activateDraft(ctx, subID, existing.SubscriptionStatus); err != nil {
+		activated, err := w.activateDraft(ctx, subID, existing.SubscriptionStatus)
+		if err != nil {
 			return err
 		}
-		p.update(func(p *Persona) { p.subscriptionID = subID })
+		p.update(func(p *Persona) { p.subscriptionID, p.subscriptionStart = subID, laterOf(startOf(existing), activated) })
 		if p.Has(e2eprobe.TraitCommitment) {
 			p.setGap(e2eprobe.TraitCommitment, commitmentGap(existing, spec.Commitment))
 		}
@@ -240,10 +255,13 @@ func (w *World) ensureSubscription(ctx context.Context, fx *Fixtures, p *Persona
 		return errors.New("create subscription: empty response")
 	}
 	subID := *created.SubscriptionResponse.ID
-	if err := w.activateDraft(ctx, subID, created.SubscriptionResponse.SubscriptionStatus); err != nil {
+	activated, err := w.activateDraft(ctx, subID, created.SubscriptionResponse.SubscriptionStatus)
+	if err != nil {
 		return err
 	}
-	p.update(func(p *Persona) { p.subscriptionID = subID })
+	p.update(func(p *Persona) {
+		p.subscriptionID, p.subscriptionStart = subID, laterOf(startOf(created.SubscriptionResponse), activated)
+	})
 	p.setGap(e2eprobe.TraitCommitment, "")
 	if p.Has(e2eprobe.TraitCoupon) && fx.CouponCode() != "" {
 		p.setGap(e2eprobe.TraitCoupon, "")
@@ -251,16 +269,31 @@ func (w *World) ensureSubscription(ctx context.Context, fx *Fixtures, p *Persona
 	return nil
 }
 
-// activateDraft activates a draft subscription; a draft left behind is an
-// error for the caller, since no scenario can bill or read usage on one.
-func (w *World) activateDraft(ctx context.Context, subID string, status *types.SubscriptionStatus) error {
+// activateDraft activates a draft subscription and returns when it started,
+// zero when it was not a draft; a draft left behind is an error for the
+// caller, since no scenario can bill or read usage on one.
+func (w *World) activateDraft(ctx context.Context, subID string, status *types.SubscriptionStatus) (time.Time, error) {
 	if status == nil || *status != types.SubscriptionStatusDraft {
-		return nil
+		return time.Time{}, nil
 	}
-	if _, err := w.client.Subscriptions().ActivateSubscription(ctx, subID, types.ActivateDraftSubscriptionRequest{StartDate: w.now().UTC()}); err != nil {
-		return fmt.Errorf("activate subscription %s: %w", subID, err)
+	start := w.now().UTC()
+	resp, err := w.client.Subscriptions().ActivateSubscription(ctx, subID, types.ActivateDraftSubscriptionRequest{StartDate: start})
+	if err != nil {
+		return time.Time{}, fmt.Errorf("activate subscription %s: %w", subID, err)
 	}
-	return nil
+	if resp != nil && resp.SubscriptionResponse != nil && resp.SubscriptionResponse.StartDate != nil {
+		start = resp.SubscriptionResponse.StartDate.UTC()
+	}
+	return start, nil
+}
+
+// laterOf is the later of two instants, so an activated draft starts when it
+// was activated rather than when it was drafted.
+func laterOf(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
 }
 
 func (w *World) couponAttached(ctx context.Context, fx *Fixtures, subID string) (bool, error) {
@@ -364,7 +397,7 @@ func (w *World) ensureMultiCadence(ctx context.Context, fx *Fixtures, p *Persona
 				continue
 			}
 			subID := *sub.ID
-			if err := w.activateDraft(ctx, subID, sub.SubscriptionStatus); err != nil {
+			if _, err := w.activateDraft(ctx, subID, sub.SubscriptionStatus); err != nil {
 				return err
 			}
 			p.update(func(p *Persona) { p.multiCadenceSubID = subID })
@@ -408,7 +441,7 @@ func (w *World) ensureMultiCadence(ctx context.Context, fx *Fixtures, p *Persona
 		return errors.New("create quarterly subscription: empty response")
 	}
 	subID := *created.SubscriptionResponse.ID
-	if err := w.activateDraft(ctx, subID, created.SubscriptionResponse.SubscriptionStatus); err != nil {
+	if _, err := w.activateDraft(ctx, subID, created.SubscriptionResponse.SubscriptionStatus); err != nil {
 		return err
 	}
 	p.update(func(p *Persona) { p.multiCadenceSubID = subID })

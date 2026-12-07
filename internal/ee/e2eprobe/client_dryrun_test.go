@@ -141,7 +141,7 @@ func (f *fakeAlertOps) QueryLogs(_ context.Context, _ types.AlertLogFilter) ([]A
 	return nil, nil
 }
 
-type fakeTenantOps struct{ calls int32 }
+type fakeTenantOps struct{ calls, updates int32 }
 
 func (f *fakeTenantOps) ListConnections(_ context.Context) ([]Connection, error) {
 	atomic.AddInt32(&f.calls, 1)
@@ -150,6 +150,10 @@ func (f *fakeTenantOps) ListConnections(_ context.Context) ([]Connection, error)
 func (f *fakeTenantOps) GetSetting(_ context.Context, key string) (map[string]any, error) {
 	atomic.AddInt32(&f.calls, 1)
 	return map[string]any{"key": key}, nil
+}
+func (f *fakeTenantOps) UpdateSetting(_ context.Context, _ string, _ map[string]any) error {
+	atomic.AddInt32(&f.updates, 1)
+	return nil
 }
 
 type fakeInvoiceOps struct{ queryCalled int32 }
@@ -505,6 +509,9 @@ func TestDryRunClient_MutatingMethodsAreNoOps(t *testing.T) {
 	if err := dry.Events().IngestBulk(ctx, types.BulkIngestEventRequest{Events: []types.IngestEventRequest{{EventName: "e"}, {EventName: "e"}}}); err != nil {
 		t.Fatalf("Events.IngestBulk: %v", err)
 	}
+	if err := dry.Tenant().UpdateSetting(ctx, "wallet_balance_alert_config", map[string]any{"alert_enabled": true}); err != nil {
+		t.Fatalf("Tenant.UpdateSetting: %v", err)
+	}
 
 	// Assert inner was never reached.
 	if inner.customers.createCalled != 0 {
@@ -527,6 +534,9 @@ func TestDryRunClient_MutatingMethodsAreNoOps(t *testing.T) {
 	}
 	if inner.events.ingestCalled != 0 {
 		t.Errorf("inner.events.Ingest was called %d times; want 0", inner.events.ingestCalled)
+	}
+	if inner.tenant.updates != 0 {
+		t.Errorf("inner.tenant.UpdateSetting was called %d times; want 0", inner.tenant.updates)
 	}
 }
 

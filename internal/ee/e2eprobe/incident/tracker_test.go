@@ -21,9 +21,10 @@ func (c *fakeClock) Advance(d time.Duration) { c.t = c.t.Add(d) }
 // recorder keeps one line per notification so tests assert order and count;
 // failNext rejects that many deliveries first, as a Slack outage would.
 type recorder struct {
-	events   []string
-	opened   []Incident
-	failNext int
+	events    []string
+	opened    []Incident
+	reminders []Reminder
+	failNext  int
 }
 
 func (r *recorder) deliver(line string) error {
@@ -40,8 +41,13 @@ func (r *recorder) Opened(_ context.Context, inc Incident, _ BindingState) error
 	r.opened = append(r.opened, inc)
 	return r.deliver(fmt.Sprintf("opened:%s:%s", inc.Key, inc.Kind))
 }
-func (r *recorder) Reminded(_ context.Context, inc Incident, _ BindingState) error {
-	return r.deliver(fmt.Sprintf("reminded:%s", inc.Key))
+func (r *recorder) Reminded(_ context.Context, rem Reminder) error {
+	r.reminders = append(r.reminders, rem)
+	keys := make([]string, 0, len(rem.Incidents))
+	for _, inc := range rem.Incidents {
+		keys = append(keys, inc.Key.String())
+	}
+	return r.deliver("reminded:" + strings.Join(keys, ","))
 }
 func (r *recorder) Resolved(_ context.Context, inc Incident, _ BindingState, _ time.Time) error {
 	return r.deliver(fmt.Sprintf("resolved:%s:%s", inc.Key, inc.Kind))
@@ -132,6 +138,82 @@ func TestTracker_RemindsOnTick(t *testing.T) {
 	tr.Tick(ctx)
 	if len(rec.events) != 2 || rec.events[1] != "reminded:usage · taxed" {
 		t.Fatalf("expected one reminder after 6h, got %v", rec.events)
+	}
+	if len(rec.reminders) != 1 || !rec.reminders[0].At.Equal(clock.Now()) {
+		t.Fatalf("a reminder carries the time it was sent, so durations read as of now: %+v", rec.reminders)
+	}
+}
+
+func TestTracker_ReminderBundlesEveryOpenIncident(t *testing.T) {
+	tr, rec, clock := newTestTracker(t, FileStore(""))
+	ctx := context.Background()
+	usageA := Key{Scenario: "usage", Persona: "a"}
+	for i := 0; i < 3; i++ {
+		tr.Observe(ctx, usageTaxed, fail("assert"))
+		clock.Advance(10 * time.Minute)
+	}
+	clock.Advance(2 * time.Hour)
+	for i := 0; i < 3; i++ {
+		tr.Observe(ctx, usageA, fail("assert"))
+		clock.Advance(10 * time.Minute)
+	}
+	clock.Advance(4 * time.Hour)
+	tr.Tick(ctx)
+	if len(rec.events) != 3 || rec.events[2] != "reminded:usage · a,usage · taxed" {
+		t.Fatalf("the first reminder due carries every open incident, got %v", rec.events)
+	}
+	clock.Advance(2*time.Hour + 30*time.Minute)
+	tr.Tick(ctx)
+	if len(rec.events) != 3 {
+		t.Fatalf("an incident carried along is stamped too, so it does not remind alone later: %v", rec.events)
+	}
+	clock.Advance(3*time.Hour + 30*time.Minute)
+	tr.Tick(ctx)
+	if len(rec.events) != 4 || rec.events[3] != "reminded:usage · a,usage · taxed" {
+		t.Fatalf("one bundled reminder per renotify window, got %v", rec.events)
+	}
+}
+
+func TestTracker_SetupOpensAtOnceAndOnlyTheDigestRepeatsIt(t *testing.T) {
+	tr, rec, clock := newTestTracker(t, FileStore(""))
+	ctx := context.Background()
+	preflight := Key{Scenario: "preflight"}
+	need := "setting wallet_balance_alert_config.alert_enabled is false; enable it in the console"
+	tr.Observe(ctx, preflight, e2eprobe.SetupNeeded("preflight", []string{need}, nil))
+	if len(rec.events) != 1 || rec.events[0] != "opened:preflight:setup" {
+		t.Fatalf("a setup need is deterministic and opens on first sight, got %v", rec.events)
+	}
+	if open := tr.Open(); len(open) != 1 || open[0].Kind != KindSetup || open[0].Summary != "preflight: "+need {
+		t.Fatalf("open = %+v", open)
+	}
+	clock.Advance(48 * time.Hour)
+	tr.Tick(ctx)
+	tr.Tick(ctx)
+	if len(rec.events) != 1 {
+		t.Fatalf("setup incidents never remind; the digest lists them: %v", rec.events)
+	}
+	if d := tr.Digest(nil); len(d.Open) != 1 || d.Open[0].Kind != KindSetup {
+		t.Fatalf("digest = %+v", d.Open)
+	}
+	tr.Observe(ctx, preflight, e2eprobe.Pass())
+	if len(rec.events) != 2 || rec.events[1] != "resolved:preflight:setup" {
+		t.Fatalf("expected the setup incident to resolve, got %v", rec.events)
+	}
+}
+
+func TestTracker_CoverageIncidentsDoNotRemind(t *testing.T) {
+	tr, rec, clock := newTestTracker(t, FileStore(""))
+	ctx := context.Background()
+	tr.Observe(ctx, usageTaxed, e2eprobe.Skip("window", "partial hour"))
+	clock.Advance(25 * time.Hour)
+	tr.Tick(ctx)
+	if len(rec.events) != 1 || rec.events[0] != "opened:usage · taxed:coverage" {
+		t.Fatalf("setup: %v", rec.events)
+	}
+	clock.Advance(7 * time.Hour)
+	tr.Tick(ctx)
+	if len(rec.events) != 1 {
+		t.Fatalf("a coverage incident is informational and does not remind: %v", rec.events)
 	}
 }
 
@@ -514,5 +596,189 @@ func TestTracker_KeepsRecentRunsBounded(t *testing.T) {
 	}
 	if last[0].Attrs != nil {
 		t.Fatalf("a passing run keeps no attributes, got %+v", last[0].Attrs)
+	}
+}
+
+func TestTracker_ReclassifiesInPlaceInsteadOfRecovering(t *testing.T) {
+	tr, rec, clock := newTestTracker(t, FileStore(""))
+	ctx := context.Background()
+	preflight := Key{Scenario: "preflight"}
+	for i := 0; i < 3; i++ {
+		tr.Observe(ctx, preflight, e2eprobe.Mismatch("preflight", []string{"fixtures provisioned"}, nil))
+		clock.Advance(10 * time.Minute)
+	}
+	id := tr.Open()[0].ID
+	need := "setting wallet_balance_alert_config.alert_enabled is false; enable it"
+	tr.Observe(ctx, preflight, e2eprobe.SetupNeeded("preflight", []string{need}, nil))
+	want := []string{"opened:preflight:failure", "opened:preflight:setup"}
+	if !reflect.DeepEqual(rec.events, want) {
+		t.Fatalf("a failure that turns out to be setup is announced as setup, never recovered: %v", rec.events)
+	}
+	if open := tr.Open(); len(open) != 1 || open[0].ID != id || open[0].Kind != KindSetup || open[0].Summary != "preflight: "+need {
+		t.Fatalf("the incident must keep its identity and change kind: %+v", open)
+	}
+	tr.Observe(ctx, preflight, e2eprobe.Mismatch("preflight", []string{"fixtures provisioned"}, nil))
+	want = append(want, "opened:preflight:failure")
+	if !reflect.DeepEqual(rec.events, want) {
+		t.Fatalf("setup done but the product failing is announced as failing, never as setup complete: %v", rec.events)
+	}
+	if open := tr.Open(); open[0].ID != id || open[0].Kind != KindFailure {
+		t.Fatalf("open = %+v", open)
+	}
+}
+
+func TestTracker_SetupIncidentSurvivesInconclusiveRuns(t *testing.T) {
+	tr, rec, clock := newTestTracker(t, FileStore(""))
+	ctx := context.Background()
+	preflight := Key{Scenario: "preflight"}
+	need := "setting wallet_balance_alert_config.alert_enabled is false; enable it"
+	tr.Observe(ctx, preflight, e2eprobe.SetupNeeded("preflight", []string{need}, nil))
+	clock.Advance(6 * time.Hour)
+	tr.Observe(ctx, preflight, e2eprobe.Fail("connections", sdkerrors.NewAPIError("down", 503, "", nil), nil))
+	clock.Advance(6 * time.Hour)
+	tr.Observe(ctx, preflight, e2eprobe.Fail("settings", sdkerrors.NewAPIError("forbidden", 403, "", nil), nil))
+	if len(rec.events) != 1 {
+		t.Fatalf("an API error verifies nothing, so the setup incident stands: %v", rec.events)
+	}
+	if open := tr.Open(); len(open) != 1 || open[0].Kind != KindSetup || open[0].Summary != "preflight: "+need || open[0].Runs != 3 {
+		t.Fatalf("open = %+v", open)
+	}
+}
+
+func TestTracker_SetupSkipKeepsAFailureOpenQuietly(t *testing.T) {
+	tr, rec, clock := newTestTracker(t, FileStore(""))
+	ctx := context.Background()
+	canary := Key{Scenario: "low-balance-alert", Persona: "alert-canary"}
+	for i := 0; i < 3; i++ {
+		tr.Observe(ctx, canary, e2eprobe.Fail("webhook_not_delivered", errors.New("alert raised but no webhook reached the probe"), nil))
+		clock.Advance(10 * time.Minute)
+	}
+	waiting := e2eprobe.Skip("webhook", "alert raised; delivery cannot be judged until a webhook reaches this probe (see webhook-wiring)")
+	waiting.Setup = true
+	tr.Observe(ctx, canary, waiting)
+	if len(rec.events) != 1 {
+		t.Fatalf("a run that could not judge delivery is no recovery: %v", rec.events)
+	}
+	if open := tr.Open(); len(open) != 1 || open[0].Kind != KindFailure || open[0].Summary != "webhook_not_delivered: alert raised but no webhook reached the probe" || open[0].WaitingOn != waiting.Reason {
+		t.Fatalf("the incident keeps its verdict and records what the binding waits on: %+v", open)
+	}
+	for i := 0; i < 30; i++ {
+		clock.Advance(time.Hour)
+		tr.Observe(ctx, canary, waiting)
+		tr.Tick(ctx)
+	}
+	if len(rec.events) != 1 {
+		t.Fatalf("no reminder and no coverage incident while the binding waits on setup: %v", rec.events)
+	}
+	if st := tr.Snapshot().Bindings[canary.String()]; st.SkippingSince.IsZero() || st.Last.Reason == "" {
+		t.Fatalf("the digest still lists it as skipping with its reason: %+v", st)
+	}
+	tr.Observe(ctx, canary, e2eprobe.Fail("balance", sdkerrors.NewAPIError("down", 503, "", nil), nil))
+	clock.Advance(7 * time.Hour)
+	tr.Tick(ctx)
+	if len(rec.events) != 1 || tr.Open()[0].WaitingOn != waiting.Reason {
+		t.Fatalf("an API error in between does not end the wait: %v %+v", rec.events, tr.Open()[0])
+	}
+	tr.Observe(ctx, canary, e2eprobe.Pass())
+	if len(rec.events) != 2 || rec.events[1] != "resolved:low-balance-alert · alert-canary:failure" {
+		t.Fatalf("only a pass resolves it: %v", rec.events)
+	}
+}
+
+func TestTracker_SetupIncidentReclassifiesOnAJudgedFailure(t *testing.T) {
+	tr, rec, clock := newTestTracker(t, FileStore(""))
+	ctx := context.Background()
+	canary := Key{Scenario: "low-balance-alert", Persona: "alert-canary"}
+	tr.Observe(ctx, canary, e2eprobe.SetupNeeded("webhook_not_delivered", []string{"no webhook of any kind has reached this probe; route the tenant's webhooks"}, nil))
+	clock.Advance(30 * time.Minute)
+	judged := e2eprobe.Fail("webhook_not_delivered", errors.New("alert raised but no wallet.ongoing_balance.dropped webhook reached the probe"), nil)
+	tr.Observe(ctx, canary, judged)
+	want := []string{"opened:low-balance-alert · alert-canary:setup", "opened:low-balance-alert · alert-canary:failure"}
+	if !reflect.DeepEqual(rec.events, want) {
+		t.Fatalf("a failure the scenario judged (no API status behind it) reclassifies the setup incident: %v", rec.events)
+	}
+	if open := tr.Open(); open[0].Kind != KindFailure || open[0].Summary != judged.Summary() {
+		t.Fatalf("open = %+v", open)
+	}
+}
+
+func TestTracker_IncidentKeepsItsVerdictThroughAPIErrors(t *testing.T) {
+	tr, rec, clock := newTestTracker(t, FileStore(""))
+	rec.failNext = 1
+	ctx := context.Background()
+	preflight := Key{Scenario: "preflight"}
+	needs := []string{"connection stripe is not configured; connect it", "setting wallet_balance_alert_config.alert_enabled is false; enable it"}
+	tr.Observe(ctx, preflight, e2eprobe.SetupNeeded("preflight", needs, nil))
+	clock.Advance(6 * time.Hour)
+	tr.Observe(ctx, preflight, e2eprobe.Fail("connections", sdkerrors.NewAPIError("down", 503, "", nil), nil))
+	open := tr.Open()[0]
+	if !reflect.DeepEqual(open.Verdict.Mismatches, needs) || open.Verdict.Step != "preflight" {
+		t.Fatalf("the incident carries the needs it was judged on, not the latest error: %+v", open)
+	}
+	tr.Tick(ctx)
+	if len(rec.events) != 2 || rec.events[1] != "opened:preflight:setup" {
+		t.Fatalf("the undelivered open is retried: %v", rec.events)
+	}
+
+	change := Key{Scenario: "line-item-change", Persona: "baseline-a"}
+	for i := 0; i < 3; i++ {
+		tr.Observe(ctx, change, e2eprobe.Mismatch("assert_line_items", []string{"line items: want 3, got 2"}, map[string]string{"ephemeral_customer_id": "cust_A"}))
+		clock.Advance(10 * time.Minute)
+	}
+	tr.Observe(ctx, change, e2eprobe.Fail("get_subscription", sdkerrors.NewAPIError("forbidden", 403, "", nil), map[string]string{"ephemeral_customer_id": "cust_B"}))
+	open = tr.Snapshot().Bindings[change.String()].Incident.clone()
+	if open.Verdict.Step != "assert_line_items" || open.Verdict.Attrs["ephemeral_customer_id"] != "cust_A" || open.Summary != "assert_line_items: line items: want 3, got 2" {
+		t.Fatalf("a failure incident keeps the run that judged it, ids included, through an API error: %+v", open)
+	}
+}
+
+func TestTracker_StampIgnoresAStaleRevision(t *testing.T) {
+	tr, rec, clock := newTestTracker(t, FileStore(""))
+	ctx := context.Background()
+	preflight := Key{Scenario: "preflight"}
+	for i := 0; i < 3; i++ {
+		tr.Observe(ctx, preflight, e2eprobe.Mismatch("preflight", []string{"fixtures provisioned"}, nil))
+		clock.Advance(10 * time.Minute)
+	}
+	stale := tr.Open()[0]
+	rec.failNext = 1
+	tr.Observe(ctx, preflight, e2eprobe.SetupNeeded("preflight", []string{"setting x is false; enable it"}, nil))
+	if open := tr.Open()[0]; !open.LastNotified.IsZero() || open.Revision == stale.Revision {
+		t.Fatalf("a reclassified incident is a new revision awaiting delivery: %+v", open)
+	}
+	// A reminder for the failure that was in flight during the reclassification lands now.
+	tr.mu.Lock()
+	tr.stamp(stale, clock.Now())
+	tr.mu.Unlock()
+	if !tr.Open()[0].LastNotified.IsZero() {
+		t.Fatal("a delivery of the previous revision must not mark the new one as notified")
+	}
+	tr.Tick(ctx)
+	if len(rec.events) != 3 || rec.events[2] != "opened:preflight:setup" {
+		t.Fatalf("the setup announcement is retried: %v", rec.events)
+	}
+}
+
+func TestTracker_RollupCoversAnUndeliveredBindingPage(t *testing.T) {
+	clock := &fakeClock{t: time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)}
+	rec := &recorder{}
+	eager := Policy{AfterFailures: 1, RenotifyEvery: 6 * time.Hour, SkipAfter: 24 * time.Hour}
+	tr, err := NewTracker(func(Key) Policy { return eager }, DefaultRollup(), rec, FileStore(""), clock.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	infra := e2eprobe.Fail("get", sdkerrors.NewAPIError("down", 503, "", nil), nil)
+	rec.failNext = 1
+	tr.Observe(ctx, Key{Scenario: "usage", Persona: "a"}, infra)
+	tr.Tick(ctx)
+	if len(rec.events) != 1 || rec.events[0] != "rejected:opened:usage · a:failure" {
+		t.Fatalf("setup: %v", rec.events)
+	}
+	tr.Observe(ctx, Key{Scenario: "usage", Persona: "b"}, infra)
+	tr.Observe(ctx, Key{Scenario: "wallet-debit", Persona: "wallet-a"}, infra)
+	tr.Tick(ctx)
+	if len(rec.events) != 2 || rec.events[1] != "opened:api:infra" {
+		t.Fatalf("once the rollup covers the binding its own page is not retried: %v", rec.events)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"runtime/debug"
@@ -306,6 +307,7 @@ type runtime struct {
 	inbox    *inbox.Inbox
 	runner   *scenario.Runner
 	tracker  *incident.Tracker
+	identity func() incident.Identity
 }
 
 type runtimeOptions struct {
@@ -326,9 +328,11 @@ func newRuntime(cat *scenario.Catalog, cfg *e2eprobe.Config, s *suite.Suite, cli
 			return nil, fmt.Errorf("--only %s matches no binding in the suite; see describe", strings.Join(opts.only, ","))
 		}
 	}
+	wld := world.New(client, s, runID, lg)
+	identity := probeIdentity(cfg, wld)
 	notifiers := []incident.Notifier{incident.LogNotifier(lg)}
 	if opts.slack && (cfg.Slack.BotToken != "" || cfg.Slack.WebhookURL != "") {
-		notifiers = append(notifiers, incident.SlackNotifier(cfg.Slack.WebhookURL, cfg.Slack.BotToken, cfg.Slack.Channel, nil, lg))
+		notifiers = append(notifiers, incident.SlackNotifier(incident.SlackOptions{WebhookURL: cfg.Slack.WebhookURL, BotToken: cfg.Slack.BotToken, Channel: cfg.Slack.Channel, Logger: lg, Identity: identity}))
 	}
 	if opts.otelIncidents && opts.tracer != nil {
 		notifiers = append(notifiers, incident.OTELNotifier(opts.tracer))
@@ -342,7 +346,6 @@ func newRuntime(cat *scenario.Catalog, cfg *e2eprobe.Config, s *suite.Suite, cli
 		return nil, err
 	}
 	box := inbox.New(inbox.Options{Token: cfg.WebhookToken})
-	wld := world.New(client, s, runID, lg)
 	deps := scenario.Deps{
 		Client:    client,
 		World:     wld,
@@ -361,11 +364,38 @@ func newRuntime(cat *scenario.Catalog, cfg *e2eprobe.Config, s *suite.Suite, cli
 		Jitter:      time.Minute,
 		Heartbeat:   time.Hour,
 		DigestEvery: s.Defaults.Digest.Every.Duration,
+		Identity:    identity,
 	})
 	if err != nil {
 		return nil, err
 	}
-	return &runtime{suite: s, bindings: bindings, world: wld, inbox: box, runner: runner, tracker: tracker}, nil
+	return &runtime{suite: s, bindings: bindings, world: wld, inbox: box, runner: runner, tracker: tracker, identity: identity}, nil
+}
+
+// probeIdentity names this probe in alerts, /status and the bundle: the
+// configured region (else the API host) and the configured tenant and
+// environment (else the ones the world read off its first customer).
+func probeIdentity(cfg *e2eprobe.Config, wld *world.World) func() incident.Identity {
+	return func() incident.Identity {
+		id := incident.Identity{Region: cfg.Region, Host: hostOf(cfg.APIHost), TenantID: cfg.TenantID, EnvironmentID: cfg.EnvironmentID}
+		tenant, env := wld.Tenant()
+		if id.TenantID == "" {
+			id.TenantID = tenant
+		}
+		if id.EnvironmentID == "" {
+			id.EnvironmentID = env
+		}
+		return id
+	}
+}
+
+// hostOf is the API host without scheme, port or path.
+func hostOf(apiHost string) string {
+	u, err := url.Parse(apiHost)
+	if err != nil || u.Hostname() == "" {
+		return apiHost
+	}
+	return u.Hostname()
 }
 
 func newLogger(cfg *e2eprobe.Config) (*logger.Logger, error) {
@@ -457,7 +487,7 @@ func run(cat *scenario.Catalog, suitePath string, only []string) error {
 	mux.Handle("GET /ui", ui.Handler())
 	mux.Handle("GET /bundle", bundle.New(bundle.Sources{
 		Version: buildVersion(), SuitePath: suitePath, SuiteBytes: suiteBytes, Suite: s, Catalog: cat,
-		Status: rt.runner.Status, State: rt.tracker.Snapshot, Logs: lg.Recent,
+		Status: rt.runner.Status, State: rt.tracker.Snapshot, Logs: lg.Recent, Identity: rt.identity,
 	}).Handler())
 	port, err := inbox.NewServer(cfg.ListenerPort, mux).Start(ctx)
 	if err != nil {
@@ -534,7 +564,11 @@ func runOnce(ctx context.Context, rt *runtime, scenarioName, personaName string,
 }
 
 func printResult(out io.Writer, b suite.Binding, r e2eprobe.Result) {
-	fmt.Fprintf(out, "%s: %s", incident.Key{Scenario: b.Scenario, Persona: b.Persona}, strings.ToUpper(string(r.Status)))
+	status := strings.ToUpper(string(r.Status))
+	if r.Setup {
+		status = "SETUP NEEDED"
+	}
+	fmt.Fprintf(out, "%s: %s", incident.Key{Scenario: b.Scenario, Persona: b.Persona}, status)
 	if r.Step != "" {
 		fmt.Fprintf(out, " at %s", r.Step)
 	}

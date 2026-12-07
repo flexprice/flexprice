@@ -27,17 +27,19 @@ type Sources struct {
 	Status     func() scenario.Status
 	State      func() incident.State
 	Logs       func() []string
+	Identity   func() incident.Identity
 	Now        func() time.Time
 }
 
 // Bundle is the document a support engineer receives.
 type Bundle struct {
-	Version     string          `json:"version"`
-	GeneratedAt time.Time       `json:"generated_at"`
-	Suite       SuiteInfo       `json:"suite"`
-	Status      scenario.Status `json:"status"`
-	State       incident.State  `json:"state"`
-	RecentLogs  []string        `json:"recent_logs"`
+	Version     string            `json:"version"`
+	GeneratedAt time.Time         `json:"generated_at"`
+	Identity    incident.Identity `json:"identity"`
+	Suite       SuiteInfo         `json:"suite"`
+	Status      scenario.Status   `json:"status"`
+	State       incident.State    `json:"state"`
+	RecentLogs  []string          `json:"recent_logs"`
 }
 
 // SuiteInfo identifies the suite the probe runs and renders it as describe does.
@@ -83,6 +85,9 @@ func (b *Builder) Build() (Bundle, error) {
 	}
 	if b.src.Logs != nil {
 		out.RecentLogs = b.src.Logs()
+	}
+	if b.src.Identity != nil {
+		out.Identity = b.src.Identity()
 	}
 	return out, nil
 }

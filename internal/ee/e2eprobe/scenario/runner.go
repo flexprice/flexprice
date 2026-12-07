@@ -29,6 +29,8 @@ type Options struct {
 	TrackerTick time.Duration
 	// RunTimeout bounds one run so a hung call cannot pin a slot and silence a binding.
 	RunTimeout time.Duration
+	// Identity names the probe in /status; nil leaves it blank.
+	Identity func() incident.Identity
 }
 
 func (o Options) withDefaults() Options {

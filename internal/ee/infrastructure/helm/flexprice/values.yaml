@@ -780,6 +780,10 @@ e2eprobe:
     existingCredentialsSecret: e2eprobe-bootstrap-credentials
     emailKey: email
     passwordKey: password
+  # Label this deployment carries in every alert, on /status and in the support
+  # bundle (e.g. staging-mumbai), so regions sharing one Slack channel can be
+  # told apart; empty names the API host instead.
+  region: ""
   env: {}                 # E2EPROBE_* non-secret vars, set per region
   # Suite file for this region: personas, scenarios, tenant expectations and
   # alert thresholds. Empty runs the suite embedded in the image; see

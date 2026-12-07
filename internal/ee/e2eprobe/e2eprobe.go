@@ -107,8 +107,12 @@ type Result struct {
 	Mismatches []string          `json:"mismatches,omitempty"`
 	Attrs      map[string]string `json:"attrs,omitempty"`
 	Infra      bool              `json:"infra,omitempty"`
-	Duration   time.Duration     `json:"duration,omitempty"`
-	Err        error             `json:"-"`
+	// Setup marks a failure the tenant's configuration or the probe's wiring
+	// explains (a setting the suite expects, webhooks that never arrive): an
+	// operator fixes it, not a code change.
+	Setup    bool          `json:"setup,omitempty"`
+	Duration time.Duration `json:"duration,omitempty"`
+	Err      error         `json:"-"`
 }
 
 func Pass() Result {
@@ -158,6 +162,14 @@ func Mismatch(step string, mismatches []string, attrs map[string]string) Result 
 	if r.Attrs == nil {
 		r.Attrs = map[string]string{}
 	}
+	return r
+}
+
+// SetupNeeded reports at step what an operator must configure; every line
+// names one item and how to fix it.
+func SetupNeeded(step string, needs []string, attrs map[string]string) Result {
+	r := Mismatch(step, needs, attrs)
+	r.Setup = true
 	return r
 }
 
