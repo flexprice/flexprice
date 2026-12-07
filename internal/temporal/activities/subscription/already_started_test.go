@@ -71,7 +71,15 @@ func TestTriggerInvoiceWorkflowActivityAlreadyStarted(t *testing.T) {
 					BaseModel:     types.BaseModel{TenantID: "tenant_1", Status: types.StatusPublished},
 				}))
 			}
-			a := &BillingActivities{logger: logger.NewNoopLogger(), serviceParams: service.ServiceParams{SettingsRepo: store, Logger: logger.NewNoopLogger()}}
+			// The invoice is not stored, so it waits the default hour.
+			a := &BillingActivities{
+				logger: logger.NewNoopLogger(),
+				serviceParams: service.ServiceParams{
+					SettingsRepo: store,
+					InvoiceRepo:  testutil.NewInMemoryInvoiceStore(),
+					Logger:       logger.NewNoopLogger(),
+				},
+			}
 
 			out, err := a.TriggerInvoiceWorkflowActivity(context.Background(), invoiceModels.TriggerInvoiceWorkflowActivityInput{
 				InvoiceIDs:    []string{"inv_1"},
