@@ -39,13 +39,16 @@ func TestListPendingInvoicesByProvider_OnlyMappedInvoices(t *testing.T) {
 		require.NoError(t, err)
 	}
 
+	// Empty connectionID on a mapped invoice is a legacy NULL.
 	invoices := []struct {
 		id, paymentStatus, connectionID string
+		mapped                          bool
 	}{
-		{"inv_mapped_" + f.run, string(types.PaymentStatusPending), "conn_live_" + f.run},
-		{"inv_unmapped_" + f.run, string(types.PaymentStatusPending), ""},
-		{"inv_old_conn_" + f.run, string(types.PaymentStatusPending), "conn_gone_" + f.run},
-		{"inv_paid_" + f.run, string(types.PaymentStatusSucceeded), "conn_live_" + f.run},
+		{"inv_mapped_" + f.run, string(types.PaymentStatusPending), "conn_live_" + f.run, true},
+		{"inv_legacy_" + f.run, string(types.PaymentStatusPending), "", true},
+		{"inv_unmapped_" + f.run, string(types.PaymentStatusPending), "", false},
+		{"inv_old_conn_" + f.run, string(types.PaymentStatusPending), "conn_gone_" + f.run, true},
+		{"inv_paid_" + f.run, string(types.PaymentStatusSucceeded), "conn_live_" + f.run, true},
 	}
 	for _, inv := range invoices {
 		f.insertInvoice(t, ctx, invSpec{
@@ -53,15 +56,19 @@ func TestListPendingInvoicesByProvider_OnlyMappedInvoices(t *testing.T) {
 			invoiceStatus: string(types.InvoiceStatusFinalized), paymentStatus: inv.paymentStatus,
 			total: 100, remaining: 100,
 		})
-		if inv.connectionID == "" {
+		if !inv.mapped {
 			continue
+		}
+		var connectionID *string
+		if inv.connectionID != "" {
+			connectionID = &inv.connectionID
 		}
 		_, err := writer.ExecContext(ctx,
 			`INSERT INTO entity_integration_mappings (id, tenant_id, environment_id, status, created_at, updated_at,
 			   entity_id, entity_type, provider_type, provider_entity_id, connection_id)
 			 VALUES ($1,$2,$3,'published',now(),now(),$4,$5,$6,$7,$8)`,
 			"map_"+inv.id, tenant, env, inv.id, string(types.IntegrationEntityTypeInvoice),
-			string(types.SecretProviderPaddle), "txn_"+inv.id, inv.connectionID)
+			string(types.SecretProviderPaddle), "txn_"+inv.id, connectionID)
 		require.NoError(t, err)
 	}
 
@@ -77,5 +84,5 @@ func TestListPendingInvoicesByProvider_OnlyMappedInvoices(t *testing.T) {
 		require.Equal(t, env, p.EnvironmentID)
 		got = append(got, p.InvoiceID)
 	}
-	require.Equal(t, []string{"inv_mapped_" + f.run}, got)
+	require.ElementsMatch(t, []string{"inv_mapped_" + f.run, "inv_legacy_" + f.run}, got)
 }

@@ -1444,22 +1444,24 @@ func (r *invoiceRepository) ListPendingInvoicesByProvider(ctx context.Context, p
 	const query = `
 		SELECT i.id, i.tenant_id, i.environment_id
 		FROM invoices i
-		INNER JOIN entity_integration_mappings m
-			ON  m.tenant_id      = i.tenant_id
-			AND m.environment_id = i.environment_id
-			AND m.entity_id      = i.id
-			AND m.entity_type    = $4
-			AND m.provider_type  = $1
-			AND m.status         = 'published'
-		INNER JOIN connections c
-			ON  c.id             = m.connection_id
-			AND c.tenant_id      = i.tenant_id
-			AND c.environment_id = i.environment_id
-		WHERE c.provider_type  = $1
-		  AND c.status         = 'published'
-		  AND i.invoice_status = $2
+		WHERE i.invoice_status = $2
 		  AND i.payment_status = $3
-		  AND i.status         = 'published'`
+		  AND i.status         = 'published'
+		  AND EXISTS (
+			SELECT 1
+			FROM entity_integration_mappings m
+			INNER JOIN connections c
+				ON  c.tenant_id      = m.tenant_id
+				AND c.environment_id = m.environment_id
+				AND c.provider_type  = $1
+				AND c.status         = 'published'
+				AND (m.connection_id = c.id OR m.connection_id IS NULL)
+			WHERE m.tenant_id      = i.tenant_id
+			  AND m.environment_id = i.environment_id
+			  AND m.entity_id      = i.id
+			  AND m.entity_type    = $4
+			  AND m.provider_type  = $1
+			  AND m.status         = 'published')`
 
 	rows, err := r.client.Reader(ctx).QueryContext(ctx, query,
 		string(provider),
