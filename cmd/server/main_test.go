@@ -131,6 +131,7 @@ func TestContractIngestServiceProviders(t *testing.T) {
 			func() contractRepo.Repository { return testutil.NewInMemoryContractStore() },
 			func() storage.Resolver { return nil },
 			func() interfaces.CustomerService { return nil },
+			func() interfaces.ProductService { return nil },
 			reducto.NewClient,
 			openrouter.NewClient,
 			provideContractExtractionService,

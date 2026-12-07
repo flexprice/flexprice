@@ -29,6 +29,8 @@ const (
 	FieldEnvironmentID = "environment_id"
 	// FieldCustomerID holds the string denoting the customer_id field in the database.
 	FieldCustomerID = "customer_id"
+	// FieldName holds the string denoting the name field in the database.
+	FieldName = "name"
 	// FieldCurrency holds the string denoting the currency field in the database.
 	FieldCurrency = "currency"
 	// FieldTermStart holds the string denoting the term_start field in the database.
@@ -47,6 +49,8 @@ const (
 	FieldExtraction = "extraction"
 	// FieldExtractionError holds the string denoting the extraction_error field in the database.
 	FieldExtractionError = "extraction_error"
+	// FieldReview holds the string denoting the review field in the database.
+	FieldReview = "review"
 	// Table holds the table name of the contract in the database.
 	Table = "contracts"
 )
@@ -62,6 +66,7 @@ var Columns = []string{
 	FieldUpdatedBy,
 	FieldEnvironmentID,
 	FieldCustomerID,
+	FieldName,
 	FieldCurrency,
 	FieldTermStart,
 	FieldTermEnd,
@@ -71,6 +76,7 @@ var Columns = []string{
 	FieldExtractionStatus,
 	FieldExtraction,
 	FieldExtractionError,
+	FieldReview,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -96,6 +102,8 @@ var (
 	UpdateDefaultUpdatedAt func() time.Time
 	// DefaultEnvironmentID holds the default value on creation for the "environment_id" field.
 	DefaultEnvironmentID string
+	// DefaultName holds the default value on creation for the "name" field.
+	DefaultName string
 	// ContractStatusValidator is a validator for the "contract_status" field. It is called by the builders before save.
 	ContractStatusValidator func(string) error
 )
@@ -146,6 +154,11 @@ func ByEnvironmentID(opts ...sql.OrderTermOption) OrderOption {
 // ByCustomerID orders the results by the customer_id field.
 func ByCustomerID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCustomerID, opts...).ToFunc()
+}
+
+// ByName orders the results by the name field.
+func ByName(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldName, opts...).ToFunc()
 }
 
 // ByCurrency orders the results by the currency field.

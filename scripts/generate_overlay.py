@@ -135,7 +135,7 @@ def build_actions(spec: dict) -> list:
         for prop_name, prop, path_suffix in _get_properties(schema):
             if (
                 prop.get("type") == "string"
-                and prop.get("format") != "date-time"
+                and not prop.get("format")
                 and TIMESTAMP_PATTERNS.search(prop_name)
             ):
                 actions.append({

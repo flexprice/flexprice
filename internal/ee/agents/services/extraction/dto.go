@@ -46,13 +46,14 @@ type Usage struct {
 type Result struct {
 	Documents     []Document     `json:"documents"`
 	ContractType  Term           `json:"contract_type"`
+	ContractName  Term           `json:"contract_name"`
+	ContractValue Term           `json:"contract_value"`
 	Customer      Customer       `json:"customer"`
 	Term          ContractTerm   `json:"term"`
 	Billing       Billing        `json:"billing"`
 	Charges       []Charge       `json:"charges"`
 	Commitments   []Commitment   `json:"commitments"`
 	Credits       []Credit       `json:"credits"`
-	ServiceLevels []ServiceLevel `json:"service_levels"`
 	Doubts        []string       `json:"doubts"`
 	CustomerMatch *CustomerMatch `json:"customer_match,omitempty"`
 	Derived       *Derived       `json:"derived,omitempty"`
@@ -77,6 +78,7 @@ type ContractTerm struct {
 	SignedDate         Term `json:"signed_date"`
 	EffectiveDate      Term `json:"effective_date"`
 	TermMonths         Term `json:"term_months"`
+	EndDate            Term `json:"end_date"`
 	AutoRenew          Term `json:"auto_renew"`
 	RenewalTermMonths  Term `json:"renewal_term_months"`
 	NoticeDays         Term `json:"notice_days"`
@@ -102,10 +104,20 @@ type Charge struct {
 	BillingTiming      Term   `json:"billing_timing"`
 	IncludedQuantity   Term   `json:"included_quantity"`
 	Unit               Term   `json:"unit"`
-	TierMode           Term   `json:"tier_mode"`
 	Tiers              []Tier `json:"tiers"`
 	Trigger            Term   `json:"trigger"`
 	RevenueRecognition Term   `json:"revenue_recognition"`
+	// PromiseName is what the customer is promised for the charge.
+	PromiseName Term `json:"promise_name"`
+	// ServiceStart, ServiceEnd and ServiceMonths bound a recurring charge's service; DeliveryDate is when a
+	// one-time charge is delivered.
+	ServiceStart  Term `json:"service_start"`
+	ServiceEnd    Term `json:"service_end"`
+	ServiceMonths Term `json:"service_months"`
+	DeliveryDate  Term `json:"delivery_date"`
+	// Added marks a charge the reviewer added; Removed one the reviewer took out. Set on the review only.
+	Added   bool `json:"added,omitempty"`
+	Removed bool `json:"removed,omitempty"`
 }
 
 type Tier struct {
@@ -125,10 +137,6 @@ type Credit struct {
 	Amount Term `json:"amount"`
 	Kind   Term `json:"kind"`
 	Expiry Term `json:"expiry"`
-}
-
-type ServiceLevel struct {
-	Description Term `json:"description"`
 }
 
 type CustomerMatch struct {
@@ -167,7 +175,9 @@ type InvoiceSchedule struct {
 
 type ToCheck struct {
 	Total    int `json:"total"`
+	Overview int `json:"overview"`
 	Customer int `json:"customer"`
 	Charges  int `json:"charges"`
-	Billing  int `json:"billing"`
+	Promises int `json:"promises"`
+	Terms    int `json:"terms"`
 }

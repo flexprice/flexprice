@@ -72,10 +72,15 @@ func TestResponseSchema_Shape(t *testing.T) {
 	walk("$", root)
 
 	props := root["properties"].(map[string]any)
-	for _, k := range []string{"documents", "contract_type", "customer", "term", "billing", "charges", "commitments", "credits", "service_levels", "doubts"} {
+	for _, k := range []string{"documents", "contract_type", "customer", "term", "billing", "charges", "credits", "doubts"} {
 		require.Contains(t, props, k)
 	}
-	for _, k := range []string{"customer_match", "derived", "to_check"} {
+	for _, k := range []string{"commitments", "service_levels", "customer_match", "derived", "to_check"} {
 		require.NotContains(t, props, k)
+	}
+	charge := props["charges"].(map[string]any)["items"].(map[string]any)
+	require.Equal(t, []any{ChargeKindRecurringFixed, ChargeKindOneTime}, charge["properties"].(map[string]any)["kind"].(map[string]any)["enum"])
+	for _, k := range []string{"included_quantity", "unit", "tier_mode", "tiers"} {
+		require.NotContains(t, charge["properties"], k)
 	}
 }

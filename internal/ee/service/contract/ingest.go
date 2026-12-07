@@ -9,6 +9,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/config"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
@@ -38,6 +39,8 @@ type ContractIngestService interface {
 	MarkFailed(ctx context.Context, contractID, reason string) error
 	MatchCustomer(ctx context.Context, contractID string) error
 	MarkCustomerMatchUnavailable(ctx context.Context, contractID, reason string) error
+	GetReview(ctx context.Context, contractID string) (*dto.ContractReviewResponse, error)
+	SaveReviewStep(ctx context.Context, contractID, step string, req *dto.SaveContractReviewRequest) (*dto.ContractReviewResponse, error)
 }
 
 type UploadRequest struct {
@@ -55,6 +58,7 @@ type contractIngestService struct {
 	extractor       extraction.ExtractionServiceInterface
 	matcher         customermatch.CustomerMatchServiceInterface
 	directory       *customerDirectory
+	catalog         *productCatalog
 	config          *config.Configuration
 	logger          *logger.Logger
 	starter         WorkflowStarter
@@ -67,6 +71,7 @@ func NewContractIngestService(
 	extractor extraction.ExtractionServiceInterface,
 	matcher customermatch.CustomerMatchServiceInterface,
 	customers interfaces.CustomerService,
+	products interfaces.ProductService,
 	cfg *config.Configuration,
 	logger *logger.Logger,
 ) ContractIngestService {
@@ -76,6 +81,7 @@ func NewContractIngestService(
 		extractor:       extractor,
 		matcher:         matcher,
 		directory:       newCustomerDirectory(customers),
+		catalog:         newProductCatalog(products),
 		config:          cfg,
 		logger:          logger,
 		reviewThreshold: DefaultReviewThreshold,
@@ -204,6 +210,7 @@ func (c *contractIngestService) Process(ctx context.Context, contractID string) 
 	contract = domainContract.NewBuilder(contract).
 		WithExtraction(raw).
 		WithExtractionStatus(types.ContractExtractionStatusCompleted).
+		WithName(suggestedContractName(out.Result)).
 		Build()
 	if err := c.contracts.Update(ctx, contract); err != nil {
 		return err

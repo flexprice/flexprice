@@ -86,26 +86,17 @@ func northwindCited() map[string]any {
 				"kind": cited("recurring_fixed", 9, "Platform Fee", 0.95), "name": cited("Platform Fee", 9, "Platform Fee", 0.95),
 				"amount": cited("184000", 9, "US$184,000 per year", 0.95), "amount_period": cited("ANNUAL", 9, "per year", 0.95),
 				"billing_period": cited("QUARTERLY", 9, "invoiced quarterly in advance", 0.88), "billing_timing": cited("advance", 9, "in advance", 0.88),
-				"included_quantity": empty(), "unit": empty(), "tier_mode": empty(), "tiers": []any{},
 				"trigger": empty(), "revenue_recognition": cited("Evenly over the term", 9, "Platform Fee", 0.8),
 			},
 			map[string]any{
-				"kind": cited("usage", 9, "Additional calls", 0.93), "name": cited("API calls", 9, "Additional calls", 0.93),
-				"amount": empty(), "amount_period": empty(),
-				"billing_period": cited("MONTHLY", 9, "monthly in arrears", 0.93), "billing_timing": cited("arrears", 9, "in arrears", 0.93),
-				"included_quantity": cited(5000000, 9, "5,000,000 API calls", 0.94), "unit": cited("API call", 9, "API calls", 0.94),
-				"tier_mode": cited("unknown", 9, "tiered basis", 0.72),
-				"tiers": []any{
-					map[string]any{"up_to": cited(10000000, 9, "up to 10,000,000", 0.9), "unit_amount": cited("0.002", 9, "US$0.002", 0.9), "flat_amount": empty()},
-					map[string]any{"up_to": empty(), "unit_amount": cited("0.0015", 9, "US$0.0015", 0.9), "flat_amount": empty()},
-				},
-				"trigger": empty(), "revenue_recognition": cited("As used", 9, "Usage Fees", 0.9),
+				"kind": cited("one_time", 9, "Implementation Fee", 0.93), "name": cited("Implementation Fee", 9, "Implementation Fee", 0.93),
+				"amount": cited("25000", 9, "US$25,000", 0.93), "amount_period": cited("ONETIME", 9, "one-time", 0.93),
+				"billing_period": cited("ONETIME", 9, "one-time", 0.93), "billing_timing": empty(),
+				"trigger": cited("Go-live", 9, "upon go-live", 0.9), "revenue_recognition": cited("At go-live", 9, "upon go-live", 0.9),
 			},
 		},
-		"commitments":    []any{map[string]any{"amount": cited("200000", 10, "US$200,000", 0.93), "period": cited("ANNUAL", 10, "annual", 0.93), "covers": cited("All fees", 10, "all Fees", 0.93), "shortfall": cited("Year end", 10, "end of each contract year", 0.91)}},
-		"credits":        []any{map[string]any{"amount": cited("10000", 10, "US$10,000", 0.97), "kind": cited("onboarding", 10, "onboarding credit", 0.97), "expiry": cited("2027-01-31", 10, "January 31, 2027", 0.97)}},
-		"service_levels": []any{map[string]any{"description": cited("5% per 0.1% under 99.9%", 11, "credit of 5%", 0.9)}},
-		"doubts":         []any{},
+		"credits": []any{map[string]any{"amount": cited("10000", 10, "US$10,000", 0.97), "kind": cited("onboarding", 10, "onboarding credit", 0.97), "expiry": cited("2027-01-31", 10, "January 31, 2027", 0.97)}},
+		"doubts":  []any{},
 	}
 }
 

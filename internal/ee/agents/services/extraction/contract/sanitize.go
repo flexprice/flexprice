@@ -12,6 +12,8 @@ type termVisitor func(path string, t *extraction.Term, allowed []string)
 
 func (s *ContractExtractionService) eachTerm(r *extraction.Result, visit termVisitor) {
 	visit("contract_type", &r.ContractType, contractTypes)
+	visit("contract_name", &r.ContractName, nil)
+	visit("contract_value", &r.ContractValue, nil)
 
 	c := &r.Customer
 	visit("customer.legal_name", &c.LegalName, nil)
@@ -23,6 +25,7 @@ func (s *ContractExtractionService) eachTerm(r *extraction.Result, visit termVis
 	visit("term.signed_date", &ct.SignedDate, nil)
 	visit("term.effective_date", &ct.EffectiveDate, nil)
 	visit("term.term_months", &ct.TermMonths, nil)
+	visit("term.end_date", &ct.EndDate, nil)
 	visit("term.auto_renew", &ct.AutoRenew, []string{"true", "false"})
 	visit("term.renewal_term_months", &ct.RenewalTermMonths, nil)
 	visit("term.notice_days", &ct.NoticeDays, nil)
@@ -46,9 +49,13 @@ func (s *ContractExtractionService) eachTerm(r *extraction.Result, visit termVis
 		visit(p+"billing_timing", &ch.BillingTiming, billingTimings)
 		visit(p+"included_quantity", &ch.IncludedQuantity, nil)
 		visit(p+"unit", &ch.Unit, nil)
-		visit(p+"tier_mode", &ch.TierMode, tierModes)
 		visit(p+"trigger", &ch.Trigger, nil)
 		visit(p+"revenue_recognition", &ch.RevenueRecognition, nil)
+		visit(p+"service_start", &ch.ServiceStart, nil)
+		visit(p+"service_end", &ch.ServiceEnd, nil)
+		visit(p+"service_months", &ch.ServiceMonths, nil)
+		visit(p+"promise_name", &ch.PromiseName, nil)
+		visit(p+"delivery_date", &ch.DeliveryDate, nil)
 	}
 	for i := range r.Commitments {
 		cm, p := &r.Commitments[i], "commitments["+strconv.Itoa(i)+"]."
@@ -62,9 +69,6 @@ func (s *ContractExtractionService) eachTerm(r *extraction.Result, visit termVis
 		visit(p+"amount", &cr.Amount, nil)
 		visit(p+"kind", &cr.Kind, nil)
 		visit(p+"expiry", &cr.Expiry, nil)
-	}
-	for i := range r.ServiceLevels {
-		visit("service_levels["+strconv.Itoa(i)+"].description", &r.ServiceLevels[i].Description, nil)
 	}
 }
 
@@ -89,9 +93,8 @@ func (s *ContractExtractionService) sanitize(r *extraction.Result) {
 			ch.Tiers = []extraction.Tier{}
 		}
 	}
-	s.moveUsageBanks(r)
-	r.Charges = s.normalizeCharges(r.Charges)
 	s.markWaived(r)
+	s.assumeAdvance(r)
 
 	if r.Documents == nil {
 		r.Documents = []extraction.Document{}
@@ -104,9 +107,6 @@ func (s *ContractExtractionService) sanitize(r *extraction.Result) {
 	}
 	if r.Credits == nil {
 		r.Credits = []extraction.Credit{}
-	}
-	if r.ServiceLevels == nil {
-		r.ServiceLevels = []extraction.ServiceLevel{}
 	}
 	if r.Doubts == nil {
 		r.Doubts = []string{}

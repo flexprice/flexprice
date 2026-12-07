@@ -68,10 +68,29 @@ func (s *InMemoryContractStore) ListAssociations(ctx context.Context, contractID
 	}, nil)
 }
 
+// Update keeps the stored review, and the name once a review is saved, as the ent repository does.
 func (s *InMemoryContractStore) Update(ctx context.Context, c *contract.Contract) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.InMemoryStore.Update(ctx, c.ID(), contract.NewBuilder(c).Build())
+	stored, err := s.InMemoryStore.Get(ctx, c.ID())
+	if err != nil {
+		return err
+	}
+	name := lo.Ternary(stored.Review() == nil, c.Name(), stored.Name())
+	return s.InMemoryStore.Update(ctx, c.ID(), contract.NewBuilder(c).
+		WithReview(stored.Review()).
+		WithName(name).
+		Build())
+}
+
+func (s *InMemoryContractStore) UpdateReview(ctx context.Context, c *contract.Contract) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stored, err := s.GetByID(ctx, c.ID())
+	if err != nil {
+		return err
+	}
+	return s.InMemoryStore.Update(ctx, c.ID(), contract.NewBuilder(stored).WithReview(c.Review()).WithName(c.Name()).Build())
 }
 
 func (s *InMemoryContractStore) MarkExtractionFailed(ctx context.Context, id, reason string) error {

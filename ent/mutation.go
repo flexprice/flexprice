@@ -18185,6 +18185,7 @@ type ContractMutation struct {
 	updated_by        *string
 	environment_id    *string
 	customer_id       *string
+	name              *string
 	currency          *string
 	term_start        *time.Time
 	term_end          *time.Time
@@ -18192,8 +18193,9 @@ type ContractMutation struct {
 	contract_status   *string
 	document          **types.ContractDocument
 	extraction_status *string
-	extraction        **types.ContractExtraction
+	extraction        **types.ContractJSON
 	extraction_error  *string
+	review            **types.ContractJSON
 	clearedFields     map[string]struct{}
 	done              bool
 	oldValue          func(context.Context) (*Contract, error)
@@ -18644,6 +18646,42 @@ func (m *ContractMutation) ResetCustomerID() {
 	delete(m.clearedFields, contract.FieldCustomerID)
 }
 
+// SetName sets the "name" field.
+func (m *ContractMutation) SetName(s string) {
+	m.name = &s
+}
+
+// Name returns the value of the "name" field in the mutation.
+func (m *ContractMutation) Name() (r string, exists bool) {
+	v := m.name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldName returns the old "name" field's value of the Contract entity.
+// If the Contract object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ContractMutation) OldName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldName: %w", err)
+	}
+	return oldValue.Name, nil
+}
+
+// ResetName resets all changes to the "name" field.
+func (m *ContractMutation) ResetName() {
+	m.name = nil
+}
+
 // SetCurrency sets the "currency" field.
 func (m *ContractMutation) SetCurrency(s string) {
 	m.currency = &s
@@ -18975,12 +19013,12 @@ func (m *ContractMutation) ResetExtractionStatus() {
 }
 
 // SetExtraction sets the "extraction" field.
-func (m *ContractMutation) SetExtraction(te *types.ContractExtraction) {
-	m.extraction = &te
+func (m *ContractMutation) SetExtraction(tj *types.ContractJSON) {
+	m.extraction = &tj
 }
 
 // Extraction returns the value of the "extraction" field in the mutation.
-func (m *ContractMutation) Extraction() (r *types.ContractExtraction, exists bool) {
+func (m *ContractMutation) Extraction() (r *types.ContractJSON, exists bool) {
 	v := m.extraction
 	if v == nil {
 		return
@@ -18991,7 +19029,7 @@ func (m *ContractMutation) Extraction() (r *types.ContractExtraction, exists boo
 // OldExtraction returns the old "extraction" field's value of the Contract entity.
 // If the Contract object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *ContractMutation) OldExtraction(ctx context.Context) (v *types.ContractExtraction, err error) {
+func (m *ContractMutation) OldExtraction(ctx context.Context) (v *types.ContractJSON, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldExtraction is only allowed on UpdateOne operations")
 	}
@@ -19072,6 +19110,55 @@ func (m *ContractMutation) ResetExtractionError() {
 	delete(m.clearedFields, contract.FieldExtractionError)
 }
 
+// SetReview sets the "review" field.
+func (m *ContractMutation) SetReview(tj *types.ContractJSON) {
+	m.review = &tj
+}
+
+// Review returns the value of the "review" field in the mutation.
+func (m *ContractMutation) Review() (r *types.ContractJSON, exists bool) {
+	v := m.review
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldReview returns the old "review" field's value of the Contract entity.
+// If the Contract object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ContractMutation) OldReview(ctx context.Context) (v *types.ContractJSON, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldReview is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldReview requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldReview: %w", err)
+	}
+	return oldValue.Review, nil
+}
+
+// ClearReview clears the value of the "review" field.
+func (m *ContractMutation) ClearReview() {
+	m.review = nil
+	m.clearedFields[contract.FieldReview] = struct{}{}
+}
+
+// ReviewCleared returns if the "review" field was cleared in this mutation.
+func (m *ContractMutation) ReviewCleared() bool {
+	_, ok := m.clearedFields[contract.FieldReview]
+	return ok
+}
+
+// ResetReview resets all changes to the "review" field.
+func (m *ContractMutation) ResetReview() {
+	m.review = nil
+	delete(m.clearedFields, contract.FieldReview)
+}
+
 // Where appends a list predicates to the ContractMutation builder.
 func (m *ContractMutation) Where(ps ...predicate.Contract) {
 	m.predicates = append(m.predicates, ps...)
@@ -19106,7 +19193,7 @@ func (m *ContractMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *ContractMutation) Fields() []string {
-	fields := make([]string, 0, 17)
+	fields := make([]string, 0, 19)
 	if m.tenant_id != nil {
 		fields = append(fields, contract.FieldTenantID)
 	}
@@ -19130,6 +19217,9 @@ func (m *ContractMutation) Fields() []string {
 	}
 	if m.customer_id != nil {
 		fields = append(fields, contract.FieldCustomerID)
+	}
+	if m.name != nil {
+		fields = append(fields, contract.FieldName)
 	}
 	if m.currency != nil {
 		fields = append(fields, contract.FieldCurrency)
@@ -19158,6 +19248,9 @@ func (m *ContractMutation) Fields() []string {
 	if m.extraction_error != nil {
 		fields = append(fields, contract.FieldExtractionError)
 	}
+	if m.review != nil {
+		fields = append(fields, contract.FieldReview)
+	}
 	return fields
 }
 
@@ -19182,6 +19275,8 @@ func (m *ContractMutation) Field(name string) (ent.Value, bool) {
 		return m.EnvironmentID()
 	case contract.FieldCustomerID:
 		return m.CustomerID()
+	case contract.FieldName:
+		return m.Name()
 	case contract.FieldCurrency:
 		return m.Currency()
 	case contract.FieldTermStart:
@@ -19200,6 +19295,8 @@ func (m *ContractMutation) Field(name string) (ent.Value, bool) {
 		return m.Extraction()
 	case contract.FieldExtractionError:
 		return m.ExtractionError()
+	case contract.FieldReview:
+		return m.Review()
 	}
 	return nil, false
 }
@@ -19225,6 +19322,8 @@ func (m *ContractMutation) OldField(ctx context.Context, name string) (ent.Value
 		return m.OldEnvironmentID(ctx)
 	case contract.FieldCustomerID:
 		return m.OldCustomerID(ctx)
+	case contract.FieldName:
+		return m.OldName(ctx)
 	case contract.FieldCurrency:
 		return m.OldCurrency(ctx)
 	case contract.FieldTermStart:
@@ -19243,6 +19342,8 @@ func (m *ContractMutation) OldField(ctx context.Context, name string) (ent.Value
 		return m.OldExtraction(ctx)
 	case contract.FieldExtractionError:
 		return m.OldExtractionError(ctx)
+	case contract.FieldReview:
+		return m.OldReview(ctx)
 	}
 	return nil, fmt.Errorf("unknown Contract field %s", name)
 }
@@ -19308,6 +19409,13 @@ func (m *ContractMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetCustomerID(v)
 		return nil
+	case contract.FieldName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetName(v)
+		return nil
 	case contract.FieldCurrency:
 		v, ok := value.(string)
 		if !ok {
@@ -19358,7 +19466,7 @@ func (m *ContractMutation) SetField(name string, value ent.Value) error {
 		m.SetExtractionStatus(v)
 		return nil
 	case contract.FieldExtraction:
-		v, ok := value.(*types.ContractExtraction)
+		v, ok := value.(*types.ContractJSON)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
@@ -19370,6 +19478,13 @@ func (m *ContractMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetExtractionError(v)
+		return nil
+	case contract.FieldReview:
+		v, ok := value.(*types.ContractJSON)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetReview(v)
 		return nil
 	}
 	return fmt.Errorf("unknown Contract field %s", name)
@@ -19437,6 +19552,9 @@ func (m *ContractMutation) ClearedFields() []string {
 	if m.FieldCleared(contract.FieldExtractionError) {
 		fields = append(fields, contract.FieldExtractionError)
 	}
+	if m.FieldCleared(contract.FieldReview) {
+		fields = append(fields, contract.FieldReview)
+	}
 	return fields
 }
 
@@ -19487,6 +19605,9 @@ func (m *ContractMutation) ClearField(name string) error {
 	case contract.FieldExtractionError:
 		m.ClearExtractionError()
 		return nil
+	case contract.FieldReview:
+		m.ClearReview()
+		return nil
 	}
 	return fmt.Errorf("unknown Contract nullable field %s", name)
 }
@@ -19519,6 +19640,9 @@ func (m *ContractMutation) ResetField(name string) error {
 	case contract.FieldCustomerID:
 		m.ResetCustomerID()
 		return nil
+	case contract.FieldName:
+		m.ResetName()
+		return nil
 	case contract.FieldCurrency:
 		m.ResetCurrency()
 		return nil
@@ -19545,6 +19669,9 @@ func (m *ContractMutation) ResetField(name string) error {
 		return nil
 	case contract.FieldExtractionError:
 		m.ResetExtractionError()
+		return nil
+	case contract.FieldReview:
+		m.ResetReview()
 		return nil
 	}
 	return fmt.Errorf("unknown Contract field %s", name)

@@ -53,6 +53,7 @@ func (r *repository) Create(ctx context.Context, c *domainContract.Contract) err
 		SetNillableTermEnd(c.TermEnd()).
 		SetNillableEndedAt(c.EndedAt()).
 		SetContractStatus(string(c.ContractStatus())).
+		SetName(c.Name()).
 		SetCreatedBy(types.GetUserID(ctx)).
 		SetUpdatedBy(types.GetUserID(ctx)).
 		SetCreatedAt(c.CreatedAt()).
@@ -70,7 +71,7 @@ func (r *repository) Create(ctx context.Context, c *domainContract.Contract) err
 		create.SetExtractionStatus(string(c.ExtractionStatus()))
 	}
 	if len(c.Extraction()) > 0 {
-		create.SetExtraction(types.NewContractExtraction(c.Extraction()))
+		create.SetExtraction(types.NewContractJSON(c.Extraction()))
 	}
 	if c.ExtractionError() != "" {
 		create.SetExtractionError(c.ExtractionError())
@@ -285,58 +286,110 @@ func (r *repository) Update(ctx context.Context, c *domainContract.Contract) err
 	})
 	defer entRepo.FinishSpan(span)
 
-	update := r.client.Writer(ctx).Contract.UpdateOneID(c.ID()).
+	err := r.client.WithTx(ctx, func(ctx context.Context) error {
+		update := r.client.Writer(ctx).Contract.UpdateOneID(c.ID()).
+			Where(
+				entContract.TenantID(types.GetTenantID(ctx)),
+				entContract.EnvironmentID(types.GetEnvironmentID(ctx)),
+			).
+			SetContractStatus(string(c.ContractStatus())).
+			SetStatus(string(c.Status())).
+			SetUpdatedAt(clock.Now()).
+			SetUpdatedBy(types.GetUserID(ctx))
+		if c.TermStart() == nil {
+			update.ClearTermStart()
+		} else {
+			update.SetTermStart(*c.TermStart())
+		}
+		if c.TermEnd() == nil {
+			update.ClearTermEnd()
+		} else {
+			update.SetTermEnd(*c.TermEnd())
+		}
+		if c.EndedAt() == nil {
+			update.ClearEndedAt()
+		} else {
+			update.SetEndedAt(*c.EndedAt())
+		}
+		if c.Document() == nil {
+			update.ClearDocument()
+		} else {
+			update.SetDocument(c.Document())
+		}
+		if c.ExtractionStatus() == "" {
+			update.ClearExtractionStatus()
+		} else {
+			update.SetExtractionStatus(string(c.ExtractionStatus()))
+		}
+		if len(c.Extraction()) == 0 {
+			update.ClearExtraction()
+		} else {
+			update.SetExtraction(types.NewContractJSON(c.Extraction()))
+		}
+		if c.ExtractionError() == "" {
+			update.ClearExtractionError()
+		} else {
+			update.SetExtractionError(c.ExtractionError())
+		}
+
+		if _, err := update.Save(ctx); err != nil {
+			if ent.IsNotFound(err) {
+				return r.readError(err, "contract_id", c.ID())
+			}
+			return ierr.WithError(err).
+				WithHint("Failed to update contract").
+				Mark(ierr.ErrDatabase)
+		}
+
+		// Once a review is saved, the name is the reviewer's and only UpdateReview writes it.
+		err := r.client.Writer(ctx).Contract.Update().
+			Where(
+				entContract.ID(c.ID()),
+				entContract.TenantID(types.GetTenantID(ctx)),
+				entContract.EnvironmentID(types.GetEnvironmentID(ctx)),
+				entContract.ReviewIsNil(),
+			).
+			SetName(c.Name()).
+			Exec(ctx)
+		if err != nil {
+			return ierr.WithError(err).
+				WithHint("Failed to update contract").
+				Mark(ierr.ErrDatabase)
+		}
+		return nil
+	})
+	if err != nil {
+		entRepo.SetSpanError(span, err)
+		return err
+	}
+
+	entRepo.SetSpanSuccess(span)
+	return nil
+}
+
+func (r *repository) UpdateReview(ctx context.Context, c *domainContract.Contract) error {
+	span := entRepo.StartRepositorySpan(ctx, "contract", "update_review", map[string]interface{}{
+		"contract_id": c.ID(),
+	})
+	defer entRepo.FinishSpan(span)
+
+	_, err := r.client.Writer(ctx).Contract.UpdateOneID(c.ID()).
 		Where(
 			entContract.TenantID(types.GetTenantID(ctx)),
 			entContract.EnvironmentID(types.GetEnvironmentID(ctx)),
 		).
-		SetContractStatus(string(c.ContractStatus())).
-		SetStatus(string(c.Status())).
+		SetReview(types.NewContractJSON(c.Review())).
+		SetName(c.Name()).
 		SetUpdatedAt(clock.Now()).
-		SetUpdatedBy(types.GetUserID(ctx))
-	if c.TermStart() == nil {
-		update.ClearTermStart()
-	} else {
-		update.SetTermStart(*c.TermStart())
-	}
-	if c.TermEnd() == nil {
-		update.ClearTermEnd()
-	} else {
-		update.SetTermEnd(*c.TermEnd())
-	}
-	if c.EndedAt() == nil {
-		update.ClearEndedAt()
-	} else {
-		update.SetEndedAt(*c.EndedAt())
-	}
-	if c.Document() == nil {
-		update.ClearDocument()
-	} else {
-		update.SetDocument(c.Document())
-	}
-	if c.ExtractionStatus() == "" {
-		update.ClearExtractionStatus()
-	} else {
-		update.SetExtractionStatus(string(c.ExtractionStatus()))
-	}
-	if len(c.Extraction()) == 0 {
-		update.ClearExtraction()
-	} else {
-		update.SetExtraction(types.NewContractExtraction(c.Extraction()))
-	}
-	if c.ExtractionError() == "" {
-		update.ClearExtractionError()
-	} else {
-		update.SetExtractionError(c.ExtractionError())
-	}
-
-	if _, err := update.Save(ctx); err != nil {
+		SetUpdatedBy(types.GetUserID(ctx)).
+		Save(ctx)
+	if err != nil {
 		entRepo.SetSpanError(span, err)
 		if ent.IsNotFound(err) {
 			return r.readError(err, "contract_id", c.ID())
 		}
 		return ierr.WithError(err).
-			WithHint("Failed to update contract").
+			WithHint("Failed to save the contract review").
 			Mark(ierr.ErrDatabase)
 	}
 

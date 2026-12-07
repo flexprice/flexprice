@@ -216,7 +216,7 @@ func TestMatchCustomer_Statuses(t *testing.T) {
 			}
 			require.Equal(t, tt.wantCands, ids)
 			require.Equal(t, tt.wantCheck, toCheck.Customer)
-			require.Equal(t, 12+tt.wantCheck, toCheck.Total)
+			require.Equal(t, 9+tt.wantCheck, toCheck.Total, "notice, renewal and billing structure are not counted")
 		})
 	}
 }

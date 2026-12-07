@@ -69,6 +69,20 @@ func (_u *ContractUpdate) ClearUpdatedBy() *ContractUpdate {
 	return _u
 }
 
+// SetName sets the "name" field.
+func (_u *ContractUpdate) SetName(v string) *ContractUpdate {
+	_u.mutation.SetName(v)
+	return _u
+}
+
+// SetNillableName sets the "name" field if the given value is not nil.
+func (_u *ContractUpdate) SetNillableName(v *string) *ContractUpdate {
+	if v != nil {
+		_u.SetName(*v)
+	}
+	return _u
+}
+
 // SetTermStart sets the "term_start" field.
 func (_u *ContractUpdate) SetTermStart(v time.Time) *ContractUpdate {
 	_u.mutation.SetTermStart(v)
@@ -176,7 +190,7 @@ func (_u *ContractUpdate) ClearExtractionStatus() *ContractUpdate {
 }
 
 // SetExtraction sets the "extraction" field.
-func (_u *ContractUpdate) SetExtraction(v *types.ContractExtraction) *ContractUpdate {
+func (_u *ContractUpdate) SetExtraction(v *types.ContractJSON) *ContractUpdate {
 	_u.mutation.SetExtraction(v)
 	return _u
 }
@@ -204,6 +218,18 @@ func (_u *ContractUpdate) SetNillableExtractionError(v *string) *ContractUpdate 
 // ClearExtractionError clears the value of the "extraction_error" field.
 func (_u *ContractUpdate) ClearExtractionError() *ContractUpdate {
 	_u.mutation.ClearExtractionError()
+	return _u
+}
+
+// SetReview sets the "review" field.
+func (_u *ContractUpdate) SetReview(v *types.ContractJSON) *ContractUpdate {
+	_u.mutation.SetReview(v)
+	return _u
+}
+
+// ClearReview clears the value of the "review" field.
+func (_u *ContractUpdate) ClearReview() *ContractUpdate {
+	_u.mutation.ClearReview()
 	return _u
 }
 
@@ -291,6 +317,9 @@ func (_u *ContractUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.CustomerIDCleared() {
 		_spec.ClearField(contract.FieldCustomerID, field.TypeString)
 	}
+	if value, ok := _u.mutation.Name(); ok {
+		_spec.SetField(contract.FieldName, field.TypeString, value)
+	}
 	if _u.mutation.CurrencyCleared() {
 		_spec.ClearField(contract.FieldCurrency, field.TypeString)
 	}
@@ -338,6 +367,12 @@ func (_u *ContractUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.ExtractionErrorCleared() {
 		_spec.ClearField(contract.FieldExtractionError, field.TypeString)
+	}
+	if value, ok := _u.mutation.Review(); ok {
+		_spec.SetField(contract.FieldReview, field.TypeJSON, value)
+	}
+	if _u.mutation.ReviewCleared() {
+		_spec.ClearField(contract.FieldReview, field.TypeJSON)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -396,6 +431,20 @@ func (_u *ContractUpdateOne) SetNillableUpdatedBy(v *string) *ContractUpdateOne 
 // ClearUpdatedBy clears the value of the "updated_by" field.
 func (_u *ContractUpdateOne) ClearUpdatedBy() *ContractUpdateOne {
 	_u.mutation.ClearUpdatedBy()
+	return _u
+}
+
+// SetName sets the "name" field.
+func (_u *ContractUpdateOne) SetName(v string) *ContractUpdateOne {
+	_u.mutation.SetName(v)
+	return _u
+}
+
+// SetNillableName sets the "name" field if the given value is not nil.
+func (_u *ContractUpdateOne) SetNillableName(v *string) *ContractUpdateOne {
+	if v != nil {
+		_u.SetName(*v)
+	}
 	return _u
 }
 
@@ -506,7 +555,7 @@ func (_u *ContractUpdateOne) ClearExtractionStatus() *ContractUpdateOne {
 }
 
 // SetExtraction sets the "extraction" field.
-func (_u *ContractUpdateOne) SetExtraction(v *types.ContractExtraction) *ContractUpdateOne {
+func (_u *ContractUpdateOne) SetExtraction(v *types.ContractJSON) *ContractUpdateOne {
 	_u.mutation.SetExtraction(v)
 	return _u
 }
@@ -534,6 +583,18 @@ func (_u *ContractUpdateOne) SetNillableExtractionError(v *string) *ContractUpda
 // ClearExtractionError clears the value of the "extraction_error" field.
 func (_u *ContractUpdateOne) ClearExtractionError() *ContractUpdateOne {
 	_u.mutation.ClearExtractionError()
+	return _u
+}
+
+// SetReview sets the "review" field.
+func (_u *ContractUpdateOne) SetReview(v *types.ContractJSON) *ContractUpdateOne {
+	_u.mutation.SetReview(v)
+	return _u
+}
+
+// ClearReview clears the value of the "review" field.
+func (_u *ContractUpdateOne) ClearReview() *ContractUpdateOne {
+	_u.mutation.ClearReview()
 	return _u
 }
 
@@ -651,6 +712,9 @@ func (_u *ContractUpdateOne) sqlSave(ctx context.Context) (_node *Contract, err 
 	if _u.mutation.CustomerIDCleared() {
 		_spec.ClearField(contract.FieldCustomerID, field.TypeString)
 	}
+	if value, ok := _u.mutation.Name(); ok {
+		_spec.SetField(contract.FieldName, field.TypeString, value)
+	}
 	if _u.mutation.CurrencyCleared() {
 		_spec.ClearField(contract.FieldCurrency, field.TypeString)
 	}
@@ -698,6 +762,12 @@ func (_u *ContractUpdateOne) sqlSave(ctx context.Context) (_node *Contract, err 
 	}
 	if _u.mutation.ExtractionErrorCleared() {
 		_spec.ClearField(contract.FieldExtractionError, field.TypeString)
+	}
+	if value, ok := _u.mutation.Review(); ok {
+		_spec.SetField(contract.FieldReview, field.TypeJSON, value)
+	}
+	if _u.mutation.ReviewCleared() {
+		_spec.ClearField(contract.FieldReview, field.TypeJSON)
 	}
 	_node = &Contract{config: _u.config}
 	_spec.Assign = _node.assignValues
