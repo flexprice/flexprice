@@ -1168,20 +1168,8 @@ func (s *priceService) DeletePrice(ctx context.Context, id string, req dto.Delet
 // Each value in the array represents max usage in its time bucket
 func (s *priceService) calculateBucketedMaxCost(ctx context.Context, price *price.Price, bucketedValues []decimal.Decimal) decimal.Decimal {
 	totalCost := decimal.Zero
-
-	// For tiered pricing, handle each bucket's max value according to tier mode
-	if price.BillingModel == types.BILLING_MODEL_TIERED {
-		// Process each bucket's max value independently through its appropriate tier
-		for _, maxValue := range bucketedValues {
-			bucketCost := s.calculateTieredCost(ctx, price, maxValue)
-			totalCost = totalCost.Add(bucketCost)
-		}
-	} else {
-		// For non-tiered pricing (flat fee, package), process each bucket independently
-		for _, maxValue := range bucketedValues {
-			bucketCost := s.calculateSingletonCost(ctx, price, maxValue)
-			totalCost = totalCost.Add(bucketCost)
-		}
+	for _, maxValue := range bucketedValues {
+		totalCost = totalCost.Add(s.calculateSingletonCost(ctx, price, maxValue))
 	}
 
 	return totalCost.Round(types.GetCurrencyPrecision(price.Currency))
@@ -1255,11 +1243,7 @@ func (s *priceService) CalculateBucketedCost(ctx context.Context, price *price.P
 func (s *priceService) CalculateCostFromUsageResults(ctx context.Context, price *price.Price, results []events.UsageResult) decimal.Decimal {
 	totalCost := decimal.Zero
 	for _, r := range results {
-		if price.BillingModel == types.BILLING_MODEL_TIERED {
-			totalCost = totalCost.Add(s.calculateTieredCost(ctx, price, r.Value))
-		} else {
-			totalCost = totalCost.Add(s.calculateSingletonCost(ctx, price, r.Value))
-		}
+		totalCost = totalCost.Add(s.calculateSingletonCost(ctx, price, r.Value))
 	}
 	return totalCost.Round(types.GetCurrencyPrecision(price.Currency))
 }

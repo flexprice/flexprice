@@ -1125,7 +1125,7 @@ func (s *PriceServiceSuite) TestCalculateBucketedCost_TieredSlab() {
 		BillingModel: types.BILLING_MODEL_TIERED,
 		TierMode:     types.BILLING_TIER_SLAB,
 		Tiers: []price.PriceTier{
-			{UpTo: &upTo10, UnitAmount: decimal.NewFromFloat(0.10)}, // 0-10: $0.10/unit
+			{UpTo: &upTo10, UnitAmount: decimal.NewFromFloat(0.10), FlatAmount: lo.ToPtr(decimal.NewFromInt(1))},
 			{UpTo: &upTo20, UnitAmount: decimal.NewFromFloat(0.05)}, // 11-20: $0.05/unit
 			{UpTo: nil, UnitAmount: decimal.NewFromFloat(0.02)},     // 21+: $0.02/unit
 		},
@@ -1133,14 +1133,15 @@ func (s *PriceServiceSuite) TestCalculateBucketedCost_TieredSlab() {
 
 	// Test with bucket values that span different tiers
 	bucketedValues := []decimal.Decimal{
-		decimal.NewFromInt(9),  // Bucket 1: max(2,5,6,9) = 9 → 9*$0.10 = $0.90
-		decimal.NewFromInt(15), // Bucket 2: max(10,15) = 15 → 10*$0.10 + 5*$0.05 = $1.25
+		decimal.NewFromInt(9),
+		decimal.NewFromInt(15),
+		decimal.Zero,
 	}
 
 	result := s.priceService.CalculateBucketedCost(s.ctx, price, bucketedValues)
 
-	// Expected: $0.90 + $1.25 = $2.15
-	expected := decimal.NewFromFloat(2.15)
+	// (0.90+1) + (1.00+1+0.25) + 0
+	expected := decimal.NewFromFloat(4.15)
 	s.True(expected.Equal(result),
 		"Expected cost %s but got %s for bucketed values %v",
 		expected.String(), result.String(), bucketedValues)
@@ -1156,7 +1157,7 @@ func (s *PriceServiceSuite) TestCalculateBucketedCost_TieredVolume() {
 		BillingModel: types.BILLING_MODEL_TIERED,
 		TierMode:     types.BILLING_TIER_VOLUME,
 		Tiers: []price.PriceTier{
-			{UpTo: &upTo10, UnitAmount: decimal.NewFromFloat(0.10)}, // 0-10: $0.10/unit
+			{UpTo: &upTo10, UnitAmount: decimal.NewFromFloat(0.10), FlatAmount: lo.ToPtr(decimal.NewFromInt(1))},
 			{UpTo: &upTo20, UnitAmount: decimal.NewFromFloat(0.05)}, // 11-20: $0.05/unit
 			{UpTo: nil, UnitAmount: decimal.NewFromFloat(0.02)},     // 21+: $0.02/unit
 		},
@@ -1164,14 +1165,15 @@ func (s *PriceServiceSuite) TestCalculateBucketedCost_TieredVolume() {
 
 	// Test with bucket values that fall into different volume tiers
 	bucketedValues := []decimal.Decimal{
-		decimal.NewFromInt(9),  // Bucket 1: max(2,5,6,9) = 9 → tier 1 → 9*$0.10 = $0.90
-		decimal.NewFromInt(15), // Bucket 2: max(10,15) = 15 → tier 2 → 15*$0.05 = $0.75
+		decimal.NewFromInt(9),
+		decimal.NewFromInt(15),
+		decimal.Zero,
 	}
 
 	result := s.priceService.CalculateBucketedCost(s.ctx, price, bucketedValues)
 
-	// Expected: $0.90 + $0.75 = $1.65
-	expected := decimal.NewFromFloat(1.65)
+	// (0.90+1) + 0.75 + 0
+	expected := decimal.NewFromFloat(2.65)
 	s.True(expected.Equal(result),
 		"Expected cost %s but got %s for bucketed values %v",
 		expected.String(), result.String(), bucketedValues)
@@ -1261,25 +1263,25 @@ func (s *PriceServiceSuite) TestCalculateCostFromUsageResults_TieredSlab() {
 		BillingModel: types.BILLING_MODEL_TIERED,
 		TierMode:     types.BILLING_TIER_SLAB,
 		Tiers: []price.PriceTier{
-			{UpTo: &upTo10, UnitAmount: decimal.NewFromInt(1)},
+			{UpTo: &upTo10, UnitAmount: decimal.NewFromInt(1), FlatAmount: lo.ToPtr(decimal.NewFromInt(1))},
 			{UpTo: nil, UnitAmount: decimal.NewFromInt(2)},
 		},
 	}
 
-	// One bucket (e.g. 1st hour): krn1 max=3, krn2 max=12
-	// krn1: 3 × ₹1 = ₹3; krn2: 10×₹1 + 2×₹2 = ₹14; total = ₹17
+	// (3+1) + (10+1+4) + 0
 	bucketStart := time.Now().Truncate(time.Hour)
 	results := []events.UsageResult{
 		// Per-group rows: GroupKey no longer carried on UsageResult — the per-row
 		// Value is what CalculateCostFromUsageResults consumes.
 		{WindowSize: bucketStart, Value: decimal.NewFromInt(3)},
 		{WindowSize: bucketStart, Value: decimal.NewFromInt(12)},
+		{WindowSize: bucketStart, Value: decimal.Zero},
 	}
 
 	result := s.priceService.CalculateCostFromUsageResults(s.ctx, price, results)
-	expected := decimal.NewFromInt(17)
+	expected := decimal.NewFromInt(19)
 	s.True(expected.Equal(result),
-		"Expected cost %s but got %s for per-group slab (krn1=3, krn2=12)",
+		"Expected cost %s but got %s for per-group slab (krn1=3, krn2=12, krn3=0)",
 		expected.String(), result.String())
 }
 
@@ -1294,23 +1296,24 @@ func (s *PriceServiceSuite) TestCalculateCostFromUsageResults_TieredVolume() {
 		BillingModel: types.BILLING_MODEL_TIERED,
 		TierMode:     types.BILLING_TIER_VOLUME,
 		Tiers: []price.PriceTier{
-			{UpTo: &upTo10, UnitAmount: decimal.NewFromFloat(0.10)},
+			{UpTo: &upTo10, UnitAmount: decimal.NewFromFloat(0.10), FlatAmount: lo.ToPtr(decimal.NewFromInt(1))},
 			{UpTo: &upTo20, UnitAmount: decimal.NewFromFloat(0.05)},
 			{UpTo: nil, UnitAmount: decimal.NewFromFloat(0.02)},
 		},
 	}
 
-	// One bucket: group A max=5 (tier 1 → 5*0.10=$0.50), group B max=15 (tier 2 → 15*0.05=$0.75); total=$1.25
+	// (0.50+1) + 0.75 + 0
 	bucketStart := time.Now().Truncate(time.Hour)
 	results := []events.UsageResult{
 		{WindowSize: bucketStart, Value: decimal.NewFromInt(5)},
 		{WindowSize: bucketStart, Value: decimal.NewFromInt(15)},
+		{WindowSize: bucketStart, Value: decimal.Zero},
 	}
 
 	result := s.priceService.CalculateCostFromUsageResults(s.ctx, price, results)
-	expected := decimal.NewFromFloat(1.25)
+	expected := decimal.NewFromFloat(2.25)
 	s.True(expected.Equal(result),
-		"Expected cost %s but got %s for per-group volume (A=5, B=15)",
+		"Expected cost %s but got %s for per-group volume (A=5, B=15, C=0)",
 		expected.String(), result.String())
 }
 
