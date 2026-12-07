@@ -336,7 +336,8 @@ func (s *BillingActivities) TriggerInvoiceWorkflowActivity(
 	ctx = types.SetEnvironmentID(ctx, input.EnvironmentID)
 	ctx = types.SetUserID(ctx, input.UserID)
 
-	autoProcess, err := service.NewInvoiceService(s.serviceParams).IsAutoProcessingEnabled(ctx)
+	invoiceService := service.NewInvoiceService(s.serviceParams)
+	autoProcess, err := invoiceService.IsAutoProcessingEnabled(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -357,7 +358,7 @@ func (s *BillingActivities) TriggerInvoiceWorkflowActivity(
 	now := clock.Now()
 	for _, invoiceID := range input.InvoiceIDs {
 		delay := processInvoiceStartDelay
-		if inv, err := s.serviceParams.InvoiceRepo.Get(ctx, invoiceID); err == nil {
+		if inv, err := invoiceService.GetInvoiceWithoutLineItems(ctx, invoiceID); err == nil {
 			delay = invoiceStartDelay(inv.PeriodEnd, now)
 		}
 		_, err := temporalSvc.ExecuteWorkflowWithDelay(

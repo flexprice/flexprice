@@ -58,6 +58,7 @@ type InvoiceService interface {
 	CreateSubscriptionInvoice(ctx context.Context, req *dto.CreateSubscriptionInvoiceRequest, paymentParams *dto.PaymentParameters, flowType types.InvoiceFlowType, isDraftSubscription bool) (*dto.InvoiceResponse, *subscription.Subscription, error)
 	CreateDraftInvoiceForSubscription(ctx context.Context, req dto.CreateSubscriptionDraftInvoiceRequest) (*dto.InvoiceResponse, error)
 	ComputeInvoice(ctx context.Context, invoiceID string, req *dto.InvoiceComputeRequest) (*invoice.Invoice, bool, error)
+	GetInvoiceWithoutLineItems(ctx context.Context, id string) (*invoice.Invoice, error)
 	// GetOrComputeCurrentPeriodDraft gets or creates the subscription's cycle draft for its current
 	// period and computes it. skipped is true when the period is already invoiced or has no charges.
 	GetOrComputeCurrentPeriodDraft(ctx context.Context, sub *subscription.Subscription) (inv *invoice.Invoice, skipped bool, err error)
@@ -965,6 +966,23 @@ func (s *invoiceService) getInvoiceWithLineItems(ctx context.Context, id string)
 	}
 	inv.LineItems = lineItems
 	return inv, nil
+}
+
+func (s *invoiceService) GetInvoiceWithoutLineItems(ctx context.Context, id string) (*invoice.Invoice, error) {
+	filter := types.NewInvoiceFilter()
+	filter.InvoiceIDs = []string{id}
+	filter.SkipLineItems = true
+
+	invoices, err := s.InvoiceRepo.List(types.WithForceWriter(ctx), filter)
+	if err != nil {
+		return nil, err
+	}
+	if len(invoices) == 0 {
+		return nil, ierr.NewErrorf("invoice %s not found", id).
+			WithHintf("invoice %s not found", id).
+			Mark(ierr.ErrNotFound)
+	}
+	return invoices[0], nil
 }
 
 func (s *invoiceService) GetInvoice(ctx context.Context, id string) (*dto.InvoiceResponse, error) {
