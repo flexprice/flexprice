@@ -1,0 +1,237 @@
+package banktransaction
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/flexprice/flexprice/internal/activity"
+	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/clock"
+	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
+	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
+)
+
+// PaymentMatchingService runs the transactions surface: bank statement lines staged in bank_transactions, matched to
+// a customer and that customer's invoices, edited and confirmed by a person; and the payments no bank line wrote.
+type PaymentMatchingService interface {
+	// ListTransactions pages bank lines in any status and payments no bank line wrote, newest money first.
+	ListTransactions(ctx context.Context, filter *types.TransactionFilter) (*dto.ListTransactionsResponse, error)
+	GetBankTransaction(ctx context.Context, id string) (*dto.BankTransactionResponse, error)
+	// UpdateBankTransaction sets the person's customer and split on a PENDING line.
+	UpdateBankTransaction(ctx context.Context, id string, req dto.UpdateBankTransactionRequest) (*dto.BankTransactionResponse, error)
+	// Confirm writes a PENDING line's money into payments, invoices and the wallet in one transaction.
+	Confirm(ctx context.Context, id string, req dto.ConfirmBankTransactionRequest) (*dto.BankTransactionResponse, error)
+	// ConfirmBatch confirms exact suggestions, each line in its own transaction.
+	ConfirmBatch(ctx context.Context, req dto.ConfirmBatchRequest) (*dto.ConfirmBatchResponse, error)
+	// Reopen undoes a confirmation (unless synced to an external provider), an ignore or a duplicate mark.
+	Reopen(ctx context.Context, id string, req dto.BankTransactionReasonRequest) (*dto.BankTransactionResponse, error)
+	Ignore(ctx context.Context, id string, req dto.BankTransactionReasonRequest) (*dto.BankTransactionResponse, error)
+	MarkDuplicate(ctx context.Context, id string, req dto.MarkDuplicateRequest) (*dto.BankTransactionResponse, error)
+	Classify(ctx context.Context, req dto.ClassifyBankTransactionsRequest) (*dto.ClassifyBankTransactionsResponse, error)
+	InvoiceCandidates(ctx context.Context, invoiceID string) (*dto.InvoicePaymentCandidatesResponse, error)
+	ListCustomerAliases(ctx context.Context, customerID string, filter *types.QueryFilter) (*dto.ListCustomerAliasesResponse, error)
+	DeleteCustomerAlias(ctx context.Context, aliasID string) error
+}
+
+type paymentMatchingService struct {
+	Params
+	classifier *paymentClassifier
+}
+
+func NewPaymentMatchingService(params Params) PaymentMatchingService {
+	return &paymentMatchingService{Params: params, classifier: &paymentClassifier{}}
+}
+
+const (
+	// classifierPaidLookback bounds how far back settled invoices are read to spot a line for an invoice already paid.
+	classifierPaidLookback = 180 * 24 * time.Hour
+	// confirmBatchPageSize is how many exact suggestions one batch page reads.
+	confirmBatchPageSize = 200
+	// invoiceCandidatesMax caps the bank lines one invoice's payment candidates list.
+	invoiceCandidatesMax = 50
+	// classifyMaxLines caps the lines one classify request handles; more must be sent by id, a page at a time.
+	classifyMaxLines = 1000
+	// resolverNamesakeLookups bounds the customers a narrowed run checks for namesakes, and the namesakes read per name.
+	resolverNamesakeLookups = 50
+	// batch results
+	batchConfirmed        = "confirmed"
+	batchAlreadyConfirmed = "already_confirmed"
+	batchSkipped          = "skipped"
+	batchFailed           = "failed"
+)
+
+// nameSuffixes are legal-form words dropped before comparing a payer with a customer name.
+var nameSuffixes = map[string]bool{
+	"INC": true, "LLC": true, "LTD": true, "LIMITED": true, "PVT": true, "PRIVATE": true, "CORP": true,
+	"CORPORATION": true, "CO": true, "PLC": true, "GMBH": true, "LLP": true, "SA": true, "AG": true, "BV": true,
+}
+
+// genericPayerWords never name a payer on their own, so a name made only of them is never learned.
+var genericPayerWords = map[string]bool{
+	"CASH": true, "DEPOSIT": true, "DEP": true, "TRANSFER": true, "TRF": true, "NEFT": true, "RTGS": true, "IMPS": true,
+	"UPI": true, "ACH": true, "WIRE": true, "CHEQUE": true, "CHQ": true, "CHECK": true, "CREDIT": true, "CR": true,
+	"PAYMENT": true, "PAYMENTS": true, "INWARD": true, "REMITTANCE": true, "SWIFT": true, "BANK": true, "INTEREST": true,
+	"REFUND": true, "REVERSAL": true, "ONLINE": true, "MOBILE": true, "BRANCH": true, "ATM": true, "POS": true,
+}
+
+func (s *paymentMatchingService) UpdateBankTransaction(ctx context.Context, id string, req dto.UpdateBankTransactionRequest) (*dto.BankTransactionResponse, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		line, err := s.BankTransactionRepo.GetForUpdate(txCtx, id)
+		if err != nil {
+			return err
+		}
+		if !line.IsPending() {
+			return s.notPending(line, "edited")
+		}
+		if req.CustomerID != nil {
+			customerID := strings.TrimSpace(*req.CustomerID)
+			if customerID != "" {
+				if _, err := s.CustomerRepo.Get(txCtx, customerID); err != nil {
+					return err
+				}
+			}
+			line.CustomerID = lo.EmptyableToPtr(customerID)
+		}
+		if req.Split != nil {
+			if _, err := s.checkSplit(txCtx, line, line.ChosenCustomerID(), req.Split); err != nil {
+				return err
+			}
+			line.Split = req.Split
+		}
+		// A saved split made for the previous customer is cleared when it no longer fits the new one.
+		if req.CustomerID != nil && req.Split == nil && line.Split != nil {
+			_, err := s.checkSplit(txCtx, line, line.ChosenCustomerID(), line.Split)
+			switch {
+			case ierr.IsValidation(err) || ierr.IsNotFound(err) || ierr.IsVersionConflict(err):
+				line.Split = nil
+			case err != nil:
+				return err
+			}
+		}
+		line.UpdatedAt = clock.Now()
+		return s.BankTransactionRepo.Update(txCtx, line)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.GetBankTransaction(ctx, id)
+}
+
+func (s *paymentMatchingService) Ignore(ctx context.Context, id string, req dto.BankTransactionReasonRequest) (*dto.BankTransactionResponse, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		line, err := s.BankTransactionRepo.GetForUpdate(txCtx, id)
+		if err != nil {
+			return err
+		}
+		if !line.IsPending() {
+			return s.notPending(line, "ignored")
+		}
+		line.ReconciliationStatus = types.BankTransactionStatusIgnored
+		line.IgnoreReason = &req.Reason
+		line.UpdatedAt = clock.Now()
+		return s.BankTransactionRepo.Update(activity.WithAction(txCtx, line.ID, activity.BankTransactionIgnored), line)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.GetBankTransaction(ctx, id)
+}
+
+func (s *paymentMatchingService) MarkDuplicate(ctx context.Context, id string, req dto.MarkDuplicateRequest) (*dto.BankTransactionResponse, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	if req.DuplicateOfID == id {
+		return nil, ierr.NewError("a line cannot duplicate itself").WithHint("Name the earlier line this one repeats").Mark(ierr.ErrValidation)
+	}
+	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if _, err := s.BankTransactionRepo.Get(txCtx, req.DuplicateOfID); err != nil {
+			return err
+		}
+		line, err := s.BankTransactionRepo.GetForUpdate(txCtx, id)
+		if err != nil {
+			return err
+		}
+		if !line.IsPending() {
+			return s.notPending(line, "marked duplicate")
+		}
+		line.ReconciliationStatus = types.BankTransactionStatusDuplicate
+		line.DuplicateOfID = &req.DuplicateOfID
+		line.UpdatedAt = clock.Now()
+		return s.BankTransactionRepo.Update(activity.WithAction(txCtx, line.ID, activity.BankTransactionMarkedDuplicate), line)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.GetBankTransaction(ctx, id)
+}
+
+// notPending is the 409 for an action only a PENDING line allows.
+func (s *paymentMatchingService) notPending(line *bankline.BankTransaction, action string) error {
+	return ierr.NewErrorf("bank transaction is %s", line.ReconciliationStatus).
+		WithHintf("Only a pending line can be %s; reopen it first", action).
+		WithReportableDetails(map[string]any{"bank_transaction_id": line.ID, "reconciliation_status": line.ReconciliationStatus}).
+		Mark(ierr.ErrVersionConflict)
+}
+
+// checkSplit checks a split against the line and the customer: its shape, and that every invoice is the customer's,
+// finalized, in the line's currency and owes at least its amount. A credit needs a customer. It returns the invoices
+// by id.
+func (s *paymentMatchingService) checkSplit(ctx context.Context, line *bankline.BankTransaction, customerID string, split *types.BankTransactionSplit) (map[string]*invoice.Invoice, error) {
+	if err := split.Validate(line.Amount); err != nil {
+		return nil, err
+	}
+	if customerID == "" && (len(split.Lines) > 0 || split.CreditAmount.IsPositive()) {
+		return nil, ierr.NewError("choose the customer first").
+			WithHint("A split to invoices or to credit needs the line's customer").
+			Mark(ierr.ErrValidation)
+	}
+	invoices := map[string]*invoice.Invoice{}
+	if len(split.Lines) == 0 {
+		return invoices, nil
+	}
+	filter := types.NewNoLimitInvoiceFilter()
+	filter.InvoiceIDs = lo.Map(split.Lines, func(l types.BankTransactionSplitLine, _ int) string { return l.InvoiceID })
+	filter.SkipLineItems = true
+	found, err := s.InvoiceRepo.List(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	invoices = lo.SliceToMap(found, func(inv *invoice.Invoice) (string, *invoice.Invoice) { return inv.ID, inv })
+	for _, l := range split.Lines {
+		if err := s.checkSplitInvoice(invoices[l.InvoiceID], l, customerID, line.Currency); err != nil {
+			return nil, err
+		}
+	}
+	return invoices, nil
+}
+
+func (s *paymentMatchingService) checkSplitInvoice(inv *invoice.Invoice, l types.BankTransactionSplitLine, customerID, currency string) error {
+	details := map[string]any{"invoice_id": l.InvoiceID}
+	switch {
+	case inv == nil:
+		return ierr.NewErrorf("invoice %s not found", l.InvoiceID).WithHint("Choose an invoice of this customer").WithReportableDetails(details).Mark(ierr.ErrNotFound)
+	case inv.CustomerID != customerID:
+		return ierr.NewErrorf("invoice %s belongs to another customer", l.InvoiceID).WithHint("Choose an invoice of the line's customer").WithReportableDetails(details).Mark(ierr.ErrValidation)
+	case inv.InvoiceStatus != types.InvoiceStatusFinalized:
+		return ierr.NewErrorf("invoice %s is %s", l.InvoiceID, inv.InvoiceStatus).WithHint("Only a finalized invoice can be paid").WithReportableDetails(details).Mark(ierr.ErrValidation)
+	case !types.IsMatchingCurrency(inv.Currency, currency):
+		return ierr.NewErrorf("invoice %s is in %s, the line in %s", l.InvoiceID, inv.Currency, currency).WithHint("Choose an invoice in the line's currency").WithReportableDetails(details).Mark(ierr.ErrValidation)
+	case l.Amount.GreaterThan(inv.AmountRemaining):
+		return ierr.NewErrorf("invoice %s owes %s, less than %s", l.InvoiceID, inv.AmountRemaining, l.Amount).
+			WithHint("Put no more on an invoice than it owes; keep the rest as credit or write it off").
+			WithReportableDetails(details).
+			Mark(ierr.ErrVersionConflict)
+	}
+	return nil
+}

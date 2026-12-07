@@ -1,4 +1,4 @@
-package service
+package banktransaction
 
 import (
 	"context"
@@ -10,10 +10,11 @@ import (
 	"github.com/flexprice/flexprice/internal/activity"
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
-	"github.com/flexprice/flexprice/internal/domain/banktransaction"
+	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/payment"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
@@ -46,7 +47,7 @@ type exactSuggestion struct {
 // is set and the locked line is no longer an exact suggestion.
 func (s *paymentMatchingService) confirm(ctx context.Context, id string, req dto.ConfirmBankTransactionRequest, exact *exactSuggestion) (string, error) {
 	result := batchConfirmed
-	var confirmed *banktransaction.BankTransaction
+	var confirmed *bankline.BankTransaction
 	var paymentIDs []string
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		line, err := s.BankTransactionRepo.GetForUpdate(txCtx, id)
@@ -111,7 +112,7 @@ func (s *paymentMatchingService) confirm(ctx context.Context, id string, req dto
 		return "", err
 	}
 	for _, paymentID := range paymentIDs {
-		postPaymentJournal(ctx, s.ServiceParams, paymentID)
+		service.PostPaymentJournal(ctx, s.ServiceParams, paymentID)
 	}
 	if confirmed != nil {
 		s.learnPayer(ctx, confirmed, lo.FromPtr(confirmed.CustomerID))
@@ -120,14 +121,14 @@ func (s *paymentMatchingService) confirm(ctx context.Context, id string, req dto
 }
 
 // isExactSuggestion is a PENDING line whose suggestion is an exact match with a split, in the currency when one is set.
-func (s *paymentMatchingService) isExactSuggestion(line *banktransaction.BankTransaction, currency string) bool {
+func (s *paymentMatchingService) isExactSuggestion(line *bankline.BankTransaction, currency string) bool {
 	return line.IsPending() && lo.FromPtr(line.Classification) == types.MatchClassificationExactMatch && line.ChosenSplit() != nil &&
 		(currency == "" || types.IsMatchingCurrency(line.Currency, currency))
 }
 
 // refreshDisplaced suggests again, in the confirmation's transaction, the other pending lines whose suggestion (split
 // or candidates) names an invoice this confirmation pays, so none keeps pointing at money already placed.
-func (s *paymentMatchingService) refreshDisplaced(ctx context.Context, line *banktransaction.BankTransaction, customerID string, split *types.BankTransactionSplit) error {
+func (s *paymentMatchingService) refreshDisplaced(ctx context.Context, line *bankline.BankTransaction, customerID string, split *types.BankTransactionSplit) error {
 	paid := lo.SliceToMap(split.Lines, func(l types.BankTransactionSplitLine) (string, bool) { return l.InvoiceID, true })
 	if len(paid) == 0 {
 		return nil
@@ -168,7 +169,7 @@ func (s *paymentMatchingService) refreshDisplaced(ctx context.Context, line *ban
 }
 
 // payInvoice writes one split line: a SUCCEEDED payment for the invoice, applied under the invoice lock.
-func (s *paymentMatchingService) payInvoice(ctx context.Context, line *banktransaction.BankTransaction, customerID string, l types.BankTransactionSplitLine, token string) (*payment.Payment, error) {
+func (s *paymentMatchingService) payInvoice(ctx context.Context, line *bankline.BankTransaction, customerID string, l types.BankTransactionSplitLine, token string) (*payment.Payment, error) {
 	inv, err := s.InvoiceRepo.GetForUpdate(ctx, l.InvoiceID)
 	if err != nil {
 		return nil, err
@@ -177,14 +178,10 @@ func (s *paymentMatchingService) payInvoice(ctx context.Context, line *banktrans
 	if err := s.checkSplitInvoice(inv, l, customerID, line.Currency); err != nil {
 		return nil, err
 	}
-	invoices := NewInvoiceService(s.ServiceParams).(*invoiceService)
-	gated, _, err := invoices.isInvoiceGatedOnCheckout(ctx, inv, "")
-	if err != nil {
+	if err := service.CheckInvoiceCheckoutGate(ctx, s.ServiceParams, inv, "pay"); err != nil {
 		return nil, err
 	}
-	if gated != nil {
-		return nil, errInvoiceCheckoutGated(inv.ID, "pay")
-	}
+	invoices := service.NewInvoiceService(s.ServiceParams)
 	p := s.linePayment(ctx, line, types.PaymentDestinationTypeInvoice, inv.ID, l.Amount, token+":"+inv.ID)
 	if err := s.PaymentRepo.Create(ctx, p); err != nil {
 		return nil, err
@@ -210,8 +207,8 @@ func (s *paymentMatchingService) payInvoice(ctx context.Context, line *banktrans
 
 // payWallet keeps money as the customer's credit: a payment into their prepaid wallet in the line's currency (created
 // when missing) and the wallet credit it pays for.
-func (s *paymentMatchingService) payWallet(ctx context.Context, line *banktransaction.BankTransaction, customerID string, amount decimal.Decimal, token string) (*payment.Payment, error) {
-	wallets := NewWalletService(s.ServiceParams)
+func (s *paymentMatchingService) payWallet(ctx context.Context, line *bankline.BankTransaction, customerID string, amount decimal.Decimal, token string) (*payment.Payment, error) {
+	wallets := service.NewWalletService(s.ServiceParams)
 	w, err := wallets.EnsurePrepaidWallet(ctx, customerID, line.Currency)
 	if err != nil {
 		return nil, err
@@ -238,7 +235,7 @@ func (s *paymentMatchingService) payWallet(ctx context.Context, line *banktransa
 }
 
 // linePayment is a SUCCEEDED offline payment a confirmed line writes, dated the line's value date.
-func (s *paymentMatchingService) linePayment(ctx context.Context, line *banktransaction.BankTransaction, destination types.PaymentDestinationType, destinationID string, amount decimal.Decimal, key string) *payment.Payment {
+func (s *paymentMatchingService) linePayment(ctx context.Context, line *bankline.BankTransaction, destination types.PaymentDestinationType, destinationID string, amount decimal.Decimal, key string) *payment.Payment {
 	return &payment.Payment{
 		ID:                types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PAYMENT),
 		IdempotencyKey:    linePaymentKey(line.ID, key),
@@ -284,7 +281,7 @@ func (s *paymentMatchingService) Reopen(ctx context.Context, id string, req dto.
 		return nil, err
 	}
 	var voided []*payment.Payment
-	var undone *banktransaction.BankTransaction
+	var undone *bankline.BankTransaction
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		line, err := s.BankTransactionRepo.GetForUpdate(txCtx, id)
 		if err != nil {
@@ -320,7 +317,7 @@ func (s *paymentMatchingService) Reopen(ctx context.Context, id string, req dto.
 		return nil, err
 	}
 	for _, p := range voided {
-		postPaymentJournal(ctx, s.ServiceParams, p.ID)
+		service.PostPaymentJournal(ctx, s.ServiceParams, p.ID)
 	}
 	if undone != nil {
 		s.forgetPayer(ctx, undone.ID, lo.FromPtr(undone.CustomerID))
@@ -332,7 +329,7 @@ func (s *paymentMatchingService) Reopen(ctx context.Context, id string, req dto.
 
 // undoConfirmation voids the line's payments and reverses what each did: the invoice amount, or the wallet credit.
 // Invoices are locked first, by id, then the wallet, the same order as Confirm.
-func (s *paymentMatchingService) undoConfirmation(ctx context.Context, line *banktransaction.BankTransaction) ([]*payment.Payment, error) {
+func (s *paymentMatchingService) undoConfirmation(ctx context.Context, line *bankline.BankTransaction) ([]*payment.Payment, error) {
 	byLine, err := s.linePayments(ctx, []string{line.ID})
 	if err != nil {
 		return nil, err
@@ -353,7 +350,7 @@ func (s *paymentMatchingService) undoConfirmation(ctx context.Context, line *ban
 	walletPayments := lo.Filter(payments, func(p *payment.Payment, _ int) bool { return p.DestinationType == types.PaymentDestinationTypeWallet })
 	sort.Slice(invoicePayments, func(i, j int) bool { return invoicePayments[i].DestinationID < invoicePayments[j].DestinationID })
 
-	invoices := NewInvoiceService(s.ServiceParams)
+	invoices := service.NewInvoiceService(s.ServiceParams)
 	now := clock.Now()
 	for _, p := range invoicePayments {
 		if _, err := s.InvoiceRepo.GetForUpdate(ctx, p.DestinationID); err != nil {
@@ -373,17 +370,13 @@ func (s *paymentMatchingService) undoConfirmation(ctx context.Context, line *ban
 		if p.Metadata == nil {
 			p.Metadata = types.Metadata{}
 		}
-		p.Metadata[paymentMetadataUndone] = "true"
+		p.Metadata[types.PaymentMetadataBankTransactionUndone] = "true"
 		if err := s.PaymentRepo.Update(ctx, p); err != nil {
 			return nil, err
 		}
 	}
 	return payments, nil
 }
-
-// paymentMetadataUndone marks a payment voided by undoing its bank line's confirmation, so the line's current payments
-// can be told apart from those of an earlier confirmation.
-const paymentMetadataUndone = "bank_transaction_undone"
 
 // byInvoiceID orders split lines by invoice id, the order invoices are locked in.
 func (s *paymentMatchingService) byInvoiceID(lines []types.BankTransactionSplitLine) []types.BankTransactionSplitLine {
@@ -393,7 +386,7 @@ func (s *paymentMatchingService) byInvoiceID(lines []types.BankTransactionSplitL
 }
 
 // sameConfirmation answers a confirm on a CONFIRMED line: nil when it repeats the confirmed choice (a retry), else 409.
-func (s *paymentMatchingService) sameConfirmation(line *banktransaction.BankTransaction, req dto.ConfirmBankTransactionRequest) error {
+func (s *paymentMatchingService) sameConfirmation(line *bankline.BankTransaction, req dto.ConfirmBankTransactionRequest) error {
 	sameCustomer := req.CustomerID == nil || strings.TrimSpace(*req.CustomerID) == lo.FromPtr(line.CustomerID)
 	if sameCustomer && (req.Split == nil || s.sameSplit(req.Split, line.Split)) {
 		return nil
@@ -444,7 +437,7 @@ func (s *paymentMatchingService) takeBackCredit(ctx context.Context, p *payment.
 	if err := s.checkUnspent(credit); err != nil {
 		return err
 	}
-	return NewWalletService(s.ServiceParams).DebitWallet(ctx, &wallet.WalletOperation{
+	return service.NewWalletService(s.ServiceParams).DebitWallet(ctx, &wallet.WalletOperation{
 		WalletID:          credit.WalletID,
 		Type:              types.TransactionTypeDebit,
 		CreditAmount:      credit.CreditAmount,
@@ -499,7 +492,7 @@ func (s *paymentMatchingService) linePayments(ctx context.Context, lineIDs []str
 		return nil, err
 	}
 	for _, p := range payments {
-		if p.Metadata[paymentMetadataUndone] != "true" {
+		if p.Metadata[types.PaymentMetadataBankTransactionUndone] != "true" {
 			byLine[lo.FromPtr(p.BankTransactionID)] = append(byLine[lo.FromPtr(p.BankTransactionID)], p)
 		}
 	}

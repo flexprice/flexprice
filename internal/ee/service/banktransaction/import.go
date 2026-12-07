@@ -1,4 +1,4 @@
-package service
+package banktransaction
 
 import (
 	"context"
@@ -11,8 +11,9 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
-	"github.com/flexprice/flexprice/internal/domain/banktransaction"
+	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/paymentmatching"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -45,12 +46,12 @@ type PaymentImportUpload struct {
 }
 
 type paymentImportService struct {
-	ServiceParams
+	Params
 	parser *statementParser
 }
 
-func NewPaymentImportService(params ServiceParams) PaymentImportService {
-	return &paymentImportService{ServiceParams: params, parser: &statementParser{}}
+func NewPaymentImportService(params Params) PaymentImportService {
+	return &paymentImportService{Params: params, parser: &statementParser{}}
 }
 
 // invoiceNumberRuns finds each letter run of an invoice number and whether digits follow it.
@@ -142,10 +143,10 @@ func (s *paymentImportService) Commit(ctx context.Context, upload PaymentImportU
 // that runs the background classifier, else before answering. A failure is logged; Resume picks it up.
 func (s *paymentImportService) classifyImported(ctx context.Context, fileSHA256 string, lineIDs []string) {
 	if s.PaymentReclassifier != nil {
-		s.PaymentReclassifier.StartImport(ctx, s.ServiceParams, fileSHA256, lineIDs)
+		s.PaymentReclassifier.StartImport(ctx, s.Params, fileSHA256, lineIDs)
 		return
 	}
-	matching := NewPaymentMatchingService(s.ServiceParams).(*paymentMatchingService)
+	matching := NewPaymentMatchingService(s.Params).(*paymentMatchingService)
 	if _, err := matching.classify(ctx, classifyScope{lineIDs: lineIDs, useAI: true, storeCustomerStage: true}); err != nil {
 		s.Logger.Error(ctx, "failed to classify bank transactions after a statement import", "error", err, "file_sha256", fileSHA256)
 	}
@@ -252,7 +253,7 @@ func (s *paymentImportService) load(ctx context.Context, upload PaymentImportUpl
 
 // bankStatementAccounts reads the environment's remembered bank accounts.
 func (s *paymentImportService) bankStatementAccounts(ctx context.Context) (types.BankStatementAccountsConfig, error) {
-	return GetSetting[types.BankStatementAccountsConfig](&settingsService{ServiceParams: s.ServiceParams}, ctx, types.SettingKeyBankStatementAccounts)
+	return service.BankStatementAccounts(ctx, s.ServiceParams)
 }
 
 // savedAccount is the remembered bank account the statement belongs to: the one with its account number (unless a
@@ -305,8 +306,7 @@ func (s *paymentImportService) rememberAccount(ctx context.Context, imp *payment
 		}
 	}
 	next.UpdatedAt = clock.Now().UTC().Truncate(time.Second)
-	settings := &settingsService{ServiceParams: s.ServiceParams}
-	return settings.mergeBankStatementAccounts(ctx, map[string]*types.BankStatementAccount{imp.DetectedBankAccount.AccountKey(next.Label): &next})
+	return service.MergeBankStatementAccounts(ctx, s.ServiceParams, map[string]*types.BankStatementAccount{imp.DetectedBankAccount.AccountKey(next.Label): &next})
 }
 
 func sameAccountSettings(a, b types.BankStatementAccount) bool {
@@ -438,7 +438,7 @@ func (s *paymentImportService) invoiceHints(ctx context.Context) (invoiceHints, 
 
 // existingLines finds bank transactions already holding these rows' fingerprints, and ones holding their bank
 // transaction ids.
-func (s *paymentImportService) existingLines(ctx context.Context, account string, rows []types.StatementRow) (map[string]*banktransaction.BankTransaction, map[string]*banktransaction.BankTransaction, error) {
+func (s *paymentImportService) existingLines(ctx context.Context, account string, rows []types.StatementRow) (map[string]*bankline.BankTransaction, map[string]*bankline.BankTransaction, error) {
 	var externalIDs, transactionKeys []string
 	for _, row := range rows {
 		if row.ExternalID != "" {
@@ -448,7 +448,7 @@ func (s *paymentImportService) existingLines(ctx context.Context, account string
 			transactionKeys = append(transactionKeys, key)
 		}
 	}
-	byExternalID, byTransaction := map[string]*banktransaction.BankTransaction{}, map[string]*banktransaction.BankTransaction{}
+	byExternalID, byTransaction := map[string]*bankline.BankTransaction{}, map[string]*bankline.BankTransaction{}
 	// 5,000 values per query keeps each IN list far below Postgres's parameter limit.
 	for _, chunk := range lo.Chunk(lo.Uniq(externalIDs), 5000) {
 		filter := types.NewNoLimitBankTransactionFilter()
@@ -488,7 +488,7 @@ func (s *paymentImportService) writeLines(ctx context.Context, imp *paymentmatch
 	var created []string
 	for start := 0; start < len(pending); start += paymentImportBatch {
 		rows := pending[start:min(start+paymentImportBatch, len(pending))]
-		lines := make([]*banktransaction.BankTransaction, len(rows))
+		lines := make([]*bankline.BankTransaction, len(rows))
 		for i, row := range rows {
 			line, err := s.newLine(ctx, imp, row)
 			if err != nil {
@@ -520,7 +520,7 @@ func (s *paymentImportService) writeLines(ctx context.Context, imp *paymentmatch
 }
 
 // newLine is one credit as a PENDING bank transaction, waiting to be matched and confirmed.
-func (s *paymentImportService) newLine(ctx context.Context, imp *paymentmatching.Import, row *types.StatementRow) (*banktransaction.BankTransaction, error) {
+func (s *paymentImportService) newLine(ctx context.Context, imp *paymentmatching.Import, row *types.StatementRow) (*bankline.BankTransaction, error) {
 	amount, err := decimal.NewFromString(row.Amount)
 	if err != nil {
 		return nil, ierr.WithError(err).WithHintf("Row %d has an unreadable amount", row.Index).Mark(ierr.ErrValidation)
@@ -529,7 +529,7 @@ func (s *paymentImportService) newLine(ctx context.Context, imp *paymentmatching
 		return nil, ierr.NewErrorf("row %d has no value date", row.Index).WithHintf("Row %d has an unreadable date", row.Index).Mark(ierr.ErrValidation)
 	}
 	account := imp.DetectedBankAccount.AccountKey(lo.FromPtr(imp.BankAccountLabel))
-	return &banktransaction.BankTransaction{
+	return &bankline.BankTransaction{
 		ID:                   types.GenerateUUIDWithPrefix(types.UUID_PREFIX_BANK_TRANSACTION),
 		Fingerprint:          row.ExternalID,
 		TransactionKey:       lo.EmptyableToPtr(s.parser.transactionKey(account, row.TransactionID)),
@@ -564,8 +564,8 @@ func (s *paymentImportService) narration(row *types.StatementRow) string {
 
 // createLine writes one row on its own. When a unique index refuses it, another upload wrote it first: the same row
 // (fingerprint) becomes ALREADY_IMPORTED, the same bank transaction id with other details a CONFLICT.
-func (s *paymentImportService) createLine(ctx context.Context, imp *paymentmatching.Import, row *types.StatementRow, line *banktransaction.BankTransaction) error {
-	err := s.BankTransactionRepo.CreateBulk(ctx, []*banktransaction.BankTransaction{line})
+func (s *paymentImportService) createLine(ctx context.Context, imp *paymentmatching.Import, row *types.StatementRow, line *bankline.BankTransaction) error {
+	err := s.BankTransactionRepo.CreateBulk(ctx, []*bankline.BankTransaction{line})
 	if err == nil {
 		row.BankTransactionID = line.ID
 		return nil

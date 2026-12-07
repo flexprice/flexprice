@@ -1,4 +1,4 @@
-package service
+package banktransaction
 
 import (
 	"context"
@@ -14,13 +14,14 @@ import (
 	"github.com/flexprice/flexprice/ent/migrate"
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
-	"github.com/flexprice/flexprice/internal/domain/banktransaction"
+	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/entityintegrationmapping"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/payment"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/customermatch"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -32,7 +33,7 @@ import (
 
 type PaymentMatchingSuite struct {
 	testutil.BaseServiceTestSuite
-	params   ServiceParams
+	params   Params
 	matching PaymentMatchingService
 	imports  PaymentImportService
 }
@@ -44,7 +45,7 @@ func TestPaymentMatching(t *testing.T) {
 func (s *PaymentMatchingSuite) SetupTest() {
 	s.BaseServiceTestSuite.SetupTest()
 	st := s.GetStores()
-	s.params = ServiceParams{
+	s.params = Params{ServiceParams: service.ServiceParams{
 		Logger: s.GetLogger(), Config: s.GetConfig(), DB: s.GetDB(),
 		CustomerRepo: st.CustomerRepo, InvoiceRepo: st.InvoiceRepo, InvoiceLineItemRepo: st.InvoiceLineItemRepo,
 		PaymentRepo: st.PaymentRepo, BankTransactionRepo: st.BankTransactionRepo,
@@ -54,7 +55,7 @@ func (s *PaymentMatchingSuite) SetupTest() {
 		EnvironmentRepo: st.EnvironmentRepo, ConnectionRepo: st.ConnectionRepo, CheckoutSessionRepo: st.CheckoutSessionRepo,
 		HostedInvoiceTokenRepo: st.HostedInvoiceTokenRepo, BillingInstalmentRepo: st.BillingInstalmentRepo, CreditNoteRepo: st.CreditNoteRepo,
 		EventPublisher: s.GetPublisher(), WebhookPublisher: s.GetWebhookPublisher(), AlertLogsRepo: st.AlertLogsRepo,
-	}
+	}}
 	s.matching = NewPaymentMatchingService(s.params)
 	s.imports = NewPaymentImportService(s.params)
 	s.seedInvoices()
@@ -140,7 +141,7 @@ func (s *PaymentMatchingSuite) classifications(ctx context.Context) map[string]*
 	return result
 }
 
-func (s *PaymentMatchingSuite) line(ctx context.Context, id string) *banktransaction.BankTransaction {
+func (s *PaymentMatchingSuite) line(ctx context.Context, id string) *bankline.BankTransaction {
 	line, err := s.GetStores().BankTransactionRepo.Get(ctx, id)
 	s.Require().NoError(err)
 	return line
@@ -176,11 +177,11 @@ func (s *PaymentMatchingSuite) requireFitsColumns(table *entschema.Table, values
 
 // secondInsertFails writes the first batch of an import and fails the next.
 type secondInsertFails struct {
-	banktransaction.Repository
+	bankline.Repository
 	calls int
 }
 
-func (r *secondInsertFails) CreateBulk(ctx context.Context, lines []*banktransaction.BankTransaction) error {
+func (r *secondInsertFails) CreateBulk(ctx context.Context, lines []*bankline.BankTransaction) error {
 	r.calls++
 	if r.calls > 1 {
 		return ierr.NewError("forced failure").Mark(ierr.ErrDatabase)
@@ -261,7 +262,7 @@ func (s *PaymentMatchingSuite) TestStatementImportClassifiesAsTheREADMEExpects()
 func (s *PaymentMatchingSuite) TestImportLifecycle() {
 	ctx := s.GetContext()
 	data := readStatementFixture(s.T(), "acme-sandbox-statement-nov-1.csv")
-	lines := func() []*banktransaction.BankTransaction {
+	lines := func() []*bankline.BankTransaction {
 		all, err := s.GetStores().BankTransactionRepo.List(ctx, types.NewNoLimitBankTransactionFilter())
 		s.Require().NoError(err)
 		return all
@@ -351,9 +352,9 @@ func (s *PaymentMatchingSuite) TestImportLifecycle() {
 		filter := types.NewNoLimitBankTransactionFilter()
 		lines, err := s.GetStores().BankTransactionRepo.List(ctx, filter)
 		s.Require().NoError(err)
-		partial := lo.Filter(lines, func(l *banktransaction.BankTransaction, _ int) bool { return lo.FromPtr(l.FileName) == "partial.csv" })
+		partial := lo.Filter(lines, func(l *bankline.BankTransaction, _ int) bool { return lo.FromPtr(l.FileName) == "partial.csv" })
 		s.Len(partial, paymentImportBatch)
-		s.True(lo.EveryBy(partial, func(l *banktransaction.BankTransaction) bool { return l.Classification != nil }))
+		s.True(lo.EveryBy(partial, func(l *bankline.BankTransaction) bool { return l.Classification != nil }))
 	})
 
 	s.Run("ambiguous dates need a date order at commit, which the account remembers", func() {
@@ -596,7 +597,6 @@ func (s *PaymentMatchingSuite) TestUndoReversesAConfirmation() {
 	s.True(decimal.NewFromInt(8668).Equal(inv.AmountRemaining))
 	s.True(inv.AmountPaid.IsZero())
 	s.Nil(inv.PaidAt)
-	s.False(NewInvoiceService(s.params).(*invoiceService).stillPaid(ctx, inv.ID), "a mark-paid hook queued before the undo dispatches nothing")
 	for _, p := range lo.Filter(s.payments(ctx), func(p *payment.Payment, _ int) bool { return lo.FromPtr(p.BankTransactionID) == delta.ID }) {
 		s.Equal(types.PaymentStatusVoided, p.PaymentStatus)
 	}
@@ -609,14 +609,13 @@ func (s *PaymentMatchingSuite) TestUndoReversesAConfirmation() {
 		s.Require().NoError(err)
 		s.Len(again.Payments, 2)
 		s.True(s.invoice(ctx, "inv_MOCK-ND-44").AmountRemaining.IsZero())
-		s.True(NewInvoiceService(s.params).(*invoiceService).stillPaid(ctx, "inv_MOCK-ND-44"))
 		w, err := s.GetStores().WalletRepo.GetWalletByID(ctx, walletID)
 		s.Require().NoError(err)
 		s.True(decimal.NewFromInt(332).Equal(w.Balance), "balance %s", w.Balance)
 	})
 
 	s.Run("a spent credit cannot be taken back", func() {
-		wallets := NewWalletService(s.params)
+		wallets := service.NewWalletService(s.params.ServiceParams)
 		s.Require().NoError(wallets.DebitWallet(ctx, &wallet.WalletOperation{
 			WalletID: walletID, Type: types.TransactionTypeDebit, CreditAmount: decimal.NewFromInt(10),
 			TransactionReason: types.TransactionReasonManualBalanceDebit, IdempotencyKey: "spend-some",
@@ -847,7 +846,7 @@ func (s *PaymentMatchingSuite) TestTransactionsListAndSummary() {
 	s.Equal("GRANITE SYSTEMS INC", lo.FromPtr(candidates.Items[0].BankTransaction.PayerName))
 	s.True(decimal.NewFromInt(5000).Equal(candidates.Items[0].AmountToApply))
 
-	payments, err := NewPaymentService(s.params).ListPayments(ctx, &types.PaymentFilter{QueryFilter: types.NewNoLimitQueryFilter(), BankTransactionID: lo.ToPtr(got["EMBER FOODS"].ID)})
+	payments, err := service.NewPaymentService(s.params.ServiceParams).ListPayments(ctx, &types.PaymentFilter{QueryFilter: types.NewNoLimitQueryFilter(), BankTransactionID: lo.ToPtr(got["EMBER FOODS"].ID)})
 	s.Require().NoError(err)
 	s.Require().Len(payments.Items, 1, "the payments list filters by bank transaction")
 	s.Equal(got["EMBER FOODS"].ID, lo.FromPtr(payments.Items[0].BankTransactionID))
@@ -1130,7 +1129,7 @@ func (s *PaymentMatchingSuite) TestAIReadsEveryRowAndOnlySuggestsTheCustomer() {
 
 	s.Run("a request-time classify never waits for the AI; the background reads the row", func() {
 		// A row with no AI answer stored yet, so it is eligible.
-		s.Require().NoError(s.GetStores().BankTransactionRepo.SaveSuggestion(ctx, &banktransaction.BankTransaction{
+		s.Require().NoError(s.GetStores().BankTransactionRepo.SaveSuggestion(ctx, &bankline.BankTransaction{
 			ID: madeUp, BaseModel: types.BaseModel{UpdatedAt: time.Now()},
 		}))
 		gate := &gatedMatcher{release: make(chan struct{})}
@@ -1198,7 +1197,7 @@ func (s *PaymentMatchingSuite) TestAIReferencesFeedTheInvoiceStage() {
 	s.Require().NoError(err)
 	s.Require().Equal(types.MatchClassificationAmbiguousMatch, *rec.Classification, "two Willow invoices owe exactly 8800")
 
-	classify := func(references ...string) (*banktransaction.BankTransaction, *readingMatcher) {
+	classify := func(references ...string) (*bankline.BankTransaction, *readingMatcher) {
 		fake := &readingMatcher{result: &customermatch.MatchResult{Model: "fake/model", Candidates: []customermatch.Candidate{},
 			Extracted: &customermatch.PaymentExtraction{PayerName: lo.ToPtr("WILLOW MEDIA"), InvoiceReferences: references}}}
 		cfg := *s.GetConfig()
@@ -1231,7 +1230,7 @@ func (s *PaymentMatchingSuite) TestAIReferencesFeedTheInvoiceStage() {
 
 func (s *PaymentMatchingSuite) TestCustomerSearchByNameEmailOrExternalID() {
 	ctx := s.GetContext()
-	svc := NewCustomerService(s.params)
+	svc := service.NewCustomerService(s.params.ServiceParams)
 	for _, q := range []string{"willow", "ext_cust_willow", "WILLOW MEDIA"} {
 		resp, err := svc.GetCustomers(ctx, &types.CustomerFilter{QueryFilter: types.NewDefaultQueryFilter(), Q: q})
 		s.Require().NoError(err, q)

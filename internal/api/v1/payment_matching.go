@@ -8,7 +8,7 @@ import (
 	"strconv"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
-	"github.com/flexprice/flexprice/internal/ee/service"
+	"github.com/flexprice/flexprice/internal/ee/service/banktransaction"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
@@ -20,12 +20,12 @@ import (
 // PaymentMatchingHandler serves the transactions surface: bank statement imports, the staged bank lines with their
 // match suggestions, the actions that confirm, undo or ignore them, and the payments no bank line wrote.
 type PaymentMatchingHandler struct {
-	matching service.PaymentMatchingService
-	imports  service.PaymentImportService
+	matching banktransaction.PaymentMatchingService
+	imports  banktransaction.PaymentImportService
 	log      *logger.Logger
 }
 
-func NewPaymentMatchingHandler(matching service.PaymentMatchingService, imports service.PaymentImportService, log *logger.Logger) *PaymentMatchingHandler {
+func NewPaymentMatchingHandler(matching banktransaction.PaymentMatchingService, imports banktransaction.PaymentImportService, log *logger.Logger) *PaymentMatchingHandler {
 	return &PaymentMatchingHandler{matching: matching, imports: imports, log: log}
 }
 
@@ -383,15 +383,15 @@ func (h *PaymentMatchingHandler) ResumeImportClassification(c *gin.Context) {
 }
 
 // paymentImportUpload reads the statement file and the choices sent beside it as form fields; mapping is JSON.
-func paymentImportUpload(c *gin.Context) (service.PaymentImportUpload, error) {
+func paymentImportUpload(c *gin.Context) (banktransaction.PaymentImportUpload, error) {
 	file, header, err := c.Request.FormFile("file")
 	if err != nil {
-		return service.PaymentImportUpload{}, ierr.WithError(err).WithHint("Attach the statement as the file field, up to 10 MB").Mark(ierr.ErrValidation)
+		return banktransaction.PaymentImportUpload{}, ierr.WithError(err).WithHint("Attach the statement as the file field, up to 10 MB").Mark(ierr.ErrValidation)
 	}
 	defer file.Close() // #nosec G104 -- multipart file, read-only
 	data, err := io.ReadAll(io.LimitReader(file, (10<<20)+1))
 	if err != nil {
-		return service.PaymentImportUpload{}, ierr.WithError(err).WithHint("The statement could not be read").Mark(ierr.ErrValidation)
+		return banktransaction.PaymentImportUpload{}, ierr.WithError(err).WithHint("The statement could not be read").Mark(ierr.ErrValidation)
 	}
 
 	req := dto.PaymentImportRequest{
@@ -405,16 +405,16 @@ func paymentImportUpload(c *gin.Context) (service.PaymentImportUpload, error) {
 	if raw := c.PostForm("header_row_index"); raw != "" {
 		index, err := strconv.Atoi(raw)
 		if err != nil {
-			return service.PaymentImportUpload{}, ierr.WithError(err).WithHint("header_row_index must be a whole number").Mark(ierr.ErrValidation)
+			return banktransaction.PaymentImportUpload{}, ierr.WithError(err).WithHint("header_row_index must be a whole number").Mark(ierr.ErrValidation)
 		}
 		req.HeaderRowIndex = &index
 	}
 	if raw := c.PostForm("mapping"); raw != "" {
 		if err := json.Unmarshal([]byte(raw), &req.Mapping); err != nil {
-			return service.PaymentImportUpload{}, ierr.WithError(err).WithHint("mapping must be a JSON object of field to column name").Mark(ierr.ErrValidation)
+			return banktransaction.PaymentImportUpload{}, ierr.WithError(err).WithHint("mapping must be a JSON object of field to column name").Mark(ierr.ErrValidation)
 		}
 	}
-	return service.PaymentImportUpload{FileName: header.Filename, Data: data, Request: req}, nil
+	return banktransaction.PaymentImportUpload{FileName: header.Filename, Data: data, Request: req}, nil
 }
 
 // @Summary List customer aliases

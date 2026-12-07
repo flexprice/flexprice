@@ -705,7 +705,7 @@ func (s *paymentService) UpdatePayment(ctx context.Context, id string, req dto.U
 	}
 	s.recordPaymentTransition(ctx, p, observedStatus)
 	if p.PaymentStatus != observedStatus {
-		postPaymentJournal(ctx, s.ServiceParams, p.ID)
+		PostPaymentJournal(ctx, s.ServiceParams, p.ID)
 	}
 
 	s.publishSystemEvent(ctx, types.WebhookEventPaymentUpdated, p.ID)
@@ -995,12 +995,12 @@ func bankLineMetadata(p *payment.Payment, edited types.Metadata) types.Metadata 
 	if p.BankTransactionID == nil {
 		return edited
 	}
-	kept := lo.OmitByKeys(edited, []string{paymentMetadataUndone})
-	if marker, ok := p.Metadata[paymentMetadataUndone]; ok {
+	kept := lo.OmitByKeys(edited, []string{types.PaymentMetadataBankTransactionUndone})
+	if marker, ok := p.Metadata[types.PaymentMetadataBankTransactionUndone]; ok {
 		if kept == nil {
 			kept = types.Metadata{}
 		}
-		kept[paymentMetadataUndone] = marker
+		kept[types.PaymentMetadataBankTransactionUndone] = marker
 	}
 	return kept
 }

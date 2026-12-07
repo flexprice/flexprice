@@ -510,7 +510,7 @@ func (s *settingsService) UpdateSettingByKey(ctx context.Context, key types.Sett
 		if err != nil {
 			return nil, err
 		}
-		if err := s.mergeBankStatementAccounts(ctx, changes); err != nil {
+		if err := MergeBankStatementAccounts(ctx, s.ServiceParams, changes); err != nil {
 			return nil, err
 		}
 		return s.GetSettingByKey(ctx, key)
@@ -637,9 +637,15 @@ func bankStatementAccountChanges(req *dto.UpdateSettingRequest) (map[string]*typ
 	return changes, nil
 }
 
-// mergeBankStatementAccounts writes only the named remembered accounts (nil forgets one), re-reading the setting
+// BankStatementAccounts reads the environment's remembered bank accounts.
+func BankStatementAccounts(ctx context.Context, params ServiceParams) (types.BankStatementAccountsConfig, error) {
+	return GetSetting[types.BankStatementAccountsConfig](&settingsService{ServiceParams: params}, ctx, types.SettingKeyBankStatementAccounts)
+}
+
+// MergeBankStatementAccounts writes only the named remembered accounts (nil forgets one), re-reading the setting
 // under a lock, so writers of different accounts never drop each other's.
-func (s *settingsService) mergeBankStatementAccounts(ctx context.Context, changes map[string]*types.BankStatementAccount) error {
+func MergeBankStatementAccounts(ctx context.Context, params ServiceParams, changes map[string]*types.BankStatementAccount) error {
+	s := &settingsService{ServiceParams: params}
 	key := types.SettingKeyBankStatementAccounts
 	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		lock := postgres.LockRequest{Key: string(key) + ":" + types.GetTenantID(ctx) + ":" + types.GetEnvironmentID(ctx)}

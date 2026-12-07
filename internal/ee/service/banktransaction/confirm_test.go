@@ -1,4 +1,4 @@
-package service
+package banktransaction
 
 import (
 	"context"
@@ -8,10 +8,11 @@ import (
 	cerrors "github.com/cockroachdb/errors"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
-	"github.com/flexprice/flexprice/internal/domain/banktransaction"
+	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	domainCheckout "github.com/flexprice/flexprice/internal/domain/checkout"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/payment"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
@@ -47,9 +48,9 @@ func (r *lockOrderInvoices) GetForUpdate(ctx context.Context, id string) (*invoi
 }
 
 // reclassifiedLines is a line store where a classification run changes the line between a batch's read and its lock.
-type reclassifiedLines struct{ banktransaction.Repository }
+type reclassifiedLines struct{ bankline.Repository }
 
-func (r reclassifiedLines) GetForUpdate(ctx context.Context, id string) (*banktransaction.BankTransaction, error) {
+func (r reclassifiedLines) GetForUpdate(ctx context.Context, id string) (*bankline.BankTransaction, error) {
 	line, err := r.Repository.GetForUpdate(ctx, id)
 	if err != nil {
 		return nil, err
@@ -59,9 +60,9 @@ func (r reclassifiedLines) GetForUpdate(ctx context.Context, id string) (*banktr
 }
 
 // failingLines fails the line's final update, after the confirmation has written its payments and wallet credit.
-type failingLines struct{ banktransaction.Repository }
+type failingLines struct{ bankline.Repository }
 
-func (r failingLines) Update(context.Context, *banktransaction.BankTransaction) error {
+func (r failingLines) Update(context.Context, *bankline.BankTransaction) error {
 	return errors.New("forced failure")
 }
 
@@ -122,7 +123,7 @@ func (s *PaymentMatchingSuite) TestBankLinePaymentsCannotBeEditedDirectly() {
 	confirmed, err := s.matching.Confirm(ctx, ember.ID, dto.ConfirmBankTransactionRequest{})
 	s.Require().NoError(err)
 	paymentID := confirmed.Payments[0].ID
-	payments := NewPaymentService(s.params)
+	payments := service.NewPaymentService(s.params.ServiceParams)
 
 	_, err = payments.UpdatePayment(ctx, paymentID, dto.UpdatePaymentRequest{PaymentStatus: lo.ToPtr(string(types.PaymentStatusVoided))})
 	s.True(ierr.IsVersionConflict(err), "%v", err)
@@ -135,7 +136,7 @@ func (s *PaymentMatchingSuite) TestBankLinePaymentsCannotBeEditedDirectly() {
 	s.True(s.invoice(ctx, "inv_MOCK-ND-45").AmountRemaining.IsZero())
 
 	// Metadata stays editable, but the undo marker is the line's: an edit cannot hide the payment from undo.
-	_, err = payments.UpdatePayment(ctx, paymentID, dto.UpdatePaymentRequest{Metadata: &types.Metadata{"note": "seen", paymentMetadataUndone: "true"}})
+	_, err = payments.UpdatePayment(ctx, paymentID, dto.UpdatePaymentRequest{Metadata: &types.Metadata{"note": "seen", types.PaymentMetadataBankTransactionUndone: "true"}})
 	s.Require().NoError(err)
 	p, err = s.GetStores().PaymentRepo.Get(ctx, paymentID)
 	s.Require().NoError(err)
@@ -280,7 +281,7 @@ func (s *PaymentMatchingSuite) TestReconcilePaymentStatusInsideATransactionWaits
 	ctx := s.GetContext()
 	params := s.params
 	params.DB = hookDB{s.GetDB()}
-	invoices := NewInvoiceService(params)
+	invoices := service.NewInvoiceService(params.ServiceParams)
 	before := s.webhooks(types.WebhookEventInvoiceUpdatePayment)
 	amount := decimal.NewFromInt(100)
 

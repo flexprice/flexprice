@@ -1,4 +1,4 @@
-package service
+package banktransaction
 
 import (
 	"context"
@@ -43,7 +43,7 @@ type reclassifyState struct {
 	customers map[string]bool
 	lines     map[string]bool
 	ctx       context.Context
-	params    ServiceParams
+	params    Params
 }
 
 func NewPaymentReclassifier() *PaymentReclassifier {
@@ -51,7 +51,7 @@ func NewPaymentReclassifier() *PaymentReclassifier {
 }
 
 // Enqueue asks for the customer's pending bank lines to be classified again after the caller's transaction commits.
-func (r *PaymentReclassifier) Enqueue(ctx context.Context, params ServiceParams, customerID string) {
+func (r *PaymentReclassifier) Enqueue(ctx context.Context, params Params, customerID string) {
 	if r == nil || customerID == "" {
 		return
 	}
@@ -64,7 +64,7 @@ func (r *PaymentReclassifier) Enqueue(ctx context.Context, params ServiceParams,
 
 // EnqueueLines asks for these bank lines to be classified again with the AI payer matcher, after the caller's
 // transaction commits.
-func (r *PaymentReclassifier) EnqueueLines(ctx context.Context, params ServiceParams, lineIDs []string) {
+func (r *PaymentReclassifier) EnqueueLines(ctx context.Context, params Params, lineIDs []string) {
 	if r == nil || len(lineIDs) == 0 || !params.PaymentPayerMatcher.available() {
 		return
 	}
@@ -81,12 +81,12 @@ func (r *PaymentReclassifier) EnqueueLines(ctx context.Context, params ServicePa
 	}
 }
 
-func (r *PaymentReclassifier) add(ctx context.Context, params ServiceParams, customerID string) {
+func (r *PaymentReclassifier) add(ctx context.Context, params Params, customerID string) {
 	r.queue(ctx, params, func(state *reclassifyState) { state.customers[customerID] = true })
 }
 
 // queue records work for the environment and starts a drain unless one is running.
-func (r *PaymentReclassifier) queue(ctx context.Context, params ServiceParams, record func(*reclassifyState)) {
+func (r *PaymentReclassifier) queue(ctx context.Context, params Params, record func(*reclassifyState)) {
 	key := types.GetTenantID(ctx) + "|" + types.GetEnvironmentID(ctx)
 
 	r.mu.Lock()
@@ -169,7 +169,7 @@ func (r *PaymentReclassifier) drain(key string) {
 	}
 }
 
-func (r *PaymentReclassifier) run(ctx context.Context, params ServiceParams, scope classifyScope) {
+func (r *PaymentReclassifier) run(ctx context.Context, params Params, scope classifyScope) {
 	runCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	defer func() {
@@ -178,7 +178,7 @@ func (r *PaymentReclassifier) run(ctx context.Context, params ServiceParams, sco
 		}
 	}()
 
-	matching := &paymentMatchingService{ServiceParams: params, classifier: &paymentClassifier{}}
+	matching := &paymentMatchingService{Params: params, classifier: &paymentClassifier{}}
 	if _, err := matching.classify(runCtx, scope); err != nil {
 		params.Logger.Error(runCtx, "failed to reclassify bank transactions", "error", err, "customers", len(scope.customerIDs), "lines", len(scope.lineIDs))
 	}
@@ -189,7 +189,7 @@ const importRunTimeout = 30 * time.Minute
 
 // StartImport classifies a statement file's lines in the background, the AI reading each first, unless the file is
 // already being classified; it returns the run either way. Progress is read from the stored rows (ImportProgress).
-func (r *PaymentReclassifier) StartImport(ctx context.Context, params ServiceParams, fileSHA256 string, lineIDs []string) *importRun {
+func (r *PaymentReclassifier) StartImport(ctx context.Context, params Params, fileSHA256 string, lineIDs []string) *importRun {
 	key := r.importKey(ctx, fileSHA256)
 	r.mu.Lock()
 	if run, ok := r.imports[key]; ok {
@@ -216,7 +216,7 @@ func (r *PaymentReclassifier) StartImport(ctx context.Context, params ServicePar
 				params.Logger.Error(runCtx, "panic classifying a statement import", "error", fmt.Sprintf("%v", recovered), "file_sha256", fileSHA256)
 			}
 		}()
-		matching := &paymentMatchingService{ServiceParams: params, classifier: &paymentClassifier{}}
+		matching := &paymentMatchingService{Params: params, classifier: &paymentClassifier{}}
 		if _, err := matching.classify(runCtx, classifyScope{lineIDs: lineIDs, useAI: true, storeCustomerStage: true}); err != nil {
 			params.Logger.Error(runCtx, "failed to classify a statement import", "error", err, "file_sha256", fileSHA256, "lines", len(lineIDs))
 		}

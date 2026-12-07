@@ -551,3 +551,7 @@ type PaymentAttemptDetails struct {
 	PaymentMethod *InstrumentDetails   `json:"payment_method,omitempty"`
 	Error         *PaymentAttemptError `json:"error,omitempty"`
 }
+
+// PaymentMetadataBankTransactionUndone marks a payment voided by undoing its bank line's confirmation, so the line's
+// current payments can be told apart from those of an earlier confirmation. Only undo sets it.
+const PaymentMetadataBankTransactionUndone = "bank_transaction_undone"

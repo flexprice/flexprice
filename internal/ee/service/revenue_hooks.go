@@ -40,7 +40,7 @@ func notifyInvoiceVoided(ctx context.Context, params ServiceParams, invoiceID st
 
 // reclassifyBankTransactions queues the invoice customer's pending bank lines for a fresh match suggestion; best effort.
 func reclassifyBankTransactions(ctx context.Context, params ServiceParams, invoiceID string) {
-	if params.PaymentReclassifier == nil {
+	if params.BankTransactions == nil {
 		return
 	}
 	filter := types.NewNoLimitInvoiceFilter()
@@ -51,7 +51,7 @@ func reclassifyBankTransactions(ctx context.Context, params ServiceParams, invoi
 		params.Logger.Error(ctx, "failed to read the invoice to reclassify bank transactions", "error", err, "invoice_id", invoiceID)
 		return
 	}
-	params.PaymentReclassifier.Enqueue(ctx, params, invoices[0].CustomerID)
+	params.BankTransactions.Reclassify(ctx, params, invoices[0].CustomerID)
 }
 
 // postInvoiceJournal posts the invoice's journal entries after commit.
@@ -83,8 +83,8 @@ func postInvoiceJournal(ctx context.Context, params ServiceParams, invoiceID str
 	})
 }
 
-// postPaymentJournal posts the payment's journal entries after commit.
-func postPaymentJournal(ctx context.Context, params ServiceParams, paymentID string) {
+// PostPaymentJournal posts the payment's journal entries after commit.
+func PostPaymentJournal(ctx context.Context, params ServiceParams, paymentID string) {
 	asyncRevRecUpdate(ctx, params, "payment journal", paymentID, func(ctx context.Context) error {
 		p, err := params.PaymentRepo.Get(ctx, paymentID)
 		if err != nil {

@@ -1,4 +1,4 @@
-package service
+package banktransaction
 
 import (
 	"regexp"
@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/flexprice/flexprice/internal/domain/banktransaction"
+	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -43,7 +43,7 @@ type paymentClassifier struct{}
 
 // classifierInput is everything the classifier looks at for one bank statement line.
 type classifierInput struct {
-	line *banktransaction.BankTransaction
+	line *bankline.BankTransaction
 	// signals name the payer's customer: chosen by a person, an alias, the AI's pick, the payer name. The
 	// classifier adds the invoice reference signal itself.
 	signals []customerSignal

@@ -1,4 +1,4 @@
-package service
+package banktransaction
 
 import (
 	"context"
@@ -6,7 +6,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
-	"github.com/flexprice/flexprice/internal/domain/banktransaction"
+	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/paymentmatching"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -52,7 +52,7 @@ func (s *paymentImportService) Resume(ctx context.Context, fileSHA256 string) (*
 			pending = append(pending, line.ID)
 		case s.classifiedByOlderRules(line):
 			// Reset only the suggestion read above: a run or a person may have changed the line since.
-			reset, err := s.BankTransactionRepo.ResetSuggestion(ctx, &banktransaction.BankTransaction{
+			reset, err := s.BankTransactionRepo.ResetSuggestion(ctx, &bankline.BankTransaction{
 				ID: line.ID, MatchEvidence: &types.MatchEvidence{PayerGuessed: line.Evidence().PayerGuessed},
 				BaseModel: types.BaseModel{UpdatedAt: clock.Now()},
 			}, lo.FromPtr(line.ClassificationVersion))
@@ -72,7 +72,7 @@ func (s *paymentImportService) Resume(ctx context.Context, fileSHA256 string) (*
 }
 
 // classifiedByOlderRules reports a pending line classified by an earlier rules version that no person has touched.
-func (s *paymentImportService) classifiedByOlderRules(line *banktransaction.BankTransaction) bool {
+func (s *paymentImportService) classifiedByOlderRules(line *bankline.BankTransaction) bool {
 	touched := line.CustomerID != nil || line.Split != nil
 	return line.ClassifiedAt != nil && lo.FromPtr(line.ClassificationVersion) != paymentClassifierVersion && !touched
 }

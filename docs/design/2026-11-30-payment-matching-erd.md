@@ -331,6 +331,14 @@ Each `/transactions` row carries `kind`, `status`, `customer`, `matched_by` and 
 `needs_review_amount`, `unmatched_cash` (pending lines) and `matched_in_range`, and `available_currencies`; amounts are
 never summed across currencies. Full fields and errors are in the Transactions API contract.
 
+Code: `internal/ee/service/banktransaction` holds the services (confirm and undo, list, batch, candidates, classify,
+classifier, payer AI, reclassifier, import and progress, the statement readers). It takes `banktransaction.Params`
+(`service.ServiceParams` plus the reclassifier and the payer matcher). The service layer never imports it: invoice
+finalize and void reach the reclassifier through `service.BankTransactionReclassifier`, wired in `cmd/server/main.go`;
+the package calls the service layer's exported `CheckInvoiceCheckoutGate`, `PostPaymentJournal`,
+`BankStatementAccounts` and `MergeBankStatementAccounts`. Payments mark an undone confirmation with
+`types.PaymentMetadataBankTransactionUndone`.
+
 ## 11. Config keys
 
 | Key | Default | Meaning |

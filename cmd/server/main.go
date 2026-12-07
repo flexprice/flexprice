@@ -28,6 +28,7 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/service"
 	accountingperiodsvc "github.com/flexprice/flexprice/internal/ee/service/accountingperiod"
 	adminsvc "github.com/flexprice/flexprice/internal/ee/service/admin"
+	"github.com/flexprice/flexprice/internal/ee/service/banktransaction"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
@@ -338,10 +339,12 @@ func main() {
 			service.NewEntitlementGrantService,
 			service.NewPaymentService,
 			service.NewPaymentProcessorService,
-			service.NewPaymentMatchingService,
-			service.NewPaymentReclassifier,
-			service.NewPaymentPayerMatcher,
-			service.NewPaymentImportService,
+			banktransaction.NewParams,
+			banktransaction.NewPaymentMatchingService,
+			banktransaction.NewPaymentReclassifier,
+			banktransaction.NewBankTransactionReclassifier,
+			banktransaction.NewPaymentPayerMatcher,
+			banktransaction.NewPaymentImportService,
 			service.NewTaskService,
 			service.NewSecretService,
 			service.NewOnboardingService,
@@ -459,8 +462,8 @@ func provideHandlers(
 	entitlementService service.EntitlementService,
 	paymentService service.PaymentService,
 	paymentProcessorService service.PaymentProcessorService,
-	paymentMatchingService service.PaymentMatchingService,
-	paymentImportService service.PaymentImportService,
+	paymentMatchingService banktransaction.PaymentMatchingService,
+	paymentImportService banktransaction.PaymentImportService,
 	taskService service.TaskService,
 	secretService service.SecretService,
 	onboardingService service.OnboardingService,
@@ -1005,11 +1008,13 @@ func serviceParamsProviders() fx.Option {
 }
 
 // enrichServiceParams returns the ServiceParams the rest of the app consumes: the base params plus
-// the revenue-facts service the invoice hooks call and the self-billing hook.
-func enrichServiceParams(base service.ServiceParams, revenueFacts interfaces.RevenueService, selfBilling selfbilling.Service, rbacService *rbac.RBACService) service.ServiceParams {
+// the revenue-facts service the invoice hooks call, the self-billing hook, the RBAC service and the bank-line
+// reclassify hook.
+func enrichServiceParams(base service.ServiceParams, revenueFacts interfaces.RevenueService, selfBilling selfbilling.Service, rbacService *rbac.RBACService, bankTransactions service.BankTransactionReclassifier) service.ServiceParams {
 	base.RevenueFacts = revenueFacts
 	base.SelfBilling = selfBilling
 	base.RBAC = rbacService
+	base.BankTransactions = bankTransactions
 	return base
 }
 
@@ -1023,6 +1028,6 @@ func provideContractExtractionService(client reducto.ReductoClient, log *logger.
 
 // waitForPaymentReclassifier lets background payment classification (reclassify drains, statement import runs)
 // finish on shutdown, within the stop timeout.
-func waitForPaymentReclassifier(lc fx.Lifecycle, reclassifier *service.PaymentReclassifier) {
+func waitForPaymentReclassifier(lc fx.Lifecycle, reclassifier *banktransaction.PaymentReclassifier) {
 	lc.Append(fx.Hook{OnStop: reclassifier.Wait})
 }

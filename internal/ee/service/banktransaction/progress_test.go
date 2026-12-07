@@ -1,4 +1,4 @@
-package service
+package banktransaction
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
-	"github.com/flexprice/flexprice/internal/domain/banktransaction"
+	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/paymentmatching"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/customermatch"
 	"github.com/flexprice/flexprice/internal/types"
@@ -38,9 +38,9 @@ func (g *gatedMatcher) Match(ctx context.Context, _ *customermatch.MatchRequest,
 }
 
 // staleVersionLines lists lines as an older rules version classified them, as a read taken before a newer run saved.
-type staleVersionLines struct{ banktransaction.Repository }
+type staleVersionLines struct{ bankline.Repository }
 
-func (r staleVersionLines) List(ctx context.Context, filter *types.BankTransactionFilter) ([]*banktransaction.BankTransaction, error) {
+func (r staleVersionLines) List(ctx context.Context, filter *types.BankTransactionFilter) ([]*bankline.BankTransaction, error) {
 	lines, err := r.Repository.List(ctx, filter)
 	for _, line := range lines {
 		if line.ClassifiedAt != nil {
@@ -145,7 +145,7 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 
 	s.Run("a file left half classified reads as interrupted and resumes", func() {
 		unknown := committed.Rows[1].BankTransactionID
-		s.Require().NoError(s.GetStores().BankTransactionRepo.SaveSuggestion(ctx, &banktransaction.BankTransaction{
+		s.Require().NoError(s.GetStores().BankTransactionRepo.SaveSuggestion(ctx, &bankline.BankTransaction{
 			ID: unknown, BaseModel: types.BaseModel{UpdatedAt: time.Now()},
 		}))
 		interrupted, err := imports.Progress(ctx, sha)
@@ -167,7 +167,7 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 	s.Run("resume reruns lines classified by older rules, leaving lines a person touched alone", func() {
 		exact, unknown := committed.Rows[0].BankTransactionID, committed.Rows[1].BankTransactionID
 		old := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
-		s.Require().NoError(s.GetStores().BankTransactionRepo.SaveSuggestion(ctx, &banktransaction.BankTransaction{
+		s.Require().NoError(s.GetStores().BankTransactionRepo.SaveSuggestion(ctx, &bankline.BankTransaction{
 			ID: unknown, Classification: lo.ToPtr(types.MatchClassificationAmbiguousMatch), ClassificationVersion: lo.ToPtr("v3"),
 			ClassifiedAt: &old, BaseModel: types.BaseModel{UpdatedAt: old},
 		}))

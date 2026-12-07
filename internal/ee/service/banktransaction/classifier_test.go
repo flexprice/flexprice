@@ -1,10 +1,10 @@
-package service
+package banktransaction
 
 import (
 	"testing"
 	"time"
 
-	"github.com/flexprice/flexprice/internal/domain/banktransaction"
+	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -47,19 +47,19 @@ func TestPaymentClassifier(t *testing.T) {
 	}
 	paid := []*invoice.Invoice{inv("inv_paid", "MOCK-ND-99", "cust_paid", "usd", 0, -40)}
 
-	payIn := func(amount int64, currency, narration string) *banktransaction.BankTransaction {
-		return &banktransaction.BankTransaction{
+	payIn := func(amount int64, currency, narration string) *bankline.BankTransaction {
+		return &bankline.BankTransaction{
 			ID: "btxn_" + narration, Amount: decimal.NewFromInt(amount),
 			Currency: currency, Narration: lo.ToPtr(narration), ValueDate: received,
 		}
 	}
-	pay := func(amount int64, narration string) *banktransaction.BankTransaction {
+	pay := func(amount int64, narration string) *bankline.BankTransaction {
 		return payIn(amount, "usd", narration)
 	}
 
 	tests := []struct {
 		name           string
-		payment        *banktransaction.BankTransaction
+		payment        *bankline.BankTransaction
 		customerID     string
 		source         customerSource
 		signals        []customerSignal

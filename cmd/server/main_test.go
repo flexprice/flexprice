@@ -88,6 +88,11 @@ func TestProvideAdminHandlersBuildsEveryHandler(t *testing.T) {
 	}
 }
 
+// noopBankTransactions stands in for the bank-transaction package's reclassify hook.
+type noopBankTransactions struct{}
+
+func (noopBankTransactions) Reclassify(context.Context, service.ServiceParams, string) {}
+
 // TestServiceParamsProviders boots the providers on the base params alone, as main's graph supplies them.
 func TestServiceParamsProviders(t *testing.T) {
 	tests := []struct {
@@ -116,6 +121,8 @@ func TestServiceParamsProviders(t *testing.T) {
 			app := fxtest.New(t,
 				fx.Supply(fx.Annotated{Name: "base", Target: base}),
 				fx.Supply(&rbac.RBACService{}),
+				// main provides the bank-line hook from the bank-transaction package.
+				fx.Provide(func() service.BankTransactionReclassifier { return noopBankTransactions{} }),
 				serviceParamsProviders(),
 				fx.Populate(&params),
 			)
@@ -123,6 +130,7 @@ func TestServiceParamsProviders(t *testing.T) {
 
 			assert.NotNil(t, params.RevenueFacts)
 			assert.NotNil(t, params.SelfBilling, "self-billing is always wired; it is a no-op unless configured")
+			assert.NotNil(t, params.BankTransactions)
 		})
 	}
 }
