@@ -153,9 +153,13 @@ func (c *Client) upstreamError(method, endpoint string, status int) error {
 		return b.WithHint("AI provider rejected the request. The document may be too large, or the model may not support PDFs or structured output.").Mark(ierr.ErrInvalidOperation)
 	case http.StatusNotFound:
 		return b.WithHint("No AI provider matches this model under the privacy settings. Try another model.").Mark(ierr.ErrInvalidOperation)
-	default:
-		return b.WithHintf("AI provider returned status %d", status).Mark(ierr.ErrHTTPClient)
+	case http.StatusRequestTimeout:
+		return b.WithHint("AI provider timed out. Wait and retry.").Mark(ierr.ErrHTTPClient)
 	}
+	if status >= 400 && status < 500 {
+		return b.WithHintf("AI provider rejected the request with status %d", status).Mark(ierr.ErrInvalidOperation)
+	}
+	return b.WithHintf("AI provider returned status %d", status).Mark(ierr.ErrHTTPClient)
 }
 
 // transportError reports a failure before any HTTP status arrived; it does not wrap err so the

@@ -272,10 +272,6 @@ func (s *paymentMatchingService) evidence(run *classifyRun, line *bankline.BankT
 			Detail:       signal.detail,
 		})
 	}
-	switch answer.status {
-	case types.AIStatusFailed, types.AIStatusTimedOut, types.AIStatusSkippedBudget:
-		evidence.Reasons = append(evidence.Reasons, "AI unavailable; customer found by rules only")
-	}
 	return evidence
 }
 

@@ -1078,7 +1078,7 @@ func (s *PaymentMatchingSuite) TestAIReadsEveryRowAndOnlySuggestsTheCustomer() {
 		s.Equal("ai", rec.MatchEvidence.CustomerSource)
 	})
 
-	s.Run("rows over the hourly allowance are classified by rules only and say so", func() {
+	s.Run("rows over the hourly allowance are classified by rules only, which ai_status says", func() {
 		cfg.CustomerMatch.PaymentCallsPerHour = 1
 		params.PaymentPayerMatcher = NewPaymentPayerMatcher(&fakePayerMatcher{configured: true}, &cfg)
 		_, err := NewPaymentMatchingService(params).(*paymentMatchingService).classify(ctx, classifyScope{lineIDs: []string{madeUp, ember}, useAI: true})
@@ -1088,9 +1088,7 @@ func (s *PaymentMatchingSuite) TestAIReadsEveryRowAndOnlySuggestsTheCustomer() {
 			rec, err := s.GetStores().BankTransactionRepo.Get(ctx, id)
 			s.Require().NoError(err)
 			statuses = append(statuses, rec.MatchEvidence.AIStatus)
-			if rec.MatchEvidence.AIStatus == types.AIStatusSkippedBudget {
-				s.Contains(rec.MatchEvidence.Reasons, "AI unavailable; customer found by rules only")
-			}
+			s.NotContains(rec.MatchEvidence.Reasons, "AI unavailable; customer found by rules only", "ai_status carries it, not reasons")
 		}
 		s.ElementsMatch([]types.AIStatus{types.AIStatusOK, types.AIStatusSkippedBudget}, statuses)
 	})
@@ -1106,7 +1104,8 @@ func (s *PaymentMatchingSuite) TestAIReadsEveryRowAndOnlySuggestsTheCustomer() {
 		rec, err := s.GetStores().BankTransactionRepo.Get(ctx, orchid2)
 		s.Require().NoError(err)
 		s.Equal(types.AIStatusFailed, rec.MatchEvidence.AIStatus)
-		s.Contains(rec.MatchEvidence.Reasons, "AI unavailable; customer found by rules only")
+		s.Equal(types.MatchClassificationUnknownCustomer, lo.FromPtr(rec.Classification))
+		s.Equal([]string{"no customer recognised from the payer, its account or the narration"}, rec.MatchEvidence.Reasons, "the real reason, and only it")
 
 		failing = &failingMatcher{err: context.DeadlineExceeded}
 		params.PaymentPayerMatcher = NewPaymentPayerMatcher(failing, &cfg)
@@ -1271,21 +1270,28 @@ func (d fixedDirectory) Get(_ context.Context, id string) (*customermatch.Custom
 // waiting to retry is a timeout.
 func TestPaymentPayerMatcherAttempts(t *testing.T) {
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_1"), "env_1")
+	providerDown := ierr.NewError("provider down").Mark(ierr.ErrHTTPClient)
 	req := paymentAssist{payerName: "ACME", narration: "NEFT CR ACME", amount: "10", currency: "usd"}
 	tests := []struct {
 		name      string
 		cfg       config.CustomerMatchConfig
 		timeout   time.Duration
+		err       error
 		wantCalls int
 		want      types.AIStatus
 	}{
-		{"retries 0 tries once", config.CustomerMatchConfig{Enabled: true, PaymentAIRetries: 0}, 0, 1, types.AIStatusFailed},
-		{"a retry needs allowance left", config.CustomerMatchConfig{Enabled: true, PaymentAIRetries: 2, PaymentCallsPerHour: 1}, 0, 1, types.AIStatusFailed},
-		{"a deadline passing during the backoff is a timeout", config.CustomerMatchConfig{Enabled: true, PaymentAIRetries: 2}, 50 * time.Millisecond, 1, types.AIStatusTimedOut},
+		{"retries 0 tries once", config.CustomerMatchConfig{Enabled: true, PaymentAIRetries: 0}, 0, providerDown, 1, types.AIStatusFailed},
+		{"a retry needs allowance left", config.CustomerMatchConfig{Enabled: true, PaymentAIRetries: 2, PaymentCallsPerHour: 1}, 0, providerDown, 1, types.AIStatusFailed},
+		{"a deadline passing during the backoff is a timeout", config.CustomerMatchConfig{Enabled: true, PaymentAIRetries: 2}, 50 * time.Millisecond, providerDown, 1, types.AIStatusTimedOut},
+		// The OpenRouter client marks 401, 402 and 403 service unavailable, and every other 4xx but 408 and 429 an invalid operation.
+		{"exhausted credits (402) fail at once", config.CustomerMatchConfig{Enabled: true, PaymentAIRetries: 2}, 0, ierr.NewError("openrouter api request failed").Mark(ierr.ErrServiceUnavailable), 1, types.AIStatusFailed},
+		{"a rejected request (400) fails at once", config.CustomerMatchConfig{Enabled: true, PaymentAIRetries: 2}, 0, ierr.NewError("openrouter api request failed").Mark(ierr.ErrInvalidOperation), 1, types.AIStatusFailed},
+		{"an unprocessable request (422) fails at once", config.CustomerMatchConfig{Enabled: true, PaymentAIRetries: 2}, 0, ierr.NewError("openrouter api request failed").Mark(ierr.ErrInvalidOperation), 1, types.AIStatusFailed},
+		{"a rate limit (429) is retried", config.CustomerMatchConfig{Enabled: true, PaymentAIRetries: 1}, 0, ierr.NewError("openrouter api request failed").Mark(ierr.ErrTooManyRequests), 2, types.AIStatusFailed},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			failing := &failingMatcher{err: ierr.NewError("provider down").Mark(ierr.ErrHTTPClient)}
+			failing := &failingMatcher{err: tt.err}
 			m := NewPaymentPayerMatcher(failing, &config.Configuration{CustomerMatch: tt.cfg})
 			callCtx := ctx
 			if tt.timeout > 0 {

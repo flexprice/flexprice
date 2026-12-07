@@ -234,7 +234,8 @@ signal gives `UNKNOWN_CUSTOMER`. Neither carries invoice candidates. Invoice amo
 - Every line of an import: up to `payment_ai_concurrency` calls at once, `payment_ai_retries` retries, each bounded by
   the agent timeout; per environment `payment_calls_per_hour` and `payment_cost_usd_per_day`.
 - `match_evidence.ai_status` is `OK`, `FAILED`, `TIMED_OUT`, `SKIPPED_BUDGET` or `NOT_CONFIGURED`. Anything but `OK`
-  classifies by rules only ("AI unavailable; customer found by rules only"); a failed call never fails the run.
+  classifies by rules only; `ai_status` says so and nothing is added to `reasons` (rows stored earlier may still carry
+  "AI unavailable; customer found by rules only"). A failed call never fails the run.
 - Every attempt, retries included, takes one call from the hourly allowance; with none left a retry stops.
   `payment_ai_retries: 0` turns retries off. A deadline that passes while waiting to retry is `TIMED_OUT`.
 - Answers are cached for 24 h by the full question (at most 10,000; expired answers are swept when full) and stored in

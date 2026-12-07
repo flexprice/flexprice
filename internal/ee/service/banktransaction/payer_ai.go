@@ -157,7 +157,7 @@ func (m *PaymentPayerMatcher) Assist(ctx context.Context, directory customermatc
 	return evidence, types.AIStatusOK
 }
 
-// match calls the AI, retrying a failure with a doubling wait. Every attempt takes a call from the environment's
+// match calls the AI, retrying a retryable failure with a doubling wait. Every attempt takes a call from the environment's
 // allowance first: none left before the first is SKIPPED_BUDGET, before a retry it stops there. A call the caller
 // cancelled, or whose deadline passed (also while waiting to retry), is not retried and says so.
 func (m *PaymentPayerMatcher) match(ctx context.Context, env string, directory customermatch.CustomerDirectory, req paymentAssist) (*customermatch.MatchResult, types.AIStatus) {
@@ -180,7 +180,7 @@ func (m *PaymentPayerMatcher) match(ctx context.Context, env string, directory c
 			return res, types.AIStatusOK
 		case ctx.Err() != nil:
 			return nil, m.contextStatus(ctx)
-		case ierr.IsValidation(err) || attempt >= m.retries:
+		case !m.retryable(err) || attempt >= m.retries:
 			return nil, lo.Ternary(errors.Is(err, context.DeadlineExceeded), types.AIStatusTimedOut, types.AIStatusFailed)
 		}
 		select {
@@ -190,6 +190,12 @@ func (m *PaymentPayerMatcher) match(ctx context.Context, env string, directory c
 		}
 		wait *= 2
 	}
+}
+
+// retryable reports a failure another attempt may fix: a timeout (408), a rate limit (429), a server or transport
+// error. Any other 4xx, rejected credentials and exhausted credits fail at once.
+func (m *PaymentPayerMatcher) retryable(err error) bool {
+	return !ierr.IsValidation(err) && !ierr.IsServiceUnavailable(err) && !ierr.IsInvalidOperation(err)
 }
 
 // contextStatus is why a call whose context ended has no answer: it timed out, or it was cancelled.
