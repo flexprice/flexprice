@@ -212,13 +212,13 @@ func NewTransactionRepository(client postgres.IClient, log *logger.Logger) payme
 // and environment.
 const txRows = `(SELECT 'bank_transaction' AS kind, b.id, b.amount, lower(b.currency) AS currency, b.value_date AS received_at,
     b.reconciliation_status AS state, b.classification, b.file_sha256, COALESCE(b.customer_id, b.suggested_customer_id) AS customer_id,
-    b.payer_name, b.narration
+    b.payer_name, b.narration, COALESCE(b.match_evidence ->> 'auto_applied', '') = 'true' AS auto_applied
   FROM bank_transactions b
   WHERE b.tenant_id = $1 AND b.environment_id = $2 AND b.status = 'published'
 UNION ALL
 SELECT 'payment', p.id, p.amount, lower(p.currency), COALESCE(p.succeeded_at, p.created_at),
     p.payment_status, NULL, NULL, i.customer_id,
-    NULL, NULL
+    NULL, NULL, false
   FROM payments p
   LEFT JOIN invoices i ON i.id = p.destination_id AND i.tenant_id = p.tenant_id AND i.environment_id = p.environment_id
   WHERE p.tenant_id = $1 AND p.environment_id = $2 AND p.status = 'published' AND p.bank_transaction_id IS NULL
@@ -234,6 +234,11 @@ const (
 	txUnmatched   = `(` + txBank + ` AND t.state = 'PENDING' AND (t.classification IS NULL OR NOT ` + txReviewable + `))`
 	txMatched     = `((` + txBank + ` AND t.state = 'CONFIRMED') OR (` + txPayment + ` AND t.state IN ('SUCCEEDED','OVERPAID','PARTIALLY_REFUNDED')))`
 	txExcluded    = `(` + txBank + ` AND t.state IN ('IGNORED','DUPLICATE'))`
+	// txCustomerPayment are the bank lines an auto-match rate counts: not excluded and not NOT_CUSTOMER_PAYMENT.
+	txCustomerPayment = `(` + txBank + ` AND t.state NOT IN ('IGNORED','DUPLICATE') AND t.classification IS DISTINCT FROM 'NOT_CUSTOMER_PAYMENT')`
+	txAutoApplied     = `(` + txCustomerPayment + ` AND t.state = 'CONFIRMED' AND t.auto_applied)`
+	txByPerson        = `(` + txCustomerPayment + ` AND t.state = 'CONFIRMED' AND NOT t.auto_applied)`
+	txPendingPayment  = `(` + txCustomerPayment + ` AND t.state = 'PENDING')`
 )
 
 // txQuery builds the WHERE shared by the list and the summary; the view is left out for the summary.
@@ -406,7 +411,11 @@ func (r *transactionRepository) Summary(ctx context.Context, filter *types.Trans
   count(*) FILTER (WHERE ` + txExcluded + `),
   COALESCE(sum(t.amount) FILTER (WHERE ` + q.needsReview() + `), 0),
   COALESCE(sum(t.amount) FILTER (WHERE ` + txBank + ` AND t.state = 'PENDING'), 0),
-  COALESCE(sum(t.amount) FILTER (WHERE ` + txMatched + `), 0)
+  COALESCE(sum(t.amount) FILTER (WHERE ` + txMatched + `), 0),
+  count(*) FILTER (WHERE ` + txAutoApplied + `), COALESCE(sum(t.amount) FILTER (WHERE ` + txAutoApplied + `), 0),
+  count(*) FILTER (WHERE ` + txByPerson + `), COALESCE(sum(t.amount) FILTER (WHERE ` + txByPerson + `), 0),
+  count(*) FILTER (WHERE ` + txPendingPayment + `), COALESCE(sum(t.amount) FILTER (WHERE ` + txPendingPayment + `), 0),
+  count(*) FILTER (WHERE ` + txCustomerPayment + `), COALESCE(sum(t.amount) FILTER (WHERE ` + txCustomerPayment + `), 0)
 FROM ` + txRows + q.whereSQL() + ` GROUP BY 1`
 
 	rows, err := r.client.Reader(ctx).QueryContext(ctx, sql, q.args...)
@@ -420,12 +429,16 @@ FROM ` + txRows + q.whereSQL() + ` GROUP BY 1`
 		NeedsReviewAmount: map[string]decimal.Decimal{},
 		UnmatchedCash:     map[string]decimal.Decimal{},
 		MatchedInRange:    map[string]decimal.Decimal{},
+		AutoMatch:         map[string]*paymentmatching.AutoMatch{},
 	}
 	for rows.Next() {
 		var currency string
 		var all, review, unmatched, matched, excluded int
 		var reviewAmount, unmatchedCash, matchedAmount decimal.Decimal
-		if err := rows.Scan(&currency, &all, &review, &unmatched, &matched, &excluded, &reviewAmount, &unmatchedCash, &matchedAmount); err != nil {
+		auto := &paymentmatching.AutoMatch{}
+		if err := rows.Scan(&currency, &all, &review, &unmatched, &matched, &excluded, &reviewAmount, &unmatchedCash, &matchedAmount,
+			&auto.AutoApplied.Count, &auto.AutoApplied.Amount, &auto.ConfirmedByPerson.Count, &auto.ConfirmedByPerson.Amount,
+			&auto.Pending.Count, &auto.Pending.Amount, &auto.CustomerPayments.Count, &auto.CustomerPayments.Amount); err != nil {
 			return nil, ierr.WithError(err).WithHint("Failed to summarize transactions").Mark(ierr.ErrDatabase)
 		}
 		summary.Counts[types.PaymentViewAll] += all
@@ -436,6 +449,7 @@ FROM ` + txRows + q.whereSQL() + ` GROUP BY 1`
 		summary.NeedsReviewAmount[currency] = reviewAmount
 		summary.UnmatchedCash[currency] = unmatchedCash
 		summary.MatchedInRange[currency] = matchedAmount
+		summary.AutoMatch[currency] = auto
 	}
 	if err := rows.Err(); err != nil {
 		return nil, ierr.WithError(err).WithHint("Failed to summarize transactions").Mark(ierr.ErrDatabase)

@@ -38102,6 +38102,13 @@
       "TransactionSummaryResponse": {
         "type": "object",
         "properties": {
+          "auto_match": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/paymentmatching.AutoMatch"
+            },
+            "description": "AutoMatch, per currency, splits customer payments (bank lines not excluded or NOT_CUSTOMER_PAYMENT) by how they\nwere matched; customer_payments is their total, the denominator of an auto-match rate."
+          },
           "available_currencies": {
             "type": "array",
             "description": "AvailableCurrencies lists the currencies under the same filters except currency, sorted, for the currency picker.",
@@ -47327,6 +47334,23 @@
           }
         }
       },
+      "paymentmatching.AutoMatch": {
+        "type": "object",
+        "properties": {
+          "auto_applied": {
+            "$ref": "#/components/schemas/paymentmatching.MatchTally"
+          },
+          "confirmed_by_person": {
+            "$ref": "#/components/schemas/paymentmatching.MatchTally"
+          },
+          "customer_payments": {
+            "$ref": "#/components/schemas/paymentmatching.MatchTally"
+          },
+          "pending": {
+            "$ref": "#/components/schemas/paymentmatching.MatchTally"
+          }
+        }
+      },
       "paymentmatching.ImportedFile": {
         "type": "object",
         "properties": {
@@ -47338,6 +47362,17 @@
             "format": "date-time"
           },
           "lines": {
+            "type": "integer"
+          }
+        }
+      },
+      "paymentmatching.MatchTally": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "count": {
             "type": "integer"
           }
         }
@@ -48767,6 +48802,14 @@
           },
           "ai_status": {
             "$ref": "#/components/schemas/types.AIStatus"
+          },
+          "auto_applied": {
+            "type": "boolean",
+            "description": "AutoApplied is set when the line was confirmed without a person, by auto-apply."
+          },
+          "auto_apply_error": {
+            "type": "string",
+            "description": "AutoApplyError is why auto-apply could not confirm a line that qualified; the line stays PENDING."
           },
           "candidates": {
             "type": "array",

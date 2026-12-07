@@ -36807,7 +36807,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.TransactionKind"
                 },
                 "matched_by": {
-                    "description": "MatchedBy is SYSTEM on every payment row (it named its invoice when created and is never matched) and USER on a\nCONFIRMED bank line (see bank_transaction.confirmed_by); absent on a bank line not confirmed.",
+                    "description": "MatchedBy is SYSTEM on payment rows and auto-applied bank lines, USER on a bank line a person confirmed, and\nabsent on a bank line not confirmed.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/types.TransactionMatchedBy"
@@ -36829,6 +36829,13 @@ const docTemplate = `{
         "TransactionSummaryResponse": {
             "type": "object",
             "properties": {
+                "auto_match": {
+                    "description": "AutoMatch, per currency, splits customer payments (bank lines not excluded or NOT_CUSTOMER_PAYMENT) by how they\nwere matched; customer_payments is their total, the denominator of an auto-match rate.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/paymentmatching.AutoMatch"
+                    }
+                },
                 "available_currencies": {
                     "description": "AvailableCurrencies lists the currencies under the same filters except currency, sorted, for the currency picker.",
                     "type": "array",
@@ -45954,6 +45961,23 @@ const docTemplate = `{
                 }
             }
         },
+        "paymentmatching.AutoMatch": {
+            "type": "object",
+            "properties": {
+                "auto_applied": {
+                    "$ref": "#/definitions/paymentmatching.MatchTally"
+                },
+                "confirmed_by_person": {
+                    "$ref": "#/definitions/paymentmatching.MatchTally"
+                },
+                "customer_payments": {
+                    "$ref": "#/definitions/paymentmatching.MatchTally"
+                },
+                "pending": {
+                    "$ref": "#/definitions/paymentmatching.MatchTally"
+                }
+            }
+        },
         "paymentmatching.ImportedFile": {
             "type": "object",
             "properties": {
@@ -45964,6 +45988,17 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "lines": {
+                    "type": "integer"
+                }
+            }
+        },
+        "paymentmatching.MatchTally": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "string"
+                },
+                "count": {
                     "type": "integer"
                 }
             }
@@ -47390,6 +47425,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/types.AIStatus"
                         }
                     ]
+                },
+                "auto_applied": {
+                    "description": "AutoApplied is set when the line was confirmed without a person, by auto-apply.",
+                    "type": "boolean"
+                },
+                "auto_apply_error": {
+                    "description": "AutoApplyError is why auto-apply could not confirm a line that qualified; the line stays PENDING.",
+                    "type": "string"
                 },
                 "candidates": {
                     "description": "Candidates are the invoices the rules proposed, with what they saw.",

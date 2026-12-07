@@ -161,10 +161,10 @@ func (r *PaymentReclassifier) drain(key string) {
 		r.mu.Unlock()
 
 		if len(customers) > 0 {
-			r.run(ctx, params, classifyScope{customerIDs: customers})
+			r.run(ctx, params, classifyScope{customerIDs: customers, autoApply: true})
 		}
 		if len(lines) > 0 {
-			r.run(ctx, params, classifyScope{lineIDs: lines, useAI: true})
+			r.run(ctx, params, classifyScope{lineIDs: lines, useAI: true, autoApply: true})
 		}
 	}
 }
@@ -217,7 +217,7 @@ func (r *PaymentReclassifier) StartImport(ctx context.Context, params Params, fi
 			}
 		}()
 		matching := &paymentMatchingService{Params: params, classifier: &paymentClassifier{}}
-		if _, err := matching.classify(runCtx, classifyScope{lineIDs: lineIDs, useAI: true, storeCustomerStage: true}); err != nil {
+		if _, err := matching.classify(runCtx, classifyScope{lineIDs: lineIDs, useAI: true, storeCustomerStage: true, autoApply: true}); err != nil {
 			params.Logger.Error(runCtx, "failed to classify a statement import", "error", err, "file_sha256", fileSHA256, "lines", len(lineIDs))
 		}
 	}()

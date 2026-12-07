@@ -106,6 +106,28 @@ type TransactionSummary struct {
 	MatchedInRange    map[string]decimal.Decimal `json:"matched_in_range"`
 	// AvailableCurrencies are the currencies under every filter but currency, sorted.
 	AvailableCurrencies []string `json:"available_currencies"`
+	// AutoMatch says, per currency, how the customer payments among the bank lines were matched.
+	AutoMatch map[string]*AutoMatch `json:"auto_match"`
+}
+
+// AutoMatch splits one currency's customer payments by how they were matched; CustomerPayments is their total.
+type AutoMatch struct {
+	AutoApplied       MatchTally `json:"auto_applied"`
+	ConfirmedByPerson MatchTally `json:"confirmed_by_person"`
+	Pending           MatchTally `json:"pending"`
+	CustomerPayments  MatchTally `json:"customer_payments"`
+}
+
+// MatchTally is a number of bank lines and their total amount.
+type MatchTally struct {
+	Count  int             `json:"count"`
+	Amount decimal.Decimal `json:"amount" swaggertype:"string"`
+}
+
+// Add counts one more line of amount.
+func (t *MatchTally) Add(amount decimal.Decimal) {
+	t.Count++
+	t.Amount = t.Amount.Add(amount)
 }
 
 // ImportProgress is how far one statement file's lines got through classification. Identified lines have their

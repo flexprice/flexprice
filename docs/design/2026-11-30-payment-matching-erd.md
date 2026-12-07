@@ -64,7 +64,7 @@ Payment rows never go through matching: classify, the AI, the reclassify on invo
 | | `duplicate_of_id` | the line this one repeats |
 | Suggestion (matching only, only while PENDING) | `classification`, `classification_version`, `classified_at` | the verdict (§6) and when |
 | | `suggested_customer_id`, `suggested_split` | where matching would put the money |
-| | `match_evidence` | JSON: `customer_source`, `customer_signals`, `reasons`, `ai_status`, `ai`, `confidence`, `rule_fired`, `candidates`, `payer_guessed`, `displaced_by` |
+| | `match_evidence` | JSON: `customer_source`, `customer_signals`, `reasons`, `ai_status`, `ai`, `confidence`, `rule_fired`, `candidates`, `payer_guessed`, `displaced_by`, `auto_applied`, `auto_apply_error` |
 | Person's choice (frozen once CONFIRMED) | `customer_id`, `split` | the customer and split to confirm |
 | | `confirmed_by`, `confirmed_at` | set on confirm, cleared on undo |
 
@@ -307,6 +307,33 @@ same transaction the customer's pending lines, this one included, are suggested 
 at the reopened invoice once more. The
 reason goes in `ignore_reason`; the audit log records `bank_transaction.reversed` with who and when. What the invoices
 becoming paid triggered is not reversed.
+
+**Auto-apply** (setting `bank_transaction_auto_apply`, per tenant and environment, `{enabled: false, min_confidence:
+"0.90"}` by default; `min_confidence` is 0.90 to 1, anything else is a 400). When it is on, the lines a classification run just suggested are
+confirmed without a person, after an import's classification, a resume and a background reclassify (not a request-time
+classify, and never inside another confirmation's or undo's transaction). A line qualifies only when all hold:
+- PENDING, with no customer or split a person chose;
+- classification `EXACT_MATCH` or `MULTIPLE_INVOICES`, or a `LIKELY_MATCH` whose customer is a learned alias
+  (`customer_source` `alias`) with rule `ALIAS`, or with rule `REFERENCE` when every split invoice is written, with its
+  letters, in the narration itself; a `LIKELY_MATCH` from digits only, from references only the AI read, or from a
+  payer name never qualifies, and nor does
+  any other classification (`PARTIAL_PAYMENT`, `OVERPAYMENT`, `AMBIGUOUS_MATCH`, `DOUBLE_PAYMENT`, `DUPLICATE_SUSPECT`,
+  `NOT_CUSTOMER_PAYMENT`, `CUSTOMER_UNCLEAR`, `UNKNOWN_CUSTOMER`, `NO_MATCHING_INVOICE`, `CURRENCY_MISMATCH`);
+- the rule's confidence is at least `min_confidence` (`REFERENCE` 0.95, `ALIAS` 0.90, so at 0.90 a written reference or
+  a learned alias);
+- the customer did not come from the AI;
+- the suggested split has invoice lines only (no credit, no write-off) adding up to the line's amount, each exactly what
+  its invoice, finalized, of that customer and in the line's currency, still owes.
+
+Lines go oldest first, each confirmed alone through the same confirmation (locks, checkout gate, payments,
+idempotency keys, after-commit effects, displaced-suggestion refresh); the rule is checked only under the line's
+lock, and a line that no longer qualifies there is skipped. So a later line naming an invoice an earlier one paid is
+re-suggested before it is judged, and no invoice is paid twice. The run acts as the system actor `bank_auto_apply`
+("Bank auto-apply" in the audit log), so `confirmed_by`, and `created_by`/`updated_by` on the line and its payments,
+are that actor, never the uploader. The line records `match_evidence.auto_applied`; the transactions list shows
+`matched_by` `SYSTEM`. A line auto-apply cannot confirm stays PENDING with `match_evidence.auto_apply_error` set to a
+fixed reason (only that field changes, under the line's lock); a failure never fails the run. Undo is the same as for a
+person's confirmation.
 
 **Ignore, duplicate, reopen.** A PENDING line can be ignored (reason required) or marked a duplicate of another line;
 reopen clears the mark. Audit actions `bank_transaction.ignored`, `.marked_duplicate`, `.reopened`.

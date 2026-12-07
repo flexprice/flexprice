@@ -297,6 +297,8 @@ func fixedActorLabel(a domainActivity.Actor) (string, bool) {
 		return "Operator key", true
 	case a.Type == string(types.ActorTypeSystem) && a.ID == types.ActorIDCreditPurchaseBilling:
 		return "Credit purchase billing", true
+	case a.Type == string(types.ActorTypeSystem) && a.ID == types.ActorIDBankAutoApply:
+		return "Bank auto-apply", true
 	case a.Type == string(types.ActorTypeSystem):
 		return a.ID, true
 	}

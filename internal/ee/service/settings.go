@@ -419,6 +419,8 @@ func (s *settingsService) GetSettingByKeyUnchecked(ctx context.Context, key type
 		return getSettingByKey[types.CollectionsConfig](s, ctx, key)
 	case types.SettingKeyBankStatementAccounts:
 		return getSettingByKey[types.BankStatementAccountsConfig](s, ctx, key)
+	case types.SettingKeyBankTransactionAutoApply:
+		return getSettingByKey[types.BankTransactionAutoApplyConfig](s, ctx, key)
 	default:
 		return nil, ierr.NewErrorf("unknown setting key: %s", key).
 			WithHintf("Unknown setting key: %s", key).
@@ -514,6 +516,8 @@ func (s *settingsService) UpdateSettingByKey(ctx context.Context, key types.Sett
 			return nil, err
 		}
 		return s.GetSettingByKey(ctx, key)
+	case types.SettingKeyBankTransactionAutoApply:
+		return updateSettingByKey[types.BankTransactionAutoApplyConfig](s, ctx, key, req)
 	default:
 		return nil, ierr.NewErrorf("unknown setting key: %s", key).
 			WithHintf("Unknown setting key: %s", key).
@@ -635,6 +639,11 @@ func bankStatementAccountChanges(req *dto.UpdateSettingRequest) (map[string]*typ
 		changes[key] = &account
 	}
 	return changes, nil
+}
+
+// BankTransactionAutoApply reads whether, and above which confidence, bank lines are confirmed without a person.
+func BankTransactionAutoApply(ctx context.Context, params ServiceParams) (types.BankTransactionAutoApplyConfig, error) {
+	return GetSetting[types.BankTransactionAutoApplyConfig](&settingsService{ServiceParams: params}, ctx, types.SettingKeyBankTransactionAutoApply)
 }
 
 // BankStatementAccounts reads the environment's remembered bank accounts.

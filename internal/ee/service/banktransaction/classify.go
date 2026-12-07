@@ -32,6 +32,8 @@ type classifyScope struct {
 	maxLines int
 	// displaced are lines whose suggested invoices a confirmation just paid, by line.
 	displaced map[string]*types.DisplacedBy
+	// autoApply confirms the lines just classified whose match is certain, when the environment turned it on.
+	autoApply bool
 }
 
 func (s *paymentMatchingService) Classify(ctx context.Context, req dto.ClassifyBankTransactionsRequest) (*dto.ClassifyBankTransactionsResponse, error) {
@@ -92,6 +94,7 @@ func (s *paymentMatchingService) classify(ctx context.Context, scope classifySco
 	}
 
 	resp := &classifyResult{ClassifyBankTransactionsResponse: &dto.ClassifyBankTransactionsResponse{Counts: map[types.MatchClassification]int{}, Version: paymentClassifierVersion}}
+	var classified []string
 	for _, line := range open {
 		answer := run.answer(line.ID)
 		result := s.classifier.classify(s.classifierInput(run, line, answer))
@@ -111,9 +114,13 @@ func (s *paymentMatchingService) classify(ctx context.Context, scope classifySco
 		}
 		resp.Classified++
 		resp.Counts[result.classification]++
+		classified = append(classified, line.ID)
 		if answer.evidence == nil && answer.status == "" && s.needsAI(result) {
 			resp.unresolved = append(resp.unresolved, line.ID)
 		}
+	}
+	if scope.autoApply {
+		s.autoApply(ctx, classified)
 	}
 	return resp, nil
 }

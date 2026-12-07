@@ -37,15 +37,18 @@ func (s *paymentMatchingService) Confirm(ctx context.Context, id string, req dto
 	return s.GetBankTransaction(ctx, id)
 }
 
-// exactSuggestion limits a batch confirmation to a line that, read under its lock, is still a PENDING exact suggestion
-// (in the currency, when one is set).
-type exactSuggestion struct {
-	currency string
+// confirmGuard passes a line, read under its lock, that a confirmation no person made (a batch, auto-apply) may confirm.
+type confirmGuard func(ctx context.Context, line *bankline.BankTransaction) (bool, error)
+
+// exactGuard passes a PENDING exact suggestion with a split, in the currency when one is set.
+func (s *paymentMatchingService) exactGuard(currency string) confirmGuard {
+	return func(_ context.Context, line *bankline.BankTransaction) (bool, error) {
+		return s.isExactSuggestion(line, currency), nil
+	}
 }
 
-// confirm confirms the line and says how it went: batchConfirmed, batchAlreadyConfirmed, or batchSkipped when exact
-// is set and the locked line is no longer an exact suggestion.
-func (s *paymentMatchingService) confirm(ctx context.Context, id string, req dto.ConfirmBankTransactionRequest, exact *exactSuggestion) (string, error) {
+// confirm confirms the line: batchConfirmed, batchAlreadyConfirmed, or batchSkipped when the guard refuses it.
+func (s *paymentMatchingService) confirm(ctx context.Context, id string, req dto.ConfirmBankTransactionRequest, guard confirmGuard) (string, error) {
 	result := batchConfirmed
 	var confirmed *bankline.BankTransaction
 	var paymentIDs []string
@@ -58,9 +61,15 @@ func (s *paymentMatchingService) confirm(ctx context.Context, id string, req dto
 			result = batchAlreadyConfirmed
 			return s.sameConfirmation(line, req)
 		}
-		if exact != nil && !s.isExactSuggestion(line, exact.currency) {
-			result = batchSkipped
-			return nil
+		if guard != nil {
+			ok, err := guard(txCtx, line)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				result = batchSkipped
+				return nil
+			}
 		}
 		if !line.IsPending() {
 			return s.notPending(line, "confirmed")
@@ -98,6 +107,15 @@ func (s *paymentMatchingService) confirm(ctx context.Context, id string, req dto
 		}
 
 		now := clock.Now()
+		if types.GetUserID(txCtx) == types.ActorIDBankAutoApply {
+			// The evidence is a suggestion field, saved only while the line is still PENDING.
+			evidence := *line.Evidence()
+			evidence.AutoApplied, evidence.AutoApplyError = true, ""
+			line.MatchEvidence, line.UpdatedAt = &evidence, now
+			if err := s.BankTransactionRepo.SaveSuggestion(txCtx, line); err != nil {
+				return err
+			}
+		}
 		line.ReconciliationStatus = types.BankTransactionStatusConfirmed
 		line.CustomerID, line.Split = lo.EmptyableToPtr(customerID), split
 		line.ConfirmedBy, line.ConfirmedAt = lo.EmptyableToPtr(types.GetUserID(txCtx)), &now

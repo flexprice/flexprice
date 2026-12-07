@@ -47,6 +47,8 @@ const (
 	SettingKeyCollectionsConfig           SettingKey = "collections_config"
 	// SettingKeyBankStatementAccounts remembers, per bank account, how its statements read (mapping, date order, currency).
 	SettingKeyBankStatementAccounts SettingKey = "bank_statement_accounts"
+	// SettingKeyBankTransactionAutoApply turns on confirming bank lines whose suggestion is certain, without a person.
+	SettingKeyBankTransactionAutoApply SettingKey = "bank_transaction_auto_apply"
 )
 
 func (s *SettingKey) Validate() error {
@@ -79,6 +81,7 @@ func (s *SettingKey) Validate() error {
 		SettingKeyEmailNotificationConfig,
 		SettingKeyCollectionsConfig,
 		SettingKeyBankStatementAccounts,
+		SettingKeyBankTransactionAutoApply,
 	}
 
 	if !lo.Contains(allowedKeys, *s) {
@@ -1038,6 +1041,11 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 			DefaultValue: map[string]interface{}{"accounts": map[string]interface{}{}},
 			Description:  "How each bank account's statements read: column mapping, date order and currency, saved on import",
 		},
+		SettingKeyBankTransactionAutoApply: {
+			Key:          SettingKeyBankTransactionAutoApply,
+			DefaultValue: map[string]interface{}{"enabled": false, "min_confidence": "0.90"},
+			Description:  "Confirm bank lines without a person when the match is certain: an exact amount and a rule confidence of at least min_confidence",
+		},
 	}, nil
 }
 
@@ -1250,6 +1258,13 @@ func ValidateSettingValue(key SettingKey, value map[string]interface{}) error {
 	case SettingKeyBankStatementAccounts:
 		_, err := utils.ToStruct[BankStatementAccountsConfig](value)
 		return err
+
+	case SettingKeyBankTransactionAutoApply:
+		cfg, err := utils.ToStruct[BankTransactionAutoApplyConfig](value)
+		if err != nil {
+			return err
+		}
+		return cfg.Validate()
 
 	default:
 		return ierr.NewErrorf("unknown setting key: %s", key).

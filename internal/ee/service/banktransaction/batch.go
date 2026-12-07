@@ -66,7 +66,7 @@ func (s *paymentMatchingService) exactSuggestions(ctx context.Context, req dto.C
 // confirmSuggestion confirms one line as it stands, only when it is still an exact suggestion under its lock.
 func (s *paymentMatchingService) confirmSuggestion(ctx context.Context, id, currency string) *dto.ConfirmBatchItem {
 	item := &dto.ConfirmBatchItem{ID: id}
-	result, err := s.confirm(ctx, id, dto.ConfirmBankTransactionRequest{}, &exactSuggestion{currency: currency})
+	result, err := s.confirm(ctx, id, dto.ConfirmBankTransactionRequest{}, s.exactGuard(currency))
 	if err != nil {
 		item.Result, item.Error = batchFailed, err.Error()
 		return item

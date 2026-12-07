@@ -149,6 +149,7 @@ type txRow struct {
 	customerID     string
 	text           []string
 	views          map[types.PaymentView]bool
+	autoApplied    bool
 }
 
 func (s *InMemoryTransactionStore) List(ctx context.Context, filter *types.TransactionFilter) (*paymentmatching.TransactionPage, error) {
@@ -192,9 +193,11 @@ func (s *InMemoryTransactionStore) Summary(ctx context.Context, filter *types.Tr
 		NeedsReviewAmount: map[string]decimal.Decimal{},
 		UnmatchedCash:     map[string]decimal.Decimal{},
 		MatchedInRange:    map[string]decimal.Decimal{},
+		AutoMatch:         map[string]*paymentmatching.AutoMatch{},
 	}
 	for _, r := range rows {
 		summary.Counts[types.PaymentViewAll]++
+		s.tallyAutoMatch(summary, r)
 		for _, view := range []types.PaymentView{types.PaymentViewNeedsReview, types.PaymentViewUnmatched, types.PaymentViewMatched, types.PaymentViewExcluded} {
 			if r.views[view] {
 				summary.Counts[view]++
@@ -225,6 +228,32 @@ func (s *InMemoryTransactionStore) Summary(ctx context.Context, filter *types.Tr
 	return summary, nil
 }
 
+// tallyAutoMatch counts a bank line in its currency's auto-match numbers, as the SQL's FILTER clauses do; every
+// currency in the summary gets an entry.
+func (s *InMemoryTransactionStore) tallyAutoMatch(summary *paymentmatching.TransactionSummary, r txRow) {
+	auto, ok := summary.AutoMatch[r.currency]
+	if !ok {
+		auto = &paymentmatching.AutoMatch{}
+		summary.AutoMatch[r.currency] = auto
+	}
+	if r.kind != types.TransactionKindBankTransaction {
+		return
+	}
+	excluded := r.state == string(types.BankTransactionStatusIgnored) || r.state == string(types.BankTransactionStatusDuplicate)
+	if excluded || r.classification == types.MatchClassificationNotCustomerPayment {
+		return
+	}
+	auto.CustomerPayments.Add(r.amount)
+	switch {
+	case r.state == string(types.BankTransactionStatusConfirmed) && r.autoApplied:
+		auto.AutoApplied.Add(r.amount)
+	case r.state == string(types.BankTransactionStatusConfirmed):
+		auto.ConfirmedByPerson.Add(r.amount)
+	case r.state == string(types.BankTransactionStatusPending):
+		auto.Pending.Add(r.amount)
+	}
+}
+
 // rows is every bank line and every invoice payment no bank line wrote.
 func (s *InMemoryTransactionStore) rows(ctx context.Context) ([]txRow, error) {
 	lines, err := s.lines.List(ctx, types.NewNoLimitBankTransactionFilter())
@@ -237,7 +266,7 @@ func (s *InMemoryTransactionStore) rows(ctx context.Context) ([]txRow, error) {
 			kind: types.TransactionKindBankTransaction, id: l.ID, amount: l.Amount, currency: strings.ToLower(l.Currency),
 			receivedAt: l.ValueDate, state: string(l.ReconciliationStatus), classification: lo.FromPtr(l.Classification),
 			fileSHA256: lo.FromPtr(l.FileSHA256), customerID: l.ChosenCustomerID(),
-			text: []string{lo.FromPtr(l.PayerName), lo.FromPtr(l.Narration)},
+			text: []string{lo.FromPtr(l.PayerName), lo.FromPtr(l.Narration)}, autoApplied: l.Evidence().AutoApplied,
 		})
 	}
 	payments, err := s.payments.List(ctx, types.NewNoLimitPaymentFilter())

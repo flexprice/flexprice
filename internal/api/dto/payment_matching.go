@@ -60,6 +60,9 @@ type TransactionSummaryResponse struct {
 	MatchedInRange    map[string]decimal.Decimal `json:"matched_in_range" swaggertype:"object,string"`
 	// AvailableCurrencies lists the currencies under the same filters except currency, sorted, for the currency picker.
 	AvailableCurrencies []string `json:"available_currencies"`
+	// AutoMatch, per currency, splits customer payments (bank lines not excluded or NOT_CUSTOMER_PAYMENT) by how they
+	// were matched; customer_payments is their total, the denominator of an auto-match rate.
+	AutoMatch map[string]*paymentmatching.AutoMatch `json:"auto_match"`
 }
 
 func NewTransactionSummaryResponse(s *paymentmatching.TransactionSummary) *TransactionSummaryResponse {
@@ -73,6 +76,7 @@ func NewTransactionSummaryResponse(s *paymentmatching.TransactionSummary) *Trans
 		UnmatchedCash:       s.UnmatchedCash,
 		MatchedInRange:      s.MatchedInRange,
 		AvailableCurrencies: s.AvailableCurrencies,
+		AutoMatch:           s.AutoMatch,
 	}
 }
 
@@ -152,8 +156,8 @@ type TransactionResponse struct {
 	ReceivedAt time.Time             `json:"received_at"`
 	// Status is the bank line's reconciliation_status or the payment's payment_status.
 	Status string `json:"status"`
-	// MatchedBy is SYSTEM on every payment row (it named its invoice when created and is never matched) and USER on a
-	// CONFIRMED bank line (see bank_transaction.confirmed_by); absent on a bank line not confirmed.
+	// MatchedBy is SYSTEM on payment rows and auto-applied bank lines, USER on a bank line a person confirmed, and
+	// absent on a bank line not confirmed.
 	MatchedBy       types.TransactionMatchedBy `json:"matched_by,omitempty"`
 	Customer        *PaymentCustomer           `json:"customer,omitempty"`
 	BankTransaction *BankTransactionResponse   `json:"bank_transaction,omitempty"`

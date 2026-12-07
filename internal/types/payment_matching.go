@@ -333,6 +333,10 @@ type MatchEvidence struct {
 	PayerGuessed bool `json:"payer_guessed,omitempty"`
 	// DisplacedBy is the confirmed bank line that paid the invoices this line was suggested, when no other invoice is open.
 	DisplacedBy *DisplacedBy `json:"displaced_by,omitempty"`
+	// AutoApplied is set when the line was confirmed without a person, by auto-apply.
+	AutoApplied bool `json:"auto_applied,omitempty"`
+	// AutoApplyError is why auto-apply could not confirm a line that qualified; the line stays PENDING.
+	AutoApplyError string `json:"auto_apply_error,omitempty"`
 }
 
 // DisplacedBy names the confirmed bank line that paid invoices another pending line was suggested.
@@ -397,6 +401,25 @@ type AIPaymentExtraction struct {
 type AIRemittanceLine struct {
 	InvoiceNumber string `json:"invoice_number"`
 	Amount        string `json:"amount"`
+}
+
+// BankTransactionAutoApplyMinConfidence is the lowest rule confidence auto-apply may be set to confirm at.
+var BankTransactionAutoApplyMinConfidence = decimal.RequireFromString("0.90")
+
+// BankTransactionAutoApplyConfig is the environment setting that confirms bank lines without a person when their
+// suggestion is certain: a rule confidence of at least MinConfidence and an exact amount.
+type BankTransactionAutoApplyConfig struct {
+	Enabled       bool            `json:"enabled"`
+	MinConfidence decimal.Decimal `json:"min_confidence" swaggertype:"string"`
+}
+
+func (c BankTransactionAutoApplyConfig) Validate() error {
+	if c.MinConfidence.LessThan(BankTransactionAutoApplyMinConfidence) || c.MinConfidence.GreaterThan(decimal.NewFromInt(1)) {
+		return ierr.NewErrorf("min_confidence %s is outside 0.90 to 1", c.MinConfidence).
+			WithHint("Set min_confidence between 0.90 and 1").
+			Mark(ierr.ErrValidation)
+	}
+	return nil
 }
 
 // BankStatementAccountsConfig is the environment setting remembering, per bank account, how its statements read.

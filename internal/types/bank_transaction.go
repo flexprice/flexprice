@@ -8,8 +8,8 @@ import (
 )
 
 // TransactionMatchedBy says who tied a transaction to its invoices: SYSTEM for a payment that named its invoice when
-// it was created (Record payment, payment link, gateway, API), which never goes through matching; USER for a bank line
-// a person confirmed.
+// it was created (Record payment, payment link, gateway, API), which never goes through matching, and for a bank line
+// auto-apply confirmed; USER for a bank line a person confirmed.
 type TransactionMatchedBy string
 
 const (
