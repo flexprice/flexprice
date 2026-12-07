@@ -191,14 +191,14 @@ func (h *ContractHandler) SaveContractReviewStep(c *gin.Context) {
 
 // @Summary Complete draft contract
 // @ID completeContractDraft
-// @Description Use after reviewing a draft contract. Creates its subscription as a draft and the given performance obligations as drafts. With activate true, also activates the subscription; the contract and its performance obligations follow it.
+// @Description Use after reviewing a draft contract. Creates its subscription from the charges, and the given performance obligations, as drafts. With activate true, also activates the subscription; the contract and its performance obligations follow it.
 // @Tags Contracts
 // @Accept json
 // @Produce json
 // @Security ApiKeyAuth
 // @x-scope "write"
 // @Param id path string true "Contract ID"
-// @Param request body dto.CompleteDraftRequest true "Subscription, performance obligations and activation"
+// @Param request body dto.CompleteDraftRequest true "Customer, products, charges, performance obligations and activation"
 // @Success 200 {object} dto.ContractResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"
 // @Failure 404 {object} ierr.ErrorResponse "Resource not found"

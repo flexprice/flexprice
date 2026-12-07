@@ -4107,7 +4107,7 @@
           "Contracts"
         ],
         "summary": "Complete draft contract",
-        "description": "Use after reviewing a draft contract. Creates its subscription as a draft and the given performance obligations as drafts. With activate true, also activates the subscription; the contract and its performance obligations follow it.",
+        "description": "Use after reviewing a draft contract. Creates its subscription from the charges, and the given performance obligations, as drafts. With activate true, also activates the subscription; the contract and its performance obligations follow it.",
         "operationId": "completeContractDraft",
         "parameters": [
           {
@@ -4121,7 +4121,7 @@
           }
         ],
         "requestBody": {
-          "description": "Subscription, performance obligations and activation",
+          "description": "Customer, products, charges, performance obligations and activation",
           "content": {
             "application/json": {
               "schema": {
@@ -23581,17 +23581,34 @@
         }
       },
       "CompleteDraftRequest": {
+        "required": [
+          "charges",
+          "currency",
+          "term_end",
+          "term_start",
+          "timezone"
+        ],
         "type": "object",
         "properties": {
           "activate": {
-            "type": "boolean",
-            "description": "Activate also activates the subscriptions from the contract's term start."
+            "type": "boolean"
           },
-          "contract": {
-            "$ref": "#/components/schemas/CreateContractRequest"
+          "charges": {
+            "minItems": 1,
+            "type": "array",
+            "description": "Charges set the subscription's frequency: the shortest charge billing period, monthly when there is none.",
+            "items": {
+              "$ref": "#/components/schemas/CreateContractChargeRequest"
+            }
+          },
+          "currency": {
+            "type": "string"
           },
           "customer": {
             "$ref": "#/components/schemas/CreateCustomerRequest"
+          },
+          "customer_id": {
+            "type": "string"
           },
           "performance_obligations": {
             "type": "array",
@@ -23599,19 +23616,27 @@
               "$ref": "#/components/schemas/CreatePOBRequest"
             }
           },
+          "plan_id": {
+            "type": "string",
+            "description": "PlanID defaults to a shared plan with no prices."
+          },
           "products": {
             "type": "array",
-            "description": "Products creates products; each of their prices is added to the subscription as a line item.",
             "items": {
-              "$ref": "#/components/schemas/CreateProductCatalogRequest"
+              "$ref": "#/components/schemas/CreateProductRequest"
             }
           },
-          "subscriptions": {
-            "type": "array",
-            "description": "Subscriptions run over the contract's term in its customer and currency; one for now.",
-            "items": {
-              "$ref": "#/components/schemas/CreateSubscriptionRequest"
-            }
+          "term_end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "term_start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "timezone": {
+            "type": "string",
+            "description": "Timezone is the IANA timezone the contract, its customer and subscription bill in."
           }
         }
       },
@@ -24634,27 +24659,47 @@
           }
         }
       },
-      "CreateContractRequest": {
+      "CreateContractChargeRequest": {
         "required": [
-          "currency",
-          "term_end"
+          "billing_terms"
         ],
         "type": "object",
         "properties": {
-          "currency": {
+          "billing_period": {
+            "$ref": "#/components/schemas/types.BillingPeriod"
+          },
+          "billing_period_count": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "billing_terms": {
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BillingTermInput"
+            }
+          },
+          "description": {
             "type": "string"
           },
-          "customer_id": {
+          "display_name": {
             "type": "string"
           },
-          "term_end": {
-            "type": "string",
-            "format": "date-time"
+          "metadata": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
           },
-          "term_start": {
-            "type": "string",
-            "description": "TermStart is required to activate.",
-            "format": "date-time"
+          "product_id": {
+            "type": "string"
+          },
+          "product_lookup_key": {
+            "type": "string"
+          },
+          "total_amount": {
+            "type": "string"
           }
         }
       },
@@ -25816,20 +25861,6 @@
           },
           "updated_by": {
             "type": "string"
-          }
-        }
-      },
-      "CreateProductCatalogRequest": {
-        "type": "object",
-        "properties": {
-          "prices": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SubscriptionPriceCreateRequest"
-            }
-          },
-          "product": {
-            "$ref": "#/components/schemas/CreateProductRequest"
           }
         }
       },

@@ -90,33 +90,36 @@ func (r *ContractResponse) WithoutExtraction() *ContractResponse {
 // ListContractsResponse represents the response for listing contracts
 type ListContractsResponse = types.ListResponse[*ContractResponse] // @name ListContractsResponse
 
-// CompleteDraftRequest completes a draft contract: it can create the customer and products, then creates the
-// subscriptions and POBs as drafts.
+// CompleteDraftRequest completes a draft contract with its subscription and POBs.
 type CompleteDraftRequest struct {
-	Contract CreateContractRequest `json:"contract"`
-	// Customer creates the contract's customer; set either it or contract.customer_id.
-	Customer *CreateCustomerRequest `json:"customer,omitempty"`
-	// Products creates products; each of their prices is added to the subscription as a line item.
-	Products []CreateProductCatalogRequest `json:"products,omitempty" validate:"omitempty,dive"`
-	// Subscriptions run over the contract's term in its customer and currency; one for now.
-	Subscriptions          []CreateSubscriptionRequest `json:"subscriptions" validate:"len=1"`
-	PerformanceObligations []CreatePOBRequest          `json:"performance_obligations,omitempty" validate:"omitempty,dive"`
-	// Activate also activates the subscriptions from the contract's term start.
-	Activate bool `json:"activate"`
+	CustomerID string                 `json:"customer_id,omitempty"`
+	Customer   *CreateCustomerRequest `json:"customer,omitempty"`
+	Currency   string                 `json:"currency" validate:"required,len=3"`
+	TermStart  *time.Time             `json:"term_start" validate:"required"`
+	TermEnd    time.Time              `json:"term_end" validate:"required"`
+	// Timezone is the IANA timezone the contract, its customer and subscription bill in.
+	Timezone string `json:"timezone" validate:"required,timezone"`
+	// PlanID defaults to a shared plan with no prices.
+	PlanID   string                 `json:"plan_id,omitempty"`
+	Products []CreateProductRequest `json:"products,omitempty" validate:"omitempty,dive"`
+	// Charges set the subscription's frequency: the shortest charge billing period, monthly when there is none.
+	Charges                []CreateContractChargeRequest `json:"charges" validate:"required,min=1,dive"`
+	PerformanceObligations []CreatePOBRequest            `json:"performance_obligations,omitempty" validate:"omitempty,dive"`
+	Activate               bool                          `json:"activate"`
 }
 
-type CreateContractRequest struct {
-	CustomerID string `json:"customer_id,omitempty"`
-	Currency   string `json:"currency" validate:"required,len=3"`
-	// TermStart is required to activate.
-	TermStart *time.Time `json:"term_start,omitempty"`
-	TermEnd   time.Time  `json:"term_end" validate:"required"`
-}
-
-// CreateProductCatalogRequest is a product with the prices it adds to the contract's subscription.
-type CreateProductCatalogRequest struct {
-	Product CreateProductRequest             `json:"product"`
-	Prices  []SubscriptionPriceCreateRequest `json:"prices,omitempty" validate:"omitempty,dive"`
+// CreateContractChargeRequest creates one price per billing term.
+type CreateContractChargeRequest struct {
+	ProductID        string          `json:"product_id,omitempty"`
+	ProductLookupKey string          `json:"product_lookup_key,omitempty"`
+	TotalAmount      decimal.Decimal `json:"total_amount" swaggertype:"string"`
+	// BillingPeriod and BillingPeriodCount are how often its recurring terms bill.
+	BillingPeriod      types.BillingPeriod `json:"billing_period,omitempty"`
+	BillingPeriodCount int                 `json:"billing_period_count,omitempty" validate:"omitempty,min=1"`
+	BillingTerms       []BillingTermInput  `json:"billing_terms" validate:"required,min=1,max=100,dive"`
+	DisplayName        string              `json:"display_name,omitempty"`
+	Description        string              `json:"description,omitempty"`
+	Metadata           map[string]string   `json:"metadata,omitempty"`
 }
 
 // CreatePOBRequest names its product by product_id, or by product_lookup_key for a product created in the same request.
@@ -134,25 +137,45 @@ func (r *CompleteDraftRequest) Validate() error {
 	if err := validator.ValidateRequest(r); err != nil {
 		return err
 	}
-	if (r.Customer == nil) == (r.Contract.CustomerID == "") {
-		return ierr.NewError("set either customer or contract.customer_id").
+	if (r.Customer == nil) == (r.CustomerID == "") {
+		return ierr.NewError("set either customer or customer_id").
 			WithHint("Name an existing customer or create one, not both").
 			Mark(ierr.ErrValidation)
 	}
-	if r.Contract.TermStart != nil && !r.Contract.TermEnd.After(*r.Contract.TermStart) {
+	if !r.TermEnd.After(*r.TermStart) {
 		return ierr.NewError("contract term_end must be after term_start").
 			WithHint("A contract's term must end after it starts").
 			Mark(ierr.ErrValidation)
 	}
-	if r.Activate && r.Contract.TermStart == nil {
-		return ierr.NewError("contract term_start is required to activate").
-			WithHint("Set the term start the subscription begins on").
-			Mark(ierr.ErrValidation)
+	for _, ch := range r.Charges {
+		if err := ch.Validate(); err != nil {
+			return err
+		}
 	}
 	for _, p := range r.PerformanceObligations {
 		if err := p.Validate(); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func (r *CreateContractChargeRequest) Validate() error {
+	if (r.ProductID == "") == (r.ProductLookupKey == "") {
+		return ierr.NewError("set either product_id or product_lookup_key").
+			WithHint("Name the charge's product once").
+			Mark(ierr.ErrValidation)
+	}
+	if r.BillingPeriod == "" {
+		return nil
+	}
+	if err := r.BillingPeriod.Validate(); err != nil {
+		return err
+	}
+	if r.BillingPeriod == types.BILLING_PERIOD_ONETIME {
+		return ierr.NewError("a charge's billing_period cannot be ONETIME").
+			WithHint("Use a once billing term for a one-time fee").
+			Mark(ierr.ErrValidation)
 	}
 	return nil
 }

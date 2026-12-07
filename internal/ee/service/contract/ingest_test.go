@@ -11,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/config"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/domain/customer"
+	"github.com/flexprice/flexprice/internal/domain/plan"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
 	contractagent "github.com/flexprice/flexprice/internal/ee/agents/services/extraction/contract"
@@ -166,7 +167,7 @@ func newIngestFixture() *ingestFixture {
 		FlexpriceS3Imports: config.FlexpriceS3ImportsConfig{KeyPrefix: "/imports/"},
 		CustomerMatch:      config.CustomerMatchConfig{Enabled: true},
 	}
-	svc := NewContractIngestService(f.contracts, nil, nil, NewContractService(f.contracts), nil, &memResolver{store: f.store}, f.extractor, f.matcher, &storeCustomerService{store: f.customers}, f.products, cfg, logger.NewNoopLogger()).(*contractIngestService)
+	svc := NewContractIngestService(f.contracts, nil, nil, NewContractService(f.contracts), nil, &memResolver{store: f.store}, f.extractor, f.matcher, &storeCustomerService{store: f.customers}, f.products, nil, cfg, logger.NewNoopLogger()).(*contractIngestService)
 	svc.starter = f.starter
 	f.svc = svc
 	return f
@@ -373,37 +374,76 @@ func (f *fakeSubscriptions) ActivateDraftSubscription(_ context.Context, _ strin
 type fakeCatalogServices struct {
 	interfaces.CustomerService
 	interfaces.ProductService
+	customers []dto.CreateCustomerRequest
 }
 
-func (fakeCatalogServices) CreateCustomer(_ context.Context, req dto.CreateCustomerRequest) (*dto.CustomerResponse, error) {
-	return &dto.CustomerResponse{Customer: &customer.Customer{ID: "cust_" + req.ExternalID}}, nil
+// fakePlans keeps the plans it creates, so a lookup finds them.
+type fakePlans struct {
+	interfaces.PlanService
+	created []dto.CreatePlanRequest
 }
 
-func (fakeCatalogServices) CreateProduct(_ context.Context, req dto.CreateProductRequest) (*dto.ProductResponse, error) {
+func (f *fakePlans) GetPlans(_ context.Context, filter *types.PlanFilter) (*dto.ListPlansResponse, error) {
+	resp := &dto.ListPlansResponse{}
+	for _, req := range f.created {
+		if req.LookupKey == lo.FromPtr(filter.LookupKey) {
+			resp.Items = append(resp.Items, &dto.PlanResponse{Plan: &plan.Plan{ID: "plan_" + req.LookupKey}})
+		}
+	}
+	return resp, nil
+}
+
+func (f *fakePlans) CreatePlan(_ context.Context, req dto.CreatePlanRequest) (*dto.CreatePlanResponse, error) {
+	f.created = append(f.created, req)
+	return &dto.CreatePlanResponse{Plan: &plan.Plan{ID: "plan_" + req.LookupKey}}, nil
+}
+
+func (f *fakeCatalogServices) CreateCustomer(_ context.Context, req dto.CreateCustomerRequest) (*dto.CustomerResponse, error) {
+	f.customers = append(f.customers, req)
+	return &dto.CustomerResponse{Customer: &customer.Customer{ID: "cust_" + req.ExternalID, Timezone: req.Timezone}}, nil
+}
+
+func (*fakeCatalogServices) GetCustomer(_ context.Context, id string) (*dto.CustomerResponse, error) {
+	return &dto.CustomerResponse{Customer: &customer.Customer{ID: id, Timezone: "Asia/Kolkata"}}, nil
+}
+
+func (*fakeCatalogServices) CreateProduct(_ context.Context, req dto.CreateProductRequest) (*dto.ProductResponse, error) {
 	return &dto.ProductResponse{ID: "prod_" + req.LookupKey, LookupKey: req.LookupKey}, nil
 }
 
+func (*fakeCatalogServices) GetProduct(_ context.Context, id string) (*dto.ProductResponse, error) {
+	if id != "prod_platform" {
+		return nil, ierr.NewError("product not found").Mark(ierr.ErrNotFound)
+	}
+	return &dto.ProductResponse{ID: id, Status: types.StatusPublished}, nil
+}
+
 var (
-	termStart = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	termEnd   = time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
+	kolkata   = types.LoadTimezone("Asia/Kolkata")
+	termStart = time.Date(2026, 1, 1, 0, 0, 0, 0, kolkata)
+	termEnd   = time.Date(2027, 1, 1, 0, 0, 0, 0, kolkata)
 )
 
 type completeFixture struct {
-	svc  *contractIngestService
-	pobs *testutil.InMemoryPOBStore
-	subs *fakeSubscriptions
+	svc     *contractIngestService
+	pobs    *testutil.InMemoryPOBStore
+	subs    *fakeSubscriptions
+	plans   *fakePlans
+	catalog *fakeCatalogServices
 }
 
 func newCompleteFixture(t *testing.T, ctx context.Context, contract *domainContract.Builder) *completeFixture {
 	contracts := testutil.NewInMemoryContractStore()
 	pobs := testutil.NewInMemoryPOBStore(contracts)
 	subs := &fakeSubscriptions{}
+	plans := &fakePlans{}
+	catalog := &fakeCatalogServices{}
 	require.NoError(t, contracts.Create(ctx, contract.WithID("contract_1").WithStatus(types.StatusPublished).Build()))
 
 	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil)
 	svc := NewContractIngestService(contracts, testutil.NewMockPostgresClient(nil), subs, NewContractService(contracts), pobService,
-		nil, nil, nil, fakeCatalogServices{}, fakeCatalogServices{}, &config.Configuration{}, logger.NewNoopLogger()).(*contractIngestService)
-	return &completeFixture{svc: svc, pobs: pobs, subs: subs}
+		nil, nil, nil, catalog, catalog, plans, &config.Configuration{}, logger.NewNoopLogger()).(*contractIngestService)
+	return &completeFixture{svc: svc, pobs: pobs, subs: subs, plans: plans, catalog: catalog}
 }
 
 func draftContract() *domainContract.Builder {
@@ -412,11 +452,29 @@ func draftContract() *domainContract.Builder {
 
 func completeRequest(activate bool, pobs ...dto.CreatePOBRequest) *dto.CompleteDraftRequest {
 	return &dto.CompleteDraftRequest{
-		Contract:               dto.CreateContractRequest{CustomerID: "cust_1", Currency: "usd", TermStart: lo.ToPtr(termStart), TermEnd: termEnd},
-		Subscriptions:          []dto.CreateSubscriptionRequest{{PlanID: "plan_1", BillingPeriod: types.BILLING_PERIOD_MONTHLY}},
+		CustomerID:             "cust_1",
+		Currency:               "usd",
+		TermStart:              lo.ToPtr(termStart),
+		TermEnd:                termEnd,
+		Timezone:               "Asia/Kolkata",
+		Charges:                []dto.CreateContractChargeRequest{platformCharge("1200", types.BILLING_PERIOD_MONTHLY, 1, recurringRemainder())},
 		PerformanceObligations: pobs,
 		Activate:               activate,
 	}
+}
+
+func platformCharge(total string, period types.BillingPeriod, count int, terms ...dto.BillingTermInput) dto.CreateContractChargeRequest {
+	return dto.CreateContractChargeRequest{ProductID: "prod_platform", TotalAmount: decimal.RequireFromString(total),
+		BillingPeriod: period, BillingPeriodCount: count, BillingTerms: terms}
+}
+
+func recurringRemainder() dto.BillingTermInput {
+	return dto.BillingTermInput{Kind: types.BillingTermKindRecurring, ValueType: types.BillingTermValueRemainder,
+		InvoiceCadence: lo.ToPtr(types.InvoiceCadenceAdvance)}
+}
+
+func onceFixed(value string) dto.BillingTermInput {
+	return dto.BillingTermInput{Kind: types.BillingTermKindOnce, ValueType: types.BillingTermValueFixed, Value: lo.ToPtr(decimal.RequireFromString(value))}
 }
 
 func platformPOB(amount int64) dto.CreatePOBRequest {
@@ -447,6 +505,19 @@ func TestCompleteDraft_AttachesDraftSubscriptionAndPOBs(t *testing.T) {
 	require.Equal(t, "usd", sub.Currency)
 	require.True(t, sub.StartDate.Equal(termStart), "the subscription starts with the term")
 	require.True(t, sub.EndDate.Equal(termEnd), "the subscription ends with the term")
+	require.Equal(t, "plan_"+contractPlanLookupKey, sub.PlanID)
+	require.NotNil(t, sub.IncludePriceIDs)
+	require.Empty(t, *sub.IncludePriceIDs, "no plan prices are attached")
+	require.Equal(t, types.BILLING_PERIOD_MONTHLY, sub.BillingPeriod)
+	require.Equal(t, 1, sub.BillingPeriodCount)
+	require.Len(t, sub.LineItems, 1)
+	price := sub.LineItems[0].Price
+	require.Equal(t, "prod_platform", price.ProductID)
+	require.Equal(t, types.PRICE_UNIT_TYPE_FIAT, price.PriceUnitType)
+	require.Equal(t, "100", price.Amount.String())
+	require.Equal(t, types.BILLING_PERIOD_MONTHLY, price.BillingPeriod)
+	require.True(t, sub.LineItems[0].StartDate.Equal(termStart))
+	require.True(t, sub.LineItems[0].EndDate.Equal(termEnd))
 
 	pobs, err := f.pobs.List(ctx, nil)
 	require.NoError(t, err)
@@ -461,20 +532,17 @@ func TestCompleteDraft_CreatesCustomerAndCatalog(t *testing.T) {
 	f := newCompleteFixture(t, ctx, draftContract())
 	req := completeRequest(false, dto.CreatePOBRequest{Name: "Agent usage", ProductLookupKey: "agent_usage",
 		RecognitionMethod: types.RecognitionMethodAsConsumed, ServiceStart: termStart})
-	req.Contract.CustomerID = ""
+	req.CustomerID = ""
 	req.Customer = &dto.CreateCustomerRequest{ExternalID: "acme", Name: "Acme"}
-	req.Products = []dto.CreateProductCatalogRequest{{
-		Product: dto.CreateProductRequest{Name: "Agent usage", LookupKey: "agent_usage"},
-		Prices: []dto.SubscriptionPriceCreateRequest{
-			{Type: types.PRICE_TYPE_USAGE, PriceUnitType: types.PRICE_UNIT_TYPE_FIAT, BillingPeriod: types.BILLING_PERIOD_MONTHLY,
-				BillingModel: types.BILLING_MODEL_FLAT_FEE, InvoiceCadence: types.InvoiceCadenceArrear, MeterID: "meter_1", Amount: lo.ToPtr(decimal.NewFromInt(1))},
-		},
-	}}
+	req.Products = []dto.CreateProductRequest{{Name: "Agent usage", LookupKey: "agent_usage"}}
+	req.Charges = []dto.CreateContractChargeRequest{{ProductLookupKey: "agent_usage", TotalAmount: decimal.NewFromInt(12),
+		BillingPeriod: types.BILLING_PERIOD_MONTHLY, BillingTerms: []dto.BillingTermInput{recurringRemainder()}}}
 
 	resp, err := f.svc.CompleteDraft(ctx, "contract_1", req)
 	require.NoError(t, err)
 
 	require.Equal(t, "cust_acme", resp.CustomerID)
+	require.Equal(t, "Asia/Kolkata", f.catalog.customers[0].Timezone, "the customer bills in the contract's timezone")
 	sub := f.subs.created[0]
 	require.Equal(t, "cust_acme", sub.CustomerID)
 	require.Len(t, sub.LineItems, 1)
@@ -504,18 +572,68 @@ func TestCompleteDraft_Rejects(t *testing.T) {
 		twice    bool
 		wantErr  func(error) bool
 	}{
-		{name: "no customer", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) { r.Contract.CustomerID = "" }},
+		{name: "no customer", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) { r.CustomerID = "" }},
 		{name: "customer twice", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
 			r.Customer = &dto.CreateCustomerRequest{ExternalID: "acme"}
 		}},
-		{name: "two subscriptions", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
-			r.Subscriptions = append(r.Subscriptions, r.Subscriptions[0])
+		{name: "no charges", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
+			r.Charges = nil
 		}},
-		{name: "activate without term start", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
-			r.Activate, r.Contract.TermStart = true, nil
+		{name: "charge with product id and lookup key", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
+			r.Charges[0].ProductLookupKey = "platform"
+		}},
+		{name: "charge for unknown product id", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
+			r.Charges[0].ProductID = "prod_other_tenant"
+		}},
+		{name: "weekly charge over a term of part weeks", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
+			r.Charges = []dto.CreateContractChargeRequest{platformCharge("1200", types.BILLING_PERIOD_WEEKLY, 1, recurringRemainder())}
+		}},
+		{name: "recurring term without a billing period", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
+			r.Charges = []dto.CreateContractChargeRequest{platformCharge("1200", "", 0, recurringRemainder())}
+		}},
+		{name: "period count on a recurring term", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
+			term := recurringRemainder()
+			term.PeriodCount = lo.ToPtr(3)
+			r.Charges = []dto.CreateContractChargeRequest{platformCharge("1200", types.BILLING_PERIOD_MONTHLY, 1, term)}
+		}},
+		{name: "charges every two and every three months", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
+			r.Charges = []dto.CreateContractChargeRequest{platformCharge("1200", types.BILLING_PERIOD_MONTHLY, 2, recurringRemainder()), platformCharge("1200", types.BILLING_PERIOD_QUARTER, 1, recurringRemainder())}
+		}},
+		{name: "quarterly term starting off its quarter", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
+			term := recurringRemainder()
+			term.StartDate = lo.ToPtr(termStart.AddDate(0, 1, 0))
+			r.Charges = []dto.CreateContractChargeRequest{platformCharge("900", types.BILLING_PERIOD_QUARTER, 1, term)}
+		}},
+		{name: "no timezone", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
+			r.Timezone = ""
+		}},
+		{name: "customer in another timezone", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
+			r.Timezone = "UTC"
+		}},
+		{name: "terms that don't add up", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
+			r.Charges = []dto.CreateContractChargeRequest{platformCharge("1200", "", 0, onceFixed("1000"))}
+		}},
+		{name: "two remainder terms", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
+			r.Charges = []dto.CreateContractChargeRequest{platformCharge("1200", types.BILLING_PERIOD_MONTHLY, 1, recurringRemainder(), recurringRemainder())}
+		}},
+		{name: "manual milestone", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
+			term := onceFixed("1200")
+			term.BillTrigger = lo.ToPtr(types.InstalmentBillTriggerManual)
+			r.Charges = []dto.CreateContractChargeRequest{platformCharge("1200", "", 0, term)}
+		}},
+		{name: "proportional split", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
+			term := recurringRemainder()
+			term.Split = lo.ToPtr(types.BillingTermSplitProportional)
+			r.Charges = []dto.CreateContractChargeRequest{platformCharge("1200", types.BILLING_PERIOD_MONTHLY, 1, term)}
+		}},
+		{name: "recurring term over a part month", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
+			r.TermEnd = termEnd.AddDate(0, 0, -1)
+		}},
+		{name: "no term start", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
+			r.TermStart = nil
 		}},
 		{name: "term ends before it starts", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
-			r.Contract.TermEnd = termStart.AddDate(0, 0, -1)
+			r.TermEnd = termStart.AddDate(0, 0, -1)
 		}},
 		{name: "negative allocation", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
 			r.PerformanceObligations = []dto.CreatePOBRequest{platformPOB(-1)}
@@ -528,6 +646,11 @@ func TestCompleteDraft_Rejects(t *testing.T) {
 		{name: "unknown product lookup key", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
 			p := platformPOB(0)
 			p.ProductID, p.ProductLookupKey = "", "missing"
+			r.PerformanceObligations = []dto.CreatePOBRequest{p}
+		}},
+		{name: "unknown product id", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
+			p := platformPOB(0)
+			p.ProductID = "prod_other_tenant"
 			r.PerformanceObligations = []dto.CreatePOBRequest{p}
 		}},
 		{name: "currency mismatch", contract: draftContract().WithCurrency("eur"), wantErr: ierr.IsValidation},
@@ -551,4 +674,142 @@ func TestCompleteDraft_Rejects(t *testing.T) {
 			require.True(t, tt.wantErr(err), "got %v", err)
 		})
 	}
+}
+
+func TestChargeLineItems(t *testing.T) {
+	type wantItem struct {
+		period types.BillingPeriod
+		count  int
+		amount string
+		start  time.Time
+		end    *time.Time
+	}
+	apr := termStart.AddDate(0, 3, 0)
+	jul := termStart.AddDate(0, 6, 0)
+	tests := []struct {
+		name   string
+		charge dto.CreateContractChargeRequest
+		want   []wantItem
+	}{
+		{name: "monthly", charge: platformCharge("1200", types.BILLING_PERIOD_MONTHLY, 1, recurringRemainder()),
+			want: []wantItem{{types.BILLING_PERIOD_MONTHLY, 1, "100", termStart, &termEnd}}},
+		{name: "deposit then the remainder quarterly", charge: platformCharge("10000", types.BILLING_PERIOD_QUARTER, 1, onceFixed("5000"), recurringRemainder()),
+			want: []wantItem{
+				{types.BILLING_PERIOD_ONETIME, 1, "5000", termStart, nil},
+				{types.BILLING_PERIOD_QUARTER, 1, "1250", termStart, &termEnd},
+			}},
+		{name: "fixed term total split over quarters", charge: platformCharge("10000", types.BILLING_PERIOD_QUARTER, 1, dto.BillingTermInput{Kind: types.BillingTermKindRecurring,
+			ValueType: types.BillingTermValueFixed, Value: lo.ToPtr(decimal.NewFromInt(10000)), InvoiceCadence: lo.ToPtr(types.InvoiceCadenceArrear)}),
+			want: []wantItem{{types.BILLING_PERIOD_QUARTER, 1, "2500", termStart, &termEnd}}},
+		{name: "deposit and a fixed quarterly term", charge: platformCharge("10000", types.BILLING_PERIOD_QUARTER, 1, onceFixed("5000"), dto.BillingTermInput{Kind: types.BillingTermKindRecurring,
+			ValueType: types.BillingTermValueFixed, Value: lo.ToPtr(decimal.NewFromInt(5000)), InvoiceCadence: lo.ToPtr(types.InvoiceCadenceAdvance)}),
+			want: []wantItem{
+				{types.BILLING_PERIOD_ONETIME, 1, "5000", termStart, nil},
+				{types.BILLING_PERIOD_QUARTER, 1, "1250", termStart, &termEnd},
+			}},
+		{name: "every two months", charge: platformCharge("1200", types.BILLING_PERIOD_MONTHLY, 2, recurringRemainder()),
+			want: []wantItem{{types.BILLING_PERIOD_MONTHLY, 2, "200", termStart, &termEnd}}},
+		{name: "annual", charge: platformCharge("1200", types.BILLING_PERIOD_ANNUAL, 1, recurringRemainder()),
+			want: []wantItem{{types.BILLING_PERIOD_ANNUAL, 1, "1200", termStart, &termEnd}}},
+		{name: "remainder rounds to the currency", charge: platformCharge("1000", types.BILLING_PERIOD_MONTHLY, 1, recurringRemainder()),
+			want: []wantItem{{types.BILLING_PERIOD_MONTHLY, 1, "83.33", termStart, &termEnd}}},
+		{name: "quarterly from april", charge: platformCharge("900", types.BILLING_PERIOD_QUARTER, 1, func() dto.BillingTermInput {
+			term := recurringRemainder()
+			term.StartDate = lo.ToPtr(apr)
+			return term
+		}()),
+			want: []wantItem{{types.BILLING_PERIOD_QUARTER, 1, "300", apr, &termEnd}}},
+		{name: "monthly for the first half", charge: platformCharge("600", types.BILLING_PERIOD_MONTHLY, 1, func() dto.BillingTermInput {
+			term := recurringRemainder()
+			term.EndDate = lo.ToPtr(jul)
+			return term
+		}()),
+			want: []wantItem{{types.BILLING_PERIOD_MONTHLY, 1, "100", termStart, &jul}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			items, err := chargeLineItems(completeRequest(false), 0, tt.charge, "prod_platform")
+			require.NoError(t, err)
+			require.Len(t, items, len(tt.want))
+			for i, want := range tt.want {
+				price := items[i].Price
+				require.Equal(t, "prod_platform", price.ProductID)
+				require.Equal(t, types.PRICE_TYPE_FIXED, price.Type)
+				require.Equal(t, want.period, price.BillingPeriod)
+				require.Equal(t, want.count, price.BillingPeriodCount)
+				require.Equal(t, want.amount, price.Amount.String())
+				require.True(t, items[i].StartDate.Equal(want.start), "start %s, want %s", items[i].StartDate, want.start)
+				if want.end == nil {
+					require.Nil(t, items[i].EndDate)
+				} else {
+					require.True(t, items[i].EndDate.Equal(*want.end))
+				}
+			}
+		})
+	}
+}
+
+func TestSubscriptionCadence(t *testing.T) {
+	item := func(period types.BillingPeriod, count int) dto.CreateSubscriptionLineItemRequest {
+		return dto.CreateSubscriptionLineItemRequest{Price: &dto.SubscriptionPriceCreateRequest{BillingPeriod: period, BillingPeriodCount: count}}
+	}
+	tests := []struct {
+		name      string
+		items     []dto.CreateSubscriptionLineItemRequest
+		period    types.BillingPeriod
+		count     int
+		wantError bool
+	}{
+		{name: "monthly and quarterly", items: []dto.CreateSubscriptionLineItemRequest{item(types.BILLING_PERIOD_QUARTER, 1), item(types.BILLING_PERIOD_MONTHLY, 1)},
+			period: types.BILLING_PERIOD_MONTHLY, count: 1},
+		{name: "quarterly and annual", items: []dto.CreateSubscriptionLineItemRequest{item(types.BILLING_PERIOD_ANNUAL, 1), item(types.BILLING_PERIOD_QUARTER, 1)},
+			period: types.BILLING_PERIOD_QUARTER, count: 1},
+		{name: "every two months and a one-time fee", items: []dto.CreateSubscriptionLineItemRequest{item(types.BILLING_PERIOD_ONETIME, 1), item(types.BILLING_PERIOD_MONTHLY, 2)},
+			period: types.BILLING_PERIOD_MONTHLY, count: 2},
+		{name: "only one-time fees", items: []dto.CreateSubscriptionLineItemRequest{item(types.BILLING_PERIOD_ONETIME, 1)},
+			period: types.BILLING_PERIOD_MONTHLY, count: 1},
+		{name: "every two and every three months", items: []dto.CreateSubscriptionLineItemRequest{item(types.BILLING_PERIOD_MONTHLY, 2), item(types.BILLING_PERIOD_QUARTER, 1)},
+			wantError: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			period, count, err := subscriptionCadence(tt.items)
+			if tt.wantError {
+				require.True(t, ierr.IsValidation(err), "got %v", err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tt.period, period)
+			require.Equal(t, tt.count, count)
+		})
+	}
+}
+
+func TestCompleteDraft_UsesTheGivenPlan(t *testing.T) {
+	ctx := testutil.SetupContext()
+	f := newCompleteFixture(t, ctx, draftContract())
+	req := completeRequest(false)
+	req.PlanID = "plan_enterprise"
+
+	_, err := f.svc.CompleteDraft(ctx, "contract_1", req)
+	require.NoError(t, err)
+
+	sub := f.subs.created[0]
+	require.Equal(t, "plan_enterprise", sub.PlanID)
+	require.Nil(t, sub.IncludePriceIDs, "the given plan's prices are attached")
+	require.Empty(t, f.plans.created, "the contracts plan is not created")
+}
+
+func TestContractPlanID_CreatesThePlanOnce(t *testing.T) {
+	ctx := testutil.SetupContext()
+	f := newCompleteFixture(t, ctx, draftContract())
+
+	first, err := f.svc.contractPlanID(ctx)
+	require.NoError(t, err)
+	second, err := f.svc.contractPlanID(ctx)
+	require.NoError(t, err)
+
+	require.Equal(t, first, second)
+	require.Len(t, f.plans.created, 1)
+	require.Equal(t, contractPlanLookupKey, f.plans.created[0].LookupKey)
 }

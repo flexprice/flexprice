@@ -2367,31 +2367,45 @@ definitions:
   CompleteDraftRequest:
     properties:
       activate:
-        description: Activate also activates the subscriptions from the contract's
-          term start.
         type: boolean
-      contract:
-        $ref: '#/definitions/CreateContractRequest'
+      charges:
+        description: 'Charges set the subscription''s frequency: the shortest charge
+          billing period, monthly when there is none.'
+        items:
+          $ref: '#/definitions/CreateContractChargeRequest'
+        minItems: 1
+        type: array
+      currency:
+        type: string
       customer:
-        allOf:
-        - $ref: '#/definitions/CreateCustomerRequest'
-        description: Customer creates the contract's customer; set either it or contract.customer_id.
+        $ref: '#/definitions/CreateCustomerRequest'
+      customer_id:
+        type: string
       performance_obligations:
         items:
           $ref: '#/definitions/CreatePOBRequest'
         type: array
+      plan_id:
+        description: PlanID defaults to a shared plan with no prices.
+        type: string
       products:
-        description: Products creates products; each of their prices is added to the
-          subscription as a line item.
         items:
-          $ref: '#/definitions/CreateProductCatalogRequest'
+          $ref: '#/definitions/CreateProductRequest'
         type: array
-      subscriptions:
-        description: Subscriptions run over the contract's term in its customer and
-          currency; one for now.
-        items:
-          $ref: '#/definitions/CreateSubscriptionRequest'
-        type: array
+      term_end:
+        type: string
+      term_start:
+        type: string
+      timezone:
+        description: Timezone is the IANA timezone the contract, its customer and
+          subscription bill in.
+        type: string
+    required:
+    - charges
+    - currency
+    - term_end
+    - term_start
+    - timezone
     type: object
   ConfigurationDetails:
     properties:
@@ -3110,20 +3124,38 @@ definitions:
     - start_date
     - type
     type: object
-  CreateContractRequest:
+  CreateContractChargeRequest:
     properties:
-      currency:
+      billing_period:
+        allOf:
+        - $ref: '#/definitions/types.BillingPeriod'
+        description: BillingPeriod and BillingPeriodCount are how often its recurring
+          terms bill.
+      billing_period_count:
+        minimum: 1
+        type: integer
+      billing_terms:
+        items:
+          $ref: '#/definitions/BillingTermInput'
+        maxItems: 100
+        minItems: 1
+        type: array
+      description:
         type: string
-      customer_id:
+      display_name:
         type: string
-      term_end:
+      metadata:
+        additionalProperties:
+          type: string
+        type: object
+      product_id:
         type: string
-      term_start:
-        description: TermStart is required to activate.
+      product_lookup_key:
+        type: string
+      total_amount:
         type: string
     required:
-    - currency
-    - term_end
+    - billing_terms
     type: object
   CreateCostsheetRequest:
     properties:
@@ -4099,15 +4131,6 @@ definitions:
         type: string
       updated_by:
         type: string
-    type: object
-  CreateProductCatalogRequest:
-    properties:
-      prices:
-        items:
-          $ref: '#/definitions/SubscriptionPriceCreateRequest'
-        type: array
-      product:
-        $ref: '#/definitions/CreateProductRequest'
     type: object
   CreateProductRequest:
     properties:
@@ -21630,7 +21653,7 @@ paths:
       consumes:
       - application/json
       description: Use after reviewing a draft contract. Creates its subscription
-        as a draft and the given performance obligations as drafts. With activate
+        from the charges, and the given performance obligations, as drafts. With activate
         true, also activates the subscription; the contract and its performance obligations
         follow it.
       operationId: completeContractDraft
@@ -21640,7 +21663,7 @@ paths:
         name: id
         required: true
         type: string
-      - description: Subscription, performance obligations and activation
+      - description: Customer, products, charges, performance obligations and activation
         in: body
         name: request
         required: true

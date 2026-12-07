@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
@@ -28,12 +29,15 @@ import (
 	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
 )
 
 const (
 	contractKeyPrefix = "contracts"
 	maxUploadBytes    = 20 << 20
 	maxErrorLength    = 2000
+
+	contractPlanLookupKey = "flexprice_contracts"
 )
 
 type ContractIngestService interface {
@@ -65,6 +69,7 @@ type contractIngestService struct {
 	pobs            pobsvc.PerformanceObligationService
 	customers       interfaces.CustomerService
 	products        interfaces.ProductService
+	plans           interfaces.PlanService
 	storage         storage.Resolver
 	extractor       extraction.ExtractionServiceInterface
 	matcher         customermatch.CustomerMatchServiceInterface
@@ -87,6 +92,7 @@ func NewContractIngestService(
 	matcher customermatch.CustomerMatchServiceInterface,
 	customers interfaces.CustomerService,
 	products interfaces.ProductService,
+	plans interfaces.PlanService,
 	cfg *config.Configuration,
 	logger *logger.Logger,
 ) ContractIngestService {
@@ -98,6 +104,7 @@ func NewContractIngestService(
 		pobs:            pobs,
 		customers:       customers,
 		products:        products,
+		plans:           plans,
 		storage:         storageResolver,
 		extractor:       extractor,
 		matcher:         matcher,
@@ -337,37 +344,70 @@ func (c *contractIngestService) CompleteDraft(ctx context.Context, contractID st
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
-	contract, err := c.contracts.GetByID(ctx, contractID)
-	if err != nil {
-		return nil, err
-	}
-	if err := c.canCompleteDraft(ctx, contract, req); err != nil {
-		return nil, err
-	}
 
 	var subID string
-	err = c.db.WithTx(ctx, func(ctx context.Context) error {
-		customerID := req.Contract.CustomerID
-		if req.Customer != nil {
-			customer, err := c.customers.CreateCustomer(ctx, *req.Customer)
-			if err != nil {
-				return err
-			}
-			customerID = customer.ID
+	err := c.db.WithTx(ctx, func(ctx context.Context) error {
+		// The lock serializes completions of one contract, so a double submit can't create two subscriptions.
+		if err := c.db.LockWithWait(ctx, postgres.LockRequest{Key: "contract_complete:" + contractID}); err != nil {
+			return err
+		}
+		contract, err := c.contracts.GetByID(ctx, contractID)
+		if err != nil {
+			return err
+		}
+		if err := c.canCompleteDraft(ctx, contract, req); err != nil {
+			return err
 		}
 
-		productIDs, lineItems, err := c.createCatalog(ctx, req.Products)
+		customerID, err := c.contractCustomer(ctx, req)
 		if err != nil {
 			return err
 		}
 
-		subReq := req.Subscriptions[0]
-		subReq.CustomerID = customerID
-		subReq.Currency = req.Contract.Currency
-		subReq.StartDate = req.Contract.TermStart
-		subReq.EndDate = lo.ToPtr(req.Contract.TermEnd)
-		subReq.SubscriptionStatus = types.SubscriptionStatusDraft
-		subReq.LineItems = append(subReq.LineItems, lineItems...)
+		productIDs, err := c.createProducts(ctx, req.Products)
+		if err != nil {
+			return err
+		}
+
+		var lineItems []dto.CreateSubscriptionLineItemRequest
+		for i, charge := range req.Charges {
+			productID, err := c.resolveProduct(ctx, charge.ProductID, charge.ProductLookupKey, productIDs)
+			if err != nil {
+				return err
+			}
+
+			items, err := chargeLineItems(req, i, charge, productID)
+			if err != nil {
+				return err
+			}
+			lineItems = append(lineItems, items...)
+		}
+
+		period, periodCount, err := subscriptionCadence(lineItems)
+		if err != nil {
+			return err
+		}
+
+		subReq := dto.CreateSubscriptionRequest{
+			CustomerID:         customerID,
+			PlanID:             req.PlanID,
+			Currency:           req.Currency,
+			StartDate:          req.TermStart,
+			EndDate:            lo.ToPtr(req.TermEnd),
+			BillingPeriod:      period,
+			BillingPeriodCount: periodCount,
+			BillingCycle:       types.BillingCycleAnniversary,
+			SubscriptionStatus: types.SubscriptionStatusDraft,
+			LineItems:          lineItems,
+		}
+		if subReq.PlanID == "" {
+			subReq.PlanID, err = c.contractPlanID(ctx)
+			if err != nil {
+				return err
+			}
+			subReq.IncludePriceIDs = lo.ToPtr([]string{})
+		}
+
 		sub, err := c.subscriptions.CreateSubscription(ctx, subReq)
 		if err != nil {
 			return err
@@ -387,15 +427,15 @@ func (c *contractIngestService) CompleteDraft(ctx context.Context, contractID st
 
 		completed := domainContract.NewBuilder(contract).
 			WithCustomerID(customerID).
-			WithCurrency(req.Contract.Currency).
-			WithTermStart(req.Contract.TermStart).
-			WithTermEnd(lo.ToPtr(req.Contract.TermEnd)).
+			WithCurrency(req.Currency).
+			WithTermStart(req.TermStart).
+			WithTermEnd(lo.ToPtr(req.TermEnd)).
 			Build()
 		if err := c.contracts.Update(ctx, completed); err != nil {
 			return err
 		}
 
-		pobs, err := c.resolvePOBProducts(req.PerformanceObligations, productIDs)
+		pobs, err := c.resolvePOBProducts(ctx, req.PerformanceObligations, productIDs)
 		if err != nil {
 			return err
 		}
@@ -407,7 +447,7 @@ func (c *contractIngestService) CompleteDraft(ctx context.Context, contractID st
 	}
 
 	if req.Activate {
-		if _, err := c.subscriptions.ActivateDraftSubscription(ctx, subID, dto.ActivateDraftSubscriptionRequest{StartDate: req.Contract.TermStart}); err != nil {
+		if _, err := c.subscriptions.ActivateDraftSubscription(ctx, subID, dto.ActivateDraftSubscriptionRequest{StartDate: req.TermStart}); err != nil {
 			return nil, err
 		}
 	}
@@ -423,7 +463,7 @@ func (c *contractIngestService) canCompleteDraft(ctx context.Context, contract *
 			Mark(ierr.ErrInvalidOperation)
 	}
 
-	if contract.Currency() != "" && !strings.EqualFold(contract.Currency(), req.Contract.Currency) {
+	if contract.Currency() != "" && !strings.EqualFold(contract.Currency(), req.Currency) {
 		return ierr.NewError("currency does not match the contract").
 			WithHintf("Use the contract's currency %s", contract.Currency()).
 			Mark(ierr.ErrValidation)
@@ -443,42 +483,360 @@ func (c *contractIngestService) canCompleteDraft(ctx context.Context, contract *
 	return nil
 }
 
-// createCatalog creates each product and returns its ID by lookup key, with its prices as subscription line items.
-func (c *contractIngestService) createCatalog(ctx context.Context, catalogs []dto.CreateProductCatalogRequest) (map[string]string, []dto.CreateSubscriptionLineItemRequest, error) {
-	productIDs := make(map[string]string, len(catalogs))
-	var lineItems []dto.CreateSubscriptionLineItemRequest
-	for _, catalog := range catalogs {
-		product, err := c.products.CreateProduct(ctx, catalog.Product)
+// contractCustomer puts the customer in the contract's timezone, since the subscription takes it from the customer.
+func (c *contractIngestService) contractCustomer(ctx context.Context, req *dto.CompleteDraftRequest) (string, error) {
+	if req.Customer != nil {
+		create := *req.Customer
+		create.Timezone = req.Timezone
+		customer, err := c.customers.CreateCustomer(ctx, create)
 		if err != nil {
-			return nil, nil, err
+			return "", err
 		}
-		productIDs[product.LookupKey] = product.ID
-
-		for _, price := range catalog.Prices {
-			price.ProductID = product.ID
-			lineItems = append(lineItems, dto.CreateSubscriptionLineItemRequest{Price: &price})
-		}
+		return customer.ID, nil
 	}
 
-	return productIDs, lineItems, nil
+	customer, err := c.customers.GetCustomer(ctx, req.CustomerID)
+	if err != nil {
+		return "", err
+	}
+
+	timezone := lo.CoalesceOrEmpty(customer.Timezone, types.DefaultTimezone)
+	if timezone != req.Timezone {
+		return "", ierr.NewError("timezone does not match the customer").
+			WithHintf("The customer is in %s; use that timezone or change the customer's", timezone).
+			Mark(ierr.ErrValidation)
+	}
+	return customer.ID, nil
 }
 
-// resolvePOBProducts fills in the product ID of each POB named by the lookup key of a product created in the request.
-func (c *contractIngestService) resolvePOBProducts(reqs []dto.CreatePOBRequest, productIDs map[string]string) ([]dto.CreatePOBRequest, error) {
-	resolved := make([]dto.CreatePOBRequest, 0, len(reqs))
+func (c *contractIngestService) createProducts(ctx context.Context, reqs []dto.CreateProductRequest) (map[string]string, error) {
+	productIDs := make(map[string]string, len(reqs))
 	for _, req := range reqs {
-		if req.ProductLookupKey != "" {
-			id, ok := productIDs[req.ProductLookupKey]
-			if !ok {
-				return nil, ierr.NewError("no product created with the lookup key").
-					WithHint("product_lookup_key must match a product in the request's products").
-					WithReportableDetails(map[string]any{"product_lookup_key": req.ProductLookupKey}).
-					Mark(ierr.ErrValidation)
-			}
-			req.ProductID = id
+		product, err := c.products.CreateProduct(ctx, req)
+		if err != nil {
+			return nil, err
 		}
-		resolved = append(resolved, req)
+		productIDs[product.LookupKey] = product.ID
 	}
 
+	return productIDs, nil
+}
+
+// resolveProduct finds a product created in the request by lookup key, or checks id is a published product.
+func (c *contractIngestService) resolveProduct(ctx context.Context, id, lookupKey string, productIDs map[string]string) (string, error) {
+	if lookupKey != "" {
+		created, ok := productIDs[lookupKey]
+		if !ok {
+			return "", ierr.NewError("no product created with the lookup key").
+				WithHint("product_lookup_key must match a product in the request's products").
+				WithReportableDetails(map[string]any{"product_lookup_key": lookupKey}).
+				Mark(ierr.ErrValidation)
+		}
+		return created, nil
+	}
+
+	_, err := c.catalog.Get(ctx, id)
+	if ierr.IsNotFound(err) {
+		return "", ierr.WithError(err).
+			WithHint("The product was not found").
+			WithReportableDetails(map[string]any{"product_id": id}).
+			Mark(ierr.ErrValidation)
+	}
+	if err != nil {
+		return "", err
+	}
+
+	return id, nil
+}
+
+func (c *contractIngestService) resolvePOBProducts(ctx context.Context, reqs []dto.CreatePOBRequest, productIDs map[string]string) ([]dto.CreatePOBRequest, error) {
+	resolved := make([]dto.CreatePOBRequest, 0, len(reqs))
+	for _, req := range reqs {
+		productID, err := c.resolveProduct(ctx, req.ProductID, req.ProductLookupKey, productIDs)
+		if err != nil {
+			return nil, err
+		}
+		req.ProductID = productID
+		resolved = append(resolved, req)
+	}
+	
 	return resolved, nil
+}
+
+// contractPlanID returns the environment's shared plan with no prices, creating it on first use.
+func (c *contractIngestService) contractPlanID(ctx context.Context) (string, error) {
+	// The lock stops two first completions in an environment from both creating the plan.
+	if err := c.db.LockWithWait(ctx, postgres.LockRequest{Key: "contract_plan:" + types.GetEnvironmentID(ctx)}); err != nil {
+		return "", err
+	}
+
+	filter := types.NewPlanFilter()
+	filter.LookupKey = lo.ToPtr(contractPlanLookupKey)
+	plans, err := c.plans.GetPlans(ctx, filter)
+	if err != nil {
+		return "", err
+	}
+	if len(plans.Items) > 0 {
+		return plans.Items[0].ID, nil
+	}
+
+	created, err := c.plans.CreatePlan(ctx, dto.CreatePlanRequest{
+		Name:        "Contracts",
+		LookupKey:   contractPlanLookupKey,
+		Description: "Subscriptions created from contracts. It has no prices; each contract adds its own.",
+	})
+	if err != nil {
+		return "", err
+	}
+	return created.ID, nil
+}
+
+// periodsTo returns how many charge billing periods t is after the term start, and false when t is not a period edge.
+// Edges are compared to the second.
+func periodsTo(req *dto.CompleteDraftRequest, t time.Time, period types.BillingPeriod, count int) (int, bool, error) {
+	t = t.Truncate(time.Second)
+	edge := *req.TermStart
+	for periods := 0; ; periods++ {
+		if edge.Truncate(time.Second).Equal(t) {
+			return periods, true, nil
+		}
+		if edge.After(t) {
+			return 0, false, nil
+		}
+
+		next, err := types.NextBillingDate(&types.NextBillingDateParams{
+			CurrentPeriodStart: edge,
+			BillingAnchor:      *req.TermStart,
+			Unit:               count,
+			Period:             period,
+			Timezone:           req.Timezone,
+		})
+		if err != nil {
+			return 0, false, err
+		}
+		edge = next
+	}
+}
+
+// chargeLineItems turns each of the charge's billing terms into a line item with a new fixed price of the product.
+// A term's value is its total, split evenly over its instalments, e.g. 10,000 over a year, quarterly → 2,500.
+func chargeLineItems(req *dto.CompleteDraftRequest, index int, charge dto.CreateContractChargeRequest, productID string) ([]dto.CreateSubscriptionLineItemRequest, error) {
+	total := charge.TotalAmount
+	if !total.IsPositive() || !total.Equal(types.RoundToCurrencyPrecision(total, req.Currency)) {
+		return nil, ierr.Validationf("charges[%d].total_amount: must be greater than 0 and rounded to %s", index, req.Currency)
+	}
+
+	items := make([]dto.CreateSubscriptionLineItemRequest, len(charge.BillingTerms))
+	remainder, remainderInstalments := -1, 0
+	billed := decimal.Zero
+	for j, in := range charge.BillingTerms {
+		fail := func(field, reason string) error {
+			return ierr.Validationf("charges[%d].billing_terms[%d].%s: %s", index, j, field, reason)
+		}
+		if err := checkTermValue(req.Currency, in, fail); err != nil {
+			return nil, err
+		}
+
+		items[j] = dto.CreateSubscriptionLineItemRequest{
+			Price: &dto.SubscriptionPriceCreateRequest{
+				ProductID:     productID,
+				Type:          types.PRICE_TYPE_FIXED,
+				PriceUnitType: types.PRICE_UNIT_TYPE_FIAT,
+				BillingModel:  types.BILLING_MODEL_FLAT_FEE,
+				Description:   charge.Description,
+			},
+			Quantity:    decimal.NewFromInt(1),
+			DisplayName: charge.DisplayName,
+			Metadata:    lo.Assign(charge.Metadata, map[string]string(in.Metadata)),
+		}
+
+		var instalments int
+		var err error
+		switch in.Kind {
+		case types.BillingTermKindOnce:
+			instalments, err = onceTerm(req, in, &items[j], fail)
+		case types.BillingTermKindRecurring:
+			instalments, err = recurringTerm(req, charge, in, &items[j], fail)
+		default:
+			err = fail("kind", "must be once or recurring")
+		}
+		if err != nil {
+			return nil, err
+		}
+
+		if in.ValueType == types.BillingTermValueRemainder {
+			if remainder >= 0 {
+				return nil, fail("value_type", "only one term can be the remainder")
+			}
+			remainder, remainderInstalments = j, instalments
+			continue
+		}
+		items[j].Price.Amount = lo.ToPtr(types.RoundToCurrencyPrecision(in.Value.Div(decimal.NewFromInt(int64(instalments))), req.Currency))
+		billed = billed.Add(*in.Value)
+	}
+
+	if remainder < 0 {
+		if !billed.Equal(total) {
+			return nil, ierr.Validationf("charges[%d].billing_terms: add up to %s, not the total_amount of %s; adjust them or add a remainder term", index, billed, total)
+		}
+		return items, nil
+	}
+
+	// The remainder term gets what the fixed terms leave, evenly over its instalments.
+	left := total.Sub(billed)
+	amount := types.RoundToCurrencyPrecision(left.Div(decimal.NewFromInt(int64(remainderInstalments))), req.Currency)
+	if !amount.IsPositive() {
+		return nil, ierr.Validationf("charges[%d].billing_terms[%d].value_type: the other terms leave %s of the total_amount of %s for the remainder", index, remainder, left, total)
+	}
+	items[remainder].Price.Amount = &amount
+	return items, nil
+}
+
+func checkTermValue(currency string, in dto.BillingTermInput, fail func(field, reason string) error) error {
+	switch in.ValueType {
+	case types.BillingTermValueFixed:
+		if in.Value == nil || !in.Value.IsPositive() || !in.Value.Equal(types.RoundToCurrencyPrecision(*in.Value, currency)) {
+			return fail("value", "must be greater than 0 and rounded to "+currency)
+		}
+	case types.BillingTermValueRemainder:
+		if in.Value != nil {
+			return fail("value", "a remainder term takes no value")
+		}
+	case types.BillingTermValuePercentage:
+		return fail("value_type", "percentage terms are not supported yet")
+	default:
+		return fail("value_type", "must be fixed or remainder")
+	}
+
+	if in.InstalmentInvoicing != nil && *in.InstalmentInvoicing != types.InstalmentDeliverySubscriptionInvoice {
+		return fail("instalment_invoicing", "only subscription_invoice is supported for charges")
+	}
+	if in.InvoiceLabel != nil {
+		return fail("invoice_label", "is not supported for charges")
+	}
+	return nil
+}
+
+// onceTerm bills the item once on bill_on, the term start by default.
+func onceTerm(req *dto.CompleteDraftRequest, in dto.BillingTermInput, item *dto.CreateSubscriptionLineItemRequest, fail func(field, reason string) error) (int, error) {
+	for _, f := range []struct {
+		name string
+		set  bool
+	}{
+		{"start_date", in.StartDate != nil},
+		{"end_date", in.EndDate != nil},
+		{"period_count", in.PeriodCount != nil},
+		{"invoice_cadence", in.InvoiceCadence != nil},
+		{"split", in.Split != nil},
+	} {
+		if f.set {
+			return 0, fail(f.name, "is not used by once terms")
+		}
+	}
+
+	if lo.FromPtrOr(in.BillTrigger, types.InstalmentBillTriggerDate) != types.InstalmentBillTriggerDate {
+		return 0, fail("bill_trigger", "only date is supported for charges")
+	}
+
+	billOn := lo.FromPtrOr(in.BillOn, *req.TermStart)
+	if billOn.Before(*req.TermStart) || !billOn.Before(req.TermEnd) {
+		return 0, fail("bill_on", "must fall within the contract term")
+	}
+
+	item.Price.BillingPeriod = types.BILLING_PERIOD_ONETIME
+	item.Price.BillingPeriodCount = 1
+	item.Price.InvoiceCadence = types.InvoiceCadenceAdvance
+	item.StartDate = lo.ToPtr(billOn)
+	return 1, nil
+}
+
+// recurringTerm bills the item every charge billing period, e.g. a year on a quarterly charge → 4 instalments.
+func recurringTerm(req *dto.CompleteDraftRequest, charge dto.CreateContractChargeRequest, in dto.BillingTermInput, item *dto.CreateSubscriptionLineItemRequest, fail func(field, reason string) error) (int, error) {
+	if charge.BillingPeriod == "" {
+		return 0, fail("kind", "a recurring term needs the charge's billing_period")
+	}
+	for _, f := range []struct {
+		name string
+		set  bool
+	}{
+		{"bill_trigger", in.BillTrigger != nil},
+		{"bill_on", in.BillOn != nil},
+		{"period_count", in.PeriodCount != nil},
+	} {
+		if f.set {
+			return 0, fail(f.name, "is not used by recurring terms; the charge's billing period sets the frequency")
+		}
+	}
+
+	cadence := lo.FromPtr(in.InvoiceCadence)
+	if cadence != types.InvoiceCadenceAdvance && cadence != types.InvoiceCadenceArrear {
+		return 0, fail("invoice_cadence", "must be ADVANCE or ARREAR")
+	}
+
+	if in.Split != nil && in.ValueType != types.BillingTermValueRemainder {
+		return 0, fail("split", "is only used by remainder terms")
+	}
+	if lo.FromPtrOr(in.Split, types.BillingTermSplitEven) != types.BillingTermSplitEven {
+		return 0, fail("split", "only even is supported for charges")
+	}
+
+	start := lo.FromPtrOr(in.StartDate, *req.TermStart)
+	end := lo.FromPtrOr(in.EndDate, req.TermEnd)
+	if start.Before(*req.TermStart) || end.After(req.TermEnd) || !end.After(start) {
+		return 0, fail("start_date", "start_date and end_date must fall within the contract term, start_date first")
+	}
+
+	period, count := charge.BillingPeriod, max(charge.BillingPeriodCount, 1)
+	first, ok, err := periodsTo(req, start, period, count)
+	if err != nil {
+		return 0, err
+	}
+	if !ok {
+		return 0, fail("start_date", "must be a whole number of the charge's billing periods after the term start")
+	}
+
+	last, ok, err := periodsTo(req, end, period, count)
+	if err != nil {
+		return 0, err
+	}
+	if !ok {
+		return 0, fail("end_date", "must be a whole number of the charge's billing periods after the term start")
+	}
+
+	item.Price.BillingPeriod = period
+	item.Price.BillingPeriodCount = count
+	item.Price.InvoiceCadence = cadence
+	item.StartDate = lo.ToPtr(start)
+	item.EndDate = lo.ToPtr(end)
+	return last - first, nil
+}
+
+// subscriptionCadence is the shortest price frequency, which every other must be a multiple of; monthly when all
+// prices are one-time.
+func subscriptionCadence(items []dto.CreateSubscriptionLineItemRequest) (types.BillingPeriod, int, error) {
+	var shortest *dto.SubscriptionPriceCreateRequest
+	for _, item := range items {
+		price := item.Price
+		if price.BillingPeriod == types.BILLING_PERIOD_ONETIME {
+			continue
+		}
+		if shortest == nil || types.IsLongerCadence(shortest.BillingPeriod, shortest.BillingPeriodCount, price.BillingPeriod, price.BillingPeriodCount) {
+			shortest = price
+		}
+	}
+	if shortest == nil {
+		return types.BILLING_PERIOD_MONTHLY, 1, nil
+	}
+
+	for _, item := range items {
+		price := item.Price
+		if price.BillingPeriod == types.BILLING_PERIOD_ONETIME {
+			continue
+		}
+		if !types.IsCadenceCompatible(price.BillingPeriod, price.BillingPeriodCount, shortest.BillingPeriod, shortest.BillingPeriodCount) {
+			return "", 0, ierr.Validationf("charges: a %s x%d charge does not bill on a multiple of the shortest, %s x%d",
+				price.BillingPeriod, price.BillingPeriodCount, shortest.BillingPeriod, shortest.BillingPeriodCount)
+		}
+	}
+	return shortest.BillingPeriod, shortest.BillingPeriodCount, nil
 }
