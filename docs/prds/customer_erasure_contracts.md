@@ -84,7 +84,8 @@ fixed here. Inventing them per ticket produces `events_ch`, `ch_events` and
 them as two satisfied categories.
 
 Only `customer_pg` exists in code today
-(`internal/domain/customerdeletion/model.go`). The rest are reserved here, following
+(`internal/types/customerdeletion.go`, as `CustomerDeletionCategoryCustomerPG`). The
+rest are reserved here, following
 the convention the column comment already sets:
 
 | Constant | Value | Store |
@@ -112,7 +113,8 @@ characters, well inside `varchar(60)`.
 #### 2.2.2 Dispositions
 
 Four exist in code: `pending`, `purged`, `redacted`, `retained`
-(`internal/domain/customerdeletion/model.go`). The column comment lists the same four.
+(`internal/types/customerdeletion.go`, as `CustomerDeletionDisposition`). The column
+comment lists the same four.
 **There is no `failed` disposition**, and an earlier draft of this document specified one.
 
 A touchpoint that cannot complete stays `pending` and writes its reason to the request's
@@ -132,6 +134,13 @@ disposition:
 - `disposition = pending`, `verification_result` carrying `{"mutation_marker": "..."}`
   → submitted, in flight. A retry **looks that marker up in `system.mutations`** rather
   than submitting again (§6.2).
+
+The marker must be **written and committed before the mutation is submitted**, not after
+it returns. Written afterwards, a crash or a failed submit between the two leaves a
+mutation running with no marker recording it, and the retry submits a second one. The
+ordering is therefore: persist the marker, submit, then poll. A retry that finds a marker
+with no matching row in `system.mutations` treats the submit as never having landed and
+may submit again.
 
 The request's `state` is **constrained by its category dispositions**, not derived from
 them alone. A request may only reach `completed` when every category has a terminal
@@ -201,8 +210,9 @@ is true of `customers` and false of most stores.
 Two consequences compound:
 
 - Suppression itself works by setting `customers.status` to a fourth value
-  (`suppressed`, which does not exist in `internal/types/status.go` yet and arrives with
-  FLE-1889). **A suppressed customer is therefore invisible to the default-filtered read
+  (`suppressed`, shipped with FLE-1889 as `types.StatusSuppressed` in
+  `internal/types/status.go`, and excluded from `ReadableCustomerStatuses()`). **A
+  suppressed customer is therefore invisible to the default-filtered read
   path** — which is the point of suppression, and fatal for verification.
 - A redaction operation that reads through the same filtered path sees **0 rows for the
   customer it is erasing**, concludes there is nothing to do, and reports success.
@@ -218,7 +228,7 @@ carry no status predicate. Follow that.
 | Store | Evidence required |
 |---|---|
 | Postgres, purge | Row count by `(tenant_id, environment_id, customer_id)`, no status predicate, taken after commit, expected 0 |
-| Postgres, redact | The sentinel is present **and** `customers.updated_at` is not later than the recorded `redacted_at`. Sentinel presence alone is not evidence — see rule 3 |
+| Postgres, redact | **Every field classified `redacted` in §5.1 carries the sentinel** — not a sample and not the row as a whole — **and** `customers.updated_at` is not later than the recorded `redacted_at`. Checking one field passes a row whose `name` is `[redacted]` while `email` still holds an address. Sentinel presence alone is not evidence either — see rule 3 |
 | Postgres, purged JSON field | `contact_persons` and `metadata` are purged as whole fields (§5.1), so neither a row count nor the `[redacted]` sentinel applies. Evidence is that the column is SQL `NULL` or an empty container (`[]` / `{}`) — the operation must write one agreed form, and verification must assert that exact form. An empty-string or `"null"` string value is a failure, not a pass |
 | ClickHouse | Row count by **that table's own customer key** (`external_customer_id` for `events`, `raw_events`, `meter_usage`, `deleted_events_logs`; **`customer_id` for `activity_logs`**, which has no `external_customer_id` column), **bounded by that table's own cutoff column** (see below — it is not `ingested_at` everywhere), with `FINAL` where the engine requires it, taken after the mutation reports done — not after it is submitted (§6.2). The bound is mandatory: events arriving after the request are outside its scope (§4), so an unbounded count fails as soon as the tenant sends one more event (§9.8) |
 | File storage | Per-object existence check for every known key, **not** a prefix listing. `GetInvoicePDFUrl` (`internal/ee/service/invoice.go`) stores PDFs under `{tenant_id}/{invoice_id}`, so no customer-scoped prefix exists and an empty customer-prefix listing would be vacuously true. The key set must be derived from the subject's invoice IDs before `invoices_pg` removes them (§2.5) |
@@ -288,25 +298,26 @@ tickets get reworked.
 | `grants_pg` | redaction | — | no |
 | `usage_derived_pg` | redaction | Blocked on §9.2 — retain or delete is undecided | no |
 | `integrations_pg` | suppression | Must stop **future** disclosure before redaction runs (§7, webhooks) | no |
-| `events_ch` | redaction | Blocked on §9.12 — the key and disposition for `event_deletion_request.external_customer_id` are undecided. No fence is required (§9.8 resolved) | yes |
-| `raw_events_ch` | redaction | — | no (§9.8 resolved: the ingestion-time cutoff removes the race) |
-| `meter_usage_ch` | redaction | Blocked on §9.15 — the source-event cutoff and ordering are undecided. No fence is required (§9.8 resolved) | yes |
+| `events_ch` | redaction | Blocked on §9.12 — the key and disposition for `event_deletion_request.external_customer_id` are undecided | no |
+| `raw_events_ch` | redaction | — | no |
+| `meter_usage_ch` | redaction | Blocked on §9.15 — the source-event cutoff and ordering are undecided | no |
 | `activity_logs_ch` | redaction | Blocked on §6.3 — the minimal retained record must be defined first | no |
 | `deleted_events_ch` | redaction | — | no |
 | `invoice_pdfs` | suppression (revoke), redaction (delete) | Dispute window must be quantified (§8 line 7) | no |
 | `export_artifacts` | redaction | Blocked on §9.3 | no |
 | `customer_cache` | suppression | Runs **after** the `customers` status flip commits, never inside the transaction | no |
 
-**"Ingest fence" means the touchpoint cannot be verified while ingest continues.** The
-sibling Phase 1 spec is explicit that there is no ingest suppression: events for a
-suppressed external ID are still accepted and still land in ClickHouse. The retirement
+**No touchpoint requires an ingest fence, and none is to be built.** Events for a
+suppressed external ID are still accepted and still land in ClickHouse: client emitters
+are outside our control, so fencing at ingest is not available to us. The retirement
 check in `meter_usage_tracking_post_insert.go` short-circuits *customer onboarding* and
-returns `(nil, nil)`; it does not stop the event being written. So a CH deletion races
-live ingest for the same `external_customer_id`, and §2.4's "count expected 0" is not
-satisfiable while that continues.
+returns `(nil, nil)`; it does not stop the event being written.
 
-**The fence has no owner and no ticket.** It is a prerequisite for the three `*_ch`
-redaction touchpoints, not an implementation detail of them, and it is tracked as §9.8.
+What makes this safe is the **date-scoped cutoff** (§4), not a fence. Every ClickHouse
+count in §2.4 is bounded by that table's own cutoff column, so events arriving after
+`requested_at` are outside the request's scope by construction and cannot fail its
+verification. An unbounded count would race live ingest; a bounded one does not. This
+is the §9.8 resolution, and §10 records it.
 
 **`customer_cache` is not simply "evict after commit".** The cache is shared Redis keyed
 by customer ID, so eviction does propagate across replicas — but a concurrent read that
@@ -398,21 +409,26 @@ holding the `external_id` and the request's `requested_at`. That row is the reco
 request erasure again — each request is a separate row with its own cutoff. A unique
 index rejects the second request, which is itself a compliance failure.
 
-**This contradicts the shipped schema, and the schema is what must change.** The tables
-on FLE-1887 were written against the superseded design and still enforce it:
+**The shipped schema already matches this.** An earlier draft of this section called for
+schema changes; FLE-1887 shipped them, so no index work is outstanding:
 
 | Where | What it does |
 |---|---|
-| `migrations/versioned/postgres/20261030120000_create_customer_deletion_tables.sql` | `CREATE UNIQUE INDEX` on `(tenant_id, environment_id, external_id)` and on `(tenant_id, environment_id, customer_id)` |
-| `ent/schema/customerdeletionrequest.go` | the same two `Unique()` indexes, commented "retirement is permanent"; `external_id` also carries field-level `Unique().Immutable()` |
+| `migrations/versioned/postgres/20261207120000_create_customer_deletion_tables.sql` | `external_id` carries a plain, **non-unique** index; `customer_id` carries a **partial** unique index predicated on the open states and `status = 'published'` |
+| `ent/schema/customerdeletionrequest.go` | the same two indexes, the second annotated with that partial predicate |
 
-Both indexes have to go, for different reasons. The `external_id` one rejects a second
-request after re-onboarding, which is the failure above. The `customer_id` one is
-commented "one open request per customer" but carries **no partial predicate**, so it
-enforces one request *ever* — and a customer erased, re-onboarded under the same internal
-ID, and erased again hits it. If per-customer idempotency is wanted, it needs a partial
-index over non-terminal states or an application-level check, not a blanket unique index.
-`Immutable()` on `external_id` is fine and arguably right; `Unique()` is not.
+The partial predicate is what makes both requirements hold at once: one *open* request
+per customer, while a customer erased, re-onboarded and erased again is accepted, because
+the earlier request has reached a terminal state and left the predicate.
+
+**`UpdateState` currently destroys this record on completion, and must stop.**
+`UpdateState` (`internal/repository/ent/customerdeletion.go`) calls `ClearExternalID()`
+for every terminal state, `completed` included. That directly contradicts this section:
+the retained `external_id` *is* the record of what was erased and up to when, so clearing
+it on success erases the evidence, and a lookup by external ID stops finding completed
+requests — the §2.4 release gate and the Phase 1 read endpoint both depend on it. Scoping
+the clear to `cancelled` and `failed`, or removing it entirely, is a prerequisite for
+Phase 2 and is subject to the §9.1 retention decision.
 
 Two consumers assume one row per identifier and change with the index:
 `GetByExternalID` (`internal/repository/ent/customerdeletion.go`) returns a single row,
@@ -472,8 +488,8 @@ plus `BaseMixin`, `EnvironmentMixin` and `MetadataMixin`.
 
 | Field | Disposition | Basis / note |
 |---|---|---|
-| `id` | **retained** | Internal ID, not personal data; the join key that makes the remaining financial rows attributable without re-identifying a person |
-| `external_id` | **retained on the deletion-request row, cleared on the customer row** | §4. The request row records what was erased and at what cutoff; it does **not** block reuse. The same `(tenant_id, external_id)` may be re-onboarded later |
+| `id` | **retained** | Internal ID. **Pseudonymous, not non-personal**: it still singles out the person, and while the deletion-request row retains `external_id` it is joinable back to an identifier that is often an email. GDPR treats pseudonymised data as personal data, so this retention belongs in counsel's §9.1 review rather than being asserted as out of scope here |
+| `external_id` | **retained on the deletion-request row, cleared on the customer row** | §4. The request row records what was erased and at what cutoff; it does **not** block reuse. The same `(tenant_id, external_id)` may be re-onboarded later. **"Cleared" cannot mean NULL or empty**: the column is `NOT NULL` in the migration and the ent field carries `NotEmpty()`, so both are rejected. The redaction must write an agreed non-empty sentinel that cannot collide with a real identifier, and verification must assert that exact form — or drop the two constraints first. Naming that value is a Phase 2 prerequisite for `customer_pg`, not an implementation detail |
 | `name` | **redacted** | Personal data, no retention duty |
 | `email` | **redacted** | Personal data |
 | `contact` | **redacted** | Personal data (phone) |
