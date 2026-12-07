@@ -128,7 +128,7 @@ func (s *UsageRollupSuite) TestEligibleCustomer() {
 	s.Empty(s.reason(s.seed(nil)))
 }
 
-// UsageLineItems charges the subscription's line items, not every plan price: a plan price with no line item
+// loadUsageLineItems charges the subscription's line items, not every plan price: a plan price with no line item
 // (another currency here) is not charged.
 func (s *UsageRollupSuite) TestUsageLineItemsPriceTheSubscription() {
 	ctx := s.GetContext()
@@ -139,12 +139,12 @@ func (s *UsageRollupSuite) TestUsageLineItemsPriceTheSubscription() {
 		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)}
 	s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, eur))
 
-	lineItems, err := s.svc.UsageLineItems(ctx, sub)
+	lineItems, err := s.svc.loadUsageLineItems(ctx, sub)
 	s.Require().NoError(err)
-	s.Require().Len(lineItems.LineItems, 1)
-	s.Equal("price_rt", lineItems.LineItems[0].PriceID)
-	s.Equal([]string{"price_rt"}, lo.Keys(lineItems.Prices))
-	s.Equal(types.AggregationSum, lineItems.Meters["mtr_rt"].Aggregation.Type)
+	s.Require().Len(lineItems.lineItems, 1)
+	s.Equal("price_rt", lineItems.lineItems[0].PriceID)
+	s.Equal([]string{"price_rt"}, lo.Keys(lineItems.prices))
+	s.Equal(types.AggregationSum, lineItems.meters["mtr_rt"].Aggregation.Type)
 }
 
 // An addon's usage line item is charged next to the plan's.
@@ -169,44 +169,21 @@ func (s *UsageRollupSuite) TestUsageLineItemsIncludeAddons() {
 		PriceID: "price_rt_storage", PriceType: types.PRICE_TYPE_USAGE, MeterID: "mtr_rt_storage", Currency: "usd",
 		BillingPeriod: types.BILLING_PERIOD_MONTHLY, StartDate: s.periodStart, EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: base}))
 
-	lineItems, err := s.svc.UsageLineItems(ctx, sub)
+	lineItems, err := s.svc.loadUsageLineItems(ctx, sub)
 	s.Require().NoError(err)
-	s.ElementsMatch([]string{"price_rt", "price_rt_storage"}, lo.Keys(lineItems.Prices))
-	s.Contains(lineItems.Meters, "mtr_rt_storage")
+	s.ElementsMatch([]string{"price_rt", "price_rt_storage"}, lo.Keys(lineItems.prices))
+	s.Contains(lineItems.meters, "mtr_rt_storage")
 }
 
-// Redis stores the cached prices, snapshot and subscription as JSON, so what the read path uses must survive the round trip.
+// Redis stores the snapshot and the customer and addons as JSON, so what the read path uses must survive the round trip.
 func (s *UsageRollupSuite) TestCachedEntriesJSONRoundTrip() {
 	ctx := s.GetContext()
 	sub := s.seed(nil)
-	lineItems, err := s.svc.UsageLineItems(ctx, sub)
-	s.Require().NoError(err)
-	lineItems.Prices["price_rt"].Tiers = price.JSONBTiers{{UpTo: lo.ToPtr(uint64(10)), UnitAmount: decimal.NewFromInt(1)}}
-	lineItems.LineItems[0].EndDate = s.periodStart.AddDate(0, 0, 3)
-	raw, err := json.Marshal(lineItems)
-	s.Require().NoError(err)
-	var decoded usageRollupLineItems
-	s.Require().NoError(json.Unmarshal(raw, &decoded))
-	s.Require().Len(decoded.LineItems, 1)
-	s.Equal("price_rt", decoded.LineItems[0].PriceID)
-	s.Equal("mtr_rt", decoded.LineItems[0].MeterID)
-	s.True(decoded.LineItems[0].StartDate.Equal(s.periodStart))
-	s.True(decoded.LineItems[0].EndDate.Equal(s.periodStart.AddDate(0, 0, 3)))
-	got, want := decoded.Prices["price_rt"], lineItems.Prices["price_rt"]
-	s.Equal(want.ID, got.ID)
-	s.Equal(want.Amount.String(), got.Amount.String())
-	s.Equal(want.BillingModel, got.BillingModel)
-	s.Equal(want.MeterID, got.MeterID)
-	s.Equal(want.Currency, got.Currency)
-	s.Equal(want.Tiers[0].UnitAmount.String(), got.Tiers[0].UnitAmount.String())
-	s.Require().Contains(decoded.Meters, "mtr_rt")
-	s.Equal(types.AggregationSum, decoded.Meters["mtr_rt"].Aggregation.Type)
-
 	segmentStart := s.periodStart.Add(36 * time.Hour).UTC()
 	snapshot := &usageSnapshot{AggregatedUntil: s.periodStart, Rows: []usageSnapshotRow{
 		{MeterID: "mtr_rt", SegmentStart: segmentStart, Total: decimal.RequireFromString("12.5")},
 	}}
-	raw, err = json.Marshal(snapshot)
+	raw, err := json.Marshal(snapshot)
 	s.Require().NoError(err)
 	var decodedSnapshot usageSnapshot
 	s.Require().NoError(json.Unmarshal(raw, &decodedSnapshot))
@@ -287,9 +264,9 @@ func (s *UsageRollupSuite) TestPlanPriceNotOnTheSubscription() {
 		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: base}))
 
 	s.Empty(s.reason(sub))
-	lineItems, err := s.svc.UsageLineItems(ctx, sub)
+	lineItems, err := s.svc.loadUsageLineItems(ctx, sub)
 	s.Require().NoError(err)
-	s.NotContains(lineItems.Prices, "price_rt_storage")
+	s.NotContains(lineItems.prices, "price_rt_storage")
 }
 
 // A plan entitlement on a priced meter makes the plan's customers ineligible, and removing it makes them
@@ -528,13 +505,13 @@ func (s *UsageRollupSuite) periodQuantitiesWithCheckpointAt(aggregatedUntil func
 	usageRollup.hourly[now.Truncate(time.Hour)] = []usagerollup.HourlyUsage{{MeterID: "mtr_rt", Aggregation: types.AggregationSum, Quantity: decimal.NewFromInt(1)}}
 
 	s.Require().True(s.eligible(sub))
-	lineItems, err := s.svc.UsageLineItems(ctx, sub)
+	lineItems, err := s.svc.loadUsageLineItems(ctx, sub)
 	s.Require().NoError(err)
-	segments := meterSegments([]*subscription.Subscription{sub}, map[string][]*subscription.SubscriptionLineItem{sub.ID: lineItems.LineItems})
+	segments := meterSegments([]*subscription.Subscription{sub}, map[string][]*subscription.SubscriptionLineItem{sub.ID: lineItems.lineItems})
 	s.Require().Len(segments, 1, "one line item over the whole period")
-	quantities, err := s.svc.PeriodQuantities(ctx, sub, segments, lineItems.Meters)
+	quantities, err := s.svc.PeriodQuantities(ctx, sub, segments, lineItems.meters)
 	s.Require().NoError(err)
-	cachedQuantities, err := s.svc.PeriodQuantities(ctx, sub, segments, lineItems.Meters)
+	cachedQuantities, err := s.svc.PeriodQuantities(ctx, sub, segments, lineItems.meters)
 	s.Require().NoError(err)
 	return quantities[segments[0]], cachedQuantities[segments[0]]
 }
@@ -582,9 +559,9 @@ func (s *UsageRollupSuite) TestPeriodQuantitiesSplitsAtSegments() {
 		usageRollup.hourly[hour] = []usagerollup.HourlyUsage{{Hour: hour, MeterID: "mtr_rt", Aggregation: types.AggregationSum, Quantity: decimal.NewFromInt(qty)}}
 	}
 
-	lineItems, err := s.svc.UsageLineItems(ctx, sub)
+	lineItems, err := s.svc.loadUsageLineItems(ctx, sub)
 	s.Require().NoError(err)
-	quantities, err := s.svc.PeriodQuantities(ctx, sub, segments, lineItems.Meters)
+	quantities, err := s.svc.PeriodQuantities(ctx, sub, segments, lineItems.meters)
 	s.Require().NoError(err)
 	s.Equal("3", quantities[segments[0]].String())
 	s.Equal("16", quantities[segments[1]].String(), "ClickHouse splits exactly (7); the Redis hour holding the boundary (4) counts toward the segment it starts in, with the hour before (5)")

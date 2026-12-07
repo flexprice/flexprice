@@ -492,10 +492,16 @@ func (s *meterUsageService) GetSubscriptionMeterUsage(
 	return s.GetSubscriptionMeterUsageWithSub(ctx, sub, req)
 }
 
-// usageRollupMeterUsage serves a wallet read of a customer on the usage rollup path: one usage per charged meter,
-// with its plan or addon price and its quantity from the usage rollup. served is false off that path; a
-// usage rollup failure is logged and the caller reads Postgres and ClickHouse instead.
-func (s *meterUsageService) usageRollupMeterUsage(ctx context.Context, sub *subscription.Subscription) (*SubscriptionMeterUsage, bool) {
+// usageRollupLineItemUsages serves a wallet read of a customer on the usage rollup path: the usage of each usage line
+// item, priced by its own price over its segment of the current period. served is false off that path; a usage
+// rollup failure is logged and the caller reads ClickHouse instead.
+func (s *meterUsageService) usageRollupLineItemUsages(
+	ctx context.Context,
+	sub *subscription.Subscription,
+	lineItems []*subscription.SubscriptionLineItem,
+	prices map[string]*price.Price,
+	meters map[string]*meter.Meter,
+) ([]*LineItemMeterUsage, bool) {
 	if !readsUsageRollup(ctx, s.Config) {
 		return nil, false
 	}
@@ -504,47 +510,24 @@ func (s *meterUsageService) usageRollupMeterUsage(ctx context.Context, sub *subs
 		metrics.RecordCounter(ctx, metrics.UsageRollupReads, 1, metrics.L(metrics.KeyOutcome, usageRollupReadIneligible))
 		return nil, false
 	}
-	lineItems, err := usageRollup.UsageLineItems(ctx, sub)
-	var quantities map[meterSegment]decimal.Decimal
-	if err == nil {
-		segments := meterSegments([]*subscription.Subscription{sub}, map[string][]*subscription.SubscriptionLineItem{sub.ID: lineItems.LineItems})
-		quantities, err = usageRollup.PeriodQuantities(ctx, sub, segments, lineItems.Meters)
-	}
+	segments := meterSegments([]*subscription.Subscription{sub}, map[string][]*subscription.SubscriptionLineItem{sub.ID: lineItems})
+	quantities, err := usageRollup.PeriodQuantities(ctx, sub, segments, meters)
 	if err != nil {
 		metrics.RecordCounter(ctx, metrics.UsageRollupReads, 1, metrics.L(metrics.KeyOutcome, usageRollupReadError))
 		s.logger.Error(ctx, "usage rollup read failed, reading usage from ClickHouse", "error", err, "subscription_id", sub.ID)
 		return nil, false
 	}
 	metrics.RecordCounter(ctx, metrics.UsageRollupReads, 1, metrics.L(metrics.KeyOutcome, usageRollupReadServed))
-	return usageRollupSubscriptionMeterUsage(sub, lineItems, quantities), true
-}
 
-// usageRollupSubscriptionMeterUsage builds the usage of each usage line item with usage, priced by its own price
-// over its segment of the current period.
-func usageRollupSubscriptionMeterUsage(
-	sub *subscription.Subscription,
-	lineItems *usageRollupLineItems,
-	quantities map[meterSegment]decimal.Decimal,
-) *SubscriptionMeterUsage {
-	result := &SubscriptionMeterUsage{
-		Subscription:   sub,
-		LineItemUsages: make([]*LineItemMeterUsage, 0, len(lineItems.LineItems)),
-		MeterMap:       lineItems.Meters,
-		PriceMap:       lineItems.Prices,
-		FeatureMap:     make(map[string]*feature.Feature),
-		MeterToFeature: make(map[string]*feature.Feature),
-	}
-	for _, li := range lineItems.LineItems {
-		p, m := lineItems.Prices[li.PriceID], lineItems.Meters[li.MeterID]
-		if p == nil || m == nil {
-			continue
-		}
+	usages := make([]*LineItemMeterUsage, 0, len(lineItems))
+	for _, li := range lineItems {
+		p, m := prices[li.PriceID], meters[li.MeterID]
 		segment, ok := lineItemSegment(li, sub.CurrentPeriodStart, sub.CurrentPeriodEnd)
 		quantity, hasUsage := quantities[segment]
-		if !ok || !hasUsage {
+		if p == nil || m == nil || !ok || !hasUsage {
 			continue
 		}
-		result.LineItemUsages = append(result.LineItemUsages, &LineItemMeterUsage{
+		usages = append(usages, &LineItemMeterUsage{
 			LineItem:    li,
 			MeterID:     li.MeterID,
 			Meter:       m,
@@ -554,7 +537,7 @@ func usageRollupSubscriptionMeterUsage(
 			Usage:       quantity,
 		})
 	}
-	return result
+	return usages, true
 }
 
 // GetSubscriptionMeterUsageWithSub is the data-fed variant of
@@ -568,13 +551,6 @@ func (s *meterUsageService) GetSubscriptionMeterUsageWithSub(
 ) (*SubscriptionMeterUsage, error) {
 	if req == nil || sub == nil {
 		return nil, ierr.NewError("subscription is required").Mark(ierr.ErrValidation)
-	}
-
-	if req.Source == types.UsageSourceWallet && !req.LifetimeUsage &&
-		req.StartTime.Equal(sub.CurrentPeriodStart) && req.EndTime.Equal(sub.CurrentPeriodEnd) {
-		if result, served := s.usageRollupMeterUsage(ctx, sub); served {
-			return result, nil
-		}
 	}
 
 	// 2. Resolve external customer IDs for meter_usage queries.
@@ -675,6 +651,17 @@ func (s *meterUsageService) GetSubscriptionMeterUsageWithSub(
 					}
 				}
 			}
+		}
+	}
+
+	// A wallet read of the current period on the usage rollup path takes its quantities from the checkpoint and
+	// Redis instead of the ClickHouse reads below.
+	if req.Source == types.UsageSourceWallet && !req.LifetimeUsage &&
+		req.StartTime.Equal(sub.CurrentPeriodStart) && req.EndTime.Equal(sub.CurrentPeriodEnd) {
+		// TODO: cache the line items and prices per subscription if loading them shows up in wallet read latency.
+		if lineItemUsages, served := s.usageRollupLineItemUsages(ctx, sub, lineItems, result.PriceMap, result.MeterMap); served {
+			result.LineItemUsages = lineItemUsages
+			return result, nil
 		}
 	}
 
