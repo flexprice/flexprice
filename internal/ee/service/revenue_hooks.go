@@ -46,7 +46,7 @@ func postInvoiceJournal(ctx context.Context, params ServiceParams, invoiceID str
 				return err
 			}
 		}
-		return params.JournalService.PostInvoice(ctx, inv)
+		return params.BillingJournalService.PostInvoice(ctx, inv)
 	})
 }
 
@@ -57,7 +57,7 @@ func postPaymentJournal(ctx context.Context, params ServiceParams, paymentID str
 		if err != nil {
 			return err
 		}
-		return params.JournalService.PostPayment(ctx, p)
+		return params.BillingJournalService.PostPayment(ctx, p)
 	})
 }
 
@@ -68,7 +68,7 @@ func postRefundJournal(ctx context.Context, params ServiceParams, refundID strin
 		if err != nil {
 			return err
 		}
-		return params.JournalService.PostRefund(ctx, r)
+		return params.BillingJournalService.PostRefund(ctx, r)
 	})
 }
 
@@ -79,7 +79,7 @@ func postCreditNoteJournal(ctx context.Context, params ServiceParams, creditNote
 		if err != nil {
 			return err
 		}
-		return params.JournalService.PostCreditNote(ctx, cn)
+		return params.BillingJournalService.PostCreditNote(ctx, cn)
 	})
 }
 
