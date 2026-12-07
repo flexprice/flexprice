@@ -176,6 +176,15 @@ func TestEnsureCustomerSyncedToStripe(t *testing.T) {
 			wantUpdateCalls: 1,
 		},
 		{
+			name:               "this connection's mapping wins over another connection's id in metadata",
+			lockAcquiredOnCall: 1,
+			metadata:           map[string]string{"stripe_customer_id": metaCus},
+			mappings: []*entityintegrationmapping.EntityIntegrationMapping{
+				{EntityID: customerID, ProviderEntityID: mappedCus},
+			},
+			wantStripeID: mappedCus,
+		},
+		{
 			name:               "lock held by a concurrent sync is retried until released",
 			lockAcquiredOnCall: 2,
 			stripeIDOnCall:     2,
