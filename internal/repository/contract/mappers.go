@@ -30,7 +30,7 @@ func FromEnt(e *ent.Contract) *domainContract.Contract {
 		WithExtraction(e.Extraction.Raw()).
 		WithExtractionError(lo.FromPtr(e.ExtractionError)).
 		WithReview(e.Review.Raw()).
-		WithReviewVersion(e.ReviewVersion).
+		WithName(e.Name).
 		Build()
 }
 

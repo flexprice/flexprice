@@ -41,7 +41,7 @@ func pdfRequest() *Request {
 func TestComplete_Success(t *testing.T) {
 	var got Request
 	var gotAuth string
-	c := newTestClient(t, config.OpenRouterConfig{APIKey: "sk-test", ZDR: true, PDFEngine: PDFEngineMistralOCR},
+	c := newTestClient(t, config.OpenRouterConfig{APIKey: "sk-test", ZDR: true},
 		func(w http.ResponseWriter, r *http.Request) {
 			require.Equal(t, "/chat/completions", r.URL.Path)
 			gotAuth = r.Header.Get("Authorization")
@@ -61,10 +61,9 @@ func TestComplete_Success(t *testing.T) {
 	require.True(t, got.Provider.RequireParameters)
 	require.NotNil(t, got.Provider.ZDR)
 	require.True(t, *got.Provider.ZDR)
-	require.Equal(t, []Plugin{{ID: PluginFileParser, PDF: &PDFConfig{Engine: PDFEngineMistralOCR}}}, got.Plugins)
 }
 
-func TestComplete_NoPluginWhenEngineUnset(t *testing.T) {
+func TestComplete_SendsConfiguredDataPolicy(t *testing.T) {
 	var got Request
 	c := newTestClient(t, config.OpenRouterConfig{APIKey: "sk-test", DataCollection: "allow"}, func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -74,7 +73,6 @@ func TestComplete_NoPluginWhenEngineUnset(t *testing.T) {
 
 	_, err := c.Complete(context.Background(), pdfRequest())
 	require.NoError(t, err)
-	require.Empty(t, got.Plugins)
 	require.Nil(t, got.Provider.ZDR)
 	require.Equal(t, "allow", got.Provider.DataCollection, "the configured data policy is sent")
 }

@@ -6,6 +6,8 @@ const (
 	highLabelConfidence = 90
 	lowLabelConfidence  = 50
 
+	schemaVersion = 1
+
 	extractModelPrefix = "reducto/"
 	defaultFileName    = "contract.pdf"
 )

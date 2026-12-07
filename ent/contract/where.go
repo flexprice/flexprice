@@ -104,6 +104,11 @@ func CustomerID(v string) predicate.Contract {
 	return predicate.Contract(sql.FieldEQ(FieldCustomerID, v))
 }
 
+// Name applies equality check predicate on the "name" field. It's identical to NameEQ.
+func Name(v string) predicate.Contract {
+	return predicate.Contract(sql.FieldEQ(FieldName, v))
+}
+
 // Currency applies equality check predicate on the "currency" field. It's identical to CurrencyEQ.
 func Currency(v string) predicate.Contract {
 	return predicate.Contract(sql.FieldEQ(FieldCurrency, v))
@@ -137,11 +142,6 @@ func ExtractionStatus(v string) predicate.Contract {
 // ExtractionError applies equality check predicate on the "extraction_error" field. It's identical to ExtractionErrorEQ.
 func ExtractionError(v string) predicate.Contract {
 	return predicate.Contract(sql.FieldEQ(FieldExtractionError, v))
-}
-
-// ReviewVersion applies equality check predicate on the "review_version" field. It's identical to ReviewVersionEQ.
-func ReviewVersion(v int) predicate.Contract {
-	return predicate.Contract(sql.FieldEQ(FieldReviewVersion, v))
 }
 
 // TenantIDEQ applies the EQ predicate on the "tenant_id" field.
@@ -654,6 +654,71 @@ func CustomerIDContainsFold(v string) predicate.Contract {
 	return predicate.Contract(sql.FieldContainsFold(FieldCustomerID, v))
 }
 
+// NameEQ applies the EQ predicate on the "name" field.
+func NameEQ(v string) predicate.Contract {
+	return predicate.Contract(sql.FieldEQ(FieldName, v))
+}
+
+// NameNEQ applies the NEQ predicate on the "name" field.
+func NameNEQ(v string) predicate.Contract {
+	return predicate.Contract(sql.FieldNEQ(FieldName, v))
+}
+
+// NameIn applies the In predicate on the "name" field.
+func NameIn(vs ...string) predicate.Contract {
+	return predicate.Contract(sql.FieldIn(FieldName, vs...))
+}
+
+// NameNotIn applies the NotIn predicate on the "name" field.
+func NameNotIn(vs ...string) predicate.Contract {
+	return predicate.Contract(sql.FieldNotIn(FieldName, vs...))
+}
+
+// NameGT applies the GT predicate on the "name" field.
+func NameGT(v string) predicate.Contract {
+	return predicate.Contract(sql.FieldGT(FieldName, v))
+}
+
+// NameGTE applies the GTE predicate on the "name" field.
+func NameGTE(v string) predicate.Contract {
+	return predicate.Contract(sql.FieldGTE(FieldName, v))
+}
+
+// NameLT applies the LT predicate on the "name" field.
+func NameLT(v string) predicate.Contract {
+	return predicate.Contract(sql.FieldLT(FieldName, v))
+}
+
+// NameLTE applies the LTE predicate on the "name" field.
+func NameLTE(v string) predicate.Contract {
+	return predicate.Contract(sql.FieldLTE(FieldName, v))
+}
+
+// NameContains applies the Contains predicate on the "name" field.
+func NameContains(v string) predicate.Contract {
+	return predicate.Contract(sql.FieldContains(FieldName, v))
+}
+
+// NameHasPrefix applies the HasPrefix predicate on the "name" field.
+func NameHasPrefix(v string) predicate.Contract {
+	return predicate.Contract(sql.FieldHasPrefix(FieldName, v))
+}
+
+// NameHasSuffix applies the HasSuffix predicate on the "name" field.
+func NameHasSuffix(v string) predicate.Contract {
+	return predicate.Contract(sql.FieldHasSuffix(FieldName, v))
+}
+
+// NameEqualFold applies the EqualFold predicate on the "name" field.
+func NameEqualFold(v string) predicate.Contract {
+	return predicate.Contract(sql.FieldEqualFold(FieldName, v))
+}
+
+// NameContainsFold applies the ContainsFold predicate on the "name" field.
+func NameContainsFold(v string) predicate.Contract {
+	return predicate.Contract(sql.FieldContainsFold(FieldName, v))
+}
+
 // CurrencyEQ applies the EQ predicate on the "currency" field.
 func CurrencyEQ(v string) predicate.Contract {
 	return predicate.Contract(sql.FieldEQ(FieldCurrency, v))
@@ -1122,46 +1187,6 @@ func ReviewIsNil() predicate.Contract {
 // ReviewNotNil applies the NotNil predicate on the "review" field.
 func ReviewNotNil() predicate.Contract {
 	return predicate.Contract(sql.FieldNotNull(FieldReview))
-}
-
-// ReviewVersionEQ applies the EQ predicate on the "review_version" field.
-func ReviewVersionEQ(v int) predicate.Contract {
-	return predicate.Contract(sql.FieldEQ(FieldReviewVersion, v))
-}
-
-// ReviewVersionNEQ applies the NEQ predicate on the "review_version" field.
-func ReviewVersionNEQ(v int) predicate.Contract {
-	return predicate.Contract(sql.FieldNEQ(FieldReviewVersion, v))
-}
-
-// ReviewVersionIn applies the In predicate on the "review_version" field.
-func ReviewVersionIn(vs ...int) predicate.Contract {
-	return predicate.Contract(sql.FieldIn(FieldReviewVersion, vs...))
-}
-
-// ReviewVersionNotIn applies the NotIn predicate on the "review_version" field.
-func ReviewVersionNotIn(vs ...int) predicate.Contract {
-	return predicate.Contract(sql.FieldNotIn(FieldReviewVersion, vs...))
-}
-
-// ReviewVersionGT applies the GT predicate on the "review_version" field.
-func ReviewVersionGT(v int) predicate.Contract {
-	return predicate.Contract(sql.FieldGT(FieldReviewVersion, v))
-}
-
-// ReviewVersionGTE applies the GTE predicate on the "review_version" field.
-func ReviewVersionGTE(v int) predicate.Contract {
-	return predicate.Contract(sql.FieldGTE(FieldReviewVersion, v))
-}
-
-// ReviewVersionLT applies the LT predicate on the "review_version" field.
-func ReviewVersionLT(v int) predicate.Contract {
-	return predicate.Contract(sql.FieldLT(FieldReviewVersion, v))
-}
-
-// ReviewVersionLTE applies the LTE predicate on the "review_version" field.
-func ReviewVersionLTE(v int) predicate.Contract {
-	return predicate.Contract(sql.FieldLTE(FieldReviewVersion, v))
 }
 
 // And groups predicates with the AND operator between them.

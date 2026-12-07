@@ -3,6 +3,7 @@ package contract
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"math"
 	"strconv"
 	"strings"
@@ -19,6 +20,9 @@ func (s *ContractExtractionService) toResult(raw json.RawMessage) (*extraction.R
 	var tree any
 	if err := dec.Decode(&tree); err != nil {
 		return nil, s.shapeError(err)
+	}
+	if _, ok := tree.(map[string]any); !ok {
+		return nil, s.shapeError(errors.New("extraction result is not an object"))
 	}
 
 	converted, err := json.Marshal(s.convert(tree, nil))
@@ -92,10 +96,13 @@ func (s *ContractExtractionService) toTerm(f reducto.Field) extraction.Term {
 		return t
 	}
 
-	first := f.Citations[0]
-	t.Quote = strings.TrimSpace(first.Content)
-	if first.BBox != nil {
-		t.Page = first.BBox.Page
+	anchor, ok := lo.Find(f.Citations, func(c reducto.Citation) bool { return c.BBox != nil })
+	if !ok {
+		anchor = f.Citations[0]
+	}
+	t.Quote = strings.TrimSpace(anchor.Content)
+	if anchor.BBox != nil {
+		t.Page = anchor.BBox.Page
 	}
 	t.Confidence = s.confidence(f.Citations)
 	for _, c := range f.Citations {

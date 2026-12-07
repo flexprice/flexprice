@@ -66,12 +66,16 @@ func (p *productCatalog) Match(ctx context.Context, charges []extraction.Charge)
 	if len(charges) == 0 {
 		return matches, nil
 	}
-	products, err := p.published(ctx)
+	products, complete, err := p.published(ctx)
 	if err != nil {
 		return nil, err
 	}
 	for i := range charges {
-		matches[p.chargePath(i)] = p.match(charges[i].Name.Value, products)
+		m := p.match(charges[i].Name.Value, products)
+		if !complete {
+			m.Status, m.ProductID = ProductMatchPossible, ""
+		}
+		matches[p.chargePath(i)] = m
 	}
 	return matches, nil
 }
@@ -173,7 +177,7 @@ func (p *productCatalog) normalize(name string) string {
 }
 
 // published reads at most catalogMaxPages pages of published products.
-func (p *productCatalog) published(ctx context.Context) ([]*dto.ProductResponse, error) {
+func (p *productCatalog) published(ctx context.Context) ([]*dto.ProductResponse, bool, error) {
 	out := []*dto.ProductResponse{}
 	for page := 0; page < catalogMaxPages; page++ {
 		filter := productRepo.NewFilter()
@@ -182,12 +186,12 @@ func (p *productCatalog) published(ctx context.Context) ([]*dto.ProductResponse,
 		filter.QueryFilter.Status = lo.ToPtr(types.StatusPublished)
 		resp, err := p.products.GetProducts(ctx, filter)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		out = append(out, lo.Compact(resp.Items)...)
 		if len(resp.Items) < catalogPageSize {
-			break
+			return out, true, nil
 		}
 	}
-	return out, nil
+	return out, false, nil
 }

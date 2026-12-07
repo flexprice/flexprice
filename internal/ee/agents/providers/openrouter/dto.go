@@ -11,7 +11,6 @@ type Request struct {
 	Model          string          `json:"model"`
 	Messages       []Message       `json:"messages"`
 	ResponseFormat *ResponseFormat `json:"response_format,omitempty"`
-	Plugins        []Plugin        `json:"plugins,omitempty"`
 	Provider       *Provider       `json:"provider,omitempty"`
 	Temperature    *float64        `json:"temperature,omitempty"`
 	MaxTokens      int             `json:"max_tokens,omitempty"`
@@ -84,15 +83,6 @@ type JSONSchema struct {
 	Schema json.RawMessage `json:"schema"`
 }
 
-type Plugin struct {
-	ID  string     `json:"id"`
-	PDF *PDFConfig `json:"pdf,omitempty"`
-}
-
-type PDFConfig struct {
-	Engine string `json:"engine"`
-}
-
 type Provider struct {
 	DataCollection    string `json:"data_collection,omitempty"`
 	ZDR               *bool  `json:"zdr,omitempty"`
@@ -134,17 +124,6 @@ type Response struct {
 	ToolCalls    []ToolCall `json:"tool_calls,omitempty"`
 	FinishReason string     `json:"finish_reason"`
 	Usage        *Usage     `json:"usage"`
-}
-
-func (r *Request) hasFilePart() bool {
-	for _, m := range r.Messages {
-		for _, p := range m.Content {
-			if p.File != nil {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func (cr *completionResponse) toResponse() (*Response, error) {

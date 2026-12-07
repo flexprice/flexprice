@@ -161,8 +161,9 @@ func (c *contractIngestService) Upload(ctx context.Context, req *UploadRequest) 
 		WithCreatedAt(now).
 		WithUpdatedAt(now).
 		Build()
+	cleanupCtx := context.WithoutCancel(ctx)
 	if err := c.contracts.Create(ctx, contract); err != nil {
-		if delErr := store.Delete(ctx, key); delErr != nil {
+		if delErr := store.Delete(cleanupCtx, key); delErr != nil {
 			c.logger.Error(ctx, "contract upload cleanup failed", "error", delErr, "contract_id", id, "key", key)
 		}
 		return nil, err
@@ -170,7 +171,7 @@ func (c *contractIngestService) Upload(ctx context.Context, req *UploadRequest) 
 
 	if err := c.enqueue(ctx, id); err != nil {
 		c.logger.Error(ctx, "contract extraction enqueue failed", "error", err, "contract_id", id)
-		if markErr := c.MarkFailed(ctx, id, "Could not start processing the contract"); markErr != nil {
+		if markErr := c.MarkFailed(cleanupCtx, id, "Could not start processing the contract"); markErr != nil {
 			c.logger.Error(ctx, "contract extraction mark failed", "error", markErr, "contract_id", id)
 		}
 		return nil, err
@@ -225,8 +226,8 @@ func (c *contractIngestService) Process(ctx context.Context, contractID string) 
 	if err := c.enrich(out.Result); err != nil {
 		return err
 	}
-	out.Result.CustomerMatch = c.initialMatch()
 
+	out.Result.CustomerMatch = c.initialMatch()
 	raw, err := json.Marshal(out)
 	if err != nil {
 		return ierr.WithError(err).
@@ -237,6 +238,7 @@ func (c *contractIngestService) Process(ctx context.Context, contractID string) 
 	contract = domainContract.NewBuilder(contract).
 		WithExtraction(raw).
 		WithExtractionStatus(types.ContractExtractionStatusCompleted).
+		WithName(suggestedContractName(out.Result)).
 		Build()
 	if err := c.contracts.Update(ctx, contract); err != nil {
 		return err
@@ -254,10 +256,11 @@ func (c *contractIngestService) MarkFailed(ctx context.Context, contractID, reas
 	if contract.ExtractionStatus() == types.ContractExtractionStatusCompleted {
 		return nil
 	}
-	return c.contracts.Update(ctx, domainContract.NewBuilder(contract).
-		WithExtractionStatus(types.ContractExtractionStatusFailed).
-		WithExtractionError(c.truncate(reason, maxErrorLength)).
-		Build())
+	err = c.contracts.MarkExtractionFailed(ctx, contractID, c.truncate(reason, maxErrorLength))
+	if ierr.IsNotFound(err) {
+		return nil
+	}
+	return err
 }
 
 func (c *contractIngestService) enqueue(ctx context.Context, contractID string) error {
@@ -297,6 +300,7 @@ func (c *contractIngestService) validateUpload(req *UploadRequest) (string, erro
 			WithHintf("Contract files must be %d MB or smaller", maxUploadBytes>>20).
 			Mark(ierr.ErrValidation)
 	}
+
 	mediaType, _, _ := strings.Cut(http.DetectContentType(req.Data), ";")
 	switch mediaType {
 	case contractagent.MediaTypePDF, contractagent.MediaTypePNG, contractagent.MediaTypeJPEG:

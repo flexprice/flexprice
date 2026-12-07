@@ -624,11 +624,6 @@ definitions:
         - asc
         - desc
         type: string
-      search:
-        description: Search matches the contract's document file name or its customer's
-          name, ignoring case.
-        maxLength: 255
-        type: string
       sort:
         items:
           $ref: '#/definitions/types.SortCondition'
@@ -2535,6 +2530,7 @@ definitions:
     properties:
       delivery_date:
         description: DeliveryDate is YYYY-MM-DD, point_in_time only.
+        format: date
         type: string
       kind:
         description: Kind is fixed; only fixed promises count towards the contract
@@ -2572,9 +2568,11 @@ definitions:
         - year
         type: string
       service_end:
+        format: date
         type: string
       service_start:
         description: ServiceStart and ServiceEnd are a straight_line period, YYYY-MM-DD.
+        format: date
         type: string
       source:
         description: Source is the charge Ferry AI proposed the promise from, e.g.
@@ -2627,8 +2625,6 @@ definitions:
         items:
           $ref: '#/definitions/ContractReviewPromise'
         type: array
-      version:
-        type: integer
     type: object
   CostAnalyticItem:
     properties:
@@ -3747,8 +3743,9 @@ definitions:
       billing_reason:
         allOf:
         - $ref: '#/definitions/types.InvoiceBillingReason'
-        description: billing_reason indicates why this invoice was created (subscription_cycle,
-          manual, etc.)
+        description: 'billing_reason indicates why this invoice was created. Required
+          when invoice_type is SUBSCRIPTION: SUBSCRIPTION_CREATE bills the period
+          in advance, SUBSCRIPTION_CYCLE closes it and bills the next period in advance.'
       checkout:
         allOf:
         - $ref: '#/definitions/CheckoutParams'
@@ -8728,6 +8725,9 @@ definitions:
         description: AddCharges appends a blank charge of each kind after the existing
           ones; charges step only.
         items:
+          enum:
+          - recurring_fixed
+          - one_time
           type: string
         type: array
       confirmed:
@@ -8766,9 +8766,6 @@ definitions:
         description: 'Values sets terms of this step by path, e.g. "charges[0].amount":
           "184000". "" clears a term.'
         type: object
-      version:
-        minimum: 0
-        type: integer
     type: object
   SavedPaymentMethod:
     properties:
@@ -14389,6 +14386,8 @@ definitions:
       outbound:
         description: Outbound from FlexPrice to external provider
         type: boolean
+      outbound_options:
+        $ref: '#/definitions/types.OutboundOptions'
     type: object
   types.EntityType:
     enum:
@@ -18259,6 +18258,11 @@ definitions:
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
     type: object
+  types.OutboundOptions:
+    properties:
+      sync_automatically:
+        type: boolean
+    type: object
   types.PaymentAttemptError:
     properties:
       code:
@@ -21709,7 +21713,7 @@ paths:
     get:
       description: Use to load the reviewer's working copy of an uploaded contract's
         terms, with derived values and what is left to check. Before the first save
-        it is the extraction, at version 0.
+        it is the extraction.
       operationId: getContractReview
       parameters:
       - description: Contract ID
@@ -21749,8 +21753,7 @@ paths:
       description: 'Use to save one review step (overview, customer, charges, promises
         or terms) of an uploaded contract: edited term values, confirmed terms, on
         the customer step the customer decision, on the charges step added and removed
-        charges, and on the promises step the performance obligations. Send the version
-        you loaded; a 409 means the review changed since.'
+        charges, and on the promises step the performance obligations.'
       operationId: saveContractReviewStep
       parameters:
       - description: Contract ID
@@ -21788,10 +21791,6 @@ paths:
             $ref: '#/definitions/errors.ErrorResponse'
         "404":
           description: Resource not found
-          schema:
-            $ref: '#/definitions/errors.ErrorResponse'
-        "409":
-          description: Review changed since it was loaded
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "500":

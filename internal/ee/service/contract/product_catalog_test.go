@@ -3,6 +3,7 @@ package contract
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -116,7 +117,7 @@ func TestGetReview_ProductMatches(t *testing.T) {
 
 	_, stored := storedMatch(t, ctx, f, id)
 	require.Equal(t, stored.Charges+2, got.Result.ToCheck.Charges, "the possible and the new charge are left to check")
-	require.Equal(t, stored.Total+2, got.Result.ToCheck.Total)
+	require.Equal(t, stored.Total+3, got.Result.ToCheck.Total, "and the promises, one charge having no amount")
 }
 
 func TestSaveReviewStep_ProductDecisions(t *testing.T) {
@@ -140,14 +141,45 @@ func TestSaveReviewStep_ProductDecisions(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, got, reloaded)
 
-	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Version: 1, Values: map[string]string{"charges[0].unit": "license"}})
+	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[0].unit": "license"}})
 	require.NoError(t, err)
 	require.Equal(t, decisions, got.Products, "omitting products keeps them")
 
-	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Version: 2, Products: map[string]dto.ContractReviewProduct{}})
+	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Products: map[string]dto.ContractReviewProduct{}})
 	require.NoError(t, err)
 	require.Empty(t, got.Products, "products replaces the whole map")
 	require.Equal(t, before.Result.ToCheck.Charges, got.Result.ToCheck.Charges)
+
+	require.NoError(t, f.products.store.Create(ctx, product.NewBuilder(nil).
+		WithID("prod_onboarding").WithName("Onboarding Package").WithStatus(types.StatusPublished).Build()))
+	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Products: map[string]dto.ContractReviewProduct{
+		"charges[2]": {Choice: reviewChoiceExisting, ProductID: "prod_onboarding"},
+	}})
+	require.NoError(t, err)
+	require.Equal(t, "prod_onboarding", got.Promises[2].ProductID)
+	require.Equal(t, "Onboarding Package", got.Promises[2].ProductName, "a chosen product no charge suggests still gives its name")
+	require.Equal(t, "Implementation services", got.Promises[2].Name)
+}
+
+func TestReview_ProductMatchOnATruncatedCatalog(t *testing.T) {
+	ctx := testutil.SetupContext()
+	f := newIngestFixture()
+	seedProducts(t, ctx, f.products)
+	for i := 0; i < catalogMaxPages*catalogPageSize; i++ {
+		require.NoError(t, f.products.store.Create(ctx, product.NewBuilder(nil).
+			WithID(fmt.Sprintf("prod_filler_%d", i)).WithName(fmt.Sprintf("Filler %d", i)).WithStatus(types.StatusPublished).Build()))
+	}
+	id := extractedContract(t, ctx, f)
+
+	got, err := f.svc.GetReview(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, ProductMatchPossible, got.ProductMatches["charges[0]"].Status, "an unread product could match too")
+	require.Empty(t, got.ProductMatches["charges[0]"].ProductID)
+	require.Equal(t, ProductMatchPossible, got.ProductMatches["charges[2]"].Status, "an unread product could match")
+	require.Empty(t, got.Promises[0].ProductID, "no product is assigned without a decision")
+
+	_, stored := storedMatch(t, ctx, f, id)
+	require.Equal(t, stored.Charges+3, got.Result.ToCheck.Charges, "every charge needs a product decision")
 }
 
 func TestReview_ProductMatchFollowsTheEditedName(t *testing.T) {

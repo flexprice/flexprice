@@ -70,10 +70,6 @@ func (c *Client) applyDefaults(req *Request) {
 	if req.Provider == nil {
 		req.Provider = c.privacyProvider(c.config.ZDR, c.config.DataCollection)
 	}
-	engine := strings.TrimSpace(c.config.PDFEngine)
-	if engine != "" && len(req.Plugins) == 0 && req.hasFilePart() {
-		req.Plugins = []Plugin{{ID: PluginFileParser, PDF: &PDFConfig{Engine: engine}}}
-	}
 }
 
 func (c *Client) baseURL() string {

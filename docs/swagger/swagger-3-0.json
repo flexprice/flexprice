@@ -4188,7 +4188,7 @@
           "Contracts"
         ],
         "summary": "Get contract review",
-        "description": "Use to load the reviewer's working copy of an uploaded contract's terms, with derived values and what is left to check. Before the first save it is the extraction, at version 0.",
+        "description": "Use to load the reviewer's working copy of an uploaded contract's terms, with derived values and what is left to check. Before the first save it is the extraction.",
         "operationId": "getContractReview",
         "parameters": [
           {
@@ -4257,7 +4257,7 @@
           "Contracts"
         ],
         "summary": "Save contract review step",
-        "description": "Use to save one review step (overview, customer, charges, promises or terms) of an uploaded contract: edited term values, confirmed terms, on the customer step the customer decision, on the charges step added and removed charges, and on the promises step the performance obligations. Send the version you loaded; a 409 means the review changed since.",
+        "description": "Use to save one review step (overview, customer, charges, promises or terms) of an uploaded contract: edited term values, confirmed terms, on the customer step the customer decision, on the charges step added and removed charges, and on the promises step the performance obligations.",
         "operationId": "saveContractReviewStep",
         "parameters": [
           {
@@ -4320,16 +4320,6 @@
           },
           "404": {
             "description": "Resource not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Review changed since it was loaded",
             "content": {
               "application/json": {
                 "schema": {
@@ -21173,11 +21163,6 @@
               "desc"
             ]
           },
-          "search": {
-            "maxLength": 255,
-            "type": "string",
-            "description": "Search matches the contract's document file name or its customer's name, ignoring case."
-          },
           "sort": {
             "type": "array",
             "items": {
@@ -23834,7 +23819,7 @@
           "delivery_date": {
             "type": "string",
             "description": "DeliveryDate is YYYY-MM-DD, point_in_time only.",
-            "format": "date-time"
+            "format": "date"
           },
           "kind": {
             "type": "string",
@@ -23876,12 +23861,12 @@
           },
           "service_end": {
             "type": "string",
-            "format": "date-time"
+            "format": "date"
           },
           "service_start": {
             "type": "string",
             "description": "ServiceStart and ServiceEnd are a straight_line period, YYYY-MM-DD.",
-            "format": "date-time"
+            "format": "date"
           },
           "source": {
             "type": "string",
@@ -23944,9 +23929,6 @@
             "items": {
               "$ref": "#/components/schemas/ContractReviewPromise"
             }
-          },
-          "version": {
-            "type": "integer"
           }
         }
       },
@@ -31928,7 +31910,11 @@
             "type": "array",
             "description": "AddCharges appends a blank charge of each kind after the existing ones; charges step only.",
             "items": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "recurring_fixed",
+                "one_time"
+              ]
             }
           },
           "confirmed": {
@@ -31968,10 +31954,6 @@
               "type": "string"
             },
             "description": "Values sets terms of this step by path, e.g. \"charges[0].amount\": \"184000\". \"\" clears a term."
-          },
-          "version": {
-            "minimum": 0,
-            "type": "integer"
           }
         }
       },
@@ -39561,6 +39543,9 @@
           "outbound": {
             "type": "boolean",
             "description": "Outbound from FlexPrice to external provider"
+          },
+          "outbound_options": {
+            "$ref": "#/components/schemas/types.OutboundOptions"
           }
         },
         "x-speakeasy-name-override": "EntitySyncConfig"
@@ -44743,6 +44728,15 @@
           }
         },
         "x-speakeasy-name-override": "ListResponse-dto_WalletResponse"
+      },
+      "types.OutboundOptions": {
+        "type": "object",
+        "properties": {
+          "sync_automatically": {
+            "type": "boolean"
+          }
+        },
+        "x-speakeasy-name-override": "OutboundOptions"
       },
       "types.PaymentAttemptError": {
         "type": "object",

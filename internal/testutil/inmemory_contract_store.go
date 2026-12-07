@@ -2,8 +2,6 @@ package testutil
 
 import (
 	"context"
-	"encoding/json"
-	"strings"
 	"sync"
 
 	"github.com/flexprice/flexprice/internal/domain/contract"
@@ -77,7 +75,7 @@ func (s *InMemoryContractStore) ListAssociations(ctx context.Context, contractID
 	}, nil)
 }
 
-// Update keeps the stored review, as the ent repository does.
+// Update keeps the stored review, and the name once a review is saved, as the ent repository does.
 func (s *InMemoryContractStore) Update(ctx context.Context, c *contract.Contract) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -85,29 +83,39 @@ func (s *InMemoryContractStore) Update(ctx context.Context, c *contract.Contract
 	if err != nil {
 		return err
 	}
+	name := lo.Ternary(stored.Review() == nil, c.Name(), stored.Name())
 	return s.InMemoryStore.Update(ctx, c.ID(), contract.NewBuilder(c).
 		WithReview(stored.Review()).
-		WithReviewVersion(stored.ReviewVersion()).
+		WithName(name).
 		Build())
 }
 
-func (s *InMemoryContractStore) UpdateReview(ctx context.Context, id string, review json.RawMessage, version int) (int, error) {
+func (s *InMemoryContractStore) UpdateReview(ctx context.Context, c *contract.Contract) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	stored, err := s.GetByID(ctx, id)
+	stored, err := s.GetByID(ctx, c.ID())
 	if err != nil {
-		return 0, err
+		return err
 	}
-	if stored.ReviewVersion() != version {
-		return 0, ierr.NewError("review version conflict").
-			WithHint("The review was changed by someone else. Reload it and try again").
-			Mark(ierr.ErrVersionConflict)
+	return s.InMemoryStore.Update(ctx, c.ID(), contract.NewBuilder(stored).WithReview(c.Review()).WithName(c.Name()).Build())
+}
+
+func (s *InMemoryContractStore) MarkExtractionFailed(ctx context.Context, id, reason string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, err := s.GetByID(ctx, id)
+	if err != nil {
+		return err
 	}
-	next := contract.NewBuilder(stored).WithReview(review).WithReviewVersion(version + 1).Build()
-	if err := s.InMemoryStore.Update(ctx, id, next); err != nil {
-		return 0, err
+	if c.ExtractionStatus() == types.ContractExtractionStatusCompleted {
+		return ierr.NewError("contract extraction already completed").
+			WithHintf("Contract with ID %s was not found", id).
+			Mark(ierr.ErrNotFound)
 	}
-	return version + 1, nil
+	return s.InMemoryStore.Update(ctx, id, contract.NewBuilder(c).
+		WithExtractionStatus(types.ContractExtractionStatusFailed).
+		WithExtractionError(reason).
+		Build())
 }
 
 func (s *InMemoryContractStore) List(ctx context.Context, filter *contractRepo.Filter) ([]*contract.Contract, error) {
@@ -143,11 +151,6 @@ func (s *InMemoryContractStore) filterFn(ctx context.Context, c *contract.Contra
 		return false
 	}
 	if f.EndedAtGTE != nil && (c.EndedAt() == nil || c.EndedAt().Before(*f.EndedAtGTE)) {
-		return false
-	}
-	// The store has no customers to join, so a search matches the document's file name only.
-	if term := strings.ToLower(strings.TrimSpace(f.Search)); term != "" &&
-		(c.Document() == nil || !strings.Contains(strings.ToLower(c.Document().FileName), term)) {
 		return false
 	}
 	if len(f.SubscriptionIDs) > 0 {

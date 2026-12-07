@@ -3532,7 +3532,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use to load the reviewer's working copy of an uploaded contract's terms, with derived values and what is left to check. Before the first save it is the extraction, at version 0.",
+                "description": "Use to load the reviewer's working copy of an uploaded contract's terms, with derived values and what is left to check. Before the first save it is the extraction.",
                 "produces": [
                     "application/json"
                 ],
@@ -3586,7 +3586,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use to save one review step (overview, customer, charges, promises or terms) of an uploaded contract: edited term values, confirmed terms, on the customer step the customer decision, on the charges step added and removed charges, and on the promises step the performance obligations. Send the version you loaded; a 409 means the review changed since.",
+                "description": "Use to save one review step (overview, customer, charges, promises or terms) of an uploaded contract: edited term values, confirmed terms, on the customer step the customer decision, on the charges step added and removed charges, and on the promises step the performance obligations.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3645,12 +3645,6 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Resource not found",
-                        "schema": {
-                            "$ref": "#/definitions/errors.ErrorResponse"
-                        }
-                    },
-                    "409": {
-                        "description": "Review changed since it was loaded",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -19483,11 +19477,6 @@ const docTemplate = `{
                         "desc"
                     ]
                 },
-                "search": {
-                    "description": "Search matches the contract's document file name or its customer's name, ignoring case.",
-                    "type": "string",
-                    "maxLength": 255
-                },
                 "sort": {
                     "type": "array",
                     "items": {
@@ -22266,7 +22255,8 @@ const docTemplate = `{
             "properties": {
                 "delivery_date": {
                     "description": "DeliveryDate is YYYY-MM-DD, point_in_time only.",
-                    "type": "string"
+                    "type": "string",
+                    "format": "date"
                 },
                 "kind": {
                     "description": "Kind is fixed; only fixed promises count towards the contract value.",
@@ -22307,11 +22297,13 @@ const docTemplate = `{
                     ]
                 },
                 "service_end": {
-                    "type": "string"
+                    "type": "string",
+                    "format": "date"
                 },
                 "service_start": {
                     "description": "ServiceStart and ServiceEnd are a straight_line period, YYYY-MM-DD.",
-                    "type": "string"
+                    "type": "string",
+                    "format": "date"
                 },
                 "source": {
                     "description": "Source is the charge Ferry AI proposed the promise from, e.g. charges[0]; empty for one added by hand.",
@@ -22374,9 +22366,6 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/ContractReviewPromise"
                     }
-                },
-                "version": {
-                    "type": "integer"
                 }
             }
         },
@@ -23902,7 +23891,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "billing_reason": {
-                    "description": "billing_reason indicates why this invoice was created (subscription_cycle, manual, etc.)",
+                    "description": "billing_reason indicates why this invoice was created. Required when invoice_type is SUBSCRIPTION: SUBSCRIPTION_CREATE bills the period in advance, SUBSCRIPTION_CYCLE closes it and bills the next period in advance.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/types.InvoiceBillingReason"
@@ -30736,7 +30725,11 @@ const docTemplate = `{
                     "description": "AddCharges appends a blank charge of each kind after the existing ones; charges step only.",
                     "type": "array",
                     "items": {
-                        "type": "string"
+                        "type": "string",
+                        "enum": [
+                            "recurring_fixed",
+                            "one_time"
+                        ]
                     }
                 },
                 "confirmed": {
@@ -30781,10 +30774,6 @@ const docTemplate = `{
                     "additionalProperties": {
                         "type": "string"
                     }
-                },
-                "version": {
-                    "type": "integer",
-                    "minimum": 0
                 }
             }
         },
@@ -38613,6 +38602,9 @@ const docTemplate = `{
                 "outbound": {
                     "description": "Outbound from FlexPrice to external provider",
                     "type": "boolean"
+                },
+                "outbound_options": {
+                    "$ref": "#/definitions/types.OutboundOptions"
                 }
             }
         },
@@ -43690,6 +43682,14 @@ const docTemplate = `{
                 },
                 "pagination": {
                     "$ref": "#/definitions/types.PaginationResponse"
+                }
+            }
+        },
+        "types.OutboundOptions": {
+            "type": "object",
+            "properties": {
+                "sync_automatically": {
+                    "type": "boolean"
                 }
             }
         },

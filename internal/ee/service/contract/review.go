@@ -3,7 +3,6 @@ package contract
 import (
 	"context"
 	"encoding/json"
-	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -51,7 +50,6 @@ func (c *contractIngestService) GetReview(ctx context.Context, contractID string
 }
 
 // SaveReviewStep applies one step's edits, confirmations and customer decision to the review.
-// It fails with a version conflict when the review changed since req.Version.
 func (c *contractIngestService) SaveReviewStep(ctx context.Context, contractID, step string, req *dto.SaveContractReviewRequest) (*dto.ContractReviewResponse, error) {
 	if err := c.validStep(step); err != nil {
 		return nil, err
@@ -59,6 +57,7 @@ func (c *contractIngestService) SaveReviewStep(ctx context.Context, contractID, 
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
+	ctx = types.WithForceWriter(ctx)
 	contract, out, doc, err := c.loadReview(ctx, contractID)
 	if err != nil {
 		return nil, err
@@ -110,7 +109,7 @@ func (c *contractIngestService) SaveReviewStep(ctx context.Context, contractID, 
 		}
 	}
 	if req.Promises != nil {
-		if err := c.applyPromises(ctx, step, doc, req.Promises); err != nil {
+		if err := c.applyPromises(ctx, step, doc, len(current.Charges), req.Promises); err != nil {
 			return nil, err
 		}
 	}
@@ -121,11 +120,18 @@ func (c *contractIngestService) SaveReviewStep(ctx context.Context, contractID, 
 			WithHint("Failed to save the contract review").
 			Mark(ierr.ErrInternal)
 	}
-	version, err := c.contracts.UpdateReview(ctx, contractID, raw, req.Version)
+	reviewed, err := c.reviewed(out.Result, doc)
 	if err != nil {
 		return nil, err
 	}
-	saved := domainContract.NewBuilder(contract).WithReview(raw).WithReviewVersion(version).Build()
+	name := strings.TrimSpace(doc.Values[contractNamePath])
+	if name == "" {
+		name = suggestedContractName(reviewed)
+	}
+	saved := domainContract.NewBuilder(contract).WithReview(raw).WithName(name).Build()
+	if err := c.contracts.UpdateReview(ctx, saved); err != nil {
+		return nil, err
+	}
 	return c.reviewView(ctx, saved, out, doc)
 }
 
@@ -240,7 +246,11 @@ func (c *contractIngestService) reviewView(ctx context.Context, contract *domain
 	if err != nil {
 		return nil, err
 	}
-	edited := c.editedPaths(out.Result, reviewed)
+	extracted, err := c.reviewed(out.Result, &reviewDoc{AddedCharges: doc.AddedCharges})
+	if err != nil {
+		return nil, err
+	}
+	edited := c.editedPaths(extracted, reviewed)
 	settled := lo.SliceToMap(append(append([]string{}, doc.Confirmed...), edited...), func(path string) (string, bool) { return path, true })
 	if doc.Customer != nil {
 		settled[customerMatchPath] = true
@@ -261,7 +271,7 @@ func (c *contractIngestService) reviewView(ctx context.Context, contract *domain
 		}
 	}
 	c.countProductsToCheck(result.ToCheck, matches, doc.Products)
-	suggested := c.chargePromises(&result, matches, doc.Products)
+	suggested := c.chargePromises(&result, matches, doc.Products, c.productNames(ctx, matches, doc.Products))
 	promises := suggested
 	if doc.Promises != nil {
 		promises = *doc.Promises
@@ -273,7 +283,6 @@ func (c *contractIngestService) reviewView(ctx context.Context, contract *domain
 
 	return &dto.ContractReviewResponse{
 		ContractID:        contract.ID(),
-		Version:           contract.ReviewVersion(),
 		Result:            &result,
 		Confirmed:         doc.Confirmed,
 		Edited:            edited,
@@ -330,7 +339,7 @@ func (c *contractIngestService) applyProductChoices(ctx context.Context, step st
 }
 
 // applyPromises replaces the performance obligations; promises step only.
-func (c *contractIngestService) applyPromises(ctx context.Context, step string, doc *reviewDoc, promises []dto.ContractReviewPromise) error {
+func (c *contractIngestService) applyPromises(ctx context.Context, step string, doc *reviewDoc, charges int, promises []dto.ContractReviewPromise) error {
 	if step != stepPromises {
 		return ierr.NewError("promises saved on the wrong step").
 			WithHint("Save promises on the promises step").
@@ -344,7 +353,7 @@ func (c *contractIngestService) applyPromises(ctx context.Context, step string, 
 		if err := c.validPromiseDates(path, p); err != nil {
 			return err
 		}
-		if _, ok := c.chargeIndex(p.Source, math.MaxInt32); p.Source != "" && !ok {
+		if _, ok := c.chargeIndex(p.Source, charges); p.Source != "" && !ok {
 			return c.invalidValue(path+".source", p.Source)
 		}
 		if p.ProductID != "" {
@@ -414,7 +423,7 @@ var maxDuration = map[string]int{durationDay: 3660, durationMonth: maxTermMonths
 // a one-time charge on its delivery date (else the contract start), any other straight-line over the period it
 // states (a start with an end or months), else over the months it states or the term, counted from the contract
 // start. Each is named for what the charge promises, else its product.
-func (c *contractIngestService) chargePromises(r *extraction.Result, matches map[string]*dto.ContractProductMatch, decisions map[string]dto.ContractReviewProduct) []dto.ContractReviewPromise {
+func (c *contractIngestService) chargePromises(r *extraction.Result, matches map[string]*dto.ContractProductMatch, decisions map[string]dto.ContractReviewProduct, productNames map[string]string) []dto.ContractReviewPromise {
 	months, _ := c.parseInt(r.Term.TermMonths.Value)
 	contractStart, contractEnd := r.Term.EffectiveDate.Value, ""
 	if r.Derived != nil {
@@ -464,15 +473,36 @@ func (c *contractIngestService) chargePromises(r *extraction.Result, matches map
 		case !decided && match != nil && match.Status == ProductMatchMatched:
 			p.ProductID = match.ProductID
 		}
-		if match != nil && p.ProductID != "" {
-			if candidate, ok := lo.Find(match.Candidates, func(m dto.ContractProductCandidate) bool { return m.ProductID == p.ProductID }); ok {
-				p.ProductName = candidate.Name
-			}
+		if name, ok := productNames[p.ProductID]; ok {
+			p.ProductName = name
 		}
 		p.Name = lo.CoalesceOrEmpty(strings.TrimSpace(ch.PromiseName.Value), p.ProductName)
 		promises = append(promises, p)
 	}
 	return promises
+}
+
+func (c *contractIngestService) productNames(ctx context.Context, matches map[string]*dto.ContractProductMatch, decisions map[string]dto.ContractReviewProduct) map[string]string {
+	names := map[string]string{}
+	for _, m := range matches {
+		for _, candidate := range m.Candidates {
+			names[candidate.ProductID] = candidate.Name
+		}
+	}
+	for _, d := range decisions {
+		if d.Choice != reviewChoiceExisting {
+			continue
+		}
+		if _, known := names[d.ProductID]; known {
+			continue
+		}
+		prod, err := c.catalog.Get(ctx, d.ProductID)
+		if err != nil {
+			continue
+		}
+		names[d.ProductID] = prod.Name
+	}
+	return names
 }
 
 // duration states months in whole years when it can, e.g. 24 months as 2 years.
@@ -487,7 +517,7 @@ func (c *contractIngestService) duration(months int) (int, string) {
 func (c *contractIngestService) chargeValue(ch extraction.Charge, termMonths int) string {
 	amount, err := decimal.NewFromString(ch.Amount.Value)
 	if err != nil {
-		return "0"
+		return ""
 	}
 	quotedOver, ok := c.periodMonths(ch.AmountPeriod.Value)
 	if ch.Kind == contractagent.ChargeKindRecurringFixed && ok && termMonths > 0 {

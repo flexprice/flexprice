@@ -26,7 +26,7 @@ type Contract struct {
 	extraction       json.RawMessage
 	extractionError  string
 	review           json.RawMessage
-	reviewVersion    int
+	name             string
 }
 
 func (c *Contract) ID() string {
@@ -148,11 +148,11 @@ func (c *Contract) Review() json.RawMessage {
 	return c.review
 }
 
-func (c *Contract) ReviewVersion() int {
+func (c *Contract) Name() string {
 	if c == nil {
-		return 0
+		return ""
 	}
-	return c.reviewVersion
+	return c.name
 }
 
 // Builder copies an existing contract and applies field updates to the copy.
@@ -254,8 +254,8 @@ func (b *Builder) WithReview(review json.RawMessage) *Builder {
 	return b
 }
 
-func (b *Builder) WithReviewVersion(version int) *Builder {
-	b.contract.reviewVersion = version
+func (b *Builder) WithName(name string) *Builder {
+	b.contract.name = name
 	return b
 }
 

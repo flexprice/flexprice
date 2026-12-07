@@ -9097,7 +9097,7 @@ func (s *SubscriptionServiceSuite) TestActivateDraftSubscription_OwnPricesMoveWi
 func (s *SubscriptionServiceSuite) TestActivateDraftSubscription_KeepsExplicitStartsAndOneTimeEnds() {
 	ctx := s.GetContext()
 
-	created := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	created := time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC)
 	explicit := time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)
 	priceStart := time.Date(2026, 10, 25, 0, 0, 0, 0, time.UTC)
 	inline := func(period types.BillingPeriod) *dto.SubscriptionPriceCreateRequest {
@@ -9111,6 +9111,23 @@ func (s *SubscriptionServiceSuite) TestActivateDraftSubscription_KeepsExplicitSt
 		p.StartDate = lo.ToPtr(start)
 		return p
 	}
+	planDated := &price.Price{
+		ID:                 "price_plan_dated",
+		Amount:             decimal.NewFromInt(100),
+		Currency:           "usd",
+		EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
+		EntityID:           s.testData.plan.ID,
+		Type:               types.PRICE_TYPE_FIXED,
+		PriceUnitType:      types.PRICE_UNIT_TYPE_FIAT,
+		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 1,
+		BillingModel:       types.BILLING_MODEL_FLAT_FEE,
+		InvoiceCadence:     types.InvoiceCadenceAdvance,
+		StartDate:          lo.ToPtr(created),
+		BaseModel:          types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, planDated))
+
 	resp, err := s.service.CreateSubscription(ctx, dto.CreateSubscriptionRequest{
 		CustomerID:         s.testData.customer.ID,
 		PlanID:             s.testData.plan.ID,
@@ -9130,7 +9147,7 @@ func (s *SubscriptionServiceSuite) TestActivateDraftSubscription_KeepsExplicitSt
 	})
 	s.Require().NoError(err)
 
-	activated := time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)
+	activated := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 	_, err = s.service.ActivateDraftSubscription(ctx, resp.ID, dto.ActivateDraftSubscriptionRequest{StartDate: lo.ToPtr(activated)})
 	s.Require().NoError(err)
 
@@ -9138,10 +9155,15 @@ func (s *SubscriptionServiceSuite) TestActivateDraftSubscription_KeepsExplicitSt
 	liFilter.SubscriptionIDs = []string{resp.ID}
 	items, err := s.GetStores().SubscriptionLineItemRepo.List(ctx, liFilter)
 	s.Require().NoError(err)
-	var onetime, later, priced int
+	var onetime, later, priced, plan int
 	for _, item := range items {
 		p, err := s.GetStores().PriceRepo.Get(ctx, item.PriceID)
 		s.Require().NoError(err)
+		if p.ID == planDated.ID {
+			plan++
+			s.True(item.StartDate.Equal(created), "a plan price start still floors the item, got %s", item.StartDate)
+			continue
+		}
 		if p.EntityType != types.PRICE_ENTITY_TYPE_SUBSCRIPTION {
 			continue
 		}
@@ -9163,6 +9185,7 @@ func (s *SubscriptionServiceSuite) TestActivateDraftSubscription_KeepsExplicitSt
 	s.Equal(1, onetime)
 	s.Equal(1, later)
 	s.Equal(1, priced)
+	s.Equal(1, plan)
 }
 
 func (s *SubscriptionServiceSuite) TestActivateDraftSubscription_OnetimeAddon_EndDateRecomputed() {

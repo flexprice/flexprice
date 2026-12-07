@@ -36,6 +36,7 @@ func TestExtract_UploadsThenExtractsWithCitations(t *testing.T) {
 	require.Equal(t, systemPrompt, req.Instructions.SystemPrompt)
 	require.True(t, json.Valid(req.Instructions.Schema))
 
+	require.Equal(t, schemaVersion, out.SchemaVersion)
 	require.Equal(t, "reducto/extract", out.Model)
 	require.Equal(t, "job-1", out.JobID)
 	require.Equal(t, 14, out.Usage.Pages)
@@ -87,6 +88,20 @@ func TestExtract_ConfidenceFallsBackToLabelAndUsesWeakestCitation(t *testing.T) 
 	require.Equal(t, highLabelConfidence, s.confidence([]reducto.Citation{{Confidence: reducto.ConfidenceHigh}}))
 }
 
+func TestToTerm_QuotesTheFirstCitationWithABox(t *testing.T) {
+	s := extractor()
+	got := s.toTerm(reducto.Field{Value: []byte(`"USD"`), Citations: []reducto.Citation{
+		{Content: "unplaced"},
+		{Content: " Fees are in USD ", BBox: &reducto.BoundingBox{Page: 3}},
+	}})
+	require.Equal(t, "Fees are in USD", got.Quote)
+	require.Equal(t, 3, got.Page)
+
+	got = s.toTerm(reducto.Field{Value: []byte(`"USD"`), Citations: []reducto.Citation{{Content: "unplaced"}}})
+	require.Equal(t, "unplaced", got.Quote)
+	require.Zero(t, got.Page)
+}
+
 func TestExtract_ImageUploadsWithItsMediaType(t *testing.T) {
 	fr := &fakeReducto{uploadResp: &reducto.UploadResponse{FileID: "reducto://img.png"}, extractResp: extractResponse(t, northwindCited())}
 	_, err := newTestService(fr).Extract(context.Background(), &extraction.ExtractRequest{MediaType: MediaTypePNG, Data: []byte{0x89, 'P', 'N', 'G'}})
@@ -106,6 +121,8 @@ func TestExtract_Errors(t *testing.T) {
 		{name: "unsupported type", fr: &fakeReducto{}, req: &extraction.ExtractRequest{MediaType: "application/msword", Data: []byte("x")}, matches: ierr.IsValidation},
 		{name: "upload fails", fr: &fakeReducto{uploadErr: ierr.NewError("down").Mark(ierr.ErrServiceUnavailable)}, req: pdfRequest(), matches: ierr.IsServiceUnavailable},
 		{name: "extract fails", fr: &fakeReducto{uploadResp: &reducto.UploadResponse{FileID: "reducto://a"}, extractErr: ierr.NewError("rate").Mark(ierr.ErrTooManyRequests)}, req: pdfRequest(), matches: ierr.IsTooManyRequests},
+		{name: "null result", fr: &fakeReducto{uploadResp: &reducto.UploadResponse{FileID: "reducto://a"}, extractResp: &reducto.ExtractResponse{Result: json.RawMessage(`null`)}}, req: pdfRequest(), matches: ierr.IsHTTPClient},
+		{name: "list result", fr: &fakeReducto{uploadResp: &reducto.UploadResponse{FileID: "reducto://a"}, extractResp: &reducto.ExtractResponse{Result: json.RawMessage(`[{}]`)}}, req: pdfRequest(), matches: ierr.IsHTTPClient},
 		{name: "result in wrong shape", fr: &fakeReducto{uploadResp: &reducto.UploadResponse{FileID: "reducto://a"}, extractResp: &reducto.ExtractResponse{Result: json.RawMessage(`{"charges":"not a list"}`)}}, req: pdfRequest(), matches: ierr.IsHTTPClient},
 	}
 	for _, tt := range tests {

@@ -29,6 +29,8 @@ const (
 	FieldEnvironmentID = "environment_id"
 	// FieldCustomerID holds the string denoting the customer_id field in the database.
 	FieldCustomerID = "customer_id"
+	// FieldName holds the string denoting the name field in the database.
+	FieldName = "name"
 	// FieldCurrency holds the string denoting the currency field in the database.
 	FieldCurrency = "currency"
 	// FieldTermStart holds the string denoting the term_start field in the database.
@@ -49,8 +51,6 @@ const (
 	FieldExtractionError = "extraction_error"
 	// FieldReview holds the string denoting the review field in the database.
 	FieldReview = "review"
-	// FieldReviewVersion holds the string denoting the review_version field in the database.
-	FieldReviewVersion = "review_version"
 	// Table holds the table name of the contract in the database.
 	Table = "contracts"
 )
@@ -66,6 +66,7 @@ var Columns = []string{
 	FieldUpdatedBy,
 	FieldEnvironmentID,
 	FieldCustomerID,
+	FieldName,
 	FieldCurrency,
 	FieldTermStart,
 	FieldTermEnd,
@@ -76,7 +77,6 @@ var Columns = []string{
 	FieldExtraction,
 	FieldExtractionError,
 	FieldReview,
-	FieldReviewVersion,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -102,12 +102,10 @@ var (
 	UpdateDefaultUpdatedAt func() time.Time
 	// DefaultEnvironmentID holds the default value on creation for the "environment_id" field.
 	DefaultEnvironmentID string
+	// DefaultName holds the default value on creation for the "name" field.
+	DefaultName string
 	// ContractStatusValidator is a validator for the "contract_status" field. It is called by the builders before save.
 	ContractStatusValidator func(string) error
-	// DefaultReviewVersion holds the default value on creation for the "review_version" field.
-	DefaultReviewVersion int
-	// ReviewVersionValidator is a validator for the "review_version" field. It is called by the builders before save.
-	ReviewVersionValidator func(int) error
 )
 
 // OrderOption defines the ordering options for the Contract queries.
@@ -158,6 +156,11 @@ func ByCustomerID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCustomerID, opts...).ToFunc()
 }
 
+// ByName orders the results by the name field.
+func ByName(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldName, opts...).ToFunc()
+}
+
 // ByCurrency orders the results by the currency field.
 func ByCurrency(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCurrency, opts...).ToFunc()
@@ -191,9 +194,4 @@ func ByExtractionStatus(opts ...sql.OrderTermOption) OrderOption {
 // ByExtractionError orders the results by the extraction_error field.
 func ByExtractionError(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldExtractionError, opts...).ToFunc()
-}
-
-// ByReviewVersion orders the results by the review_version field.
-func ByReviewVersion(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldReviewVersion, opts...).ToFunc()
 }

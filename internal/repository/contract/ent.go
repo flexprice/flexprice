@@ -2,9 +2,7 @@ package contract
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"strings"
 
 	"github.com/flexprice/flexprice/internal/clock"
 
@@ -15,7 +13,6 @@ import (
 	"github.com/flexprice/flexprice/ent"
 	entContract "github.com/flexprice/flexprice/ent/contract"
 	entContractAssociation "github.com/flexprice/flexprice/ent/contractassociation"
-	entCustomer "github.com/flexprice/flexprice/ent/customer"
 	"github.com/flexprice/flexprice/ent/predicate"
 	"github.com/flexprice/flexprice/ent/schema"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
@@ -56,6 +53,7 @@ func (r *repository) Create(ctx context.Context, c *domainContract.Contract) err
 		SetNillableTermEnd(c.TermEnd()).
 		SetNillableEndedAt(c.EndedAt()).
 		SetContractStatus(string(c.ContractStatus())).
+		SetName(c.Name()).
 		SetCreatedBy(types.GetUserID(ctx)).
 		SetUpdatedBy(types.GetUserID(ctx)).
 		SetCreatedAt(c.CreatedAt()).
@@ -265,66 +263,118 @@ func (r *repository) Update(ctx context.Context, c *domainContract.Contract) err
 	})
 	defer entRepo.FinishSpan(span)
 
-	update := r.client.Writer(ctx).Contract.UpdateOneID(c.ID()).
+	err := r.client.WithTx(ctx, func(ctx context.Context) error {
+		update := r.client.Writer(ctx).Contract.UpdateOneID(c.ID()).
+			Where(
+				entContract.TenantID(types.GetTenantID(ctx)),
+				entContract.EnvironmentID(types.GetEnvironmentID(ctx)),
+			).
+			SetContractStatus(string(c.ContractStatus())).
+			SetStatus(string(c.Status())).
+			SetUpdatedAt(clock.Now()).
+			SetUpdatedBy(types.GetUserID(ctx))
+		if c.CustomerID() == "" {
+			update.ClearCustomerID()
+		} else {
+			update.SetCustomerID(c.CustomerID())
+		}
+		if c.Currency() != "" {
+			update.SetCurrency(c.Currency())
+		}
+		if c.TermStart() == nil {
+			update.ClearTermStart()
+		} else {
+			update.SetTermStart(*c.TermStart())
+		}
+		if c.TermEnd() == nil {
+			update.ClearTermEnd()
+		} else {
+			update.SetTermEnd(*c.TermEnd())
+		}
+		if c.EndedAt() == nil {
+			update.ClearEndedAt()
+		} else {
+			update.SetEndedAt(*c.EndedAt())
+		}
+		if c.Document() == nil {
+			update.ClearDocument()
+		} else {
+			update.SetDocument(c.Document())
+		}
+		if c.ExtractionStatus() == "" {
+			update.ClearExtractionStatus()
+		} else {
+			update.SetExtractionStatus(string(c.ExtractionStatus()))
+		}
+		if len(c.Extraction()) == 0 {
+			update.ClearExtraction()
+		} else {
+			update.SetExtraction(types.NewContractJSON(c.Extraction()))
+		}
+		if c.ExtractionError() == "" {
+			update.ClearExtractionError()
+		} else {
+			update.SetExtractionError(c.ExtractionError())
+		}
+
+		if _, err := update.Save(ctx); err != nil {
+			if ent.IsNotFound(err) {
+				return r.readError(err, "contract_id", c.ID())
+			}
+			return ierr.WithError(err).
+				WithHint("Failed to update contract").
+				Mark(ierr.ErrDatabase)
+		}
+
+		// Once a review is saved, the name is the reviewer's and only UpdateReview writes it.
+		err := r.client.Writer(ctx).Contract.Update().
+			Where(
+				entContract.ID(c.ID()),
+				entContract.TenantID(types.GetTenantID(ctx)),
+				entContract.EnvironmentID(types.GetEnvironmentID(ctx)),
+				entContract.ReviewIsNil(),
+			).
+			SetName(c.Name()).
+			Exec(ctx)
+		if err != nil {
+			return ierr.WithError(err).
+				WithHint("Failed to update contract").
+				Mark(ierr.ErrDatabase)
+		}
+		return nil
+	})
+	if err != nil {
+		entRepo.SetSpanError(span, err)
+		return err
+	}
+
+	entRepo.SetSpanSuccess(span)
+	return nil
+}
+
+func (r *repository) UpdateReview(ctx context.Context, c *domainContract.Contract) error {
+	span := entRepo.StartRepositorySpan(ctx, "contract", "update_review", map[string]interface{}{
+		"contract_id": c.ID(),
+	})
+	defer entRepo.FinishSpan(span)
+
+	_, err := r.client.Writer(ctx).Contract.UpdateOneID(c.ID()).
 		Where(
 			entContract.TenantID(types.GetTenantID(ctx)),
 			entContract.EnvironmentID(types.GetEnvironmentID(ctx)),
 		).
-		SetContractStatus(string(c.ContractStatus())).
-		SetStatus(string(c.Status())).
+		SetReview(types.NewContractJSON(c.Review())).
+		SetName(c.Name()).
 		SetUpdatedAt(clock.Now()).
-		SetUpdatedBy(types.GetUserID(ctx))
-	if c.CustomerID() == "" {
-		update.ClearCustomerID()
-	} else {
-		update.SetCustomerID(c.CustomerID())
-	}
-	if c.Currency() != "" {
-		update.SetCurrency(c.Currency())
-	}
-	if c.TermStart() == nil {
-		update.ClearTermStart()
-	} else {
-		update.SetTermStart(*c.TermStart())
-	}
-	if c.TermEnd() == nil {
-		update.ClearTermEnd()
-	} else {
-		update.SetTermEnd(*c.TermEnd())
-	}
-	if c.EndedAt() == nil {
-		update.ClearEndedAt()
-	} else {
-		update.SetEndedAt(*c.EndedAt())
-	}
-	if c.Document() == nil {
-		update.ClearDocument()
-	} else {
-		update.SetDocument(c.Document())
-	}
-	if c.ExtractionStatus() == "" {
-		update.ClearExtractionStatus()
-	} else {
-		update.SetExtractionStatus(string(c.ExtractionStatus()))
-	}
-	if len(c.Extraction()) == 0 {
-		update.ClearExtraction()
-	} else {
-		update.SetExtraction(types.NewContractJSON(c.Extraction()))
-	}
-	if c.ExtractionError() == "" {
-		update.ClearExtractionError()
-	} else {
-		update.SetExtractionError(c.ExtractionError())
-	}
-
-	if _, err := update.Save(ctx); err != nil {
+		SetUpdatedBy(types.GetUserID(ctx)).
+		Save(ctx)
+	if err != nil {
 		entRepo.SetSpanError(span, err)
 		if ent.IsNotFound(err) {
 			return r.readError(err, "contract_id", c.ID())
 		}
 		return ierr.WithError(err).
-			WithHint("Failed to update contract").
+			WithHint("Failed to save the contract review").
 			Mark(ierr.ErrDatabase)
 	}
 
@@ -332,8 +382,8 @@ func (r *repository) Update(ctx context.Context, c *domainContract.Contract) err
 	return nil
 }
 
-func (r *repository) UpdateReview(ctx context.Context, id string, review json.RawMessage, version int) (int, error) {
-	span := entRepo.StartRepositorySpan(ctx, "contract", "update_review", map[string]interface{}{
+func (r *repository) MarkExtractionFailed(ctx context.Context, id, reason string) error {
+	span := entRepo.StartRepositorySpan(ctx, "contract", "mark_extraction_failed", map[string]interface{}{
 		"contract_id": id,
 	})
 	defer entRepo.FinishSpan(span)
@@ -342,33 +392,28 @@ func (r *repository) UpdateReview(ctx context.Context, id string, review json.Ra
 		Where(
 			entContract.TenantID(types.GetTenantID(ctx)),
 			entContract.EnvironmentID(types.GetEnvironmentID(ctx)),
-			entContract.ReviewVersion(version),
+			entContract.Or(
+				entContract.ExtractionStatusIsNil(),
+				entContract.ExtractionStatusNEQ(string(types.ContractExtractionStatusCompleted)),
+			),
 		).
-		SetReview(types.NewContractJSON(review)).
-		SetReviewVersion(version + 1).
+		SetExtractionStatus(string(types.ContractExtractionStatusFailed)).
+		SetExtractionError(reason).
 		SetUpdatedAt(clock.Now()).
 		SetUpdatedBy(types.GetUserID(ctx)).
 		Save(ctx)
-	if ent.IsNotFound(err) {
-		if _, getErr := r.GetByID(ctx, id); getErr != nil {
-			entRepo.SetSpanError(span, getErr)
-			return 0, getErr
-		}
-		entRepo.SetSpanError(span, err)
-		return 0, ierr.WithError(err).
-			WithHint("The review was changed by someone else. Reload it and try again").
-			WithReportableDetails(map[string]any{"contract_id": id, "version": version}).
-			Mark(ierr.ErrVersionConflict)
-	}
 	if err != nil {
 		entRepo.SetSpanError(span, err)
-		return 0, ierr.WithError(err).
-			WithHint("Failed to save the contract review").
+		if ent.IsNotFound(err) {
+			return r.readError(err, "contract_id", id)
+		}
+		return ierr.WithError(err).
+			WithHint("Failed to update contract").
 			Mark(ierr.ErrDatabase)
 	}
 
 	entRepo.SetSpanSuccess(span)
-	return version + 1, nil
+	return nil
 }
 
 func (r *repository) readError(err error, key, value string) error {
@@ -464,9 +509,6 @@ func (o queryOptions) applyEntityQueryOptions(ctx context.Context, f *Filter, qu
 	if f.EndedAtGTE != nil {
 		query = query.Where(entContract.EndedAtGTE(*f.EndedAtGTE))
 	}
-	if term := strings.TrimSpace(f.Search); term != "" {
-		query = query.Where(searchPredicate(ctx, term))
-	}
 	if f.TimeRangeFilter != nil {
 		if f.StartTime != nil {
 			query = query.Where(entContract.CreatedAtGTE(*f.StartTime))
@@ -502,33 +544,6 @@ func (o queryOptions) applyEntityQueryOptions(ctx context.Context, f *Filter, qu
 
 	return query, nil
 }
-
-// searchPredicate matches contracts whose document file name or customer's name contains term, ignoring case.
-func searchPredicate(ctx context.Context, term string) predicate.Contract {
-	pattern := "%" + likeEscaper.Replace(term) + "%"
-	return func(s *sql.Selector) {
-		customers := sql.Table(entCustomer.Table)
-		s.Where(sql.Or(
-			sql.P(func(b *sql.Builder) {
-				b.WriteString(s.C(entContract.FieldDocument) + "->>'file_name' ILIKE ").Arg(pattern)
-			}),
-			sql.In(s.C(entContract.FieldCustomerID),
-				sql.Select(customers.C(entCustomer.FieldID)).
-					From(customers).
-					Where(sql.And(
-						sql.EQ(customers.C(entCustomer.FieldTenantID), types.GetTenantID(ctx)),
-						sql.EQ(customers.C(entCustomer.FieldEnvironmentID), types.GetEnvironmentID(ctx)),
-						sql.P(func(b *sql.Builder) {
-							b.WriteString(customers.C(entCustomer.FieldName) + " ILIKE ").Arg(pattern)
-						}),
-					)),
-			),
-		))
-	}
-}
-
-// likeEscaper escapes LIKE wildcards so a search term matches literally.
-var likeEscaper = strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`)
 
 // subscriptionsPredicate matches contracts with a published association to any of the subscriptions.
 func subscriptionsPredicate(ctx context.Context, subscriptionIDs []string) predicate.Contract {

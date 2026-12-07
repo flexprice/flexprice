@@ -119,7 +119,7 @@ type CreateInvoiceRequest struct {
 	// period_end is the end date of the billing period
 	PeriodEnd *time.Time `json:"period_end,omitempty"`
 
-	// billing_reason indicates why this invoice was created (subscription_cycle, manual, etc.)
+	// billing_reason indicates why this invoice was created. Required when invoice_type is SUBSCRIPTION: SUBSCRIPTION_CREATE bills the period in advance, SUBSCRIPTION_CYCLE closes it and bills the next period in advance.
 	BillingReason types.InvoiceBillingReason `json:"billing_reason"`
 
 	// invoice_status represents the current status of the invoice (draft, finalized, etc.)
@@ -591,6 +591,12 @@ func (r *CreateInvoiceRequest) Validate() error {
 		if r.SubscriptionID == nil {
 			return ierr.NewError("subscription_id is required for subscription invoice").
 				WithHint("subscription_id is required for subscription invoice").
+				Mark(ierr.ErrValidation)
+		}
+
+		if r.BillingReason == "" {
+			return ierr.NewError("billing_reason is required for subscription invoice").
+				WithHint("Set billing_reason: SUBSCRIPTION_CREATE bills this period in advance, SUBSCRIPTION_CYCLE closes it and bills the next period in advance").
 				Mark(ierr.ErrValidation)
 		}
 

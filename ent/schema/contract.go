@@ -38,6 +38,9 @@ func (Contract) Fields() []ent.Field {
 			}).
 			Optional(),
 
+		field.String("name").
+			Default(""),
+
 		field.String("currency").
 			SchemaType(map[string]string{
 				"postgres": "varchar(3)",
@@ -91,10 +94,6 @@ func (Contract) Fields() []ent.Field {
 			SchemaType(map[string]string{
 				"postgres": "jsonb",
 			}),
-
-		field.Int("review_version").
-			Default(0).
-			NonNegative(),
 	}
 }
 
