@@ -432,6 +432,38 @@ func (s *UsageRollupSuite) TestEntitlementsDecideEligibility() {
 	}
 }
 
+// An addon cancelled for the period end keeps its entitlements until then, so they still decide eligibility; one
+// that ended before the period does not.
+func (s *UsageRollupSuite) TestCancelledAddonCountsUntilItsEndDate() {
+	tests := []struct {
+		name    string
+		endDate func() time.Time
+		want    usageRollupIneligibleReason
+	}{
+		{name: "cancelled for the period end", endDate: func() time.Time { return s.periodEnd }, want: usageRollupIneligibleEntitlement},
+		{name: "ended before the period", endDate: func() time.Time { return s.periodStart.AddDate(0, 0, -1) }},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+			ctx, st := s.GetContext(), s.GetStores()
+			sub := s.seed(nil)
+			base := types.GetDefaultBaseModel(ctx)
+			s.Require().NoError(st.AddonRepo.Create(ctx, &addon.Addon{ID: "addon_cancelled", Name: "Extra", LookupKey: "extra",
+				EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: base}))
+			s.Require().NoError(st.AddonAssociationRepo.Create(ctx, &addonassociation.AddonAssociation{ID: "aa_cancelled", EntityID: sub.ID,
+				EntityType: types.AddonAssociationEntityTypeSubscription, AddonID: "addon_cancelled", AddonStatus: types.AddonStatusCancelled,
+				StartDate: lo.ToPtr(s.periodStart.AddDate(0, -1, 0)), EndDate: lo.ToPtr(tt.endDate()),
+				EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: base}))
+			_, err := st.EntitlementRepo.Create(ctx, &entitlement.Entitlement{ID: "ent_addon", EntityType: types.ENTITLEMENT_ENTITY_TYPE_ADDON,
+				EntityID: "addon_cancelled", IsEnabled: true, GrantScope: types.EntitlementGrantScopeSubscription,
+				EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: base})
+			s.Require().NoError(err)
+			s.Equal(tt.want, s.reason(sub))
+		})
+	}
+}
+
 // A read takes the flag from the cache, then Postgres, and evaluates it once a write has cleared it.
 func (s *UsageRollupSuite) TestEligibilityReadsCacheThenPostgresThenEvaluates() {
 	ctx, customers := s.GetContext(), s.GetStores().CustomerRepo
