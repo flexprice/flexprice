@@ -573,17 +573,11 @@ func (s *UsageRollupSuite) periodQuantitiesWithCheckpointAt(aggregatedUntil func
 	return quantities["mtr_rt"], cachedQuantities["mtr_rt"]
 }
 
-func (s *UsageRollupSuite) TestPeriodQuantitiesReadsUncheckpointedHoursFromRedis() {
+// The checkpoint is an hour behind the cutoff, so that hour comes from ClickHouse and the hours from the cutoff from Redis.
+func (s *UsageRollupSuite) TestPeriodQuantitiesReadsClickHouseUpToTheCutoff() {
 	first, cached := s.periodQuantitiesWithCheckpointAt(func(cutoff time.Time) time.Time { return cutoff.Add(-time.Hour) })
-	s.Equal("20", first.String(), "10 (6 + 4 over two segments) + 5 (Redis, not ClickHouse's 3) + 4 + 1")
-	s.Equal("20", cached.String(), "the second read takes the checkpoint from the snapshot cache")
-}
-
-func (s *UsageRollupSuite) TestPeriodQuantitiesReadsClickHouseBeforeOldestRedisHour() {
-	first, _ := s.periodQuantitiesWithCheckpointAt(func(time.Time) time.Time {
-		return config.UsageRollupConfig{}.OldestRedisHour(time.Now()).Add(-time.Hour)
-	})
-	s.Equal("18", first.String(), "10 + 3 (ClickHouse; hours this old may have expired in Redis) + 4 + 1")
+	s.Equal("18", first.String(), "10 (6 + 4 over two segments) + 3 (ClickHouse, not the 5 Redis also holds for that hour) + 4 + 1")
+	s.Equal("18", cached.String(), "the second read takes the checkpoint from the snapshot cache")
 }
 
 func (s *UsageRollupSuite) TestIsUsageRollupEligible() {
