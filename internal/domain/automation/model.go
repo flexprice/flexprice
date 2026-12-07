@@ -194,8 +194,10 @@ type ResultFilter struct {
 	TargetID     string
 	StepType     string
 	States       []string
-	Limit        int
-	Offset       int
+	// Undecided leaves out reviews and approvals that already have a decision being processed.
+	Undecided bool
+	Limit     int
+	Offset    int
 }
 
 // StepCount is the number of results of one step in one state, outcome and reason.

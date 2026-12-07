@@ -1637,6 +1637,12 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "type": "string",
+                        "description": "Record ID",
+                        "name": "target_id",
+                        "in": "query"
+                    },
+                    {
                         "type": "integer",
                         "description": "Page size",
                         "name": "limit",
@@ -39101,8 +39107,8 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                604800000000000,
-                3600000000000
+                3600000000000,
+                604800000000000
             ],
             "properties": {
                 "unit": {
@@ -39113,8 +39119,8 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "CollectionsPaidWindow",
-                "EntitlementGrantMinDuration"
+                "EntitlementGrantMinDuration",
+                "CollectionsPaidWindow"
             ]
         },
         "types.DurationUnit": {

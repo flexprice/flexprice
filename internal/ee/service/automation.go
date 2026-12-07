@@ -201,7 +201,7 @@ func (s *automationService) List(ctx context.Context, f automation.ListFilter) (
 		if len(runs) > 0 {
 			item.LastRun = runs[0]
 		}
-		_, waiting, err := s.AutomationRepo.ListResults(ctx, automation.ResultFilter{AutomationID: a.ID, States: []string{automation.ResultWaiting}, Limit: 1})
+		_, waiting, err := s.AutomationRepo.ListResults(ctx, automation.ResultFilter{AutomationID: a.ID, States: []string{automation.ResultWaiting}, Undecided: true, Limit: 1})
 		if err != nil {
 			return nil, err
 		}

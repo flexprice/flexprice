@@ -49,6 +49,7 @@ func (s *PlaybookWorkflowSuite) SetupTest() {
 	reg(noop[models.PlaybookBindRunInput, models.PlaybookBindRunResult], models.ActivityPlaybookBindRun)
 	reg(noop[models.PlaybookSelectPageInput, models.PlaybookSelectPageResult], models.ActivityPlaybookSelectPage)
 	reg(func(context.Context, models.PlaybookFinishRunInput) error { return nil }, models.ActivityPlaybookFinishRun)
+	reg(func(context.Context, models.PlaybookFinishRunInput) error { return nil }, models.ActivityPlaybookReportProgress)
 	for _, name := range []string{models.ActivityPlaybookCheckStep, models.ActivityPlaybookRecordStep, models.ActivityPlaybookExecuteAction,
 		models.ActivityPlaybookOpenApproval, models.ActivityPlaybookResolveWait, models.ActivityPlaybookChooseBranch} {
 		reg(noop[models.PlaybookStepInput, models.PlaybookStepOutcome], name)

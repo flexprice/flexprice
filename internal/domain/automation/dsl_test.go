@@ -127,8 +127,8 @@ func TestWorkedExamplesValidate(t *testing.T) {
 func TestValidateReportsProblems(t *testing.T) {
 	cases := []struct {
 		name, def string
-		publish  bool
-		paths    []string
+		publish   bool
+		paths     []string
 	}{
 		{"draft may be incomplete", `{"target": {"resource": "invoice"}}`, false, nil},
 		{"publish needs trigger, steps and name", `{"target": {"resource": "invoice"}}`, true, []string{"name", "trigger.type", "steps"}},

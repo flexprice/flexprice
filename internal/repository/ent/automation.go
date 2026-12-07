@@ -645,6 +645,9 @@ func (r *automationRepository) ListResults(ctx context.Context, f automation.Res
 	if len(f.States) > 0 {
 		q = q.Where(automationstepresult.StateIn(f.States...))
 	}
+	if f.Undecided {
+		q = q.Where(automationstepresult.DecisionIsNil())
+	}
 	total, err := q.Clone().Count(ctx)
 	if err != nil {
 		return nil, 0, dbErr(err, "Failed to count step results")

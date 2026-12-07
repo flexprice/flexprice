@@ -360,6 +360,7 @@ func (h *AutomationHandler) ListRunResults(c *gin.Context) {
 // @Tags Playbooks
 // @Security ApiKeyAuth
 // @Param automation_id query string false "Playbook ID"
+// @Param target_id query string false "Record ID"
 // @Param limit query int false "Page size"
 // @Param offset query int false "Offset"
 // @Success 200 {object} dto.ListResultsResponse

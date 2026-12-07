@@ -639,6 +639,7 @@ func buildWorkerConfig(
 			playbookActs.PlaybookBindRun,
 			playbookActs.PlaybookSelectPage,
 			playbookActs.PlaybookFinishRun,
+			playbookActs.PlaybookReportProgress,
 			playbookActs.PlaybookCheckStep,
 			playbookActs.PlaybookRecordStep,
 			playbookActs.PlaybookExecuteAction,

@@ -81,6 +81,10 @@ func PlaybookRunWorkflow(ctx workflow.Context, in models.PlaybookRunWorkflowInpu
 	}
 	in.Evaluated += page.Evaluated
 	in.Matched += len(page.Matched)
+	// Best effort: the counts so far are shown while the records are processed; the finish writes them again.
+	_ = workflow.ExecuteActivity(actx, models.ActivityPlaybookReportProgress, models.PlaybookFinishRunInput{
+		PlaybookScope: in.PlaybookScope, RunID: in.RunID, Evaluated: in.Evaluated, Matched: in.Matched,
+	}).Get(ctx, nil)
 
 	if err := runTargets(ctx, in, bound, page.Matched); err != nil {
 		if temporal.IsCanceledError(err) || errors.Is(ctx.Err(), workflow.ErrCanceled) {

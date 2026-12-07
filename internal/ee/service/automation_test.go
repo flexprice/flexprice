@@ -265,11 +265,18 @@ func TestPlaybookReviewAndDecision(t *testing.T) {
 	require.NoError(t, err)
 	_, err = f.svc.Decide(f.ctx, out.ResultID, &dto.DecideRequest{Decision: automation.DecisionRejected})
 	requireKind(t, err, ierr.ErrVersionConflict)
+	inbox, err := f.svc.ListResults(f.ctx, automation.ResultFilter{States: []string{automation.ResultWaiting}, Undecided: true})
+	require.NoError(t, err)
+	require.Zero(t, inbox.Total, "a decided review leaves the inbox before its workflow picks it up")
 
 	done, err := f.engine.CompleteReview(f.ctx, models.PlaybookDecisionInput{PlaybookStepInput: in, ResultID: out.ResultID, Decision: automation.DecisionApproved})
 	require.NoError(t, err)
 	require.Equal(t, automation.ResultSucceeded, done.State)
+	require.Equal(t, automation.ReasonApproved, done.Reason, "a sent reminder no longer reads as waiting for review")
 	require.Len(t, f.emails(t, f.ctx, "inv_day7"), 1)
+	waiting, err = f.svc.ListResults(f.ctx, automation.ResultFilter{States: []string{automation.ResultWaiting}, Undecided: true})
+	require.NoError(t, err)
+	require.Zero(t, waiting.Total)
 
 	// A timeout arriving after the decision changes nothing.
 	late, err := f.engine.CompleteReview(f.ctx, models.PlaybookDecisionInput{PlaybookStepInput: in, ResultID: out.ResultID, TimedOut: true})

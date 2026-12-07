@@ -15,6 +15,7 @@ const (
 	ActivityPlaybookBindRun        = "PlaybookBindRun"
 	ActivityPlaybookSelectPage     = "PlaybookSelectPage"
 	ActivityPlaybookFinishRun      = "PlaybookFinishRun"
+	ActivityPlaybookReportProgress = "PlaybookReportProgress"
 	ActivityPlaybookCheckStep      = "PlaybookCheckStep"
 	ActivityPlaybookRecordStep     = "PlaybookRecordStep"
 	ActivityPlaybookExecuteAction  = "PlaybookExecuteAction"

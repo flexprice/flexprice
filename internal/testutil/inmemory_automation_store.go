@@ -317,7 +317,8 @@ func (s *InMemoryAutomationStore) ListResults(ctx context.Context, f automation.
 		if !automationInScope(ctx, r.TenantID, r.EnvironmentID) ||
 			(f.AutomationID != "" && r.AutomationID != f.AutomationID) || (f.RunID != "" && r.RunID != f.RunID) ||
 			(f.StepID != "" && r.StepID != f.StepID) || (f.TargetID != "" && r.TargetID != f.TargetID) ||
-			(f.StepType != "" && r.StepType != f.StepType) || (len(f.States) > 0 && !lo.Contains(f.States, r.State)) {
+			(f.StepType != "" && r.StepType != f.StepType) || (len(f.States) > 0 && !lo.Contains(f.States, r.State)) ||
+			(f.Undecided && r.Decision != nil) {
 			continue
 		}
 		cp := r
@@ -350,5 +351,7 @@ func (s *InMemoryAutomationStore) CountResults(ctx context.Context, runID string
 }
 
 func (s *InMemoryAutomationStore) CountResultsByAutomation(ctx context.Context, automationID string, since time.Time) ([]automation.StepCount, error) {
-	return s.count(ctx, func(r automation.StepResult) bool { return r.AutomationID == automationID && !r.CreatedAt.Before(since) }), nil
+	return s.count(ctx, func(r automation.StepResult) bool {
+		return r.AutomationID == automationID && !r.CreatedAt.Before(since)
+	}), nil
 }

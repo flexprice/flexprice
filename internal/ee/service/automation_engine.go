@@ -22,6 +22,8 @@ type AutomationEngine interface {
 	BindRun(ctx context.Context, in models.PlaybookBindRunInput) (*models.PlaybookBindRunResult, error)
 	SelectPage(ctx context.Context, in models.PlaybookSelectPageInput) (*models.PlaybookSelectPageResult, error)
 	FinishRun(ctx context.Context, in models.PlaybookFinishRunInput) error
+	// ReportProgress records the counts selected so far on a running run, so they are visible before it ends.
+	ReportProgress(ctx context.Context, in models.PlaybookFinishRunInput) error
 
 	CheckStep(ctx context.Context, in models.PlaybookStepInput) (*models.PlaybookStepOutcome, error)
 	RecordStep(ctx context.Context, in models.PlaybookStepInput) (*models.PlaybookStepOutcome, error)
@@ -192,6 +194,19 @@ func (s *automationEngine) FinishRun(ctx context.Context, in models.PlaybookFini
 		}
 		run.BusinessOutcome = businessOutcome(in.Matched, counts)
 	}
+	return s.AutomationRepo.UpdateRun(ctx, run)
+}
+
+func (s *automationEngine) ReportProgress(ctx context.Context, in models.PlaybookFinishRunInput) error {
+	run, err := s.AutomationRepo.GetRun(ctx, in.RunID)
+	if err != nil {
+		return err
+	}
+	if run.ExecutionStatus != automation.ExecRunning {
+		return nil
+	}
+	// Absolute values from the workflow, so a retried report never counts twice.
+	run.EvaluatedCount, run.MatchedCount = in.Evaluated, in.Matched
 	return s.AutomationRepo.UpdateRun(ctx, run)
 }
 
@@ -520,6 +535,7 @@ func (s *automationEngine) CompleteReview(ctx context.Context, in models.Playboo
 		return nil, ierr.NewErrorf("unknown action %q", in.Step.Action).Mark(ierr.ErrValidation)
 	}
 	r.State = automation.ResultRunning
+	r.Reason = lo.ToPtr(automation.ReasonApproved)
 	r.Attempts++
 	// Facts may have changed while the review waited; check again before acting.
 	facts, out, err := s.gate(ctx, in.PlaybookStepInput, r, in.Step.When)
