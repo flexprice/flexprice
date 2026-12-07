@@ -295,9 +295,21 @@ func TestInMemoryCustomerDeletionStore_ConcurrentUpdateStateFromSameState(t *tes
 	}
 	require.Equal(t, 1, succeeded)
 
-	got, err := store.GetByCustomerID(ctx, "cust_1")
+	got, err := store.requests.Get(ctx, "cdr_1")
 	require.NoError(t, err)
 	assert.Equal(t, winner, got.State)
+
+	// Terminal winners leave no open request
+	if customerdeletion.IsTerminalState(winner) {
+		_, err = store.GetByCustomerID(ctx, "cust_1")
+		require.Error(t, err)
+		assert.True(t, ierr.IsNotFound(err), "unexpected error: %v", err)
+		return
+	}
+
+	open, err := store.GetByCustomerID(ctx, "cust_1")
+	require.NoError(t, err)
+	assert.Equal(t, winner, open.State)
 }
 
 func TestInMemoryCustomerDeletionStore_NestedPolicyIsolated(t *testing.T) {
