@@ -504,11 +504,11 @@ func (s *meterUsageService) usageRollupMeterUsage(ctx context.Context, sub *subs
 		metrics.RecordCounter(ctx, metrics.UsageRollupReads, 1, metrics.L(metrics.KeyOutcome, usageRollupReadIneligible))
 		return nil, false
 	}
-	prices, meters, err := usageRollup.UsagePrices(ctx, sub)
+	lineItems, err := usageRollup.UsageLineItems(ctx, sub)
 	var quantities segmentQuantities
 	if err == nil {
-		// Eligible line items run the whole period, so each meter is read as one segment.
-		quantities, err = usageRollup.PeriodQuantities(ctx, sub, meters, nil)
+		segments := newPeriodSegments([]*subscription.Subscription{sub}, map[string][]*subscription.SubscriptionLineItem{sub.ID: lineItems.LineItems})
+		quantities, err = usageRollup.PeriodQuantities(ctx, sub, lineItems.Meters, segments[sub.CurrentPeriodStart.UTC()])
 	}
 	if err != nil {
 		metrics.RecordCounter(ctx, metrics.UsageRollupReads, 1, metrics.L(metrics.KeyOutcome, usageRollupReadError))
@@ -516,37 +516,40 @@ func (s *meterUsageService) usageRollupMeterUsage(ctx context.Context, sub *subs
 		return nil, false
 	}
 	metrics.RecordCounter(ctx, metrics.UsageRollupReads, 1, metrics.L(metrics.KeyOutcome, usageRollupReadServed))
-	return usageRollupSubscriptionMeterUsage(sub, prices, meters, quantities), true
+	return usageRollupSubscriptionMeterUsage(sub, lineItems, quantities), true
 }
 
-// usageRollupSubscriptionMeterUsage builds the usage of each charged meter with usage, priced by its plan or
-// addon price over the current period.
-func usageRollupSubscriptionMeterUsage(
-	sub *subscription.Subscription,
-	pricesByMeter map[string]*price.Price,
-	meters map[string]*meter.Meter,
-	quantities segmentQuantities,
-) *SubscriptionMeterUsage {
+// usageRollupSubscriptionMeterUsage builds the usage of each usage line item with usage, priced by its own price
+// over the part of the current period it covers.
+func usageRollupSubscriptionMeterUsage(sub *subscription.Subscription, lineItems *usageRollupLineItems, quantities segmentQuantities) *SubscriptionMeterUsage {
 	result := &SubscriptionMeterUsage{
 		Subscription:   sub,
-		LineItemUsages: make([]*LineItemMeterUsage, 0, len(quantities)),
-		MeterMap:       meters,
-		PriceMap:       make(map[string]*price.Price, len(pricesByMeter)),
+		LineItemUsages: make([]*LineItemMeterUsage, 0, len(lineItems.LineItems)),
+		MeterMap:       lineItems.Meters,
+		PriceMap:       lineItems.Prices,
 		FeatureMap:     make(map[string]*feature.Feature),
 		MeterToFeature: make(map[string]*feature.Feature),
 	}
-	for meterID, p := range pricesByMeter {
-		result.PriceMap[p.ID] = p
-		quantity, hasUsage := quantities.over(meters[meterID].Aggregation.Type, meterID, sub.CurrentPeriodStart, sub.CurrentPeriodEnd)
-		if !hasUsage {
+	for _, li := range lineItems.LineItems {
+		p, m := lineItems.Prices[li.PriceID], lineItems.Meters[li.MeterID]
+		if p == nil || m == nil {
+			continue
+		}
+		start, end := types.LatestOf(li.StartDate, sub.CurrentPeriodStart), sub.CurrentPeriodEnd
+		if !li.EndDate.IsZero() {
+			end = types.EarliestOf(li.EndDate, end)
+		}
+		quantity, hasUsage := quantities.over(m.Aggregation.Type, li.MeterID, start, end)
+		if !end.After(start) || !hasUsage {
 			continue
 		}
 		result.LineItemUsages = append(result.LineItemUsages, &LineItemMeterUsage{
-			MeterID:     meterID,
-			Meter:       meters[meterID],
+			LineItem:    li,
+			MeterID:     li.MeterID,
+			Meter:       m,
 			Price:       p,
-			PeriodStart: sub.CurrentPeriodStart,
-			PeriodEnd:   sub.CurrentPeriodEnd,
+			PeriodStart: start,
+			PeriodEnd:   end,
 			Usage:       quantity,
 		})
 	}

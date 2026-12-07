@@ -147,7 +147,7 @@ const (
 	PrefixReportResult              = "report_result:v1:"
 	PrefixUsageSnapshot             = "usage_snapshot:v2:"
 	PrefixUsageRollupEligibility    = "usage_rollup_eligibility:v1:"
-	PrefixUsageRollupEntityPrices   = "usage_rollup_entity_prices:v1:"
+	PrefixUsageRollupLineItems      = "usage_rollup_line_items:v1:"
 	PrefixUsageRollupCustomerAddons = "usage_rollup_customer_addons:v1:"
 	// Usage rollup: a customer's hourly SUM/COUNT hash and MAX sorted set.
 	PrefixUsageRollupQty = "usage_rollup_qty:v1:"

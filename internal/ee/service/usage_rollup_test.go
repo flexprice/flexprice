@@ -128,8 +128,9 @@ func (s *UsageRollupSuite) TestEligibleCustomer() {
 	s.Empty(s.reason(s.seed(nil)))
 }
 
-// UsagePrices charges the plan's usage prices for the subscription's currency and billing period only.
-func (s *UsageRollupSuite) TestUsagePricesMatchTheSubscription() {
+// UsageLineItems charges the subscription's line items, not every plan price: a plan price with no line item
+// (another currency here) is not charged.
+func (s *UsageRollupSuite) TestUsageLineItemsPriceTheSubscription() {
 	ctx := s.GetContext()
 	sub := s.seed(nil)
 	eur := &price.Price{ID: "price_rt_eur", Amount: decimal.NewFromInt(3), Currency: "eur", Type: types.PRICE_TYPE_USAGE,
@@ -138,15 +139,16 @@ func (s *UsageRollupSuite) TestUsagePricesMatchTheSubscription() {
 		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)}
 	s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, eur))
 
-	prices, meters, err := s.svc.UsagePrices(ctx, sub)
+	lineItems, err := s.svc.UsageLineItems(ctx, sub)
 	s.Require().NoError(err)
-	s.Require().Contains(prices, "mtr_rt")
-	s.Equal("price_rt", prices["mtr_rt"].ID)
-	s.Equal(types.AggregationSum, meters["mtr_rt"].Aggregation.Type)
+	s.Require().Len(lineItems.LineItems, 1)
+	s.Equal("price_rt", lineItems.LineItems[0].PriceID)
+	s.Equal([]string{"price_rt"}, lo.Keys(lineItems.Prices))
+	s.Equal(types.AggregationSum, lineItems.Meters["mtr_rt"].Aggregation.Type)
 }
 
-// An addon associated with the subscription has its usage prices charged next to the plan's.
-func (s *UsageRollupSuite) TestUsagePricesIncludeActiveAddons() {
+// An addon's usage line item is charged next to the plan's.
+func (s *UsageRollupSuite) TestUsageLineItemsIncludeAddons() {
 	ctx, st := s.GetContext(), s.GetStores()
 	sub := s.seed(nil)
 	base := types.GetDefaultBaseModel(ctx)
@@ -162,26 +164,35 @@ func (s *UsageRollupSuite) TestUsagePricesIncludeActiveAddons() {
 		EntityType: types.AddonAssociationEntityTypeSubscription, AddonID: "addon_rt", AddonStatus: types.AddonStatusActive,
 		StartDate: lo.ToPtr(s.periodStart), EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: base}))
 
-	prices, _, err := s.svc.UsagePrices(ctx, sub)
+	s.Require().NoError(st.SubscriptionLineItemRepo.Create(ctx, &subscription.SubscriptionLineItem{ID: "subli_rt_storage",
+		SubscriptionID: sub.ID, CustomerID: sub.CustomerID, EntityID: "addon_rt", EntityType: types.SubscriptionLineItemEntityTypeAddon,
+		PriceID: "price_rt_storage", PriceType: types.PRICE_TYPE_USAGE, MeterID: "mtr_rt_storage", Currency: "usd",
+		BillingPeriod: types.BILLING_PERIOD_MONTHLY, StartDate: s.periodStart, EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: base}))
+
+	lineItems, err := s.svc.UsageLineItems(ctx, sub)
 	s.Require().NoError(err)
-	s.Equal("price_rt", prices["mtr_rt"].ID)
-	s.Require().Contains(prices, "mtr_rt_storage")
-	s.Equal("price_rt_storage", prices["mtr_rt_storage"].ID)
+	s.ElementsMatch([]string{"price_rt", "price_rt_storage"}, lo.Keys(lineItems.Prices))
+	s.Contains(lineItems.Meters, "mtr_rt_storage")
 }
 
 // Redis stores the cached prices, snapshot and subscription as JSON, so what the read path uses must survive the round trip.
 func (s *UsageRollupSuite) TestCachedEntriesJSONRoundTrip() {
 	ctx := s.GetContext()
 	sub := s.seed(nil)
-	entityPrices, err := s.svc.cachedEntityUsagePrices(ctx, "plan_rt")
+	lineItems, err := s.svc.UsageLineItems(ctx, sub)
 	s.Require().NoError(err)
-	entityPrices.Prices[0].Tiers = price.JSONBTiers{{UpTo: lo.ToPtr(uint64(10)), UnitAmount: decimal.NewFromInt(1)}}
-	raw, err := json.Marshal(entityPrices)
+	lineItems.Prices["price_rt"].Tiers = price.JSONBTiers{{UpTo: lo.ToPtr(uint64(10)), UnitAmount: decimal.NewFromInt(1)}}
+	lineItems.LineItems[0].EndDate = s.periodStart.AddDate(0, 0, 3)
+	raw, err := json.Marshal(lineItems)
 	s.Require().NoError(err)
-	var decoded usageRollupEntityPrices
+	var decoded usageRollupLineItems
 	s.Require().NoError(json.Unmarshal(raw, &decoded))
-	s.Require().Len(decoded.Prices, 1)
-	got, want := decoded.Prices[0], entityPrices.Prices[0]
+	s.Require().Len(decoded.LineItems, 1)
+	s.Equal("price_rt", decoded.LineItems[0].PriceID)
+	s.Equal("mtr_rt", decoded.LineItems[0].MeterID)
+	s.True(decoded.LineItems[0].StartDate.Equal(s.periodStart))
+	s.True(decoded.LineItems[0].EndDate.Equal(s.periodStart.AddDate(0, 0, 3)))
+	got, want := decoded.Prices["price_rt"], lineItems.Prices["price_rt"]
 	s.Equal(want.ID, got.ID)
 	s.Equal(want.Amount.String(), got.Amount.String())
 	s.Equal(want.BillingModel, got.BillingModel)
@@ -223,23 +234,23 @@ func (s *UsageRollupSuite) TestIneligibleReasons() {
 		{"subscription commitment", func(sub *subscription.Subscription, _ *meter.Meter, _ *price.Price, _ *subscription.SubscriptionLineItem) {
 			sub.CommitmentAmount, sub.OverageFactor = lo.ToPtr(decimal.NewFromInt(100)), lo.ToPtr(decimal.NewFromFloat(1.5))
 		}, usageRollupIneligibleCommitment},
+		// Price changes are priced line item by line item, so none of these makes a customer ineligible.
 		{"line item added to the subscription", func(_ *subscription.Subscription, _ *meter.Meter, _ *price.Price, li *subscription.SubscriptionLineItem) {
 			li.EntityType = types.SubscriptionLineItemEntityTypeSubscription
-		}, usageRollupIneligibleOverride},
+		}, ""},
 		{"override price", func(_ *subscription.Subscription, _ *meter.Meter, p *price.Price, li *subscription.SubscriptionLineItem) {
 			p.EntityType, p.EntityID, p.ParentPriceID = types.PRICE_ENTITY_TYPE_SUBSCRIPTION, "subs_rt", "price_plan"
 			li.EntityID = "subs_rt"
-		}, usageRollupIneligibleOverride},
+		}, ""},
 		{"plan price edited this period", func(_ *subscription.Subscription, _ *meter.Meter, p *price.Price, _ *subscription.SubscriptionLineItem) {
 			p.UpdatedAt = time.Now().UTC()
-		}, usageRollupIneligiblePriceChanged},
-		{"plan price added in an earlier period", func(sub *subscription.Subscription, _ *meter.Meter, p *price.Price, _ *subscription.SubscriptionLineItem) {
-			sub.StartDate = s.periodStart.AddDate(0, -2, 0)
-			p.CreatedAt = s.periodStart.AddDate(0, -1, 0)
-		}, usageRollupIneligiblePriceChanged},
+		}, ""},
 		{"line item started mid-period", func(_ *subscription.Subscription, _ *meter.Meter, _ *price.Price, li *subscription.SubscriptionLineItem) {
 			li.StartDate = s.periodStart.AddDate(0, 0, 3)
-		}, usageRollupIneligiblePriceChanged},
+		}, ""},
+		{"line item commitment", func(_ *subscription.Subscription, _ *meter.Meter, _ *price.Price, li *subscription.SubscriptionLineItem) {
+			li.CommitmentAmount = lo.ToPtr(decimal.NewFromInt(10))
+		}, usageRollupIneligibleCommitment},
 		{"unsupported meter", func(_ *subscription.Subscription, m *meter.Meter, _ *price.Price, _ *subscription.SubscriptionLineItem) {
 			m.Aggregation.Type = types.AggregationCountUnique
 		}, usageRollupIneligibleMeter},
@@ -259,8 +270,8 @@ func (s *UsageRollupSuite) TestIneligibleReasons() {
 	}
 }
 
-// A plan price with no line item on the subscription (the plan price sync never ran) would be charged
-// by the usage rollup path but not by invoices, so the customer is ineligible.
+// A plan price with no line item on the subscription (the plan price sync never ran) is not charged by invoices,
+// and the usage rollup path follows the line items, so it is not charged there either.
 func (s *UsageRollupSuite) TestPlanPriceNotOnTheSubscription() {
 	ctx, st := s.GetContext(), s.GetStores()
 	sub := s.seed(nil)
@@ -273,7 +284,10 @@ func (s *UsageRollupSuite) TestPlanPriceNotOnTheSubscription() {
 		BillingPeriodCount: 1, MeterID: "mtr_rt_storage", EntityType: types.PRICE_ENTITY_TYPE_PLAN, EntityID: "plan_rt",
 		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: base}))
 
-	s.Equal(usageRollupIneligiblePriceChanged, s.reason(sub))
+	s.Empty(s.reason(sub))
+	lineItems, err := s.svc.UsageLineItems(ctx, sub)
+	s.Require().NoError(err)
+	s.NotContains(lineItems.Prices, "price_rt_storage")
 }
 
 // A plan entitlement on a priced meter makes the plan's customers ineligible, and removing it makes them
@@ -506,11 +520,11 @@ func (s *UsageRollupSuite) periodQuantitiesWithCheckpointAt(aggregatedUntil func
 	usageRollup.hourly[now.Truncate(time.Hour)] = []usagerollup.HourlyUsage{{MeterID: "mtr_rt", Aggregation: types.AggregationSum, Quantity: decimal.NewFromInt(1)}}
 
 	s.Require().True(s.eligible(sub))
-	_, meters, err := s.svc.UsagePrices(ctx, sub)
+	lineItems, err := s.svc.UsageLineItems(ctx, sub)
 	s.Require().NoError(err)
-	quantities, err := s.svc.PeriodQuantities(ctx, sub, meters, nil)
+	quantities, err := s.svc.PeriodQuantities(ctx, sub, lineItems.Meters, nil)
 	s.Require().NoError(err)
-	cachedQuantities, err := s.svc.PeriodQuantities(ctx, sub, meters, nil)
+	cachedQuantities, err := s.svc.PeriodQuantities(ctx, sub, lineItems.Meters, nil)
 	s.Require().NoError(err)
 	first, _ = quantities.over(types.AggregationSum, "mtr_rt", sub.CurrentPeriodStart, sub.CurrentPeriodEnd)
 	cached, _ = cachedQuantities.over(types.AggregationSum, "mtr_rt", sub.CurrentPeriodStart, sub.CurrentPeriodEnd)
@@ -555,9 +569,9 @@ func (s *UsageRollupSuite) TestPeriodQuantitiesSplitsAtSegments() {
 		usageRollup.hourly[hour] = []usagerollup.HourlyUsage{{Hour: hour, MeterID: "mtr_rt", Aggregation: types.AggregationSum, Quantity: decimal.NewFromInt(qty)}}
 	}
 
-	_, meters, err := s.svc.UsagePrices(ctx, sub)
+	lineItems, err := s.svc.UsageLineItems(ctx, sub)
 	s.Require().NoError(err)
-	quantities, err := s.svc.PeriodQuantities(ctx, sub, meters, segments)
+	quantities, err := s.svc.PeriodQuantities(ctx, sub, lineItems.Meters, segments)
 	s.Require().NoError(err)
 	segment := func(from, to time.Time) string {
 		q, _ := quantities.over(types.AggregationSum, "mtr_rt", from, to)
@@ -576,14 +590,21 @@ func (s *UsageRollupSuite) TestIsUsageRollupEligible() {
 	s.True(s.eligible(sub))
 	s.False(s.svc.IsUsageRollupEligible(ctx, sub, types.UsageSourceInvoiceCreation), "only wallet reads")
 
-	p, err := s.GetStores().PriceRepo.Get(ctx, "price_rt")
-	s.Require().NoError(err)
-	p.UpdatedAt = time.Now().UTC()
-	s.Require().NoError(s.GetStores().PriceRepo.Update(ctx, p, false))
+	s.makeMeterUnsupported()
 	s.clearEligibility(UsageRollupPlan, "plan_rt")
-	s.False(s.eligible(sub), "clearing the plan finds the price change on the next read")
+	s.False(s.eligible(sub), "clearing the plan finds the unsupported meter on the next read")
 	s.clearEligibility(UsageRollupSubscription, sub.ID)
-	s.False(s.eligible(sub), "a price change keeps the customer ineligible")
+	s.False(s.eligible(sub), "the unsupported meter keeps the customer ineligible")
+}
+
+// makeMeterUnsupported turns the seeded meter into COUNT_UNIQUE, which the usage rollup can't hold.
+func (s *UsageRollupSuite) makeMeterUnsupported() {
+	ctx := s.GetContext()
+	m, err := s.GetStores().MeterRepo.GetMeter(ctx, "mtr_rt")
+	s.Require().NoError(err)
+	updated := *m // the store hands out its own pointer, which a running recompute may be reading
+	updated.Aggregation.Type = types.AggregationCountUnique
+	s.Require().NoError(s.GetStores().MeterRepo.(*testutil.InMemoryMeterStore).Update(ctx, m.ID, &updated))
 }
 
 // On the usage rollup path a charge is price × quantity. sub carries no line items, so the full path would
@@ -608,6 +629,97 @@ func (s *UsageRollupSuite) TestCalculateMeterUsageChargesOnTheUsageRollupPath() 
 	_, total, err = billing.CalculateMeterUsageCharges(ctx, sub, usage, s.periodStart, s.periodEnd, types.UsageSourceInvoiceCreation, nil)
 	s.Require().NoError(err)
 	s.True(total.IsZero(), "invoice pricing takes the full path")
+}
+
+// A price override effective behind the usage checkpoint splits the checkpointed usage at its start, and the wallet
+// prices each line item over its own part of the period, as billing does.
+func (s *UsageRollupSuite) TestBackdatedOverridePricesEachLineItem() {
+	ctx, st := s.GetContext(), s.GetStores()
+	sub := s.seed(nil)
+	change := s.periodStart.AddDate(0, 0, 2)
+	watermark := s.periodStart.AddDate(0, 0, 5)
+	for id, at := range map[string]time.Time{"evt_old": s.periodStart.AddDate(0, 0, 1), "evt_new": s.periodStart.AddDate(0, 0, 3)} {
+		qty := int64(10)
+		if id == "evt_new" {
+			qty = 5
+		}
+		s.Require().NoError(s.svc.MeterUsageRepo.BulkInsertMeterUsage(ctx, []*events.MeterUsage{{
+			Event: events.Event{ID: id, TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx),
+				ExternalCustomerID: "ext_rt", Timestamp: at},
+			MeterID: "mtr_rt", QtyTotal: decimal.NewFromInt(qty),
+		}}))
+	}
+	_, err := s.svc.MeterUsageCheckpointRepo.UpdateCustomerCheckpoints(ctx, []*meterusagecheckpoint.CustomerCheckpointUpdate{{
+		CustomerID: sub.CustomerID, To: watermark,
+		Totals: []meterusagecheckpoint.PeriodTotal{{PeriodStart: s.periodStart, MeterID: "mtr_rt", AggregationType: types.AggregationSum, Quantity: decimal.NewFromInt(15)}},
+	}})
+	s.Require().NoError(err)
+
+	// The override: the plan line item ends at the change, a subscription-scoped price at 3 takes over.
+	li, err := st.SubscriptionLineItemRepo.Get(ctx, "subli_rt")
+	s.Require().NoError(err)
+	li.EndDate = change
+	s.Require().NoError(st.SubscriptionLineItemRepo.Update(ctx, li))
+	base := types.GetDefaultBaseModel(ctx)
+	s.Require().NoError(st.PriceRepo.Create(ctx, &price.Price{ID: "price_rt_override", Amount: decimal.NewFromInt(3), Currency: "usd",
+		Type: types.PRICE_TYPE_USAGE, BillingModel: types.BILLING_MODEL_FLAT_FEE, BillingPeriod: types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 1, MeterID: "mtr_rt", EntityType: types.PRICE_ENTITY_TYPE_SUBSCRIPTION, EntityID: sub.ID,
+		ParentPriceID: "price_rt", EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: base}))
+	s.Require().NoError(st.SubscriptionLineItemRepo.Create(ctx, &subscription.SubscriptionLineItem{ID: "subli_rt_override",
+		SubscriptionID: sub.ID, CustomerID: sub.CustomerID, EntityID: sub.ID, EntityType: types.SubscriptionLineItemEntityTypeSubscription,
+		PriceID: "price_rt_override", PriceType: types.PRICE_TYPE_USAGE, MeterID: "mtr_rt", Currency: "usd",
+		BillingPeriod: types.BILLING_PERIOD_MONTHLY, StartDate: change, EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: base}))
+
+	s.svc.LineItemsChanged(ctx, []string{sub.ID})
+	rows, err := s.svc.MeterUsageCheckpointRepo.ListPeriodTotals(ctx, sub.CustomerID, s.periodStart)
+	s.Require().NoError(err)
+	split := map[string]string{}
+	for _, row := range rows {
+		split[row.SegmentStart.UTC().Format(time.RFC3339)] = row.Total.String()
+	}
+	s.Equal(map[string]string{s.periodStart.Format(time.RFC3339): "10", change.Format(time.RFC3339): "5"}, split,
+		"the checkpointed total is split at the override from ClickHouse")
+
+	s.Require().True(s.eligible(sub), "an override no longer takes the customer off the usage rollup")
+	usage, err := NewMeterUsageService(s.svc.ServiceParams).GetSubscriptionMeterUsageWithSub(ctx, sub, &GetSubscriptionMeterUsageRequest{
+		SubscriptionID: sub.ID, StartTime: sub.CurrentPeriodStart, EndTime: sub.CurrentPeriodEnd, IncludeChildren: true, Source: types.UsageSourceWallet,
+	})
+	s.Require().NoError(err)
+	byPrice := map[string]string{}
+	for _, lu := range usage.LineItemUsages {
+		byPrice[lu.Price.ID] = lu.Usage.String()
+	}
+	s.Equal(map[string]string{"price_rt": "10", "price_rt_override": "5"}, byPrice, "each line item has the usage of its own range")
+	_, total, err := NewMeterUsageService(s.svc.ServiceParams).ConvertToBillingCharges(ctx, usage)
+	s.Require().NoError(err)
+	s.Equal("35", total.String(), "10 at 2 + 5 at 3")
+}
+
+// A subscription write recomputes the customer's segments after it commits, off the request.
+func (s *UsageRollupSuite) TestSubscriptionWriteRecomputesSegments() {
+	ctx, st := s.GetContext(), s.GetStores()
+	sub := s.seed(nil)
+	change := s.periodStart.AddDate(0, 0, 2)
+	s.Require().NoError(s.svc.MeterUsageRepo.BulkInsertMeterUsage(ctx, []*events.MeterUsage{{
+		Event: events.Event{ID: "evt_after", TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx),
+			ExternalCustomerID: "ext_rt", Timestamp: change.Add(time.Hour)},
+		MeterID: "mtr_rt", QtyTotal: decimal.NewFromInt(4),
+	}}))
+	_, err := s.svc.MeterUsageCheckpointRepo.UpdateCustomerCheckpoints(ctx, []*meterusagecheckpoint.CustomerCheckpointUpdate{{
+		CustomerID: sub.CustomerID, To: s.periodStart.AddDate(0, 0, 5),
+		Totals: []meterusagecheckpoint.PeriodTotal{{PeriodStart: s.periodStart, MeterID: "mtr_rt", AggregationType: types.AggregationSum, Quantity: decimal.NewFromInt(4)}},
+	}})
+	s.Require().NoError(err)
+	li, err := st.SubscriptionLineItemRepo.Get(ctx, "subli_rt")
+	s.Require().NoError(err)
+	li.EndDate = change
+	s.Require().NoError(st.SubscriptionLineItemRepo.Update(ctx, li))
+
+	s.clearEligibility(UsageRollupSubscription, sub.ID)
+	s.Eventually(func() bool {
+		rows, err := s.svc.MeterUsageCheckpointRepo.ListPeriodTotals(ctx, sub.CustomerID, s.periodStart)
+		return err == nil && len(rows) == 1 && rows[0].SegmentStart.Equal(change) && rows[0].Total.Equal(decimal.NewFromInt(4))
+	}, 5*time.Second, 20*time.Millisecond, "the usage after the line item ended is moved to its own segment")
 }
 
 func TestPlanUsageReads(t *testing.T) {
@@ -720,10 +832,7 @@ func (s *UsageRollupSuite) TestShadowTenantServesOldPathAndCompares() {
 	s.Equal("996", lo.FromPtr(served.RealTimeBalance).String(), "the usage rollup balance is never served")
 	s.Equal(usageRollupShadowMismatch, wallets.compareUsageRollupBalance(ctx, w, served))
 
-	p, err := s.GetStores().PriceRepo.Get(ctx, "price_rt")
-	s.Require().NoError(err)
-	p.UpdatedAt = time.Now().UTC()
-	s.Require().NoError(s.GetStores().PriceRepo.Update(ctx, p, false))
+	s.makeMeterUnsupported()
 	s.clearEligibility(UsageRollupPlan, "plan_rt")
 	s.Equal(usageRollupShadowIneligible, wallets.compareUsageRollupBalance(ctx, w, served))
 

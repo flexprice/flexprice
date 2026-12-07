@@ -29,12 +29,15 @@ type UsageRollupService interface {
 	// can change, so their next wallet read evaluates it again. Failures are logged, never returned: callers are
 	// writes that must not fail on this.
 	ClearEligibility(ctx context.Context, entity UsageRollupEntity, entityID string)
+	// LineItemsChanged drops the cached line items of the subscriptions and recomputes their customers' checkpointed
+	// segments, after their line items changed. Failures are logged, never returned.
+	LineItemsChanged(ctx context.Context, subscriptionIDs []string)
 	// IsUsageRollupEligible reports whether this read of sub is on the usage rollup path: a wallet read, for a tenant
 	// with the usage rollup enabled, and a customer whose flag is set.
 	IsUsageRollupEligible(ctx context.Context, sub *subscription.Subscription, source types.UsageSource) bool
-	// UsagePrices returns the usage prices of sub's plan and addons that match its currency and billing
-	// period, and their meters, both by meter ID. Call it only for a subscription on the usage rollup path.
-	UsagePrices(ctx context.Context, sub *subscription.Subscription) (map[string]*price.Price, map[string]*meter.Meter, error)
+	// UsageLineItems returns sub's usage line items in its current period with their prices and meters, through
+	// the cache. Call it only for a subscription on the usage rollup path.
+	UsageLineItems(ctx context.Context, sub *subscription.Subscription) (*usageRollupLineItems, error)
 	// PeriodQuantities returns sub's current-period usage of each meter in meters, by segment. segments holds each
 	// meter's segment starts; a meter without them is one segment from the period start. Call it only for a
 	// subscription on the usage rollup path.
@@ -57,8 +60,6 @@ const (
 	usageRollupIneligibleCommitment    usageRollupIneligibleReason = "commitment"
 	usageRollupIneligibleGrant         usageRollupIneligibleReason = "grant"
 	usageRollupIneligibleEntitlement   usageRollupIneligibleReason = "entitlement"
-	usageRollupIneligibleOverride      usageRollupIneligibleReason = "override"
-	usageRollupIneligiblePriceChanged  usageRollupIneligibleReason = "price_changed"
 	usageRollupIneligibleMeter         usageRollupIneligibleReason = "meter"
 	usageRollupIneligiblePriceUnit     usageRollupIneligibleReason = "price_unit"
 )
@@ -70,6 +71,8 @@ const (
 	usageRollupEligibilityTTL = time.Hour
 	// usageSnapshotTTL backs up the checkpoint job, which drops a period's snapshot after updating it.
 	usageSnapshotTTL = time.Hour
+	// usageSegmentRecomputeTimeout bounds a recompute after a subscription write.
+	usageSegmentRecomputeTimeout = 2 * time.Minute
 )
 
 // Outcomes of a wallet read for a tenant that reads from the usage rollup, recorded on usage_rollup.reads.
@@ -101,11 +104,13 @@ type customerAndAddons struct {
 	AddonIDs           []string `json:"addon_ids"`
 }
 
-// usageRollupEntityPrices is a plan's or addon's active usage prices with their meters by ID. Exported fields: it
-// is stored as JSON.
-type usageRollupEntityPrices struct {
-	Prices []*price.Price          `json:"prices"`
-	Meters map[string]*meter.Meter `json:"meters"`
+// usageRollupLineItems is a subscription's usage line items in its current period, with their prices and meters
+// by ID. Exported fields: it is stored as JSON.
+type usageRollupLineItems struct {
+	PeriodStart time.Time                            `json:"period_start"`
+	LineItems   []*subscription.SubscriptionLineItem `json:"line_items"`
+	Prices      map[string]*price.Price              `json:"prices"`
+	Meters      map[string]*meter.Meter              `json:"meters"`
 }
 
 // usageSnapshot is a period's checkpoint: the time its totals run to and each meter's total by segment start.
@@ -130,7 +135,7 @@ func (s *usageRollupService) ClearEligibility(ctx context.Context, entity UsageR
 	}
 	// Callers clear after their write commits; a client gone mid-request must not leave the flag set.
 	ctx = context.WithoutCancel(ctx)
-	customerIDs, err := s.eligibilityCustomers(ctx, entity, entityID)
+	customerIDs, subscriptionIDs, err := s.eligibilityCustomers(ctx, entity, entityID)
 	if err != nil {
 		s.Logger.Error(ctx, "usage rollup: failed to resolve customers to clear", "error", err, "entity", entity, "entity_id", entityID)
 		return
@@ -142,26 +147,83 @@ func (s *usageRollupService) ClearEligibility(ctx context.Context, entity UsageR
 	if s.RedisCache == nil {
 		return
 	}
-	// Dropped after commit, so a read in between can't cache the old flag again.
-	dropCached := func() {
+	// Dropped after commit, so a read in between can't cache the old flag or line items again. A subscription
+	// write may have changed its line items behind the watermark, so its segments are recomputed too.
+	afterCommit := func() {
 		for _, customerID := range customerIDs {
 			s.RedisCache.ForceCacheDelete(ctx, usageRollupEligibilityKey(ctx, customerID))
 		}
+		for _, subscriptionID := range subscriptionIDs {
+			s.RedisCache.ForceCacheDelete(ctx, usageRollupLineItemsKey(ctx, subscriptionID))
+		}
+		if entity == UsageRollupSubscription {
+			s.lineItemsChangedAsync(ctx, subscriptionIDs)
+		}
 	}
-	if !types.RegisterPostCommit(ctx, dropCached) {
-		dropCached()
+	if !types.RegisterPostCommit(ctx, afterCommit) {
+		afterCommit()
 	}
 }
 
-// eligibilityCustomers returns the customers whose billing a write to the entity can change.
-func (s *usageRollupService) eligibilityCustomers(ctx context.Context, entity UsageRollupEntity, entityID string) ([]string, error) {
+func (s *usageRollupService) LineItemsChanged(ctx context.Context, subscriptionIDs []string) {
+	if !s.usageRollupEnabled(ctx) || len(subscriptionIDs) == 0 {
+		return
+	}
+	if s.RedisCache != nil {
+		for _, subscriptionID := range subscriptionIDs {
+			s.RedisCache.ForceCacheDelete(ctx, usageRollupLineItemsKey(ctx, subscriptionID))
+		}
+	}
+	filter := types.NewNoLimitSubscriptionFilter()
+	filter.SubscriptionIDs = subscriptionIDs
+	filter.SubscriptionStatus = []types.SubscriptionStatus{types.SubscriptionStatusActive, types.SubscriptionStatusTrialing}
+	subs, err := s.SubRepo.List(ctx, filter)
+	if err == nil {
+		customerIDs := lo.Uniq(lo.Map(subs, func(sub *subscription.Subscription, _ int) string { return sub.CustomerID }))
+		err = NewUsageCheckpointService(s.ServiceParams).RecomputeCustomerSegments(ctx, customerIDs)
+	}
+	if err != nil {
+		// The customers stay on the old line items' prices for the checkpointed part of the period until the next
+		// change or the period ends.
+		metrics.RecordCounter(ctx, metrics.UsageSegmentRecomputes, int64(len(subscriptionIDs)), metrics.L(metrics.KeyOutcome, "error"))
+		s.Logger.Error(ctx, "usage rollup: failed to recompute segments after a line item change", "error", err,
+			"subscription_ids", subscriptionIDs)
+	}
+}
+
+// lineItemsChangedAsync runs LineItemsChanged off the request: it reads ClickHouse, which a subscription write
+// must not wait for.
+func (s *usageRollupService) lineItemsChangedAsync(ctx context.Context, subscriptionIDs []string) {
+	detached, cancel := context.WithTimeout(types.WithoutDBTransaction(context.WithoutCancel(ctx)), usageSegmentRecomputeTimeout)
+	// The recompute outlives the request, so it works on its own copy of the config.
+	params := s.ServiceParams
+	if params.Config != nil {
+		cfg := *params.Config
+		params.Config = &cfg
+	}
+	recompute := &usageRollupService{ServiceParams: params}
+	go func() {
+		defer cancel()
+		defer func() {
+			if r := recover(); r != nil {
+				s.Logger.Error(detached, "usage rollup: panic recomputing segments", "error", fmt.Sprintf("%v", r),
+					"subscription_ids", subscriptionIDs)
+			}
+		}()
+		recompute.LineItemsChanged(detached, subscriptionIDs)
+	}()
+}
+
+// eligibilityCustomers returns the customers whose billing a write to the entity can change, and their
+// subscriptions it touches.
+func (s *usageRollupService) eligibilityCustomers(ctx context.Context, entity UsageRollupEntity, entityID string) ([]string, []string, error) {
 	switch entity {
 	case UsageRollupSubscription:
 		sub, err := s.SubRepo.Get(ctx, entityID)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		return []string{sub.CustomerID}, nil
+		return []string{sub.CustomerID}, []string{sub.ID}, nil
 	case UsageRollupPlan:
 		subs, err := s.SubRepo.List(ctx, &types.SubscriptionFilter{
 			QueryFilter:        types.NewNoLimitQueryFilter(),
@@ -169,9 +231,10 @@ func (s *usageRollupService) eligibilityCustomers(ctx context.Context, entity Us
 			SubscriptionStatus: []types.SubscriptionStatus{types.SubscriptionStatusActive, types.SubscriptionStatusTrialing},
 		})
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		return lo.Uniq(lo.Map(subs, func(sub *subscription.Subscription, _ int) string { return sub.CustomerID })), nil
+		return lo.Uniq(lo.Map(subs, func(sub *subscription.Subscription, _ int) string { return sub.CustomerID })),
+			lo.Map(subs, func(sub *subscription.Subscription, _ int) string { return sub.ID }), nil
 	case UsageRollupAddon:
 		// An addon has few prices, so its live line items are few per subscription and carry the customer.
 		filter := types.NewNoLimitSubscriptionLineItemFilter()
@@ -180,11 +243,12 @@ func (s *usageRollupService) eligibilityCustomers(ctx context.Context, entity Us
 		filter.CurrentPeriodStart = lo.ToPtr(clock.Now())
 		lineItems, err := s.SubscriptionLineItemRepo.List(ctx, filter)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		return lo.Uniq(lo.Map(lineItems, func(li *subscription.SubscriptionLineItem, _ int) string { return li.CustomerID })), nil
+		return lo.Uniq(lo.Map(lineItems, func(li *subscription.SubscriptionLineItem, _ int) string { return li.CustomerID })),
+			lo.Uniq(lo.Map(lineItems, func(li *subscription.SubscriptionLineItem, _ int) string { return li.SubscriptionID })), nil
 	default:
-		return nil, fmt.Errorf("usage rollup: unknown eligibility entity %q", entity)
+		return nil, nil, fmt.Errorf("usage rollup: unknown eligibility entity %q", entity)
 	}
 }
 
@@ -201,8 +265,8 @@ func customerAndAddonsKey(ctx context.Context, sub *subscription.Subscription) s
 	return cache.GenerateKey(ctx, cache.PrefixUsageRollupCustomerAddons, sub.ID, sub.CurrentPeriodStart.Unix())
 }
 
-func usageRollupEntityPricesKey(ctx context.Context, entityID string) string {
-	return cache.GenerateKey(ctx, cache.PrefixUsageRollupEntityPrices, entityID)
+func usageRollupLineItemsKey(ctx context.Context, subscriptionID string) string {
+	return cache.GenerateKey(ctx, cache.PrefixUsageRollupLineItems, subscriptionID)
 }
 
 // ineligibleReason evaluates the customer's active subscriptions and returns the first reason the
@@ -224,8 +288,8 @@ func (s *usageRollupService) ineligibleReason(ctx context.Context, customerID st
 	return "", nil
 }
 
-// subscriptionIneligibleReason checks one subscription: its shape, then its plan and active addons' prices,
-// then its line items against those prices, then the entitlements on all of them.
+// subscriptionIneligibleReason checks one subscription: its shape and commitments, then its usage line items, then
+// the entitlements on its plan, addons and itself.
 func (s *usageRollupService) subscriptionIneligibleReason(ctx context.Context, sub *subscription.Subscription) (usageRollupIneligibleReason, error) {
 	if sub.SubscriptionType != types.SubscriptionTypeStandalone || lo.FromPtr(sub.ParentSubscriptionID) != "" {
 		return usageRollupIneligibleNotStandalone, nil
@@ -237,15 +301,11 @@ func (s *usageRollupService) subscriptionIneligibleReason(ctx context.Context, s
 	if err != nil {
 		return "", err
 	}
-	sources := append([]string{sub.PlanID}, addonIDs...)
-	pricesByMeter, meters, reason, err := s.priceReason(ctx, sub, sources)
+	lineItems, reason, err := s.lineItemReason(ctx, sub)
 	if err != nil || reason != "" {
 		return reason, err
 	}
-	if reason, err := s.lineItemReason(ctx, sub, pricesByMeter); err != nil || reason != "" {
-		return reason, err
-	}
-	return s.entitlementReason(ctx, sub, append(sources, sub.ID), meters)
+	return s.entitlementReason(ctx, sub, append([]string{sub.PlanID, sub.ID}, addonIDs...), lineItems.Meters)
 }
 
 // commitmentReason rejects a subscription with a commitment in its current period: billing nets usage against it,
@@ -280,97 +340,26 @@ func (s *usageRollupService) activeAddonIDs(ctx context.Context, sub *subscripti
 	return lo.Uniq(lo.Map(associations.Items, func(a *dto.AddonAssociationResponse, _ int) string { return a.AddonID })), nil
 }
 
-// priceReason reads the plan's and addons' prices, ended ones included, and returns the usage prices the
-// usage rollup path charges and their meters, both by meter ID. Any price added, edited or ended since the
-// subscription started, or a usage price whose meter the usage rollup can't hold, makes it ineligible.
-func (s *usageRollupService) priceReason(
-	ctx context.Context,
-	sub *subscription.Subscription,
-	sources []string,
-) (map[string]*price.Price, map[string]*meter.Meter, usageRollupIneligibleReason, error) {
-	filter := types.NewNoLimitPriceFilter()
-	filter.EntityIDs = sources
-	filter.AllowExpiredPrices = true
-	filter.Expand = lo.ToPtr(string(types.ExpandMeters))
-	list, err := NewPriceService(s.ServiceParams).GetPrices(ctx, filter)
+// lineItemReason loads sub's usage line items in its current period and rejects one billing nets against a
+// commitment, prices in a price unit, or whose meter the usage rollup can't hold.
+func (s *usageRollupService) lineItemReason(ctx context.Context, sub *subscription.Subscription) (*usageRollupLineItems, usageRollupIneligibleReason, error) {
+	lineItems, err := s.loadUsageLineItems(ctx, sub)
 	if err != nil {
-		return nil, nil, "", err
+		return nil, "", err
 	}
-	for _, p := range list.Items {
-		if priceChangedSince(p.Price, sub.StartDate) {
-			return nil, nil, usageRollupIneligiblePriceChanged, nil
-		}
-	}
-
-	pricesByMeter := make(map[string]*price.Price)
-	meters := make(map[string]*meter.Meter)
-	for _, p := range list.Items {
-		// A price with an end date left here ended before the subscription started.
-		if p.Type != types.PRICE_TYPE_USAGE || p.EndDate != nil ||
-			!p.IsEligibleForSubscription(sub.Currency, sub.BillingPeriod, sub.BillingPeriodCount) {
-			continue
-		}
-		_, duplicate := pricesByMeter[p.MeterID]
-		if p.Meter == nil || duplicate {
-			return nil, nil, usageRollupIneligibleMeter, nil
-		}
-		m := p.Meter.ToMeter()
-		if !usagerollup.SupportsAggregation(m.Aggregation.Type) || price.IsBucketed(p.Price, m) || keepsRunningAggregate(m) {
-			return nil, nil, usageRollupIneligibleMeter, nil
-		}
-		pricesByMeter[p.MeterID] = p.Price
-		meters[p.MeterID] = m
-	}
-	return pricesByMeter, meters, "", nil
-}
-
-// priceChangedSince reports whether a plan or addon price was added, edited or ended after start.
-func priceChangedSince(p *price.Price, start time.Time) bool {
-	return p.CreatedAt.After(start) || p.UpdatedAt.After(start) || (p.EndDate != nil && p.EndDate.After(start))
-}
-
-// lineItemReason requires the subscription's usage line items to carry exactly the charged plan and addon
-// prices for the whole current period, with no commitment or price unit.
-func (s *usageRollupService) lineItemReason(
-	ctx context.Context,
-	sub *subscription.Subscription,
-	pricesByMeter map[string]*price.Price,
-) (usageRollupIneligibleReason, error) {
-	filter := types.NewNoLimitSubscriptionLineItemFilter()
-	filter.SubscriptionIDs = []string{sub.ID}
-	filter.ActiveFilter = true
-	filter.CurrentPeriodStart = lo.ToPtr(sub.CurrentPeriodStart)
-	items, err := s.SubscriptionLineItemRepo.List(ctx, filter)
-	if err != nil {
-		return "", err
-	}
-	carried := make(map[string]bool, len(items))
-	for _, item := range items {
-		if item.PriceType != types.PRICE_TYPE_USAGE || item.MeterID == "" {
-			continue
-		}
-		p, charged := pricesByMeter[item.MeterID]
+	for _, li := range lineItems.LineItems {
 		switch {
-		case item.EntityType == types.SubscriptionLineItemEntityTypeSubscription:
-			return usageRollupIneligibleOverride, nil
-		case item.HasAnyCommitment():
-			return usageRollupIneligibleCommitment, nil
-		case item.PriceUnit != nil:
-			return usageRollupIneligiblePriceUnit, nil
-		case item.StartDate.After(sub.CurrentPeriodStart),
-			!item.EndDate.IsZero() && item.EndDate.Before(sub.CurrentPeriodEnd):
-			return usageRollupIneligiblePriceChanged, nil
-		case !charged || p.ID != item.PriceID:
-			return usageRollupIneligibleOverride, nil
+		case li.HasAnyCommitment():
+			return nil, usageRollupIneligibleCommitment, nil
+		case li.PriceUnit != nil:
+			return nil, usageRollupIneligiblePriceUnit, nil
 		}
-		carried[item.PriceID] = true
-	}
-	for _, p := range pricesByMeter {
-		if !carried[p.ID] {
-			return usageRollupIneligiblePriceChanged, nil
+		p, m := lineItems.Prices[li.PriceID], lineItems.Meters[li.MeterID]
+		if p == nil || m == nil || !usagerollup.SupportsAggregation(m.Aggregation.Type) || price.IsBucketed(p, m) || keepsRunningAggregate(m) {
+			return nil, usageRollupIneligibleMeter, nil
 		}
 	}
-	return "", nil
+	return lineItems, "", nil
 }
 
 // entitlementReason rejects a subscription whose usage an entitlement changes: a subscription or group grant, or a
@@ -507,28 +496,57 @@ func (s *usageRollupService) isEligible(ctx context.Context, customerID string) 
 	return *saved, nil
 }
 
-func (s *usageRollupService) UsagePrices(ctx context.Context, sub *subscription.Subscription) (map[string]*price.Price, map[string]*meter.Meter, error) {
-	customerAndAddons, err := s.cachedCustomerAndAddons(ctx, sub)
+func (s *usageRollupService) UsageLineItems(ctx context.Context, sub *subscription.Subscription) (*usageRollupLineItems, error) {
+	key := usageRollupLineItemsKey(ctx, sub.ID)
+	if cached, found := s.RedisCache.ForceCacheGet(ctx, key); found {
+		// A cached entry from before the period rolled over is read afresh.
+		if lineItems, ok := cache.UnmarshalCacheValue[usageRollupLineItems](cached); ok && lineItems.PeriodStart.Equal(sub.CurrentPeriodStart) {
+			return lineItems, nil
+		}
+	}
+	lineItems, err := s.loadUsageLineItems(ctx, sub)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	pricesByMeter := make(map[string]*price.Price)
-	meters := make(map[string]*meter.Meter)
-	for _, entityID := range append([]string{sub.PlanID}, customerAndAddons.AddonIDs...) {
-		entityPrices, err := s.cachedEntityUsagePrices(ctx, entityID)
-		if err != nil {
-			return nil, nil, err
-		}
-		for _, p := range entityPrices.Prices {
-			m := entityPrices.Meters[p.MeterID]
-			if m == nil || !p.IsEligibleForSubscription(sub.Currency, sub.BillingPeriod, sub.BillingPeriodCount) {
-				continue
-			}
-			pricesByMeter[p.MeterID] = p
-			meters[p.MeterID] = m
+	s.RedisCache.ForceCacheSet(ctx, key, lineItems, usageRollupCacheTTL)
+	return lineItems, nil
+}
+
+// loadUsageLineItems reads from Postgres sub's usage line items live in its current period, with their prices
+// (ended ones included) and meters.
+func (s *usageRollupService) loadUsageLineItems(ctx context.Context, sub *subscription.Subscription) (*usageRollupLineItems, error) {
+	filter := types.NewNoLimitSubscriptionLineItemFilter()
+	filter.SubscriptionIDs = []string{sub.ID}
+	filter.ActiveFilter = true
+	filter.CurrentPeriodStart = lo.ToPtr(sub.CurrentPeriodStart)
+	items, err := s.SubscriptionLineItemRepo.List(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	lineItems := &usageRollupLineItems{PeriodStart: sub.CurrentPeriodStart, Prices: make(map[string]*price.Price), Meters: make(map[string]*meter.Meter)}
+	for _, li := range items {
+		if li.PriceType == types.PRICE_TYPE_USAGE && li.MeterID != "" && li.StartDate.Before(sub.CurrentPeriodEnd) {
+			lineItems.LineItems = append(lineItems.LineItems, li)
 		}
 	}
-	return pricesByMeter, meters, nil
+	if len(lineItems.LineItems) == 0 {
+		return lineItems, nil
+	}
+	priceFilter := types.NewNoLimitPriceFilter()
+	priceFilter.PriceIDs = lo.Uniq(lo.Map(lineItems.LineItems, func(li *subscription.SubscriptionLineItem, _ int) string { return li.PriceID }))
+	priceFilter.AllowExpiredPrices = true
+	priceFilter.Expand = lo.ToPtr(string(types.ExpandMeters))
+	list, err := NewPriceService(s.ServiceParams).GetPrices(ctx, priceFilter)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range list.Items {
+		lineItems.Prices[p.ID] = p.Price
+		if p.Meter != nil {
+			lineItems.Meters[p.MeterID] = p.Meter.ToMeter()
+		}
+	}
+	return lineItems, nil
 }
 
 // cachedCustomerAndAddons reads the subscription's external customer ID and active addons through the cache.
@@ -552,44 +570,6 @@ func (s *usageRollupService) cachedCustomerAndAddons(ctx context.Context, sub *s
 	value := &customerAndAddons{ExternalCustomerID: cust.ExternalID, AddonIDs: addonIDs}
 	s.RedisCache.ForceCacheSet(ctx, key, value, usageRollupCacheTTL)
 	return value, nil
-}
-
-// cachedEntityUsagePrices reads a plan's or addon's active usage prices and their meters through the cache.
-func (s *usageRollupService) cachedEntityUsagePrices(ctx context.Context, entityID string) (*usageRollupEntityPrices, error) {
-	key := usageRollupEntityPricesKey(ctx, entityID)
-	if cached, found := s.RedisCache.ForceCacheGet(ctx, key); found {
-		if entityPrices, ok := cache.UnmarshalCacheValue[usageRollupEntityPrices](cached); ok {
-			return entityPrices, nil
-		}
-	}
-	entityPrices, err := s.entityUsagePrices(ctx, entityID)
-	if err != nil {
-		return nil, err
-	}
-	s.RedisCache.ForceCacheSet(ctx, key, entityPrices, usageRollupCacheTTL)
-	return entityPrices, nil
-}
-
-// entityUsagePrices loads a plan's or addon's active usage prices and their meters from Postgres.
-func (s *usageRollupService) entityUsagePrices(ctx context.Context, entityID string) (*usageRollupEntityPrices, error) {
-	filter := types.NewNoLimitPriceFilter()
-	filter.EntityIDs = []string{entityID}
-	filter.Expand = lo.ToPtr(string(types.ExpandMeters))
-	list, err := NewPriceService(s.ServiceParams).GetPrices(ctx, filter)
-	if err != nil {
-		return nil, err
-	}
-	entityPrices := &usageRollupEntityPrices{Meters: make(map[string]*meter.Meter)}
-	for _, p := range list.Items {
-		if p.Type != types.PRICE_TYPE_USAGE {
-			continue
-		}
-		entityPrices.Prices = append(entityPrices.Prices, p.Price)
-		if p.Meter != nil {
-			entityPrices.Meters[p.MeterID] = p.Meter.ToMeter()
-		}
-	}
-	return entityPrices, nil
 }
 
 // PeriodQuantities reads the checkpoint total, then ClickHouse for any range neither the checkpoint nor
