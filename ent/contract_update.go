@@ -233,27 +233,6 @@ func (_u *ContractUpdate) ClearReview() *ContractUpdate {
 	return _u
 }
 
-// SetReviewVersion sets the "review_version" field.
-func (_u *ContractUpdate) SetReviewVersion(v int) *ContractUpdate {
-	_u.mutation.ResetReviewVersion()
-	_u.mutation.SetReviewVersion(v)
-	return _u
-}
-
-// SetNillableReviewVersion sets the "review_version" field if the given value is not nil.
-func (_u *ContractUpdate) SetNillableReviewVersion(v *int) *ContractUpdate {
-	if v != nil {
-		_u.SetReviewVersion(*v)
-	}
-	return _u
-}
-
-// AddReviewVersion adds value to the "review_version" field.
-func (_u *ContractUpdate) AddReviewVersion(v int) *ContractUpdate {
-	_u.mutation.AddReviewVersion(v)
-	return _u
-}
-
 // Mutation returns the ContractMutation object of the builder.
 func (_u *ContractUpdate) Mutation() *ContractMutation {
 	return _u.mutation
@@ -300,11 +279,6 @@ func (_u *ContractUpdate) check() error {
 	if v, ok := _u.mutation.ContractStatus(); ok {
 		if err := contract.ContractStatusValidator(v); err != nil {
 			return &ValidationError{Name: "contract_status", err: fmt.Errorf(`ent: validator failed for field "Contract.contract_status": %w`, err)}
-		}
-	}
-	if v, ok := _u.mutation.ReviewVersion(); ok {
-		if err := contract.ReviewVersionValidator(v); err != nil {
-			return &ValidationError{Name: "review_version", err: fmt.Errorf(`ent: validator failed for field "Contract.review_version": %w`, err)}
 		}
 	}
 	return nil
@@ -399,12 +373,6 @@ func (_u *ContractUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.ReviewCleared() {
 		_spec.ClearField(contract.FieldReview, field.TypeJSON)
-	}
-	if value, ok := _u.mutation.ReviewVersion(); ok {
-		_spec.SetField(contract.FieldReviewVersion, field.TypeInt, value)
-	}
-	if value, ok := _u.mutation.AddedReviewVersion(); ok {
-		_spec.AddField(contract.FieldReviewVersion, field.TypeInt, value)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -630,27 +598,6 @@ func (_u *ContractUpdateOne) ClearReview() *ContractUpdateOne {
 	return _u
 }
 
-// SetReviewVersion sets the "review_version" field.
-func (_u *ContractUpdateOne) SetReviewVersion(v int) *ContractUpdateOne {
-	_u.mutation.ResetReviewVersion()
-	_u.mutation.SetReviewVersion(v)
-	return _u
-}
-
-// SetNillableReviewVersion sets the "review_version" field if the given value is not nil.
-func (_u *ContractUpdateOne) SetNillableReviewVersion(v *int) *ContractUpdateOne {
-	if v != nil {
-		_u.SetReviewVersion(*v)
-	}
-	return _u
-}
-
-// AddReviewVersion adds value to the "review_version" field.
-func (_u *ContractUpdateOne) AddReviewVersion(v int) *ContractUpdateOne {
-	_u.mutation.AddReviewVersion(v)
-	return _u
-}
-
 // Mutation returns the ContractMutation object of the builder.
 func (_u *ContractUpdateOne) Mutation() *ContractMutation {
 	return _u.mutation
@@ -710,11 +657,6 @@ func (_u *ContractUpdateOne) check() error {
 	if v, ok := _u.mutation.ContractStatus(); ok {
 		if err := contract.ContractStatusValidator(v); err != nil {
 			return &ValidationError{Name: "contract_status", err: fmt.Errorf(`ent: validator failed for field "Contract.contract_status": %w`, err)}
-		}
-	}
-	if v, ok := _u.mutation.ReviewVersion(); ok {
-		if err := contract.ReviewVersionValidator(v); err != nil {
-			return &ValidationError{Name: "review_version", err: fmt.Errorf(`ent: validator failed for field "Contract.review_version": %w`, err)}
 		}
 	}
 	return nil
@@ -826,12 +768,6 @@ func (_u *ContractUpdateOne) sqlSave(ctx context.Context) (_node *Contract, err 
 	}
 	if _u.mutation.ReviewCleared() {
 		_spec.ClearField(contract.FieldReview, field.TypeJSON)
-	}
-	if value, ok := _u.mutation.ReviewVersion(); ok {
-		_spec.SetField(contract.FieldReviewVersion, field.TypeInt, value)
-	}
-	if value, ok := _u.mutation.AddedReviewVersion(); ok {
-		_spec.AddField(contract.FieldReviewVersion, field.TypeInt, value)
 	}
 	_node = &Contract{config: _u.config}
 	_spec.Assign = _node.assignValues

@@ -2571,8 +2571,6 @@ definitions:
         items:
           $ref: '#/definitions/ContractReviewPromise'
         type: array
-      version:
-        type: integer
     type: object
   CostAnalyticItem:
     properties:
@@ -8615,6 +8613,9 @@ definitions:
         description: AddCharges appends a blank charge of each kind after the existing
           ones; charges step only.
         items:
+          enum:
+          - recurring_fixed
+          - one_time
           type: string
         type: array
       confirmed:
@@ -8653,9 +8654,6 @@ definitions:
         description: 'Values sets terms of this step by path, e.g. "charges[0].amount":
           "184000". "" clears a term.'
         type: object
-      version:
-        minimum: 0
-        type: integer
     type: object
   SavedPaymentMethod:
     properties:
@@ -13991,8 +13989,8 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 3600000000000
     - 604800000000000
+    - 3600000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -14000,8 +13998,8 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - EntitlementGrantMinDuration
     - CollectionsPaidWindow
+    - EntitlementGrantMinDuration
   types.DurationUnit:
     enum:
     - second
@@ -21555,7 +21553,7 @@ paths:
     get:
       description: Use to load the reviewer's working copy of an uploaded contract's
         terms, with derived values and what is left to check. Before the first save
-        it is the extraction, at version 0.
+        it is the extraction.
       operationId: getContractReview
       parameters:
       - description: Contract ID
@@ -21595,8 +21593,7 @@ paths:
       description: 'Use to save one review step (overview, customer, charges, promises
         or terms) of an uploaded contract: edited term values, confirmed terms, on
         the customer step the customer decision, on the charges step added and removed
-        charges, and on the promises step the performance obligations. Send the version
-        you loaded; a 409 means the review changed since.'
+        charges, and on the promises step the performance obligations.'
       operationId: saveContractReviewStep
       parameters:
       - description: Contract ID
@@ -21634,10 +21631,6 @@ paths:
             $ref: '#/definitions/errors.ErrorResponse'
         "404":
           description: Resource not found
-          schema:
-            $ref: '#/definitions/errors.ErrorResponse'
-        "409":
-          description: Review changed since it was loaded
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "500":

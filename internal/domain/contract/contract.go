@@ -26,7 +26,6 @@ type Contract struct {
 	extraction       json.RawMessage
 	extractionError  string
 	review           json.RawMessage
-	reviewVersion    int
 	name             string
 }
 
@@ -149,13 +148,6 @@ func (c *Contract) Review() json.RawMessage {
 	return c.review
 }
 
-func (c *Contract) ReviewVersion() int {
-	if c == nil {
-		return 0
-	}
-	return c.reviewVersion
-}
-
 func (c *Contract) Name() string {
 	if c == nil {
 		return ""
@@ -259,11 +251,6 @@ func (b *Builder) WithExtractionError(extractionError string) *Builder {
 
 func (b *Builder) WithReview(review json.RawMessage) *Builder {
 	b.contract.review = review
-	return b
-}
-
-func (b *Builder) WithReviewVersion(version int) *Builder {
-	b.contract.reviewVersion = version
 	return b
 }
 

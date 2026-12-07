@@ -18196,8 +18196,6 @@ type ContractMutation struct {
 	extraction        **types.ContractJSON
 	extraction_error  *string
 	review            **types.ContractJSON
-	review_version    *int
-	addreview_version *int
 	clearedFields     map[string]struct{}
 	done              bool
 	oldValue          func(context.Context) (*Contract, error)
@@ -19161,62 +19159,6 @@ func (m *ContractMutation) ResetReview() {
 	delete(m.clearedFields, contract.FieldReview)
 }
 
-// SetReviewVersion sets the "review_version" field.
-func (m *ContractMutation) SetReviewVersion(i int) {
-	m.review_version = &i
-	m.addreview_version = nil
-}
-
-// ReviewVersion returns the value of the "review_version" field in the mutation.
-func (m *ContractMutation) ReviewVersion() (r int, exists bool) {
-	v := m.review_version
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldReviewVersion returns the old "review_version" field's value of the Contract entity.
-// If the Contract object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *ContractMutation) OldReviewVersion(ctx context.Context) (v int, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldReviewVersion is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldReviewVersion requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldReviewVersion: %w", err)
-	}
-	return oldValue.ReviewVersion, nil
-}
-
-// AddReviewVersion adds i to the "review_version" field.
-func (m *ContractMutation) AddReviewVersion(i int) {
-	if m.addreview_version != nil {
-		*m.addreview_version += i
-	} else {
-		m.addreview_version = &i
-	}
-}
-
-// AddedReviewVersion returns the value that was added to the "review_version" field in this mutation.
-func (m *ContractMutation) AddedReviewVersion() (r int, exists bool) {
-	v := m.addreview_version
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// ResetReviewVersion resets all changes to the "review_version" field.
-func (m *ContractMutation) ResetReviewVersion() {
-	m.review_version = nil
-	m.addreview_version = nil
-}
-
 // Where appends a list predicates to the ContractMutation builder.
 func (m *ContractMutation) Where(ps ...predicate.Contract) {
 	m.predicates = append(m.predicates, ps...)
@@ -19251,7 +19193,7 @@ func (m *ContractMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *ContractMutation) Fields() []string {
-	fields := make([]string, 0, 20)
+	fields := make([]string, 0, 19)
 	if m.tenant_id != nil {
 		fields = append(fields, contract.FieldTenantID)
 	}
@@ -19309,9 +19251,6 @@ func (m *ContractMutation) Fields() []string {
 	if m.review != nil {
 		fields = append(fields, contract.FieldReview)
 	}
-	if m.review_version != nil {
-		fields = append(fields, contract.FieldReviewVersion)
-	}
 	return fields
 }
 
@@ -19358,8 +19297,6 @@ func (m *ContractMutation) Field(name string) (ent.Value, bool) {
 		return m.ExtractionError()
 	case contract.FieldReview:
 		return m.Review()
-	case contract.FieldReviewVersion:
-		return m.ReviewVersion()
 	}
 	return nil, false
 }
@@ -19407,8 +19344,6 @@ func (m *ContractMutation) OldField(ctx context.Context, name string) (ent.Value
 		return m.OldExtractionError(ctx)
 	case contract.FieldReview:
 		return m.OldReview(ctx)
-	case contract.FieldReviewVersion:
-		return m.OldReviewVersion(ctx)
 	}
 	return nil, fmt.Errorf("unknown Contract field %s", name)
 }
@@ -19551,13 +19486,6 @@ func (m *ContractMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetReview(v)
 		return nil
-	case contract.FieldReviewVersion:
-		v, ok := value.(int)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetReviewVersion(v)
-		return nil
 	}
 	return fmt.Errorf("unknown Contract field %s", name)
 }
@@ -19565,21 +19493,13 @@ func (m *ContractMutation) SetField(name string, value ent.Value) error {
 // AddedFields returns all numeric fields that were incremented/decremented during
 // this mutation.
 func (m *ContractMutation) AddedFields() []string {
-	var fields []string
-	if m.addreview_version != nil {
-		fields = append(fields, contract.FieldReviewVersion)
-	}
-	return fields
+	return nil
 }
 
 // AddedField returns the numeric value that was incremented/decremented on a field
 // with the given name. The second boolean return value indicates that this field
 // was not set, or was not defined in the schema.
 func (m *ContractMutation) AddedField(name string) (ent.Value, bool) {
-	switch name {
-	case contract.FieldReviewVersion:
-		return m.AddedReviewVersion()
-	}
 	return nil, false
 }
 
@@ -19588,13 +19508,6 @@ func (m *ContractMutation) AddedField(name string) (ent.Value, bool) {
 // type.
 func (m *ContractMutation) AddField(name string, value ent.Value) error {
 	switch name {
-	case contract.FieldReviewVersion:
-		v, ok := value.(int)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.AddReviewVersion(v)
-		return nil
 	}
 	return fmt.Errorf("unknown Contract numeric field %s", name)
 }
@@ -19759,9 +19672,6 @@ func (m *ContractMutation) ResetField(name string) error {
 		return nil
 	case contract.FieldReview:
 		m.ResetReview()
-		return nil
-	case contract.FieldReviewVersion:
-		m.ResetReviewVersion()
 		return nil
 	}
 	return fmt.Errorf("unknown Contract field %s", name)

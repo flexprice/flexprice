@@ -76,32 +76,21 @@ func (s *InMemoryContractStore) Update(ctx context.Context, c *contract.Contract
 	if err != nil {
 		return err
 	}
-	name := lo.Ternary(stored.ReviewVersion() == 0, c.Name(), stored.Name())
+	name := lo.Ternary(stored.Review() == nil, c.Name(), stored.Name())
 	return s.InMemoryStore.Update(ctx, c.ID(), contract.NewBuilder(c).
 		WithReview(stored.Review()).
-		WithReviewVersion(stored.ReviewVersion()).
 		WithName(name).
 		Build())
 }
 
-func (s *InMemoryContractStore) UpdateReview(ctx context.Context, c *contract.Contract, version int) (int, error) {
-	id := c.ID()
+func (s *InMemoryContractStore) UpdateReview(ctx context.Context, c *contract.Contract) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	stored, err := s.GetByID(ctx, id)
+	stored, err := s.GetByID(ctx, c.ID())
 	if err != nil {
-		return 0, err
+		return err
 	}
-	if stored.ReviewVersion() != version {
-		return 0, ierr.NewError("review version conflict").
-			WithHint("The review was changed by someone else. Reload it and try again").
-			Mark(ierr.ErrVersionConflict)
-	}
-	next := contract.NewBuilder(stored).WithReview(c.Review()).WithName(c.Name()).WithReviewVersion(version + 1).Build()
-	if err := s.InMemoryStore.Update(ctx, id, next); err != nil {
-		return 0, err
-	}
-	return version + 1, nil
+	return s.InMemoryStore.Update(ctx, c.ID(), contract.NewBuilder(stored).WithReview(c.Review()).WithName(c.Name()).Build())
 }
 
 func (s *InMemoryContractStore) MarkExtractionFailed(ctx context.Context, id, reason string) error {

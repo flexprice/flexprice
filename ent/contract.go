@@ -56,10 +56,8 @@ type Contract struct {
 	// ExtractionError holds the value of the "extraction_error" field.
 	ExtractionError *string `json:"extraction_error,omitempty"`
 	// Review holds the value of the "review" field.
-	Review *types.ContractJSON `json:"review,omitempty"`
-	// ReviewVersion holds the value of the "review_version" field.
-	ReviewVersion int `json:"review_version,omitempty"`
-	selectValues  sql.SelectValues
+	Review       *types.ContractJSON `json:"review,omitempty"`
+	selectValues sql.SelectValues
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -69,8 +67,6 @@ func (*Contract) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case contract.FieldDocument, contract.FieldExtraction, contract.FieldReview:
 			values[i] = new([]byte)
-		case contract.FieldReviewVersion:
-			values[i] = new(sql.NullInt64)
 		case contract.FieldID, contract.FieldTenantID, contract.FieldStatus, contract.FieldCreatedBy, contract.FieldUpdatedBy, contract.FieldEnvironmentID, contract.FieldCustomerID, contract.FieldName, contract.FieldCurrency, contract.FieldContractStatus, contract.FieldExtractionStatus, contract.FieldExtractionError:
 			values[i] = new(sql.NullString)
 		case contract.FieldCreatedAt, contract.FieldUpdatedAt, contract.FieldTermStart, contract.FieldTermEnd, contract.FieldEndedAt:
@@ -221,12 +217,6 @@ func (_m *Contract) assignValues(columns []string, values []any) error {
 					return fmt.Errorf("unmarshal field review: %w", err)
 				}
 			}
-		case contract.FieldReviewVersion:
-			if value, ok := values[i].(*sql.NullInt64); !ok {
-				return fmt.Errorf("unexpected type %T for field review_version", values[i])
-			} else if value.Valid {
-				_m.ReviewVersion = int(value.Int64)
-			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -329,9 +319,6 @@ func (_m *Contract) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("review=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Review))
-	builder.WriteString(", ")
-	builder.WriteString("review_version=")
-	builder.WriteString(fmt.Sprintf("%v", _m.ReviewVersion))
 	builder.WriteByte(')')
 	return builder.String()
 }

@@ -50,7 +50,6 @@ func (c *contractIngestService) GetReview(ctx context.Context, contractID string
 }
 
 // SaveReviewStep applies one step's edits, confirmations and customer decision to the review.
-// It fails with a version conflict when the review changed since req.Version.
 func (c *contractIngestService) SaveReviewStep(ctx context.Context, contractID, step string, req *dto.SaveContractReviewRequest) (*dto.ContractReviewResponse, error) {
 	if err := c.validStep(step); err != nil {
 		return nil, err
@@ -62,12 +61,6 @@ func (c *contractIngestService) SaveReviewStep(ctx context.Context, contractID, 
 	contract, out, doc, err := c.loadReview(ctx, contractID)
 	if err != nil {
 		return nil, err
-	}
-	if contract.ReviewVersion() != req.Version {
-		return nil, ierr.NewError("contract review version conflict").
-			WithHint("The review was changed by someone else. Reload it and try again").
-			WithReportableDetails(map[string]any{"contract_id": contractID, "version": req.Version}).
-			Mark(ierr.ErrVersionConflict)
 	}
 	if err := c.applyChargeChanges(step, doc, len(out.Result.Charges), req); err != nil {
 		return nil, err
@@ -136,11 +129,9 @@ func (c *contractIngestService) SaveReviewStep(ctx context.Context, contractID, 
 		name = suggestedContractName(reviewed)
 	}
 	saved := domainContract.NewBuilder(contract).WithReview(raw).WithName(name).Build()
-	version, err := c.contracts.UpdateReview(ctx, saved, req.Version)
-	if err != nil {
+	if err := c.contracts.UpdateReview(ctx, saved); err != nil {
 		return nil, err
 	}
-	saved = domainContract.NewBuilder(saved).WithReviewVersion(version).Build()
 	return c.reviewView(ctx, saved, out, doc)
 }
 
@@ -255,7 +246,11 @@ func (c *contractIngestService) reviewView(ctx context.Context, contract *domain
 	if err != nil {
 		return nil, err
 	}
-	edited := c.editedPaths(out.Result, reviewed)
+	extracted, err := c.reviewed(out.Result, &reviewDoc{AddedCharges: doc.AddedCharges})
+	if err != nil {
+		return nil, err
+	}
+	edited := c.editedPaths(extracted, reviewed)
 	settled := lo.SliceToMap(append(append([]string{}, doc.Confirmed...), edited...), func(path string) (string, bool) { return path, true })
 	if doc.Customer != nil {
 		settled[customerMatchPath] = true
@@ -288,7 +283,6 @@ func (c *contractIngestService) reviewView(ctx context.Context, contract *domain
 
 	return &dto.ContractReviewResponse{
 		ContractID:        contract.ID(),
-		Version:           contract.ReviewVersion(),
 		Result:            &result,
 		Confirmed:         doc.Confirmed,
 		Edited:            edited,

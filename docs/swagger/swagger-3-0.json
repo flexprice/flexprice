@@ -4107,7 +4107,7 @@
           "Contracts"
         ],
         "summary": "Get contract review",
-        "description": "Use to load the reviewer's working copy of an uploaded contract's terms, with derived values and what is left to check. Before the first save it is the extraction, at version 0.",
+        "description": "Use to load the reviewer's working copy of an uploaded contract's terms, with derived values and what is left to check. Before the first save it is the extraction.",
         "operationId": "getContractReview",
         "parameters": [
           {
@@ -4176,7 +4176,7 @@
           "Contracts"
         ],
         "summary": "Save contract review step",
-        "description": "Use to save one review step (overview, customer, charges, promises or terms) of an uploaded contract: edited term values, confirmed terms, on the customer step the customer decision, on the charges step added and removed charges, and on the promises step the performance obligations. Send the version you loaded; a 409 means the review changed since.",
+        "description": "Use to save one review step (overview, customer, charges, promises or terms) of an uploaded contract: edited term values, confirmed terms, on the customer step the customer decision, on the charges step added and removed charges, and on the promises step the performance obligations.",
         "operationId": "saveContractReviewStep",
         "parameters": [
           {
@@ -4239,16 +4239,6 @@
           },
           "404": {
             "description": "Resource not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Review changed since it was loaded",
             "content": {
               "application/json": {
                 "schema": {
@@ -23789,9 +23779,6 @@
             "items": {
               "$ref": "#/components/schemas/ContractReviewPromise"
             }
-          },
-          "version": {
-            "type": "integer"
           }
         }
       },
@@ -31690,7 +31677,11 @@
             "type": "array",
             "description": "AddCharges appends a blank charge of each kind after the existing ones; charges step only.",
             "items": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "recurring_fixed",
+                "one_time"
+              ]
             }
           },
           "confirmed": {
@@ -31730,10 +31721,6 @@
               "type": "string"
             },
             "description": "Values sets terms of this step by path, e.g. \"charges[0].amount\": \"184000\". \"\" clears a term."
-          },
-          "version": {
-            "minimum": 0,
-            "type": "integer"
           }
         }
       },
@@ -38926,12 +38913,12 @@
           }
         },
         "enum": [
-          "3600000000000",
-          "604800000000000"
+          "604800000000000",
+          "3600000000000"
         ],
         "x-enum-varnames": [
-          "EntitlementGrantMinDuration",
-          "CollectionsPaidWindow"
+          "CollectionsPaidWindow",
+          "EntitlementGrantMinDuration"
         ],
         "x-speakeasy-name-override": "Duration"
       },

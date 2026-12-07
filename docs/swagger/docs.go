@@ -3466,7 +3466,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use to load the reviewer's working copy of an uploaded contract's terms, with derived values and what is left to check. Before the first save it is the extraction, at version 0.",
+                "description": "Use to load the reviewer's working copy of an uploaded contract's terms, with derived values and what is left to check. Before the first save it is the extraction.",
                 "produces": [
                     "application/json"
                 ],
@@ -3520,7 +3520,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use to save one review step (overview, customer, charges, promises or terms) of an uploaded contract: edited term values, confirmed terms, on the customer step the customer decision, on the charges step added and removed charges, and on the promises step the performance obligations. Send the version you loaded; a 409 means the review changed since.",
+                "description": "Use to save one review step (overview, customer, charges, promises or terms) of an uploaded contract: edited term values, confirmed terms, on the customer step the customer decision, on the charges step added and removed charges, and on the promises step the performance obligations.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3579,12 +3579,6 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Resource not found",
-                        "schema": {
-                            "$ref": "#/definitions/errors.ErrorResponse"
-                        }
-                    },
-                    "409": {
-                        "description": "Review changed since it was loaded",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -22234,9 +22228,6 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/ContractReviewPromise"
                     }
-                },
-                "version": {
-                    "type": "integer"
                 }
             }
         },
@@ -30510,7 +30501,11 @@ const docTemplate = `{
                     "description": "AddCharges appends a blank charge of each kind after the existing ones; charges step only.",
                     "type": "array",
                     "items": {
-                        "type": "string"
+                        "type": "string",
+                        "enum": [
+                            "recurring_fixed",
+                            "one_time"
+                        ]
                     }
                 },
                 "confirmed": {
@@ -30555,10 +30550,6 @@ const docTemplate = `{
                     "additionalProperties": {
                         "type": "string"
                     }
-                },
-                "version": {
-                    "type": "integer",
-                    "minimum": 0
                 }
             }
         },
@@ -38006,8 +37997,8 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                3600000000000,
-                604800000000000
+                604800000000000,
+                3600000000000
             ],
             "properties": {
                 "unit": {
@@ -38018,8 +38009,8 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "EntitlementGrantMinDuration",
-                "CollectionsPaidWindow"
+                "CollectionsPaidWindow",
+                "EntitlementGrantMinDuration"
             ]
         },
         "types.DurationUnit": {

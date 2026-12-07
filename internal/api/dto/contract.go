@@ -89,9 +89,8 @@ func (r *ContractResponse) WithoutExtraction() *ContractResponse {
 // ListContractsResponse represents the response for listing contracts
 type ListContractsResponse = types.ListResponse[*ContractResponse] // @name ListContractsResponse
 
-// SaveContractReviewRequest saves one review step. Version is the review_version the edits were made on.
+// SaveContractReviewRequest saves one review step.
 type SaveContractReviewRequest struct {
-	Version int `json:"version" validate:"min=0"`
 	// Values sets terms of this step by path, e.g. "charges[0].amount": "184000". "" clears a term.
 	Values map[string]string `json:"values,omitempty"`
 	// Confirmed replaces the step's confirmed term paths; omit it to keep them.
@@ -102,7 +101,7 @@ type SaveContractReviewRequest struct {
 	// Omit it to keep them.
 	Products map[string]ContractReviewProduct `json:"products,omitempty" validate:"omitempty,dive"`
 	// AddCharges appends a blank charge of each kind after the existing ones; charges step only.
-	AddCharges []string `json:"add_charges,omitempty" validate:"omitempty,dive,oneof=recurring_fixed one_time"`
+	AddCharges []string `json:"add_charges,omitempty" validate:"omitempty,dive,oneof=recurring_fixed one_time" enums:"recurring_fixed,one_time"`
 	// RemovedCharges replaces the removed charge paths, e.g. "charges[1]"; charges step only. Omit it to keep them.
 	RemovedCharges []string `json:"removed_charges,omitempty"`
 	// Promises replaces the performance obligations; promises step only. Omit it to keep them.
@@ -164,10 +163,9 @@ type ContractProductCandidate struct {
 }
 
 // ContractReviewResponse is the reviewer's working copy of the contract terms. Before the first save it
-// is the extraction itself, at version 0.
+// is the extraction itself.
 type ContractReviewResponse struct {
 	ContractID string                  `json:"contract_id"`
-	Version    int                     `json:"version"`
 	Result     *extraction.Result      `json:"result"`
 	Confirmed  []string                `json:"confirmed"`
 	Edited     []string                `json:"edited"`

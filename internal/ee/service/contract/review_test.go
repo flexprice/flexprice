@@ -21,7 +21,6 @@ func TestGetReview_StartsFromTheExtraction(t *testing.T) {
 
 	got, err := f.svc.GetReview(ctx, id)
 	require.NoError(t, err)
-	require.Equal(t, 0, got.Version)
 	require.Empty(t, got.Edited)
 	require.Empty(t, got.Confirmed)
 	require.Nil(t, got.Customer)
@@ -44,12 +43,10 @@ func TestSaveReviewStep_EditsAndConfirmations(t *testing.T) {
 	require.NoError(t, err)
 
 	got, err := f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{
-		Version:   0,
 		Values:    map[string]string{"charges[0].amount": "200000", "charges[2].name": "Implementation Fee"},
 		Confirmed: []string{"charges[1].name"},
 	})
 	require.NoError(t, err)
-	require.Equal(t, 1, got.Version)
 	require.Equal(t, []string{"charges[0].amount"}, got.Edited, "a value saved unchanged is not an edit")
 	require.Equal(t, []string{"charges[1].name"}, got.Confirmed)
 	require.Equal(t, "200000", got.Result.Charges[0].Amount.Value)
@@ -69,7 +66,7 @@ func TestSaveReviewStep_EditsAndConfirmations(t *testing.T) {
 	require.JSONEq(t, `{"values":{"charges[0].amount":"200000"},"confirmed":["charges[1].name"]}`, string(stored.Review()),
 		"only the changes are stored")
 
-	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Version: 1, Values: map[string]string{"charges[0].amount": "184000"}})
+	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[0].amount": "184000"}})
 	require.NoError(t, err)
 	require.Empty(t, got.Edited, "setting the extracted value back undoes the edit")
 	stored, err = f.contracts.GetByID(ctx, id)
@@ -87,7 +84,7 @@ func TestSaveReviewStep_UnchangedValueIsNotRevalidated(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, got.Edited)
 
-	_, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Version: 1, Values: map[string]string{"credits[0].expiry": "late January"}})
+	_, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"credits[0].expiry": "late January"}})
 	require.True(t, ierr.IsValidation(err), "a changed value must be a date, got %v", err)
 }
 
@@ -96,38 +93,17 @@ func TestSaveReviewStep_ConfirmedIsReplacedPerStep(t *testing.T) {
 	f := newIngestFixture()
 	id := extractedContract(t, ctx, f)
 
-	_, err := f.svc.SaveReviewStep(ctx, id, stepOverview, &dto.SaveContractReviewRequest{Version: 0, Confirmed: []string{"billing.currency"}})
+	_, err := f.svc.SaveReviewStep(ctx, id, stepOverview, &dto.SaveContractReviewRequest{Confirmed: []string{"billing.currency"}})
 	require.NoError(t, err)
-	_, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Version: 1, Confirmed: []string{"charges[1].name"}})
+	_, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Confirmed: []string{"charges[1].name"}})
 	require.NoError(t, err)
-	got, err := f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Version: 2, Confirmed: []string{}})
+	got, err := f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Confirmed: []string{}})
 	require.NoError(t, err)
 	require.Equal(t, []string{"billing.currency"}, got.Confirmed)
 
-	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Version: 3})
+	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{})
 	require.NoError(t, err)
 	require.Equal(t, []string{"billing.currency"}, got.Confirmed, "omitting confirmed keeps it")
-}
-
-func TestSaveReviewStep_StaleVersionConflicts(t *testing.T) {
-	ctx := testutil.SetupContext()
-	f := newIngestFixture()
-	id := extractedContract(t, ctx, f)
-	req := &dto.SaveContractReviewRequest{Version: 0, Values: map[string]string{"term.term_months": "24"}}
-
-	unsaved, err := f.contracts.GetByID(ctx, id)
-	require.NoError(t, err)
-	_, err = f.svc.SaveReviewStep(ctx, id, stepTerms, req)
-	require.NoError(t, err)
-	_, err = f.svc.SaveReviewStep(ctx, id, stepTerms, req)
-	require.True(t, ierr.IsVersionConflict(err), "got %v", err)
-
-	f.svc.contracts = &laggingContracts{InMemoryContractStore: f.contracts, snapshot: unsaved}
-	_, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Version: 1, Confirmed: []string{"charges[1].name"}})
-	require.True(t, ierr.IsVersionConflict(err), "a read from before the last save must not build the next one, got %v", err)
-	stored, err := f.contracts.GetByID(ctx, id)
-	require.NoError(t, err)
-	require.JSONEq(t, `{"values":{"term.term_months":"24"}}`, string(stored.Review()), "the saved step is kept")
 }
 
 type laggingContracts struct {
@@ -153,19 +129,20 @@ func TestSaveReviewStep_AddAndRemoveCharges(t *testing.T) {
 	require.False(t, added.Amount.IsSet())
 	require.Contains(t, got.ProductMatches, "charges[3]")
 
-	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Version: 1,
+	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{
 		Values: map[string]string{"charges[3].name": "Support", "charges[3].amount": "1200", "charges[3].amount_period": "ANNUAL"}})
 	require.NoError(t, err)
-	_, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Version: 2,
+	_, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{
 		Values: map[string]string{"charges[3].billing_period": "MONTHLY"}})
 	require.NoError(t, err)
 	before, err := f.svc.GetReview(ctx, id)
 	require.NoError(t, err)
 	require.Equal(t, "Support", before.Result.Charges[3].Name.Value)
+	require.Subset(t, before.Edited, []string{"charges[3].name", "charges[3].amount", "charges[3].billing_period"}, "terms set on an added charge are edits")
 	require.Equal(t, []int{0, 3}, scheduleIndexes(before.Result.Derived.InvoiceSchedules))
 	require.Equal(t, "100.00", before.Result.Derived.InvoiceSchedules[1].AmountPerInvoice)
 
-	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Version: 3, RemovedCharges: []string{"charges[0]"}})
+	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{RemovedCharges: []string{"charges[0]"}})
 	require.NoError(t, err)
 	require.True(t, got.Result.Charges[0].Removed, "a removed charge keeps its place")
 	require.Equal(t, "Support", got.Result.Charges[3].Name.Value)
@@ -177,7 +154,7 @@ func TestSaveReviewStep_AddAndRemoveCharges(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, `{"values":{"charges[3].name":"Support","charges[3].amount":"1200","charges[3].amount_period":"ANNUAL","charges[3].billing_period":"MONTHLY"},"added_charges":["recurring_fixed"],"removed_charges":["charges[0]"]}`, string(stored.Review()))
 
-	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Version: 4, RemovedCharges: []string{}})
+	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{RemovedCharges: []string{}})
 	require.NoError(t, err)
 	require.False(t, got.Result.Charges[0].Removed, "an empty list restores every charge")
 	require.Len(t, got.Result.Charges, 4)
@@ -203,7 +180,7 @@ func TestSaveReviewStep_Promises(t *testing.T) {
 	require.Equal(t, "0", got.Promises[1].Value)
 	require.Zero(t, got.Result.ToCheck.Promises, "the promises add up to the contract value")
 
-	got, err = f.svc.SaveReviewStep(ctx, id, stepOverview, &dto.SaveContractReviewRequest{Version: 1, Values: map[string]string{"contract_value": "200000"}})
+	got, err = f.svc.SaveReviewStep(ctx, id, stepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_value": "200000"}})
 	require.NoError(t, err)
 	require.Equal(t, 1, got.Result.ToCheck.Promises, "a contract value the promises fall short of")
 
@@ -211,13 +188,13 @@ func TestSaveReviewStep_Promises(t *testing.T) {
 		{Name: "Platform licence", ProductName: "Platform", Value: "150000", Kind: promiseKindFixed, Recognition: "straight_line", ServiceDuration: 365, ServiceDurationUnit: "day"},
 		{ProductName: "Usage bank", Value: "50000", Kind: promiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2026-11-01"},
 	}
-	got, err = f.svc.SaveReviewStep(ctx, id, stepPromises, &dto.SaveContractReviewRequest{Version: 2, Promises: promises})
+	got, err = f.svc.SaveReviewStep(ctx, id, stepPromises, &dto.SaveContractReviewRequest{Promises: promises})
 	require.NoError(t, err)
 	require.Equal(t, promises, got.Promises)
 	require.Len(t, got.SuggestedPromises, 3, "suggestions stay after a save")
 	require.Zero(t, got.Result.ToCheck.Promises)
 
-	got, err = f.svc.SaveReviewStep(ctx, id, stepPromises, &dto.SaveContractReviewRequest{Version: 3, Promises: []dto.ContractReviewPromise{}})
+	got, err = f.svc.SaveReviewStep(ctx, id, stepPromises, &dto.SaveContractReviewRequest{Promises: []dto.ContractReviewPromise{}})
 	require.NoError(t, err)
 	require.Empty(t, got.Promises, "an empty list removes every promise")
 	require.Equal(t, 1, got.Result.ToCheck.Promises)
@@ -299,9 +276,9 @@ func TestSaveReviewStep_Rejects(t *testing.T) {
 			_, err := f.svc.SaveReviewStep(ctx, id, tt.step, tt.req)
 			require.True(t, ierr.IsValidation(err), "got %v", err)
 
-			got, err := f.svc.GetReview(ctx, id)
+			stored, err := f.contracts.GetByID(ctx, id)
 			require.NoError(t, err)
-			require.Equal(t, 0, got.Version, "nothing is saved")
+			require.Nil(t, stored.Review(), "nothing is saved")
 		})
 	}
 }
@@ -340,7 +317,7 @@ func TestReview_SurvivesALaterMatch(t *testing.T) {
 	require.NoError(t, err)
 	matchRead, err := f.contracts.GetByID(ctx, id)
 	require.NoError(t, err)
-	_, err = f.svc.SaveReviewStep(ctx, id, stepOverview, &dto.SaveContractReviewRequest{Version: 1, Values: map[string]string{"contract_name": "Northwind MSA"}})
+	_, err = f.svc.SaveReviewStep(ctx, id, stepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_name": "Northwind MSA"}})
 	require.NoError(t, err)
 	f.svc.contracts = &laggingContracts{InMemoryContractStore: f.contracts, snapshot: matchRead}
 	require.NoError(t, f.svc.MatchCustomer(ctx, id), "the match read the contract before the rename")
@@ -348,7 +325,6 @@ func TestReview_SurvivesALaterMatch(t *testing.T) {
 
 	got, err := f.svc.GetReview(ctx, id)
 	require.NoError(t, err)
-	require.Equal(t, 2, got.Version)
 	stored, err := f.contracts.GetByID(ctx, id)
 	require.NoError(t, err)
 	require.Equal(t, "Northwind MSA", stored.Name(), "a later match keeps the reviewer's name")
@@ -371,12 +347,12 @@ func TestSaveReviewStep_NamesTheContract(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "Northwind Labs · Order Form · Nov 2026", name(), "a correction renames the contract")
 
-	got, err := f.svc.SaveReviewStep(ctx, id, stepOverview, &dto.SaveContractReviewRequest{Version: 1, Values: map[string]string{"contract_name": " Northwind MSA "}})
+	got, err := f.svc.SaveReviewStep(ctx, id, stepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_name": " Northwind MSA "}})
 	require.NoError(t, err)
 	require.Equal(t, "Northwind MSA", name())
 	require.Equal(t, " Northwind MSA ", got.Result.ContractName.Value)
 
-	_, err = f.svc.SaveReviewStep(ctx, id, stepOverview, &dto.SaveContractReviewRequest{Version: 2, Values: map[string]string{"contract_name": ""}})
+	_, err = f.svc.SaveReviewStep(ctx, id, stepOverview, &dto.SaveContractReviewRequest{Values: map[string]string{"contract_name": ""}})
 	require.NoError(t, err)
 	require.Equal(t, "Northwind Labs · Order Form · Nov 2026", name(), "clearing the name goes back to the suggestion")
 }
@@ -405,7 +381,7 @@ func TestSaveReviewStep_ContractType(t *testing.T) {
 	require.Equal(t, "renewal", got.Result.ContractType.Value)
 	require.Equal(t, []string{"contract_type"}, got.Edited)
 
-	got, err = f.svc.SaveReviewStep(ctx, id, stepOverview, &dto.SaveContractReviewRequest{Version: 1, Confirmed: []string{"contract_type"}})
+	got, err = f.svc.SaveReviewStep(ctx, id, stepOverview, &dto.SaveContractReviewRequest{Confirmed: []string{"contract_type"}})
 	require.NoError(t, err)
 	require.Equal(t, []string{"contract_type"}, got.Confirmed)
 }

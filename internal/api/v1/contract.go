@@ -133,7 +133,7 @@ func (h *ContractHandler) QueryContracts(c *gin.Context) {
 
 // @Summary Get contract review
 // @ID getContractReview
-// @Description Use to load the reviewer's working copy of an uploaded contract's terms, with derived values and what is left to check. Before the first save it is the extraction, at version 0.
+// @Description Use to load the reviewer's working copy of an uploaded contract's terms, with derived values and what is left to check. Before the first save it is the extraction.
 // @Tags Contracts
 // @Produce json
 // @Security ApiKeyAuth
@@ -156,7 +156,7 @@ func (h *ContractHandler) GetContractReview(c *gin.Context) {
 
 // @Summary Save contract review step
 // @ID saveContractReviewStep
-// @Description Use to save one review step (overview, customer, charges, promises or terms) of an uploaded contract: edited term values, confirmed terms, on the customer step the customer decision, on the charges step added and removed charges, and on the promises step the performance obligations. Send the version you loaded; a 409 means the review changed since.
+// @Description Use to save one review step (overview, customer, charges, promises or terms) of an uploaded contract: edited term values, confirmed terms, on the customer step the customer decision, on the charges step added and removed charges, and on the promises step the performance obligations.
 // @Tags Contracts
 // @Accept json
 // @Produce json
@@ -168,7 +168,6 @@ func (h *ContractHandler) GetContractReview(c *gin.Context) {
 // @Success 200 {object} dto.ContractReviewResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"
 // @Failure 404 {object} ierr.ErrorResponse "Resource not found"
-// @Failure 409 {object} ierr.ErrorResponse "Review changed since it was loaded"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /contracts/{id}/review/{step} [put]
 func (h *ContractHandler) SaveContractReviewStep(c *gin.Context) {

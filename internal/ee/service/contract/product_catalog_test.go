@@ -141,18 +141,18 @@ func TestSaveReviewStep_ProductDecisions(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, got, reloaded)
 
-	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Version: 1, Values: map[string]string{"charges[0].unit": "license"}})
+	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Values: map[string]string{"charges[0].unit": "license"}})
 	require.NoError(t, err)
 	require.Equal(t, decisions, got.Products, "omitting products keeps them")
 
-	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Version: 2, Products: map[string]dto.ContractReviewProduct{}})
+	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Products: map[string]dto.ContractReviewProduct{}})
 	require.NoError(t, err)
 	require.Empty(t, got.Products, "products replaces the whole map")
 	require.Equal(t, before.Result.ToCheck.Charges, got.Result.ToCheck.Charges)
 
 	require.NoError(t, f.products.store.Create(ctx, product.NewBuilder(nil).
 		WithID("prod_onboarding").WithName("Onboarding Package").WithStatus(types.StatusPublished).Build()))
-	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Version: 3, Products: map[string]dto.ContractReviewProduct{
+	got, err = f.svc.SaveReviewStep(ctx, id, stepCharges, &dto.SaveContractReviewRequest{Products: map[string]dto.ContractReviewProduct{
 		"charges[2]": {Choice: reviewChoiceExisting, ProductID: "prod_onboarding"},
 	}})
 	require.NoError(t, err)

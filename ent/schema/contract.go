@@ -95,10 +95,6 @@ func (Contract) Fields() []ent.Field {
 			SchemaType(map[string]string{
 				"postgres": "jsonb",
 			}),
-
-		field.Int("review_version").
-			Default(0).
-			NonNegative(),
 	}
 }
 
