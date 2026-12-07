@@ -9,7 +9,6 @@ import (
 
 type CreateCustomerDeletionRequest struct {
 	RequestedVia types.CustomerDeletionRequestedVia `json:"requested_via,omitempty"`
-	Reason       string                             `json:"reason,omitempty"`
 }
 
 func (r *CreateCustomerDeletionRequest) Validate() error {

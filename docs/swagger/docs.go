@@ -23425,9 +23425,6 @@ const docTemplate = `{
         "CreateCustomerDeletionRequest": {
             "type": "object",
             "properties": {
-                "reason": {
-                    "type": "string"
-                },
                 "requested_via": {
                     "$ref": "#/definitions/types.CustomerDeletionRequestedVia"
                 }
@@ -38252,8 +38249,8 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                604800000000000,
-                3600000000000
+                3600000000000,
+                604800000000000
             ],
             "properties": {
                 "unit": {
@@ -38264,8 +38261,8 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "CollectionsPaidWindow",
-                "EntitlementGrantMinDuration"
+                "EntitlementGrantMinDuration",
+                "CollectionsPaidWindow"
             ]
         },
         "types.DurationUnit": {
