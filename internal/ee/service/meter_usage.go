@@ -492,10 +492,10 @@ func (s *meterUsageService) GetSubscriptionMeterUsage(
 	return s.GetSubscriptionMeterUsageWithSub(ctx, sub, req)
 }
 
-// usageRollupLineItemUsages serves a wallet read of a customer on the usage rollup path: the usage of each usage line
+// lineItemUsagesFromRollup serves a wallet read of a customer on the usage rollup path: the usage of each usage line
 // item, priced by its own price over its segment of the current period. served is false off that path; a usage
 // rollup failure is logged and the caller reads ClickHouse instead.
-func (s *meterUsageService) usageRollupLineItemUsages(
+func (s *meterUsageService) lineItemUsagesFromRollup(
 	ctx context.Context,
 	sub *subscription.Subscription,
 	lineItems []*subscription.SubscriptionLineItem,
@@ -659,7 +659,7 @@ func (s *meterUsageService) GetSubscriptionMeterUsageWithSub(
 	if req.Source == types.UsageSourceWallet && !req.LifetimeUsage &&
 		req.StartTime.Equal(sub.CurrentPeriodStart) && req.EndTime.Equal(sub.CurrentPeriodEnd) {
 		// TODO: cache the line items and prices per subscription if loading them shows up in wallet read latency.
-		if lineItemUsages, served := s.usageRollupLineItemUsages(ctx, sub, lineItems, result.PriceMap, result.MeterMap); served {
+		if lineItemUsages, served := s.lineItemUsagesFromRollup(ctx, sub, lineItems, result.PriceMap, result.MeterMap); served {
 			result.LineItemUsages = lineItemUsages
 			return result, nil
 		}
