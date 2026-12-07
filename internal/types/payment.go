@@ -256,6 +256,8 @@ type PaymentFilter struct {
 
 	// PaymentStatuses matches any of these statuses; internal only.
 	PaymentStatuses []PaymentStatus `form:"-" json:"-"`
+	// BankTransactionIDs keeps the payments any of these bank lines wrote; internal only.
+	BankTransactionIDs []string `form:"-" json:"-"`
 }
 
 // NewNoLimitPaymentFilter creates a new payment filter with no limit

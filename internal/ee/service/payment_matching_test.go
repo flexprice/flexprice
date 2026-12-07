@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	entschema "entgo.io/ent/dialect/sql/schema"
+	"github.com/flexprice/flexprice/ent/migrate"
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/banktransaction"
@@ -157,6 +159,35 @@ func (s *PaymentMatchingSuite) payments(ctx context.Context) []*payment.Payment 
 	return payments
 }
 
+// requireFitsColumns fails when a written value is longer than its varchar column; the in-memory stores don't check.
+func (s *PaymentMatchingSuite) requireFitsColumns(table *entschema.Table, values map[string]*string) {
+	for _, column := range table.Columns {
+		value, ok := values[column.Name]
+		if !ok || value == nil {
+			continue
+		}
+		var size int
+		if _, err := fmt.Sscanf(column.SchemaType["postgres"], "varchar(%d)", &size); err != nil {
+			continue
+		}
+		s.LessOrEqual(len([]rune(*value)), size, "%s.%s = %q", table.Name, column.Name, *value)
+	}
+}
+
+// secondInsertFails writes the first batch of an import and fails the next.
+type secondInsertFails struct {
+	banktransaction.Repository
+	calls int
+}
+
+func (r *secondInsertFails) CreateBulk(ctx context.Context, lines []*banktransaction.BankTransaction) error {
+	r.calls++
+	if r.calls > 1 {
+		return ierr.NewError("forced failure").Mark(ierr.ErrDatabase)
+	}
+	return r.Repository.CreateBulk(ctx, lines)
+}
+
 func split(credit, writeOff int64, lines ...types.BankTransactionSplitLine) *types.BankTransactionSplit {
 	return &types.BankTransactionSplit{Lines: lines, CreditAmount: decimal.NewFromInt(credit), WrittenOffAmount: decimal.NewFromInt(writeOff)}
 }
@@ -301,6 +332,28 @@ func (s *PaymentMatchingSuite) TestImportLifecycle() {
 		s.Equal(2*paymentImportBatch+37, done.Summary["created"])
 		s.True(lo.EveryBy(done.Rows, func(r types.StatementRow) bool { return r.BankTransactionID != "" }))
 		s.True(lo.EveryBy(done.Rows, func(r types.StatementRow) bool { return s.line(ctx, r.BankTransactionID).Classification != nil }))
+
+		_, err = s.matching.Classify(ctx, dto.ClassifyBankTransactionsRequest{})
+		s.True(ierr.IsValidation(err), "more than %d pending lines are classified by id, a page at a time: %v", classifyMaxLines, err)
+	})
+
+	s.Run("lines written before a failed insert are still classified", func() {
+		var b strings.Builder
+		b.WriteString("Date,Narration,Credit,Currency\n")
+		for i := 0; i < paymentImportBatch+5; i++ {
+			b.WriteString(fmt.Sprintf("2026-09-%02d,NEFT CR PARTIAL PAYER %d,%d.00,USD\n", i%28+1, i, 100+i))
+		}
+		params := s.params
+		params.BankTransactionRepo = &secondInsertFails{Repository: s.GetStores().BankTransactionRepo}
+		_, err := NewPaymentImportService(params).Commit(ctx, upload("partial.csv", []byte(b.String()), dto.PaymentImportRequest{BankAccountLabel: "Partial Bank"}))
+		s.Require().Error(err)
+
+		filter := types.NewNoLimitBankTransactionFilter()
+		lines, err := s.GetStores().BankTransactionRepo.List(ctx, filter)
+		s.Require().NoError(err)
+		partial := lo.Filter(lines, func(l *banktransaction.BankTransaction, _ int) bool { return lo.FromPtr(l.FileName) == "partial.csv" })
+		s.Len(partial, paymentImportBatch)
+		s.True(lo.EveryBy(partial, func(l *banktransaction.BankTransaction) bool { return l.Classification != nil }))
 	})
 
 	s.Run("ambiguous dates need a date order at commit, which the account remembers", func() {
@@ -335,6 +388,19 @@ func (s *PaymentMatchingSuite) TestImportLifecycle() {
 		})
 		done := s.importData(ctx, "n.xlsx", xlsx, dto.PaymentImportRequest{BankAccountLabel: "Override Bank"})
 		s.Equal(map[string]int{"ALREADY_IMPORTED": 1, "created": 0}, done.Summary)
+	})
+
+	s.Run("a bank transaction id is one line, in a file and across files", func() {
+		csv := "Date,Narration,Txn ID,Credit,Currency\n2026-11-20,WIRE IN HOOLI INC,T-77,2000.00,USD\n2026-11-21,WIRE IN HOOLI INC,T-77,2000.00,USD\n"
+		done := s.importData(ctx, "t.csv", []byte(csv), dto.PaymentImportRequest{BankAccountLabel: "Txn Bank"})
+		s.Equal(map[string]int{"NEW": 1, "CONFLICT": 1, "created": 1}, done.Summary)
+		s.False(done.ClassificationPending, "classified before answering, so nothing is pending")
+		s.Equal("an earlier row of this file has the same transaction id", done.Rows[1].Error)
+
+		changed := strings.Replace(csv, "2000.00", "2100.00", 1)
+		again := s.importData(ctx, "t2.csv", []byte(changed), dto.PaymentImportRequest{BankAccountLabel: "Txn Bank"})
+		s.Equal(types.StatementRowStatusConflict, again.Rows[0].Status)
+		s.Equal(done.Rows[0].BankTransactionID, again.Rows[0].ExistingBankTransactionID)
 	})
 }
 
@@ -417,6 +483,30 @@ func (s *PaymentMatchingSuite) TestConfirmWritesPaymentsInvoicesAndCredit() {
 		s.Len(list.Items, 3)
 		s.True(lo.EveryBy(list.Items, func(t *dto.TransactionResponse) bool { return t.Kind == types.TransactionKindBankTransaction }))
 	})
+
+	s.Run("every generated value fits its Postgres column", func() {
+		for _, p := range s.payments(ctx) {
+			s.requireFitsColumns(migrate.PaymentsTable, map[string]*string{
+				"id": &p.ID, "idempotency_key": &p.IdempotencyKey, "destination_id": &p.DestinationID,
+				"currency": &p.Currency, "bank_transaction_id": p.BankTransactionID,
+			})
+		}
+		lines, err := s.GetStores().BankTransactionRepo.List(ctx, types.NewNoLimitBankTransactionFilter())
+		s.Require().NoError(err)
+		for _, l := range lines {
+			s.requireFitsColumns(migrate.BankTransactionsTable, map[string]*string{
+				"id": &l.ID, "fingerprint": &l.Fingerprint, "transaction_key": l.TransactionKey, "file_sha256": l.FileSHA256,
+				"file_name": l.FileName, "currency": &l.Currency, "payer_name": l.PayerName, "payer_account": l.PayerAccount,
+				"classification": (*string)(l.Classification), "classification_version": l.ClassificationVersion,
+				"suggested_customer_id": l.SuggestedCustomerID, "customer_id": l.CustomerID, "confirmed_by": l.ConfirmedBy,
+			})
+		}
+		for _, a := range s.GetStores().CustomerAliasRepo.(*testutil.InMemoryCustomerAliasStore).All() {
+			s.requireFitsColumns(migrate.CustomerAliasesTable, map[string]*string{
+				"id": &a.ID, "customer_id": &a.CustomerID, "value_normalized": &a.ValueNormalized, "source_id": a.SourceID,
+			})
+		}
+	})
 }
 
 func (s *PaymentMatchingSuite) TestConfirmValidatesTheSplit() {
@@ -432,7 +522,7 @@ func (s *PaymentMatchingSuite) TestConfirmValidatesTheSplit() {
 	}{
 		"nothing chosen and nothing suggested": {hooli.ID, dto.ConfirmBankTransactionRequest{}, ierr.IsValidation},
 		"a split that does not add up":         {ember.ID, dto.ConfirmBankTransactionRequest{Split: split(0, 0, pays("inv_MOCK-ND-45", 9000))}, ierr.IsValidation},
-		"an invoice of another customer":       {ember.ID, dto.ConfirmBankTransactionRequest{Split: split(0, 0, pays("inv_MOCK-ND-22", 8934)), CustomerID: lo.ToPtr("cust_ember")}, ierr.IsValidation},
+		"an invoice of another customer":       {ember.ID, dto.ConfirmBankTransactionRequest{Split: split(0, 131, pays("inv_MOCK-ND-22", 8934)), CustomerID: lo.ToPtr("cust_ember")}, ierr.IsValidation},
 		"more than the invoice owes":           {ember.ID, dto.ConfirmBankTransactionRequest{Split: split(0, 0, pays("inv_MOCK-OD-33-1", 9065)), CustomerID: lo.ToPtr("cust_willow")}, ierr.IsVersionConflict},
 		"credit with no customer":              {hooli.ID, dto.ConfirmBankTransactionRequest{Split: split(2000, 0)}, ierr.IsValidation},
 		"an invoice in another currency":       {ember.ID, dto.ConfirmBankTransactionRequest{Split: split(4445, 0, pays("inv_MOCK-FX-Z-INR_OD", 4620)), CustomerID: lo.ToPtr("cust_summit")}, ierr.IsValidation},
@@ -455,6 +545,15 @@ func (s *PaymentMatchingSuite) TestConfirmValidatesTheSplit() {
 		s.Empty(s.payments(ctx))
 	})
 
+	s.Run("changing the customer clears a split made for the previous one", func() {
+		s.Require().NotNil(s.line(ctx, ember.ID).Split)
+		_, err := s.matching.UpdateBankTransaction(ctx, ember.ID, dto.UpdateBankTransactionRequest{CustomerID: lo.ToPtr("cust_willow")})
+		s.Require().NoError(err)
+		line := s.line(ctx, ember.ID)
+		s.Equal("cust_willow", lo.FromPtr(line.CustomerID))
+		s.Nil(line.Split, "Ember's invoice cannot be paid for Willow")
+	})
+
 	s.Run("only a pending line can be edited, ignored or marked duplicate", func() {
 		_, err := s.matching.Ignore(ctx, hooli.ID, dto.BankTransactionReasonRequest{Reason: "not a customer payment"})
 		s.Require().NoError(err)
@@ -475,9 +574,11 @@ func (s *PaymentMatchingSuite) TestUndoReversesAConfirmation() {
 	delta := got["DELTA FOODS"]
 	confirmed, err := s.matching.Confirm(ctx, delta.ID, dto.ConfirmBankTransactionRequest{})
 	s.Require().NoError(err)
-	walletID := lo.FindOrElse(confirmed.Payments, nil, func(p *dto.BankTransactionPaymentResponse) bool {
+	walletPayment, ok := lo.Find(confirmed.Payments, func(p *dto.BankTransactionPaymentResponse) bool {
 		return p.DestinationType == types.PaymentDestinationTypeWallet
-	}).DestinationID
+	})
+	s.Require().True(ok, "the overpayment is kept as credit")
+	walletID := walletPayment.DestinationID
 
 	_, err = s.matching.Reopen(ctx, delta.ID, dto.BankTransactionReasonRequest{})
 	s.True(ierr.IsValidation(err), "an undo needs a reason: %v", err)
@@ -495,6 +596,7 @@ func (s *PaymentMatchingSuite) TestUndoReversesAConfirmation() {
 	s.True(decimal.NewFromInt(8668).Equal(inv.AmountRemaining))
 	s.True(inv.AmountPaid.IsZero())
 	s.Nil(inv.PaidAt)
+	s.False(NewInvoiceService(s.params).(*invoiceService).stillPaid(ctx, inv.ID), "a mark-paid hook queued before the undo dispatches nothing")
 	for _, p := range lo.Filter(s.payments(ctx), func(p *payment.Payment, _ int) bool { return lo.FromPtr(p.BankTransactionID) == delta.ID }) {
 		s.Equal(types.PaymentStatusVoided, p.PaymentStatus)
 	}
@@ -507,6 +609,7 @@ func (s *PaymentMatchingSuite) TestUndoReversesAConfirmation() {
 		s.Require().NoError(err)
 		s.Len(again.Payments, 2)
 		s.True(s.invoice(ctx, "inv_MOCK-ND-44").AmountRemaining.IsZero())
+		s.True(NewInvoiceService(s.params).(*invoiceService).stillPaid(ctx, "inv_MOCK-ND-44"))
 		w, err := s.GetStores().WalletRepo.GetWalletByID(ctx, walletID)
 		s.Require().NoError(err)
 		s.True(decimal.NewFromInt(332).Equal(w.Balance), "balance %s", w.Balance)
@@ -518,7 +621,12 @@ func (s *PaymentMatchingSuite) TestUndoReversesAConfirmation() {
 			WalletID: walletID, Type: types.TransactionTypeDebit, CreditAmount: decimal.NewFromInt(10),
 			TransactionReason: types.TransactionReasonManualBalanceDebit, IdempotencyKey: "spend-some",
 		}))
-		_, err := s.matching.Reopen(ctx, delta.ID, dto.BankTransactionReasonRequest{Reason: "try again"})
+		line, err := s.matching.GetBankTransaction(ctx, delta.ID)
+		s.Require().NoError(err)
+		s.False(line.CanUndo, "the drawer says so before anyone tries")
+		s.Contains(lo.FromPtr(line.UndoBlockedReason), "credit")
+
+		_, err = s.matching.Reopen(ctx, delta.ID, dto.BankTransactionReasonRequest{Reason: "try again"})
 		s.True(ierr.IsVersionConflict(err), "%v", err)
 		s.Equal(types.BankTransactionStatusConfirmed, s.line(ctx, delta.ID).ReconciliationStatus, "nothing changes")
 		s.True(s.invoice(ctx, "inv_MOCK-ND-44").AmountRemaining.IsZero())
@@ -648,7 +756,12 @@ func (s *PaymentMatchingSuite) TestBatchConfirmsExactSuggestionsAndSkipsWhatMove
 	freight.InvoiceStatus = types.InvoiceStatusVoided
 	s.Require().NoError(s.GetStores().InvoiceRepo.Update(ctx, freight))
 
-	batch, err := s.matching.ConfirmBatch(ctx, dto.ConfirmBatchRequest{})
+	_, err := s.matching.ConfirmBatch(ctx, dto.ConfirmBatchRequest{})
+	s.True(ierr.IsValidation(err), "a batch needs ids or a date range: %v", err)
+	_, err = s.matching.ConfirmBatch(ctx, dto.ConfirmBatchRequest{ReceivedFrom: lo.ToPtr(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)), ReceivedTo: lo.ToPtr(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))})
+	s.True(ierr.IsValidation(err), "a range must start before it ends: %v", err)
+
+	batch, err := s.matching.ConfirmBatch(ctx, dto.ConfirmBatchRequest{ReceivedFrom: lo.ToPtr(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))})
 	s.Require().NoError(err)
 	results := lo.SliceToMap(batch.Items, func(i *dto.ConfirmBatchItem) (string, string) { return i.ID, i.Result })
 	s.Equal(batchConfirmed, results[got["EMBER FOODS"].ID])
@@ -713,6 +826,8 @@ func (s *PaymentMatchingSuite) TestTransactionsListAndSummary() {
 		"kind":           {types.TransactionFilter{Kind: types.TransactionKindPayment}, 1},
 		"status":         {types.TransactionFilter{ReconciliationStatus: types.BankTransactionStatusConfirmed}, 1},
 		"classification": {types.TransactionFilter{Classifications: []types.MatchClassification{types.MatchClassificationExactMatch}}, 3},
+		"classifications, comma-separated": {types.TransactionFilter{Classifications: []types.MatchClassification{"EXACT_MATCH,PARTIAL_PAYMENT"}}, 4},
+		"classifications, repeated":        {types.TransactionFilter{Classifications: []types.MatchClassification{types.MatchClassificationExactMatch, types.MatchClassificationPartialPayment}}, 4},
 		"range":          {types.TransactionFilter{ReceivedFrom: lo.ToPtr(time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC))}, 3},
 	} {
 		filter := tc.filter
@@ -725,9 +840,10 @@ func (s *PaymentMatchingSuite) TestTransactionsListAndSummary() {
 	_, err = s.matching.ListTransactions(ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), View: "nope"})
 	s.True(ierr.IsValidation(err))
 
+	s.importData(ctx, "inr.csv", []byte("Date,Narration,Credit,Currency\n2026-11-25,RTGS CR-GRANITE SYSTEMS INC-MOCK-ND-22,5000.00,INR\n"), dto.PaymentImportRequest{BankAccountLabel: "INR Bank"})
 	candidates, err := s.matching.InvoiceCandidates(ctx, "inv_MOCK-ND-22")
 	s.Require().NoError(err)
-	s.Require().Len(candidates.Items, 1, "only the line naming the invoice; unrelated unknown payers stay out")
+	s.Require().Len(candidates.Items, 1, "only the line naming the invoice in its currency; unrelated unknown payers stay out")
 	s.Equal("GRANITE SYSTEMS INC", lo.FromPtr(candidates.Items[0].BankTransaction.PayerName))
 	s.True(decimal.NewFromInt(5000).Equal(candidates.Items[0].AmountToApply))
 
@@ -762,6 +878,17 @@ func (s *PaymentMatchingSuite) TestReclassifyAfterAnInvoiceChangeIsScopedToItsCu
 	line := s.line(ctx, got["HOOLI INC"].ID)
 	s.Equal(*hooli, *line.ClassifiedAt, "lines of other customers are left alone")
 	s.Equal(types.MatchClassificationUnknownCustomer, *line.Classification)
+
+	// A customer-scoped run still sees a namesake outside its scope: the payer name no longer names Juniper.
+	juniper := s.line(ctx, got["JUNIPER ENERGY PVT LTD"].ID)
+	s.Equal("cust_juniper", lo.FromPtr(juniper.SuggestedCustomerID))
+	s.Require().NoError(s.GetStores().CustomerRepo.Create(ctx, &customer.Customer{
+		ID: "cust_juniper_twin", ExternalID: "ext_cust_juniper_twin", Name: "Juniper Energy Pvt Ltd", BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+	matching := s.matching.(*paymentMatchingService)
+	_, err := matching.classify(ctx, classifyScope{customerIDs: []string{"cust_juniper"}})
+	s.Require().NoError(err)
+	s.Equal(*juniper.ClassifiedAt, *s.line(ctx, juniper.ID).ClassifiedAt, "no fresh suggestion for Juniper from a name two customers share")
 }
 
 func (s *PaymentMatchingSuite) TestPreviewNeverFailsOnColumnsItCannotMap() {
@@ -801,6 +928,12 @@ func (s *PaymentMatchingSuite) TestPreviewNeverFailsOnColumnsItCannotMap() {
 	s.Require().NoError(err)
 	s.Equal(mapping, next.Mapping)
 	s.Equal(map[string]int{"ALREADY_IMPORTED": 2}, next.Summary)
+
+	// The same columns in another case: the saved mapping points at this file's header names.
+	upper, err := s.imports.Preview(ctx, upload("december.csv", []byte(strings.Replace(csv, "When,What,Money", "WHEN,WHAT,MONEY", 1)), dto.PaymentImportRequest{BankAccountLabel: "Ops"}))
+	s.Require().NoError(err)
+	s.Equal(types.StatementMapping{"date": "WHEN", "narration": "WHAT", "amount": "MONEY"}, upper.Mapping)
+	s.Equal(map[string]int{"ALREADY_IMPORTED": 2}, upper.Summary)
 }
 
 func (s *PaymentMatchingSuite) TestImportReadsTheAccountAndCurrencyFromTheStatement() {
@@ -812,7 +945,7 @@ func (s *PaymentMatchingSuite) TestImportReadsTheAccountAndCurrencyFromTheStatem
 
 	first, err := s.imports.Preview(ctx, upload("statement.csv", []byte(csv), dto.PaymentImportRequest{}))
 	s.Require().NoError(err)
-	s.Equal(&types.DetectedBankAccount{Label: "HDFC Bank XXXX6789", AccountNumberMasked: "XXXX6789", BankName: "HDFC Bank", Source: types.BankAccountSourceStatement}, first.DetectedBankAccount)
+	s.Equal(&types.DetectedBankAccount{Label: "HDFC Bank XXXX6789", AccountNumberMasked: "XXXX6789", BankName: "HDFC Bank", Source: types.BankAccountSourceStatement, Number: "50100123456789"}, first.DetectedBankAccount)
 	s.Equal("HDFC Bank XXXX6789", lo.FromPtr(first.BankAccountLabel))
 	s.Equal(types.DetectedCurrency{Value: "inr", Source: types.CurrencySourceHeader}, *first.DetectedCurrency)
 	s.Equal(3, lo.FromPtr(first.HeaderRowIndex), "zero-based among the file's rows; CSV readers drop empty lines")
@@ -829,6 +962,13 @@ func (s *PaymentMatchingSuite) TestImportReadsTheAccountAndCurrencyFromTheStatem
 	s.Require().NoError(err)
 	s.True(again.DetectedBankAccount.KnownAccount, "matched to the saved account by its number")
 	s.Equal(map[string]int{"ALREADY_IMPORTED": 2}, again.Summary)
+
+	// Another account ending in the same four digits is a different account.
+	twin, err := s.imports.Preview(ctx, upload("statement.csv", []byte(strings.Replace(csv, "50100123456789", "99900123456789", 1)), dto.PaymentImportRequest{}))
+	s.Require().NoError(err)
+	s.Equal("HDFC Bank XXXX6789", lo.FromPtr(twin.BankAccountLabel))
+	s.False(twin.DetectedBankAccount.KnownAccount)
+	s.Equal(map[string]int{"NEW": 2}, twin.Summary)
 
 	relabelled, err := s.imports.Preview(ctx, upload("Nov statement (1).csv", []byte(csv), dto.PaymentImportRequest{BankAccountLabel: "Ops current account"}))
 	s.Require().NoError(err)
@@ -988,12 +1128,22 @@ func (s *PaymentMatchingSuite) TestAIReadsEveryRowAndOnlySuggestsTheCustomer() {
 		s.Equal(types.AIStatusNotConfigured, rec.MatchEvidence.AIStatus)
 	})
 
-	s.Run("a request-time classify never calls the AI", func() {
-		fake.calls = 0
-		params.PaymentPayerMatcher = NewPaymentPayerMatcher(fake, &cfg)
+	s.Run("a request-time classify never waits for the AI; the background reads the row", func() {
+		// A row with no AI answer stored yet, so it is eligible.
+		s.Require().NoError(s.GetStores().BankTransactionRepo.SaveSuggestion(ctx, &banktransaction.BankTransaction{
+			ID: madeUp, BaseModel: types.BaseModel{UpdatedAt: time.Now()},
+		}))
+		gate := &gatedMatcher{release: make(chan struct{})}
+		params.PaymentPayerMatcher = NewPaymentPayerMatcher(gate, &cfg)
+		params.PaymentReclassifier = NewPaymentReclassifier()
 		_, err := NewPaymentMatchingService(params).Classify(ctx, dto.ClassifyBankTransactionsRequest{IDs: []string{madeUp}})
-		s.Require().NoError(err)
-		s.Equal(0, fake.calls)
+		s.Require().NoError(err, "the request answered while the AI call is still held")
+
+		close(gate.release)
+		s.Require().NoError(params.PaymentReclassifier.Wait(ctx))
+		gate.mu.Lock()
+		defer gate.mu.Unlock()
+		s.Equal(1, gate.calls, "the background worker asked about the row")
 	})
 }
 
@@ -1103,6 +1253,74 @@ func TestAssistKeyTellsPaymentsFromOnePayerApart(t *testing.T) {
 		require.NotEqual(t, m.assistKey(base.payerName, base), m.assistKey(other.payerName, other), name)
 	}
 	require.Equal(t, m.assistKey(base.payerName, base), m.assistKey(base.payerName, base), "the same question shares its answer")
+}
+
+// fixedDirectory knows only the customers listed.
+type fixedDirectory struct {
+	customermatch.CustomerDirectory
+	ids map[string]bool
+}
+
+func (d fixedDirectory) Get(_ context.Context, id string) (*customermatch.CustomerRecord, error) {
+	if !d.ids[id] {
+		return nil, ierr.NewError("customer not found").Mark(ierr.ErrNotFound)
+	}
+	return &customermatch.CustomerRecord{ID: id}, nil
+}
+
+// Each provider attempt is charged to the hourly allowance; retries can be turned off; a deadline that passes while
+// waiting to retry is a timeout.
+func TestPaymentPayerMatcherAttempts(t *testing.T) {
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_1"), "env_1")
+	req := paymentAssist{payerName: "ACME", narration: "NEFT CR ACME", amount: "10", currency: "usd"}
+	tests := []struct {
+		name      string
+		cfg       config.CustomerMatchConfig
+		timeout   time.Duration
+		wantCalls int
+		want      types.AIStatus
+	}{
+		{"retries 0 tries once", config.CustomerMatchConfig{Enabled: true, PaymentAIRetries: 0}, 0, 1, types.AIStatusFailed},
+		{"a retry needs allowance left", config.CustomerMatchConfig{Enabled: true, PaymentAIRetries: 2, PaymentCallsPerHour: 1}, 0, 1, types.AIStatusFailed},
+		{"a deadline passing during the backoff is a timeout", config.CustomerMatchConfig{Enabled: true, PaymentAIRetries: 2}, 50 * time.Millisecond, 1, types.AIStatusTimedOut},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			failing := &failingMatcher{err: ierr.NewError("provider down").Mark(ierr.ErrHTTPClient)}
+			m := NewPaymentPayerMatcher(failing, &config.Configuration{CustomerMatch: tt.cfg})
+			callCtx := ctx
+			if tt.timeout > 0 {
+				var cancel context.CancelFunc
+				callCtx, cancel = context.WithTimeout(ctx, tt.timeout)
+				defer cancel()
+			}
+			_, status := m.Assist(callCtx, fixedDirectory{}, req)
+			require.Equal(t, tt.want, status)
+			require.Equal(t, tt.wantCalls, failing.calls)
+		})
+	}
+}
+
+// A cached answer drops a customer the directory no longer has; a full cache drops expired answers first.
+func TestPaymentPayerMatcherCache(t *testing.T) {
+	ctx := context.Background()
+	m := NewPaymentPayerMatcher(nil, nil)
+	extraction := &types.AIPaymentExtraction{PayerName: "ACME"}
+	m.store("k", &types.AIMatchEvidence{CustomerID: "cust_gone", Extracted: extraction})
+
+	cached, ok := m.cached("k")
+	require.True(t, ok)
+	kept := m.stillInDirectory(ctx, fixedDirectory{ids: map[string]bool{}}, cached)
+	require.Equal(t, &types.AIMatchEvidence{Extracted: extraction}, kept, "the narration's reading stays, the customer goes")
+	require.Equal(t, "cust_gone", cached.CustomerID, "the shared cached answer is not changed")
+	require.Nil(t, m.stillInDirectory(ctx, fixedDirectory{}, &types.AIMatchEvidence{CustomerID: "cust_gone"}))
+	require.Same(t, cached, m.stillInDirectory(ctx, fixedDirectory{ids: map[string]bool{"cust_gone": true}}, cached))
+
+	for i := 0; i < payerMatchCacheMax; i++ {
+		m.cache[fmt.Sprint("old", i)] = payerMatchEntry{until: time.Now().Add(-time.Minute)}
+	}
+	m.store("fresh", nil)
+	require.ElementsMatch(t, []string{"k", "fresh"}, lo.Keys(m.cache), "expired answers are swept once the cache is full")
 }
 
 // recordingMatcher remembers every payer the AI was asked about.

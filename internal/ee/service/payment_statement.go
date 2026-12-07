@@ -7,6 +7,7 @@ import (
 	"encoding/csv"
 	"encoding/hex"
 	"encoding/xml"
+	"fmt"
 	"io"
 	"path"
 	"regexp"
@@ -14,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -81,6 +83,9 @@ const (
 	statementHeaderScanRows = 60
 	// statementMaxSheets bounds how many sheets of a workbook are read.
 	statementMaxSheets = 10
+	// bankLinePayerNameMax and bankLinePayerAccountMax are the payer columns' sizes on bank_transactions.
+	bankLinePayerNameMax    = 255
+	bankLinePayerAccountMax = 100
 )
 
 var (
@@ -92,10 +97,10 @@ var (
 	}{
 		{types.StatementColumnTxnID, []string{"transaction id", "txn id", "tran id", "fitid", "bank reference"}},
 		{types.StatementColumnDate, []string{"value date", "value dt", "txn date", "tran date", "transaction date", "date of transaction", "posting date", "post date", "booking date", "date"}},
+		{types.StatementColumnDrCr, []string{"dr cr", "cr dr", "dr cr indicator", "debit credit", "credit debit"}},
 		{types.StatementColumnCredit, []string{"deposit amt", "deposit amount", "deposit cr", "credit amount", "credit amt", "cr amount", "deposits", "deposit", "credit", "money in", "paid in"}},
 		{types.StatementColumnDebit, []string{"withdrawal amt", "withdrawal amount", "withdrawal dr", "debit amount", "debit amt", "dr amount", "withdrawals", "withdrawal", "debit", "money out", "paid out"}},
 		{types.StatementColumnBalance, []string{"closing balance", "running balance", "available balance", "balance amt", "balance"}},
-		{types.StatementColumnDrCr, []string{"dr cr", "cr dr", "dr cr indicator", "debit credit", "credit debit"}},
 		{types.StatementColumnReference, []string{"chq ref no", "ref no cheque no", "cheque no ref no", "chq no", "cheque no", "cheque number", "ref no", "reference no", "reference number", "utr no", "utr", "reference", "ref"}},
 		{types.StatementColumnNarration, []string{"narration", "particulars", "transaction remarks", "transaction details", "description", "remarks", "details", "memo"}},
 		{types.StatementColumnPayerAccount, []string{"payer account", "remitter account", "sender account", "counterparty account", "beneficiary account", "from account"}},
@@ -148,13 +153,13 @@ func (p *statementParser) workbook(data []byte) (*statementWorkbook, error) {
 		book.sheets, err = p.readXLSX(data)
 	case statementFormatXLS:
 		book.sheets, err = p.readXLS(data)
+	case statementFormatXMLSS:
+		book.sheets, err = p.readXMLSpreadsheet(data)
 	default:
 		var records [][]string
 		switch book.format {
 		case statementFormatHTML:
 			records, err = p.readHTML(data)
-		case statementFormatXMLSS:
-			records, err = p.readXMLSpreadsheet(data)
 		default:
 			records, err = p.readCSV(data)
 		}
@@ -307,13 +312,22 @@ func (p *statementParser) readCSV(data []byte) ([][]string, error) {
 	}
 }
 
-// delimiter picks the separator used most on the leading lines: comma, semicolon or tab.
+// delimiter picks the separator used most on the leading lines, outside quoted fields: comma, semicolon or tab.
 func (p *statementParser) delimiter(data []byte) rune {
-	lines := strings.SplitN(string(data[:min(len(data), 8192)]), "\n", statementHeaderScanRows+1)
 	counts := map[rune]int{}
-	for _, line := range lines {
-		for _, candidate := range []rune{',', ';', '\t'} {
-			counts[candidate] += strings.Count(line, string(candidate))
+	quoted, lines := false, 0
+	for _, r := range string(data[:min(len(data), 8192)]) {
+		switch {
+		case r == '"':
+			quoted = !quoted
+		case quoted:
+		case r == '\n':
+			lines++
+		case r == ',' || r == ';' || r == '\t':
+			counts[r]++
+		}
+		if lines > statementHeaderScanRows {
+			break
 		}
 	}
 	best := ','
@@ -325,38 +339,154 @@ func (p *statementParser) delimiter(data []byte) rune {
 	return best
 }
 
-// readXLSX reads the worksheets of an XLSX file (up to statementMaxSheets), resolving shared strings.
+// readXLSX reads the worksheets of an XLSX file (up to statementMaxSheets) in tab order with their tab names,
+// resolving shared strings and writing date-formatted cells as ISO dates. Every part it reads shares one unpacked-size
+// budget.
 func (p *statementParser) readXLSX(data []byte) ([]types.StatementSheet, error) {
 	zipped, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return nil, ierr.WithError(err).WithHint("The file is not a readable XLSX").Mark(ierr.ErrValidation)
 	}
+	files := lo.SliceToMap(zipped.File, func(f *zip.File) (string, *zip.File) { return f.Name, f })
+	budget := &xlsxBudget{remaining: xlsxMaxUnpackedBytes}
 
-	var shared []string
-	var sheets []*zip.File
-	for _, f := range zipped.File {
-		switch {
-		case f.Name == "xl/sharedStrings.xml":
-			if shared, err = p.readSharedStrings(f); err != nil {
-				return nil, err
-			}
-		case strings.HasPrefix(f.Name, "xl/worksheets/") && path.Ext(f.Name) == ".xml":
-			sheets = append(sheets, f)
-		}
+	book, err := p.readXLSXWorkbook(files, budget)
+	if err != nil {
+		return nil, err
 	}
-	if len(sheets) == 0 {
+	if len(book.sheets) == 0 {
 		return nil, ierr.NewError("xlsx has no worksheet").WithHint("The XLSX file has no worksheet").Mark(ierr.ErrValidation)
 	}
-	sort.Slice(sheets, func(i, j int) bool { return p.sheetNumber(sheets[i].Name) < p.sheetNumber(sheets[j].Name) })
-	result := make([]types.StatementSheet, 0, min(len(sheets), statementMaxSheets))
-	for _, f := range sheets[:min(len(sheets), statementMaxSheets)] {
-		records, err := p.readSheet(f, shared)
+	var shared []string
+	if f := files["xl/sharedStrings.xml"]; f != nil {
+		if shared, err = p.readSharedStrings(f, budget); err != nil {
+			return nil, err
+		}
+	}
+	dateStyles, err := p.readDateStyles(files["xl/styles.xml"], budget)
+	if err != nil {
+		return nil, err
+	}
+
+	result := make([]types.StatementSheet, 0, min(len(book.sheets), statementMaxSheets))
+	for _, sheet := range book.sheets[:min(len(book.sheets), statementMaxSheets)] {
+		records, err := p.readSheet(sheet.file, xlsxCells{shared: shared, dateStyles: dateStyles, date1904: book.date1904}, budget)
 		if err != nil {
 			return nil, err
 		}
-		result = append(result, types.StatementSheet{Name: strings.TrimSuffix(path.Base(f.Name), ".xml"), Records: records})
+		result = append(result, types.StatementSheet{Name: sheet.name, Records: records})
 	}
 	return result, nil
+}
+
+const (
+	// xlsxMaxUnpackedBytes bounds what all the parts of one XLSX may unpack to together.
+	xlsxMaxUnpackedBytes = 64 << 20
+	// xlsxMaxExponent and xlsxMaxDigits bound a number cell that is written out in full.
+	xlsxMaxExponent = 30
+	xlsxMaxDigits   = 40
+)
+
+// xlsxBudget is how many unpacked bytes an XLSX may still read.
+type xlsxBudget struct {
+	remaining int64
+}
+
+func (b *xlsxBudget) Read(r io.Reader) io.Reader {
+	return &xlsxBudgetReader{r: r, budget: b}
+}
+
+type xlsxBudgetReader struct {
+	r      io.Reader
+	budget *xlsxBudget
+}
+
+func (r *xlsxBudgetReader) Read(buf []byte) (int, error) {
+	if r.budget.remaining <= 0 {
+		return 0, errXLSXTooLarge
+	}
+	if int64(len(buf)) > r.budget.remaining {
+		buf = buf[:r.budget.remaining]
+	}
+	n, err := r.r.Read(buf)
+	r.budget.remaining -= int64(n)
+	return n, err
+}
+
+var errXLSXTooLarge = ierr.NewErrorf("xlsx unpacks to more than %d MB", xlsxMaxUnpackedBytes>>20).
+	WithHint("The XLSX file is too large once unpacked; split the statement").
+	Mark(ierr.ErrValidation)
+
+// xlsxWorkbook is the workbook's worksheets in tab order, and whether its dates count from 1904.
+type xlsxWorkbook struct {
+	sheets   []xlsxSheet
+	date1904 bool
+}
+
+type xlsxSheet struct {
+	name string
+	file *zip.File
+}
+
+// readXLSXWorkbook resolves the worksheets through xl/workbook.xml and its relationships. A file without them falls
+// back to the worksheet parts in part-name order, named after their parts.
+func (p *statementParser) readXLSXWorkbook(files map[string]*zip.File, budget *xlsxBudget) (*xlsxWorkbook, error) {
+	book := &xlsxWorkbook{}
+	workbookFile, relsFile := files["xl/workbook.xml"], files["xl/_rels/workbook.xml.rels"]
+	if workbookFile != nil && relsFile != nil {
+		var workbook struct {
+			Properties struct {
+				Date1904 string `xml:"date1904,attr"`
+			} `xml:"workbookPr"`
+			Sheets []struct {
+				Name  string     `xml:"name,attr"`
+				Attrs []xml.Attr `xml:",any,attr"`
+			} `xml:"sheets>sheet"`
+		}
+		var rels struct {
+			Items []struct {
+				ID     string `xml:"Id,attr"`
+				Target string `xml:"Target,attr"`
+			} `xml:"Relationship"`
+		}
+		if err := p.decodeXML(workbookFile, &workbook, budget); err != nil {
+			return nil, err
+		}
+		if err := p.decodeXML(relsFile, &rels, budget); err != nil {
+			return nil, err
+		}
+		book.date1904 = workbook.Properties.Date1904 == "1" || workbook.Properties.Date1904 == "true"
+		targets := lo.SliceToMap(rels.Items, func(r struct {
+			ID     string `xml:"Id,attr"`
+			Target string `xml:"Target,attr"`
+		}) (string, string) {
+			return r.ID, r.Target
+		})
+		for _, sheet := range workbook.Sheets {
+			attr, ok := lo.Find(sheet.Attrs, func(a xml.Attr) bool { return a.Name.Local == "id" })
+			if !ok {
+				continue
+			}
+			target := targets[attr.Value]
+			part := lo.Ternary(strings.HasPrefix(target, "/"), strings.TrimPrefix(target, "/"), path.Join("xl", target))
+			if f := files[part]; f != nil {
+				book.sheets = append(book.sheets, xlsxSheet{name: sheet.Name, file: f})
+			}
+		}
+		if len(book.sheets) > 0 {
+			return book, nil
+		}
+	}
+
+	for name, f := range files {
+		if strings.HasPrefix(name, "xl/worksheets/") && path.Ext(name) == ".xml" {
+			book.sheets = append(book.sheets, xlsxSheet{name: strings.TrimSuffix(path.Base(name), ".xml"), file: f})
+		}
+	}
+	sort.Slice(book.sheets, func(i, j int) bool {
+		return p.sheetNumber(book.sheets[i].file.Name) < p.sheetNumber(book.sheets[j].file.Name)
+	})
+	return book, nil
 }
 
 // sheetNumber orders worksheet parts as sheet1, sheet2, ..., sheet10.
@@ -369,7 +499,7 @@ func (p *statementParser) sheetNumber(name string) int {
 	return n
 }
 
-func (p *statementParser) readSharedStrings(f *zip.File) ([]string, error) {
+func (p *statementParser) readSharedStrings(f *zip.File, budget *xlsxBudget) ([]string, error) {
 	var doc struct {
 		Items []struct {
 			Text string `xml:"t"`
@@ -378,32 +508,94 @@ func (p *statementParser) readSharedStrings(f *zip.File) ([]string, error) {
 			} `xml:"r"`
 		} `xml:"si"`
 	}
-	if err := p.decodeXML(f, &doc); err != nil {
+	if err := p.decodeXML(f, &doc, budget); err != nil {
 		return nil, err
 	}
 	shared := make([]string, len(doc.Items))
 	for i, item := range doc.Items {
-		text := item.Text
+		var text strings.Builder
+		text.WriteString(item.Text)
 		for _, run := range item.Runs {
-			text += run.Text
+			text.WriteString(run.Text)
 		}
-		shared[i] = text
+		shared[i] = text.String()
 	}
 	return shared, nil
 }
 
-func (p *statementParser) readSheet(f *zip.File, shared []string) ([][]string, error) {
+// readDateStyles reports, per cell style index, whether its number format shows a date.
+func (p *statementParser) readDateStyles(f *zip.File, budget *xlsxBudget) ([]bool, error) {
+	if f == nil {
+		return nil, nil
+	}
+	var doc struct {
+		Formats []struct {
+			ID   int    `xml:"numFmtId,attr"`
+			Code string `xml:"formatCode,attr"`
+		} `xml:"numFmts>numFmt"`
+		Styles []struct {
+			FormatID int `xml:"numFmtId,attr"`
+		} `xml:"cellXfs>xf"`
+	}
+	if err := p.decodeXML(f, &doc, budget); err != nil {
+		return nil, err
+	}
+	custom := map[int]string{}
+	for _, format := range doc.Formats {
+		custom[format.ID] = format.Code
+	}
+	dates := make([]bool, len(doc.Styles))
+	for i, style := range doc.Styles {
+		code, ok := custom[style.FormatID]
+		dates[i] = lo.Ternary(ok, p.isDateFormat(code), p.isBuiltInDateFormat(style.FormatID))
+	}
+	return dates, nil
+}
+
+// isBuiltInDateFormat reports the built-in number formats that show a date (ECMA-376 18.8.30, with the East Asian ids).
+func (p *statementParser) isBuiltInDateFormat(id int) bool {
+	return id >= 14 && id <= 17 || id == 22 || id >= 27 && id <= 36 || id >= 50 && id <= 58
+}
+
+// isDateFormat reports a custom number format that shows a day or a year, ignoring quoted text and [colour] blocks.
+func (p *statementParser) isDateFormat(code string) bool {
+	var plain strings.Builder
+	quoted, bracketed := false, false
+	for _, r := range code {
+		switch {
+		case r == '"':
+			quoted = !quoted
+		case !quoted && r == '[':
+			bracketed = true
+		case !quoted && r == ']':
+			bracketed = false
+		case !quoted && !bracketed:
+			plain.WriteRune(r)
+		}
+	}
+	return strings.ContainsAny(strings.ToLower(plain.String()), "dy")
+}
+
+// xlsxCells is what turns a worksheet's raw cell values into text.
+type xlsxCells struct {
+	shared     []string
+	dateStyles []bool
+	date1904   bool
+}
+
+func (p *statementParser) readSheet(f *zip.File, cells xlsxCells, budget *xlsxBudget) ([][]string, error) {
 	var doc struct {
 		Rows []struct {
 			Cells []struct {
 				Ref    string `xml:"r,attr"`
 				Type   string `xml:"t,attr"`
+				Style  string `xml:"s,attr"`
 				Value  string `xml:"v"`
 				Inline string `xml:"is>t"`
 			} `xml:"c"`
 		} `xml:"sheetData>row"`
 	}
-	if err := p.decodeXML(f, &doc); err != nil {
+	if err := p.decodeXML(f, &doc, budget); err != nil {
 		return nil, err
 	}
 	if len(doc.Rows) > statementMaxRows {
@@ -436,16 +628,16 @@ func (p *statementParser) readSheet(f *zip.File, shared []string) ([][]string, e
 			switch cell.Type {
 			case "s":
 				i, err := strconv.Atoi(cell.Value)
-				if err != nil || i < 0 || i >= len(shared) {
+				if err != nil || i < 0 || i >= len(cells.shared) {
 					return nil, ierr.NewErrorf("cell %q points at a missing shared string", cell.Ref).
 						WithHint("The XLSX file is damaged").
 						Mark(ierr.ErrValidation)
 				}
-				record[col] = shared[i]
+				record[col] = cells.shared[i]
 			case "inlineStr":
 				record[col] = cell.Inline
 			case "", "n":
-				record[col] = p.normalizeNumber(cell.Value)
+				record[col] = p.numberCell(cell.Value, cell.Style, cells)
 			default:
 				record[col] = cell.Value
 			}
@@ -455,13 +647,40 @@ func (p *statementParser) readSheet(f *zip.File, shared []string) ([][]string, e
 	return records, nil
 }
 
-// normalizeNumber writes an XLSX number plainly: "1.2345E4" → "12345", "0.30000000000000004" → "0.3".
-func (p *statementParser) normalizeNumber(value string) string {
-	number, err := decimal.NewFromString(strings.TrimSpace(value))
-	if err != nil {
+// numberCell writes a number cell: an ISO date when its style shows a date (counted from 1900 or 1904 as the workbook
+// says), else the number written plainly.
+func (p *statementParser) numberCell(value, style string, cells xlsxCells) string {
+	index, err := strconv.Atoi(style)
+	if err != nil || index < 0 || index >= len(cells.dateStyles) || !cells.dateStyles[index] {
+		return p.normalizeNumber(value)
+	}
+	serial, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+	if err != nil || serial < 0 || serial > 2958465 {
 		return value
 	}
-	return number.Round(9).String()
+	epoch := lo.Ternary(cells.date1904, time.Date(1904, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC))
+	return epoch.AddDate(0, 0, int(serial)).Format("2006-01-02")
+}
+
+// normalizeNumber writes a spreadsheet number plainly: "1.2345E4" → "12345", "0.30000000000000004" → "0.3". A
+// fraction of exactly three digits gets a fourth zero ("1.234" → "1.2340"), so it never reads as a thousands group.
+// A value that is not a number, or too large or too precise to write out, is "#NUM!", as spreadsheets show it.
+func (p *statementParser) normalizeNumber(value string) string {
+	if strings.TrimSpace(value) == "" {
+		return ""
+	}
+	number, err := decimal.NewFromString(strings.TrimSpace(value))
+	if err != nil {
+		return "#NUM!"
+	}
+	if exponent := number.Exponent(); exponent > xlsxMaxExponent || exponent < -xlsxMaxExponent || number.NumDigits() > xlsxMaxDigits {
+		return "#NUM!"
+	}
+	text := number.Round(9).String()
+	if i := strings.IndexByte(text, '.'); i >= 0 && len(text)-i-1 == 3 {
+		text += "0"
+	}
+	return text
 }
 
 // columnIndex turns a cell reference such as "C7" into a zero-based column; anything else is rejected.
@@ -480,13 +699,16 @@ func (p *statementParser) columnIndex(ref string) (int, error) {
 	return col - 1, nil
 }
 
-func (p *statementParser) decodeXML(f *zip.File, into interface{}) error {
+func (p *statementParser) decodeXML(f *zip.File, into interface{}, budget *xlsxBudget) error {
 	rc, err := f.Open()
 	if err != nil {
 		return ierr.WithError(err).WithHint("The XLSX file is damaged").Mark(ierr.ErrValidation)
 	}
 	defer rc.Close() // #nosec G104 -- read-only zip entry
-	if err := xml.NewDecoder(io.LimitReader(rc, 64<<20)).Decode(into); err != nil {
+	if err := xml.NewDecoder(budget.Read(rc)).Decode(into); err != nil {
+		if budget.remaining <= 0 {
+			return errXLSXTooLarge
+		}
 		return ierr.WithError(err).WithHint("The XLSX file is damaged").Mark(ierr.ErrValidation)
 	}
 	return nil
@@ -583,6 +805,19 @@ func (p *statementParser) headerSignature(headers []string) string {
 }
 
 // validate checks a mapping names a date, a narration and either a credit or a signed amount column, all present.
+// bindMapping points a saved mapping at this file's header names, which may differ in case; nil when one is missing.
+func (p *statementParser) bindMapping(saved types.StatementMapping, headers []string) types.StatementMapping {
+	bound := types.StatementMapping{}
+	for column, header := range saved {
+		current, ok := lo.Find(headers, func(h string) bool { return strings.EqualFold(strings.TrimSpace(h), strings.TrimSpace(header)) })
+		if !ok {
+			return nil
+		}
+		bound[column] = current
+	}
+	return bound
+}
+
 func (p *statementParser) validate(headers []string, mapping types.StatementMapping) error {
 	if err := p.checkHeaders(headers, mapping); err != nil {
 		return err
@@ -676,8 +911,9 @@ type statementRowsInput struct {
 }
 
 // rows turns a table into statement rows: credits, debits to ignore and rows it cannot read.
-// Each row gets an external id fingerprinting its canonical fields (account, value date, signed amount, narration,
-// running balance) and how many identical rows came before it, so the same statement as CSV or XLSX dedupes.
+// Each row gets an external id fingerprinting its canonical fields (account, value date, signed amount, currency, the
+// bank's transaction id else its reference, narration, running balance) and how many identical rows came before it,
+// so the same statement as CSV or XLSX dedupes.
 func (p *statementParser) rows(in statementRowsInput) []types.StatementRow {
 	cols := p.columns(in.table, in.mapping)
 	format := p.numberFormat(in.table, cols)
@@ -701,6 +937,9 @@ func (p *statementParser) rows(in statementRowsInput) []types.StatementRow {
 		if row.Payer == "" {
 			row.Payer = p.payerFromNarration(row.Narration)
 			row.PayerGuessed = row.Payer != ""
+		}
+		if row.PayerGuessed && utf8.RuneCountInString(row.Payer) > bankLinePayerNameMax {
+			row.Payer, row.PayerGuessed = "", false
 		}
 
 		date, err := p.parseDate(cols.cell(raw, types.StatementColumnDate), in.dateOrder)
@@ -728,17 +967,35 @@ func (p *statementParser) rows(in statementRowsInput) []types.StatementRow {
 			row.Status = types.StatementRowStatusDebitIgnored
 		case row.Currency == "":
 			row.Status, row.Error = types.StatementRowStatusUnparseable, "no currency"
+		case !p.knownCurrency(row.Currency):
+			row.Status, row.Error = types.StatementRowStatusUnparseable, fmt.Sprintf("unknown currency %q", row.Currency)
+		case utf8.RuneCountInString(row.Payer) > bankLinePayerNameMax:
+			row.Status, row.Error = types.StatementRowStatusUnparseable, fmt.Sprintf("payer is longer than %d characters", bankLinePayerNameMax)
+		case utf8.RuneCountInString(strings.TrimSpace(row.PayerAccount)) > bankLinePayerAccountMax:
+			row.Status, row.Error = types.StatementRowStatusUnparseable, fmt.Sprintf("payer account is longer than %d characters", bankLinePayerAccountMax)
 		default:
 			row.Status = types.StatementRowStatusNew
 		}
 
-		base := strings.Join([]string{account, date.Format("2006-01-02"), row.Amount, p.normalizeText(row.Narration), row.Balance}, "|")
+		base := strings.Join([]string{account, date.Format("2006-01-02"), row.Amount, row.Currency, p.rowIdentity(row),
+			p.normalizeText(row.Narration), row.Balance}, "|")
 		occurrences[base]++
 		sum := sha256.Sum256([]byte(base + "|" + strconv.Itoa(occurrences[base])))
 		row.ExternalID = "fp:" + hex.EncodeToString(sum[:])[:40]
 		result = append(result, row)
 	}
 	return result
+}
+
+// rowIdentity is what the bank says identifies a row: its transaction id, else its reference (a UTR).
+func (p *statementParser) rowIdentity(row types.StatementRow) string {
+	if id := strings.TrimSpace(row.TransactionID); id != "" {
+		return "txn:" + id
+	}
+	if reference := p.normalizeText(row.Reference); reference != "" {
+		return "ref:" + reference
+	}
+	return ""
 }
 
 // transactionKey identifies a bank transaction id within an account; it spots a bank re-sending a changed row.
@@ -920,12 +1177,8 @@ func (p *statementParser) plainNumber(digits string, separator rune) (string, bo
 		return "", false
 	}
 	groups := strings.FieldsFunc(whole, func(r rune) bool { return r == '.' || r == ',' })
-	if strings.ContainsAny(whole, ".,") {
-		for i, group := range groups {
-			if i > 0 && len(group) != 3 || i == 0 && (len(group) == 0 || len(group) > 3) {
-				return "", false
-			}
-		}
+	if strings.ContainsAny(whole, ".,") && !p.thousandsGroups(groups) && !(separator == '.' && p.lakhGroups(groups)) {
+		return "", false
 	}
 	plain := strings.Join(groups, "")
 	if plain == "" {
@@ -935,6 +1188,29 @@ func (p *statementParser) plainNumber(digits string, separator rune) (string, bo
 		plain += "." + fraction
 	}
 	return plain, true
+}
+
+// thousandsGroups reports digit groups of three after a first group of one to three: "1,234,567".
+func (p *statementParser) thousandsGroups(groups []string) bool {
+	for i, group := range groups {
+		if i > 0 && len(group) != 3 || i == 0 && (len(group) == 0 || len(group) > 3) {
+			return false
+		}
+	}
+	return true
+}
+
+// lakhGroups reports Indian digit grouping: a last group of three, groups of two before it ("12,34,567").
+func (p *statementParser) lakhGroups(groups []string) bool {
+	if len(groups) < 3 || len(groups[len(groups)-1]) != 3 {
+		return false
+	}
+	for i, group := range groups[:len(groups)-1] {
+		if len(group) != 2 && !(i == 0 && len(group) == 1) {
+			return false
+		}
+	}
+	return true
 }
 
 func (p *statementParser) parseDate(s string, order types.StatementDateOrder) (time.Time, error) {

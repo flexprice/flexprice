@@ -77,6 +77,10 @@ func (BankTransaction) Indexes() []ent.Index {
 			Unique().
 			Annotations(entsql.IndexWhere("status = 'published'")).
 			StorageKey("idx_bank_transaction_tenant_env_fingerprint"),
+		index.Fields("tenant_id", "environment_id", "transaction_key").
+			Unique().
+			Annotations(entsql.IndexWhere("transaction_key IS NOT NULL AND status = 'published'")).
+			StorageKey("idx_bank_transaction_tenant_env_transaction_key"),
 		index.Fields("tenant_id", "environment_id", "file_sha256").
 			StorageKey("idx_bank_transaction_tenant_env_file_sha256"),
 		index.Fields("tenant_id", "environment_id", "reconciliation_status", "value_date").

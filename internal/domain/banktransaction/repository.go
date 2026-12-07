@@ -20,4 +20,7 @@ type Repository interface {
 	// SaveSuggestion writes only the matching fields: classification, suggested customer and split, and evidence. It
 	// changes nothing on a line that is no longer PENDING.
 	SaveSuggestion(ctx context.Context, line *BankTransaction) error
+	// ResetSuggestion clears the suggestion of a PENDING line, keeping the evidence given, only while it is still the
+	// one classified under version and no person chose a customer or split; it reports whether it cleared.
+	ResetSuggestion(ctx context.Context, line *BankTransaction, version string) (bool, error)
 }

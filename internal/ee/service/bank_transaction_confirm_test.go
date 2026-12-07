@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"time"
 
 	cerrors "github.com/cockroachdb/errors"
 
@@ -45,6 +46,18 @@ func (r *lockOrderInvoices) GetForUpdate(ctx context.Context, id string) (*invoi
 	return r.Repository.GetForUpdate(ctx, id)
 }
 
+// reclassifiedLines is a line store where a classification run changes the line between a batch's read and its lock.
+type reclassifiedLines struct{ banktransaction.Repository }
+
+func (r reclassifiedLines) GetForUpdate(ctx context.Context, id string) (*banktransaction.BankTransaction, error) {
+	line, err := r.Repository.GetForUpdate(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	line.Classification = lo.ToPtr(types.MatchClassificationPartialPayment)
+	return line, nil
+}
+
 // failingLines fails the line's final update, after the confirmation has written its payments and wallet credit.
 type failingLines struct{ banktransaction.Repository }
 
@@ -56,29 +69,49 @@ func (s *PaymentMatchingSuite) webhooks(name types.WebhookEventName) int {
 	return lo.CountBy(s.GetPublishedWebhooks(), func(e *types.WebhookEvent) bool { return e.EventName == name })
 }
 
-// A payment refunded or voided since the confirmation means the money moved again: undo is refused, and says so.
+// Once the money moved again (a payment refunded, an invoice it paid voided), undo is refused, and says so.
 func (s *PaymentMatchingSuite) TestUndoIsBlockedWhenALinePaymentChanged() {
 	ctx := s.GetContext()
 	s.importStatement(ctx, "acme-sandbox-statement-nov-1.csv")
-	ember := s.classifications(ctx)["EMBER FOODS"]
-	confirmed, err := s.matching.Confirm(ctx, ember.ID, dto.ConfirmBankTransactionRequest{})
-	s.Require().NoError(err)
+	got := s.classifications(ctx)
+	tests := []struct {
+		name   string
+		payer  string
+		change func(p *payment.Payment)
+		reason string
+	}{
+		{"a refunded payment", "EMBER FOODS", func(p *payment.Payment) {
+			p.PaymentStatus = types.PaymentStatusRefunded
+			s.Require().NoError(s.GetStores().PaymentRepo.Update(ctx, p))
+		}, "refunded"},
+		{"a voided invoice, whose payments moved to the wallet", "COBALT ANALYTICS", func(p *payment.Payment) {
+			inv := s.invoice(ctx, p.DestinationID)
+			inv.InvoiceStatus = types.InvoiceStatusVoided
+			s.Require().NoError(s.GetStores().InvoiceRepo.Update(ctx, inv))
+		}, "voided"},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			id := got[tt.payer].ID
+			confirmed, err := s.matching.Confirm(ctx, id, dto.ConfirmBankTransactionRequest{})
+			s.Require().NoError(err)
+			s.Require().True(confirmed.CanUndo)
+			p, err := s.GetStores().PaymentRepo.Get(ctx, confirmed.Payments[0].ID)
+			s.Require().NoError(err)
+			tt.change(p)
 
-	p, err := s.GetStores().PaymentRepo.Get(ctx, confirmed.Payments[0].ID)
-	s.Require().NoError(err)
-	p.PaymentStatus = types.PaymentStatusRefunded
-	s.Require().NoError(s.GetStores().PaymentRepo.Update(ctx, p))
+			line, err := s.matching.GetBankTransaction(ctx, id)
+			s.Require().NoError(err)
+			s.False(line.CanUndo)
+			s.Require().NotNil(line.UndoBlockedReason)
+			s.Contains(*line.UndoBlockedReason, tt.reason)
+			s.Len(line.Payments, 1, "the drawer still shows the payment")
 
-	line, err := s.matching.GetBankTransaction(ctx, ember.ID)
-	s.Require().NoError(err)
-	s.False(line.CanUndo)
-	s.Require().NotNil(line.UndoBlockedReason)
-	s.Contains(*line.UndoBlockedReason, "refunded")
-	s.Len(line.Payments, 1, "the drawer still shows the refunded payment")
-
-	_, err = s.matching.Reopen(ctx, ember.ID, dto.BankTransactionReasonRequest{Reason: "undo"})
-	s.True(ierr.IsVersionConflict(err), "%v", err)
-	s.Equal(types.BankTransactionStatusConfirmed, s.line(ctx, ember.ID).ReconciliationStatus)
+			_, err = s.matching.Reopen(ctx, id, dto.BankTransactionReasonRequest{Reason: "undo"})
+			s.True(ierr.IsVersionConflict(err), "%v", err)
+			s.Equal(types.BankTransactionStatusConfirmed, s.line(ctx, id).ReconciliationStatus)
+		})
+	}
 }
 
 // A payment a bank line wrote changes only through the line: no status change or delete from the payments API.
@@ -100,6 +133,19 @@ func (s *PaymentMatchingSuite) TestBankLinePaymentsCannotBeEditedDirectly() {
 	s.Require().NoError(err)
 	s.Equal(types.PaymentStatusSucceeded, p.PaymentStatus)
 	s.True(s.invoice(ctx, "inv_MOCK-ND-45").AmountRemaining.IsZero())
+
+	// Metadata stays editable, but the undo marker is the line's: an edit cannot hide the payment from undo.
+	_, err = payments.UpdatePayment(ctx, paymentID, dto.UpdatePaymentRequest{Metadata: &types.Metadata{"note": "seen", paymentMetadataUndone: "true"}})
+	s.Require().NoError(err)
+	p, err = s.GetStores().PaymentRepo.Get(ctx, paymentID)
+	s.Require().NoError(err)
+	s.Equal(types.Metadata{"note": "seen"}, p.Metadata)
+	reopened, err := s.matching.Reopen(ctx, ember.ID, dto.BankTransactionReasonRequest{Reason: "undo"})
+	s.Require().NoError(err)
+	s.Empty(reopened.Payments)
+	p, err = s.GetStores().PaymentRepo.Get(ctx, paymentID)
+	s.Require().NoError(err)
+	s.Equal(types.PaymentStatusVoided, p.PaymentStatus, "undo still voids it")
 }
 
 // Confirm and undo lock invoices in id order, then the wallet, whatever order the split lists them in.
@@ -143,6 +189,11 @@ func (s *PaymentMatchingSuite) TestReconfirmWithAnotherSplitIsAConflict() {
 	_, err = s.matching.Confirm(ctx, delta.ID, dto.ConfirmBankTransactionRequest{CustomerID: lo.ToPtr("cust_ember")})
 	s.True(ierr.IsVersionConflict(err), "another customer: %v", err)
 	s.Len(lo.Filter(s.payments(ctx), func(p *payment.Payment, _ int) bool { return lo.FromPtr(p.BankTransactionID) == delta.ID }), 2)
+
+	stored := split(0, 0, pays("inv_a", 60), pays("inv_b", 60))
+	matching := s.matching.(*paymentMatchingService)
+	s.True(matching.sameSplit(split(0, 0, pays("inv_b", 60), pays("inv_a", 60)), stored), "line order does not matter")
+	s.False(matching.sameSplit(split(0, 0, pays("inv_a", 60), pays("inv_a", 60)), stored), "a split naming an invoice twice is not the stored one")
 }
 
 // An invoice an open checkout session gates is not paid from a bank line, as UpdatePaymentStatus refuses it.
@@ -208,7 +259,9 @@ func (s *PaymentMatchingSuite) TestARolledBackConfirmEmitsNoWalletOrInvoiceEvent
 	beforeInvoice := s.webhooks(types.WebhookEventInvoiceUpdatePayment)
 
 	_, err := NewPaymentMatchingService(params).Confirm(ctx, delta.ID, dto.ConfirmBankTransactionRequest{})
-	s.Require().Error(err)
+	s.Require().ErrorContains(err, "forced failure", "the confirmation got as far as its last write")
+	s.Len(lo.Filter(s.payments(ctx), func(p *payment.Payment, _ int) bool { return lo.FromPtr(p.BankTransactionID) == delta.ID }), 2,
+		"its payments were written before the failure (the in-memory store keeps them)")
 	s.Equal(before, s.webhooks(types.WebhookEventWalletTransactionCreated), "no wallet event from a rolled-back confirm")
 	s.Equal(beforeInvoice, s.webhooks(types.WebhookEventInvoiceUpdatePayment), "no invoice payment event either")
 
@@ -251,7 +304,7 @@ func (s *PaymentMatchingSuite) TestReconcilePaymentStatusInsideATransactionWaits
 func (s *PaymentMatchingSuite) TestConfirmBatchKeepsToTheCurrency() {
 	ctx := s.GetContext()
 	s.importStatement(ctx, "acme-sandbox-statement-nov-1.csv")
-	inr, err := s.matching.ConfirmBatch(ctx, dto.ConfirmBatchRequest{Currency: "INR"})
+	inr, err := s.matching.ConfirmBatch(ctx, dto.ConfirmBatchRequest{Currency: "INR", ReceivedFrom: lo.ToPtr(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))})
 	s.Require().NoError(err)
 	s.Zero(inr.Confirmed, "every exact match is in usd")
 	s.Empty(s.payments(ctx))
@@ -261,7 +314,14 @@ func (s *PaymentMatchingSuite) TestConfirmBatchKeepsToTheCurrency() {
 	s.Require().NoError(err)
 	s.Equal(1, byID.Skipped, "a listed line in another currency is skipped")
 
-	usd, err := s.matching.ConfirmBatch(ctx, dto.ConfirmBatchRequest{Currency: "USD"})
+	params := s.params
+	params.BankTransactionRepo = reclassifiedLines{s.GetStores().BankTransactionRepo}
+	moved, err := NewPaymentMatchingService(params).ConfirmBatch(ctx, dto.ConfirmBatchRequest{IDs: []string{ember.ID}})
+	s.Require().NoError(err)
+	s.Equal(1, moved.Skipped, "a line no longer an exact suggestion under its lock is skipped")
+	s.Empty(s.payments(ctx))
+
+	usd, err := s.matching.ConfirmBatch(ctx, dto.ConfirmBatchRequest{Currency: "USD", ReceivedTo: lo.ToPtr(time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC))})
 	s.Require().NoError(err)
 	s.Equal(3, usd.Confirmed)
 }

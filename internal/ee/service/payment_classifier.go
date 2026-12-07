@@ -143,15 +143,18 @@ func (c *paymentClassifier) classifyFor(in classifierInput, decision customerDec
 // unclear. It never looks at invoice amounts.
 func (c *paymentClassifier) identifyCustomer(in classifierInput) customerDecision {
 	decision := customerDecision{signals: append([]customerSignal(nil), in.signals...)}
-	if signal, reasons := c.referenceSignal(in); signal != nil {
+	signal, reasons := c.referenceSignal(in)
+	if signal != nil {
 		decision.signals = append(decision.signals, *signal)
-	} else {
-		decision.reasons = append(decision.reasons, reasons...)
 	}
+	decision.reasons = append(decision.reasons, reasons...)
+	// Invoice numbers of several customers in the narration leave the customer unclear unless a person chose one.
+	referencesDisagree := signal == nil && len(reasons) > 0
 	sort.SliceStable(decision.signals, func(i, j int) bool {
 		return lo.IndexOf(customerSourceOrder, decision.signals[i].source) < lo.IndexOf(customerSourceOrder, decision.signals[j].source)
 	})
 	if len(decision.signals) == 0 {
+		decision.unclear = referencesDisagree
 		return decision
 	}
 
@@ -159,10 +162,10 @@ func (c *paymentClassifier) identifyCustomer(in classifierInput) customerDecisio
 	named := lo.Uniq(lo.Map(decision.signals, func(s customerSignal, _ int) string { return s.customerID }))
 	switch {
 	case strongest.source == customerSourcePayment:
-		if len(named) > 1 {
+		if len(named) > 1 || referencesDisagree {
 			decision.reasons = append(decision.reasons, "another signal names a different customer; the customer a person chose wins")
 		}
-	case len(named) > 1:
+	case len(named) > 1 || referencesDisagree:
 		decision.unclear = true
 		return decision
 	}
@@ -232,7 +235,12 @@ func (c *paymentClassifier) matchInvoices(in classifierInput, decision customerD
 		return result
 	}
 
-	sameCurrency := lo.Filter(customerOpen, func(inv *invoice.Invoice, _ int) bool { return types.IsMatchingCurrency(inv.Currency, p.Currency) })
+	inCurrency := lo.Filter(customerOpen, func(inv *invoice.Invoice, _ int) bool { return types.IsMatchingCurrency(inv.Currency, p.Currency) })
+	// An invoice an earlier line of this run already pays in full is not offered again by amount.
+	sameCurrency := lo.Filter(inCurrency, func(inv *invoice.Invoice, _ int) bool {
+		claimedBy := in.claimed[inv.ID]
+		return claimedBy == "" || claimedBy == p.ID
+	})
 	reason := c.customerReason(decision.source)
 	rule := lo.Ternary(decision.source == customerSourceAlias, types.MatchRuleAlias, types.MatchRuleAmount)
 
@@ -251,6 +259,10 @@ func (c *paymentClassifier) matchInvoices(in classifierInput, decision customerD
 		return c.result(types.MatchClassificationAmbiguousMatch, types.MatchRuleSubset, customerID, subsets[0], amount, "more than one set of invoices adds up to the payment")
 	}
 
+	if len(sameCurrency) == 0 && len(inCurrency) > 0 {
+		return classifierResult{classification: types.MatchClassificationNoMatchingInvoice, rule: types.MatchRuleNone, customerID: customerID,
+			reasons: []string{"earlier payments already pay this customer's open invoices in " + strings.ToUpper(p.Currency), reason}}
+	}
 	if len(sameCurrency) == 0 {
 		if len(customerOpen) > 0 {
 			return c.zeroApplied(c.result(types.MatchClassificationCurrencyMismatch, types.MatchRuleNone, customerID, c.oldestFirst(customerOpen), decimal.Zero,
@@ -314,7 +326,10 @@ func (c *paymentClassifier) byReference(in classifierInput, decision customerDec
 		for _, inv := range referenced {
 			total = total.Add(inv.AmountRemaining)
 		}
-		if total.Equal(amount) {
+		switch {
+		case total.Equal(amount) && weak:
+			return c.result(types.MatchClassificationLikelyMatch, types.MatchRuleReference, customerID, c.oldestFirst(referenced), amount, "invoice numbers matched only by their digits", "the invoices add up to the payment"), true
+		case total.Equal(amount):
 			return c.result(types.MatchClassificationMultipleInvoices, types.MatchRuleReference, customerID, c.oldestFirst(referenced), amount, "invoice numbers in the narration", "the invoices add up to the payment"), true
 		}
 		return c.result(types.MatchClassificationAmbiguousMatch, types.MatchRuleReference, customerID, c.oldestFirst(referenced), amount, "several invoice numbers in the narration"), true

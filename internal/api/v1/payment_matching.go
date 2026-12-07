@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/gin-gonic/gin"
+	"github.com/gin-gonic/gin/binding"
 	"github.com/samber/lo"
 )
 
@@ -105,7 +107,7 @@ func (h *PaymentMatchingHandler) UpdateBankTransaction(c *gin.Context) {
 
 // @Summary Confirm a bank transaction
 // @ID confirmBankTransaction
-// @Description Writes the line's money in one transaction: a SUCCEEDED payment per invoice in the split (applied to the invoice as a gateway payment would be), and for credit_amount a payment into the customer's prepaid wallet with a wallet credit. written_off_amount stays on the line. Uses the body's customer and split when sent, else the saved ones, else the suggestion. Confirming a CONFIRMED line returns it unchanged. 409 when an invoice owes less than its amount now, or the line is IGNORED or DUPLICATE.
+// @Description Writes the line's money in one transaction: a SUCCEEDED payment per invoice in the split (applied to the invoice as a gateway payment would be), and for credit_amount a payment into the customer's prepaid wallet with a wallet credit. written_off_amount stays on the line. Uses the body's customer and split when sent, else the saved ones, else the suggestion. Confirming a CONFIRMED line again with no body, or with its confirmed customer and split, returns it unchanged (a safe retry); another customer or split is a 409: undo the confirmation first. 409 also when an invoice owes less than its amount now, or the line is IGNORED or DUPLICATE.
 // @Tags Transactions
 // @Accept json
 // @Produce json
@@ -118,11 +120,9 @@ func (h *PaymentMatchingHandler) UpdateBankTransaction(c *gin.Context) {
 // @Router /bank-transactions/{id}/confirm [post]
 func (h *PaymentMatchingHandler) ConfirmBankTransaction(c *gin.Context) {
 	var req dto.ConfirmBankTransactionRequest
-	if c.Request.ContentLength > 0 {
-		if err := c.ShouldBindJSON(&req); err != nil {
-			c.Error(ierr.WithError(err).WithHint("Invalid request body").Mark(ierr.ErrValidation))
-			return
-		}
+	if err := bindOptionalJSON(c, &req); err != nil {
+		c.Error(err)
+		return
 	}
 	resp, err := h.matching.Confirm(c.Request.Context(), c.Param("id"), req)
 	if err != nil {
@@ -134,7 +134,7 @@ func (h *PaymentMatchingHandler) ConfirmBankTransaction(c *gin.Context) {
 
 // @Summary Confirm exact suggestions
 // @ID confirmBankTransactionsBatch
-// @Description Confirms PENDING lines whose suggestion is EXACT_MATCH, each in its own transaction: the listed ids, or every one received in the range when ids is empty; currency keeps only lines in that currency. Lines that are not exact suggestions (or in another currency) are skipped; one failing never stops the rest.
+// @Description Confirms PENDING lines whose suggestion is EXACT_MATCH, each in its own transaction: the listed ids, or every one received in the range when ids is empty; a request with neither ids nor received_from/received_to is a 400. currency keeps only lines in that currency. Each line is checked under its lock: lines that are no longer exact suggestions (or in another currency) are skipped; one failing never stops the rest.
 // @Tags Transactions
 // @Accept json
 // @Produce json
@@ -159,7 +159,7 @@ func (h *PaymentMatchingHandler) ConfirmBatch(c *gin.Context) {
 
 // @Summary Reopen a bank transaction
 // @ID reopenBankTransaction
-// @Description Returns a line to PENDING. For a CONFIRMED line this is the undo: its payments are voided, their amounts taken back off the invoices and the credit taken back out of the wallet, in one transaction; what the invoices becoming paid triggered (a subscription activated) is not reversed. Undo is refused with 409 once any payment or invoice of the line is synced to an external provider (QuickBooks, Xero, Zoho, Stripe and so on; see undo_blocked_reason), or once some of the wallet credit is spent. For an IGNORED or DUPLICATE line it clears the mark.
+// @Description Returns a line to PENDING. For a CONFIRMED line this is the undo: its payments are voided, their amounts taken back off the invoices and the credit taken back out of the wallet, in one transaction; what the invoices becoming paid triggered (a subscription activated) is not reversed. Undo is refused with 409 (see can_undo and undo_blocked_reason) once any payment or invoice of the line is synced to an external provider (QuickBooks, Xero, Zoho, Stripe and so on), once a payment was refunded or voided or an invoice it paid was voided since, or once some of the wallet credit is spent. For an IGNORED or DUPLICATE line it clears the mark.
 // @Tags Transactions
 // @Accept json
 // @Produce json
@@ -213,7 +213,7 @@ func (h *PaymentMatchingHandler) IgnoreBankTransaction(c *gin.Context) {
 
 // @Summary Mark a bank transaction a duplicate
 // @ID markBankTransactionDuplicate
-// @Description Marks a PENDING line DUPLICATE of an earlier line. 409 when the line is not PENDING.
+// @Description Marks a PENDING line DUPLICATE of another line, named in duplicate_of_id. 409 when the line is not PENDING.
 // @Tags Transactions
 // @Accept json
 // @Produce json
@@ -240,7 +240,7 @@ func (h *PaymentMatchingHandler) MarkBankTransactionDuplicate(c *gin.Context) {
 
 // @Summary Classify bank transactions
 // @ID classifyBankTransactions
-// @Description Runs the matching rules over the pending lines and stores a suggestion for each; never moves money.
+// @Description Runs the matching rules over the pending lines and stores a suggestion for each; never moves money. Without ids it classifies every pending line, and is a 400 when there are more than 1,000: send their ids, up to 1,000 per request.
 // @Tags Transactions
 // @Accept json
 // @Produce json
@@ -250,11 +250,9 @@ func (h *PaymentMatchingHandler) MarkBankTransactionDuplicate(c *gin.Context) {
 // @Router /bank-transactions/classify [post]
 func (h *PaymentMatchingHandler) Classify(c *gin.Context) {
 	var req dto.ClassifyBankTransactionsRequest
-	if c.Request.ContentLength > 0 {
-		if err := c.ShouldBindJSON(&req); err != nil {
-			c.Error(ierr.WithError(err).WithHint("Invalid request body").Mark(ierr.ErrValidation))
-			return
-		}
+	if err := bindOptionalJSON(c, &req); err != nil {
+		c.Error(err)
+		return
 	}
 	resp, err := h.matching.Classify(c.Request.Context(), req)
 	if err != nil {
@@ -266,12 +264,13 @@ func (h *PaymentMatchingHandler) Classify(c *gin.Context) {
 
 // @Summary Bank transactions that could pay an invoice
 // @ID getInvoicePaymentCandidates
-// @Description Pending bank lines in the invoice's currency that could pay it, best first, with why.
+// @Description Pending bank lines in the invoice's currency that could pay it, best first, with why; at most 50.
 // @Tags Invoices
 // @Produce json
 // @Security ApiKeyAuth
 // @Param id path string true "Invoice ID"
 // @Success 200 {object} dto.InvoicePaymentCandidatesResponse
+// @Failure 404 {object} ierr.ErrorResponse
 // @Router /invoices/{id}/payment-candidates [get]
 func (h *PaymentMatchingHandler) InvoiceCandidates(c *gin.Context) {
 	resp, err := h.matching.InvoiceCandidates(c.Request.Context(), c.Param("id"))
@@ -290,7 +289,7 @@ func (h *PaymentMatchingHandler) InvoiceCandidates(c *gin.Context) {
 // @Produce json
 // @Security ApiKeyAuth
 // @Param file formData file true "Statement (CSV, XLS or XLSX), up to 10 MB and 50,000 rows"
-// @Param mapping formData string false "Column per field, a JSON object, e.g. {\"date\":\"Txn Date\",\"narration\":\"Description\",\"credit\":\"Deposit\"}"
+// @Param mapping formData string false "Column per field, as a JSON object of field to header name (fields: date, narration, credit, debit, amount, dr_cr, balance, reference, payer, payer_account, account, currency, transaction_id)"
 // @Param date_order formData string false "DAY_FIRST or MONTH_FIRST"
 // @Param sheet formData string false "Worksheet to read (XLS, XLSX)"
 // @Param header_row_index formData int false "Zero-based row holding the column names"
@@ -298,6 +297,7 @@ func (h *PaymentMatchingHandler) InvoiceCandidates(c *gin.Context) {
 // @Param currency formData string false "Currency, when the statement does not state it"
 // @Success 200 {object} dto.PaymentImportResponse
 // @Failure 400 {object} ierr.ErrorResponse
+// @x-scope "read"
 // @Router /bank-transactions/imports/preview [post]
 func (h *PaymentMatchingHandler) PreviewImport(c *gin.Context) {
 	upload, err := paymentImportUpload(c)
@@ -321,7 +321,7 @@ func (h *PaymentMatchingHandler) PreviewImport(c *gin.Context) {
 // @Produce json
 // @Security ApiKeyAuth
 // @Param file formData file true "Statement (CSV, XLS or XLSX), up to 10 MB and 50,000 rows"
-// @Param mapping formData string false "Column per field, a JSON object, e.g. {\"date\":\"Txn Date\",\"narration\":\"Description\",\"credit\":\"Deposit\"}"
+// @Param mapping formData string false "Column per field, as a JSON object of field to header name (fields: date, narration, credit, debit, amount, dr_cr, balance, reference, payer, payer_account, account, currency, transaction_id)"
 // @Param date_order formData string false "DAY_FIRST or MONTH_FIRST"
 // @Param sheet formData string false "Worksheet to read (XLS, XLSX)"
 // @Param header_row_index formData int false "Zero-based row holding the column names"
@@ -365,7 +365,7 @@ func (h *PaymentMatchingHandler) GetImportProgress(c *gin.Context) {
 
 // @Summary Resume a statement import's classification
 // @ID resumePaymentImportClassification
-// @Description Use when a statement import's progress is interrupted (rows left unclassified, for example after a restart): classifies its unclassified rows in the background and returns the progress. Does nothing new when the file is already being classified or fully classified.
+// @Description Use when a statement import's progress is interrupted (rows left unclassified, for example after a restart): classifies its unclassified rows in the background and returns the progress. Does nothing new when the file is already being classified, or when every row is classified by the current rules; a pending row classified by older rules is classified again.
 // @Tags Transactions
 // @Produce json
 // @Security ApiKeyAuth
@@ -457,4 +457,20 @@ func (h *PaymentMatchingHandler) DeleteCustomerAlias(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
+}
+
+// bindOptionalJSON binds a JSON body that may be left out: an empty body, whatever its Content-Length says (chunked
+// requests send -1), leaves req as it is; a malformed one is a 400.
+func bindOptionalJSON(c *gin.Context, req any) error {
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		return ierr.WithError(err).WithHint("Invalid request body").Mark(ierr.ErrValidation)
+	}
+	if len(bytes.TrimSpace(body)) == 0 {
+		return nil
+	}
+	if err := binding.JSON.BindBody(body, req); err != nil {
+		return ierr.WithError(err).WithHint("Invalid request body").Mark(ierr.ErrValidation)
+	}
+	return nil
 }

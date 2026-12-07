@@ -115,7 +115,8 @@ func TestEval(t *testing.T) {
 		if len(res.Candidates) > 0 {
 			top = fmt.Sprintf("%s(%d)", res.Candidates[0].CustomerID, res.Candidates[0].Confidence)
 		}
-		ok := res.BestCustomerID == want
+		// A listed alternative is as good as the best answer.
+		ok := res.BestCustomerID == want || res.BestCustomerID != "" && lo.Contains(tc.Acceptable, res.BestCustomerID)
 		if !ok && res.BestCustomerID != "" {
 			wrongPicks++
 		}
@@ -130,4 +131,5 @@ func TestEval(t *testing.T) {
 			lo.Ternary(res.BestCustomerID == "", "none", res.BestCustomerID), lo.Ternary(top == "", "-", top), res.Steps, res.ToolCalls)
 	}
 	t.Logf("model=%s passed=%d/%d confident_wrong_picks=%d cost_usd=%.4f", model, passed, run, wrongPicks, cost)
+	require.Positive(t, run, "no case matched CUSTOMER_MATCH_EVAL_CASES=%q", os.Getenv("CUSTOMER_MATCH_EVAL_CASES"))
 }

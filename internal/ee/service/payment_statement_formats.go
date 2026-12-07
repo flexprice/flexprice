@@ -62,9 +62,17 @@ func (p *statementParser) format(data []byte) statementFormat {
 	}
 }
 
+// xlsMaxBytes caps a legacy .xls below the upload limit: its reader allocates by the container's own metadata.
+const xlsMaxBytes = 5 << 20
+
 // readXLS reads the worksheets of a legacy BIFF .xls (up to statementMaxSheets). Dates come back as ISO dates (the workbook's 1900 or 1904
 // base applied) and numbers in plain notation. A file the library cannot read, or that panics it, is a 400.
 func (p *statementParser) readXLS(data []byte) (sheets []types.StatementSheet, err error) {
+	if len(data) > xlsMaxBytes {
+		return nil, ierr.NewErrorf("xls is %d bytes", len(data)).
+			WithHintf("A legacy XLS statement can be up to %d MB; save it as XLSX or CSV", xlsMaxBytes>>20).
+			Mark(ierr.ErrValidation)
+	}
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			sheets, err = nil, ierr.NewErrorf("xls reader failed: %v", recovered).WithHint("The XLS file is damaged").Mark(ierr.ErrValidation)
@@ -126,7 +134,17 @@ func (p *statementParser) readXLSSheet(book grate.Source, name string, shiftDays
 
 	var records [][]string
 	for sheet.Next() {
+		if len(records) >= statementMaxRows {
+			return nil, ierr.NewErrorf("worksheet has more than %d rows", statementMaxRows).
+				WithHintf("A statement can have up to %d rows; split the file", statementMaxRows).
+				Mark(ierr.ErrValidation)
+		}
 		cells := sheet.Raw()
+		if len(cells) > statementMaxColumns {
+			return nil, ierr.NewErrorf("row has %d columns", len(cells)).
+				WithHintf("A statement can have up to %d columns", statementMaxColumns).
+				Mark(ierr.ErrValidation)
+		}
 		record := make([]string, len(cells))
 		for i, cell := range cells {
 			record[i] = p.xlsCellText(cell, shiftDays)
@@ -246,19 +264,13 @@ func (p *statementParser) htmlText(n *html.Node) string {
 	return text.String()
 }
 
-// readXMLSpreadsheet reads the first worksheet of an XML Spreadsheet 2003 file; ss:Index places a cell after a gap.
-func (p *statementParser) readXMLSpreadsheet(data []byte) ([][]string, error) {
+// readXMLSpreadsheet reads the worksheets of an XML Spreadsheet 2003 file (up to statementMaxSheets) with their names;
+// ss:Index places a cell after a gap.
+func (p *statementParser) readXMLSpreadsheet(data []byte) ([]types.StatementSheet, error) {
 	var doc struct {
 		Worksheets []struct {
-			Rows []struct {
-				Cells []struct {
-					Index string `xml:"Index,attr"`
-					Data  struct {
-						Type  string `xml:"Type,attr"`
-						Value string `xml:",chardata"`
-					} `xml:"Data"`
-				} `xml:"Cell"`
-			} `xml:"Table>Row"`
+			Name string              `xml:"Name,attr"`
+			Rows []xmlSpreadsheetRow `xml:"Table>Row"`
 		} `xml:"Worksheet"`
 	}
 	decoder := xml.NewDecoder(bytes.NewReader(data))
@@ -269,7 +281,29 @@ func (p *statementParser) readXMLSpreadsheet(data []byte) ([][]string, error) {
 	if len(doc.Worksheets) == 0 {
 		return nil, ierr.NewError("xml spreadsheet has no worksheet").WithHint("The XML spreadsheet has no worksheet").Mark(ierr.ErrValidation)
 	}
-	rows := doc.Worksheets[0].Rows
+	sheets := make([]types.StatementSheet, 0, min(len(doc.Worksheets), statementMaxSheets))
+	for _, worksheet := range doc.Worksheets[:min(len(doc.Worksheets), statementMaxSheets)] {
+		records, err := p.xmlSpreadsheetRecords(worksheet.Rows)
+		if err != nil {
+			return nil, err
+		}
+		sheets = append(sheets, types.StatementSheet{Name: worksheet.Name, Records: records})
+	}
+	return sheets, nil
+}
+
+// xmlSpreadsheetRow is one row of an XML Spreadsheet 2003 worksheet.
+type xmlSpreadsheetRow struct {
+	Cells []struct {
+		Index string `xml:"Index,attr"`
+		Data  struct {
+			Type  string `xml:"Type,attr"`
+			Value string `xml:",chardata"`
+		} `xml:"Data"`
+	} `xml:"Cell"`
+}
+
+func (p *statementParser) xmlSpreadsheetRecords(rows []xmlSpreadsheetRow) ([][]string, error) {
 	if len(rows) > statementMaxRows {
 		return nil, ierr.NewErrorf("worksheet has %d rows", len(rows)).
 			WithHintf("A statement can have up to %d rows; split the file", statementMaxRows).

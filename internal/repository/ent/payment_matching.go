@@ -2,6 +2,7 @@ package ent
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -365,13 +366,9 @@ func (r *transactionRepository) List(ctx context.Context, filter *types.Transact
 	if err != nil {
 		return nil, ierr.WithError(err).WithHint("Failed to count transactions").Mark(ierr.ErrDatabase)
 	}
-	if countRows.Next() {
-		if err := countRows.Scan(&page.Total); err != nil {
-			countRows.Close() // #nosec G104 -- closing after a scan failure
-			return nil, ierr.WithError(err).WithHint("Failed to count transactions").Mark(ierr.ErrDatabase)
-		}
+	if err := scanOne(countRows, &page.Total); err != nil {
+		return nil, ierr.WithError(err).WithHint("Failed to count transactions").Mark(ierr.ErrDatabase)
 	}
-	countRows.Close() // #nosec G104 -- read fully
 
 	sql := "SELECT t.kind, t.id FROM " + txRows + q.whereSQL() + " ORDER BY " + q.orderBy(filter)
 	args := q.args
@@ -491,13 +488,7 @@ func (r *transactionRepository) ImportProgress(ctx context.Context, fileSHA256 s
 	if err != nil {
 		return nil, ierr.WithError(err).WithHint("Failed to read the import's progress").Mark(ierr.ErrDatabase)
 	}
-	defer totals.Close() // #nosec G104 -- deferred close
-	if totals.Next() {
-		if err := totals.Scan(&progress.Total, &progress.Decided, &progress.Identified, &progress.Matched, &fileName, &startedAt); err != nil {
-			return nil, ierr.WithError(err).WithHint("Failed to read the import's progress").Mark(ierr.ErrDatabase)
-		}
-	}
-	if err := totals.Err(); err != nil {
+	if err := scanOne(totals, &progress.Total, &progress.Decided, &progress.Identified, &progress.Matched, &fileName, &startedAt); err != nil {
 		return nil, ierr.WithError(err).WithHint("Failed to read the import's progress").Mark(ierr.ErrDatabase)
 	}
 	progress.FileName, progress.CreatedAt = lo.FromPtr(fileName), lo.FromPtr(startedAt)
@@ -528,4 +519,15 @@ func (r *transactionRepository) ImportProgress(ctx context.Context, fileSHA256 s
 		return nil, ierr.WithError(err).WithHint("Failed to read the import's progress").Mark(ierr.ErrDatabase)
 	}
 	return progress, nil
+}
+
+// scanOne scans a single-row result and closes it, so its connection is free before the caller's next query.
+func scanOne(rows *sql.Rows, dest ...any) error {
+	defer rows.Close() // #nosec G104 -- read-only rows
+	if rows.Next() {
+		if err := rows.Scan(dest...); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
 }

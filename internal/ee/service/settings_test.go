@@ -273,6 +273,34 @@ func (s *SettingsServiceSuite) TestUpdateSettingByKey_PartialUpdateCoversEveryKe
 	}
 }
 
+// A bank_statement_accounts update changes only the accounts it names; null forgets one.
+func (s *SettingsServiceSuite) TestUpdateSettingByKey_BankStatementAccountsMerge() {
+	ctx, key := s.GetContext(), types.SettingKeyBankStatementAccounts
+	requests := []map[string]interface{}{
+		{"accounts": map[string]interface{}{"acct:hdfc": map[string]interface{}{"label": "HDFC Bank XXXX6789", "date_order": "DAY_FIRST"}}},
+		{"accounts": map[string]interface{}{"acct:icici": map[string]interface{}{"label": "ICICI XXXX7890", "date_order": "MONTH_FIRST"}}},
+	}
+	for _, value := range requests {
+		_, err := s.update(s.service, ctx, key, value)
+		s.Require().NoError(err)
+	}
+	cfg, err := GetSetting[types.BankStatementAccountsConfig](&settingsService{ServiceParams: ServiceParams{SettingsRepo: s.GetStores().SettingsRepo, DB: s.GetDB()}}, ctx, key)
+	s.Require().NoError(err)
+	s.Equal("HDFC Bank XXXX6789", cfg.Accounts["acct:hdfc"].Label, "the second update kept the first account")
+	s.Equal(types.StatementDateOrderDayFirst, cfg.Accounts["acct:hdfc"].DateOrder)
+	s.Equal(types.StatementDateOrderMonthFirst, cfg.Accounts["acct:icici"].DateOrder)
+
+	_, err = s.update(s.service, ctx, key, map[string]interface{}{"accounts": map[string]interface{}{"acct:hdfc": nil}})
+	s.Require().NoError(err)
+	cfg, err = GetSetting[types.BankStatementAccountsConfig](&settingsService{ServiceParams: ServiceParams{SettingsRepo: s.GetStores().SettingsRepo, DB: s.GetDB()}}, ctx, key)
+	s.Require().NoError(err)
+	s.NotContains(cfg.Accounts, "acct:hdfc", "null forgets an account")
+	s.Contains(cfg.Accounts, "acct:icici")
+
+	_, err = s.update(s.service, ctx, key, map[string]interface{}{"accounts": map[string]interface{}{"acct:x": "nope"}})
+	s.True(ierr.IsValidation(err), "%v", err)
+}
+
 func (s *SettingsServiceSuite) TestUpdateSettingByKey_SAMLPartialUpdate() {
 	// The real validator lives in the saml package, which imports this one, so a
 	// stand-in enforcing one of its rules checks that the merged value reaches it.

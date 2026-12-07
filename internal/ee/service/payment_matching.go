@@ -60,6 +60,12 @@ const (
 	classifierPaidLookback = 180 * 24 * time.Hour
 	// confirmBatchPageSize is how many exact suggestions one batch page reads.
 	confirmBatchPageSize = 200
+	// invoiceCandidatesMax caps the bank lines one invoice's payment candidates list.
+	invoiceCandidatesMax = 50
+	// classifyMaxLines caps the lines one classify request handles; more must be sent by id, a page at a time.
+	classifyMaxLines = 1000
+	// resolverNamesakeLookups bounds the customers a narrowed run checks for namesakes, and the namesakes read per name.
+	resolverNamesakeLookups = 50
 	// batch results
 	batchConfirmed        = "confirmed"
 	batchAlreadyConfirmed = "already_confirmed"
@@ -85,6 +91,7 @@ func (s *paymentMatchingService) ListTransactions(ctx context.Context, filter *t
 	if filter.QueryFilter == nil {
 		filter.QueryFilter = types.NewDefaultQueryFilter()
 	}
+	filter.SplitClassifications()
 	if !filter.View.Valid() {
 		return nil, ierr.NewErrorf("unknown view %q", filter.View).
 			WithHint("view is one of all, needs_review, unmatched, matched, excluded").
@@ -248,6 +255,16 @@ func (s *paymentMatchingService) UpdateBankTransaction(ctx context.Context, id s
 			}
 			line.Split = req.Split
 		}
+		// A saved split made for the previous customer is cleared when it no longer fits the new one.
+		if req.CustomerID != nil && req.Split == nil && line.Split != nil {
+			_, err := s.checkSplit(txCtx, line, line.ChosenCustomerID(), line.Split)
+			switch {
+			case ierr.IsValidation(err) || ierr.IsNotFound(err) || ierr.IsVersionConflict(err):
+				line.Split = nil
+			case err != nil:
+				return err
+			}
+		}
 		line.UpdatedAt = clock.Now()
 		return s.BankTransactionRepo.Update(txCtx, line)
 	})
@@ -377,13 +394,15 @@ type classifyScope struct {
 	useAI bool
 	// storeCustomerStage stores each line's customer stage as soon as it is known, for an import's progress.
 	storeCustomerStage bool
+	// maxLines, when set, refuses an unscoped run over more pending lines than this.
+	maxLines int
 }
 
 func (s *paymentMatchingService) Classify(ctx context.Context, req dto.ClassifyBankTransactionsRequest) (*dto.ClassifyBankTransactionsResponse, error) {
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
-	resp, err := s.classify(ctx, classifyScope{lineIDs: req.IDs})
+	resp, err := s.classify(ctx, classifyScope{lineIDs: req.IDs, maxLines: classifyMaxLines})
 	if err != nil {
 		return nil, err
 	}
@@ -408,11 +427,17 @@ func (s *paymentMatchingService) classify(ctx context.Context, scope classifySco
 	if err != nil {
 		return nil, err
 	}
+	if scope.maxLines > 0 && len(scope.lineIDs) == 0 && len(scope.customerIDs) == 0 && len(open) > scope.maxLines {
+		return nil, ierr.NewErrorf("%d pending lines is more than one request classifies", len(open)).
+			WithHintf("Classify at most %d lines per request, passing their ids", scope.maxLines).
+			WithReportableDetails(map[string]any{"pending_lines": len(open), "max_lines": scope.maxLines}).
+			Mark(ierr.ErrValidation)
+	}
 	openInvoices, paidInvoices, err := s.classifierInvoices(ctx, scope.customerIDs)
 	if err != nil {
 		return nil, err
 	}
-	resolver, err := s.newCustomerResolver(ctx, open, append(openInvoices, paidInvoices...))
+	resolver, err := s.newCustomerResolver(ctx, open, append(openInvoices, paidInvoices...), len(scope.customerIDs) > 0)
 	if err != nil {
 		return nil, err
 	}
@@ -785,27 +810,15 @@ func (s *paymentMatchingService) exactSuggestions(ctx context.Context, req dto.C
 	}
 }
 
-// confirmSuggestion confirms one line as it stands, only when it is an exact suggestion.
+// confirmSuggestion confirms one line as it stands, only when it is still an exact suggestion under its lock.
 func (s *paymentMatchingService) confirmSuggestion(ctx context.Context, id, currency string) *dto.ConfirmBatchItem {
 	item := &dto.ConfirmBatchItem{ID: id}
-	line, err := s.BankTransactionRepo.Get(ctx, id)
-	switch {
-	case err != nil:
-		item.Result, item.Error = batchFailed, err.Error()
-		return item
-	case line.ReconciliationStatus == types.BankTransactionStatusConfirmed:
-		item.Result = batchAlreadyConfirmed
-		return item
-	case !line.IsPending() || lo.FromPtr(line.Classification) != types.MatchClassificationExactMatch || line.ChosenSplit() == nil,
-		currency != "" && !types.IsMatchingCurrency(line.Currency, currency):
-		item.Result = batchSkipped
-		return item
-	}
-	if _, err := s.Confirm(ctx, id, dto.ConfirmBankTransactionRequest{}); err != nil {
+	result, err := s.confirm(ctx, id, dto.ConfirmBankTransactionRequest{}, &exactSuggestion{currency: currency})
+	if err != nil {
 		item.Result, item.Error = batchFailed, err.Error()
 		return item
 	}
-	item.Result = batchConfirmed
+	item.Result = result
 	return item
 }
 
@@ -826,14 +839,14 @@ func (s *paymentMatchingService) InvoiceCandidates(ctx context.Context, invoiceI
 		return resp, nil
 	}
 
-	open, err := s.pendingLines(ctx)
+	pending := types.NewNoLimitBankTransactionFilter()
+	pending.ReconciliationStatuses = []types.BankTransactionStatus{types.BankTransactionStatusPending}
+	pending.Currency = inv.Currency
+	open, err := s.BankTransactionRepo.List(ctx, pending)
 	if err != nil {
 		return nil, err
 	}
-	open = lo.Filter(open, func(l *banktransaction.BankTransaction, _ int) bool {
-		return types.IsMatchingCurrency(l.Currency, inv.Currency)
-	})
-	resolver, err := s.newCustomerResolver(ctx, open, []*invoice.Invoice{inv})
+	resolver, err := s.newCustomerResolver(ctx, open, []*invoice.Invoice{inv}, true)
 	if err != nil {
 		return nil, err
 	}
@@ -871,6 +884,7 @@ func (s *paymentMatchingService) InvoiceCandidates(ctx context.Context, invoiceI
 		matches = append(matches, candidate)
 	}
 	sort.SliceStable(matches, func(i, j int) bool { return matches[i].score > matches[j].score })
+	matches = matches[:min(len(matches), invoiceCandidatesMax)]
 
 	items, err := s.bankResponses(ctx, lo.Map(matches, func(m scored, _ int) *banktransaction.BankTransaction { return m.line }))
 	if err != nil {
@@ -985,8 +999,18 @@ func (s *paymentMatchingService) bankResponses(ctx context.Context, lines []*ban
 	if len(lines) == 0 {
 		return []*dto.BankTransactionResponse{}, nil
 	}
+	confirmedIDs := lo.FilterMap(lines, func(l *banktransaction.BankTransaction, _ int) (string, bool) {
+		return l.ID, l.ReconciliationStatus == types.BankTransactionStatusConfirmed
+	})
+	paymentsByLine, err := s.linePayments(ctx, confirmedIDs)
+	if err != nil {
+		return nil, err
+	}
+	blockers, err := s.undoBlockers(ctx, paymentsByLine)
+	if err != nil {
+		return nil, err
+	}
 	var customerIDs, invoiceIDs []string
-	paymentsByLine := map[string][]*payment.Payment{}
 	for _, line := range lines {
 		customerIDs = append(customerIDs, lo.FromPtr(line.CustomerID), lo.FromPtr(line.SuggestedCustomerID))
 		for _, split := range []*types.BankTransactionSplit{line.Split, line.SuggestedSplit} {
@@ -1000,15 +1024,7 @@ func (s *paymentMatchingService) bankResponses(ctx context.Context, lines []*ban
 		for _, c := range line.Evidence().Candidates {
 			invoiceIDs = append(invoiceIDs, c.InvoiceID)
 		}
-		if line.ReconciliationStatus != types.BankTransactionStatusConfirmed {
-			continue
-		}
-		payments, err := s.linePayments(ctx, line.ID)
-		if err != nil {
-			return nil, err
-		}
-		paymentsByLine[line.ID] = payments
-		for _, p := range payments {
+		for _, p := range paymentsByLine[line.ID] {
 			if p.DestinationType == types.PaymentDestinationTypeInvoice {
 				invoiceIDs = append(invoiceIDs, p.DestinationID)
 			}
@@ -1051,11 +1067,7 @@ func (s *paymentMatchingService) bankResponses(ctx context.Context, lines []*ban
 			})
 		}
 		if line.ReconciliationStatus == types.BankTransactionStatusConfirmed {
-			reason, err := s.undoBlockedReason(ctx, paymentsByLine[line.ID])
-			if err != nil {
-				return nil, err
-			}
-			resp.CanUndo, resp.UndoBlockedReason = reason == "", lo.EmptyableToPtr(reason)
+			resp.CanUndo, resp.UndoBlockedReason = blockers[line.ID] == "", lo.EmptyableToPtr(blockers[line.ID])
 		}
 		responses = append(responses, resp)
 	}
@@ -1163,7 +1175,10 @@ type customerResolver struct {
 
 // newCustomerResolver loads the aliases these lines' payer details map to, and the names of the customers of these
 // invoices (the only customers a line can be matched to), not every customer of the environment.
-func (s *paymentMatchingService) newCustomerResolver(ctx context.Context, lines []*banktransaction.BankTransaction, invoices []*invoice.Invoice) (*customerResolver, error) {
+// newCustomerResolver reads the aliases the lines' payers have and the names of the invoices' customers. A narrowed
+// run (some customers' invoices only) also reads the environment's customers sharing those names, so a name two
+// customers share stays ambiguous there too.
+func (s *paymentMatchingService) newCustomerResolver(ctx context.Context, lines []*banktransaction.BankTransaction, invoices []*invoice.Invoice, narrowed bool) (*customerResolver, error) {
 	r := &customerResolver{service: s, aliases: map[types.CustomerAliasKind]map[string]string{}, byName: map[string]string{}, ambiguous: map[string]bool{}, names: map[string]string{}}
 
 	values := map[types.CustomerAliasKind][]string{}
@@ -1192,7 +1207,35 @@ func (s *paymentMatchingService) newCustomerResolver(ctx context.Context, lines 
 	for _, c := range customers {
 		r.addName(c)
 	}
+	if narrowed {
+		if err := r.addNamesakes(ctx, customers); err != nil {
+			return nil, err
+		}
+	}
 	return r, nil
+}
+
+// addNamesakes marks the names of these customers ambiguous when another customer of the environment has the same.
+func (r *customerResolver) addNamesakes(ctx context.Context, customers []*customer.Customer) error {
+	for _, c := range customers[:min(len(customers), resolverNamesakeLookups)] {
+		name := r.service.normalizeName(c.Name)
+		if name == "" {
+			continue
+		}
+		filter := types.NewCustomerFilter()
+		filter.Q = strings.TrimSpace(c.Name)
+		filter.Limit = lo.ToPtr(resolverNamesakeLookups)
+		namesakes, err := r.service.CustomerRepo.List(ctx, filter)
+		if err != nil {
+			return err
+		}
+		for _, other := range namesakes {
+			if other.ID != c.ID && r.service.normalizeName(other.Name) == name {
+				r.ambiguous[name] = true
+			}
+		}
+	}
+	return nil
 }
 
 func (r *customerResolver) addName(c *customer.Customer) {

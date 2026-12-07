@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/paymentmatching"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/validator"
 	"github.com/shopspring/decimal"
@@ -54,9 +55,9 @@ type ListCustomerAliasesResponse struct {
 // TransactionSummaryResponse holds tab counts and per-currency totals; amounts are never summed across currencies.
 type TransactionSummaryResponse struct {
 	Counts            map[types.PaymentView]int  `json:"counts"`
-	NeedsReviewAmount map[string]decimal.Decimal `json:"needs_review_amount"`
-	UnmatchedCash     map[string]decimal.Decimal `json:"unmatched_cash"`
-	MatchedInRange    map[string]decimal.Decimal `json:"matched_in_range"`
+	NeedsReviewAmount map[string]decimal.Decimal `json:"needs_review_amount" swaggertype:"object,string"`
+	UnmatchedCash     map[string]decimal.Decimal `json:"unmatched_cash" swaggertype:"object,string"`
+	MatchedInRange    map[string]decimal.Decimal `json:"matched_in_range" swaggertype:"object,string"`
 	// AvailableCurrencies lists the currencies under the same filters except currency, sorted, for the currency picker.
 	AvailableCurrencies []string `json:"available_currencies"`
 }
@@ -199,8 +200,20 @@ type ConfirmBatchRequest struct {
 	Currency string `json:"currency,omitempty" validate:"omitempty,max=10"`
 }
 
+// Validate requires ids or a date range, so a batch never confirms every exact suggestion of the environment at once.
 func (r *ConfirmBatchRequest) Validate() error {
-	return validator.ValidateRequest(r)
+	if err := validator.ValidateRequest(r); err != nil {
+		return err
+	}
+	if len(r.IDs) == 0 && r.ReceivedFrom == nil && r.ReceivedTo == nil {
+		return ierr.NewError("ids or a date range is required").
+			WithHint("Send the lines' ids, or received_from and/or received_to to confirm the exact suggestions in that range").
+			Mark(ierr.ErrValidation)
+	}
+	if r.ReceivedFrom != nil && r.ReceivedTo != nil && r.ReceivedFrom.After(*r.ReceivedTo) {
+		return ierr.NewError("received_from is after received_to").WithHint("Send a date range that starts before it ends").Mark(ierr.ErrValidation)
+	}
+	return nil
 }
 
 // ConfirmBatchItem is one line's outcome: confirmed, already_confirmed, skipped (not an exact suggestion) or failed.
@@ -335,7 +348,7 @@ type PaymentImportProgressResponse struct {
 	Total     int                         `json:"total"`
 	StartedAt *time.Time                  `json:"started_at,omitempty"`
 	// ETASeconds is an estimate while running, from the run's rate so far; null otherwise.
-	ETASeconds *int                              `json:"eta_seconds"`
+	ETASeconds *int                              `json:"eta_seconds" extensions:"x-nullable"`
 	Steps      []PaymentImportProgressStep       `json:"steps"`
 	AI         PaymentImportAIProgress           `json:"ai"`
 	Counts     map[types.MatchClassification]int `json:"counts"`

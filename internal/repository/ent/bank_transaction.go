@@ -126,6 +126,9 @@ func (r *bankTransactionRepository) List(ctx context.Context, filter *types.Bank
 	if len(filter.TransactionKeys) > 0 {
 		query = query.Where(banktransaction.TransactionKeyIn(filter.TransactionKeys...))
 	}
+	if filter.Currency != "" {
+		query = query.Where(banktransaction.CurrencyEqualFold(filter.Currency))
+	}
 	query = query.Order(ent.Asc(banktransaction.FieldValueDate), ent.Asc(banktransaction.FieldID))
 	if filter.QueryFilter != nil && !filter.IsUnlimited() {
 		query = query.Limit(filter.GetLimit()).Offset(filter.GetOffset())
@@ -180,6 +183,27 @@ func (r *bankTransactionRepository) SaveSuggestion(ctx context.Context, b *domai
 		return ierr.WithError(err).WithHint("Failed to save the bank transaction's suggestion").Mark(ierr.ErrDatabase)
 	}
 	return nil
+}
+
+func (r *bankTransactionRepository) ResetSuggestion(ctx context.Context, b *domainBankTransaction.BankTransaction, version string) (bool, error) {
+	_, err := r.updateOne(ctx, b).
+		Where(
+			banktransaction.ReconciliationStatusEQ(types.BankTransactionStatusPending),
+			banktransaction.ClassificationVersion(version),
+			banktransaction.CustomerIDIsNil(),
+			banktransaction.SplitIsNil(),
+		).
+		ClearClassification().ClearClassificationVersion().ClearClassifiedAt().
+		ClearSuggestedCustomerID().ClearSuggestedSplit().
+		SetMatchEvidence(b.MatchEvidence).
+		Save(ctx)
+	if ent.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, ierr.WithError(err).WithHint("Failed to reset the bank transaction's suggestion").Mark(ierr.ErrDatabase)
+	}
+	return true, nil
 }
 
 func (r *bankTransactionRepository) updateOne(ctx context.Context, b *domainBankTransaction.BankTransaction) *ent.BankTransactionUpdateOne {

@@ -15,7 +15,7 @@ import (
 // CreatePaymentRequest represents a request to create a payment
 type CreatePaymentRequest struct {
 	IdempotencyKey    string                       `json:"idempotency_key,omitempty"`
-	DestinationType   types.PaymentDestinationType `json:"destination_type" binding:"required"`
+	DestinationType   types.PaymentDestinationType `json:"destination_type" binding:"required" swaggertype:"string" enums:"INVOICE,CUSTOMER"`
 	DestinationID     string                       `json:"destination_id" binding:"required"`
 	PaymentMethodType types.PaymentMethodType      `json:"payment_method_type" binding:"required"`
 	PaymentMethodID   string                       `json:"payment_method_id"`

@@ -313,6 +313,14 @@ var (
 				},
 			},
 			{
+				Name:    "idx_bank_transaction_tenant_env_transaction_key",
+				Unique:  true,
+				Columns: []*schema.Column{BankTransactionsColumns[1], BankTransactionsColumns[7], BankTransactionsColumns[9]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "transaction_key IS NOT NULL AND status = 'published'",
+				},
+			},
+			{
 				Name:    "idx_bank_transaction_tenant_env_file_sha256",
 				Unique:  false,
 				Columns: []*schema.Column{BankTransactionsColumns[1], BankTransactionsColumns[7], BankTransactionsColumns[10]},

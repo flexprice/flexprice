@@ -30,11 +30,16 @@ func (s *InMemoryCustomerAliasStore) Clear() {
 	s.rows = nil
 }
 
-func (s *InMemoryCustomerAliasStore) Create(_ context.Context, a *paymentmatching.CustomerAlias) error {
+// active is a live alias of the tenant and environment in ctx, as every SQL query scopes it.
+func (s *InMemoryCustomerAliasStore) active(ctx context.Context, row *paymentmatching.CustomerAlias) bool {
+	return row.Status != types.StatusDeleted && row.TenantID == types.GetTenantID(ctx) && row.EnvironmentID == types.GetEnvironmentID(ctx)
+}
+
+func (s *InMemoryCustomerAliasStore) Create(ctx context.Context, a *paymentmatching.CustomerAlias) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, row := range s.rows {
-		if row.Status != types.StatusDeleted && row.Kind == a.Kind && row.ValueNormalized == a.ValueNormalized {
+		if s.active(ctx, row) && row.Kind == a.Kind && row.ValueNormalized == a.ValueNormalized {
 			if row.CustomerID == a.CustomerID {
 				return nil
 			}
@@ -47,11 +52,11 @@ func (s *InMemoryCustomerAliasStore) Create(_ context.Context, a *paymentmatchin
 	return nil
 }
 
-func (s *InMemoryCustomerAliasStore) Get(_ context.Context, id string) (*paymentmatching.CustomerAlias, error) {
+func (s *InMemoryCustomerAliasStore) Get(ctx context.Context, id string) (*paymentmatching.CustomerAlias, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, row := range s.rows {
-		if row.ID == id && row.Status != types.StatusDeleted {
+		if row.ID == id && s.active(ctx, row) {
 			copied := *row
 			return &copied, nil
 		}
@@ -59,13 +64,13 @@ func (s *InMemoryCustomerAliasStore) Get(_ context.Context, id string) (*payment
 	return nil, ierr.NewError("not found").WithHint("Payer alias not found").Mark(ierr.ErrNotFound)
 }
 
-func (s *InMemoryCustomerAliasStore) List(_ context.Context, customerID string, limit, offset int) ([]*paymentmatching.CustomerAlias, int, error) {
+func (s *InMemoryCustomerAliasStore) List(ctx context.Context, customerID string, limit, offset int) ([]*paymentmatching.CustomerAlias, int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var active []*paymentmatching.CustomerAlias
 	for i := len(s.rows) - 1; i >= 0; i-- {
 		row := s.rows[i]
-		if row.Status != types.StatusDeleted && (customerID == "" || row.CustomerID == customerID) {
+		if s.active(ctx, row) && (customerID == "" || row.CustomerID == customerID) {
 			copied := *row
 			active = append(active, &copied)
 		}
@@ -77,11 +82,11 @@ func (s *InMemoryCustomerAliasStore) List(_ context.Context, customerID string, 
 	return active[offset:min(total, offset+limit)], total, nil
 }
 
-func (s *InMemoryCustomerAliasStore) Delete(_ context.Context, id string) error {
+func (s *InMemoryCustomerAliasStore) Delete(ctx context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, row := range s.rows {
-		if row.ID == id && row.Status != types.StatusDeleted {
+		if row.ID == id && s.active(ctx, row) {
 			row.Status = types.StatusDeleted
 			return nil
 		}
@@ -89,23 +94,23 @@ func (s *InMemoryCustomerAliasStore) Delete(_ context.Context, id string) error 
 	return ierr.NewError("not found").WithHint("Payer alias not found").Mark(ierr.ErrNotFound)
 }
 
-func (s *InMemoryCustomerAliasStore) DeactivateLearned(_ context.Context, bankTransactionID, customerID string) error {
+func (s *InMemoryCustomerAliasStore) DeactivateLearned(ctx context.Context, bankTransactionID, customerID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, row := range s.rows {
-		if lo.FromPtr(row.SourceType) == types.CustomerAliasSourceBankTransaction && lo.FromPtr(row.SourceID) == bankTransactionID && row.CustomerID == customerID {
+		if s.active(ctx, row) && lo.FromPtr(row.SourceType) == types.CustomerAliasSourceBankTransaction && lo.FromPtr(row.SourceID) == bankTransactionID && row.CustomerID == customerID {
 			row.Status = types.StatusDeleted
 		}
 	}
 	return nil
 }
 
-func (s *InMemoryCustomerAliasStore) Find(_ context.Context, kind types.CustomerAliasKind, values []string) (map[string]string, error) {
+func (s *InMemoryCustomerAliasStore) Find(ctx context.Context, kind types.CustomerAliasKind, values []string) (map[string]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	result := map[string]string{}
 	for _, row := range s.rows {
-		if row.Status != types.StatusDeleted && row.Kind == kind && lo.Contains(values, row.ValueNormalized) {
+		if s.active(ctx, row) && row.Kind == kind && lo.Contains(values, row.ValueNormalized) {
 			result[row.ValueNormalized] = row.CustomerID
 		}
 	}

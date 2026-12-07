@@ -638,6 +638,11 @@ func (r *invoiceRepository) Update(ctx context.Context, inv *domainInvoice.Invoi
 		SetTotalDiscount(inv.TotalDiscount).
 		AddVersion(1) // Increment version atomically
 
+	// paid_at follows the payment status: an invoice no longer paid (a payment undone or failed) loses it.
+	if inv.PaidAt == nil && inv.PaymentStatus != types.PaymentStatusSucceeded && inv.PaymentStatus != types.PaymentStatusOverpaid {
+		query.ClearPaidAt()
+	}
+
 	// Never cleared: the denomination is written once at creation and is what every amount on
 	// the row was derived from. An update from a struct that did not load it would
 	// otherwise wipe it and leave the stored amounts unexplainable.

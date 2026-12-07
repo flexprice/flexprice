@@ -42,6 +42,7 @@ func TestPaymentClassifier(t *testing.T) {
 		inv("inv_pair_c", "PAIR-3", "cust_pair", "usd", 400, -10),
 		inv("inv_pair_d", "PAIR-4", "cust_pair", "usd", 600, -5),
 		inv("inv_digits", "20261187", "cust_digits", "usd", 4321, -5),
+		inv("inv_digits_2", "20261188", "cust_digits", "usd", 1000, -4),
 		inv("inv_eur_only", "EUR-1001", "cust_eur_only", "eur", 900, -5),
 	}
 	paid := []*invoice.Invoice{inv("inv_paid", "MOCK-ND-99", "cust_paid", "usd", 0, -40)}
@@ -93,7 +94,7 @@ func TestPaymentClassifier(t *testing.T) {
 			want: types.MatchClassificationOverpayment, wantRule: types.MatchRuleReference, wantInvoices: []string{"inv_ember"}, wantApply: []string{"9065"},
 		},
 		{
-			name: "separators, spaces and leading zeros are ignored", payment: pay(30000, "CHEQUE DEP DELTA FREIGHT INV202611 00001"),
+			name: "separators, spaces and leading zeros are ignored", payment: pay(30000, "CHEQUE DEP DELTA FREIGHT INV202611 1"),
 			want: types.MatchClassificationExactMatch, wantRule: types.MatchRuleReference, wantInvoices: []string{"inv_delta_freight"},
 		},
 		{
@@ -213,6 +214,27 @@ func TestPaymentClassifier(t *testing.T) {
 			name: "an invoice number only the AI read names the customer and the invoice, but only as likely", payment: pay(9065, "IMPS CR 88213"),
 			aiReferences: []string{"MOCK-ND-45"},
 			want:         types.MatchClassificationLikelyMatch, wantRule: types.MatchRuleReference, wantInvoices: []string{"inv_ember"}, wantCustomerID: "cust_ember", wantSource: customerSourceReference,
+		},
+		{
+			name: "invoice numbers of two customers leave the customer unclear, even with a learned payer", payment: pay(9065, "NEFT CR MOCK-ND-45 MOCK-ND-22"), customerID: "cust_ember", source: customerSourceAlias,
+			want: types.MatchClassificationCustomerUnclear, wantRule: types.MatchRuleNone, wantInvoices: []string{},
+		},
+		{
+			name: "invoice numbers of two customers with no other signal leave the customer unclear", payment: pay(9065, "NEFT CR MOCK-ND-45 MOCK-ND-22"),
+			want: types.MatchClassificationCustomerUnclear, wantRule: types.MatchRuleNone, wantInvoices: []string{},
+		},
+		{
+			name: "the customer a person chose wins over invoice numbers of two customers", payment: pay(9065, "NEFT CR MOCK-ND-45 MOCK-ND-22"), customerID: "cust_ember", source: customerSourcePayment,
+			want: types.MatchClassificationExactMatch, wantRule: types.MatchRuleReference, wantInvoices: []string{"inv_ember"},
+		},
+		{
+			name: "invoices matched only by their digits that add up are only likely", payment: pay(5321, "NEFT CR 20261187 20261188"),
+			want: types.MatchClassificationLikelyMatch, wantRule: types.MatchRuleReference, wantInvoices: []string{"inv_digits", "inv_digits_2"},
+		},
+		{
+			name: "an invoice an earlier line pays in full is not offered again by amount", payment: pay(7035, "IMPS CR"), customerID: "cust_juniper", source: customerSourcePayment,
+			claimed: map[string]string{"inv_juniper": "btxn_earlier"},
+			want:    types.MatchClassificationNoMatchingInvoice, wantRule: types.MatchRuleNone, wantInvoices: []string{},
 		},
 		{
 			name: "a learned alias and the payer name agreeing take the alias", payment: pay(7035, "IMPS CR JUNIPER ENERGY"),

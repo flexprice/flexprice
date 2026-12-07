@@ -3016,7 +3016,8 @@ func (s *invoiceService) afterPaymentStatus(ctx context.Context, inv *invoice.In
 	// Invoice is fully paid — dispatch mark-paid to whichever providers are connected.
 	// This is the reconciliation path used by checkout and every payment gateway integration,
 	// separate from ProcessPayment's own invoice-update logic which dispatches independently.
-	if status == types.PaymentStatusSucceeded || status == types.PaymentStatusOverpaid {
+	// Read again first: a bank line's confirmation can be undone between its commit and this hook.
+	if (status == types.PaymentStatusSucceeded || status == types.PaymentStatusOverpaid) && s.stillPaid(ctx, inv.ID) {
 		paymentProcessorService := NewPaymentProcessorService(s.ServiceParams)
 		paymentProcessorService.DispatchMarkPaid(ctx, inv.ID)
 	}
@@ -3026,6 +3027,16 @@ func (s *invoiceService) afterPaymentStatus(ctx context.Context, inv *invoice.In
 
 	// Publish webhook events
 	s.publishSystemEvent(ctx, types.WebhookEventInvoiceUpdatePayment, inv.ID)
+}
+
+// stillPaid reports an invoice whose stored payment status is still paid.
+func (s *invoiceService) stillPaid(ctx context.Context, id string) bool {
+	current, err := s.InvoiceRepo.Get(ctx, id)
+	if err != nil {
+		s.Logger.Error(ctx, "failed to read the invoice before marking it paid at providers", "error", err, "invoice_id", id)
+		return false
+	}
+	return current.PaymentStatus == types.PaymentStatusSucceeded || current.PaymentStatus == types.PaymentStatusOverpaid
 }
 
 // UnapplyPayment takes a payment's amount back off an invoice it paid: amount_paid drops, and amount_remaining,

@@ -105,6 +105,10 @@ func (s *paymentImportService) Commit(ctx context.Context, upload PaymentImportU
 	started := clock.Now()
 	created, err := s.writeLines(ctx, imp)
 	if err != nil {
+		// Lines written before the failure stay; classify them now so a retry finds them done, not stuck.
+		if len(created) > 0 {
+			s.classifyImported(ctx, imp.ContentSHA256, created)
+		}
 		return nil, err
 	}
 	imp.ImportStatus = types.PaymentImportStatusCommitted
@@ -119,10 +123,14 @@ func (s *paymentImportService) Commit(ctx context.Context, upload PaymentImportU
 	written := clock.Now()
 	resp := dto.NewPaymentImportResponse(imp)
 	if len(created) > 0 {
-		resp.ClassificationPending = true
 		s.classifyImported(ctx, imp.ContentSHA256, created)
+		resp.ClassificationPending = true
 		if resp.Progress, err = s.Progress(ctx, imp.ContentSHA256); err != nil {
 			s.Logger.Error(ctx, "failed to read a statement import's progress", "error", err, "file_sha256", imp.ContentSHA256)
+		}
+		// Classified before answering (no background classifier), the file is already ready.
+		if resp.Progress != nil {
+			resp.ClassificationPending = resp.Progress.State != types.PaymentImportRunStateReady
 		}
 	}
 	s.Logger.Info(ctx, "statement import committed", "file_sha256", imp.ContentSHA256, "rows", len(imp.Rows),
@@ -213,7 +221,7 @@ func (s *paymentImportService) load(ctx context.Context, upload PaymentImportUpl
 		}
 		imp.Mapping = req.Mapping
 	case saved != nil && len(saved.Mapping) > 0 && saved.HeaderSignature == s.parser.headerSignature(table.headers):
-		imp.Mapping = saved.Mapping
+		imp.Mapping = lo.CoalesceMapOrEmpty(s.parser.bindMapping(saved.Mapping, table.headers), detectMapping)
 	default:
 		imp.Mapping = detectMapping
 	}
@@ -247,17 +255,16 @@ func (s *paymentImportService) bankStatementAccounts(ctx context.Context) (types
 	return GetSetting[types.BankStatementAccountsConfig](&settingsService{ServiceParams: s.ServiceParams}, ctx, types.SettingKeyBankStatementAccounts)
 }
 
-// savedAccount is the remembered bank account the statement belongs to: the one with its masked account number
-// (unless a person named the account), else the one with the chosen or detected label.
+// savedAccount is the remembered bank account the statement belongs to: the one with its account number (unless a
+// person named the account), else the one with the chosen or detected label.
 func (s *paymentImportService) savedAccount(ctx context.Context, account types.DetectedBankAccount, label string) (*types.BankStatementAccount, error) {
 	cfg, err := s.bankStatementAccounts(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if account.AccountNumberMasked != "" && label == "" {
-		if saved, ok := cfg.Accounts[account.AccountKey("")]; ok {
-			return &saved, nil
-		}
+	if account.Number != "" && label == "" {
+		saved, ok := cfg.Accounts[account.AccountKey("")]
+		return lo.Ternary(ok, &saved, nil), nil
 	}
 	name := (&types.DetectedBankAccount{}).AccountKey(lo.CoalesceOrEmpty(label, account.Label))
 	if name == "" {
@@ -298,16 +305,8 @@ func (s *paymentImportService) rememberAccount(ctx context.Context, imp *payment
 		}
 	}
 	next.UpdatedAt = clock.Now().UTC().Truncate(time.Second)
-
-	cfg, err := s.bankStatementAccounts(ctx)
-	if err != nil {
-		return err
-	}
-	if cfg.Accounts == nil {
-		cfg.Accounts = map[string]types.BankStatementAccount{}
-	}
-	cfg.Accounts[imp.DetectedBankAccount.AccountKey(next.Label)] = next
-	return UpdateSetting(&settingsService{ServiceParams: s.ServiceParams}, ctx, types.SettingKeyBankStatementAccounts, cfg)
+	settings := &settingsService{ServiceParams: s.ServiceParams}
+	return settings.mergeBankStatementAccounts(ctx, map[string]*types.BankStatementAccount{imp.DetectedBankAccount.AccountKey(next.Label): &next})
 }
 
 func sameAccountSettings(a, b types.BankStatementAccount) bool {
@@ -362,6 +361,7 @@ func (s *paymentImportService) plan(ctx context.Context, imp *paymentmatching.Im
 	if err != nil {
 		return err
 	}
+	seenKeys := map[string]bool{}
 	for i := range rows {
 		row := &rows[i]
 		if row.Status != types.StatementRowStatusNew {
@@ -371,10 +371,17 @@ func (s *paymentImportService) plan(ctx context.Context, imp *paymentmatching.Im
 			row.ExistingBankTransactionID, row.Status = line.ID, types.StatementRowStatusAlreadyImported
 			continue
 		}
-		if line, ok := byTransaction[s.parser.transactionKey(account, row.TransactionID)]; ok {
+		key := s.parser.transactionKey(account, row.TransactionID)
+		if line, ok := byTransaction[key]; ok {
 			row.ExistingBankTransactionID, row.Status = line.ID, types.StatementRowStatusConflict
 			row.Error = "the bank sent this transaction id before with a different date, amount, narration or balance"
+			continue
 		}
+		if key != "" && seenKeys[key] {
+			row.Status, row.Error = types.StatementRowStatusConflict, "an earlier row of this file has the same transaction id"
+			continue
+		}
+		seenKeys[key] = key != ""
 	}
 	imp.Rows, imp.Summary = rows, s.summarize(rows)
 	return nil
@@ -555,8 +562,8 @@ func (s *paymentImportService) narration(row *types.StatementRow) string {
 	}
 }
 
-// createLine writes one row on its own. When the fingerprint's unique index refuses it, another upload wrote the row
-// first and it becomes ALREADY_IMPORTED.
+// createLine writes one row on its own. When a unique index refuses it, another upload wrote it first: the same row
+// (fingerprint) becomes ALREADY_IMPORTED, the same bank transaction id with other details a CONFLICT.
 func (s *paymentImportService) createLine(ctx context.Context, imp *paymentmatching.Import, row *types.StatementRow, line *banktransaction.BankTransaction) error {
 	err := s.BankTransactionRepo.CreateBulk(ctx, []*banktransaction.BankTransaction{line})
 	if err == nil {
@@ -566,14 +573,18 @@ func (s *paymentImportService) createLine(ctx context.Context, imp *paymentmatch
 	if !ierr.IsAlreadyExists(err) {
 		return err
 	}
-	byExternalID, _, lookupErr := s.existingLines(ctx, imp.DetectedBankAccount.AccountKey(lo.FromPtr(imp.BankAccountLabel)), []types.StatementRow{*row})
+	byExternalID, byTransaction, lookupErr := s.existingLines(ctx, imp.DetectedBankAccount.AccountKey(lo.FromPtr(imp.BankAccountLabel)), []types.StatementRow{*row})
 	if lookupErr != nil {
 		return lookupErr
 	}
-	existing, ok := byExternalID[row.ExternalID]
-	if !ok {
-		return err
+	if existing, ok := byExternalID[row.ExternalID]; ok {
+		row.ExistingBankTransactionID, row.Status = existing.ID, types.StatementRowStatusAlreadyImported
+		return nil
 	}
-	row.ExistingBankTransactionID, row.Status = existing.ID, types.StatementRowStatusAlreadyImported
-	return nil
+	if existing, ok := byTransaction[lo.FromPtr(line.TransactionKey)]; ok {
+		row.ExistingBankTransactionID, row.Status = existing.ID, types.StatementRowStatusConflict
+		row.Error = "the bank sent this transaction id before with a different date, amount, narration or balance"
+		return nil
+	}
+	return err
 }

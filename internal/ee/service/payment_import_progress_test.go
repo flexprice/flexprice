@@ -9,6 +9,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/banktransaction"
+	"github.com/flexprice/flexprice/internal/domain/paymentmatching"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/customermatch"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -34,6 +35,19 @@ func (g *gatedMatcher) Match(ctx context.Context, _ *customermatch.MatchRequest,
 		return nil, ctx.Err()
 	}
 	return &customermatch.MatchResult{Candidates: []customermatch.Candidate{}}, nil
+}
+
+// staleVersionLines lists lines as an older rules version classified them, as a read taken before a newer run saved.
+type staleVersionLines struct{ banktransaction.Repository }
+
+func (r staleVersionLines) List(ctx context.Context, filter *types.BankTransactionFilter) ([]*banktransaction.BankTransaction, error) {
+	lines, err := r.Repository.List(ctx, filter)
+	for _, line := range lines {
+		if line.ClassifiedAt != nil {
+			line.ClassificationVersion = lo.ToPtr("v3")
+		}
+	}
+	return lines, err
 }
 
 // readyProgress waits for the background runs to finish, then reads the file's progress, which must be ready.
@@ -70,6 +84,16 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 	imports := NewPaymentImportService(params)
 	matching := NewPaymentMatchingService(params)
 
+	// The worker is released and joined even when an assertion stops the test early.
+	var once sync.Once
+	release := func() { once.Do(func() { close(gate.release) }) }
+	s.T().Cleanup(func() {
+		release()
+		waitCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = params.PaymentReclassifier.Wait(waitCtx)
+	})
+
 	csv := "Date,Narration,Payer,Credit,Currency\n" +
 		"2026-11-20,NEFT CR MOCK-ND-45,EMBER FOODS,9065.00,USD\n" +
 		"2026-11-21,NEFT CR 2,NOBODY WE KNOW,70.00,USD\n" +
@@ -100,7 +124,7 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 		s.Equal(0, list.Summary.Counts[types.PaymentViewNeedsReview])
 	})
 
-	close(gate.release)
+	release()
 	ready := s.readyProgress(params.PaymentReclassifier, imports, sha)
 
 	s.Run("once the run finishes every step is done and the rows are classified", func() {
@@ -172,6 +196,22 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 		s.True(old.Equal(*rec.ClassifiedAt))
 	})
 
+	s.Run("a suggestion saved after resume read the line is kept", func() {
+		unknown := committed.Rows[1].BankTransactionID
+		before, err := s.GetStores().BankTransactionRepo.Get(ctx, unknown)
+		s.Require().NoError(err)
+		staleParams := params
+		staleParams.BankTransactionRepo = staleVersionLines{s.GetStores().BankTransactionRepo}
+		_, err = NewPaymentImportService(staleParams).Resume(ctx, sha)
+		s.Require().NoError(err)
+		s.Require().NoError(params.PaymentReclassifier.Wait(ctx))
+
+		after, err := s.GetStores().BankTransactionRepo.Get(ctx, unknown)
+		s.Require().NoError(err)
+		s.Equal(paymentClassifierVersion, lo.FromPtr(after.ClassificationVersion))
+		s.True(before.ClassifiedAt.Equal(*after.ClassifiedAt), "the newer suggestion is not reset")
+	})
+
 	s.Run("a confirmed line counts as done", func() {
 		exact := committed.Rows[0].BankTransactionID
 		_, err := matching.Confirm(ctx, exact, dto.ConfirmBankTransactionRequest{CustomerID: lo.ToPtr("cust_ember"), Split: split(0, 0, pays("inv_MOCK-ND-45", 9065))})
@@ -206,4 +246,19 @@ func TestImportProgressStepPercent(t *testing.T) {
 		require.Equal(t, tc.percent, step.Percent, name)
 		require.Equal(t, tc.done, step.Done, name)
 	}
+}
+
+// The ETA comes from the running run's own lines: lines an earlier run finished never make it look nearly done.
+func TestImportProgressETACountsOnlyTheRunsWork(t *testing.T) {
+	s := &paymentImportService{}
+	started := time.Now().Add(-10 * time.Second)
+	counts := &paymentmatching.ImportProgress{Total: 9, Identified: 8, Matched: 8}
+
+	resp := s.progressResponse(counts, &importRun{startedAt: started, lines: 1})
+	require.Nil(t, resp.ETASeconds, "the run has done nothing of its own yet")
+
+	counts.Identified = 9
+	resp = s.progressResponse(counts, &importRun{startedAt: started, lines: 1})
+	require.NotNil(t, resp.ETASeconds)
+	require.InDelta(t, 10, *resp.ETASeconds, 1, "half of the run's work took 10s")
 }

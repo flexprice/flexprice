@@ -58,9 +58,15 @@ func buildXLSX(t *testing.T, rows [][]xlsxCell) []byte {
 	}
 	strs.WriteString(`</sst>`)
 
+	return zipParts(t, map[string]string{"xl/sharedStrings.xml": strs.String(), "xl/worksheets/sheet1.xml": sheet.String()})
+}
+
+// zipParts writes the parts as one zip file, the container an XLSX is.
+func zipParts(t *testing.T, parts map[string]string) []byte {
+	t.Helper()
 	var buf bytes.Buffer
 	w := zip.NewWriter(&buf)
-	for name, body := range map[string]string{"xl/sharedStrings.xml": strs.String(), "xl/worksheets/sheet1.xml": sheet.String()} {
+	for name, body := range parts {
 		f, err := w.Create(name)
 		require.NoError(t, err)
 		_, err = f.Write([]byte(body))
@@ -133,12 +139,23 @@ func TestStatementParser_FingerprintsAreCanonical(t *testing.T) {
 
 	// The same rows written differently (a signed amount column, other number formats, a different column order)
 	// fingerprint the same.
-	rewritten := "Balance;Value Date;Narration;Amount;Currency\n" +
-		"259.065,00;20/11/2026;NEFT CR-HDFC0001234-EMBER FOODS-INV MOCK-ND-45;9.065,00;USD\n" +
-		"264.065,00;20/11/2026;RTGS CR-GRANITE SYSTEMS INC-PART PAYMENT MOCK-ND-22;5.000;USD\n"
+	rewritten := "Balance;Value Date;Narration;Reference No;Amount;Currency\n" +
+		"259.065,00;20/11/2026;NEFT CR-HDFC0001234-EMBER FOODS-INV MOCK-ND-45;utr  hdfcn52026112000123;9.065,00;USD\n" +
+		"264.065,00;20/11/2026;RTGS CR-GRANITE SYSTEMS INC-PART PAYMENT MOCK-ND-22;UTR ICICR52026112000456;5.000;USD\n"
 	again := statementRows(t, p, "rewritten.csv", []byte(rewritten), "HDFC 1234")
 	require.Equal(t, first[0].ExternalID, again[0].ExternalID)
 	require.Equal(t, first[1].ExternalID, again[1].ExternalID)
+
+	// Rows alike in every other field stay apart when the bank's id, reference or currency differs.
+	alike := "Date,Narration,Txn ID,Reference,Amount,Currency\n" +
+		"2026-11-20,UPI CR ACME,T1,,100.00,INR\n" +
+		"2026-11-20,UPI CR ACME,T2,,100.00,INR\n" +
+		"2026-11-20,UPI CR ACME,,UTR1,100.00,INR\n" +
+		"2026-11-20,UPI CR ACME,,UTR1,100.00,USD\n"
+	rows := statementRows(t, p, "alike.csv", []byte(alike), "HDFC 1234")
+	require.Len(t, lo.Uniq(lo.Map(rows, func(r types.StatementRow, _ int) string { return r.ExternalID })), 4)
+	reordered := statementRows(t, p, "alike.csv", []byte("Date,Narration,Txn ID,Reference,Amount,Currency\n2026-11-20,UPI CR ACME,T2,,100.00,INR\n"), "HDFC 1234")
+	require.Equal(t, rows[1].ExternalID, reordered[0].ExternalID, "a transaction id alone tells same-day twins apart across files")
 }
 
 func TestStatementParser_XLSXOfTheSameStatementFingerprintsTheSame(t *testing.T) {
@@ -197,6 +214,10 @@ func TestStatementParser_Amounts(t *testing.T) {
 		{"1,234.50", 0, "1234.5"},
 		{"1.234,50", 0, "1234.5"},
 		{"12,5", 0, "12.5"},
+		// Indian lakh grouping.
+		{"1,23,456.00", '.', "123456"},
+		{"12,34,56,789.50", 0, "123456789.5"},
+		{"₹ 1,00,000", '.', "100000"},
 	}
 	for _, tt := range tests {
 		got, err := p.parseAmount(tt.input, tt.format)
@@ -209,11 +230,12 @@ func TestStatementParser_Amounts(t *testing.T) {
 		format rune
 	}{
 		{"n/a", '.'},
-		{"1,234", 0},     // a thousands group or three decimals: the file must say which
-		{"1.234", 0},     // same
-		{"1,50", '.'},    // a comma in a dot-decimal file must group thousands
-		{"1.2.3,4", ','}, // a thousands group of one digit
-		{"1,2,3", ','},   // two decimal commas
+		{"1,234", 0},        // a thousands group or three decimals: the file must say which
+		{"1.234", 0},        // same
+		{"1,50", '.'},       // a comma in a dot-decimal file must group thousands
+		{"1.2.3,4", ','},    // a thousands group of one digit
+		{"1,2,3", ','},      // two decimal commas
+		{"1,23,45.00", '.'}, // neither thousands nor lakh groups
 	} {
 		_, err := p.parseAmount(bad.input, bad.format)
 		require.Error(t, err, bad.input)
@@ -255,6 +277,18 @@ func TestStatementParser_AmbiguousAmountsAreUnparseable(t *testing.T) {
 	require.Contains(t, rows[0].Error, "ambiguous amount")
 	require.Equal(t, types.StatementRowStatusUnparseable, rows[1].Status)
 	require.Equal(t, types.StatementRowStatusNew, rows[2].Status)
+
+	// Rows the bank_transactions columns cannot hold, or in a currency Flexprice does not know.
+	long := strings.Repeat("A", bankLinePayerNameMax+1)
+	csv = "Date,Narration,Payer,Payer Account,Amount,Currency\n" +
+		"2026-11-20,A," + long + ",,100,USD\n" +
+		"2026-11-20,B,ACME," + strings.Repeat("9", bankLinePayerAccountMax+1) + ",100,USD\n" +
+		"2026-11-20,C,ACME,,100,ABC\n" +
+		"2026-11-20,D,ACME,,100,USD\n"
+	rows = statementRows(t, p, "b.csv", []byte(csv), "acct")
+	require.Equal(t, []string{"payer is longer than 255 characters", "payer account is longer than 100 characters", `unknown currency "abc"`, ""},
+		lo.Map(rows, func(r types.StatementRow, _ int) string { return r.Error }))
+	require.Equal(t, types.StatementRowStatusNew, rows[3].Status)
 }
 
 func TestStatementParser_DateOrder(t *testing.T) {
@@ -349,6 +383,55 @@ func TestStatementParser_RejectsForgedXLSX(t *testing.T) {
 	data := buildXLSX(t, [][]xlsxCell{header, {{"A2", "", "46346"}, {"B2", "s", "X"}, {"IV2", "", "5"}}})
 	_, err := p.read("ok.xlsx", data)
 	require.NoError(t, err)
+
+	// Parts that unpack past the budget together are refused, however small the upload.
+	big := strings.Repeat("A", xlsxMaxUnpackedBytes/2)
+	data = zipParts(t, map[string]string{
+		"xl/sharedStrings.xml":     "<sst><si><t>" + big + "</t></si><si><t>" + big + "</t></si></sst>",
+		"xl/worksheets/sheet1.xml": `<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c></row></sheetData></worksheet>`,
+	})
+	require.Less(t, len(data), paymentImportMaxBytes)
+	_, err = p.read("bomb.xlsx", data)
+	require.Error(t, err)
+	require.True(t, ierr.IsValidation(err), "%v", err)
+
+	// A number too large to write out is not expanded.
+	require.Equal(t, "#NUM!", p.normalizeNumber("1E999999999"))
+	require.Equal(t, "#NUM!", p.normalizeNumber("1"+strings.Repeat("0", xlsxMaxDigits)+".5"))
+}
+
+func TestStatementParser_XLSXWorkbookNamesOrderAndDates(t *testing.T) {
+	p := &statementParser{}
+	parts := map[string]string{
+		"xl/workbook.xml": `<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><workbookPr date1904="1"/>` +
+			`<sheets><sheet name="Summary" sheetId="1" r:id="rId2"/><sheet name="November USD" sheetId="2" r:id="rId1"/></sheets></workbook>`,
+		"xl/_rels/workbook.xml.rels": `<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="/xl/worksheets/sheet2.xml"/></Relationships>`,
+		"xl/styles.xml":              `<styleSheet><numFmts><numFmt numFmtId="164" formatCode="dd&quot;/&quot;mm&quot;/&quot;yyyy"/><numFmt numFmtId="165" formatCode="[Red]#,##0.00"/></numFmts><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="164"/><xf numFmtId="165"/></cellXfs></styleSheet>`,
+		"xl/worksheets/sheet2.xml":   `<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Totals only</t></is></c></row></sheetData></worksheet>`,
+		"xl/worksheets/sheet1.xml": `<worksheet><sheetData>` +
+			`<row r="1"><c r="A1" t="inlineStr"><is><t>Date</t></is></c><c r="B1" t="inlineStr"><is><t>Description</t></is></c><c r="C1" t="inlineStr"><is><t>Credit</t></is></c></row>` +
+			`<row r="2"><c r="A2" s="1"><v>44884</v></c><c r="B2" t="inlineStr"><is><t>WIRE IN HOOLI INC</t></is></c><c r="C2" s="3"><v>1.234</v></c></row>` +
+			`<row r="3"><c r="A3" s="2"><v>44885</v></c><c r="B3" t="inlineStr"><is><t>WIRE IN GLOBEX</t></is></c><c r="C3"><v>2</v></c></row>` +
+			`</sheetData></worksheet>`,
+	}
+	book, err := p.workbook(zipParts(t, parts))
+	require.NoError(t, err)
+	require.Equal(t, []string{"Summary", "November USD"}, lo.Map(book.sheets, func(s types.StatementSheet, _ int) string { return s.Name }), "tab names in tab order")
+
+	table, err := p.table(book.sheets, book.format, statementTableChoice{sheet: "November USD"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"2026-11-20", "2026-11-21"}, []string{table.rows[0][0], table.rows[1][0]}, "date cells count from 1904")
+	require.Equal(t, "1.2340", table.rows[0][2], "a number cell's dot is decimal even with three digits after it")
+
+	rows := p.rows(statementRowsInput{table: table, mapping: p.detect(table.headers), account: "acct", defaultCurrency: "kwd"})
+	require.Equal(t, []string{"1.234", "2"}, lo.Map(rows, func(r types.StatementRow, _ int) string { return r.Amount }))
+}
+
+func TestStatementParser_DelimiterIgnoresQuotedText(t *testing.T) {
+	p := &statementParser{}
+	csv := "Date,Narration,Credit\n2026-11-20,\"NEFT;CR;HOOLI;INC;REF;1\",2000.00\n"
+	require.Equal(t, ',', p.delimiter([]byte(csv)))
+	require.Equal(t, ';', p.delimiter([]byte("Date;Narration;Credit\n2026-11-20;\"A,B,C,D\";5\n")))
 }
 
 func TestStatementParser_BoundsRows(t *testing.T) {
@@ -502,37 +585,47 @@ func TestStatementParser_DetectsTheBankAccount(t *testing.T) {
 		{
 			name:     "HDFC title block",
 			preamble: [][]string{{"HDFC BANK Ltd."}, {"Account Branch : MUMBAI"}, {"Account No :50100123456789", "", "IFSC : HDFC0001234"}},
-			want:     types.DetectedBankAccount{Label: "HDFC Bank XXXX6789", AccountNumberMasked: "XXXX6789", BankName: "HDFC Bank", Source: types.BankAccountSourceStatement},
+			want:     types.DetectedBankAccount{Label: "HDFC Bank XXXX6789", AccountNumberMasked: "XXXX6789", BankName: "HDFC Bank", Source: types.BankAccountSourceStatement, Number: "50100123456789"},
 		},
 		{
 			name:     "ICICI title block",
 			preamble: [][]string{{"DETAILED STATEMENT"}, {"Account Number: 001234567890 ( INR ) - SAMPLE NAME"}},
-			want:     types.DetectedBankAccount{Label: "Account XXXX7890", AccountNumberMasked: "XXXX7890", Source: types.BankAccountSourceStatement},
+			want:     types.DetectedBankAccount{Label: "Account XXXX7890", AccountNumberMasked: "XXXX7890", Source: types.BankAccountSourceStatement, Number: "001234567890"},
 		},
 		{
 			name:     "SBI title block",
 			preamble: [][]string{{"Account Name", ":", "ACME PVT LTD"}, {"Account Number", ":", "00000012345678901"}, {"IFS Code", ":", "SBIN0001234"}},
-			want:     types.DetectedBankAccount{Label: "State Bank of India XXXX8901", AccountNumberMasked: "XXXX8901", BankName: "State Bank of India", Source: types.BankAccountSourceStatement},
+			want:     types.DetectedBankAccount{Label: "State Bank of India XXXX8901", AccountNumberMasked: "XXXX8901", BankName: "State Bank of India", Source: types.BankAccountSourceStatement, Number: "00000012345678901"},
 		},
 		{
 			name:     "IBAN",
 			preamble: [][]string{{"Deutsche Bank AG"}, {"IBAN: DE89 3704 0044 0532 0130 00"}},
-			want:     types.DetectedBankAccount{Label: "Deutsche Bank XXXX3000", AccountNumberMasked: "XXXX3000", BankName: "Deutsche Bank", Source: types.BankAccountSourceStatement},
+			want:     types.DetectedBankAccount{Label: "Deutsche Bank XXXX3000", AccountNumberMasked: "XXXX3000", BankName: "Deutsche Bank", Source: types.BankAccountSourceStatement, Number: "DE89370400440532013000"},
 		},
 		{
 			name:     "US bank, number ending",
 			preamble: [][]string{{"JPMorgan Chase Bank, N.A."}, {"Account Number ending 1234"}},
-			want:     types.DetectedBankAccount{Label: "JPMorgan Chase XXXX1234", AccountNumberMasked: "XXXX1234", BankName: "JPMorgan Chase", Source: types.BankAccountSourceStatement},
+			want:     types.DetectedBankAccount{Label: "JPMorgan Chase XXXX1234", AccountNumberMasked: "XXXX1234", BankName: "JPMorgan Chase", Source: types.BankAccountSourceStatement, Number: "1234"},
 		},
 		{
 			name:     "masked number",
 			preamble: [][]string{{"Statement for XXXXXXXX4321"}},
-			want:     types.DetectedBankAccount{Label: "Account XXXX4321", AccountNumberMasked: "XXXX4321", Source: types.BankAccountSourceStatement},
+			want:     types.DetectedBankAccount{Label: "Account XXXX4321", AccountNumberMasked: "XXXX4321", Source: types.BankAccountSourceStatement, Number: "XXXX4321"},
 		},
 		{
 			name: "file name with the number",
 			file: "HDFC_50100123456789_Nov.xls",
-			want: types.DetectedBankAccount{Label: "HDFC Bank XXXX6789", AccountNumberMasked: "XXXX6789", BankName: "HDFC Bank", Source: types.BankAccountSourceFilename},
+			want: types.DetectedBankAccount{Label: "HDFC Bank XXXX6789", AccountNumberMasked: "XXXX6789", BankName: "HDFC Bank", Source: types.BankAccountSourceFilename, Number: "50100123456789"},
+		},
+		{
+			name: "a dated file name has no account number",
+			file: "statement_2026_20261130.csv",
+			want: types.DetectedBankAccount{Source: types.BankAccountSourceNone},
+		},
+		{
+			name: "file name with an account marker",
+			file: "acct-1234 nov.csv",
+			want: types.DetectedBankAccount{Label: "Account XXXX1234", AccountNumberMasked: "XXXX1234", Source: types.BankAccountSourceFilename, Number: "1234"},
 		},
 		{
 			name: "file name without a number",
@@ -556,7 +649,7 @@ func TestStatementParser_DetectsTheBankAccount(t *testing.T) {
 	// An account number column, when the title block says nothing.
 	table := &statementTable{headers: []string{"Account Number", "Date", "Narration", "Credit"}, rows: [][]string{{"50100123456789", "2026-11-20", "X", "1"}}}
 	got := p.detectBankAccount(table, p.detect(table.headers), "statement.csv")
-	require.Equal(t, types.DetectedBankAccount{Label: "Account XXXX6789", AccountNumberMasked: "XXXX6789", Source: types.BankAccountSourceColumn}, got)
+	require.Equal(t, types.DetectedBankAccount{Label: "Account XXXX6789", AccountNumberMasked: "XXXX6789", Source: types.BankAccountSourceColumn, Number: "50100123456789"}, got)
 }
 
 func TestStatementParser_DetectsTheCurrency(t *testing.T) {
@@ -569,6 +662,7 @@ func TestStatementParser_DetectsTheCurrency(t *testing.T) {
 		want     types.DetectedCurrency
 	}{
 		{"currency column", []string{"Date", "Narration", "Credit", "Currency"}, nil, [][]string{{"2026-11-20", "X", "1", "USD"}}, types.DetectedCurrency{Value: "usd", Source: types.CurrencySourceColumn}},
+		{"a currency column of other codes is not a currency", []string{"Date", "Narration", "Credit", "Currency"}, [][]string{{"Currency : INR"}}, [][]string{{"2026-11-20", "X", "1", "N/A"}, {"2026-11-21", "X", "1", "CHQ"}}, types.DetectedCurrency{Value: "inr", Source: types.CurrencySourceHeader}},
 		{"currency header", []string{"Date", "Narration", "Credit"}, [][]string{{"Currency : INR"}}, [][]string{{"2026-11-20", "X", "1"}}, types.DetectedCurrency{Value: "inr", Source: types.CurrencySourceHeader}},
 		{"ICICI account line", []string{"Date", "Narration", "Credit"}, [][]string{{"Account Number: 001234567890 ( INR ) - SAMPLE"}}, [][]string{{"2026-11-20", "X", "1"}}, types.DetectedCurrency{Value: "inr", Source: types.CurrencySourceHeader}},
 		{"rupee symbol", []string{"Date", "Narration", "Credit"}, nil, [][]string{{"2026-11-20", "X", "₹ 1,234.50"}}, types.DetectedCurrency{Value: "inr", Source: types.CurrencySourceSymbol}},
@@ -625,12 +719,14 @@ func TestStatementParser_LegacyAndDisguisedFormats(t *testing.T) {
 
 	t.Run("XML Spreadsheet 2003 saved as .xls", func(t *testing.T) {
 		xml := `<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
-<Worksheet ss:Name="Sheet1"><Table>
+<Worksheet ss:Name="Summary"><Table><Row><Cell><Data ss:Type="String">Totals only</Data></Cell></Row></Table></Worksheet>
+<Worksheet ss:Name="Transactions"><Table>
 <Row><Cell><Data ss:Type="String">Value Date</Data></Cell><Cell><Data ss:Type="String">Description</Data></Cell><Cell ss:Index="4"><Data ss:Type="String">Credit</Data></Cell></Row>
 <Row><Cell><Data ss:Type="DateTime">2026-11-20T00:00:00.000</Data></Cell><Cell><Data ss:Type="String">WIRE IN HOOLI INC</Data></Cell><Cell ss:Index="4"><Data ss:Type="Number">2000.5</Data></Cell></Row>
 </Table></Worksheet></Workbook>`
 		table, format := read("statement.xls", []byte(xml))
 		require.Equal(t, statementFormatXMLSS, format)
+		require.Equal(t, "Transactions", table.sheet, "the worksheet holding the table, after a summary sheet")
 		require.Equal(t, []string{"Value Date", "Description", "", "Credit"}, table.headers)
 		require.Equal(t, [][]string{{"2026-11-20", "WIRE IN HOOLI INC", "", "2000.5"}}, table.rows)
 	})
@@ -667,6 +763,7 @@ func TestStatementParser_DrCrIndicatorColumns(t *testing.T) {
 		{"Txn Type with CR/DR values", "Txn Type", []string{"CR", "DR", "CR"}, "Txn Type"},
 		{"Type with C/D values", "Type", []string{"C", "D", "c.", ""}, "Type"},
 		{"Type with credit/debit words", "Type", []string{"Credit", "Debit"}, "Type"},
+		{"Debit/Credit is an indicator, not the credit column", "Debit/Credit", []string{"Credit", "Debit"}, "Debit/Credit"},
 		{"Type with rails is not a Dr/Cr column", "Type", []string{"NEFT", "UPI", "IMPS"}, ""},
 		{"Txn Type with rails is not a Dr/Cr column", "Txn Type", []string{"NEFT", "CR", "UPI", "ATM"}, ""},
 		{"empty Type column", "Type", []string{"", ""}, ""},

@@ -29,6 +29,8 @@ const (
 	defaultPayerRetries       = 2
 	// payerRetryBackoff is the wait before the first retry; it doubles each time.
 	payerRetryBackoff = 500 * time.Millisecond
+	// payerMatchCacheMax bounds the cached answers; expired ones are swept when it is reached.
+	payerMatchCacheMax = 10_000
 )
 
 // PaymentPayerMatcher asks the AI customer matcher (the contract matcher's agent, with a payment prompt) about a
@@ -91,9 +93,7 @@ func NewPaymentPayerMatcher(matcher customermatch.CustomerMatchServiceInterface,
 	if c.PaymentAIConcurrency > 0 {
 		m.concurrency = c.PaymentAIConcurrency
 	}
-	if c.PaymentAIRetries > 0 {
-		m.retries = c.PaymentAIRetries
-	}
+	m.retries = max(c.PaymentAIRetries, 0)
 	return m
 }
 
@@ -126,18 +126,12 @@ func (m *PaymentPayerMatcher) Assist(ctx context.Context, directory customermatc
 	env := types.GetTenantID(ctx) + "|" + types.GetEnvironmentID(ctx)
 	key := env + "|" + m.assistKey(name, req)
 	if match, ok := m.cached(key); ok {
-		return match, types.AIStatusOK
-	}
-	if !m.reserve(env) {
-		return nil, types.AIStatusSkippedBudget
+		return m.stillInDirectory(ctx, directory, match), types.AIStatusOK
 	}
 
-	res, err := m.match(ctx, directory, req)
-	if errors.Is(err, context.DeadlineExceeded) {
-		return nil, types.AIStatusTimedOut
-	}
-	if err != nil {
-		return nil, types.AIStatusFailed
+	res, status := m.match(ctx, env, directory, req)
+	if status != types.AIStatusOK {
+		return nil, status
 	}
 	if res.Usage != nil {
 		m.spend(env, res.Usage.CostUSD)
@@ -163,8 +157,10 @@ func (m *PaymentPayerMatcher) Assist(ctx context.Context, directory customermatc
 	return evidence, types.AIStatusOK
 }
 
-// match calls the AI, retrying a failure with a doubling wait; a call the caller cancelled is not retried.
-func (m *PaymentPayerMatcher) match(ctx context.Context, directory customermatch.CustomerDirectory, req paymentAssist) (*customermatch.MatchResult, error) {
+// match calls the AI, retrying a failure with a doubling wait. Every attempt takes a call from the environment's
+// allowance first: none left before the first is SKIPPED_BUDGET, before a retry it stops there. A call the caller
+// cancelled, or whose deadline passed (also while waiting to retry), is not retried and says so.
+func (m *PaymentPayerMatcher) match(ctx context.Context, env string, directory customermatch.CustomerDirectory, req paymentAssist) (*customermatch.MatchResult, types.AIStatus) {
 	request := &customermatch.MatchRequest{
 		LegalName:       req.payerName,
 		Narration:       req.narration,
@@ -174,25 +170,45 @@ func (m *PaymentPayerMatcher) match(ctx context.Context, directory customermatch
 		Subject:         customermatch.MatchSubjectPayment,
 	}
 	wait := payerRetryBackoff
-	var err error
-	for attempt := 0; attempt <= m.retries; attempt++ {
-		var res *customermatch.MatchResult
-		if res, err = m.matcher.Match(ctx, request, directory); err == nil {
-			return res, nil
+	for attempt := 0; ; attempt++ {
+		if !m.reserve(env) {
+			return nil, lo.Ternary(attempt == 0, types.AIStatusSkippedBudget, types.AIStatusFailed)
 		}
-		if ctx.Err() != nil || ierr.IsValidation(err) {
-			return nil, err
+		res, err := m.matcher.Match(ctx, request, directory)
+		switch {
+		case err == nil:
+			return res, types.AIStatusOK
+		case ctx.Err() != nil:
+			return nil, m.contextStatus(ctx)
+		case ierr.IsValidation(err) || attempt >= m.retries:
+			return nil, lo.Ternary(errors.Is(err, context.DeadlineExceeded), types.AIStatusTimedOut, types.AIStatusFailed)
 		}
-		if attempt < m.retries {
-			select {
-			case <-ctx.Done():
-				return nil, err
-			case <-time.After(wait):
-			}
-			wait *= 2
+		select {
+		case <-ctx.Done():
+			return nil, m.contextStatus(ctx)
+		case <-time.After(wait):
 		}
+		wait *= 2
 	}
-	return nil, err
+}
+
+// contextStatus is why a call whose context ended has no answer: it timed out, or it was cancelled.
+func (m *PaymentPayerMatcher) contextStatus(ctx context.Context) types.AIStatus {
+	return lo.Ternary(errors.Is(ctx.Err(), context.DeadlineExceeded), types.AIStatusTimedOut, types.AIStatusFailed)
+}
+
+// stillInDirectory is a cached answer without its customer when that customer is no longer in the directory.
+func (m *PaymentPayerMatcher) stillInDirectory(ctx context.Context, directory customermatch.CustomerDirectory, match *types.AIMatchEvidence) *types.AIMatchEvidence {
+	if match == nil || match.CustomerID == "" {
+		return match
+	}
+	if _, err := directory.Get(ctx, match.CustomerID); err == nil {
+		return match
+	}
+	if match.Extracted == nil {
+		return nil
+	}
+	return &types.AIMatchEvidence{Model: match.Model, PromptVersion: match.PromptVersion, Extracted: match.Extracted}
 }
 
 // withCustomer sets the best candidate the AI named, when confident enough and in the directory.
@@ -227,10 +243,28 @@ func (m *PaymentPayerMatcher) cached(key string) (*types.AIMatchEvidence, bool) 
 	return entry.match, true
 }
 
+// store caches an answer. A full cache first drops its expired answers, then the one closest to expiring.
 func (m *PaymentPayerMatcher) store(key string, match *types.AIMatchEvidence) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.cache[key] = payerMatchEntry{match: match, until: clock.Now().Add(payerMatchCacheTTL)}
+	now := clock.Now()
+	if len(m.cache) >= payerMatchCacheMax {
+		for k, entry := range m.cache {
+			if now.After(entry.until) {
+				delete(m.cache, k)
+			}
+		}
+	}
+	if len(m.cache) >= payerMatchCacheMax {
+		oldest := ""
+		for k, entry := range m.cache {
+			if oldest == "" || entry.until.Before(m.cache[oldest].until) {
+				oldest = k
+			}
+		}
+		delete(m.cache, oldest)
+	}
+	m.cache[key] = payerMatchEntry{match: match, until: now.Add(payerMatchCacheTTL)}
 }
 
 // reserve takes one call from the environment's hourly allowance, unless that or today's spend is used up.

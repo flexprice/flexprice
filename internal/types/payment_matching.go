@@ -1,9 +1,12 @@
 package types
 
 import (
-	"github.com/shopspring/decimal"
+	"crypto/sha256"
+	"encoding/hex"
 	"strings"
 	"time"
+
+	"github.com/shopspring/decimal"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
 )
@@ -154,7 +157,7 @@ const (
 )
 
 // DetectedBankAccount is the bank account a statement belongs to. Only the last four digits of an account number are
-// ever kept.
+// shown or stored; the whole number is kept only as a hash in AccountKey.
 type DetectedBankAccount struct {
 	Label string `json:"label"`
 	// AccountNumberMasked is "XXXX" and the account number's last four digits, e.g. "XXXX6789".
@@ -164,6 +167,8 @@ type DetectedBankAccount struct {
 	// KnownAccount is set when the account was seen in an earlier import, so its saved mapping, date order and
 	// currency apply.
 	KnownAccount bool `json:"known_account,omitempty"`
+	// Number is the account number as read, normalized ("50100123456789", "XXXX1234", an IBAN); never serialized.
+	Number string `json:"-"`
 }
 
 // MaskedNumber is the masked account number, or "" when unknown.
@@ -182,10 +187,12 @@ func (a *DetectedBankAccount) Bank() string {
 	return a.BankName
 }
 
-// AccountKey identifies the account across uploads: its masked number when known, else its label.
+// AccountKey identifies the account across uploads: a hash of its whole number when known, so two accounts ending in
+// the same four digits stay apart; else its label.
 func (a *DetectedBankAccount) AccountKey(label string) string {
-	if a != nil && a.AccountNumberMasked != "" {
-		return "acct:" + strings.ToLower(a.AccountNumberMasked)
+	if a != nil && a.Number != "" {
+		sum := sha256.Sum256([]byte(strings.ToUpper(a.Number)))
+		return "acct:" + hex.EncodeToString(sum[:])[:32]
 	}
 	return strings.ToLower(strings.Join(strings.Fields(label), " "))
 }
@@ -251,12 +258,26 @@ type TransactionFilter struct {
 	ReceivedFrom         *time.Time            `form:"received_from" json:"received_from,omitempty"`
 	ReceivedTo           *time.Time            `form:"received_to" json:"received_to,omitempty"`
 	FileSHA256           string                `form:"file_sha256" json:"file_sha256,omitempty" validate:"omitempty,max=64"`
-	Classifications      []MatchClassification `form:"classification" json:"classification,omitempty"`
+	// Classifications is sent comma-separated (classification=A,B) or repeated (classification=A&classification=B).
+	Classifications []MatchClassification `form:"classification" json:"classification,omitempty"`
 	// Include=summary adds tab counts and per-currency totals.
 	Include TransactionListInclude `form:"include" json:"include,omitempty" validate:"omitempty,oneof=summary"`
 	// ProcessingFiles are statement files whose classification run is in flight; their lines without a classification
 	// yet are left out of the needs review and unmatched tabs. Internal only.
 	ProcessingFiles []string `form:"-" json:"-"`
+}
+
+// SplitClassifications splits comma-separated classification values, so both query encodings filter the same.
+func (f *TransactionFilter) SplitClassifications() {
+	var split []MatchClassification
+	for _, value := range f.Classifications {
+		for _, part := range strings.Split(string(value), ",") {
+			if part = strings.TrimSpace(part); part != "" {
+				split = append(split, MatchClassification(part))
+			}
+		}
+	}
+	f.Classifications = split
 }
 
 // WithoutCurrency is the filter with its currency dropped, for listing the currencies the other filters leave.
@@ -360,7 +381,7 @@ type AIRemittanceLine struct {
 
 // BankStatementAccountsConfig is the environment setting remembering, per bank account, how its statements read.
 type BankStatementAccountsConfig struct {
-	// Accounts is keyed by the account key: "acct:xxxx1234" for a detected account number, else the label in lower case.
+	// Accounts is keyed by the account key: "acct:" and a hash of a detected account number, else the label in lower case.
 	Accounts map[string]BankStatementAccount `json:"accounts"`
 }
 

@@ -14,6 +14,8 @@ import (
 )
 
 func (s *paymentImportService) Progress(ctx context.Context, fileSHA256 string) (*dto.PaymentImportProgressResponse, error) {
+	// The run is read before the counts: a run that ends in between then still has its final counts read.
+	run := s.PaymentReclassifier.importRun(ctx, fileSHA256)
 	counts, err := s.TransactionRepo.ImportProgress(ctx, fileSHA256)
 	if err != nil {
 		return nil, err
@@ -24,7 +26,7 @@ func (s *paymentImportService) Progress(ctx context.Context, fileSHA256 string) 
 			WithReportableDetails(map[string]any{"content_sha256": fileSHA256}).
 			Mark(ierr.ErrNotFound)
 	}
-	return s.progressResponse(counts, s.PaymentReclassifier.importRun(ctx, fileSHA256)), nil
+	return s.progressResponse(counts, run), nil
 }
 
 // Resume classifies the file's PENDING lines that are unclassified, and those classified under an older rules version
@@ -49,13 +51,17 @@ func (s *paymentImportService) Resume(ctx context.Context, fileSHA256 string) (*
 		case line.ClassifiedAt == nil:
 			pending = append(pending, line.ID)
 		case s.classifiedByOlderRules(line):
-			if err := s.BankTransactionRepo.SaveSuggestion(ctx, &banktransaction.BankTransaction{
+			// Reset only the suggestion read above: a run or a person may have changed the line since.
+			reset, err := s.BankTransactionRepo.ResetSuggestion(ctx, &banktransaction.BankTransaction{
 				ID: line.ID, MatchEvidence: &types.MatchEvidence{PayerGuessed: line.Evidence().PayerGuessed},
 				BaseModel: types.BaseModel{UpdatedAt: clock.Now()},
-			}); err != nil {
+			}, lo.FromPtr(line.ClassificationVersion))
+			if err != nil {
 				return nil, err
 			}
-			pending = append(pending, line.ID)
+			if reset {
+				pending = append(pending, line.ID)
+			}
 		}
 	}
 	if len(pending) == 0 {
@@ -107,7 +113,9 @@ func (s *paymentImportService) progressResponse(counts *paymentmatching.ImportPr
 	}
 	if run != nil {
 		resp.StartedAt = lo.ToPtr(run.startedAt)
-		resp.ETASeconds = s.eta(run.startedAt, identified+matched, 2*classified)
+		// The rate counts only this run's work: each of its lines is identified, then matched.
+		left := 2*classified - identified - matched
+		resp.ETASeconds = s.eta(run.startedAt, 2*run.lines-left, 2*run.lines)
 	}
 	return resp
 }

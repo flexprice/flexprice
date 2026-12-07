@@ -24,8 +24,8 @@ var (
 	currencyHeaderPattern = regexp.MustCompile(`(?i)\bcurrency\b[^A-Za-z]{0,5}([A-Z]{3})\b|\(\s*([A-Z]{3})\s*\)`)
 	// isoAmountPattern is an ISO code written with an amount: "INR 1,234.00", "1,234.00 USD".
 	isoAmountPattern = regexp.MustCompile(`\b([A-Z]{3})\s*[\d(]|[\d)]\s*([A-Z]{3})\b`)
-	// fileDigitsPattern is the last four digits of a number in a file name: "HDFC_50100123456789_Nov.xls".
-	fileDigitsPattern = regexp.MustCompile(`\d{4,}`)
+	// fileAccountPattern is an account number in a file name: "HDFC_50100123456789_Nov", "acct-1234".
+	fileAccountPattern = regexp.MustCompile(`(?i)(?:^|[^a-z])(?:account|acct|acc|ac)[\s_\-#.:]*(?:no[\s_\-#.:]*)?(\d{4,})|(?:^|\D)(\d{9,})(?:\D|$)`)
 )
 
 // bankNames maps IFSC and SWIFT bank codes, and names seen in title blocks, to a bank's display name.
@@ -64,26 +64,26 @@ var genericFileNames = map[string]bool{
 
 // detectBankAccount reads the account a statement belongs to: from its title block (a labelled account number, an
 // IBAN or a masked number, with the bank from a name, IFSC or SWIFT code), else from an account column, else from
-// the file name. Only the last four digits are kept.
+// an account number in the file name. The whole number identifies the account; only its last four digits are shown.
 func (p *statementParser) detectBankAccount(table *statementTable, mapping types.StatementMapping, fileName string) types.DetectedBankAccount {
 	lines := lo.Map(table.preamble, func(row []string, _ int) string { return strings.Join(row, " ") })
 	bank := p.bankName(lines)
 
-	if last4 := p.accountDigits(lines); last4 != "" {
-		return p.account(last4, bank, types.BankAccountSourceStatement)
+	if number := p.accountNumber(lines); number != "" {
+		return p.account(number, bank, types.BankAccountSourceStatement)
 	}
 	if header := mapping[types.StatementColumnAccount]; header != "" {
 		cols := p.columns(table, mapping)
 		for _, raw := range table.rows {
-			if last4 := p.lastFour(cols.cell(raw, types.StatementColumnAccount)); last4 != "" {
-				return p.account(last4, bank, types.BankAccountSourceColumn)
+			if number := p.normalizeAccountNumber(cols.cell(raw, types.StatementColumnAccount)); number != "" {
+				return p.account(number, bank, types.BankAccountSourceColumn)
 			}
 		}
 	}
 
 	base := strings.TrimSuffix(path.Base(strings.ReplaceAll(fileName, `\`, "/")), path.Ext(fileName))
-	if digits := fileDigitsPattern.FindAllString(base, -1); len(digits) > 0 {
-		return p.account(p.lastFour(digits[len(digits)-1]), lo.CoalesceOrEmpty(bank, p.bankName([]string{base})), types.BankAccountSourceFilename)
+	if number := p.fileAccountNumber(base); number != "" {
+		return p.account(number, lo.CoalesceOrEmpty(bank, p.bankName([]string{base})), types.BankAccountSourceFilename)
 	}
 	words := strings.Fields(strings.Map(func(r rune) rune {
 		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
@@ -91,63 +91,78 @@ func (p *statementParser) detectBankAccount(table *statementTable, mapping types
 		}
 		return ' '
 	}, base))
-	if lo.SomeBy(words, func(w string) bool { return !genericFileNames[strings.ToLower(w)] }) {
+	if lo.SomeBy(words, func(w string) bool {
+		return !genericFileNames[strings.ToLower(w)] && strings.Trim(w, "0123456789") != ""
+	}) {
 		return types.DetectedBankAccount{Label: strings.Join(words, " "), BankName: bank, Source: types.BankAccountSourceFilename}
 	}
 	return types.DetectedBankAccount{BankName: bank, Source: types.BankAccountSourceNone}
 }
 
-func (p *statementParser) account(last4, bank string, source types.BankAccountSource) types.DetectedBankAccount {
-	masked := "XXXX" + last4
+func (p *statementParser) account(number, bank string, source types.BankAccountSource) types.DetectedBankAccount {
+	masked := "XXXX" + number[len(number)-4:]
 	return types.DetectedBankAccount{
 		Label:               lo.CoalesceOrEmpty(bank, "Account") + " " + masked,
 		AccountNumberMasked: masked,
 		BankName:            bank,
 		Source:              source,
+		Number:              number,
 	}
 }
 
-// accountDigits finds the last four digits of the account number written in the title block.
-func (p *statementParser) accountDigits(lines []string) string {
+// accountNumber finds the account number written in the title block, normalized.
+func (p *statementParser) accountNumber(lines []string) string {
 	for _, line := range lines {
 		if match := ibanPattern.FindStringSubmatch(line); match != nil {
-			return p.lastFourChars(strings.ReplaceAll(match[1], " ", ""))
+			if iban := strings.ToUpper(strings.ReplaceAll(match[1], " ", "")); len(iban) >= 4 {
+				return iban
+			}
 		}
 	}
 	for _, line := range lines {
 		if match := accountNumberPattern.FindStringSubmatch(line); match != nil {
-			if last4 := p.lastFour(match[1]); last4 != "" {
-				return last4
+			if number := p.normalizeAccountNumber(match[1]); number != "" {
+				return number
 			}
 		}
 	}
 	for _, line := range lines {
 		if match := maskedNumberPattern.FindStringSubmatch(line); match != nil {
-			return match[1]
+			return "XXXX" + match[1]
 		}
 	}
 	return ""
 }
 
-// lastFour is the last four digits of a number, or "" when it has fewer than four.
-func (p *statementParser) lastFour(text string) string {
-	digits := strings.Map(func(r rune) rune {
-		if r >= '0' && r <= '9' {
+// fileAccountNumber is an account number in a file name: a run of 9 or more digits, or digits after an account
+// marker or a mask ("acct_1234", "XXXX1234"). Dates and years ("statement_2026", "20261130") are not account numbers.
+func (p *statementParser) fileAccountNumber(base string) string {
+	if match := maskedNumberPattern.FindStringSubmatch(base); match != nil {
+		return "XXXX" + match[1]
+	}
+	if match := fileAccountPattern.FindStringSubmatch(base); match != nil {
+		return p.normalizeAccountNumber(lo.CoalesceOrEmpty(match[1], match[2]))
+	}
+	return ""
+}
+
+// normalizeAccountNumber keeps an account number's digits, with any masked digits as X ("**** 5678" → "XXXX5678");
+// "" when it ends in fewer than four digits.
+func (p *statementParser) normalizeAccountNumber(text string) string {
+	number := strings.Map(func(r rune) rune {
+		switch {
+		case r >= '0' && r <= '9':
 			return r
+		case r == 'x' || r == 'X' || r == '*' || r == '•':
+			return 'X'
 		}
 		return -1
 	}, text)
-	if len(digits) < 4 {
+	digits := strings.TrimLeft(number, "X")
+	if len(digits) < 4 || strings.Contains(digits, "X") {
 		return ""
 	}
-	return digits[len(digits)-4:]
-}
-
-func (p *statementParser) lastFourChars(text string) string {
-	if len(text) < 4 {
-		return ""
-	}
-	return strings.ToUpper(text[len(text)-4:])
+	return number
 }
 
 // bankName names the bank from an IFSC or SWIFT code in the title block, else from a bank name written in it.
@@ -184,7 +199,7 @@ func (p *statementParser) detectCurrency(table *statementTable, mapping types.St
 	if mapping[types.StatementColumnCurrency] != "" {
 		counts := map[string]int{}
 		for _, raw := range table.rows {
-			if c := strings.ToUpper(cols.cell(raw, types.StatementColumnCurrency)); len(c) == 3 {
+			if c := strings.ToUpper(cols.cell(raw, types.StatementColumnCurrency)); p.knownCurrency(c) {
 				counts[c]++
 			}
 		}

@@ -692,7 +692,7 @@ func (s *paymentService) UpdatePayment(ctx context.Context, id string, req dto.U
 		p.ErrorMessage = req.ErrorMessage
 	}
 	if req.Metadata != nil {
-		p.Metadata = *req.Metadata
+		p.Metadata = bankLineMetadata(p, *req.Metadata)
 	}
 
 	// Conditioned on the status observed before any mutation, whether or not
@@ -988,6 +988,21 @@ func (s *paymentService) DeletePayment(ctx context.Context, id string) error {
 	// payment that becomes non-deletable between the read and the write is not
 	// deleted on the strength of a stale check.
 	return s.PaymentRepo.DeleteWithExpectedStatus(ctx, id, p.PaymentStatus) // Repository already using ierr
+}
+
+// bankLineMetadata is a metadata edit with the bank-line undo marker kept as it was: only undoing the line sets it.
+func bankLineMetadata(p *payment.Payment, edited types.Metadata) types.Metadata {
+	if p.BankTransactionID == nil {
+		return edited
+	}
+	kept := lo.OmitByKeys(edited, []string{paymentMetadataUndone})
+	if marker, ok := p.Metadata[paymentMetadataUndone]; ok {
+		if kept == nil {
+			kept = types.Metadata{}
+		}
+		kept[paymentMetadataUndone] = marker
+	}
+	return kept
 }
 
 // errBankLinePayment refuses a status change or delete on a payment a confirmed bank line wrote: only undoing the line

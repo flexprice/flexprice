@@ -32,6 +32,8 @@ type PaymentReclassifier struct {
 type importRun struct {
 	fileSHA256 string
 	startedAt  time.Time
+	// lines is how many lines the run classifies; the file's other lines were done before it started.
+	lines int
 }
 
 // reclassifyState is one environment's pending work: customers whose invoices changed, and bank lines whose payer
@@ -194,7 +196,7 @@ func (r *PaymentReclassifier) StartImport(ctx context.Context, params ServicePar
 		r.mu.Unlock()
 		return run
 	}
-	run := &importRun{fileSHA256: fileSHA256, startedAt: clock.Now()}
+	run := &importRun{fileSHA256: fileSHA256, startedAt: clock.Now(), lines: len(lineIDs)}
 	r.imports[key] = run
 	r.begin()
 	r.mu.Unlock()

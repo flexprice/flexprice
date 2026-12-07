@@ -95,6 +95,7 @@ type BankTransactionFilter struct {
 	FileSHA256             *string                 `form:"-" json:"-"`
 	Fingerprints           []string                `form:"-" json:"-"`
 	TransactionKeys        []string                `form:"-" json:"-"`
+	Currency               string                  `form:"-" json:"-"`
 }
 
 func NewNoLimitBankTransactionFilter() *BankTransactionFilter {

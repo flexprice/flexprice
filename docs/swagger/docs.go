@@ -1533,7 +1533,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Runs the matching rules over the pending lines and stores a suggestion for each; never moves money.",
+                "description": "Runs the matching rules over the pending lines and stores a suggestion for each; never moves money. Without ids it classifies every pending line, and is a 400 when there are more than 1,000: send their ids, up to 1,000 per request.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1572,7 +1572,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Confirms PENDING lines whose suggestion is EXACT_MATCH, each in its own transaction: the listed ids, or every one received in the range when ids is empty; currency keeps only lines in that currency. Lines that are not exact suggestions (or in another currency) are skipped; one failing never stops the rest.",
+                "description": "Confirms PENDING lines whose suggestion is EXACT_MATCH, each in its own transaction: the listed ids, or every one received in the range when ids is empty; a request with neither ids nor received_from/received_to is a 400. currency keeps only lines in that currency. Each line is checked under its lock: lines that are no longer exact suggestions (or in another currency) are skipped; one failing never stops the rest.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1640,7 +1640,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Column per field, a JSON object, e.g. {\\",
+                        "description": "Column per field, as a JSON object of field to header name (fields: date, narration, credit, debit, amount, dr_cr, balance, reference, payer, payer_account, account, currency, transaction_id)",
                         "name": "mapping",
                         "in": "formData"
                     },
@@ -1720,7 +1720,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Column per field, a JSON object, e.g. {\\",
+                        "description": "Column per field, as a JSON object of field to header name (fields: date, narration, credit, debit, amount, dr_cr, balance, reference, payer, payer_account, account, currency, transaction_id)",
                         "name": "mapping",
                         "in": "formData"
                     },
@@ -1768,7 +1768,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/bank-transactions/imports/{content_sha256}/classify": {
@@ -1778,7 +1779,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when a statement import's progress is interrupted (rows left unclassified, for example after a restart): classifies its unclassified rows in the background and returns the progress. Does nothing new when the file is already being classified or fully classified.",
+                "description": "Use when a statement import's progress is interrupted (rows left unclassified, for example after a restart): classifies its unclassified rows in the background and returns the progress. Does nothing new when the file is already being classified, or when every row is classified by the current rules; a pending row classified by older rules is classified again.",
                 "produces": [
                     "application/json"
                 ],
@@ -1958,7 +1959,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Writes the line's money in one transaction: a SUCCEEDED payment per invoice in the split (applied to the invoice as a gateway payment would be), and for credit_amount a payment into the customer's prepaid wallet with a wallet credit. written_off_amount stays on the line. Uses the body's customer and split when sent, else the saved ones, else the suggestion. Confirming a CONFIRMED line returns it unchanged. 409 when an invoice owes less than its amount now, or the line is IGNORED or DUPLICATE.",
+                "description": "Writes the line's money in one transaction: a SUCCEEDED payment per invoice in the split (applied to the invoice as a gateway payment would be), and for credit_amount a payment into the customer's prepaid wallet with a wallet credit. written_off_amount stays on the line. Uses the body's customer and split when sent, else the saved ones, else the suggestion. Confirming a CONFIRMED line again with no body, or with its confirmed customer and split, returns it unchanged (a safe retry); another customer or split is a 409: undo the confirmation first. 409 also when an invoice owes less than its amount now, or the line is IGNORED or DUPLICATE.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2016,7 +2017,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Marks a PENDING line DUPLICATE of an earlier line. 409 when the line is not PENDING.",
+                "description": "Marks a PENDING line DUPLICATE of another line, named in duplicate_of_id. 409 when the line is not PENDING.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2134,7 +2135,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Returns a line to PENDING. For a CONFIRMED line this is the undo: its payments are voided, their amounts taken back off the invoices and the credit taken back out of the wallet, in one transaction; what the invoices becoming paid triggered (a subscription activated) is not reversed. Undo is refused with 409 once any payment or invoice of the line is synced to an external provider (QuickBooks, Xero, Zoho, Stripe and so on; see undo_blocked_reason), or once some of the wallet credit is spent. For an IGNORED or DUPLICATE line it clears the mark.",
+                "description": "Returns a line to PENDING. For a CONFIRMED line this is the undo: its payments are voided, their amounts taken back off the invoices and the credit taken back out of the wallet, in one transaction; what the invoices becoming paid triggered (a subscription activated) is not reversed. Undo is refused with 409 (see can_undo and undo_blocked_reason) once any payment or invoice of the line is synced to an external provider (QuickBooks, Xero, Zoho, Stripe and so on), once a payment was refunded or voided or an invoice it paid was voided since, or once some of the wallet credit is spent. For an IGNORED or DUPLICATE line it clears the mark.",
                 "consumes": [
                     "application/json"
                 ],
@@ -9844,7 +9845,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Pending bank lines in the invoice's currency that could pay it, best first, with why.",
+                "description": "Pending bank lines in the invoice's currency that could pay it, best first, with why; at most 50.",
                 "produces": [
                     "application/json"
                 ],
@@ -9867,6 +9868,12 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/InvoicePaymentCandidatesResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
                 }
@@ -17187,6 +17194,7 @@ const docTemplate = `{
                             "type": "string"
                         },
                         "collectionFormat": "csv",
+                        "description": "Classifications is sent comma-separated (classification=A,B) or repeated (classification=A\u0026classification=B).",
                         "name": "classification",
                         "in": "query"
                     },
@@ -26383,7 +26391,11 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "destination_type": {
-                    "$ref": "#/definitions/types.PaymentDestinationType"
+                    "type": "string",
+                    "enum": [
+                        "INVOICE",
+                        "CUSTOMER"
+                    ]
                 },
                 "gateway_options": {
                     "$ref": "#/definitions/PaymentGatewayOptions"
@@ -31746,7 +31758,8 @@ const docTemplate = `{
                 },
                 "eta_seconds": {
                     "description": "ETASeconds is an estimate while running, from the run's rate so far; null otherwise.",
-                    "type": "integer"
+                    "type": "integer",
+                    "x-nullable": true
                 },
                 "file_name": {
                     "type": "string"
@@ -36806,19 +36819,19 @@ const docTemplate = `{
                 "matched_in_range": {
                     "type": "object",
                     "additionalProperties": {
-                        "type": "number"
+                        "type": "string"
                     }
                 },
                 "needs_review_amount": {
                     "type": "object",
                     "additionalProperties": {
-                        "type": "number"
+                        "type": "string"
                     }
                 },
                 "unmatched_cash": {
                     "type": "object",
                     "additionalProperties": {
-                        "type": "number"
+                        "type": "string"
                     }
                 }
             }
