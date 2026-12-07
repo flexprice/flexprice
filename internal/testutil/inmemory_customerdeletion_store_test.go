@@ -393,3 +393,99 @@ func TestDeepCopyPreservesNilValuedKeyInNamedMap(t *testing.T) {
 		t.Fatalf("nil-valued key dropped: %#v", got)
 	}
 }
+
+func TestInMemoryCustomerDeletionStore_GetByCustomerIDIgnoresClosedRequests(t *testing.T) {
+	ctx := deletionCtx("tenant_a", "env_a")
+	store := NewInMemoryCustomerDeletionStore()
+
+	first, categories := newSuppressedRequest(ctx, "cdr_1", "cust_1", "acme-1")
+	require.NoError(t, store.Create(ctx, first, categories))
+	require.NoError(t, store.UpdateState(ctx, "cdr_1",
+		customerdeletion.StateSuppressed, customerdeletion.StateCompleted))
+
+	_, err := store.GetByCustomerID(ctx, "cust_1")
+	require.Error(t, err)
+	assert.True(t, ierr.IsNotFound(err), "unexpected error: %v", err)
+
+	repeat, repeatCategories := newSuppressedRequest(ctx, "cdr_2", "cust_1", "acme-1")
+	repeat.RequestedAt = first.RequestedAt.Add(time.Hour)
+	require.NoError(t, store.Create(ctx, repeat, repeatCategories))
+
+	got, err := store.GetByCustomerID(ctx, "cust_1")
+	require.NoError(t, err)
+	assert.Equal(t, "cdr_2", got.ID)
+}
+
+func TestInMemoryCustomerDeletionStore_TerminalTransitionClearsExternalID(t *testing.T) {
+	ctx := deletionCtx("tenant_a", "env_a")
+	store := NewInMemoryCustomerDeletionStore()
+
+	request, categories := newSuppressedRequest(ctx, "cdr_1", "cust_1", "acme-1")
+	require.NoError(t, store.Create(ctx, request, categories))
+	require.NoError(t, store.UpdateState(ctx, "cdr_1",
+		customerdeletion.StateSuppressed, customerdeletion.StateCompleted))
+
+	_, err := store.GetByExternalID(ctx, "acme-1")
+	require.Error(t, err)
+	assert.True(t, ierr.IsNotFound(err), "unexpected error: %v", err)
+}
+
+func TestInMemoryCustomerDeletionStore_TerminalStateNeverReopens(t *testing.T) {
+	ctx := deletionCtx("tenant_a", "env_a")
+	store := NewInMemoryCustomerDeletionStore()
+
+	request, categories := newSuppressedRequest(ctx, "cdr_1", "cust_1", "acme-1")
+	require.NoError(t, store.Create(ctx, request, categories))
+	require.NoError(t, store.UpdateState(ctx, "cdr_1",
+		customerdeletion.StateSuppressed, customerdeletion.StateCompleted))
+
+	err := store.UpdateState(ctx, "cdr_1",
+		customerdeletion.StateCompleted, customerdeletion.StatePendingSuppression)
+	require.Error(t, err)
+	assert.True(t, ierr.IsValidation(err), "unexpected error: %v", err)
+}
+
+func TestInMemoryCustomerDeletionStore_DuplicateCategoryPairRejected(t *testing.T) {
+	ctx := deletionCtx("tenant_a", "env_a")
+	store := NewInMemoryCustomerDeletionStore()
+
+	request, categories := newSuppressedRequest(ctx, "cdr_1", "cust_1", "acme-1")
+	categories = append(categories, &customerdeletion.CustomerDeletionCategory{
+		ID:          "cdr_1_cat_dup",
+		Category:    customerdeletion.CategoryCustomerPG,
+		Disposition: customerdeletion.DispositionPending,
+		BaseModel:   types.GetDefaultBaseModel(ctx),
+	})
+
+	err := store.Create(ctx, request, categories)
+	require.Error(t, err)
+	assert.True(t, ierr.IsAlreadyExists(err), "unexpected error: %v", err)
+}
+
+func TestInMemoryCustomerDeletionStore_ZeroRequestedAtRejected(t *testing.T) {
+	ctx := deletionCtx("tenant_a", "env_a")
+	store := NewInMemoryCustomerDeletionStore()
+
+	request, categories := newSuppressedRequest(ctx, "cdr_1", "cust_1", "acme-1")
+	request.RequestedAt = time.Time{}
+
+	err := store.Create(ctx, request, categories)
+	require.Error(t, err)
+	assert.True(t, ierr.IsValidation(err), "unexpected error: %v", err)
+}
+
+func TestOpenStateListMatchesIndexPredicate(t *testing.T) {
+	for _, state := range customerdeletion.OpenStates() {
+		assert.True(t, customerdeletion.IsOpenState(state))
+		assert.False(t, customerdeletion.IsTerminalState(state))
+	}
+	for _, state := range []string{
+		customerdeletion.StateCompleted,
+		customerdeletion.StateFailed,
+		customerdeletion.StateCancelled,
+	} {
+		assert.True(t, customerdeletion.IsTerminalState(state))
+		assert.False(t, customerdeletion.IsOpenState(state))
+		assert.False(t, customerdeletion.CanTransition(state, customerdeletion.StatePendingSuppression))
+	}
+}

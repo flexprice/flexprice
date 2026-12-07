@@ -20,7 +20,6 @@ type InMemoryCustomerDeletionStore struct {
 	categories *InMemoryStore[*customerdeletion.CustomerDeletionCategory]
 }
 
-// NewInMemoryCustomerDeletionStore creates a new in-memory customer deletion store
 func NewInMemoryCustomerDeletionStore() *InMemoryCustomerDeletionStore {
 	return &InMemoryCustomerDeletionStore{
 		requests:   NewInMemoryStore[*customerdeletion.CustomerDeletionRequest](),
@@ -28,7 +27,7 @@ func NewInMemoryCustomerDeletionStore() *InMemoryCustomerDeletionStore {
 	}
 }
 
-// deepCopyJSONMap recurses; a shallow copy still aliases nested values
+// Shallow copy still aliases nested values
 func deepCopyJSONMap(m map[string]interface{}) map[string]interface{} {
 	if m == nil {
 		return nil
@@ -87,7 +86,7 @@ func deepCopyReflect(v interface{}) interface{} {
 	}
 }
 
-// nil copies yield an invalid Value that Set would panic on
+// Nil copy would panic on Set
 func copiedValue(original reflect.Value, copied interface{}) reflect.Value {
 	if copied == nil {
 		return reflect.Zero(original.Type())
@@ -126,7 +125,7 @@ func copyDeletionCategory(c *customerdeletion.CustomerDeletionCategory) *custome
 	return &cp
 }
 
-// deletionScoped is strict; leniency would hide leaks
+// Strict; leniency would hide leaks
 func deletionScoped(ctx context.Context, tenantID, environmentID string) bool {
 	return tenantID == types.GetTenantID(ctx) && environmentID == types.GetEnvironmentID(ctx)
 }
@@ -135,6 +134,12 @@ func (s *InMemoryCustomerDeletionStore) Create(ctx context.Context, request *cus
 	if request == nil {
 		return ierr.NewError("deletion request is required").
 			WithHint("A deletion request must be provided").
+			Mark(ierr.ErrValidation)
+	}
+
+	if request.RequestedAt.IsZero() {
+		return ierr.NewError("requested_at is required").
+			WithHint("A deletion request must carry its request time").
 			Mark(ierr.ErrValidation)
 	}
 
@@ -186,6 +191,18 @@ func (s *InMemoryCustomerDeletionStore) Create(ctx context.Context, request *cus
 		}
 		seen[category.ID] = struct{}{}
 
+		pairKey := category.RequestID + "|" + category.Category
+		if _, dup := seen[pairKey]; dup {
+			return ierr.NewError("duplicate customer deletion category").
+				WithHintf("Category %s appears twice in request %s", category.Category, request.ID).
+				WithReportableDetails(map[string]any{
+					"request_id": request.ID,
+					"category":   category.Category,
+				}).
+				Mark(ierr.ErrAlreadyExists)
+		}
+		seen[pairKey] = struct{}{}
+
 		if _, err := s.categories.Get(ctx, category.ID); err == nil {
 			return ierr.NewError("customer deletion category already exists").
 				WithHintf("Category ID %s already exists", category.ID).
@@ -213,13 +230,17 @@ func (s *InMemoryCustomerDeletionStore) Create(ctx context.Context, request *cus
 
 func (s *InMemoryCustomerDeletionStore) GetByCustomerID(ctx context.Context, customerID string) (*customerdeletion.CustomerDeletionRequest, error) {
 	return s.getBy(ctx, func(ctx context.Context, r *customerdeletion.CustomerDeletionRequest) bool {
-		return r.CustomerID == customerID
+		return r.CustomerID == customerID &&
+			r.Status == types.StatusPublished &&
+			customerdeletion.IsOpenState(r.State)
 	}, "customer_id", customerID)
 }
 
 func (s *InMemoryCustomerDeletionStore) GetByExternalID(ctx context.Context, externalID string) (*customerdeletion.CustomerDeletionRequest, error) {
 	items, err := s.requests.List(ctx, nil, func(ctx context.Context, r *customerdeletion.CustomerDeletionRequest, _ interface{}) bool {
-		return deletionScoped(ctx, r.TenantID, r.EnvironmentID) && r.ExternalID == externalID
+		return deletionScoped(ctx, r.TenantID, r.EnvironmentID) &&
+			r.Status == types.StatusPublished &&
+			r.ExternalID == externalID
 	}, nil)
 	if err != nil {
 		return nil, err
@@ -257,12 +278,22 @@ func (s *InMemoryCustomerDeletionStore) getBy(ctx context.Context, match func(co
 			}).
 			Mark(ierr.ErrNotFound)
 	}
+	if len(items) > 1 {
+		return nil, ierr.NewError("customer deletion request not singular").
+			WithHintf("More than one deletion request matches %s %s", key, value).
+			WithReportableDetails(map[string]any{
+				key: value,
+			}).
+			Mark(ierr.ErrDatabase)
+	}
 	return copyDeletionRequest(items[0]), nil
 }
 
 func (s *InMemoryCustomerDeletionStore) ListCategories(ctx context.Context, requestID string) ([]*customerdeletion.CustomerDeletionCategory, error) {
 	items, err := s.categories.List(ctx, nil, func(ctx context.Context, c *customerdeletion.CustomerDeletionCategory, _ interface{}) bool {
-		return deletionScoped(ctx, c.TenantID, c.EnvironmentID) && c.RequestID == requestID
+		return deletionScoped(ctx, c.TenantID, c.EnvironmentID) &&
+			c.Status == types.StatusPublished &&
+			c.RequestID == requestID
 	}, func(i, j *customerdeletion.CustomerDeletionCategory) bool {
 		return i.Category < j.Category
 	})
@@ -275,6 +306,17 @@ func (s *InMemoryCustomerDeletionStore) ListCategories(ctx context.Context, requ
 }
 
 func (s *InMemoryCustomerDeletionStore) UpdateState(ctx context.Context, requestID string, from, to string) error {
+	if !customerdeletion.CanTransition(from, to) {
+		return ierr.NewError("illegal customer deletion state transition").
+			WithHintf("Cannot transition a deletion request from %s to %s", from, to).
+			WithReportableDetails(map[string]any{
+				"request_id": requestID,
+				"from":       from,
+				"to":         to,
+			}).
+			Mark(ierr.ErrValidation)
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -292,6 +334,9 @@ func (s *InMemoryCustomerDeletionStore) UpdateState(ctx context.Context, request
 
 	updated := copyDeletionRequest(existing)
 	updated.State = to
+	if customerdeletion.IsTerminalState(to) {
+		updated.ExternalID = ""
+	}
 	return s.requests.Update(ctx, requestID, updated)
 }
 

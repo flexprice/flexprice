@@ -1,13 +1,13 @@
 package customerdeletion
 
 import (
+	"slices"
 	"time"
 
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
-// Request states; later phases need no migration
 const (
 	StatePendingSuppression = "pending_suppression"
 	StateSuppressed         = "suppressed"
@@ -20,28 +20,37 @@ const (
 // Open states hold the one-request-per-customer slot
 var openStates = []string{StatePendingSuppression, StateSuppressed, StateRedacting}
 
-// OpenStates returns a fresh slice; callers cannot mutate policy
+// Terminal states free the slot permanently
+var terminalStates = []string{StateCompleted, StateFailed, StateCancelled}
+
 func OpenStates() []string {
 	return append([]string(nil), openStates...)
 }
 
-// IsOpenState reports whether a request still occupies the slot
 func IsOpenState(state string) bool {
-	switch state {
-	case StatePendingSuppression, StateSuppressed, StateRedacting:
-		return true
-	default:
-		return false
-	}
+	return slices.Contains(openStates, state)
 }
 
-// Channels a deletion request can arrive through.
+func IsTerminalState(state string) bool {
+	return slices.Contains(terminalStates, state)
+}
+
+// Terminal states never reopen
+var allowedTransitions = map[string][]string{
+	StatePendingSuppression: {StateSuppressed, StateFailed, StateCancelled},
+	StateSuppressed:         {StateRedacting, StateCompleted, StateFailed, StateCancelled},
+	StateRedacting:          {StateCompleted, StateFailed},
+}
+
+func CanTransition(from, to string) bool {
+	return slices.Contains(allowedTransitions[from], to)
+}
+
 const (
 	RequestedViaAPI     = "api"
 	RequestedViaWritten = "written"
 )
 
-// Per-category outcomes.
 const (
 	DispositionPending  = "pending"
 	DispositionPurged   = "purged"
@@ -49,12 +58,10 @@ const (
 	DispositionRetained = "retained"
 )
 
-// Touchpoint categories.
 const (
 	CategoryCustomerPG = "customer_pg"
 )
 
-// CustomerDeletionRequest is the durable record of a customer deletion request.
 type CustomerDeletionRequest struct {
 	ID                    string                 `db:"id" json:"id"`
 	CustomerID            string                 `db:"customer_id" json:"customer_id"`
@@ -74,7 +81,6 @@ type CustomerDeletionRequest struct {
 	types.BaseModel
 }
 
-// CustomerDeletionCategory is the outcome of one touchpoint of one request.
 type CustomerDeletionCategory struct {
 	ID                 string                 `db:"id" json:"id"`
 	RequestID          string                 `db:"request_id" json:"request_id"`
@@ -88,7 +94,6 @@ type CustomerDeletionCategory struct {
 	types.BaseModel
 }
 
-// FromEnt converts an ent CustomerDeletionRequest to the domain model.
 func FromEnt(r *ent.CustomerDeletionRequest) *CustomerDeletionRequest {
 	if r == nil {
 		return nil
@@ -119,7 +124,6 @@ func FromEnt(r *ent.CustomerDeletionRequest) *CustomerDeletionRequest {
 	}
 }
 
-// CategoryFromEnt converts an ent CustomerDeletionCategory to the domain model.
 func CategoryFromEnt(c *ent.CustomerDeletionCategory) *CustomerDeletionCategory {
 	if c == nil {
 		return nil
@@ -144,7 +148,6 @@ func CategoryFromEnt(c *ent.CustomerDeletionCategory) *CustomerDeletionCategory 
 	}
 }
 
-// CategoryListFromEnt converts a slice of ent categories to domain models.
 func CategoryListFromEnt(cs []*ent.CustomerDeletionCategory) []*CustomerDeletionCategory {
 	if cs == nil {
 		return nil

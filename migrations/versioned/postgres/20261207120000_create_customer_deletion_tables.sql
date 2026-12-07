@@ -6,10 +6,10 @@ CREATE TABLE IF NOT EXISTS "customer_deletion_requests" ("id" character varying(
 
 CREATE TABLE IF NOT EXISTS "customer_deletion_categories" ("id" character varying(50) NOT NULL, "tenant_id" character varying(50) NOT NULL, "status" character varying(20) NOT NULL DEFAULT 'published', "created_at" timestamptz NOT NULL, "updated_at" timestamptz NOT NULL, "created_by" character varying NULL, "updated_by" character varying NULL, "environment_id" character varying(50) NULL DEFAULT '', "request_id" character varying(50) NOT NULL, "category" character varying(60) NOT NULL, "disposition" character varying(30) NOT NULL, "legal_basis" text NULL, "verified_at" timestamptz NULL, "verification_result" jsonb NULL, PRIMARY KEY ("id"));
 
--- Partial: a completed request must not block a new one
+-- Partial: completed must not block new
 CREATE UNIQUE INDEX IF NOT EXISTS "customerdeletionrequest_tenant_id_environment_id_customer_id" ON "customer_deletion_requests" ("tenant_id", "environment_id", "customer_id") WHERE ((state)::text = ANY (ARRAY['pending_suppression'::text, 'suppressed'::text, 'redacting'::text]) AND (status)::text = 'published'::text);
 
--- Not unique: external IDs are reusable after erasure
+-- Not unique: external IDs are reusable
 CREATE INDEX IF NOT EXISTS "customerdeletionrequest_tenant_id_environment_id_external_id" ON "customer_deletion_requests" ("tenant_id", "environment_id", "external_id");
 
 CREATE INDEX IF NOT EXISTS "customerdeletionrequest_tenant_id_environment_id_subject_ref" ON "customer_deletion_requests" ("tenant_id", "environment_id", "subject_ref");

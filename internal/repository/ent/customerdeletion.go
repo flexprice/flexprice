@@ -13,13 +13,11 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 )
 
-// customerDeletionRepository implements the customer deletion repository using ent
 type customerDeletionRepository struct {
 	client postgres.IClient
 	logger *logger.Logger
 }
 
-// NewCustomerDeletionRepository creates a new customer deletion repository
 func NewCustomerDeletionRepository(client postgres.IClient, logger *logger.Logger) domaincd.Repository {
 	return &customerDeletionRepository{
 		client: client,
@@ -27,7 +25,6 @@ func NewCustomerDeletionRepository(client postgres.IClient, logger *logger.Logge
 	}
 }
 
-// Create writes the request row and its category rows atomically
 func (r *customerDeletionRepository) Create(ctx context.Context, request *domaincd.CustomerDeletionRequest, categories []*domaincd.CustomerDeletionCategory) error {
 	if request == nil {
 		return ierr.NewError("deletion request is required").
@@ -85,10 +82,9 @@ func (r *customerDeletionRepository) Create(ctx context.Context, request *domain
 		if _, err := create.Save(txCtx); err != nil {
 			if ent.IsConstraintError(err) {
 				return ierr.WithError(err).
-					WithHint("A deletion request already exists for this customer or external ID").
+					WithHint("An open deletion request already exists for this customer").
 					WithReportableDetails(map[string]any{
 						"customer_id": request.CustomerID,
-						"external_id": request.ExternalID,
 					}).
 					Mark(ierr.ErrAlreadyExists)
 			}
@@ -144,7 +140,7 @@ func (r *customerDeletionRepository) Create(ctx context.Context, request *domain
 	})
 }
 
-// GetByCustomerID retrieves the deletion request for an internal customer ID
+// Closed rows accumulate per customer
 func (r *customerDeletionRepository) GetByCustomerID(ctx context.Context, customerID string) (*domaincd.CustomerDeletionRequest, error) {
 	client := r.client.Reader(ctx)
 	request, err := client.CustomerDeletionRequest.
@@ -153,6 +149,8 @@ func (r *customerDeletionRepository) GetByCustomerID(ctx context.Context, custom
 			customerdeletionrequest.CustomerID(customerID),
 			customerdeletionrequest.TenantID(types.GetTenantID(ctx)),
 			customerdeletionrequest.EnvironmentID(types.GetEnvironmentID(ctx)),
+			customerdeletionrequest.StateIn(domaincd.OpenStates()...),
+			customerdeletionrequest.StatusEQ(string(types.StatusPublished)),
 		).
 		Only(ctx)
 
@@ -173,7 +171,7 @@ func (r *customerDeletionRepository) GetByCustomerID(ctx context.Context, custom
 	return domaincd.FromEnt(request), nil
 }
 
-// GetByExternalID finds latest; cleared snapshots are invisible
+// Cleared snapshots are invisible
 func (r *customerDeletionRepository) GetByExternalID(ctx context.Context, externalID string) (*domaincd.CustomerDeletionRequest, error) {
 	client := r.client.Reader(ctx)
 	request, err := client.CustomerDeletionRequest.
@@ -182,6 +180,7 @@ func (r *customerDeletionRepository) GetByExternalID(ctx context.Context, extern
 			customerdeletionrequest.ExternalID(externalID),
 			customerdeletionrequest.TenantID(types.GetTenantID(ctx)),
 			customerdeletionrequest.EnvironmentID(types.GetEnvironmentID(ctx)),
+			customerdeletionrequest.StatusEQ(string(types.StatusPublished)),
 		).
 		Order(ent.Desc(customerdeletionrequest.FieldRequestedAt)).
 		First(ctx)
@@ -203,7 +202,6 @@ func (r *customerDeletionRepository) GetByExternalID(ctx context.Context, extern
 	return domaincd.FromEnt(request), nil
 }
 
-// ListCategories retrieves the category rows of a request
 func (r *customerDeletionRepository) ListCategories(ctx context.Context, requestID string) ([]*domaincd.CustomerDeletionCategory, error) {
 	client := r.client.Reader(ctx)
 	categories, err := client.CustomerDeletionCategory.
@@ -212,6 +210,7 @@ func (r *customerDeletionRepository) ListCategories(ctx context.Context, request
 			customerdeletioncategory.RequestID(requestID),
 			customerdeletioncategory.TenantID(types.GetTenantID(ctx)),
 			customerdeletioncategory.EnvironmentID(types.GetEnvironmentID(ctx)),
+			customerdeletioncategory.StatusEQ(string(types.StatusPublished)),
 		).
 		Order(ent.Asc(customerdeletioncategory.FieldCategory)).
 		All(ctx)
@@ -225,19 +224,36 @@ func (r *customerDeletionRepository) ListCategories(ctx context.Context, request
 	return domaincd.CategoryListFromEnt(categories), nil
 }
 
-// UpdateState transitions state only when the current state equals from
 func (r *customerDeletionRepository) UpdateState(ctx context.Context, requestID string, from, to string) error {
+	if !domaincd.CanTransition(from, to) {
+		return ierr.NewError("illegal customer deletion state transition").
+			WithHintf("Cannot transition a deletion request from %s to %s", from, to).
+			WithReportableDetails(map[string]any{
+				"request_id": requestID,
+				"from":       from,
+				"to":         to,
+			}).
+			Mark(ierr.ErrValidation)
+	}
+
 	client := r.client.Writer(ctx)
-	affected, err := client.CustomerDeletionRequest.
+	update := client.CustomerDeletionRequest.
 		Update().
 		Where(
 			customerdeletionrequest.ID(requestID),
 			customerdeletionrequest.State(from),
 			customerdeletionrequest.TenantID(types.GetTenantID(ctx)),
 			customerdeletionrequest.EnvironmentID(types.GetEnvironmentID(ctx)),
+			customerdeletionrequest.StatusEQ(string(types.StatusPublished)),
 		).
-		SetState(to).
-		Save(ctx)
+		SetState(to)
+
+	// Purge key must not outlive request
+	if domaincd.IsTerminalState(to) {
+		update = update.ClearExternalID()
+	}
+
+	affected, err := update.Save(ctx)
 
 	if err != nil {
 		return ierr.WithError(err).
