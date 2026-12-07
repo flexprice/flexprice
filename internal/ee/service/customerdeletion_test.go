@@ -89,6 +89,19 @@ func (s *CustomerDeletionServiceSuite) TestCreateAlreadyExistsReturnsExisting() 
 	s.Len(second.Categories, 1)
 }
 
+func (s *CustomerDeletionServiceSuite) TestCreateReturnsExistingWhenCustomerAlreadySuppressed() {
+	s.newCustomer("cust_1", "ext_1")
+	first, _, err := s.svc.CreateDeletionRequest(s.GetContext(), "cust_1", nil)
+	s.NoError(err)
+
+	s.svc.CustomerDeletionRepo = &missFirstProbeRepo{InMemoryCustomerDeletionStore: s.repo}
+	second, created, err := s.svc.CreateDeletionRequest(s.GetContext(), "cust_1", nil)
+	s.NoError(err)
+	s.False(created)
+	s.Equal(first.ID, second.ID)
+	s.Len(second.Categories, 1)
+}
+
 func (s *CustomerDeletionServiceSuite) newCustomer(id, externalID string) {
 	s.NoError(s.GetStores().CustomerRepo.Create(s.GetContext(), &customer.Customer{
 		ID:         id,

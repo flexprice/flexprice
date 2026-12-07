@@ -46,6 +46,13 @@ func (s *customerDeletionService) CreateDeletionRequest(ctx context.Context, cus
 
 	cust, err := s.CustomerRepo.Get(ctx, customerID)
 	if err != nil {
+		// A concurrent suppression hides the customer
+		if ierr.IsNotFound(err) {
+			if raced, probeErr := s.CustomerDeletionRepo.GetByCustomerID(ctx, customerID); probeErr == nil {
+				resp, respErr := s.respond(ctx, raced)
+				return resp, false, respErr
+			}
+		}
 		return nil, false, err
 	}
 
