@@ -186,6 +186,11 @@ func newCheckpointHarness(t *testing.T, periodEnd time.Time) *checkpointHarness 
 		ResetUsage: types.ResetUsageNever,
 		BaseModel:  types.BaseModel{TenantID: "tenant_on", Status: types.StatusPublished},
 	}))
+	require.NoError(t, meters.CreateMeter(ctx, &meter.Meter{
+		ID: "m_bucketed", EventName: "api_call",
+		Aggregation: meter.Aggregation{Type: types.AggregationMax, BucketSize: types.WindowSizeHour},
+		BaseModel:   types.BaseModel{TenantID: "tenant_on", Status: types.StatusPublished},
+	}))
 
 	h := &checkpointHarness{
 		usage:       &countingMeterUsageStore{InMemoryMeterUsageStore: testutil.NewInMemoryMeterUsageStore()},
@@ -212,7 +217,7 @@ func newCheckpointHarness(t *testing.T, periodEnd time.Time) *checkpointHarness 
 // planLineItems gives a subscription an open usage line item, li_<sub>_<meter>, on every meter from start.
 func (h *checkpointHarness) planLineItems(t *testing.T, subID, customerID string, start time.Time) {
 	t.Helper()
-	for _, meterID := range []string{"m_sum", "m_count", "m_max", "m_unique", "m_never"} {
+	for _, meterID := range []string{"m_sum", "m_count", "m_max", "m_unique", "m_never", "m_bucketed"} {
 		require.NoError(t, h.lineItems.Create(usageRollupCtx(), &subscription.SubscriptionLineItem{
 			ID: "li_" + subID + "_" + meterID, SubscriptionID: subID, CustomerID: customerID, MeterID: meterID,
 			PriceType: types.PRICE_TYPE_USAGE, StartDate: start, EnvironmentID: "env_1",
@@ -225,7 +230,7 @@ func (h *checkpointHarness) planLineItems(t *testing.T, subID, customerID string
 func (h *checkpointHarness) ingest(t *testing.T, externalCustomerID, id string, ts time.Time, qty int64) {
 	t.Helper()
 	var records []*events.MeterUsage
-	for _, meterID := range []string{"m_sum", "m_count", "m_max", "m_unique", "m_never"} {
+	for _, meterID := range []string{"m_sum", "m_count", "m_max", "m_unique", "m_never", "m_bucketed"} {
 		records = append(records, &events.MeterUsage{
 			Event: events.Event{
 				ID: id, TenantID: "tenant_on", EnvironmentID: "env_1", ExternalCustomerID: externalCustomerID, Timestamp: ts,
@@ -270,7 +275,7 @@ func TestUpdateCustomerCheckpoints(t *testing.T) {
 	require.Equal(t, 1, result.Customers)
 	require.Equal(t, 1, result.Outcomes["updated"])
 	require.Equal(t, map[string]string{"m_sum": "13", "m_count": "2", "m_max": "9"}, h.totals(t, "cus_1", checkpointHour(7)),
-		"first run counts from the period start; COUNT_UNIQUE and never-reset SUM are not checkpointed")
+		"first run counts from the period start; COUNT_UNIQUE, never-reset SUM and bucketed MAX are not checkpointed")
 
 	result, err = h.svc.UpdateCustomerCheckpoints(usageRollupCtx(), checkpointHour(8))
 	require.NoError(t, err)
