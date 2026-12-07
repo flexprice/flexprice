@@ -3348,6 +3348,63 @@ const docTemplate = `{
                 "x-scope": "read"
             }
         },
+        "/contracts/upload": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when you have a signed contract file to read. Stores the file, creates a draft contract with extraction_status pending and queues AI extraction. Poll GET /contracts/{id} until extraction_status is completed or failed.",
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Contracts"
+                ],
+                "summary": "Upload contract",
+                "operationId": "uploadContract",
+                "parameters": [
+                    {
+                        "type": "file",
+                        "description": "Contract file (PDF, PNG or JPG, up to 20 MB)",
+                        "name": "file",
+                        "in": "formData",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/ContractResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Contract processing unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
+            }
+        },
         "/contracts/{id}": {
             "get": {
                 "security": [
@@ -21795,14 +21852,32 @@ const docTemplate = `{
                 "customer_id": {
                     "type": "string"
                 },
+                "document": {
+                    "$ref": "#/definitions/types.ContractDocument"
+                },
                 "ended_at": {
                     "type": "string"
+                },
+                "environment_id": {
+                    "type": "string"
+                },
+                "extraction": {
+                    "type": "object"
+                },
+                "extraction_error": {
+                    "type": "string"
+                },
+                "extraction_status": {
+                    "$ref": "#/definitions/types.ContractExtractionStatus"
                 },
                 "id": {
                     "type": "string"
                 },
                 "status": {
                     "$ref": "#/definitions/types.Status"
+                },
+                "tenant_id": {
+                    "type": "string"
                 },
                 "term_end": {
                     "type": "string"
@@ -37074,8 +37149,8 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                604800000000000,
-                3600000000000
+                3600000000000,
+                604800000000000
             ],
             "properties": {
                 "unit": {
@@ -37086,8 +37161,8 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "CollectionsPaidWindow",
-                "EntitlementGrantMinDuration"
+                "EntitlementGrantMinDuration",
+                "CollectionsPaidWindow"
             ]
         },
         "types.DurationUnit": {
@@ -42456,6 +42531,41 @@ const docTemplate = `{
                 "CollectionsColumnChasing",
                 "CollectionsColumnHeld",
                 "CollectionsColumnPaidThisWeek"
+            ]
+        },
+        "types.ContractDocument": {
+            "type": "object",
+            "properties": {
+                "file_name": {
+                    "type": "string"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "media_type": {
+                    "type": "string"
+                },
+                "sha256": {
+                    "type": "string"
+                },
+                "size_bytes": {
+                    "type": "integer"
+                }
+            }
+        },
+        "types.ContractExtractionStatus": {
+            "type": "string",
+            "enum": [
+                "pending",
+                "processing",
+                "completed",
+                "failed"
+            ],
+            "x-enum-varnames": [
+                "ContractExtractionStatusPending",
+                "ContractExtractionStatusProcessing",
+                "ContractExtractionStatusCompleted",
+                "ContractExtractionStatusFailed"
             ]
         },
         "types.EmailType": {

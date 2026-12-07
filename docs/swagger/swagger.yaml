@@ -2389,12 +2389,24 @@ definitions:
         type: string
       customer_id:
         type: string
+      document:
+        $ref: '#/definitions/types.ContractDocument'
       ended_at:
         type: string
+      environment_id:
+        type: string
+      extraction:
+        type: object
+      extraction_error:
+        type: string
+      extraction_status:
+        $ref: '#/definitions/types.ContractExtractionStatus'
       id:
         type: string
       status:
         $ref: '#/definitions/types.Status'
+      tenant_id:
+        type: string
       term_end:
         type: string
       term_start:
@@ -13477,8 +13489,8 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 604800000000000
     - 3600000000000
+    - 604800000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -13486,8 +13498,8 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - CollectionsPaidWindow
     - EntitlementGrantMinDuration
+    - CollectionsPaidWindow
   types.DurationUnit:
     enum:
     - second
@@ -17579,6 +17591,31 @@ definitions:
     - CollectionsColumnChasing
     - CollectionsColumnHeld
     - CollectionsColumnPaidThisWeek
+  types.ContractDocument:
+    properties:
+      file_name:
+        type: string
+      key:
+        type: string
+      media_type:
+        type: string
+      sha256:
+        type: string
+      size_bytes:
+        type: integer
+    type: object
+  types.ContractExtractionStatus:
+    enum:
+    - pending
+    - processing
+    - completed
+    - failed
+    type: string
+    x-enum-varnames:
+    - ContractExtractionStatusPending
+    - ContractExtractionStatusProcessing
+    - ContractExtractionStatusCompleted
+    - ContractExtractionStatusFailed
   types.EmailType:
     enum:
     - invoice
@@ -21047,6 +21084,45 @@ paths:
       tags:
       - Contracts
       x-scope: read
+  /contracts/upload:
+    post:
+      consumes:
+      - multipart/form-data
+      description: Use when you have a signed contract file to read. Stores the file,
+        creates a draft contract with extraction_status pending and queues AI extraction.
+        Poll GET /contracts/{id} until extraction_status is completed or failed.
+      operationId: uploadContract
+      parameters:
+      - description: Contract file (PDF, PNG or JPG, up to 20 MB)
+        in: formData
+        name: file
+        required: true
+        type: file
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/ContractResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "503":
+          description: Contract processing unavailable
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Upload contract
+      tags:
+      - Contracts
+      x-scope: write
   /costs:
     post:
       consumes:

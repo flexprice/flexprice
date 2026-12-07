@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"context"
+	"sync"
 
 	"github.com/flexprice/flexprice/internal/domain/contract"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -15,6 +16,7 @@ type InMemoryContractStore struct {
 	*InMemoryStore[*contract.Contract]
 	// associations are keyed by entity type and id, mirroring the published-unique index.
 	associations *InMemoryStore[*contract.Association]
+	mu           sync.Mutex
 }
 
 func NewInMemoryContractStore() *InMemoryContractStore {
@@ -26,6 +28,10 @@ func NewInMemoryContractStore() *InMemoryContractStore {
 
 func associationKey(entityType types.RevRecEntityType, entityID string) string {
 	return string(entityType) + ":" + entityID
+}
+
+func (s *InMemoryContractStore) Create(ctx context.Context, c *contract.Contract) error {
+	return s.InMemoryStore.Create(ctx, c.ID(), contract.NewBuilder(c).Build())
 }
 
 func (s *InMemoryContractStore) CreateWithAssociation(ctx context.Context, c *contract.Contract, a *contract.Association) error {
@@ -63,7 +69,27 @@ func (s *InMemoryContractStore) ListAssociations(ctx context.Context, contractID
 }
 
 func (s *InMemoryContractStore) Update(ctx context.Context, c *contract.Contract) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	return s.InMemoryStore.Update(ctx, c.ID(), contract.NewBuilder(c).Build())
+}
+
+func (s *InMemoryContractStore) MarkExtractionFailed(ctx context.Context, id, reason string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, err := s.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if c.ExtractionStatus() == types.ContractExtractionStatusCompleted {
+		return ierr.NewError("contract extraction already completed").
+			WithHintf("Contract with ID %s was not found", id).
+			Mark(ierr.ErrNotFound)
+	}
+	return s.InMemoryStore.Update(ctx, id, contract.NewBuilder(c).
+		WithExtractionStatus(types.ContractExtractionStatusFailed).
+		WithExtractionError(reason).
+		Build())
 }
 
 func (s *InMemoryContractStore) List(ctx context.Context, filter *contractRepo.Filter) ([]*contract.Contract, error) {
