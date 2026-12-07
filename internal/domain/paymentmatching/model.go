@@ -120,4 +120,6 @@ type ImportProgress struct {
 	Matched         int
 	Classifications map[types.MatchClassification]int
 	AIStatuses      map[types.AIStatus]int
+	// AIRetryable counts the classified pending lines with no person's choice whose AI status is retryable.
+	AIRetryable int
 }

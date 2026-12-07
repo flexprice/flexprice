@@ -356,6 +356,8 @@ type PaymentImportProgressResponse struct {
 	Steps      []PaymentImportProgressStep       `json:"steps"`
 	AI         PaymentImportAIProgress           `json:"ai"`
 	Counts     map[types.MatchClassification]int `json:"counts"`
+	// AIRetried, on a Resume response only, counts the lines Resume asked the AI about again.
+	AIRetried int `json:"ai_retried,omitempty"`
 }
 
 // PaymentImportProgressStep is one step of the progress screen.
@@ -374,6 +376,9 @@ type PaymentImportAIProgress struct {
 	OK      int `json:"ok"`
 	Failed  int `json:"failed"`
 	Skipped int `json:"skipped"`
+	// Retryable counts the lines Resume would ask the AI about again: no person's choice and a failed, timed-out or
+	// over-allowance call; 0 while the AI is not configured.
+	Retryable int `json:"retryable"`
 }
 
 func NewPaymentImportResponse(i *paymentmatching.Import) *PaymentImportResponse {

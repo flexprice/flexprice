@@ -33369,6 +33369,10 @@
           "ok": {
             "type": "integer"
           },
+          "retryable": {
+            "type": "integer",
+            "description": "Retryable counts the lines Resume would ask the AI about again: no person's choice and a failed, timed-out or\nover-allowance call; 0 while the AI is not configured."
+          },
           "skipped": {
             "type": "integer"
           }
@@ -33379,6 +33383,10 @@
         "properties": {
           "ai": {
             "$ref": "#/components/schemas/PaymentImportAIProgress"
+          },
+          "ai_retried": {
+            "type": "integer",
+            "description": "AIRetried, on a Resume response only, counts the lines Resume asked the AI about again."
           },
           "content_sha256": {
             "type": "string"

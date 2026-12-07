@@ -212,6 +212,41 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 		s.True(before.ClassifiedAt.Equal(*after.ClassifiedAt), "the newer suggestion is not reset")
 	})
 
+	s.Run("resume asks the AI again where it failed, timed out or was over the allowance", func() {
+		unknown, payout := committed.Rows[1].BankTransactionID, committed.Rows[2].BankTransactionID
+		now := time.Now()
+		for id, status := range map[string]types.AIStatus{unknown: types.AIStatusFailed, payout: types.AIStatusNotConfigured} {
+			line, err := s.GetStores().BankTransactionRepo.Get(ctx, id)
+			s.Require().NoError(err)
+			line.MatchEvidence = &types.MatchEvidence{AIStatus: status, CustomerSignals: []types.CustomerSignal{}}
+			line.ClassifiedAt, line.UpdatedAt = &now, now
+			s.Require().NoError(s.GetStores().BankTransactionRepo.SaveSuggestion(ctx, line))
+		}
+		progress, err := imports.Progress(ctx, sha)
+		s.Require().NoError(err)
+		s.Equal(1, progress.AI.Retryable, "the failed line; NOT_CONFIGURED is never retried")
+
+		offParams := params
+		offParams.PaymentPayerMatcher = NewPaymentPayerMatcher(gate, &config.Configuration{})
+		offProgress, err := NewPaymentImportService(offParams).Progress(ctx, sha)
+		s.Require().NoError(err)
+		s.Zero(offProgress.AI.Retryable, "nothing is retryable while the AI is not configured")
+		off, err := NewPaymentImportService(offParams).Resume(ctx, sha)
+		s.Require().NoError(err)
+		s.Zero(off.AIRetried, "nothing is retried while the AI is not configured")
+
+		resumed, err := imports.Resume(ctx, sha)
+		s.Require().NoError(err)
+		s.Equal(1, resumed.AIRetried)
+		s.readyProgress(params.PaymentReclassifier, imports, sha)
+		rec, err := s.GetStores().BankTransactionRepo.Get(ctx, unknown)
+		s.Require().NoError(err)
+		s.Equal(types.AIStatusOK, rec.MatchEvidence.AIStatus, "asked again, answered from the cache")
+		rec, err = s.GetStores().BankTransactionRepo.Get(ctx, payout)
+		s.Require().NoError(err)
+		s.Equal(types.AIStatusNotConfigured, rec.MatchEvidence.AIStatus, "left as it was")
+	})
+
 	s.Run("a confirmed line counts as done", func() {
 		exact := committed.Rows[0].BankTransactionID
 		_, err := matching.Confirm(ctx, exact, dto.ConfirmBankTransactionRequest{CustomerID: lo.ToPtr("cust_ember"), Split: split(0, 0, pays("inv_MOCK-ND-45", 9065))})

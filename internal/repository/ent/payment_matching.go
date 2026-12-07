@@ -475,6 +475,9 @@ func (r *transactionRepository) currencies(ctx context.Context, filter *types.Tr
 func (r *transactionRepository) ImportProgress(ctx context.Context, fileSHA256 string) (*paymentmatching.ImportProgress, error) {
 	const from = ` FROM bank_transactions b WHERE b.tenant_id = $1 AND b.environment_id = $2 AND b.status = 'published' AND b.file_sha256 = $3`
 	const decided = `b.reconciliation_status <> 'PENDING'`
+	// aiRetryable is a line Resume asks the AI about again: classified, pending, no person's choice, a retryable AI status.
+	const aiRetryable = `b.reconciliation_status = 'PENDING' AND b.classified_at IS NOT NULL AND b.customer_id IS NULL` +
+		` AND (b.split IS NULL OR b.split = 'null'::jsonb) AND b.match_evidence ->> 'ai_status' IN ('FAILED','TIMED_OUT','SKIPPED_BUDGET')`
 	args := []interface{}{types.GetTenantID(ctx), types.GetEnvironmentID(ctx), fileSHA256}
 	client := r.client.Reader(ctx)
 
@@ -484,11 +487,12 @@ func (r *transactionRepository) ImportProgress(ctx context.Context, fileSHA256 s
 	totals, err := client.QueryContext(ctx, `SELECT count(*), count(*) FILTER (WHERE `+decided+`),`+
 		` count(*) FILTER (WHERE `+decided+` OR jsonb_typeof(b.match_evidence -> 'customer_signals') = 'array'),`+
 		` count(*) FILTER (WHERE `+decided+` OR b.classified_at IS NOT NULL),`+
-		` min(b.file_name), min(b.created_at)`+from, args...)
+		` count(*) FILTER (WHERE `+aiRetryable+`),`+
+		` (array_agg(b.file_name ORDER BY b.created_at, b.id))[1], min(b.created_at)`+from, args...)
 	if err != nil {
 		return nil, ierr.WithError(err).WithHint("Failed to read the import's progress").Mark(ierr.ErrDatabase)
 	}
-	if err := scanOne(totals, &progress.Total, &progress.Decided, &progress.Identified, &progress.Matched, &fileName, &startedAt); err != nil {
+	if err := scanOne(totals, &progress.Total, &progress.Decided, &progress.Identified, &progress.Matched, &progress.AIRetryable, &fileName, &startedAt); err != nil {
 		return nil, ierr.WithError(err).WithHint("Failed to read the import's progress").Mark(ierr.ErrDatabase)
 	}
 	progress.FileName, progress.CreatedAt = lo.FromPtr(fileName), lo.FromPtr(startedAt)

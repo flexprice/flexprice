@@ -31742,6 +31742,10 @@ const docTemplate = `{
                 "ok": {
                     "type": "integer"
                 },
+                "retryable": {
+                    "description": "Retryable counts the lines Resume would ask the AI about again: no person's choice and a failed, timed-out or\nover-allowance call; 0 while the AI is not configured.",
+                    "type": "integer"
+                },
                 "skipped": {
                     "type": "integer"
                 }
@@ -31752,6 +31756,10 @@ const docTemplate = `{
             "properties": {
                 "ai": {
                     "$ref": "#/definitions/PaymentImportAIProgress"
+                },
+                "ai_retried": {
+                    "description": "AIRetried, on a Resume response only, counts the lines Resume asked the AI about again.",
+                    "type": "integer"
                 },
                 "content_sha256": {
                     "type": "string"

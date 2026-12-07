@@ -362,6 +362,16 @@ const (
 	AIStatusNotConfigured AIStatus = "NOT_CONFIGURED"
 )
 
+// Retryable reports an AI call another attempt may answer: it failed, timed out or was over the allowance.
+func (s AIStatus) Retryable() bool {
+	switch s {
+	case AIStatusFailed, AIStatusTimedOut, AIStatusSkippedBudget:
+		return true
+	default:
+		return false
+	}
+}
+
 // AIMatchEvidence is what the AI answered for a bank line: the payer's customer it suggests and what it read from the
 // narration. It only suggests; it never picks an invoice.
 type AIMatchEvidence struct {

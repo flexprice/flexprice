@@ -319,11 +319,8 @@ func (s *InMemoryTransactionStore) ImportProgress(ctx context.Context, fileSHA25
 	progress := &paymentmatching.ImportProgress{FileSHA256: fileSHA256, Classifications: map[types.MatchClassification]int{}, AIStatuses: map[types.AIStatus]int{}}
 	for _, l := range lines {
 		progress.Total++
-		if progress.FileName == "" || lo.FromPtr(l.FileName) < progress.FileName {
-			progress.FileName = lo.FromPtr(l.FileName)
-		}
 		if progress.CreatedAt.IsZero() || l.CreatedAt.Before(progress.CreatedAt) {
-			progress.CreatedAt = l.CreatedAt
+			progress.CreatedAt, progress.FileName = l.CreatedAt, lo.FromPtr(l.FileName)
 		}
 		if !l.IsPending() {
 			progress.Decided++
@@ -336,6 +333,9 @@ func (s *InMemoryTransactionStore) ImportProgress(ctx context.Context, fileSHA25
 		}
 		if l.ClassifiedAt != nil {
 			progress.Matched++
+		}
+		if l.ClassifiedAt != nil && !l.HasPersonChoice() && l.Evidence().AIStatus.Retryable() {
+			progress.AIRetryable++
 		}
 		if l.Classification != nil {
 			progress.Classifications[*l.Classification]++

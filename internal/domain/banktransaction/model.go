@@ -51,6 +51,11 @@ func (b *BankTransaction) IsPending() bool {
 	return b != nil && b.ReconciliationStatus == types.BankTransactionStatusPending
 }
 
+// HasPersonChoice reports a line where a person saved a customer or a split.
+func (b *BankTransaction) HasPersonChoice() bool {
+	return b.CustomerID != nil || b.Split != nil
+}
+
 // ChosenCustomerID is the customer the line's money is placed with: the person's choice, else the suggestion.
 func (b *BankTransaction) ChosenCustomerID() string {
 	if b.CustomerID != nil && *b.CustomerID != "" {

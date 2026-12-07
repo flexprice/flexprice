@@ -29,9 +29,8 @@ func (s *paymentImportService) Progress(ctx context.Context, fileSHA256 string) 
 	return s.progressResponse(counts, run), nil
 }
 
-// Resume classifies the file's PENDING lines that are unclassified, and those classified under an older rules version
-// that no person has touched (no customer or split chosen). An older suggestion is cleared first, so progress counts
-// the rerun from zero and the lines read as processing until it is done.
+// Resume classifies the file's unclassified PENDING lines, and re-runs those no person chose for that an older rules
+// version classified or whose AI call is retryable; their suggestion is cleared first, while unchanged.
 func (s *paymentImportService) Resume(ctx context.Context, fileSHA256 string) (*dto.PaymentImportProgressResponse, error) {
 	progress, err := s.Progress(ctx, fileSHA256)
 	if err != nil || progress.State == types.PaymentImportRunStateRunning {
@@ -46,11 +45,13 @@ func (s *paymentImportService) Resume(ctx context.Context, fileSHA256 string) (*
 		return nil, err
 	}
 	var pending []string
+	retried := 0
 	for _, line := range lines {
+		retryAI := s.aiRetryable(line)
 		switch {
 		case line.ClassifiedAt == nil:
 			pending = append(pending, line.ID)
-		case s.classifiedByOlderRules(line):
+		case retryAI || s.classifiedByOlderRules(line):
 			// Reset only the suggestion read above: a run or a person may have changed the line since.
 			reset, err := s.BankTransactionRepo.ResetSuggestion(ctx, &bankline.BankTransaction{
 				ID: line.ID, MatchEvidence: &types.MatchEvidence{PayerGuessed: line.Evidence().PayerGuessed},
@@ -61,6 +62,7 @@ func (s *paymentImportService) Resume(ctx context.Context, fileSHA256 string) (*
 			}
 			if reset {
 				pending = append(pending, line.ID)
+				retried += lo.Ternary(retryAI, 1, 0)
 			}
 		}
 	}
@@ -68,13 +70,28 @@ func (s *paymentImportService) Resume(ctx context.Context, fileSHA256 string) (*
 		return progress, nil
 	}
 	s.classifyImported(ctx, fileSHA256, pending)
-	return s.Progress(ctx, fileSHA256)
+	resumed, err := s.Progress(ctx, fileSHA256)
+	if err != nil {
+		return nil, err
+	}
+	resumed.AIRetried = retried
+	return resumed, nil
 }
 
-// classifiedByOlderRules reports a pending line classified by an earlier rules version that no person has touched.
+// aiRetryable reports a classified line no person chose for whose AI call is retryable, while the AI is configured.
+func (s *paymentImportService) aiRetryable(line *bankline.BankTransaction) bool {
+	if line.ClassifiedAt == nil || line.HasPersonChoice() || !s.PaymentPayerMatcher.available() {
+		return false
+	}
+	return line.Evidence().AIStatus.Retryable()
+}
+
+// classifiedByOlderRules reports a classified line no person chose for that an earlier rules version classified.
 func (s *paymentImportService) classifiedByOlderRules(line *bankline.BankTransaction) bool {
-	touched := line.CustomerID != nil || line.Split != nil
-	return line.ClassifiedAt != nil && lo.FromPtr(line.ClassificationVersion) != paymentClassifierVersion && !touched
+	if line.ClassifiedAt == nil || line.HasPersonChoice() {
+		return false
+	}
+	return lo.FromPtr(line.ClassificationVersion) != paymentClassifierVersion
 }
 
 // progressResponse builds the progress screen from the stored counts and the run in flight, if any. Lines a person
@@ -99,9 +116,10 @@ func (s *paymentImportService) progressResponse(counts *paymentmatching.ImportPr
 		StartedAt:     lo.ToPtr(counts.CreatedAt),
 		Counts:        counts.Classifications,
 		AI: dto.PaymentImportAIProgress{
-			OK:      counts.AIStatuses[types.AIStatusOK],
-			Failed:  counts.AIStatuses[types.AIStatusFailed] + counts.AIStatuses[types.AIStatusTimedOut],
-			Skipped: counts.AIStatuses[types.AIStatusSkippedBudget] + counts.AIStatuses[types.AIStatusNotConfigured],
+			OK:        counts.AIStatuses[types.AIStatusOK],
+			Failed:    counts.AIStatuses[types.AIStatusFailed] + counts.AIStatuses[types.AIStatusTimedOut],
+			Skipped:   counts.AIStatuses[types.AIStatusSkippedBudget] + counts.AIStatuses[types.AIStatusNotConfigured],
+			Retryable: lo.Ternary(s.PaymentPayerMatcher.available(), counts.AIRetryable, 0),
 		},
 		Steps: []dto.PaymentImportProgressStep{
 			s.step(types.PaymentImportStepReadingFile, counts.Total, counts.Total, false),

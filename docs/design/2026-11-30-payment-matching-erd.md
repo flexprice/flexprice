@@ -256,9 +256,14 @@ while queued), `ai` counts, classification `counts` of the lines still pending, 
 - Derived from rows by `file_sha256`: identified when `match_evidence.customer_signals` is an array, matched when
   `classified_at` is set; a line a person decided counts as done. Only "a run is in flight" lives in memory.
 - `processing` is true on a pending, unclassified line whose file has a run in flight; such lines stay out of the
-  Needs review and Unmatched tabs.
-- Resume (`POST …/classify`, 202) re-runs pending lines with no classification, or an older version and no customer
-  or split chosen by a person; the older suggestion is cleared first, only while it is still the one Resume read.
+  Needs review tab until classified.
+- Resume (`POST …/classify`, 202) re-runs pending lines with no classification, and pending lines no person edited (no
+  customer or split chosen) that were classified by an older version or whose `ai_status` is `FAILED`, `TIMED_OUT` or
+  `SKIPPED_BUDGET` (only while the AI is configured; `NOT_CONFIGURED` is never retried). Such a suggestion is cleared
+  first, only while it is still the one Resume read; the AI is asked again within the hourly allowance and cache, and
+  auto-apply runs after the run as usual. The Resume response's `ai_retried` counts the lines asked again; progress's
+  `ai.retryable` counts exactly the lines Resume would ask again (no person's choice, a retryable AI status), and is 0
+  while the AI is not configured.
 - `eta_seconds` is extrapolated from the running run's own lines, never from lines an earlier run finished.
 - Shutdown waits for in-flight runs (fx `OnStop`).
 
