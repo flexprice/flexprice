@@ -735,7 +735,15 @@ func (s *UsageRollupSuite) TestShadowTenantServesOldPathAndCompares() {
 	ctx := s.GetContext()
 	sub := s.seed(nil)
 	s.clearEligibility(UsageRollupSubscription, sub.ID)
-	s.svc.Config.UsageRollup = config.UsageRollupConfig{Enabled: true, ShadowTenants: []string{types.DefaultTenantID}}
+	// Served balances are read with shadow off, so no background comparison races the test's Redis writes;
+	// a shadow tenant is served from the same old path.
+	s.svc.Config.UsageRollup = config.UsageRollupConfig{Enabled: true}
+	shadow := func(on bool) {
+		s.svc.Config.UsageRollup.ShadowTenants = nil
+		if on {
+			s.svc.Config.UsageRollup.ShadowTenants = []string{types.DefaultTenantID}
+		}
+	}
 	w := s.prepaidWallet("wallet_shadow", sub.CustomerID)
 	wallets := NewWalletService(s.svc.ServiceParams).(*walletService)
 
@@ -751,13 +759,16 @@ func (s *UsageRollupSuite) TestShadowTenantServesOldPathAndCompares() {
 	served, err := wallets.GetWalletBalanceV2(ctx, w.ID)
 	s.Require().NoError(err)
 	s.Equal("996", lo.FromPtr(served.RealTimeBalance).String(), "1000 - 2 units at 2")
+	shadow(true)
 	s.Equal(usageRollupShadowMatch, wallets.compareUsageRollupBalance(ctx, w, served))
+	shadow(false)
 
 	// A unit only Redis holds: the served balance stays on ClickHouse, the usage rollup balance differs.
 	usageRollup.hourly[time.Now().UTC().Truncate(time.Hour)] = []usagerollup.HourlyUsage{{MeterID: "mtr_rt", Aggregation: types.AggregationSum, Quantity: decimal.NewFromInt(1)}}
 	served, err = wallets.GetWalletBalanceV2(ctx, w.ID)
 	s.Require().NoError(err)
 	s.Equal("996", lo.FromPtr(served.RealTimeBalance).String(), "the usage rollup balance is never served")
+	shadow(true)
 	s.Equal(usageRollupShadowMismatch, wallets.compareUsageRollupBalance(ctx, w, served))
 
 	p, err := s.GetStores().PriceRepo.Get(ctx, "price_rt")
@@ -767,7 +778,7 @@ func (s *UsageRollupSuite) TestShadowTenantServesOldPathAndCompares() {
 	s.clearEligibility(UsageRollupPlan, "plan_rt")
 	s.Equal(usageRollupShadowIneligible, wallets.compareUsageRollupBalance(ctx, w, served))
 
-	s.svc.Config.UsageRollup.ShadowTenants = nil
+	shadow(false)
 	s.Empty(wallets.compareUsageRollupBalance(ctx, w, served), "not a shadow tenant")
 }
 

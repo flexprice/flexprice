@@ -3380,7 +3380,7 @@ func (s *walletService) GetWalletBalanceV2(ctx context.Context, walletID string)
 		if resp != nil && resp.RealTimeBalance != nil {
 			s.setWalletRealtimeBalanceToCache(ctx, walletID, *resp.RealTimeBalance)
 		}
-		s.compareUsageRollupBalance(ctx, w, resp)
+		s.startUsageRollupComparison(ctx, w, resp)
 		return resp, nil
 	}
 
@@ -3394,16 +3394,38 @@ func (s *walletService) GetWalletBalanceV2(ctx context.Context, walletID string)
 	if resp != nil && resp.RealTimeBalance != nil {
 		s.setWalletRealtimeBalanceToCache(ctx, walletID, *resp.RealTimeBalance)
 	}
-	s.compareUsageRollupBalance(ctx, w, resp)
+	s.startUsageRollupComparison(ctx, w, resp)
 	return resp, nil
+}
+
+// startUsageRollupComparison runs compareUsageRollupBalance in the background so the served response never
+// waits on it, bounded by the balance compute timeout.
+func (s *walletService) startUsageRollupComparison(ctx context.Context, w *wallet.Wallet, served *dto.WalletBalanceResponse) {
+	if !s.shadowsUsageRollup(ctx) {
+		return
+	}
+	shadowCtx, cancel := context.WithTimeout(types.WithoutDBTransaction(context.WithoutCancel(ctx)), s.computeBalanceTimeout)
+	go func() {
+		defer cancel()
+		defer func() {
+			if r := recover(); r != nil {
+				s.Logger.Error(shadowCtx, "panic in usage rollup shadow comparison", "error", fmt.Sprintf("%v", r), "wallet_id", w.ID)
+			}
+		}()
+		s.compareUsageRollupBalance(shadowCtx, w, served)
+	}()
+}
+
+func (s *walletService) shadowsUsageRollup(ctx context.Context) bool {
+	usageRollup := s.Config.UsageRollup
+	return usageRollup.Enabled && slices.Contains(usageRollup.ShadowTenants, types.GetTenantID(ctx))
 }
 
 // compareUsageRollupBalance runs a shadow tenant's balance on the usage rollup path too and records on
 // usage_rollup.shadow_reads how it compares with the served balance, which comes from the old path. It returns
 // the outcome, "" when the tenant is not a shadow tenant.
 func (s *walletService) compareUsageRollupBalance(ctx context.Context, w *wallet.Wallet, served *dto.WalletBalanceResponse) string {
-	usageRollup := s.Config.UsageRollup
-	if served == nil || served.RealTimeBalance == nil || !usageRollup.Enabled || !slices.Contains(usageRollup.ShadowTenants, types.GetTenantID(ctx)) {
+	if served == nil || served.RealTimeBalance == nil || !s.shadowsUsageRollup(ctx) {
 		return ""
 	}
 	outcome := usageRollupShadowMatch
