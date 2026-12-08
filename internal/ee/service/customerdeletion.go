@@ -143,8 +143,10 @@ func (s *customerDeletionService) ListDeletionRequests(ctx context.Context, filt
 	items := lo.Map(requests, func(r *customerdeletion.CustomerDeletionRequest, _ int) *dto.CustomerDeletionRequestResponse {
 		return dto.NewCustomerDeletionRequestResponse(r, categories[r.ID])
 	})
-	resp := types.NewListResponse(items, total, filter.GetLimit(), filter.GetOffset())
-	return &resp, nil
+	return &dto.ListCustomerDeletionRequestsResponse{
+		Items:      items,
+		Pagination: types.NewPaginationResponse(total, filter.GetLimit(), filter.GetOffset()),
+	}, nil
 }
 
 func (s *customerDeletionService) respond(ctx context.Context, r *customerdeletion.CustomerDeletionRequest) (*dto.CustomerDeletionRequestResponse, error) {

@@ -311,6 +311,10 @@ func (s *CustomerDeletionServiceSuite) TestListDeletionRequestsPagesAreDisjoint(
 		seen[item.ID] = true
 	}
 	s.Len(seen, 3)
+
+	// Clients paginate by following this offset
+	s.Equal(2, page1.Pagination.Offset)
+	s.Equal(4, page2.Pagination.Offset)
 }
 
 func (s *CustomerDeletionServiceSuite) TestListDeletionRequestsRejectsInvalidState() {
