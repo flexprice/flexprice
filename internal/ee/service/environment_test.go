@@ -164,3 +164,44 @@ func (s *EnvironmentServiceSuite) TestUpdateEnvironmentDeniesUnauthorisedTarget(
 	s.NoError(err)
 	s.Equal("Production", unchanged.Name)
 }
+
+// Regression: a database-backed API key is bound to the environment it was
+// created in. Environment routes take the target from the path or body, so the
+// service must refuse any other environment for such a key — reading,
+// renaming, listing or creating — otherwise a development key reaches production.
+func (s *EnvironmentServiceSuite) TestEnvironmentBoundCredentialIsConfinedToItsEnvironment() {
+	_ = s.environmentRepo.Create(s.ctx, &environment.Environment{ID: "env_home", Name: "Home", Type: types.EnvironmentDevelopment})
+	_ = s.environmentRepo.Create(s.ctx, &environment.Environment{ID: "env_other", Name: "Other", Type: types.EnvironmentProduction})
+
+	ctx := context.WithValue(s.ctx, types.CtxUserID, "usr_key_owner")
+	ctx = types.SetEnvironmentID(ctx, "env_home")
+	ctx = types.SetBoundEnvironmentID(ctx, "env_home")
+
+	resp, err := s.environmentService.GetEnvironment(ctx, "env_home")
+	s.NoError(err)
+	s.Equal("Home", resp.Name)
+
+	_, err = s.environmentService.GetEnvironment(ctx, "env_other")
+	s.True(ierr.IsPermissionDenied(err))
+
+	_, err = s.environmentService.GetEnvironment(ctx, "env_missing")
+	s.True(ierr.IsPermissionDenied(err), "refusal must not reveal whether the environment exists")
+
+	_, err = s.environmentService.UpdateEnvironment(ctx, "env_other", dto.UpdateEnvironmentRequest{Name: "cross-env-write"})
+	s.True(ierr.IsPermissionDenied(err))
+	unchanged, err := s.environmentRepo.Get(s.ctx, "env_other")
+	s.NoError(err)
+	s.Equal("Other", unchanged.Name)
+
+	resp, err = s.environmentService.UpdateEnvironment(ctx, "env_home", dto.UpdateEnvironmentRequest{Name: "Home Renamed"})
+	s.NoError(err)
+	s.Equal("Home Renamed", resp.Name)
+
+	list, err := s.environmentService.GetEnvironments(ctx, types.Filter{Limit: 10})
+	s.NoError(err)
+	s.Len(list.Environments, 1)
+	s.Equal("env_home", list.Environments[0].ID)
+
+	_, err = s.environmentService.CreateEnvironment(ctx, dto.CreateEnvironmentRequest{Name: "Spawned", Type: string(types.EnvironmentDevelopment)})
+	s.True(ierr.IsPermissionDenied(err))
+}

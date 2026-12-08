@@ -16,14 +16,17 @@ const (
 	CtxUserID        ContextKey = "ctx_user_id"
 	CtxJWT           ContextKey = "ctx_jwt"
 	CtxEnvironmentID ContextKey = "ctx_environment_id"
-	CtxDBTransaction ContextKey = "ctx_db_transaction"
-	CtxForceWriter   ContextKey = "ctx_force_writer" // Force DB operations to use writer connection
-	CtxWriterPin     ContextKey = "ctx_writer_pin"   // Mutable read-your-writes pin, installed per unit of work
-	CtxPostCommit    ContextKey = "ctx_post_commit"  // Mutable post-commit hook list, installed per transaction
-	CtxRoles         ContextKey = "ctx_roles"        // RBAC roles array for permission checks
-	CtxActor         ContextKey = "ctx_actor"        // Who is making changes, with the entry point
-	CtxRequestMeta   ContextKey = "ctx_request_meta" // Client IP and user agent of the request
-	CtxTxStore       ContextKey = "ctx_tx_store"     // Per-transaction key/value store, installed per transaction
+	// CtxBoundEnvironmentID is the environment the credential itself is pinned
+	// to (database-backed API keys). Empty for callers that select one per request.
+	CtxBoundEnvironmentID ContextKey = "ctx_bound_environment_id"
+	CtxDBTransaction      ContextKey = "ctx_db_transaction"
+	CtxForceWriter        ContextKey = "ctx_force_writer" // Force DB operations to use writer connection
+	CtxWriterPin          ContextKey = "ctx_writer_pin"   // Mutable read-your-writes pin, installed per unit of work
+	CtxPostCommit         ContextKey = "ctx_post_commit"  // Mutable post-commit hook list, installed per transaction
+	CtxRoles              ContextKey = "ctx_roles"        // RBAC roles array for permission checks
+	CtxActor              ContextKey = "ctx_actor"        // Who is making changes, with the entry point
+	CtxRequestMeta        ContextKey = "ctx_request_meta" // Client IP and user agent of the request
+	CtxTxStore            ContextKey = "ctx_tx_store"     // Per-transaction key/value store, installed per transaction
 
 	// Default values
 	DefaultTenantID = "00000000-0000-0000-0000-000000000000"
@@ -167,6 +170,20 @@ func SetExternalCustomerID(ctx context.Context, externalCustomerID string) conte
 // SetCustomerID sets the customer ID in context
 func SetCustomerID(ctx context.Context, customerID string) context.Context {
 	return context.WithValue(ctx, CtxCustomerID, customerID)
+}
+
+// SetBoundEnvironmentID records the environment the authenticated credential is pinned to.
+func SetBoundEnvironmentID(ctx context.Context, environmentID string) context.Context {
+	return context.WithValue(ctx, CtxBoundEnvironmentID, environmentID)
+}
+
+// GetBoundEnvironmentID returns the environment the authenticated credential is
+// pinned to, or "" when the caller may select environments per request.
+func GetBoundEnvironmentID(ctx context.Context) string {
+	if id, ok := ctx.Value(CtxBoundEnvironmentID).(string); ok {
+		return id
+	}
+	return ""
 }
 
 // IsServiceAccount reports whether the request was made by a service account API key.
