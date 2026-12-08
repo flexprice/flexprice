@@ -130,3 +130,90 @@ func (c CustomerDeletionCategoryType) Validate() error {
 
 	return nil
 }
+
+type CustomerDeletionFilter struct {
+	*QueryFilter
+	*TimeRangeFilter
+
+	States      []CustomerDeletionState `json:"states,omitempty" form:"states" validate:"omitempty"`
+	CustomerIDs []string                `json:"customer_ids,omitempty" form:"customer_ids" validate:"omitempty"`
+	SubjectRef  string                  `json:"subject_ref,omitempty" form:"subject_ref" validate:"omitempty"`
+}
+
+func NewCustomerDeletionFilter() *CustomerDeletionFilter {
+	return &CustomerDeletionFilter{
+		QueryFilter: NewDefaultQueryFilter(),
+	}
+}
+
+func NewNoLimitCustomerDeletionFilter() *CustomerDeletionFilter {
+	return &CustomerDeletionFilter{
+		QueryFilter: NewNoLimitQueryFilter(),
+	}
+}
+
+func (f CustomerDeletionFilter) Validate() error {
+	if f.QueryFilter != nil {
+		if err := f.QueryFilter.Validate(); err != nil {
+			return err
+		}
+	}
+
+	if f.TimeRangeFilter != nil {
+		if err := f.TimeRangeFilter.Validate(); err != nil {
+			return err
+		}
+	}
+
+	for _, state := range f.States {
+		if err := state.Validate(); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (f *CustomerDeletionFilter) GetLimit() int {
+	if f.QueryFilter == nil {
+		return NewDefaultQueryFilter().GetLimit()
+	}
+	return f.QueryFilter.GetLimit()
+}
+
+func (f *CustomerDeletionFilter) GetOffset() int {
+	if f.QueryFilter == nil {
+		return NewDefaultQueryFilter().GetOffset()
+	}
+	return f.QueryFilter.GetOffset()
+}
+
+func (f *CustomerDeletionFilter) GetSort() string {
+	if f.QueryFilter == nil {
+		return NewDefaultQueryFilter().GetSort()
+	}
+	return f.QueryFilter.GetSort()
+}
+
+func (f *CustomerDeletionFilter) GetOrder() string {
+	if f.QueryFilter == nil {
+		return NewDefaultQueryFilter().GetOrder()
+	}
+	return f.QueryFilter.GetOrder()
+}
+
+func (f *CustomerDeletionFilter) GetStatus() string {
+	if f != nil && f.QueryFilter != nil && f.QueryFilter.Status != nil {
+		if status := string(*f.QueryFilter.Status); status != "" {
+			return status
+		}
+	}
+	return string(StatusPublished)
+}
+
+func (f *CustomerDeletionFilter) IsUnlimited() bool {
+	if f.QueryFilter == nil {
+		return NewDefaultQueryFilter().IsUnlimited()
+	}
+	return f.QueryFilter.IsUnlimited()
+}

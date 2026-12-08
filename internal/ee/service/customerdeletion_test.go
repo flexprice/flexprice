@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"regexp"
 	"testing"
 
@@ -10,6 +12,7 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -181,4 +184,152 @@ func (s *CustomerDeletionServiceSuite) TestSubjectRef() {
 	s.NotEqual(ref, s.svc.subjectRef(ctx, "ext_2"))
 	s.NotEqual(ref, s.svc.subjectRef(types.SetTenantID(ctx, "tenant_other"), "ext_1"))
 	s.NotEqual(ref, s.svc.subjectRef(types.SetEnvironmentID(ctx, "env_other"), "ext_1"))
+}
+
+func (s *CustomerDeletionServiceSuite) seedRequests(n int) []string {
+	ids := make([]string, 0, n)
+	for i := 1; i <= n; i++ {
+		custID := fmt.Sprintf("cust_%d", i)
+		s.newCustomer(custID, fmt.Sprintf("ext_%d", i))
+		resp, _, err := s.svc.CreateDeletionRequest(s.GetContext(), custID, nil)
+		s.Require().NoError(err)
+		ids = append(ids, resp.ID)
+	}
+	return ids
+}
+
+func (s *CustomerDeletionServiceSuite) TestListDeletionRequests() {
+	ctx := s.GetContext()
+	ids := s.seedRequests(3)
+	s.NoError(s.repo.UpdateState(ctx, ids[2], types.CustomerDeletionStateSuppressed, types.CustomerDeletionStateRedacting))
+
+	tests := []struct {
+		name      string
+		seeded    bool
+		filter    func() *types.CustomerDeletionFilter
+		wantItems int
+		wantTotal int
+	}{
+		{
+			name:      "empty result",
+			seeded:    false,
+			filter:    types.NewCustomerDeletionFilter,
+			wantItems: 0,
+			wantTotal: 0,
+		},
+		{
+			name:      "all requests with categories",
+			seeded:    true,
+			filter:    types.NewCustomerDeletionFilter,
+			wantItems: 3,
+			wantTotal: 3,
+		},
+		{
+			name:   "state filter",
+			seeded: true,
+			filter: func() *types.CustomerDeletionFilter {
+				f := types.NewCustomerDeletionFilter()
+				f.States = []types.CustomerDeletionState{types.CustomerDeletionStateRedacting}
+				return f
+			},
+			wantItems: 1,
+			wantTotal: 1,
+		},
+		{
+			name:   "customer filter",
+			seeded: true,
+			filter: func() *types.CustomerDeletionFilter {
+				f := types.NewCustomerDeletionFilter()
+				f.CustomerIDs = []string{"cust_1", "cust_2"}
+				return f
+			},
+			wantItems: 2,
+			wantTotal: 2,
+		},
+		{
+			name:   "limit keeps total",
+			seeded: true,
+			filter: func() *types.CustomerDeletionFilter {
+				f := types.NewCustomerDeletionFilter()
+				f.Limit = lo.ToPtr(2)
+				return f
+			},
+			wantItems: 2,
+			wantTotal: 3,
+		},
+		{
+			name:   "offset past first page",
+			seeded: true,
+			filter: func() *types.CustomerDeletionFilter {
+				f := types.NewCustomerDeletionFilter()
+				f.Limit = lo.ToPtr(2)
+				f.Offset = lo.ToPtr(2)
+				return f
+			},
+			wantItems: 1,
+			wantTotal: 3,
+		},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			svc := s.svc
+			if !tt.seeded {
+				svc = &customerDeletionService{ServiceParams: ServiceParams{
+					Config:               s.GetConfig(),
+					CustomerDeletionRepo: testutil.NewInMemoryCustomerDeletionStore(),
+				}}
+			}
+			resp, err := svc.ListDeletionRequests(ctx, tt.filter())
+			s.Require().NoError(err)
+			s.Len(resp.Items, tt.wantItems)
+			s.Equal(tt.wantTotal, resp.Pagination.Total)
+			for _, item := range resp.Items {
+				s.Len(item.Categories, 1)
+			}
+		})
+	}
+}
+
+func (s *CustomerDeletionServiceSuite) TestListDeletionRequestsPagesAreDisjoint() {
+	s.seedRequests(3)
+
+	f1 := types.NewCustomerDeletionFilter()
+	f1.Limit = lo.ToPtr(2)
+	page1, err := s.svc.ListDeletionRequests(s.GetContext(), f1)
+	s.Require().NoError(err)
+
+	f2 := types.NewCustomerDeletionFilter()
+	f2.Limit = lo.ToPtr(2)
+	f2.Offset = lo.ToPtr(2)
+	page2, err := s.svc.ListDeletionRequests(s.GetContext(), f2)
+	s.Require().NoError(err)
+
+	seen := map[string]bool{}
+	for _, item := range append(page1.Items, page2.Items...) {
+		s.False(seen[item.ID])
+		seen[item.ID] = true
+	}
+	s.Len(seen, 3)
+}
+
+func (s *CustomerDeletionServiceSuite) TestListDeletionRequestsRejectsInvalidState() {
+	f := types.NewCustomerDeletionFilter()
+	f.States = []types.CustomerDeletionState{"bogus"}
+	_, err := s.svc.ListDeletionRequests(s.GetContext(), f)
+	s.True(ierr.IsValidation(err))
+}
+
+func (s *CustomerDeletionServiceSuite) TestListDeletionRequestsOmitsExternalID() {
+	s.seedRequests(2)
+
+	resp, err := s.svc.ListDeletionRequests(s.GetContext(), nil)
+	s.Require().NoError(err)
+	s.Require().Len(resp.Items, 2)
+
+	raw, err := json.Marshal(resp)
+	s.Require().NoError(err)
+	s.NotContains(string(raw), "external_id")
+	s.NotContains(string(raw), "ext_1")
+	s.NotContains(string(raw), "ext_2")
 }

@@ -11,12 +11,14 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/customerdeletion"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 )
 
 type CustomerDeletionService interface {
 	CreateDeletionRequest(ctx context.Context, customerID string, req *dto.CreateCustomerDeletionRequest) (*dto.CustomerDeletionRequestResponse, bool, error)
 	GetDeletionRequestByCustomerID(ctx context.Context, customerID string) (*dto.CustomerDeletionRequestResponse, error)
 	GetDeletionRequestByExternalID(ctx context.Context, externalID string) (*dto.CustomerDeletionRequestResponse, error)
+	ListDeletionRequests(ctx context.Context, filter *types.CustomerDeletionFilter) (*dto.ListCustomerDeletionRequestsResponse, error)
 }
 
 type customerDeletionService struct {
@@ -113,6 +115,36 @@ func (s *customerDeletionService) GetDeletionRequestByExternalID(ctx context.Con
 		return nil, err
 	}
 	return s.respond(ctx, r)
+}
+
+func (s *customerDeletionService) ListDeletionRequests(ctx context.Context, filter *types.CustomerDeletionFilter) (*dto.ListCustomerDeletionRequestsResponse, error) {
+	if filter == nil {
+		filter = types.NewCustomerDeletionFilter()
+	}
+	if err := filter.Validate(); err != nil {
+		return nil, err
+	}
+
+	requests, err := s.CustomerDeletionRepo.List(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	total, err := s.CustomerDeletionRepo.Count(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+
+	ids := lo.Map(requests, func(r *customerdeletion.CustomerDeletionRequest, _ int) string { return r.ID })
+	categories, err := s.CustomerDeletionRepo.ListCategoriesByRequestIDs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	items := lo.Map(requests, func(r *customerdeletion.CustomerDeletionRequest, _ int) *dto.CustomerDeletionRequestResponse {
+		return dto.NewCustomerDeletionRequestResponse(r, categories[r.ID])
+	})
+	resp := types.NewListResponse(items, total, filter.GetLimit(), filter.GetOffset())
+	return &resp, nil
 }
 
 func (s *customerDeletionService) respond(ctx context.Context, r *customerdeletion.CustomerDeletionRequest) (*dto.CustomerDeletionRequestResponse, error) {

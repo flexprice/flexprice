@@ -639,3 +639,41 @@ func (h *CustomerHandler) GetCustomerDeletionRequestByExternalID(c *gin.Context)
 
 	c.JSON(http.StatusOK, resp)
 }
+
+// @Summary List customer deletion requests
+// @ID listCustomerDeletionRequests
+// @Description Use when reviewing deletion requests across customers, including suppressed customers.
+// @Tags Customers
+// @x-scope "read"
+// @Produce json
+// @Security ApiKeyAuth
+// @Param states query []string false "Filter by deletion state" collectionFormat(multi)
+// @Param customer_ids query []string false "Filter by customer IDs" collectionFormat(multi)
+// @Param subject_ref query string false "Filter by subject reference"
+// @Param start_time query string false "Requested at or after (RFC3339)"
+// @Param end_time query string false "Requested at or before (RFC3339)"
+// @Param limit query int false "Page size"
+// @Param offset query int false "Page offset"
+// @Param sort query string false "Sort field: created_at, updated_at, requested_at, state"
+// @Param order query string false "Sort order: asc or desc"
+// @Success 200 {object} dto.ListCustomerDeletionRequestsResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /customers/deletion-requests [get]
+func (h *CustomerHandler) ListCustomerDeletionRequests(c *gin.Context) {
+	filter := types.NewCustomerDeletionFilter()
+	if err := c.ShouldBindQuery(filter); err != nil {
+		c.Error(ierr.WithError(err).
+			WithHint("Invalid filter parameters").
+			Mark(ierr.ErrValidation))
+		return
+	}
+
+	resp, err := h.deletion.ListDeletionRequests(c.Request.Context(), filter)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+
+	c.JSON(http.StatusOK, resp)
+}

@@ -305,6 +305,74 @@ func (s *InMemoryCustomerDeletionStore) ListCategories(ctx context.Context, requ
 	}), nil
 }
 
+func (s *InMemoryCustomerDeletionStore) matches(ctx context.Context, r *customerdeletion.CustomerDeletionRequest, f *types.CustomerDeletionFilter) bool {
+	if !deletionScoped(ctx, r.TenantID, r.EnvironmentID) || string(r.Status) != f.GetStatus() {
+		return false
+	}
+	if len(f.States) > 0 && !lo.Contains(f.States, r.State) {
+		return false
+	}
+	if len(f.CustomerIDs) > 0 && !lo.Contains(f.CustomerIDs, r.CustomerID) {
+		return false
+	}
+	if f.SubjectRef != "" && r.SubjectRef != f.SubjectRef {
+		return false
+	}
+	if f.TimeRangeFilter != nil {
+		if f.StartTime != nil && r.RequestedAt.Before(*f.StartTime) {
+			return false
+		}
+		if f.EndTime != nil && r.RequestedAt.After(*f.EndTime) {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *InMemoryCustomerDeletionStore) List(ctx context.Context, filter *types.CustomerDeletionFilter) ([]*customerdeletion.CustomerDeletionRequest, error) {
+	if filter == nil {
+		filter = types.NewCustomerDeletionFilter()
+	}
+	desc := filter.GetOrder() == types.OrderDesc
+	items, err := s.requests.List(ctx, filter, func(ctx context.Context, r *customerdeletion.CustomerDeletionRequest, _ interface{}) bool {
+		return s.matches(ctx, r, filter)
+	}, func(i, j *customerdeletion.CustomerDeletionRequest) bool {
+		if i.RequestedAt.Equal(j.RequestedAt) {
+			return (i.ID < j.ID) != desc
+		}
+		return i.RequestedAt.Before(j.RequestedAt) != desc
+	})
+	if err != nil {
+		return nil, err
+	}
+	return lo.Map(items, func(r *customerdeletion.CustomerDeletionRequest, _ int) *customerdeletion.CustomerDeletionRequest {
+		return copyDeletionRequest(r)
+	}), nil
+}
+
+func (s *InMemoryCustomerDeletionStore) Count(ctx context.Context, filter *types.CustomerDeletionFilter) (int, error) {
+	if filter == nil {
+		filter = types.NewCustomerDeletionFilter()
+	}
+	return s.requests.Count(ctx, filter, func(ctx context.Context, r *customerdeletion.CustomerDeletionRequest, _ interface{}) bool {
+		return s.matches(ctx, r, filter)
+	})
+}
+
+func (s *InMemoryCustomerDeletionStore) ListCategoriesByRequestIDs(ctx context.Context, requestIDs []string) (map[string][]*customerdeletion.CustomerDeletionCategory, error) {
+	grouped := make(map[string][]*customerdeletion.CustomerDeletionCategory, len(requestIDs))
+	for _, id := range requestIDs {
+		items, err := s.ListCategories(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if len(items) > 0 {
+			grouped[id] = items
+		}
+	}
+	return grouped, nil
+}
+
 func (s *InMemoryCustomerDeletionStore) UpdateState(ctx context.Context, requestID string, from, to types.CustomerDeletionState) error {
 	if !customerdeletion.CanTransition(from, to) {
 		return ierr.NewError("illegal customer deletion state transition").

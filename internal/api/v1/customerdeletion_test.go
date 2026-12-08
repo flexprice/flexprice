@@ -53,6 +53,14 @@ func (s *stubCustomerDeletionService) GetDeletionRequestByExternalID(_ context.C
 	return &dto.CustomerDeletionRequestResponse{ID: "cdr_1", SubjectRef: externalID}, nil
 }
 
+func (s *stubCustomerDeletionService) ListDeletionRequests(_ context.Context, _ *types.CustomerDeletionFilter) (*dto.ListCustomerDeletionRequestsResponse, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	resp := types.NewListResponse([]*dto.CustomerDeletionRequestResponse{}, 0, 50, 0)
+	return &resp, nil
+}
+
 func newCustomerDeletionRouter(t *testing.T, svc *stubCustomerDeletionService) *gin.Engine {
 	t.Helper()
 
