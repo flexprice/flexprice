@@ -71,6 +71,7 @@ type fakeCloud struct {
 	fxRates    []map[string]any          // QueryFXRates items
 
 	created       []string
+	createBodies  []map[string]any // CreateCustomer request bodies
 	rekeyedTo     []string
 	updates       []map[string]any // UpdateCustomer request bodies
 	subscriptions []map[string]any // CreateSubscription request bodies
@@ -258,6 +259,7 @@ func (f *fakeCloud) handler(t *testing.T) http.Handler {
 			ext := body["external_id"].(string)
 			f.byExtID[ext] = "cust_" + ext
 			f.created = append(f.created, ext)
+			f.createBodies = append(f.createBodies, body)
 			w.WriteHeader(http.StatusCreated)
 			_ = json.NewEncoder(w).Encode(map[string]any{"id": "cust_" + ext, "external_id": ext})
 
@@ -446,6 +448,9 @@ func TestEnsureCustomer(t *testing.T) {
 			require.NoError(t, c.EnsureCustomer(context.Background(), in), "second call must be a no-op")
 
 			assert.Equal(t, tt.wantCreated, f.created, "never duplicate; create at most once")
+			for _, body := range f.createBodies {
+				assert.Equal(t, "usd", body["billing_currency"], "self-serve customers are billed in USD")
+			}
 			assert.Equal(t, tt.wantRenamed, f.rekeyedTo, "rename at most once")
 			assert.Equal(t, tt.wantFinal, f.byExtID)
 		})

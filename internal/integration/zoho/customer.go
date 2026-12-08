@@ -29,7 +29,9 @@ const (
 )
 
 type ZohoCustomerService interface {
-	GetOrCreateZohoCustomer(ctx context.Context, flexpriceCustomer *customerDomain.Customer) (string, error)
+	// GetOrCreateZohoCustomer returns the customer's Zoho contact, creating it in invoiceCurrency so the
+	// invoice that triggers the creation always matches its contact.
+	GetOrCreateZohoCustomer(ctx context.Context, flexpriceCustomer *customerDomain.Customer, invoiceCurrency string) (string, error)
 	// SyncCustomerUpdate pushes a customer's current details onto its Zoho contact.
 	// It is a no-op when the customer has never been synced — contacts are created
 	// lazily on first invoice, not on customer update.
@@ -52,7 +54,7 @@ func NewCustomerService(client ZohoClient, customerRepo customerDomain.Repositor
 	}
 }
 
-func (s *CustomerService) GetOrCreateZohoCustomer(ctx context.Context, flexpriceCustomer *customerDomain.Customer) (string, error) {
+func (s *CustomerService) GetOrCreateZohoCustomer(ctx context.Context, flexpriceCustomer *customerDomain.Customer, invoiceCurrency string) (string, error) {
 	mapping, err := s.findMapping(ctx, flexpriceCustomer.ID)
 	if err == nil && mapping != nil {
 		return mapping.ProviderEntityID, nil
@@ -66,7 +68,14 @@ func (s *CustomerService) GetOrCreateZohoCustomer(ctx context.Context, flexprice
 		}
 	}
 
-	contact, err := s.client.CreateContact(ctx, buildContactRequest(flexpriceCustomer))
+	currencyID, _, err := s.client.ResolveInvoiceCurrency(ctx, invoiceCurrency)
+	if err != nil {
+		return "", err
+	}
+
+	req := buildContactRequest(flexpriceCustomer)
+	req.CurrencyID = currencyID
+	contact, err := s.client.CreateContact(ctx, req)
 	if err != nil {
 		return "", err
 	}

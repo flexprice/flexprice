@@ -73,8 +73,12 @@ func (f *fakeSyncZohoClient) CreateCustomerPayment(_ context.Context, req *Custo
 	return NewCustomerPaymentResponse("zoho_payment_1"), nil
 }
 
+// ResolveInvoiceCurrency resolves as for an INR-base org with USD enabled.
 func (f *fakeSyncZohoClient) ResolveInvoiceCurrency(_ context.Context, invoiceCurrency string) (string, float64, error) {
-	return invoiceCurrency, 1, nil
+	if invoiceCurrency == "USD" {
+		return "zcur_usd", 85.5, nil
+	}
+	return "zcur_inr", 1, nil
 }
 
 func (f *fakeSyncZohoClient) GetZohoBooksSyncConfig(_ context.Context) (*types.SyncConfig, error) {
@@ -132,7 +136,7 @@ func (f *fakeSyncInvoiceRepo) Update(_ context.Context, _ *invoice.Invoice) erro
 
 type fakeSyncCustomerSvc struct{}
 
-func (fakeSyncCustomerSvc) GetOrCreateZohoCustomer(_ context.Context, _ *customer.Customer) (string, error) {
+func (fakeSyncCustomerSvc) GetOrCreateZohoCustomer(_ context.Context, _ *customer.Customer, _ string) (string, error) {
 	return "zoho_cust_1", nil
 }
 
@@ -149,6 +153,17 @@ type countingCustomerSvc struct {
 func (c *countingCustomerSvc) SyncCustomerUpdate(_ context.Context, _ *customer.Customer) error {
 	c.updates++
 	return nil
+}
+
+// currencyCustomerSvc records the invoice currency passed for contact creation.
+type currencyCustomerSvc struct {
+	fakeSyncCustomerSvc
+	invoiceCurrency string
+}
+
+func (c *currencyCustomerSvc) GetOrCreateZohoCustomer(_ context.Context, _ *customer.Customer, invoiceCurrency string) (string, error) {
+	c.invoiceCurrency = invoiceCurrency
+	return "zoho_cust_1", nil
 }
 
 type fakeSyncItemSyncSvc struct{}
@@ -418,6 +433,38 @@ func TestSyncInvoiceToZoho_ReceivableAccount(t *testing.T) {
 	_, err = svc.SyncInvoiceToZoho(context.Background(), ZohoInvoiceSyncRequest{InvoiceID: "inv_1"})
 	require.NoError(t, err)
 	assert.Equal(t, "460000000000462", client.createInvoiceReq.AccountID)
+}
+
+// The invoice is sent with Zoho's currency_id and rate, and a new contact gets the invoice currency.
+func TestSyncInvoiceToZoho_Currency(t *testing.T) {
+	tests := []struct {
+		name             string
+		currency         string
+		wantCurrencyID   string
+		wantExchangeRate float64
+	}{
+		{name: "USD invoice for an INR-base org", currency: "USD", wantCurrencyID: "zcur_usd", wantExchangeRate: 85.5},
+		{name: "invoice in the base currency", currency: "INR", wantCurrencyID: "zcur_inr", wantExchangeRate: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			line := []testLineItem{{name: "Charge", priceID: "price_1", amount: "100"}}
+			svc, client := newSyncTestService(buildTestInvoice(tt.currency, "0", "", "", line), nil)
+			customerSvc := &currencyCustomerSvc{}
+			svc.customerSvc = customerSvc
+
+			_, err := svc.SyncInvoiceToZoho(context.Background(), ZohoInvoiceSyncRequest{InvoiceID: "inv_1"})
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.currency, customerSvc.invoiceCurrency)
+			assert.Equal(t, tt.wantCurrencyID, client.createInvoiceReq.CurrencyID)
+			assert.Equal(t, tt.wantExchangeRate, client.createInvoiceReq.ExchangeRate)
+
+			raw, err := json.Marshal(client.createInvoiceReq)
+			require.NoError(t, err)
+			assert.Contains(t, string(raw), `"currency_id":"`+tt.wantCurrencyID+`"`)
+		})
+	}
 }
 
 // Zero-amount line items are skipped, and they can never carry a discount.
