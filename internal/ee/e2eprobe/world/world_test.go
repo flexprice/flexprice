@@ -56,8 +56,8 @@ func TestWorld_PersonasReadyAfterProvision(t *testing.T) {
 		t.Fatal("fixtures must be ready")
 	}
 	personas := w.Personas()
-	if len(personas) != 10 {
-		t.Fatalf("personas = %d, want 10", len(personas))
+	if len(personas) != 11 {
+		t.Fatalf("personas = %d, want 11", len(personas))
 	}
 	for _, p := range personas {
 		if !p.Ready() {
