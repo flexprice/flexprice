@@ -364,6 +364,33 @@ func (s *InvoiceEventDeletionGateSuite) TestPayment_GatewayCollectedPaymentStill
 	s.NoError(err)
 }
 
+func (s *InvoiceEventDeletionGateSuite) TestProcessPayment_RefusedWhileGatedAndNeverReachesGateway() {
+	s.seedCustomer("cust_1", "ext_1")
+	s.seedDeleting("ext_1", s.periodStart, s.periodEnd)
+	inv := s.draftInvoice("inv_1", "cust_1", nil, s.periodStart, s.periodEnd)
+
+	pending := &payment.Payment{
+		ID:                types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PAYMENT),
+		DestinationType:   types.PaymentDestinationTypeInvoice,
+		DestinationID:     inv.ID,
+		PaymentMethodType: types.PaymentMethodTypeOffline,
+		Amount:            inv.AmountDue,
+		Currency:          inv.Currency,
+		PaymentStatus:     types.PaymentStatusPending,
+		BaseModel:         types.GetDefaultBaseModel(s.GetContext()),
+	}
+	s.NoError(s.GetStores().PaymentRepo.Create(s.GetContext(), pending))
+
+	processor := NewPaymentProcessorService(s.svc.ServiceParams).(*paymentProcessor)
+	_, err := processor.ProcessPayment(s.GetContext(), pending.ID)
+
+	s.Error(err)
+	s.True(ierr.IsAlreadyExists(err))
+	got, err := s.GetStores().PaymentRepo.Get(s.GetContext(), pending.ID)
+	s.NoError(err)
+	s.Equal(types.PaymentStatusPending, got.PaymentStatus, "the payment never moved to processing")
+}
+
 func (s *InvoiceEventDeletionGateSuite) TestPostProcessing_PaidDraftStaysDraftWhileGated() {
 	s.seedCustomer("cust_1", "ext_1")
 	s.seedDeleting("ext_1", s.periodStart, s.periodEnd)
