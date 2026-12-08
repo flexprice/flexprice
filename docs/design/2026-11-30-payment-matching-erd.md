@@ -200,7 +200,7 @@ Every signal is collected.
 | 2 | `alias` | a learned alias: account, then name |
 | 3 | `reference` | invoice numbers in the narration (open or recently paid) belong to one customer; otherwise those the AI read |
 | 4 | `ai` | the AI's pick, which must be an existing customer |
-| 5 | `name` | the payer name, or its leading words, equals exactly one customer's name |
+| 5 | `name` | the payer name, or its leading words, equals exactly one customer's name; candidates are the invoices' customers plus, in one bounded query per run (at most 1,000), the customers whose name starts with a payer's first word, so a customer with no open invoice is still recognised |
 
 Agreeing signals give the strongest one's customer. Signals 2–5 naming different customers give `CUSTOMER_UNCLEAR`; no
 signal gives `UNKNOWN_CUSTOMER`. Neither carries invoice candidates. Invoice amounts never pick the customer.
@@ -215,7 +215,12 @@ signal gives `UNKNOWN_CUSTOMER`. Neither carries invoice candidates. Invoice amo
 | 4 | less than the oldest open invoice | `PARTIAL_PAYMENT` |
 | 5 | more than everything owed | `OVERPAYMENT`; the rest is suggested as credit |
 | 6 | open invoices only in another currency | `CURRENCY_MISMATCH` |
-| 7 | no open invoice | `NO_MATCHING_INVOICE` |
+| 7 | no open invoice | `NO_MATCHING_INVOICE`; "earlier payments already pay…" when earlier lines of the run reserved them |
+
+Within one run, lines are classified oldest first, and a result that pays invoices in full (`EXACT_MATCH`,
+`MULTIPLE_INVOICES`, `OVERPAYMENT`, or `LIKELY_MATCH`, the capped form of the first two) reserves them: a later line
+naming one is a `DOUBLE_PAYMENT`, and the amount rules no longer offer it. `AMBIGUOUS_MATCH` and `PARTIAL_PAYMENT`
+reserve nothing.
 
 ### 6.3 Confidence and the suggested split
 

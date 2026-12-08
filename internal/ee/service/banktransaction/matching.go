@@ -57,8 +57,12 @@ const (
 	classifyMaxLines = 1000
 	// resolverNamesakeLookups bounds the customers a narrowed run checks for namesakes, and the namesakes read per name.
 	resolverNamesakeLookups = 50
-	// resolverLookupChunk is how many customer ids one customer query binds.
+	// resolverPayerNamesakes bounds the customers read for the payers' names in one run; resolverMinPrefix is the
+	// shortest first word of a payer's name worth reading customers for.
+	resolverPayerNamesakes = 1000
+	// resolverLookupChunk is how many ids or name prefixes one customer query binds.
 	resolverLookupChunk = 5000
+	resolverMinPrefix   = 2
 	// batch results
 	batchConfirmed        = "confirmed"
 	batchAlreadyConfirmed = "already_confirmed"

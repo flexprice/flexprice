@@ -320,18 +320,11 @@ func (s *paymentMatchingService) classifierInvoices(ctx context.Context, custome
 	var open, paid []*invoice.Invoice
 	paidSince := clock.Now().Add(-classifierPaidLookback)
 	for _, customerID := range scopes {
-		openFilter := types.NewNoLimitInvoiceFilter()
-		openFilter.CustomerID = customerID
-		openFilter.InvoiceStatus = []types.InvoiceStatus{types.InvoiceStatusFinalized}
-		openFilter.AmountRemainingGt = lo.ToPtr(decimal.Zero)
-		openFilter.SkipLineItems = true
-		owing, err := s.InvoiceRepo.List(ctx, openFilter)
+		owing, err := s.openInvoices(ctx, customerID)
 		if err != nil {
 			return nil, nil, err
 		}
-		open = append(open, lo.Filter(owing, func(inv *invoice.Invoice, _ int) bool {
-			return inv.PaymentStatus != types.PaymentStatusSucceeded && !isPurchasedCredit(inv)
-		})...)
+		open = append(open, owing...)
 
 		paidFilter := types.NewNoLimitInvoiceFilter()
 		paidFilter.CustomerID = customerID
@@ -346,6 +339,23 @@ func (s *paymentMatchingService) classifierInvoices(ctx context.Context, custome
 		paid = append(paid, settled...)
 	}
 	return open, paid, nil
+}
+
+// openInvoices are the invoices a bank line can pay: finalized, still owing, not marked paid and not for purchased
+// credit; a customer's only when customerID is set.
+func (s *paymentMatchingService) openInvoices(ctx context.Context, customerID string) ([]*invoice.Invoice, error) {
+	filter := types.NewNoLimitInvoiceFilter()
+	filter.CustomerID = customerID
+	filter.InvoiceStatus = []types.InvoiceStatus{types.InvoiceStatusFinalized}
+	filter.AmountRemainingGt = lo.ToPtr(decimal.Zero)
+	filter.SkipLineItems = true
+	owing, err := s.InvoiceRepo.List(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	return lo.Filter(owing, func(inv *invoice.Invoice, _ int) bool {
+		return inv.PaymentStatus != types.PaymentStatusSucceeded && !isPurchasedCredit(inv)
+	}), nil
 }
 
 // pendingLines are the environment's PENDING lines, oldest value date first.
@@ -376,7 +386,8 @@ func (s *paymentMatchingService) duplicates(open []*bankline.BankTransaction) ma
 // claim records the invoices a result proposes to settle in full, so a later line naming them is a double payment.
 func (s *paymentMatchingService) claim(claimed map[string]string, line *bankline.BankTransaction, result classifierResult) {
 	switch result.classification {
-	case types.MatchClassificationExactMatch, types.MatchClassificationMultipleInvoices, types.MatchClassificationOverpayment:
+	case types.MatchClassificationExactMatch, types.MatchClassificationMultipleInvoices, types.MatchClassificationOverpayment,
+		types.MatchClassificationLikelyMatch:
 	default:
 		return
 	}
@@ -454,9 +465,10 @@ type customerResolver struct {
 	names map[string]string
 }
 
-// newCustomerResolver reads the aliases the lines' payers have and the names of the invoices' customers, keeping only
-// customers the repository lets us read (a suppressed one is not). A narrowed run (some customers' invoices only) also
-// reads the environment's customers sharing those names, so a name two customers share stays ambiguous there too.
+// newCustomerResolver reads the aliases the lines' payers have, the names of the invoices' customers, and the customers
+// whose name starts like a payer's (so one with no open invoice is still recognised), keeping only customers the
+// repository lets us read (a suppressed one is not). A narrowed run also reads the environment's customers sharing the
+// invoices' customers' names, so a name two customers share stays ambiguous there too.
 func (s *paymentMatchingService) newCustomerResolver(ctx context.Context, lines []*bankline.BankTransaction, invoices []*invoice.Invoice, narrowed bool) (*customerResolver, error) {
 	r := &customerResolver{service: s, aliases: map[types.CustomerAliasKind]map[string]string{}, byName: map[string]string{}, ambiguous: map[string]bool{}, names: map[string]string{}}
 
@@ -502,12 +514,46 @@ func (s *paymentMatchingService) newCustomerResolver(ctx context.Context, lines 
 	for kind, found := range r.aliases {
 		r.aliases[kind] = lo.PickBy(found, func(_ string, customerID string) bool { return r.readable(customerID) })
 	}
+	if err := r.addPayerNamesakes(ctx, lines); err != nil {
+		return nil, err
+	}
 	if narrowed {
 		if err := r.addNamesakes(ctx, customers); err != nil {
 			return nil, err
 		}
 	}
 	return r, nil
+}
+
+// addPayerNamesakes reads the customers whose name starts with a payer's first word, in chunked queries capped at
+// resolverPayerNamesakes customers, so a payer naming a customer without open invoices is still recognised and a name
+// two customers share stays ambiguous.
+func (r *customerResolver) addPayerNamesakes(ctx context.Context, lines []*bankline.BankTransaction) error {
+	var prefixes []string
+	for _, line := range lines {
+		words := strings.Fields(r.service.normalizeName(lo.FromPtr(line.PayerName)))
+		if len(words) > 0 && len(words[0]) >= resolverMinPrefix {
+			prefixes = append(prefixes, words[0])
+		}
+	}
+	read := 0
+	for _, chunk := range lo.Chunk(lo.Uniq(prefixes), resolverLookupChunk) {
+		if read >= resolverPayerNamesakes {
+			break
+		}
+		filter := types.NewCustomerFilter()
+		filter.NamePrefixes = chunk
+		filter.Limit = lo.ToPtr(resolverPayerNamesakes - read)
+		customers, err := r.service.CustomerRepo.List(ctx, filter)
+		if err != nil {
+			return err
+		}
+		for _, c := range customers {
+			r.addName(c)
+		}
+		read += len(customers)
+	}
+	return nil
 }
 
 // readable reports a customer the repository returned, so one the classifier may name.

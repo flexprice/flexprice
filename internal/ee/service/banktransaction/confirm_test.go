@@ -348,22 +348,39 @@ func (s *PaymentMatchingSuite) TestConfirmBatchKeepsToTheCurrency() {
 	s.Equal(3, usd.Confirmed)
 }
 
-// Two identical payments suggested the same invoice: confirming one re-suggests the other, which now says the invoice
-// is already paid and by which line; paying it again is a 409; undoing the confirmation suggests the invoice again.
+// Two identical payments in one statement: the first reserves the invoice, the second is told earlier payments already
+// pay it. Imported apart they both suggest it: confirming one re-suggests the other, which now says the invoice is
+// already paid and by which line; paying it again is a 409; undoing the confirmation suggests the invoice again.
 func (s *PaymentMatchingSuite) TestConfirmRefreshesSuggestionsItDisplaced() {
 	ctx := s.GetContext()
-	csv := "Date,Narration,Txn ID,Credit,Currency\n" +
-		"2026-11-12,IMPS CR JUNIPER ENERGY PVT LTD,TXN-JUN-1,7035.00,USD\n" +
-		"2026-11-26,IMPS CR JUNIPER ENERGY PVT LTD,TXN-JUN-2,7035.00,USD\n"
-	done := s.importData(ctx, "twins.csv", []byte(csv), dto.PaymentImportRequest{BankAccountLabel: "Twins Bank"})
-	first, second := done.Rows[0].BankTransactionID, done.Rows[1].BankTransactionID
+	together := s.importData(ctx, "maple.csv", []byte("Date,Narration,Txn ID,Credit,Currency\n"+
+		"2026-11-12,IMPS CR MAPLE ENERGY PVT LTD,TXN-MAP-1,7035.00,USD\n"+
+		"2026-11-26,IMPS CR MAPLE ENERGY PVT LTD,TXN-MAP-2,7035.00,USD\n"), dto.PaymentImportRequest{BankAccountLabel: "Twins Bank"})
+	reserved, told := s.line(ctx, together.Rows[0].BankTransactionID), s.line(ctx, together.Rows[1].BankTransactionID)
+	s.Equal(types.MatchClassificationLikelyMatch, lo.FromPtr(reserved.Classification), "a by-name match paying the invoice in full reserves it")
+	s.Equal(types.MatchClassificationNoMatchingInvoice, lo.FromPtr(told.Classification))
+	s.Contains(told.Evidence().Reasons[0], "earlier payments already pay")
+	_, err := s.matching.Confirm(ctx, reserved.ID, dto.ConfirmBankTransactionRequest{})
+	s.Require().NoError(err)
+	_, err = s.matching.Reopen(ctx, reserved.ID, dto.BankTransactionReasonRequest{Reason: "wrong line"})
+	s.Require().NoError(err)
+	undone := s.line(ctx, reserved.ID)
+	s.Require().NotNil(undone.SuggestedSplit, "undone, the older line takes the invoice again")
+	s.Equal("inv_MOCK-OD-46-1", undone.SuggestedSplit.Lines[0].InvoiceID)
+	s.Equal(types.MatchClassificationNoMatchingInvoice, lo.FromPtr(s.line(ctx, told.ID).Classification))
+
+	// The newer line imported first is suggested the invoice before the older one exists; the older one then is too.
+	csv := "Date,Narration,Txn ID,Credit,Currency\n2026-11-26,IMPS CR JUNIPER ENERGY PVT LTD,TXN-JUN-2,7035.00,USD\n"
+	second := s.importData(ctx, "twins-2.csv", []byte(csv), dto.PaymentImportRequest{BankAccountLabel: "Twins Bank"}).Rows[0].BankTransactionID
+	csv = "Date,Narration,Txn ID,Credit,Currency\n2026-11-12,IMPS CR JUNIPER ENERGY PVT LTD,TXN-JUN-1,7035.00,USD\n"
+	first := s.importData(ctx, "twins.csv", []byte(csv), dto.PaymentImportRequest{BankAccountLabel: "Twins Bank"}).Rows[0].BankTransactionID
 	for _, id := range []string{first, second} {
 		line := s.line(ctx, id)
 		s.Require().Equal(types.MatchClassificationLikelyMatch, lo.FromPtr(line.Classification))
 		s.Require().Equal("inv_MOCK-OD-45-1", line.SuggestedSplit.Lines[0].InvoiceID, "both suggest the one invoice")
 	}
 
-	_, err := s.matching.Confirm(ctx, second, dto.ConfirmBankTransactionRequest{})
+	_, err = s.matching.Confirm(ctx, second, dto.ConfirmBankTransactionRequest{})
 	s.Require().NoError(err)
 
 	displaced := s.line(ctx, first)

@@ -758,6 +758,39 @@ func (s *PaymentMatchingSuite) TestAliasesAreLearnedOnConfirmAndForgottenOnUndo(
 	s.Empty(aliases.Items, "undoing the confirmation that taught the alias deactivates it")
 }
 
+// A payer naming a customer is recognised even when that customer has no invoice a line could pay.
+func (s *PaymentMatchingSuite) TestPayerNamingACustomerWithoutOpenInvoices() {
+	ctx := s.GetContext()
+	tests := []struct {
+		name, customerID, customerName, payer string
+		invoices                              []types.InvoiceStatus
+		want                                  types.MatchClassification
+	}{
+		{"no invoices at all", "cust_quill", "Quill Studio Pvt Ltd", "QUILL STUDIO", nil, types.MatchClassificationNoMatchingInvoice},
+		{"only draft and voided invoices", "cust_hemlock", "Hemlock Studio", "HEMLOCK STUDIO", []types.InvoiceStatus{types.InvoiceStatusDraft, types.InvoiceStatusVoided}, types.MatchClassificationNoMatchingInvoice},
+		{"a namesake makes it unclear who paid", "cust_ember_two", "Ember Foods", "EMBER FOODS LTD", nil, types.MatchClassificationUnknownCustomer},
+	}
+	csv := "Date,Narration,Payer,Txn ID,Credit,Currency\n"
+	for i, tt := range tests {
+		s.Require().NoError(s.GetStores().CustomerRepo.Create(ctx, &customer.Customer{ID: tt.customerID, ExternalID: "ext_" + tt.customerID, Name: tt.customerName, BaseModel: types.GetDefaultBaseModel(ctx)}))
+		for j, status := range tt.invoices {
+			s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, &invoice.Invoice{ID: fmt.Sprintf("inv_%s_%d", tt.customerID, j), CustomerID: tt.customerID,
+				InvoiceType: types.InvoiceTypeOneOff, InvoiceStatus: status, PaymentStatus: types.PaymentStatusPending, Currency: "usd",
+				Total: decimal.NewFromInt(500), AmountDue: decimal.NewFromInt(500), AmountRemaining: decimal.NewFromInt(500), BaseModel: types.GetDefaultBaseModel(ctx)}))
+		}
+		csv += fmt.Sprintf("2026-11-2%d,NEFT CR,%s,TXN-NOINV-%d,500.00,USD\n", i, tt.payer, i)
+	}
+	done := s.importData(ctx, "noinv.csv", []byte(csv), dto.PaymentImportRequest{BankAccountLabel: "Payer Bank"})
+	for i, tt := range tests {
+		line := s.line(ctx, done.Rows[i].BankTransactionID)
+		s.Equal(tt.want, lo.FromPtr(line.Classification), tt.name)
+		if tt.want == types.MatchClassificationNoMatchingInvoice {
+			s.Equal(tt.customerID, lo.FromPtr(line.SuggestedCustomerID), tt.name)
+			s.Contains(line.Evidence().Reasons[0], "no open invoice in USD", tt.name)
+		}
+	}
+}
+
 // A suppressed customer is never suggested: not through a learned alias, nor through an invoice the narration names.
 func (s *PaymentMatchingSuite) TestSuppressedCustomerIsNeverSuggested() {
 	ctx := s.GetContext()
