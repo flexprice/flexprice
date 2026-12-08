@@ -203,6 +203,7 @@ func newCheckpointHarness(t *testing.T, periodEnd time.Time) *checkpointHarness 
 		MeterRepo:                meters,
 		MeterUsageRepo:           h.usage,
 		MeterUsageCheckpointRepo: h.checkpoints,
+		RedisCache:               testutil.NewInMemoryRedis(),
 	}}
 	return h
 }

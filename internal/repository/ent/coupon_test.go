@@ -44,6 +44,7 @@ func (noopRedisCache) ForceCacheGet(_ context.Context, _ string) (interface{}, b
 func (noopRedisCache) ForceCacheSet(_ context.Context, _ string, _ interface{}, _ time.Duration) {
 }
 func (noopRedisCache) ForceCacheDelete(_ context.Context, _ string) {}
+func (noopRedisCache) DeleteBulk(_ context.Context, _ []string) {}
 func (noopRedisCache) ForceCacheGetWithTTL(_ context.Context, _ string) (interface{}, time.Duration, bool) {
 	return nil, 0, false
 }
@@ -229,3 +230,9 @@ func (noopRedisCache) GetBulk(_ context.Context, keys []string) (map[string]inte
 
 func (noopRedisCache) HSetIncrementBulk(context.Context, []cache.HashIncrement) error { return nil }
 func (noopRedisCache) SetMaxBulk(context.Context, []cache.MaxScore) error             { return nil }
+func (noopRedisCache) GetHashBulk(context.Context, []string) ([]map[string]string, error) {
+	return nil, nil
+}
+func (noopRedisCache) GetMaxBulk(context.Context, []string) ([]map[string]float64, error) {
+	return nil, nil
+}

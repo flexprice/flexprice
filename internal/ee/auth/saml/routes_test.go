@@ -241,6 +241,11 @@ func (f *fakeRedis) ForceCacheGetWithTTL(context.Context, string) (interface{}, 
 	return nil, 0, false
 }
 func (f *fakeRedis) ForceCacheDelete(ctx context.Context, key string) { f.Delete(ctx, key) }
+func (f *fakeRedis) DeleteBulk(ctx context.Context, keys []string) {
+	for _, key := range keys {
+		f.Delete(ctx, key)
+	}
+}
 func (f *fakeRedis) ForceCacheGet(ctx context.Context, key string) (interface{}, bool) {
 	return f.Get(ctx, key)
 }
@@ -540,3 +545,9 @@ func (f *fakeRedis) GetBulk(ctx context.Context, keys []string) (map[string]inte
 
 func (f *fakeRedis) HSetIncrementBulk(context.Context, []cache.HashIncrement) error { return nil }
 func (f *fakeRedis) SetMaxBulk(context.Context, []cache.MaxScore) error             { return nil }
+func (f *fakeRedis) GetHashBulk(context.Context, []string) ([]map[string]string, error) {
+	return nil, nil
+}
+func (f *fakeRedis) GetMaxBulk(context.Context, []string) ([]map[string]float64, error) {
+	return nil, nil
+}

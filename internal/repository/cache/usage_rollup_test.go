@@ -176,3 +176,31 @@ func TestIncrementWritesHourlyUsage(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, float64(9), maxScore)
 }
+
+// Usage written by Increment reads back per meter from ListCustomerHourlyUsage.
+func TestHourlyUsageRepositoryRoundTrip(t *testing.T) {
+	store := &hourlyUsageRepository{cache: testutil.NewInMemoryRedis()}
+	ctx := types.SetEnvironmentID(context.WithValue(context.Background(), types.CtxTenantID, "tenant_rt"), "env_rt")
+	hour := time.Now().UTC().Truncate(time.Hour)
+	usage := func(meterID string, aggregation types.AggregationType, qty string) usagerollup.HourlyUsage {
+		return usagerollup.HourlyUsage{ExternalCustomerID: "cust_rt", Hour: hour, MeterID: meterID, Aggregation: aggregation, Quantity: decimal.RequireFromString(qty)}
+	}
+	require.NoError(t, store.Increment(ctx, []usagerollup.HourlyUsage{
+		usage("m_sum", types.AggregationSum, "0.1"), usage("m_count", types.AggregationCount, "3"), usage("m_max", types.AggregationMax, "-2"),
+	}))
+	require.NoError(t, store.Increment(ctx, []usagerollup.HourlyUsage{
+		usage("m_sum", types.AggregationSum, "0.2"), usage("m_max", types.AggregationMax, "-5"),
+	}))
+
+	got, err := store.ListCustomerHourlyUsage(ctx, "cust_rt", []time.Time{hour, hour.Add(time.Hour)})
+	require.NoError(t, err)
+	byMeter := map[string]usagerollup.HourlyUsage{}
+	for _, b := range got {
+		byMeter[b.MeterID] = b
+	}
+	require.Len(t, byMeter, 3)
+	require.Equal(t, "0.3", byMeter["m_sum"].Quantity.String())
+	require.Equal(t, types.AggregationCount, byMeter["m_count"].Aggregation)
+	require.Equal(t, "3", byMeter["m_count"].Quantity.String())
+	require.Equal(t, "-2", byMeter["m_max"].Quantity.String())
+}

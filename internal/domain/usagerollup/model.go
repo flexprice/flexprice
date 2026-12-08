@@ -35,4 +35,6 @@ type Repository interface {
 	// Increment merges usage into Redis: SUM and COUNT add, MAX keeps the higher value. Entries for
 	// the same customer, meter and hour may repeat.
 	Increment(ctx context.Context, usage []HourlyUsage) error
+	// ListCustomerHourlyUsage reads one customer's usage for the given hours in one round trip.
+	ListCustomerHourlyUsage(ctx context.Context, externalCustomerID string, hours []time.Time) ([]HourlyUsage, error)
 }

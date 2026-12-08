@@ -560,9 +560,18 @@ func (s *MeterUsageTrackingSuite) TestEffectiveUsageAlertTiming() {
 }
 
 type fakeHourlyUsageRepository struct {
-	calls int
-	usage []usagerollup.HourlyUsage
-	err   error
+	calls  int
+	usage  []usagerollup.HourlyUsage
+	err    error
+	hourly map[time.Time][]usagerollup.HourlyUsage
+}
+
+func (f *fakeHourlyUsageRepository) ListCustomerHourlyUsage(_ context.Context, _ string, hours []time.Time) ([]usagerollup.HourlyUsage, error) {
+	var usage []usagerollup.HourlyUsage
+	for _, hour := range hours {
+		usage = append(usage, f.hourly[hour]...)
+	}
+	return usage, f.err
 }
 
 func (f *fakeHourlyUsageRepository) Increment(_ context.Context, usage []usagerollup.HourlyUsage) error {
