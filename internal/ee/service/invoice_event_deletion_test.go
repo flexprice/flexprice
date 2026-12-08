@@ -8,6 +8,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	"github.com/flexprice/flexprice/internal/domain/payment"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
@@ -55,6 +56,7 @@ func (s *InvoiceEventDeletionGateSuite) SetupTest() {
 		CheckoutSessionRepo:      s.GetStores().CheckoutSessionRepo,
 		EnvironmentRepo:          s.GetStores().EnvironmentRepo,
 		TenantRepo:               s.GetStores().TenantRepo,
+		PaymentRepo:              s.GetStores().PaymentRepo,
 		EventDeletionRequestRepo: s.requestRepo,
 	}).(*invoiceService)
 	s.paymentSvc = NewPaymentService(s.svc.ServiceParams).(*paymentService)
@@ -339,10 +341,53 @@ func (s *InvoiceEventDeletionGateSuite) TestPayment_RefusedWhileADeletionCoversT
 		DestinationID:   inv.ID,
 		Amount:          inv.AmountDue,
 		Currency:        inv.Currency,
+		ProcessPayment:  true,
 	})
 
 	s.Error(err)
 	s.True(ierr.IsAlreadyExists(err))
+}
+
+func (s *InvoiceEventDeletionGateSuite) TestPayment_GatewayCollectedPaymentStillRecorded() {
+	s.seedCustomer("cust_1", "ext_1")
+	s.seedDeleting("ext_1", s.periodStart, s.periodEnd)
+	inv := s.draftInvoice("inv_1", "cust_1", nil, s.periodStart, s.periodEnd)
+
+	err := s.paymentSvc.validateInvoicePaymentEligibility(s.GetContext(), inv, &dto.CreatePaymentRequest{
+		DestinationType: types.PaymentDestinationTypeInvoice,
+		DestinationID:   inv.ID,
+		Amount:          inv.AmountDue,
+		Currency:        inv.Currency,
+		ProcessPayment:  false,
+	})
+
+	s.NoError(err)
+}
+
+func (s *InvoiceEventDeletionGateSuite) TestPostProcessing_PaidDraftStaysDraftWhileGated() {
+	s.seedCustomer("cust_1", "ext_1")
+	s.seedDeleting("ext_1", s.periodStart, s.periodEnd)
+	inv := s.draftInvoice("inv_1", "cust_1", nil, s.periodStart, s.periodEnd)
+
+	paid := &payment.Payment{
+		ID:                types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PAYMENT),
+		DestinationType:   types.PaymentDestinationTypeInvoice,
+		DestinationID:     inv.ID,
+		PaymentMethodType: types.PaymentMethodTypeOffline,
+		Amount:            inv.AmountDue,
+		Currency:          inv.Currency,
+		PaymentStatus:     types.PaymentStatusSucceeded,
+		BaseModel:         types.GetDefaultBaseModel(s.GetContext()),
+	}
+	s.NoError(s.GetStores().PaymentRepo.Create(s.GetContext(), paid))
+
+	processor := NewPaymentProcessorService(s.svc.ServiceParams).(*paymentProcessor)
+	s.NoError(processor.handleInvoicePostProcessing(s.GetContext(), paid))
+
+	got, err := s.GetStores().InvoiceRepo.Get(s.GetContext(), inv.ID)
+	s.NoError(err)
+	s.Equal(types.InvoiceStatusDraft, got.InvoiceStatus)
+	s.Equal(types.PaymentStatusSucceeded, got.PaymentStatus)
 }
 
 func (s *InvoiceEventDeletionGateSuite) TestPayment_AllowedForAnInvoiceOutsideTheDeletedPeriod() {
