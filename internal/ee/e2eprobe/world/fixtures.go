@@ -6,7 +6,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe"
 	"github.com/flexprice/go-sdk/v2/models/dtos"
@@ -178,15 +177,19 @@ func (w *World) ensureSettings(ctx context.Context) error {
 		if err != nil && !IsNotFound(err) {
 			return fmt.Errorf("get setting %s: %w", key, err)
 		}
-		update := settingDiff(current, w.suite.Tenant.Settings[key])
+		update := SettingDiff(current, w.suite.Tenant.Settings[key])
 		if len(update) == 0 {
 			w.setSettingGap(key, "")
 			continue
 		}
-		switch err := w.client.Tenant().UpdateSetting(ctx, key, update); {
+		held, err := w.client.Tenant().UpdateSetting(ctx, key, update)
+		switch {
 		case err == nil:
 			w.info(ctx, "world: tenant setting set", "key", key)
-			w.setSettingGap(key, w.settingReadBack(ctx, key))
+			w.setSettingGap(key, settingHeld(held, update))
+			if w.SettingGap(key) == "" {
+				w.markSettingWritten(key)
+			}
 		case e2eprobe.IsInfra(err):
 			return fmt.Errorf("update setting %s: %w", key, err)
 		case IsForbidden(err):
@@ -199,8 +202,8 @@ func (w *World) ensureSettings(ctx context.Context) error {
 	return nil
 }
 
-// settingDiff is the fields of want that current does not hold.
-func settingDiff(current, want map[string]any) map[string]any {
+// SettingDiff is the fields of want that current does not hold.
+func SettingDiff(current, want map[string]any) map[string]any {
 	diff := map[string]any{}
 	for field, value := range want {
 		if fmt.Sprint(current[field]) != fmt.Sprint(value) {
@@ -210,28 +213,19 @@ func settingDiff(current, want map[string]any) map[string]any {
 	return diff
 }
 
-// The API serves reads from a replica that may trail a write by a moment.
-const (
-	settingReadBackAttempts = 20
-	settingReadBackStep     = 250 * time.Millisecond
-)
-
-// settingReadBack waits for a written setting to show on the read path and
-// returns the gap to report when it never does.
-func (w *World) settingReadBack(ctx context.Context, key string) string {
-	for attempt := 0; attempt < settingReadBackAttempts; attempt++ {
-		if attempt > 0 {
-			w.sleep(settingReadBackStep)
-		}
-		got, err := w.client.Tenant().GetSetting(ctx, key)
-		if err != nil && !IsNotFound(err) {
-			return fmt.Sprintf("the setting could not be read back after the write (%s)", e2eprobe.Brief(err))
-		}
-		if len(settingDiff(got, w.suite.Tenant.Settings[key])) == 0 {
-			return ""
-		}
+// settingHeld is the gap when the write's own response does not hold the
+// fields written: the API accepted them and dropped them.
+func settingHeld(held, written map[string]any) string {
+	dropped := SettingDiff(held, written)
+	if len(dropped) == 0 {
+		return ""
 	}
-	return fmt.Sprintf("the probe wrote it, but the value did not read back within %s (a replica trailing the writer, or a cached read); the next provision retries", settingReadBackAttempts*settingReadBackStep)
+	fields := make([]string, 0, len(dropped))
+	for field := range dropped {
+		fields = append(fields, fmt.Sprintf("%s=%v", field, held[field]))
+	}
+	sort.Strings(fields)
+	return fmt.Sprintf("the write was accepted but the API still holds %s; change it in the console", strings.Join(fields, ", "))
 }
 
 func (w *World) ensureFeatures(ctx context.Context, fx *Fixtures) error {

@@ -170,9 +170,10 @@ type AlertLog struct {
 type TenantOps interface {
 	ListConnections(ctx context.Context) ([]Connection, error)
 	GetSetting(ctx context.Context, key string) (map[string]any, error)
-	// UpdateSetting merges value over the stored setting; the server refuses
-	// keys whose user is not a super admin.
-	UpdateSetting(ctx context.Context, key string, value map[string]any) error
+	// UpdateSetting merges value over the stored setting and returns what the
+	// server holds afterwards, read on the pod that wrote it; the server
+	// refuses keys whose user is not a super admin.
+	UpdateSetting(ctx context.Context, key string, value map[string]any) (map[string]any, error)
 }
 
 type InvoiceOps interface {
@@ -372,8 +373,14 @@ func (o tenantOps) GetSetting(ctx context.Context, key string) (map[string]any, 
 	return out.Value, nil
 }
 
-func (o tenantOps) UpdateSetting(ctx context.Context, key string, value map[string]any) error {
-	return o.parent.doRaw(ctx, http.MethodPut, "/settings/"+url.PathEscape(key), "", map[string]any{"value": value}, nil)
+func (o tenantOps) UpdateSetting(ctx context.Context, key string, value map[string]any) (map[string]any, error) {
+	var out struct {
+		Value map[string]any `json:"value"`
+	}
+	if err := o.parent.doRaw(ctx, http.MethodPut, "/settings/"+url.PathEscape(key), "", map[string]any{"value": value}, &out); err != nil {
+		return nil, err
+	}
+	return out.Value, nil
 }
 
 type rawOps struct{ parent *sdkClient }

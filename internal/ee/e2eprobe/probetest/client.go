@@ -1299,9 +1299,12 @@ type Tenant struct {
 	SettingsErr    error
 	UpdateErr      error
 	// StaleReads makes that many reads after a write answer with the value
-	// before it, as a replica trailing the writer does.
+	// before it, as a replica trailing the writer or a pod's cache does.
 	StaleReads int
-	before     map[string]map[string]any
+	// IgnoredFields are fields a write does not apply, as a server that
+	// silently drops them would.
+	IgnoredFields map[string]bool
+	before        map[string]map[string]any
 }
 
 // SettingUpdate is one setting write the fake received.
@@ -1339,12 +1342,13 @@ func (f *Tenant) GetSetting(_ context.Context, key string) (map[string]any, erro
 	return v, nil
 }
 
-// UpdateSetting merges value over the stored setting, creating the key, as the server does.
-func (f *Tenant) UpdateSetting(_ context.Context, key string, value map[string]any) error {
+// UpdateSetting merges value over the stored setting, creating the key, and
+// returns what is held afterwards, as the server does.
+func (f *Tenant) UpdateSetting(_ context.Context, key string, value map[string]any) (map[string]any, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.UpdateErr != nil {
-		return f.UpdateErr
+		return nil, f.UpdateErr
 	}
 	if f.before == nil {
 		f.before = map[string]map[string]any{}
@@ -1357,11 +1361,13 @@ func (f *Tenant) UpdateSetting(_ context.Context, key string, value map[string]a
 		stored = map[string]any{}
 	}
 	for k, v := range value {
-		stored[k] = v
+		if !f.IgnoredFields[k] {
+			stored[k] = v
+		}
 	}
 	f.Settings[key] = stored
 	f.Updates = append(f.Updates, SettingUpdate{Key: key, Value: value})
-	return nil
+	return maps.Clone(stored), nil
 }
 
 // ── Raw ───────────────────────────────────────────────────────────────

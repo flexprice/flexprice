@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path"
 	"strconv"
 	"sync"
 	"time"
@@ -47,21 +48,23 @@ func (t *ReadAfterWrite) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if isWrite(req.Method) && resp.StatusCode < 300 {
+	if isWrite(req) && resp.StatusCode < 300 {
 		t.markWrite()
 		return resp, nil
 	}
 	if resp.StatusCode != http.StatusNotFound || replay == nil {
 		return resp, nil
 	}
-	since, written := t.sinceWrite()
-	if !written || since >= t.grace {
+	// The grace belongs to the write that was last when the 404 arrived; writes
+	// other bindings make meanwhile do not stretch it.
+	deadline, written := t.graceEnd()
+	if !written || !t.now().Before(deadline) {
 		return resp, nil
 	}
 	delay := retryStep
-	for since < t.grace {
+	for now := t.now(); now.Before(deadline); now = t.now() {
 		drain(resp)
-		t.sleep(min(delay, t.grace-since))
+		t.sleep(min(delay, deadline.Sub(now)))
 		delay *= 2
 		if err := req.Context().Err(); err != nil {
 			return nil, err
@@ -75,7 +78,6 @@ func (t *ReadAfterWrite) RoundTrip(req *http.Request) (*http.Response, error) {
 		if resp.StatusCode != http.StatusNotFound {
 			break
 		}
-		since, _ = t.sinceWrite()
 	}
 	t.count(resp.StatusCode == http.StatusNotFound)
 	return resp, nil
@@ -102,13 +104,13 @@ func (t *ReadAfterWrite) markWrite() {
 	t.lastWrite = t.now()
 }
 
-func (t *ReadAfterWrite) sinceWrite() (time.Duration, bool) {
+func (t *ReadAfterWrite) graceEnd() (time.Time, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.lastWrite.IsZero() {
-		return 0, false
+		return time.Time{}, false
 	}
-	return t.now().Sub(t.lastWrite), true
+	return t.lastWrite.Add(t.grace), true
 }
 
 func (t *ReadAfterWrite) count(stillMissing bool) {
@@ -120,10 +122,15 @@ func (t *ReadAfterWrite) count(stillMissing bool) {
 	}
 }
 
-func isWrite(method string) bool {
-	switch method {
-	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+// readOnlyPosts are the last path segments of POSTs that only read.
+var readOnlyPosts = map[string]bool{"search": true, "preview": true, "query": true, "analytics": true, "usage": true, "lookup": true}
+
+func isWrite(req *http.Request) bool {
+	switch req.Method {
+	case http.MethodPut, http.MethodPatch, http.MethodDelete:
 		return true
+	case http.MethodPost:
+		return !readOnlyPosts[path.Base(req.URL.Path)]
 	}
 	return false
 }

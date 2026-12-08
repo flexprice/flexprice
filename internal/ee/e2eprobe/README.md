@@ -211,9 +211,10 @@ coverage incident; neither pages. They are an operator's to-do, not an alert,
 so the startup report and the daily digest list them, each setup need with its
 fix, and nothing else repeats them. Provisioning first writes the settings the
 suite declares itself (a bootstrapped key belongs to a super-admin user, which
-the settings API accepts) and reads each back, since reads are served by a
-replica that may trail the write; only a refused write, or one that never
-shows, becomes a need. A scenario whose last step waits on setup another
+the settings API accepts) and judges each by the write's own response; a read
+of that key within three minutes is not held against it, since reads come from
+a replica and each API pod caches a setting for two minutes. Only a refused
+write, or one the API accepts but does not hold, becomes a need. A scenario whose last step waits on setup another
 scenario reports skips without ever becoming a coverage incident; an incident
 it had open keeps its verdict, shows the wait in the digest and stays quiet
 until a pass resolves it or a judgement of the other class reclassifies it.

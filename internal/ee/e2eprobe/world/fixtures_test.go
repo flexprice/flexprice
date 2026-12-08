@@ -141,32 +141,36 @@ func TestFixtures_EnsuresTenantSettings(t *testing.T) {
 	}
 }
 
-func TestFixtures_ASettingWriteIsVerifiedOnTheReadPath(t *testing.T) {
+func TestFixtures_ASettingWriteIsJudgedByWhatTheAPIHoldsAfterIt(t *testing.T) {
 	w, fc := newWorld(t, suite.Default())
-	w.sleep = func(time.Duration) {}
 	fc.TenantOps.Settings["wallet_balance_alert_config"] = map[string]any{"alert_enabled": false}
-	fc.TenantOps.StaleReads = 3
+	fc.TenantOps.StaleReads = 1000
 	if err := w.Provision(context.Background()); err != nil {
 		t.Fatalf("provision: %v", err)
 	}
 	if gap := w.SettingGap("wallet_balance_alert_config"); gap != "" {
-		t.Fatalf("a write that reads back after a few stale reads is no gap, got %q", gap)
+		t.Fatalf("the write's own response says the value holds, whatever a cached or replica read says: %q", gap)
 	}
-	if len(fc.TenantOps.Updates) != 1 || fc.TenantOps.StaleReads != 0 {
-		t.Fatalf("the value is written once and read until it shows: %d writes, %d stale reads left", len(fc.TenantOps.Updates), fc.TenantOps.StaleReads)
+	if !w.SettingWrittenWithin("wallet_balance_alert_config", time.Minute) || w.SettingWrittenWithin("invoice_config", time.Minute) {
+		t.Fatal("the world remembers which settings it just wrote")
+	}
+	if len(fc.TenantOps.Updates) != 1 || fc.TenantOps.StaleReads != 1000 {
+		t.Fatalf("one write and no read-back polling: %d writes, %d stale reads left", len(fc.TenantOps.Updates), fc.TenantOps.StaleReads)
 	}
 }
 
-func TestFixtures_ASettingThatNeverReadsBackIsAGap(t *testing.T) {
+func TestFixtures_ASettingTheAPIAcceptsButDoesNotHoldIsAGap(t *testing.T) {
 	w, fc := newWorld(t, suite.Default())
-	w.sleep = func(time.Duration) {}
 	fc.TenantOps.Settings["wallet_balance_alert_config"] = map[string]any{"alert_enabled": false}
-	fc.TenantOps.StaleReads = 1000
+	fc.TenantOps.IgnoredFields = map[string]bool{"alert_enabled": true}
 	if err := w.Provision(context.Background()); err != nil {
-		t.Fatalf("a value that does not show on the read path is a gap, not a provisioning error: %v", err)
+		t.Fatalf("provision: %v", err)
 	}
-	if gap := w.SettingGap("wallet_balance_alert_config"); !strings.Contains(gap, "did not read back within 5s") {
+	if gap := w.SettingGap("wallet_balance_alert_config"); !strings.Contains(gap, "still holds alert_enabled=false") || !strings.Contains(gap, "console") {
 		t.Fatalf("gap = %q", gap)
+	}
+	if w.SettingWrittenWithin("wallet_balance_alert_config", time.Minute) {
+		t.Fatal("a write the API did not hold is not a write the world counts on")
 	}
 }
 

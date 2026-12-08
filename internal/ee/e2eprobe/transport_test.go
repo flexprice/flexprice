@@ -31,6 +31,8 @@ func (l *lagging) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		l.created = true
 		w.WriteHeader(http.StatusCreated)
 		_, _ = w.Write([]byte(`{"id":"subs_1"}`))
+	case strings.HasSuffix(r.URL.Path, "/search"):
+		_, _ = w.Write([]byte(`{"items":[]}`))
 	case r.URL.Path == "/subscriptions/subs_1" || r.URL.Path == "/invoices/preview":
 		l.reads++
 		l.bodies = append(l.bodies, string(body))
@@ -45,9 +47,10 @@ func (l *lagging) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 type fakeTime struct {
-	mu    sync.Mutex
-	now   time.Time
-	slept []time.Duration
+	mu      sync.Mutex
+	now     time.Time
+	slept   []time.Duration
+	onSleep func()
 }
 
 func (f *fakeTime) Now() time.Time {
@@ -58,9 +61,16 @@ func (f *fakeTime) Now() time.Time {
 
 func (f *fakeTime) Sleep(d time.Duration) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.slept = append(f.slept, d)
 	f.now = f.now.Add(d)
+	if len(f.slept) > 10 {
+		panic("retries did not stop")
+	}
+	hook := f.onSleep
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
 }
 
 func newLagClient(t *testing.T, srv *httptest.Server, ft *fakeTime) (*http.Client, *ReadAfterWrite) {
@@ -169,6 +179,41 @@ func TestReadAfterWrite_GivesUpWhenTheGraceEnds(t *testing.T) {
 	_ = json.Unmarshal([]byte(`{}`), &body)
 	if got := rt.Facts(); got["reads retried after a write"] != "1" || got["reads still missing after 3s"] != "1" {
 		t.Fatalf("facts = %v", got)
+	}
+}
+
+func TestReadAfterWrite_ASearchIsNotAWrite(t *testing.T) {
+	backend := &lagging{stale: 5}
+	srv := httptest.NewServer(backend)
+	defer srv.Close()
+	ft := &fakeTime{now: time.Now()}
+	c, _ := newLagClient(t, srv, ft)
+	if resp := do(t, c, http.MethodPost, srv.URL+"/subscriptions/search", `{"limit":10}`); resp.StatusCode != http.StatusOK {
+		t.Fatalf("search = %d", resp.StatusCode)
+	}
+	if resp := do(t, c, http.MethodGet, srv.URL+"/subscriptions/subs_1", ""); resp.StatusCode != http.StatusNotFound || len(ft.slept) != 0 {
+		t.Fatalf("a POST that only reads opens no grace: %d, waits %v", resp.StatusCode, ft.slept)
+	}
+}
+
+func TestReadAfterWrite_TheGraceIsFixedByTheWriteThatOpenedIt(t *testing.T) {
+	backend := &lagging{stale: 1000}
+	srv := httptest.NewServer(backend)
+	defer srv.Close()
+	ft := &fakeTime{now: time.Now()}
+	c, rt := newLagClient(t, srv, ft)
+	do(t, c, http.MethodPost, srv.URL+"/subscriptions", `{}`)
+	// Another binding keeps writing while this read waits.
+	ft.onSleep = rt.markWrite
+	if resp := do(t, c, http.MethodGet, srv.URL+"/subscriptions/subs_1", ""); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("got %d", resp.StatusCode)
+	}
+	var total time.Duration
+	for _, d := range ft.slept {
+		total += d
+	}
+	if total != 3*time.Second {
+		t.Fatalf("writes by other bindings must not extend the grace of this read: waited %s (%v)", total, ft.slept)
 	}
 }
 
