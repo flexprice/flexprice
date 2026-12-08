@@ -139,10 +139,10 @@ func TestDerive(t *testing.T) {
 		require.Equal(t, "416.67", s[0].AmountPerInvoice)
 		require.Equal(t, "10000", s[0].TotalAmount)
 	})
-	t.Run("arrears listed by period start", func(t *testing.T) {
+	t.Run("arrears invoiced at each period end", func(t *testing.T) {
 		s := schedule("HALF_YEARLY", "", "arrears", "5000")
 		require.Equal(t, "20000", s[0].TotalAmount)
-		require.Equal(t, "2026-01-15", s[0].Dates[0])
+		require.Equal(t, []string{"2026-07-15", "2027-01-15", "2027-07-15", "2028-01-15"}, s[0].Dates)
 	})
 	t.Run("half yearly quoted per period", func(t *testing.T) {
 		s := schedule("HALF_YEARLY", "", "advance", "5000")

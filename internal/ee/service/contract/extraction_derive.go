@@ -44,7 +44,8 @@ func (c *contractIngestService) derive(r *extraction.Result) *extraction.Derived
 	return d
 }
 
-// invoiceSchedule lists a recurring fixed charge's period starts, its amount per invoice and its total over the term.
+// invoiceSchedule lists a recurring fixed charge's invoice dates (period starts, or ends in arrears), its amount per
+// invoice and its total over the term.
 func (c *contractIngestService) invoiceSchedule(index int, ch extraction.Charge, start time.Time, termMonths int, currency string) (extraction.InvoiceSchedule, bool) {
 	if ch.Kind != contractagent.ChargeKindRecurringFixed {
 		return extraction.InvoiceSchedule{}, false
@@ -66,8 +67,9 @@ func (c *contractIngestService) invoiceSchedule(index int, ch extraction.Charge,
 	}
 
 	dates := []string{}
+	invoicedAfter := lo.Ternary(ch.BillingTiming.Value == contractagent.BillingTimingArrears, every, 0)
 	for m := 0; m < termMonths; m += every {
-		dates = append(dates, c.addMonths(start, m).Format(dateLayout))
+		dates = append(dates, c.addMonths(start, m+invoicedAfter).Format(dateLayout))
 	}
 	perInvoice := amount.Mul(decimal.NewFromInt(int64(every))).Div(decimal.NewFromInt(int64(quotedOver)))
 	return extraction.InvoiceSchedule{
