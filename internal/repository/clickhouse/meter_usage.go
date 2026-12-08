@@ -235,8 +235,7 @@ func (r *MeterUsageRepository) GetUsageMultiMeter(ctx context.Context, params *e
 
 	aggregator := GetMeterUsageAggregator(params.AggregationType)
 	// Extract aggregation expressions from the aggregator type
-	aggExpr, countExpr := getMeterUsageAggExprs(aggregator, params.UseFinal)
-	query := BuildMultiMeterQuery(aggExpr, countExpr, params, r.qb)
+	query := BuildMultiMeterQuery(getMeterUsageAggExpr(aggregator), params, r.qb)
 	_, args := r.qb.BuildWhereClause(params)
 
 	windowExpr := formatWindowSizeWithBillingAnchor(params.WindowSize, params.BillingAnchor, params.Timezone)
@@ -662,7 +661,7 @@ func (r *MeterUsageRepository) GetUsageByCustomerAndMeter(ctx context.Context, p
 	})
 	defer FinishSpan(span)
 
-	quantity, _ := getMeterUsageAggExprs(GetMeterUsageAggregator(params.AggregationType), params.UseFinal)
+	quantity := getMeterUsageAggExpr(GetMeterUsageAggregator(params.AggregationType))
 	where, args := r.qb.BuildWhereClause(params)
 	finalClause, finalSettings := r.qb.BuildFinalClause(params.UseFinal)
 	settings := "SETTINGS max_memory_usage = 96636764160"
@@ -788,7 +787,7 @@ func (r *MeterUsageRepository) GetDetailedAnalytics(ctx context.Context, params 
 	if len(groupByResult.Aliases) > 0 {
 		selectColumns = append(selectColumns, groupByResult.Aliases...)
 	}
-	aggColumns := buildMeterUsageAggregationColumns(params.AggregationTypes, params.UseFinal)
+	aggColumns := buildMeterUsageAggregationColumns(params.AggregationTypes)
 	selectColumns = append(selectColumns, aggColumns...)
 	if !sourceInGroupBy {
 		selectColumns = append(selectColumns, "groupUniqArray(source) AS sources")
@@ -960,11 +959,9 @@ func joinSelect(cols []string) string {
 	return strings.Join(cols, ",\n\t\t\t")
 }
 
-// getMeterUsageAggExprs returns the SQL expression pair for a given aggregator.
+// getMeterUsageAggExpr returns the SQL aggregation expression for a given aggregator.
 // This bridges the aggregator strategy with multi-meter queries that need raw expressions.
-func getMeterUsageAggExprs(agg MeterUsageAggregator, useFinal bool) (aggExpr string, countExpr string) {
-	countExpr = eventCountExpr(useFinal)
-
+func getMeterUsageAggExpr(agg MeterUsageAggregator) (aggExpr string) {
 	switch agg.(type) {
 	case *MeterUsageSumAggregator:
 		aggExpr = "SUM(qty_total)"
@@ -982,7 +979,7 @@ func getMeterUsageAggExprs(agg MeterUsageAggregator, useFinal bool) (aggExpr str
 		aggExpr = "SUM(qty_total)"
 	}
 
-	return aggExpr, countExpr
+	return aggExpr
 }
 
 // buildMeterUsageAggregationColumns builds SQL aggregation columns for meter_usage
@@ -1000,7 +997,7 @@ func getMeterUsageAggExprs(agg MeterUsageAggregator, useFinal bool) (aggExpr str
 // queries still get all values in a single round-trip; for single-aggregation
 // queries (the common case) total_usage and the matching per-type column will
 // hold the same value, which is harmless.
-func buildMeterUsageAggregationColumns(aggTypes []types.AggregationType, useFinal bool) []string {
+func buildMeterUsageAggregationColumns(aggTypes []types.AggregationType) []string {
 	aggSet := make(map[types.AggregationType]bool, len(aggTypes))
 	for _, aggType := range aggTypes {
 		aggSet[aggType] = true
@@ -1008,7 +1005,10 @@ func buildMeterUsageAggregationColumns(aggTypes []types.AggregationType, useFina
 
 	var primaryExpr string
 	switch {
-	case aggSet[types.AggregationSum]:
+	case aggSet[types.AggregationSum], aggSet[types.AggregationSumWithMultiplier], aggSet[types.AggregationWeightedSum]:
+		// The same column the scalar billing aggregator sums, so analytics and
+		// billing agree: qty_total carries the multiplier from write time, and
+		// for WEIGHTED_SUM the raw value, since meter_usage is never time-weighted.
 		primaryExpr = "SUM(qty_total)"
 	case aggSet[types.AggregationCount]:
 		primaryExpr = "COUNT(DISTINCT id)"
@@ -1044,7 +1044,7 @@ func buildMeterUsageAggregationColumns(aggTypes []types.AggregationType, useFina
 		columns = append(columns, "toUInt64(0) AS count_unique_usage")
 	}
 
-	columns = append(columns, eventCountExpr(useFinal)+" AS event_count")
+	columns = append(columns, "count() AS event_count")
 
 	return columns
 }

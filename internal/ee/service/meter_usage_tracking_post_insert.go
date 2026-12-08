@@ -92,6 +92,12 @@ func (s *meterUsageTrackingService) runBulkMeterUsagePostInsertSideEffects(ctx c
 	}
 }
 
+// Throttle TTL when delay is non-positive.
+const defaultUsageAlertThrottleTTL = time.Minute
+
+// Overridable in tests.
+var usageAlertTemporalService = temporalservice.GetGlobalTemporalService
+
 // scheduleUsageAlertWorkflow starts a debounced per-customer workflow. WorkflowID
 // is stable per (tenant, env, customer); WorkflowExecutionAlreadyStarted is the
 // dedup safety net on the Temporal side.
@@ -109,7 +115,7 @@ func (s *meterUsageTrackingService) scheduleUsageAlertWorkflow(ctx context.Conte
 		return
 	}
 
-	temporalSvc := temporalservice.GetGlobalTemporalService()
+	temporalSvc := usageAlertTemporalService()
 	if temporalSvc == nil {
 		s.Logger.Debug(ctx, "temporal service not available, skipping usage alert workflow",
 			"customer_id", cust.ID,
@@ -119,10 +125,15 @@ func (s *meterUsageTrackingService) scheduleUsageAlertWorkflow(ctx context.Conte
 
 	delay, staleAfter := s.effectiveUsageAlertTiming(ctx)
 
+	throttleTTL := delay
+	if throttleTTL <= 0 {
+		throttleTTL = defaultUsageAlertThrottleTTL
+	}
+
 	var throttleLock cache.Lock
 	if s.Locker != nil {
 		throttleKey := cache.GenerateKey(ctx, cache.PrefixUsageAlertSchedule, cust.ID)
-		lock, err := s.Locker.AcquireLock(ctx, throttleKey, delay)
+		lock, err := s.Locker.AcquireLock(ctx, throttleKey, throttleTTL)
 		if err != nil {
 			// Fail open: a duplicate StartWorkflow is absorbed by AlreadyStarted.
 			s.Logger.Error(ctx, "failed to acquire usage alert schedule lock, scheduling anyway", "error", err, "customer_id", cust.ID)
@@ -136,12 +147,8 @@ func (s *meterUsageTrackingService) scheduleUsageAlertWorkflow(ctx context.Conte
 	// Per-tenant gate: settings can turn any alert type off independently of the deployment-level config.
 	walletEnabled, spendEnabled, entitlementEnabled := s.effectiveUsageAlertFlags(ctx)
 	if !walletEnabled && !spendEnabled && !entitlementEnabled {
-		if throttleLock != nil {
-			if releaseErr := throttleLock.Release(ctx); releaseErr != nil {
-				s.Logger.Error(ctx, "failed to release usage alert schedule lock", "error", releaseErr, "customer_id", cust.ID)
-			}
-		}
-		s.Logger.Debug(ctx, "usage alerts disabled for tenant, skipping workflow", "customer_id", cust.ID)
+		// Keep throttle lock; expires via TTL.
+		s.Logger.Debug(ctx, "usage alerts disabled by tenant settings, skipping", "customer_id", cust.ID)
 		return
 	}
 

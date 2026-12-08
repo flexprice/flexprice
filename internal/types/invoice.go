@@ -38,6 +38,7 @@ const (
 	// collector clubs the invoice lines into a single amount due item.
 	InvoiceMetadataKeyCollapsedInvoiceDisplayName InvoiceMetadataKey = "collapsed_invoice_display_name"
 	InvoiceMetadataKeyStripeHostedInvoiceURL      InvoiceMetadataKey = "stripe_hosted_invoice_url"
+	InvoiceMetadataKeyStripeInvoiceID             InvoiceMetadataKey = "stripe_invoice_id"
 )
 
 func CollapsedInvoiceDisplayName(md Metadata) string {
@@ -306,10 +307,12 @@ const (
 
 	// InvoiceBillingReasonSubscriptionPaused records a period, or part of one, during which the
 	// subscription was paused. It has no line items, is never computed and is always SKIPPED.
+	// No longer created; kept for invoices raised by immediate pauses before single-invoice billing.
 	InvoiceBillingReasonSubscriptionPaused InvoiceBillingReason = "SUBSCRIPTION_PAUSED"
 
 	// InvoiceBillingReasonSubscriptionResume is the first invoice after a paused subscription resumes.
 	// Compute: advance charges from the resume time to the next billing date (ReferencePointPeriodStart).
+	// No longer created; kept for invoices raised by resumes before single-invoice billing.
 	InvoiceBillingReasonSubscriptionResume InvoiceBillingReason = "SUBSCRIPTION_RESUME"
 
 	// InvoiceBillingReasonBillingTerms is an invoice that carries only billing-term instalments (separate delivery).
@@ -450,6 +453,8 @@ type InvoiceConfig struct {
 	FinalizationDelaySeconds               int                 `json:"finalization_delay_seconds,omitempty" validate:"omitempty,min=0"` // Seconds to wait after invoice creation before finalization. 0 = immediate.
 	AutoFinalize                           bool                `json:"auto_finalize"`                                                   // When false, drafts are not finalized at period end and wait for a manual finalize. Defaults to true.
 	IncludeZeroValueLineItems              bool                `json:"include_zero_value_line_items"`                                   // Keep usage line items with zero quantity and zero amount on the invoice. Skipped by default.
+	// When false, period-end drafts are not computed.
+	AutoProcess bool `json:"auto_process"`
 }
 
 // Validate implements SettingConfig interface
@@ -546,11 +551,11 @@ type InvoiceFilter struct {
 
 	// amount_due_gt filters invoices with a total amount due greater than the specified value
 	// Useful for finding invoices above a certain threshold or identifying high-value invoices
-	AmountDueGt *decimal.Decimal `json:"amount_due_gt,omitempty" form:"amount_due_gt"`
+	AmountDueGt *decimal.Decimal `json:"amount_due_gt,omitempty" form:"amount_due_gt" swaggertype:"string"`
 
 	// amount_remaining_gt filters invoices with an outstanding balance greater than the specified value
 	// Useful for finding invoices that still have significant unpaid amounts
-	AmountRemainingGt *decimal.Decimal `json:"amount_remaining_gt,omitempty" form:"amount_remaining_gt"`
+	AmountRemainingGt *decimal.Decimal `json:"amount_remaining_gt,omitempty" form:"amount_remaining_gt" swaggertype:"string"`
 
 	// period_start_gte filters invoices with period_start >= value
 	PeriodStartGTE *time.Time `json:"period_start_gte,omitempty" form:"period_start_gte" validate:"omitempty,time_rfc3339"`
@@ -572,9 +577,13 @@ type InvoiceFilter struct {
 	// updated_at_gte filters invoices updated at or after the given instant
 	UpdatedAtGTE *time.Time `json:"updated_at_gte,omitempty" form:"updated_at_gte" validate:"omitempty,time_rfc3339"`
 
-	// SkipLineItems if true, will not include line items in the response
+	// SkipLineItems if true, will not include line items in the response.
+	// Pages that include line items are limited to MaxInvoiceListLimitWithLineItems invoices.
 	SkipLineItems bool `json:"skip_line_items,omitempty" form:"skip_line_items"`
 }
+
+// MaxInvoiceListLimitWithLineItems caps page size when line items are loaded, since each invoice can carry many lines.
+const MaxInvoiceListLimitWithLineItems = 100
 
 // NewInvoiceFilter creates a new invoice filter with default options
 func NewInvoiceFilter() *InvoiceFilter {
@@ -594,6 +603,16 @@ func (f *InvoiceFilter) Validate() error {
 	if f.QueryFilter != nil {
 		if err := f.QueryFilter.Validate(); err != nil {
 			return ierr.WithError(err).WithHint("invalid query filter").Mark(ierr.ErrValidation)
+		}
+		if !f.SkipLineItems && f.QueryFilter.GetLimit() > MaxInvoiceListLimitWithLineItems {
+			return ierr.NewErrorf("limit must be at most %d when line items are included", MaxInvoiceListLimitWithLineItems).
+				WithHintf("Use limit <= %d, or pass skip_line_items=true to page up to 1000 invoices at a time", MaxInvoiceListLimitWithLineItems).
+				WithReportableDetails(map[string]any{
+					"limit":           f.QueryFilter.GetLimit(),
+					"max_limit":       MaxInvoiceListLimitWithLineItems,
+					"skip_line_items": false,
+				}).
+				Mark(ierr.ErrValidation)
 		}
 	}
 	if f.TimeRangeFilter != nil {

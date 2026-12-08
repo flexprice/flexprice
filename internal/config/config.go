@@ -82,6 +82,9 @@ type Configuration struct {
 	OnboardingEvents       OnboardingEventsConfig       `mapstructure:"onboarding_events" validate:"omitempty"`
 	WebhookRetryJob        WebhookRetryJobConfig        `mapstructure:"webhook_retry_job" validate:"omitempty"`
 	Gemini                 GeminiConfig                 `mapstructure:"gemini" validate:"omitempty"`
+	OpenRouter             OpenRouterConfig             `mapstructure:"openrouter" validate:"omitempty"`
+	Reducto                ReductoConfig                `mapstructure:"reducto" validate:"omitempty"`
+	CustomerMatch          CustomerMatchConfig          `mapstructure:"customer_match" validate:"omitempty"`
 	Whop                   WhopConfig                   `mapstructure:"whop" validate:"omitempty"`
 	Onboarding             OnboardingConfig             `mapstructure:"onboarding" validate:"omitempty"`
 	ChatSupport            ChatSupportConfig            `mapstructure:"chat_support" validate:"omitempty"`
@@ -134,6 +137,32 @@ type WhopConfig struct {
 type GeminiConfig struct {
 	APIKey string `mapstructure:"api_key" validate:"omitempty"`
 	Model  string `mapstructure:"model" validate:"omitempty"`
+}
+
+type OpenRouterConfig struct {
+	APIKey         string `mapstructure:"api_key" validate:"omitempty"`
+	BaseURL        string `mapstructure:"base_url" validate:"omitempty"`
+	Model          string `mapstructure:"model" validate:"omitempty"`
+	TimeoutSeconds int    `mapstructure:"timeout_seconds" validate:"omitempty"`
+	ZDR            bool   `mapstructure:"zdr"`
+	// DataCollection is OpenRouter's provider data policy: "deny" (default) or "allow", which free models need.
+	DataCollection string `mapstructure:"data_collection" validate:"omitempty,oneof=allow deny"`
+}
+
+type ReductoConfig struct {
+	APIKey         string `mapstructure:"api_key" validate:"omitempty"`
+	BaseURL        string `mapstructure:"base_url" validate:"omitempty"`
+	TimeoutSeconds int    `mapstructure:"timeout_seconds" validate:"omitempty"`
+}
+
+type CustomerMatchConfig struct {
+	Enabled           bool   `mapstructure:"enabled"`
+	Model             string `mapstructure:"model" validate:"omitempty"`
+	MaxSteps          int    `mapstructure:"max_steps" validate:"omitempty"`
+	MaxToolCalls      int    `mapstructure:"max_tool_calls" validate:"omitempty"`
+	TimeoutSeconds    int    `mapstructure:"timeout_seconds" validate:"omitempty"`
+	ExistingThreshold int    `mapstructure:"existing_threshold" validate:"omitempty"`
+	PossibleThreshold int    `mapstructure:"possible_threshold" validate:"omitempty"`
 }
 
 type CacheConfig struct {
@@ -312,23 +341,55 @@ type MarketplaceConfig struct {
 	GCP GCPMarketplaceConfig `mapstructure:"gcp" validate:"omitempty"`
 }
 
-// AWSMarketplaceConfig holds Flexprice's OWN AWS identity — the caller that assumes each tenant's
-// role. sts:AssumeRole is an authenticated API: the tenant's trust policy names this principal, so
-// these credentials are what signs the AssumeRole request. They are unrelated to the tenant's
-// role_arn/external_id, which are the assume *target*, stored per-connection.
+// AWSMarketplaceConfig holds Flexprice's own AWS caller identity used to sign sts:AssumeRole
+// requests for tenant marketplace roles (and the shared GCP metering role).
 //
-// These are set explicitly rather than resolved from the ambient AWS credential chain: the chain
-// ends at the EC2 instance-metadata endpoint, which is unreachable off EC2 and stalls for seconds
-// before failing — turning connection creation into a hang on any non-EC2 host.
+// CredentialSource selects how that caller identity is obtained:
+//   - "static" (default when unset): explicit access_key_id/secret_access_key (optional session_token
+//     for temporary ASIA... keys; omit for long-lived AKIA... keys).
+//   - "ambient": AWS SDK default credential chain (ECS task role, EKS IRSA/Pod Identity, EC2 instance profile).
 //
-// SessionToken is only set when the credentials are temporary (an ASIA... key from STS/SSO). A
-// long-lived AKIA... IAM user key has no session token, and sending a non-empty one with it makes
-// AWS reject the request.
+// Defaulting to "static" keeps unconfigured non-AWS deployments from probing EC2 instance metadata.
 type AWSMarketplaceConfig struct {
-	Region          string `mapstructure:"region" validate:"omitempty"`
-	AccessKeyID     string `mapstructure:"access_key_id" validate:"omitempty"`
-	SecretAccessKey string `mapstructure:"secret_access_key" validate:"omitempty"`
-	SessionToken    string `mapstructure:"session_token" validate:"omitempty"`
+	Region           string `mapstructure:"region" validate:"omitempty"`
+	AccessKeyID      string `mapstructure:"access_key_id" validate:"omitempty"`
+	SecretAccessKey  string `mapstructure:"secret_access_key" validate:"omitempty"`
+	SessionToken     string `mapstructure:"session_token" validate:"omitempty"`
+	CredentialSource string `mapstructure:"credential_source" validate:"omitempty,oneof=static ambient"`
+}
+
+// ResolvedCredentialSource returns the effective credential source, defaulting to static when unset.
+func (c *AWSMarketplaceConfig) ResolvedCredentialSource() string {
+	if c.CredentialSource != "" {
+		return c.CredentialSource
+	}
+	return CredentialSourceStatic
+}
+
+// Validate checks that the configured credential source has all required fields set.
+func (c *AWSMarketplaceConfig) Validate() error {
+	if c.Region == "" {
+		return ierr.NewError("aws marketplace credentials are not configured").
+			WithHint("Flexprice's own AWS credentials are missing. Set marketplace.aws.region and either marketplace.aws.access_key_id + marketplace.aws.secret_access_key, or set marketplace.aws.credential_source to \"ambient\" to use a task/workload IAM role.").
+			Mark(ierr.ErrSystem)
+	}
+
+	switch c.ResolvedCredentialSource() {
+	case CredentialSourceStatic:
+		if c.AccessKeyID == "" || c.SecretAccessKey == "" {
+			return ierr.NewError("aws marketplace credentials are not configured").
+				WithHint("Flexprice's own AWS credentials are missing. Set marketplace.aws.region, marketplace.aws.access_key_id and marketplace.aws.secret_access_key, or set marketplace.aws.credential_source to \"ambient\" to use a task/workload IAM role.").
+				Mark(ierr.ErrSystem)
+		}
+	case CredentialSourceAmbient:
+		// Credentials resolve via the AWS default chain at call time.
+	default:
+		return ierr.NewError("invalid marketplace.aws.credential_source").
+			WithHint("marketplace.aws.credential_source must be \"static\" or \"ambient\".").
+			Mark(ierr.ErrSystem)
+	}
+
+	return nil
 }
 
 // GCPMarketplaceConfig holds the two values Flexprice renders into the tenant-facing Workload
@@ -543,6 +604,7 @@ type KafkaConfig struct {
 	// when a private CA issues a certificate whose SAN does not match that name
 	// — a broker behind an SNI-mismatched load balancer, typically.
 	TLSServerName string               `mapstructure:"tls_server_name"`
+	Compression   string               `mapstructure:"compression"`
 	UseSASL       bool                 `mapstructure:"use_sasl"`
 	SASLMechanism sarama.SASLMechanism `mapstructure:"sasl_mechanism"`
 	SASLUser      string               `mapstructure:"sasl_user"`
@@ -617,6 +679,15 @@ type ClickHouseConfig struct {
 	Password       string `mapstructure:"password" validate:"required"`
 	Database       string `mapstructure:"database" validate:"required"`
 	MaxMemoryUsage int64  `mapstructure:"max_memory_usage" validate:"required"`
+
+	MeterUsageOptimize MeterUsageOptimizeConfig `mapstructure:"meter_usage_optimize" validate:"omitempty"`
+}
+
+// MeterUsageOptimizeConfig gates the daily OPTIMIZE FINAL of closed
+// meter_usage day-partitions. Off by default.
+type MeterUsageOptimizeConfig struct {
+	Enabled      bool `mapstructure:"enabled" default:"false"`
+	LookbackDays int  `mapstructure:"lookback_days" default:"7"`
 }
 
 // ReportsConfig is the reports ClickHouse login.
@@ -1012,12 +1083,13 @@ type EventProcessingReplayConfig struct {
 
 // MeterUsageTrackingConfig configures the meter_usage pipeline consumer
 type MeterUsageTrackingConfig struct {
-	Enabled                   bool   `mapstructure:"enabled" default:"true"`
-	Topic                     string `mapstructure:"topic" default:"events"`
-	RateLimit                 int64  `mapstructure:"rate_limit" default:"1"`
-	ConsumerGroup             string `mapstructure:"consumer_group" default:"v1_meter_usage_tracking_service"`
-	TopicDLQ                  string `mapstructure:"topic_dlq" default:""`
-	RedisDeduplicationEnabled bool   `mapstructure:"redis_deduplication_enabled" default:"false"`
+	Enabled                   bool          `mapstructure:"enabled" default:"true"`
+	Topic                     string        `mapstructure:"topic" default:"events"`
+	RateLimit                 int64         `mapstructure:"rate_limit" default:"1"`
+	ConsumerGroup             string        `mapstructure:"consumer_group" default:"v1_meter_usage_tracking_service"`
+	TopicDLQ                  string        `mapstructure:"topic_dlq" default:""`
+	RedisDeduplicationEnabled bool          `mapstructure:"redis_deduplication_enabled" default:"false"`
+	RedisDeduplicationTTL     time.Duration `mapstructure:"redis_deduplication_ttl" default:"24h"`
 
 	// event.rejected webhook (fired when an event produces no meter usage); opt-in.
 	RejectedEventWebhookEnabled bool `mapstructure:"rejected_event_webhook_enabled" default:"false"`
@@ -1213,13 +1285,34 @@ type BulkEventConsumptionConfig struct {
 // quantity/hash for every event, and bulk-inserts into meter_usage. Distinct
 // consumer group from BulkEventConsumption so the two run in parallel.
 type BulkMeterUsageTrackingConfig struct {
-	Enabled                      bool   `mapstructure:"enabled" default:"true"`
-	Topic                        string `mapstructure:"topic" default:"raw_events"`
-	RateLimit                    int64  `mapstructure:"rate_limit" default:"10"`
-	ConsumerGroup                string `mapstructure:"consumer_group" default:"v1_bulk_meter_usage_tracking"`
-	TopicDLQ                     string `mapstructure:"topic_dlq" default:""`
-	RedisDeduplicationEnabled    bool   `mapstructure:"redis_deduplication_enabled" default:"true"`
-	PostInsertSideEffectsEnabled bool   `mapstructure:"post_insert_side_effects_enabled" default:"true"`
+	Enabled                      bool          `mapstructure:"enabled" default:"true"`
+	Topic                        string        `mapstructure:"topic" default:"raw_events"`
+	RateLimit                    int64         `mapstructure:"rate_limit" default:"10"`
+	ConsumerGroup                string        `mapstructure:"consumer_group" default:"v1_bulk_meter_usage_tracking"`
+	TopicDLQ                     string        `mapstructure:"topic_dlq" default:""`
+	RedisDeduplicationEnabled    bool          `mapstructure:"redis_deduplication_enabled" default:"true"`
+	RedisDeduplicationTTL        time.Duration `mapstructure:"redis_deduplication_ttl" default:"24h"`
+	PostInsertSideEffectsEnabled bool          `mapstructure:"post_insert_side_effects_enabled" default:"true"`
+}
+
+// DefaultRedisDeduplicationTTL is the fallback TTL.
+const DefaultRedisDeduplicationTTL = 24 * time.Hour
+
+func dedupTTLOrDefault(ttl time.Duration) time.Duration {
+	if ttl <= 0 {
+		return DefaultRedisDeduplicationTTL
+	}
+	return ttl
+}
+
+// DeduplicationTTL returns single-event dedup TTL.
+func (c MeterUsageTrackingConfig) DeduplicationTTL() time.Duration {
+	return dedupTTLOrDefault(c.RedisDeduplicationTTL)
+}
+
+// DeduplicationTTL returns bulk dedup TTL.
+func (c BulkMeterUsageTrackingConfig) DeduplicationTTL() time.Duration {
+	return dedupTTLOrDefault(c.RedisDeduplicationTTL)
 }
 
 type OnboardingEventsConfig struct {
