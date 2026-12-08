@@ -145,10 +145,11 @@ skip on a gap with that reason instead of failing.
 | `bucketed` | subscription carries the bucketed prices (plan price sync repairs drift) |
 | `multi_cadence` | quarterly subscription with monthly items |
 | `payment` | gateway connection expected; optional fixed customer with hand-saved cards |
+| `usage_rollup` | subscription on `e2eprobe_rollup_plan` instead: one $0.01 `sum_commit` usage price, nothing else, so the server can serve its wallet reads from the usage rollup once the tenant is in `usage_rollup.enabled_tenants`. The price is never edited: an edit after the subscription starts takes it off the rollup |
 
 Default personas: `baseline-a`, `baseline-b`, `taxed` (tax + multi_cadence),
-`couponed`, `committed`, `wallet-a`, `alert-canary`, `entitled`, `granted`,
-`bucketed`; each is a fresh customer named `e2eprobe-<name>`. The example suite
+`couponed`, `committed`, `wallet-a`, `wallet-rollup` (wallet + usage_rollup),
+`alert-canary`, `entitled`, `granted`, `bucketed`; each is a fresh customer named `e2eprobe-<name>`. The example suite
 adds `payer-stripe` and shows `external_id` adopting the previous probe's
 customers, which keeps their invoice history feeding the invariants.
 
@@ -161,8 +162,8 @@ server. The `standard` profile is 27 events across every unbucketed meter plus
 the hour-bucketed ones; `bucketed` is 6 events on the 15MIN, HOUR and DAY meters.
 Default budget: profile batches from seven standard personas and one bucketed
 persona come to about 28k events a day; the flows that drive their own usage
-(wallet-debit, the previews, enforcement, grants) add about 25k, so the default
-suite sends about 54k a day against a 100k cap, versus about 430k for the
+(wallet-debit, the previews, enforcement, grants) add about 37k, so the default
+suite sends about 65k a day against a 100k cap, versus about 430k for the
 previous random driver. Every flow declares its ingest at registration
 (`ingests(n)`), `describe` prints the split and `validate` refuses a suite over
 its cap.
@@ -180,7 +181,7 @@ aggregate each meter must show for any window. A window with a missing batch
 | ingest | probe (every tick) | events | one bulk batch per tick | ingest |
 | usage | probe | events | exact totals for every meter over the last full hour | `events/analytics` |
 | analytics-hourly | probe | events | every hourly window over the last three closed hours equals the oracle for each unbucketed meter | `events/analytics` with `window_size=HOUR` |
-| wallet-debit | probe | wallet-a | top-up read-after-write; a 500-unit `sum_commit` ingest debits exactly $5.00 | wallet balance |
+| wallet-debit | probe | wallet-a, wallet-rollup | top-up read-after-write; a 500-unit `sum_commit` ingest debits exactly $5.00 (on wallet-rollup, through the usage rollup read) | wallet balance |
 | low-balance-alert | probe | alerts | drives the canary below critical, awaits `wallet.ongoing_balance.dropped`; a miss is attributed to the alert pipeline or to delivery via alert logs | wallet balance, inbox, `alerts/search` |
 | invoice-freshness | probe | subscription | latest cycle invoice within 2 cycles | invoices |
 | invoice-tax, -coupon, -commitment, -multi-cadence | probe | tax, coupon, commitment, multi_cadence | shared rate on the latest finalized invoice after activation; coupon on the oldest invoice; true-up math; monthly fan-out | invoices |

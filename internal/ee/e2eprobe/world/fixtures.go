@@ -16,6 +16,8 @@ import (
 const (
 	basePriceLookupKey = "e2eprobe_base_price"
 	usagePricePrefix   = "e2eprobe_usage_"
+	rollupMeterKey     = "sum_commit"
+	rollupPriceLookup  = "e2eprobe_rollup_usage_e2eprobe_sum_commit"
 	softLimitUnits     = int64(100)
 
 	grantMeterKey        = "sum_multiplier"
@@ -30,6 +32,7 @@ const (
 type Fixtures struct {
 	mu           sync.RWMutex
 	planID       string
+	rollupPlanID string
 	meterIDs     map[string]string
 	featureIDs   map[string]string
 	priceIDs     map[string]string
@@ -49,6 +52,13 @@ func (f *Fixtures) PlanID() string {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 	return f.planID
+}
+
+// RollupPlanID is the usage-rollup-eligible plan, empty when it could not be provisioned.
+func (f *Fixtures) RollupPlanID() string {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	return f.rollupPlanID
 }
 
 func (f *Fixtures) MeterID(key string) string {
@@ -156,6 +166,10 @@ func (w *World) provisionFixtures(ctx context.Context) error {
 	if err := w.ensureGrant(ctx, fx); err != nil {
 		w.info(ctx, "world: grant entitlement unavailable; granted persona will record a gap", "error", err.Error())
 		fx.set(func(f *Fixtures) { f.grantID = "" })
+	}
+	if err := w.ensureRollupPlan(ctx, fx); err != nil {
+		w.info(ctx, "world: usage rollup plan unavailable; its persona will not provision", "error", err.Error())
+		fx.set(func(f *Fixtures) { f.rollupPlanID = "" })
 	}
 	return nil
 }
@@ -372,29 +386,69 @@ func (w *World) ensureTaxRate(ctx context.Context, fx *Fixtures) error {
 }
 
 func (w *World) ensurePlan(ctx context.Context, fx *Fixtures) error {
-	resp, err := w.client.Plans().Query(ctx, types.PlanFilter{LookupKey: ptr(e2eprobe.PlanLookupKey)})
+	id, err := w.findOrCreatePlan(ctx, e2eprobe.PlanLookupKey, "E2EProbe Plan", "Plan used by the e2eprobe synthetic monitor")
 	if err != nil {
-		return fmt.Errorf("query plans: %w", err)
+		return err
+	}
+	fx.set(func(f *Fixtures) { f.planID = id })
+	return nil
+}
+
+func (w *World) findOrCreatePlan(ctx context.Context, lookupKey, name, description string) (string, error) {
+	resp, err := w.client.Plans().Query(ctx, types.PlanFilter{LookupKey: ptr(lookupKey)})
+	if err != nil {
+		return "", fmt.Errorf("query plans %s: %w", lookupKey, err)
 	}
 	if resp.ListPlansResponse != nil && len(resp.ListPlansResponse.Items) > 0 && resp.ListPlansResponse.Items[0].ID != nil {
-		id := *resp.ListPlansResponse.Items[0].ID
-		fx.set(func(f *Fixtures) { f.planID = id })
-		return nil
+		return *resp.ListPlansResponse.Items[0].ID, nil
 	}
 	created, err := w.client.Plans().Create(ctx, types.CreatePlanRequest{
-		Name:        "E2EProbe Plan",
-		LookupKey:   ptr(e2eprobe.PlanLookupKey),
-		Description: ptr("Plan used by the e2eprobe synthetic monitor"),
+		Name:        name,
+		LookupKey:   ptr(lookupKey),
+		Description: ptr(description),
 		Metadata:    map[string]string{"e2eprobe": "true", "e2eprobe_role": "fixture"},
 	})
 	if err != nil {
-		return fmt.Errorf("create plan: %w", err)
+		return "", fmt.Errorf("create plan %s: %w", lookupKey, err)
 	}
 	if created.PlanResponse == nil || created.PlanResponse.ID == nil {
-		return fmt.Errorf("create plan: empty response")
+		return "", fmt.Errorf("create plan %s: empty response", lookupKey)
 	}
-	id := *created.PlanResponse.ID
-	fx.set(func(f *Fixtures) { f.planID = id })
+	return *created.PlanResponse.ID, nil
+}
+
+// ensureRollupPlan keeps a plan whose one usage price, on the entitlement-free meter, the usage rollup can serve.
+// Its price is only ever created: editing it after a subscription starts takes the subscription off the rollup.
+func (w *World) ensureRollupPlan(ctx context.Context, fx *Fixtures) error {
+	meterID := fx.MeterID(rollupMeterKey)
+	if meterID == "" {
+		return fmt.Errorf("meter %s not provisioned", rollupMeterKey)
+	}
+	planID, err := w.findOrCreatePlan(ctx, e2eprobe.RollupPlanLookupKey, "E2EProbe Usage Rollup Plan",
+		"Plan whose usage the e2eprobe reads through the usage rollup")
+	if err != nil {
+		return err
+	}
+	resp, err := w.client.Prices().Query(ctx, planPriceFilter(planID))
+	if err != nil {
+		return fmt.Errorf("query rollup plan prices: %w", err)
+	}
+	priced := false
+	if resp.ListPricesResponse != nil {
+		for _, p := range resp.ListPricesResponse.Items {
+			if p.LookupKey != nil && *p.LookupKey == rollupPriceLookup {
+				priced = true
+			}
+		}
+	}
+	if !priced {
+		m, _ := e2eprobe.MeterByKey(rollupMeterKey)
+		req := priceRequest(planID, types.PriceTypeUsage, "0.01", ptr(meterID), "E2EProbe "+m.DisplayName+" Usage", rollupPriceLookup)
+		if _, err := w.client.Prices().Create(ctx, req); err != nil {
+			return fmt.Errorf("create rollup plan price: %w", err)
+		}
+	}
+	fx.set(func(f *Fixtures) { f.rollupPlanID = planID })
 	return nil
 }
 

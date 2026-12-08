@@ -3,7 +3,6 @@ package cache
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	rediscache "github.com/flexprice/flexprice/internal/cache"
@@ -48,16 +47,8 @@ func newUsageRollupKeys(ctx context.Context, b usagerollup.HourlyUsage) usageRol
 	return usageRollupKeys{
 		qty:   rediscache.GenerateKey(ctx, rediscache.PrefixUsageRollupQty, b.ExternalCustomerID, hour),
 		max:   rediscache.GenerateKey(ctx, rediscache.PrefixUsageRollupMax, b.ExternalCustomerID, hour),
-		field: usageRollupField(b),
+		field: b.MeterID,
 	}
-}
-
-// usageRollupField carries the aggregation in the field name so readers merge without loading the meter.
-func usageRollupField(b usagerollup.HourlyUsage) string {
-	if b.Aggregation == types.AggregationCount {
-		return "count:" + b.MeterID
-	}
-	return "sum:" + b.MeterID
 }
 
 func (s *hourlyUsageRepository) Increment(ctx context.Context, usage []usagerollup.HourlyUsage) error {
@@ -120,17 +111,13 @@ func (s *hourlyUsageRepository) ListCustomerHourlyUsage(ctx context.Context, ext
 
 	var usage []usagerollup.HourlyUsage
 	for i, hour := range hours {
-		for field, value := range quantities[i] {
-			aggregation, meterID, ok := parseUsageRollupField(field)
-			if !ok {
-				return nil, fmt.Errorf("usage rollup hourly quantities: unknown field %q in %s", field, hour.Format(usageRollupHourLayout))
-			}
+		for meterID, value := range quantities[i] {
 			quantity, err := decimal.NewFromString(value)
 			if err != nil {
-				return nil, fmt.Errorf("usage rollup hourly quantities: field %q: %w", field, err)
+				return nil, fmt.Errorf("usage rollup hourly quantities: meter %q: %w", meterID, err)
 			}
 			usage = append(usage, usagerollup.HourlyUsage{ExternalCustomerID: externalCustomerID, Hour: hour, MeterID: meterID,
-				Aggregation: aggregation, Quantity: quantity})
+				Quantity: quantity})
 		}
 		for meterID, score := range maxima[i] {
 			usage = append(usage, usagerollup.HourlyUsage{ExternalCustomerID: externalCustomerID, Hour: hour, MeterID: meterID,
@@ -169,16 +156,4 @@ func mergeHourlyUsage(usage []usagerollup.HourlyUsage) []usagerollup.HourlyUsage
 		}
 	}
 	return result
-}
-
-// parseUsageRollupField reverses usageRollupField.
-func parseUsageRollupField(field string) (types.AggregationType, string, bool) {
-	switch {
-	case strings.HasPrefix(field, "count:"):
-		return types.AggregationCount, strings.TrimPrefix(field, "count:"), true
-	case strings.HasPrefix(field, "sum:"):
-		return types.AggregationSum, strings.TrimPrefix(field, "sum:"), true
-	default:
-		return "", "", false
-	}
 }

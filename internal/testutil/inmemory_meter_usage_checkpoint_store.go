@@ -93,6 +93,33 @@ func (s *InMemoryMeterUsageCheckpointStore) Upsert(
 	return c, nil
 }
 
+func (s *InMemoryMeterUsageCheckpointStore) DeleteAfter(
+	ctx context.Context,
+	params meterusagecheckpoint.DeleteAfterParams,
+) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+
+	rows, err := s.List(ctx, nil, func(ctx context.Context, c *meterusagecheckpoint.MeterUsageCheckpoint, _ interface{}) bool {
+		return c.TenantID == types.GetTenantID(ctx) &&
+			c.EnvironmentID == types.GetEnvironmentID(ctx) &&
+			lo.Contains(params.CustomerIDs, c.CustomerID) &&
+			(len(params.MeterIDs) == 0 || lo.Contains(params.MeterIDs, c.MeterID)) &&
+			c.AggregatedUntil.After(params.After) &&
+			c.PeriodStart == nil
+	}, nil)
+	if err != nil {
+		return err
+	}
+
+	for _, c := range rows {
+		if err := s.Delete(ctx, c.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *InMemoryMeterUsageCheckpointStore) matching(
 	ctx context.Context,
 	customerID, meterID string,

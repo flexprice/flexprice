@@ -52,6 +52,10 @@ personas:
   - name: wallet-a
     traits: [subscription, wallet]
     wallet: { balance: "100.00" }
+  # On a plan the server can serve from the usage rollup, so wallet-debit checks that read path.
+  - name: wallet-rollup
+    traits: [subscription, wallet, usage_rollup]
+    wallet: { balance: "100.00" }
   - name: alert-canary
     traits: [subscription, wallet, alerts]
     wallet: { balance: "30.00", thresholds: { info: "25", warning: "10", critical: "0" } }
@@ -73,7 +77,7 @@ scenarios:
   - { name: ingest }                                   # runs every tick
   - { name: usage, every: 15m }
   - { name: analytics-hourly, every: 1h, personas: [baseline-a] }   # hourly points of the unbucketed meters
-  - { name: wallet-debit, every: 1h, personas: [wallet-a] }   # 500 events a run
+  - { name: wallet-debit, every: 1h, personas: [wallet-a, wallet-rollup] }   # 500 events a run per persona
   - { name: invoice-freshness, every: 1h, alert: { skip_after: 840h } }   # the first invoice lands after one cycle
   - { name: invoice, every: 1h, families: [tax, coupon, commitment], alert: { skip_after: 840h } }
   - { name: invoice-multi-cadence, every: 1h, alert: { skip_after: 2280h } }   # quarterly: first invoice after ~90 days

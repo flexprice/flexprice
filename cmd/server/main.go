@@ -55,6 +55,7 @@ import (
 	"github.com/flexprice/flexprice/internal/telemetry"
 	"github.com/flexprice/flexprice/internal/temporal"
 	"github.com/flexprice/flexprice/internal/temporal/client"
+	"github.com/flexprice/flexprice/internal/temporal/exportschedule"
 	"github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/temporal/queries"
 	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
@@ -401,6 +402,7 @@ func main() {
 			provideTemporalWorkerManager,
 			provideTemporalService,
 			provideWorkflowQuerier,
+			exportschedule.NewScheduler,
 
 			// API components
 			provideHandlers,
@@ -980,15 +982,16 @@ func serviceParamsProviders() fx.Option {
 	return fx.Provide(
 		fx.Annotate(revenue.New, fx.ParamTags(`name:"base"`)),
 		fx.Annotate(selfbilling.New, fx.ParamTags(`name:"base"`)),
-		fx.Annotate(enrichServiceParams, fx.ParamTags(`name:"base"`, ``, ``)),
+		fx.Annotate(enrichServiceParams, fx.ParamTags(`name:"base"`, ``, ``, ``)),
 	)
 }
 
 // enrichServiceParams returns the ServiceParams the rest of the app consumes: the base params plus
 // the revenue-facts service the invoice hooks call and the self-billing hook.
-func enrichServiceParams(base service.ServiceParams, revenueFacts interfaces.RevenueService, selfBilling selfbilling.Service) service.ServiceParams {
+func enrichServiceParams(base service.ServiceParams, revenueFacts interfaces.RevenueService, selfBilling selfbilling.Service, rbacService *rbac.RBACService) service.ServiceParams {
 	base.RevenueFacts = revenueFacts
 	base.SelfBilling = selfBilling
+	base.RBAC = rbacService
 	return base
 }
 

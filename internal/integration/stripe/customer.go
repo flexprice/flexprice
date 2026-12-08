@@ -366,46 +366,7 @@ func (s *CustomerService) CreateCustomerFromStripe(ctx context.Context, stripeCu
 		externalID = lookupKey
 		existing, err := customerService.GetCustomerByLookupKey(ctx, lookupKey)
 		if err == nil && existing != nil {
-			if !existing.Customer.InBillingEntity(types.GetBillingEntityID(ctx)) {
-				s.logger.Info(ctx, "lookup key matches a customer of another billing entity, skipping link",
-					"flexprice_customer_id", existing.Customer.ID,
-					"stripe_customer_id", stripeCustomer.ID)
-				return nil
-			}
-			conn, err := s.client.GetConnection(ctx)
-			if err != nil {
-				return err
-			}
-
-			// Customer found, check for existing mapping
-			filter := &types.EntityIntegrationMappingFilter{
-				QueryFilter:       types.NewNoLimitPublishedQueryFilter(),
-				EntityID:          existing.Customer.ID,
-				EntityType:        types.IntegrationEntityTypeCustomer,
-				ProviderTypes:     []string{string(types.SecretProviderStripe)},
-				ProviderEntityIDs: []string{stripeCustomer.ID},
-				ConnectionID:      conn.ID,
-			}
-
-			existingMapping, err := s.entityIntegrationMappingRepo.List(ctx, filter)
-			if err == nil && len(existingMapping) > 0 {
-				// Mapping exists, just return
-				s.logger.Info(ctx, "FlexPrice customer and mapping already exist, skipping creation",
-					"flexprice_customer_id", existing.Customer.ID,
-					"stripe_customer_id", stripeCustomer.ID)
-				return nil
-			}
-
-			// Customer exists but no mapping, create mapping
-			err = s.createEntityIntegrationMapping(ctx, existing.Customer.ID, stripeCustomer)
-			if err != nil {
-				s.logger.Info(ctx, "failed to create mapping for existing customer",
-					"error", err,
-					"customer_id", existing.Customer.ID,
-					"stripe_customer_id", stripeCustomer.ID)
-			}
-
-			return nil
+			return s.linkExistingCustomerToStripe(ctx, existing.Customer, stripeCustomer)
 		}
 	}
 
@@ -430,20 +391,64 @@ func (s *CustomerService) CreateCustomerFromStripe(ctx context.Context, stripeCu
 	}
 
 	customerResp, err := customerService.CreateCustomer(ctx, createReq)
+	if ierr.IsAlreadyExists(err) {
+		// A repeat delivery: finish linking the customer an earlier delivery created.
+		existing, lookupErr := customerService.GetCustomerByLookupKey(ctx, externalID)
+		if lookupErr != nil || existing == nil {
+			return err
+		}
+		return s.linkExistingCustomerToStripe(ctx, existing.Customer, stripeCustomer)
+	}
 	if err != nil {
 		return err
 	}
 
-	// Create entity mapping for new customer
-	err = s.createEntityIntegrationMapping(ctx, customerResp.ID, stripeCustomer)
-	if err != nil {
-		s.logger.Info(ctx, "failed to create mapping for new customer",
-			"error", err,
-			"customer_id", customerResp.ID,
+	return s.createStripeCustomerMapping(ctx, customerResp.ID, stripeCustomer)
+}
+
+// linkExistingCustomerToStripe maps an existing FlexPrice customer to the Stripe customer unless already mapped.
+func (s *CustomerService) linkExistingCustomerToStripe(ctx context.Context, existing *customer.Customer, stripeCustomer *stripe.Customer) error {
+	if !existing.InBillingEntity(types.GetBillingEntityID(ctx)) {
+		s.logger.Info(ctx, "lookup key matches a customer of another billing entity, skipping link",
+			"flexprice_customer_id", existing.ID,
 			"stripe_customer_id", stripeCustomer.ID)
+		return nil
+	}
+	conn, err := s.client.GetConnection(ctx)
+	if err != nil {
+		return err
 	}
 
-	return nil
+	// Any customer may hold the mapping: the external ID can have moved to another customer since the import.
+	filter := &types.EntityIntegrationMappingFilter{
+		QueryFilter:       types.NewNoLimitPublishedQueryFilter(),
+		EntityType:        types.IntegrationEntityTypeCustomer,
+		ProviderTypes:     []string{string(types.SecretProviderStripe)},
+		ProviderEntityIDs: []string{stripeCustomer.ID},
+		ConnectionID:      conn.ID,
+	}
+
+	existingMapping, err := s.entityIntegrationMappingRepo.List(ctx, filter)
+	if err != nil {
+		return err
+	}
+	if len(existingMapping) > 0 {
+		s.logger.Info(ctx, "Stripe customer is already mapped, skipping creation",
+			"flexprice_customer_id", existingMapping[0].EntityID,
+			"stripe_customer_id", stripeCustomer.ID)
+		return nil
+	}
+
+	return s.createStripeCustomerMapping(ctx, existing.ID, stripeCustomer)
+}
+
+// createStripeCustomerMapping treats a mapping that already exists for the customer as done.
+func (s *CustomerService) createStripeCustomerMapping(ctx context.Context, customerID string, stripeCustomer *stripe.Customer) error {
+	err := s.createEntityIntegrationMapping(ctx, customerID, stripeCustomer)
+	if ierr.IsAlreadyExists(err) {
+		return nil
+	}
+	return err
 }
 
 // GetDefaultPaymentMethod gets the default payment method for a customer

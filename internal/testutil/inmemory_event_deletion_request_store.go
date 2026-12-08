@@ -46,25 +46,28 @@ func eventDeletionRequestFilterFn(ctx context.Context, r *events.DeletionRequest
 	if f.DeletionStatus != "" && r.DeletionStatus != f.DeletionStatus {
 		return false
 	}
-	// The overlap test: period_start < bound AND period_end > bound. Strict, so
-	// two periods that merely touch are not treated as overlapping.
 	if f.PeriodStartLT != nil && !r.PeriodStart.Before(*f.PeriodStartLT) {
 		return false
 	}
 	if f.PeriodEndGT != nil && !r.PeriodEnd.After(*f.PeriodEndGT) {
 		return false
 	}
-	if f.StartedAtGT != nil && !r.StartedAt.After(*f.StartedAtGT) {
+	if f.StartedAtLT != nil && !r.StartedAt.Before(*f.StartedAtLT) {
 		return false
 	}
-	if f.StartedAtLT != nil && !r.StartedAt.Before(*f.StartedAtLT) {
+	if f.CompletedAtLT != nil && (r.CompletedAt == nil || !r.CompletedAt.Before(*f.CompletedAtLT)) {
+		return false
+	}
+	if f.HasLastError != nil && (r.LastError != nil) != *f.HasLastError {
+		return false
+	}
+	if f.Rechecked != nil && (r.Recheck != nil) != *f.Rechecked {
 		return false
 	}
 
 	return true
 }
 
-// CreateBulk mirrors the partial unique index: at most one DELETING row per customer.
 func (s *InMemoryEventDeletionRequestStore) CreateBulk(ctx context.Context, requests []*events.DeletionRequest) error {
 	for _, req := range requests {
 		if err := req.Validate(); err != nil {
@@ -140,6 +143,7 @@ func (s *InMemoryEventDeletionRequestStore) MarkTerminal(
 		row.DeletionStatus = status
 		if status == types.EventDeletionStatusCompleted {
 			row.CompletedAt = &now
+			row.LastError = nil
 		} else {
 			row.FailedAt = &now
 			row.FailureReason = lo.ToPtr(reason.String())
@@ -148,5 +152,62 @@ func (s *InMemoryEventDeletionRequestStore) MarkTerminal(
 			return err
 		}
 	}
+	return nil
+}
+
+func (s *InMemoryEventDeletionRequestStore) ListByRequestID(
+	ctx context.Context,
+	requestID string,
+) ([]*events.DeletionRequest, error) {
+	rows, err := s.ListAll(ctx, types.NewNoLimitEventDeletionRequestFilter())
+	if err != nil {
+		return nil, err
+	}
+
+	return lo.Filter(rows, func(row *events.DeletionRequest, _ int) bool {
+		return row.RequestID == requestID
+	}), nil
+}
+
+func (s *InMemoryEventDeletionRequestStore) UpdateProgress(
+	ctx context.Context,
+	requestID string,
+	progress *events.DeletionProgress,
+) error {
+	rows, err := s.ListByRequestID(ctx, requestID)
+	if err != nil {
+		return err
+	}
+
+	for _, row := range rows {
+		if progress.Step != nil {
+			row.Step = *progress.Step
+		}
+		if progress.ManifestRows != nil {
+			row.ManifestRows = *progress.ManifestRows
+		}
+		if progress.ManifestEvents != nil {
+			row.ManifestEvents = *progress.ManifestEvents
+		}
+		if progress.DeletedMeterUsageRows != nil {
+			row.DeletedMeterUsageRows = *progress.DeletedMeterUsageRows
+		}
+		if progress.MutationAttempts != nil {
+			row.MutationAttempts = progress.MutationAttempts
+		}
+		if progress.Recheck != nil {
+			row.Recheck = progress.Recheck
+		}
+		if progress.LastError != nil {
+			row.LastError = progress.LastError
+		}
+		if progress.ClearLastError {
+			row.LastError = nil
+		}
+		if err := s.InMemoryStore.Update(ctx, row.ID, row); err != nil {
+			return err
+		}
+	}
+
 	return nil
 }

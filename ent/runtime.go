@@ -1652,6 +1652,18 @@ func init() {
 	eventdeletionrequestDescSkipPayload := eventdeletionrequestFields[10].Descriptor()
 	// eventdeletionrequest.DefaultSkipPayload holds the default value on creation for the skip_payload field.
 	eventdeletionrequest.DefaultSkipPayload = eventdeletionrequestDescSkipPayload.Default.(bool)
+	// eventdeletionrequestDescManifestRows is the schema descriptor for manifest_rows field.
+	eventdeletionrequestDescManifestRows := eventdeletionrequestFields[13].Descriptor()
+	// eventdeletionrequest.DefaultManifestRows holds the default value on creation for the manifest_rows field.
+	eventdeletionrequest.DefaultManifestRows = eventdeletionrequestDescManifestRows.Default.(uint64)
+	// eventdeletionrequestDescManifestEvents is the schema descriptor for manifest_events field.
+	eventdeletionrequestDescManifestEvents := eventdeletionrequestFields[14].Descriptor()
+	// eventdeletionrequest.DefaultManifestEvents holds the default value on creation for the manifest_events field.
+	eventdeletionrequest.DefaultManifestEvents = eventdeletionrequestDescManifestEvents.Default.(uint64)
+	// eventdeletionrequestDescDeletedMeterUsageRows is the schema descriptor for deleted_meter_usage_rows field.
+	eventdeletionrequestDescDeletedMeterUsageRows := eventdeletionrequestFields[15].Descriptor()
+	// eventdeletionrequest.DefaultDeletedMeterUsageRows holds the default value on creation for the deleted_meter_usage_rows field.
+	eventdeletionrequest.DefaultDeletedMeterUsageRows = eventdeletionrequestDescDeletedMeterUsageRows.Default.(uint64)
 	fxrateMixin := schema.FXRate{}.Mixin()
 	fxrateMixinFields0 := fxrateMixin[0].Fields()
 	_ = fxrateMixinFields0
@@ -2898,8 +2910,8 @@ func init() {
 	scheduledtask.DefaultEnvironmentID = scheduledtaskDescEnvironmentID.Default.(string)
 	// scheduledtaskDescConnectionID is the schema descriptor for connection_id field.
 	scheduledtaskDescConnectionID := scheduledtaskFields[1].Descriptor()
-	// scheduledtask.ConnectionIDValidator is a validator for the "connection_id" field. It is called by the builders before save.
-	scheduledtask.ConnectionIDValidator = scheduledtaskDescConnectionID.Validators[0].(func(string) error)
+	// scheduledtask.DefaultConnectionID holds the default value on creation for the connection_id field.
+	scheduledtask.DefaultConnectionID = scheduledtaskDescConnectionID.Default.(string)
 	// scheduledtaskDescEntityType is the schema descriptor for entity_type field.
 	scheduledtaskDescEntityType := scheduledtaskFields[2].Descriptor()
 	// scheduledtask.EntityTypeValidator is a validator for the "entity_type" field. It is called by the builders before save.
