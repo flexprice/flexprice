@@ -116,7 +116,7 @@ func (h *EnvironmentHandler) GetBranding(c *gin.Context) {
 
 // @Summary Upload an environment logo or icon
 // @ID uploadEnvironmentBrandingAsset
-// @Description Upload the environment's logo or icon as a PNG or JPEG of at most 512 KB. An icon must be square and at least 128 x 128 px; a logo at least 128 px on each side. Replaces the current asset.
+// @Description Upload the environment's logo or icon as a PNG or JPEG of at most 512 KB. An icon must be square and at least 128 x 128 px; a logo at least 128 px on each side; at most 4,000,000 pixels. Replaces the current asset.
 // @Tags Environments
 // @x-scope "write"
 // @Accept multipart/form-data

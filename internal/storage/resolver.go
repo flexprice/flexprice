@@ -311,9 +311,14 @@ func (r *resolver) BucketConfigFor(purpose Purpose) (config.BucketConfig, error)
 	}
 
 	if bc.Bucket == "" {
+		// Public assets are uploaded by API callers, who cannot fix deployment config, so this is a server error for them.
+		kind := ierr.ErrValidation
+		if purpose == PurposePublicAsset {
+			kind = ierr.ErrSystem
+		}
 		return config.BucketConfig{}, ierr.NewErrorf("no %s bucket configured for storage provider %s", purpose, r.providerFor(purpose)).
 			WithHint(missingBucketHint(r.providerFor(purpose), bucketPurpose(purpose))).
-			Mark(ierr.ErrValidation)
+			Mark(kind)
 	}
 
 	return bc, nil

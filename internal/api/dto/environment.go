@@ -120,6 +120,8 @@ func (r *UploadBrandingAssetRequest) Validate() error {
 
 // BrandingResponse is an environment's or billing entity's logo and icon URLs, omitted when not uploaded.
 type BrandingResponse struct {
+	// LogoURL is omitted when no logo is uploaded or the deployment has no assets.base_url.
 	LogoURL string `json:"logo_url,omitempty"`
+	// IconURL is omitted when no icon is uploaded or the deployment has no assets.base_url.
 	IconURL string `json:"icon_url,omitempty"`
 }

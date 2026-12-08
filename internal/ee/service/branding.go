@@ -10,28 +10,28 @@ import (
 	"github.com/flexprice/flexprice/internal/utils"
 )
 
-// IssuerBranding is an issuer's name and branding image keys.
-type IssuerBranding struct {
+// issuerBrand is an issuer's name and branding image keys.
+type issuerBrand struct {
 	name    string
 	logoKey *string
 	iconKey *string
 }
 
-func (b *IssuerBranding) Name() string {
+func (b *issuerBrand) Name() string {
 	if b == nil {
 		return ""
 	}
 	return b.name
 }
 
-func (b *IssuerBranding) LogoKey() *string {
+func (b *issuerBrand) LogoKey() *string {
 	if b == nil {
 		return nil
 	}
 	return b.logoKey
 }
 
-func (b *IssuerBranding) IconKey() *string {
+func (b *issuerBrand) IconKey() *string {
 	if b == nil {
 		return nil
 	}
@@ -39,7 +39,7 @@ func (b *IssuerBranding) IconKey() *string {
 }
 
 // tenantIssuerBranding is the tenant's name with its environment's pair.
-func tenantIssuerBranding(ctx context.Context, params ServiceParams, environmentID string) (*IssuerBranding, error) {
+func tenantIssuerBranding(ctx context.Context, params ServiceParams, environmentID string) (*issuerBrand, error) {
 	t, err := params.TenantRepo.GetByID(ctx, types.GetTenantID(ctx))
 	if err != nil {
 		return nil, err
@@ -48,13 +48,14 @@ func tenantIssuerBranding(ctx context.Context, params ServiceParams, environment
 }
 
 // issuerBranding is the issuer's name with the entity's own pair when it has any asset, else its environment's.
-func issuerBranding(ctx context.Context, params ServiceParams, name string, entity *billingentity.BillingEntity, environmentID string) (*IssuerBranding, error) {
+func issuerBranding(ctx context.Context, params ServiceParams, name string, entity *billingentity.BillingEntity, environmentID string) (*issuerBrand, error) {
 	cfg, err := environmentBranding(ctx, params.SettingsRepo, environmentID)
 	if err != nil {
-		return nil, err
+		params.Logger.Error(ctx, "environment branding lookup failed, using the entity's own branding only", "error", err, "environment_id", environmentID)
+		cfg = nil
 	}
 	logoKey, iconKey := selectBrandingKeys(entity, cfg)
-	return &IssuerBranding{name: name, logoKey: logoKey, iconKey: iconKey}, nil
+	return &issuerBrand{name: name, logoKey: logoKey, iconKey: iconKey}, nil
 }
 
 const (

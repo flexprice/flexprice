@@ -1962,7 +1962,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Upload the billing entity's logo or icon as a PNG or JPEG of at most 512 KB. An icon must be square and at least 128 x 128 px; a logo at least 128 px on each side. An entity with either asset uses only its own; one with none uses its environment's.",
+                "description": "Upload the billing entity's logo or icon as a PNG or JPEG of at most 512 KB. An icon must be square and at least 128 x 128 px; a logo at least 128 px on each side; at most 4,000,000 pixels. An entity with either asset uses only its own; one with none uses its environment's.",
                 "consumes": [
                     "multipart/form-data"
                 ],
@@ -2010,6 +2010,12 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Invalid image or billing entities not enabled",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -2073,6 +2079,12 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Invalid asset or billing entities not enabled",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -7021,7 +7033,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Upload the environment's logo or icon as a PNG or JPEG of at most 512 KB. An icon must be square and at least 128 x 128 px; a logo at least 128 px on each side. Replaces the current asset.",
+                "description": "Upload the environment's logo or icon as a PNG or JPEG of at most 512 KB. An icon must be square and at least 128 x 128 px; a logo at least 128 px on each side; at most 4,000,000 pixels. Replaces the current asset.",
                 "consumes": [
                     "multipart/form-data"
                 ],
@@ -22104,9 +22116,11 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "icon_url": {
+                    "description": "IconURL is omitted when no icon is uploaded or the deployment has no assets.base_url.",
                     "type": "string"
                 },
                 "logo_url": {
+                    "description": "LogoURL is omitted when no logo is uploaded or the deployment has no assets.base_url.",
                     "type": "string"
                 }
             }
@@ -42532,14 +42546,6 @@ const docTemplate = `{
         "types.SettingsOverride": {
             "type": "object",
             "properties": {
-                "branding_config": {
-                    "description": "BrandingConfig is set only on billing entities, through their branding endpoints.",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/types.BrandingConfig"
-                        }
-                    ]
-                },
                 "subscription_config": {
                     "$ref": "#/definitions/types.SubscriptionConfigOverride"
                 }
@@ -45177,17 +45183,6 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "last4": {
-                    "type": "string"
-                }
-            }
-        },
-        "types.BrandingConfig": {
-            "type": "object",
-            "properties": {
-                "icon_key": {
-                    "type": "string"
-                },
-                "logo_key": {
                     "type": "string"
                 }
             }

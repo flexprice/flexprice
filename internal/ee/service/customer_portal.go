@@ -644,7 +644,8 @@ func (s *customerPortalService) GetBranding(ctx context.Context) (*dto.PortalBra
 
 	brand, err := s.customerIssuerBranding(ctx, cust)
 	if err != nil {
-		return nil, err
+		s.Logger.Error(ctx, "branding lookup failed, rendering portal without it", "error", err, "customer_id", cust.ID)
+		return &dto.PortalBrandingResponse{}, nil
 	}
 
 	return &dto.PortalBrandingResponse{
@@ -655,7 +656,7 @@ func (s *customerPortalService) GetBranding(ctx context.Context) (*dto.PortalBra
 }
 
 // customerIssuerBranding is the name and image keys of the issuer that bills the customer.
-func (s *customerPortalService) customerIssuerBranding(ctx context.Context, cust *customer.Customer) (*IssuerBranding, error) {
+func (s *customerPortalService) customerIssuerBranding(ctx context.Context, cust *customer.Customer) (*issuerBrand, error) {
 	ctx = types.SetEnvironmentID(ctx, cust.EnvironmentID)
 
 	entity, err := NewBillingEntityService(s.ServiceParams).EffectiveEntity(ctx, cust)

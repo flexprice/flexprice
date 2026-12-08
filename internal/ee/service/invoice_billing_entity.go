@@ -68,7 +68,7 @@ func billingEntityAsTenant(t *tenant.Tenant, billingEntity *types.InvoiceBilling
 	return biller
 }
 
-func (s *invoiceService) GetInvoiceIssuerBranding(ctx context.Context, inv *invoice.Invoice) (*IssuerBranding, error) {
+func (s *invoiceService) GetInvoiceIssuerBranding(ctx context.Context, inv *invoice.Invoice) (*issuerBrand, error) {
 	ctx = types.SetEnvironmentID(ctx, inv.EnvironmentID)
 
 	issuer, err := s.GetInvoiceBillingEntity(ctx, inv)

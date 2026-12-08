@@ -81,6 +81,14 @@ func (s *publicAssetService) Get(ctx context.Context, req dto.PublicAssetRequest
 		asset.ContentType = "image/jpeg"
 	}
 	if req.IfNoneMatch == asset.ETag {
+		exists, err := s.exists(ctx, key)
+		if err != nil {
+			s.Logger.Error(ctx, "public asset existence check failed", "error", err, "tenant_id", req.TenantID, "key", key)
+			return nil, err
+		}
+		if !exists {
+			return nil, ierr.NewError("asset not found").WithHint("Asset not found").Mark(ierr.ErrNotFound)
+		}
 		asset.NotModified = true
 		return asset, nil
 	}
@@ -106,6 +114,18 @@ func (s *publicAssetService) Read(ctx context.Context, key string) ([]byte, erro
 		return nil, err
 	}
 	return store.Download(ctx, publicAssetObjectKey(bc.KeyPrefix, key))
+}
+
+func (s *publicAssetService) exists(ctx context.Context, key string) (bool, error) {
+	store, err := s.StorageResolver.ForPlatform(ctx, storage.PurposePublicAsset)
+	if err != nil {
+		return false, err
+	}
+	bc, err := s.StorageResolver.BucketConfigFor(storage.PurposePublicAsset)
+	if err != nil {
+		return false, err
+	}
+	return store.Exists(ctx, publicAssetObjectKey(bc.KeyPrefix, key))
 }
 
 // publicAssetObjectKey is the storage object for an asset key <tenant>/<file>: <prefix>/<tenant>/assets/<file>.

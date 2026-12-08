@@ -38,6 +38,25 @@
 #let period-start = short-date(invoice-data.at("period_start", default: ""))
 #let period-end = short-date(invoice-data.at("period_end", default: ""))
 
+// Branding: logo, else icon with the biller's name; neither shows nothing.
+#if "banner_image" in invoice-data {
+  let path = invoice-data.banner_image
+  context {
+    let size = measure(image(path))
+    if size.width / size.height * 1.4cm > 6cm { image(path, width: 6cm) } else { image(path, height: 1.4cm) }
+  }
+  v(12pt)
+} else if "biller_icon" in invoice-data {
+  grid(
+    columns: (auto, auto),
+    gutter: 0.6em,
+    align: horizon,
+    image(invoice-data.biller_icon, height: 1.1cm),
+    text(weight: "bold", size: 1.3em)[#biller.at("name", default: "")],
+  )
+  v(12pt)
+}
+
 // Title
 #text(size: 22pt, weight: "bold")[Cost Breakdown]
 

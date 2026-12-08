@@ -105,7 +105,8 @@ func (s *hostedInvoiceService) GetInvoice(ctx context.Context) (*dto.HostedInvoi
 	}
 	brand, err := NewInvoiceService(s.ServiceParams).GetInvoiceIssuerBranding(ctx, &inv.Invoice)
 	if err != nil {
-		return nil, err
+		s.Logger.Error(ctx, "branding lookup failed, rendering hosted invoice without it", "error", err, "invoice_id", inv.ID)
+		brand = nil
 	}
 
 	filter := types.NewNoLimitPaymentFilter()

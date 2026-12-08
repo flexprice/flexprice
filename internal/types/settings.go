@@ -110,7 +110,7 @@ type SubscriptionConfig struct {
 type SettingsOverride struct {
 	SubscriptionConfig *SubscriptionConfigOverride `json:"subscription_config,omitempty"`
 	// BrandingConfig is set only on billing entities, through their branding endpoints.
-	BrandingConfig *BrandingConfig `json:"branding_config,omitempty"`
+	BrandingConfig *BrandingConfig `json:"branding_config,omitempty" swaggerignore:"true"`
 }
 
 // SubscriptionConfigOverride is the overridable subset of SubscriptionConfig.

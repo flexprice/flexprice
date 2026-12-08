@@ -2230,7 +2230,7 @@
           "Billing Entities"
         ],
         "summary": "Upload a billing entity logo or icon",
-        "description": "Upload the billing entity's logo or icon as a PNG or JPEG of at most 512 KB. An icon must be square and at least 128 x 128 px; a logo at least 128 px on each side. An entity with either asset uses only its own; one with none uses its environment's.",
+        "description": "Upload the billing entity's logo or icon as a PNG or JPEG of at most 512 KB. An icon must be square and at least 128 x 128 px; a logo at least 128 px on each side; at most 4,000,000 pixels. An entity with either asset uses only its own; one with none uses its environment's.",
         "operationId": "uploadBillingEntityBrandingAsset",
         "parameters": [
           {
@@ -2289,6 +2289,16 @@
           },
           "400": {
             "description": "Invalid image or billing entities not enabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
             "content": {
               "application/json": {
                 "schema": {
@@ -2369,6 +2379,16 @@
           },
           "400": {
             "description": "Invalid asset or billing entities not enabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
             "content": {
               "application/json": {
                 "schema": {
@@ -8495,7 +8515,7 @@
           "Environments"
         ],
         "summary": "Upload an environment logo or icon",
-        "description": "Upload the environment's logo or icon as a PNG or JPEG of at most 512 KB. An icon must be square and at least 128 x 128 px; a logo at least 128 px on each side. Replaces the current asset.",
+        "description": "Upload the environment's logo or icon as a PNG or JPEG of at most 512 KB. An icon must be square and at least 128 x 128 px; a logo at least 128 px on each side; at most 4,000,000 pixels. Replaces the current asset.",
         "operationId": "uploadEnvironmentBrandingAsset",
         "parameters": [
           {
@@ -24129,10 +24149,12 @@
         "type": "object",
         "properties": {
           "icon_url": {
-            "type": "string"
+            "type": "string",
+            "description": "IconURL is omitted when no icon is uploaded or the deployment has no assets.base_url."
           },
           "logo_url": {
-            "type": "string"
+            "type": "string",
+            "description": "LogoURL is omitted when no logo is uploaded or the deployment has no assets.base_url."
           }
         }
       },
@@ -43866,9 +43888,6 @@
       "types.SettingsOverride": {
         "type": "object",
         "properties": {
-          "branding_config": {
-            "$ref": "#/components/schemas/types.BrandingConfig"
-          },
           "subscription_config": {
             "$ref": "#/components/schemas/types.SubscriptionConfigOverride"
           }
@@ -46512,18 +46531,6 @@
           }
         },
         "x-speakeasy-name-override": "BankDetails"
-      },
-      "types.BrandingConfig": {
-        "type": "object",
-        "properties": {
-          "icon_key": {
-            "type": "string"
-          },
-          "logo_key": {
-            "type": "string"
-          }
-        },
-        "x-speakeasy-name-override": "BrandingConfig"
       },
       "types.CardDetails": {
         "type": "object",
