@@ -977,7 +977,7 @@ func TestRecognitionContracts(t *testing.T) {
 	s := svc.(*journalService)
 
 	add := func(id string, status types.ContractStatus, endedAt *time.Time) {
-		require.NoError(t, s.contractRepo.CreateWithAssociation(ctx,
+		require.NoError(t, s.contractRepo.(*testutil.InMemoryContractStore).CreateWithAssociation(ctx,
 			domainContract.NewBuilder(nil).WithID(id).WithContractStatus(status).WithEndedAt(endedAt).WithStatus(types.StatusPublished).Build(),
 			domainContract.NewAssociationBuilder(nil).WithID(id+"_assoc").WithEntityType(types.RevRecEntityTypeSubscription).WithEntityID("subs_"+id).WithStatus(types.StatusPublished).Build()))
 	}
@@ -997,7 +997,23 @@ func TestRecognitionContracts(t *testing.T) {
 		"active, ended in the last two months, and ended long ago but with a changed invoice; never draft")
 }
 
-// TestBackfill rebuilds a subscription created before enabling: no contract, no POB, a prepaid invoice never posted.
+// linkContract seeds a draft contract linked to the subscription and a POB for its line item, as completing a contract does.
+func linkContract(t *testing.T, ctx context.Context, s *journalService, subID, lineID string, serviceEnd time.Time) {
+	require.NoError(t, s.contractRepo.(*testutil.InMemoryContractStore).CreateWithAssociation(ctx,
+		domainContract.NewBuilder(nil).WithID("contract_"+subID).WithCustomerID("cust_1").WithCurrency("usd").
+			WithContractStatus(types.ContractStatusDraft).WithStatus(types.StatusPublished).Build(),
+		domainContract.NewAssociationBuilder(nil).WithID("contract_assoc_"+subID).WithEntityType(types.RevRecEntityTypeSubscription).
+			WithEntityID(subID).WithStatus(types.StatusPublished).Build()))
+	require.NoError(t, s.pobRepo.(*testutil.InMemoryPOBStore).CreateWithAssociation(ctx,
+		domainPOB.NewBuilder(nil).WithID("pob_"+lineID).WithContractID("contract_"+subID).
+			WithRecognitionMethod(types.RecognitionMethodStraightLine).WithAmortizationMethod(types.AmortizationPeriodEven).
+			WithServiceStart(inIST(time.January, 1)).WithServiceEnd(lo.ToPtr(serviceEnd)).
+			WithPOBStatus(types.PerformanceObligationStatusDraft).WithStatus(types.StatusPublished).Build(),
+		domainPOB.NewAssociationBuilder(nil).WithID("pob_assoc_"+lineID).WithEntityType(types.RevRecEntityTypeSubscriptionLineItem).
+			WithEntityID(lineID).WithStatus(types.StatusPublished).Build()))
+}
+
+// TestBackfill rebuilds a contract's subscription created before enabling: a prepaid invoice never posted or recognized.
 func TestBackfill(t *testing.T) {
 	ctx := testutil.SetupContext()
 	svc, store := newTestService(t, ctx, testSources{})
@@ -1011,6 +1027,7 @@ func TestBackfill(t *testing.T) {
 	annual.SubscriptionID = lo.ToPtr("subs_2")
 	annual.LineItems[0].SubscriptionLineItemID = lo.ToPtr("sli_2")
 	require.NoError(t, s.invoiceRepo.CreateWithLineItems(ctx, annual))
+	linkContract(t, ctx, s, "subs_2", "sli_2", inIST(time.January, 1).AddDate(1, 0, 0))
 
 	saved := func() []*domainJournal.Entry {
 		entries, err := store.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter()})
@@ -1023,9 +1040,10 @@ func TestBackfill(t *testing.T) {
 
 	backfill()
 	c, err := s.contractRepo.GetBySubscriptionID(ctx, "subs_2")
-	require.NoError(t, err, "the contract was created")
+	require.NoError(t, err)
+	require.Equal(t, types.ContractStatusActive, c.ContractStatus(), "the contract follows its active subscription")
 	p, err := s.pobService.POBIDForInvoiceLine(ctx, annual.LineItems[0])
-	require.NoError(t, err, "the POB was created")
+	require.NoError(t, err)
 
 	balances := map[types.LedgerAccountKey]decimal.Decimal{}
 	for _, e := range saved() {
@@ -1057,7 +1075,7 @@ func (r activeByDefault) List(ctx context.Context, f *types.SubscriptionFilter) 
 
 func TestBackfillCoversEverySubscriptionStatus(t *testing.T) {
 	ctx := testutil.SetupContext()
-	svc, _ := newTestService(t, ctx, testSources{})
+	svc, store := newTestService(t, ctx, testSources{})
 	s := svc.(*journalService)
 	s.subRepo = activeByDefault{s.subRepo}
 
@@ -1069,26 +1087,35 @@ func TestBackfillCoversEverySubscriptionStatus(t *testing.T) {
 		{types.SubscriptionStatusTrialing, 0},
 	}
 	invoices := map[types.SubscriptionStatus]*invoice.Invoice{}
+	end := inIST(time.December, 31)
 	for _, tt := range tests {
 		subID, lineID := "subs_"+string(tt.status), "sli_"+string(tt.status)
 		require.NoError(t, s.subRepo.CreateWithLineItems(ctx, &subscription.Subscription{ID: subID, CustomerID: "cust_1", Currency: "usd",
-			Timezone: "Asia/Kolkata", SubscriptionStatus: tt.status, StartDate: inIST(time.January, 1), BaseModel: types.GetDefaultBaseModel(ctx)},
+			Timezone: "Asia/Kolkata", SubscriptionStatus: tt.status, StartDate: inIST(time.January, 1), EndDate: &end, BaseModel: types.GetDefaultBaseModel(ctx)},
 			[]*subscription.SubscriptionLineItem{{ID: lineID, SubscriptionID: subID, PriceID: "price_" + string(tt.status), PriceType: types.PRICE_TYPE_FIXED,
 				BillingPeriod: types.BILLING_PERIOD_MONTHLY, StartDate: inIST(time.January, 1), BaseModel: types.GetDefaultBaseModel(ctx)}}))
 		inv := subscriptionInvoice(ctx, "inv_"+string(tt.status), types.InvoiceTypeSubscription, tt.amount, inIST(time.January, 1), inIST(time.January, 1), inIST(time.February, 1))
 		inv.SubscriptionID = lo.ToPtr(subID)
 		inv.LineItems[0].SubscriptionLineItemID = lo.ToPtr(lineID)
 		require.NoError(t, s.invoiceRepo.CreateWithLineItems(ctx, inv))
+		linkContract(t, ctx, s, subID, lineID, inIST(time.February, 1))
 		invoices[tt.status] = inv
 	}
 
 	require.NoError(t, s.Backfill(ctx, BackfillRequest{AsOf: inIST(time.March, 1), OnProgress: func(RecognitionCursor) {}}))
 	for _, tt := range tests {
 		t.Run(string(tt.status), func(t *testing.T) {
-			_, err := s.contractRepo.GetBySubscriptionID(ctx, "subs_"+string(tt.status))
-			require.NoError(t, err, "the contract was created")
-			_, err = s.pobService.POBIDForInvoiceLine(ctx, invoices[tt.status].LineItems[0])
-			require.NoError(t, err, "the POB was created")
+			c, err := s.contractRepo.GetBySubscriptionID(ctx, "subs_"+string(tt.status))
+			require.NoError(t, err)
+			require.NotNil(t, c.TermEnd())
+			require.True(t, c.TermEnd().Equal(end), "the %s subscription's contract was synced", tt.status)
+			if tt.amount > 0 {
+				entries, err := store.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter()})
+				require.NoError(t, err)
+				require.True(t, lo.ContainsBy(entries, func(e *domainJournal.Entry) bool {
+					return e.SourceEntityType() == types.RevRecEntityTypeInvoice && e.SourceEntityID() == invoices[tt.status].ID
+				}), "its invoice is posted")
+			}
 		})
 	}
 }

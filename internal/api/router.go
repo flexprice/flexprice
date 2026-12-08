@@ -407,6 +407,7 @@ func NewRouter(
 			contract.GET("/:id", handlers.Contract.GetContract)
 			contract.GET("/:id/review", handlers.Contract.GetContractReview)
 			contract.PUT("/:id/review/:step", write(types.EntityContract, types.ActionWrite), handlers.Contract.SaveContractReviewStep)
+			contract.POST("/:id/complete-draft", write(types.EntitySubscription, types.ActionWrite), handlers.Contract.CompleteDraft)
 		}
 
 		performanceObligation := v1Private.Group("/performance_obligations")

@@ -2359,6 +2359,60 @@ definitions:
       quantity:
         type: string
     type: object
+  CompleteDraftRequest:
+    properties:
+      activate:
+        type: boolean
+      charges:
+        description: 'Charges set the subscription''s frequency: the shortest charge
+          billing period, monthly when there is none.'
+        items:
+          $ref: '#/definitions/CreateContractChargeRequest'
+        minItems: 1
+        type: array
+      currency:
+        type: string
+      customer:
+        $ref: '#/definitions/CreateCustomerRequest'
+      customer_id:
+        type: string
+      payment_terms_days:
+        description: PaymentTermsDays is the days after the issue date an invoice
+          falls due; only with DAYS.
+        maximum: 365
+        minimum: 1
+        type: integer
+      payment_terms_type:
+        allOf:
+        - $ref: '#/definitions/types.PaymentTermsType'
+        description: PaymentTermsType sets when the subscription's invoices fall due.
+          Omit to use the tenant's.
+      performance_obligations:
+        items:
+          $ref: '#/definitions/CreatePOBRequest'
+        type: array
+      plan_id:
+        description: PlanID defaults to a shared plan with no prices.
+        type: string
+      products:
+        items:
+          $ref: '#/definitions/CreateProductRequest'
+        type: array
+      term_end:
+        type: string
+      term_start:
+        type: string
+      timezone:
+        description: Timezone is the IANA timezone the contract, its customer and
+          subscription bill in.
+        type: string
+    required:
+    - charges
+    - currency
+    - term_end
+    - term_start
+    - timezone
+    type: object
   ConfigurationDetails:
     properties:
       plan_change:
@@ -3076,6 +3130,39 @@ definitions:
     - scope
     - start_date
     - type
+    type: object
+  CreateContractChargeRequest:
+    properties:
+      billing_period:
+        allOf:
+        - $ref: '#/definitions/types.BillingPeriod'
+        description: BillingPeriod and BillingPeriodCount are how often its recurring
+          terms bill.
+      billing_period_count:
+        minimum: 1
+        type: integer
+      billing_terms:
+        items:
+          $ref: '#/definitions/BillingTermInput'
+        maxItems: 100
+        minItems: 1
+        type: array
+      description:
+        type: string
+      display_name:
+        type: string
+      metadata:
+        additionalProperties:
+          type: string
+        type: object
+      product_id:
+        type: string
+      product_lookup_key:
+        type: string
+      total_amount:
+        type: string
+    required:
+    - billing_terms
     type: object
   CreateCostsheetRequest:
     properties:
@@ -3803,6 +3890,27 @@ definitions:
     - event_name
     - name
     - reset_usage
+    type: object
+  CreatePOBRequest:
+    properties:
+      allocated_amount:
+        type: string
+      name:
+        type: string
+      product_id:
+        type: string
+      product_lookup_key:
+        type: string
+      recognition_method:
+        $ref: '#/definitions/types.RecognitionMethod'
+      service_end:
+        type: string
+      service_start:
+        type: string
+    required:
+    - name
+    - recognition_method
+    - service_start
     type: object
   CreatePaymentRequest:
     properties:
@@ -7569,6 +7677,8 @@ definitions:
     type: object
   PerformanceObligationResponse:
     properties:
+      allocated_amount:
+        type: string
       amortization_method:
         $ref: '#/definitions/types.AmortizationMethod'
       associations:
@@ -7585,6 +7695,8 @@ definitions:
         type: string
       pob_status:
         $ref: '#/definitions/types.PerformanceObligationStatus'
+      product_id:
+        type: string
       recognition_method:
         $ref: '#/definitions/types.RecognitionMethod'
       service_end:
@@ -9826,6 +9938,8 @@ definitions:
         $ref: '#/definitions/PriceUnitConfig'
       price_unit_type:
         $ref: '#/definitions/types.PriceUnitType'
+      product_id:
+        type: string
       start_date:
         type: string
       tier_mode:
@@ -21570,6 +21684,52 @@ paths:
       tags:
       - Contracts
       x-scope: read
+  /contracts/{id}/complete-draft:
+    post:
+      consumes:
+      - application/json
+      description: Use after reviewing a draft contract. Creates its subscription
+        from the charges, and the given performance obligations, as drafts. With activate
+        true, also activates the subscription; the contract and its performance obligations
+        follow it.
+      operationId: completeContractDraft
+      parameters:
+      - description: Contract ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Customer, products, charges, performance obligations and activation
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/CompleteDraftRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ContractResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Complete draft contract
+      tags:
+      - Contracts
+      x-scope: write
   /contracts/{id}/review:
     get:
       description: Use to load the reviewer's working copy of an uploaded contract's

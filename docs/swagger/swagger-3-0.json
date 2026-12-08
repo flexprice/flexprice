@@ -4101,6 +4101,87 @@
         "x-scope": "read"
       }
     },
+    "/contracts/{id}/complete-draft": {
+      "post": {
+        "tags": [
+          "Contracts"
+        ],
+        "summary": "Complete draft contract",
+        "description": "Use after reviewing a draft contract. Creates its subscription from the charges, and the given performance obligations, as drafts. With activate true, also activates the subscription; the contract and its performance obligations follow it.",
+        "operationId": "completeContractDraft",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Contract ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Customer, products, charges, performance obligations and activation",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteDraftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "write",
+        "x-codegen-request-body-name": "request"
+      }
+    },
     "/contracts/{id}/review": {
       "get": {
         "tags": [
@@ -23484,6 +23565,75 @@
           }
         }
       },
+      "CompleteDraftRequest": {
+        "required": [
+          "charges",
+          "currency",
+          "term_end",
+          "term_start",
+          "timezone"
+        ],
+        "type": "object",
+        "properties": {
+          "activate": {
+            "type": "boolean"
+          },
+          "charges": {
+            "minItems": 1,
+            "type": "array",
+            "description": "Charges set the subscription's frequency: the shortest charge billing period, monthly when there is none.",
+            "items": {
+              "$ref": "#/components/schemas/CreateContractChargeRequest"
+            }
+          },
+          "currency": {
+            "type": "string"
+          },
+          "customer": {
+            "$ref": "#/components/schemas/CreateCustomerRequest"
+          },
+          "customer_id": {
+            "type": "string"
+          },
+          "payment_terms_days": {
+            "maximum": 365,
+            "minimum": 1,
+            "type": "integer",
+            "description": "PaymentTermsDays is the days after the issue date an invoice falls due; only with DAYS."
+          },
+          "payment_terms_type": {
+            "$ref": "#/components/schemas/types.PaymentTermsType"
+          },
+          "performance_obligations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreatePOBRequest"
+            }
+          },
+          "plan_id": {
+            "type": "string",
+            "description": "PlanID defaults to a shared plan with no prices."
+          },
+          "products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreateProductRequest"
+            }
+          },
+          "term_end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "term_start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "timezone": {
+            "type": "string",
+            "description": "Timezone is the IANA timezone the contract, its customer and subscription bill in."
+          }
+        }
+      },
       "ConfigurationDetails": {
         "type": "object",
         "properties": {
@@ -24500,6 +24650,50 @@
           }
         }
       },
+      "CreateContractChargeRequest": {
+        "required": [
+          "billing_terms"
+        ],
+        "type": "object",
+        "properties": {
+          "billing_period": {
+            "$ref": "#/components/schemas/types.BillingPeriod"
+          },
+          "billing_period_count": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "billing_terms": {
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BillingTermInput"
+            }
+          },
+          "description": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "product_id": {
+            "type": "string"
+          },
+          "product_lookup_key": {
+            "type": "string"
+          },
+          "total_amount": {
+            "type": "string"
+          }
+        }
+      },
       "CreateCostsheetRequest": {
         "required": [
           "name"
@@ -25330,6 +25524,39 @@
           },
           "reset_usage": {
             "$ref": "#/components/schemas/types.ResetUsage"
+          }
+        }
+      },
+      "CreatePOBRequest": {
+        "required": [
+          "name",
+          "recognition_method",
+          "service_start"
+        ],
+        "type": "object",
+        "properties": {
+          "allocated_amount": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "product_id": {
+            "type": "string"
+          },
+          "product_lookup_key": {
+            "type": "string"
+          },
+          "recognition_method": {
+            "$ref": "#/components/schemas/types.RecognitionMethod"
+          },
+          "service_end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "service_start": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -30281,6 +30508,9 @@
       "PerformanceObligationResponse": {
         "type": "object",
         "properties": {
+          "allocated_amount": {
+            "type": "string"
+          },
           "amortization_method": {
             "$ref": "#/components/schemas/types.AmortizationMethod"
           },
@@ -30305,6 +30535,9 @@
           },
           "pob_status": {
             "$ref": "#/components/schemas/types.PerformanceObligationStatus"
+          },
+          "product_id": {
+            "type": "string"
           },
           "recognition_method": {
             "$ref": "#/components/schemas/types.RecognitionMethod"
@@ -33279,6 +33512,9 @@
           },
           "price_unit_type": {
             "$ref": "#/components/schemas/types.PriceUnitType"
+          },
+          "product_id": {
+            "type": "string"
           },
           "start_date": {
             "type": "string",
