@@ -6,6 +6,7 @@ import (
 	admindto "github.com/flexprice/flexprice/internal/api/dto/admin"
 	"github.com/flexprice/flexprice/internal/domain/environment"
 	"github.com/flexprice/flexprice/internal/ee/service"
+	"github.com/flexprice/flexprice/internal/ee/service/selfbilling"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -20,10 +21,11 @@ type EnvironmentService interface {
 
 type environmentService struct {
 	service.ServiceParams
+	selfBilling selfbilling.Service
 }
 
-func NewEnvironmentService(params service.ServiceParams) EnvironmentService {
-	return &environmentService{ServiceParams: params}
+func NewEnvironmentService(params service.ServiceParams, selfBilling selfbilling.Service) EnvironmentService {
+	return &environmentService{ServiceParams: params, selfBilling: selfBilling}
 }
 
 func (s *environmentService) CreateEnvironment(ctx context.Context, req admindto.CreateEnvironmentRequest) (*admindto.EnvironmentResponse, error) {
@@ -36,7 +38,7 @@ func (s *environmentService) CreateEnvironment(ctx context.Context, req admindto
 		return nil, err
 	}
 
-	ctx = types.SetTenantID(ctx, tenantID)
+	ctx = types.SetEnvironmentID(types.SetTenantID(ctx, tenantID), "")
 	if userID != "" {
 		ctx = types.SetUserID(ctx, userID)
 	}
@@ -45,8 +47,23 @@ func (s *environmentService) CreateEnvironment(ctx context.Context, req admindto
 	if env == nil {
 		return nil, ierr.NewError("failed to build environment").Mark(ierr.ErrInternal)
 	}
-	if err := s.EnvironmentRepo.Create(ctx, env); err != nil {
-		return nil, err
+
+	if env.Type == types.EnvironmentProduction {
+		// Creating a production environment also activates the tenant and syncs self-billing
+		// in the same transaction so environment access and tenant status stay in sync.
+		if err := s.DB.WithTx(ctx, func(ctx context.Context) error {
+			if err := s.EnvironmentRepo.Create(ctx, env); err != nil {
+				return err
+			}
+			_, err := s.selfBilling.SetTenantStatus(ctx, tenantID, types.TenantInternalStatusActive)
+			return err
+		}); err != nil {
+			return nil, err
+		}
+	} else {
+		if err := s.EnvironmentRepo.Create(ctx, env); err != nil {
+			return nil, err
+		}
 	}
 
 	if s.Logger != nil {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/csv"
+	"sort"
 	"testing"
 	"time"
 
@@ -21,7 +22,8 @@ type storeUnendedLineItemFinder struct {
 	lineItems     *testutil.InMemorySubscriptionLineItemStore
 	subscriptions *testutil.InMemorySubscriptionStore
 	findLimits    []int
-	countCalls    []string
+	subPages      [][]string
+	countCalls    [][]string
 }
 
 func (f *storeUnendedLineItemFinder) matching(ctx context.Context, planID, priceID string) ([]*subscription.SubscriptionLineItem, error) {
@@ -59,10 +61,37 @@ func (f *storeUnendedLineItemFinder) Find(ctx context.Context, planID, priceID s
 	return lo.Slice(matched, 0, limit), nil
 }
 
-func (f *storeUnendedLineItemFinder) Count(ctx context.Context, planID, priceID string) (int, error) {
-	f.countCalls = append(f.countCalls, priceID)
-	matched, err := f.matching(ctx, planID, priceID)
-	return len(matched), err
+func (f *storeUnendedLineItemFinder) SubscriptionIDs(ctx context.Context, planID, afterID, endAt string, limit int) ([]string, error) {
+	subs, err := f.subscriptions.List(ctx, &types.SubscriptionFilter{QueryFilter: types.NewNoLimitQueryFilter()})
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, sub := range subs {
+		live := sub.SubscriptionStatus == types.SubscriptionStatusActive || sub.SubscriptionStatus == types.SubscriptionStatusTrialing
+		inRange := sub.ID > afterID && (endAt == "" || sub.ID <= endAt)
+		if sub.PlanID == planID && live && inRange {
+			ids = append(ids, sub.ID)
+		}
+	}
+	sort.Strings(ids)
+	page := lo.Slice(ids, 0, limit)
+	f.subPages = append(f.subPages, page)
+	return page, nil
+}
+
+func (f *storeUnendedLineItemFinder) FindBySubscriptions(ctx context.Context, subscriptionIDs, priceIDs []string) ([]*subscription.SubscriptionLineItem, error) {
+	f.countCalls = append(f.countCalls, subscriptionIDs)
+	items, err := f.lineItems.List(ctx, &types.SubscriptionLineItemFilter{
+		QueryFilter: types.NewNoLimitQueryFilter(),
+		PriceIDs:    priceIDs,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return lo.Filter(items, func(item *subscription.SubscriptionLineItem, _ int) bool {
+		return item.Status == types.StatusPublished && item.EndDate.IsZero() && lo.Contains(subscriptionIDs, item.SubscriptionID)
+	}), nil
 }
 
 func TestFixLineItemPriceEndDates(t *testing.T) {
@@ -87,6 +116,7 @@ func TestFixLineItemPriceEndDates(t *testing.T) {
 		}
 		for _, p := range []*price.Price{
 			{ID: "price_ending", StartDate: &periodStart, EndDate: &cutover},
+			{ID: "price_ending_2", StartDate: &periodStart, EndDate: &cutover},
 			{ID: "price_open", StartDate: &periodStart},
 		} {
 			p.EntityType = types.PRICE_ENTITY_TYPE_PLAN
@@ -115,6 +145,7 @@ func TestFixLineItemPriceEndDates(t *testing.T) {
 			{ID: "li_future_start", SubscriptionID: "sub_active", PriceID: "price_ending", StartDate: futureStart},
 			{ID: "li_trialing_sub", SubscriptionID: "sub_trialing", PriceID: "price_ending"},
 			{ID: "li_open_price", SubscriptionID: "sub_active", PriceID: "price_open"},
+			{ID: "li_second_price", SubscriptionID: "sub_trialing", PriceID: "price_ending_2"},
 			{ID: "li_cancelled_sub", SubscriptionID: "sub_cancelled", PriceID: "price_ending"},
 			{ID: "li_other_plan", SubscriptionID: "sub_other_plan", PriceID: "price_ending"},
 		} {
@@ -158,21 +189,43 @@ func TestFixLineItemPriceEndDates(t *testing.T) {
 		return item.EndDate
 	}
 
-	t.Run("dry run counts per price and writes nothing", func(t *testing.T) {
+	t.Run("dry run lists line items in subscription batches and writes nothing", func(t *testing.T) {
 		ctx, lineItemStore, finder, script := setup(t)
 
 		rows, err := runReport(t, ctx, script, true)
 		require.NoError(t, err)
-		require.Equal(t, [][]string{
-			{"Plan 1", "plan_1", "price_ending", periodStart.Format(time.RFC3339), cutover.Format(time.RFC3339), "3"},
+		row := func(priceID, subID, itemID string, start, end time.Time) []string {
+			return []string{"Plan 1", "plan_1", priceID, subID, itemID, periodStart.Format(time.RFC3339), cutover.Format(time.RFC3339), start.Format(time.RFC3339), end.Format(time.RFC3339), "dry_run"}
+		}
+		require.ElementsMatch(t, [][]string{
+			row("price_ending", "sub_active", "li_no_end", periodStart, cutover),
+			// Clamped to its own start
+			row("price_ending", "sub_active", "li_future_start", futureStart, futureStart),
+			row("price_ending", "sub_trialing", "li_trialing_sub", periodStart, cutover),
+			row("price_ending_2", "sub_trialing", "li_second_price", periodStart, cutover),
 		}, rows)
-		require.Equal(t, []string{"price_ending"}, finder.countCalls)
+		// Batches of one; empty page ends.
+		require.Equal(t, [][]string{{"sub_active"}, {"sub_trialing"}, nil}, finder.subPages)
+		require.Equal(t, [][]string{{"sub_active"}, {"sub_trialing"}}, finder.countCalls)
 		require.Empty(t, finder.findLimits)
 
 		for _, id := range []string{"li_no_end", "li_future_start", "li_trialing_sub", "li_cancelled_sub", "li_other_plan", "li_open_price"} {
 			require.True(t, stored(t, ctx, lineItemStore, id).IsZero(), id)
 		}
 		require.Equal(t, ownEnd, stored(t, ctx, lineItemStore, "li_has_end"))
+	})
+
+	t.Run("dry run shards by subscription id range", func(t *testing.T) {
+		ctx, _, _, script := setup(t)
+		listed := func(startAfter, endAt string) []string {
+			script.startAfter, script.endAt = startAfter, endAt
+			rows, err := runReport(t, ctx, script, true)
+			require.NoError(t, err)
+			return lo.Map(rows, func(row []string, _ int) string { return row[4] })
+		}
+
+		require.ElementsMatch(t, []string{"li_no_end", "li_future_start"}, listed("", "sub_active"))
+		require.ElementsMatch(t, []string{"li_trialing_sub", "li_second_price"}, listed("sub_active", ""))
 	})
 
 	t.Run("apply fixes batch by batch until none are left", func(t *testing.T) {
@@ -184,14 +237,15 @@ func TestFixLineItemPriceEndDates(t *testing.T) {
 		for _, row := range rows {
 			actions[row[4]] = row[9]
 		}
-		require.Len(t, rows, 3)
+		require.Len(t, rows, 4)
 		require.Equal(t, map[string]string{
 			"li_no_end":       "updated",
 			"li_trialing_sub": "updated",
 			"li_future_start": "updated",
+			"li_second_price": "updated",
 		}, actions)
-		// Three batches of one, then an empty read that ends the loop
-		require.Equal(t, []int{1, 1, 1, 1}, finder.findLimits)
+		// Per price: batches of one, then an empty read
+		require.Equal(t, []int{1, 1, 1, 1, 1, 1}, finder.findLimits)
 		require.Empty(t, finder.countCalls)
 
 		require.Equal(t, cutover, stored(t, ctx, lineItemStore, "li_no_end"))
