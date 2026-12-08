@@ -10,7 +10,6 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/ee/service/banktransaction"
 	ierr "github.com/flexprice/flexprice/internal/errors"
-	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/binding"
@@ -22,11 +21,10 @@ import (
 type PaymentMatchingHandler struct {
 	matching banktransaction.PaymentMatchingService
 	imports  banktransaction.PaymentImportService
-	log      *logger.Logger
 }
 
-func NewPaymentMatchingHandler(matching banktransaction.PaymentMatchingService, imports banktransaction.PaymentImportService, log *logger.Logger) *PaymentMatchingHandler {
-	return &PaymentMatchingHandler{matching: matching, imports: imports, log: log}
+func NewPaymentMatchingHandler(matching banktransaction.PaymentMatchingService, imports banktransaction.PaymentImportService) *PaymentMatchingHandler {
+	return &PaymentMatchingHandler{matching: matching, imports: imports}
 }
 
 // @Summary List transactions

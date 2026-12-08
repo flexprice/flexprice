@@ -3,7 +3,6 @@ package banktransaction
 import (
 	"context"
 	"strings"
-	"unicode"
 
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/customermatch"
@@ -155,26 +154,6 @@ func (d *customerDirectory) contains(field, value string) *types.FilterCondition
 	}
 }
 
-// normalizeName lowercases a name, drops periods, turns other punctuation into spaces and strips
-// trailing legal suffixes. Letters and digits of every script are kept.
-func (d *customerDirectory) normalizeName(name string) string {
-	n := strings.Map(func(r rune) rune {
-		switch {
-		case r == '.':
-			return -1
-		case unicode.IsLetter(r) || unicode.IsDigit(r):
-			return r
-		default:
-			return ' '
-		}
-	}, strings.ToLower(name))
-	words := strings.Fields(n)
-	for len(words) > 1 && d.isLegalSuffix(words[len(words)-1]) {
-		words = words[:len(words)-1]
-	}
-	return strings.Join(words, " ")
-}
-
 func (d *customerDirectory) companyDomain(email string) string {
 	_, domain, ok := strings.Cut(strings.ToLower(strings.TrimSpace(email)), "@")
 	if !ok || domain == "" || d.isFreeMailDomain(domain) {
@@ -187,15 +166,6 @@ func (d *customerDirectory) isFreeMailDomain(domain string) bool {
 	switch domain {
 	case "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "yahoo.com", "icloud.com",
 		"proton.me", "protonmail.com", "aol.com":
-		return true
-	}
-	return false
-}
-
-func (d *customerDirectory) isLegalSuffix(word string) bool {
-	switch word {
-	case "incorporated", "inc", "llc", "ltd", "limited", "corp", "corporation", "co", "company",
-		"plc", "gmbh", "pvt", "private", "llp", "lp", "sa", "ag", "bv", "pty":
 		return true
 	}
 	return false

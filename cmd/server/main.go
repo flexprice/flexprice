@@ -551,7 +551,7 @@ func provideHandlers(
 		Reminders:                v1.NewReminderHandler(reminderService, logger),
 		Entitlement:              v1.NewEntitlementHandler(entitlementService, logger),
 		Payment:                  v1.NewPaymentHandler(paymentService, paymentProcessorService, logger),
-		PaymentMatching:          v1.NewPaymentMatchingHandler(paymentMatchingService, paymentImportService, logger),
+		PaymentMatching:          v1.NewPaymentMatchingHandler(paymentMatchingService, paymentImportService),
 		Task:                     v1.NewTaskHandler(taskService, temporalService, logger),
 		Secret:                   v1.NewSecretHandler(secretService, logger),
 		Tax:                      v1.NewTaxHandler(taxService, logger),
