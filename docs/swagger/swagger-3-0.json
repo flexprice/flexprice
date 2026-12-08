@@ -11768,7 +11768,7 @@
           "Payments"
         ],
         "summary": "Update payment",
-        "description": "Use when updating payment status or metadata (e.g. after reconciliation or adding a reference).",
+        "description": "Use when adding or changing a payment's metadata (e.g. an internal reference). Status, lifecycle timestamps, gateway details and error messages cannot be set; they change only through payment processing.",
         "operationId": "updatePayment",
         "parameters": [
           {
@@ -11782,11 +11782,11 @@
           }
         ],
         "requestBody": {
-          "description": "Payment configuration",
+          "description": "Payment metadata",
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/UpdatePaymentRequest"
+                "$ref": "#/components/schemas/UpdatePaymentMetadataRequest"
               }
             }
           },
@@ -35711,46 +35711,11 @@
           }
         }
       },
-      "UpdatePaymentRequest": {
+      "UpdatePaymentMetadataRequest": {
         "type": "object",
         "properties": {
-          "error_message": {
-            "type": "string"
-          },
-          "failed_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "gateway_payment_id": {
-            "type": "string"
-          },
-          "gateway_tracking_id": {
-            "type": "string",
-            "description": "GatewayTrackingID is the pre-payment handle at the gateway \u2014 link, hosted page,\ninvoice or order \u2014 recorded at checkout creation so the payment can be reconciled."
-          },
           "metadata": {
             "$ref": "#/components/schemas/types.Metadata"
-          },
-          "payment_gateway": {
-            "type": "string"
-          },
-          "payment_method_id": {
-            "type": "string"
-          },
-          "payment_status": {
-            "type": "string"
-          },
-          "refunded_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "succeeded_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "voided_at": {
-            "type": "string",
-            "format": "date-time"
           }
         }
       },

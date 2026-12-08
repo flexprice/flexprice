@@ -9668,7 +9668,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when updating payment status or metadata (e.g. after reconciliation or adding a reference).",
+                "description": "Use when adding or changing a payment's metadata (e.g. an internal reference). Status, lifecycle timestamps, gateway details and error messages cannot be set; they change only through payment processing.",
                 "consumes": [
                     "application/json"
                 ],
@@ -9689,12 +9689,12 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Payment configuration",
+                        "description": "Payment metadata",
                         "name": "payment",
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/UpdatePaymentRequest"
+                            "$ref": "#/definitions/UpdatePaymentMetadataRequest"
                         }
                     }
                 ],
@@ -34664,42 +34664,11 @@ const docTemplate = `{
                 }
             }
         },
-        "UpdatePaymentRequest": {
+        "UpdatePaymentMetadataRequest": {
             "type": "object",
             "properties": {
-                "error_message": {
-                    "type": "string"
-                },
-                "failed_at": {
-                    "type": "string"
-                },
-                "gateway_payment_id": {
-                    "type": "string"
-                },
-                "gateway_tracking_id": {
-                    "description": "GatewayTrackingID is the pre-payment handle at the gateway — link, hosted page,\ninvoice or order — recorded at checkout creation so the payment can be reconciled.",
-                    "type": "string"
-                },
                 "metadata": {
                     "$ref": "#/definitions/types.Metadata"
-                },
-                "payment_gateway": {
-                    "type": "string"
-                },
-                "payment_method_id": {
-                    "type": "string"
-                },
-                "payment_status": {
-                    "type": "string"
-                },
-                "refunded_at": {
-                    "type": "string"
-                },
-                "succeeded_at": {
-                    "type": "string"
-                },
-                "voided_at": {
-                    "type": "string"
                 }
             }
         },

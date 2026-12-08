@@ -14040,42 +14040,11 @@
           }
         }
       },
-      "UpdatePaymentRequest": {
+      "UpdatePaymentMetadataRequest": {
         "type": "object",
         "properties": {
-          "error_message": {
-            "type": "string"
-          },
-          "failed_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "gateway_payment_id": {
-            "type": "string"
-          },
           "metadata": {
             "$ref": "#/components/schemas/types.Metadata"
-          },
-          "payment_gateway": {
-            "type": "string"
-          },
-          "payment_method_id": {
-            "type": "string"
-          },
-          "payment_status": {
-            "type": "string"
-          },
-          "refunded_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "succeeded_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "voided_at": {
-            "type": "string",
-            "format": "date-time"
           }
         }
       },

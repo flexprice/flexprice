@@ -86,6 +86,26 @@ func validateGatewayOptions(gateway types.PaymentGatewayType, paymentMethodType 
 		Mark(ierr.ErrValidation)
 }
 
+// UpdatePaymentMetadataRequest is the body of PUT /payments/{id}. Lifecycle status, timestamps,
+// gateway references and failure details are set only by payment processing and gateway
+// reconciliation, never by API callers.
+type UpdatePaymentMetadataRequest struct {
+	Metadata *types.Metadata `json:"metadata,omitempty"`
+}
+
+func (r *UpdatePaymentMetadataRequest) Validate() error {
+	if r.Metadata == nil {
+		return ierr.NewError("metadata is required").
+			WithHint("Only payment metadata can be updated").
+			Mark(ierr.ErrValidation)
+	}
+	return nil
+}
+
+func (r *UpdatePaymentMetadataRequest) ToUpdatePaymentRequest() UpdatePaymentRequest {
+	return UpdatePaymentRequest{Metadata: r.Metadata}
+}
+
 // UpdatePaymentRequest represents a request to update a payment
 type UpdatePaymentRequest struct {
 	PaymentStatus    *string `json:"payment_status,omitempty"`

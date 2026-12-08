@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"encoding/json"
 	"net/http"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -88,13 +89,13 @@ func (h *PaymentHandler) GetPayment(c *gin.Context) {
 
 // @Summary Update payment
 // @ID updatePayment
-// @Description Use when updating payment status or metadata (e.g. after reconciliation or adding a reference).
+// @Description Use when adding or changing a payment's metadata (e.g. an internal reference). Status, lifecycle timestamps, gateway details and error messages cannot be set; they change only through payment processing.
 // @Tags Payments
 // @Accept json
 // @Produce json
 // @Security ApiKeyAuth
 // @Param id path string true "Payment ID"
-// @Param payment body dto.UpdatePaymentRequest true "Payment configuration"
+// @Param payment body dto.UpdatePaymentMetadataRequest true "Payment metadata"
 // @Success 200 {object} dto.PaymentResponse "Updated payment"
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
@@ -108,15 +109,21 @@ func (h *PaymentHandler) UpdatePayment(c *gin.Context) {
 		return
 	}
 
-	var req dto.UpdatePaymentRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
+	var req dto.UpdatePaymentMetadataRequest
+	decoder := json.NewDecoder(c.Request.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&req); err != nil {
 		h.log.Error(c.Request.Context(), "Failed to bind JSON", "error", err)
 		c.Error(ierr.WithError(err).
-			WithHint("Invalid request format").
+			WithHint("Invalid request format. Only metadata can be updated; payment status, timestamps and gateway details are set by payment processing").
 			Mark(ierr.ErrValidation))
 		return
 	}
-	resp, err := h.service.UpdatePayment(c.Request.Context(), id, req)
+	if err := req.Validate(); err != nil {
+		c.Error(err)
+		return
+	}
+	resp, err := h.service.UpdatePayment(c.Request.Context(), id, req.ToUpdatePaymentRequest())
 	if err != nil {
 		h.log.Error(c.Request.Context(), "Failed to update payment", "error", err)
 		c.Error(err)
