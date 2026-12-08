@@ -164,7 +164,7 @@ The window is computed in the `details` step from the **scheduled start time** (
    - `report`: same adapter; builds the `ReportQueryRequest` from `report_key`, `report_params` and the resolved range.
    - `analytics_view`: new adapter. Load the published view; copy its definition and apply the absolute range; usage and billing run through `ExecuteView(def, nil)`, report family builds a `ReportQueryRequest` from the saved settings and calls `RunReport`. Row cap: the reports repository `MaxRows()` (10,000 by default) for every view, failing the run, never truncating silently. A deleted or unpublished view fails the run with a clear reason (views are not version-pinned; the run records `view_updated_at`).
 5. **DeliverS3**: read the managed copy and call `store.Upload(UploadRequest{Key, Data, Format: CSV, Compress: gzip})` through `ForConnectionExport`. New-style key: `{key_prefix}/{entity}/{entity}-{start}-{end}-{task_id_short}.csv[.gz]` (a new key function; the legacy function is unchanged), so two runs never overwrite each other and a retry overwrites only its own object.
-6. **SendEmail**: one plain-text email per recipient with the console deeplink (section 4). Re-validate recipients first. The activity checks `resp.Success`; at-least-once delivery, with a Resend idempotency key `exports-{task_id}-{hash(recipient)}` where the client supports it (add support to the wrapper). A crash between send and record can duplicate one email; accepted. Abuse limits: a per-tenant cap on emails per hour (`exports.max_emails_per_hour`, run is still `COMPLETED` and the delivery is recorded as `rate_limited`), no email on hourly exports, and the export name is stripped of control characters, limited to 120 characters and kept out of the subject line.
+6. **SendEmail**: one plain-text email per recipient with the console deeplink (section 4). Re-validate recipients first. Emails go through the configured email provider (`params.EmailProvider`, Resend or local) with idempotency key `exports-{task_id}-{hash(recipient)}`. A rate limit or provider outage fails the activity so Temporal retries it (3 attempts); delivered recipients are deduped by the key and keep their stored cap decision. A recipient is recorded `failed` only on the last attempt or for a permanent rejection. A crash between send and record can duplicate one email; accepted. Abuse limits: a per-tenant cap on emails per hour (`exports.max_emails_per_hour`, run is still `COMPLETED` and the delivery is recorded as `rate_limited`), no email on hourly exports, and the export name is stripped of control characters, limited to 120 characters and kept out of the subject line.
 
 Limits: query timeout 5 minutes, activity retries 3, validation errors non-retryable. Existing exporters keep their own caps.
 
@@ -207,10 +207,10 @@ Limits: query timeout 5 minutes, activity retries 3, validation errors non-retry
 **Phase 3 as built.**
 - Decisions: a Flexprice copy is made only when the export has no S3 connection (no `DeliverS3`, no managed copy for S3 exports). Deleting a connection still deletes its exports (no `DetachConnection`). Email is sent per run, plain text, deeplink only, to at most 10 tenant users, never for hourly exports, with a per-tenant hourly cap. Email is offered only when configured.
 - `email_config {recipients}` column (migration `20261208170000`). Create and update validate recipients (syntax, dedupe, max 10, tenant users only). On `PUT`, an absent `email_config` leaves it unchanged and `[]` clears it.
-- `GET /tasks/scheduled/capabilities` returns `{email:{available,max_recipients}}`. `available` is `email.enabled` and a Resend key and `exports.console_base_url` all set.
+- `GET /tasks/scheduled/capabilities` returns `{email:{available,max_recipients}}`. `available` is an email provider configured (`email.enabled` and `email.provider`), `email.from_address`, `exports.console_base_url` and the Redis cache all set.
 - Config: `exports.console_base_url` and `exports.max_emails_per_hour` (default 200); env `FLEXPRICE_EXPORTS_CONSOLE_BASE_URL` and `FLEXPRICE_EXPORTS_MAX_EMAILS_PER_HOUR`.
 - Workflow: after the run completes or fails, `GetVersion("export-deliveries")` v1 runs `SendExportEmails` (non-hourly, with recipients), then `RecordDeliveries`, which writes `metadata.deliveries[{type: flexprice|s3|gcs|email, target (masked), status: delivered|failed|skipped|rate_limited, detail, at}]`. Failed runs also send email.
-- Email cap: Redis counter `exports:email:{tenant}:{yyyymmddhh}`. With Redis disabled there is no cap; a counter error marks the delivery failed. Resend idempotency key is `exports-{task_id}-{sha256(recipient)[:16]}`.
+- Email cap: Redis counter `exports:email:{tenant}:{yyyymmddhh}`. With Redis disabled there is no cap; a counter error marks the delivery failed. The idempotency key is `exports-{task_id}-{sha256(recipient)[:16]}`.
 - Deeplink: `{console_base_url}/exports/{scheduled_task_id}/runs/{task_id}?env={environment_id}`.
 - Download: a missing object returns 404 "expired or removed".
 
@@ -321,6 +321,5 @@ Custom SQL is parked. If revived: first an operator-authored `template` source (
 - Temporal schedule `Overlap` and `CatchupWindow` values that satisfy the catch-up rule.
 - How to extend `ExportRequest` (or wrap it) to carry `source_config` and the resolved range to the analytics adapter.
 - Whether `GetExportMetadataFields()` is nil-safe on a nil `JobConfig` (the minimal config avoids the question).
-- Whether the Resend client supports an idempotency key and how to pass it through the wrapper.
 - Final deeplink path, agreed with the UI work.
 - Temporal schedule update API details (`ScheduleHandle.Update`, preserving state and overlap policy).
