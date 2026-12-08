@@ -1609,7 +1609,6 @@ var (
 		{Name: "skip_payload", Type: field.TypeBool, Default: false},
 		{Name: "scope", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "step", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(32)"}},
-		{Name: "claimed_at", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"postgres": "timestamptz"}},
 		{Name: "manifest_rows", Type: field.TypeUint64, Default: 0},
 		{Name: "deleted_meter_usage_rows", Type: field.TypeUint64, Default: 0},
 		{Name: "mutation_attempts", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},

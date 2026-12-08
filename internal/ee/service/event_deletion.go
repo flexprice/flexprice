@@ -18,16 +18,14 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/postgres"
-	eventsModels "github.com/flexprice/flexprice/internal/temporal/models/events"
-	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
 const (
 	// Consumer cache lifetime.
 	suppressionCacheTTL      = 30 * time.Second
-	abandonAge               = 60 * time.Minute
 	guardTransactionDeadline = 60 * time.Second
+	recheckDelay             = time.Hour
 )
 
 var marketplaceProviderTypes = []string{
@@ -42,13 +40,11 @@ type EventDeletionService interface {
 
 	Get(ctx context.Context, requestID string) (*dto.EventDeletionStatusResponse, error)
 
-	// Resume restarts a claimed DELETING request.
-	Resume(ctx context.Context, requestID string) (*dto.DeleteEventsResponse, error)
+	// Retry requeues a failed DELETING request.
+	Retry(ctx context.Context, requestID string) (*dto.DeleteEventsResponse, error)
 
-	Claim(ctx context.Context, requestID string) (bool, error)
-
-	// Closes a request nobody claimed.
-	FailUnclaimed(ctx context.Context, requestID string) error
+	// ListPending lists due requests.
+	ListPending(ctx context.Context) (*PendingEventDeletions, error)
 
 	// Refused means rows closed FAILED.
 	Record(ctx context.Context, requestID string) (refused bool, err error)
@@ -66,11 +62,16 @@ type EventDeletionService interface {
 	NoteFailure(ctx context.Context, requestID string, step types.EventDeletionStep, code string) error
 }
 
+// PendingEventDeletions is the first row per due request.
+type PendingEventDeletions struct {
+	Deletions []*events.DeletionRequest
+	Rechecks  []*events.DeletionRequest
+}
+
 type eventDeletionService struct {
 	ServiceParams
-	mutationPoll  time.Duration
-	failingGrace  time.Duration
-	startWorkflow func(ctx context.Context, requestID string) error
+	mutationPoll time.Duration
+	failingGrace time.Duration
 }
 
 func NewEventDeletionService(params ServiceParams) EventDeletionService {
@@ -78,21 +79,7 @@ func NewEventDeletionService(params ServiceParams) EventDeletionService {
 		ServiceParams: params,
 		mutationPoll:  mutationPollInterval,
 		failingGrace:  mutationFailingGrace,
-		startWorkflow: startEventDeletionWorkflow,
 	}
-}
-
-func startEventDeletionWorkflow(ctx context.Context, requestID string) error {
-	temporalSvc := temporalservice.GetGlobalTemporalService()
-	if temporalSvc == nil {
-		return ierr.NewError("temporal service not available").
-			WithHint("Event deletion needs the workflow engine, which is not running").
-			Mark(ierr.ErrInternal)
-	}
-
-	_, err := temporalSvc.ExecuteWorkflow(ctx, types.TemporalEventDeletionWorkflow,
-		eventsModels.EventDeletionWorkflowInput{RequestID: requestID})
-	return err
 }
 
 func (s *eventDeletionService) Delete(ctx context.Context, req *dto.DeleteEventsRequest) (*dto.DeleteEventsResponse, error) {
@@ -102,23 +89,14 @@ func (s *eventDeletionService) Delete(ctx context.Context, req *dto.DeleteEvents
 
 	requestID := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EVENT_DELETION_RUN)
 
-	// Start first: failure leaves no fence.
-	if err := s.startWorkflow(ctx, requestID); err != nil {
-		return nil, err
-	}
-
 	guardCtx, cancel := context.WithTimeout(ctx, guardTransactionDeadline)
 	defer cancel()
 
 	if err := s.openRequest(guardCtx, req, requestID); err != nil {
-		s.Logger.Info(ctx, "event deletion refused, workflow will close unclaimed",
-			"request_id", requestID,
-			"reason", err.Error(),
-		)
 		return nil, err
 	}
 
-	s.Logger.Info(ctx, "event deletion started",
+	s.Logger.Info(ctx, "event deletion queued",
 		"request_id", requestID,
 		"customer_count", len(req.ExternalCustomerIDs),
 		"feature_count", len(req.FeatureIDs),
@@ -155,23 +133,16 @@ func (s *eventDeletionService) Get(ctx context.Context, requestID string) (*dto.
 	}, nil
 }
 
-func (s *eventDeletionService) Resume(ctx context.Context, requestID string) (*dto.DeleteEventsResponse, error) {
+func (s *eventDeletionService) Retry(ctx context.Context, requestID string) (*dto.DeleteEventsResponse, error) {
 	rows, err := s.loadRows(ctx, requestID)
 	if err != nil {
 		return nil, err
 	}
 
 	first := rows[0]
-	if first.DeletionStatus == types.EventDeletionStatusDeleting && first.ClaimedAt == nil {
-		return nil, ierr.NewError("event deletion request is not claimed yet").
-			WithHint("request is still waiting to be claimed").
-			WithReportableDetails(map[string]interface{}{"request_id": requestID}).
-			Mark(ierr.ErrAlreadyExists)
-	}
-
 	if first.DeletionStatus != types.EventDeletionStatusDeleting {
-		return nil, ierr.NewError("event deletion request cannot be resumed").
-			WithHint("Only a request that is still deleting can be resumed").
+		return nil, ierr.NewError("event deletion request cannot be retried").
+			WithHint("Only a request that is still deleting can be retried").
 			WithReportableDetails(map[string]interface{}{
 				"request_id": requestID,
 				"status":     first.DeletionStatus,
@@ -179,18 +150,11 @@ func (s *eventDeletionService) Resume(ctx context.Context, requestID string) (*d
 			Mark(ierr.ErrInvalidOperation)
 	}
 
-	response := &dto.DeleteEventsResponse{
-		RequestID: requestID,
-		Status:    types.EventDeletionStatusDeleting,
-	}
-
-	// Already running counts as success.
-	err = s.startWorkflow(ctx, requestID)
-	if ierr.IsAlreadyExists(err) {
-		return response, nil
-	}
-	if err != nil {
-		return nil, err
+	if lo.FromPtr(first.LastError) == "" {
+		return nil, ierr.NewError("event deletion request is already queued").
+			WithHint("The request has no recorded failure and runs within 30 minutes").
+			WithReportableDetails(map[string]interface{}{"request_id": requestID}).
+			Mark(ierr.ErrAlreadyExists)
 	}
 
 	progress := &events.DeletionProgress{ClearLastError: true}
@@ -198,7 +162,50 @@ func (s *eventDeletionService) Resume(ctx context.Context, requestID string) (*d
 		return nil, err
 	}
 
-	return response, nil
+	return &dto.DeleteEventsResponse{
+		RequestID: requestID,
+		Status:    types.EventDeletionStatusDeleting,
+	}, nil
+}
+
+func (s *eventDeletionService) ListPending(ctx context.Context) (*PendingEventDeletions, error) {
+	now := clock.Now()
+
+	deletingFilter := types.NewNoLimitEventDeletionRequestFilter()
+	deletingFilter.DeletionStatus = types.EventDeletionStatusDeleting
+	deletingFilter.HasLastError = lo.ToPtr(false)
+	deletingFilter.StartedAtLT = lo.ToPtr(now.Add(-suppressionCacheTTL))
+	deleting, err := s.EventDeletionRequestRepo.ListAll(ctx, deletingFilter)
+	if err != nil {
+		return nil, err
+	}
+
+	recheckFilter := types.NewNoLimitEventDeletionRequestFilter()
+	recheckFilter.DeletionStatus = types.EventDeletionStatusCompleted
+	recheckFilter.CompletedAtLT = lo.ToPtr(now.Add(-recheckDelay))
+	recheckFilter.Rechecked = lo.ToPtr(false)
+	completed, err := s.EventDeletionRequestRepo.ListAll(ctx, recheckFilter)
+	if err != nil {
+		return nil, err
+	}
+
+	// Legacy rows have no step.
+	deleting = lo.Filter(deleting, func(row *events.DeletionRequest, _ int) bool {
+		return row.Step != ""
+	})
+
+	return &PendingEventDeletions{
+		Deletions: firstRowPerRequest(deleting, func(row *events.DeletionRequest) time.Time { return row.StartedAt }),
+		Rechecks: firstRowPerRequest(completed, func(row *events.DeletionRequest) time.Time {
+			return lo.FromPtr(row.CompletedAt)
+		}),
+	}, nil
+}
+
+func firstRowPerRequest(rows []*events.DeletionRequest, at func(*events.DeletionRequest) time.Time) []*events.DeletionRequest {
+	sort.SliceStable(rows, func(i, j int) bool { return at(rows[i]).Before(at(rows[j])) })
+
+	return lo.UniqBy(rows, func(row *events.DeletionRequest) string { return row.RequestID })
 }
 
 func (s *eventDeletionService) openRequest(ctx context.Context, req *dto.DeleteEventsRequest, requestID string) error {
@@ -244,8 +251,6 @@ func (s *eventDeletionService) openRequest(ctx context.Context, req *dto.DeleteE
 	fencedExternalIDs := lo.Uniq(lo.Compact(lo.Values(externalIDByCustomerID)))
 	sort.Strings(fencedExternalIDs)
 
-	startedAt := clock.Now()
-
 	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		// Advisory lock serializes guard and gate.
 		for _, externalCustomerID := range fencedExternalIDs {
@@ -263,26 +268,9 @@ func (s *eventDeletionService) openRequest(ctx context.Context, req *dto.DeleteE
 		if listErr != nil {
 			return listErr
 		}
-		// Unique index counts abandoned rows.
-		abandoned, listErr := s.EventDeletionRequestRepo.ListAll(txCtx,
-			abandonedDeletionFilter(fencedExternalIDs))
-		if listErr != nil {
-			return listErr
-		}
-		if len(abandoned) > 0 {
-			abandonedIDs := lo.Map(abandoned, func(row *events.DeletionRequest, _ int) string { return row.ID })
-			s.Logger.Error(txCtx, "closing event deletion requests abandoned by a dead process",
-				"error", "event deletion request still DELETING past abandonAge",
-				"request_count", len(abandonedIDs),
-			)
-			if markErr := s.EventDeletionRequestRepo.FailUnclaimed(txCtx, abandonedIDs, types.EventDeletionReasonAbandoned); markErr != nil {
-				return markErr
-			}
-		}
-
 		if len(inProgress) > 0 {
 			return ierr.NewError("a deletion is already in progress for this customer").
-				WithHint("Check its status at GET /v1/events/delete/{request_id} and resume it if stuck").
+				WithHint("Check its status at GET /v1/events/delete/{request_id} and retry it if it recorded a failure").
 				WithReportableDetails(map[string]interface{}{
 					"reason":               types.EventDeletionReasonDeletionInProgress,
 					"external_customer_id": inProgress[0].ExternalCustomerID,
@@ -305,6 +293,8 @@ func (s *eventDeletionService) openRequest(ctx context.Context, req *dto.DeleteE
 			return guardErr
 		}
 
+		// Suppression wait counts from commit.
+		startedAt := clock.Now()
 		rows := make([]*events.DeletionRequest, 0, len(fencedExternalIDs))
 		for _, externalCustomerID := range fencedExternalIDs {
 			rows = append(rows, &events.DeletionRequest{
@@ -384,7 +374,7 @@ func (s *eventDeletionService) computeDrafts(
 	for _, draft := range drafts {
 		if draft.IsManuallyEdited {
 			return ierr.NewError("draft invoice was manually edited during the deletion").
-				WithHint("Void the draft, then resume the deletion").
+				WithHint("Void the draft, then retry the deletion").
 				WithReportableDetails(map[string]interface{}{
 					"reason":          types.EventDeletionReasonManuallyEditedDraft,
 					"subscription_id": subscriptionID,
@@ -673,15 +663,5 @@ func inProgressDeletionFilter(externalCustomerIDs []string) *types.EventDeletion
 	filter := types.NewNoLimitEventDeletionRequestFilter()
 	filter.DeletionStatus = types.EventDeletionStatusDeleting
 	filter.ExternalCustomerIDs = externalCustomerIDs
-	filter.ClaimedOrStartedAtGT = lo.ToPtr(clock.Now().Add(-abandonAge))
-	return filter
-}
-
-func abandonedDeletionFilter(externalCustomerIDs []string) *types.EventDeletionRequestFilter {
-	filter := types.NewNoLimitEventDeletionRequestFilter()
-	filter.DeletionStatus = types.EventDeletionStatusDeleting
-	filter.ExternalCustomerIDs = externalCustomerIDs
-	filter.Claimed = lo.ToPtr(false)
-	filter.StartedAtLT = lo.ToPtr(clock.Now().Add(-abandonAge))
 	return filter
 }

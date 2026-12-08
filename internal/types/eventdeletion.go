@@ -37,7 +37,6 @@ type EventDeletionStep string
 
 const (
 	EventDeletionStepWaiting            EventDeletionStep = "WAITING"
-	EventDeletionStepClaiming           EventDeletionStep = "CLAIMING"
 	EventDeletionStepRecording          EventDeletionStep = "RECORDING"
 	EventDeletionStepDeletingMeterUsage EventDeletionStep = "DELETING_METER_USAGE"
 	EventDeletionStepDeletingEvents     EventDeletionStep = "DELETING_EVENTS"
@@ -98,8 +97,6 @@ const (
 	EventDeletionReasonMultipleMetersPerEvent EventDeletionFailureReason = "MULTIPLE_METERS_PER_EVENT"
 	EventDeletionReasonTooManyEvents          EventDeletionFailureReason = "TOO_MANY_EVENTS"
 	EventDeletionReasonDeletionInProgress     EventDeletionFailureReason = "DELETION_IN_PROGRESS"
-	EventDeletionReasonAbandoned              EventDeletionFailureReason = "ABANDONED"
-	EventDeletionReasonClaimTimeout           EventDeletionFailureReason = "CLAIM_TIMEOUT"
 	EventDeletionReasonManuallyEditedDraft    EventDeletionFailureReason = "MANUALLY_EDITED_DRAFT"
 )
 
@@ -122,10 +119,11 @@ type EventDeletionRequestFilter struct {
 	PeriodStartLT *time.Time `json:"period_start_lt,omitempty" form:"period_start_lt" validate:"omitempty"`
 	PeriodEndGT   *time.Time `json:"period_end_gt,omitempty" form:"period_end_gt" validate:"omitempty"`
 
-	Claimed *bool `json:"claimed,omitempty" form:"claimed" validate:"omitempty"`
+	StartedAtLT   *time.Time `json:"started_at_lt,omitempty" form:"started_at_lt" validate:"omitempty"`
+	CompletedAtLT *time.Time `json:"completed_at_lt,omitempty" form:"completed_at_lt" validate:"omitempty"`
 
-	ClaimedOrStartedAtGT *time.Time `json:"claimed_or_started_at_gt,omitempty" form:"claimed_or_started_at_gt" validate:"omitempty"`
-	StartedAtLT          *time.Time `json:"started_at_lt,omitempty" form:"started_at_lt" validate:"omitempty"`
+	HasLastError *bool `json:"has_last_error,omitempty" form:"has_last_error" validate:"omitempty"`
+	Rechecked    *bool `json:"rechecked,omitempty" form:"rechecked" validate:"omitempty"`
 }
 
 func NewDefaultEventDeletionRequestFilter() *EventDeletionRequestFilter {

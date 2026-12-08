@@ -258,7 +258,7 @@ func NewRouter(
 			events.POST("/raw/reprocess/pending", write(types.EntityEvent, types.ActionWrite), handlers.Events.ReprocessUnprocessedRawEvents)
 			events.POST("/delete", write(types.EntityEvent, types.ActionWrite, superAdminOnly), handlers.Events.DeleteEvents)
 			events.GET("/delete/:request_id", permissionMW.RequirePermission(types.EntityEvent, types.ActionRead, middleware.Shadow(), superAdminOnly), handlers.Events.GetEventDeletion)
-			events.POST("/delete/:request_id/resume", write(types.EntityEvent, types.ActionWrite, superAdminOnly), handlers.Events.ResumeEventDeletion)
+			events.POST("/delete/:request_id/retry", write(types.EntityEvent, types.ActionWrite, superAdminOnly), handlers.Events.RetryEventDeletion)
 		}
 
 		// Meter usage query endpoints (reads from meter_usage ClickHouse table)

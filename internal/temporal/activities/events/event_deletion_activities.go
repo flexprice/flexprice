@@ -3,6 +3,7 @@ package events
 import (
 	"context"
 	"errors"
+	"sort"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/events"
@@ -12,18 +13,34 @@ import (
 	"github.com/flexprice/flexprice/internal/temporal/activities/heartbeat"
 	models "github.com/flexprice/flexprice/internal/temporal/models/events"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"go.temporal.io/sdk/temporal"
 )
 
 const eventDeletionHeartbeatInterval = 30 * time.Second
 
+// ErrTypeFailureNoted means failure already recorded.
+const ErrTypeFailureNoted = "FAILURE_NOTED"
+
 type EventDeletionActivities struct {
-	svc    service.EventDeletionService
-	logger *logger.Logger
+	svc                service.EventDeletionService
+	tenantService      service.TenantService
+	environmentService service.EnvironmentService
+	logger             *logger.Logger
 }
 
-func NewEventDeletionActivities(svc service.EventDeletionService, log *logger.Logger) *EventDeletionActivities {
-	return &EventDeletionActivities{svc: svc, logger: log}
+func NewEventDeletionActivities(
+	svc service.EventDeletionService,
+	tenantService service.TenantService,
+	environmentService service.EnvironmentService,
+	log *logger.Logger,
+) *EventDeletionActivities {
+	return &EventDeletionActivities{
+		svc:                svc,
+		tenantService:      tenantService,
+		environmentService: environmentService,
+		logger:             log,
+	}
 }
 
 type VerifyResult struct {
@@ -73,35 +90,15 @@ func (a *EventDeletionActivities) fail(ctx context.Context, in models.EventDelet
 		return temporal.NewApplicationError(code, code)
 	}
 
+	if errors.Is(err, types.ErrEventDeletionFailureNoted) {
+		return temporal.NewNonRetryableApplicationError(code, ErrTypeFailureNoted, nil)
+	}
+
 	if ierr.IsValidation(err) || ierr.IsInvalidOperation(err) || ierr.IsNotFound(err) {
 		return temporal.NewNonRetryableApplicationError(code, code, nil)
 	}
 
 	return temporal.NewApplicationError(code, code)
-}
-
-func (a *EventDeletionActivities) Claim(ctx context.Context, in models.EventDeletionWorkflowInput) (bool, error) {
-	ctx = a.scope(ctx, in)
-
-	claimed, err := a.svc.Claim(ctx, in.RequestID)
-	if err != nil {
-		return false, a.fail(ctx, in, types.EventDeletionStepClaiming, err)
-	}
-
-	return claimed, nil
-}
-
-func (a *EventDeletionActivities) FailUnclaimed(ctx context.Context, in models.EventDeletionWorkflowInput) error {
-	ctx = a.scope(ctx, in)
-	stop := heartbeat.Start(ctx, eventDeletionHeartbeatInterval)
-	defer stop()
-
-	err := a.svc.FailUnclaimed(ctx, in.RequestID)
-	if err != nil {
-		return a.fail(ctx, in, types.EventDeletionStepClaiming, err)
-	}
-
-	return nil
 }
 
 func (a *EventDeletionActivities) Record(ctx context.Context, in models.EventDeletionWorkflowInput) (bool, error) {
@@ -205,4 +202,83 @@ func (a *EventDeletionActivities) NoteFailure(ctx context.Context, in NoteFailur
 	}
 
 	return nil
+}
+
+// ListPending spans all tenants.
+func (a *EventDeletionActivities) ListPending(ctx context.Context) (*models.EventDeletionPending, error) {
+	tenants, err := a.tenantService.GetAllTenants(ctx)
+	if err != nil {
+		a.logger.Error(ctx, "failed to list tenants for event deletion", "error", err)
+		return nil, err
+	}
+
+	var deletions, rechecks []pendingItem
+	for _, tenant := range tenants {
+		tenantCtx := types.SetTenantID(ctx, tenant.ID)
+
+		envFilter := types.GetDefaultFilter()
+		envFilter.Limit = 1000
+		environments, err := a.environmentService.GetEnvironments(tenantCtx, envFilter)
+		if err != nil {
+			a.logger.Error(ctx, "failed to list environments for event deletion",
+				"error", err,
+				"tenant_id", tenant.ID,
+			)
+			continue
+		}
+
+		for _, environment := range environments.Environments {
+			envCtx := types.SetEnvironmentID(tenantCtx, environment.ID)
+
+			pending, err := a.svc.ListPending(envCtx)
+			if err != nil {
+				a.logger.Error(ctx, "failed to list pending event deletions",
+					"error", err,
+					"tenant_id", tenant.ID,
+					"environment_id", environment.ID,
+				)
+				continue
+			}
+
+			for _, row := range pending.Deletions {
+				deletions = append(deletions, newPendingItem(row, row.StartedAt))
+			}
+			for _, row := range pending.Rechecks {
+				rechecks = append(rechecks, newPendingItem(row, lo.FromPtr(row.CompletedAt)))
+			}
+		}
+	}
+
+	return &models.EventDeletionPending{
+		Deletions: inputsOldestFirst(deletions),
+		Rechecks:  inputsOldestFirst(rechecks),
+	}, nil
+}
+
+type pendingItem struct {
+	input models.EventDeletionWorkflowInput
+	since time.Time
+}
+
+func newPendingItem(row *events.DeletionRequest, since time.Time) pendingItem {
+	return pendingItem{
+		input: models.EventDeletionWorkflowInput{
+			TenantID:      row.TenantID,
+			EnvironmentID: row.EnvironmentID,
+			UserID:        row.CreatedBy,
+			RequestID:     row.RequestID,
+		},
+		since: since,
+	}
+}
+
+func inputsOldestFirst(items []pendingItem) []models.EventDeletionWorkflowInput {
+	sort.SliceStable(items, func(i, j int) bool { return items[i].since.Before(items[j].since) })
+
+	inputs := make([]models.EventDeletionWorkflowInput, 0, len(items))
+	for _, item := range items {
+		inputs = append(inputs, item.input)
+	}
+
+	return inputs
 }

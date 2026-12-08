@@ -175,26 +175,6 @@ func (_u *EventDeletionRequestUpdate) ClearStep() *EventDeletionRequestUpdate {
 	return _u
 }
 
-// SetClaimedAt sets the "claimed_at" field.
-func (_u *EventDeletionRequestUpdate) SetClaimedAt(v time.Time) *EventDeletionRequestUpdate {
-	_u.mutation.SetClaimedAt(v)
-	return _u
-}
-
-// SetNillableClaimedAt sets the "claimed_at" field if the given value is not nil.
-func (_u *EventDeletionRequestUpdate) SetNillableClaimedAt(v *time.Time) *EventDeletionRequestUpdate {
-	if v != nil {
-		_u.SetClaimedAt(*v)
-	}
-	return _u
-}
-
-// ClearClaimedAt clears the value of the "claimed_at" field.
-func (_u *EventDeletionRequestUpdate) ClearClaimedAt() *EventDeletionRequestUpdate {
-	_u.mutation.ClearClaimedAt()
-	return _u
-}
-
 // SetManifestRows sets the "manifest_rows" field.
 func (_u *EventDeletionRequestUpdate) SetManifestRows(v uint64) *EventDeletionRequestUpdate {
 	_u.mutation.ResetManifestRows()
@@ -395,12 +375,6 @@ func (_u *EventDeletionRequestUpdate) sqlSave(ctx context.Context) (_node int, e
 	if _u.mutation.StepCleared() {
 		_spec.ClearField(eventdeletionrequest.FieldStep, field.TypeString)
 	}
-	if value, ok := _u.mutation.ClaimedAt(); ok {
-		_spec.SetField(eventdeletionrequest.FieldClaimedAt, field.TypeTime, value)
-	}
-	if _u.mutation.ClaimedAtCleared() {
-		_spec.ClearField(eventdeletionrequest.FieldClaimedAt, field.TypeTime)
-	}
 	if value, ok := _u.mutation.ManifestRows(); ok {
 		_spec.SetField(eventdeletionrequest.FieldManifestRows, field.TypeUint64, value)
 	}
@@ -594,26 +568,6 @@ func (_u *EventDeletionRequestUpdateOne) SetNillableStep(v *types.EventDeletionS
 // ClearStep clears the value of the "step" field.
 func (_u *EventDeletionRequestUpdateOne) ClearStep() *EventDeletionRequestUpdateOne {
 	_u.mutation.ClearStep()
-	return _u
-}
-
-// SetClaimedAt sets the "claimed_at" field.
-func (_u *EventDeletionRequestUpdateOne) SetClaimedAt(v time.Time) *EventDeletionRequestUpdateOne {
-	_u.mutation.SetClaimedAt(v)
-	return _u
-}
-
-// SetNillableClaimedAt sets the "claimed_at" field if the given value is not nil.
-func (_u *EventDeletionRequestUpdateOne) SetNillableClaimedAt(v *time.Time) *EventDeletionRequestUpdateOne {
-	if v != nil {
-		_u.SetClaimedAt(*v)
-	}
-	return _u
-}
-
-// ClearClaimedAt clears the value of the "claimed_at" field.
-func (_u *EventDeletionRequestUpdateOne) ClearClaimedAt() *EventDeletionRequestUpdateOne {
-	_u.mutation.ClearClaimedAt()
 	return _u
 }
 
@@ -846,12 +800,6 @@ func (_u *EventDeletionRequestUpdateOne) sqlSave(ctx context.Context) (_node *Ev
 	}
 	if _u.mutation.StepCleared() {
 		_spec.ClearField(eventdeletionrequest.FieldStep, field.TypeString)
-	}
-	if value, ok := _u.mutation.ClaimedAt(); ok {
-		_spec.SetField(eventdeletionrequest.FieldClaimedAt, field.TypeTime, value)
-	}
-	if _u.mutation.ClaimedAtCleared() {
-		_spec.ClearField(eventdeletionrequest.FieldClaimedAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.ManifestRows(); ok {
 		_spec.SetField(eventdeletionrequest.FieldManifestRows, field.TypeUint64, value)

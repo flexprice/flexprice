@@ -32,8 +32,7 @@ type DeletionRequest struct {
 	FeatureIDs          []string `json:"feature_ids,omitempty"`
 	EventIDs            []string `json:"event_ids,omitempty"`
 
-	Step      types.EventDeletionStep `json:"step,omitempty"`
-	ClaimedAt *time.Time              `json:"claimed_at,omitempty"`
+	Step types.EventDeletionStep `json:"step,omitempty"`
 
 	ManifestRows          uint64                      `json:"manifest_rows"`
 	DeletedMeterUsageRows uint64                      `json:"deleted_meter_usage_rows"`
@@ -77,8 +76,7 @@ func DeletionRequestFromEnt(e *ent.EventDeletionRequest) *DeletionRequest {
 		FeatureIDs:          scope.FeatureIDs,
 		EventIDs:            scope.EventIDs,
 
-		Step:      e.Step,
-		ClaimedAt: e.ClaimedAt,
+		Step: e.Step,
 
 		ManifestRows:          e.ManifestRows,
 		DeletedMeterUsageRows: e.DeletedMeterUsageRows,
@@ -145,12 +143,7 @@ type DeletionRequestRepository interface {
 
 	MarkTerminal(ctx context.Context, ids []string, status types.EventDeletionStatus, reason types.EventDeletionFailureReason) error
 
-	// Closes only rows still unclaimed.
-	FailUnclaimed(ctx context.Context, ids []string, reason types.EventDeletionFailureReason) error
-
 	ListByRequestID(ctx context.Context, requestID string) ([]*DeletionRequest, error)
-
-	Claim(ctx context.Context, requestID string, notBefore time.Time) (bool, error)
 
 	UpdateProgress(ctx context.Context, requestID string, progress *DeletionProgress) error
 }

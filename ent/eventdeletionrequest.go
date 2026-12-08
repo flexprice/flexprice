@@ -57,8 +57,6 @@ type EventDeletionRequest struct {
 	Scope *types.EventDeletionScope `json:"scope,omitempty"`
 	// Step holds the value of the "step" field.
 	Step types.EventDeletionStep `json:"step,omitempty"`
-	// ClaimedAt holds the value of the "claimed_at" field.
-	ClaimedAt *time.Time `json:"claimed_at,omitempty"`
 	// ManifestRows holds the value of the "manifest_rows" field.
 	ManifestRows uint64 `json:"manifest_rows,omitempty"`
 	// DeletedMeterUsageRows holds the value of the "deleted_meter_usage_rows" field.
@@ -85,7 +83,7 @@ func (*EventDeletionRequest) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullInt64)
 		case eventdeletionrequest.FieldID, eventdeletionrequest.FieldTenantID, eventdeletionrequest.FieldStatus, eventdeletionrequest.FieldCreatedBy, eventdeletionrequest.FieldUpdatedBy, eventdeletionrequest.FieldEnvironmentID, eventdeletionrequest.FieldRequestID, eventdeletionrequest.FieldExternalCustomerID, eventdeletionrequest.FieldDeletionStatus, eventdeletionrequest.FieldFailureReason, eventdeletionrequest.FieldStep, eventdeletionrequest.FieldLastError:
 			values[i] = new(sql.NullString)
-		case eventdeletionrequest.FieldCreatedAt, eventdeletionrequest.FieldUpdatedAt, eventdeletionrequest.FieldPeriodStart, eventdeletionrequest.FieldPeriodEnd, eventdeletionrequest.FieldStartedAt, eventdeletionrequest.FieldCompletedAt, eventdeletionrequest.FieldFailedAt, eventdeletionrequest.FieldClaimedAt:
+		case eventdeletionrequest.FieldCreatedAt, eventdeletionrequest.FieldUpdatedAt, eventdeletionrequest.FieldPeriodStart, eventdeletionrequest.FieldPeriodEnd, eventdeletionrequest.FieldStartedAt, eventdeletionrequest.FieldCompletedAt, eventdeletionrequest.FieldFailedAt:
 			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -227,13 +225,6 @@ func (_m *EventDeletionRequest) assignValues(columns []string, values []any) err
 			} else if value.Valid {
 				_m.Step = types.EventDeletionStep(value.String)
 			}
-		case eventdeletionrequest.FieldClaimedAt:
-			if value, ok := values[i].(*sql.NullTime); !ok {
-				return fmt.Errorf("unexpected type %T for field claimed_at", values[i])
-			} else if value.Valid {
-				_m.ClaimedAt = new(time.Time)
-				*_m.ClaimedAt = value.Time
-			}
 		case eventdeletionrequest.FieldManifestRows:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field manifest_rows", values[i])
@@ -367,11 +358,6 @@ func (_m *EventDeletionRequest) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("step=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Step))
-	builder.WriteString(", ")
-	if v := _m.ClaimedAt; v != nil {
-		builder.WriteString("claimed_at=")
-		builder.WriteString(v.Format(time.ANSIC))
-	}
 	builder.WriteString(", ")
 	builder.WriteString("manifest_rows=")
 	builder.WriteString(fmt.Sprintf("%v", _m.ManifestRows))

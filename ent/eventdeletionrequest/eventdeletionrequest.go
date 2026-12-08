@@ -51,8 +51,6 @@ const (
 	FieldScope = "scope"
 	// FieldStep holds the string denoting the step field in the database.
 	FieldStep = "step"
-	// FieldClaimedAt holds the string denoting the claimed_at field in the database.
-	FieldClaimedAt = "claimed_at"
 	// FieldManifestRows holds the string denoting the manifest_rows field in the database.
 	FieldManifestRows = "manifest_rows"
 	// FieldDeletedMeterUsageRows holds the string denoting the deleted_meter_usage_rows field in the database.
@@ -89,7 +87,6 @@ var Columns = []string{
 	FieldSkipPayload,
 	FieldScope,
 	FieldStep,
-	FieldClaimedAt,
 	FieldManifestRows,
 	FieldDeletedMeterUsageRows,
 	FieldMutationAttempts,
@@ -230,11 +227,6 @@ func BySkipPayload(opts ...sql.OrderTermOption) OrderOption {
 // ByStep orders the results by the step field.
 func ByStep(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldStep, opts...).ToFunc()
-}
-
-// ByClaimedAt orders the results by the claimed_at field.
-func ByClaimedAt(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldClaimedAt, opts...).ToFunc()
 }
 
 // ByManifestRows orders the results by the manifest_rows field.

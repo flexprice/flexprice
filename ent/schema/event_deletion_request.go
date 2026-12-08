@@ -86,11 +86,6 @@ func (EventDeletionRequest) Fields() []ent.Field {
 			GoType(types.EventDeletionStep("")).
 			Optional(),
 
-		field.Time("claimed_at").
-			SchemaType(map[string]string{"postgres": "timestamptz"}).
-			Optional().
-			Nillable(),
-
 		field.Uint64("manifest_rows").Default(0),
 		field.Uint64("deleted_meter_usage_rows").Default(0),
 

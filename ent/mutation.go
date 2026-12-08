@@ -45664,7 +45664,6 @@ type EventDeletionRequestMutation struct {
 	skip_payload                *bool
 	scope                       **types.EventDeletionScope
 	step                        *types.EventDeletionStep
-	claimed_at                  *time.Time
 	manifest_rows               *uint64
 	addmanifest_rows            *int64
 	deleted_meter_usage_rows    *uint64
@@ -46570,55 +46569,6 @@ func (m *EventDeletionRequestMutation) ResetStep() {
 	delete(m.clearedFields, eventdeletionrequest.FieldStep)
 }
 
-// SetClaimedAt sets the "claimed_at" field.
-func (m *EventDeletionRequestMutation) SetClaimedAt(t time.Time) {
-	m.claimed_at = &t
-}
-
-// ClaimedAt returns the value of the "claimed_at" field in the mutation.
-func (m *EventDeletionRequestMutation) ClaimedAt() (r time.Time, exists bool) {
-	v := m.claimed_at
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldClaimedAt returns the old "claimed_at" field's value of the EventDeletionRequest entity.
-// If the EventDeletionRequest object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *EventDeletionRequestMutation) OldClaimedAt(ctx context.Context) (v *time.Time, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldClaimedAt is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldClaimedAt requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldClaimedAt: %w", err)
-	}
-	return oldValue.ClaimedAt, nil
-}
-
-// ClearClaimedAt clears the value of the "claimed_at" field.
-func (m *EventDeletionRequestMutation) ClearClaimedAt() {
-	m.claimed_at = nil
-	m.clearedFields[eventdeletionrequest.FieldClaimedAt] = struct{}{}
-}
-
-// ClaimedAtCleared returns if the "claimed_at" field was cleared in this mutation.
-func (m *EventDeletionRequestMutation) ClaimedAtCleared() bool {
-	_, ok := m.clearedFields[eventdeletionrequest.FieldClaimedAt]
-	return ok
-}
-
-// ResetClaimedAt resets all changes to the "claimed_at" field.
-func (m *EventDeletionRequestMutation) ResetClaimedAt() {
-	m.claimed_at = nil
-	delete(m.clearedFields, eventdeletionrequest.FieldClaimedAt)
-}
-
 // SetManifestRows sets the "manifest_rows" field.
 func (m *EventDeletionRequestMutation) SetManifestRows(u uint64) {
 	m.manifest_rows = &u
@@ -46912,7 +46862,7 @@ func (m *EventDeletionRequestMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *EventDeletionRequestMutation) Fields() []string {
-	fields := make([]string, 0, 25)
+	fields := make([]string, 0, 24)
 	if m.tenant_id != nil {
 		fields = append(fields, eventdeletionrequest.FieldTenantID)
 	}
@@ -46969,9 +46919,6 @@ func (m *EventDeletionRequestMutation) Fields() []string {
 	}
 	if m.step != nil {
 		fields = append(fields, eventdeletionrequest.FieldStep)
-	}
-	if m.claimed_at != nil {
-		fields = append(fields, eventdeletionrequest.FieldClaimedAt)
 	}
 	if m.manifest_rows != nil {
 		fields = append(fields, eventdeletionrequest.FieldManifestRows)
@@ -47034,8 +46981,6 @@ func (m *EventDeletionRequestMutation) Field(name string) (ent.Value, bool) {
 		return m.Scope()
 	case eventdeletionrequest.FieldStep:
 		return m.Step()
-	case eventdeletionrequest.FieldClaimedAt:
-		return m.ClaimedAt()
 	case eventdeletionrequest.FieldManifestRows:
 		return m.ManifestRows()
 	case eventdeletionrequest.FieldDeletedMeterUsageRows:
@@ -47093,8 +47038,6 @@ func (m *EventDeletionRequestMutation) OldField(ctx context.Context, name string
 		return m.OldScope(ctx)
 	case eventdeletionrequest.FieldStep:
 		return m.OldStep(ctx)
-	case eventdeletionrequest.FieldClaimedAt:
-		return m.OldClaimedAt(ctx)
 	case eventdeletionrequest.FieldManifestRows:
 		return m.OldManifestRows(ctx)
 	case eventdeletionrequest.FieldDeletedMeterUsageRows:
@@ -47247,13 +47190,6 @@ func (m *EventDeletionRequestMutation) SetField(name string, value ent.Value) er
 		}
 		m.SetStep(v)
 		return nil
-	case eventdeletionrequest.FieldClaimedAt:
-		v, ok := value.(time.Time)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetClaimedAt(v)
-		return nil
 	case eventdeletionrequest.FieldManifestRows:
 		v, ok := value.(uint64)
 		if !ok {
@@ -47370,9 +47306,6 @@ func (m *EventDeletionRequestMutation) ClearedFields() []string {
 	if m.FieldCleared(eventdeletionrequest.FieldStep) {
 		fields = append(fields, eventdeletionrequest.FieldStep)
 	}
-	if m.FieldCleared(eventdeletionrequest.FieldClaimedAt) {
-		fields = append(fields, eventdeletionrequest.FieldClaimedAt)
-	}
 	if m.FieldCleared(eventdeletionrequest.FieldMutationAttempts) {
 		fields = append(fields, eventdeletionrequest.FieldMutationAttempts)
 	}
@@ -47419,9 +47352,6 @@ func (m *EventDeletionRequestMutation) ClearField(name string) error {
 		return nil
 	case eventdeletionrequest.FieldStep:
 		m.ClearStep()
-		return nil
-	case eventdeletionrequest.FieldClaimedAt:
-		m.ClearClaimedAt()
 		return nil
 	case eventdeletionrequest.FieldMutationAttempts:
 		m.ClearMutationAttempts()
@@ -47496,9 +47426,6 @@ func (m *EventDeletionRequestMutation) ResetField(name string) error {
 		return nil
 	case eventdeletionrequest.FieldStep:
 		m.ResetStep()
-		return nil
-	case eventdeletionrequest.FieldClaimedAt:
-		m.ResetClaimedAt()
 		return nil
 	case eventdeletionrequest.FieldManifestRows:
 		m.ResetManifestRows()

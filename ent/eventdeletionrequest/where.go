@@ -157,11 +157,6 @@ func Step(v types.EventDeletionStep) predicate.EventDeletionRequest {
 	return predicate.EventDeletionRequest(sql.FieldEQ(FieldStep, vc))
 }
 
-// ClaimedAt applies equality check predicate on the "claimed_at" field. It's identical to ClaimedAtEQ.
-func ClaimedAt(v time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldEQ(FieldClaimedAt, v))
-}
-
 // ManifestRows applies equality check predicate on the "manifest_rows" field. It's identical to ManifestRowsEQ.
 func ManifestRows(v uint64) predicate.EventDeletionRequest {
 	return predicate.EventDeletionRequest(sql.FieldEQ(FieldManifestRows, v))
@@ -1233,56 +1228,6 @@ func StepEqualFold(v types.EventDeletionStep) predicate.EventDeletionRequest {
 func StepContainsFold(v types.EventDeletionStep) predicate.EventDeletionRequest {
 	vc := string(v)
 	return predicate.EventDeletionRequest(sql.FieldContainsFold(FieldStep, vc))
-}
-
-// ClaimedAtEQ applies the EQ predicate on the "claimed_at" field.
-func ClaimedAtEQ(v time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldEQ(FieldClaimedAt, v))
-}
-
-// ClaimedAtNEQ applies the NEQ predicate on the "claimed_at" field.
-func ClaimedAtNEQ(v time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldNEQ(FieldClaimedAt, v))
-}
-
-// ClaimedAtIn applies the In predicate on the "claimed_at" field.
-func ClaimedAtIn(vs ...time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldIn(FieldClaimedAt, vs...))
-}
-
-// ClaimedAtNotIn applies the NotIn predicate on the "claimed_at" field.
-func ClaimedAtNotIn(vs ...time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldNotIn(FieldClaimedAt, vs...))
-}
-
-// ClaimedAtGT applies the GT predicate on the "claimed_at" field.
-func ClaimedAtGT(v time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldGT(FieldClaimedAt, v))
-}
-
-// ClaimedAtGTE applies the GTE predicate on the "claimed_at" field.
-func ClaimedAtGTE(v time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldGTE(FieldClaimedAt, v))
-}
-
-// ClaimedAtLT applies the LT predicate on the "claimed_at" field.
-func ClaimedAtLT(v time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldLT(FieldClaimedAt, v))
-}
-
-// ClaimedAtLTE applies the LTE predicate on the "claimed_at" field.
-func ClaimedAtLTE(v time.Time) predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldLTE(FieldClaimedAt, v))
-}
-
-// ClaimedAtIsNil applies the IsNil predicate on the "claimed_at" field.
-func ClaimedAtIsNil() predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldIsNull(FieldClaimedAt))
-}
-
-// ClaimedAtNotNil applies the NotNil predicate on the "claimed_at" field.
-func ClaimedAtNotNil() predicate.EventDeletionRequest {
-	return predicate.EventDeletionRequest(sql.FieldNotNull(FieldClaimedAt))
 }
 
 // ManifestRowsEQ applies the EQ predicate on the "manifest_rows" field.

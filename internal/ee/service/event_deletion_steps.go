@@ -71,44 +71,6 @@ func (s *eventDeletionService) setStep(ctx context.Context, requestID string, st
 	return s.EventDeletionRequestRepo.UpdateProgress(ctx, requestID, &events.DeletionProgress{Step: &step})
 }
 
-func (s *eventDeletionService) Claim(ctx context.Context, requestID string) (bool, error) {
-	rows, err := s.EventDeletionRequestRepo.ListByRequestID(ctx, requestID)
-	if err != nil {
-		return false, err
-	}
-
-	if len(rows) == 0 {
-		return false, nil
-	}
-
-	claimed, err := s.EventDeletionRequestRepo.Claim(ctx, requestID, clock.Now().Add(-abandonAge))
-	if err != nil || !claimed {
-		return false, err
-	}
-
-	step := rows[0].Step
-	if step != "" && step != types.EventDeletionStepWaiting {
-		return true, nil
-	}
-
-	if err := s.setStep(ctx, requestID, types.EventDeletionStepClaiming); err != nil {
-		return false, err
-	}
-
-	return true, nil
-}
-
-func (s *eventDeletionService) FailUnclaimed(ctx context.Context, requestID string) error {
-	rows, err := s.EventDeletionRequestRepo.ListByRequestID(ctx, requestID)
-	if err != nil {
-		return err
-	}
-
-	ids := lo.Map(rows, func(row *events.DeletionRequest, _ int) string { return row.ID })
-
-	return s.EventDeletionRequestRepo.FailUnclaimed(ctx, ids, types.EventDeletionReasonClaimTimeout)
-}
-
 func (s *eventDeletionService) Record(ctx context.Context, requestID string) (bool, error) {
 	rows, err := s.loadRows(ctx, requestID)
 	if err != nil {

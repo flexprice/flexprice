@@ -32,3 +32,10 @@ func (i *EventDeletionWorkflowInput) Validate() error {
 
 	return nil
 }
+
+type EventDeletionSchedulerWorkflowInput struct{}
+
+type EventDeletionPending struct {
+	Deletions []EventDeletionWorkflowInput `json:"deletions"`
+	Rechecks  []EventDeletionWorkflowInput `json:"rechecks"`
+}

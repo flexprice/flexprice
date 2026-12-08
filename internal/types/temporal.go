@@ -101,7 +101,7 @@ const (
 	TemporalRecalculateInvoiceWorkflow                     TemporalWorkflowType = "RecalculateInvoiceWorkflow"
 	TemporalReprocessRawEventsWorkflow                     TemporalWorkflowType = "ReprocessRawEventsWorkflow"
 	TemporalReplayDLQWorkflow                              TemporalWorkflowType = "ReplayDLQWorkflow"
-	TemporalEventDeletionWorkflow                          TemporalWorkflowType = "EventDeletionWorkflow"
+	TemporalEventDeletionSchedulerWorkflow                 TemporalWorkflowType = "EventDeletionSchedulerWorkflow"
 	TemporalScheduleDraftFinalizationWorkflow              TemporalWorkflowType = "ScheduleDraftFinalizationWorkflow"
 	TemporalScheduleSubscriptionBillingWorkflow            TemporalWorkflowType = "ScheduleSubscriptionBillingWorkflow"
 	TemporalStripeCustomerSyncWorkflow                     TemporalWorkflowType = "StripeCustomerSyncWorkflow"
@@ -212,7 +212,7 @@ func (w TemporalWorkflowType) Validate() error {
 		TemporalRecalculateInvoiceWorkflow,
 		TemporalReprocessRawEventsWorkflow,
 		TemporalReplayDLQWorkflow,
-		TemporalEventDeletionWorkflow,
+		TemporalEventDeletionSchedulerWorkflow,
 		TemporalScheduleDraftFinalizationWorkflow,
 		TemporalScheduleSubscriptionBillingWorkflow,
 		TemporalStripeCustomerSyncWorkflow,
@@ -265,7 +265,7 @@ func (w TemporalWorkflowType) TaskQueue() TemporalTaskQueue {
 		return TemporalTaskQueueWorkflows
 	case TemporalReprocessRawEventsWorkflow, TemporalReplayDLQWorkflow:
 		return TemporalTaskQueueReprocessEvents
-	case TemporalEventDeletionWorkflow:
+	case TemporalEventDeletionSchedulerWorkflow:
 		return TemporalTaskQueueEventDeletion
 	default:
 		return TemporalTaskQueueTask // Default fallback
@@ -358,7 +358,7 @@ func GetWorkflowsForTaskQueue(taskQueue TemporalTaskQueue) []TemporalWorkflowTyp
 		}
 	case TemporalTaskQueueEventDeletion:
 		return []TemporalWorkflowType{
-			TemporalEventDeletionWorkflow,
+			TemporalEventDeletionSchedulerWorkflow,
 		}
 	case TemporalTaskQueueCron:
 		out := make([]TemporalWorkflowType, len(temporalCronWorkflowTypes))

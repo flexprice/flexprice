@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -53,13 +52,16 @@ func eventDeletionRequestFilterFn(ctx context.Context, r *events.DeletionRequest
 	if f.PeriodEndGT != nil && !r.PeriodEnd.After(*f.PeriodEndGT) {
 		return false
 	}
-	if f.Claimed != nil && (r.ClaimedAt != nil) != *f.Claimed {
-		return false
-	}
-	if f.ClaimedOrStartedAtGT != nil && r.ClaimedAt == nil && !r.StartedAt.After(*f.ClaimedOrStartedAtGT) {
-		return false
-	}
 	if f.StartedAtLT != nil && !r.StartedAt.Before(*f.StartedAtLT) {
+		return false
+	}
+	if f.CompletedAtLT != nil && (r.CompletedAt == nil || !r.CompletedAt.Before(*f.CompletedAtLT)) {
+		return false
+	}
+	if f.HasLastError != nil && (r.LastError != nil) != *f.HasLastError {
+		return false
+	}
+	if f.Rechecked != nil && (r.Recheck != nil) != *f.Rechecked {
 		return false
 	}
 
@@ -153,31 +155,6 @@ func (s *InMemoryEventDeletionRequestStore) MarkTerminal(
 	return nil
 }
 
-func (s *InMemoryEventDeletionRequestStore) FailUnclaimed(
-	ctx context.Context,
-	ids []string,
-	reason types.EventDeletionFailureReason,
-) error {
-	rows, err := s.ListAll(ctx, types.NewNoLimitEventDeletionRequestFilter())
-	if err != nil {
-		return err
-	}
-
-	now := clock.Now()
-	for _, row := range rows {
-		if !lo.Contains(ids, row.ID) || row.DeletionStatus != types.EventDeletionStatusDeleting || row.ClaimedAt != nil {
-			continue
-		}
-		row.DeletionStatus = types.EventDeletionStatusFailed
-		row.FailedAt = &now
-		row.FailureReason = lo.ToPtr(reason.String())
-		if err := s.InMemoryStore.Update(ctx, row.ID, row); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func (s *InMemoryEventDeletionRequestStore) ListByRequestID(
 	ctx context.Context,
 	requestID string,
@@ -190,53 +167,6 @@ func (s *InMemoryEventDeletionRequestStore) ListByRequestID(
 	return lo.Filter(rows, func(row *events.DeletionRequest, _ int) bool {
 		return row.RequestID == requestID
 	}), nil
-}
-
-func (s *InMemoryEventDeletionRequestStore) Claim(
-	ctx context.Context,
-	requestID string,
-	notBefore time.Time,
-) (bool, error) {
-	rows, err := s.ListByRequestID(ctx, requestID)
-	if err != nil {
-		return false, err
-	}
-	if len(rows) == 0 {
-		return false, nil
-	}
-
-	allClaimed := lo.EveryBy(rows, func(row *events.DeletionRequest) bool {
-		return row.DeletionStatus == types.EventDeletionStatusDeleting && row.ClaimedAt != nil
-	})
-	if allClaimed {
-		return true, nil
-	}
-
-	claimable := lo.EveryBy(rows, func(row *events.DeletionRequest) bool {
-		if row.DeletionStatus != types.EventDeletionStatusDeleting {
-			return false
-		}
-		if row.ClaimedAt != nil {
-			return true
-		}
-		return row.FailureReason == nil && row.StartedAt.After(notBefore)
-	})
-	if !claimable {
-		return false, nil
-	}
-
-	now := clock.Now()
-	for _, row := range rows {
-		if row.ClaimedAt != nil {
-			continue
-		}
-		row.ClaimedAt = &now
-		if err := s.InMemoryStore.Update(ctx, row.ID, row); err != nil {
-			return false, err
-		}
-	}
-
-	return true, nil
 }
 
 func (s *InMemoryEventDeletionRequestStore) UpdateProgress(

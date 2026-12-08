@@ -223,20 +223,6 @@ func (_c *EventDeletionRequestCreate) SetNillableStep(v *types.EventDeletionStep
 	return _c
 }
 
-// SetClaimedAt sets the "claimed_at" field.
-func (_c *EventDeletionRequestCreate) SetClaimedAt(v time.Time) *EventDeletionRequestCreate {
-	_c.mutation.SetClaimedAt(v)
-	return _c
-}
-
-// SetNillableClaimedAt sets the "claimed_at" field if the given value is not nil.
-func (_c *EventDeletionRequestCreate) SetNillableClaimedAt(v *time.Time) *EventDeletionRequestCreate {
-	if v != nil {
-		_c.SetClaimedAt(*v)
-	}
-	return _c
-}
-
 // SetManifestRows sets the "manifest_rows" field.
 func (_c *EventDeletionRequestCreate) SetManifestRows(v uint64) *EventDeletionRequestCreate {
 	_c.mutation.SetManifestRows(v)
@@ -533,10 +519,6 @@ func (_c *EventDeletionRequestCreate) createSpec() (*EventDeletionRequest, *sqlg
 	if value, ok := _c.mutation.Step(); ok {
 		_spec.SetField(eventdeletionrequest.FieldStep, field.TypeString, value)
 		_node.Step = value
-	}
-	if value, ok := _c.mutation.ClaimedAt(); ok {
-		_spec.SetField(eventdeletionrequest.FieldClaimedAt, field.TypeTime, value)
-		_node.ClaimedAt = &value
 	}
 	if value, ok := _c.mutation.ManifestRows(); ok {
 		_spec.SetField(eventdeletionrequest.FieldManifestRows, field.TypeUint64, value)
