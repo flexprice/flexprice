@@ -11335,6 +11335,8 @@ definitions:
     properties:
       metadata:
         $ref: '#/definitions/types.Metadata'
+    required:
+    - metadata
     type: object
   UpdatePaymentStatusRequest:
     properties:

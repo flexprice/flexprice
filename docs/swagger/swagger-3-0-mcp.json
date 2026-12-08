@@ -14041,6 +14041,9 @@
         }
       },
       "UpdatePaymentMetadataRequest": {
+        "required": [
+          "metadata"
+        ],
         "type": "object",
         "properties": {
           "metadata": {

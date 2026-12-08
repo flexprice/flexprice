@@ -90,7 +90,7 @@ func validateGatewayOptions(gateway types.PaymentGatewayType, paymentMethodType 
 // gateway references and failure details are set only by payment processing and gateway
 // reconciliation, never by API callers.
 type UpdatePaymentMetadataRequest struct {
-	Metadata *types.Metadata `json:"metadata,omitempty"`
+	Metadata *types.Metadata `json:"metadata" binding:"required"`
 }
 
 func (r *UpdatePaymentMetadataRequest) Validate() error {

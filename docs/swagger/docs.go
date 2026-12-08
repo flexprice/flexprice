@@ -34666,6 +34666,9 @@ const docTemplate = `{
         },
         "UpdatePaymentMetadataRequest": {
             "type": "object",
+            "required": [
+                "metadata"
+            ],
             "properties": {
                 "metadata": {
                     "$ref": "#/definitions/types.Metadata"
