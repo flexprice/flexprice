@@ -396,7 +396,7 @@ func (s *usageCheckpointService) updateCustomerCheckpoints(
 				continue
 			}
 			for _, sub := range subsByCustomer[cust.ID] {
-				s.RedisCache.ForceCacheDelete(ctx, usageSnapshotKey(ctx, cust.ID, sub.CurrentPeriodStart.UTC()))
+				s.RedisCache.Delete(ctx, usageSnapshotKey(ctx, cust.ID, sub.CurrentPeriodStart.UTC()))
 			}
 		}
 	}

@@ -380,8 +380,8 @@ func (c *redisCacheImpl) ForceCacheDelete(ctx context.Context, key string) {
 	}
 }
 
-func (c *redisCacheImpl) ForceCacheDeleteBulk(ctx context.Context, keys []string) {
-	if c == nil || c.client == nil || len(keys) == 0 {
+func (c *redisCacheImpl) DeleteBulk(ctx context.Context, keys []string) {
+	if c == nil || !c.IsEnabled() || len(keys) == 0 {
 		return
 	}
 	pipe := c.client.Pipeline()

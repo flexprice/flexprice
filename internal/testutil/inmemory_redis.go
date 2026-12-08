@@ -178,7 +178,7 @@ func (r *InMemoryRedis) ForceCacheDelete(ctx context.Context, key string) {
 	delete(r.values, key)
 }
 
-func (r *InMemoryRedis) ForceCacheDeleteBulk(ctx context.Context, keys []string) {
+func (r *InMemoryRedis) DeleteBulk(ctx context.Context, keys []string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, key := range keys {
