@@ -35,6 +35,9 @@ import (
 // Default dedup lock TTL.
 const eventDeduplicationLockTTL = config.DefaultRedisDeduplicationTTL
 
+// Bounds marker writes; unmarked events reprocess.
+const markEventsProcessedTimeout = 10 * time.Second
+
 // MeterUsageTrackingService handles meter-level usage tracking.
 // Unlike FeatureUsageTrackingService, this skips subscription/feature/price resolution.
 // It matches events to meters, extracts quantity, and writes to the meter_usage table.
@@ -672,8 +675,17 @@ func (s *meterUsageTrackingService) eventProcessed(ctx context.Context, key stri
 
 // markEventsProcessed sets dedup markers once the write has succeeded.
 func (s *meterUsageTrackingService) markEventsProcessed(ctx context.Context, ttl time.Duration, keys ...string) {
-	ctx = context.WithoutCancel(ctx)
-	for _, key := range keys {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), markEventsProcessedTimeout)
+	defer cancel()
+
+	for i, key := range keys {
+		if ctx.Err() != nil {
+			s.Logger.Error(ctx, "dedup marker deadline hit, rest reprocess on redelivery",
+				"error", ctx.Err(),
+				"unmarked", len(keys)-i,
+			)
+			return
+		}
 		if _, err := s.ServiceParams.Locker.AcquireLock(ctx, key, ttl); err != nil {
 			s.Logger.Error(ctx, "failed to set meter usage dedup marker", "error", err, "key", key)
 		}
