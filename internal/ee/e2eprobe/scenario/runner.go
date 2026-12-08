@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"hash/fnv"
+	"maps"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,6 +35,8 @@ type Options struct {
 	StartupReportAfter time.Duration
 	// Identity names the probe in /status; nil leaves it blank.
 	Identity func() incident.Identity
+	// Facts adds the client's counters to the reports; nil adds none.
+	Facts func() map[string]string
 }
 
 func (o Options) withDefaults() Options {
@@ -372,5 +375,8 @@ func (r *Runner) digestExtra() map[string]string {
 		batches += ps.Batches
 	}
 	extra["event batches sent"] = strconv.Itoa(batches)
+	if r.opts.Facts != nil {
+		maps.Copy(extra, r.opts.Facts())
+	}
 	return extra
 }

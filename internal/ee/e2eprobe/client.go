@@ -282,8 +282,19 @@ type PaymentOps interface {
 // httpTimeout bounds every call so a stalled connection cannot hang a run.
 const httpTimeout = 60 * time.Second
 
-func NewSDKClient(apiHost, apiKey string) Client {
+// ClientOption tunes the HTTP client every SDK call goes through.
+type ClientOption func(*http.Client)
+
+// WithTransport sends every call through rt, such as the read-after-write guard.
+func WithTransport(rt http.RoundTripper) ClientOption {
+	return func(c *http.Client) { c.Transport = rt }
+}
+
+func NewSDKClient(apiHost, apiKey string, opts ...ClientOption) Client {
 	httpClient := &http.Client{Timeout: httpTimeout}
+	for _, opt := range opts {
+		opt(httpClient)
+	}
 	sdk := flexprice.New(
 		flexprice.WithServerURL(apiHost),
 		flexprice.WithSecurity(apiKey),

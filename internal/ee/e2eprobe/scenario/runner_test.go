@@ -193,7 +193,8 @@ func TestStart_SendsOneStartupReportOnceEveryBindingRan(t *testing.T) {
 	})
 	tracker, n := newTracker(t, deps)
 	bindings := []suite.Binding{{Scenario: "quick", Persona: "taxed", Every: time.Hour}, {Scenario: "slow", Persona: "taxed", Every: time.Hour}}
-	r, err := NewRunner(cat, deps, bindings, tracker, n, Options{Concurrency: 2, TrackerTick: 10 * time.Millisecond, DigestEvery: time.Hour})
+	facts := func() map[string]string { return map[string]string{"reads retried after a write": "2"} }
+	r, err := NewRunner(cat, deps, bindings, tracker, n, Options{Concurrency: 2, TrackerTick: 10 * time.Millisecond, DigestEvery: time.Hour, Facts: facts})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,6 +211,9 @@ func TestStart_SendsOneStartupReportOnceEveryBindingRan(t *testing.T) {
 	}
 	if len(d.Open) != 1 || d.Open[0].Kind != incident.KindSetup {
 		t.Fatalf("it names the setup needs the first cycle found: %+v", d.Open)
+	}
+	if d.Extra["reads retried after a write"] != "2" || d.Extra["webhooks received"] != "0" {
+		t.Fatalf("the report carries the runner's facts and the client's: %v", d.Extra)
 	}
 }
 

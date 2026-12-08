@@ -383,6 +383,38 @@ func TestFetchBundle_WritesTheProbesBundle(t *testing.T) {
 	}
 }
 
+func TestNewClient_ToleratesAReplicaTrailingTheProbesOwnWrite(t *testing.T) {
+	var reads int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/customers":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id":"cust_1"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/customers/cust_1":
+			if atomic.AddInt32(&reads, 1) == 1 {
+				http.Error(w, `{"message":"customer not found","http_status_code":404}`, http.StatusNotFound)
+				return
+			}
+			_, _ = w.Write([]byte(`{"id":"cust_1"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	cfg := &e2eprobe.Config{APIHost: srv.URL, APIKey: "key"}
+	client, facts := newClient(context.Background(), cfg, logger.Noop())
+	var out map[string]any
+	if err := client.Raw().Do(context.Background(), http.MethodPost, "/customers", map[string]any{"external_id": "x"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Raw().Do(context.Background(), http.MethodGet, "/customers/cust_1", nil, &out); err != nil {
+		t.Fatalf("a read right after the probe's write is retried while the replica catches up: %v", err)
+	}
+	if got := facts(); got["reads retried after a write"] != "1" {
+		t.Fatalf("the digest learns what the guard did: %v", got)
+	}
+}
+
 func TestProbeIdentity_RegionThenHostAndTheAPIsTenantOverTheConfiguredOne(t *testing.T) {
 	cat := newCatalog()
 	cfg := &e2eprobe.Config{APIHost: "https://api-dev.cloud.flexprice.io/v1", TenantID: "aws-prod-aps1", EnvironmentID: "env_stale"}
