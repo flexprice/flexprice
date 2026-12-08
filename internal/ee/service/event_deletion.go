@@ -18,6 +18,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/postgres"
+	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
@@ -26,6 +27,10 @@ const (
 	suppressionCacheTTL      = 30 * time.Second
 	guardTransactionDeadline = 60 * time.Second
 	recheckDelay             = time.Hour
+	legacyAbandonedAfter     = time.Hour
+
+	// MaxPendingDeletions caps deletions and rechecks per run.
+	MaxPendingDeletions = 500
 )
 
 var marketplaceProviderTypes = []string{
@@ -72,6 +77,7 @@ type eventDeletionService struct {
 	ServiceParams
 	mutationPoll time.Duration
 	failingGrace time.Duration
+	temporalUp   func() bool
 }
 
 func NewEventDeletionService(params ServiceParams) EventDeletionService {
@@ -79,12 +85,19 @@ func NewEventDeletionService(params ServiceParams) EventDeletionService {
 		ServiceParams: params,
 		mutationPoll:  mutationPollInterval,
 		failingGrace:  mutationFailingGrace,
+		temporalUp:    func() bool { return temporalservice.GetGlobalTemporalService() != nil },
 	}
 }
 
 func (s *eventDeletionService) Delete(ctx context.Context, req *dto.DeleteEventsRequest) (*dto.DeleteEventsResponse, error) {
 	if err := req.Validate(); err != nil {
 		return nil, err
+	}
+
+	if !s.temporalUp() {
+		return nil, ierr.NewError("event deletion is unavailable without Temporal").
+			WithHint("Event deletion needs the Temporal worker; enable Temporal").
+			Mark(ierr.ErrInvalidOperation)
 	}
 
 	requestID := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EVENT_DELETION_RUN)
@@ -154,9 +167,16 @@ func (s *eventDeletionService) Retry(ctx context.Context, requestID string) (*dt
 			Mark(ierr.ErrInvalidOperation)
 	}
 
+	if first.Step == "" {
+		return nil, ierr.NewError("event deletion request predates retry support").
+			WithHint("This is a Phase 1 request closed automatically after an hour; resubmit the deletion after that").
+			WithReportableDetails(map[string]interface{}{"request_id": requestID}).
+			Mark(ierr.ErrInvalidOperation)
+	}
+
 	if lo.FromPtr(first.LastError) == "" {
 		return nil, ierr.NewError("event deletion request is already queued").
-			WithHint("The request has no recorded failure and runs within 30 minutes").
+			WithHint("The request is already queued for the next scheduled run; poll GET /v1/events/delete/{request_id} for status").
 			WithReportableDetails(map[string]interface{}{"request_id": requestID}).
 			Mark(ierr.ErrAlreadyExists)
 	}
@@ -192,12 +212,35 @@ func (s *eventDeletionService) ListPending(ctx context.Context) (*PendingEventDe
 	}
 
 	// Legacy rows have no step.
-	deleting = lo.Filter(deleting, func(row *events.DeletionRequest, _ int) bool {
+	var staleLegacyIDs []string
+	current := make([]*events.DeletionRequest, 0, len(deleting))
+	for _, row := range deleting {
+		if row.Step != "" {
+			current = append(current, row)
+			continue
+		}
+
+		if row.StartedAt.Before(now.Add(-legacyAbandonedAfter)) {
+			staleLegacyIDs = append(staleLegacyIDs, row.ID)
+		}
+	}
+
+	if len(staleLegacyIDs) > 0 {
+		err := s.EventDeletionRequestRepo.MarkTerminal(ctx, staleLegacyIDs,
+			types.EventDeletionStatusFailed, types.EventDeletionReasonAbandoned)
+		if err != nil {
+			return nil, err
+		}
+
+		s.Logger.Info(ctx, "closed abandoned legacy event deletion rows", "row_ids", staleLegacyIDs)
+	}
+
+	completed = lo.Filter(completed, func(row *events.DeletionRequest, _ int) bool {
 		return row.Step != ""
 	})
 
 	return &PendingEventDeletions{
-		Deletions: firstRowPerRequest(deleting, func(row *events.DeletionRequest) time.Time { return row.StartedAt }),
+		Deletions: firstRowPerRequest(current, func(row *events.DeletionRequest) time.Time { return row.StartedAt }),
 		Rechecks: firstRowPerRequest(completed, func(row *events.DeletionRequest) time.Time {
 			return lo.FromPtr(row.CompletedAt)
 		}),
@@ -207,7 +250,12 @@ func (s *eventDeletionService) ListPending(ctx context.Context) (*PendingEventDe
 func firstRowPerRequest(rows []*events.DeletionRequest, at func(*events.DeletionRequest) time.Time) []*events.DeletionRequest {
 	sort.SliceStable(rows, func(i, j int) bool { return at(rows[i]).Before(at(rows[j])) })
 
-	return lo.UniqBy(rows, func(row *events.DeletionRequest) string { return row.RequestID })
+	unique := lo.UniqBy(rows, func(row *events.DeletionRequest) string { return row.RequestID })
+	if len(unique) > MaxPendingDeletions {
+		return unique[:MaxPendingDeletions]
+	}
+
+	return unique
 }
 
 func (s *eventDeletionService) openRequest(ctx context.Context, req *dto.DeleteEventsRequest, requestID string) error {

@@ -20,6 +20,8 @@ const (
 	mutationFailingGrace = 15 * time.Minute
 	dedupReleasePageSize = 10_000
 
+	maxMutationAttempts = 3
+
 	mutationFailingCode = "MUTATION_FAILING"
 	strandedMeterCode   = "STRANDED_METER"
 )
@@ -238,6 +240,7 @@ func (s *eventDeletionService) driveMutation(
 	repo := s.EventDeletionLogRepo
 
 	var failingSeen time.Time
+	replacements := 0
 
 	for {
 		marker := deletionMarker(requestID, table, attempt)
@@ -271,6 +274,11 @@ func (s *eventDeletionService) driveMutation(
 					return err
 				}
 
+				if replacements >= maxMutationAttempts {
+					return s.abandonMutation(ctx, requestID, table)
+				}
+
+				replacements++
 				attempt++
 				failingSeen = time.Time{}
 				if err := s.saveAttempt(ctx, requestID, table, attempt); err != nil {
@@ -296,6 +304,20 @@ func (s *eventDeletionService) driveMutation(
 			return err
 		}
 	}
+}
+
+func (s *eventDeletionService) abandonMutation(ctx context.Context, requestID string, table events.DeletionTable) error {
+	if err := s.NoteFailure(ctx, requestID, deletionStep(table), mutationFailingCode); err != nil {
+		return err
+	}
+
+	return ierr.WithError(types.ErrEventDeletionFailureNoted).
+		WithHint("The delete kept failing after repeated resubmission").
+		WithReportableDetails(map[string]interface{}{
+			"request_id": requestID,
+			"table":      string(table),
+		}).
+		Mark(ierr.ErrInvalidOperation)
 }
 
 func deletionStep(table events.DeletionTable) types.EventDeletionStep {
@@ -520,13 +542,7 @@ func (s *eventDeletionService) RecomputeDrafts(ctx context.Context, requestID st
 		return err
 	}
 
-	// Running totals spanning the window are stale.
-	err = s.MeterUsageCheckpointRepo.DeleteAfter(ctx, meterusagecheckpoint.DeleteAfterParams{
-		CustomerIDs: customerIDs,
-		MeterIDs:    scope.MeterIDs,
-		After:       scope.StartTime,
-	})
-	if err != nil {
+	if err := s.dropCheckpointsAfter(ctx, customerIDs, scope); err != nil {
 		return err
 	}
 
@@ -536,6 +552,15 @@ func (s *eventDeletionService) RecomputeDrafts(ctx context.Context, requestID st
 	}
 
 	return s.recomputeDrafts(ctx, subscriptionIDs, scope)
+}
+
+// Running totals spanning the window are stale.
+func (s *eventDeletionService) dropCheckpointsAfter(ctx context.Context, customerIDs []string, scope *events.MeterUsageQueryParams) error {
+	return s.MeterUsageCheckpointRepo.DeleteAfter(ctx, meterusagecheckpoint.DeleteAfterParams{
+		CustomerIDs: customerIDs,
+		MeterIDs:    scope.MeterIDs,
+		After:       scope.StartTime,
+	})
 }
 
 func (s *eventDeletionService) customerIDsByExternalID(ctx context.Context, externalCustomerIDs []string) ([]string, error) {
@@ -575,7 +600,11 @@ func (s *eventDeletionService) Complete(ctx context.Context, requestID string) e
 	}
 
 	if rows[0].DeletionStatus == types.EventDeletionStatusCompleted {
-		return s.setStep(ctx, requestID, types.EventDeletionStepRechecking)
+		progress := &events.DeletionProgress{
+			Step:           lo.ToPtr(types.EventDeletionStepRechecking),
+			ClearLastError: true,
+		}
+		return s.EventDeletionRequestRepo.UpdateProgress(ctx, requestID, progress)
 	}
 
 	if err := s.setStep(ctx, requestID, types.EventDeletionStepCompleting); err != nil {
@@ -636,6 +665,16 @@ func (s *eventDeletionService) Recheck(ctx context.Context, requestID string) er
 
 	scope, ref, err := s.scopeFor(ctx, rows)
 	if err != nil {
+		return err
+	}
+
+	customerIDs, err := s.customerIDsByExternalID(ctx, scope.ExternalCustomerIDs)
+	if err != nil {
+		return err
+	}
+
+	// A usage run in flight can save a checkpoint late.
+	if err := s.dropCheckpointsAfter(ctx, customerIDs, scope); err != nil {
 		return err
 	}
 

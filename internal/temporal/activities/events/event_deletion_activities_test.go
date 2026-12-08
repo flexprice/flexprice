@@ -178,3 +178,53 @@ func TestFail_AlreadyNotedFailureIsNotNotedAgain(t *testing.T) {
 	assert.Equal(t, ErrTypeFailureNoted, appErr.Type())
 	assert.Empty(t, svc.notedCodes)
 }
+
+type pagedEnvironmentService struct {
+	service.EnvironmentService
+	total int
+	calls int
+}
+
+func (f *pagedEnvironmentService) GetEnvironments(_ context.Context, filter types.Filter) (*dto.ListEnvironmentsResponse, error) {
+	f.calls++
+
+	end := min(filter.Offset+filter.Limit, f.total)
+	page := make([]dto.EnvironmentResponse, 0, end-filter.Offset)
+	for i := filter.Offset; i < end; i++ {
+		page = append(page, dto.EnvironmentResponse{ID: fmt.Sprintf("e%d", i)})
+	}
+
+	return &dto.ListEnvironmentsResponse{Environments: page}, nil
+}
+
+type scopedPendingService struct {
+	service.EventDeletionService
+	deletions int
+}
+
+func (f *scopedPendingService) ListPending(ctx context.Context) (*service.PendingEventDeletions, error) {
+	pending := &service.PendingEventDeletions{}
+	if types.GetEnvironmentID(ctx) != "e1000" {
+		return pending, nil
+	}
+
+	for i := 0; i < f.deletions; i++ {
+		pending.Deletions = append(pending.Deletions,
+			pendingRow("t1", "e1000", fmt.Sprintf("req_%04d", i), "u1", time.Duration(f.deletions-i)*time.Minute))
+	}
+
+	return pending, nil
+}
+
+func TestListPending_PagesThroughEveryEnvironmentAndCapsTheResult(t *testing.T) {
+	environments := &pagedEnvironmentService{total: environmentPageSize + 1}
+	svc := &scopedPendingService{deletions: service.MaxPendingDeletions + 20}
+	activities := NewEventDeletionActivities(svc, &stubTenantService{tenantIDs: []string{"t1"}}, environments, logger.NewNoopLogger())
+
+	pending, err := activities.EventDeletionListPending(context.Background())
+
+	require.NoError(t, err)
+	assert.Equal(t, 2, environments.calls, "the 1001st environment sits on the second page")
+	require.Len(t, pending.Deletions, service.MaxPendingDeletions, "the result is capped across tenants")
+	assert.Equal(t, "req_0000", pending.Deletions[0].RequestID, "the oldest are kept")
+}

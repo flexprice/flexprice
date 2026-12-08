@@ -111,6 +111,7 @@ const (
 	EventDeletionReasonTooManyEvents          EventDeletionFailureReason = "TOO_MANY_EVENTS"
 	EventDeletionReasonDeletionInProgress     EventDeletionFailureReason = "DELETION_IN_PROGRESS"
 	EventDeletionReasonManuallyEditedDraft    EventDeletionFailureReason = "MANUALLY_EDITED_DRAFT"
+	EventDeletionReasonAbandoned              EventDeletionFailureReason = "ABANDONED"
 )
 
 func (r EventDeletionFailureReason) String() string { return string(r) }

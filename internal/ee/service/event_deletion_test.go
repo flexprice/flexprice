@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -21,7 +22,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/meterusagecheckpoint"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
-	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -110,7 +110,9 @@ func (s *EventDeletionServiceSuite) params() ServiceParams {
 }
 
 func (s *EventDeletionServiceSuite) newService() *eventDeletionService {
-	return NewEventDeletionService(s.params()).(*eventDeletionService)
+	svc := NewEventDeletionService(s.params()).(*eventDeletionService)
+	svc.temporalUp = func() bool { return true }
+	return svc
 }
 
 // ---------- fixtures ----------
@@ -819,10 +821,18 @@ func (s *EventDeletionServiceSuite) TestInProgressFilter_HoldsEveryDeletingRow()
 
 // ---------- async delete, status, retry ----------
 
-// Delete needs no Temporal service.
-func (s *EventDeletionServiceSuite) TestDelete_QueuesWaitingRowsWithoutTemporal() {
+func (s *EventDeletionServiceSuite) TestDelete_RefusesWithoutTemporal() {
 	s.seedCustomer("cust_1", "ext_1")
-	s.Nil(temporalservice.GetGlobalTemporalService())
+	s.svc.temporalUp = func() bool { return false }
+
+	_, err := s.svc.Delete(s.GetContext(), s.request())
+
+	s.True(ierr.IsInvalidOperation(err))
+	s.assertNoStateRow()
+}
+
+func (s *EventDeletionServiceSuite) TestDelete_QueuesWaitingRows() {
+	s.seedCustomer("cust_1", "ext_1")
 
 	resp, err := s.svc.Delete(s.GetContext(), s.request())
 
@@ -1808,4 +1818,124 @@ func (s *EventDeletionServiceSuite) TestScopeFor_ResolvesMeterIDsFromFeatureIDs(
 	s.NoError(err)
 	s.Equal([]string{"m1"}, scope.MeterIDs)
 	s.Equal([]string{"c1"}, scope.ExternalCustomerIDs)
+}
+
+func (s *EventDeletionServiceSuite) TestDriveMutation_StopsReplacingAfterCap() {
+	s.recordedRequest("r1")
+	s.svc.mutationPoll = 0
+	s.svc.failingGrace = 0
+	failing := make([]events.MutationStatus, 10)
+	for i := range failing {
+		failing[i] = events.MutationStatus{State: events.MutationFailing}
+	}
+	for attempt := 0; attempt <= maxMutationAttempts+1; attempt++ {
+		s.logRepo.QueueMutationStatus(deletionMarker("r1", events.DeletionTableMeterUsage, attempt), failing...)
+	}
+
+	err := s.svc.DeleteFrom(s.GetContext(), "r1", events.DeletionTableMeterUsage)
+
+	s.Require().Error(err)
+	s.True(errors.Is(err, types.ErrEventDeletionFailureNoted))
+	s.True(ierr.IsInvalidOperation(err))
+	s.Len(s.logRepo.Killed(), maxMutationAttempts+1)
+	s.Len(s.logRepo.Submitted(), maxMutationAttempts)
+	s.Equal("MUTATION_FAILING", lo.FromPtr(s.firstRow("r1").LastError))
+}
+
+func (s *EventDeletionServiceSuite) TestComplete_RetryAfterCompletedClearsLastError() {
+	s.verifiedRequest("r1")
+	ctx := s.GetContext()
+	s.NoError(s.svc.Complete(ctx, "r1"))
+	s.NoError(s.svc.NoteFailure(ctx, "r1", types.EventDeletionStepCompleting, "INTERNAL_ERROR"))
+
+	s.NoError(s.svc.Complete(ctx, "r1"))
+
+	row := s.firstRow("r1")
+	s.Equal(types.EventDeletionStepRechecking, row.Step)
+	s.Nil(row.LastError, "a retried completion must stay eligible for its recheck")
+}
+
+func (s *EventDeletionServiceSuite) TestRecheck_DropsCheckpointsSavedAfterTheDelete() {
+	s.seedCustomer("cust_1", "c1")
+	s.verifiedRequest("r1")
+	s.NoError(s.svc.Complete(s.GetContext(), "r1"))
+	_, err := s.GetStores().MeterUsageCheckpointRepo.Upsert(s.GetContext(), &meterusagecheckpoint.MeterUsageCheckpoint{
+		ID:              "ck_late",
+		CustomerID:      "cust_1",
+		MeterID:         "m1",
+		AggregationType: types.AggregationSum,
+		Total:           decimal.NewFromInt(5),
+		AggregatedUntil: s.periodEnd,
+		EnvironmentID:   types.GetEnvironmentID(s.GetContext()),
+		BaseModel:       types.GetDefaultBaseModel(s.GetContext()),
+	})
+	s.NoError(err)
+
+	s.NoError(s.svc.Recheck(s.GetContext(), "r1"))
+
+	got, err := s.GetStores().MeterUsageCheckpointRepo.GetLatestBefore(s.GetContext(), meterusagecheckpoint.GetLatestBeforeParams{
+		CustomerID:      "cust_1",
+		MeterID:         "m1",
+		AggregationType: types.AggregationSum,
+		Before:          s.periodEnd.AddDate(1, 0, 0),
+	})
+	s.NoError(err)
+	s.Nil(got)
+}
+
+func (s *EventDeletionServiceSuite) seedLegacy(reqID, externalID string, startedAgo time.Duration) {
+	s.seedRequest(reqID, []string{externalID}, nil, externalID)
+	s.firstRow(reqID).Step = ""
+	s.firstRow(reqID).StartedAt = clock.Now().Add(-startedAgo)
+}
+
+func (s *EventDeletionServiceSuite) TestListPending_ClosesAbandonedLegacyRowsOnly() {
+	s.seedLegacy("old_legacy", "ext_old", 2*time.Hour)
+	s.seedLegacy("young_legacy", "ext_young", 10*time.Minute)
+
+	pending, err := s.svc.ListPending(s.GetContext())
+
+	s.NoError(err)
+	s.Empty(pending.Deletions)
+	old := s.firstRow("old_legacy")
+	s.Equal(types.EventDeletionStatusFailed, old.DeletionStatus)
+	s.Equal(types.EventDeletionReasonAbandoned.String(), lo.FromPtr(old.FailureReason))
+	s.Equal(types.EventDeletionStatusDeleting, s.firstRow("young_legacy").DeletionStatus, "an old pod may still run it")
+}
+
+func (s *EventDeletionServiceSuite) TestListPending_SkipsLegacyCompletedRechecks() {
+	s.seedLegacy("legacy_done", "ext_legacy", 5*time.Hour)
+	s.completeAt("legacy_done", 3*time.Hour)
+
+	pending, err := s.svc.ListPending(s.GetContext())
+
+	s.NoError(err)
+	s.Empty(pending.Rechecks)
+}
+
+func (s *EventDeletionServiceSuite) TestListPending_CapsEachListOldestFirst() {
+	total := MaxPendingDeletions + 5
+	for i := 0; i < total; i++ {
+		ext := fmt.Sprintf("ext_%d", i)
+		s.seedPending(fmt.Sprintf("d%d", i), ext, time.Hour+time.Duration(total-i)*time.Second)
+		s.seedPending(fmt.Sprintf("c%d", i), ext+"_c", 5*time.Hour)
+		s.completeAt(fmt.Sprintf("c%d", i), 2*time.Hour+time.Duration(total-i)*time.Second)
+	}
+
+	pending, err := s.svc.ListPending(s.GetContext())
+
+	s.NoError(err)
+	s.Len(pending.Deletions, MaxPendingDeletions)
+	s.Len(pending.Rechecks, MaxPendingDeletions)
+	s.Equal("d0", pending.Deletions[0].RequestID, "oldest first")
+	s.Equal("c0", pending.Rechecks[0].RequestID, "oldest first")
+}
+
+func (s *EventDeletionServiceSuite) TestRetry_LegacyRowIsInvalidNotConflict() {
+	s.seedLegacy("legacy", "ext_legacy", 10*time.Minute)
+
+	_, err := s.svc.Retry(s.GetContext(), "legacy")
+
+	s.True(ierr.IsInvalidOperation(err))
+	s.False(ierr.IsAlreadyExists(err))
 }

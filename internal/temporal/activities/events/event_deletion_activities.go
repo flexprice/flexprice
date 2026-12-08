@@ -6,6 +6,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -17,7 +18,10 @@ import (
 	"go.temporal.io/sdk/temporal"
 )
 
-const eventDeletionHeartbeatInterval = 30 * time.Second
+const (
+	eventDeletionHeartbeatInterval = 30 * time.Second
+	environmentPageSize            = 1000
+)
 
 // ErrTypeFailureNoted means failure already recorded.
 const ErrTypeFailureNoted = "FAILURE_NOTED"
@@ -216,9 +220,7 @@ func (a *EventDeletionActivities) EventDeletionListPending(ctx context.Context) 
 	for _, tenant := range tenants {
 		tenantCtx := types.SetTenantID(ctx, tenant.ID)
 
-		envFilter := types.GetDefaultFilter()
-		envFilter.Limit = 1000
-		environments, err := a.environmentService.GetEnvironments(tenantCtx, envFilter)
+		environments, err := a.listEnvironments(tenantCtx)
 		if err != nil {
 			a.logger.Error(ctx, "failed to list environments for event deletion",
 				"error", err,
@@ -227,7 +229,7 @@ func (a *EventDeletionActivities) EventDeletionListPending(ctx context.Context) 
 			continue
 		}
 
-		for _, environment := range environments.Environments {
+		for _, environment := range environments {
 			envCtx := types.SetEnvironmentID(tenantCtx, environment.ID)
 
 			pending, err := a.svc.ListPending(envCtx)
@@ -255,6 +257,26 @@ func (a *EventDeletionActivities) EventDeletionListPending(ctx context.Context) 
 	}, nil
 }
 
+func (a *EventDeletionActivities) listEnvironments(ctx context.Context) ([]dto.EnvironmentResponse, error) {
+	var all []dto.EnvironmentResponse
+
+	filter := types.GetDefaultFilter()
+	filter.Limit = environmentPageSize
+	for {
+		page, err := a.environmentService.GetEnvironments(ctx, filter)
+		if err != nil {
+			return nil, err
+		}
+
+		all = append(all, page.Environments...)
+		if len(page.Environments) < environmentPageSize {
+			return all, nil
+		}
+
+		filter.Offset += len(page.Environments)
+	}
+}
+
 type pendingItem struct {
 	input models.EventDeletionWorkflowInput
 	since time.Time
@@ -274,6 +296,10 @@ func newPendingItem(row *events.DeletionRequest, since time.Time) pendingItem {
 
 func inputsOldestFirst(items []pendingItem) []models.EventDeletionWorkflowInput {
 	sort.SliceStable(items, func(i, j int) bool { return items[i].since.Before(items[j].since) })
+
+	if len(items) > service.MaxPendingDeletions {
+		items = items[:service.MaxPendingDeletions]
+	}
 
 	inputs := make([]models.EventDeletionWorkflowInput, 0, len(items))
 	for _, item := range items {
