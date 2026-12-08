@@ -24791,7 +24791,6 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.ScheduledTaskEntityType"
                 },
                 "interval": {
-                    "description": "\"custom\" is excluded from API.",
                     "enum": [
                         "hourly",
                         "daily",
@@ -31276,7 +31275,6 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "interval": {
-                    "description": "\"custom\" is excluded from API.",
                     "enum": [
                         "hourly",
                         "daily",
@@ -41206,22 +41204,13 @@ const docTemplate = `{
         "types.ScheduledTaskInterval": {
             "type": "string",
             "enum": [
-                "15MIN",
-                "30MIN",
-                "custom",
                 "hourly",
                 "daily",
                 "weekly",
                 "monthly",
                 "manual"
             ],
-            "x-enum-comments": {
-                "ScheduledTaskIntervalCustom": "10 minutes for testing"
-            },
             "x-enum-varnames": [
-                "ScheduledTaskIntervalEvery15Minutes",
-                "ScheduledTaskIntervalEvery30Minutes",
-                "ScheduledTaskIntervalCustom",
                 "ScheduledTaskIntervalHourly",
                 "ScheduledTaskIntervalDaily",
                 "ScheduledTaskIntervalWeekly",

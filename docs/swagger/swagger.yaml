@@ -4177,7 +4177,6 @@ definitions:
       interval:
         allOf:
         - $ref: '#/definitions/types.ScheduledTaskInterval'
-        description: '"custom" is excluded from API.'
         enum:
         - hourly
         - daily
@@ -8888,7 +8887,6 @@ definitions:
       interval:
         allOf:
         - $ref: '#/definitions/types.ScheduledTaskInterval'
-        description: '"custom" is excluded from API.'
         enum:
         - hourly
         - daily
@@ -16133,21 +16131,13 @@ definitions:
     - ScheduledTaskEntityTypeRevenueFacts
   types.ScheduledTaskInterval:
     enum:
-    - 15MIN
-    - 30MIN
-    - custom
     - hourly
     - daily
     - weekly
     - monthly
     - manual
     type: string
-    x-enum-comments:
-      ScheduledTaskIntervalCustom: 10 minutes for testing
     x-enum-varnames:
-    - ScheduledTaskIntervalEvery15Minutes
-    - ScheduledTaskIntervalEvery30Minutes
-    - ScheduledTaskIntervalCustom
     - ScheduledTaskIntervalHourly
     - ScheduledTaskIntervalDaily
     - ScheduledTaskIntervalWeekly
