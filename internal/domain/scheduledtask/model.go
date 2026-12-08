@@ -31,6 +31,11 @@ func (j *ScheduledTask) IsManagedCopy() bool {
 	return j != nil && j.ConnectionID == ""
 }
 
+// UsesTemporal reports whether runs come from a Temporal schedule; manual exports have none.
+func (j *ScheduledTask) UsesTemporal() bool {
+	return j.Interval != types.ScheduledTaskIntervalManual
+}
+
 // IsEnabled returns whether the task is enabled
 func (j *ScheduledTask) IsEnabled() bool {
 	return j.Enabled && j.Status == types.StatusPublished

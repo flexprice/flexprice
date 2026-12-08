@@ -939,6 +939,7 @@ func TestCreate_InvalidRequestsAndFlexpriceConfigErrors(t *testing.T) {
 func TestUpdate_EnabledToggleWithScheduler(t *testing.T) {
 	tests := []struct {
 		name         string
+		interval     types.ScheduledTaskInterval
 		enabledRow   bool
 		scheduleID   string
 		toggleTo     bool
@@ -980,10 +981,21 @@ func TestUpdate_EnabledToggleWithScheduler(t *testing.T) {
 		{
 			name: "unchanged state", enabledRow: true, toggleTo: true, sched: &exportSchedulerFake{}, wantEnabled: true,
 		},
+		{
+			name: "manual resume skips scheduler", interval: types.ScheduledTaskIntervalManual, toggleTo: true, sched: &exportSchedulerFake{},
+			wantUpdates: 1, wantEnabled: true,
+		},
+		{
+			name: "manual pause skips scheduler", interval: types.ScheduledTaskIntervalManual, enabledRow: true, sched: &exportSchedulerFake{},
+			wantUpdates: 1, wantEnabled: false,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			row := scheduledRow(nil)
+			if tt.interval != "" {
+				row.Interval = tt.interval
+			}
 			row.Enabled = tt.enabledRow
 			row.TemporalScheduleID = tt.scheduleID
 			repo := &exportRepoFake{task: row, updateErr: tt.repoErr}
@@ -1082,6 +1094,8 @@ func TestUpdate_DatabaseErrorWithoutSyncedScheduleSkipsRevert(t *testing.T) {
 func TestDelete(t *testing.T) {
 	archived := scheduledRow(nil)
 	archived.Status = types.StatusArchived
+	manual := scheduledRow(nil)
+	manual.Interval = types.ScheduledTaskIntervalManual
 	tests := []struct {
 		name        string
 		row         *scheduledtask.ScheduledTask
@@ -1104,6 +1118,7 @@ func TestDelete(t *testing.T) {
 		},
 		{name: "deletes schedule and row", row: scheduledRow(nil), sched: &exportSchedulerFake{}, wantCalls: []string{"delete"}, wantUpdates: 1},
 		{name: "no scheduler configured", row: scheduledRow(nil), wantUpdates: 1},
+		{name: "manual skips scheduler", row: manual, sched: &exportSchedulerFake{}, wantUpdates: 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

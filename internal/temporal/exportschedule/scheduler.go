@@ -27,7 +27,7 @@ const (
 	workflowTaskTimeout = 60 * time.Minute
 )
 
-// Scheduler manages per-export Temporal schedules.
+// Scheduler manages per-export Temporal schedules; callers skip manual tasks.
 type Scheduler interface {
 	// Create creates the export schedule.
 	Create(ctx context.Context, task *scheduledtask.ScheduledTask) error
@@ -66,9 +66,6 @@ func NewScheduler(c temporalClient.TemporalClient, log *logger.Logger) Scheduler
 }
 
 func (s *scheduler) Create(ctx context.Context, task *scheduledtask.ScheduledTask) error {
-	if task.Interval == types.ScheduledTaskIntervalManual {
-		return nil
-	}
 	s.logger.Info(ctx, "creating new temporal schedule", "task_id", task.ID)
 
 	d, err := build(task)
@@ -101,9 +98,6 @@ func (s *scheduler) Create(ctx context.Context, task *scheduledtask.ScheduledTas
 }
 
 func (s *scheduler) UpdateSpec(ctx context.Context, task *scheduledtask.ScheduledTask) (bool, error) {
-	if task.Interval == types.ScheduledTaskIntervalManual {
-		return false, nil
-	}
 	d, err := build(task)
 	if err != nil {
 		return false, err
@@ -131,9 +125,6 @@ func (s *scheduler) UpdateSpec(ctx context.Context, task *scheduledtask.Schedule
 }
 
 func (s *scheduler) Pause(ctx context.Context, task *scheduledtask.ScheduledTask) error {
-	if task.Interval == types.ScheduledTaskIntervalManual {
-		return nil
-	}
 	err := s.client.GetScheduleHandle(ctx, task.ID).Pause(ctx, client.SchedulePauseOptions{})
 	if isNotFound(err) {
 		s.logger.Info(ctx, "no temporal schedule to pause", "task_id", task.ID)
@@ -150,9 +141,6 @@ func (s *scheduler) Pause(ctx context.Context, task *scheduledtask.ScheduledTask
 }
 
 func (s *scheduler) Resume(ctx context.Context, task *scheduledtask.ScheduledTask) error {
-	if task.Interval == types.ScheduledTaskIntervalManual {
-		return nil
-	}
 	handle := s.client.GetScheduleHandle(ctx, task.ID)
 	desc, err := handle.Describe(ctx)
 	if isNotFound(err) {
@@ -182,9 +170,6 @@ func (s *scheduler) Resume(ctx context.Context, task *scheduledtask.ScheduledTas
 }
 
 func (s *scheduler) Delete(ctx context.Context, task *scheduledtask.ScheduledTask) error {
-	if task.Interval == types.ScheduledTaskIntervalManual {
-		return nil
-	}
 	err := s.client.GetScheduleHandle(ctx, task.ID).Delete(ctx)
 	if isNotFound(err) {
 		s.logger.Info(ctx, "temporal schedule not found; treating as deleted", "task_id", task.ID, "schedule_id", task.ID)

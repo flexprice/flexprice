@@ -231,7 +231,7 @@ func (s *scheduledTaskService) updateExportSettings(ctx context.Context, task *s
 	task.UpdatedBy = types.GetUserID(ctx)
 
 	synced := false
-	if scheduleChanged && s.scheduler != nil {
+	if scheduleChanged && s.scheduler != nil && task.UsesTemporal() {
 		var err error
 		if synced, err = s.scheduler.UpdateSpec(ctx, task); err != nil {
 			return err

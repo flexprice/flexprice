@@ -182,21 +182,6 @@ func TestSchedulerResumeUnpausesOnlyPaused(t *testing.T) {
 	}
 }
 
-func TestSchedulerManualHasNoSchedule(t *testing.T) {
-	task := exportTask(types.ScheduledTaskIntervalManual, nil)
-	c, s := newTestScheduler(&fakeHandle{})
-
-	require.NoError(t, s.Create(context.Background(), task))
-	require.NoError(t, s.Resume(context.Background(), task))
-	require.NoError(t, s.Pause(context.Background(), task))
-	require.NoError(t, s.Delete(context.Background(), task))
-	synced, err := s.UpdateSpec(context.Background(), task)
-	require.NoError(t, err)
-	require.False(t, synced)
-	require.Nil(t, c.created)
-	require.Empty(t, c.ids)
-}
-
 func TestSchedulerCreateLegacyRow(t *testing.T) {
 	c, s := newTestScheduler(&fakeHandle{})
 	require.NoError(t, s.Create(context.Background(), exportTask(types.ScheduledTaskIntervalHourly, nil)))

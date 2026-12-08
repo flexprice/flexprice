@@ -91,29 +91,26 @@ func (s *scheduledTaskService) CreateScheduledTask(ctx context.Context, req dto.
 		return nil, err
 	}
 
-	// Manual exports skip Temporal
-	var temporalScheduleID string
-	if req.Enabled && s.scheduler != nil && req.Interval != types.ScheduledTaskIntervalManual {
-		temporalScheduleID = taskID
+	task := &scheduledtask.ScheduledTask{
+		ID:            taskID,
+		TenantID:      tenantID,
+		EnvironmentID: envID,
+		ConnectionID:  req.ConnectionID,
+		EntityType:    req.EntityType,
+		Interval:      req.Interval,
+		Enabled:       req.Enabled,
+		JobConfig:     jobConfig,
+		Name:          req.Name,
+		Schedule:      req.Schedule,
+		Status:        types.StatusPublished,
+		CreatedAt:     now,
+		UpdatedAt:     now,
+		CreatedBy:     types.GetUserID(ctx),
+		UpdatedBy:     types.GetUserID(ctx),
 	}
 
-	task := &scheduledtask.ScheduledTask{
-		ID:                 taskID,
-		TenantID:           tenantID,
-		EnvironmentID:      envID,
-		ConnectionID:       req.ConnectionID,
-		EntityType:         req.EntityType,
-		Interval:           req.Interval,
-		Enabled:            req.Enabled,
-		JobConfig:          jobConfig,
-		TemporalScheduleID: temporalScheduleID,
-		Name:               req.Name,
-		Schedule:           req.Schedule,
-		Status:             types.StatusPublished,
-		CreatedAt:          now,
-		UpdatedAt:          now,
-		CreatedBy:          types.GetUserID(ctx),
-		UpdatedBy:          types.GetUserID(ctx),
+	if req.Enabled && s.scheduler != nil && task.UsesTemporal() {
+		task.TemporalScheduleID = taskID
 	}
 
 	// Save to database
@@ -131,7 +128,7 @@ func (s *scheduledTaskService) CreateScheduledTask(ctx context.Context, req dto.
 		"interval", task.Interval)
 
 	// Start Temporal schedule if enabled
-	if temporalScheduleID != "" {
+	if task.TemporalScheduleID != "" {
 		err = s.scheduler.Create(ctx, task)
 		if err != nil {
 			s.logger.Error(ctx, "failed to start temporal schedule", "error", err)
@@ -276,7 +273,7 @@ func (s *scheduledTaskService) UpdateScheduledTask(ctx context.Context, id strin
 	}
 
 	// Handle Temporal schedule pause/resume
-	if s.scheduler != nil {
+	if s.scheduler != nil && task.UsesTemporal() {
 		if newEnabled {
 			// Resume/Start the schedule
 			s.logger.Info(ctx, "resuming temporal schedule", "task_id", id)
@@ -344,7 +341,7 @@ func (s *scheduledTaskService) DeleteScheduledTask(ctx context.Context, id strin
 	}
 
 	// Delete the Temporal schedule first
-	if s.scheduler != nil {
+	if s.scheduler != nil && task.UsesTemporal() {
 		s.logger.Info(ctx, "deleting temporal schedule", "task_id", id)
 		err = s.scheduler.Delete(ctx, task)
 		if err != nil {
@@ -416,7 +413,7 @@ func (s *scheduledTaskService) resumeSchedule(ctx context.Context, task *schedul
 	if err := s.scheduler.Resume(ctx, task); err != nil {
 		return err
 	}
-	if task.Interval == types.ScheduledTaskIntervalManual || task.TemporalScheduleID != "" {
+	if task.TemporalScheduleID != "" {
 		return nil
 	}
 	task.TemporalScheduleID = task.ID
