@@ -70,7 +70,7 @@ func TestCreate_EmailRecipientValidation(t *testing.T) {
 		{"hourly rejects", true, types.ScheduledTaskIntervalHourly, []string{"a@x.com"}, "daily, weekly, monthly and manual"},
 		{"manual ok", true, types.ScheduledTaskIntervalManual, []string{"a@x.com"}, ""},
 		{"bad syntax rejects", true, types.ScheduledTaskIntervalDaily, []string{"not-an-email"}, "invalid"},
-		{"non-user rejects", true, types.ScheduledTaskIntervalDaily, []string{"z@x.com"}, "z***@x.com is not a user in this account"},
+		{"non-user rejects", true, types.ScheduledTaskIntervalDaily, []string{"z@x.com"}, "z@x.com is not a user in this account"},
 		{"empty ok even if unavailable", false, types.ScheduledTaskIntervalDaily, nil, ""},
 	}
 	for _, tt := range tests {
@@ -215,14 +215,14 @@ func TestUpdate_EmailConfig(t *testing.T) {
 		require.Nil(t, repo.settings)
 	})
 
-	t.Run("error never names raw address", func(t *testing.T) {
+	t.Run("error names the address to fix", func(t *testing.T) {
 		repo := &exportRepoFake{task: newTask()}
 		s, _ := emailService(repo, true)
 		_, err := s.UpdateScheduledTask(exportCtx(), "st1", dto.UpdateScheduledTaskRequest{
 			EmailConfig: &types.ExportEmailConfig{Recipients: []string{"zed@x.com"}},
 		})
 		require.Error(t, err)
-		require.False(t, strings.Contains(err.Error()+errText(err), "zed@"))
+		require.Contains(t, errText(err), "zed@x.com is not a user in this account")
 	})
 }
 

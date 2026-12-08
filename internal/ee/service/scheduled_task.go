@@ -14,7 +14,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/scheduledtask"
 	domainTask "github.com/flexprice/flexprice/internal/domain/task"
 	"github.com/flexprice/flexprice/internal/domain/user"
-	"github.com/flexprice/flexprice/internal/email"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/rbac"
@@ -123,10 +122,9 @@ func (s *scheduledTaskService) validateRecipients(ctx context.Context, interval 
 		return ierr.NewError("user repository not configured").Mark(ierr.ErrInternal)
 	}
 	for _, addr := range normalized.Recipients {
-		masked := email.MaskAddress(addr)
 		if parsed, err := mail.ParseAddress(addr); err != nil || parsed.Address != addr {
 			return ierr.NewError("invalid recipient").
-				WithHintf("%s is not a valid email address", masked).
+				WithHintf("%s is not a valid email address", addr).
 				Mark(ierr.ErrValidation)
 		}
 		if _, err := s.userRepo.GetByEmail(ctx, addr); err != nil {
@@ -136,7 +134,7 @@ func (s *scheduledTaskService) validateRecipients(ctx context.Context, interval 
 					Mark(ierr.ErrDatabase)
 			}
 			return ierr.NewError("recipient is not a user").
-				WithHintf("%s is not a user in this account", masked).
+				WithHintf("%s is not a user in this account", addr).
 				Mark(ierr.ErrValidation)
 		}
 	}
