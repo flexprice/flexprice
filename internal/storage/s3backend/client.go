@@ -2,7 +2,6 @@ package s3backend
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
 	"fmt"
 	"io"
@@ -204,15 +203,11 @@ func (c *client) Upload(ctx context.Context, req *storagetypes.UploadRequest) (*
 	compressedSize := originalSize
 
 	if req.Compress && c.cfg.CompressionGzip {
-		var buf bytes.Buffer
-		gz := gzip.NewWriter(&buf)
-		if _, err := gz.Write(data); err != nil {
-			return nil, ierr.WithError(err).WithHint("failed to compress data").Mark(ierr.ErrSystem)
+		zipped, err := storagetypes.Gzip(data)
+		if err != nil {
+			return nil, err
 		}
-		if err := gz.Close(); err != nil {
-			return nil, ierr.WithError(err).WithHint("failed to close gzip writer").Mark(ierr.ErrSystem)
-		}
-		data = buf.Bytes()
+		data = zipped
 		compressedSize = int64(len(data))
 	}
 

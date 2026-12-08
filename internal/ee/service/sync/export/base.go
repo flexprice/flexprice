@@ -27,6 +27,7 @@ import (
 	"github.com/flexprice/flexprice/internal/integration"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/storage"
+	"github.com/flexprice/flexprice/internal/storage/storagetypes"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 )
@@ -398,18 +399,11 @@ func (s *ExportService) uploadToStorage(ctx context.Context, request *dto.Export
 	gzipped := request.JobConfig.Compression == types.S3CompressionTypeGzip
 	body := csvBytes
 	if gzipped {
-		var buf bytes.Buffer
-		gz := gzip.NewWriter(&buf)
-		_, err := gz.Write(csvBytes)
-		if err == nil {
-			err = gz.Close()
-		}
+		zipped, err := storagetypes.Gzip(csvBytes)
 		if err != nil {
-			return nil, ierr.WithError(err).
-				WithHint("Failed to compress export").
-				Mark(ierr.ErrSystem)
+			return nil, err
 		}
-		body = buf.Bytes()
+		body = zipped
 	}
 
 	// Use resolved destination, not JobConfig.Bucket.
