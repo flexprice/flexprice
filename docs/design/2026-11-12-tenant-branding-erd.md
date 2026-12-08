@@ -77,7 +77,7 @@ Variation: the invoice's PDF comes from a connected billing provider or an exter
 - PDFs supplied by a connected billing provider or an external link.
 - SVG uploads.
 - An asset host for self-hosted deployments; they serve images from their own API address.
-- Copies of images kept at the asset host's edge (a CDN).
+- A CDN in front of the images. v1 serves them through the API; section 9.4 describes the move if traffic needs it.
 - The legacy dashboard (flexprice-front); frontend work is in the portal repo only.
 
 ## 4. Functional requirements
@@ -146,7 +146,7 @@ Variation: the invoice's PDF comes from a connected billing provider or an exter
 | The PDF renderer takes image files or bytes, not URLs. | Typst | The PDF path reads the image from storage before rendering (FR-15, NFR-10). |
 | Hosted invoice and portal pages are served from a different origin than the regional API. | Existing deployment | Image URLs must be absolute (FR-17), built on a public asset address the deployment sets. |
 | Platform storage is off by default (S3 and GCS both disabled); PDF links then fail with a system error worded for PDFs. | Existing storage setup | Upload and the image endpoint need their own message for this case. Local e2e needs S3-compatible storage switched on (NFR-11). |
-| The API applies no rate limiting; only the event consumers are throttled. At the edge, India's firewall challenges any address that sends more than 100 requests without credentials in 5 minutes; the US and Canada edge policies have no rate rules. | Existing API and infrastructure | NFR-7's format check is the only guard inside the API; with no server cache (NFR-8), each well-formed unknown key that reaches it costs one storage read. Requests forwarded by the asset host all arrive from the host's addresses, so India's rule must skip the image path. |
+| The API applies no rate limiting; only the event consumers are throttled. At the edge, India's firewall challenges any address that sends more than 100 requests without credentials in 5 minutes; the US and Canada edge policies have no rate rules. | Existing API and infrastructure | NFR-7's format check is the only guard inside the API; with no server cache (NFR-8), each well-formed unknown key that reaches it costs one storage read. Requests forwarded by the asset host all arrive from the host's addresses and count against India's rule, which stays as is (section 11). |
 | Flexprice cloud runs three regions, each with its own database and bucket, and a tenant lives in one. An image request runs no page script, unlike the hosted pages, which pick their region's API in the browser. | Existing deployment | An asset URL on one host names its region in the path, as hosted invoice links do, and the host forwards by it. |
 | The existing public route group requires a hosted invoice token on every request and marks responses `no-store`. | Existing hosted invoice API | The image endpoint must sit outside that group to serve without a token and with NFR-8's caching. |
 | Environments and billing entities are not recorded in the activity log. | Activity log | Asset uploads and removals leave no activity entry in v1. |
@@ -159,7 +159,7 @@ Variation: the invoice's PDF comes from a connected billing provider or an exter
 
 | Piece | What it gives us | Reuse as-is / extend / replace |
 |---|---|---|
-| Platform storage | Upload, download and existence checks on Flexprice-owned buckets, chosen per deployment; callers pick a bucket by purpose (invoice, export, import). Existence checks report not-found the same way on S3 and GCS; download reports every failure, not-found included, as a server error. No delete operation exists | Extend: a public asset purpose that resolves to the invoice bucket under its own key prefix, so no new bucket or infra; image content types added to uploads; download reports not-found distinctly; the storage-off check extended to it |
+| Platform storage | Upload, download and existence checks on Flexprice-owned buckets, chosen per deployment; callers pick a bucket by purpose (invoice, export, import). Existence checks report not-found the same way on S3 and GCS; download reports every failure, not-found included, as a server error. No delete operation exists | Extend: a public asset purpose with its own bucket in each region, apart from invoice PDFs, so a CDN can later read it directly (section 9.4); image content types added to uploads; download reports not-found distinctly; the storage-off check extended to it |
 | Security headers | `nosniff` on every API response | Reuse as-is |
 | Request body limit | Cuts a request body off while it is read | Reuse as-is, set to 1 MiB on the upload routes |
 | Environment API and its write permission | Environment read, update and clone; writes guarded by environment write permission; responses have their own shape, separate from the stored record | Extend: branding read, upload and remove endpoints under the same permissions; the environment response itself is unchanged |
@@ -179,7 +179,7 @@ Variation: the invoice's PDF comes from a connected billing provider or an exter
 | Public asset address | No setting says where images are served from; a deployment API address exists only inside the SAML settings | New setting (section 9.1) |
 | Portal hosting | One project serves the hosted invoice page and portal for every region, and can forward a request to another origin by host and path | Extend: an asset host on the same project, with one forwarding rule per region |
 | Region in public links | Hosted invoice and portal links carry their region as the first path segment (`us`, `ca`, `in`) | Reuse the same segment in asset URLs |
-| India edge firewall | The rate rule in section 6 | Extend: the rule skips the image path |
+| India edge firewall | The rate rule in section 6 | Reuse as-is: forwarded image requests count against it (section 11) |
 
 ## 8. Solution overview
 <!-- erd:locked -->
@@ -202,12 +202,13 @@ flowchart LR
   end
   db[(Postgres<br/>environment settings and billing entities)]
   store[(Platform storage<br/>invoice bucket)]
+  assets[(Platform storage<br/>images bucket)]:::new
   email[Invoice emails<br/>later]
   edge[Asset host]:::new
 
   admin --> console --> entityapi
   admin --> entityapi
-  entityapi -->|re-encoded image| store
+  entityapi -->|re-encoded image| assets
   entityapi -->|image key| db
   customer --> pages
   pages --> hosted
@@ -220,8 +221,9 @@ flowchart LR
   cportal -->|PDF link| pdf
   pdf --> lookup
   lookup --> db
-  pdf -->|reads image, stores PDF| store
-  image --> store
+  pdf -->|reads image| assets
+  pdf -->|stores PDF| store
+  image --> assets
   email -.-> lookup
   classDef new fill:#fde68a,stroke:#b45309,color:#000
 ```
@@ -280,7 +282,7 @@ No row, or a field left out, means not uploaded. The generic settings API refuse
 `branding_config` is accepted only on billing entities: customer and subscription create and update requests that carry it in their `settings` are rejected with a validation error. The entity's `settings` are not returned on the billing entity response and are written only by the branding upload and remove endpoints.
 
 - **Image key:** `<tenant id>/<sha256 of the stored bytes, hex>.<png|jpg>`, for both environment and billing entity assets. The extension sets the served `Content-Type`. Scoping by tenant keeps each tenant's images apart, so a later clean-up of a tenant touches no one else. Each environment's setting and each billing entity record their own key, so environments still have their own logo and icon; identical bytes in two environments are one object. The stored image can be larger than the upload after re-encoding; the 512 KB limit applies to the upload.
-- **Storage object:** `<key prefix>/<tenant id>/assets/<file>` in the invoice bucket, through a new public asset storage purpose (section 7), so a tenant's images sit under the same tenant folder as its invoice PDFs.
+- **Storage object:** the image key itself, `<tenant id>/<file>`, at the root of the region's images bucket, through a new public asset storage purpose (section 7). The bucket is set per storage provider, as the invoice bucket is: `s3.public_asset.bucket` or `gcs.public_asset.bucket`, using the same region, credentials and on/off switch as invoice storage. With no images bucket set, upload and the image endpoint fail with a message naming the setting. Because the object name equals the key, a CDN can map a URL path straight to the object (section 9.4).
 - **Public asset layer:** storing, serving and reading images by key is a generic layer (`PublicAssetService`) that any flow can use for images it serves publicly; each flow keeps its own upload rules (here: logo and icon dimensions and the 512 KB limit) and records the keys it uses. The key carries no flow name, so identical bytes in one tenant are one object; objects are never deleted. Private files must not use this layer.
 - **Migration:** an optional JSON field on the billing entity ent schema, and its nullable `settings` column added in one versioned SQL migration; no backfill. Null is "no override", which is a real state, not a default. The environment setting needs no migration.
 - **Writes:** the environment's setting is changed in a transaction that takes a lock on the environment's `branding_config`, reads the stored value bypassing the settings cache, sets one field and saves, so uploading the logo and the icon at the same time keeps both. A billing entity's key is written the same way: a transaction that takes a lock on the entity's settings, reads the entity, sets one field of `branding_config` and writes only the `settings` column, so it never overwrites the other key or the entity's other fields.
@@ -303,7 +305,7 @@ No row, or a field left out, means not uploaded. The generic settings API refuse
 | 400 | Entity route while billing entities are not enabled, with the same error other billing-entity calls return (FR-8). |
 | 403 | Missing write permission (NFR-5). |
 | 404 | Environment not in the caller's tenant, or billing entity not in the caller's tenant and environment (NFR-6). |
-| 500 | Platform storage switched off or without a bucket, with a message saying public asset storage is not configured (the existing storage errors are worded for PDFs). |
+| 500 | Platform storage switched off or without an images bucket, with a message naming the setting to configure (the existing storage errors are worded for PDFs). |
 
 **Remove an asset**
 - `DELETE /v1/environments/{id}/branding/{asset}` and `DELETE /v1/billing-entities/{id}/branding/{asset}`.
@@ -333,6 +335,7 @@ No row, or a field left out, means not uploaded. The generic settings API refuse
 - It is a domain on the portal's hosting project, as `invoice.flexprice.io` is, with one forwarding rule per region limited to that host. Other paths are not forwarded; the host also serves the project's own pages, as every domain on the project does.
 - The host keeps no copies: storing copies of forwarded responses is switched off for these paths, so every request reaches the region.
 - The endpoint stays reachable on the regional API address.
+- Staging uses `https://assets-dev.flexprice.io/in`, forwarded the same way to the staging API.
 
 **Issuer branding on customer-facing responses**
 - The hosted invoice response's `tenant` block gains `logo_url` and `icon_url` for the invoice's issuer (FR-17). Its `name` stays the frozen issuer name.
@@ -358,9 +361,9 @@ sequenceDiagram
   Admin->>API: PUT …/branding/logo (multipart)
   API->>API: body cap, type from content, size, dimensions and pixel cap from header
   API->>API: decode, re-encode in the same format (JPEG at high quality), hash the result
-  API->>Store: is branding/<key> already stored?
+  API->>Store: is <key> already in the images bucket?
   alt not stored yet
-    API->>Store: store branding/<key>
+    API->>Store: store <key>
   end
   API->>DB: set logo key in branding_config (environment setting or entity settings)
   API-->>Admin: 200 updated record with logo_url
@@ -396,6 +399,52 @@ sequenceDiagram
 ```
 
 The template fills its existing top-left image slot with the logo. With only an icon, it shows the icon next to the issuer's name in the same slot. With neither, today's layout is unchanged (FR-15).
+
+### 9.4 Serving path and CDN migration
+
+v1 serves images through the API: the asset host forwards each request to the region's public image endpoint, which reads the images bucket. Traffic is expected to be low. Keys are content hashes and responses may be cached for a year (NFR-8), so a browser fetches each image about once, and a new upload gets a new URL. A CDN is added only if image traffic starts to show in API load or memory, or India's rate rule starts challenging image requests (section 11).
+
+```mermaid
+flowchart LR
+  browser([Browser or email client]) -->|assets.flexprice.io/in/tenant/hash.png| host[Asset host<br/>forwarding rule per region]
+  host -->|/us| apius[US API<br/>/v1/assets/...]
+  host -->|/ca| apica[Canada API<br/>/v1/assets/...]
+  host -->|/in| apiin[India API<br/>/v1/assets/...]
+  apius --> bus[(US images bucket<br/>GCS, private)]
+  apica --> bca[(Canada images bucket<br/>GCS, private)]
+  apiin --> bin[(India images bucket<br/>S3, private)]
+```
+
+What v1 already fixes so the move needs no code or data change:
+- **URLs:** `https://assets.flexprice.io/<region>/<tenant id>/<file>` stays the public address. URLs already sent in emails keep working after the move.
+- **Path equals object:** after the region, the URL path is the object name in the images bucket.
+- **Separate bucket:** images never share a bucket with invoice PDFs, so a CDN can be given read access to images alone.
+- **Keys, not URLs, are stored:** URLs are built from `assets.base_url` at read time (section 9.1).
+- **Cache headers:** responses are already `immutable` with an ETag, so a CDN can keep each object indefinitely with no invalidation.
+
+**After the move:** one GCP global load balancer with Cloud CDN answers for `assets.flexprice.io`. Its URL map sends each region's path to that region's bucket and strips the region from the path. The buckets stay private: the US and Canada buckets grant read access only to the Cloud CDN service account, and the India S3 bucket allows reads only from a dedicated read-only AWS key that Cloud CDN signs its requests with (private origin authentication).
+
+```mermaid
+flowchart LR
+  browser([Browser or email client]) -->|same URL| lb[Global load balancer<br/>+ Cloud CDN]
+  lb --> map{URL map<br/>strips the region}
+  map -->|/us/* to tenant/hash.png| bus[(US images bucket<br/>GCS, private)]
+  map -->|/ca/*| bca[(Canada images bucket<br/>GCS, private)]
+  map -->|/in/* via internet origin,<br/>signed requests| bin[(India images bucket<br/>S3, private)]
+  apis[Regional APIs] -.write on upload,<br/>read for PDFs.-> bus & bca & bin
+```
+
+**Migration steps**
+
+```mermaid
+flowchart TD
+  a[Create the load balancer, URL map, backend buckets,<br/>India internet origin with its signing key, certificate] --> b[Test on the load balancer's address:<br/>a known image per region returns the same bytes]
+  b --> c[Point the assets.flexprice.io DNS record<br/>from the asset host to the load balancer]
+  c --> d[Watch errors and cache hits]
+  d --> e[Remove the asset host's forwarding rules]
+```
+
+The API's image endpoint stays for self-hosted deployments, whose `assets.base_url` points at their own API. A rollback is the DNS record pointed back at the asset host. Costs to accept at that point: a fixed monthly charge for the load balancer, AWS egress on India cache misses, and a long-lived AWS key held in GCP that needs rotating.
 
 ### 9.5 Frontend (portal repo)
 
@@ -435,10 +484,10 @@ Alt text on every logo and icon is the issuer's name (NFR-12). The console adds 
 | Risk | Likelihood / Impact | Mitigation |
 |---|---|---|
 | Requests for random well-formed image paths each cost one storage read, and the API has no rate limiting. | Low / Medium | Path check before storage; a storage "not found" is cheap. Add per-IP limits if abuse appears. |
-| The image endpoint holds the whole image in memory for each request it serves, and a stored image can exceed the upload limit (section 9.1), so a flood of requests for one valid image can exhaust a pod's memory. | Low / High | Not bounded in v1 (open questions). |
-| India's edge firewall counts forwarded image requests against the asset host's addresses and challenges them, so logos break. | Medium / Medium | The rule skips the image path (section 7) before India's `assets.base_url` points at the asset host. |
+| The image endpoint holds the whole image in memory for each request it serves, and a stored image can exceed the upload limit (section 9.1), so a flood of requests for one valid image can exhaust a pod's memory. | Low / High | Not bounded in v1 (open questions). Moving to a CDN (section 9.4) takes this traffic off the API. |
+| India's edge firewall counts forwarded image requests against the asset host's addresses, so a burst (for example an invoice email sent to many customers at once) can get image requests challenged and images broken for a few minutes. | Medium / Medium | Accepted for v1: the rule stays as is. Moving to a CDN (section 9.4) takes image requests off the API. |
 | One asset host fronts every region, so a fault or a wrong rule there breaks images in all of them. | Low / Medium | The pages that show the images are served by the same provider; PDFs read storage directly; `assets.base_url` can be pointed back at the regional API address. |
-| The invoice bucket's lifecycle rules, if any, could expire the branding prefix and break links. | Low / High | Infra checks lifecycle rules on the invoice bucket in every region before release. |
+| A lifecycle rule on an images bucket could expire images and break links. | Low / High | The images buckets are created with no expiry rule. |
 | Public image URLs reveal the tenant ID to anyone who sees a page or, later, an email. | Medium / Low | The ID grants nothing without an API key or session token; URLs carry no other data. |
 | A rebranded billing entity shows its new logo next to its old frozen name on earlier finalized invoices. | Medium / Low | Accepted: the logo is read live by decision. |
 | A PDF rendered during a storage read failure is stored without branding and stays that way. | Low / Medium | The failure is logged; a forced regeneration restores the branding. |
@@ -451,7 +500,6 @@ Alt text on every logo and icon is the issuer's name (NFR-12). The console adds 
 |---|---|---|
 | Bound the image endpoint's memory inside the API, for example one shared in-process copy per image? | Paras | Nothing in v1 |
 | Per-IP rate limiting for public endpoints? | Backend team | Nothing in v1 |
-| `assets.base_url` for staging: an asset host for the staging pages, or the staging API address. | Infra | Staging rollout |
-| Who adds the asset domain to the hosting project and its DNS record. | Portal, Infra | Release |
-| Keep copies of images at the asset host's edge (a CDN)? | Paras | Nothing in v1 |
+| Who adds the asset domains (`assets.flexprice.io`, `assets-dev.flexprice.io`) to the hosting project and their DNS records. | Portal, Infra | Release |
+| When to move images to a CDN (section 9.4). | Paras | Nothing in v1 |
 | Which asset the invoice email header uses (logo, or icon + name). | Invoice email work | Email integration |
