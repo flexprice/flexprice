@@ -291,7 +291,12 @@ func (s *settingsService) updateFeatureFlags(ctx context.Context, req *dto.Updat
 		return nil, err
 	}
 
-	return s.GetSettingByKey(ctx, key)
+	// Read the committed row, not the cache, which another request may have refilled before the commit.
+	written, err := s.SettingsRepo.GetByKeyUncached(ctx, types.GetEnvironmentID(ctx), key)
+	if err != nil {
+		return nil, err
+	}
+	return dto.NewSettingResponse(written), nil
 }
 
 func featureFlagsLockKey(ctx context.Context) string {
