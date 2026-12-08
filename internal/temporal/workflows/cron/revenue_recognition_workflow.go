@@ -12,7 +12,8 @@ const (
 	ActivityRecognizeRevenue = "RecognizeRevenueActivity"
 	ActivityBackfillRevenue  = "BackfillRevenueActivity"
 
-	// recognitionBillingLookback re-posts billing changed in the last week, so a post that failed is retried by later runs.
+	// recognitionBillingLookback re-posts billing changed in the last week, so a post that failed is retried by later
+	// runs. A recalculation reposts its scope's whole history instead.
 	recognitionBillingLookback = 7 * 24 * time.Hour
 )
 

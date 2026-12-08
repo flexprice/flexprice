@@ -8,6 +8,8 @@ import (
 
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
 	contractagent "github.com/flexprice/flexprice/internal/ee/agents/services/extraction/contract"
+	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 )
 
@@ -35,24 +37,28 @@ func (c *contractIngestService) derive(r *extraction.Result) *extraction.Derived
 		if ch.Removed {
 			continue
 		}
-		if s, ok := c.invoiceSchedule(i, ch, start, months); ok {
+		if s, ok := c.invoiceSchedule(i, ch, start, months, r.Billing.Currency.Value); ok {
 			d.InvoiceSchedules = append(d.InvoiceSchedules, s)
 		}
 	}
 	return d
 }
 
-func (c *contractIngestService) invoiceSchedule(index int, ch extraction.Charge, start time.Time, termMonths int) (extraction.InvoiceSchedule, bool) {
-	if ch.Kind != contractagent.ChargeKindRecurringFixed || ch.BillingTiming.Value == contractagent.BillingTimingArrears {
+// invoiceSchedule lists a recurring fixed charge's period starts, its amount per invoice and its total over the term.
+func (c *contractIngestService) invoiceSchedule(index int, ch extraction.Charge, start time.Time, termMonths int, currency string) (extraction.InvoiceSchedule, bool) {
+	if ch.Kind != contractagent.ChargeKindRecurringFixed {
 		return extraction.InvoiceSchedule{}, false
 	}
-	every, ok := c.periodMonths(ch.BillingPeriod.Value)
+	// Invoiced as often as it is priced unless the contract says otherwise.
+	every, ok := c.periodMonths(lo.CoalesceOrEmpty(ch.BillingPeriod.Value, ch.AmountPeriod.Value))
 	if !ok {
 		return extraction.InvoiceSchedule{}, false
 	}
-	quotedOver, ok := c.periodMonths(ch.AmountPeriod.Value)
-	if !ok {
-		quotedOver = every
+	quotedOver := every
+	if ch.AmountPeriod.Value != "" {
+		if quotedOver, ok = c.periodMonths(ch.AmountPeriod.Value); !ok {
+			return extraction.InvoiceSchedule{}, false
+		}
 	}
 	amount, err := decimal.NewFromString(ch.Amount.Value)
 	if err != nil || !amount.IsPositive() {
@@ -68,6 +74,7 @@ func (c *contractIngestService) invoiceSchedule(index int, ch extraction.Charge,
 		ChargeIndex:      index,
 		ChargeName:       ch.Name.Value,
 		AmountPerInvoice: perInvoice.Round(2).StringFixed(2),
+		TotalAmount:      types.RoundToCurrencyPrecision(amount.Mul(decimal.NewFromInt(int64(termMonths))).Div(decimal.NewFromInt(int64(quotedOver))), currency).String(),
 		Dates:            dates,
 	}, true
 }

@@ -318,10 +318,28 @@ func TestReconcileAndRead(t *testing.T) {
 	ctx := testutil.SetupContext()
 	contracts := testutil.NewInMemoryContractStore()
 	pobs := testutil.NewInMemoryPOBStore(contracts)
-	service := NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil, nil, nil)
+	periods := testutil.NewInMemoryAccountingPeriodStore()
+	journals := testutil.NewInMemoryJournalStore(periods)
+	service := NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil, nil, journals)
 
-	c := domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).WithID("contract_1").WithCustomerID("cust_1").WithContractStatus(types.ContractStatusActive).WithStatus(types.StatusPublished).Build()
+	c := domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).WithID("contract_1").WithCustomerID("cust_1").WithCurrency("usd").WithContractStatus(types.ContractStatusActive).WithStatus(types.StatusPublished).Build()
 	require.NoError(t, contracts.Create(ctx, c))
+
+	// A posted revenue entry counts toward earned to date; a preview does not.
+	jan, err := periods.GetOrCreate(ctx, time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC))
+	require.NoError(t, err)
+	for _, status := range []types.JournalEntryStatus{types.JournalEntryStatusDraft, types.JournalEntryStatusPreview} {
+		require.NoError(t, journals.CreateWithLines(ctx, domainJournal.NewBuilder(nil).WithID("je_"+string(status)).
+			WithEventType(types.JournalEventRevenueEarned).WithSource(types.RevRecEntityTypePOB, "pob_prod_platform").
+			WithAccountingPeriodID(jan.ID()).WithCustomerID("cust_1").WithContractID(c.ID()).WithCurrency("usd").
+			WithEntryStatus(status).WithCreatedAt(time.Now().UTC()).
+			WithLines([]*domainJournal.Line{
+				domainJournal.NewLineBuilder(nil).WithID("jl_d_" + string(status)).WithAccount(types.LedgerAccountDeferredRevenue).
+					WithDirection(types.JournalDirectionDebit).WithAmount(decimal.NewFromInt(100)).WithPOBID("pob_prod_platform").Build(),
+				domainJournal.NewLineBuilder(nil).WithID("jl_r_" + string(status)).WithAccount(types.LedgerAccountRevenue).
+					WithDirection(types.JournalDirectionCredit).WithAmount(decimal.NewFromInt(100)).WithPOBID("pob_prod_platform").Build(),
+			}).Build()))
+	}
 	for id, method := range map[string]types.RecognitionMethod{"prod_platform": types.RecognitionMethodStraightLine, "prod_api": types.RecognitionMethodAsConsumed} {
 		require.NoError(t, pobs.Create(ctx, domainPOB.NewBuilder(nil).WithID("pob_"+id).WithContractID(c.ID()).WithProductID(id).WithName(id).
 			WithRecognitionMethod(method).WithPOBStatus(types.PerformanceObligationStatusDraft).WithStatus(types.StatusPublished).Build()))
@@ -333,6 +351,8 @@ func TestReconcileAndRead(t *testing.T) {
 	all, err := service.GetPerformanceObligations(ctx, nil)
 	require.NoError(t, err)
 	require.Len(t, all.Items, 2)
+	earned := lo.SliceToMap(all.Items, func(p *dto.PerformanceObligationResponse) (string, string) { return p.ID, p.EarnedToDate.String() })
+	require.Equal(t, map[string]string{"pob_prod_platform": "100", "pob_prod_api": "0"}, earned)
 
 	got, err := service.GetPerformanceObligation(ctx, "pob_prod_platform")
 	require.NoError(t, err)

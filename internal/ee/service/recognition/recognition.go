@@ -83,10 +83,10 @@ type ForecastRequest struct {
 	AsOf   time.Time
 }
 
-// RecalculateRequest recalculates the scope as of AsOf, after reposting billing missed since Since.
+// RecalculateRequest recalculates the scope as of AsOf, after reposting the scope's missed billing. An AsOf in an
+// earlier month recalculates only the months ended by it.
 type RecalculateRequest struct {
 	Scope Scope
-	Since time.Time
 	AsOf  time.Time
 }
 

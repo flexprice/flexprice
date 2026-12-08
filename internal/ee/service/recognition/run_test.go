@@ -27,8 +27,9 @@ import (
 // fakeTemporal records started runs, refuses a second start of the same workflow ID, and describes runs as given.
 type fakeTemporal struct {
 	temporalservice.TemporalService
-	started   map[string]tmodels.RevenueRecognitionInput
-	described *workflowservice.DescribeWorkflowExecutionResponse
+	started     map[string]tmodels.RevenueRecognitionInput
+	described   *workflowservice.DescribeWorkflowExecutionResponse
+	describedID string
 }
 
 type fakeRun struct{ tmodels.WorkflowRun }
@@ -43,7 +44,8 @@ func (f *fakeTemporal) StartWorkflow(_ context.Context, options tmodels.StartWor
 	return fakeRun{}, nil
 }
 
-func (f *fakeTemporal) DescribeWorkflowExecution(context.Context, string, string) (interface{}, error) {
+func (f *fakeTemporal) DescribeWorkflowExecution(_ context.Context, _ string, runID string) (interface{}, error) {
+	f.describedID = runID
 	if f.described == nil {
 		return nil, serviceerror.NewNotFound("workflow not found")
 	}
@@ -135,13 +137,14 @@ func TestGetRun(t *testing.T) {
 			svc, temporal := newRunFixture(t, true)
 			temporal.described = tt.described
 
-			resp, err := svc.GetRun(ctx, tt.workflowID)
+			resp, err := svc.GetRun(ctx, tt.workflowID, "run_1")
 			if tt.wantErr != nil {
 				require.True(t, tt.wantErr(err), "got %v", err)
 				return
 			}
 			require.NoError(t, err)
 			require.Equal(t, tt.want, resp.Status)
+			require.Equal(t, "run_1", temporal.describedID, "describes the requested run")
 		})
 	}
 }

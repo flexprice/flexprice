@@ -60,12 +60,13 @@ func (h *RevenueRecognitionHandler) StartRun(c *gin.Context) {
 // @Security ApiKeyAuth
 // @x-scope "read"
 // @Param workflow_id path string true "Workflow ID returned when the run started"
+// @Param run_id query string false "Run ID returned when the run started; omit for the workflow ID's latest run"
 // @Success 200 {object} dto.RevenueRecognitionRunResponse
 // @Failure 404 {object} ierr.ErrorResponse "Run not found"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /revenue_recognition/runs/{workflow_id} [get]
 func (h *RevenueRecognitionHandler) GetRun(c *gin.Context) {
-	resp, err := h.service.GetRun(c.Request.Context(), c.Param("workflow_id"))
+	resp, err := h.service.GetRun(c.Request.Context(), c.Param("workflow_id"), c.Query("run_id"))
 	if err != nil {
 		c.Error(err)
 		return
@@ -86,6 +87,7 @@ func (h *RevenueRecognitionHandler) GetRun(c *gin.Context) {
 // @Success 202 {object} dto.RevenueRecognitionRunResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"
 // @Failure 404 {object} ierr.ErrorResponse "Contract or customer not found"
+// @Failure 409 {object} ierr.ErrorResponse "A run for this scope is already running"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /revenue_recognition/recalculate [post]
 func (h *RevenueRecognitionHandler) Recalculate(c *gin.Context) {

@@ -168,7 +168,7 @@ func (s *billingJournalService) postInvoice(ctx context.Context, inv *invoice.In
 		{Account: types.LedgerAccountCustomerCredit, Amount: inv.TotalPrepaidCreditsApplied.Neg()},
 	}, revenuePostings...)
 
-	finalizeID, err := s.journal.Post(ctx, entry(types.JournalEventInvoiceFinalized, lo.FromPtrOr(inv.IssueDate, *inv.FinalizedAt), finalizePostings, ""))
+	finalizeID, err := s.journal.Post(ctx, entry(types.JournalEventInvoiceFinalized, inv.BillingDate(), finalizePostings, ""))
 	if err != nil {
 		return err
 	}

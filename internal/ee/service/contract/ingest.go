@@ -580,8 +580,10 @@ func (c *contractIngestService) canCompleteDraft(ctx context.Context, contract *
 }
 
 // contractCustomer puts the customer in the contract's timezone, since the subscription takes it from the customer.
+// An omitted contract timezone takes the customer's, else UTC.
 func (c *contractIngestService) contractCustomer(ctx context.Context, req *dto.CompleteDraftRequest) (string, error) {
 	if req.Customer != nil {
+		req.Timezone = lo.CoalesceOrEmpty(req.Timezone, req.Customer.Timezone, types.DefaultTimezone)
 		create := *req.Customer
 		create.Timezone = req.Timezone
 		customer, err := c.customers.CreateCustomer(ctx, create)
@@ -597,9 +599,10 @@ func (c *contractIngestService) contractCustomer(ctx context.Context, req *dto.C
 	}
 
 	timezone := lo.CoalesceOrEmpty(customer.Timezone, types.DefaultTimezone)
+	req.Timezone = lo.CoalesceOrEmpty(req.Timezone, timezone)
 	if timezone != req.Timezone {
 		return "", ierr.NewError("timezone does not match the customer").
-			WithHintf("The customer is in %s; use that timezone or change the customer's", timezone).
+			WithHint("The customer's and contract timezone are not matching, please fix that.").
 			Mark(ierr.ErrValidation)
 	}
 	return customer.ID, nil

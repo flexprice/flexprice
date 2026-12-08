@@ -55,8 +55,8 @@ func TestReportsAtScale(t *testing.T) {
 	journals := journalRepo.NewRepository(client, log)
 	pobs := pobRepo.NewRepository(client, log)
 	settingsStore := entRepo.NewSettingsRepository(client, log, cache.NewInMemoryCache())
-	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, subs, invoices, taxes,
-		entRepo.NewPriceRepository(client, log, redis), settingsStore, journals)
+	prices := entRepo.NewPriceRepository(client, log, redis)
+	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, subs, invoices, taxes, prices, settingsStore, journals)
 	periods := accountingperiodsvc.NewAccountingPeriodService(accountingPeriodRepo.NewRepository(client, log))
 	customers := entRepo.NewCustomerRepository(client, log, redis)
 	creditNotes := entRepo.NewCreditNoteRepository(client, log, redis)
@@ -67,7 +67,7 @@ func TestReportsAtScale(t *testing.T) {
 	iRec := recognitionsvc.NewInvoiceRecognizer(invoices, creditNotes, taxes, contracts, journals, periods, subs, customers, settingsStore)
 	recService := recognitionsvc.NewRecognitionService(client, []recognitionsvc.Recognizer{cRec, iRec},
 		journal, billing, contractsvc.NewContractService(contracts), pobService, subs, settingsStore)
-	reports := NewRevenueReportService(journals, recService)
+	reports := NewRevenueReportService(journals, recService, contracts, subs, invoices, nil)
 
 	n, err := contracts.Count(ctx, &contractRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter()})
 	require.NoError(t, err)

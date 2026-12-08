@@ -438,6 +438,7 @@ func NewRouter(
 		{
 			revenueReport.POST("/rollforward", handlers.RevenueReport.GetRollforward)
 			revenueReport.POST("/waterfall", handlers.RevenueReport.GetWaterfall)
+			revenueReport.POST("/invoicing_schedule", handlers.RevenueReport.GetInvoicingSchedule)
 		}
 
 		revenueRecognition := v1Private.Group("/revenue_recognition")

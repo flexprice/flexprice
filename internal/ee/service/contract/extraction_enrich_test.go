@@ -131,20 +131,36 @@ func TestDerive(t *testing.T) {
 		s := schedule("MONTHLY", "ANNUAL", "advance", "120000")
 		require.Len(t, s, 1)
 		require.Equal(t, "10000.00", s[0].AmountPerInvoice)
+		require.Equal(t, "240000", s[0].TotalAmount)
 		require.Len(t, s[0].Dates, 24)
+	})
+	t.Run("total is not the rounded amount per invoice times the invoices", func(t *testing.T) {
+		s := schedule("MONTHLY", "ANNUAL", "advance", "5000")
+		require.Equal(t, "416.67", s[0].AmountPerInvoice)
+		require.Equal(t, "10000", s[0].TotalAmount)
+	})
+	t.Run("arrears listed by period start", func(t *testing.T) {
+		s := schedule("HALF_YEARLY", "", "arrears", "5000")
+		require.Equal(t, "20000", s[0].TotalAmount)
+		require.Equal(t, "2026-01-15", s[0].Dates[0])
 	})
 	t.Run("half yearly quoted per period", func(t *testing.T) {
 		s := schedule("HALF_YEARLY", "", "advance", "5000")
 		require.Equal(t, "5000.00", s[0].AmountPerInvoice)
 		require.Equal(t, []string{"2026-01-15", "2026-07-15", "2027-01-15", "2027-07-15"}, s[0].Dates)
 	})
+	t.Run("invoiced as priced when the period is not stated", func(t *testing.T) {
+		s := schedule("", "QUARTERLY", "advance", "3000")
+		require.Equal(t, "3000.00", s[0].AmountPerInvoice)
+		require.Len(t, s[0].Dates, 8)
+	})
 	t.Run("annual", func(t *testing.T) {
 		require.Len(t, schedule("ANNUAL", "ANNUAL", "advance", "99")[0].Dates, 2)
 	})
-	t.Run("arrears and bad amount skipped", func(t *testing.T) {
-		require.Empty(t, schedule("MONTHLY", "ANNUAL", "arrears", "100"))
+	t.Run("bad amount or period skipped", func(t *testing.T) {
 		require.Empty(t, schedule("MONTHLY", "ANNUAL", "advance", "abc"))
 		require.Empty(t, schedule("WEEKLY", "ANNUAL", "advance", "100"))
+		require.Empty(t, schedule("MONTHLY", "WEEKLY", "advance", "100"), "a weekly price has no monthly invoice")
 	})
 }
 

@@ -772,7 +772,7 @@ func TestPreviewLifecycle(t *testing.T) {
 }
 
 func TestRecalculate(t *testing.T) {
-	t.Run("contract preserves finalized period and recalculates draft and preview", func(t *testing.T) {
+	t.Run("contract preserves finalized period, recalculates months ended by a past cutoff and keeps later entries", func(t *testing.T) {
 		ctx := testutil.SetupContext()
 		annual := subscriptionInvoice(ctx, "inv_annual", types.InvoiceTypeSubscription, 1200, inIST(time.January, 1), inIST(time.January, 1), inIST(time.January, 1).AddDate(1, 0, 0))
 		st := newTestStack(t, ctx, testSources{invoices: []*invoice.Invoice{annual}})
@@ -799,6 +799,8 @@ func TestRecalculate(t *testing.T) {
 		finalizedBefore := lo.Filter(beforeRecalc, func(e *domainJournal.Entry, _ int) bool { return e.EntryStatus() == types.JournalEntryStatusFinalized })
 		require.Len(t, finalizedBefore, 1)
 		finalizedID := finalizedBefore[0].ID()
+		marPreview, ok := lo.Find(beforeRecalc, func(e *domainJournal.Entry) bool { return e.EntryStatus() == types.JournalEntryStatusPreview })
+		require.True(t, ok)
 
 		// Update POB allocation from 1200 to 600 (50/month) and recalculate.
 		updatedPOB := testPOB1(decimal.NewFromInt(600), inIST(time.January, 1).AddDate(1, 0, 0))
@@ -820,7 +822,14 @@ func TestRecalculate(t *testing.T) {
 		require.Len(t, finalizedAfter, 1)
 		require.Equal(t, finalizedID, finalizedAfter[0].ID(), "finalized entry is untouched")
 
-		// Total recognized through Mar 14 at 50/month: Jan 50 + Feb 50 + Mar (14/31)*50 = 122.58.
+		// Mar 15 is in an ended month, so only Jan and Feb are recalculated, as drafts, and March's preview stays:
+		// Jan finalized 100 − 50 + Feb 50 + Mar preview (14/31)*100 = 145.16.
+		draftsAfter := lo.Filter(afterRecalc, func(e *domainJournal.Entry, _ int) bool { return e.EntryStatus() == types.JournalEntryStatusDraft })
+		require.NotEmpty(t, draftsAfter)
+		for _, e := range draftsAfter {
+			require.True(t, e.BusinessDate().Before(time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)))
+		}
+		require.True(t, lo.ContainsBy(afterRecalc, func(e *domainJournal.Entry) bool { return e.ID() == marPreview.ID() }), "March preview kept")
 		totalRev := decimal.Zero
 		for _, e := range afterRecalc {
 			for _, l := range e.Lines() {
@@ -829,7 +838,7 @@ func TestRecalculate(t *testing.T) {
 				}
 			}
 		}
-		require.Equal(t, "122.58", totalRev.String())
+		require.Equal(t, "145.16", totalRev.String())
 
 		// Idempotent second recalculate preserves all entry IDs.
 		idsBefore := lo.Map(afterRecalc, func(e *domainJournal.Entry, _ int) string { return e.ID() })
@@ -846,7 +855,7 @@ func TestRecalculate(t *testing.T) {
 		require.ElementsMatch(t, idsBefore, lo.Map(afterSecond, func(e *domainJournal.Entry, _ int) string { return e.ID() }))
 	})
 
-	t.Run("standalone invoice void after finalized Jan reverses in Feb draft and clears Mar preview", func(t *testing.T) {
+	t.Run("standalone invoice void after finalized Jan reverses in Feb draft and keeps Mar preview past the cutoff", func(t *testing.T) {
 		ctx := testutil.SetupContext()
 		inv := subscriptionInvoice(ctx, "inv_standalone", types.InvoiceTypeSubscription, 1200, inIST(time.January, 1), inIST(time.January, 1), inIST(time.January, 1).AddDate(1, 0, 0))
 		inv.CustomerID, inv.SubscriptionID = "cust_standalone", lo.ToPtr("subs_standalone")
@@ -881,15 +890,15 @@ func TestRecalculate(t *testing.T) {
 			EventTypes:       []types.JournalEventType{types.JournalEventRevenueEarned},
 		})
 		require.NoError(t, err)
-		require.Len(t, earned, 2, "Jan finalized (+100) + Feb draft (-100), Mar preview cleared")
+		require.Len(t, earned, 3, "Jan finalized (+100) + Feb draft (-100); March is after the cutoff's ended months, so its preview stays")
 
 		byStatus := lo.GroupBy(earned, func(e *domainJournal.Entry) types.JournalEntryStatus { return e.EntryStatus() })
 		require.Len(t, byStatus[types.JournalEntryStatusFinalized], 1)
 		require.Len(t, byStatus[types.JournalEntryStatusDraft], 1)
-		require.Empty(t, byStatus[types.JournalEntryStatusPreview])
+		require.Len(t, byStatus[types.JournalEntryStatusPreview], 1)
 
 		netRev := decimal.Zero
-		for _, e := range earned {
+		for _, e := range append(byStatus[types.JournalEntryStatusFinalized], byStatus[types.JournalEntryStatusDraft]...) {
 			for _, l := range e.Lines() {
 				if l.Account() == types.LedgerAccountRevenue {
 					netRev = netRev.Add(l.Net())

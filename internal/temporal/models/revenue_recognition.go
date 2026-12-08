@@ -16,6 +16,23 @@ type RevenueRecognitionInput struct {
 	CustomerID    string     `json:"customer_id,omitempty"`
 }
 
+// RevenueRecognitionRunPrefix starts every recognition run's workflow ID; the environment follows, so one run per scope
+// runs at a time.
+const RevenueRecognitionRunPrefix = "revenue-recognition-run-"
+
+// RunWorkflowID is the run's workflow ID for its scope.
+// e.g. revenue-recognition-run-env_1, or …-contract-contract_7 for one contract
+func (in RevenueRecognitionInput) RunWorkflowID() string {
+	id := RevenueRecognitionRunPrefix + in.EnvironmentID
+	switch {
+	case in.ContractID != "":
+		id += "-contract-" + in.ContractID
+	case in.CustomerID != "":
+		id += "-customer-" + in.CustomerID
+	}
+	return id
+}
+
 // RecognizeRevenueActivityInput is one run: billing changed since Since, revenue recognized as of AsOf.
 type RecognizeRevenueActivityInput struct {
 	Since         time.Time `json:"since"`

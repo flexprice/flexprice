@@ -174,12 +174,49 @@ func (s *performanceObligationService) GetPerformanceObligations(ctx context.Con
 		}
 	}
 
+	items := lo.Map(pobs, func(p *domainPOB.PerformanceObligation, _ int) *dto.PerformanceObligationResponse {
+		return dto.NewPerformanceObligationResponse(p)
+	})
+	if err := s.addEarnedToDate(ctx, items); err != nil {
+		return nil, err
+	}
 	return &dto.ListPerformanceObligationsResponse{
-		Items: lo.Map(pobs, func(p *domainPOB.PerformanceObligation, _ int) *dto.PerformanceObligationResponse {
-			return dto.NewPerformanceObligationResponse(p)
-		}),
+		Items:      items,
 		Pagination: types.NewPaginationResponse(count, filter.GetLimit(), filter.GetOffset()),
 	}, nil
+}
+
+// addEarnedToDate sets each POB's earned to date from the revenue lines its contract's posted journal entries carry.
+func (s *performanceObligationService) addEarnedToDate(ctx context.Context, items []*dto.PerformanceObligationResponse) error {
+	now := clock.Now()
+	for contractID, contractItems := range lo.GroupBy(items, func(p *dto.PerformanceObligationResponse) string { return p.ContractID }) {
+		c, err := s.contractRepo.GetByID(ctx, contractID)
+		if err != nil {
+			return err
+		}
+		sums, err := s.journalRepo.SumLines(ctx, &journalRepo.SumFilter{
+			Currency:      c.Currency(),
+			PeriodStart:   now,
+			PeriodEnd:     now,
+			Accounts:      []types.LedgerAccountKey{types.LedgerAccountRevenue},
+			EntryStatuses: []types.JournalEntryStatus{types.JournalEntryStatusDraft, types.JournalEntryStatusFinalized},
+			ContractIDs:   []string{contractID},
+			POBIDs:        lo.Map(contractItems, func(p *dto.PerformanceObligationResponse, _ int) string { return p.ID }),
+			GroupBy:       []types.RevenueReportGroupBy{types.RevenueReportGroupByPOB},
+		})
+		if err != nil {
+			return err
+		}
+		earned := map[string]decimal.Decimal{}
+		for _, sum := range sums {
+			id := lo.FromPtr(sum.POBID)
+			earned[id] = earned[id].Add(sum.Net)
+		}
+		for _, p := range contractItems {
+			p.EarnedToDate = earned[p.ID]
+		}
+	}
+	return nil
 }
 
 // EarnedToDate earns every POB of the contract for each asOf: a straight-line or point-in-time POB its allocation over

@@ -2,9 +2,11 @@ package cron
 
 import (
 	"context"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/ee/service/recognition"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/temporal/activities/heartbeat"
 	cronModels "github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
 	"go.temporal.io/sdk/activity"
@@ -22,9 +24,10 @@ func NewRevenueRecognitionActivities(recognitionService recognition.RecognitionS
 func (a *RevenueRecognitionActivities) RecognizeRevenueActivity(ctx context.Context, in cronModels.RecognizeRevenueActivityInput) error {
 	if in.Recalculate {
 		ctx = types.SetEnvironmentID(types.SetTenantID(ctx, in.TenantID), in.EnvironmentID)
+		// Recalculation has no resume cursor, so it heartbeats on a timer for its whole run.
+		defer heartbeat.Start(ctx, time.Minute)()
 		err := a.recognitionService.Recalculate(ctx, recognition.RecalculateRequest{
 			Scope: recognition.Scope{ContractID: in.ContractID, CustomerID: in.CustomerID},
-			Since: in.Since,
 			AsOf:  in.AsOf,
 		})
 		if err != nil {

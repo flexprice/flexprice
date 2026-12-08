@@ -40,12 +40,13 @@ func TestPostInsideTransaction(t *testing.T) {
 		{Account: types.LedgerAccountDeferredRevenue, Amount: decimal.NewFromInt(100)},
 		{Account: types.LedgerAccountTaxPayable, Amount: decimal.NewFromInt(18)},
 	}
-	entry := func(eventType types.JournalEventType, postings []domainJournal.Posting, reversalOf string) *domainJournal.Entry {
+	jan15, feb15 := time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC), time.Date(2026, 2, 15, 0, 0, 0, 0, time.UTC)
+	entry := func(eventType types.JournalEventType, at time.Time, postings []domainJournal.Posting, reversalOf string) *domainJournal.Entry {
 		return domainJournal.NewBuilder(nil).
 			WithEventType(eventType).
 			WithSource(types.RevRecEntityTypeInvoice, "inv_"+runID).
 			WithReversalOf(reversalOf).
-			WithBusinessDate(time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC)).
+			WithBusinessDate(at).
 			WithCustomerID("cust_" + runID).
 			WithCurrency("usd").
 			WithEntryStatus(types.JournalEntryStatusDraft).
@@ -53,18 +54,18 @@ func TestPostInsideTransaction(t *testing.T) {
 			Build()
 	}
 
-	finalizeID, err := svc.Post(ctx, entry(types.JournalEventInvoiceFinalized, postings, ""))
+	finalizeID, err := svc.Post(ctx, entry(types.JournalEventInvoiceFinalized, jan15, postings, ""))
 	require.NoError(t, err)
 
 	var voidID string
 	err = client.WithTx(ctx, func(ctx context.Context) error {
-		id, err := svc.Post(ctx, entry(types.JournalEventInvoiceFinalized, postings, ""))
+		id, err := svc.Post(ctx, entry(types.JournalEventInvoiceFinalized, jan15, postings, ""))
 		if err != nil {
 			return err
 		}
 		require.Equal(t, finalizeID, id, "a repeat returns the posted entry")
 
-		voidID, err = svc.Post(ctx, entry(types.JournalEventInvoiceVoided, domainJournal.Reversed(postings), finalizeID))
+		voidID, err = svc.Post(ctx, entry(types.JournalEventInvoiceVoided, feb15, domainJournal.Reversed(postings), finalizeID))
 		return err
 	})
 	require.NoError(t, err)
@@ -74,8 +75,9 @@ func TestPostInsideTransaction(t *testing.T) {
 	require.Len(t, got.Items, 2)
 	require.NotEmpty(t, voidID)
 
-	// Once its period is finalized, a delete naming the finalize entry is refused and deletes nothing.
-	period, err := periods.PeriodFor(ctx, time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC))
+	// Once January is finalized, a delete naming the finalize entry and February's draft void is refused, and the
+	// void it already deleted is rolled back.
+	period, err := periods.PeriodFor(ctx, jan15)
 	require.NoError(t, err)
 	require.NoError(t, repo.MarkFinalized(ctx, period.ID()))
 	err = repo.SoftDeleteNonFinalized(ctx, []string{finalizeID, voidID})
@@ -83,4 +85,7 @@ func TestPostInsideTransaction(t *testing.T) {
 	got, err = svc.GetJournalEntries(ctx, journalRepo.NewFilter())
 	require.NoError(t, err)
 	require.Len(t, got.Items, 2, "the refused delete rolled back")
+	void, err := repo.Get(ctx, voidID)
+	require.NoError(t, err)
+	require.Equal(t, types.JournalEntryStatusDraft, void.EntryStatus(), "the void stays a draft in February")
 }

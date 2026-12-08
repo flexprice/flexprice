@@ -19,9 +19,11 @@ type PerformanceObligationResponse struct {
 	ServiceStart       time.Time                         `json:"service_start"`
 	ServiceEnd         *time.Time                        `json:"service_end,omitempty"`
 	POBStatus          types.PerformanceObligationStatus `json:"pob_status"`
-	Status             types.Status                      `json:"status"`
-	CreatedAt          time.Time                         `json:"created_at"`
-	UpdatedAt          time.Time                         `json:"updated_at"`
+	// EarnedToDate is the revenue its posted (draft and finalized) journal entries recognized; previews are left out.
+	EarnedToDate decimal.Decimal `json:"earned_to_date" swaggertype:"string"`
+	Status       types.Status    `json:"status"`
+	CreatedAt    time.Time       `json:"created_at"`
+	UpdatedAt    time.Time       `json:"updated_at"`
 }
 
 func NewPerformanceObligationResponse(p *pob.PerformanceObligation) *PerformanceObligationResponse {

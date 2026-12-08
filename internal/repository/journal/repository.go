@@ -44,6 +44,8 @@ type Repository interface {
 	// List returns the matching entries with their lines.
 	List(ctx context.Context, filter *Filter) ([]*domainJournal.Entry, error)
 	Count(ctx context.Context, filter *Filter) (int, error)
+	// Currencies lists the currencies of published entries, most entries first.
+	Currencies(ctx context.Context) ([]string, error)
 	// SumLines nets matching lines per period, account, event type and group; earlier periods fold into one opening row.
 	SumLines(ctx context.Context, f *SumFilter) ([]*LineSum, error)
 	// SumEntryLines nets matching lines per entry, account and POB, oldest business date first, without loading entries.

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -125,6 +126,38 @@ func (r *repository) CreateWithLines(ctx context.Context, e *domainJournal.Entry
 
 	entRepo.SetSpanSuccess(span)
 	return nil
+}
+
+func (r *repository) Currencies(ctx context.Context) ([]string, error) {
+	span := entRepo.StartRepositorySpan(ctx, "journal_entry", "currencies", nil)
+	defer entRepo.FinishSpan(span)
+
+	type currencyCount struct {
+		Currency string `json:"currency"`
+		Count    int    `json:"count"`
+	}
+	var counts []currencyCount
+	err := r.client.Reader(ctx).JournalEntry.Query().
+		Where(
+			entJournalEntry.TenantID(types.GetTenantID(ctx)),
+			entJournalEntry.EnvironmentID(types.GetEnvironmentID(ctx)),
+			entJournalEntry.Status(string(types.StatusPublished)),
+		).
+		GroupBy(entJournalEntry.FieldCurrency).
+		Aggregate(ent.Count()).
+		Scan(ctx, &counts)
+	if err != nil {
+		entRepo.SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to list journal currencies").
+			Mark(ierr.ErrDatabase)
+	}
+
+	entRepo.SetSpanSuccess(span)
+	sort.SliceStable(counts, func(i, j int) bool {
+		return counts[i].Count > counts[j].Count || (counts[i].Count == counts[j].Count && counts[i].Currency < counts[j].Currency)
+	})
+	return lo.Map(counts, func(c currencyCount, _ int) string { return c.Currency }), nil
 }
 
 func (r *repository) GetIDByIdempotencyKey(ctx context.Context, key string) (string, error) {
@@ -430,7 +463,7 @@ func (r *repository) SumEntryLines(ctx context.Context, f *EntrySumFilter) ([]*E
 			ON e.id = l.journal_entry_id AND e.tenant_id = l.tenant_id AND e.environment_id = l.environment_id
 		WHERE %s
 		GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
-		ORDER BY 6, 1`, strings.Join(where, " AND "))
+		ORDER BY 6, 1, 7, 8`, strings.Join(where, " AND "))
 
 	rows, err := r.client.Reader(ctx).QueryContext(ctx, query, args...)
 	if err != nil {

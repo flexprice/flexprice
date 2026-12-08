@@ -103,7 +103,8 @@ type CompleteDraftRequest struct {
 	// ContractValue is the agreed total; the performance obligations' allocations must add up to it. Omitted means 0.
 	ContractValue decimal.Decimal `json:"contract_value" swaggertype:"string"`
 	// Timezone is the IANA timezone the contract, its customer and subscription bill in.
-	Timezone string `json:"timezone" validate:"required,timezone"`
+	// Omit to use the customer's timezone, else UTC.
+	Timezone string `json:"timezone,omitempty" validate:"omitempty,timezone"`
 	// PaymentTermsType sets when the subscription's invoices fall due. Omit to use the tenant's.
 	PaymentTermsType *types.PaymentTermsType `json:"payment_terms_type,omitempty"`
 	// PaymentTermsDays is the days after the issue date an invoice falls due; only with DAYS.

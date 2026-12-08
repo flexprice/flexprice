@@ -220,13 +220,6 @@ func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.
 	if inv.InvoiceStatus == types.InvoiceStatusVoided && inv.VoidedAt != nil {
 		wantBilled = 2
 	}
-	if len(billed) < wantBilled {
-		return nil, errBillingPending
-	}
-	loc, err := r.timezones.of(ctx, inv.CustomerID, lo.FromPtr(inv.SubscriptionID))
-	if err != nil {
-		return nil, err
-	}
 	taxFilter := types.NewNoLimitTaxAppliedFilter()
 	taxFilter.EntityType = types.TaxRateEntityTypeInvoice
 	taxFilter.EntityIDs = []string{inv.ID}
@@ -235,10 +228,22 @@ func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.
 		return nil, err
 	}
 	nets := inv.LineNets(taxes)
+	if len(billed) < wantBilled {
+		// Every amount zero: billing posts no entry and there is nothing to earn.
+		if inv.Total.IsZero() && inv.TotalPrepaidCreditsApplied.IsZero() && inv.TotalTax.IsZero() &&
+			lo.EveryBy(lo.Values(nets), func(n decimal.Decimal) bool { return n.IsZero() }) {
+			return nil, nil
+		}
+		return nil, errBillingPending
+	}
+	loc, err := r.timezones.of(ctx, inv.CustomerID, lo.FromPtr(inv.SubscriptionID))
+	if err != nil {
+		return nil, err
+	}
 
 	today := utils.LocalDay(asOf, loc)
 	openMonthStart := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
-	ends, err := r.periodService.PeriodEnds(ctx, utils.LocalDay(lo.FromPtrOr(inv.IssueDate, *inv.FinalizedAt), loc), today, opts.OpenMonth)
+	ends, err := r.periodService.PeriodEnds(ctx, utils.LocalDay(inv.BillingDate(), loc), today, opts.OpenMonth)
 	if err != nil || len(ends) == 0 {
 		return nil, err
 	}
@@ -329,7 +334,8 @@ func (r *invoiceRecognizer) creditNoteDeferredEntries(ctx context.Context, invoi
 		if cn.FinalizedAt != nil {
 			want = 1
 		}
-		if cn.CreditNoteStatus == types.CreditNoteStatusVoided && cn.VoidedAt != nil {
+		// A draft voided before it was finalized posts nothing.
+		if cn.CreditNoteStatus == types.CreditNoteStatusVoided && cn.VoidedAt != nil && cn.FinalizedAt != nil {
 			want = 2
 		}
 		if posted[cn.ID] < want {

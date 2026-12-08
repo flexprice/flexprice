@@ -46,9 +46,23 @@ func TestStandaloneCreditNoteDeferredFirst(t *testing.T) {
 		cnAmount int64
 		voidCN   bool
 		// unposted leaves the credit note without its entry, as when its post fails after commit.
-		unposted     bool
+		unposted bool
+		// voidedDraft voids the credit note before it is finalized, so it posts nothing.
+		voidedDraft  bool
 		wantBalances map[types.LedgerAccountKey]string
 	}{
+		{
+			name:        "a draft voided before finalization posts nothing and leaves full recognition",
+			cnAmount:    120,
+			voidedDraft: true,
+			wantBalances: map[types.LedgerAccountKey]string{
+				types.LedgerAccountReceivable:         "120",
+				types.LedgerAccountDeferredRevenue:    "0",
+				types.LedgerAccountUnbilledReceivable: "0",
+				types.LedgerAccountRevenue:            "120",
+				types.LedgerAccountContraRevenue:      "0",
+			},
+		},
 		{
 			name:     "partial credit note with sufficient deferred reduces deferred and future recognition",
 			cnAmount: 50,
@@ -117,6 +131,9 @@ func TestStandaloneCreditNoteDeferredFirst(t *testing.T) {
 				CreditNoteStatus: types.CreditNoteStatusFinalized, CreditNoteType: types.CreditNoteTypeAdjustment,
 				Currency: "usd", TotalAmount: decimal.NewFromInt(tt.cnAmount), FinalizedAt: lo.ToPtr(feb5), BaseModel: base,
 				LineItems: []*creditnote.CreditNoteLineItem{{ID: "cnl_1", InvoiceLineItemID: inv.LineItems[0].ID, Amount: decimal.NewFromInt(tt.cnAmount), BaseModel: base}},
+			}
+			if tt.voidedDraft {
+				cn.CreditNoteStatus, cn.FinalizedAt, cn.VoidedAt = types.CreditNoteStatusVoided, nil, lo.ToPtr(feb5)
 			}
 			cnRepo := st.svc.recognizers[1].(*invoiceRecognizer).creditNoteRepo
 			require.NoError(t, cnRepo.CreateWithLineItems(ctx, cn))
@@ -306,4 +323,36 @@ func TestContractPOB_CreditNoteAndVoid(t *testing.T) {
 			"debit unbilled_receivable 10 pob_1",
 		}, lineSummary(voidEntry))
 	})
+}
+
+func TestStandaloneZeroInvoiceBilling(t *testing.T) {
+	jan1 := inIST(time.January, 1)
+	tests := []struct {
+		name           string
+		prepaidApplied int64
+		wantPending    bool
+	}{
+		{name: "an all-zero invoice posts no billing and is not pending"},
+		{name: "a zero total paid by prepaid credits still waits for its billing entry", prepaidApplied: 120, wantPending: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := testutil.SetupContext()
+			inv := subscriptionInvoice(ctx, "inv_zero", types.InvoiceTypeSubscription, 0, jan1, jan1, jan1.AddDate(1, 0, 0))
+			inv.SubscriptionID = lo.ToPtr("subs_standalone")
+			if tt.prepaidApplied > 0 {
+				inv.TotalPrepaidCreditsApplied = decimal.NewFromInt(tt.prepaidApplied)
+				inv.LineItems[0].Amount = decimal.NewFromInt(tt.prepaidApplied)
+			}
+			st := newTestStack(t, ctx, testSources{invoices: []*invoice.Invoice{inv}})
+			require.NoError(t, st.subs.Create(ctx, &subscription.Subscription{ID: "subs_standalone", Timezone: "Asia/Kolkata", BaseModel: types.GetDefaultBaseModel(ctx)}))
+
+			_, err := st.svc.recognizers[1].Recognize(ctx, inv.ID, inIST(time.February, 1).Add(2*time.Hour), RecognizeOptions{OpenMonth: true})
+			if tt.wantPending {
+				require.ErrorIs(t, err, errBillingPending)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
 }

@@ -2,6 +2,7 @@ package revenuereport
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"strings"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/taxapplied"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	accountingperiodsvc "github.com/flexprice/flexprice/internal/ee/service/accountingperiod"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
@@ -128,7 +130,7 @@ func newTestService(t *testing.T, ctx context.Context) (RevenueReportService, *f
 
 	contracts := testutil.NewInMemoryContractStore()
 	recognizer := &fakeRecognizer{contracts: contracts, previews: map[string][]*domainJournal.Entry{}, schedules: map[string][]*domainJournal.Entry{}}
-	return NewRevenueReportService(store, recognizer), recognizer, contracts
+	return NewRevenueReportService(store, recognizer, contracts, nil, nil, nil), recognizer, contracts
 }
 
 func TestGetRollforward(t *testing.T) {
@@ -255,7 +257,6 @@ func TestGetRollforwardValidation(t *testing.T) {
 		name string
 		req  *dto.RollforwardRequest
 	}{
-		{name: "missing currency", req: &dto.RollforwardRequest{PeriodStart: "2026-02"}},
 		{name: "bad period format", req: &dto.RollforwardRequest{PeriodStart: "2026-2", Currency: "usd"}},
 		{name: "end before start", req: &dto.RollforwardRequest{PeriodStart: "2026-02", PeriodEnd: "2026-01", Currency: "usd"}},
 		{name: "open month", req: &dto.RollforwardRequest{PeriodStart: "2026-02", PeriodEnd: openMonth, Currency: "usd"}},
@@ -388,7 +389,6 @@ func TestGetWaterfallValidation(t *testing.T) {
 		req  *dto.WaterfallRequest
 	}{
 		{name: "missing period_end", req: &dto.WaterfallRequest{PeriodStart: "2026-01", Currency: "usd"}},
-		{name: "missing currency", req: &dto.WaterfallRequest{PeriodStart: "2026-01", PeriodEnd: "2026-02"}},
 		{name: "end before start", req: &dto.WaterfallRequest{PeriodStart: "2026-02", PeriodEnd: "2026-01", Currency: "usd"}},
 		{name: "37 months", req: &dto.WaterfallRequest{PeriodStart: "2026-01", PeriodEnd: "2029-01", Currency: "usd"}},
 		{name: "unknown group_by", req: &dto.WaterfallRequest{PeriodStart: "2026-01", PeriodEnd: "2026-02", Currency: "usd", GroupBy: "plan_id"}},
@@ -648,7 +648,7 @@ func newE2EStack(t *testing.T, pobs ...e2ePOB) *e2eStack {
 	iRec := recognitionsvc.NewInvoiceRecognizer(invoices, testutil.NewInMemoryCreditNoteStore(), taxes, contracts, store, periods, subs, customers, settingsStore)
 	recService := recognitionsvc.NewRecognitionService(testutil.NewMockPostgresClient(nil), []recognitionsvc.Recognizer{cRec, iRec},
 		journal, billing, contractsvc.NewContractService(contracts), pobService, subs, settingsStore)
-	return &e2eStack{t: t, ctx: ctx, journal: journal, billing: billing, periods: periods, recognition: recService, reports: NewRevenueReportService(store, recService),
+	return &e2eStack{t: t, ctx: ctx, journal: journal, billing: billing, periods: periods, recognition: recService, reports: NewRevenueReportService(store, recService, contracts, subs, invoices, nil),
 		store: store, invoices: invoices, taxes: taxes}
 }
 
@@ -877,7 +877,7 @@ func TestWaterfall_ContractAndStandalone(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, journal.PostBatch(ctx, invEntries))
 
-	reports := NewRevenueReportService(store, recService)
+	reports := NewRevenueReportService(store, recService, contracts, subs, invoices, nil)
 	resp, err := reports.GetWaterfall(ctx, &dto.WaterfallRequest{
 		PeriodStart: prevMonth.Format(periodLayout),
 		PeriodEnd:   nextMonth.Format(periodLayout),
@@ -945,4 +945,151 @@ func TestReportsRespectEntryStatus(t *testing.T) {
 	require.True(t, wf.Totals[2].Revenue.Pending.IsPositive(), "Mar preview appears in pending")
 	require.Equal(t, "100", wf.Totals[2].Revenue.Pending.Add(wf.Totals[2].Revenue.Scheduled).String(), "Mar pending+scheduled equals full month without double-counting")
 	require.Equal(t, "100", wf.Totals[3].Revenue.Scheduled.String())
+}
+
+// fakePreviews answers GetPreviewInvoice with a total of total.
+type fakePreviews struct {
+	service.InvoiceService
+	total int64
+}
+
+func (f *fakePreviews) GetPreviewInvoice(_ context.Context, _ dto.GetPreviewInvoiceRequest) (*dto.InvoiceResponse, error) {
+	return &dto.InvoiceResponse{Invoice: invoice.Invoice{Currency: "usd", Total: decimal.NewFromInt(f.total)}}, nil
+}
+
+// TestGetInvoicingSchedule runs one monthly subscription per case, started two months ago, over a range from two months
+// ago to three months ahead. Cells read period:invoiced/void/upcoming, m(k) being the 1st of the month k months from now.
+func TestGetInvoicingSchedule(t *testing.T) {
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), types.DefaultTenantID), "env_schedule")
+	base := types.GetDefaultBaseModel(ctx)
+	env := types.GetEnvironmentID(ctx)
+	now := time.Now()
+
+	m := func(loc *time.Location, k int) time.Time {
+		n := now.In(loc)
+		return time.Date(n.Year(), n.Month()+time.Month(k), 1, 0, 0, 0, 0, loc)
+	}
+	// cycle is the invoice for month k-1, created at its end, m(k); the activation invoice is issued at m(-2).
+	cycle := func(loc *time.Location, id string, status types.InvoiceStatus, k int, total int64) *invoice.Invoice {
+		return &invoice.Invoice{ID: id, CustomerID: "cust_1", SubscriptionID: lo.ToPtr("subs_1"), InvoiceType: types.InvoiceTypeSubscription,
+			InvoiceStatus: status, BillingReason: string(types.InvoiceBillingReasonSubscriptionCycle), Currency: "usd", Total: decimal.NewFromInt(total),
+			PeriodStart: lo.ToPtr(m(loc, k-1)), PeriodEnd: lo.ToPtr(m(loc, k)), IssueDate: lo.ToPtr(m(loc, k)), FinalizedAt: lo.ToPtr(m(loc, k)),
+			EnvironmentID: env, BaseModel: base}
+	}
+	activation := func(loc *time.Location) *invoice.Invoice {
+		inv := cycle(loc, "inv_create", types.InvoiceStatusFinalized, -1, 100)
+		inv.BillingReason, inv.IssueDate, inv.FinalizedAt = string(types.InvoiceBillingReasonSubscriptionCreate), lo.ToPtr(m(loc, -2)), lo.ToPtr(now)
+		return inv
+	}
+
+	tests := []struct {
+		name       string
+		loc        string // the subscription's timezone; UTC when empty
+		byContract bool
+		subEnd     func(loc *time.Location) *time.Time
+		invoices   func(loc *time.Location) []*invoice.Invoice
+		preview    int64
+		want       []string
+	}{
+		{
+			name:       "invoices count on their issue date even when finalized today; periods not invoiced come from the preview",
+			byContract: true,
+			invoices: func(loc *time.Location) []*invoice.Invoice {
+				return []*invoice.Invoice{activation(loc), cycle(loc, "inv_1", types.InvoiceStatusFinalized, -1, 100), cycle(loc, "inv_2", types.InvoiceStatusFinalized, 0, 118)}
+			},
+			preview: 118,
+			want:    []string{"m-2:100/0/0", "m-1:100/0/0", "m0:118/0/0", "m1:0/0/118", "m2:0/0/118", "m3:0/0/118"},
+		},
+		{
+			name: "Asia/Kolkata: invoices and previews land in local months",
+			loc:  "Asia/Kolkata",
+			invoices: func(loc *time.Location) []*invoice.Invoice {
+				return []*invoice.Invoice{cycle(loc, "inv_1", types.InvoiceStatusFinalized, -1, 50)}
+			},
+			preview: 50,
+			want:    []string{"m-2:0/0/0", "m-1:50/0/0", "m0:0/0/50", "m1:0/0/50", "m2:0/0/50", "m3:0/0/50"},
+		},
+		{
+			name:   "subscription ending mid-range previews nothing after its end",
+			subEnd: func(loc *time.Location) *time.Time { return lo.ToPtr(m(loc, 2)) },
+			invoices: func(loc *time.Location) []*invoice.Invoice {
+				return []*invoice.Invoice{activation(loc), cycle(loc, "inv_1", types.InvoiceStatusFinalized, -1, 100), cycle(loc, "inv_2", types.InvoiceStatusFinalized, 0, 100)}
+			},
+			preview: 100,
+			want:    []string{"m-2:100/0/0", "m-1:100/0/0", "m0:100/0/0", "m1:0/0/100", "m2:0/0/100", "m3:0/0/0"},
+		},
+		{
+			name: "voided is void and a draft upcoming at its own total; neither, nor a skipped period, is previewed again",
+			invoices: func(loc *time.Location) []*invoice.Invoice {
+				return []*invoice.Invoice{activation(loc), cycle(loc, "inv_1", types.InvoiceStatusVoided, -1, 100), cycle(loc, "inv_2", types.InvoiceStatusFinalized, 0, 100),
+					cycle(loc, "inv_3", types.InvoiceStatusDraft, 1, 70), cycle(loc, "inv_4", types.InvoiceStatusSkipped, 2, 0)}
+			},
+			preview: 100,
+			want:    []string{"m-2:100/0/0", "m-1:0/100/0", "m0:100/0/0", "m1:0/0/70", "m2:0/0/0", "m3:0/0/100"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			loc, err := time.LoadLocation(lo.CoalesceOrEmpty(tt.loc, "UTC"))
+			require.NoError(t, err)
+
+			contracts := testutil.NewInMemoryContractStore()
+			subs := testutil.NewInMemorySubscriptionStore()
+			invoices := testutil.NewInMemoryInvoiceStore()
+			var subEnd *time.Time
+			if tt.subEnd != nil {
+				subEnd = tt.subEnd(loc)
+			}
+			require.NoError(t, subs.Create(ctx, &subscription.Subscription{ID: "subs_1", CustomerID: "cust_1", Currency: "usd",
+				Timezone: loc.String(), BillingAnchor: m(loc, -2), StartDate: m(loc, -2), EndDate: subEnd, BillingPeriod: types.BILLING_PERIOD_MONTHLY,
+				BillingPeriodCount: 1, SubscriptionStatus: types.SubscriptionStatusActive, EnvironmentID: env, BaseModel: base}))
+			for _, i := range tt.invoices(loc) {
+				require.NoError(t, invoices.CreateWithLineItems(ctx, i))
+			}
+
+			req := &dto.InvoicingScheduleRequest{PeriodStart: m(loc, -2).Format("2006-01"), PeriodEnd: m(loc, 3).Format("2006-01"), Currency: "USD",
+				SubscriptionIDs: []string{"subs_1"}}
+			if tt.byContract {
+				require.NoError(t, contracts.CreateWithAssociation(ctx,
+					domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).WithID("contract_1").WithCustomerID("cust_1").
+						WithCurrency("usd").WithContractStatus(types.ContractStatusActive).WithStatus(types.StatusPublished).Build(),
+					domainContract.NewAssociationBuilder(nil).WithID("assoc_1").WithEntityType(types.RevRecEntityTypeSubscription).WithEntityID("subs_1").
+						WithStatus(types.StatusPublished).Build()))
+				req.SubscriptionIDs, req.ContractIDs = nil, []string{"contract_1"}
+			}
+
+			resp, err := NewRevenueReportService(nil, nil, contracts, subs, invoices, &fakePreviews{total: tt.preview}).GetInvoicingSchedule(ctx, req)
+			require.NoError(t, err)
+			labels := map[string]string{}
+			for k := -2; k <= 3; k++ {
+				labels[m(loc, k).Format("2006-01")] = fmt.Sprintf("m%d", k)
+			}
+			require.Equal(t, tt.want, lo.Map(resp.Months, func(c *dto.InvoicingScheduleMonth, _ int) string {
+				return labels[c.Period] + ":" + c.Invoiced.String() + "/" + c.Void.String() + "/" + c.Upcoming.String()
+			}))
+		})
+	}
+
+	t.Run("contract_ids or subscription_ids is required", func(t *testing.T) {
+		_, err := NewRevenueReportService(nil, nil, nil, nil, nil, nil).GetInvoicingSchedule(ctx, &dto.InvoicingScheduleRequest{PeriodStart: "2026-01", PeriodEnd: "2026-02", Currency: "usd"})
+		require.True(t, ierr.IsValidation(err))
+	})
+}
+
+// Without a currency, the reports use the one with the most entries and list every currency.
+func TestReportsDefaultCurrency(t *testing.T) {
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), types.DefaultTenantID), "env_test")
+	svc, _, _ := newTestService(t, ctx)
+
+	waterfall, err := svc.GetWaterfall(ctx, &dto.WaterfallRequest{PeriodStart: "2026-01", PeriodEnd: "2026-02"})
+	require.NoError(t, err)
+	require.Equal(t, "usd", waterfall.Currency)
+	require.Equal(t, []string{"usd"}, waterfall.Currencies)
+	require.Equal(t, "230", waterfall.Totals[0].Revenue.Actual.String())
+
+	rollforward, err := svc.GetRollforward(ctx, &dto.RollforwardRequest{PeriodStart: "2026-02"})
+	require.NoError(t, err)
+	require.Equal(t, "usd", rollforward.Currency)
+	require.Equal(t, []string{"usd"}, rollforward.Currencies)
 }

@@ -11,8 +11,12 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
+	"github.com/flexprice/flexprice/internal/domain/subscription"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	recognitionsvc "github.com/flexprice/flexprice/internal/ee/service/recognition"
+	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
 	journalRepo "github.com/flexprice/flexprice/internal/repository/journal"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
@@ -24,15 +28,35 @@ type RevenueReportService interface {
 	GetRollforward(ctx context.Context, req *dto.RollforwardRequest) (*dto.RollforwardResponse, error)
 	// GetWaterfall returns revenue per group and month: actual, pending and scheduled.
 	GetWaterfall(ctx context.Context, req *dto.WaterfallRequest) (*dto.WaterfallResponse, error)
+	// GetInvoicingSchedule returns the invoice totals per month: invoiced, voided and upcoming.
+	GetInvoicingSchedule(ctx context.Context, req *dto.InvoicingScheduleRequest) (*dto.InvoicingScheduleResponse, error)
 }
 
 type revenueReportService struct {
 	journalRepo        journalRepo.Repository
 	recognitionService recognitionsvc.RecognitionService
+	contractRepo       contractRepo.Repository
+	subRepo            subscription.Repository
+	invoiceRepo        invoice.Repository
+	invoiceService     service.InvoiceService
 }
 
-func NewRevenueReportService(journalRepo journalRepo.Repository, recognitionService recognitionsvc.RecognitionService) RevenueReportService {
-	return &revenueReportService{journalRepo: journalRepo, recognitionService: recognitionService}
+func NewRevenueReportService(
+	journalRepo journalRepo.Repository,
+	recognitionService recognitionsvc.RecognitionService,
+	contractRepo contractRepo.Repository,
+	subRepo subscription.Repository,
+	invoiceRepo invoice.Repository,
+	invoiceService service.InvoiceService,
+) RevenueReportService {
+	return &revenueReportService{
+		journalRepo:        journalRepo,
+		recognitionService: recognitionService,
+		contractRepo:       contractRepo,
+		subRepo:            subRepo,
+		invoiceRepo:        invoiceRepo,
+		invoiceService:     invoiceService,
+	}
 }
 
 // groupKey is one account's rollforward line across periods; a key that is not grouped by stays empty.
@@ -54,12 +78,27 @@ var draftAndFinalized = []types.JournalEntryStatus{
 	types.JournalEntryStatusFinalized,
 }
 
+// currencies lists every currency with entries, most entries first, and the one to report: the requested one, else
+// the first.
+func (s *revenueReportService) currencies(ctx context.Context, requested string) (string, []string, error) {
+	currencies, err := s.journalRepo.Currencies(ctx)
+	if err != nil {
+		return "", nil, err
+	}
+	return lo.CoalesceOrEmpty(requested, lo.FirstOrEmpty(currencies)), currencies, nil
+}
+
 // GetRollforward carries each group's closing into the next month's opening, so opening(P) = closing(P−1).
 // e.g. Feb deferred for acme: opening 1,100, earned −100, closing 1,000.
 func (s *revenueReportService) GetRollforward(ctx context.Context, req *dto.RollforwardRequest) (*dto.RollforwardResponse, error) {
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
+	currency, currencies, err := s.currencies(ctx, req.Currency)
+	if err != nil {
+		return nil, err
+	}
+	req.Currency = currency
 	start, end, err := req.PeriodRange()
 	if err != nil {
 		return nil, err
@@ -83,7 +122,7 @@ func (s *revenueReportService) GetRollforward(ctx context.Context, req *dto.Roll
 	}
 
 	// Totals e.g. [{Feb, deferred, opening 1100, invoiced 100, earned −200, closing 1000}]; items are the rows, paged.
-	resp := &dto.RollforwardResponse{Totals: totalsOf(rows), Items: []*dto.RollforwardRow{}}
+	resp := &dto.RollforwardResponse{Currency: currency, Currencies: currencies, Totals: totalsOf(rows), Items: []*dto.RollforwardRow{}}
 	if len(req.GroupBy) > 0 {
 		limit := lo.Ternary(req.Limit > 0, req.Limit, defaultLimit)
 		resp.Items = lo.Subset(rows, req.Offset, uint(limit))
@@ -252,6 +291,11 @@ func (s *revenueReportService) GetWaterfall(ctx context.Context, req *dto.Waterf
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
+	currency, currencies, err := s.currencies(ctx, req.Currency)
+	if err != nil {
+		return nil, err
+	}
+	req.Currency = currency
 	start, end, err := req.PeriodRange()
 	if err != nil {
 		return nil, err
@@ -278,6 +322,8 @@ func (s *revenueReportService) GetWaterfall(ctx context.Context, req *dto.Waterf
 	rows := waterfallRows(groupBy, periods, actual, pending, scheduled, balances, detailsThrough)
 	limit := lo.Ternary(req.Limit > 0, req.Limit, defaultLimit)
 	return &dto.WaterfallResponse{
+		Currency:   currency,
+		Currencies: currencies,
 		Totals:     waterfallTotals(periods, rows, detailsThrough),
 		Items:      lo.Subset(rows, req.Offset, uint(limit)),
 		Pagination: lo.ToPtr(types.NewPaginationResponse(len(rows), limit, req.Offset)),
@@ -486,4 +532,117 @@ func waterfallTotals(periods []string, rows []*dto.WaterfallRow, detailsThrough 
 		}
 	}
 	return totals
+}
+
+// GetInvoicingSchedule sums each subscription's invoice totals per month of its own timezone: finalized invoices as
+// invoiced and voided ones as void on their billing date, drafts and previews of invoices not created yet as upcoming.
+// e.g. 100 a month in advance from Jan 1, invoiced through Mar 1, Jan–Apr: Jan invoiced 100, Feb invoiced 100, Mar upcoming
+// 100, Apr upcoming 100.
+func (s *revenueReportService) GetInvoicingSchedule(ctx context.Context, req *dto.InvoicingScheduleRequest) (*dto.InvoicingScheduleResponse, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	start, end, err := req.PeriodRange()
+	if err != nil {
+		return nil, err
+	}
+
+	subIDs := append([]string{}, req.SubscriptionIDs...)
+	for _, contractID := range req.ContractIDs {
+		sources, err := s.contractRepo.ListAssociations(ctx, contractID)
+		if err != nil {
+			return nil, err
+		}
+		for _, source := range sources {
+			if source.EntityType() == types.RevRecEntityTypeSubscription {
+				subIDs = append(subIDs, source.EntityID())
+			}
+		}
+	}
+
+	months := lo.Map(utils.Months(start, end), func(month time.Time, _ int) *dto.InvoicingScheduleMonth {
+		return &dto.InvoicingScheduleMonth{Period: month.Format(periodLayout)}
+	})
+	byPeriod := lo.KeyBy(months, func(m *dto.InvoicingScheduleMonth) string { return m.Period })
+	for _, subID := range lo.Uniq(subIDs) {
+		if err := s.addSubscriptionSchedule(ctx, byPeriod, subID, req.Currency, end); err != nil {
+			return nil, err
+		}
+	}
+	return &dto.InvoicingScheduleResponse{Months: months}, nil
+}
+
+// addSubscriptionSchedule adds one subscription's invoice totals to the months in range, keyed by YYYY-MM; lastMonth is
+// the range's last month. Finalized invoices count as invoiced and voided ones as void on their billing date; drafts, and
+// the preview of each cycle invoice not created yet, at its period's end, count as upcoming.
+// e.g. monthly from Jan 1 with Jan and Feb cycle invoices finalized: Mar and Apr upcoming from the previews at Apr 1, May 1.
+func (s *revenueReportService) addSubscriptionSchedule(ctx context.Context, months map[string]*dto.InvoicingScheduleMonth, subID, currency string, lastMonth time.Time) error {
+	sub, err := s.subRepo.Get(ctx, subID)
+	if err != nil {
+		return err
+	}
+	filter := types.NewNoLimitInvoiceFilter()
+	filter.SubscriptionID = sub.ID
+	// Skipped is listed so its period, invoiced at zero, is not previewed again.
+	filter.InvoiceStatus = []types.InvoiceStatus{types.InvoiceStatusFinalized, types.InvoiceStatusVoided, types.InvoiceStatusDraft, types.InvoiceStatusSkipped}
+	invoices, err := s.invoiceRepo.List(ctx, filter)
+	if err != nil {
+		return err
+	}
+
+	loc := types.LoadTimezone(sub.Timezone)
+	monthOf := func(t time.Time) *dto.InvoicingScheduleMonth {
+		return months[utils.LocalDay(t, loc).Format(periodLayout)]
+	}
+
+	// The period ends cycle invoices already cover, in any status, so they are never previewed again.
+	invoicedEnds := map[time.Time]bool{}
+	for _, inv := range invoices {
+		if inv.BillingReason == string(types.InvoiceBillingReasonSubscriptionCycle) && inv.PeriodEnd != nil {
+			invoicedEnds[inv.PeriodEnd.Truncate(time.Second).UTC()] = true
+		}
+		m := monthOf(inv.BillingDate())
+		if m == nil || !types.IsMatchingCurrency(inv.Currency, currency) {
+			continue
+		}
+		switch inv.InvoiceStatus {
+		case types.InvoiceStatusFinalized:
+			m.Invoiced = m.Invoiced.Add(inv.Total)
+		case types.InvoiceStatusVoided:
+			m.Void = m.Void.Add(inv.Total)
+		case types.InvoiceStatusDraft:
+			m.Upcoming = m.Upcoming.Add(inv.Total)
+		}
+	}
+
+	ended := sub.SubscriptionStatus == types.SubscriptionStatusCancelled || (sub.EndDate != nil && !sub.EndDate.After(clock.Now()))
+	if ended || !types.IsMatchingCurrency(sub.Currency, currency) {
+		return nil
+	}
+
+	// Each cycle invoice is created at its period's end, until the range ends or the subscription ends or cancels.
+	horizon := time.Date(lastMonth.Year(), lastMonth.Month()+1, 1, 0, 0, 0, 0, loc)
+	until := sub.EndDate
+	if sub.CancelAt != nil && (until == nil || sub.CancelAt.Before(*until)) {
+		until = sub.CancelAt
+	}
+	grid, err := types.NewBillingPeriodGrid(sub.BillingAnchor, sub.BillingPeriod, max(sub.BillingPeriodCount, 1), sub.Timezone)
+	if err != nil {
+		return err
+	}
+	for start := sub.StartDate; start.Before(horizon) && (until == nil || start.Before(*until)); {
+		end := types.FullBillingPeriod(start, grid).End
+		if until != nil && until.Before(end) {
+			end = *until
+		}
+		if m := monthOf(end); m != nil && !invoicedEnds[end.Truncate(time.Second).UTC()] {
+			preview, err := s.invoiceService.GetPreviewInvoice(ctx, dto.GetPreviewInvoiceRequest{SubscriptionID: sub.ID, PeriodStart: &start, PeriodEnd: &end})
+			if err != nil {
+				return err
+			}
+			m.Upcoming = m.Upcoming.Add(preview.Total)
+		}
+		start = end
+	}
+	return nil
 }

@@ -21,16 +21,12 @@ import (
 	"github.com/samber/lo"
 )
 
-// runWorkflowPrefix starts every recognition run's workflow ID; the environment follows, so one environment-wide run
-// (tenant or admin) runs at a time.
-const runWorkflowPrefix = "revenue-recognition-run-"
-
 // RunService starts revenue recognition runs for the caller's environment and reports on them.
 type RunService interface {
 	// StartRun starts a run for one contract, one customer, or the whole environment; one runs at a time per scope.
 	StartRun(ctx context.Context, req *dto.StartRevenueRecognitionRunRequest) (*dto.RevenueRecognitionRunResponse, error)
-	// GetRun reports a run of the caller's environment.
-	GetRun(ctx context.Context, workflowID string) (*dto.RevenueRecognitionRunResponse, error)
+	// GetRun reports a run of the caller's environment: the given run, else the workflow ID's latest.
+	GetRun(ctx context.Context, workflowID, runID string) (*dto.RevenueRecognitionRunResponse, error)
 	// Recalculate starts a run that recomputes non-finalized recognition entries for the requested scope against
 	// finalized history; it shares the scope's run slot, so it never overlaps a run of the same scope.
 	Recalculate(ctx context.Context, req *dto.RecalculateRevenueRecognitionRequest) (*dto.RevenueRecognitionRunResponse, error)
@@ -72,22 +68,19 @@ func (s *runService) StartRun(ctx context.Context, req *dto.StartRevenueRecognit
 
 // startRun starts the run workflow for the input's scope in the caller's environment.
 func (s *runService) startRun(ctx context.Context, in tmodels.RevenueRecognitionInput) (*dto.RevenueRecognitionRunResponse, error) {
-	// e.g. revenue-recognition-run-env_1, or …-contract-contract_7 for one contract
-	workflowID := runWorkflowPrefix + types.GetEnvironmentID(ctx)
 	switch {
 	case in.ContractID != "":
 		if _, err := s.contractRepo.GetByID(ctx, in.ContractID); err != nil {
 			return nil, err
 		}
-		workflowID += "-contract-" + in.ContractID
 	case in.CustomerID != "":
 		if _, err := s.customerRepo.Get(ctx, in.CustomerID); err != nil {
 			return nil, err
 		}
-		workflowID += "-customer-" + in.CustomerID
 	}
 
 	in.TenantID, in.EnvironmentID = types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
+	workflowID := in.RunWorkflowID()
 
 	run, err := s.temporal.StartWorkflow(ctx, tmodels.StartWorkflowOptions{
 		ID:                                       workflowID,
@@ -105,13 +98,13 @@ func (s *runService) startRun(ctx context.Context, in tmodels.RevenueRecognition
 	return &dto.RevenueRecognitionRunResponse{WorkflowID: workflowID, RunID: run.GetRunID(), Status: dto.RevenueRecognitionRunStatusQueued}, nil
 }
 
-func (s *runService) GetRun(ctx context.Context, workflowID string) (*dto.RevenueRecognitionRunResponse, error) {
-	envPrefix := runWorkflowPrefix + types.GetEnvironmentID(ctx)
+func (s *runService) GetRun(ctx context.Context, workflowID, runID string) (*dto.RevenueRecognitionRunResponse, error) {
+	envPrefix := tmodels.RevenueRecognitionRunPrefix + types.GetEnvironmentID(ctx)
 	if workflowID != envPrefix && !strings.HasPrefix(workflowID, envPrefix+"-") {
 		return nil, runNotFound(workflowID)
 	}
 
-	resp, err := s.temporal.DescribeWorkflowExecution(ctx, workflowID, "")
+	resp, err := s.temporal.DescribeWorkflowExecution(ctx, workflowID, runID)
 	if _, ok := stderrors.AsType[*serviceerror.NotFound](err); ok {
 		return nil, runNotFound(workflowID)
 	}

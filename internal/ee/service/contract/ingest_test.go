@@ -566,6 +566,37 @@ func TestCompleteDraft_AttachesDraftSubscriptionAndPOBs(t *testing.T) {
 	require.Equal(t, types.PerformanceObligationStatusDraft, pobs[0].POBStatus())
 }
 
+func TestCompleteDraft_OmittedTimezone(t *testing.T) {
+	tests := []struct {
+		name     string
+		customer *dto.CreateCustomerRequest
+		want     string
+	}{
+		{name: "existing customer's", want: "Asia/Kolkata"},
+		{name: "new customer's", customer: &dto.CreateCustomerRequest{ExternalID: "acme", Name: "Acme", Timezone: "Europe/Berlin"}, want: "Europe/Berlin"},
+		{name: "UTC for a new customer without one", customer: &dto.CreateCustomerRequest{ExternalID: "acme", Name: "Acme"}, want: "UTC"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := testutil.SetupContext()
+			f := newCompleteFixture(t, ctx, draftContract())
+			req := completeRequest(false)
+			req.Timezone = ""
+			if tt.customer != nil {
+				req.CustomerID = ""
+				req.Customer = tt.customer
+			}
+
+			_, err := f.svc.CompleteDraft(ctx, "contract_1", req)
+			require.NoError(t, err)
+			require.Equal(t, tt.want, req.Timezone)
+			if tt.customer != nil {
+				require.Equal(t, tt.want, f.catalog.customers[0].Timezone)
+			}
+		})
+	}
+}
+
 func TestCompleteDraft_CreatesCustomerAndCatalog(t *testing.T) {
 	ctx := testutil.SetupContext()
 	f := newCompleteFixture(t, ctx, draftContract())
@@ -664,8 +695,8 @@ func TestCompleteDraft_Rejects(t *testing.T) {
 			r.PerformanceObligations = []dto.CreatePOBRequest{p}
 			r.ContractValue = p.AllocatedAmount
 		}},
-		{name: "no timezone", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
-			r.Timezone = ""
+		{name: "unknown timezone", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
+			r.Timezone = "Mars/Olympus"
 		}},
 		{name: "customer in another timezone", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
 			r.Timezone = "UTC"

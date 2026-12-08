@@ -1,8 +1,10 @@
 package testutil
 
 import (
+	"cmp"
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/accountingperiod"
@@ -88,6 +90,7 @@ func (s *InMemoryJournalStore) SumEntryLines(ctx context.Context, f *journalRepo
 	if err != nil {
 		return nil, err
 	}
+	entries = lo.Filter(entries, func(e *journal.Entry, _ int) bool { return s.owned(ctx, e.ID()) })
 	slices.SortStableFunc(entries, func(a, b *journal.Entry) int { return a.BusinessDate().Compare(b.BusinessDate()) })
 
 	var sums []*journalRepo.EntryLineSum
@@ -171,6 +174,17 @@ func (s *InMemoryJournalStore) List(ctx context.Context, filter *journalRepo.Fil
 		filter = journalRepo.NewFilter()
 	}
 	return s.InMemoryStore.List(ctx, filter, journalFilterFn, nil)
+}
+
+func (s *InMemoryJournalStore) Currencies(ctx context.Context) ([]string, error) {
+	entries, err := s.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter()})
+	if err != nil {
+		return nil, err
+	}
+	counts := lo.CountValues(lo.Map(entries, func(e *journal.Entry, _ int) string { return e.Currency() }))
+	currencies := lo.Keys(counts)
+	slices.SortFunc(currencies, func(a, b string) int { return cmp.Or(counts[b]-counts[a], strings.Compare(a, b)) })
+	return currencies, nil
 }
 
 func (s *InMemoryJournalStore) Count(ctx context.Context, filter *journalRepo.Filter) (int, error) {

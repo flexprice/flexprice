@@ -121,8 +121,9 @@ func (s *recognitionService) Recalculate(ctx context.Context, req RecalculateReq
 		plan = append(plan, pendingUnits{rec: rec, ids: prepared})
 	}
 
+	// Units are selected from all history, so billing is reposted from all history too.
 	if s.billingJournal != nil {
-		errs = append(errs, s.billingJournal.Reconcile(ctx, req.Since, req.Scope))
+		errs = append(errs, s.billingJournal.Reconcile(ctx, time.Time{}, req.Scope))
 	}
 
 	for _, item := range plan {
@@ -306,15 +307,24 @@ func (s *recognitionService) recalculateUnit(ctx context.Context, r Recognizer, 
 			return err
 		}
 		nonFinalized := []types.JournalEntryStatus{types.JournalEntryStatusPreview, types.JournalEntryStatusDraft}
+		filter := r.ReplaceFilter(id, nonFinalized)
+		openMonth := true
+		// A cutoff in an earlier month recalculates only the months ended by it, and keeps the entries after them.
+		// Noon on the 1st stays in that month in every timezone.
+		now := clock.Now()
+		if cutoffMonth := time.Date(asOf.Year(), asOf.Month(), 1, 0, 0, 0, 0, time.UTC); cutoffMonth.Before(time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)) {
+			openMonth, asOf = false, cutoffMonth.Add(12*time.Hour)
+			filter.TimeRangeFilter = &types.TimeRangeFilter{EndTime: &cutoffMonth}
+		}
 		var err error
 		generated, err = r.Recognize(ctx, id, asOf, RecognizeOptions{
-			OpenMonth:       true,
+			OpenMonth:       openMonth,
 			ExcludeStatuses: nonFinalized,
 		})
 		if err != nil {
 			return err
 		}
-		return s.journalService.ReplaceNonFinalized(ctx, r.ReplaceFilter(id, nonFinalized), generated)
+		return s.journalService.ReplaceNonFinalized(ctx, filter, generated)
 	})
 	return generated, err
 }
