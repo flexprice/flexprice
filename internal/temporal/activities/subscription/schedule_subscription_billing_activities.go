@@ -163,3 +163,29 @@ func (s *SubscriptionActivities) ScheduleBillingActivity(ctx context.Context, in
 	logger.Info("Completed processing all subscriptions", "total_processed", totalProcessed)
 	return response, nil
 }
+
+// RaiseRenewalInvoicesActivity raises the renewal invoices of subscriptions inside their environment's
+// renewal_invoice_lead_days window. A subscription that fails is picked up on the next run.
+func (s *SubscriptionActivities) RaiseRenewalInvoicesActivity(ctx context.Context) error {
+	logger := activity.GetLogger(ctx)
+
+	subs, err := s.subscriptionService.ListRenewalInvoiceDueSubscriptions(ctx)
+	if err != nil {
+		logger.Error("Failed to list subscriptions due a renewal invoice", "error", err)
+		return err
+	}
+
+	for i, sub := range subs {
+		subCtx := context.WithValue(ctx, types.CtxTenantID, sub.TenantID)
+		subCtx = context.WithValue(subCtx, types.CtxEnvironmentID, sub.EnvironmentID)
+		subCtx = context.WithValue(subCtx, types.CtxUserID, sub.CreatedBy)
+
+		if err := s.subscriptionService.RaiseRenewalInvoice(subCtx, sub.ID); err != nil {
+			logger.Error("Failed to raise renewal invoice",
+				"subscription_id", sub.ID,
+				"error", err)
+		}
+		activity.RecordHeartbeat(ctx, i+1)
+	}
+	return nil
+}

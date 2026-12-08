@@ -1803,6 +1803,17 @@ func (s *billingService) PrepareSubscriptionInvoiceRequest(
 			return nil, err
 		}
 
+		// The next period's advance charges belong to its renewal invoice once one is raised, voided or not.
+		if len(advanceLineItems) > 0 {
+			renewalInvoice, err := findRenewalInvoice(ctx, s.InvoiceRepo, sub.ID, nextPeriodStart)
+			if err != nil {
+				return nil, err
+			}
+			if renewalInvoice != nil {
+				advanceLineItems = nil
+			}
+		}
+
 		// Combine both sets of line items
 		combinedLineItems := append(arrearLineItems, advanceLineItems...)
 		if len(combinedLineItems) == 0 && len(instalments) == 0 {

@@ -92,6 +92,9 @@ func (s *subscriptionPaymentProcessor) HandlePaymentBehavior(
 		if !result.Success && types.InvoiceBillingReason(inv.BillingReason) == types.InvoiceBillingReasonSubscriptionCycle {
 			return NewSubscriptionService(*s.ServiceParams).MarkSubscriptionIncomplete(ctx, inv.ID)
 		}
+		if !result.Success && types.InvoiceBillingReason(inv.BillingReason) == types.InvoiceBillingReasonSubscriptionRenewal {
+			return NewSubscriptionService(*s.ServiceParams).MarkSubscriptionIncomplete(ctx, inv.ID)
+		}
 
 		// If payment failed or partial, keep subscription status unchanged
 		s.Logger.Info(ctx, "manual flow payment failed or partial - keeping subscription status unchanged",

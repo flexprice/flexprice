@@ -134,3 +134,47 @@ func TestScheduleBillingActivityAlreadyStarted(t *testing.T) {
 		})
 	}
 }
+
+func (stubSubscriptionService) ListRenewalInvoiceDueSubscriptions(_ context.Context) ([]*subscription.Subscription, error) {
+	return nil, nil
+}
+
+// renewalStubSubscriptionService records the renewal invoices the activity raises.
+type renewalStubSubscriptionService struct {
+	stubSubscriptionService
+	due    []*subscription.Subscription
+	failID string
+	raised []string
+}
+
+func (s *renewalStubSubscriptionService) ListRenewalInvoiceDueSubscriptions(_ context.Context) ([]*subscription.Subscription, error) {
+	return s.due, nil
+}
+
+func (s *renewalStubSubscriptionService) RaiseRenewalInvoice(ctx context.Context, subscriptionID string) error {
+	s.raised = append(s.raised, subscriptionID+"|"+types.GetTenantID(ctx)+"|"+types.GetEnvironmentID(ctx))
+	if subscriptionID == s.failID {
+		return errors.New("boom")
+	}
+	return nil
+}
+
+// A failed raise does not stop the next one, and each runs in its own subscription's tenant and environment.
+func TestRaiseRenewalInvoicesActivity(t *testing.T) {
+	svc := &renewalStubSubscriptionService{
+		due: []*subscription.Subscription{
+			{ID: "sub_renew_1", EnvironmentID: "env_2", BaseModel: types.BaseModel{TenantID: "tenant_2"}},
+			{ID: "sub_renew_2", EnvironmentID: "env_3", BaseModel: types.BaseModel{TenantID: "tenant_3"}},
+		},
+		failID: "sub_renew_1",
+	}
+	a := &SubscriptionActivities{subscriptionService: svc}
+
+	var ts testsuite.WorkflowTestSuite
+	env := ts.NewTestActivityEnvironment()
+	env.RegisterActivity(a.RaiseRenewalInvoicesActivity)
+
+	_, err := env.ExecuteActivity(a.RaiseRenewalInvoicesActivity)
+	require.NoError(t, err)
+	require.Equal(t, []string{"sub_renew_1|tenant_2|env_2", "sub_renew_2|tenant_3|env_3"}, svc.raised)
+}

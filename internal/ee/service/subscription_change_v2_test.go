@@ -109,6 +109,10 @@ func (s *SubscriptionChangeV2Suite) serviceParams() ServiceParams {
 		WebhookPublisher:           s.GetWebhookPublisher(),
 		ProrationCalculator:        s.GetCalculator(),
 		IntegrationFactory:         s.GetIntegrationFactory(),
+		CreditNoteRepo:             st.CreditNoteRepo,
+		CreditNoteLineItemRepo:     st.CreditNoteLineItemRepo,
+		RefundRepo:                 st.RefundRepo,
+		WalletBalanceAlertPubSub:   types.WalletBalanceAlertPubSub{PubSub: testutil.NewInMemoryPubSub()},
 	}
 }
 

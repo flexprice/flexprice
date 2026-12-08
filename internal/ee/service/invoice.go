@@ -633,7 +633,8 @@ func subscriptionReferencePoint(reason types.InvoiceBillingReason) types.Invoice
 		types.InvoiceBillingReasonSubscriptionTrialEnd,
 		types.InvoiceBillingReasonSubscriptionTrialStart,
 		types.InvoiceBillingReasonSubscriptionUpdate,
-		types.InvoiceBillingReasonSubscriptionResume:
+		types.InvoiceBillingReasonSubscriptionResume,
+		types.InvoiceBillingReasonSubscriptionRenewal:
 		return types.ReferencePointPeriodStart
 	case types.InvoiceBillingReasonProration:
 		return types.ReferencePointCancel
@@ -1469,8 +1470,14 @@ func issueSubscriptionInvoice(ctx context.Context, params ServiceParams, inv *in
 	if err != nil {
 		return ierr.WithError(err).WithHint("Failed to get invoice configuration").Mark(ierr.ErrValidation)
 	}
+	// A renewal invoice is issued early, but its payment terms count from the renewal date.
+	dueFrom := issueDate
+	if types.InvoiceBillingReason(inv.BillingReason) == types.InvoiceBillingReasonSubscriptionRenewal && inv.PeriodStart != nil {
+		dueFrom = *inv.PeriodStart
+	}
+
 	inv.IssueDate = &issueDate
-	inv.DueDate = lo.ToPtr(subscriptionInvoiceDueDate(sub, invoiceConfig, issueDate))
+	inv.DueDate = lo.ToPtr(subscriptionInvoiceDueDate(sub, invoiceConfig, dueFrom))
 	return nil
 }
 
@@ -6580,4 +6587,38 @@ func (s *invoiceService) shouldAllowToPayInvoice(ctx context.Context, inv *dto.I
 			"subscription_status": sub.SubscriptionStatus,
 		}).
 		Mark(ierr.ErrInvalidOperation)
+}
+
+// findRenewalInvoice returns the subscription's renewal invoice for the period starting at periodStart, in any
+// status. A live invoice wins over the one it replaced after a void.
+func findRenewalInvoice(ctx context.Context, invoiceRepo invoice.Repository, subscriptionID string, periodStart time.Time) (*invoice.Invoice, error) {
+	filter := types.NewNoLimitInvoiceFilter()
+	filter.SubscriptionID = subscriptionID
+	filter.InvoiceType = types.InvoiceTypeSubscription
+	filter.BillingReason = types.InvoiceBillingReasonSubscriptionRenewal
+	filter.InvoiceStatus = []types.InvoiceStatus{
+		types.InvoiceStatusDraft,
+		types.InvoiceStatusFinalized,
+		types.InvoiceStatusSkipped,
+		types.InvoiceStatusVoided,
+	}
+	filter.PeriodStartGTE = lo.ToPtr(periodStart)
+	filter.PeriodStartLTE = lo.ToPtr(periodStart)
+	filter.SkipLineItems = true
+
+	invoices, err := invoiceRepo.List(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	if len(invoices) == 0 {
+		return nil, nil
+	}
+
+	live, found := lo.Find(invoices, func(inv *invoice.Invoice) bool {
+		return inv.InvoiceStatus != types.InvoiceStatusVoided
+	})
+	if found {
+		return live, nil
+	}
+	return invoices[0], nil
 }
