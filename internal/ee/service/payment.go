@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
 
@@ -11,6 +12,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/activity"
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/payment"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
@@ -26,6 +28,14 @@ import (
 // PaymentService defines the interface for payment operations
 // paymentCheckoutMarker is the GatewayMetadata key set on payments created for a checkout.
 const paymentCheckoutMarker = "checkout"
+
+// attemptDetailsTimeout bounds the gateway lookup for an attempt's details; the attempt is saved without them on timeout.
+const attemptDetailsTimeout = 3 * time.Second
+
+const (
+	linkVoidReasonInvoiceVoided = "invoice_voided"
+	linkVoidReasonInvoicePaid   = "invoice_paid"
+)
 
 type PaymentService = interfaces.PaymentService
 
@@ -75,6 +85,10 @@ func (s *paymentService) CreatePayment(ctx context.Context, req *dto.CreatePayme
 					"invoice_id": p.DestinationID,
 				}).
 				Mark(ierr.ErrValidation)
+		}
+		if p.Amount.IsZero() {
+			p.Amount = invoice.AmountRemaining
+			req.Amount = invoice.AmountRemaining
 		}
 
 		// validate the invoice payment eligibility
@@ -136,6 +150,12 @@ func (s *paymentService) CreatePayment(ctx context.Context, req *dto.CreatePayme
 				"gateway":    types.PaymentGatewayTypeMoyasar,
 			}).
 			Mark(ierr.ErrValidation)
+	}
+
+	if invoice != nil && p.PaymentMethodType == types.PaymentMethodTypePaymentLink && lo.CoalesceOrEmpty(lo.FromPtr(req.PaymentGateway), types.PaymentGatewayTypeStripe) == types.PaymentGatewayTypeStripe && !isExternalPayment {
+		if err := s.requireStripeHostedInvoicePage(ctx, invoice, p); err != nil {
+			return nil, err
+		}
 	}
 
 	// select the wallet for the payment in case of credits payment where wallet id is not provided
@@ -291,12 +311,7 @@ func (s *paymentService) validateInvoicePaymentEligibility(ctx context.Context, 
 
 	// invoice validations
 	if invoice.PaymentStatus == types.PaymentStatusSucceeded {
-		return ierr.NewError("invoice is already paid").
-			WithHint("Cannot create payment for an already paid invoice").
-			WithReportableDetails(map[string]interface{}{
-				"invoice_id": p.DestinationID,
-			}).
-			Mark(ierr.ErrValidation)
+		return errInvoicePaid(invoice.ID)
 	}
 
 	if invoice.InvoiceStatus == types.InvoiceStatusVoided {
@@ -572,6 +587,39 @@ func (s *paymentService) UpdatePayment(ctx context.Context, id string, req dto.U
 				WithHint("This payment cannot be voided until the gateway reports its outcome").
 				Mark(ierr.ErrInvalidOperation)
 		}
+		if target == types.PaymentStatusVoided && observedStatus != target && p.PaymentMethodType == types.PaymentMethodTypePaymentLink {
+			// The link closed below must be the one the voided payment keeps.
+			if req.GatewayTrackingID != nil || req.PaymentGateway != nil {
+				return nil, ierr.NewError("cannot change the gateway while voiding a payment").
+					WithHint("Void the payment and change its gateway details in separate requests").
+					WithReportableDetails(map[string]interface{}{
+						"payment_id": id,
+					}).
+					Mark(ierr.ErrValidation)
+			}
+			session, err := NewCheckoutSessionService(s.ServiceParams).GetByPaymentID(ctx, p.ID)
+			if err != nil {
+				return nil, err
+			}
+			if session != nil && !session.CheckoutStatus.IsTerminal() {
+				return nil, ierr.NewError("payment belongs to an open checkout session").
+					WithHint("This payment ends with its checkout session").
+					WithReportableDetails(map[string]interface{}{
+						"payment_id": id,
+						"session_id": session.ID,
+					}).
+					Mark(ierr.ErrInvalidOperation)
+			}
+			// A voided payment's link must not stay payable at the gateway.
+			if !s.closeProviderLink(ctx, p.DestinationID, p) {
+				return nil, ierr.NewError("payment link could not be closed at the gateway").
+					WithHint("This payment cannot be voided while its payment link can still be paid").
+					WithReportableDetails(map[string]interface{}{
+						"payment_id": id,
+					}).
+					Mark(ierr.ErrInvalidOperation)
+			}
+		}
 		p.PaymentStatus = target
 	}
 	if req.PaymentGateway != nil {
@@ -659,6 +707,64 @@ func (s *paymentService) UpdatePayment(ctx context.Context, id string, req dto.U
 	return dto.NewPaymentResponse(p), nil
 }
 
+// gatewayAttemptDetails asks the payment's gateway how the attempt was paid; it returns nil when the gateway can't say.
+func (s *paymentService) gatewayAttemptDetails(ctx context.Context, p *payment.Payment, gatewayAttemptID string) *types.PaymentAttemptDetails {
+	if gatewayAttemptID == "" || p.PaymentGateway == nil || s.IntegrationFactory == nil {
+		return nil
+	}
+	gatewayCtx, err := NewBillingEntityService(s.ServiceParams).ScopeToPayment(ctx, p)
+	if err != nil {
+		s.Logger.Error(ctx, "failed to scope payment for attempt details", "error", err, "payment_id", p.ID)
+		return nil
+	}
+	provider, err := s.IntegrationFactory.GetPaymentMethodProvider(gatewayCtx, types.PaymentGatewayType(*p.PaymentGateway), NewCustomerService(s.ServiceParams))
+	if err != nil {
+		if !ierr.IsNotImplemented(err) {
+			s.Logger.Error(ctx, "failed to get payment method provider for attempt details", "error", err, "payment_id", p.ID)
+		}
+		return nil
+	}
+	detailsCtx, cancel := context.WithTimeout(gatewayCtx, attemptDetailsTimeout)
+	defer cancel()
+	details, err := provider.GetAttemptDetails(detailsCtx, gatewayAttemptID)
+	if err != nil {
+		if !ierr.IsNotImplemented(err) {
+			s.Logger.Error(ctx, "failed to fetch attempt details from gateway", "error", err, "payment_id", p.ID, "gateway_attempt_id", gatewayAttemptID)
+		}
+		return nil
+	}
+	return details
+}
+
+// publishAttemptEvent sends payment.attempt.failed or payment.attempt.succeeded for an attempt.
+func (s *paymentService) publishAttemptEvent(ctx context.Context, paymentID, attemptID string, status types.PaymentStatus) {
+	if status != types.PaymentStatusFailed && status != types.PaymentStatusSucceeded {
+		return
+	}
+	webhookPayload, err := json.Marshal(webhookDto.InternalPaymentEvent{
+		PaymentID: paymentID,
+		TenantID:  types.GetTenantID(ctx),
+		AttemptID: attemptID,
+	})
+	if err != nil {
+		s.Logger.Error(ctx, "failed to marshal payment attempt webhook payload", "error", err, "payment_id", paymentID)
+		return
+	}
+	if err := s.WebhookPublisher.PublishWebhook(ctx, &types.WebhookEvent{
+		ID:            types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SYSTEM_EVENT),
+		EventName:     lo.Ternary(status == types.PaymentStatusFailed, types.WebhookEventPaymentAttemptFailed, types.WebhookEventPaymentAttemptSucceeded),
+		TenantID:      types.GetTenantID(ctx),
+		EnvironmentID: types.GetEnvironmentID(ctx),
+		UserID:        types.GetUserID(ctx),
+		Timestamp:     clock.Now(),
+		Payload:       json.RawMessage(webhookPayload),
+		EntityType:    types.SystemEntityTypePayment,
+		EntityID:      paymentID,
+	}); err != nil {
+		s.Logger.Error(ctx, "failed to publish payment attempt webhook", "error", err, "payment_id", paymentID)
+	}
+}
+
 // publishInvoicePaymentFailed sends invoice.payment.failed for a payment of an invoice that just failed.
 func (s *paymentService) publishInvoicePaymentFailed(ctx context.Context, p *payment.Payment) {
 	autoCharge := p.Metadata[types.MetadataKeyPaymentTrigger] == types.PaymentTriggerInvoiceAutoCharge
@@ -695,27 +801,50 @@ func (s *paymentService) RecordAttempt(ctx context.Context, paymentID string, re
 		return nil
 	}
 
-	latestAttempt, err := s.PaymentRepo.GetLatestAttempt(ctx, paymentID)
-	if err != nil && !ierr.IsNotFound(err) {
+	attempts, err := s.PaymentRepo.ListAttempts(ctx, paymentID)
+	if err != nil {
 		return err
 	}
 
-	attemptNumber := 1
-	if latestAttempt != nil {
-		attemptNumber = latestAttempt.AttemptNumber + 1
+	if existing, found := lo.Find(attempts, func(a *payment.PaymentAttempt) bool {
+		return req.GatewayAttemptID != "" && lo.FromPtr(a.GatewayAttemptID) == req.GatewayAttemptID
+	}); found {
+		if existing.PaymentStatus == req.PaymentStatus {
+			return nil
+		}
+		if existing.PaymentStatus == types.PaymentStatusSucceeded {
+			return ierr.NewError("a succeeded payment attempt cannot change status").
+				WithHintf("Attempt %s already succeeded at the gateway", req.GatewayAttemptID).
+				WithReportableDetails(map[string]any{"attempt_id": existing.ID, "requested_status": req.PaymentStatus}).
+				Mark(ierr.ErrValidation)
+		}
+		existing.PaymentStatus = req.PaymentStatus
+		existing.Metadata = lo.Assign(existing.Metadata, req.Metadata)
+		if details := lo.CoalesceOrEmpty(s.gatewayAttemptDetails(ctx, p, req.GatewayAttemptID), req.Details); details != nil {
+			existing.PaymentMethod, existing.Error = details.PaymentMethod, details.Error
+		}
+		if err := s.PaymentRepo.UpdateAttempt(ctx, existing); err != nil {
+			return err
+		}
+		s.publishAttemptEvent(ctx, paymentID, existing.ID, req.PaymentStatus)
+		return nil
 	}
 
-	metadata := req.Metadata
-	if metadata == nil {
-		metadata = types.Metadata{}
+	attemptNumber := 1
+	if len(attempts) > 0 {
+		attemptNumber = lo.MaxBy(attempts, func(a, b *payment.PaymentAttempt) bool { return a.AttemptNumber > b.AttemptNumber }).AttemptNumber + 1
 	}
+
+	details := lo.FromPtr(lo.CoalesceOrEmpty(s.gatewayAttemptDetails(ctx, p, req.GatewayAttemptID), req.Details))
 
 	attempt := &payment.PaymentAttempt{
 		ID:            types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PAYMENT_ATTEMPT),
 		PaymentID:     paymentID,
 		AttemptNumber: attemptNumber,
 		PaymentStatus: req.PaymentStatus,
-		Metadata:      metadata,
+		PaymentMethod: details.PaymentMethod,
+		Error:         details.Error,
+		Metadata:      req.Metadata,
 		EnvironmentID: types.GetEnvironmentID(ctx),
 		BaseModel:     types.GetDefaultBaseModel(ctx),
 	}
@@ -742,33 +871,7 @@ func (s *paymentService) RecordAttempt(ctx context.Context, paymentID string, re
 		"gateway_attempt_id", req.GatewayAttemptID,
 	)
 
-	switch req.PaymentStatus {
-	case types.PaymentStatusFailed:
-		webhookPayload, err := json.Marshal(webhookDto.InternalPaymentEvent{
-			PaymentID: paymentID,
-			TenantID:  types.GetTenantID(ctx),
-			AttemptID: attempt.ID,
-		})
-		if err != nil {
-			s.Logger.Error(ctx, "failed to marshal payment attempt webhook payload", "error", err, "payment_id", paymentID)
-			return nil
-		}
-
-		if err := s.WebhookPublisher.PublishWebhook(ctx, &types.WebhookEvent{
-			ID:            types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SYSTEM_EVENT),
-			EventName:     types.WebhookEventPaymentAttemptFailed,
-			TenantID:      types.GetTenantID(ctx),
-			EnvironmentID: types.GetEnvironmentID(ctx),
-			UserID:        types.GetUserID(ctx),
-			Timestamp:     clock.Now(),
-			Payload:       json.RawMessage(webhookPayload),
-			EntityType:    types.SystemEntityTypePayment,
-			EntityID:      paymentID,
-		}); err != nil {
-			s.Logger.Error(ctx, "failed to publish payment attempt webhook", "error", err, "payment_id", paymentID)
-		}
-	}
-
+	s.publishAttemptEvent(ctx, paymentID, attempt.ID, req.PaymentStatus)
 	return nil
 }
 
@@ -1057,6 +1160,18 @@ func (s *paymentService) applyGatewayPaymentStatus(ctx context.Context, p *payme
 		return p, err
 	}
 
+	attemptID := lo.CoalesceOrEmpty(backfillGatewayPaymentID, lo.FromPtr(p.GatewayPaymentID))
+	if attemptID != "" && (newStatus == types.PaymentStatusSucceeded || newStatus == types.PaymentStatusFailed) {
+		if err := s.RecordAttempt(ctx, p.ID, dto.RecordAttemptRequest{
+			PaymentStatus:    newStatus,
+			ErrorMessage:     gatewayError,
+			GatewayAttemptID: attemptID,
+		}); err != nil {
+			s.Logger.Error(ctx, "failed to record attempt from gateway sync",
+				"error", err, "payment_id", p.ID, "gateway_attempt_id", attemptID)
+		}
+	}
+
 	if newStatus == types.PaymentStatusSucceeded && p.DestinationType == types.PaymentDestinationTypeInvoice {
 		invoiceSvc := NewInvoiceService(s.ServiceParams)
 		if err := invoiceSvc.ReconcilePaymentStatus(ctx, p.DestinationID, types.PaymentStatusSucceeded, &p.Amount); err != nil {
@@ -1323,28 +1438,7 @@ func toSavedPaymentMethod(
 		InstantlyChargeable: m.Active && m.InstantlyChargeable,
 	}
 
-	if m.Card != nil {
-		out.Card = &dto.SavedCardDetails{
-			Brand:    m.Card.Brand,
-			Last4:    m.Card.Last4,
-			ExpMonth: m.Card.ExpMonth,
-			ExpYear:  m.Card.ExpYear,
-		}
-	}
-
-	if m.UPI != nil {
-		out.UPI = &dto.SavedUPIDetails{VPA: m.UPI.VPA}
-	}
-
-	if m.BankAccount != nil {
-		out.BankAccount = &dto.SavedBankAccountDetails{
-			Bank:        m.BankAccount.Bank,
-			IFSC:        m.BankAccount.IFSC,
-			Last4:       m.BankAccount.Last4,
-			AccountType: m.BankAccount.AccountType,
-			AuthType:    m.BankAccount.AuthType,
-		}
-	}
+	out.Card, out.UPI, out.BankAccount = m.Card, m.UPI, m.BankAccount
 
 	if m.Recurring != nil {
 		out.Recurring = &dto.SavedRecurringPaymentDetails{
@@ -1394,42 +1488,102 @@ func errInvoiceVoided(invoiceID string) error {
 		Mark(ierr.ErrValidation)
 }
 
-// voidOpenPaymentLinks closes the unpaid payment links on a voided invoice and voids their payments.
-// A link that was paid or could not be closed keeps its payment for the gateway webhook; links owned by
-// a checkout session are left to that session.
-func (s *paymentService) voidOpenPaymentLinks(ctx context.Context, invoiceID string) error {
-	filter := types.NewNoLimitPaymentFilter()
-	filter.DestinationType = lo.ToPtr(string(types.PaymentDestinationTypeInvoice))
-	filter.DestinationID = lo.ToPtr(invoiceID)
-	filter.PaymentMethodType = lo.ToPtr(string(types.PaymentMethodTypePaymentLink))
-	filter.PaymentStatus = lo.ToPtr(string(types.PaymentStatusPending))
-	open, err := s.PaymentRepo.List(ctx, filter)
+func errInvoicePaid(invoiceID string) error {
+	return ierr.NewError("invoice is already paid").
+		WithHint("Cannot create payment for an already paid invoice").
+		WithReportableDetails(map[string]interface{}{
+			"invoice_id": invoiceID,
+		}).
+		Mark(ierr.ErrValidation)
+}
+
+// VoidOpenPaymentLinks closes the unpaid payment links on a voided or paid invoice and voids their
+// payments, once the caller's transaction commits. A link that was paid or could not be closed keeps its
+// payment for the gateway webhook; links owned by a checkout session are left to that session.
+func (s *paymentService) VoidOpenPaymentLinks(ctx context.Context, invoiceID, reason string) {
+	runCtx := types.WithoutDBTransaction(ctx)
+	run := func() {
+		filter := types.NewNoLimitPaymentFilter()
+		filter.DestinationType = lo.ToPtr(string(types.PaymentDestinationTypeInvoice))
+		filter.DestinationID = lo.ToPtr(invoiceID)
+		filter.PaymentMethodType = lo.ToPtr(string(types.PaymentMethodTypePaymentLink))
+		filter.PaymentStatus = lo.ToPtr(string(types.PaymentStatusPending))
+		open, err := s.PaymentRepo.List(runCtx, filter)
+		if err != nil {
+			s.Logger.Error(runCtx, "failed to list payment links to close",
+				"error", err, "invoice_id", invoiceID, "reason", reason)
+			return
+		}
+
+		checkoutSvc := NewCheckoutSessionService(s.ServiceParams)
+		for _, p := range open {
+			session, err := checkoutSvc.GetByPaymentID(runCtx, p.ID)
+			if err != nil {
+				s.Logger.Error(runCtx, "failed to look up checkout session for payment link",
+					"error", err, "invoice_id", invoiceID, "payment_id", p.ID)
+				continue
+			}
+			if session != nil {
+				continue
+			}
+			// UpdatePayment closes the link first; a link it could not close keeps its payment.
+			_, err = s.UpdatePayment(runCtx, p.ID, dto.UpdatePaymentRequest{
+				PaymentStatus: lo.ToPtr(string(types.PaymentStatusVoided)),
+				VoidedAt:      lo.ToPtr(clock.Now()),
+				Metadata:      lo.ToPtr(lo.Assign(p.Metadata, types.Metadata{"void_reason": reason})),
+			})
+			if err != nil && !ierr.IsInvalidOperation(err) {
+				s.Logger.Error(runCtx, "failed to void payment link",
+					"error", err, "invoice_id", invoiceID, "payment_id", p.ID, "reason", reason)
+			}
+		}
+	}
+	if !types.RegisterPostCommit(ctx, run) {
+		run()
+	}
+}
+
+// stripeInvoiceSyncEnabled reports whether the Stripe connection in scope pushes invoices to Stripe.
+func stripeInvoiceSyncEnabled(ctx context.Context, connectionRepo connection.Repository) (bool, error) {
+	conn, err := connectionRepo.GetByProvider(ctx, types.SecretProviderStripe)
+	if ierr.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return conn != nil && conn.IsInvoiceOutboundEnabled(), nil
+}
+
+// requireStripeHostedInvoicePage makes a Stripe payment link on an invoice synced to Stripe use its
+// hosted invoice page; without invoice sync the link stays a Checkout Session.
+func (s *paymentService) requireStripeHostedInvoicePage(ctx context.Context, inv *invoice.Invoice, p *payment.Payment) error {
+	if inv.InvoiceStatus != types.InvoiceStatusFinalized {
+		return nil
+	}
+	scopedCtx, err := NewBillingEntityService(s.ServiceParams).ScopeToInvoice(ctx, inv.ID)
 	if err != nil {
 		return err
 	}
-
-	checkoutSvc := NewCheckoutSessionService(s.ServiceParams)
-	for _, p := range open {
-		session, err := checkoutSvc.GetByPaymentID(ctx, p.ID)
-		if err != nil {
-			s.Logger.Error(ctx, "failed to look up checkout session for payment link on void",
-				"error", err, "invoice_id", invoiceID, "payment_id", p.ID)
-			continue
-		}
-		if session != nil {
-			continue
-		}
-		if !s.closeProviderLink(ctx, invoiceID, p) {
-			continue
-		}
-		if _, err := s.UpdatePayment(ctx, p.ID, dto.UpdatePaymentRequest{
-			PaymentStatus: lo.ToPtr(string(types.PaymentStatusVoided)),
-			VoidedAt:      lo.ToPtr(clock.Now()),
-		}); err != nil {
-			s.Logger.Error(ctx, "failed to void payment link on invoice void",
-				"error", err, "invoice_id", invoiceID, "payment_id", p.ID)
-		}
+	syncOn, err := stripeInvoiceSyncEnabled(scopedCtx, s.ConnectionRepo)
+	if err != nil || !syncOn {
+		return err
 	}
+
+	if inv.Metadata[types.InvoiceMetadataKeyStripeHostedInvoiceURL] == "" {
+		return ierr.NewError("invoice is still syncing to Stripe").
+			WithHint("This invoice is being synced to Stripe. Please try again in some time.").
+			WithReportableDetails(map[string]any{"invoice_id": inv.ID}).
+			Mark(ierr.ErrValidation)
+	}
+
+	if !shouldUseStripeHostedInvoicePage(p, inv) {
+		return ierr.NewError("invoice must be paid in full on Stripe").
+			WithHint("This invoice can only be paid in full.").
+			WithReportableDetails(map[string]any{"invoice_id": inv.ID, "amount": p.Amount.String(), "amount_remaining": inv.AmountRemaining.String()}).
+			Mark(ierr.ErrValidation)
+	}
+
 	return nil
 }
 
@@ -1449,7 +1603,7 @@ func (s *paymentService) closeProviderLink(ctx context.Context, invoiceID string
 	resp, err := s.expireOnGateway(ctx, invoiceID, p, checkoutProvider)
 	switch {
 	case err == nil && resp != nil && resp.AlreadyPaid:
-		s.Logger.Info(ctx, "payment link was paid before the invoice was voided, leaving it to the gateway webhook",
+		s.Logger.Info(ctx, "payment link was paid before it could be closed, leaving it to the gateway webhook",
 			"invoice_id", invoiceID, "payment_id", p.ID, "gateway", gateway)
 	case err == nil:
 		return true

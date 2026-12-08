@@ -14,6 +14,7 @@ type SyncConfig struct {
 	Plan         *EntitySyncConfig `json:"plan,omitempty"`
 	Subscription *EntitySyncConfig `json:"subscription,omitempty"`
 	Invoice      *EntitySyncConfig `json:"invoice,omitempty"`
+	CreditNote   *EntitySyncConfig `json:"credit_note,omitempty"` // Credit note sync (Zoho Books only), outbound only
 	Customer     *EntitySyncConfig `json:"customer,omitempty"`
 	Payment      *EntitySyncConfig `json:"payment,omitempty"` // Payment sync (QuickBooks bidirectional)
 	Price        *EntitySyncConfig `json:"price,omitempty"`   // Price sync (Stripe only) — outbound only, see Validate()
@@ -54,8 +55,17 @@ func (a *AWSMarketplaceSyncConfig) Validate() error {
 
 // EntitySyncConfig defines sync direction for an entity
 type EntitySyncConfig struct {
-	Inbound  bool `json:"inbound"`  // Inbound from external provider to FlexPrice
-	Outbound bool `json:"outbound"` // Outbound from FlexPrice to external provider
+	Inbound         bool             `json:"inbound"`  // Inbound from external provider to FlexPrice
+	Outbound        bool             `json:"outbound"` // Outbound from FlexPrice to external provider
+	OutboundOptions *OutboundOptions `json:"outbound_options,omitempty"`
+}
+
+type OutboundOptions struct {
+	SyncAutomatically *bool `json:"sync_automatically,omitempty"`
+}
+
+func (o *OutboundOptions) IsSyncAutomatic() bool {
+	return o == nil || lo.FromPtrOr(o.SyncAutomatically, true)
 }
 
 // InvoiceSyncSettings controls how invoices are transformed during outbound sync.
@@ -68,6 +78,16 @@ type InvoiceSyncSettings struct {
 	// Embedded rather than nested so the provider-specific settings stay inline in the
 	// same JSON object they have always been stored in.
 	ZohoInvoiceSyncSettings
+	StripeInvoiceSyncSettings
+}
+
+// StripeInvoiceSyncSettings overrides how synced invoices are collected and sent in Stripe.
+type StripeInvoiceSyncSettings struct {
+	// Nil lets the sync decide from the collection method and saved payment method.
+	AutoAdvance *bool `json:"auto_advance,omitempty"`
+
+	// Nil sends Stripe's invoice email for send_invoice invoices.
+	SendInvoiceEmail *bool `json:"send_invoice_email,omitempty"`
 }
 
 // ZohoInvoiceSyncSettings holds the outbound invoice settings that map onto Zoho Books API
@@ -186,6 +206,17 @@ func (s *InvoiceSyncSettings) ZohoPaymentGateways() []ZohoPaymentGateway {
 		return nil
 	}
 	return s.PaymentGateways.Gateways
+}
+
+func (s *InvoiceSyncSettings) StripeAutoAdvance() *bool {
+	if s == nil {
+		return nil
+	}
+	return s.AutoAdvance
+}
+
+func (s *InvoiceSyncSettings) IsStripeSendInvoiceEmailEnabled() bool {
+	return s == nil || s.SendInvoiceEmail == nil || *s.SendInvoiceEmail
 }
 
 // IsSubmitForApprovalEnabled reports whether synced invoices should be submitted into the
@@ -478,6 +509,29 @@ func (s *SyncConfig) Validate() error {
 
 	if s.Invoice != nil && s.Invoice.Inbound {
 		return ierr.NewError("invoice inbound sync is not allowed").Mark(ierr.ErrValidation)
+	}
+
+	if s.CreditNote != nil && s.CreditNote.Inbound {
+		return ierr.NewError("credit note inbound sync is not allowed").Mark(ierr.ErrValidation)
+	}
+
+	if s.CreditNote != nil && s.CreditNote.Outbound && (s.Invoice == nil || !s.Invoice.Outbound) {
+		return ierr.NewError("credit note sync requires invoice outbound sync").
+			WithHint("Enable invoice outbound sync to sync credit notes to Zoho Books").
+			Mark(ierr.ErrValidation)
+	}
+
+	// Zoho rejects a credit note refund without a Bank or Cash account to pay it from.
+	if s.CreditNote != nil && s.CreditNote.Outbound && s.InvoiceSyncSettings.ZohoDepositToAccountID() == "" {
+		return ierr.NewError("credit note sync requires a deposit to account").
+			WithHint("Set deposit_to_account_id to the Zoho Bank or Cash account credit note refunds are paid from").
+			Mark(ierr.ErrValidation)
+	}
+
+	if s.CreditNote != nil && s.CreditNote.Outbound && s.InvoiceSyncSettings.IsSubmitForApprovalEnabled() {
+		return ierr.NewError("credit note sync requires submit for approval to be disabled").
+			WithHint("Disable submit_for_approval to sync credit notes to Zoho Books").
+			Mark(ierr.ErrValidation)
 	}
 
 	if s.Deal != nil && s.Deal.Inbound {

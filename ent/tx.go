@@ -64,6 +64,10 @@ type Tx struct {
 	CreditNoteLineItem *CreditNoteLineItemClient
 	// Customer is the client for interacting with the Customer builders.
 	Customer *CustomerClient
+	// CustomerDeletionCategory is the client for interacting with the CustomerDeletionCategory builders.
+	CustomerDeletionCategory *CustomerDeletionCategoryClient
+	// CustomerDeletionRequest is the client for interacting with the CustomerDeletionRequest builders.
+	CustomerDeletionRequest *CustomerDeletionRequestClient
 	// EmailLog is the client for interacting with the EmailLog builders.
 	EmailLog *EmailLogClient
 	// Entitlement is the client for interacting with the Entitlement builders.
@@ -90,6 +94,8 @@ type Tx struct {
 	Invoice *InvoiceClient
 	// InvoiceLineItem is the client for interacting with the InvoiceLineItem builders.
 	InvoiceLineItem *InvoiceLineItemClient
+	// InvoiceReminder is the client for interacting with the InvoiceReminder builders.
+	InvoiceReminder *InvoiceReminderClient
 	// InvoiceSequence is the client for interacting with the InvoiceSequence builders.
 	InvoiceSequence *InvoiceSequenceClient
 	// JournalEntry is the client for interacting with the JournalEntry builders.
@@ -316,6 +322,8 @@ func (tx *Tx) init() {
 	tx.CreditNote = NewCreditNoteClient(tx.config)
 	tx.CreditNoteLineItem = NewCreditNoteLineItemClient(tx.config)
 	tx.Customer = NewCustomerClient(tx.config)
+	tx.CustomerDeletionCategory = NewCustomerDeletionCategoryClient(tx.config)
+	tx.CustomerDeletionRequest = NewCustomerDeletionRequestClient(tx.config)
 	tx.EmailLog = NewEmailLogClient(tx.config)
 	tx.Entitlement = NewEntitlementClient(tx.config)
 	tx.EntitlementGrant = NewEntitlementGrantClient(tx.config)
@@ -329,6 +337,7 @@ func (tx *Tx) init() {
 	tx.IncomingWebhookEvent = NewIncomingWebhookEventClient(tx.config)
 	tx.Invoice = NewInvoiceClient(tx.config)
 	tx.InvoiceLineItem = NewInvoiceLineItemClient(tx.config)
+	tx.InvoiceReminder = NewInvoiceReminderClient(tx.config)
 	tx.InvoiceSequence = NewInvoiceSequenceClient(tx.config)
 	tx.JournalEntry = NewJournalEntryClient(tx.config)
 	tx.JournalLine = NewJournalLineClient(tx.config)

@@ -58,6 +58,9 @@ type ChargeSavedTokenRequest struct {
 	TokenID            string                  // charge this mandate only; empty picks the newest usable one
 }
 
+// orderPaymentsTimeout bounds the order read that finds a link's declines; a slow or failed read returns none.
+const orderPaymentsTimeout = 3 * time.Second
+
 // PaymentLinkStatus captures the fields the FlexPrice sync path needs from a
 // Razorpay payment link fetch.
 type PaymentLinkStatus struct {
@@ -69,6 +72,8 @@ type PaymentLinkStatus struct {
 	// backfill gateway_payment_id and cut over to the direct payment-status path
 	// on subsequent syncs.
 	RazorpayPaymentID string
+	// OrderID is the order behind the link; its payments include the declines the link does not list.
+	OrderID string
 }
 
 // PaymentService handles Razorpay payment operations
@@ -668,6 +673,16 @@ func (s *PaymentService) createExternalPaymentRecord(
 		return err
 	}
 
+	if err := paymentService.RecordAttempt(ctx, paymentResp.ID, dto.RecordAttemptRequest{
+		PaymentStatus:    types.PaymentStatusSucceeded,
+		GatewayAttemptID: razorpayPaymentID,
+	}); err != nil {
+		s.logger.Error(ctx, "failed to record external payment attempt",
+			"error", err,
+			"payment_id", paymentResp.ID,
+			"razorpay_payment_id", razorpayPaymentID)
+	}
+
 	s.logger.Info(ctx, "successfully created external payment record",
 		"payment_id", paymentResp.ID,
 		"razorpay_payment_id", razorpayPaymentID,
@@ -1004,7 +1019,17 @@ func (s *PaymentService) RefundLateCapturedPayment(
 		return nil
 	}
 
-	refundID, err := s.ensureRefunded(ctx, razorpayPaymentID, toPaise(existingPayment.Amount))
+	if err := paymentService.RecordAttempt(ctx, flexpricePaymentID, dto.RecordAttemptRequest{
+		PaymentStatus:    types.PaymentStatusSucceeded,
+		GatewayAttemptID: razorpayPaymentID,
+	}); err != nil {
+		s.logger.Error(ctx, "failed to record late-captured payment attempt",
+			"error", err,
+			"payment_id", flexpricePaymentID,
+			"razorpay_payment_id", razorpayPaymentID)
+	}
+
+	refundID, err := s.EnsureRefunded(ctx, razorpayPaymentID, toPaise(existingPayment.Amount))
 	if err != nil {
 		return ierr.WithError(err).
 			WithMessage("failed to refund late-captured payment at Razorpay").
@@ -1015,8 +1040,8 @@ func (s *PaymentService) RefundLateCapturedPayment(
 			Mark(ierr.ErrInternal)
 	}
 
-	// A FAILED payment can't move again, so only the refund is recorded.
-	if existingPayment.PaymentStatus == types.PaymentStatusFailed {
+	// A FAILED or VOIDED payment can't move again, so only the refund is recorded.
+	if existingPayment.PaymentStatus == types.PaymentStatusFailed || existingPayment.PaymentStatus == types.PaymentStatusVoided {
 		if refundID == "" {
 			return nil
 		}
@@ -1073,16 +1098,25 @@ func (s *PaymentService) RefundLateCapturedPayment(
 	return nil
 }
 
-// Skip if Razorpay already shows this payment as fully refunded. Razorpay's Payment
-// entity has no boolean "refunded" field — refund state is reported via
-// "refund_status" (null/"partial"/"full").
-func (s *PaymentService) ensureRefunded(ctx context.Context, razorpayPaymentID string, amountPaise int64) (string, error) {
-	if current, err := s.client.FetchPayment(ctx, razorpayPaymentID); err != nil {
+// EnsureRefunded refunds what remains of amountPaise on a Razorpay payment.
+func (s *PaymentService) EnsureRefunded(ctx context.Context, razorpayPaymentID string, amountPaise int64) (string, error) {
+	current, err := s.client.FetchPayment(ctx, razorpayPaymentID)
+	if err != nil {
 		s.logger.Info(ctx, "failed to check current Razorpay refund status before submitting, proceeding anyway",
 			"razorpay_payment_id", razorpayPaymentID, "error", err)
-	} else if refundStatus, _ := current["refund_status"].(string); refundStatus == "full" {
+	}
+
+	refundStatus, _ := current["refund_status"].(string)
+	if refundStatus == "full" {
 		s.logger.Info(ctx, "payment already fully refunded at Razorpay, skipping duplicate submission",
 			"razorpay_payment_id", razorpayPaymentID)
+		return "", nil
+	}
+	if refundStatus == "partial" {
+		refunded, _ := current["amount_refunded"].(float64)
+		amountPaise -= int64(refunded)
+	}
+	if amountPaise <= 0 {
 		return "", nil
 	}
 
@@ -1160,7 +1194,31 @@ func (s *PaymentService) GetPaymentLinkStatus(ctx context.Context, paymentLinkID
 			}
 		}
 	}
+	out.OrderID, _ = result["order_id"].(string)
 	return out, nil
+}
+
+// FailedOrderPaymentIDs returns the declined payments on a link's order. It never fails: a slow or
+// failed read returns none, since the caller only uses it to record attempts it may have missed.
+func (s *PaymentService) FailedOrderPaymentIDs(ctx context.Context, orderID string) []string {
+	if orderID == "" {
+		return nil
+	}
+
+	orderCtx, cancel := context.WithTimeout(ctx, orderPaymentsTimeout)
+	defer cancel()
+	orderPayments, err := s.client.FetchOrderPayments(orderCtx, orderID)
+	if err != nil {
+		return nil
+	}
+
+	var failed []string
+	for _, pm := range orderPayments {
+		if id, _ := pm["id"].(string); id != "" && pm["status"] == "failed" {
+			failed = append(failed, id)
+		}
+	}
+	return failed
 }
 
 // InvoiceStatus is the outcome of fetching a Razorpay invoice (inv_xxx), used on
@@ -1171,6 +1229,8 @@ type InvoiceStatus struct {
 	Status string
 	// RazorpayPaymentID is the pay_xxx recorded against the invoice, empty until paid.
 	RazorpayPaymentID string
+	// OrderID is the order behind the invoice; its payments include the declines.
+	OrderID string
 }
 
 // GetInvoiceStatus returns a Razorpay invoice's status plus the pay_xxx it carries.
@@ -1197,6 +1257,7 @@ func (s *PaymentService) GetInvoiceStatus(ctx context.Context, invoiceID string)
 	if paymentID, ok := result["payment_id"].(string); ok {
 		out.RazorpayPaymentID = paymentID
 	}
+	out.OrderID, _ = result["order_id"].(string)
 	return out, nil
 }
 

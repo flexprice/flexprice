@@ -309,6 +309,30 @@ func (f CustomerFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, er
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.CustomerMutation", m)
 }
 
+// The CustomerDeletionCategoryFunc type is an adapter to allow the use of ordinary
+// function as CustomerDeletionCategory mutator.
+type CustomerDeletionCategoryFunc func(context.Context, *ent.CustomerDeletionCategoryMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f CustomerDeletionCategoryFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.CustomerDeletionCategoryMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.CustomerDeletionCategoryMutation", m)
+}
+
+// The CustomerDeletionRequestFunc type is an adapter to allow the use of ordinary
+// function as CustomerDeletionRequest mutator.
+type CustomerDeletionRequestFunc func(context.Context, *ent.CustomerDeletionRequestMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f CustomerDeletionRequestFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.CustomerDeletionRequestMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.CustomerDeletionRequestMutation", m)
+}
+
 // The EmailLogFunc type is an adapter to allow the use of ordinary
 // function as EmailLog mutator.
 type EmailLogFunc func(context.Context, *ent.EmailLogMutation) (ent.Value, error)
@@ -463,6 +487,18 @@ func (f InvoiceLineItemFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Va
 		return f(ctx, mv)
 	}
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.InvoiceLineItemMutation", m)
+}
+
+// The InvoiceReminderFunc type is an adapter to allow the use of ordinary
+// function as InvoiceReminder mutator.
+type InvoiceReminderFunc func(context.Context, *ent.InvoiceReminderMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f InvoiceReminderFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.InvoiceReminderMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.InvoiceReminderMutation", m)
 }
 
 // The InvoiceSequenceFunc type is an adapter to allow the use of ordinary

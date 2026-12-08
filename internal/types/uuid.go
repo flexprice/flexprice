@@ -145,12 +145,16 @@ const (
 	UUID_PREFIX_JOURNAL_LINE               = "jl"
 	UUID_PREFIX_EVENT_DELETION_REQUEST     = "evtdel"
 
+	UUID_PREFIX_CUSTOMER_DELETION_REQUEST  = "cdr"
+	UUID_PREFIX_CUSTOMER_DELETION_CATEGORY = "cdc"
+
 	// UUID_PREFIX_COMMITMENT prefixes first-class subscription commitment IDs.
 	UUID_PREFIX_COMMITMENT = "cmt"
 
 	UUID_PREFIX_BILLING_TERM       = "bterm"
 	UUID_PREFIX_BILLING_INSTALMENT = "binst"
 	UUID_PREFIX_BILLING_ENTITY     = "be"
+	UUID_PREFIX_INVOICE_REMINDER   = "irem"
 
 	// UUID_PREFIX_EMAIL_LOG prefixes customer email log ids, also used as the provider idempotency key.
 	UUID_PREFIX_EMAIL_LOG = "email"

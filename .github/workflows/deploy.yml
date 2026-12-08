@@ -1,4 +1,4 @@
-name: Build, Push & Deploy to AWS ECS
+name: Build, Push & Deploy
 
 on:
   push:
@@ -53,6 +53,7 @@ jobs:
       packages: write # GHCR push
     outputs:
       image: ${{ steps.set-image.outputs.image }}
+      digest: ${{ steps.build.outputs.digest }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -74,7 +75,7 @@ jobs:
         # the GHCR :<sha> this pushes (promoted to :main post-approval), so a GHCR
         # failure on main must fail the build, not slip through silently.
         continue-on-error: ${{ github.ref_name != 'main' }}
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ vars.GHCR_USERNAME || github.actor }}
@@ -101,11 +102,7 @@ jobs:
               echo "${GHCR_IMAGE}:latest"
             elif [ "$IS_DEVELOP" = "true" ]; then
               echo "${GHCR_IMAGE}:develop"
-            # NOTE: on main we intentionally do NOT push :main here. The build job
-            # publishes only the immutable :<sha> tag. The :main tag — which the GCP
-            # ArgoCD image-updater watches — is promoted in the 'promote-main-ghcr'
-            # job AFTER the prod-approval gate, so GCP prod deploys only post-approval
-            # (matching the AWS ECS rollout). See that job below.
+            # :main is promoted after approval.
             fi
             echo "TAGS_EOF"
           } >> $GITHUB_OUTPUT
@@ -141,7 +138,7 @@ jobs:
       # Empty digest = best-effort GHCR login failed, nothing pushed to sign.
       - name: Install cosign
         if: ${{ steps.build.outputs.digest != '' }}
-        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
 
       # Signs the digest; every tag on it inherits the signature.
       - name: Sign image (keyless)
@@ -188,7 +185,7 @@ jobs:
   #
   #   preprod_service (optional): canary ECS service in the SAME cluster/region.
   #   Targets that define it are deployed to preprod first; production rollout
-  #   then waits for manual approval (GitHub Environment: prod-approval).
+  #   then waits for manual approval.
   #
   #   Trigger mapping (staging ECS deprovisioned — production only):
   #     push to main      → production targets
@@ -226,7 +223,8 @@ jobs:
 
           echo "Environment and dry_run configured (values redacted for public logs)"
 
-          TARGETS_JSON="$PROD_TARGETS"
+          # Unset means no ECS targets.
+          TARGETS_JSON="${PROD_TARGETS:-[]}"
 
           # Targets that also define a preprod_service get a canary deploy +
           # manual approval gate before the full production rollout.
@@ -265,32 +263,6 @@ jobs:
 
           echo "environment=$ENV" >> $GITHUB_OUTPUT
           echo "dry_run=$DRY_RUN" >> $GITHUB_OUTPUT
-
-      # A skipped job cannot report why it was skipped -- it simply is not in the
-      # run. Without this, "this deploy shipped code without running migrations"
-      # is invisible to anyone reading the run afterwards.
-      - name: Record whether migrations will run
-        if: always()
-        env:
-          ENABLED: ${{ vars.DB_MIGRATIONS_ENABLED }}
-          SKIPPED: ${{ github.event.inputs.skip_migrations }}
-        run: |
-          if [ "$ENABLED" = "true" ] && [ "$SKIPPED" != "true" ]; then
-            echo "### Database migrations: ENABLED" >> "$GITHUB_STEP_SUMMARY"
-            echo "The migrate job runs before any rollout and blocks it on failure." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "### :warning: Database migrations: NOT RUNNING" >> "$GITHUB_STEP_SUMMARY"
-            echo "" >> "$GITHUB_STEP_SUMMARY"
-            if [ "$SKIPPED" = "true" ]; then
-              echo "Skipped for this run via the \`skip_migrations\` input." >> "$GITHUB_STEP_SUMMARY"
-            else
-              echo "\`DB_MIGRATIONS_ENABLED\` is not \`true\` (currently: \`${ENABLED:-unset}\`)." >> "$GITHUB_STEP_SUMMARY"
-            fi
-            echo "" >> "$GITHUB_STEP_SUMMARY"
-            echo "This deployment ships code without applying schema changes. If this" >> "$GITHUB_STEP_SUMMARY"
-            echo "release contains a migration, apply it by hand or the new code runs" >> "$GITHUB_STEP_SUMMARY"
-            echo "against the old schema." >> "$GITHUB_STEP_SUMMARY"
-          fi
 
   # ──────────────────────────────────────────────────────────────────────────
   # Job 3: Database migrations — one ECS task per target, before anything rolls.
@@ -375,7 +347,7 @@ jobs:
   deploy-preprod:
     name: Deploy Preprod (${{ strategy.job-index }})
     needs: [build, resolve-config, migrate]
-    # `always()` is required so a skipped approval-gate does not block the run, but it
+    # `always()` is required so a skipped dependency does not block the run, but it
     # also cancels the implicit "skip on failed needs" rule — so every dependency this
     # job actually relies on must be asserted explicitly. `needs.build.result` is the
     # one that matters: without it a failed image build still reaches the deploy step,
@@ -410,66 +382,179 @@ jobs:
           image: ${{ needs.build.outputs.image || format('{0}:{1}', env.GHCR_IMAGE, github.sha) }}
           dry_run: ${{ needs.resolve-config.outputs.dry_run }}
 
-  # ──────────────────────────────────────────────────────────────────────────
-  # Job 4: Manual approval gate (production only).
-  # Bound to the GitHub Environment `prod-approval` whose required-reviewers
-  # protection rule pauses the run here until a reviewer approves.
-  # - Runs only for production, after preprod deploys succeed.
-  # - 'skipped' preprod is also accepted so a prod config with no preprod
-  #   services still gates + deploys instead of silently doing nothing.
-  # - Dry runs bypass the gate (nothing is registered/deployed anyway).
-  # Setup runbook: docs/deployment/preprod-approval-gate.md
-  # ──────────────────────────────────────────────────────────────────────────
-  approval-gate:
-    name: Approve production rollout
-    needs: [resolve-config, deploy-preprod]
+  # Pre-gate tag for Kubernetes preprod.
+  retag-k8s-preprod:
+    name: Retag image for Kubernetes preprod
+    needs: [build, resolve-config, migrate]
     if: >-
       ${{ always() &&
+          (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) &&
+          vars.K8S_PREPROD_TAG != '' &&
+          needs.build.result == 'success' &&
           needs.resolve-config.result == 'success' &&
           needs.resolve-config.outputs.environment == 'production' &&
           needs.resolve-config.outputs.dry_run != 'true' &&
-          (needs.deploy-preprod.result == 'success' || needs.deploy-preprod.result == 'skipped') }}
+          (needs.migrate.result == 'success' || needs.migrate.result == 'skipped') }}
     runs-on: self-hosted
-    environment: prod-approval
-
+    permissions:
+      contents: read
+      packages: write
     steps:
-      - name: Production rollout approved
-        run: |
-          echo "Preprod canary validated and production rollout approved."
-          echo "Proceeding to deploy api, consumer and worker services to all production targets."
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ vars.GHCR_USERNAME || github.actor }}
+          password: ${{ secrets.GHCR_PUBLISH_TOKEN }}
 
-  # ──────────────────────────────────────────────────────────────────────────
-  # Promote the GHCR :main tag — THIS is what unblocks GCP. It has its OWN
-  # approval gate (GitHub Environment `gcp-prod-approval`), SEPARATE from the AWS
-  # `prod-approval` gate — so AWS and GCP are approved independently (two prompts).
-  # GCP prod (ArgoCD image-updater) watches ghcr.io/<repo>:main. The build job
-  # published only the immutable :<sha>; after a reviewer approves the GCP gate we
-  # retag :<sha> -> :main (manifest-only, no rebuild), so GCP deploys only
-  # post-approval. Runs after the preprod canary (like the AWS gate); production +
-  # non-dry-run only.
-  #
-  # SETUP (required): create the `gcp-prod-approval` Environment in repo Settings →
-  # Environments with required reviewers (mirror `prod-approval`) — otherwise the
-  # gate does not pause. See docs/deployment/preprod-approval-gate.md.
-  # ──────────────────────────────────────────────────────────────────────────
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+        with:
+          cache-binary: false
+
+      - name: Retag :<sha> (manifest copy, no rebuild)
+        env:
+          GHCR_IMAGE: ${{ env.GHCR_IMAGE }}
+          GITHUB_SHA: ${{ github.sha }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+          TARGET_TAG: ${{ vars.K8S_PREPROD_TAG }}
+        run: |
+          # Never move a production trigger tag.
+          case "${TARGET_TAG}" in
+            main|latest|develop|v*)
+              echo "::error::K8S_PREPROD_TAG '${TARGET_TAG}' is reserved; use a dedicated preprod tag"
+              exit 1 ;;
+          esac
+          if ! echo "${TARGET_TAG}" | grep -Eq '^[A-Za-z0-9._-]+$'; then
+            echo "::error::Invalid K8S_PREPROD_TAG format"
+            exit 1
+          fi
+          # Pin to this run's build.
+          SRC="${GHCR_IMAGE}:${GITHUB_SHA}"
+          if [ -n "${DIGEST}" ]; then SRC="${GHCR_IMAGE}@${DIGEST}"; fi
+          docker buildx imagetools create \
+            --tag "${GHCR_IMAGE}:${TARGET_TAG}" \
+            "${SRC}"
+
+  # Gate waits for Kubernetes preprod rollout.
+  wait-k8s-preprod:
+    name: Wait for Kubernetes preprod rollout
+    needs: [build, retag-k8s-preprod]
+    if: >-
+      ${{ always() &&
+          needs.retag-k8s-preprod.result == 'success' &&
+          vars.K8S_PREPROD_CHECK != '' }}
+    runs-on: self-hosted
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      id-token: write
+      packages: read
+    steps:
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/github-cicd
+          aws-region: ${{ fromJson(vars.K8S_PREPROD_CHECK).region }}
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ vars.GHCR_USERNAME || github.actor }}
+          password: ${{ secrets.GHCR_PUBLISH_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+        with:
+          cache-binary: false
+
+      - name: Wait until preprod runs this image
+        env:
+          CHECK: ${{ vars.K8S_PREPROD_CHECK }}
+          CLUSTER_JSON: ${{ secrets.K8S_PREPROD_CLUSTER }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+          GHCR_IMAGE: ${{ env.GHCR_IMAGE }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DIGEST}" ] || [ -z "${CLUSTER_JSON}" ]; then
+            echo "::error::Build digest or K8S_PREPROD_CLUSTER secret missing"
+            exit 1
+          fi
+          WORK="$(mktemp -d)"
+          trap 'rm -rf "$WORK"' EXIT
+          cfg() { python3 -c 'import json,os,sys; print(json.loads(os.environ[sys.argv[1]])[sys.argv[2]])' "$1" "$2"; }
+          CLUSTER="$(cfg CLUSTER_JSON cluster)"; ENDPOINT="$(cfg CLUSTER_JSON endpoint)"
+          echo "::add-mask::${CLUSTER}"
+          echo "::add-mask::${ENDPOINT}"
+          echo "::add-mask::${ENDPOINT#https://}"
+          NS="$(cfg CHECK namespace)"; DEPLOY="$(cfg CHECK deployment)"
+          cfg CLUSTER_JSON ca | base64 -d > "$WORK/ca.crt"
+
+          # This run's index plus its platform digests.
+          docker buildx imagetools inspect --raw "${GHCR_IMAGE}@${DIGEST}" > "$WORK/manifest.json"
+          DIGESTS="$(python3 - "$WORK/manifest.json" <<'EOF'
+          import hashlib, json, sys
+          raw = open(sys.argv[1], 'rb').read()
+          out = ["sha256:" + hashlib.sha256(raw).hexdigest()]
+          out += [m["digest"] for m in json.loads(raw).get("manifests", [])]
+          print(" ".join(out))
+          EOF
+          )"
+
+          deadline=$(( $(date +%s) + 20*60 ))
+          while :; do
+            TOKEN="$(aws eks get-token --cluster-name "$CLUSTER" --query status.token --output text)"
+            if curl -fsS --connect-timeout 10 --max-time 30 --cacert "$WORK/ca.crt" -H "Authorization: Bearer $TOKEN" \
+                "$ENDPOINT/apis/apps/v1/namespaces/$NS/deployments/$DEPLOY" -o "$WORK/deploy.json"; then
+              if python3 - "$WORK/deploy.json" "$DIGESTS" <<'EOF'
+          import json, sys
+          d = json.load(open(sys.argv[1]))
+          digests = sys.argv[2].split()
+          image = d["spec"]["template"]["spec"]["containers"][0]["image"]
+          st, want = d.get("status", {}), d["spec"].get("replicas", 1)
+          matched = any(x in image for x in digests)
+          done = (want > 0
+                  and st.get("observedGeneration", 0) >= d["metadata"]["generation"]
+                  and st.get("updatedReplicas", 0) == want
+                  and st.get("readyReplicas", 0) == want
+                  and st.get("replicas", 0) == want)
+          print(f"image_matches={matched} rollout_complete={done}")
+          sys.exit(0 if matched and done else 1)
+          EOF
+              then
+                echo "Preprod is running ${GITHUB_SHA} and is Ready."
+                exit 0
+              fi
+            fi
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              echo "::error::Preprod did not roll out ${GITHUB_SHA} within 20 minutes"
+              exit 1
+            fi
+            sleep 20
+          done
+
+  # Single prod approval; :main deploys all regions.
   promote-main-ghcr:
-    name: Approve & promote :main to GHCR (GCP prod)
-    needs: [build, resolve-config, deploy-preprod]
+    name: Approve & promote :main (production)
+    needs: [build, resolve-config, deploy-preprod, retag-k8s-preprod, wait-k8s-preprod]
     if: >-
       ${{ always() &&
           needs.build.result == 'success' &&
           needs.resolve-config.result == 'success' &&
           needs.resolve-config.outputs.environment == 'production' &&
           needs.resolve-config.outputs.dry_run != 'true' &&
-          (needs.deploy-preprod.result == 'success' || needs.deploy-preprod.result == 'skipped') }}
+          (needs.deploy-preprod.result == 'success' || needs.deploy-preprod.result == 'skipped') &&
+          (needs.retag-k8s-preprod.result == 'success' || needs.retag-k8s-preprod.result == 'skipped') &&
+          (needs.wait-k8s-preprod.result == 'success' || needs.wait-k8s-preprod.result == 'skipped') }}
     runs-on: self-hosted
-    environment: gcp-prod-approval
+    environment: prod-approval
     permissions:
       contents: read
       packages: write # GHCR imagetools push
     steps:
       - name: Login to GitHub Container Registry
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ vars.GHCR_USERNAME || github.actor }}
@@ -486,19 +571,23 @@ jobs:
         env:
           GHCR_IMAGE: ${{ env.GHCR_IMAGE }}
           GITHUB_SHA: ${{ github.sha }}
+          DIGEST: ${{ needs.build.outputs.digest }}
         run: |
           # imagetools uses Docker's OWN auth (the docker/login-action step above) — the
           # exact path the build job uses to push to GHCR, so no anonymous/DENIED issue.
           # It COPIES the multi-arch manifest that passed the preprod canary from :<sha>
           # to :main — no rebuild, and :main lands on the identical digest that was tested.
+          # Promote the digest preprod verified.
+          SRC="${GHCR_IMAGE}:${GITHUB_SHA}"
+          if [ -n "${DIGEST}" ]; then SRC="${GHCR_IMAGE}@${DIGEST}"; fi
           docker buildx imagetools create \
             --tag "${GHCR_IMAGE}:main" \
-            "${GHCR_IMAGE}:${GITHUB_SHA}"
+            "${SRC}"
 
   # api, consumer, worker in one CodePipeline run.
   deploy-backend-codepipeline:
     name: Deploy API, Consumer, Worker (CodePipeline)
-    needs: [build, resolve-config, migrate, approval-gate]
+    needs: [build, resolve-config, migrate, promote-main-ghcr]
     if: >-
       ${{ always() &&
           needs.build.result == 'success' &&
@@ -507,7 +596,7 @@ jobs:
           (needs.migrate.result == 'success' || needs.migrate.result == 'skipped') &&
           (needs.resolve-config.outputs.environment != 'production' ||
            needs.resolve-config.outputs.dry_run == 'true' ||
-           needs.approval-gate.result == 'success') }}
+           needs.promote-main-ghcr.result == 'success') }}
     runs-on: self-hosted
     timeout-minutes: 80
 

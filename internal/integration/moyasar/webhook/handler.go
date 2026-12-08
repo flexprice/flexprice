@@ -3,6 +3,8 @@ package webhook
 import (
 	"context"
 
+	"github.com/cockroachdb/errors"
+
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 
@@ -58,6 +60,11 @@ func (h *Handler) HandleWebhookEvent(ctx context.Context, event *MoyasarWebhookE
 		"environment_id", environmentID,
 		"created_at", event.CreatedAt,
 	)
+
+	if event.Type == EventWebhookVerification {
+		h.handleWebhookVerification(ctx, event)
+		return nil
+	}
 
 	// Use the webhook payload only as a trigger — fetch the authoritative payment
 	// state from Moyasar before acting so we are never misled by tampered payloads.
@@ -129,6 +136,34 @@ func (h *Handler) HandleWebhookEvent(ctx context.Context, event *MoyasarWebhookE
 	return nil
 }
 
+// handleWebhookVerification posts the code back; the caller has already checked secret_token.
+// Moyasar never retries this event, so a failure is only logged and the code is resent from its dashboard.
+func (h *Handler) handleWebhookVerification(ctx context.Context, event *MoyasarWebhookEvent) {
+	webhookID := event.Data.WebhookID
+	code := event.Data.VerificationCode
+	if webhookID == "" || code == "" {
+		h.logger.Info(ctx, "webhook_verification event missing webhook_id or verification_code, skipping",
+			"event_id", event.ID,
+		)
+		return
+	}
+
+	if _, err := h.client.VerifyWebhook(ctx, webhookID, code); err != nil {
+		h.logger.Error(ctx, "failed to verify Moyasar webhook - resend the code from the Moyasar dashboard",
+			"webhook_id", webhookID,
+			"event_id", event.ID,
+			"reason", errors.FlattenHints(err),
+			"error", err,
+		)
+		return
+	}
+
+	h.logger.Info(ctx, "Moyasar webhook verified",
+		"webhook_id", webhookID,
+		"event_id", event.ID,
+	)
+}
+
 // handlePaymentPaid dispatches payment_paid / payment_captured events.
 //
 // Priority:
@@ -168,12 +203,26 @@ func (h *Handler) handlePaymentLifecycle(ctx context.Context, payment *moyasar.M
 		"moyasar_payment_id", payment.ID,
 	)
 
-	flexpricePayment, err := services.PaymentService.GetPayment(ctx, dto.GetPaymentRequest{ID: flexpricePaymentID})
+	flexpricePayment, err := services.PaymentService.GetPayment(ctx, dto.GetPaymentRequest{ID: flexpricePaymentID, SkipGatewaySync: true})
 	if err != nil {
 		h.logger.Error(ctx, "failed to fetch flexprice payment",
 			"flexprice_payment_id", flexpricePaymentID,
 			"error", err,
 		)
+		return nil
+	}
+
+	if !types.GatewayAmountMatches(int64(payment.Amount), payment.Currency, flexpricePayment.Amount, flexpricePayment.Currency) {
+		h.logger.Error(ctx, "moyasar payment does not match flexprice payment, not recording success",
+			"error", "amount or currency mismatch",
+			"flexprice_payment_id", flexpricePaymentID,
+			"moyasar_payment_id", payment.ID,
+			"moyasar_amount", payment.Amount,
+			"moyasar_currency", payment.Currency,
+			"expected_amount", flexpricePayment.Amount.String(),
+			"expected_currency", flexpricePayment.Currency,
+		)
+		h.returnMismatchedPayment(ctx, flexpricePaymentID, payment.ID)
 		return nil
 	}
 
@@ -280,7 +329,42 @@ func (h *Handler) activatePaymentMethod(ctx context.Context, payment *moyasar.Mo
 	)
 }
 
-// voidOrRefundAuthPayment attempts to void an AUTH payment, falling back to a full refund.
+// voidOrRefund voids a Moyasar payment, falling back to a full refund.
+func (h *Handler) voidOrRefund(ctx context.Context, gatewayPaymentID string) (voided bool, err error) {
+	_, voidErr := h.client.VoidPayment(ctx, gatewayPaymentID)
+	if voidErr == nil {
+		return true, nil
+	}
+	h.logger.Info(ctx, "void attempt failed, falling back to refund",
+		"gateway_payment_id", gatewayPaymentID,
+		"error", voidErr,
+	)
+
+	if _, err := h.client.RefundPayment(ctx, gatewayPaymentID, 0); err != nil {
+		return false, err
+	}
+	return false, nil
+}
+
+// returnMismatchedPayment gives back a payment Flexprice did not accept, leaving the Flexprice payment untouched.
+func (h *Handler) returnMismatchedPayment(ctx context.Context, flexpricePaymentID string, gatewayPaymentID string) {
+	voided, err := h.voidOrRefund(ctx, gatewayPaymentID)
+	if err != nil {
+		h.logger.Error(ctx, "void and refund both failed for mismatched moyasar payment",
+			"flexprice_payment_id", flexpricePaymentID,
+			"gateway_payment_id", gatewayPaymentID,
+			"error", err,
+		)
+		return
+	}
+	h.logger.Info(ctx, "mismatched moyasar payment returned",
+		"flexprice_payment_id", flexpricePaymentID,
+		"gateway_payment_id", gatewayPaymentID,
+		"voided", voided,
+	)
+}
+
+// voidOrRefundAuthPayment voids or refunds an AUTH payment and records it on the Flexprice payment.
 // Errors are logged but not returned so the webhook always returns 200.
 func (h *Handler) voidOrRefundAuthPayment(ctx context.Context, flexpricePaymentID string, gatewayPaymentID string) {
 	h.logger.Info(ctx, "attempting to void AUTH payment",
@@ -288,8 +372,17 @@ func (h *Handler) voidOrRefundAuthPayment(ctx context.Context, flexpricePaymentI
 		"gateway_payment_id", gatewayPaymentID,
 	)
 
-	// Try void first
-	if _, voidErr := h.client.VoidPayment(ctx, gatewayPaymentID); voidErr == nil {
+	voided, err := h.voidOrRefund(ctx, gatewayPaymentID)
+	if err != nil {
+		h.logger.Error(ctx, "void and refund both failed for AUTH payment",
+			"flexprice_payment_id", flexpricePaymentID,
+			"gateway_payment_id", gatewayPaymentID,
+			"error", err,
+		)
+		return
+	}
+
+	if voided {
 		if lifecycleErr := h.lifecycle.RecordPaymentVoided(ctx, payments.RecordPaymentVoidedParams{
 			FlexpricePaymentID: flexpricePaymentID,
 			GatewayPaymentID:   gatewayPaymentID,
@@ -300,26 +393,11 @@ func (h *Handler) voidOrRefundAuthPayment(ctx context.Context, flexpricePaymentI
 				"gateway_payment_id", gatewayPaymentID,
 				"error", lifecycleErr,
 			)
-		} else {
-			h.logger.Info(ctx, "AUTH payment voided successfully",
-				"flexprice_payment_id", flexpricePaymentID,
-				"gateway_payment_id", gatewayPaymentID,
-			)
+			return
 		}
-		return
-	} else {
-		h.logger.Info(ctx, "void attempt failed, falling back to refund",
+		h.logger.Info(ctx, "AUTH payment voided successfully",
 			"flexprice_payment_id", flexpricePaymentID,
 			"gateway_payment_id", gatewayPaymentID,
-			"error", voidErr,
-		)
-	}
-
-	if _, refundErr := h.client.RefundPayment(ctx, gatewayPaymentID, 0); refundErr != nil {
-		h.logger.Error(ctx, "void and refund both failed for AUTH payment",
-			"flexprice_payment_id", flexpricePaymentID,
-			"gateway_payment_id", gatewayPaymentID,
-			"error", refundErr,
 		)
 		return
 	}

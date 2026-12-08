@@ -2,11 +2,14 @@ package contract
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
+	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -100,8 +103,33 @@ func (s *ContractServiceSuite) countContracts() int {
 	return count
 }
 
+// link seeds a draft contract linked to sub, as completing a contract does.
+func (s *ContractServiceSuite) link(sub *subscription.Subscription) {
+	c := domainContract.NewBuilder(nil).
+		WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CONTRACT)).
+		WithCustomerID(sub.CustomerID).
+		WithCurrency(sub.Currency).
+		WithContractStatus(types.ContractStatusDraft).
+		WithStatus(types.StatusPublished).
+		Build()
+	s.Require().NoError(s.contractRepo.CreateWithAssociation(s.ctx, c, domainContract.NewAssociationBuilder(nil).
+		WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CONTRACT_ASSOCIATION)).
+		WithEntityType(types.RevRecEntityTypeSubscription).
+		WithEntityID(sub.ID).
+		WithStatus(types.StatusPublished).
+		Build()))
+}
+
+func (s *ContractServiceSuite) TestSyncWithoutContractCreatesNone() {
+	c, err := s.contractService.SyncForSubscription(s.ctx, s.newSubscription(types.SubscriptionStatusActive))
+	s.Require().NoError(err)
+	s.Nil(c)
+	s.Equal(0, s.countContracts())
+}
+
 func (s *ContractServiceSuite) TestSyncIsIdempotent() {
 	sub := s.newSubscription(types.SubscriptionStatusActive)
+	s.link(sub)
 
 	first, err := s.contractService.SyncForSubscription(s.ctx, sub)
 	s.Require().NoError(err)
@@ -117,6 +145,7 @@ func (s *ContractServiceSuite) TestSyncIsIdempotent() {
 
 func (s *ContractServiceSuite) TestSyncFollowsLifecycle() {
 	sub := s.newSubscription(types.SubscriptionStatusDraft)
+	s.link(sub)
 
 	c, err := s.contractService.SyncForSubscription(s.ctx, sub)
 	s.Require().NoError(err)
@@ -147,9 +176,11 @@ func (s *ContractServiceSuite) TestSyncFollowsLifecycle() {
 
 func (s *ContractServiceSuite) TestArchiveForSubscription() {
 	draft := s.newSubscription(types.SubscriptionStatusDraft)
+	s.link(draft)
 	_, err := s.contractService.SyncForSubscription(s.ctx, draft)
 	s.Require().NoError(err)
 	active := s.newSubscription(types.SubscriptionStatusActive)
+	s.link(active)
 	_, err = s.contractService.SyncForSubscription(s.ctx, active)
 	s.Require().NoError(err)
 
@@ -163,11 +194,11 @@ func (s *ContractServiceSuite) TestArchiveForSubscription() {
 	kept, err := s.contractRepo.GetBySubscriptionID(s.ctx, active.ID)
 	s.Require().NoError(err)
 	s.Equal(types.StatusPublished, kept.Status())
-	s.Equal(1, s.countContracts())
 }
 
 func (s *ContractServiceSuite) TestGetContractIncludesAssociations() {
 	sub := s.newSubscription(types.SubscriptionStatusActive)
+	s.link(sub)
 	c, err := s.contractService.SyncForSubscription(s.ctx, sub)
 	s.Require().NoError(err)
 
@@ -182,9 +213,11 @@ func (s *ContractServiceSuite) TestGetContractIncludesAssociations() {
 
 func (s *ContractServiceSuite) TestGetContractsFilters() {
 	active := s.newSubscription(types.SubscriptionStatusActive)
+	s.link(active)
 	activeContract, err := s.contractService.SyncForSubscription(s.ctx, active)
 	s.Require().NoError(err)
 	draft := s.newSubscription(types.SubscriptionStatusDraft)
+	s.link(draft)
 	draftContract, err := s.contractService.SyncForSubscription(s.ctx, draft)
 	s.Require().NoError(err)
 
@@ -192,6 +225,7 @@ func (s *ContractServiceSuite) TestGetContractsFilters() {
 		name    string
 		filter  *contractRepo.Filter
 		wantIDs []string
+		wantErr bool
 	}{
 		{name: "no filter", filter: contractRepo.NewFilter(), wantIDs: []string{activeContract.ID(), draftContract.ID()}},
 		{name: "by subscription", filter: &contractRepo.Filter{SubscriptionIDs: []string{draft.ID}}, wantIDs: []string{draftContract.ID()}},
@@ -201,6 +235,10 @@ func (s *ContractServiceSuite) TestGetContractsFilters() {
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			resp, err := s.contractService.GetContracts(s.ctx, tt.filter)
+			if tt.wantErr {
+				s.True(ierr.IsValidation(err), "got %v", err)
+				return
+			}
 			s.Require().NoError(err)
 			gotIDs := make([]string, 0, len(resp.Items))
 			for _, item := range resp.Items {
@@ -210,4 +248,86 @@ func (s *ContractServiceSuite) TestGetContractsFilters() {
 			s.Equal(len(tt.wantIDs), resp.Pagination.Total)
 		})
 	}
+}
+
+func (s *ContractServiceSuite) TestContractName() {
+	now := time.Now().UTC()
+	harbor := `{"result":{"contract_type":{"value":"new"},"documents":[{"type":"msa","title":"Hosted Services Agreement"},{"type":"order_form","title":"PLATFORM LICENSE & MASTER SERVICES AGREEMENT ORDER FORM"}],` +
+		`"customer":{"legal_name":{"value":"Harbor Labs Ltd. D/B/A Beacon.AI"}},"term":{"effective_date":{"value":"2026-06-10"}}}}`
+	tests := []struct {
+		name       string
+		extraction string
+		want       string
+		wantTitle  string
+	}{
+		{name: "customer, order form and start month", extraction: harbor, want: "Beacon.AI · Order Form · Jun 2026", wantTitle: "PLATFORM LICENSE & MASTER SERVICES AGREEMENT ORDER FORM"},
+		{name: "a renewal, the company form dropped",
+			extraction: `{"result":{"contract_type":{"value":"renewal"},"documents":[{"type":"order_form"}],` +
+				`"customer":{"legal_name":{"value":"Northwind, Inc"}},"term":{"effective_date":{"value":"2025-07-10"}}}}`,
+			want: "Northwind · Renewal · Jul 2025"},
+		{name: "no customer read", extraction: `{"result":{}}`, want: ""},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			var out extraction.Extraction
+			s.Require().NoError(json.Unmarshal([]byte(tt.extraction), &out))
+			s.Equal(tt.want, suggestedContractName(out.Result))
+
+			c := domainContract.NewBuilder(nil).
+				WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CONTRACT)).
+				WithTenantID(types.GetTenantID(s.ctx)).
+				WithEnvironmentID(types.GetEnvironmentID(s.ctx)).
+				WithContractStatus(types.ContractStatusDraft).
+				WithStatus(types.StatusPublished).
+				WithExtractionStatus(types.ContractExtractionStatusCompleted).
+				WithExtraction(json.RawMessage(tt.extraction)).
+				WithName(tt.want).
+				WithCreatedAt(now).
+				WithUpdatedAt(now).
+				Build()
+			s.Require().NoError(s.contractRepo.Create(s.ctx, c))
+
+			resp, err := s.contractService.GetContract(s.ctx, c.ID())
+			s.Require().NoError(err)
+			s.Equal(tt.want, resp.Name)
+			s.Equal(tt.wantTitle, resp.DocumentTitle)
+			if tt.want != "" {
+				s.Require().NoError(json.Unmarshal(resp.Extraction, &out))
+				s.Equal(tt.want, out.Result.ContractName.Value, "an extraction read before contracts were named carries the name too")
+			}
+			list, err := s.contractService.GetContracts(s.ctx, &contractRepo.Filter{ContractIDs: []string{c.ID()}})
+			s.Require().NoError(err)
+			s.Require().Len(list.Items, 1)
+			s.Equal(tt.want, list.Items[0].Name)
+		})
+	}
+}
+
+func (s *ContractServiceSuite) TestExtractionOnlyOnGetContract() {
+	now := time.Now().UTC()
+	uploaded := domainContract.NewBuilder(nil).
+		WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CONTRACT)).
+		WithTenantID(types.GetTenantID(s.ctx)).
+		WithEnvironmentID(types.GetEnvironmentID(s.ctx)).
+		WithContractStatus(types.ContractStatusDraft).
+		WithStatus(types.StatusPublished).
+		WithExtractionStatus(types.ContractExtractionStatusCompleted).
+		WithExtraction(json.RawMessage(`{"model":"test/model"}`)).
+		WithCreatedAt(now).
+		WithUpdatedAt(now).
+		Build()
+	s.Require().NoError(s.contractRepo.Create(s.ctx, uploaded))
+
+	list, err := s.contractService.GetContracts(s.ctx, contractRepo.NewFilter())
+	s.Require().NoError(err)
+	s.Require().Len(list.Items, 1)
+	s.Nil(list.Items[0].Extraction)
+	s.Equal(types.ContractExtractionStatusCompleted, list.Items[0].ExtractionStatus)
+
+	got, err := s.contractService.GetContract(s.ctx, uploaded.ID())
+	s.Require().NoError(err)
+	s.Equal(uploaded.TenantID(), got.TenantID)
+	s.Equal(uploaded.EnvironmentID(), got.EnvironmentID)
+	s.JSONEq(`{"model":"test/model"}`, string(got.Extraction))
+	s.Equal(types.ContractExtractionStatusCompleted, got.ExtractionStatus)
 }
