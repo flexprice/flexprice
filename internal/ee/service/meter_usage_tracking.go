@@ -699,7 +699,7 @@ func (s *meterUsageTrackingService) publishRejectedEventWebhook(ctx context.Cont
 	// lock is never released — it expires by TTL, which is the window. No Locker =
 	// fail open (publish every time).
 	if window := s.Config.MeterUsageTracking.RejectedEventWebhookWindow; window > 0 && s.Locker != nil {
-		throttleKey := cache.GenerateKey(ctx, cache.PrefixEvent, "rejected_webhook", event.EventName)
+		throttleKey := cache.GenerateKey(ctx, cache.PrefixRejectedWebhook, event.EventName)
 		lock, err := s.Locker.AcquireLock(ctx, throttleKey, window)
 		if err != nil {
 			s.Logger.Error(ctx, "failed to acquire throttle lock for rejected event webhook",

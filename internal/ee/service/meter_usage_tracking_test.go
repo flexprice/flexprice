@@ -599,14 +599,15 @@ func TestRunMeterUsagePostInsertSideEffects(t *testing.T) {
 	svc.runMeterUsagePostInsertSideEffects(ctx, event, []*events.MeterUsage{})
 	assert.Equal(t, existing.ID, event.CustomerID)
 
-	// Resolves even with usage alerts off.
+	// Resolves even with usage alerts off, from the earliest event.
+	now := time.Now().UTC()
 	bulk := []*events.Event{
-		{ID: "evt_2", ExternalCustomerID: "ext_1"},
-		{ID: "evt_3", ExternalCustomerID: "ext_1"},
+		{ID: "evt_2", ExternalCustomerID: "ext_1", Timestamp: now},
+		{ID: "evt_3", ExternalCustomerID: "ext_1", Timestamp: now.Add(-time.Hour)},
 	}
 	svc.runBulkMeterUsagePostInsertSideEffects(ctx, bulk)
-	assert.Equal(t, existing.ID, bulk[0].CustomerID)
-	assert.Empty(t, bulk[1].CustomerID)
+	assert.Empty(t, bulk[0].CustomerID)
+	assert.Equal(t, existing.ID, bulk[1].CustomerID)
 }
 
 func (s *MeterUsageTrackingSuite) TestEffectiveUsageAlertTiming() {
