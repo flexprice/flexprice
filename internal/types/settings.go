@@ -45,10 +45,8 @@ const (
 	SettingKeyBillingEntityConfig         SettingKey = "billing_entity_config"
 	SettingKeyEmailNotificationConfig     SettingKey = "email_notification_config"
 	SettingKeyCollectionsConfig           SettingKey = "collections_config"
-	// SettingKeyBankStatementAccounts remembers, per bank account, how its statements read (mapping, date order, currency).
-	SettingKeyBankStatementAccounts SettingKey = "bank_statement_accounts"
-	// SettingKeyBankTransactionAutoApply turns on confirming bank lines whose suggestion is certain, without a person.
-	SettingKeyBankTransactionAutoApply SettingKey = "bank_transaction_auto_apply"
+	SettingKeyBankStatementAccounts       SettingKey = "bank_statement_accounts"
+	SettingKeyBankTransactionAutoApply    SettingKey = "bank_transaction_auto_apply"
 )
 
 func (s *SettingKey) Validate() error {

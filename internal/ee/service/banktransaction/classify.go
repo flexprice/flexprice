@@ -109,16 +109,18 @@ func (s *paymentMatchingService) classify(ctx context.Context, scope classifySco
 			continue
 		}
 		evidence := s.evidence(run, line, result, answer)
-		if result, evidence.DisplacedBy = s.displacedResult(run, line, result, scope.displaced[line.ID]); evidence.DisplacedBy != nil {
-			evidence.Reasons = result.reasons
+		suggested, displaced := s.displacedResult(run, line, result, scope.displaced[line.ID])
+		evidence.DisplacedBy = displaced
+		if displaced != nil {
+			evidence.Reasons = suggested.reasons
 		}
-		if err := s.saveSuggestion(ctx, line, result, evidence, run.now); err != nil {
+		if err := s.saveSuggestion(ctx, line, suggested, evidence, run.now); err != nil {
 			return nil, err
 		}
 		resp.Classified++
-		resp.Counts[result.classification]++
+		resp.Counts[suggested.classification]++
 		classified = append(classified, line.ID)
-		if answer.evidence == nil && answer.status == "" && s.needsAI(result) {
+		if answer.evidence == nil && answer.status == "" && s.needsAI(suggested) {
 			resp.unresolved = append(resp.unresolved, line.ID)
 		}
 	}
