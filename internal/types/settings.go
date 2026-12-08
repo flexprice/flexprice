@@ -44,6 +44,7 @@ const (
 	SettingKeyBillingEntityConfig         SettingKey = "billing_entity_config"
 	SettingKeyEmailNotificationConfig     SettingKey = "email_notification_config"
 	SettingKeyCollectionsConfig           SettingKey = "collections_config"
+	SettingKeyFeatureFlags                SettingKey = "feature_flags"
 )
 
 func (s *SettingKey) Validate() error {
@@ -74,6 +75,7 @@ func (s *SettingKey) Validate() error {
 		SettingKeyBillingEntityConfig,
 		SettingKeyEmailNotificationConfig,
 		SettingKeyCollectionsConfig,
+		SettingKeyFeatureFlags,
 	}
 
 	if !lo.Contains(allowedKeys, *s) {
@@ -1005,6 +1007,11 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 			DefaultValue: map[string]interface{}{"enabled": false},
 			Description:  "Enable Collections (the board and payment reminders); needs emails to be enabled",
 		},
+		SettingKeyFeatureFlags: {
+			Key:          SettingKeyFeatureFlags,
+			DefaultValue: defaultFeatureFlagsValue(),
+			Description:  "Feature flags of this environment; every flag is off unless enabled",
+		},
 	}, nil
 }
 
@@ -1202,6 +1209,13 @@ func ValidateSettingValue(key SettingKey, value map[string]interface{}) error {
 		}
 		return cfg.Validate()
 
+	case SettingKeyFeatureFlags:
+		cfg, err := utils.ToStruct[FeatureFlagsConfig](value)
+		if err != nil {
+			return err
+		}
+		return cfg.Validate()
+
 	default:
 		return ierr.NewErrorf("unknown setting key: %s", key).
 			WithHintf("Unknown setting key: %s", key).
@@ -1359,6 +1373,98 @@ type CollectionsConfig struct {
 
 func (c CollectionsConfig) Validate() error {
 	return nil
+}
+
+// FeatureFlag names an optional product area an environment can turn on.
+type FeatureFlag string
+
+const (
+	FeatureFlagDunning      FeatureFlag = "dunning"
+	FeatureFlagTransactions FeatureFlag = "transactions"
+)
+
+// AllFeatureFlags lists every feature flag, in the order they are returned.
+func AllFeatureFlags() []FeatureFlag {
+	return []FeatureFlag{
+		FeatureFlagDunning,
+		FeatureFlagTransactions,
+	}
+}
+
+// FeatureFlagState is one feature flag's setting in an environment.
+type FeatureFlagState struct {
+	Key       FeatureFlag `json:"key"`
+	IsEnabled bool        `json:"is_enabled"`
+	Value     string      `json:"value"`
+}
+
+// FeatureFlagsConfig holds an environment's feature flags. It only controls what the dashboard shows;
+// a flag that was never stored is off with an empty value.
+type FeatureFlagsConfig struct {
+	Flags []FeatureFlagState `json:"flags"`
+}
+
+// IsEnabled reports whether the flag is on.
+func (c FeatureFlagsConfig) IsEnabled(key FeatureFlag) bool {
+	for _, flag := range c.Flags {
+		if flag.Key == key {
+			return flag.IsEnabled
+		}
+	}
+	return false
+}
+
+func (c FeatureFlagsConfig) Validate() error {
+	allowed := AllFeatureFlags()
+	seen := make(map[FeatureFlag]bool, len(c.Flags))
+	for _, flag := range c.Flags {
+		if !lo.Contains(allowed, flag.Key) {
+			return ierr.NewErrorf("unknown feature flag %q", flag.Key).
+				WithHintf("Feature flag must be one of %v", allowed).
+				Mark(ierr.ErrValidation)
+		}
+		if seen[flag.Key] {
+			return ierr.NewErrorf("feature flag %q is listed more than once", flag.Key).
+				WithHint("List each feature flag at most once").
+				Mark(ierr.ErrValidation)
+		}
+		seen[flag.Key] = true
+	}
+	return nil
+}
+
+// WithFlags returns every known flag in order, each taken from flags, else from c, else off.
+func (c FeatureFlagsConfig) WithFlags(flags []FeatureFlagState) FeatureFlagsConfig {
+	byKey := make(map[FeatureFlag]FeatureFlagState, len(c.Flags)+len(flags))
+	for _, flag := range c.Flags {
+		byKey[flag.Key] = flag
+	}
+	for _, flag := range flags {
+		byKey[flag.Key] = flag
+	}
+
+	resolved := make([]FeatureFlagState, 0, len(AllFeatureFlags()))
+	for _, key := range AllFeatureFlags() {
+		flag, ok := byKey[key]
+		if !ok {
+			flag = FeatureFlagState{Key: key}
+		}
+		resolved = append(resolved, flag)
+	}
+	return FeatureFlagsConfig{Flags: resolved}
+}
+
+// Resolve returns every known flag in order, filling in flags never stored and dropping retired ones.
+func (c FeatureFlagsConfig) Resolve() FeatureFlagsConfig {
+	return c.WithFlags(nil)
+}
+
+func defaultFeatureFlagsValue() map[string]interface{} {
+	flags := make([]interface{}, 0, len(AllFeatureFlags()))
+	for _, key := range AllFeatureFlags() {
+		flags = append(flags, map[string]interface{}{"key": string(key), "is_enabled": false, "value": ""})
+	}
+	return map[string]interface{}{"flags": flags}
 }
 
 // BillingEntityConfig holds the environment's billing entities mode.

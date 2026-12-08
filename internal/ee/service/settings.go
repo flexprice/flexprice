@@ -213,7 +213,54 @@ func resolvedValueMap[T any](key types.SettingKey, fetched map[string]interface{
 	for k, v := range fetched {
 		resolvedSettingMap[k] = v
 	}
-	return resolvedSettingMap, nil
+	return resolveValueMap[T](resolvedSettingMap)
+}
+
+// resolver is a setting whose value needs completing beyond the top-level default overlay.
+type resolver[T any] interface {
+	Resolve() T
+}
+
+// resolveValueMap completes the value of a setting type that implements resolver; other values pass through.
+func resolveValueMap[T any](value map[string]interface{}) (map[string]interface{}, error) {
+	var zero T
+	if _, ok := any(zero).(resolver[T]); !ok {
+		return value, nil
+	}
+
+	typed, err := utils.ToStruct[T](value)
+	if err != nil {
+		return nil, err
+	}
+	return utils.ToMap(any(typed).(resolver[T]).Resolve())
+}
+
+// mergeFeatureFlags turns a request carrying some flags into one carrying every flag, so the
+// top-level merge does not drop the flags the request leaves out.
+func (s *settingsService) mergeFeatureFlags(ctx context.Context, req *dto.UpdateSettingRequest) (*dto.UpdateSettingRequest, error) {
+	update, err := utils.ToStruct[types.FeatureFlagsConfig](req.Value)
+	if err != nil {
+		return nil, err
+	}
+	if len(update.Flags) == 0 {
+		return nil, ierr.NewError("no feature flags to update").
+			WithHint("Send flags as a list of {key, is_enabled, value}").
+			Mark(ierr.ErrValidation)
+	}
+	if err := update.Validate(); err != nil {
+		return nil, err
+	}
+
+	current, err := GetSetting[types.FeatureFlagsConfig](s, ctx, types.SettingKeyFeatureFlags)
+	if err != nil {
+		return nil, err
+	}
+
+	value, err := utils.ToMap(current.WithFlags(update.Flags))
+	if err != nil {
+		return nil, err
+	}
+	return &dto.UpdateSettingRequest{Value: value}, nil
 }
 
 // GetSetting retrieves a setting and returns it as a typed struct
@@ -414,6 +461,8 @@ func (s *settingsService) GetSettingByKeyUnchecked(ctx context.Context, key type
 		return getSettingByKey[types.EmailNotificationConfig](s, ctx, key)
 	case types.SettingKeyCollectionsConfig:
 		return getSettingByKey[types.CollectionsConfig](s, ctx, key)
+	case types.SettingKeyFeatureFlags:
+		return getSettingByKey[types.FeatureFlagsConfig](s, ctx, key)
 	default:
 		return nil, ierr.NewErrorf("unknown setting key: %s", key).
 			WithHintf("Unknown setting key: %s", key).
@@ -498,6 +547,12 @@ func (s *settingsService) UpdateSettingByKey(ctx context.Context, key types.Sett
 			return nil, err
 		}
 		return updateSettingByKey[types.CollectionsConfig](s, ctx, key, req)
+	case types.SettingKeyFeatureFlags:
+		merged, err := s.mergeFeatureFlags(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		return updateSettingByKey[types.FeatureFlagsConfig](s, ctx, key, merged)
 	default:
 		return nil, ierr.NewErrorf("unknown setting key: %s", key).
 			WithHintf("Unknown setting key: %s", key).

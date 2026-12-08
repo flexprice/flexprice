@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	domainSettings "github.com/flexprice/flexprice/internal/domain/settings"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -212,6 +213,17 @@ func partialUpdateCases() []partialUpdateCase {
 				"auto_send":          "map[enabled:false entities:[invoice]]",
 			},
 		},
+		{
+			key: types.SettingKeyFeatureFlags,
+			requests: []map[string]interface{}{
+				{"flags": []map[string]interface{}{{"key": "dunning", "is_enabled": true, "value": "v1"}}},
+				{"flags": []map[string]interface{}{{"key": "transactions", "is_enabled": true}}},
+				{"flags": []map[string]interface{}{{"key": "dunning", "is_enabled": false, "value": "v1"}}},
+			},
+			want: map[string]string{
+				"flags": "[map[is_enabled:false key:dunning value:v1] map[is_enabled:true key:transactions value:]]",
+			},
+		},
 	}
 }
 
@@ -300,9 +312,92 @@ func (s *SettingsServiceSuite) TestUpdateSettingByKey_BillingEntityConfigRejecte
 // Validation still applies to the merged value: an invalid field sent on its
 // own is rejected.
 func (s *SettingsServiceSuite) TestUpdateSettingByKey_InvalidFieldRejected() {
-	_, err := s.update(s.service, s.GetContext(), types.SettingKeyInvoiceConfig, map[string]interface{}{"format": "MMYYYY"})
-	s.Require().Error(err)
-	s.True(ierr.IsValidation(err), "expected a validation error, got %v", err)
+	tests := []struct {
+		name  string
+		key   types.SettingKey
+		value map[string]interface{}
+	}{
+		{name: "invoice format", key: types.SettingKeyInvoiceConfig, value: map[string]interface{}{"format": "MMYYYY"}},
+		{name: "unknown feature flag", key: types.SettingKeyFeatureFlags, value: featureFlagsValue(map[string]interface{}{"key": "billing", "is_enabled": true})},
+		{name: "empty feature flag key", key: types.SettingKeyFeatureFlags, value: featureFlagsValue(map[string]interface{}{"key": "", "is_enabled": true})},
+		{name: "non-boolean is_enabled", key: types.SettingKeyFeatureFlags, value: featureFlagsValue(map[string]interface{}{"key": "dunning", "is_enabled": "yes"})},
+		{name: "non-string value", key: types.SettingKeyFeatureFlags, value: featureFlagsValue(map[string]interface{}{"key": "dunning", "value": 5})},
+		{name: "duplicate feature flag", key: types.SettingKeyFeatureFlags, value: featureFlagsValue(map[string]interface{}{"key": "dunning"}, map[string]interface{}{"key": "dunning"})},
+		{name: "no feature flags", key: types.SettingKeyFeatureFlags, value: map[string]interface{}{"dunning": true}},
+	}
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			_, err := s.update(s.service, s.GetContext(), tc.key, tc.value)
+			s.Require().Error(err)
+			s.True(ierr.IsValidation(err), "expected a validation error, got %v", err)
+		})
+	}
+}
+
+func featureFlagsValue(flags ...map[string]interface{}) map[string]interface{} {
+	return map[string]interface{}{"flags": flags}
+}
+
+func featureFlagsResponse(dunning, transactions bool) map[string]interface{} {
+	return map[string]interface{}{"flags": []interface{}{
+		map[string]interface{}{"key": "dunning", "is_enabled": dunning, "value": ""},
+		map[string]interface{}{"key": "transactions", "is_enabled": transactions, "value": ""},
+	}}
+}
+
+// Feature flags default to off and are kept apart per tenant and environment.
+func (s *SettingsServiceSuite) TestFeatureFlags_DefaultsAndIsolation() {
+	key := types.SettingKeyFeatureFlags
+	enabledCtx := s.GetContext()
+	otherEnvCtx := types.SetEnvironmentID(enabledCtx, "env_other")
+	otherTenantCtx := types.SetTenantID(enabledCtx, "tenant_other")
+
+	allOff := featureFlagsResponse(false, false)
+
+	resp, err := s.service.GetSettingByKey(enabledCtx, key)
+	s.Require().NoError(err)
+	s.Equal(allOff, resp.Value, "an environment with no stored row has every flag off")
+	s.Empty(resp.ID, "defaults are not persisted")
+
+	_, err = s.update(s.service, enabledCtx, key, featureFlagsValue(map[string]interface{}{"key": "dunning", "is_enabled": true}))
+	s.Require().NoError(err)
+
+	tests := []struct {
+		name string
+		ctx  context.Context
+		want map[string]interface{}
+	}{
+		{name: "updated environment", ctx: enabledCtx, want: featureFlagsResponse(true, false)},
+		{name: "other environment of the same tenant", ctx: otherEnvCtx, want: allOff},
+		{name: "same environment id under another tenant", ctx: otherTenantCtx, want: allOff},
+	}
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			resp, err := s.service.GetSettingByKey(tc.ctx, key)
+			s.Require().NoError(err)
+			s.Equal(tc.want, resp.Value)
+		})
+	}
+}
+
+// A stored row missing a known flag, or holding a retired one, is read back with every known flag in order.
+func (s *SettingsServiceSuite) TestFeatureFlags_StoredRowIsCompleted() {
+	ctx := s.GetContext()
+	err := s.GetStores().SettingsRepo.Create(ctx, &domainSettings.Setting{
+		ID:            types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SETTING),
+		BaseModel:     types.GetDefaultBaseModel(ctx),
+		EnvironmentID: types.GetEnvironmentID(ctx),
+		Key:           types.SettingKeyFeatureFlags,
+		Value: featureFlagsValue(
+			map[string]interface{}{"key": "transactions", "is_enabled": true, "value": ""},
+			map[string]interface{}{"key": "retired", "is_enabled": true, "value": ""},
+		),
+	})
+	s.Require().NoError(err)
+
+	resp, err := s.service.GetSettingByKey(ctx, types.SettingKeyFeatureFlags)
+	s.Require().NoError(err)
+	s.Equal(featureFlagsResponse(false, true), resp.Value)
 }
 
 func (s *SettingsServiceSuite) TestUpdateSettingByKey_NilValueRejected() {
