@@ -3,13 +3,13 @@ package testutil
 import (
 	"context"
 	"reflect"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/customerdeletion"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/samber/lo"
 )
 
 // InMemoryCustomerDeletionStore implements customerdeletion.Repository
@@ -300,19 +300,21 @@ func (s *InMemoryCustomerDeletionStore) ListCategories(ctx context.Context, requ
 	if err != nil {
 		return nil, err
 	}
-	return lo.Map(items, func(c *customerdeletion.CustomerDeletionCategory, _ int) *customerdeletion.CustomerDeletionCategory {
-		return copyDeletionCategory(c)
-	}), nil
+	out := make([]*customerdeletion.CustomerDeletionCategory, 0, len(items))
+	for _, c := range items {
+		out = append(out, copyDeletionCategory(c))
+	}
+	return out, nil
 }
 
 func (s *InMemoryCustomerDeletionStore) matches(ctx context.Context, r *customerdeletion.CustomerDeletionRequest, f *types.CustomerDeletionFilter) bool {
 	if !deletionScoped(ctx, r.TenantID, r.EnvironmentID) || string(r.Status) != f.GetStatus() {
 		return false
 	}
-	if len(f.States) > 0 && !lo.Contains(f.States, r.State) {
+	if len(f.States) > 0 && !slices.Contains(f.States, r.State) {
 		return false
 	}
-	if len(f.CustomerIDs) > 0 && !lo.Contains(f.CustomerIDs, r.CustomerID) {
+	if len(f.CustomerIDs) > 0 && !slices.Contains(f.CustomerIDs, r.CustomerID) {
 		return false
 	}
 	if f.SubjectRef != "" && r.SubjectRef != f.SubjectRef {
@@ -345,9 +347,11 @@ func (s *InMemoryCustomerDeletionStore) List(ctx context.Context, filter *types.
 	if err != nil {
 		return nil, err
 	}
-	return lo.Map(items, func(r *customerdeletion.CustomerDeletionRequest, _ int) *customerdeletion.CustomerDeletionRequest {
-		return copyDeletionRequest(r)
-	}), nil
+	out := make([]*customerdeletion.CustomerDeletionRequest, 0, len(items))
+	for _, r := range items {
+		out = append(out, copyDeletionRequest(r))
+	}
+	return out, nil
 }
 
 func (s *InMemoryCustomerDeletionStore) Count(ctx context.Context, filter *types.CustomerDeletionFilter) (int, error) {

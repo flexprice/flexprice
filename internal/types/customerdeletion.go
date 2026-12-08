@@ -1,8 +1,9 @@
 package types
 
 import (
+	"slices"
+
 	ierr "github.com/flexprice/flexprice/internal/errors"
-	"github.com/samber/lo"
 )
 
 type CustomerDeletionState string
@@ -30,7 +31,7 @@ func (s CustomerDeletionState) Validate() error {
 		CustomerDeletionStateCancelled,
 	}
 
-	if !lo.Contains(allowed, s) {
+	if !slices.Contains(allowed, s) {
 		return ierr.NewError("invalid customer deletion state").
 			WithHint("Please provide a valid customer deletion state").
 			WithReportableDetails(map[string]any{
@@ -59,7 +60,7 @@ func (v CustomerDeletionRequestedVia) Validate() error {
 		CustomerDeletionRequestedViaWritten,
 	}
 
-	if !lo.Contains(allowed, v) {
+	if !slices.Contains(allowed, v) {
 		return ierr.NewError("invalid customer deletion request channel").
 			WithHint("Please provide a valid customer deletion request channel").
 			WithReportableDetails(map[string]any{
@@ -92,7 +93,7 @@ func (d CustomerDeletionDisposition) Validate() error {
 		CustomerDeletionDispositionRetained,
 	}
 
-	if !lo.Contains(allowed, d) {
+	if !slices.Contains(allowed, d) {
 		return ierr.NewError("invalid customer deletion disposition").
 			WithHint("Please provide a valid customer deletion disposition").
 			WithReportableDetails(map[string]any{
@@ -119,7 +120,7 @@ func (c CustomerDeletionCategoryType) Validate() error {
 		CustomerDeletionCategoryCustomerPG,
 	}
 
-	if !lo.Contains(allowed, c) {
+	if !slices.Contains(allowed, c) {
 		return ierr.NewError("invalid customer deletion category").
 			WithHint("Please provide a valid customer deletion category").
 			WithReportableDetails(map[string]any{

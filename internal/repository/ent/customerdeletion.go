@@ -12,7 +12,6 @@ import (
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/samber/lo"
 )
 
 var customerDeletionSortFields = map[string]string{
@@ -340,9 +339,11 @@ func (r *customerDeletionRepository) List(ctx context.Context, filter *types.Cus
 	}
 
 	SetSpanSuccess(span)
-	return lo.Map(requests, func(e *ent.CustomerDeletionRequest, _ int) *domaincd.CustomerDeletionRequest {
-		return domaincd.FromEnt(e)
-	}), nil
+	out := make([]*domaincd.CustomerDeletionRequest, 0, len(requests))
+	for _, e := range requests {
+		out = append(out, domaincd.FromEnt(e))
+	}
+	return out, nil
 }
 
 func (r *customerDeletionRepository) Count(ctx context.Context, filter *types.CustomerDeletionFilter) (int, error) {

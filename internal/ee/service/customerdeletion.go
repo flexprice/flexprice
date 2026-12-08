@@ -11,7 +11,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/customerdeletion"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/samber/lo"
 )
 
 type CustomerDeletionService interface {
@@ -134,15 +133,19 @@ func (s *customerDeletionService) ListDeletionRequests(ctx context.Context, filt
 		return nil, err
 	}
 
-	ids := lo.Map(requests, func(r *customerdeletion.CustomerDeletionRequest, _ int) string { return r.ID })
+	ids := make([]string, 0, len(requests))
+	for _, r := range requests {
+		ids = append(ids, r.ID)
+	}
 	categories, err := s.CustomerDeletionRepo.ListCategoriesByRequestIDs(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
 
-	items := lo.Map(requests, func(r *customerdeletion.CustomerDeletionRequest, _ int) *dto.CustomerDeletionRequestResponse {
-		return dto.NewCustomerDeletionRequestResponse(r, categories[r.ID])
-	})
+	items := make([]*dto.CustomerDeletionRequestResponse, 0, len(requests))
+	for _, r := range requests {
+		items = append(items, dto.NewCustomerDeletionRequestResponse(r, categories[r.ID]))
+	}
 	return &dto.ListCustomerDeletionRequestsResponse{
 		Items:      items,
 		Pagination: types.NewPaginationResponse(total, filter.GetLimit(), filter.GetOffset()),
