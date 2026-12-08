@@ -70,7 +70,7 @@ type Repository interface {
 	// an overlapping run never adds usage twice. It returns the number of updates applied.
 	UpdateCustomerCheckpoints(ctx context.Context, updates []*CustomerCheckpointUpdate) (int, error)
 
-	// DeleteAfter removes the checkpoints with aggregated_until > params.After, so their
-	// totals are rebuilt from the usage that remains.
+	// DeleteAfter removes the running totals (not period totals) with aggregated_until >
+	// params.After, so they are rebuilt from the usage that remains.
 	DeleteAfter(ctx context.Context, params DeleteAfterParams) error
 }

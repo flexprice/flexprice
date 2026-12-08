@@ -197,4 +197,17 @@ func TestMeterUsageCheckpointRepository_DeleteAfter(t *testing.T) {
 
 	require.NoError(t, repo.DeleteAfter(ctx, meterusagecheckpoint.DeleteAfterParams{CustomerIDs: []string{"cust_a"}, After: start}))
 	require.Nil(t, latest(ctx, "cust_a", "meter_2"), "no meters named deletes every meter")
+
+	_, err := repo.UpdateCustomerCheckpoints(ctx, []*meterusagecheckpoint.CustomerCheckpointUpdate{{
+		CustomerID: "cust_a",
+		To:         start.Add(2 * time.Hour),
+		Totals: []meterusagecheckpoint.PeriodTotal{{
+			PeriodStart: start, MeterID: "meter_1", AggregationType: types.AggregationSum, Quantity: decimal.NewFromInt(5),
+		}},
+	}})
+	require.NoError(t, err)
+	require.NoError(t, repo.DeleteAfter(ctx, meterusagecheckpoint.DeleteAfterParams{CustomerIDs: []string{"cust_a"}, After: start}))
+	periodTotals, err := repo.ListPeriodTotals(ctx, "cust_a", start)
+	require.NoError(t, err)
+	require.Len(t, periodTotals, 1, "period totals are not running totals")
 }

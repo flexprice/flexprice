@@ -11,7 +11,6 @@ import (
 
 	"github.com/flexprice/flexprice/internal/domain/meterusagecheckpoint"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/samber/lo"
 )
 
 // InMemoryMeterUsageCheckpointStore implements meterusagecheckpoint.Repository in memory.
@@ -106,7 +105,8 @@ func (s *InMemoryMeterUsageCheckpointStore) DeleteAfter(
 			c.EnvironmentID == types.GetEnvironmentID(ctx) &&
 			lo.Contains(params.CustomerIDs, c.CustomerID) &&
 			(len(params.MeterIDs) == 0 || lo.Contains(params.MeterIDs, c.MeterID)) &&
-			c.AggregatedUntil.After(params.After)
+			c.AggregatedUntil.After(params.After) &&
+			c.PeriodStart == nil
 	}, nil)
 	if err != nil {
 		return err

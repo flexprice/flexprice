@@ -141,6 +141,7 @@ func (r *meterUsageCheckpointRepository) DeleteAfter(ctx context.Context, params
 			meterusagecheckpoint.EnvironmentID(types.GetEnvironmentID(ctx)),
 			meterusagecheckpoint.CustomerIDIn(params.CustomerIDs...),
 			meterusagecheckpoint.AggregatedUntilGT(params.After),
+			meterusagecheckpoint.PeriodStartIsNil(),
 		)
 	if len(params.MeterIDs) > 0 {
 		query = query.Where(meterusagecheckpoint.MeterIDIn(params.MeterIDs...))
