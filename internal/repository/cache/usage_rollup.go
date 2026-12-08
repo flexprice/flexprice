@@ -113,7 +113,7 @@ func (s *hourlyUsageRepository) ListCustomerHourlyUsage(ctx context.Context, ext
 	if err != nil {
 		return nil, fmt.Errorf("usage rollup hourly quantities: %w", err)
 	}
-	maxima, err := s.cache.GetSortedSetBulk(ctx, maxKeys)
+	maxima, err := s.cache.GetMaxBulk(ctx, maxKeys)
 	if err != nil {
 		return nil, fmt.Errorf("usage rollup hourly quantities: %w", err)
 	}

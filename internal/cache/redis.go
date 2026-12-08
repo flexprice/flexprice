@@ -452,7 +452,7 @@ func (c *redisCacheImpl) GetHashBulk(ctx context.Context, keys []string) ([]map[
 	return hashes, nil
 }
 
-func (c *redisCacheImpl) GetSortedSetBulk(ctx context.Context, keys []string) ([]map[string]float64, error) {
+func (c *redisCacheImpl) GetMaxBulk(ctx context.Context, keys []string) ([]map[string]float64, error) {
 	if c == nil || c.client == nil {
 		return nil, errRedisUnavailable
 	}

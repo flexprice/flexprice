@@ -246,7 +246,7 @@ func (r *InMemoryRedis) GetHashBulk(_ context.Context, keys []string) ([]map[str
 	return hashes, nil
 }
 
-func (r *InMemoryRedis) GetSortedSetBulk(_ context.Context, keys []string) ([]map[string]float64, error) {
+func (r *InMemoryRedis) GetMaxBulk(_ context.Context, keys []string) ([]map[string]float64, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	sets := make([]map[string]float64, len(keys))
