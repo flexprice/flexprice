@@ -61,6 +61,10 @@ type Config struct {
 	// exists (see infrastructure repo's s3-federation module, Plan 2).
 	FederationRoleARN     string
 	FederationTokenSource stscreds.IdentityTokenRetriever // nil unless federation enabled
+	// HTTPClient, if set, replaces the SDK's default client for S3 and STS calls.
+	// Tenant-supplied endpoints must use one that refuses non-public addresses at
+	// dial time, since the final host also depends on the bucket name.
+	HTTPClient aws.HTTPClient
 }
 
 type client struct {
@@ -101,6 +105,9 @@ func New(ctx context.Context, cfg *Config, log *logger.Logger) (storagetypes.Sto
 	opts := []func(*awsConfig.LoadOptions) error{
 		awsConfig.WithRegion(cfg.Region),
 	}
+	if cfg.HTTPClient != nil {
+		opts = append(opts, awsConfig.WithHTTPClient(cfg.HTTPClient))
+	}
 
 	switch {
 	case cfg.AWSAccessKeyID != "" && cfg.AWSSecretAccessKey != "":
@@ -119,7 +126,8 @@ func New(ctx context.Context, cfg *Config, log *logger.Logger) (storagetypes.Sto
 		// config (Flexprice's own caller identity), never LoadDefaultConfig/the ambient
 		// chain — see the AssumeRoleBase* doc comment on Config for why.
 		stsClient := sts.NewFromConfig(aws.Config{
-			Region: cfg.AssumeRoleBaseRegion,
+			Region:     cfg.AssumeRoleBaseRegion,
+			HTTPClient: cfg.HTTPClient,
 			Credentials: credentials.NewStaticCredentialsProvider(
 				cfg.AssumeRoleBaseAccessKeyID, cfg.AssumeRoleBaseSecretAccessKey, cfg.AssumeRoleBaseSessionToken,
 			),

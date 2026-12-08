@@ -1,6 +1,10 @@
 package types
 
 import (
+	"errors"
+	"net/url"
+	"strings"
+
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/validator"
 )
@@ -296,15 +300,44 @@ func (s *S3JobConfig) validateEndpointURL() error {
 	}
 
 	if err := validator.ValidateOutboundURL(s.EndpointURL); err != nil {
-		return ierr.WithError(err).
-			WithHint("S3 endpoint_url must be an https URL pointing to a publicly routable host").
-			WithReportableDetails(map[string]any{
-				"endpoint_url": s.EndpointURL,
-			}).
-			Mark(ierr.ErrValidation)
+		return s.endpointNotPublicError(err)
+	}
+
+	// With virtual-hosted addressing the SDK connects to "<bucket>.<endpoint
+	// host>", so the bucket name decides the final host. Wildcard DNS such as
+	// nip.io turns a bucket like "127-0-0-1" into a loopback target, so the
+	// expanded host has to pass the same check as the endpoint itself.
+	if !s.UsePathStyle && s.Bucket != "" {
+		virtualHostURL, err := virtualHostedEndpointURL(s.EndpointURL, s.Bucket)
+		if err != nil {
+			return s.endpointNotPublicError(err)
+		}
+		if err := validator.ValidateOutboundURL(virtualHostURL); err != nil {
+			return s.endpointNotPublicError(err)
+		}
 	}
 
 	return nil
+}
+
+func (s *S3JobConfig) endpointNotPublicError(err error) error {
+	return ierr.WithError(err).
+		WithHint("S3 endpoint_url must be an https URL pointing to a publicly routable host").
+		WithReportableDetails(map[string]any{
+			"endpoint_url":   s.EndpointURL,
+			"bucket":         s.Bucket,
+			"use_path_style": s.UsePathStyle,
+		}).
+		Mark(ierr.ErrValidation)
+}
+
+func virtualHostedEndpointURL(endpointURL, bucket string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(endpointURL))
+	if err != nil {
+		return "", errors.New("url must be a valid URL")
+	}
+	u.Host = bucket + "." + u.Host
+	return u.String(), nil
 }
 
 // SetDefaults sets default values for the S3 job configuration
