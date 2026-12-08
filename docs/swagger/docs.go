@@ -3468,7 +3468,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when a completed draft contract starts. Activates its draft subscriptions from term_start; the contract and its performance obligations become active with them.",
+                "description": "Use when a completed draft contract starts. Activates the contract and its draft subscriptions from term_start, which must not be before the term start it was completed with. With revenue recognition on, its performance obligations follow asynchronously: active, or satisfied once their service has ended.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3534,7 +3534,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use after reviewing a draft contract. Creates its subscription from the charges, and the given performance obligations, as drafts. With activate true, also activates the subscription; the contract and its performance obligations follow it.",
+                "description": "Use after reviewing a draft contract. Creates its subscription from the charges, and the given performance obligations, as drafts. With activate true, then activates the contract and its subscription; if activation fails the contract stays a completed draft to activate again. With revenue recognition on, its performance obligations follow asynchronously: active, or satisfied once their service has ended.",
                 "consumes": [
                     "application/json"
                 ],

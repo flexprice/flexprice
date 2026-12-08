@@ -449,17 +449,19 @@ func (c *contractIngestService) CompleteDraft(ctx context.Context, contractID st
 		if err != nil {
 			return err
 		}
-		if _, err := c.pobs.CreateForContract(ctx, completed, pobs); err != nil {
-			return err
-		}
-
-		if req.Activate {
-			err = c.activate(ctx, contractID, *req.TermStart)
-		}
+		_, err = c.pobs.CreateForContract(ctx, completed, pobs)
 		return err
 	})
 	if err != nil {
 		return nil, err
+	}
+
+	// Activation runs after completion commits: it may collect payment, and a failed activation leaves a completed
+	// draft to activate again rather than one that completes twice.
+	if req.Activate {
+		if err := c.activate(ctx, contractID, *req.TermStart); err != nil {
+			return nil, err
+		}
 	}
 	return c.contractService.GetContract(ctx, contractID)
 }
@@ -474,8 +476,7 @@ func (c *contractIngestService) Activate(ctx context.Context, contractID string,
 	return c.contractService.GetContract(ctx, contractID)
 }
 
-// activate starts a completed draft contract and its subscriptions on termStart. It only writes, so completion can
-// call it inside its own transaction and read the contract after commit.
+// activate starts a completed draft contract and its subscriptions on termStart, on or after the completed term start.
 func (c *contractIngestService) activate(ctx context.Context, contractID string, termStart time.Time) error {
 	// Subscriptions start on a whole second, so the contract's term does too.
 	termStart = termStart.Truncate(time.Second)
@@ -494,6 +495,13 @@ func (c *contractIngestService) activate(ctx context.Context, contractID string,
 				WithHint("Only a draft contract can be activated").
 				WithReportableDetails(map[string]any{"contract_status": contract.ContractStatus()}).
 				Mark(ierr.ErrInvalidOperation)
+		}
+		// The charges' per-period prices are split over the completed term; an earlier start would add periods.
+		if contract.TermStart() != nil && termStart.Before(contract.TermStart().Truncate(time.Second)) {
+			return ierr.NewError("term_start must not be before the contract's term start").
+				WithHint("Start the contract on or after the term start it was completed with").
+				WithReportableDetails(map[string]any{"term_start": contract.TermStart()}).
+				Mark(ierr.ErrValidation)
 		}
 		if contract.TermEnd() != nil && !contract.TermEnd().After(termStart) {
 			return ierr.NewError("term_start must be before the contract's term end").

@@ -373,9 +373,10 @@ func newBuilderWithoutDocument(c *domainContract.Contract) *domainContract.Contr
 // fakeSubscriptions stands in for the subscription service: it records the subscription it creates and activates.
 type fakeSubscriptions struct {
 	interfaces.SubscriptionService
-	created   []dto.CreateSubscriptionRequest
-	activated []dto.ActivateDraftSubscriptionRequest
-	billed    []string
+	created     []dto.CreateSubscriptionRequest
+	activated   []dto.ActivateDraftSubscriptionRequest
+	billed      []string
+	activateErr error
 }
 
 func (f *fakeSubscriptions) CreateSubscription(ctx context.Context, req dto.CreateSubscriptionRequest) (*dto.SubscriptionResponse, error) {
@@ -384,6 +385,9 @@ func (f *fakeSubscriptions) CreateSubscription(ctx context.Context, req dto.Crea
 }
 
 func (f *fakeSubscriptions) ActivateDraftSubscription(_ context.Context, _ string, req dto.ActivateDraftSubscriptionRequest) (*dto.SubscriptionResponse, error) {
+	if f.activateErr != nil {
+		return nil, f.activateErr
+	}
 	f.activated = append(f.activated, req)
 	return &dto.SubscriptionResponse{}, nil
 }
@@ -598,6 +602,15 @@ func TestCompleteDraft_ActivatesFromTermStart(t *testing.T) {
 	require.Len(t, f.subs.activated, 1)
 	require.True(t, f.subs.activated[0].StartDate.Equal(termStart))
 	require.Equal(t, []string{"subs_1"}, f.subs.billed, "activation bills the past periods at once")
+
+	failed := newCompleteFixture(t, ctx, draftContract())
+	failed.subs.activateErr = ierr.NewError("card declined").Mark(ierr.ErrInvalidOperation)
+	_, err = failed.svc.CompleteDraft(ctx, "contract_1", completeRequest(true))
+	require.Error(t, err)
+	failed.subs.activateErr = nil
+	_, err = failed.svc.CompleteDraft(ctx, "contract_1", completeRequest(true))
+	require.True(t, ierr.IsInvalidOperation(err), "completion committed before the failed activation, so it is not repeated: %v", err)
+	require.Len(t, failed.subs.created, 1, "the subscription is created once")
 }
 
 func TestCompleteDraft_Rejects(t *testing.T) {
@@ -877,6 +890,7 @@ func TestActivate(t *testing.T) {
 		{name: "a start mid-second begins on the whole second", complete: true, start: later.Add(400 * time.Millisecond), want: later},
 		{name: "a draft not yet completed", start: later, wantErr: ierr.IsInvalidOperation},
 		{name: "a start after the term ends", complete: true, start: termEnd.AddDate(0, 0, 1), wantErr: ierr.IsValidation},
+		{name: "a start before the completed term start would add periods", complete: true, start: termStart.AddDate(0, -1, 0), wantErr: ierr.IsValidation},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
