@@ -202,37 +202,46 @@ client). The one ClickHouse read is `/events/analytics`, served from
 
 Every run reports pass, fail or skip. A binding (scenario × persona) opens an
 incident when it has failed `after_failures` times in a row **and** for
-`after_duration`. A binding that skips for `skip_after` opens a coverage
-incident. Infrastructure errors (5xx, timeouts) never page per binding; three or
-more bindings seeing them within 15 minutes open one region-level incident. A
-result a scenario marks as a setup need (a connection, a tenant setting the
-probe may not write, webhooks that never reach the probe) opens a setup
-incident on first sight: it is an operator's job, not a product failure, so it
-is announced once and afterwards repeated only by the digest. Provisioning
-first writes the settings the suite declares itself (a bootstrapped key belongs
-to a super-admin user, which the settings API accepts); only a refused write
-becomes a need. A scenario whose last step waits on setup another scenario reports skips
-without ever becoming a coverage incident; an incident it had open keeps its
-verdict, shows the wait in the digest and stays quiet until a pass resolves it
-or a judgement of the other class reclassifies it.
+`after_duration`. Infrastructure errors (5xx, timeouts) never page per binding;
+three or more bindings seeing them within 15 minutes open one region-level
+incident. A result a scenario marks as a setup need (a connection, a tenant
+setting the probe may not write, webhooks that never reach the probe) opens a
+setup incident on first sight, and a binding that skips for `skip_after` a
+coverage incident; neither pages. They are an operator's to-do, not an alert,
+so the startup report and the daily digest list them, each setup need with its
+fix, and nothing else repeats them. Provisioning first writes the settings the
+suite declares itself (a bootstrapped key belongs to a super-admin user, which
+the settings API accepts) and reads each back, since reads are served by a
+replica that may trail the write; only a refused write, or one that never
+shows, becomes a need. A scenario whose last step waits on setup another
+scenario reports skips without ever becoming a coverage incident; an incident
+it had open keeps its verdict, shows the wait in the digest and stays quiet
+until a pass resolves it or a judgement of the other class reclassifies it.
 
-Every Slack message reads the same way: the severity, the binding and where the
-probe runs; what is wrong, one bullet per line; the numbers and ids behind it;
-and the tenant and environment last.
+A 404 answered within three seconds of one of the probe's own writes is
+retried until the read succeeds or the grace ends: the replica serving reads
+may trail the writer, and a monitor that fails on that moment measures the
+replica, not the product. The digest counts the reads it retried and the ones
+still missing when the grace ended; a 404 past the grace fails the run.
+
+Only a failure and the API-errors rollup send a message when they open, and
+only they send a recovery. Every Slack message reads the same way: the
+severity, the binding and where the probe runs; what is wrong, one bullet per
+line; the numbers and ids behind it; and the tenant and environment last.
 
 | Message | When |
 | --- | --- |
 | `:rotating_light: FAILING · usage · taxed · staging-mumbai` | the product answered wrong past the thresholds; needs engineering |
 | `:fire: API ERRORS · staging-mumbai` | the region-level rollup: the API is erroring or unreachable |
-| `:wrench: SETUP NEEDED · preflight · staging-mumbai` | a setting, connection or webhook route the operator must provide; the fix is in the message |
-| `:warning: NO COVERAGE · lifecycle · baseline-a · staging-mumbai` | a binding has skipped for `skip_after`; the reason says what would make it run |
-| `:hourglass_flowing_sand: STILL OPEN · staging-mumbai · 3 incidents` | one reminder per `renotify_every` listing every open failure, not one message each; setup and coverage incidents never remind |
-| `:white_check_mark: RECOVERED · usage · taxed · staging-mumbai · after 1h35m` | the next pass (`SETUP COMPLETE` and `RUNNING AGAIN` for the other kinds) |
-| `:clipboard: DIGEST · staging-mumbai · 2026-12-06 14:13 UTC` | every `digest.every`: totals, open incidents by severity, skipping bindings with reasons |
+| `:white_check_mark: RECOVERED · usage · taxed · staging-mumbai · after 1h35m` | the next pass of a binding that paged |
+| `:clipboard: STARTED · staging-mumbai · 2026-12-08 04:10 UTC` | once every binding has run after a start: totals, setup needs with their fix, skipping bindings with reasons |
+| `:clipboard: DIGEST · staging-mumbai · 2026-12-09 04:10 UTC` | every `digest.every` after the startup report: the same, plus open incidents by severity |
+| `:hourglass_flowing_sand: STILL OPEN · staging-mumbai · 3 incidents` | only with `renotify_every` set: one reminder per window listing every open failure |
 
-The place is `E2EPROBE_REGION`, else the API host; the tenant and environment are
-`E2EPROBE_TENANT_ID` and `E2EPROBE_ENVIRONMENT_ID`, else read off the first
-customer the probe provisions. State is snapshotted to `E2EPROBE_STATE_FILE` so
+The place is `E2EPROBE_REGION`, else the API host; the tenant and environment
+are what the API answers for the probe's key, read off the first customer it
+provisions, with `E2EPROBE_TENANT_ID` and `E2EPROBE_ENVIRONMENT_ID` standing
+in until then. State is snapshotted to `E2EPROBE_STATE_FILE` so
 a restart keeps open incidents; a rescheduled pod without the chart's
 `state.persistence` starts clean and announces still-failing bindings again.
 
@@ -243,9 +252,10 @@ Point the tenant's webhook delivery at `http://<probe-service>:8765/webhook`
 endpoint). Optionally send `X-E2EProbe-Token` and set `E2EPROBE_WEBHOOK_TOKEN`.
 The inbox keeps the last 10k deliveries for 48h; scenarios await the one they
 caused. When nothing arrives for `tenant.webhooks.silence_after` after clones
-were created, `webhook-wiring` opens one setup incident with the fix hint, and
-`low-balance-alert` skips its delivery check (the alert itself is still
-verified) until the first webhook lands.
+were created, `webhook-wiring` opens one setup incident, which the startup
+report and the digest list with the fix (no page), and `low-balance-alert`
+skips its delivery check (the alert itself is still verified) until the first
+webhook lands.
 
 ## Airgapped bootstrap
 
