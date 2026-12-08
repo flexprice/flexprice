@@ -86,27 +86,14 @@ func Window(interval types.ScheduledTaskInterval, schedule *types.ExportSchedule
 	return start.UTC(), end.UTC(), nil
 }
 
-// ReportWindow returns whole UTC-day bounds of the period before the scheduled local date.
-func ReportWindow(interval types.ScheduledTaskInterval, schedule *types.ExportSchedule, scheduledStart time.Time) (time.Time, time.Time, error) {
+// ReportWindow returns the last full UTC period before scheduledStart.
+func ReportWindow(interval types.ScheduledTaskInterval, scheduledStart time.Time) (time.Time, time.Time, error) {
 	if interval == types.ScheduledTaskIntervalHourly {
 		return time.Time{}, time.Time{}, ierr.NewError("hourly report exports are not supported").
 			WithHint("Report exports run daily, weekly or monthly").
 			Mark(ierr.ErrValidation)
 	}
-	loc := time.UTC
-	if schedule != nil {
-		var err error
-		if loc, err = ScheduleLocation(schedule); err != nil {
-			return time.Time{}, time.Time{}, err
-		}
-	}
-	y, m, d := scheduledStart.In(loc).Date()
-	return Window(interval, &types.ExportSchedule{Timezone: "UTC"}, time.Date(y, m, d, 0, 0, 0, 0, time.UTC))
-}
-
-// Formats window as dates.
-func ReportRange(start, end time.Time) string {
-	return start.UTC().Format("2006-01-02") + ".." + end.UTC().Format("2006-01-02")
+	return Window(interval, &types.ExportSchedule{Timezone: "UTC"}, scheduledStart.UTC())
 }
 
 // Cron returns the schedule's cron expression.
