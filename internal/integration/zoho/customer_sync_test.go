@@ -194,7 +194,8 @@ func TestCreateContactCurrency(t *testing.T) {
 		invoiceCurrency string
 		wantCurrencyID  string
 	}{
-		{name: "customer billing currency wins", billingCurrency: lo.ToPtr("usd"), invoiceCurrency: "INR", wantCurrencyID: "zcur_usd"},
+		{name: "invoice issued before a billing currency change keeps its currency", billingCurrency: lo.ToPtr("usd"), invoiceCurrency: "INR", wantCurrencyID: "zcur_inr"},
+		{name: "invoice currency matching the billing currency", billingCurrency: lo.ToPtr("usd"), invoiceCurrency: "USD", wantCurrencyID: "zcur_usd"},
 		{name: "no billing currency takes the invoice currency", invoiceCurrency: "USD", wantCurrencyID: "zcur_usd"},
 	}
 	for _, tt := range tests {

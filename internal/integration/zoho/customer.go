@@ -29,8 +29,8 @@ const (
 )
 
 type ZohoCustomerService interface {
-	// GetOrCreateZohoCustomer returns the customer's Zoho contact, creating it in the customer's
-	// billing currency, or invoiceCurrency when the customer has none.
+	// GetOrCreateZohoCustomer returns the customer's Zoho contact, creating it in invoiceCurrency so the
+	// invoice that triggers the creation always matches its contact.
 	GetOrCreateZohoCustomer(ctx context.Context, flexpriceCustomer *customerDomain.Customer, invoiceCurrency string) (string, error)
 	// SyncCustomerUpdate pushes a customer's current details onto its Zoho contact.
 	// It is a no-op when the customer has never been synced — contacts are created
@@ -68,8 +68,7 @@ func (s *CustomerService) GetOrCreateZohoCustomer(ctx context.Context, flexprice
 		}
 	}
 
-	currency := lo.CoalesceOrEmpty(lo.FromPtr(flexpriceCustomer.BillingCurrency), invoiceCurrency)
-	currencyID, _, err := s.client.ResolveInvoiceCurrency(ctx, currency)
+	currencyID, _, err := s.client.ResolveInvoiceCurrency(ctx, invoiceCurrency)
 	if err != nil {
 		return "", err
 	}
