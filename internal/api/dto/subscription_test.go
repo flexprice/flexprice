@@ -259,6 +259,7 @@ func TestCreateSubscriptionRequestValidate_MarkupPercent(t *testing.T) {
 		{name: "zero", percent: "0", wantErr: "markup_percent must be greater than 0"},
 		{name: "negative", percent: "-5", wantErr: "markup_percent must be greater than 0"},
 		{name: "three decimal places", percent: "12.345", wantErr: "markup_percent can have at most 2 decimal places"},
+		{name: "above the maximum", percent: "1000.01", wantErr: "markup_percent can be at most 1000"},
 		{name: "with a phase", percent: "25", phased: true, wantErr: "markup_percent cannot be used with phases"},
 	}
 
