@@ -608,6 +608,25 @@ func TestRunMeterUsagePostInsertSideEffects(t *testing.T) {
 	svc.runBulkMeterUsagePostInsertSideEffects(ctx, bulk)
 	assert.Empty(t, bulk[0].CustomerID)
 	assert.Equal(t, existing.ID, bulk[1].CustomerID)
+
+	// An expired batch ctx still resolves customers.
+	svc.CustomerRepo = ctxAwareCustomerRepo{customerStore}
+	expired, cancel := context.WithCancel(ctx)
+	cancel()
+	late := []*events.Event{{ID: "evt_4", ExternalCustomerID: "ext_1", Timestamp: now}}
+	svc.runBulkMeterUsagePostInsertSideEffects(expired, late)
+	assert.Equal(t, existing.ID, late[0].CustomerID)
+}
+
+type ctxAwareCustomerRepo struct {
+	*testutil.InMemoryCustomerStore
+}
+
+func (r ctxAwareCustomerRepo) GetByLookupKey(ctx context.Context, key string) (*customer.Customer, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return r.InMemoryCustomerStore.GetByLookupKey(ctx, key)
 }
 
 func (s *MeterUsageTrackingSuite) TestEffectiveUsageAlertTiming() {

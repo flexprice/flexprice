@@ -8,6 +8,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/clock"
 
+	"github.com/sourcegraph/conc/pool"
 	"go.temporal.io/api/serviceerror"
 
 	"github.com/flexprice/flexprice/internal/cache"
@@ -73,10 +74,25 @@ func (s *meterUsageTrackingService) runBulkMeterUsagePostInsertSideEffects(ctx c
 		}
 	}
 
+	// Own deadline each; batch ctx may expire.
+	detached := context.WithoutCancel(ctx)
+	p := pool.New().WithMaxGoroutines(bulkPostInsertConcurrency)
 	for _, externalCustomerID := range order {
-		s.runMeterUsagePostInsertSideEffects(ctx, earliest[externalCustomerID], nil)
+		event := earliest[externalCustomerID]
+		p.Go(func() {
+			customerCtx, cancel := context.WithTimeout(detached, bulkPostInsertCustomerTimeout)
+			defer cancel()
+			s.runMeterUsagePostInsertSideEffects(customerCtx, event, nil)
+		})
 	}
+	p.Wait()
 }
+
+const (
+	bulkPostInsertConcurrency = 10
+	// Covers the 30s onboarding wait.
+	bulkPostInsertCustomerTimeout = 45 * time.Second
+)
 
 // Throttle TTL when delay is non-positive.
 const defaultUsageAlertThrottleTTL = time.Minute
