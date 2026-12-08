@@ -12340,7 +12340,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Recomputes non-finalized (preview and draft) revenue recognition journal entries against finalized history for one contract, one customer, or the whole environment. Finalized entries are never modified.",
+                "description": "Starts a run that recomputes non-finalized (preview and draft) revenue recognition journal entries against finalized history for one contract, one customer, or the whole environment. Finalized entries are never modified. Poll GET /revenue_recognition/runs/{workflow_id} for its status; it shares the scope's run slot with recognition runs.",
                 "consumes": [
                     "application/json"
                 ],
@@ -12364,10 +12364,10 @@ const docTemplate = `{
                     }
                 ],
                 "responses": {
-                    "200": {
-                        "description": "OK",
+                    "202": {
+                        "description": "Accepted",
                         "schema": {
-                            "$ref": "#/definitions/RecalculateRevenueRecognitionResponse"
+                            "$ref": "#/definitions/RevenueRecognitionRunResponse"
                         }
                     },
                     "400": {
@@ -30549,14 +30549,6 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "customer_id": {
-                    "type": "string"
-                }
-            }
-        },
-        "RecalculateRevenueRecognitionResponse": {
-            "type": "object",
-            "properties": {
-                "status": {
                     "type": "string"
                 }
             }

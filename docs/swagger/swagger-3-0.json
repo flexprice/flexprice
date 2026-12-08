@@ -14548,7 +14548,7 @@
           "Revenue Recognition"
         ],
         "summary": "Recalculate revenue recognition",
-        "description": "Recomputes non-finalized (preview and draft) revenue recognition journal entries against finalized history for one contract, one customer, or the whole environment. Finalized entries are never modified.",
+        "description": "Starts a run that recomputes non-finalized (preview and draft) revenue recognition journal entries against finalized history for one contract, one customer, or the whole environment. Finalized entries are never modified. Poll GET /revenue_recognition/runs/{workflow_id} for its status; it shares the scope's run slot with recognition runs.",
         "operationId": "recalculateRevenueRecognition",
         "requestBody": {
           "description": "Scope: contract_id, customer_id, or empty for the whole environment",
@@ -14562,12 +14562,12 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK",
+          "202": {
+            "description": "Accepted",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RecalculateRevenueRecognitionResponse"
+                  "$ref": "#/components/schemas/RevenueRecognitionRunResponse"
                 }
               }
             }
@@ -31963,14 +31963,6 @@
             "type": "string"
           },
           "customer_id": {
-            "type": "string"
-          }
-        }
-      },
-      "RecalculateRevenueRecognitionResponse": {
-        "type": "object",
-        "properties": {
-          "status": {
             "type": "string"
           }
         }

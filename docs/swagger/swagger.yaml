@@ -8200,11 +8200,6 @@ definitions:
       customer_id:
         type: string
     type: object
-  RecalculateRevenueRecognitionResponse:
-    properties:
-      status:
-        type: string
-    type: object
   RefundResponse:
     properties:
       amount:
@@ -27850,9 +27845,11 @@ paths:
     post:
       consumes:
       - application/json
-      description: Recomputes non-finalized (preview and draft) revenue recognition
-        journal entries against finalized history for one contract, one customer,
-        or the whole environment. Finalized entries are never modified.
+      description: 'Starts a run that recomputes non-finalized (preview and draft)
+        revenue recognition journal entries against finalized history for one contract,
+        one customer, or the whole environment. Finalized entries are never modified.
+        Poll GET /revenue_recognition/runs/{workflow_id} for its status; it shares
+        the scope''s run slot with recognition runs.'
       operationId: recalculateRevenueRecognition
       parameters:
       - description: 'Scope: contract_id, customer_id, or empty for the whole environment'
@@ -27864,10 +27861,10 @@ paths:
       produces:
       - application/json
       responses:
-        "200":
-          description: OK
+        "202":
+          description: Accepted
           schema:
-            $ref: '#/definitions/RecalculateRevenueRecognitionResponse'
+            $ref: '#/definitions/RevenueRecognitionRunResponse'
         "400":
           description: Invalid request
           schema:
