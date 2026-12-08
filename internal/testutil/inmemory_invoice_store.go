@@ -3,6 +3,7 @@ package testutil
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -607,7 +608,7 @@ func invoiceFilterFn(ctx context.Context, inv *invoice.Invoice, filter interface
 	}
 
 	// Filter by currency
-	if f.Currency != "" && inv.Currency != f.Currency {
+	if f.Currency != "" && inv.Currency != strings.ToLower(f.Currency) {
 		return false
 	}
 

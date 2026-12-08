@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
@@ -1306,7 +1307,7 @@ func (o InvoiceQueryOptions) applyEntityQueryOptions(ctx context.Context, f *typ
 		query = query.Where(invoice.InvoiceType(f.InvoiceType))
 	}
 	if f.Currency != "" {
-		query = query.Where(invoice.Currency(f.Currency))
+		query = query.Where(invoice.Currency(strings.ToLower(f.Currency)))
 	}
 	if len(f.InvoiceIDs) > 0 {
 		query = query.Where(invoice.IDIn(f.InvoiceIDs...))

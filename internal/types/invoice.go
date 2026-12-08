@@ -534,8 +534,8 @@ type InvoiceFilter struct {
 	// Use this to separate recurring charges from one-time fees or credit adjustments
 	InvoiceType InvoiceType `json:"invoice_type,omitempty" form:"invoice_type"`
 
-	// currency filters invoices by their currency (ISO 4217 code, e.g. "usd", "eur").
-	// Matches on the invoices.currency column exactly.
+	// currency filters invoices by their currency (ISO 4217 code, e.g. "usd", "eur"), in any case; invoices store
+	// it lowercase.
 	Currency string `json:"currency,omitempty" form:"currency"`
 
 	// invoice_status filters by the current state of invoices in their lifecycle

@@ -11,6 +11,7 @@ import (
 
 	"github.com/lib/pq"
 
+	entsql "entgo.io/ent/dialect/sql"
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/ent/customer"
 	"github.com/flexprice/flexprice/ent/predicate"
@@ -763,6 +764,10 @@ func (o CustomerQueryOptions) applyEntityQueryOptions(_ context.Context, f *type
 		query = query.Where(customer.IDIn(f.CustomerIDs...))
 	}
 
+	if len(f.NamePrefixes) > 0 {
+		query = query.Where(customerNameHasPrefixFold(f.NamePrefixes))
+	}
+
 	if len(f.ExternalIDs) > 0 {
 		query = query.Where(customer.ExternalIDIn(f.ExternalIDs...))
 	}
@@ -971,4 +976,18 @@ func (r *customerRepository) AssignDefaultBillingEntities(ctx context.Context, l
 
 	SetSpanSuccess(span)
 	return count, nil
+}
+
+// customerNameHasPrefixFold matches a customer whose name starts with any of the prefixes, ignoring case.
+func customerNameHasPrefixFold(prefixes []string) predicate.Customer {
+	return predicate.Customer(func(s *entsql.Selector) {
+		ors := make([]*entsql.Predicate, 0, len(prefixes))
+		for _, prefix := range prefixes {
+			pattern := escapeLike(strings.ToLower(prefix)) + "%"
+			ors = append(ors, entsql.P(func(b *entsql.Builder) {
+				b.WriteString("LOWER(").Ident(s.C(customer.FieldName)).WriteString(") LIKE ").Arg(pattern)
+			}))
+		}
+		s.Where(entsql.Or(ors...))
+	})
 }

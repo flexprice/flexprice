@@ -12,6 +12,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 
+	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/flexprice/flexprice/internal/logger"
 	entrepo "github.com/flexprice/flexprice/internal/repository/ent"
 	"github.com/flexprice/flexprice/internal/types"
@@ -107,6 +108,33 @@ func TestTransactionRepositoryStatementFiles(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "first.csv", progress.FileName)
 	require.Equal(t, 1, progress.AIRetryable, "the failed line; not the timed-out one a person chose a customer for")
+}
+
+// The invoice list's currency filter ignores case, and the customer name-prefix filter matches ignoring case with LIKE
+// wildcards in a prefix taken literally.
+func TestInvoiceCurrencyAndCustomerNamePrefixFilters(t *testing.T) {
+	f := newReminderFixture(t)
+	log := logger.NewNoopLogger()
+	customerID := "cust_cur_" + f.run
+	f.insertCustomer(t, f.ctx, customerSpec{id: customerID, name: "Ancile Co", email: "ancile@example.com"})
+	f.insertInvoice(t, f.ctx, invSpec{id: "inv_cur_open_" + f.run, customer: customerID, currency: "usd", invoiceStatus: "FINALIZED",
+		paymentStatus: string(types.PaymentStatusPending), number: "CUR-1-" + f.run, total: 100, remaining: 100})
+	_, err := f.client.Writer(f.ctx).ExecContext(f.ctx, `UPDATE invoices SET subtotal = amount_due, total = amount_due, total_tax = 0,
+		total_discount = 0, adjustment_amount = 0, refunded_amount = 0, total_prepaid_credits_applied = 0 WHERE customer_id = $1`, customerID)
+	require.NoError(t, err)
+
+	byName := types.NewNoLimitCustomerFilter()
+	byName.NamePrefixes = []string{"ANCILE", "no_such%"}
+	named, err := entrepo.NewCustomerRepository(f.client, log, cache.NewRedisCache()).List(f.ctx, byName)
+	require.NoError(t, err)
+	require.Len(t, named, 1)
+	require.Equal(t, customerID, named[0].ID)
+
+	filter := types.NewNoLimitInvoiceFilter()
+	filter.CustomerID, filter.Currency, filter.SkipLineItems = customerID, "USD", true
+	byCurrency, err := entrepo.NewInvoiceRepository(f.client, log).List(f.ctx, filter)
+	require.NoError(t, err)
+	require.Len(t, byCurrency, 1)
 }
 
 // Looking up more payer names than Postgres allows bind parameters (65,535) still works: the lookup is chunked.
