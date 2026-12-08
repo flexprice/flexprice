@@ -5,8 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/ent/customeralias"
@@ -282,19 +284,62 @@ func newTxQuery(ctx context.Context, filter *types.TransactionFilter) *txQuery {
 		q.where = append(q.where, "t.received_at < "+q.arg(*filter.ReceivedTo))
 	}
 	if search := strings.TrimSpace(filter.Q); search != "" {
-		like := q.arg("%" + escapeLike(search) + "%")
-		conditions := []string{
-			"t.payer_name ILIKE " + like,
-			"t.narration ILIKE " + like,
-			"t.id = " + q.arg(search),
-		}
-		if amount, err := decimal.NewFromString(search); err == nil {
-			conditions = append(conditions, "t.amount = "+q.arg(amount))
-		}
-		q.where = append(q.where, "("+strings.Join(conditions, " OR ")+")")
+		q.where = append(q.where, q.searchCondition(search, filter.SearchTransactionKeys))
 	}
 	return q
 }
+
+// searchCondition matches a row by its payer or narration, its id, its amount however written, its customer's name,
+// the invoice numbers it is suggested for, applied to or paid, its statement transaction id, or a payment's gateway
+// reference. Each lookup outside the row runs once per query against the environment's rows, not once per row.
+func (q *txQuery) searchCondition(search string, transactionKeys []string) string {
+	like := q.arg("%" + escapeLike(search) + "%")
+	invoices := `(SELECT i.id FROM invoices i WHERE i.tenant_id = $1 AND i.environment_id = $2 AND i.status = 'published'
+		AND i.invoice_number ILIKE ` + like + `)`
+	conditions := []string{
+		"t.payer_name ILIKE " + like,
+		"t.narration ILIKE " + like,
+		"t.id = " + q.arg(search),
+		`t.customer_id IN (SELECT c.id FROM customers c WHERE c.tenant_id = $1 AND c.environment_id = $2
+			AND c.status = ANY(` + q.arg(pq.Array(types.ReadableCustomerStatuses())) + `) AND c.name ILIKE ` + like + `)`,
+		// A line's invoices are in its split, its suggested split, or (with no split) its candidates.
+		`t.id IN (SELECT b.id FROM bank_transactions b, jsonb_array_elements(COALESCE(b.split -> 'lines', '[]'::jsonb)
+			|| COALESCE(b.suggested_split -> 'lines', '[]'::jsonb)) l WHERE b.tenant_id = $1 AND b.environment_id = $2
+			AND b.status = 'published' AND l ->> 'invoice_id' IN ` + invoices + `)`,
+		`t.id IN (SELECT b.id FROM bank_transactions b, jsonb_array_elements(COALESCE(b.match_evidence -> 'candidates', '[]'::jsonb)) c
+			WHERE b.tenant_id = $1 AND b.environment_id = $2 AND b.status = 'published' AND c ->> 'invoice_number' ILIKE ` + like + `)`,
+		`t.id IN (SELECT p.id FROM payments p WHERE p.tenant_id = $1 AND p.environment_id = $2 AND p.status = 'published'
+			AND (p.gateway_payment_id ILIKE ` + like + ` OR p.gateway_tracking_id ILIKE ` + like + ` OR p.destination_id IN ` + invoices + `))`,
+	}
+	if len(transactionKeys) > 0 {
+		conditions = append(conditions, `t.id IN (SELECT b.id FROM bank_transactions b WHERE b.tenant_id = $1 AND b.environment_id = $2
+			AND b.transaction_key = ANY(`+q.arg(pq.Array(transactionKeys))+`))`)
+	}
+	if amount, ok := searchAmount(search); ok {
+		conditions = append(conditions, "t.amount = "+q.arg(amount))
+	}
+	return "(" + strings.Join(conditions, " OR ") + ")"
+}
+
+// searchAmount reads q as an amount written with a currency symbol or code, spaces and grouping commas (western or
+// Indian): "₹50,685.60", "50,00,000", "INR 1 200".
+func searchAmount(search string) (decimal.Decimal, bool) {
+	cleaned := currencyCode.ReplaceAllString(strings.TrimSpace(search), "")
+	cleaned = strings.Map(func(r rune) rune {
+		if r == ',' || unicode.IsSpace(r) || unicode.Is(unicode.Sc, r) {
+			return -1
+		}
+		return r
+	}, cleaned)
+	if cleaned == "" {
+		return decimal.Zero, false
+	}
+	amount, err := decimal.NewFromString(cleaned)
+	return amount, err == nil
+}
+
+// currencyCode is a three-letter currency code written before or after an amount.
+var currencyCode = regexp.MustCompile(`(?i)^[a-z]{3}\s*|\s*[a-z]{3}$`)
 
 func (q *txQuery) arg(v interface{}) string {
 	q.args = append(q.args, v)

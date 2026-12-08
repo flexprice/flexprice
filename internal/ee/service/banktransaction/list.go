@@ -2,12 +2,14 @@ package banktransaction
 
 import (
 	"context"
+	"strings"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/payment"
 	"github.com/flexprice/flexprice/internal/domain/paymentmatching"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/validator"
@@ -28,6 +30,9 @@ func (s *paymentMatchingService) ListTransactions(ctx context.Context, filter *t
 		return nil, err
 	}
 	filter.ProcessingFiles = s.PaymentReclassifier.processingFiles(ctx)
+	if err := s.addSearchTransactionKeys(ctx, filter); err != nil {
+		return nil, err
+	}
 
 	page, err := s.TransactionRepo.List(ctx, filter)
 	if err != nil {
@@ -49,6 +54,24 @@ func (s *paymentMatchingService) ListTransactions(ctx context.Context, filter *t
 		resp.Summary = dto.NewTransactionSummaryResponse(summary)
 	}
 	return resp, nil
+}
+
+// addSearchTransactionKeys turns q into the transaction key each remembered bank account would have stored for it, so
+// a statement's own transaction id finds its line (only its hash is stored).
+func (s *paymentMatchingService) addSearchTransactionKeys(ctx context.Context, filter *types.TransactionFilter) error {
+	search := strings.TrimSpace(filter.Q)
+	if search == "" {
+		return nil
+	}
+	accounts, err := service.BankStatementAccounts(ctx, s.ServiceParams)
+	if err != nil {
+		return err
+	}
+	parser := &statementParser{}
+	for account := range accounts.Accounts {
+		filter.SearchTransactionKeys = append(filter.SearchTransactionKeys, parser.transactionKey(account, search))
+	}
+	return nil
 }
 
 // transactionResponses loads the page's bank lines and payments and returns them in the page's order.

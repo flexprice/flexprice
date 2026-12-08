@@ -2,10 +2,12 @@ package testutil
 
 import (
 	"context"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/flexprice/flexprice/internal/domain/paymentmatching"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -127,13 +129,14 @@ func (s *InMemoryCustomerAliasStore) All() []*paymentmatching.CustomerAlias {
 // InMemoryTransactionStore implements paymentmatching.TransactionRepository over the bank transaction, payment and
 // invoice stores, with the same row set and view rules as the SQL.
 type InMemoryTransactionStore struct {
-	lines    *InMemoryBankTransactionStore
-	payments *InMemoryPaymentStore
-	invoices *InMemoryInvoiceStore
+	lines     *InMemoryBankTransactionStore
+	payments  *InMemoryPaymentStore
+	invoices  *InMemoryInvoiceStore
+	customers *InMemoryCustomerStore
 }
 
-func NewInMemoryTransactionStore(lines *InMemoryBankTransactionStore, payments *InMemoryPaymentStore, invoices *InMemoryInvoiceStore) *InMemoryTransactionStore {
-	return &InMemoryTransactionStore{lines: lines, payments: payments, invoices: invoices}
+func NewInMemoryTransactionStore(lines *InMemoryBankTransactionStore, payments *InMemoryPaymentStore, invoices *InMemoryInvoiceStore, customers *InMemoryCustomerStore) *InMemoryTransactionStore {
+	return &InMemoryTransactionStore{lines: lines, payments: payments, invoices: invoices, customers: customers}
 }
 
 // txRow is one row of the transactions surface, as the SQL's txRows reads it.
@@ -148,6 +151,7 @@ type txRow struct {
 	fileSHA256     string
 	customerID     string
 	text           []string
+	transactionKey string
 	views          map[types.PaymentView]bool
 	autoApplied    bool
 }
@@ -262,11 +266,23 @@ func (s *InMemoryTransactionStore) rows(ctx context.Context) ([]txRow, error) {
 	}
 	var rows []txRow
 	for _, l := range lines {
+		text := []string{lo.FromPtr(l.PayerName), lo.FromPtr(l.Narration), s.customerName(ctx, l.ChosenCustomerID())}
+		for _, split := range []*types.BankTransactionSplit{l.Split, l.SuggestedSplit} {
+			if split == nil {
+				continue
+			}
+			for _, line := range split.Lines {
+				text = append(text, s.invoiceNumber(ctx, line.InvoiceID))
+			}
+		}
+		for _, c := range l.Evidence().Candidates {
+			text = append(text, c.InvoiceNumber)
+		}
 		rows = append(rows, txRow{
 			kind: types.TransactionKindBankTransaction, id: l.ID, amount: l.Amount, currency: strings.ToLower(l.Currency),
 			receivedAt: l.ValueDate, state: string(l.ReconciliationStatus), classification: lo.FromPtr(l.Classification),
-			fileSHA256: lo.FromPtr(l.FileSHA256), customerID: l.ChosenCustomerID(),
-			text: []string{lo.FromPtr(l.PayerName), lo.FromPtr(l.Narration)}, autoApplied: l.Evidence().AutoApplied,
+			fileSHA256: lo.FromPtr(l.FileSHA256), customerID: l.ChosenCustomerID(), text: text,
+			transactionKey: lo.FromPtr(l.TransactionKey), autoApplied: l.Evidence().AutoApplied,
 		})
 	}
 	payments, err := s.payments.List(ctx, types.NewNoLimitPaymentFilter())
@@ -284,6 +300,7 @@ func (s *InMemoryTransactionStore) rows(ctx context.Context) ([]txRow, error) {
 		rows = append(rows, txRow{
 			kind: types.TransactionKindPayment, id: p.ID, amount: p.Amount, currency: strings.ToLower(p.Currency),
 			receivedAt: lo.FromPtrOr(p.SucceededAt, p.CreatedAt), state: string(p.PaymentStatus), customerID: customerID,
+			text: []string{s.customerName(ctx, customerID), s.invoiceNumber(ctx, p.DestinationID), lo.FromPtr(p.GatewayPaymentID), lo.FromPtr(p.GatewayTrackingID)},
 		})
 	}
 	return rows, nil
@@ -327,13 +344,54 @@ func (s *InMemoryTransactionStore) matches(r txRow, filter *types.TransactionFil
 	}
 	if q := strings.TrimSpace(filter.Q); q != "" {
 		lower := strings.ToLower(q)
-		if r.id == q || r.amount.String() == q {
+		if r.id == q || (r.transactionKey != "" && lo.Contains(filter.SearchTransactionKeys, r.transactionKey)) {
 			return true
 		}
-		return lo.SomeBy(r.text, func(t string) bool { return strings.Contains(strings.ToLower(t), lower) })
+		if amount, ok := searchAmount(q); ok && r.amount.Equal(amount) {
+			return true
+		}
+		return lo.SomeBy(r.text, func(t string) bool { return t != "" && strings.Contains(strings.ToLower(t), lower) })
 	}
 	return true
 }
+
+// customerName is a readable customer's name, as the SQL's customer search reads it; empty otherwise.
+func (s *InMemoryTransactionStore) customerName(ctx context.Context, id string) string {
+	if id == "" {
+		return ""
+	}
+	c, err := s.customers.Get(ctx, id)
+	if err != nil {
+		return ""
+	}
+	return c.Name
+}
+
+func (s *InMemoryTransactionStore) invoiceNumber(ctx context.Context, id string) string {
+	inv, err := s.invoices.Get(ctx, id)
+	if err != nil {
+		return ""
+	}
+	return lo.FromPtr(inv.InvoiceNumber)
+}
+
+// searchAmount reads q as an amount with a currency symbol or code, spaces and grouping commas, as the SQL does.
+func searchAmount(search string) (decimal.Decimal, bool) {
+	cleaned := searchCurrencyCode.ReplaceAllString(strings.TrimSpace(search), "")
+	cleaned = strings.Map(func(r rune) rune {
+		if r == ',' || unicode.IsSpace(r) || unicode.Is(unicode.Sc, r) {
+			return -1
+		}
+		return r
+	}, cleaned)
+	if cleaned == "" {
+		return decimal.Zero, false
+	}
+	amount, err := decimal.NewFromString(cleaned)
+	return amount, err == nil
+}
+
+var searchCurrencyCode = regexp.MustCompile(`(?i)^[a-z]{3}\s*|\s*[a-z]{3}$`)
 
 // ListImports groups the visible bank lines by statement file, newest first import first, as the SQL does.
 func (s *InMemoryTransactionStore) ListImports(ctx context.Context, filter *types.QueryFilter) ([]*paymentmatching.StatementFile, int, error) {

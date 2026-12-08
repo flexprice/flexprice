@@ -137,6 +137,52 @@ func TestInvoiceCurrencyAndCustomerNamePrefixFilters(t *testing.T) {
 	require.Len(t, byCurrency, 1)
 }
 
+// Search matches a line by its customer's name, an invoice number in its split, its transaction key and its amount
+// written with a symbol and grouping commas; a suppressed customer's name finds nothing.
+func TestTransactionSearch(t *testing.T) {
+	f := newReminderFixture(t)
+	t.Cleanup(func() {
+		_, err := f.client.Writer(context.Background()).ExecContext(context.Background(),
+			"DELETE FROM bank_transactions WHERE tenant_id = $1", types.GetTenantID(f.ctx))
+		require.NoError(t, err)
+	})
+	repo := entrepo.NewTransactionRepository(f.client, logger.NewNoopLogger())
+	customerID, hiddenID := "cust_srch_"+f.run, "cust_srch_hidden_"+f.run
+	f.insertCustomer(t, f.ctx, customerSpec{id: customerID, name: "Squirrelly Tech", email: "s@example.com"})
+	f.insertCustomer(t, f.ctx, customerSpec{id: hiddenID, name: "Hidden Works", email: "h@example.com"})
+	_, err := f.client.Writer(f.ctx).ExecContext(f.ctx, `UPDATE customers SET status = 'suppressed' WHERE id = $1`, hiddenID)
+	require.NoError(t, err)
+	f.insertInvoice(t, f.ctx, invSpec{id: "inv_srch_" + f.run, customer: customerID, currency: "inr", invoiceStatus: "FINALIZED",
+		paymentStatus: string(types.PaymentStatusPending), number: "TEST-SQ-" + f.run, total: 5000000, remaining: 5000000})
+
+	lineID, hiddenLine := "btxn_srch_"+f.run, "btxn_srch_hidden_"+f.run
+	_, err = f.client.Writer(f.ctx).ExecContext(f.ctx, `INSERT INTO bank_transactions (id, tenant_id, environment_id, status, created_at, updated_at,
+		fingerprint, amount, currency, value_date, reconciliation_status, narration, transaction_key, suggested_customer_id, suggested_split)
+		VALUES ($1,$2,$3,'published',now(),now(),$4,5000000,'inr',now(),'PENDING','NEFT CR',$5,$6,$7::jsonb),
+		       ($8,$2,$3,'published',now(),now(),$9,123,'inr',now(),'PENDING','NEFT CR',NULL,$10,NULL)`,
+		lineID, types.GetTenantID(f.ctx), types.GetEnvironmentID(f.ctx), "fp_"+lineID, "txn:key_"+f.run, customerID,
+		`{"lines":[{"invoice_id":"inv_srch_`+f.run+`","amount":"5000000"}],"credit_amount":"0","written_off_amount":"0"}`,
+		hiddenLine, "fp_"+hiddenLine, hiddenID)
+	require.NoError(t, err)
+
+	for name, tc := range map[string]struct {
+		q    string
+		keys []string
+		want int
+	}{
+		"customer name":            {q: "squirrelly", want: 1},
+		"suggested invoice number": {q: "test-sq-" + f.run, want: 1},
+		"transaction id":           {q: "anything", keys: []string{"txn:key_" + f.run}, want: 1},
+		"amount, Indian grouping":  {q: "₹50,00,000", want: 1},
+		"amount with a code":       {q: "INR 5000000.00", want: 1},
+		"suppressed customer name": {q: "Hidden Works", want: 0},
+	} {
+		page, err := repo.List(f.ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), Q: tc.q, SearchTransactionKeys: tc.keys})
+		require.NoError(t, err, name)
+		require.Equal(t, tc.want, page.Total, name)
+	}
+}
+
 // Looking up more payer names than Postgres allows bind parameters (65,535) still works: the lookup is chunked.
 func TestCustomerAliasFindBeyondTheBindParameterLimit(t *testing.T) {
 	f := newReminderFixture(t)

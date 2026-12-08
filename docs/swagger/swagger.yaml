@@ -15873,8 +15873,8 @@ definitions:
         description: BillingReason filters invoices by why they were generated
       currency:
         description: |-
-          currency filters invoices by their currency (ISO 4217 code, e.g. "usd", "eur").
-          Matches on the invoices.currency column exactly.
+          currency filters invoices by their currency (ISO 4217 code, e.g. "usd", "eur"), in any case; invoices store
+          it lowercase.
         type: string
       customer_id:
         description: |-
@@ -32701,9 +32701,13 @@ paths:
         lines of a file still being classified join once classified), matched is confirmed
         lines and settled payments, excluded is ignored and duplicate lines. include=summary
         adds tab counts and per-currency totals (never summed across currencies) and
-        available_currencies. file_sha256 (repeated or comma-separated, from GET /bank-transactions/imports)
-        keeps only those statement files'' bank lines, in the list and the summary;
-        payments have no file and are left out.'
+        available_currencies. q searches payer, narration, customer name, invoice
+        numbers a line is suggested for or applied to (or a payment paid), the statement''s
+        transaction id, a payment''s gateway reference, the row id, and the amount
+        written with a currency symbol or code and grouping commas. file_sha256 (repeated
+        or comma-separated, from GET /bank-transactions/imports) keeps only those
+        statement files'' bank lines, in the list and the summary; payments have no
+        file and are left out.'
       operationId: listTransactions
       parameters:
       - collectionFormat: csv

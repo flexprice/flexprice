@@ -277,7 +277,7 @@ func (s *BaseServiceTestSuite) setupStores() {
 		RefundRepo:                   NewInMemoryRefundStore(),
 		BankTransactionRepo:          bankTransactionStore,
 		CustomerAliasRepo:            NewInMemoryCustomerAliasStore(),
-		TransactionRepo:              NewInMemoryTransactionStore(bankTransactionStore, paymentStore, invoiceStore),
+		TransactionRepo:              NewInMemoryTransactionStore(bankTransactionStore, paymentStore, invoiceStore, customerStore),
 		AuthRepo:                     NewInMemoryAuthRepository(),
 		UserRepo:                     NewInMemoryUserStore(),
 		TenantRepo:                   NewInMemoryTenantStore(),

@@ -363,7 +363,7 @@ unaffected.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/transactions` | bank lines and system-matched payments; `view`, `kind`, `reconciliation_status`, `customer_id`, `currency`, `q`, `received_from`, `received_to`, `file_sha256` (repeated or comma-separated; payments have no file and drop out), `classification`, `include=summary` |
+| GET | `/transactions` | bank lines and system-matched payments; `view`, `kind`, `reconciliation_status`, `customer_id`, `currency`, `q` (payer, narration, customer name, invoice number suggested/applied/paid, statement transaction id, gateway reference, id, or amount written with a symbol, code or grouping commas), `received_from`, `received_to`, `file_sha256` (repeated or comma-separated; payments have no file and drop out), `classification`, `include=summary` |
 | GET, PUT | `/bank-transactions/{id}` | read; save customer and split |
 | POST | `/bank-transactions/{id}/confirm`, `/reopen`, `/ignore`, `/duplicate` | §9 |
 | POST | `/bank-transactions/confirm-batch` (`ids`, `received_from`, `received_to`, `currency`), `/classify` | bulk; `classify` without ids is a 400 above 1,000 pending lines |

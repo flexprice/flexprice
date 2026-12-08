@@ -259,6 +259,9 @@ type TransactionFilter struct {
 	// ProcessingFiles are statement files whose classification run is in flight; their lines without a classification
 	// yet are left out of the needs review tab. Internal only.
 	ProcessingFiles []string `form:"-" json:"-"`
+	// SearchTransactionKeys are the stored transaction keys a q equal to a statement's transaction id would have, one
+	// per remembered bank account. Internal only.
+	SearchTransactionKeys []string `form:"-" json:"-"`
 }
 
 // SplitLists splits comma-separated classification and file_sha256 values, so both query encodings filter the same.
