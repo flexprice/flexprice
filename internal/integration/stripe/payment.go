@@ -3,6 +3,7 @@ package stripe
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -1677,8 +1678,7 @@ func (s *PaymentService) ProcessExternalStripePayment(ctx context.Context, payme
 	}
 
 	completed, err := s.completeHostedInvoicePayment(ctx, paymentIntent, flexpriceInvoiceID, stripeInvoiceID, paymentService)
-	if ierr.IsVersionConflict(err) {
-		// A concurrent delivery settled the hosted payment and reconciles the invoice.
+	if errors.Is(err, errSettledByConcurrentDelivery) {
 		s.logger.Info(ctx, "hosted invoice payment already settled by a concurrent delivery, skipping",
 			"invoice_id", flexpriceInvoiceID,
 			"stripe_invoice_id", stripeInvoiceID,
@@ -1824,12 +1824,32 @@ func (s *PaymentService) completeHostedInvoicePayment(ctx context.Context, payme
 		updateReq.PaymentMethodID = lo.ToPtr(paymentIntent.PaymentMethod.ID)
 	}
 	if _, err := paymentService.UpdatePayment(ctx, pending.ID, updateReq); err != nil {
+		if s.settledByConcurrentDelivery(ctx, paymentService, pending.ID, err) {
+			return false, errSettledByConcurrentDelivery
+		}
 		return false, err
 	}
 
 	s.logger.Info(ctx, "completed hosted invoice page payment",
 		"payment_id", pending.ID, "invoice_id", invoiceID, "stripe_invoice_id", stripeInvoiceID, "payment_intent_id", paymentIntent.ID)
 	return true, nil
+}
+
+var errSettledByConcurrentDelivery = errors.New("payment already settled by a concurrent delivery")
+
+// settledByConcurrentDelivery reports whether a lost payment claim lost to another delivery that
+// settled the payment. A claim lost to a void or failure is not a duplicate: Stripe holds the money
+// while Flexprice does not, so it must stay an error.
+func (s *PaymentService) settledByConcurrentDelivery(ctx context.Context, paymentService interfaces.PaymentService, paymentID string, err error) bool {
+	if !ierr.IsVersionConflict(err) {
+		return false
+	}
+	current, getErr := paymentService.GetPayment(ctx, dto.GetPaymentRequest{ID: paymentID, SkipGatewaySync: true})
+	if getErr != nil {
+		s.logger.Error(ctx, "failed to read payment after a lost claim", "error", getErr, "payment_id", paymentID)
+		return false
+	}
+	return current.PaymentStatus == types.PaymentStatusSucceeded
 }
 
 // CreateExternalPaymentRecord creates a payment record in the given status for an external Stripe payment
@@ -2091,7 +2111,7 @@ func (s *PaymentService) HandleFlexPriceCheckoutPayment(
 	}
 
 	_, err = paymentService.UpdatePayment(ctx, payment.ID, updateReq)
-	if ierr.IsVersionConflict(err) {
+	if s.settledByConcurrentDelivery(ctx, paymentService, payment.ID, err) {
 		s.logger.Info(ctx, "payment already settled by a concurrent delivery, skipping",
 			"payment_id", payment.ID,
 			"expected_status", payment.PaymentStatus)
