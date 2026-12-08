@@ -2744,6 +2744,66 @@ func (s *SubscriptionModificationServiceSuite) TestMarkupModification() {
 		s.Equal(planPrice.ID, billed.ID)
 	})
 
+	s.Run("setting the same percentage writes nothing", func() {
+		sub := s.createActiveSub(s.createCustomer("markup-same").ID)
+		s.createUsageCharge(sub)
+
+		_, err := s.service.Execute(ctx, sub.ID, markup(dto.SubModifyMarkupActionSet, "25"))
+		s.Require().NoError(err)
+		first, lines := openPrice(sub.ID)
+		s.Equal(2, lines)
+
+		resp, err := s.service.Execute(ctx, sub.ID, markup(dto.SubModifyMarkupActionSet, "25.00"))
+		s.Require().NoError(err)
+		s.Empty(resp.ChangedResources.LineItems)
+		billed, lines := openPrice(sub.ID)
+		s.Equal(2, lines)
+		s.Equal(first.ID, billed.ID)
+	})
+
+	s.Run("a hand-typed override is left alone", func() {
+		sub := s.createActiveSub(s.createCustomer("markup-override").ID)
+		planPrice := s.createUsageCharge(sub)
+
+		override := *planPrice
+		override.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
+		override.EntityType = types.PRICE_ENTITY_TYPE_SUBSCRIPTION
+		override.EntityID = sub.ID
+		override.ParentPriceID = planPrice.ID
+		override.Amount = decimal.NewFromInt(3)
+		s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, &override))
+		_, items, err := s.GetStores().SubscriptionRepo.GetWithLineItems(ctx, sub.ID)
+		s.Require().NoError(err)
+		items[0].PriceID = override.ID
+		s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Update(ctx, items[0]))
+
+		resp, err := s.service.Execute(ctx, sub.ID, markup(dto.SubModifyMarkupActionSet, "25"))
+		s.Require().NoError(err)
+		s.Equal("25", resp.Subscription.MarkupPercent.String())
+		s.Empty(resp.ChangedResources.LineItems)
+		billed, lines := openPrice(sub.ID)
+		s.Equal(1, lines)
+		s.Equal(override.ID, billed.ID)
+	})
+
+	s.Run("a line item that has not started is repriced in place", func() {
+		sub := s.createActiveSub(s.createCustomer("markup-future").ID)
+		planPrice := s.createUsageCharge(sub)
+		_, items, err := s.GetStores().SubscriptionRepo.GetWithLineItems(ctx, sub.ID)
+		s.Require().NoError(err)
+		items[0].StartDate = time.Now().UTC().Add(48 * time.Hour)
+		s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Update(ctx, items[0]))
+
+		resp, err := s.service.Execute(ctx, sub.ID, markup(dto.SubModifyMarkupActionSet, "25"))
+		s.Require().NoError(err)
+		s.Require().Len(resp.ChangedResources.LineItems, 1)
+		s.Equal(dto.ChangedLineItemActionUpdated, resp.ChangedResources.LineItems[0].ChangeAction)
+		billed, lines := openPrice(sub.ID)
+		s.Equal(1, lines)
+		s.Equal(planPrice.ID, billed.MarkupSourcePriceID)
+		s.Equal("1.25", billed.Amount.String())
+	})
+
 	s.Run("refused while the plan is ahead of the subscription", func() {
 		sub := s.createActiveSub(s.createCustomer("markup-behind").ID)
 		planPrice := s.createUsageCharge(sub)

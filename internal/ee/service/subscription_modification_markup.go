@@ -16,14 +16,27 @@ func (s *subscriptionModificationService) executeMarkupModification(
 	params *dto.SubModifyMarkupParams,
 ) (*dto.SubscriptionModifyResponse, error) {
 	sp := s.serviceParams
-	sub, lineItems, sources, err := s.resolveMarkupChange(ctx, subscriptionID, params)
-	if err != nil {
-		return nil, err
-	}
-
 	effective := clock.Now()
+	var sub *subscription.Subscription
+	var lineItems []*subscription.SubscriptionLineItem
 	var changed []dto.ChangedLineItem
-	err = sp.DB.WithTx(ctx, func(ctx context.Context) error {
+	err := sp.DB.WithTx(ctx, func(ctx context.Context) error {
+		// The lock makes concurrent markup changes on one subscription run one after the other, and holds
+		// back a price sync's stamp, so the change is validated and written against the same line items.
+		if _, err := sp.SubRepo.GetForUpdate(ctx, subscriptionID); err != nil {
+			return err
+		}
+
+		var sources map[string]*dto.PriceResponse
+		var err error
+		sub, lineItems, sources, err = s.resolveMarkupChange(ctx, subscriptionID, params)
+		if err != nil {
+			return err
+		}
+		if markupUnchanged(sub, params) {
+			return nil
+		}
+
 		if err := sp.SubRepo.UpdateMarkupPercent(ctx, sub.ID, params.MarkupPercent); err != nil {
 			return err
 		}
@@ -57,6 +70,14 @@ func (s *subscriptionModificationService) executeMarkupModification(
 	})
 	if err != nil {
 		return nil, err
+	}
+
+	if markupUnchanged(sub, params) {
+		subResp, err := s.subscriptionService.GetSubscription(ctx, sub.ID)
+		if err != nil {
+			return nil, err
+		}
+		return &dto.SubscriptionModifyResponse{Subscription: subResp}, nil
 	}
 
 	sp.Logger.Info(ctx, "changed subscription markup",
@@ -152,7 +173,7 @@ func (s *subscriptionModificationService) resolveMarkupChange(
 		return nil, nil, nil, err
 	}
 
-	if params.MarkupPercent != nil && sub.MarkupPercent != nil && params.MarkupPercent.Equal(*sub.MarkupPercent) {
+	if markupUnchanged(sub, params) {
 		return sub, nil, nil, nil
 	}
 
@@ -196,6 +217,11 @@ func (s *subscriptionModificationService) resolveMarkupChange(
 	}
 
 	return sub, lineItems, sources, nil
+}
+
+// markupUnchanged reports whether the change sets the percentage the subscription already has.
+func markupUnchanged(sub *subscription.Subscription, params *dto.SubModifyMarkupParams) bool {
+	return params.MarkupPercent != nil && sub.MarkupPercent != nil && params.MarkupPercent.Equal(*sub.MarkupPercent)
 }
 
 // checkPricesSynced refuses a markup change while the subscription is behind on a plan or addon price
