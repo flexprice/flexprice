@@ -20,6 +20,7 @@ import (
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	stripeapi "github.com/stripe/stripe-go/v82"
@@ -38,6 +39,8 @@ type syncTestCustomerService struct {
 	updateCalls    []dto.UpdateCustomerRequest
 	updateErr      error
 	created        []dto.CreateCustomerRequest
+	createErr      error
+	byLookupKey    *customer.Customer
 }
 
 func (s *syncTestCustomerService) GetCustomer(_ context.Context, _ string) (*dto.CustomerResponse, error) {
@@ -53,6 +56,9 @@ func (s *syncTestCustomerService) GetCustomer(_ context.Context, _ string) (*dto
 
 func (s *syncTestCustomerService) CreateCustomer(_ context.Context, req dto.CreateCustomerRequest) (*dto.CustomerResponse, error) {
 	s.created = append(s.created, req)
+	if s.createErr != nil {
+		return nil, s.createErr
+	}
 	return &dto.CustomerResponse{Customer: &customer.Customer{ID: "cust_test", Name: req.Name, Email: req.Email}}, nil
 }
 
@@ -65,6 +71,13 @@ func (s *syncTestCustomerService) UpdateCustomer(_ context.Context, _ string, re
 	return &dto.CustomerResponse{Customer: s.customer}, nil
 }
 
+func (s *syncTestCustomerService) GetCustomerByLookupKey(_ context.Context, _ string) (*dto.CustomerResponse, error) {
+	if s.byLookupKey == nil {
+		return nil, ierr.NewError("customer not found").Mark(ierr.ErrNotFound)
+	}
+	return &dto.CustomerResponse{Customer: s.byLookupKey}, nil
+}
+
 // ── fake entityintegrationmapping.Repository ─────────────────────────────────
 
 type syncTestMappingRepo struct {
@@ -72,14 +85,26 @@ type syncTestMappingRepo struct {
 	mappings  []*entityintegrationmapping.EntityIntegrationMapping
 	listCalls int
 	listErr   error
+	created   []*entityintegrationmapping.EntityIntegrationMapping
+	createErr error
 }
 
-func (r *syncTestMappingRepo) List(_ context.Context, _ *types.EntityIntegrationMappingFilter) ([]*entityintegrationmapping.EntityIntegrationMapping, error) {
+func (r *syncTestMappingRepo) Create(_ context.Context, m *entityintegrationmapping.EntityIntegrationMapping) error {
+	r.created = append(r.created, m)
+	return r.createErr
+}
+
+func (r *syncTestMappingRepo) List(_ context.Context, filter *types.EntityIntegrationMappingFilter) ([]*entityintegrationmapping.EntityIntegrationMapping, error) {
 	r.listCalls++
 	if r.listErr != nil {
 		return nil, r.listErr
 	}
-	return r.mappings, nil
+	if filter == nil || filter.EntityID == "" {
+		return r.mappings, nil
+	}
+	return lo.Filter(r.mappings, func(m *entityintegrationmapping.EntityIntegrationMapping, _ int) bool {
+		return m.EntityID == filter.EntityID
+	}), nil
 }
 
 // ── fake cache.Locker ────────────────────────────────────────────────────────
@@ -429,6 +454,101 @@ func TestCreateCustomerFromStripe_NameFallsBackToEmail(t *testing.T) {
 			assert.Equal(t, tt.wantName, customers.created[0].Name)
 			assert.Equal(t, tt.wantEmail, customers.created[0].Email)
 			assert.Equal(t, tt.stripe.ID, customers.created[0].ExternalID)
+		})
+	}
+}
+
+func TestCreateCustomerFromStripe_FailuresAndRepeatDelivery(t *testing.T) {
+	alreadyExists := ierr.NewError("customer already exists").Mark(ierr.ErrAlreadyExists)
+	existing := &customer.Customer{ID: "cust_existing", ExternalID: "cus_repeat"}
+	existingMapping := []*entityintegrationmapping.EntityIntegrationMapping{{EntityID: existing.ID, ProviderEntityID: "cus_repeat"}}
+
+	tests := []struct {
+		name             string
+		stripe           *stripeapi.Customer
+		createErr        error
+		byLookupKey      *customer.Customer
+		mappings         []*entityintegrationmapping.EntityIntegrationMapping
+		mappingCreateErr error
+		wantErr          func(error) bool
+		wantMappedTo     []string
+	}{
+		{
+			name:         "new customer is mapped",
+			stripe:       &stripeapi.Customer{ID: "cus_new", Name: "Ada"},
+			wantMappedTo: []string{"cust_test"},
+		},
+		{
+			name:      "validation failure is returned",
+			stripe:    &stripeapi.Customer{ID: "cus_blank"},
+			createErr: ierr.NewError("name is required").Mark(ierr.ErrValidation),
+			wantErr:   ierr.IsValidation,
+		},
+		{
+			name:             "mapping failure for a new customer is returned",
+			stripe:           &stripeapi.Customer{ID: "cus_new", Name: "Ada"},
+			mappingCreateErr: ierr.NewError("connection refused").Mark(ierr.ErrDatabase),
+			wantErr:          ierr.IsDatabase,
+			wantMappedTo:     []string{"cust_test"},
+		},
+		{
+			name:         "repeat delivery maps the existing customer",
+			stripe:       &stripeapi.Customer{ID: "cus_repeat", Name: "Ada"},
+			createErr:    alreadyExists,
+			byLookupKey:  existing,
+			wantMappedTo: []string{existing.ID},
+		},
+		{
+			name:        "repeat delivery with mapping in place is a no-op",
+			stripe:      &stripeapi.Customer{ID: "cus_repeat", Name: "Ada"},
+			createErr:   alreadyExists,
+			byLookupKey: existing,
+			mappings:    existingMapping,
+		},
+		{
+			name:        "repeat delivery does not relink a Stripe customer mapped to another customer",
+			stripe:      &stripeapi.Customer{ID: "cus_repeat", Name: "Ada"},
+			createErr:   alreadyExists,
+			byLookupKey: existing,
+			mappings:    []*entityintegrationmapping.EntityIntegrationMapping{{EntityID: "cust_original", ProviderEntityID: "cus_repeat"}},
+		},
+		{
+			name:             "concurrent mapping creation counts as done",
+			stripe:           &stripeapi.Customer{ID: "cus_repeat", Name: "Ada"},
+			createErr:        alreadyExists,
+			byLookupKey:      existing,
+			mappingCreateErr: ierr.NewError("mapping already exists").Mark(ierr.ErrAlreadyExists),
+			wantMappedTo:     []string{existing.ID},
+		},
+		{
+			name:      "already exists without a matching customer is returned",
+			stripe:    &stripeapi.Customer{ID: "cus_repeat", Name: "Ada"},
+			createErr: alreadyExists,
+			wantErr:   ierr.IsAlreadyExists,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			customers := &syncTestCustomerService{createErr: tt.createErr, byLookupKey: tt.byLookupKey}
+			mappings := &syncTestMappingRepo{mappings: tt.mappings, createErr: tt.mappingCreateErr}
+			svc := NewCustomerService(testClient(), nil, mappings, nil, logger.NewNoopLogger())
+
+			err := svc.CreateCustomerFromStripe(testContext(), tt.stripe, "env_test", customers)
+			if tt.wantErr != nil {
+				require.Error(t, err)
+				assert.True(t, tt.wantErr(err))
+			} else {
+				require.NoError(t, err)
+			}
+			require.Len(t, customers.created, 1)
+			mappedTo := []string{}
+			for _, m := range mappings.created {
+				mappedTo = append(mappedTo, m.EntityID)
+				assert.Equal(t, tt.stripe.ID, m.ProviderEntityID)
+				assert.Equal(t, types.IntegrationEntityTypeCustomer, m.EntityType)
+			}
+			assert.ElementsMatch(t, tt.wantMappedTo, mappedTo)
 		})
 	}
 }
