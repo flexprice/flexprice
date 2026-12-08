@@ -134,8 +134,18 @@ func (l *redisLocker) AcquireLock(ctx context.Context, key string, ttl time.Dura
 	}, nil
 }
 
+// KeyExists reads the master, never a lagging replica.
 func (l *redisLocker) KeyExists(ctx context.Context, key string) (bool, error) {
-	n, err := l.client.Exists(ctx, key).Result()
+	var reader redis.Cmdable = l.client
+	if cluster, ok := l.client.(*redis.ClusterClient); ok {
+		master, err := cluster.MasterForKey(ctx, key)
+		if err != nil {
+			return false, err
+		}
+		reader = master
+	}
+
+	n, err := reader.Exists(ctx, key).Result()
 	return n > 0, err
 }
 
