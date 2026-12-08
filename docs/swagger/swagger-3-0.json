@@ -6968,7 +6968,7 @@
           "Customers"
         ],
         "summary": "Create customer deletion request",
-        "description": "Use when a customer asks to be deleted. Requires a human user with Super Admin access. Records the request and suppresses the customer, which becomes unreadable; repeat calls return the existing open request.",
+        "description": "Use when a customer asks to be deleted. Requires Super Admin access; service-account credentials are rejected. Records the request and suppresses the customer, which becomes unreadable; repeat calls return the existing open request.",
         "operationId": "createCustomerDeletionRequest",
         "parameters": [
           {
@@ -7024,11 +7024,14 @@
             }
           },
           "403": {
-            "description": "Super Admin access required",
+            "description": "Super Admin access required, or tenant suspended",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
                 }
               }
             }

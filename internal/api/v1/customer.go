@@ -557,7 +557,7 @@ func (h *CustomerHandler) ListPaymentMethods(c *gin.Context) {
 
 // @Summary Create customer deletion request
 // @ID createCustomerDeletionRequest
-// @Description Use when a customer asks to be deleted. Requires a human user with Super Admin access. Records the request and suppresses the customer, which becomes unreadable; repeat calls return the existing open request.
+// @Description Use when a customer asks to be deleted. Requires Super Admin access; service-account credentials are rejected. Records the request and suppresses the customer, which becomes unreadable; repeat calls return the existing open request.
 // @Tags Customers
 // @x-scope "write"
 // @Accept json
@@ -568,7 +568,7 @@ func (h *CustomerHandler) ListPaymentMethods(c *gin.Context) {
 // @Success 201 {object} dto.CustomerDeletionRequestResponse
 // @Success 200 {object} dto.CustomerDeletionRequestResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"
-// @Failure 403 {object} ierr.ErrorResponse "Super Admin access required"
+// @Failure 403 {object} map[string]string "Super Admin access required, or tenant suspended"
 // @Failure 404 {object} ierr.ErrorResponse "Resource not found"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /customers/{id}/deletion-request [post]

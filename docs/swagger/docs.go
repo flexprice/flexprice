@@ -5751,7 +5751,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when a customer asks to be deleted. Requires a human user with Super Admin access. Records the request and suppresses the customer, which becomes unreadable; repeat calls return the existing open request.",
+                "description": "Use when a customer asks to be deleted. Requires Super Admin access; service-account credentials are rejected. Records the request and suppresses the customer, which becomes unreadable; repeat calls return the existing open request.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5800,9 +5800,12 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "Super Admin access required",
+                        "description": "Super Admin access required, or tenant suspended",
                         "schema": {
-                            "$ref": "#/definitions/errors.ErrorResponse"
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
                         }
                     },
                     "404": {
