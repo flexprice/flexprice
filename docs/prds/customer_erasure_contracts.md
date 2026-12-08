@@ -138,9 +138,28 @@ disposition:
 The marker must be **written and committed before the mutation is submitted**, not after
 it returns. Written afterwards, a crash or a failed submit between the two leaves a
 mutation running with no marker recording it, and the retry submits a second one. The
-ordering is therefore: persist the marker, submit, then poll. A retry that finds a marker
-with no matching row in `system.mutations` treats the submit as never having landed and
-may submit again.
+ordering is therefore: persist the marker, submit, then poll.
+
+That ordering opens a window the retry rule must address rather than inherit. Between the
+marker's commit and the submit landing, `system.mutations` holds no matching row — so
+"marker present, no mutation row" means *either* the submit never happened *or* it is
+about to. A second attempt entering that window reads the same absence and, under a plain
+"may submit again" rule, submits a duplicate mutation over the same rows (§6.2). The
+first attempt is not necessarily dead; nothing has claimed the work.
+
+The spec does not currently choose, and Phase 2 cannot implement the retry path until it
+does. The two acceptable answers:
+
+- **Single owner.** One attempt holds submission for a `(request, category)` pair under a
+  lease with an expiry, and only the lease holder may submit. A retry without the lease
+  waits or fails; it never submits. This needs the lease's store and expiry named.
+- **No resubmission without proof of death.** A retry may submit only when it can show
+  the earlier attempt has stopped — an expired lease, a terminal worker record, or an
+  operator action. Absence of a `system.mutations` row is not that proof, and on its own
+  must not authorise a resubmit.
+
+**Needs:** a decision, recorded here before the retry path is built. Picking neither
+leaves duplicate concurrent mutations over the same rows as permitted behaviour.
 
 The request's `state` is **constrained by its category dispositions**, not derived from
 them alone. A request may only reach `completed` when every category has a terminal
@@ -309,9 +328,22 @@ tickets get reworked.
 
 **No touchpoint requires an ingest fence, and none is to be built.** Events for a
 suppressed external ID are still accepted and still land in ClickHouse: client emitters
-are outside our control, so fencing at ingest is not available to us. The retirement
-check in `meter_usage_tracking_post_insert.go` short-circuits *customer onboarding* and
-returns `(nil, nil)`; it does not stop the event being written.
+are outside our control, so fencing at ingest is not available to us.
+
+There is no retirement or suppression check on this path, and Phase 2 should not go
+looking for one. In `internal/ee/service/meter_usage_tracking_post_insert.go`,
+`ResolveCustomerForUsageEvent` calls `CustomerRepo.GetByLookupKey`; on not-found it falls
+through to `executeCustomerOnboardingForEvent`, which returns `(nil, nil)` when the
+settings lookup fails, when no onboarding actions are configured, or when the first
+action is not `create_customer`. Nothing in that chain is suppression-aware, and none of
+it stops the event being written.
+
+That matters more than a naming correction. `GetByLookupKey` filters on `published`, so a
+**suppressed customer reads as absent**, and a tenant configured with `create_customer`
+as its first onboarding action will recreate them from a late event. The new row is a
+fresh `customers` record outside the request's scope, which the §2.4 counts will not see.
+Whether onboarding must consult suppression is therefore an open question, recorded in
+§9.22 — not something the "no fence" resolution already covers.
 
 What makes this safe is the **date-scoped cutoff** (§4), not a fence. Every ClickHouse
 count in §2.4 is bounded by that table's own cutoff column, so events arriving after
@@ -326,11 +358,12 @@ uncached but warms the ID-keyed entry on a successful database read. The exposur
 read already in flight across the commit. Note what the bound is **not**: a repopulating
 read writes a cache entry that outlives the request which wrote it, so if a suppressed
 customer can be repopulated at all the exposure is the full TTL, not the request. The
-bound therefore depends entirely on the read paths refusing to cache a suppressed row —
-with the FLE-1889 guards in place both do (`Get` only reaches `SetCache` after a query
-filtered by the readable-status allowlist, and `GetByLookupKey` filters `published`), so
-a suppressed customer cannot be written back and the window is the in-flight read. Without
-those guards it would be the TTL. Caching also
+bound therefore depends entirely on the read paths refusing to cache a suppressed row.
+The FLE-1889 guards filter the *query* (`Get` reaches `SetCache` only after a
+readable-status allowlist, `GetByLookupKey` filters `published`), which stops a suppressed
+row being read and cached. It does not stop a read that fetched the row while it was still
+published from caching that object after the commit, so the window is the full TTL rather
+than the in-flight read — see §9.21. Caching also
 ships disabled by default. The sibling spec documents this race and recommends accepting
 the bounded window; this document does not get to state a flat "evicted" and leave the
 race to be rediscovered.
@@ -753,7 +786,7 @@ rationale, not legal advice.
 | # | Retained | Period | Stated basis |
 |---|---|---|---|
 | 1 | `customer_deletion_requests.external_id` | **Open — §9.13** | Erasure evidence: a dated record of what was erased. The anti-recreation purpose is gone with date-scoped erasure, so "permanent" no longer follows. Requires Article 6 basis + Article 5(1)(e) rationale — **not** Article 5(2) (§4). The `customers.external_id` column itself is cleared |
-| 2 | `customers.id` | Permanent | Non-personal internal key; keeps retained financial rows attributable without identifying a person |
+| 2 | `customers.id` | Permanent | **Pseudonymous, not anonymous.** Keeps retained financial rows attributable. It does not identify a person on its own, but while line 1 retains `customer_deletion_requests.external_id` the two join on `customer_id`, so a retained invoice remains linkable to an external ID that is often an email. Article 4(5) data, inside the retention review, not outside it — its standing depends on line 1's period |
 | 3 | Invoices and line items | Per jurisdiction | Statutory tax and accounting record retention. **Counsel owns the citations** |
 | 4 | Payments, refunds, credit notes | Per jurisdiction | As above; a refund is part of the taxable record |
 | 5 | Wallet transactions, journal entries | Per jurisdiction | Accounting record of consideration received |
@@ -766,6 +799,11 @@ rationale, not legal advice.
 
 Line 1 is the one a regulator will ask about first. It must not be left implicit, and it
 must not be described as anonymisation.
+
+Lines 1 and 2 are one question, not two. Every "permanent" row in this table is
+attributable for as long as line 1 keeps the external ID, because `customer_id` joins
+them. Bounding line 1 is what makes the rest of the annex defensible; counsel should be
+given the pair together.
 
 ---
 
@@ -935,20 +973,40 @@ PII-free. The same question applies to `commitment.invoice_description` (§5.2).
 **Needs:** a decision, and it is cheap — this is one column's disposition.
 
 ### 9.18 Cutoff precision at the request boundary
-`ingested_at` on `events` and `raw_events` defaults to second precision, while
-`requested_at` carries sub-second precision. An event ingested at `12:00:00.800` therefore
-compares as *before* a `requested_at` of `12:00:00.500`, so the cutoff deletes an event
-the contract says is out of scope. The window is under one second and only opens for
-events ingested in the same second as the request, but §2.4's evidence is a count against
-that same predicate, so the deletion and its verification agree with each other and the
-discrepancy is invisible.
+The two tables differ, and the difference is in the default rather than the column:
+
+- `events.ingested_at` is `DateTime64(3) NOT NULL DEFAULT now()`
+  (`000001_create_events_table.up.sql`). The column holds milliseconds; `now()` yields
+  whole seconds, so rows written by the default land on a second boundary.
+- `raw_events.ingested_at` is `DateTime64(3) DEFAULT now64(3)`
+  (`000002_create_raw_events.sql`) — millisecond default, no truncation.
+
+So the boundary problem below applies to `events`, not to `raw_events`. For `events`, an
+ingest at `12:00:00.800` stores `12:00:00` and compares as *before* a `requested_at` of
+`12:00:00.500`, so the cutoff deletes a post-request event the contract says to retain.
+The window is under one second and only opens for events ingested in the request's own
+second, but §2.4's evidence is a count against that same predicate, so the deletion and
+its verification agree with each other and the discrepancy is invisible. An explicitly
+supplied `ingested_at` keeps its milliseconds on either table and is unaffected.
 
 Options: compare at second granularity on both sides and accept that the boundary second
 is deleted wholesale; truncate `requested_at` to the second when it is recorded, making
 the rule "everything up to and including the request second"; or raise the column's
-precision, which is a schema change on the largest tables we have. The second is cheapest
-and makes the scope statement honest. **Needs:** a decision before the `events_ch` and
-`raw_events_ch` tickets; it changes the predicate both they and their verification use.
+precision, which is a schema change on the largest tables we have.
+
+Truncation is cheapest, but it does not work with the predicate as written, and the
+decision must name the operator rather than leave it implied. Truncating a `requested_at`
+of `12:00:00.500` records `12:00:00`; keeping `ingested_at < requested_at` then excludes
+the entire request second, dropping an event ingested at `12:00:00.200` that genuinely
+preceded the request. "Up to and including the request second" requires
+`ingested_at < truncated_second + INTERVAL 1 SECOND`. On `raw_events`, whose default keeps
+milliseconds, that upper bound also sweeps in rows from later in the request second —
+the cost of the cheap option, and the reason the operator belongs in the decision.
+`<=` against the truncated second is not equivalent and still drops sub-second rows.
+
+**Needs:** a decision before the `events_ch` and `raw_events_ch` tickets, naming the
+boundary operator per table; it changes the predicate both they and their verification
+use, and §2.4's count must move with it.
 
 ### 9.19 Pre-request events that land after the cutoff
 A raw event stored before `requested_at` can be processed afterwards and written to
@@ -978,14 +1036,41 @@ a sweep re-checks after the queue is known empty. **Needs:** a decision, bundled
 can still write its result afterwards, and the entry it writes outlives the request that
 wrote it, so the exposure is the full TTL rather than the in-flight read.
 
-With the FLE-1889 guards in place this cannot happen: both `Get` and `GetByLookupKey`
-filter on readable statuses before caching, so a suppressed row is never written back. The
-bound therefore rests entirely on those guards, which §2.5 states. What is undecided is
-whether that is enough on its own, or whether eviction should also be fenced — a version
-counter or a tombstone key — so the protection does not depend on every current and future
-read path remembering to filter. **Needs:** a decision; accepting the guard-only bound is
-defensible, but it should be an explicit choice rather than an inherited one.
+The FLE-1889 guards do not close this. `Get` and `GetByLookupKey` apply
+`StatusIn(ReadableCustomerStatuses())` as a predicate on the query, so they stop a
+*suppressed* row from being read and cached. They cannot retract an object a read already
+obtained while the row was still published: that read holds a published customer, and the
+predicate has no say over what it writes to the cache afterwards. The stale entry then
+lives for the full TTL, not for the in-flight read.
 
+So the exposure is not bounded by the guards, and §2.5's sentence to that effect is wrong.
+Closing it needs a fence the read path cannot skip — a version counter or a tombstone key
+checked at cache-fill time — or an accepted, written bound of one TTL. **Needs:** a
+decision. Accepting the TTL bound is defensible, but it must be chosen explicitly rather
+than inherited from a guard that does not provide it.
+
+
+### 9.22 Onboarding can recreate a suppressed customer
+`ResolveCustomerForUsageEvent` resolves through `CustomerRepo.GetByLookupKey`, which
+filters on `published`. A suppressed customer is therefore indistinguishable from one
+that never existed, and a tenant whose onboarding config starts with `create_customer`
+will create a new `customers` row from any event that arrives for that external ID —
+including events emitted long after the request, since client emitters cannot be fenced
+(§2.5).
+
+The new row is a different `customer_id`, outside the request's scope, so no §2.4 count
+reports it and verification still passes. The erasure is honest about the rows it
+covered; the tenant simply has the customer back.
+
+Options: make the onboarding path suppression-aware, so a suppressed lookup key refuses
+to onboard rather than falling through to create; or accept recreation as correct
+behaviour on the grounds that a post-request event is a new relationship, and say so in
+§8 so it is a stated position rather than an accident. The first needs a read that can
+see suppressed rows, which the readable-status filter currently prevents.
+
+**Needs:** a decision. It is independent of §9.19/§9.20 — those concern rows derived from
+*pre-request* events, this one concerns an entirely new customer created from a
+*post-request* event.
 ---
 
 ## 10. What this unblocks
@@ -995,8 +1080,9 @@ defensible, but it should be an explicit choice rather than an inherited one.
   **only within the constraints of §2.5**: `customer_pg` redaction runs last,
   `payments_pg` depends on `invoices_pg`, and no fence is to be built for the event
   tables (§9.8 resolved). Removing the fence is one dependency, not all of them:
-  `events_ch` still waits on §9.12 and `meter_usage_ch` on §9.15, so only
-  `raw_events_ch` of the three is ready to start. The three ClickHouse tables with no
+  `events_ch` waits on §9.12, `meter_usage_ch` on §9.15, and all three event-table
+  tickets wait on §9.18, which fixes the cutoff predicate and its boundary operator.
+  **None of the three is ready to start.** The three ClickHouse tables with no
   deletion path (§6.2) are three of those tickets.
 - **FLE-1885 (Phase 3)** — orchestration against the §2.2 result contract and §2.3
   retry rules.
