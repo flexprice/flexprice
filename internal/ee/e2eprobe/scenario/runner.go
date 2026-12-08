@@ -297,9 +297,11 @@ func (r *Runner) execute(ctx context.Context, it *item) e2eprobe.Result {
 	if res.Failed() {
 		span.SetStatus(codes.Error, res.Summary())
 	}
-	r.record(it, res)
-	// The run context may already be past its deadline; pages go out on the parent.
+	// The run context may already be past its deadline; pages go out on the
+	// parent. The tracker sees the run before the status does, so a report sent
+	// once every status shows a run describes every binding.
 	r.tracker.Observe(parent, bindingKey(b), res)
+	r.record(it, res)
 	if res.Status != e2eprobe.StatusPass && r.deps.Logger != nil {
 		r.deps.Logger.Info(parent, "e2eprobe scenario did not pass",
 			"scenario", b.Scenario, "persona", b.Persona, "status", string(res.Status), "step", res.Step, "reason", res.Reason, "infra", strconv.FormatBool(res.Infra))
