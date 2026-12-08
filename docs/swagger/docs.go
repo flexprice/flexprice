@@ -12382,6 +12382,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     },
+                    "409": {
+                        "description": "A run for this scope is already running",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
                     "500": {
                         "description": "Server error",
                         "schema": {
@@ -12480,6 +12486,12 @@ const docTemplate = `{
                         "name": "workflow_id",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Run ID returned when the run started; omit for the workflow ID's latest run",
+                        "name": "run_id",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -12491,6 +12503,59 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Run not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
+        "/revenue_reports/invoicing_schedule": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when showing what contracts or subscriptions invoiced, voided and will still invoice per month, as invoice totals. Invoiced and void come from finalized and voided invoices on their billing date; upcoming comes from draft invoices and the invoice preview of each period not invoiced yet. Covers at most 36 months.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Revenue Reports"
+                ],
+                "summary": "Get invoicing schedule",
+                "operationId": "getInvoicingSchedule",
+                "parameters": [
+                    {
+                        "description": "Invoicing schedule request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/InvoicingScheduleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/InvoicingScheduleResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -22603,8 +22668,7 @@ const docTemplate = `{
                 "charges",
                 "currency",
                 "term_end",
-                "term_start",
-                "timezone"
+                "term_start"
             ],
             "properties": {
                 "activate": {
@@ -22668,7 +22732,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "timezone": {
-                    "description": "Timezone is the IANA timezone the contract, its customer and subscription bill in.",
+                    "description": "Timezone is the IANA timezone the contract, its customer and subscription bill in.\nOmit to use the customer's timezone, else UTC.",
                     "type": "string"
                 }
             }
@@ -24684,7 +24748,6 @@ const docTemplate = `{
             "required": [
                 "name",
                 "recognition_method",
-                "service_end",
                 "service_start"
             ],
             "properties": {
@@ -24704,6 +24767,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.RecognitionMethod"
                 },
                 "service_end": {
+                    "description": "ServiceEnd is required except for point_in_time, which is delivered on its service_start when omitted.",
                     "type": "string"
                 },
                 "service_start": {
@@ -28902,6 +28966,69 @@ const docTemplate = `{
                 }
             }
         },
+        "InvoicingScheduleMonth": {
+            "type": "object",
+            "properties": {
+                "invoiced": {
+                    "type": "string"
+                },
+                "period": {
+                    "description": "YYYY-MM",
+                    "type": "string"
+                },
+                "upcoming": {
+                    "type": "string"
+                },
+                "void": {
+                    "type": "string"
+                }
+            }
+        },
+        "InvoicingScheduleRequest": {
+            "type": "object",
+            "required": [
+                "currency",
+                "period_end",
+                "period_start"
+            ],
+            "properties": {
+                "contract_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "period_end": {
+                    "description": "YYYY-MM, at most 36 months from period_start",
+                    "type": "string"
+                },
+                "period_start": {
+                    "description": "YYYY-MM",
+                    "type": "string"
+                },
+                "subscription_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "InvoicingScheduleResponse": {
+            "type": "object",
+            "properties": {
+                "months": {
+                    "description": "one per requested period, in order",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/InvoicingScheduleMonth"
+                    }
+                }
+            }
+        },
         "JournalEntryResponse": {
             "type": "object",
             "properties": {
@@ -29903,6 +30030,10 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "created_at": {
+                    "type": "string"
+                },
+                "earned_to_date": {
+                    "description": "EarnedToDate is the revenue its posted (draft and finalized) journal entries recognized; previews are left out.",
                     "type": "string"
                 },
                 "id": {
@@ -31294,7 +31425,6 @@ const docTemplate = `{
         "RollforwardRequest": {
             "type": "object",
             "required": [
-                "currency",
                 "period_start"
             ],
             "properties": {
@@ -31312,6 +31442,7 @@ const docTemplate = `{
                     }
                 },
                 "currency": {
+                    "description": "defaults to the currency with the most entries",
                     "type": "string"
                 },
                 "customer_ids": {
@@ -31359,6 +31490,17 @@ const docTemplate = `{
         "RollforwardResponse": {
             "type": "object",
             "properties": {
+                "currencies": {
+                    "description": "every currency with entries, most entries first",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "currency": {
+                    "description": "the currency reported",
+                    "type": "string"
+                },
                 "items": {
                     "description": "per period, account and group; empty without group_by",
                     "type": "array",
@@ -36398,7 +36540,6 @@ const docTemplate = `{
         "WaterfallRequest": {
             "type": "object",
             "required": [
-                "currency",
                 "period_end",
                 "period_start"
             ],
@@ -36414,6 +36555,7 @@ const docTemplate = `{
                     }
                 },
                 "currency": {
+                    "description": "defaults to the currency with the most entries",
                     "type": "string"
                 },
                 "customer_ids": {
@@ -36457,12 +36599,30 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "subscription_ids": {
+                    "description": "SubscriptionIDs keeps what the subscriptions' invoices and credit notes posted; contract revenue is not by subscription.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
         "WaterfallResponse": {
             "type": "object",
             "properties": {
+                "currencies": {
+                    "description": "every currency with entries, most entries first",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "currency": {
+                    "description": "the currency reported",
+                    "type": "string"
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -36863,6 +37023,10 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "total_amount": {
+                    "description": "TotalAmount is what the charge bills over the whole term, rounded to the currency.",
+                    "type": "string"
                 }
             }
         },
@@ -38929,8 +39093,8 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                604800000000000,
-                3600000000000
+                3600000000000,
+                604800000000000
             ],
             "properties": {
                 "unit": {
@@ -38941,8 +39105,8 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "CollectionsPaidWindow",
-                "EntitlementGrantMinDuration"
+                "EntitlementGrantMinDuration",
+                "CollectionsPaidWindow"
             ]
         },
         "types.DurationUnit": {
@@ -43457,6 +43621,12 @@ const docTemplate = `{
                 },
                 "status": {
                     "$ref": "#/definitions/types.Status"
+                },
+                "subscription_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },

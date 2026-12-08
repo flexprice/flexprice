@@ -6,6 +6,7 @@ import (
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
 	baseMixin "github.com/flexprice/flexprice/ent/schema/mixin"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // JournalEntry holds the schema definition for the JournalEntry entity. Rows are immutable.
@@ -113,7 +114,7 @@ func (JournalEntry) Fields() []ent.Field {
 			SchemaType(map[string]string{
 				"postgres": "varchar(20)",
 			}).
-			Default("draft").
+			Default(string(types.JournalEntryStatusDraft)).
 			NotEmpty(),
 	}
 }

@@ -14592,6 +14592,16 @@
               }
             }
           },
+          "409": {
+            "description": "A run for this scope is already running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Server error",
             "content": {
@@ -14709,6 +14719,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "run_id",
+            "in": "query",
+            "description": "Run ID returned when the run started; omit for the workflow ID's latest run",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -14749,6 +14767,66 @@
           }
         ],
         "x-scope": "read"
+      }
+    },
+    "/revenue_reports/invoicing_schedule": {
+      "post": {
+        "tags": [
+          "Revenue Reports"
+        ],
+        "summary": "Get invoicing schedule",
+        "description": "Use when showing what contracts or subscriptions invoiced, voided and will still invoice per month, as invoice totals. Invoiced and void come from finalized and voided invoices on their billing date; upcoming comes from draft invoices and the invoice preview of each period not invoiced yet. Covers at most 36 months.",
+        "operationId": "getInvoicingSchedule",
+        "requestBody": {
+          "description": "Invoicing schedule request",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvoicingScheduleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoicingScheduleResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "read",
+        "x-codegen-request-body-name": "request"
       }
     },
     "/revenue_reports/rollforward": {
@@ -24315,8 +24393,7 @@
           "charges",
           "currency",
           "term_end",
-          "term_start",
-          "timezone"
+          "term_start"
         ],
         "type": "object",
         "properties": {
@@ -24379,7 +24456,7 @@
           },
           "timezone": {
             "type": "string",
-            "description": "Timezone is the IANA timezone the contract, its customer and subscription bill in."
+            "description": "Timezone is the IANA timezone the contract, its customer and subscription bill in.\nOmit to use the customer's timezone, else UTC."
           }
         }
       },
@@ -26291,7 +26368,6 @@
         "required": [
           "name",
           "recognition_method",
-          "service_end",
           "service_start"
         ],
         "type": "object",
@@ -26313,6 +26389,7 @@
           },
           "service_end": {
             "type": "string",
+            "description": "ServiceEnd is required except for point_in_time, which is delivered on its service_start when omitted.",
             "format": "date-time"
           },
           "service_start": {
@@ -30331,6 +30408,71 @@
           }
         }
       },
+      "InvoicingScheduleMonth": {
+        "type": "object",
+        "properties": {
+          "invoiced": {
+            "type": "string"
+          },
+          "period": {
+            "type": "string",
+            "description": "YYYY-MM"
+          },
+          "upcoming": {
+            "type": "string"
+          },
+          "void": {
+            "type": "string"
+          }
+        }
+      },
+      "InvoicingScheduleRequest": {
+        "required": [
+          "currency",
+          "period_end",
+          "period_start"
+        ],
+        "type": "object",
+        "properties": {
+          "contract_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "currency": {
+            "type": "string"
+          },
+          "period_end": {
+            "type": "string",
+            "description": "YYYY-MM, at most 36 months from period_start",
+            "format": "date-time"
+          },
+          "period_start": {
+            "type": "string",
+            "description": "YYYY-MM",
+            "format": "date-time"
+          },
+          "subscription_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "InvoicingScheduleResponse": {
+        "type": "object",
+        "properties": {
+          "months": {
+            "type": "array",
+            "description": "one per requested period, in order",
+            "items": {
+              "$ref": "#/components/schemas/InvoicingScheduleMonth"
+            }
+          }
+        }
+      },
       "JournalEntryResponse": {
         "type": "object",
         "properties": {
@@ -31320,6 +31462,11 @@
           },
           "created_at": {
             "type": "string",
+            "format": "date-time"
+          },
+          "earned_to_date": {
+            "type": "string",
+            "description": "EarnedToDate is the revenue its posted (draft and finalized) journal entries recognized; previews are left out.",
             "format": "date-time"
           },
           "id": {
@@ -32631,7 +32778,6 @@
       },
       "RollforwardRequest": {
         "required": [
-          "currency",
           "period_start"
         ],
         "type": "object",
@@ -32650,7 +32796,8 @@
             }
           },
           "currency": {
-            "type": "string"
+            "type": "string",
+            "description": "defaults to the currency with the most entries"
           },
           "customer_ids": {
             "type": "array",
@@ -32699,6 +32846,17 @@
       "RollforwardResponse": {
         "type": "object",
         "properties": {
+          "currencies": {
+            "type": "array",
+            "description": "every currency with entries, most entries first",
+            "items": {
+              "type": "string"
+            }
+          },
+          "currency": {
+            "type": "string",
+            "description": "the currency reported"
+          },
           "items": {
             "type": "array",
             "description": "per period, account and group; empty without group_by",
@@ -37390,7 +37548,6 @@
       },
       "WaterfallRequest": {
         "required": [
-          "currency",
           "period_end",
           "period_start"
         ],
@@ -37407,7 +37564,8 @@
             }
           },
           "currency": {
-            "type": "string"
+            "type": "string",
+            "description": "defaults to the currency with the most entries"
           },
           "customer_ids": {
             "type": "array",
@@ -37447,12 +37605,30 @@
             "items": {
               "type": "string"
             }
+          },
+          "subscription_ids": {
+            "type": "array",
+            "description": "SubscriptionIDs keeps what the subscriptions' invoices and credit notes posted; contract revenue is not by subscription.",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
       "WaterfallResponse": {
         "type": "object",
         "properties": {
+          "currencies": {
+            "type": "array",
+            "description": "every currency with entries, most entries first",
+            "items": {
+              "type": "string"
+            }
+          },
+          "currency": {
+            "type": "string",
+            "description": "the currency reported"
+          },
           "items": {
             "type": "array",
             "items": {
@@ -37846,6 +38022,10 @@
             "items": {
               "type": "string"
             }
+          },
+          "total_amount": {
+            "type": "string",
+            "description": "TotalAmount is what the charge bills over the whole term, rounded to the currency."
           }
         }
       },
@@ -40009,12 +40189,12 @@
           }
         },
         "enum": [
-          "604800000000000",
-          "3600000000000"
+          "3600000000000",
+          "604800000000000"
         ],
         "x-enum-varnames": [
-          "CollectionsPaidWindow",
-          "EntitlementGrantMinDuration"
+          "EntitlementGrantMinDuration",
+          "CollectionsPaidWindow"
         ],
         "x-speakeasy-name-override": "Duration"
       },
@@ -44675,6 +44855,12 @@
           },
           "status": {
             "$ref": "#/components/schemas/types.Status"
+          },
+          "subscription_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },

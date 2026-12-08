@@ -2423,15 +2423,15 @@ definitions:
       term_start:
         type: string
       timezone:
-        description: Timezone is the IANA timezone the contract, its customer and
-          subscription bill in.
+        description: |-
+          Timezone is the IANA timezone the contract, its customer and subscription bill in.
+          Omit to use the customer's timezone, else UTC.
         type: string
     required:
     - charges
     - currency
     - term_end
     - term_start
-    - timezone
     type: object
   ConfigurationDetails:
     properties:
@@ -3931,13 +3931,14 @@ definitions:
       recognition_method:
         $ref: '#/definitions/types.RecognitionMethod'
       service_end:
+        description: ServiceEnd is required except for point_in_time, which is delivered
+          on its service_start when omitted.
         type: string
       service_start:
         type: string
     required:
     - name
     - recognition_method
-    - service_end
     - service_start
     type: object
   CreatePaymentRequest:
@@ -7045,6 +7046,49 @@ definitions:
         description: voided_at is the timestamp when this invoice was voided or cancelled
         type: string
     type: object
+  InvoicingScheduleMonth:
+    properties:
+      invoiced:
+        type: string
+      period:
+        description: YYYY-MM
+        type: string
+      upcoming:
+        type: string
+      void:
+        type: string
+    type: object
+  InvoicingScheduleRequest:
+    properties:
+      contract_ids:
+        items:
+          type: string
+        type: array
+      currency:
+        type: string
+      period_end:
+        description: YYYY-MM, at most 36 months from period_start
+        type: string
+      period_start:
+        description: YYYY-MM
+        type: string
+      subscription_ids:
+        items:
+          type: string
+        type: array
+    required:
+    - currency
+    - period_end
+    - period_start
+    type: object
+  InvoicingScheduleResponse:
+    properties:
+      months:
+        description: one per requested period, in order
+        items:
+          $ref: '#/definitions/InvoicingScheduleMonth'
+        type: array
+    type: object
   JournalEntryResponse:
     properties:
       accounting_period_id:
@@ -7737,6 +7781,10 @@ definitions:
       contract_id:
         type: string
       created_at:
+        type: string
+      earned_to_date:
+        description: EarnedToDate is the revenue its posted (draft and finalized)
+          journal entries recognized; previews are left out.
         type: string
       id:
         type: string
@@ -8734,6 +8782,7 @@ definitions:
           type: string
         type: array
       currency:
+        description: defaults to the currency with the most entries
         type: string
       customer_ids:
         items:
@@ -8766,11 +8815,18 @@ definitions:
           then'
         type: string
     required:
-    - currency
     - period_start
     type: object
   RollforwardResponse:
     properties:
+      currencies:
+        description: every currency with entries, most entries first
+        items:
+          type: string
+        type: array
+      currency:
+        description: the currency reported
+        type: string
       items:
         description: per period, account and group; empty without group_by
         items:
@@ -12399,6 +12455,7 @@ definitions:
           type: string
         type: array
       currency:
+        description: defaults to the currency with the most entries
         type: string
       customer_ids:
         items:
@@ -12429,13 +12486,26 @@ definitions:
         items:
           type: string
         type: array
+      subscription_ids:
+        description: SubscriptionIDs keeps what the subscriptions' invoices and credit
+          notes posted; contract revenue is not by subscription.
+        items:
+          type: string
+        type: array
     required:
-    - currency
     - period_end
     - period_start
     type: object
   WaterfallResponse:
     properties:
+      currencies:
+        description: every currency with entries, most entries first
+        items:
+          type: string
+        type: array
+      currency:
+        description: the currency reported
+        type: string
       items:
         items:
           $ref: '#/definitions/WaterfallRow'
@@ -12709,6 +12779,10 @@ definitions:
         items:
           type: string
         type: array
+      total_amount:
+        description: TotalAmount is what the charge bills over the whole term, rounded
+          to the currency.
+        type: string
     type: object
   extraction.MatchCandidate:
     properties:
@@ -14198,8 +14272,8 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 604800000000000
     - 3600000000000
+    - 604800000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -14207,8 +14281,8 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - CollectionsPaidWindow
     - EntitlementGrantMinDuration
+    - CollectionsPaidWindow
   types.DurationUnit:
     enum:
     - second
@@ -17669,6 +17743,10 @@ definitions:
         type: string
       status:
         $ref: '#/definitions/types.Status'
+      subscription_ids:
+        items:
+          type: string
+        type: array
     type: object
   meter.Aggregation:
     properties:
@@ -27845,11 +27923,11 @@ paths:
     post:
       consumes:
       - application/json
-      description: 'Starts a run that recomputes non-finalized (preview and draft)
+      description: Starts a run that recomputes non-finalized (preview and draft)
         revenue recognition journal entries against finalized history for one contract,
         one customer, or the whole environment. Finalized entries are never modified.
         Poll GET /revenue_recognition/runs/{workflow_id} for its status; it shares
-        the scope''s run slot with recognition runs.'
+        the scope's run slot with recognition runs.
       operationId: recalculateRevenueRecognition
       parameters:
       - description: 'Scope: contract_id, customer_id, or empty for the whole environment'
@@ -27871,6 +27949,10 @@ paths:
             $ref: '#/definitions/errors.ErrorResponse'
         "404":
           description: Contract or customer not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: A run for this scope is already running
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "500":
@@ -27939,6 +28021,11 @@ paths:
         name: workflow_id
         required: true
         type: string
+      - description: Run ID returned when the run started; omit for the workflow ID's
+          latest run
+        in: query
+        name: run_id
+        type: string
       produces:
       - application/json
       responses:
@@ -27959,6 +28046,44 @@ paths:
       summary: Get revenue recognition run
       tags:
       - Revenue Recognition
+      x-scope: read
+  /revenue_reports/invoicing_schedule:
+    post:
+      consumes:
+      - application/json
+      description: Use when showing what contracts or subscriptions invoiced, voided
+        and will still invoice per month, as invoice totals. Invoiced and void come
+        from finalized and voided invoices on their billing date; upcoming comes from
+        draft invoices and the invoice preview of each period not invoiced yet. Covers
+        at most 36 months.
+      operationId: getInvoicingSchedule
+      parameters:
+      - description: Invoicing schedule request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/InvoicingScheduleRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/InvoicingScheduleResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get invoicing schedule
+      tags:
+      - Revenue Reports
       x-scope: read
   /revenue_reports/rollforward:
     post:
