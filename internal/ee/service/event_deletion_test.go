@@ -513,6 +513,29 @@ func (s *EventDeletionServiceSuite) TestDelete_ParentSubscriptionInvoiceBlocks()
 	s.True(ierr.IsInvalidOperation(err))
 }
 
+func (s *EventDeletionServiceSuite) TestDelete_ChildDeletionBlockedByParentFinalizedInvoice() {
+	s.seedCustomer("cust_parent", "ext_parent")
+	s.seedCustomer("cust_child", "ext_child")
+	s.seedCustomer("cust_payer", "ext_payer")
+
+	parent := s.seedSubscription("subs_parent", "cust_parent", "meter_a")
+	child := s.seedSubscription("subs_child", "cust_child")
+	child.ParentSubscriptionID = lo.ToPtr(parent.ID)
+	s.NoError(s.GetStores().SubscriptionRepo.Update(s.GetContext(), child))
+
+	s.seedInvoice("inv_parent", "cust_payer", lo.ToPtr(parent.ID), types.InvoiceStatusFinalized, s.periodStart, s.periodEnd)
+
+	req := s.request()
+	req.ExternalCustomerIDs = []string{"ext_child"}
+
+	_, err := s.svc.Delete(s.GetContext(), req)
+
+	s.Error(err)
+	s.True(ierr.IsInvalidOperation(err))
+	s.Equal("inv_parent", s.errorDetails(err)["invoice_id"])
+	s.assertNoStateRow()
+}
+
 func (s *EventDeletionServiceSuite) TestDelete_CancelledSubscriptionInvoiceBlocks() {
 	s.seedCustomer("cust_1", "ext_1")
 	s.seedMeteredFeature("feat_a", "meter_a", "event_a")

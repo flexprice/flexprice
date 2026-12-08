@@ -545,24 +545,26 @@ func (s *eventDeletionService) guardFinalizedInvoices(
 	customerIDs []string,
 	affected []*subscription.Subscription,
 ) error {
-	if len(meterIDs) > 0 {
-		for _, sub := range affected {
-			filter := s.finalizedInvoiceFilter(req)
-			filter.SubscriptionID = sub.ID
-			invoices, err := s.InvoiceRepo.List(ctx, filter)
-			if err != nil {
-				return err
-			}
-			if len(invoices) > 0 {
-				return errFinalizedInvoiceBlocksDeletion(map[string]interface{}{
-					"subscription_id": sub.ID,
-					"customer_id":     sub.CustomerID,
-					"invoice_id":      invoices[0].ID,
-					"period_start":    invoices[0].PeriodStart,
-					"period_end":      invoices[0].PeriodEnd,
-				})
-			}
+	// Parent subscriptions bill child usage under their own customer.
+	for _, sub := range affected {
+		filter := s.finalizedInvoiceFilter(req)
+		filter.SubscriptionID = sub.ID
+		invoices, err := s.InvoiceRepo.List(ctx, filter)
+		if err != nil {
+			return err
 		}
+		if len(invoices) > 0 {
+			return errFinalizedInvoiceBlocksDeletion(map[string]interface{}{
+				"subscription_id": sub.ID,
+				"customer_id":     sub.CustomerID,
+				"invoice_id":      invoices[0].ID,
+				"period_start":    invoices[0].PeriodStart,
+				"period_end":      invoices[0].PeriodEnd,
+			})
+		}
+	}
+
+	if len(meterIDs) > 0 {
 		return nil
 	}
 

@@ -8,6 +8,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -201,6 +202,52 @@ func (s *InvoiceEventDeletionGateSuite) TestGate_MatchesOnSubscriptionCustomer()
 	s.NoError(err)
 	s.Require().NotNil(gated)
 	s.Equal("ext_usage", gated.ExternalCustomerID)
+}
+
+func (s *InvoiceEventDeletionGateSuite) seedSubscription(id, customerID string, subType types.SubscriptionType, parentID *string) *subscription.Subscription {
+	sub := &subscription.Subscription{
+		ID:                   id,
+		CustomerID:           customerID,
+		PlanID:               "plan_1",
+		Currency:             "usd",
+		SubscriptionStatus:   types.SubscriptionStatusActive,
+		SubscriptionType:     subType,
+		ParentSubscriptionID: parentID,
+		CurrentPeriodStart:   s.periodStart,
+		CurrentPeriodEnd:     s.periodEnd,
+		BillingAnchor:        s.periodStart,
+		StartDate:            s.periodStart,
+		BillingCadence:       types.BILLING_CADENCE_RECURRING,
+		BillingPeriod:        types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount:   1,
+		BaseModel:            types.GetDefaultBaseModel(s.GetContext()),
+	}
+	s.NoError(s.GetStores().SubscriptionRepo.Create(s.GetContext(), sub))
+	return sub
+}
+
+func (s *InvoiceEventDeletionGateSuite) TestGate_ParentInvoiceHeldByInheritedChildDeletion() {
+	s.seedCustomer("cust_parent", "ext_parent")
+	s.seedCustomer("cust_child", "ext_child")
+	parent := s.seedSubscription("sub_parent", "cust_parent", types.SubscriptionTypeParent, nil)
+	s.seedSubscription("sub_child", "cust_child", types.SubscriptionTypeInherited, lo.ToPtr(parent.ID))
+	s.seedDeleting("ext_child", s.periodStart, s.periodEnd)
+
+	inv := s.draftInvoice("inv_parent", "cust_parent", nil, s.periodStart, s.periodEnd)
+	inv.SubscriptionID = lo.ToPtr(parent.ID)
+
+	externalIDs, err := s.svc.invoiceExternalCustomerIDs(s.GetContext(), inv)
+	s.NoError(err)
+	s.ElementsMatch([]string{"ext_parent", "ext_child"}, externalIDs)
+
+	gated, err := s.svc.isInvoiceGatedOnEventDeletion(s.GetContext(), inv)
+	s.NoError(err)
+	s.Require().NotNil(gated)
+	s.Equal("ext_child", gated.ExternalCustomerID)
+
+	err = s.svc.rejectIfGatedOnEventDeletion(s.GetContext(), inv)
+	s.Error(err)
+	s.True(ierr.IsAlreadyExists(err))
 }
 
 func (s *InvoiceEventDeletionGateSuite) TestGate_IgnoresAnotherCustomersDeletion() {
