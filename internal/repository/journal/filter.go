@@ -8,6 +8,7 @@ import (
 )
 
 // Filter for journal entries. TimeRangeFilter bounds business_date; Accounts and POBIDs match entries with such a line.
+// SubscriptionIDs match entries sourced by the subscriptions' invoices, their invoices' payments or their credit notes.
 type Filter struct {
 	*types.QueryFilter
 	*types.TimeRangeFilter
@@ -25,6 +26,7 @@ type Filter struct {
 	POBIDs              []string                   `json:"pob_ids,omitempty" form:"pob_ids" validate:"omitempty"`
 	SourceEntityType    types.RevRecEntityType     `json:"source_entity_type,omitempty" form:"source_entity_type" validate:"omitempty"`
 	SourceEntityIDs     []string                   `json:"source_entity_ids,omitempty" form:"source_entity_ids" validate:"omitempty"`
+	SubscriptionIDs     []string                   `json:"subscription_ids,omitempty" form:"subscription_ids" validate:"omitempty"`
 }
 
 func NewFilter() *Filter {
@@ -82,8 +84,10 @@ type SumFilter struct {
 	CustomerIDs   []string
 	ContractIDs   []string
 	POBIDs        []string
-	CreatedAtLTE  *time.Time // only entries created at or before it, including those replaced since
-	GroupBy       []types.RevenueReportGroupBy
+	// SubscriptionIDs matches entries sourced by the subscriptions' invoices, payments or credit notes.
+	SubscriptionIDs []string
+	CreatedAtLTE    *time.Time // only entries created at or before it, including those replaced since
+	GroupBy         []types.RevenueReportGroupBy
 	// ExcludeOpening keeps only periods from PeriodStart: no opening row, nothing before the range summed.
 	ExcludeOpening bool
 }

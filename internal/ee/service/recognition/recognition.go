@@ -30,6 +30,8 @@ type ForecastFilter struct {
 	Currency    string
 	CustomerIDs []string
 	ContractIDs []string
+	// SubscriptionIDs keeps standalone subscriptions' invoices; contracts are not matched by subscription.
+	SubscriptionIDs []string
 }
 
 type RecognizeOptions struct {

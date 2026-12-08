@@ -352,6 +352,13 @@ func (r *repository) SumLines(ctx context.Context, f *SumFilter) ([]*LineSum, er
 	if len(f.POBIDs) > 0 {
 		where = append(where, "l.pob_id = ANY("+arg(pq.Array(f.POBIDs))+")")
 	}
+	if len(f.SubscriptionIDs) > 0 {
+		var sources strings.Builder
+		subscriptionSources(ctx, "e.source_entity_id", f.SubscriptionIDs, func(s string) { sources.WriteString(s) }, func(v any) {
+			sources.WriteString(arg(v))
+		})
+		where = append(where, sources.String())
+	}
 	if f.CreatedAtLTE != nil {
 		where = append(where, "e.created_at <= "+arg(*f.CreatedAtLTE))
 	}
@@ -715,6 +722,15 @@ func (o queryOptions) applyEntityQueryOptions(ctx context.Context, f *Filter, qu
 	if len(f.SourceEntityIDs) > 0 {
 		query = query.Where(entJournalEntry.SourceEntityIDIn(f.SourceEntityIDs...))
 	}
+	if len(f.SubscriptionIDs) > 0 {
+		query = query.Where(func(s *entsql.Selector) {
+			s.Where(entsql.P(func(b *entsql.Builder) {
+				subscriptionSources(ctx, s.C(entJournalEntry.FieldSourceEntityID), f.SubscriptionIDs, func(sql string) { b.WriteString(sql) }, func(v any) {
+					b.Arg(v)
+				})
+			}))
+		})
+	}
 	if len(f.Accounts) > 0 || len(f.POBIDs) > 0 {
 		query = query.Where(linesPredicate(ctx, f.Accounts, f.POBIDs))
 	}
@@ -755,6 +771,38 @@ func (o queryOptions) applyEntityQueryOptions(ctx context.Context, f *Filter, qu
 }
 
 // linesPredicate matches entries with a line on one of the accounts and, when given, one of the POBs.
+// subscriptionSources writes "column IN (...)" over the IDs of the subscriptions' invoices, credit notes and the
+// payments made to their invoices; arg writes one bound argument.
+func subscriptionSources(ctx context.Context, column string, subscriptionIDs []string, write func(string), arg func(any)) {
+	scoped := func(table string) {
+		write(" FROM " + table + " WHERE tenant_id = ")
+		arg(types.GetTenantID(ctx))
+		write(" AND environment_id = ")
+		arg(types.GetEnvironmentID(ctx))
+	}
+	invoices := func() {
+		write("SELECT id")
+		scoped("invoices")
+		write(" AND subscription_id = ANY(")
+		arg(pq.Array(subscriptionIDs))
+		write(")")
+	}
+
+	write(column + " IN (")
+	invoices()
+	write(" UNION ALL SELECT id")
+	scoped("credit_notes")
+	write(" AND subscription_id = ANY(")
+	arg(pq.Array(subscriptionIDs))
+	write(") UNION ALL SELECT id")
+	scoped("payments")
+	write(" AND destination_type = ")
+	arg(string(types.PaymentDestinationTypeInvoice))
+	write(" AND destination_id IN (")
+	invoices()
+	write("))")
+}
+
 func linesPredicate(ctx context.Context, accounts []types.LedgerAccountKey, pobIDs []string) predicate.JournalEntry {
 	return func(s *entsql.Selector) {
 		t := entsql.Table(entJournalLine.Table)

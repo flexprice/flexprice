@@ -334,16 +334,17 @@ func (s *revenueReportService) GetWaterfall(ctx context.Context, req *dto.Waterf
 // e.g. {acme, 2026-01}: 200, {acme, 2026-02}: 200
 func (s *revenueReportService) actualRevenue(ctx context.Context, req *dto.WaterfallRequest, groupBy types.RevenueReportGroupBy, start, end time.Time) (map[cellKey]decimal.Decimal, error) {
 	sums, err := s.journalRepo.SumLines(ctx, &journalRepo.SumFilter{
-		Currency:       req.Currency,
-		PeriodStart:    start,
-		PeriodEnd:      end,
-		Accounts:       []types.LedgerAccountKey{types.LedgerAccountRevenue},
-		EntryStatuses:  draftAndFinalized,
-		CustomerIDs:    req.CustomerIDs,
-		ContractIDs:    req.ContractIDs,
-		POBIDs:         req.POBIDs,
-		GroupBy:        []types.RevenueReportGroupBy{groupBy},
-		ExcludeOpening: true,
+		Currency:        req.Currency,
+		PeriodStart:     start,
+		PeriodEnd:       end,
+		Accounts:        []types.LedgerAccountKey{types.LedgerAccountRevenue},
+		EntryStatuses:   draftAndFinalized,
+		CustomerIDs:     req.CustomerIDs,
+		ContractIDs:     req.ContractIDs,
+		POBIDs:          req.POBIDs,
+		SubscriptionIDs: req.SubscriptionIDs,
+		GroupBy:         []types.RevenueReportGroupBy{groupBy},
+		ExcludeOpening:  true,
 	})
 	if err != nil {
 		return nil, err
@@ -363,9 +364,10 @@ func (s *revenueReportService) actualRevenue(ctx context.Context, req *dto.Water
 // e.g. on Mar 15, annual 1,200 from Jan 1: now → Mar 45.16; at the range end → Mar–Dec 100 each; scheduled Mar 54.84.
 func (s *revenueReportService) forecastRevenue(ctx context.Context, req *dto.WaterfallRequest, groupBy types.RevenueReportGroupBy, periods []string, end, now time.Time) (pending, scheduled map[cellKey]decimal.Decimal, err error) {
 	filter := recognitionsvc.ForecastFilter{
-		Currency:    req.Currency,
-		CustomerIDs: req.CustomerIDs,
-		ContractIDs: req.ContractIDs,
+		Currency:        req.Currency,
+		CustomerIDs:     req.CustomerIDs,
+		ContractIDs:     req.ContractIDs,
+		SubscriptionIDs: req.SubscriptionIDs,
 	}
 
 	nowEntries, err := s.recognitionService.Forecast(ctx, recognitionsvc.ForecastRequest{Filter: filter, AsOf: now})
@@ -405,15 +407,16 @@ func (s *revenueReportService) monthEndBalances(ctx context.Context, req *dto.Wa
 	detailsEnd := lo.Ternary(end.After(lastEnded), lastEnded, end)
 
 	rows, err := s.rollforwardRows(ctx, &journalRepo.SumFilter{
-		Currency:      req.Currency,
-		PeriodStart:   start,
-		PeriodEnd:     detailsEnd,
-		Accounts:      []types.LedgerAccountKey{types.LedgerAccountDeferredRevenue, types.LedgerAccountUnbilledReceivable},
-		EntryStatuses: draftAndFinalized,
-		CustomerIDs:   req.CustomerIDs,
-		ContractIDs:   req.ContractIDs,
-		POBIDs:        req.POBIDs,
-		GroupBy:       []types.RevenueReportGroupBy{groupBy},
+		Currency:        req.Currency,
+		PeriodStart:     start,
+		PeriodEnd:       detailsEnd,
+		Accounts:        []types.LedgerAccountKey{types.LedgerAccountDeferredRevenue, types.LedgerAccountUnbilledReceivable},
+		EntryStatuses:   draftAndFinalized,
+		CustomerIDs:     req.CustomerIDs,
+		ContractIDs:     req.ContractIDs,
+		POBIDs:          req.POBIDs,
+		SubscriptionIDs: req.SubscriptionIDs,
+		GroupBy:         []types.RevenueReportGroupBy{groupBy},
 	})
 	if err != nil {
 		return nil, "", err

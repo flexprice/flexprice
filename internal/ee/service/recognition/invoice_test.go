@@ -226,7 +226,7 @@ func TestRecognizerMatch(t *testing.T) {
 	subs := testutil.NewInMemorySubscriptionStore()
 	contracts := testutil.NewInMemoryContractStore()
 
-	for _, id := range []string{"subs_standalone", "subs_contract"} {
+	for _, id := range []string{"subs_standalone", "subs_other", "subs_contract"} {
 		require.NoError(t, subs.Create(ctx, &subscription.Subscription{ID: id, BaseModel: types.GetDefaultBaseModel(ctx)}))
 	}
 	require.NoError(t, contracts.CreateWithAssociation(ctx,
@@ -245,6 +245,7 @@ func TestRecognizerMatch(t *testing.T) {
 		{ID: "inv_eur", CustomerID: "cust_1", SubscriptionID: lo.ToPtr("subs_standalone"), InvoiceStatus: types.InvoiceStatusFinalized, Currency: "eur", EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)},
 		{ID: "inv_contract", CustomerID: "cust_1", SubscriptionID: lo.ToPtr("subs_contract"), InvoiceStatus: types.InvoiceStatusFinalized, Currency: "usd", EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)},
 		{ID: "inv_void", CustomerID: "cust_1", SubscriptionID: lo.ToPtr("subs_standalone"), InvoiceStatus: types.InvoiceStatusVoided, Currency: "usd", EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)},
+		{ID: "inv_other", CustomerID: "cust_1", SubscriptionID: lo.ToPtr("subs_other"), InvoiceStatus: types.InvoiceStatusFinalized, Currency: "usd", EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)},
 	} {
 		require.NoError(t, invoices.CreateWithLineItems(ctx, inv))
 	}
@@ -261,11 +262,19 @@ func TestRecognizerMatch(t *testing.T) {
 
 	iIDs, err := iRec.Match(ctx, ForecastFilter{Currency: "usd"})
 	require.NoError(t, err)
-	require.Equal(t, []string{"inv_usd_1", "inv_usd_2", "inv_void"}, iIDs)
+	require.Equal(t, []string{"inv_other", "inv_usd_1", "inv_usd_2", "inv_void"}, iIDs)
 
 	iCust, err := iRec.Match(ctx, ForecastFilter{Currency: "usd", CustomerIDs: []string{"cust_1"}})
 	require.NoError(t, err)
-	require.Equal(t, []string{"inv_usd_1", "inv_void"}, iCust)
+	require.Equal(t, []string{"inv_other", "inv_usd_1", "inv_void"}, iCust)
+
+	iSub, err := iRec.Match(ctx, ForecastFilter{Currency: "usd", SubscriptionIDs: []string{"subs_standalone"}})
+	require.NoError(t, err)
+	require.Equal(t, []string{"inv_usd_1", "inv_usd_2", "inv_void"}, iSub)
+
+	cSub, err := cRec.Match(ctx, ForecastFilter{Currency: "usd", SubscriptionIDs: []string{"subs_contract"}})
+	require.NoError(t, err)
+	require.Empty(t, cSub, "contract revenue is not matched by subscription")
 
 	iScopedContract, err := iRec.Match(ctx, ForecastFilter{Currency: "usd", ContractIDs: []string{"contract_usd"}})
 	require.NoError(t, err)

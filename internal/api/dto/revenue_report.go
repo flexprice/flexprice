@@ -143,10 +143,12 @@ type WaterfallRequest struct {
 	CustomerIDs []string                   `json:"customer_ids,omitempty"`
 	ContractIDs []string                   `json:"contract_ids,omitempty"`
 	POBIDs      []string                   `json:"pob_ids,omitempty"`
-	Details     bool                       `json:"details,omitempty"`                                   // month-end deferred and unbilled balances
-	AsOf        *time.Time                 `json:"as_of,omitempty"`                                     // report date: pending and scheduled split here; defaults to now
-	Limit       int                        `json:"limit,omitempty" validate:"omitempty,min=0,max=1000"` // rows per page; totals are never paged
-	Offset      int                        `json:"offset,omitempty" validate:"omitempty,min=0"`
+	// SubscriptionIDs keeps what the subscriptions' invoices and credit notes posted; contract revenue is not by subscription.
+	SubscriptionIDs []string   `json:"subscription_ids,omitempty"`
+	Details         bool       `json:"details,omitempty"`                                   // month-end deferred and unbilled balances
+	AsOf            *time.Time `json:"as_of,omitempty"`                                     // report date: pending and scheduled split here; defaults to now
+	Limit           int        `json:"limit,omitempty" validate:"omitempty,min=0,max=1000"` // rows per page; totals are never paged
+	Offset          int        `json:"offset,omitempty" validate:"omitempty,min=0"`
 }
 
 func (r *WaterfallRequest) Validate() error {

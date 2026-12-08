@@ -89,6 +89,9 @@ func (r *invoiceRecognizer) Match(ctx context.Context, filter ForecastFilter) ([
 	if len(filter.CustomerIDs) == 1 {
 		f.CustomerID = filter.CustomerIDs[0]
 	}
+	if len(filter.SubscriptionIDs) == 1 {
+		f.SubscriptionID = filter.SubscriptionIDs[0]
+	}
 	candidates, err := r.invoiceRepo.List(ctx, f)
 	if err != nil {
 		return nil, err
@@ -107,7 +110,7 @@ func (r *invoiceRecognizer) Match(ctx context.Context, filter ForecastFilter) ([
 			continue
 		}
 		subID := lo.FromPtr(inv.SubscriptionID)
-		if subID == "" {
+		if subID == "" || (len(filter.SubscriptionIDs) > 0 && !lo.Contains(filter.SubscriptionIDs, subID)) {
 			continue
 		}
 		if _, ok := standalone[subID]; !ok {

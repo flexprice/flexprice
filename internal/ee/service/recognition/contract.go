@@ -76,6 +76,9 @@ func (r *contractRecognizer) Prepare(ctx context.Context, id string) error {
 }
 
 func (r *contractRecognizer) Match(ctx context.Context, filter ForecastFilter) ([]string, error) {
+	if len(filter.SubscriptionIDs) > 0 {
+		return nil, nil
+	}
 	contracts, err := r.contractRepo.List(ctx, &contractRepo.Filter{
 		QueryFilter:      types.NewNoLimitQueryFilter(),
 		ContractIDs:      filter.ContractIDs,

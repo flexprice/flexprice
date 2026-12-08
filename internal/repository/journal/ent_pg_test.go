@@ -127,6 +127,52 @@ func TestCreateWithLines(t *testing.T) {
 	listed, err = repo.List(ctx, byAccount)
 	require.NoError(t, err)
 	require.Empty(t, listed)
+
+	// The subscription's invoice, a payment to it and its credit note source entries; another invoice does not.
+	exec := func(query string, args ...any) {
+		_, err := client.Writer(ctx).ExecContext(ctx, query, args...)
+		require.NoError(t, err)
+	}
+	tenantID, envID, now := types.GetTenantID(ctx), types.GetEnvironmentID(ctx), time.Now().UTC()
+	invoiceSQL := `INSERT INTO invoices (id, tenant_id, environment_id, created_at, updated_at, customer_id, subscription_id, invoice_type, currency, amount_due, amount_paid, amount_remaining)
+		VALUES ($1, $2, $3, $4, $4, $5, $6, 'SUBSCRIPTION', 'usd', 0, 0, 0)`
+	exec(invoiceSQL, "inv_"+runID, tenantID, envID, now, "cust_"+runID, "subs_"+runID)
+	exec(invoiceSQL, "inv_other_"+runID, tenantID, envID, now, "cust_"+runID, "subs_other_"+runID)
+	exec(`INSERT INTO payments (id, tenant_id, environment_id, created_at, updated_at, idempotency_key, destination_type, destination_id, payment_method_type, amount, currency, payment_status)
+		VALUES ($1, $2, $3, $4, $4, $1, 'INVOICE', $5, 'OFFLINE', 0, 'usd', 'SUCCEEDED')`, "pay_"+runID, tenantID, envID, now, "inv_"+runID)
+	exec(`INSERT INTO credit_notes (id, tenant_id, environment_id, created_at, updated_at, invoice_id, customer_id, subscription_id, credit_note_number, credit_note_type, reason, memo, currency, total_amount)
+		VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $1, 'ADJUSTMENT', 'DUPLICATE', '', 'usd', 0)`, "cn_"+runID, tenantID, envID, now, "inv_"+runID, "cust_"+runID, "subs_"+runID)
+	sourced := func(sourceType types.RevRecEntityType, sourceID string) {
+		e := entry("", balanced()...)
+		require.NoError(t, repo.CreateWithLines(ctx, domainJournal.NewBuilder(e).
+			WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_JOURNAL_ENTRY)).
+			WithSource(sourceType, sourceID).
+			Build()))
+	}
+	sourced(types.RevRecEntityTypePayment, "pay_"+runID)
+	sourced(types.RevRecEntityTypeCreditNote, "cn_"+runID)
+	sourced(types.RevRecEntityTypeInvoice, "inv_other_"+runID)
+
+	for _, tt := range []struct {
+		name          string
+		subscriptions []string
+		want          int
+	}{
+		{name: "the subscription's invoice, payment and credit note", subscriptions: []string{"subs_" + runID}, want: 5},
+		{name: "the other subscription's invoice", subscriptions: []string{"subs_other_" + runID}, want: 1},
+		{name: "an unknown subscription", subscriptions: []string{"subs_none_" + runID}, want: 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			bySubscription := NewFilter()
+			bySubscription.SubscriptionIDs = tt.subscriptions
+			listed, err := repo.List(ctx, bySubscription)
+			require.NoError(t, err)
+			require.Len(t, listed, tt.want)
+			count, err := repo.Count(ctx, bySubscription)
+			require.NoError(t, err)
+			require.Equal(t, tt.want, count)
+		})
+	}
 }
 
 // TestSumLines: acme invoices 1,300 in Jan and earns 200; in Feb beta invoices 100 and each earns 100.
@@ -177,6 +223,9 @@ func TestSumLines(t *testing.T) {
 		return id
 	}
 	deferred, unbilled, ar := types.LedgerAccountDeferredRevenue, types.LedgerAccountUnbilledReceivable, types.LedgerAccountReceivable
+	_, err := client.Writer(ctx).ExecContext(ctx, `INSERT INTO invoices (id, tenant_id, environment_id, created_at, updated_at, customer_id, subscription_id, invoice_type, currency, amount_due, amount_paid, amount_remaining)
+		VALUES ('inv_1', $1, $2, $3, $3, 'cust_acme', 'subs_1', 'SUBSCRIPTION', 'usd', 0, 0, 0)`, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), now)
+	require.NoError(t, err)
 
 	post(types.JournalEventInvoiceFinalized, jan, month(time.January, 1), "cust_acme", "contract_1", "usd", now,
 		debit(ar, 1300, ""), credit(deferred, 1200, "pob_annual"), credit(deferred, 100, "pob_monthly"))
@@ -258,6 +307,20 @@ func TestSumLines(t *testing.T) {
 				"2026-02|deferred_revenue|invoice_finalized||||100",
 				"2026-02|deferred_revenue|revenue_offset||||-100",
 			},
+		},
+		{
+			name:   "filtered by the subscription of their invoice",
+			filter: febDeferred(func(f *SumFilter) { f.SubscriptionIDs = []string{"subs_1"} }),
+			want: []string{
+				"opening|deferred_revenue|||||1100",
+				"2026-02|deferred_revenue|invoice_finalized||||100",
+				"2026-02|deferred_revenue|revenue_offset||||-200",
+			},
+		},
+		{
+			name:   "filtered by another subscription",
+			filter: febDeferred(func(f *SumFilter) { f.SubscriptionIDs = []string{"subs_2"} }),
+			want:   []string{},
 		},
 		{
 			name:   "exclude opening: only the requested months",
