@@ -1,5 +1,7 @@
 package types
 
+import "math"
+
 // PaginationResponse represents standardized pagination metadata
 type PaginationResponse struct {
 	Total  int `json:"total"`
@@ -15,10 +17,14 @@ type ListResponse[T any] struct {
 
 // NewPaginationResponse creates a new pagination response
 func NewPaginationResponse(total, limit, offset int) PaginationResponse {
+	nextOffset := offset + limit
+	if limit > 0 && offset > math.MaxInt-limit {
+		nextOffset = math.MaxInt
+	}
 	return PaginationResponse{
 		Total:  total,
 		Limit:  limit,
-		Offset: offset + limit,
+		Offset: nextOffset,
 	}
 }
 

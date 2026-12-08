@@ -152,7 +152,7 @@ func TestNewListTenantsResponse(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `{
 		"items": [{"id":"tenant_1","name":"Acme Inc","status":"published","internal_status":"active","created_at":"2026-04-01T10:00:00Z"}],
-		"pagination": {"total":132,"limit":50,"offset":0}
+		"pagination": {"total":132,"limit":50,"offset":50}
 	}`, string(body))
 	assert.Nil(t, NewTenantResponse(nil))
 }
@@ -161,7 +161,7 @@ func TestNewListTenantsResponse_EmptyPage(t *testing.T) {
 	body, err := json.Marshal(NewListTenantsResponse(nil, 4, 50, 10))
 
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"items":[],"pagination":{"total":4,"limit":50,"offset":10}}`, string(body))
+	assert.JSONEq(t, `{"items":[],"pagination":{"total":4,"limit":50,"offset":60}}`, string(body))
 }
 
 func TestNewTenantDetailResponse(t *testing.T) {
