@@ -449,15 +449,17 @@ func (c *contractIngestService) CompleteDraft(ctx context.Context, contractID st
 		if err != nil {
 			return err
 		}
-		_, err = c.pobs.CreateForContract(ctx, completed, pobs)
+		if _, err := c.pobs.CreateForContract(ctx, completed, pobs); err != nil {
+			return err
+		}
+
+		if req.Activate {
+			_, err = c.Activate(ctx, contractID, &dto.ActivateContractRequest{TermStart: *req.TermStart})
+		}
 		return err
 	})
 	if err != nil {
 		return nil, err
-	}
-
-	if req.Activate {
-		return c.Activate(ctx, contractID, &dto.ActivateContractRequest{TermStart: *req.TermStart})
 	}
 	return c.contractService.GetContract(ctx, contractID)
 }
@@ -469,37 +471,45 @@ func (c *contractIngestService) Activate(ctx context.Context, contractID string,
 	// Subscriptions start on a whole second, so the contract's term does too.
 	termStart := req.TermStart.Truncate(time.Second)
 
-	contract, err := c.contracts.GetByID(ctx, contractID)
-	if err != nil {
-		return nil, err
-	}
-	if contract.ContractStatus() != types.ContractStatusDraft {
-		return nil, ierr.NewError("contract is not a draft").
-			WithHint("Only a draft contract can be activated").
-			WithReportableDetails(map[string]any{"contract_status": contract.ContractStatus()}).
-			Mark(ierr.ErrInvalidOperation)
-	}
-	if contract.TermEnd() != nil && !contract.TermEnd().After(termStart) {
-		return nil, ierr.NewError("term_start must be before the contract's term end").
-			WithHint("Start the contract before its term ends").
-			Mark(ierr.ErrValidation)
-	}
+	err := c.db.WithTx(ctx, func(ctx context.Context) error {
+		// Same lock as completion, so activation reads the contract completion committed.
+		if err := c.db.LockWithWait(ctx, postgres.LockRequest{Key: "contract_complete:" + contractID}); err != nil {
+			return err
+		}
+		contract, err := c.contracts.GetByID(ctx, contractID)
+		if err != nil {
+			return err
+		}
+		if contract.ContractStatus() != types.ContractStatusDraft {
+			return ierr.NewError("contract is not a draft").
+				WithHint("Only a draft contract can be activated").
+				WithReportableDetails(map[string]any{"contract_status": contract.ContractStatus()}).
+				Mark(ierr.ErrInvalidOperation)
+		}
+		if contract.TermEnd() != nil && !contract.TermEnd().After(termStart) {
+			return ierr.NewError("term_start must be before the contract's term end").
+				WithHint("Start the contract before its term ends").
+				Mark(ierr.ErrValidation)
+		}
 
-	linked, err := c.contracts.ListAssociations(ctx, contractID)
-	if err != nil {
-		return nil, err
-	}
-	subIDs := lo.FilterMap(linked, func(a *domainContract.Association, _ int) (string, bool) {
-		return a.EntityID(), a.EntityType() == types.RevRecEntityTypeSubscription
-	})
-	if len(subIDs) == 0 {
-		return nil, ierr.NewError("contract is not completed").
-			WithHint("Complete the draft contract before activating it").
-			Mark(ierr.ErrInvalidOperation)
-	}
+		linked, err := c.contracts.ListAssociations(ctx, contractID)
+		if err != nil {
+			return err
+		}
+		subIDs := lo.FilterMap(linked, func(a *domainContract.Association, _ int) (string, bool) {
+			return a.EntityID(), a.EntityType() == types.RevRecEntityTypeSubscription
+		})
+		if len(subIDs) == 0 {
+			return ierr.NewError("contract is not completed").
+				WithHint("Complete the draft contract before activating it").
+				Mark(ierr.ErrInvalidOperation)
+		}
 
-	err = c.db.WithTx(ctx, func(ctx context.Context) error {
-		if err := c.contracts.Update(ctx, domainContract.NewBuilder(contract).WithTermStart(lo.ToPtr(termStart)).Build()); err != nil {
+		activated := domainContract.NewBuilder(contract).
+			WithContractStatus(types.ContractStatusActive).
+			WithTermStart(lo.ToPtr(termStart)).
+			Build()
+		if err := c.contracts.Update(ctx, activated); err != nil {
 			return err
 		}
 		for _, id := range subIDs {
@@ -507,28 +517,40 @@ func (c *contractIngestService) Activate(ctx context.Context, contractID string,
 				return err
 			}
 		}
+
+		// A backdated start owes invoices for every past period: bill them once the activation commits.
+		bill := func() {
+			ctx := types.WithoutDBTransaction(ctx)
+			for _, id := range subIDs {
+				if _, err := c.subscriptions.TriggerSubscriptionWorkflow(ctx, id); err != nil {
+					c.logger.Error(ctx, "billing run after contract activation failed; the scheduled run will catch up",
+						"error", err, "contract_id", contractID, "subscription_id", id)
+				}
+			}
+		}
+		if !types.RegisterPostCommit(ctx, bill) {
+			bill()
+		}
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-
-	// A backdated start owes invoices for every past period: bill them now rather than on the next scheduled run.
-	for _, id := range subIDs {
-		if _, err := c.subscriptions.TriggerSubscriptionWorkflow(ctx, id); err != nil {
-			c.logger.Error(ctx, "billing run after contract activation failed; the scheduled run will catch up",
-				"error", err, "contract_id", contractID, "subscription_id", id)
-		}
-	}
 	return c.contractService.GetContract(ctx, contractID)
 }
 
-// canCompleteDraft checks the contract is a draft with no subscription yet, and agrees with the requested currency.
+// canCompleteDraft checks the contract is a draft with no subscription or running extraction, and agrees with the requested currency.
 func (c *contractIngestService) canCompleteDraft(ctx context.Context, contract *domainContract.Contract, req *dto.CompleteDraftRequest) error {
 	if contract.ContractStatus() != types.ContractStatusDraft {
 		return ierr.NewError("contract is not a draft").
 			WithHint("Only a draft contract can be completed").
 			WithReportableDetails(map[string]any{"contract_status": contract.ContractStatus()}).
+			Mark(ierr.ErrInvalidOperation)
+	}
+
+	if status := contract.ExtractionStatus(); status == types.ContractExtractionStatusPending || status == types.ContractExtractionStatusProcessing {
+		return ierr.NewError("contract extraction is still running").
+			WithHint("Wait for the extraction to finish before completing the contract").
 			Mark(ierr.ErrInvalidOperation)
 	}
 

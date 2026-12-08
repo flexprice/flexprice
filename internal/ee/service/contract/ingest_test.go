@@ -592,8 +592,9 @@ func TestCompleteDraft_ActivatesFromTermStart(t *testing.T) {
 	ctx := testutil.SetupContext()
 	f := newCompleteFixture(t, ctx, draftContract())
 
-	_, err := f.svc.CompleteDraft(ctx, "contract_1", completeRequest(true))
+	resp, err := f.svc.CompleteDraft(ctx, "contract_1", completeRequest(true))
 	require.NoError(t, err)
+	require.Equal(t, types.ContractStatusActive, resp.ContractStatus)
 	require.Len(t, f.subs.activated, 1)
 	require.True(t, f.subs.activated[0].StartDate.Equal(termStart))
 	require.Equal(t, []string{"subs_1"}, f.subs.billed, "activation bills the past periods at once")
@@ -704,6 +705,7 @@ func TestCompleteDraft_Rejects(t *testing.T) {
 		{name: "currency mismatch", contract: draftContract().WithCurrency("eur"), wantErr: ierr.IsValidation},
 		{name: "not a draft", contract: domainContract.NewBuilder(nil).WithContractStatus(types.ContractStatusActive), wantErr: ierr.IsInvalidOperation},
 		{name: "already completed", contract: draftContract(), twice: true, wantErr: ierr.IsInvalidOperation},
+		{name: "extraction still running", contract: draftContract().WithExtractionStatus(types.ContractExtractionStatusProcessing), wantErr: ierr.IsInvalidOperation},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -893,6 +895,7 @@ func TestActivate(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
+			require.Equal(t, types.ContractStatusActive, resp.ContractStatus, "the response shows the contract active")
 			require.True(t, resp.TermStart.Equal(tt.want), "term start %s, want %s", resp.TermStart, tt.want)
 			require.Len(t, f.subs.activated, 1)
 			require.True(t, f.subs.activated[0].StartDate.Equal(tt.want), "the subscription starts with the contract")
