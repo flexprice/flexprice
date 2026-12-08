@@ -276,6 +276,7 @@ func TestComputeCheckoutDiscount_NilCouponOrPromotionCode(t *testing.T) {
 type checkoutTestPaymentService struct {
 	interfaces.PaymentService
 	payment            *dto.PaymentResponse
+	currentPayment     *dto.PaymentResponse
 	updatePaymentErr   error
 	updatePaymentReq   dto.UpdatePaymentRequest
 	recordAttemptCalls int
@@ -295,6 +296,9 @@ func (f *checkoutTestPaymentService) RecordAttempt(context.Context, string, dto.
 }
 
 func (f *checkoutTestPaymentService) GetPayment(_ context.Context, _ dto.GetPaymentRequest) (*dto.PaymentResponse, error) {
+	if f.currentPayment != nil {
+		return f.currentPayment, nil
+	}
 	return f.payment, nil
 }
 
@@ -334,6 +338,7 @@ func TestHandleFlexPriceCheckoutPayment_ConcurrentDeliverySettlesOnce(t *testing
 	invoiceSvc := &checkoutTestInvoiceService{}
 	paymentSvc := &checkoutTestPaymentService{
 		payment:          payment,
+		currentPayment:   &dto.PaymentResponse{ID: "pay_1", PaymentStatus: types.PaymentStatusSucceeded},
 		updatePaymentErr: ierr.NewError("payment status changed during update").Mark(ierr.ErrVersionConflict),
 	}
 
@@ -345,6 +350,28 @@ func TestHandleFlexPriceCheckoutPayment_ConcurrentDeliverySettlesOnce(t *testing
 		"the claim must be conditioned on the status the webhook validated")
 	require.Equal(t, 0, paymentSvc.recordAttemptCalls, "the losing delivery must not add an attempt")
 	require.Equal(t, 0, invoiceSvc.reconcileCalls, "the losing delivery must not pay the invoice again")
+}
+
+// A claim lost to a void is not a duplicate: Stripe captured money Flexprice did not record,
+// so the webhook must fail rather than be acknowledged.
+func TestHandleFlexPriceCheckoutPayment_ClaimLostToVoidIsNotAcknowledged(t *testing.T) {
+	s := &PaymentService{logger: logger.NewNoopLogger()}
+	session := &stripe.CheckoutSession{AmountTotal: 2300, Currency: "usd"}
+	payment := &dto.PaymentResponse{
+		ID: "pay_1", Amount: decimal.NewFromInt(23), DestinationID: "inv_1", PaymentStatus: types.PaymentStatusPending,
+	}
+	invoiceSvc := &checkoutTestInvoiceService{}
+	paymentSvc := &checkoutTestPaymentService{
+		payment:          payment,
+		currentPayment:   &dto.PaymentResponse{ID: "pay_1", PaymentStatus: types.PaymentStatusVoided},
+		updatePaymentErr: ierr.NewError("payment status changed during update").Mark(ierr.ErrVersionConflict),
+	}
+
+	err := s.HandleFlexPriceCheckoutPayment(context.Background(), session, nil, payment, nil, invoiceSvc, paymentSvc)
+
+	require.Error(t, err)
+	require.Equal(t, 0, paymentSvc.recordAttemptCalls)
+	require.Equal(t, 0, invoiceSvc.reconcileCalls)
 }
 
 func TestHandleFlexPriceCheckoutPayment_DiscountNotAppliedWhenPaymentClaimFails(t *testing.T) {
