@@ -2,6 +2,7 @@ package types
 
 import (
 	"errors"
+	"net"
 	"net/url"
 	"strings"
 
@@ -307,11 +308,11 @@ func (s *S3JobConfig) validateEndpointURL() error {
 	// host>", so the bucket name decides the final host. Wildcard DNS such as
 	// nip.io turns a bucket like "127-0-0-1" into a loopback target, so the
 	// expanded host has to pass the same check as the endpoint itself.
-	if !s.UsePathStyle && s.Bucket != "" {
-		virtualHostURL, err := virtualHostedEndpointURL(s.EndpointURL, s.Bucket)
-		if err != nil {
-			return s.endpointNotPublicError(err)
-		}
+	virtualHostURL, ok, err := virtualHostedEndpointURL(s.EndpointURL, s.Bucket, s.UsePathStyle)
+	if err != nil {
+		return s.endpointNotPublicError(err)
+	}
+	if ok {
 		if err := validator.ValidateOutboundURL(virtualHostURL); err != nil {
 			return s.endpointNotPublicError(err)
 		}
@@ -331,13 +332,36 @@ func (s *S3JobConfig) endpointNotPublicError(err error) error {
 		Mark(ierr.ErrValidation)
 }
 
-func virtualHostedEndpointURL(endpointURL, bucket string) (string, error) {
+// virtualHostedEndpointURL returns the URL the S3 SDK connects to when it puts
+// the bucket in the host, and false when the SDK uses path-style addressing
+// instead. It mirrors the SDK's endpoint rules for https custom endpoints:
+// path style is used when forced, when the endpoint host is an IP literal, or
+// when the bucket is not a single lowercase DNS label.
+func virtualHostedEndpointURL(endpointURL, bucket string, usePathStyle bool) (string, bool, error) {
+	if usePathStyle || !isVirtualHostableBucket(bucket) {
+		return "", false, nil
+	}
 	u, err := url.Parse(strings.TrimSpace(endpointURL))
 	if err != nil {
-		return "", errors.New("url must be a valid URL")
+		return "", false, errors.New("url must be a valid URL")
+	}
+	if net.ParseIP(u.Hostname()) != nil {
+		return "", false, nil
 	}
 	u.Host = bucket + "." + u.Host
-	return u.String(), nil
+	return u.String(), true, nil
+}
+
+func isVirtualHostableBucket(bucket string) bool {
+	if len(bucket) < 3 || len(bucket) > 63 || net.ParseIP(bucket) != nil {
+		return false
+	}
+	for _, r := range bucket {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
+			return false
+		}
+	}
+	return true
 }
 
 // SetDefaults sets default values for the S3 job configuration

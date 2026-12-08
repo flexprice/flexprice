@@ -111,6 +111,16 @@ func TestS3JobConfig_Validate_VirtualHostedBucketHost(t *testing.T) {
 		require.NoError(t, newConfig("exports", false).Validate())
 	})
 
+	t.Run("dotted bucket uses path style and keeps the endpoint host", func(t *testing.T) {
+		require.NoError(t, newConfig("127-0-0-1.exports", false).Validate())
+	})
+
+	t.Run("IP-literal endpoint uses path style", func(t *testing.T) {
+		cfg := newConfig("127-0-0-1", false)
+		cfg.EndpointURL = "https://93.184.216.34:9000"
+		require.NoError(t, cfg.Validate())
+	})
+
 	t.Run("flexprice-managed path also checks the bucket host", func(t *testing.T) {
 		err := newConfig("127-0-0-1", false).ValidateForFlexpriceManaged()
 		require.Error(t, err)
