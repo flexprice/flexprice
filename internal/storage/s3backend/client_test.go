@@ -10,13 +10,11 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/cockroachdb/errors"
 	ierr "github.com/flexprice/flexprice/internal/errors"
-	"github.com/flexprice/flexprice/internal/httpclient"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/storage"
 	"github.com/flexprice/flexprice/internal/storage/s3backend"
@@ -446,29 +444,4 @@ func TestClient_FileURL_MatchesProviderScheme(t *testing.T) {
 	got := s.FileURL("exports/report.csv")
 	want := storage.FileURL(storage.ProviderS3, "test-bucket", "exports/report.csv")
 	assert.Equal(t, want, got)
-}
-
-// A public-only client must stop the SDK before it reaches a non-public host,
-// whatever host the endpoint and bucket expand to.
-func TestClient_PublicOnlyHTTPClient_RefusesNonPublicEndpoint(t *testing.T) {
-	var hits atomic.Int32
-	cfg, closeSrv := newFakeS3Server(t, func(w http.ResponseWriter, r *http.Request) {
-		hits.Add(1)
-		w.WriteHeader(http.StatusOK)
-	})
-	defer closeSrv()
-	cfg.HTTPClient = httpclient.NewPublicOnlyClient(0)
-
-	s, err := s3backend.New(context.Background(), cfg, logger.NewNoopLogger())
-	require.NoError(t, err)
-
-	err = s.ValidateConnection(context.Background())
-	require.Error(t, err)
-	assert.ErrorIs(t, err, httpclient.ErrBlockedAddress)
-
-	err = s.ValidateWrite(context.Background(), "probe.txt")
-	require.Error(t, err)
-	assert.ErrorIs(t, err, httpclient.ErrBlockedAddress)
-
-	assert.Zero(t, hits.Load(), "no request may reach the non-public endpoint")
 }

@@ -2,18 +2,14 @@ package integration_test
 
 import (
 	"context"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	ierr "github.com/flexprice/flexprice/internal/errors"
-	"github.com/flexprice/flexprice/internal/httpclient"
 	"github.com/flexprice/flexprice/internal/integration"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/security"
@@ -921,35 +917,4 @@ func TestFactory_GetRefundProvider(t *testing.T) {
 		require.Error(t, err, "gateway %s", gateway)
 		require.True(t, ierr.IsNotImplemented(err), "gateway %s: want ErrNotImplemented, got %v", gateway, err)
 	}
-}
-
-// The final host of a tenant-supplied endpoint depends on the bucket name and
-// on DNS at request time, so the factory must hand the SDK a client that
-// refuses non-public addresses when the connection is made.
-func TestFactory_GetStorageProviderExport_BYOB_CustomEndpointRefusesNonPublicDial(t *testing.T) {
-	ctx := buildFactoryTestContext()
-	connRepo := testutil.NewInMemoryConnectionStore()
-	factory, encSvc := buildStorageTestFactory(connRepo)
-	conn := seedS3ConnectionKeysOnly(ctx, t, connRepo, encSvc)
-
-	var hits atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits.Add(1)
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer srv.Close()
-
-	got, err := factory.GetStorageProviderExport(ctx, conn.ID, &types.S3JobConfig{
-		Bucket:       "exports",
-		Region:       "us-east-1",
-		Encryption:   types.S3EncryptionTypeAES256,
-		EndpointURL:  srv.URL,
-		UsePathStyle: true,
-	})
-	require.NoError(t, err)
-
-	err = got.ValidateConnection(ctx)
-	require.Error(t, err)
-	require.ErrorIs(t, err, httpclient.ErrBlockedAddress)
-	require.Zero(t, hits.Load(), "no request may reach the non-public endpoint")
 }

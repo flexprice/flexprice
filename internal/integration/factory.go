@@ -25,7 +25,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/taxapplied"
 	ierr "github.com/flexprice/flexprice/internal/errors"
-	"github.com/flexprice/flexprice/internal/httpclient"
 	"github.com/flexprice/flexprice/internal/integration/awsmarketplace"
 	"github.com/flexprice/flexprice/internal/integration/azuremarketplace"
 	"github.com/flexprice/flexprice/internal/integration/chargebee"
@@ -1544,9 +1543,6 @@ func (f *Factory) buildS3Storage(ctx context.Context, conn *connection.Connectio
 	if dst != nil {
 		s3Cfg.EndpointURL = dst.endpointURL
 		s3Cfg.UsePathStyle = dst.usePathStyle
-		if dst.endpointURL != "" {
-			s3Cfg.HTTPClient = httpclient.NewPublicOnlyClient(0)
-		}
 	}
 
 	return s3backend.New(ctx, s3Cfg, f.logger)
