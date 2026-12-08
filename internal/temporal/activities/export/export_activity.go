@@ -7,6 +7,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/domain/analytics"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/events"
@@ -114,12 +115,10 @@ const ErrTypeViewDeleted = "ViewDeleted"
 // Deterministic failures skip Temporal retries.
 func exportFailure(err error) error {
 	switch {
-	case errors.Is(err, syncExport.ErrViewDeleted):
-		return temporal.NewNonRetryableApplicationError(syncExport.ViewDeletedMessage, ErrTypeViewDeleted, err)
+	case errors.Is(err, analytics.ErrViewDeleted):
+		return temporal.NewNonRetryableApplicationError(analytics.ViewDeletedMessage, ErrTypeViewDeleted, err)
 	case ierr.IsValidation(err):
 		return temporal.NewNonRetryableApplicationError(err.Error(), "ValidationError", err)
-	case ierr.IsNotFound(err):
-		return temporal.NewNonRetryableApplicationError(err.Error(), "NotFound", err)
 	}
 	return err
 }

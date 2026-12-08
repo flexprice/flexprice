@@ -151,7 +151,19 @@ func TestRunViewForExport_DeletedViewNotFound(t *testing.T) {
 	require.NoError(t, svc.DeleteView(ctx, v.ID))
 
 	_, _, err := svc.RunViewForExport(ctx, v.ID, "2026-11-09..2026-11-10")
+	assert.ErrorIs(t, err, analytics.ErrViewDeleted)
+}
+
+func TestRunViewForExport_DeepNotFoundIsNotViewDeleted(t *testing.T) {
+	repo := &testutil.InMemoryReportsRepo{On: true, Err: ierr.NewError("missing").Mark(ierr.ErrNotFound)}
+	svc, _ := exportSvc(repo)
+	ctx := userCtx("env_1")
+	v := &analytics.View{Name: "b", Definition: billingView(types.ShapeScalar)}
+	require.NoError(t, svc.CreateView(ctx, v))
+
+	_, _, err := svc.RunViewForExport(ctx, v.ID, "2026-11-09..2026-11-10")
 	assert.True(t, ierr.IsNotFound(err))
+	assert.NotErrorIs(t, err, analytics.ErrViewDeleted)
 }
 
 func TestRunViewForExport_ReportFamilyRoutesToRunReport(t *testing.T) {

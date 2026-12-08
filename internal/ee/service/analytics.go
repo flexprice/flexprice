@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"slices"
 	"sort"
@@ -706,6 +707,9 @@ func (s *analyticsService) RunReportForExport(ctx context.Context, key string, p
 
 func (s *analyticsService) RunViewForExport(ctx context.Context, viewID, rng string) (*dto.AnalyticsQueryResult, time.Time, error) {
 	v, err := s.views.Get(ctx, viewID)
+	if ierr.IsNotFound(err) {
+		return nil, time.Time{}, fmt.Errorf("%w: %w", analytics.ErrViewDeleted, err)
+	}
 	if err != nil {
 		return nil, time.Time{}, err
 	}
