@@ -648,6 +648,7 @@ func TestSyncCreditNoteToZoho_ExchangeRate(t *testing.T) {
 		))
 
 		assert.Equal(t, "inr", f.client.resolvedCurrency)
+		assert.Equal(t, "INR", f.client.createReq.CurrencyID)
 		assert.Equal(t, 83.25, f.client.createReq.ExchangeRate)
 		require.Len(t, f.client.refundReqs, 2)
 		for _, req := range f.client.refundReqs {
@@ -994,8 +995,9 @@ func TestClientApplyCreditNoteToInvoices(t *testing.T) {
 
 func TestClientCreditNoteRequestsCarryExchangeRate(t *testing.T) {
 	c, rt := newCreditNoteClient(`{"code":0,"creditnote":{"creditnote_id":"zcn_1"}}`)
-	_, err := c.CreateCreditNote(context.Background(), "zinv_1", &CreditNoteCreateRequest{ExchangeRate: 83.25})
+	_, err := c.CreateCreditNote(context.Background(), "zinv_1", &CreditNoteCreateRequest{CurrencyID: "zcur_usd", ExchangeRate: 83.25})
 	require.NoError(t, err)
+	assert.Equal(t, "zcur_usd", rt.body["currency_id"])
 	assert.Equal(t, 83.25, rt.body["exchange_rate"])
 
 	c, rt = newCreditNoteClient(`{"code":0,"creditnote_refund":{"creditnote_refund_id":"zref_1"}}`)

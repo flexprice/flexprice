@@ -109,14 +109,14 @@ func (s *creditNoteService) syncFinalizedCreditNote(ctx context.Context, cn *cre
 		return nil
 	}
 
-	// Zoho requires the exchange rate when the credit note's currency differs from the
+	// Zoho requires the currency and exchange rate when the credit note's currency differs from the
 	// organization's base currency. The credit note and its refunds use the same rate.
-	_, exchangeRate, err := s.client.ResolveInvoiceCurrency(ctx, cn.Currency)
+	currencyID, exchangeRate, err := s.client.ResolveInvoiceCurrency(ctx, cn.Currency)
 	if err != nil {
 		return err
 	}
 
-	zohoCreditNote, err := s.createCreditNote(ctx, cn, zohoInvoiceID, conn.ID, exchangeRate)
+	zohoCreditNote, err := s.createCreditNote(ctx, cn, zohoInvoiceID, conn.ID, currencyID, exchangeRate)
 	if err != nil {
 		return err
 	}
@@ -132,7 +132,7 @@ func (s *creditNoteService) syncFinalizedCreditNote(ctx context.Context, cn *cre
 }
 
 // createCreditNote creates the Open Zoho credit note on the invoice and saves its mapping.
-func (s *creditNoteService) createCreditNote(ctx context.Context, cn *creditnote.CreditNote, zohoInvoiceID, connectionID string, exchangeRate float64) (*CreditNoteResponse, error) {
+func (s *creditNoteService) createCreditNote(ctx context.Context, cn *creditnote.CreditNote, zohoInvoiceID, connectionID, currencyID string, exchangeRate float64) (*CreditNoteResponse, error) {
 	flexInvoice, err := s.invoiceRepo.Get(ctx, cn.InvoiceID)
 	if err != nil {
 		return nil, err
@@ -174,6 +174,7 @@ func (s *creditNoteService) createCreditNote(ctx context.Context, cn *creditnote
 		CustomerID:      zohoInvoice.CustomerID,
 		Date:            date.Format(zohoDateLayout),
 		IsDraft:         false,
+		CurrencyID:      currencyID,
 		ExchangeRate:    exchangeRate,
 		ReferenceNumber: cn.ID,
 		LineItems:       lineItems,

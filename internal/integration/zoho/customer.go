@@ -29,8 +29,8 @@ const (
 )
 
 type ZohoCustomerService interface {
-	// GetOrCreateZohoCustomer returns the customer's Zoho contact, creating it in the customer's
-	// billing currency, or invoiceCurrency when the customer has none.
+	// GetOrCreateZohoCustomer returns the customer's Zoho contact, creating it in invoiceCurrency.
+	// An existing contact in another currency is an error.
 	GetOrCreateZohoCustomer(ctx context.Context, flexpriceCustomer *customerDomain.Customer, invoiceCurrency string) (string, error)
 	// SyncCustomerUpdate pushes a customer's current details onto its Zoho contact.
 	// It is a no-op when the customer has never been synced — contacts are created
@@ -57,19 +57,28 @@ func NewCustomerService(client ZohoClient, customerRepo customerDomain.Repositor
 func (s *CustomerService) GetOrCreateZohoCustomer(ctx context.Context, flexpriceCustomer *customerDomain.Customer, invoiceCurrency string) (string, error) {
 	mapping, err := s.findMapping(ctx, flexpriceCustomer.ID)
 	if err == nil && mapping != nil {
+		contact, err := s.client.GetContact(ctx, mapping.ProviderEntityID)
+		if err != nil {
+			return "", err
+		}
+		if err := checkContactCurrency(flexpriceCustomer, mapping.ProviderEntityID, contact.CurrencyCode, invoiceCurrency); err != nil {
+			return "", err
+		}
 		return mapping.ProviderEntityID, nil
 	}
 
 	if flexpriceCustomer.Email != "" {
 		existing, err := s.client.QueryContactByEmail(ctx, flexpriceCustomer.Email)
 		if err == nil && existing != nil && existing.ContactID != "" {
+			if err := checkContactCurrency(flexpriceCustomer, existing.ContactID, existing.CurrencyCode, invoiceCurrency); err != nil {
+				return "", err
+			}
 			_ = s.createCustomerMapping(ctx, flexpriceCustomer, existing)
 			return existing.ContactID, nil
 		}
 	}
 
-	currency := lo.CoalesceOrEmpty(lo.FromPtr(flexpriceCustomer.BillingCurrency), invoiceCurrency)
-	currencyID, _, err := s.client.ResolveInvoiceCurrency(ctx, currency)
+	currencyID, _, err := s.client.ResolveInvoiceCurrency(ctx, invoiceCurrency)
 	if err != nil {
 		return "", err
 	}
@@ -87,6 +96,25 @@ func (s *CustomerService) GetOrCreateZohoCustomer(ctx context.Context, flexprice
 
 	_ = s.createCustomerMapping(ctx, flexpriceCustomer, contact)
 	return contact.ContactID, nil
+}
+
+// checkContactCurrency fails when an existing Zoho contact's currency differs from the invoice
+// currency: Zoho bills a contact only in its own currency.
+func checkContactCurrency(c *customerDomain.Customer, contactID, contactCurrency, invoiceCurrency string) error {
+	contactCurrency = strings.ToUpper(strings.TrimSpace(contactCurrency))
+	invoiceCurrency = strings.ToUpper(strings.TrimSpace(invoiceCurrency))
+	if contactCurrency == "" || contactCurrency == invoiceCurrency {
+		return nil
+	}
+	return ierr.NewError(fmt.Sprintf("Zoho contact %s is in %s but the invoice is in %s", contactID, contactCurrency, invoiceCurrency)).
+		WithHintf("Zoho bills a contact only in its own currency. Change the contact's currency to %s in Zoho Books (only possible while it has no transactions), or link this customer to a %s contact, then retry.", invoiceCurrency, invoiceCurrency).
+		WithReportableDetails(map[string]any{
+			"customer_id":           c.ID,
+			"zoho_contact_id":       contactID,
+			"zoho_contact_currency": contactCurrency,
+			"invoice_currency":      invoiceCurrency,
+		}).
+		Mark(ierr.ErrValidation)
 }
 
 func (s *CustomerService) SyncCustomerUpdate(ctx context.Context, flexpriceCustomer *customerDomain.Customer) error {

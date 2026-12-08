@@ -9,6 +9,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	customerDomain "github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/entityintegrationmapping"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -194,8 +195,8 @@ func TestCreateContactCurrency(t *testing.T) {
 		invoiceCurrency string
 		wantCurrencyID  string
 	}{
-		{name: "customer billing currency wins", billingCurrency: lo.ToPtr("usd"), invoiceCurrency: "INR", wantCurrencyID: "zcur_usd"},
 		{name: "no billing currency takes the invoice currency", invoiceCurrency: "USD", wantCurrencyID: "zcur_usd"},
+		{name: "invoice currency wins over a different billing currency", billingCurrency: lo.ToPtr("inr"), invoiceCurrency: "USD", wantCurrencyID: "zcur_usd"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -206,6 +207,70 @@ func TestCreateContactCurrency(t *testing.T) {
 			_, err := svc.GetOrCreateZohoCustomer(context.Background(), c, tt.invoiceCurrency)
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantCurrencyID, client.createReq.CurrencyID)
+		})
+	}
+}
+
+func TestExistingContactCurrency(t *testing.T) {
+	mapped := func() *writableMappingRepo {
+		return &writableMappingRepo{
+			mappings: []*entityintegrationmapping.EntityIntegrationMapping{{
+				EntityID:         "cust_1",
+				ProviderEntityID: "zoho_contact_1",
+			}},
+		}
+	}
+	tests := []struct {
+		name            string
+		client          *fakeContactClient
+		repo            *writableMappingRepo
+		invoiceCurrency string
+		wantID          string
+		wantErr         bool
+	}{
+		{
+			name:            "mapped contact in the invoice currency",
+			client:          &fakeContactClient{current: &ContactResponse{ContactID: "zoho_contact_1", CurrencyCode: "USD"}},
+			repo:            mapped(),
+			invoiceCurrency: "usd",
+			wantID:          "zoho_contact_1",
+		},
+		{
+			name:            "mapped contact in another currency",
+			client:          &fakeContactClient{current: &ContactResponse{ContactID: "zoho_contact_1", CurrencyCode: "INR"}},
+			repo:            mapped(),
+			invoiceCurrency: "USD",
+			wantErr:         true,
+		},
+		{
+			name:            "email-matched contact in the invoice currency",
+			client:          &fakeContactClient{queryByEmail: &ContactResponse{ContactID: "zoho_existing_9", CurrencyCode: "USD"}},
+			repo:            &writableMappingRepo{},
+			invoiceCurrency: "USD",
+			wantID:          "zoho_existing_9",
+		},
+		{
+			name:            "email-matched contact in another currency",
+			client:          &fakeContactClient{queryByEmail: &ContactResponse{ContactID: "zoho_existing_9", CurrencyCode: "INR"}},
+			repo:            &writableMappingRepo{},
+			invoiceCurrency: "USD",
+			wantErr:         true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := newTestCustomerService(tt.client, tt.repo)
+
+			id, err := svc.GetOrCreateZohoCustomer(context.Background(), indianCustomer(), tt.invoiceCurrency)
+			assert.Equal(t, 0, tt.client.createCalls)
+			if tt.wantErr {
+				require.Error(t, err)
+				assert.True(t, ierr.IsValidation(err))
+				assert.Equal(t, 0, tt.repo.createCalls, "a mismatched contact is not mapped")
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantID, id)
 		})
 	}
 }

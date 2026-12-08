@@ -96,6 +96,7 @@ type ContactResponse struct {
 	ContactName    string          `json:"contact_name,omitempty"`
 	Email          string          `json:"email,omitempty"`
 	PrimaryContact string          `json:"primary_contact_id,omitempty"`
+	CurrencyCode   string          `json:"currency_code,omitempty"`
 	ContactPersons []ContactPerson `json:"contact_persons,omitempty"`
 }
 
@@ -512,6 +513,7 @@ type CreditNoteCreateRequest struct {
 	CustomerID      string               `json:"customer_id"`
 	Date            string               `json:"date"`
 	IsDraft         bool                 `json:"is_draft"`
+	CurrencyID      string               `json:"currency_id,omitempty"`
 	ExchangeRate    float64              `json:"exchange_rate,omitempty"`
 	ReferenceNumber string               `json:"reference_number,omitempty"`
 	LineItems       []CreditNoteLineItem `json:"line_items"`
