@@ -18,6 +18,9 @@ type billingClient interface {
 	// StartTrial subscribes the customer to the self-serve plan unless it already has a subscription on any plan; created reports a new subscription.
 	StartTrial(ctx context.Context, extID string) (created bool, err error)
 
+	// CreateTrial creates a new default-plan trial subscription for the customer.
+	CreateTrial(ctx context.Context, extID string) error
+
 	// LatestSubscription returns the newest live (not draft or cancelled) subscription on any plan, else the newest cancelled one, else nil.
 	LatestSubscription(ctx context.Context, extID string) (*remoteSubscription, error)
 
@@ -29,6 +32,12 @@ type billingClient interface {
 
 	// EndTrials cancels the customer's self-serve trials without an invoice, voiding the invoice of one that already ended unpaid.
 	EndTrials(ctx context.Context, extID string) error
+
+	// ActivateTrial ends a trialing subscription immediately on its current plan without a checkout.
+	ActivateTrial(ctx context.Context, subscriptionID string) error
+
+	// CancelSubscription immediately cancels a subscription without generating a final invoice.
+	CancelSubscription(ctx context.Context, subscriptionID, reason string) error
 
 	// StartTrialEndCheckout gates the trial's end behind a configured checkout provider on Flexprice Cloud, resuming an open one.
 	StartTrialEndCheckout(ctx context.Context, in checkoutInput) (*remoteCheckout, error)

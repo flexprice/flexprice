@@ -24,54 +24,53 @@ func (s *MeterUsageQuerySuite) SetupTest() {
 	s.qb = NewMeterUsageQueryBuilder()
 }
 
-// --- Aggregator + getMeterUsageAggExprs tests ---
+// --- Aggregator + getMeterUsageAggExpr tests ---
 
 func (s *MeterUsageQuerySuite) TestAggregation_SUM() {
 	agg := GetMeterUsageAggregator(types.AggregationSum)
-	aggExpr, countExpr := getMeterUsageAggExprs(agg, false)
+	aggExpr := getMeterUsageAggExpr(agg)
 	assert.Equal(s.T(), "SUM(qty_total)", aggExpr)
-	assert.Equal(s.T(), "COUNT(DISTINCT id)", countExpr)
 }
 
 func (s *MeterUsageQuerySuite) TestAggregation_COUNT() {
 	agg := GetMeterUsageAggregator(types.AggregationCount)
-	aggExpr, _ := getMeterUsageAggExprs(agg, false)
+	aggExpr := getMeterUsageAggExpr(agg)
 	assert.Equal(s.T(), "COUNT(DISTINCT id)", aggExpr)
 }
 
 func (s *MeterUsageQuerySuite) TestAggregation_COUNT_UNIQUE() {
 	agg := GetMeterUsageAggregator(types.AggregationCountUnique)
-	aggExpr, _ := getMeterUsageAggExprs(agg, false)
+	aggExpr := getMeterUsageAggExpr(agg)
 	assert.Equal(s.T(), "COUNT(DISTINCT unique_hash)", aggExpr)
 }
 
 func (s *MeterUsageQuerySuite) TestAggregation_MAX() {
 	agg := GetMeterUsageAggregator(types.AggregationMax)
-	aggExpr, _ := getMeterUsageAggExprs(agg, false)
+	aggExpr := getMeterUsageAggExpr(agg)
 	assert.Equal(s.T(), "MAX(qty_total)", aggExpr)
 }
 
 func (s *MeterUsageQuerySuite) TestAggregation_AVG() {
 	agg := GetMeterUsageAggregator(types.AggregationAvg)
-	aggExpr, _ := getMeterUsageAggExprs(agg, false)
+	aggExpr := getMeterUsageAggExpr(agg)
 	assert.Equal(s.T(), "ifNotFinite(AVG(qty_total), 0)", aggExpr)
 }
 
 func (s *MeterUsageQuerySuite) TestAggregation_LATEST() {
 	agg := GetMeterUsageAggregator(types.AggregationLatest)
-	aggExpr, _ := getMeterUsageAggExprs(agg, false)
+	aggExpr := getMeterUsageAggExpr(agg)
 	assert.Equal(s.T(), "argMax(qty_total, timestamp)", aggExpr)
 }
 
 func (s *MeterUsageQuerySuite) TestAggregation_SUM_WITH_MULTIPLIER() {
 	agg := GetMeterUsageAggregator(types.AggregationSumWithMultiplier)
-	aggExpr, _ := getMeterUsageAggExprs(agg, false)
+	aggExpr := getMeterUsageAggExpr(agg)
 	assert.Equal(s.T(), "SUM(qty_total)", aggExpr)
 }
 
 func (s *MeterUsageQuerySuite) TestAggregation_WEIGHTED_SUM() {
 	agg := GetMeterUsageAggregator(types.AggregationWeightedSum)
-	aggExpr, _ := getMeterUsageAggExprs(agg, false)
+	aggExpr := getMeterUsageAggExpr(agg)
 	assert.Equal(s.T(), "SUM(qty_total)", aggExpr)
 }
 
@@ -333,7 +332,7 @@ func (s *MeterUsageQuerySuite) TestAggregation_AVG_GuardsEmptySetNaN() {
 	}, s.qb)
 	assert.Contains(s.T(), query, "ifNotFinite(AVG(qty_total), 0)")
 
-	columns := buildMeterUsageAggregationColumns([]types.AggregationType{types.AggregationAvg}, false)
+	columns := buildMeterUsageAggregationColumns([]types.AggregationType{types.AggregationAvg})
 	assert.Equal(s.T(), "ifNotFinite(AVG(qty_total), 0) AS total_usage", columns[0])
 }
 
@@ -358,13 +357,11 @@ func (s *MeterUsageQuerySuite) TestEventCount_FinalUsesCount() {
 		wantCount string
 	}{
 		{name: "final", useFinal: true, wantCount: "count()"},
-		{name: "no final", useFinal: false, wantCount: "COUNT(DISTINCT id)"},
+		{name: "no final", useFinal: false, wantCount: "count()"},
 	}
 	for _, tc := range tests {
 		s.Run(tc.name, func() {
-			aggExpr, countExpr := getMeterUsageAggExprs(GetMeterUsageAggregator(types.AggregationCount), tc.useFinal)
-			s.Equal("COUNT(DISTINCT id)", aggExpr)
-			s.Equal(tc.wantCount, countExpr)
+			s.Equal("COUNT(DISTINCT id)", getMeterUsageAggExpr(GetMeterUsageAggregator(types.AggregationCount)))
 
 			sumQuery := GetMeterUsageAggregator(types.AggregationSum).GetQuery(context.Background(), params(tc.useFinal, types.AggregationSum), s.qb)
 			s.Contains(sumQuery, tc.wantCount+" AS event_count")
@@ -373,7 +370,7 @@ func (s *MeterUsageQuerySuite) TestEventCount_FinalUsesCount() {
 			s.Contains(countQuery, "COUNT(DISTINCT id) AS value")
 			s.Contains(countQuery, tc.wantCount+" AS event_count")
 
-			columns := buildMeterUsageAggregationColumns([]types.AggregationType{types.AggregationCount}, tc.useFinal)
+			columns := buildMeterUsageAggregationColumns([]types.AggregationType{types.AggregationCount})
 			s.Equal("COUNT(DISTINCT id) AS total_usage", columns[0])
 			s.Equal(tc.wantCount+" AS event_count", columns[len(columns)-1])
 
@@ -391,9 +388,43 @@ func (s *MeterUsageQuerySuite) TestEventCount_FinalUsesCount() {
 			points, _ := s.qb.BuildBucketedPointsQuery(grouped, dims, "api", nil)
 			s.Contains(points, tc.wantCount+" as bucket_event_count")
 
-			if tc.useFinal {
-				s.NotContains(sumQuery+bucketed+groupedQuery+aggregate+points, "COUNT(DISTINCT id)")
-			}
+			s.NotContains(sumQuery+bucketed+groupedQuery+aggregate+points, "COUNT(DISTINCT id)")
 		})
 	}
+}
+
+// Every SUM-shaped aggregation reads the pre-multiplied qty_total, so a
+// SUM_WITH_MULTIPLIER or WEIGHTED_SUM meter must not fall through to the zero
+// default: the analytics path (windowed, grouped or filtered) would then report
+// 0 usage for it while the scalar billing path reports the right total.
+func (s *MeterUsageQuerySuite) TestAggregationColumns_PrimaryExpressionPerType() {
+	tests := []struct {
+		aggType types.AggregationType
+		want    string
+	}{
+		{types.AggregationSum, "SUM(qty_total) AS total_usage"},
+		{types.AggregationSumWithMultiplier, "SUM(qty_total) AS total_usage"},
+		{types.AggregationWeightedSum, "SUM(qty_total) AS total_usage"},
+		{types.AggregationCount, "COUNT(DISTINCT id) AS total_usage"},
+		{types.AggregationCountUnique, "COUNT(DISTINCT unique_hash) AS total_usage"},
+		{types.AggregationMax, "MAX(qty_total) AS total_usage"},
+		{types.AggregationAvg, "ifNotFinite(AVG(qty_total), 0) AS total_usage"},
+		{types.AggregationLatest, "argMax(qty_total, timestamp) AS total_usage"},
+	}
+	for _, tc := range tests {
+		s.Run(string(tc.aggType), func() {
+			columns := buildMeterUsageAggregationColumns([]types.AggregationType{tc.aggType})
+			s.Equal(tc.want, columns[0])
+		})
+	}
+	points, _ := s.qb.BuildDetailedPointsQuery(&events.MeterUsageDetailedAnalyticsParams{
+		TenantID:         "t1",
+		EnvironmentID:    "e1",
+		StartTime:        time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		EndTime:          time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
+		WindowSize:       types.WindowSizeHour,
+		AggregationTypes: []types.AggregationType{types.AggregationSumWithMultiplier},
+	}, nil)
+	s.Contains(points, "SUM(qty_total) AS total_usage")
+	s.NotContains(points, "toDecimal128(0, 9) AS total_usage")
 }

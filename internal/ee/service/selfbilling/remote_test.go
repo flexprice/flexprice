@@ -40,6 +40,7 @@ const (
 	pathEventsBulk           = "/events/bulk"        // as IngestEventsBulk builds it
 	pathFXRateQuery          = "/forex/query"        // as QueryFXRates builds it
 	pathPlanSearch           = "/plans/search"       // as QueryPlan builds it
+	pathPriceSearch          = "/prices/search"      // as QueryPrice builds it
 )
 
 // notFoundBody is the JSON error envelope the Flexprice API returns for a 404.
@@ -189,15 +190,30 @@ func (f *fakeCloud) handler(t *testing.T) http.Handler {
 			}
 			_ = json.NewEncoder(w).Encode(plan)
 
-		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/prices/"):
-			p, ok := f.prices[strings.TrimPrefix(r.URL.Path, "/prices/")]
-			if !ok {
-				t.Errorf("unexpected price lookup %s", r.URL.Path)
-				w.WriteHeader(http.StatusNotImplemented)
+		case r.Method == http.MethodPost && r.URL.Path == pathPriceSearch:
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("invalid price search body: %v", err)
+				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-
-			_ = json.NewEncoder(w).Encode(p)
+			var items []map[string]any
+			for _, id := range body["price_ids"].([]any) {
+				p, ok := f.prices[id.(string)]
+				if !ok {
+					t.Errorf("unexpected price search for %v", id)
+					w.WriteHeader(http.StatusNotImplemented)
+					return
+				}
+				if endDate, ok := p["end_date"].(string); ok && body["allow_expired_prices"] != true {
+					end, err := time.Parse(time.RFC3339, endDate)
+					if err == nil && !end.After(time.Now()) {
+						continue
+					}
+				}
+				items = append(items, p)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
 
 		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/subscriptions/") && strings.HasSuffix(r.URL.Path, "/v2"):
 			assert.Equal(t, "plan,subscription_line_items.prices", r.URL.Query().Get("expand"))
@@ -291,7 +307,14 @@ func (f *fakeCloud) handler(t *testing.T) http.Handler {
 		case r.Method == http.MethodGet && r.URL.Path == pathCustomerUsage:
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"customer_id": "cust_1",
-				"features":    []map[string]any{{"current_usage": "12.5", "is_enabled": true}},
+				"features": []map[string]any{{
+					"current_usage": "12.5",
+					"is_enabled":    true,
+					"feature": map[string]any{
+						"id":             "feat_1",
+						"reporting_unit": map[string]any{"unit_singular": "second", "unit_plural": "seconds", "conversion_rate": "0.001"},
+					},
+				}},
 			})
 
 		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, pathCustomerPortal):
@@ -957,6 +980,9 @@ func TestRemoteClient_SummaryInvoices(t *testing.T) {
 			require.Len(t, got.usage.Features, 1)
 			assert.Equal(t, "12.5", got.usage.Features[0].CurrentUsage.String())
 			assert.True(t, got.usage.Features[0].IsEnabled)
+			require.NotNil(t, got.usage.Features[0].Feature)
+			require.NotNil(t, got.usage.Features[0].Feature.ReportingUnit)
+			assert.Equal(t, "0.001", lo.FromPtr(got.usage.Features[0].Feature.ReportingUnit.ConversionRate).String())
 		})
 	}
 }
@@ -1110,14 +1136,15 @@ func TestRemoteClient_SummaryOffersPlansWhileOneCanBeBought(t *testing.T) {
 	}
 }
 
-func TestRemoteClient_SummaryLoadsTheDefaultPlanOnce(t *testing.T) {
+// A plan read embeds entitlements, which the SDK cannot decode, so the summary only searches for plans.
+func TestRemoteClient_SummaryNeverReadsAPlan(t *testing.T) {
 	f := newFakeCloud(map[string]string{"in:t1": "cust_1"})
 	f.plans["plan_2"] = map[string]any{"id": "plan_2", "name": "Growth", "prices": []any{}}
 	c := newTestRemoteClientWith(t, f, config.BillingConfig{PlanIDs: []string{"plan_1", "plan_2"}})
 
 	_, err := c.Summary(context.Background(), "in:t1")
 	require.NoError(t, err)
-	assert.Equal(t, 1, lo.Count(f.requests, "GET /plans/plan_1"))
+	assert.Empty(t, lo.Filter(f.requests, func(r string, _ int) bool { return strings.HasPrefix(r, "GET /plans/") }))
 }
 
 func TestRemoteClient_USDRates(t *testing.T) {
@@ -1163,4 +1190,32 @@ func TestRemoteClient_USDRatesMapsCloudErrors(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, ierr.IsHTTPClient(err), "got %v", err)
 	assert.True(t, isRemoteFailure(err))
+}
+
+func TestRemoteClient_ActivateTrial(t *testing.T) {
+	f := newFakeCloud(map[string]string{})
+	f.modify = &cannedResponse{http.StatusOK, `{"subscription":{"id":"sub_1","subscription_status":"active"}}`}
+	c := newTestRemoteClient(t, f)
+
+	err := c.ActivateTrial(context.Background(), "sub_1")
+	require.NoError(t, err)
+	require.Len(t, f.modifications, 1)
+	assert.Equal(t, "trial_end", f.modifications[0]["type"])
+	assert.Nil(t, f.modifications[0]["checkout"])
+	params, ok := f.modifications[0]["trial_end_params"].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, "immediate", params["action"])
+}
+
+func TestRemoteClient_CancelSubscription(t *testing.T) {
+	f := newFakeCloud(map[string]string{})
+	c := newTestRemoteClient(t, f)
+
+	err := c.CancelSubscription(context.Background(), "sub_1", "admin_suspended")
+	require.NoError(t, err)
+	require.Len(t, f.subCancels, 1)
+	assert.Equal(t, "sub_1", f.subCancels[0]["id"])
+	assert.Equal(t, "immediate", f.subCancels[0]["cancellation_type"])
+	assert.Equal(t, "skip", f.subCancels[0]["cancel_immediately_invoice_policy"])
+	assert.Equal(t, "admin_suspended", f.subCancels[0]["reason"])
 }

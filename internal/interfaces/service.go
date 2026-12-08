@@ -10,6 +10,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
 	"github.com/flexprice/flexprice/internal/postgres"
+	productRepo "github.com/flexprice/flexprice/internal/repository/product"
 	"github.com/flexprice/flexprice/internal/types"
 	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
 	"github.com/flexprice/flexprice/internal/webhook/publisher"
@@ -45,6 +46,15 @@ type CustomerService interface {
 	GetUpcomingCreditGrantApplications(ctx context.Context, customerID string) (*dto.ListCreditGrantApplicationsResponse, error)
 }
 
+// ProductService owns product validation and the delete guard.
+type ProductService interface {
+	CreateProduct(ctx context.Context, req dto.CreateProductRequest) (*dto.ProductResponse, error)
+	GetProduct(ctx context.Context, id string) (*dto.ProductResponse, error)
+	GetProducts(ctx context.Context, filter *productRepo.Filter) (*dto.ListProductsResponse, error)
+	UpdateProduct(ctx context.Context, id string, req dto.UpdateProductRequest) (*dto.ProductResponse, error)
+	DeleteProduct(ctx context.Context, id string) error
+}
+
 // PaymentService defines the interface for payment operations
 type PaymentService interface {
 	CreatePayment(ctx context.Context, req *dto.CreatePaymentRequest) (*dto.PaymentResponse, error)
@@ -67,6 +77,8 @@ type PaymentService interface {
 	CreatePaymentForCheckout(ctx context.Context, req *dto.CreateCheckoutPaymentRequest) (*dto.PaymentResponse, error)
 	ListPaymentMethods(ctx context.Context, customerID string, req *dto.ListSavedPaymentMethodsRequest) (*dto.SavedPaymentMethodsResponse, error)
 	ListPaymentIntegrations(ctx context.Context, customerID string) (*dto.IntegrationsResponse, error)
+	// VoidOpenPaymentLinks closes an invoice's unpaid payment links once the caller's transaction commits.
+	VoidOpenPaymentLinks(ctx context.Context, invoiceID, reason string)
 }
 
 // InvoiceService defines the interface for invoice operations
@@ -253,9 +265,6 @@ type SubscriptionService interface {
 	// Calculate Billing Periods for the subscription
 	CalculateBillingPeriods(ctx context.Context, subscriptionID string) ([]dto.Period, error)
 
-	// Create Draft Invoice for the subscription
-	CreateDraftInvoiceForSubscription(ctx context.Context, subscriptionID string, period dto.Period) (*dto.InvoiceResponse, error)
-
 	// Mark cancellation schedule as executed (used by cron and Temporal workflows)
 	MarkCancellationScheduleAsExecuted(ctx context.Context, subscriptionID string) error
 
@@ -318,7 +327,7 @@ type CheckoutSessionService interface {
 	// GetAndReconcile is Get plus reconciliation against the payment provider. It
 	// contacts the gateway and can complete the session, so only callers acting for
 	// the customer should use it; internal readers use Get.
-	GetAndReconcile(ctx context.Context, id string) (*dto.CheckoutSessionResponse, error)
+	GetAndReconcile(ctx context.Context, id string, expand types.Expand) (*dto.CheckoutSessionResponse, error)
 	List(ctx context.Context, filter *types.CheckoutSessionFilter) (*dto.ListCheckoutSessionsResponse, error)
 	Delete(ctx context.Context, id string) error
 	// Cancel terminates an in-flight session without archiving the row. Completed
