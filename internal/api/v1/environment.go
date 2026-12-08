@@ -133,8 +133,20 @@ func (h *EnvironmentHandler) CloneEnvironment(c *gin.Context) {
 		return
 	}
 
+	// Authorise the target before inspecting it, so a caller cannot learn
+	// anything about an environment it may not reach.
 	cloneEnvIDs := []string{sourceEnvID}
 	if req.TargetEnvironmentID != "" {
+		if req.TargetEnvironmentID == sourceEnvID {
+			c.Error(ierr.NewError("target environment cannot be the same as source environment").
+				WithHint("Please provide a different target environment ID").
+				Mark(ierr.ErrValidation))
+			return
+		}
+		if _, err := h.service.GetEnvironment(c.Request.Context(), req.TargetEnvironmentID); err != nil {
+			c.Error(err)
+			return
+		}
 		cloneEnvIDs = append(cloneEnvIDs, req.TargetEnvironmentID)
 	}
 	if err := h.service.CheckCloneAllowed(c.Request.Context(), cloneEnvIDs...); err != nil {
@@ -145,19 +157,6 @@ func (h *EnvironmentHandler) CloneEnvironment(c *gin.Context) {
 	var targetEnvID string
 
 	if req.TargetEnvironmentID != "" {
-		// Clone into an existing environment — validate it exists and isn't the source
-		if req.TargetEnvironmentID == sourceEnvID {
-			c.Error(ierr.NewError("target environment cannot be the same as source environment").
-				WithHint("Please provide a different target environment ID").
-				Mark(ierr.ErrValidation))
-			return
-		}
-
-		if _, err := h.service.GetEnvironment(c.Request.Context(), req.TargetEnvironmentID); err != nil {
-			c.Error(err)
-			return
-		}
-
 		targetEnvID = req.TargetEnvironmentID
 	} else {
 		// Create a new target environment from Name and Type
