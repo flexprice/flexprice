@@ -3,14 +3,13 @@ package contract
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"testing"
-	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/customermatch"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
+	"github.com/flexprice/flexprice/internal/ee/service/customerdirectory"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/testutil"
@@ -296,7 +295,7 @@ func TestMatchCustomer_LookupFailureIsReturnedForRetry(t *testing.T) {
 		candidate("cust_nw", 95, customermatch.EvidenceExactName),
 	}}
 	id := extractedContract(t, ctx, f)
-	f.svc.directory = newCustomerDirectory(&failingCustomerService{})
+	f.svc.directory = customerdirectory.New(&failingCustomerService{})
 
 	require.Error(t, f.svc.MatchCustomer(ctx, id))
 	match, _ := storedMatch(t, ctx, f, id)
@@ -348,78 +347,4 @@ func TestMatchCustomer_SkipsUntilExtractionCompletes(t *testing.T) {
 
 	require.NoError(t, f.svc.MatchCustomer(ctx, c.ID()))
 	require.Empty(t, f.matcher.requests)
-}
-
-func TestCustomerDirectory(t *testing.T) {
-	ctx := testutil.SetupContext()
-	store := testutil.NewInMemoryCustomerStore()
-	seedCustomers(t, ctx, store)
-	d := newCustomerDirectory(&storeCustomerService{store: store})
-
-	byName, err := d.SearchByName(ctx, "northwind", 10)
-	require.NoError(t, err)
-	require.ElementsMatch(t, []string{"cust_nw", "cust_nw_eu"}, recordIDs(byName))
-
-	limited, err := d.SearchByName(ctx, "northwind", 1)
-	require.NoError(t, err)
-	require.Len(t, limited, 1)
-
-	byEmail, err := d.SearchByEmail(ctx, "AP@northwindhealth.org", 10)
-	require.NoError(t, err)
-	require.Equal(t, []string{"cust_nw"}, recordIDs(byEmail))
-
-	byDomain, err := d.SearchByEmail(ctx, "northwindhealth.org", 10)
-	require.NoError(t, err)
-	require.Equal(t, []string{"cust_nw"}, recordIDs(byDomain), "archived customers are hidden")
-
-	_, err = d.SearchByEmail(ctx, "gmail.com", 10)
-	require.True(t, ierr.IsValidation(err))
-
-	got, err := d.Get(ctx, "cust_nw")
-	require.NoError(t, err)
-	require.Equal(t, "Northwind Health", got.Name)
-
-	_, err = d.Get(ctx, "cust_old")
-	require.Error(t, err)
-
-	other := testutil.SetupContext()
-	other = context.WithValue(other, types.CtxEnvironmentID, "env_other")
-	none, err := d.SearchByName(other, "northwind", 10)
-	require.NoError(t, err)
-	require.Empty(t, none, "other environments see nothing")
-}
-
-func TestCustomerDirectory_ExactMatchesAreNotCrowdedOut(t *testing.T) {
-	ctx := testutil.SetupContext()
-	store := testutil.NewInMemoryCustomerStore()
-	rows := []*customer.Customer{}
-	for i := range directoryPageSize + 5 {
-		rows = append(rows, &customer.Customer{ID: fmt.Sprintf("cust_x%02d", i), Name: "Lookalike", Email: fmt.Sprintf("xap%02d@example.com.au", i)})
-	}
-	rows = append(rows,
-		&customer.Customer{ID: "cust_ap", Name: "Example", Email: "ap@example.com"},
-		&customer.Customer{ID: "cust_billing", Name: "Example Billing", Email: "billing@example.com"})
-	for i, c := range rows {
-		c.TenantID, c.EnvironmentID, c.Status = types.GetTenantID(ctx), types.GetEnvironmentID(ctx), types.StatusPublished
-		c.CreatedAt = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(len(rows)-i) * time.Minute)
-		require.NoError(t, store.Create(ctx, c))
-	}
-	d := newCustomerDirectory(&storeCustomerService{store: store})
-
-	byEmail, err := d.SearchByEmail(ctx, "ap@example.com", 1)
-	require.NoError(t, err)
-	require.Equal(t, []string{"cust_ap"}, recordIDs(byEmail))
-
-	byDomain, err := d.SearchByEmail(ctx, "example.com", 1)
-	require.NoError(t, err)
-	require.Len(t, byDomain, 1)
-	require.Contains(t, []string{"cust_ap", "cust_billing"}, byDomain[0].ID)
-}
-
-func recordIDs(records []customermatch.CustomerRecord) []string {
-	ids := make([]string, 0, len(records))
-	for _, r := range records {
-		ids = append(ids, r.ID)
-	}
-	return ids
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/customermatch"
 	"github.com/flexprice/flexprice/internal/ee/service"
+	"github.com/flexprice/flexprice/internal/ee/service/customerdirectory"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -176,7 +177,7 @@ func (r *classifyRun) setAnswer(lineID string, answer aiAnswer) {
 // identifyWithAI asks the AI about each line, in parallel up to the matcher's cap. With storeCustomerStage, each line's
 // customer stage is stored as soon as its answer is in, so an import's progress can count it.
 func (s *paymentMatchingService) identifyWithAI(ctx context.Context, run *classifyRun, lines []*bankline.BankTransaction, storeCustomerStage bool) error {
-	directory := newCustomerDirectory(service.NewCustomerService(s.ServiceParams))
+	directory := customerdirectory.New(service.NewCustomerService(s.ServiceParams))
 	slots := make(chan struct{}, s.PaymentPayerMatcher.parallelism())
 	var wg sync.WaitGroup
 	var mu sync.Mutex
@@ -440,20 +441,6 @@ func (s *paymentMatchingService) suggestedSplit(line *bankline.BankTransaction, 
 	return split
 }
 
-// normalizeName upper-cases a name, keeps letters and digits, and drops legal-form words: "Juniper Energy Pvt. Ltd" →
-// "JUNIPER ENERGY".
-func (s *paymentMatchingService) normalizeName(name string) string {
-	var words []string
-	for _, word := range strings.FieldsFunc(strings.ToUpper(name), func(r rune) bool {
-		return !((r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9'))
-	}) {
-		if !nameSuffixes[word] {
-			words = append(words, word)
-		}
-	}
-	return strings.Join(words, " ")
-}
-
 // customerResolver finds the customers a line's own details name: chosen by a person, a learned alias, a unique
 // customer whose name the payer's name starts with.
 type customerResolver struct {
@@ -474,7 +461,7 @@ func (s *paymentMatchingService) newCustomerResolver(ctx context.Context, lines 
 
 	values := map[types.CustomerAliasKind][]string{}
 	for _, line := range lines {
-		values[types.CustomerAliasKindName] = append(values[types.CustomerAliasKindName], s.normalizeName(lo.FromPtr(line.PayerName)))
+		values[types.CustomerAliasKindName] = append(values[types.CustomerAliasKindName], customerdirectory.NormalizeName(lo.FromPtr(line.PayerName)))
 		values[types.CustomerAliasKindAccount] = append(values[types.CustomerAliasKindAccount], strings.ToUpper(strings.TrimSpace(lo.FromPtr(line.PayerAccount))))
 	}
 	for kind, list := range values {
@@ -531,7 +518,7 @@ func (s *paymentMatchingService) newCustomerResolver(ctx context.Context, lines 
 func (r *customerResolver) addPayerNamesakes(ctx context.Context, lines []*bankline.BankTransaction) error {
 	var prefixes []string
 	for _, line := range lines {
-		words := strings.Fields(r.service.normalizeName(lo.FromPtr(line.PayerName)))
+		words := strings.Fields(customerdirectory.NormalizeName(lo.FromPtr(line.PayerName)))
 		if len(words) > 0 && len(words[0]) >= resolverMinPrefix {
 			prefixes = append(prefixes, words[0])
 		}
@@ -565,7 +552,7 @@ func (r *customerResolver) readable(customerID string) bool {
 // addNamesakes marks the names of these customers ambiguous when another customer of the environment has the same.
 func (r *customerResolver) addNamesakes(ctx context.Context, customers []*customer.Customer) error {
 	for _, c := range customers[:min(len(customers), resolverNamesakeLookups)] {
-		name := r.service.normalizeName(c.Name)
+		name := customerdirectory.NormalizeName(c.Name)
 		if name == "" {
 			continue
 		}
@@ -577,7 +564,7 @@ func (r *customerResolver) addNamesakes(ctx context.Context, customers []*custom
 			return err
 		}
 		for _, other := range namesakes {
-			if other.ID != c.ID && r.service.normalizeName(other.Name) == name {
+			if other.ID != c.ID && customerdirectory.NormalizeName(other.Name) == name {
 				r.ambiguous[name] = true
 			}
 		}
@@ -587,7 +574,7 @@ func (r *customerResolver) addNamesakes(ctx context.Context, customers []*custom
 
 func (r *customerResolver) addName(c *customer.Customer) {
 	r.names[c.ID] = c.Name
-	name := r.service.normalizeName(c.Name)
+	name := customerdirectory.NormalizeName(c.Name)
 	if name == "" {
 		return
 	}
@@ -606,7 +593,7 @@ func (r *customerResolver) signals(line *bankline.BankTransaction) []customerSig
 	}
 
 	var signals []customerSignal
-	name := r.service.normalizeName(lo.FromPtr(line.PayerName))
+	name := customerdirectory.NormalizeName(lo.FromPtr(line.PayerName))
 	lookups := []struct {
 		kind  types.CustomerAliasKind
 		value string

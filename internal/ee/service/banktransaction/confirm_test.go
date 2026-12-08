@@ -265,7 +265,7 @@ func (s *PaymentMatchingSuite) TestALaterConfirmationMovesTheAlias() {
 	aliases, err := s.matching.ListCustomerAliases(ctx, "", nil)
 	s.Require().NoError(err)
 	s.Require().Len(aliases.Items, 1)
-	s.Equal("WILLOW MEDIA", aliases.Items[0].Value)
+	s.Equal("willow media", aliases.Items[0].Value)
 	s.Equal("cust_orchid", aliases.Items[0].Customer.ID, "the correction is learned")
 }
 

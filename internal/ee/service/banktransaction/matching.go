@@ -70,18 +70,13 @@ const (
 	batchFailed           = "failed"
 )
 
-// nameSuffixes are legal-form words dropped before comparing a payer with a customer name.
-var nameSuffixes = map[string]bool{
-	"INC": true, "LLC": true, "LTD": true, "LIMITED": true, "PVT": true, "PRIVATE": true, "CORP": true,
-	"CORPORATION": true, "CO": true, "PLC": true, "GMBH": true, "LLP": true, "SA": true, "AG": true, "BV": true,
-}
-
-// genericPayerWords never name a payer on their own, so a name made only of them is never learned.
+// genericPayerWords never name a payer on their own, so a name made only of them is never learned; they are compared
+// with names normalized by customerdirectory.NormalizeName.
 var genericPayerWords = map[string]bool{
-	"CASH": true, "DEPOSIT": true, "DEP": true, "TRANSFER": true, "TRF": true, "NEFT": true, "RTGS": true, "IMPS": true,
-	"UPI": true, "ACH": true, "WIRE": true, "CHEQUE": true, "CHQ": true, "CHECK": true, "CREDIT": true, "CR": true,
-	"PAYMENT": true, "PAYMENTS": true, "INWARD": true, "REMITTANCE": true, "SWIFT": true, "BANK": true, "INTEREST": true,
-	"REFUND": true, "REVERSAL": true, "ONLINE": true, "MOBILE": true, "BRANCH": true, "ATM": true, "POS": true,
+	"cash": true, "deposit": true, "dep": true, "transfer": true, "trf": true, "neft": true, "rtgs": true, "imps": true,
+	"upi": true, "ach": true, "wire": true, "cheque": true, "chq": true, "check": true, "credit": true, "cr": true,
+	"payment": true, "payments": true, "inward": true, "remittance": true, "swift": true, "bank": true, "interest": true,
+	"refund": true, "reversal": true, "online": true, "mobile": true, "branch": true, "atm": true, "pos": true,
 }
 
 func (s *paymentMatchingService) UpdateBankTransaction(ctx context.Context, id string, req dto.UpdateBankTransactionRequest) (*dto.BankTransactionResponse, error) {

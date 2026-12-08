@@ -76,7 +76,8 @@ A split is `{lines: [{invoice_id, amount}], credit_amount, written_off_amount}`;
 **`customer_aliases`**: `customer_id`, `kind` (`ACCOUNT`, `NAME`), `value_normalized`, `source_type`
 (`BANK_TRANSACTION`), `source_id` (the line). One published alias per kind and value. Learned on confirm (the payer
 account; a name only from a payer column and never a generic one); the latest confirmation wins; undo turns the
-line's aliases off.
+line's aliases off. A name is stored as `customerdirectory.NormalizeName` gives it (lower case, punctuation as
+spaces, trailing legal suffixes dropped), the same normalizer the contract customer match and the name stage use.
 
 **Setting `bank_statement_accounts`** remembers each bank account's mapping, date order and currency, keyed by the
 account key. The account key is `acct:` + 32 hex of the whole normalized account number (digits, masked digits as `X`,

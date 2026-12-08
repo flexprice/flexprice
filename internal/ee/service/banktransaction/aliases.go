@@ -7,6 +7,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/paymentmatching"
+	"github.com/flexprice/flexprice/internal/ee/service/customerdirectory"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 )
@@ -59,7 +60,7 @@ func (s *paymentMatchingService) learnPayer(ctx context.Context, line *bankline.
 	values := map[types.CustomerAliasKind]string{
 		types.CustomerAliasKindAccount: strings.ToUpper(strings.TrimSpace(lo.FromPtr(line.PayerAccount))),
 	}
-	if name := s.normalizeName(lo.FromPtr(line.PayerName)); !s.payerNameGuessed(line) && s.isSpecificName(name) {
+	if name := customerdirectory.NormalizeName(lo.FromPtr(line.PayerName)); !s.payerNameGuessed(line) && s.isSpecificName(name) {
 		values[types.CustomerAliasKindName] = name
 	}
 	for kind, value := range values {

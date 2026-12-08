@@ -741,7 +741,7 @@ func (s *PaymentMatchingSuite) TestAliasesAreLearnedOnConfirmAndForgottenOnUndo(
 	s.Require().NoError(err)
 	s.Require().Len(aliases.Items, 2, "a generic payer such as CASH DEPOSIT, or a name read from the narration, is never learned")
 	values := lo.SliceToMap(aliases.Items, func(a *dto.CustomerAliasResponse) (types.CustomerAliasKind, string) { return a.Kind, a.Value })
-	s.Equal(map[types.CustomerAliasKind]string{types.CustomerAliasKindName: "WILLOW MEDIA", types.CustomerAliasKindAccount: "50100999888"}, values)
+	s.Equal(map[types.CustomerAliasKind]string{types.CustomerAliasKindName: "willow media", types.CustomerAliasKindAccount: "50100999888"}, values)
 	s.Equal("cust_willow", aliases.Items[0].Customer.ID)
 	s.Equal(types.CustomerAliasSourceBankTransaction, lo.FromPtr(aliases.Items[0].SourceType))
 
