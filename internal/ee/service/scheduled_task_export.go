@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"github.com/flexprice/flexprice/internal/clock"
 	"reflect"
 	"time"
 
@@ -212,7 +213,7 @@ func (s *scheduledTaskService) flexpriceJobConfig(ctx context.Context, req dto.C
 // updateExportSettings applies name, schedule.
 func (s *scheduledTaskService) updateExportSettings(ctx context.Context, task *scheduledtask.ScheduledTask, req dto.UpdateScheduledTaskRequest) error {
 	if req.Schedule != nil {
-		if err := types.ValidateExportSchedule(task.Interval, req.Schedule); err != nil {
+		if err := scheduledtask.ValidateExportSchedule(task.Interval, req.Schedule, clock.Now()); err != nil {
 			return err
 		}
 		if err := s.checkTimezoneChange(ctx, task, req.Schedule); err != nil {

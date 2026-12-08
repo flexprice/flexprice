@@ -56,7 +56,7 @@ func Window(interval types.ScheduledTaskInterval, schedule *types.ExportSchedule
 				Mark(ierr.ErrValidation)
 		}
 		var err error
-		if loc, err = schedule.Location(); err != nil {
+		if loc, err = ScheduleLocation(schedule); err != nil {
 			return time.Time{}, time.Time{}, err
 		}
 	}

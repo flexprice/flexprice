@@ -44,7 +44,7 @@ func (r *CreateScheduledTaskRequest) Validate() error {
 			Mark(ierr.ErrValidation)
 	}
 
-	if err := types.ValidateExportSchedule(r.Interval, r.Schedule); err != nil {
+	if err := scheduledtask.ValidateExportSchedule(r.Interval, r.Schedule, clock.Now()); err != nil {
 		return err
 	}
 
