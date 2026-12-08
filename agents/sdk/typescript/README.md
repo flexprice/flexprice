@@ -71,7 +71,58 @@ One `model.usage` event per call. Its properties include:
 | `outcome` | How it ended: `completed`, `max_tokens`, `refused`, `cut_short` or `error` |
 | `raw_*` | The provider's usage block, as it arrived |
 
-The counts never overlap: each token is in exactly one of them, so a meter can add any of them together. Every value is text. That is what FlexPrice's meter filters compare, and FlexPrice reads the counts back as numbers when a meter adds them up.
+The counts never overlap: each token is in exactly one of them, so a meter can add any of them together. There is no `total_tokens`. Every value is text. That is what FlexPrice's meter filters compare, and FlexPrice reads the counts back as numbers when a meter adds them up.
+
+A count that is zero or was not reported is left out, never sent as `"0"`. `requested_model` is sent only when it differs from `model`. The timestamp is UTC, in whole seconds. A tag can't replace a property the SDK sets, or use the `raw_` prefix.
+
+The property names are fixed for `schema_version` 1 and are the same for every provider. Only how a provider's response maps onto them differs (see below).
+
+### Outcomes
+
+The same for every provider:
+
+- `error`: a stream broke or reported an error, even if the model had already finished.
+- `cut_short`: a stream ended before the model finished, because the app stopped reading or aborted the request. The tokens were still used, so normally bill them.
+- A call that is not streamed is never `cut_short` or `error`. A call that fails is not metered at all.
+
+Otherwise, the provider's stop reason decides the outcome. A stop reason the SDK doesn't know yet counts as `completed`.
+
+### `raw_*`
+
+The provider's usage block only. It is flattened to one nested level (`cache_creation.ephemeral_1h_input_tokens` becomes `raw_cache_creation_ephemeral_1h_input_tokens`), and it keeps at most 32 fields: numbers, `true`/`false`, and strings of up to 64 characters. In a stream, a later value replaces an earlier one. It is meant for debugging and for fields the SDK doesn't map yet: build meters on the fixed counts.
+
+### Provider mapping
+
+**Anthropic** (`anthropic.messages`)
+
+| Property | From |
+|---|---|
+| `input_tokens` | `input_tokens` |
+| `cache_read_tokens` | `cache_read_input_tokens` |
+| `cache_write_tokens`, `cache_write_1h_tokens` | `cache_creation_input_tokens`, split by `cache_creation.ephemeral_1h_input_tokens`. The two always add up to the total |
+| `output_tokens` | `output_tokens`, thinking included |
+| `outcome` | `stop_reason`: `max_tokens` and `model_context_window_exceeded` give `max_tokens`, `refusal` gives `refused`, anything else gives `completed` |
+
+A stream takes the input counts from `message_start` and the output counts from `message_delta`.
+
+### Example
+
+A stream that the app stopped reading early (most properties left out):
+
+```json
+{
+  "event_name": "model.usage",
+  "external_customer_id": "acme-corp",
+  "properties": {
+    "provider": "anthropic", "api": "anthropic.messages", "model": "claude-sonnet-5-5",
+    "streamed": "true", "outcome": "cut_short",
+    "input_tokens": "1200", "cache_read_tokens": "50000", "output_tokens": "1",
+    "raw_input_tokens": "1200", "raw_cache_read_input_tokens": "50000", "raw_output_tokens": "1"
+  }
+}
+```
+
+A meter for output tokens: event `model.usage`, filter `model = claude-sonnet-5-5`, sum of `output_tokens`. Price each count with its own meter, since cache reads and writes cost differently from input.
 
 ## Problems
 
