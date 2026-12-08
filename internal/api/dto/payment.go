@@ -102,6 +102,9 @@ type UpdatePaymentRequest struct {
 	VoidedAt          *time.Time       `json:"voided_at,omitempty"`
 	RefundedAt        *time.Time       `json:"refunded_at,omitempty"`
 	ErrorMessage      *string          `json:"error_message,omitempty"`
+	// ExpectedStatus makes the update a claim: it applies only while the payment is
+	// still in this status, so a settlement decided from an earlier read lands once.
+	ExpectedStatus *types.PaymentStatus `json:"-"`
 }
 
 // RecordAttemptRequest captures the gateway's outcome for a single charge attempt.

@@ -1677,6 +1677,14 @@ func (s *PaymentService) ProcessExternalStripePayment(ctx context.Context, payme
 	}
 
 	completed, err := s.completeHostedInvoicePayment(ctx, paymentIntent, flexpriceInvoiceID, stripeInvoiceID, paymentService)
+	if ierr.IsVersionConflict(err) {
+		// A concurrent delivery settled the hosted payment and reconciles the invoice.
+		s.logger.Info(ctx, "hosted invoice payment already settled by a concurrent delivery, skipping",
+			"invoice_id", flexpriceInvoiceID,
+			"stripe_invoice_id", stripeInvoiceID,
+			"payment_intent_id", paymentIntent.ID)
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -1810,6 +1818,7 @@ func (s *PaymentService) completeHostedInvoicePayment(ctx context.Context, payme
 		PaymentStatus:    lo.ToPtr(string(types.PaymentStatusSucceeded)),
 		GatewayPaymentID: lo.ToPtr(paymentIntent.ID),
 		SucceededAt:      lo.ToPtr(clock.Now()),
+		ExpectedStatus:   lo.ToPtr(types.PaymentStatusPending),
 	}
 	if paymentIntent.PaymentMethod != nil {
 		updateReq.PaymentMethodID = lo.ToPtr(paymentIntent.PaymentMethod.ID)
@@ -2005,9 +2014,11 @@ func (s *PaymentService) HandleFlexPriceCheckoutPayment(
 	// Mark payment as succeeded
 	paymentStatus := string(types.PaymentStatusSucceeded)
 
-	// Update payment record
+	// Claimed from the status the caller saw, so concurrent deliveries of the same
+	// event settle the payment once; the losers stop before touching the invoice.
 	updateReq := dto.UpdatePaymentRequest{
-		PaymentStatus: &paymentStatus,
+		PaymentStatus:  &paymentStatus,
+		ExpectedStatus: lo.ToPtr(payment.PaymentStatus),
 	}
 
 	actualAmount := types.FromSmallestUnit(session.AmountTotal, string(session.Currency))
@@ -2080,6 +2091,12 @@ func (s *PaymentService) HandleFlexPriceCheckoutPayment(
 	}
 
 	_, err = paymentService.UpdatePayment(ctx, payment.ID, updateReq)
+	if ierr.IsVersionConflict(err) {
+		s.logger.Info(ctx, "payment already settled by a concurrent delivery, skipping",
+			"payment_id", payment.ID,
+			"expected_status", payment.PaymentStatus)
+		return nil
+	}
 	if err != nil {
 		s.logger.Error(ctx, "failed to update payment record",
 			"error", err,
