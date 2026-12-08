@@ -177,20 +177,19 @@ func (w *World) ensureSettings(ctx context.Context) error {
 		if err != nil && !IsNotFound(err) {
 			return fmt.Errorf("get setting %s: %w", key, err)
 		}
-		update := map[string]any{}
-		for field, want := range w.suite.Tenant.Settings[key] {
-			if fmt.Sprint(current[field]) != fmt.Sprint(want) {
-				update[field] = want
-			}
-		}
+		update := SettingDiff(current, w.suite.Tenant.Settings[key])
 		if len(update) == 0 {
 			w.setSettingGap(key, "")
 			continue
 		}
-		switch err := w.client.Tenant().UpdateSetting(ctx, key, update); {
+		held, err := w.client.Tenant().UpdateSetting(ctx, key, update)
+		switch {
 		case err == nil:
-			w.setSettingGap(key, "")
 			w.info(ctx, "world: tenant setting set", "key", key)
+			w.setSettingGap(key, settingHeld(held, update))
+			if w.SettingGap(key) == "" {
+				w.markSettingWritten(key)
+			}
 		case e2eprobe.IsInfra(err):
 			return fmt.Errorf("update setting %s: %w", key, err)
 		case IsForbidden(err):
@@ -201,6 +200,32 @@ func (w *World) ensureSettings(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// SettingDiff is the fields of want that current does not hold.
+func SettingDiff(current, want map[string]any) map[string]any {
+	diff := map[string]any{}
+	for field, value := range want {
+		if fmt.Sprint(current[field]) != fmt.Sprint(value) {
+			diff[field] = value
+		}
+	}
+	return diff
+}
+
+// settingHeld is the gap when the write's own response does not hold the
+// fields written: the API accepted them and dropped them.
+func settingHeld(held, written map[string]any) string {
+	dropped := SettingDiff(held, written)
+	if len(dropped) == 0 {
+		return ""
+	}
+	fields := make([]string, 0, len(dropped))
+	for field := range dropped {
+		fields = append(fields, fmt.Sprintf("%s=%v", field, held[field]))
+	}
+	sort.Strings(fields)
+	return fmt.Sprintf("the write was accepted but the API still holds %s; change it in the console", strings.Join(fields, ", "))
 }
 
 func (w *World) ensureFeatures(ctx context.Context, fx *Fixtures) error {

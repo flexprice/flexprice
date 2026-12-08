@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe"
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/probetest"
@@ -137,6 +138,39 @@ func TestFixtures_EnsuresTenantSettings(t *testing.T) {
 	}
 	if gap := w.SettingGap("wallet_balance_alert_config"); gap != "" {
 		t.Errorf("no gap once the write succeeded, got %q", gap)
+	}
+}
+
+func TestFixtures_ASettingWriteIsJudgedByWhatTheAPIHoldsAfterIt(t *testing.T) {
+	w, fc := newWorld(t, suite.Default())
+	fc.TenantOps.Settings["wallet_balance_alert_config"] = map[string]any{"alert_enabled": false}
+	fc.TenantOps.StaleReads = 1000
+	if err := w.Provision(context.Background()); err != nil {
+		t.Fatalf("provision: %v", err)
+	}
+	if gap := w.SettingGap("wallet_balance_alert_config"); gap != "" {
+		t.Fatalf("the write's own response says the value holds, whatever a cached or replica read says: %q", gap)
+	}
+	if !w.SettingWrittenWithin("wallet_balance_alert_config", time.Minute) || w.SettingWrittenWithin("invoice_config", time.Minute) {
+		t.Fatal("the world remembers which settings it just wrote")
+	}
+	if len(fc.TenantOps.Updates) != 1 || fc.TenantOps.StaleReads != 1000 {
+		t.Fatalf("one write and no read-back polling: %d writes, %d stale reads left", len(fc.TenantOps.Updates), fc.TenantOps.StaleReads)
+	}
+}
+
+func TestFixtures_ASettingTheAPIAcceptsButDoesNotHoldIsAGap(t *testing.T) {
+	w, fc := newWorld(t, suite.Default())
+	fc.TenantOps.Settings["wallet_balance_alert_config"] = map[string]any{"alert_enabled": false}
+	fc.TenantOps.IgnoredFields = map[string]bool{"alert_enabled": true}
+	if err := w.Provision(context.Background()); err != nil {
+		t.Fatalf("provision: %v", err)
+	}
+	if gap := w.SettingGap("wallet_balance_alert_config"); !strings.Contains(gap, "still holds alert_enabled=false") || !strings.Contains(gap, "console") {
+		t.Fatalf("gap = %q", gap)
+	}
+	if w.SettingWrittenWithin("wallet_balance_alert_config", time.Minute) {
+		t.Fatal("a write the API did not hold is not a write the world counts on")
 	}
 }
 

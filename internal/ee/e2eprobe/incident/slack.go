@@ -134,32 +134,18 @@ func (s *slackNotifier) logErr(ctx context.Context, step string, err error) {
 // binding and where the probe runs; what is wrong, one bullet per line; the
 // numbers and ids behind it; and the tenant and environment last.
 
-// severity is how a kind of incident announces itself.
+// severity is how a kind of incident announces itself; only the kinds that
+// page have one, the reports list the rest.
 type severity struct {
 	emoji string
 	word  string
 }
 
 func severityOf(kind IncidentKind) severity {
-	switch kind {
-	case KindInfra:
+	if kind == KindInfra {
 		return severity{":fire:", "API ERRORS"}
-	case KindSetup:
-		return severity{":wrench:", "SETUP NEEDED"}
-	case KindCoverage:
-		return severity{":warning:", "NO COVERAGE"}
 	}
 	return severity{":rotating_light:", "FAILING"}
-}
-
-func recoveredWord(kind IncidentKind) string {
-	switch kind {
-	case KindSetup:
-		return "SETUP COMPLETE"
-	case KindCoverage:
-		return "RUNNING AGAIN"
-	}
-	return "RECOVERED"
 }
 
 // name is the bold binding, except for the region-wide rollup which has none.
@@ -191,12 +177,9 @@ func FormatOpened(inc Incident, st BindingState, id Identity) string {
 	sev := severityOf(inc.Kind)
 	var b strings.Builder
 	b.WriteString(header(sev.emoji+" *"+sev.word+"*", name(inc), id.Where()))
-	switch inc.Kind {
-	case KindInfra:
+	if inc.Kind == KindInfra {
 		b.WriteString("\n• " + inc.Summary)
-	case KindCoverage:
-		b.WriteString(fmt.Sprintf("\n• skipping for %s: %s", humanDuration(inc.OpenedAt.Sub(st.SkippingSince)), st.Last.Reason))
-	default:
+	} else {
 		judged := verdict(inc, st.Last)
 		writeLines(&b, linesOf(judged))
 		b.WriteString("\n" + header(openedMeta(inc, st.FailingSince, judged.Step), formatAttrs(judged.Attrs)))
@@ -238,12 +221,8 @@ func writeLines(b *strings.Builder, lines []string) {
 	}
 }
 
-// openedMeta is the numbers behind a failure, or for a setup need how it will
-// be repeated: never as a reminder, only in the digest.
+// openedMeta is the numbers behind a failure.
 func openedMeta(inc Incident, failingSince time.Time, step string) string {
-	if inc.Kind == KindSetup {
-		return fmt.Sprintf("since %s · listed in the daily digest until fixed", inc.OpenedAt.UTC().Format(time.RFC3339))
-	}
 	meta := fmt.Sprintf("failing for %s (%d runs)", humanDuration(inc.OpenedAt.Sub(failingSince)), inc.Runs)
 	if step != "" {
 		meta += fmt.Sprintf(" · step `%s`", step)
@@ -275,7 +254,7 @@ func FormatResolved(inc Incident, _ BindingState, closedAt time.Time, id Identit
 	if inc.Kind == KindInfra {
 		what = severityOf(inc.Kind).word
 	}
-	out := header(":white_check_mark: *"+recoveredWord(inc.Kind)+"*", what, id.Where(), "after "+humanDuration(closedAt.Sub(inc.OpenedAt)))
+	out := header(":white_check_mark: *RECOVERED*", what, id.Where(), "after "+humanDuration(closedAt.Sub(inc.OpenedAt)))
 	if line := id.Line(); line != "" {
 		out += "\n" + line
 	}

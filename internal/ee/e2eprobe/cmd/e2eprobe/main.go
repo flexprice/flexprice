@@ -311,11 +311,12 @@ type runtime struct {
 }
 
 type runtimeOptions struct {
-	only          []string     // scenario names to keep; empty keeps every binding
-	slack         bool         // deliver incidents to Slack when it is configured
-	otelIncidents bool         // mirror incidents as spans
-	stateFile     string       // incident snapshot path; empty keeps state in memory
-	tracer        trace.Tracer // nil runs without tracing
+	only          []string                 // scenario names to keep; empty keeps every binding
+	slack         bool                     // deliver incidents to Slack when it is configured
+	otelIncidents bool                     // mirror incidents as spans
+	stateFile     string                   // incident snapshot path; empty keeps state in memory
+	tracer        trace.Tracer             // nil runs without tracing
+	facts         func() map[string]string // the client's counters for the reports; nil adds none
 }
 
 func newRuntime(cat *scenario.Catalog, cfg *e2eprobe.Config, s *suite.Suite, client e2eprobe.Client, lg *logger.Logger, runID string, opts runtimeOptions) (*runtime, error) {
@@ -365,6 +366,7 @@ func newRuntime(cat *scenario.Catalog, cfg *e2eprobe.Config, s *suite.Suite, cli
 		Heartbeat:   time.Hour,
 		DigestEvery: s.Defaults.Digest.Every.Duration,
 		Identity:    identity,
+		Facts:       opts.facts,
 	})
 	if err != nil {
 		return nil, err
@@ -373,17 +375,15 @@ func newRuntime(cat *scenario.Catalog, cfg *e2eprobe.Config, s *suite.Suite, cli
 }
 
 // probeIdentity names this probe in alerts, /status and the bundle: the
-// configured region (else the API host) and the configured tenant and
-// environment (else the ones the world read off its first customer).
+// configured region (else the API host) and the tenant and environment the
+// API answers with, which a configured value only stands in for until the
+// first customer response (a configured id goes stale when the tenant is
+// recreated; the API's never does).
 func probeIdentity(cfg *e2eprobe.Config, wld *world.World) func() incident.Identity {
 	return func() incident.Identity {
 		id := incident.Identity{Region: cfg.Region, Host: hostOf(cfg.APIHost), TenantID: cfg.TenantID, EnvironmentID: cfg.EnvironmentID}
-		tenant, env := wld.Tenant()
-		if id.TenantID == "" {
-			id.TenantID = tenant
-		}
-		if id.EnvironmentID == "" {
-			id.EnvironmentID = env
+		if tenant, env := wld.Tenant(); tenant != "" {
+			id.TenantID, id.EnvironmentID = tenant, env
 		}
 		return id
 	}
@@ -409,13 +409,20 @@ func newLogger(cfg *e2eprobe.Config) (*logger.Logger, error) {
 	return lg, nil
 }
 
-func newClient(ctx context.Context, cfg *e2eprobe.Config, lg *logger.Logger) e2eprobe.Client {
-	var client e2eprobe.Client = e2eprobe.NewSDKClient(cfg.APIHost, cfg.APIKey)
+// readAfterWriteGrace is how long a 404 after one of the probe's own writes
+// is retried for: the API serves reads from a replica that may trail the writer.
+const readAfterWriteGrace = 3 * time.Second
+
+// newClient builds the API client and returns, with it, the facts the
+// read-after-write guard reports in the digest.
+func newClient(ctx context.Context, cfg *e2eprobe.Config, lg *logger.Logger) (e2eprobe.Client, func() map[string]string) {
+	guard := e2eprobe.NewReadAfterWrite(nil, readAfterWriteGrace)
+	var client e2eprobe.Client = e2eprobe.NewSDKClient(cfg.APIHost, cfg.APIKey, e2eprobe.WithTransport(guard))
 	if cfg.DryRun {
 		client = e2eprobe.NewDryRunClient(client, lg)
 		lg.Info(ctx, "dry-run mode: mutating calls are logged, not sent")
 	}
-	return client
+	return client, guard.Facts
 }
 
 func orDefault(path, fallback string) string {
@@ -470,8 +477,9 @@ func run(cat *scenario.Catalog, suitePath string, only []string) error {
 	if tp != nil {
 		tracer = tp.Tracer("e2eprobe")
 	}
-	rt, err := newRuntime(cat, cfg, s, newClient(ctx, cfg, lg), lg, runID, runtimeOptions{
-		only: only, slack: true, otelIncidents: cfg.OTEL.Enabled, stateFile: cfg.StateFile, tracer: tracer,
+	client, facts := newClient(ctx, cfg, lg)
+	rt, err := newRuntime(cat, cfg, s, client, lg, runID, runtimeOptions{
+		only: only, slack: true, otelIncidents: cfg.OTEL.Enabled, stateFile: cfg.StateFile, tracer: tracer, facts: facts,
 	})
 	if err != nil {
 		return err
@@ -532,7 +540,8 @@ func once(cat *scenario.Catalog, suitePath, scenarioName, personaName string, as
 	if err := bootstrapIfNeeded(ctx, cfg, lg, runID, errOut); err != nil {
 		return err
 	}
-	rt, err := newRuntime(cat, cfg, s, newClient(ctx, cfg, lg), lg, runID, runtimeOptions{})
+	client, facts := newClient(ctx, cfg, lg)
+	rt, err := newRuntime(cat, cfg, s, client, lg, runID, runtimeOptions{facts: facts})
 	if err != nil {
 		return err
 	}

@@ -87,7 +87,7 @@ func TestDefault_ParsesAndAppliesDefaults(t *testing.T) {
 		t.Errorf("tick = %s, want 10m", s.Defaults.Tick)
 	}
 	if s.Defaults.Concurrency != 4 || s.Defaults.Alert.AfterFailures != 3 || s.Defaults.Alert.AfterDuration.Duration != 20*time.Minute ||
-		s.Defaults.Alert.RenotifyEvery.Duration != 6*time.Hour || s.Defaults.Alert.SkipAfter.Duration != 24*time.Hour ||
+		s.Defaults.Alert.RenotifyEvery.Duration != 0 || s.Defaults.Alert.SkipAfter.Duration != 24*time.Hour ||
 		s.Defaults.Load.MaxEventsPerDay != 100000 || s.Defaults.Janitor.MaxAge.Duration != time.Hour || s.Defaults.Digest.Every.Duration != 24*time.Hour ||
 		s.Tenant.Webhooks.SilenceAfter.Duration != 6*time.Hour {
 		t.Errorf("defaults not applied: %+v %+v", s.Defaults, s.Tenant.Webhooks)

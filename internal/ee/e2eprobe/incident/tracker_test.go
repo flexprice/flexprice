@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -174,14 +176,14 @@ func TestTracker_ReminderBundlesEveryOpenIncident(t *testing.T) {
 	}
 }
 
-func TestTracker_SetupOpensAtOnceAndOnlyTheDigestRepeatsIt(t *testing.T) {
+func TestTracker_SetupNeedsNeverPageTheDigestListsThem(t *testing.T) {
 	tr, rec, clock := newTestTracker(t, FileStore(""))
 	ctx := context.Background()
 	preflight := Key{Scenario: "preflight"}
 	need := "setting wallet_balance_alert_config.alert_enabled is false; enable it in the console"
 	tr.Observe(ctx, preflight, e2eprobe.SetupNeeded("preflight", []string{need}, nil))
-	if len(rec.events) != 1 || rec.events[0] != "opened:preflight:setup" {
-		t.Fatalf("a setup need is deterministic and opens on first sight, got %v", rec.events)
+	if len(rec.events) != 0 {
+		t.Fatalf("a setup need is an operator's job, not an alert; the startup report and the digest carry it: %v", rec.events)
 	}
 	if open := tr.Open(); len(open) != 1 || open[0].Kind != KindSetup || open[0].Summary != "preflight: "+need {
 		t.Fatalf("open = %+v", open)
@@ -189,31 +191,15 @@ func TestTracker_SetupOpensAtOnceAndOnlyTheDigestRepeatsIt(t *testing.T) {
 	clock.Advance(48 * time.Hour)
 	tr.Tick(ctx)
 	tr.Tick(ctx)
-	if len(rec.events) != 1 {
-		t.Fatalf("setup incidents never remind; the digest lists them: %v", rec.events)
+	if len(rec.events) != 0 {
+		t.Fatalf("no retry and no reminder for a setup need: %v", rec.events)
 	}
 	if d := tr.Digest(nil); len(d.Open) != 1 || d.Open[0].Kind != KindSetup {
 		t.Fatalf("digest = %+v", d.Open)
 	}
 	tr.Observe(ctx, preflight, e2eprobe.Pass())
-	if len(rec.events) != 2 || rec.events[1] != "resolved:preflight:setup" {
-		t.Fatalf("expected the setup incident to resolve, got %v", rec.events)
-	}
-}
-
-func TestTracker_CoverageIncidentsDoNotRemind(t *testing.T) {
-	tr, rec, clock := newTestTracker(t, FileStore(""))
-	ctx := context.Background()
-	tr.Observe(ctx, usageTaxed, e2eprobe.Skip("window", "partial hour"))
-	clock.Advance(25 * time.Hour)
-	tr.Tick(ctx)
-	if len(rec.events) != 1 || rec.events[0] != "opened:usage · taxed:coverage" {
-		t.Fatalf("setup: %v", rec.events)
-	}
-	clock.Advance(7 * time.Hour)
-	tr.Tick(ctx)
-	if len(rec.events) != 1 {
-		t.Fatalf("a coverage incident is informational and does not remind: %v", rec.events)
+	if len(rec.events) != 0 || len(tr.Open()) != 0 {
+		t.Fatalf("what was never announced closes without a message: %v %+v", rec.events, tr.Open())
 	}
 }
 
@@ -314,12 +300,14 @@ func TestTracker_CoverageIncidentAfterSkipAfter(t *testing.T) {
 	}
 	clock.Advance(2 * time.Hour)
 	tr.Tick(ctx)
-	if len(rec.events) != 1 || rec.events[0] != "opened:usage · taxed:coverage" {
-		t.Fatalf("expected a coverage incident, got %v", rec.events)
+	if open := tr.Open(); len(open) != 1 || open[0].Kind != KindCoverage || len(rec.events) != 0 {
+		t.Fatalf("missing coverage is informational: a quiet incident the digest lists, got %+v %v", open, rec.events)
 	}
+	clock.Advance(7 * time.Hour)
+	tr.Tick(ctx)
 	tr.Observe(ctx, usageTaxed, fail("assert"))
-	if len(rec.events) != 2 || rec.events[1] != "resolved:usage · taxed:coverage" {
-		t.Fatalf("a run that evaluates resolves the coverage incident, got %v", rec.events)
+	if len(tr.Open()) != 0 || len(rec.events) != 0 {
+		t.Fatalf("no reminder, and a run that evaluates closes it quietly, got %+v %v", tr.Open(), rec.events)
 	}
 }
 
@@ -467,6 +455,40 @@ func TestTracker_RestoredInfraRollupDoesNotRecoverOnRestart(t *testing.T) {
 	}
 }
 
+func TestTracker_RestoredAnnouncedIncidentStillRecovers(t *testing.T) {
+	path := t.TempDir() + "/state.json"
+	tr, rec, clock := newTestTracker(t, FileStore(path))
+	ctx := context.Background()
+	for i := 0; i < 3; i++ {
+		tr.Observe(ctx, usageTaxed, fail("assert"))
+		clock.Advance(10 * time.Minute)
+	}
+	if len(rec.events) != 1 {
+		t.Fatalf("setup: %v", rec.events)
+	}
+	// A snapshot written before incidents recorded their announcement.
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	announced := regexp.MustCompile(`,\s*"announced": true`)
+	if !announced.Match(raw) {
+		t.Fatalf("setup: the delivered open must be recorded in the snapshot: %s", raw)
+	}
+	if err := os.WriteFile(path, announced.ReplaceAll(raw, nil), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec2 := &recorder{}
+	restarted, err := NewTracker(func(Key) Policy { return testPolicy }, DefaultRollup(), rec2, FileStore(path), clock.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarted.Observe(ctx, usageTaxed, e2eprobe.Pass())
+	if len(rec2.events) != 1 || rec2.events[0] != "resolved:usage · taxed:failure" {
+		t.Fatalf("an incident the previous version delivered (last_notified set) still gets its recovery: %v", rec2.events)
+	}
+}
+
 func TestTracker_RetriesOpenedUntilDelivered(t *testing.T) {
 	tr, rec, clock := newTestTracker(t, FileStore(""))
 	rec.failNext = 1
@@ -533,8 +555,8 @@ func TestTracker_PruneDropsBindingsNoLongerScheduled(t *testing.T) {
 	}
 	clock.Advance(25 * time.Hour)
 	tr.Tick(ctx)
-	if len(rec.events) != 3 || rec.events[2] != "opened:usage · taxed:coverage" {
-		t.Fatalf("only live bindings keep producing incidents, got %v", rec.events)
+	if open := tr.Open(); len(open) != 1 || open[0].Key != usageTaxed || open[0].Kind != KindCoverage {
+		t.Fatalf("only live bindings keep producing incidents, got %+v", open)
 	}
 	if _, still := tr.Snapshot().Bindings[stale.String()]; still {
 		t.Error("pruned state must not come back")
@@ -610,9 +632,9 @@ func TestTracker_ReclassifiesInPlaceInsteadOfRecovering(t *testing.T) {
 	id := tr.Open()[0].ID
 	need := "setting wallet_balance_alert_config.alert_enabled is false; enable it"
 	tr.Observe(ctx, preflight, e2eprobe.SetupNeeded("preflight", []string{need}, nil))
-	want := []string{"opened:preflight:failure", "opened:preflight:setup"}
+	want := []string{"opened:preflight:failure"}
 	if !reflect.DeepEqual(rec.events, want) {
-		t.Fatalf("a failure that turns out to be setup is announced as setup, never recovered: %v", rec.events)
+		t.Fatalf("a failure that turns out to be setup goes quiet: no recovery and no setup page: %v", rec.events)
 	}
 	if open := tr.Open(); len(open) != 1 || open[0].ID != id || open[0].Kind != KindSetup || open[0].Summary != "preflight: "+need {
 		t.Fatalf("the incident must keep its identity and change kind: %+v", open)
@@ -620,10 +642,26 @@ func TestTracker_ReclassifiesInPlaceInsteadOfRecovering(t *testing.T) {
 	tr.Observe(ctx, preflight, e2eprobe.Mismatch("preflight", []string{"fixtures provisioned"}, nil))
 	want = append(want, "opened:preflight:failure")
 	if !reflect.DeepEqual(rec.events, want) {
-		t.Fatalf("setup done but the product failing is announced as failing, never as setup complete: %v", rec.events)
+		t.Fatalf("setup done but the product failing is announced as failing again, never as setup complete: %v", rec.events)
 	}
 	if open := tr.Open(); open[0].ID != id || open[0].Kind != KindFailure {
 		t.Fatalf("open = %+v", open)
+	}
+}
+
+func TestTracker_AFailureReclassifiedAsSetupStillRecovers(t *testing.T) {
+	tr, rec, clock := newTestTracker(t, FileStore(""))
+	ctx := context.Background()
+	preflight := Key{Scenario: "preflight"}
+	for i := 0; i < 3; i++ {
+		tr.Observe(ctx, preflight, e2eprobe.Mismatch("preflight", []string{"fixtures provisioned"}, nil))
+		clock.Advance(10 * time.Minute)
+	}
+	tr.Observe(ctx, preflight, e2eprobe.SetupNeeded("preflight", []string{"setting x is false; enable it"}, nil))
+	tr.Observe(ctx, preflight, e2eprobe.Pass())
+	want := []string{"opened:preflight:failure", "resolved:preflight:setup"}
+	if !reflect.DeepEqual(rec.events, want) {
+		t.Fatalf("a page always gets its closure, whatever the incident was reclassified to in between: %v", rec.events)
 	}
 }
 
@@ -637,8 +675,8 @@ func TestTracker_SetupIncidentSurvivesInconclusiveRuns(t *testing.T) {
 	tr.Observe(ctx, preflight, e2eprobe.Fail("connections", sdkerrors.NewAPIError("down", 503, "", nil), nil))
 	clock.Advance(6 * time.Hour)
 	tr.Observe(ctx, preflight, e2eprobe.Fail("settings", sdkerrors.NewAPIError("forbidden", 403, "", nil), nil))
-	if len(rec.events) != 1 {
-		t.Fatalf("an API error verifies nothing, so the setup incident stands: %v", rec.events)
+	if len(rec.events) != 0 {
+		t.Fatalf("a setup need never pages and an API error verifies nothing: %v", rec.events)
 	}
 	if open := tr.Open(); len(open) != 1 || open[0].Kind != KindSetup || open[0].Summary != "preflight: "+need || open[0].Runs != 3 {
 		t.Fatalf("open = %+v", open)
@@ -693,9 +731,9 @@ func TestTracker_SetupIncidentReclassifiesOnAJudgedFailure(t *testing.T) {
 	clock.Advance(30 * time.Minute)
 	judged := e2eprobe.Fail("webhook_not_delivered", errors.New("alert raised but no wallet.ongoing_balance.dropped webhook reached the probe"), nil)
 	tr.Observe(ctx, canary, judged)
-	want := []string{"opened:low-balance-alert · alert-canary:setup", "opened:low-balance-alert · alert-canary:failure"}
+	want := []string{"opened:low-balance-alert · alert-canary:failure"}
 	if !reflect.DeepEqual(rec.events, want) {
-		t.Fatalf("a failure the scenario judged (no API status behind it) reclassifies the setup incident: %v", rec.events)
+		t.Fatalf("a failure the scenario judged (no API status behind it) reclassifies the quiet setup incident and pages: %v", rec.events)
 	}
 	if open := tr.Open(); open[0].Kind != KindFailure || open[0].Summary != judged.Summary() {
 		t.Fatalf("open = %+v", open)
@@ -707,16 +745,19 @@ func TestTracker_IncidentKeepsItsVerdictThroughAPIErrors(t *testing.T) {
 	rec.failNext = 1
 	ctx := context.Background()
 	preflight := Key{Scenario: "preflight"}
-	needs := []string{"connection stripe is not configured; connect it", "setting wallet_balance_alert_config.alert_enabled is false; enable it"}
-	tr.Observe(ctx, preflight, e2eprobe.SetupNeeded("preflight", needs, nil))
+	lines := []string{"connection stripe is not configured; connect it", "fixtures provisioned"}
+	for i := 0; i < 3; i++ {
+		tr.Observe(ctx, preflight, e2eprobe.Mismatch("preflight", lines, nil))
+		clock.Advance(10 * time.Minute)
+	}
 	clock.Advance(6 * time.Hour)
 	tr.Observe(ctx, preflight, e2eprobe.Fail("connections", sdkerrors.NewAPIError("down", 503, "", nil), nil))
 	open := tr.Open()[0]
-	if !reflect.DeepEqual(open.Verdict.Mismatches, needs) || open.Verdict.Step != "preflight" {
-		t.Fatalf("the incident carries the needs it was judged on, not the latest error: %+v", open)
+	if !reflect.DeepEqual(open.Verdict.Mismatches, lines) || open.Verdict.Step != "preflight" {
+		t.Fatalf("the incident carries the lines it was judged on, not the latest error: %+v", open)
 	}
 	tr.Tick(ctx)
-	if len(rec.events) != 2 || rec.events[1] != "opened:preflight:setup" {
+	if len(rec.events) != 2 || rec.events[1] != "opened:preflight:failure" {
 		t.Fatalf("the undelivered open is retried: %v", rec.events)
 	}
 
@@ -741,10 +782,9 @@ func TestTracker_StampIgnoresAStaleRevision(t *testing.T) {
 		clock.Advance(10 * time.Minute)
 	}
 	stale := tr.Open()[0]
-	rec.failNext = 1
 	tr.Observe(ctx, preflight, e2eprobe.SetupNeeded("preflight", []string{"setting x is false; enable it"}, nil))
 	if open := tr.Open()[0]; !open.LastNotified.IsZero() || open.Revision == stale.Revision {
-		t.Fatalf("a reclassified incident is a new revision awaiting delivery: %+v", open)
+		t.Fatalf("a reclassified incident is a new revision: %+v", open)
 	}
 	// A reminder for the failure that was in flight during the reclassification lands now.
 	tr.mu.Lock()
@@ -753,9 +793,9 @@ func TestTracker_StampIgnoresAStaleRevision(t *testing.T) {
 	if !tr.Open()[0].LastNotified.IsZero() {
 		t.Fatal("a delivery of the previous revision must not mark the new one as notified")
 	}
-	tr.Tick(ctx)
-	if len(rec.events) != 3 || rec.events[2] != "opened:preflight:setup" {
-		t.Fatalf("the setup announcement is retried: %v", rec.events)
+	tr.Observe(ctx, preflight, e2eprobe.Mismatch("preflight", []string{"fixtures provisioned"}, nil))
+	if len(rec.events) != 2 || rec.events[1] != "opened:preflight:failure" || tr.Open()[0].LastNotified.IsZero() {
+		t.Fatalf("judged failing again, the incident is announced anew and that delivery is stamped: %v %+v", rec.events, tr.Open()[0])
 	}
 }
 

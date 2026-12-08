@@ -18,9 +18,9 @@ type Config struct {
 	Enabled bool
 	DryRun  bool
 
-	// TenantID and EnvironmentID name the tenant in alerts; empty, the probe
-	// reads them off the first customer response. Region is the operator's
-	// label for this deployment; empty, alerts name the API host instead.
+	// TenantID and EnvironmentID name the tenant in alerts until the first
+	// customer response names it for sure. Region is the operator's label for
+	// this deployment; empty, alerts name the API host instead.
 	TenantID      string
 	EnvironmentID string
 	Region        string
