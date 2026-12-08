@@ -6,10 +6,15 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/integration/moyasar"
+	"github.com/flexprice/flexprice/internal/integration/payments"
+	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -90,6 +95,139 @@ func TestHandleWebhookEvent_WebhookVerification(t *testing.T) {
 
 			assert.NoError(t, err)
 			assert.Equal(t, tt.wantCalls, client.verifyCalls)
+		})
+	}
+}
+
+type fakePaymentService struct {
+	interfaces.PaymentService
+	payment     *dto.PaymentResponse
+	updateCalls []dto.UpdatePaymentRequest
+}
+
+func (s *fakePaymentService) GetPayment(_ context.Context, _ dto.GetPaymentRequest) (*dto.PaymentResponse, error) {
+	return s.payment, nil
+}
+
+func (s *fakePaymentService) UpdatePayment(_ context.Context, _ string, req dto.UpdatePaymentRequest) (*dto.PaymentResponse, error) {
+	s.updateCalls = append(s.updateCalls, req)
+	return s.payment, nil
+}
+
+type fakeInvoiceService struct {
+	interfaces.InvoiceService
+	reconciled []decimal.Decimal
+}
+
+func (s *fakeInvoiceService) ReconcilePaymentStatus(_ context.Context, _ string, _ types.PaymentStatus, amount *decimal.Decimal) error {
+	s.reconciled = append(s.reconciled, *amount)
+	return nil
+}
+
+func (s *fakeInvoiceService) GetInvoice(_ context.Context, id string) (*dto.InvoiceResponse, error) {
+	return &dto.InvoiceResponse{Invoice: invoice.Invoice{ID: id}}, nil
+}
+
+func (s *fakeInvoiceService) UpdateInvoice(_ context.Context, _ string, _ dto.UpdateInvoiceRequest) (*dto.InvoiceResponse, error) {
+	return &dto.InvoiceResponse{}, nil
+}
+
+type fakeMoyasarClient struct {
+	moyasar.MoyasarClient
+	voidErr   error
+	refundErr error
+	voided    []string
+	refunded  []string
+}
+
+func (c *fakeMoyasarClient) VoidPayment(_ context.Context, paymentID string) (*moyasar.MoyasarPayment, error) {
+	if c.voidErr != nil {
+		return nil, c.voidErr
+	}
+	c.voided = append(c.voided, paymentID)
+	return &moyasar.MoyasarPayment{ID: paymentID, Status: "voided"}, nil
+}
+
+func (c *fakeMoyasarClient) RefundPayment(_ context.Context, paymentID string, _ int) (*moyasar.RefundPaymentResponse, error) {
+	c.refunded = append(c.refunded, paymentID)
+	if c.refundErr != nil {
+		return nil, c.refundErr
+	}
+	return &moyasar.RefundPaymentResponse{}, nil
+}
+
+func TestHandlePaymentPaid_AmountCheck(t *testing.T) {
+	tests := []struct {
+		name          string
+		destination   types.PaymentDestinationType
+		expected      decimal.Decimal
+		amount        int
+		currency      string
+		voidErr       error
+		refundErr     error
+		wantSettled   bool
+		wantReconcile []decimal.Decimal
+		wantVoided    []string
+		wantRefunded  []string
+	}{
+		{name: "short invoice payment", destination: types.PaymentDestinationTypeInvoice, expected: decimal.NewFromInt(500), amount: 100, currency: "SAR", wantVoided: []string{"moy_001"}},
+		{name: "wrong currency invoice payment", destination: types.PaymentDestinationTypeInvoice, expected: decimal.NewFromInt(500), amount: 50000, currency: "USD", wantVoided: []string{"moy_001"}},
+		{name: "short tokenization payment", destination: types.PaymentDestinationTypeCustomer, expected: decimal.NewFromInt(1), amount: 1, currency: "SAR", wantVoided: []string{"moy_001"}},
+		{
+			name: "short payment refunded when void fails", destination: types.PaymentDestinationTypeInvoice, expected: decimal.NewFromInt(500), amount: 100, currency: "SAR",
+			voidErr: errors.New("payment already settled"), wantRefunded: []string{"moy_001"},
+		},
+		{
+			name: "short payment left unsettled when void and refund fail", destination: types.PaymentDestinationTypeInvoice, expected: decimal.NewFromInt(500), amount: 100, currency: "SAR",
+			voidErr: errors.New("payment already settled"), refundErr: errors.New("moyasar unavailable"), wantRefunded: []string{"moy_001"},
+		},
+		{
+			name: "matching invoice payment", destination: types.PaymentDestinationTypeInvoice, expected: decimal.NewFromInt(500), amount: 50000, currency: "SAR",
+			wantSettled: true, wantReconcile: []decimal.Decimal{decimal.NewFromInt(500)},
+		},
+		{
+			name: "matching tokenization payment", destination: types.PaymentDestinationTypeCustomer, expected: decimal.NewFromInt(1), amount: 100, currency: "SAR",
+			wantSettled: true, wantVoided: []string{"moy_001"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_test"), "env_test")
+			paymentSvc := &fakePaymentService{payment: &dto.PaymentResponse{
+				ID:              "pay_flex_001",
+				Amount:          tt.expected,
+				Currency:        "SAR",
+				PaymentStatus:   types.PaymentStatusPending,
+				DestinationType: tt.destination,
+				DestinationID:   "dest_001",
+			}}
+			invoiceSvc := &fakeInvoiceService{}
+			client := &fakeMoyasarClient{voidErr: tt.voidErr, refundErr: tt.refundErr}
+			lifecycle := payments.NewPaymentLifecycle(paymentSvc, invoiceSvc, logger.NewNoopLogger())
+			h := NewHandler(client, nil, nil, nil, lifecycle, logger.NewNoopLogger())
+
+			payment := &moyasar.MoyasarPayment{
+				ID:       "moy_001",
+				Status:   "paid",
+				Amount:   tt.amount,
+				Currency: tt.currency,
+				Metadata: map[string]string{"flexprice_payment_id": "pay_flex_001"},
+			}
+
+			err := h.handlePaymentPaid(ctx, payment, "env_test", &ServiceDependencies{PaymentService: paymentSvc, InvoiceService: invoiceSvc})
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.wantReconcile, invoiceSvc.reconciled)
+			assert.Equal(t, tt.wantVoided, client.voided)
+			assert.Equal(t, tt.wantRefunded, client.refunded)
+			if !tt.wantSettled {
+				assert.Empty(t, paymentSvc.updateCalls)
+				return
+			}
+			require.NotEmpty(t, paymentSvc.updateCalls)
+			assert.Equal(t, string(types.PaymentStatusSucceeded), *paymentSvc.updateCalls[0].PaymentStatus)
+			assert.Equal(t, "moy_001", *paymentSvc.updateCalls[0].GatewayPaymentID)
 		})
 	}
 }
