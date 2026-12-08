@@ -1519,3 +1519,11 @@ func TestSyncInvoice_AmountDueWithNoChargeableLineFails(t *testing.T) {
 	require.Error(t, err, "money owed with nothing chargeable must still fail")
 	assert.Contains(t, err.Error(), "no syncable line items")
 }
+
+func (m *mockSubscriptionService) ListRenewalInvoiceDueSubscriptions(ctx context.Context) ([]*subscription.Subscription, error) {
+	return nil, nil
+}
+
+func (m *mockSubscriptionService) RaiseRenewalInvoice(ctx context.Context, _ string) error {
+	return nil
+}

@@ -582,6 +582,26 @@ func (s *BillingServiceSuite) TestPrepareSubscriptionInvoiceRequest() {
 			},
 			validateFunc: s.validateNextPeriodAdvanceOnly,
 		},
+		{
+			name:               "advance_renewal_invoice_holds_next_period_advance",
+			referencePoint:     types.ReferencePointPeriodEnd,
+			expectedAmount:     decimal.NewFromInt(15),
+			expectedLineItems:  2,
+			expectedArrearOnly: true,
+			setupFunc: func(s *BillingServiceSuite) {
+				s.createAdvanceRenewalInvoice(types.InvoiceStatusFinalized)
+			},
+		},
+		{
+			name:               "voided_advance_renewal_invoice_is_final",
+			referencePoint:     types.ReferencePointPeriodEnd,
+			expectedAmount:     decimal.NewFromInt(15),
+			expectedLineItems:  2,
+			expectedArrearOnly: true,
+			setupFunc: func(s *BillingServiceSuite) {
+				s.createAdvanceRenewalInvoice(types.InvoiceStatusVoided)
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -6331,4 +6351,24 @@ func TestResolveAsOf(t *testing.T) {
 	if diff := time.Since(got); diff < 0 || diff > time.Minute {
 		t.Fatalf("resolveAsOf(zero) = %s, want ~now", got)
 	}
+}
+
+// createAdvanceRenewalInvoice records the renewal invoice raised ahead of the next period.
+func (s *BillingServiceSuite) createAdvanceRenewalInvoice(status types.InvoiceStatus) {
+	sub := s.testData.subscription
+	s.NoError(s.invoiceRepo.Create(s.GetContext(), &invoice.Invoice{
+		ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
+		CustomerID:      s.testData.customer.ID,
+		SubscriptionID:  lo.ToPtr(sub.ID),
+		InvoiceType:     types.InvoiceTypeSubscription,
+		InvoiceStatus:   status,
+		PaymentStatus:   types.PaymentStatusPending,
+		Currency:        "usd",
+		AmountDue:       decimal.NewFromInt(10),
+		AmountRemaining: decimal.NewFromInt(10),
+		BillingReason:   string(types.InvoiceBillingReasonSubscriptionRenewal),
+		PeriodStart:     lo.ToPtr(sub.CurrentPeriodEnd),
+		PeriodEnd:       lo.ToPtr(sub.CurrentPeriodEnd.AddDate(0, 1, 0)),
+		BaseModel:       types.GetDefaultBaseModel(s.GetContext()),
+	}))
 }

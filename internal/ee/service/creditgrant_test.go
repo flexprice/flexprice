@@ -2710,9 +2710,13 @@ func (s *CreditGrantServiceTestSuite) TestShouldGateApplicationOnPayment() {
 		start, end    time.Time
 		invoiceStatus types.InvoiceStatus
 		paymentStatus types.PaymentStatus
+		billingReason types.InvoiceBillingReason
 	}
 	cycle := func(start, end time.Time, is types.InvoiceStatus, ps types.PaymentStatus) inv {
-		return inv{start: start, end: end, invoiceStatus: is, paymentStatus: ps}
+		return inv{start: start, end: end, invoiceStatus: is, paymentStatus: ps, billingReason: types.InvoiceBillingReasonSubscriptionCycle}
+	}
+	renewal := func(start, end time.Time, is types.InvoiceStatus, ps types.PaymentStatus) inv {
+		return inv{start: start, end: end, invoiceStatus: is, paymentStatus: ps, billingReason: types.InvoiceBillingReasonSubscriptionRenewal}
 	}
 
 	tests := []struct {
@@ -2837,6 +2841,69 @@ func (s *CreditGrantServiceTestSuite) TestShouldGateApplicationOnPayment() {
 			},
 			want: false,
 		},
+		{
+			name:            "unpaid advance renewal invoice defers over a skipped cycle invoice",
+			paymentBehavior: types.PaymentBehaviorAllowIncomplete,
+			reason:          types.ApplicationReasonRecurringCreditGrant,
+			cgaPeriodStart:  periodStart,
+			invoices: []inv{
+				cycle(prevStart, periodStart, types.InvoiceStatusSkipped, types.PaymentStatusPending),
+				renewal(periodStart, periodEnd, types.InvoiceStatusFinalized, types.PaymentStatusPending),
+			},
+			want: true,
+		},
+		{
+			name:            "paid advance renewal invoice applies",
+			paymentBehavior: types.PaymentBehaviorAllowIncomplete,
+			reason:          types.ApplicationReasonRecurringCreditGrant,
+			cgaPeriodStart:  periodStart,
+			invoices: []inv{
+				cycle(prevStart, periodStart, types.InvoiceStatusSkipped, types.PaymentStatusPending),
+				renewal(periodStart, periodEnd, types.InvoiceStatusFinalized, types.PaymentStatusSucceeded),
+			},
+			want: false,
+		},
+		{
+			name:            "paid advance renewal invoice decides over an unpaid cycle invoice",
+			paymentBehavior: types.PaymentBehaviorAllowIncomplete,
+			reason:          types.ApplicationReasonRecurringCreditGrant,
+			cgaPeriodStart:  periodStart,
+			invoices: []inv{
+				cycle(prevStart, periodStart, types.InvoiceStatusFinalized, types.PaymentStatusPending),
+				renewal(periodStart, periodEnd, types.InvoiceStatusFinalized, types.PaymentStatusSucceeded),
+			},
+			want: false,
+		},
+		{
+			name:            "skipped advance renewal invoice applies",
+			paymentBehavior: types.PaymentBehaviorAllowIncomplete,
+			reason:          types.ApplicationReasonRecurringCreditGrant,
+			cgaPeriodStart:  periodStart,
+			invoices:        []inv{renewal(periodStart, periodEnd, types.InvoiceStatusSkipped, types.PaymentStatusPending)},
+			want:            false,
+		},
+		{
+			name:            "voided advance renewal invoice falls back to the cycle invoice",
+			paymentBehavior: types.PaymentBehaviorAllowIncomplete,
+			reason:          types.ApplicationReasonRecurringCreditGrant,
+			cgaPeriodStart:  periodStart,
+			invoices: []inv{
+				cycle(prevStart, periodStart, types.InvoiceStatusFinalized, types.PaymentStatusPending),
+				renewal(periodStart, periodEnd, types.InvoiceStatusVoided, types.PaymentStatusPending),
+			},
+			want: true,
+		},
+		{
+			name:            "advance renewal invoice for another period is ignored",
+			paymentBehavior: types.PaymentBehaviorAllowIncomplete,
+			reason:          types.ApplicationReasonRecurringCreditGrant,
+			cgaPeriodStart:  periodStart,
+			invoices: []inv{
+				cycle(prevStart, periodStart, types.InvoiceStatusFinalized, types.PaymentStatusSucceeded),
+				renewal(periodEnd, periodEnd.AddDate(0, 1, 0), types.InvoiceStatusFinalized, types.PaymentStatusPending),
+			},
+			want: false,
+		},
 	}
 
 	for i, tt := range tests {
@@ -2857,7 +2924,7 @@ func (s *CreditGrantServiceTestSuite) TestShouldGateApplicationOnPayment() {
 					CustomerID:      s.testData.customer.ID,
 					SubscriptionID:  lo.ToPtr(sub.ID),
 					InvoiceType:     types.InvoiceTypeSubscription,
-					BillingReason:   string(types.InvoiceBillingReasonSubscriptionCycle),
+					BillingReason:   string(in.billingReason),
 					InvoiceStatus:   in.invoiceStatus,
 					PaymentStatus:   in.paymentStatus,
 					Currency:        "usd",
