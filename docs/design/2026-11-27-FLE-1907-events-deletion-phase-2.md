@@ -25,7 +25,7 @@ A timed-out phase-1 delete leaves partial state, so any of these can leave a cus
 
 ## 2. Goals
 
-- **Async.** `POST /v1/events/delete` returns `202` with a `request_id` and queues the request. A scheduled run starts it within 30 minutes. `GET /v1/events/delete/{request_id}` reports status.
+- **Async.** `POST /v1/events/delete` returns `202` with a `request_id` and queues the request. A schedule that runs every 30 minutes picks it up; pickup can take longer behind other requests. `GET /v1/events/delete/{request_id}` reports status.
 - **Durable.** The deletion runs in a scheduled Temporal workflow and survives worker restarts and deploys.
 - **Resumable.** A deletion that has started always finishes the same set of events. It never re-decides what to delete.
 - **Verified.** A deletion is `COMPLETED` only after a check, confirms that nothing in scope remains in `events` or `meter_usage`. A second check an hour later confirms it stayed gone.
@@ -177,7 +177,7 @@ Rows written by Phase 1 have no `step`. The schedule skips them, and they hold t
 `POST /v1/events/delete`
 
 - Request body unchanged.
-- `202` with `{request_id}`; `GET` reports status. The request starts within 30 minutes. The route is super-admin only, so callers are internal; list them, and regenerate Swagger and the SDKs.
+- `202` with `{request_id}`; `GET` reports status. A run starts every 30 minutes; pickup can take longer. The route is super-admin only, so callers are internal; list them, and regenerate Swagger and the SDKs.
 - Rejections from the guards in the request stay synchronous. The too-many-events and stranded-meter guards now fail the deletion asynchronously, visible through the status endpoint.
 - The in-progress conflict already returns the `request_id` of the running deletion. It now carries the generated id.
 

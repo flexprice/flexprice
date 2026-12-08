@@ -666,7 +666,7 @@ func (h *EventsHandler) ReprocessUnprocessedRawEvents(c *gin.Context) {
 
 // @Summary Delete events
 // @ID deleteEvents
-// @Description Hard-deletes ingested events and the meter usage they produced for the named customers and period, optionally narrowed by feature or by exact event id. Irreversible. The deletion is asynchronous: a 202 only means the request was accepted and queued, and it starts within 30 minutes. Poll GET /events/delete/{request_id} for the outcome. Synchronous refusals are an invalid request, a marketplace customer, an already invoiced period, a manually edited draft invoice in the period, a deletion already in progress, and replicated ClickHouse. A request with more than 1,000,000 events (TOO_MANY_EVENTS) or an event shared with a meter outside the request (MULTIPLE_METERS_PER_EVENT) is accepted, then surfaces as FAILED with a failure_reason.
+// @Description Hard-deletes ingested events and the meter usage they produced for the named customers and period, optionally narrowed by feature or by exact event id. Irreversible. The deletion is asynchronous: a 202 only means the request was accepted and queued, and a schedule that runs every 30 minutes picks it up; pickup can take longer behind other requests. Poll GET /events/delete/{request_id} for the outcome. Synchronous refusals are an invalid request, a marketplace customer, an already invoiced period, a manually edited draft invoice in the period, a deletion already in progress, and replicated ClickHouse. A request with more than 1,000,000 events (TOO_MANY_EVENTS) or an event shared with a meter outside the request (MULTIPLE_METERS_PER_EVENT) is accepted, then surfaces as FAILED with a failure_reason.
 // @Tags Events
 // @Accept json
 // @Produce json
@@ -699,7 +699,7 @@ func (h *EventsHandler) DeleteEvents(c *gin.Context) {
 
 // @Summary Get event deletion status
 // @ID getEventDeletion
-// @Description Returns the progress of an event deletion request. A new request stays DELETING at step WAITING until the next scheduled run picks it up, within 30 minutes. A FAILED request carries a failure_reason: TOO_MANY_EVENTS or MULTIPLE_METERS_PER_EVENT. A DELETING request with a last_error is skipped by the schedule until it is retried.
+// @Description Returns the progress of an event deletion request. A new request stays DELETING at step WAITING until a scheduled run picks it up. Runs start every 30 minutes; pickup can take longer behind other requests. A FAILED request carries a failure_reason: TOO_MANY_EVENTS or MULTIPLE_METERS_PER_EVENT. A DELETING request with a last_error is skipped by the schedule until it is retried.
 // @Tags Events
 // @Produce json
 // @Security ApiKeyAuth
