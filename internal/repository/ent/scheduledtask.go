@@ -158,8 +158,8 @@ func (r *ScheduledTaskRepository) Update(ctx context.Context, task *domainst.Sch
 	return nil
 }
 
-// UpdateSettings compare-and-sets only the selected fields.
-func (r *ScheduledTaskRepository) UpdateSettings(ctx context.Context, task *domainst.ScheduledTask, fields domainst.SettingsFields) error {
+// UpdateSettings compare-and-sets name, schedule and email config.
+func (r *ScheduledTaskRepository) UpdateSettings(ctx context.Context, task *domainst.ScheduledTask) error {
 	scope := []predicate.ScheduledTask{
 		scheduledtask.TenantID(types.GetTenantID(ctx)),
 		scheduledtask.EnvironmentID(types.GetEnvironmentID(ctx)),
@@ -170,26 +170,20 @@ func (r *ScheduledTaskRepository) UpdateSettings(ctx context.Context, task *doma
 		Where(scheduledtask.UpdatedAt(task.UpdatedAt)).
 		SetUpdatedBy(task.UpdatedBy)
 
-	if fields.Name {
-		if task.Name != "" {
-			update = update.SetName(task.Name)
-		} else {
-			update = update.ClearName()
-		}
+	if task.Name != "" {
+		update = update.SetName(task.Name)
+	} else {
+		update = update.ClearName()
 	}
-	if fields.Schedule {
-		if task.Schedule != nil {
-			update = update.SetSchedule(task.Schedule)
-		} else {
-			update = update.ClearSchedule()
-		}
+	if task.Schedule != nil {
+		update = update.SetSchedule(task.Schedule)
+	} else {
+		update = update.ClearSchedule()
 	}
-	if fields.Email {
-		if task.EmailConfig != nil {
-			update = update.SetEmailConfig(task.EmailConfig)
-		} else {
-			update = update.ClearEmailConfig()
-		}
+	if task.EmailConfig != nil {
+		update = update.SetEmailConfig(task.EmailConfig)
+	} else {
+		update = update.ClearEmailConfig()
 	}
 
 	saved, err := update.Save(ctx)

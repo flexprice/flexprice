@@ -157,7 +157,6 @@ func TestUpdate_EmailConfig(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, []string{"b@x.com"}, repo.settings.EmailConfig.Recipients)
 		require.Equal(t, []string{"b@x.com"}, resp.EmailConfig.Recipients)
-		require.True(t, repo.wroteEmail)
 	})
 
 	t.Run("blank entry rejects", func(t *testing.T) {
@@ -191,7 +190,6 @@ func TestUpdate_EmailConfig(t *testing.T) {
 		require.NotNil(t, repo.settings)
 		require.Nil(t, repo.settings.EmailConfig)
 		require.Nil(t, resp.EmailConfig)
-		require.True(t, repo.wroteEmail)
 	})
 
 	t.Run("absent keeps", func(t *testing.T) {
@@ -202,8 +200,6 @@ func TestUpdate_EmailConfig(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, []string{"a@x.com"}, repo.settings.EmailConfig.Recipients)
 		require.Equal(t, []string{"a@x.com"}, resp.EmailConfig.Recipients)
-		require.False(t, repo.wroteEmail)
-		require.Equal(t, scheduledtask.SettingsFields{Name: true}, repo.fields)
 	})
 
 	t.Run("hourly stored interval rejects", func(t *testing.T) {

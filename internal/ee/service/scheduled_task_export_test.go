@@ -35,8 +35,6 @@ type exportRepoFake struct {
 	created     *scheduledtask.ScheduledTask
 	settings    *scheduledtask.ScheduledTask
 	settingsErr error
-	wroteEmail  bool
-	fields      scheduledtask.SettingsFields
 	// Committed by a concurrent writer on conflict.
 	winner    *scheduledtask.ScheduledTask
 	createErr error
@@ -84,9 +82,7 @@ func (r *exportRepoFake) Get(context.Context, string) (*scheduledtask.ScheduledT
 
 var settingsStamp = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 
-func (r *exportRepoFake) UpdateSettings(_ context.Context, t *scheduledtask.ScheduledTask, fields scheduledtask.SettingsFields) error {
-	r.fields = fields
-	r.wroteEmail = fields.Email
+func (r *exportRepoFake) UpdateSettings(_ context.Context, t *scheduledtask.ScheduledTask) error {
 	if r.winner != nil {
 		r.task = r.winner
 		return r.settingsErr
