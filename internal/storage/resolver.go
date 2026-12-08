@@ -23,17 +23,9 @@ const (
 	// upload_id and resolves it to a key under this bucket — the caller never
 	// supplies a URL.
 	PurposeImport Purpose = "import"
-	// PurposePublicAsset stores publicly served images (such as logos and icons) in the invoice bucket.
+	// PurposePublicAsset stores publicly served images (such as logos and icons) in their own bucket.
 	PurposePublicAsset Purpose = "public_asset"
 )
-
-// bucketPurpose maps a purpose to the purpose whose bucket it shares.
-func bucketPurpose(purpose Purpose) Purpose {
-	if purpose == PurposePublicAsset {
-		return PurposeInvoice
-	}
-	return purpose
-}
 
 // Resolver selects the Storage for an operation. Platform storage (invoices,
 // managed exports) follows the deployment's own cloud and is resolved once and
@@ -206,7 +198,7 @@ func (r *resolver) signerFor(purpose Purpose) (string, error) {
 // issuing live bucket calls. Import has its own enabled flag on
 // FlexpriceS3Imports, checked in platformBucket.
 func (r *resolver) checkProviderEnabled(purpose Purpose) error {
-	if bucketPurpose(purpose) != PurposeInvoice {
+	if purpose != PurposeInvoice && purpose != PurposePublicAsset {
 		return nil
 	}
 
@@ -243,8 +235,8 @@ func (r *resolver) platformBucket(purpose Purpose) (bucket, region string, err e
 
 	switch r.providerFor(purpose) {
 	case ProviderS3:
-		switch bucketPurpose(purpose) {
-		case PurposeInvoice:
+		switch purpose {
+		case PurposeInvoice, PurposePublicAsset:
 			region = r.cfg.S3.Region
 		case PurposeImport:
 			region = r.cfg.FlexpriceS3Imports.Region
@@ -268,9 +260,11 @@ func (r *resolver) BucketConfigFor(purpose Purpose) (config.BucketConfig, error)
 
 	switch r.providerFor(purpose) {
 	case ProviderGCS:
-		switch bucketPurpose(purpose) {
+		switch purpose {
 		case PurposeInvoice:
 			bc = r.cfg.GCS.InvoiceBucketConfig
+		case PurposePublicAsset:
+			bc = config.BucketConfig{Bucket: r.cfg.GCS.PublicAssetBucketConfig.Bucket}
 		case PurposeExport:
 			bc = config.BucketConfig{
 				Bucket:                r.cfg.FlexpriceGCSExports.Bucket,
@@ -280,9 +274,11 @@ func (r *resolver) BucketConfigFor(purpose Purpose) (config.BucketConfig, error)
 			return config.BucketConfig{}, unsupportedPurpose(purpose)
 		}
 	case ProviderS3:
-		switch bucketPurpose(purpose) {
+		switch purpose {
 		case PurposeInvoice:
 			bc = r.cfg.S3.InvoiceBucketConfig
+		case PurposePublicAsset:
+			bc = config.BucketConfig{Bucket: r.cfg.S3.PublicAssetBucketConfig.Bucket}
 		case PurposeExport:
 			bc = config.BucketConfig{
 				Bucket:                r.cfg.FlexpriceS3Exports.Bucket,
@@ -318,7 +314,7 @@ func (r *resolver) BucketConfigFor(purpose Purpose) (config.BucketConfig, error)
 			kind = ierr.ErrSystem
 		}
 		return config.BucketConfig{}, ierr.NewErrorf("no %s bucket configured for storage provider %s", purpose, r.providerFor(purpose)).
-			WithHint(missingBucketHint(r.providerFor(purpose), bucketPurpose(purpose))).
+			WithHint(missingBucketHint(r.providerFor(purpose), purpose)).
 			Mark(kind)
 	}
 
@@ -337,10 +333,14 @@ func missingBucketHint(provider Provider, purpose Purpose) string {
 	switch {
 	case provider == ProviderGCS && purpose == PurposeInvoice:
 		return "Set gcs.invoice.bucket (FLEXPRICE_GCS_INVOICE_BUCKET)"
+	case provider == ProviderGCS && purpose == PurposePublicAsset:
+		return "Set gcs.public_asset.bucket (FLEXPRICE_GCS_PUBLIC_ASSET_BUCKET)"
 	case provider == ProviderGCS && purpose == PurposeExport:
 		return "Set flexprice_gcs_exports.bucket (FLEXPRICE_FLEXPRICE_GCS_EXPORTS_BUCKET)"
 	case provider == ProviderS3 && purpose == PurposeInvoice:
 		return "Set s3.invoice.bucket (FLEXPRICE_S3_INVOICE_BUCKET)"
+	case provider == ProviderS3 && purpose == PurposePublicAsset:
+		return "Set s3.public_asset.bucket (FLEXPRICE_S3_PUBLIC_ASSET_BUCKET)"
 	case provider == ProviderS3 && purpose == PurposeImport:
 		return "Set flexprice_s3_imports.bucket (FLEXPRICE_FLEXPRICE_S3_IMPORTS_BUCKET)"
 	default:

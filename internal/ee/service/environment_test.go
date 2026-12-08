@@ -255,8 +255,6 @@ func (s *EnvironmentServiceSuite) TestProcessBrandingImage() {
 		s.Equal(a.Hash(), b.Hash())
 		key := publicAssetKey("tenant_1", a)
 		s.Equal("tenant_1/"+a.Hash()+".png", key)
-		s.Equal("production/tenant_1/assets/"+a.Hash()+".png", publicAssetObjectKey("production", key))
-		s.Equal("tenant_1/assets/"+a.Hash()+".png", publicAssetObjectKey("", key))
 	})
 }
 
