@@ -289,8 +289,8 @@ func TestRunFailureMessage(t *testing.T) {
 func TestExecuteExportWorkflow_SubDailySendsNoEmail(t *testing.T) {
 	for _, interval := range []types.ScheduledTaskInterval{
 		types.ScheduledTaskIntervalHourly,
-		types.ScheduledTaskIntervalEvery15Minutes,
-		types.ScheduledTaskIntervalEvery30Minutes,
+		types.ScheduledTaskInterval("15MIN"),
+		types.ScheduledTaskInterval("30MIN"),
 	} {
 		t.Run(string(interval), func(t *testing.T) {
 			r := newDeliveryRun(export.ScheduledTaskDetails{
@@ -308,7 +308,7 @@ func TestExecuteExportWorkflow_SubDailySendsNoEmail(t *testing.T) {
 
 func TestExecuteExportWorkflow_OldVersionEmailsSubHourly(t *testing.T) {
 	r := newDeliveryRun(export.ScheduledTaskDetails{
-		Interval: types.ScheduledTaskIntervalEvery15Minutes, EmailRecipients: []string{"a@x.com"},
+		Interval: types.ScheduledTaskInterval("15MIN"), EmailRecipients: []string{"a@x.com"},
 	}, nil, nil)
 	r.env.OnGetVersion("export-email-intervals", workflow.DefaultVersion, 1).Return(workflow.DefaultVersion)
 	r.run()

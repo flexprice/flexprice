@@ -267,9 +267,9 @@ func TestSendExportEmails_MixedRecipients(t *testing.T) {
 func TestSendExportEmails_SubDailySendsNothing(t *testing.T) {
 	for _, interval := range []types.ScheduledTaskInterval{
 		types.ScheduledTaskIntervalHourly,
-		types.ScheduledTaskIntervalEvery15Minutes,
-		types.ScheduledTaskIntervalEvery30Minutes,
-		types.ScheduledTaskIntervalCustom,
+		types.ScheduledTaskInterval("15MIN"),
+		types.ScheduledTaskInterval("30MIN"),
+		types.ScheduledTaskInterval("custom"),
 	} {
 		sender := &fakeSender{}
 		users := &fakeUsers{known: map[string]bool{"a@x.com": true}}

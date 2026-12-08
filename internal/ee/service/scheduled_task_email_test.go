@@ -91,7 +91,7 @@ func TestCreate_EmailRecipientValidation(t *testing.T) {
 
 	t.Run("sub-hourly rejects", func(t *testing.T) {
 		s, _ := emailService(&exportRepoFake{}, true)
-		for _, interval := range []types.ScheduledTaskInterval{types.ScheduledTaskIntervalEvery15Minutes, types.ScheduledTaskIntervalEvery30Minutes} {
+		for _, interval := range []types.ScheduledTaskInterval{types.ScheduledTaskInterval("15MIN"), types.ScheduledTaskInterval("30MIN")} {
 			err := s.validateRecipients(exportCtx(), interval, &types.ExportEmailConfig{Recipients: []string{"a@x.com"}})
 			require.Error(t, err)
 			require.True(t, ierr.IsValidation(err))
