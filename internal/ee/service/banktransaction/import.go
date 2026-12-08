@@ -13,7 +13,6 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/paymentmatching"
-	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/validator"
@@ -311,7 +310,7 @@ func (s *paymentImportService) errNothingToImport(imp *paymentmatching.Import) e
 
 // bankStatementAccounts reads the environment's remembered bank accounts.
 func (s *paymentImportService) bankStatementAccounts(ctx context.Context) (types.BankStatementAccountsConfig, error) {
-	return service.BankStatementAccounts(ctx, s.ServiceParams)
+	return s.hooks.bankStatementAccounts(ctx)
 }
 
 // savedAccount is the remembered bank account the statement belongs to: the one with its account number (unless a
@@ -364,7 +363,7 @@ func (s *paymentImportService) rememberAccount(ctx context.Context, imp *payment
 		}
 	}
 	next.UpdatedAt = clock.Now().UTC().Truncate(time.Second)
-	return service.MergeBankStatementAccounts(ctx, s.ServiceParams, map[string]*types.BankStatementAccount{imp.DetectedBankAccount.AccountKey(next.Label): &next})
+	return s.hooks.mergeBankStatementAccounts(ctx, map[string]*types.BankStatementAccount{imp.DetectedBankAccount.AccountKey(next.Label): &next})
 }
 
 func sameAccountSettings(a, b types.BankStatementAccount) bool {

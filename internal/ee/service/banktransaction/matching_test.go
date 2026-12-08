@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -35,9 +36,11 @@ import (
 
 type PaymentMatchingSuite struct {
 	testutil.BaseServiceTestSuite
-	params   Params
-	matching PaymentMatchingService
-	imports  PaymentImportService
+	// serviceParams are the stores the services run on; params is what the bank-transaction services take from them.
+	serviceParams service.ServiceParams
+	params        Params
+	matching      PaymentMatchingService
+	imports       PaymentImportService
 }
 
 func TestPaymentMatching(t *testing.T) {
@@ -47,7 +50,7 @@ func TestPaymentMatching(t *testing.T) {
 func (s *PaymentMatchingSuite) SetupTest() {
 	s.BaseServiceTestSuite.SetupTest()
 	st := s.GetStores()
-	s.params = Params{ServiceParams: service.ServiceParams{
+	s.serviceParams = service.ServiceParams{
 		Logger: s.GetLogger(), Config: s.GetConfig(), DB: s.GetDB(),
 		CustomerRepo: st.CustomerRepo, InvoiceRepo: st.InvoiceRepo, InvoiceLineItemRepo: st.InvoiceLineItemRepo,
 		PaymentRepo: st.PaymentRepo, BankTransactionRepo: st.BankTransactionRepo, RefundRepo: st.RefundRepo,
@@ -57,7 +60,8 @@ func (s *PaymentMatchingSuite) SetupTest() {
 		EnvironmentRepo: st.EnvironmentRepo, ConnectionRepo: st.ConnectionRepo, CheckoutSessionRepo: st.CheckoutSessionRepo,
 		HostedInvoiceTokenRepo: st.HostedInvoiceTokenRepo, BillingInstalmentRepo: st.BillingInstalmentRepo, CreditNoteRepo: st.CreditNoteRepo,
 		EventPublisher: s.GetPublisher(), WebhookPublisher: s.GetWebhookPublisher(), AlertLogsRepo: st.AlertLogsRepo,
-	}}
+	}
+	s.params = NewParams(s.serviceParams, nil, nil)
 	s.matching = NewPaymentMatchingService(s.params)
 	s.imports = NewPaymentImportService(s.params)
 	s.seedInvoices()
@@ -104,6 +108,14 @@ func (s *PaymentMatchingSuite) seedInvoices() {
 			AmountRemaining: decimal.NewFromInt(spec.amount), DueDate: &dueDate, BaseModel: types.GetDefaultBaseModel(ctx),
 		}))
 	}
+}
+
+// paramsWith is the suite's params built from service params changed by change, so the invoice and wallet services
+// see the change too.
+func (s *PaymentMatchingSuite) paramsWith(change func(params *service.ServiceParams)) Params {
+	params := s.serviceParams
+	change(&params)
+	return NewParams(params, s.params.PaymentReclassifier, s.params.PaymentPayerMatcher)
 }
 
 func (s *PaymentMatchingSuite) importStatement(ctx context.Context, name string) *dto.PaymentImportResponse {
@@ -653,7 +665,7 @@ func (s *PaymentMatchingSuite) TestUndoReversesAConfirmation() {
 	})
 
 	s.Run("a spent credit cannot be taken back", func() {
-		wallets := service.NewWalletService(s.params.ServiceParams)
+		wallets := service.NewWalletService(s.serviceParams)
 		s.Require().NoError(wallets.DebitWallet(ctx, &wallet.WalletOperation{
 			WalletID: walletID, Type: types.TransactionTypeDebit, CreditAmount: decimal.NewFromInt(10),
 			TransactionReason: types.TransactionReasonManualBalanceDebit, IdempotencyKey: "spend-some",
@@ -1015,7 +1027,7 @@ func (s *PaymentMatchingSuite) TestTransactionsListAndSummary() {
 	s.Equal("GRANITE SYSTEMS INC", lo.FromPtr(candidates.Items[0].BankTransaction.PayerName))
 	s.True(decimal.NewFromInt(5000).Equal(candidates.Items[0].AmountToApply))
 
-	payments, err := service.NewPaymentService(s.params.ServiceParams).ListPayments(ctx, &types.PaymentFilter{QueryFilter: types.NewNoLimitQueryFilter(), BankTransactionID: lo.ToPtr(got["EMBER FOODS"].ID)})
+	payments, err := service.NewPaymentService(s.serviceParams).ListPayments(ctx, &types.PaymentFilter{QueryFilter: types.NewNoLimitQueryFilter(), BankTransactionID: lo.ToPtr(got["EMBER FOODS"].ID)})
 	s.Require().NoError(err)
 	s.Require().Len(payments.Items, 1, "the payments list filters by bank transaction")
 	s.Equal(got["EMBER FOODS"].ID, lo.FromPtr(payments.Items[0].BankTransactionID))
@@ -1392,7 +1404,7 @@ func (s *PaymentMatchingSuite) TestAIReferencesFeedTheInvoiceStage() {
 
 func (s *PaymentMatchingSuite) TestCustomerSearchByNameEmailOrExternalID() {
 	ctx := s.GetContext()
-	svc := service.NewCustomerService(s.params.ServiceParams)
+	svc := service.NewCustomerService(s.serviceParams)
 	for _, q := range []string{"willow", "ext_cust_willow", "WILLOW MEDIA"} {
 		resp, err := svc.GetCustomers(ctx, &types.CustomerFilter{QueryFilter: types.NewDefaultQueryFilter(), Q: q})
 		s.Require().NoError(err, q)
@@ -1595,5 +1607,19 @@ func (s *PaymentMatchingSuite) TestPaymentRowsAreMatchedBySystemAndNeverMatched(
 		if t.Kind == types.TransactionKindPayment {
 			s.Nil(t.BankTransaction, "a payment row carries no match suggestion")
 		}
+	}
+}
+
+// NewParams fills every dependency the package declares from the service params, and nothing else is reachable.
+func (s *PaymentMatchingSuite) TestNewParamsFillsEveryDependency() {
+	params := NewParams(s.serviceParams, NewPaymentReclassifier(), NewPaymentPayerMatcher(&fakePayerMatcher{}, s.GetConfig()))
+	value := reflect.ValueOf(params)
+	for i := range value.NumField() {
+		field := value.Type().Field(i)
+		if !field.IsExported() {
+			continue
+		}
+		s.False(value.Field(i).IsZero(), "%s is not set", field.Name)
+		s.NotEqual("ServiceParams", field.Name, "the whole service params are never embedded")
 	}
 }

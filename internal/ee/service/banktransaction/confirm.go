@@ -129,7 +129,7 @@ func (s *paymentMatchingService) confirm(ctx context.Context, id string, req dto
 		return "", err
 	}
 	for _, paymentID := range paymentIDs {
-		service.PostPaymentJournal(ctx, s.ServiceParams, paymentID)
+		s.hooks.postPaymentJournal(ctx, paymentID)
 	}
 	if confirmed != nil {
 		// After the commit: re-matching other lines holds none of this confirmation's locks and cannot undo it.
@@ -199,10 +199,10 @@ func (s *paymentMatchingService) payInvoice(ctx context.Context, line *bankline.
 	if err := s.checkSplitInvoice(inv, l, customerID, line.Currency); err != nil {
 		return nil, err
 	}
-	if err := service.CheckInvoiceCheckoutGate(ctx, s.ServiceParams, inv, "pay"); err != nil {
+	if err := s.hooks.checkInvoiceCheckoutGate(ctx, inv, "pay"); err != nil {
 		return nil, err
 	}
-	invoices := service.NewInvoiceService(s.ServiceParams)
+	invoices := s.Invoices
 	p := s.linePayment(ctx, line, types.PaymentDestinationTypeInvoice, inv.ID, l.Amount, token+":"+inv.ID)
 	if err := s.PaymentRepo.Create(ctx, p); err != nil {
 		return nil, err
@@ -223,7 +223,7 @@ func (s *paymentMatchingService) payWallet(ctx context.Context, line *bankline.B
 	if err := s.DB.LockWithWait(ctx, postgres.LockRequest{Key: walletKey}); err != nil {
 		return nil, ierr.WithError(err).WithHint("Failed to acquire the customer's wallet lock").Mark(ierr.ErrInternal)
 	}
-	wallets := service.NewWalletService(s.ServiceParams)
+	wallets := s.Wallets
 	w, err := wallets.EnsurePrepaidWallet(ctx, customerID, line.Currency)
 	if err != nil {
 		return nil, err
@@ -315,7 +315,7 @@ func (s *paymentMatchingService) Reopen(ctx context.Context, id string, req dto.
 		}
 	}
 	for _, p := range voided {
-		service.PostPaymentJournal(ctx, s.ServiceParams, p.ID)
+		s.hooks.postPaymentJournal(ctx, p.ID)
 	}
 	if undone != nil {
 		s.forgetPayer(ctx, undone.ID, lo.FromPtr(undone.CustomerID))
@@ -360,7 +360,7 @@ func (s *paymentMatchingService) undoConfirmation(ctx context.Context, line *ban
 			Mark(ierr.ErrVersionConflict)
 	}
 
-	invoices := service.NewInvoiceService(s.ServiceParams)
+	invoices := s.Invoices
 	for _, p := range invoicePayments {
 		if err := invoices.UnapplyPayment(ctx, p.DestinationID, p.Amount); err != nil {
 			return nil, err
@@ -444,7 +444,7 @@ func (s *paymentMatchingService) takeBackCredit(ctx context.Context, p *payment.
 	if err := s.checkUnspent(credit); err != nil {
 		return err
 	}
-	return service.NewWalletService(s.ServiceParams).DebitWallet(ctx, &wallet.WalletOperation{
+	return s.Wallets.DebitWallet(ctx, &wallet.WalletOperation{
 		WalletID:          credit.WalletID,
 		Type:              types.TransactionTypeDebit,
 		CreditAmount:      credit.CreditAmount,

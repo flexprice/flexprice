@@ -13,7 +13,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/customermatch"
-	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/ee/service/customerdirectory"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -177,7 +176,7 @@ func (r *classifyRun) setAnswer(lineID string, answer aiAnswer) {
 // identifyWithAI asks the AI about each line, in parallel up to the matcher's cap. With storeCustomerStage, each line's
 // customer stage is stored as soon as its answer is in, so an import's progress can count it.
 func (s *paymentMatchingService) identifyWithAI(ctx context.Context, run *classifyRun, lines []*bankline.BankTransaction, storeCustomerStage bool) error {
-	directory := customerdirectory.New(service.NewCustomerService(s.ServiceParams))
+	directory := customerdirectory.New(s.Customers)
 	slots := make(chan struct{}, s.PaymentPayerMatcher.parallelism())
 	var wg sync.WaitGroup
 	var mu sync.Mutex

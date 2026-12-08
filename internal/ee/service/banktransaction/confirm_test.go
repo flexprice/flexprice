@@ -87,7 +87,7 @@ func (s *PaymentMatchingSuite) TestUndoIsBlockedWhenALinePaymentChanged() {
 			s.Require().NoError(s.GetStores().InvoiceLineItemRepo.Create(ctx, &invoice.InvoiceLineItem{ID: "li_ember", InvoiceID: p.DestinationID,
 				CustomerID: "cust_ember", Amount: decimal.NewFromInt(9065), Quantity: decimal.NewFromInt(1), Currency: "usd", BaseModel: types.GetDefaultBaseModel(ctx)}))
 			st := s.GetStores()
-			params := s.params.ServiceParams
+			params := s.serviceParams
 			params.TaxAppliedRepo, params.CreditNoteLineItemRepo, params.TaxRateRepo = st.TaxAppliedRepo, st.CreditNoteLineItemRepo, st.TaxRateRepo
 			params.TaxAssociationRepo, params.WalletRepo, params.SubRepo = st.TaxAssociationRepo, st.WalletRepo, st.SubscriptionRepo
 			_, err := service.NewCreditNoteService(params).CreateCreditNote(ctx, &dto.CreateCreditNoteRequest{
@@ -137,7 +137,7 @@ func (s *PaymentMatchingSuite) TestBankLinePaymentsCannotBeEditedDirectly() {
 	confirmed, err := s.matching.Confirm(ctx, ember.ID, dto.ConfirmBankTransactionRequest{})
 	s.Require().NoError(err)
 	paymentID := confirmed.Payments[0].ID
-	payments := service.NewPaymentService(s.params.ServiceParams)
+	payments := service.NewPaymentService(s.serviceParams)
 
 	_, err = payments.UpdatePayment(ctx, paymentID, dto.UpdatePaymentRequest{PaymentStatus: lo.ToPtr(string(types.PaymentStatusVoided))})
 	s.True(ierr.IsVersionConflict(err), "%v", err)
@@ -169,8 +169,7 @@ func (s *PaymentMatchingSuite) TestConfirmAndUndoLockInvoicesInIDOrder() {
 	s.importStatement(ctx, "acme-sandbox-statement-nov-1.csv")
 	iris := s.classifications(ctx)["IRIS ENERGY LLC"]
 	recorder := &lockOrderInvoices{Repository: s.GetStores().InvoiceRepo}
-	params := s.params
-	params.InvoiceRepo = recorder
+	params := s.paramsWith(func(params *service.ServiceParams) { params.InvoiceRepo = recorder })
 	matching := NewPaymentMatchingService(params)
 
 	reversed := split(0, 0, pays("inv_MOCK-OD-44-3", 6964), pays("inv_MOCK-OD-44-2", 6693))
@@ -274,8 +273,7 @@ func (s *PaymentMatchingSuite) TestARolledBackConfirmEmitsNoWalletOrInvoiceEvent
 	ctx := s.GetContext()
 	s.importStatement(ctx, "acme-sandbox-statement-nov-1.csv")
 	delta := s.classifications(ctx)["DELTA FOODS"]
-	params := s.params
-	params.DB = hookDB{s.GetDB()}
+	params := s.paramsWith(func(params *service.ServiceParams) { params.DB = hookDB{s.GetDB()} })
 	params.BankTransactionRepo = failingLines{s.GetStores().BankTransactionRepo}
 	before := s.webhooks(types.WebhookEventWalletTransactionCreated)
 	beforeInvoice := s.webhooks(types.WebhookEventInvoiceUpdatePayment)
@@ -300,9 +298,9 @@ func (s *PaymentMatchingSuite) TestARolledBackConfirmEmitsNoWalletOrInvoiceEvent
 // ReconcilePaymentStatus inside a caller's transaction (QuickBooks, bank confirms) runs its effects after the commit.
 func (s *PaymentMatchingSuite) TestReconcilePaymentStatusInsideATransactionWaitsForTheCommit() {
 	ctx := s.GetContext()
-	params := s.params
+	params := s.serviceParams
 	params.DB = hookDB{s.GetDB()}
-	invoices := service.NewInvoiceService(params.ServiceParams)
+	invoices := service.NewInvoiceService(params)
 	before := s.webhooks(types.WebhookEventInvoiceUpdatePayment)
 	amount := decimal.NewFromInt(100)
 
@@ -427,7 +425,7 @@ func (s *PaymentMatchingSuite) TestConfirmRefreshesSuggestionsItDisplaced() {
 // before it took the lock.
 func (s *PaymentMatchingSuite) TestUnapplyPaymentRefusesAVoidedOrRefundedInvoice() {
 	ctx := s.GetContext()
-	invoices := service.NewInvoiceService(s.params.ServiceParams)
+	invoices := service.NewInvoiceService(s.serviceParams)
 	tests := []struct {
 		name   string
 		change func(inv *invoice.Invoice)
@@ -476,7 +474,7 @@ func (s *PaymentMatchingSuite) TestReclassifyWithNothingPendingReadsNoInvoices()
 func (s *PaymentMatchingSuite) TestReconcilePaymentStatusLocksTheInvoice() {
 	ctx := s.GetContext()
 	recorder := &lockOrderInvoices{Repository: s.GetStores().InvoiceRepo}
-	params := s.params.ServiceParams
+	params := s.serviceParams
 	params.InvoiceRepo = recorder
 	amount := decimal.NewFromInt(100)
 	s.Require().NoError(service.NewInvoiceService(params).ReconcilePaymentStatus(ctx, "inv_MOCK-ND-45", types.PaymentStatusPending, &amount))

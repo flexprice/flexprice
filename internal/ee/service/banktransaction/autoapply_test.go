@@ -15,7 +15,7 @@ import (
 
 // enableAutoApply turns auto-apply on for the suite's environment through the settings API.
 func (s *PaymentMatchingSuite) enableAutoApply(ctx context.Context, value map[string]interface{}) {
-	_, err := service.NewSettingsService(s.params.ServiceParams).UpdateSettingByKey(ctx, types.SettingKeyBankTransactionAutoApply, &dto.UpdateSettingRequest{Value: value})
+	_, err := service.NewSettingsService(s.serviceParams).UpdateSettingByKey(ctx, types.SettingKeyBankTransactionAutoApply, &dto.UpdateSettingRequest{Value: value})
 	s.Require().NoError(err)
 }
 

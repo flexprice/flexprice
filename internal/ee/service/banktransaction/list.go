@@ -9,7 +9,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/payment"
 	"github.com/flexprice/flexprice/internal/domain/paymentmatching"
-	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/validator"
@@ -63,7 +62,7 @@ func (s *paymentMatchingService) addSearchTransactionKeys(ctx context.Context, f
 	if search == "" {
 		return nil
 	}
-	accounts, err := service.BankStatementAccounts(ctx, s.ServiceParams)
+	accounts, err := s.hooks.bankStatementAccounts(ctx)
 	if err != nil {
 		return err
 	}
