@@ -48,22 +48,11 @@ func TestFormatOpened_FailureNamesSeverityPlaceAndIds(t *testing.T) {
 	}
 }
 
-func TestFormatOpened_EveryKindHasItsOwnSeverity(t *testing.T) {
+func TestFormatOpened_TheRollupHasItsOwnSeverity(t *testing.T) {
 	now := time.Date(2026, 11, 19, 9, 0, 0, 0, time.UTC)
-	cov := FormatOpened(Incident{Key: Key{Scenario: "lifecycle", Persona: "baseline-a"}, Kind: KindCoverage, OpenedAt: now.Add(24 * time.Hour), Summary: "skip persona: not provisioned"},
-		BindingState{SkippingSince: now, Last: e2eprobe.Skip("persona", "not provisioned")}, testIdentity)
-	if l := lines(cov); l[0] != ":warning: *NO COVERAGE* · *lifecycle · baseline-a* · staging-mumbai" || !strings.Contains(cov, "skipping for 24h0m") || !strings.Contains(cov, "not provisioned") {
-		t.Errorf("coverage text:\n%s", cov)
-	}
 	infra := FormatOpened(Incident{Key: Key{Scenario: "api"}, Kind: KindInfra, OpenedAt: now, Summary: "3 bindings saw infrastructure errors in the last 15m: a, b, c"}, BindingState{}, testIdentity)
 	if l := lines(infra); l[0] != ":fire: *API ERRORS* · staging-mumbai" || !strings.Contains(infra, "• 3 bindings saw infrastructure errors") {
 		t.Errorf("infra text:\n%s", infra)
-	}
-	need := "setting wallet_balance_alert_config.alert_enabled is false; enable it in the console"
-	setup := FormatOpened(Incident{Key: Key{Scenario: "preflight"}, Kind: KindSetup, OpenedAt: now, Summary: "preflight: " + need, Runs: 1},
-		BindingState{Last: e2eprobe.SetupNeeded("preflight", []string{need}, nil)}, testIdentity)
-	if l := lines(setup); l[0] != ":wrench: *SETUP NEEDED* · *preflight* · staging-mumbai" || !strings.Contains(setup, "• "+need) || !strings.Contains(setup, "daily digest") {
-		t.Errorf("setup text:\n%s", setup)
 	}
 }
 
@@ -106,20 +95,16 @@ func TestFormatReminder_UsesNowAndListsEveryIncident(t *testing.T) {
 	}
 }
 
-func TestFormatResolved_NamesTheKind(t *testing.T) {
+func TestFormatResolved_NamesTheBindingOrTheRollup(t *testing.T) {
 	opened := time.Date(2026, 11, 19, 9, 0, 0, 0, time.UTC)
 	out := FormatResolved(Incident{Key: Key{Scenario: "usage", Persona: "taxed"}, Kind: KindFailure, OpenedAt: opened}, BindingState{}, opened.Add(95*time.Minute), testIdentity)
 	got := lines(out)
 	if got[0] != ":white_check_mark: *RECOVERED* · *usage · taxed* · staging-mumbai · after 1h35m" || got[len(got)-1] != "tenant tnt_1 · env env_1" {
 		t.Errorf("resolved text:\n%s", out)
 	}
-	setup := FormatResolved(Incident{Key: Key{Scenario: "preflight"}, Kind: KindSetup, OpenedAt: opened}, BindingState{}, opened.Add(time.Hour), testIdentity)
-	if !strings.HasPrefix(setup, ":white_check_mark: *SETUP COMPLETE* · *preflight*") {
-		t.Errorf("setup resolved text:\n%s", setup)
-	}
-	cov := FormatResolved(Incident{Key: Key{Scenario: "lifecycle", Persona: "baseline-a"}, Kind: KindCoverage, OpenedAt: opened}, BindingState{}, opened.Add(time.Hour), testIdentity)
-	if !strings.HasPrefix(cov, ":white_check_mark: *RUNNING AGAIN* · *lifecycle · baseline-a*") {
-		t.Errorf("coverage resolved text:\n%s", cov)
+	infra := FormatResolved(Incident{Key: Key{Scenario: "api"}, Kind: KindInfra, OpenedAt: opened}, BindingState{}, opened.Add(time.Hour), testIdentity)
+	if !strings.HasPrefix(infra, ":white_check_mark: *RECOVERED* · API ERRORS · staging-mumbai · after 1h0m") {
+		t.Errorf("rollup resolved text:\n%s", infra)
 	}
 }
 
