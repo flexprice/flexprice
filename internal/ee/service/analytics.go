@@ -12,6 +12,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/analytics"
 	"github.com/flexprice/flexprice/internal/domain/events"
+	"github.com/flexprice/flexprice/internal/domain/scheduledtask"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
@@ -285,6 +286,9 @@ func (s *analyticsService) UpdateView(ctx context.Context, v *analytics.View) er
 	if err := s.validateDefinition(v.Definition); err != nil {
 		return err
 	}
+	if err := s.checkViewExports(ctx, v); err != nil {
+		return err
+	}
 	v.Version = cur.Version + 1
 	if err := s.views.Update(ctx, v); err != nil {
 		return err
@@ -298,7 +302,65 @@ func (s *analyticsService) UpdateView(ctx context.Context, v *analytics.View) er
 }
 
 func (s *analyticsService) DeleteView(ctx context.Context, id string) error {
+	tasks, err := s.exportsUsingView(ctx, id)
+	if err != nil {
+		return err
+	}
+	if len(tasks) > 0 {
+		return ierr.NewErrorf("view is used by %d scheduled exports", len(tasks)).
+			WithHint("Delete the scheduled exports that use this view first").
+			WithReportableDetails(map[string]interface{}{"scheduled_task_ids": taskIDs(tasks)}).
+			Mark(ierr.ErrInvalidOperation)
+	}
 	return s.views.Delete(ctx, id)
+}
+
+// exportsUsingView lists published exports reading the view.
+func (s *analyticsService) exportsUsingView(ctx context.Context, viewID string) ([]*scheduledtask.ScheduledTask, error) {
+	if s.ScheduledTaskRepo == nil {
+		return nil, nil
+	}
+	tasks, err := s.ScheduledTaskRepo.List(ctx, &scheduledtask.ListFilters{EntityType: types.ScheduledTaskEntityTypeAnalyticsView})
+	if err != nil {
+		return nil, err
+	}
+	// ponytail: in-memory view filter, add repo filter if large
+	var using []*scheduledtask.ScheduledTask
+	for _, t := range tasks {
+		if t.SourceConfig != nil && t.SourceConfig.ViewID == viewID {
+			using = append(using, t)
+		}
+	}
+	return using, nil
+}
+
+// checkViewExports rejects edits that break exports.
+func (s *analyticsService) checkViewExports(ctx context.Context, v *analytics.View) error {
+	tasks, err := s.exportsUsingView(ctx, v.ID)
+	if err != nil {
+		return err
+	}
+	for _, t := range tasks {
+		grain, err := s.validateViewDefinition(v.Definition, intervalWindowDays(t.Interval))
+		if err == nil {
+			err = checkGrain(grain, t.Interval)
+		}
+		if err != nil {
+			return ierr.WithError(err).
+				WithHintf("This change breaks scheduled export %s", t.ID).
+				WithReportableDetails(map[string]interface{}{"scheduled_task_id": t.ID}).
+				Mark(ierr.ErrValidation)
+		}
+	}
+	return nil
+}
+
+func taskIDs(tasks []*scheduledtask.ScheduledTask) []string {
+	ids := make([]string, len(tasks))
+	for i, t := range tasks {
+		ids[i] = t.ID
+	}
+	return ids
 }
 
 // translateDimensions applies translateDimension to every dim, preserving
@@ -630,7 +692,12 @@ func (s *analyticsService) ValidateViewSource(ctx context.Context, viewID string
 	if v.Definition == nil {
 		return "", ierr.NewError("view has no definition").Mark(ierr.ErrValidation)
 	}
-	def := exportDefinition(*v.Definition, analytics.FormatRange(time.Unix(0, 0), time.Unix(86400, 0)))
+	return s.validateViewDefinition(v.Definition, windowDays)
+}
+
+// validateViewDefinition checks one definition for export.
+func (s *analyticsService) validateViewDefinition(saved *analytics.ViewDefinition, windowDays int) (types.Grain, error) {
+	def := exportDefinition(*saved, analytics.FormatRange(time.Unix(0, 0), time.Unix(86400, 0)))
 	if err := rejectUsageView(def); err != nil {
 		return "", err
 	}

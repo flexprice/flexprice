@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/domain/analytics"
+	"github.com/flexprice/flexprice/internal/domain/scheduledtask"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -302,4 +303,40 @@ func TestValidateViewSource_ReturnsTimeseriesGrain(t *testing.T) {
 	grain, err = svc.ValidateViewSource(ctx, scalar.ID, 1)
 	require.NoError(t, err)
 	assert.Empty(t, grain)
+}
+
+func TestViewMutations_GuardScheduledExports(t *testing.T) {
+	repo := &testutil.InMemoryReportsRepo{On: true}
+	views := testutil.NewInMemoryAnalyticsViewStore()
+	exports := &listRepoFake{}
+	svc := NewAnalyticsService(ServiceParams{ReportsRepo: repo, AnalyticsViewRepo: views, ScheduledTaskRepo: exports})
+	ctx := userCtx("env_1")
+
+	def := billingView(types.ShapeTimeseries)
+	def.Metrics = []types.Metric{types.MetricEventsVolume}
+	def.Time.Grain = types.GrainDay
+	v := &analytics.View{Name: "vol", Definition: def}
+	require.NoError(t, svc.CreateView(ctx, v))
+	exports.tasks = []*scheduledtask.ScheduledTask{
+		{ID: "st_other", Interval: types.ScheduledTaskIntervalWeekly, SourceConfig: &types.ExportSourceConfig{ViewID: "view_other"}},
+		{ID: "st_1", Interval: types.ScheduledTaskIntervalWeekly, SourceConfig: &types.ExportSourceConfig{ViewID: v.ID}},
+	}
+
+	coarser := *def
+	coarser.Time.Grain = types.GrainMonth
+	err := svc.UpdateView(ctx, &analytics.View{ID: v.ID, Name: "vol", Definition: &coarser})
+	require.Error(t, err)
+	assert.True(t, ierr.IsValidation(err), "got %v", err)
+	assert.Contains(t, err.Error(), "grain month is coarser than the weekly interval")
+
+	finer := *def
+	finer.Time.Grain = types.GrainDay
+	require.NoError(t, svc.UpdateView(ctx, &analytics.View{ID: v.ID, Name: "vol2", Definition: &finer}))
+
+	err = svc.DeleteView(ctx, v.ID)
+	require.Error(t, err)
+	assert.True(t, ierr.IsInvalidOperation(err), "got %v", err)
+
+	exports.tasks = exports.tasks[:1]
+	require.NoError(t, svc.DeleteView(ctx, v.ID))
 }
