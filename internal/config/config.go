@@ -1089,7 +1089,7 @@ type MeterUsageTrackingConfig struct {
 	ConsumerGroup             string        `mapstructure:"consumer_group" default:"v1_meter_usage_tracking_service"`
 	TopicDLQ                  string        `mapstructure:"topic_dlq" default:""`
 	RedisDeduplicationEnabled bool          `mapstructure:"redis_deduplication_enabled" default:"false"`
-	RedisDeduplicationTTL     time.Duration `mapstructure:"redis_deduplication_ttl" default:"24h"`
+	RedisDeduplicationTTL     time.Duration `mapstructure:"redis_deduplication_ttl" default:"12h"`
 
 	// event.rejected webhook (fired when an event produces no meter usage); opt-in.
 	RejectedEventWebhookEnabled bool `mapstructure:"rejected_event_webhook_enabled" default:"false"`
@@ -1291,12 +1291,12 @@ type BulkMeterUsageTrackingConfig struct {
 	ConsumerGroup                string        `mapstructure:"consumer_group" default:"v1_bulk_meter_usage_tracking"`
 	TopicDLQ                     string        `mapstructure:"topic_dlq" default:""`
 	RedisDeduplicationEnabled    bool          `mapstructure:"redis_deduplication_enabled" default:"true"`
-	RedisDeduplicationTTL        time.Duration `mapstructure:"redis_deduplication_ttl" default:"24h"`
+	RedisDeduplicationTTL        time.Duration `mapstructure:"redis_deduplication_ttl" default:"12h"`
 	PostInsertSideEffectsEnabled bool          `mapstructure:"post_insert_side_effects_enabled" default:"true"`
 }
 
 // DefaultRedisDeduplicationTTL is the fallback TTL.
-const DefaultRedisDeduplicationTTL = 24 * time.Hour
+const DefaultRedisDeduplicationTTL = 12 * time.Hour
 
 func dedupTTLOrDefault(ttl time.Duration) time.Duration {
 	if ttl <= 0 {

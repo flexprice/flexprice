@@ -341,8 +341,8 @@ func TestDeduplicationTTL(t *testing.T) {
 		ttl  time.Duration
 		want time.Duration
 	}{
-		{"unset falls back", 0, 24 * time.Hour},
-		{"negative falls back", -time.Minute, 24 * time.Hour},
+		{"unset falls back", 0, 12 * time.Hour},
+		{"negative falls back", -time.Minute, 12 * time.Hour},
 		{"override honored", 30 * time.Minute, 30 * time.Minute},
 	}
 	for _, tt := range tests {
@@ -372,8 +372,8 @@ func TestDeduplicationTTLFromYAMLAndEnv(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewConfig() error: %v", err)
 	}
-	assert.Equal(t, 24*time.Hour, cfg.MeterUsageTracking.DeduplicationTTL())
-	assert.Equal(t, 24*time.Hour, cfg.BulkMeterUsageTracking.DeduplicationTTL())
+	assert.Equal(t, 12*time.Hour, cfg.MeterUsageTracking.DeduplicationTTL())
+	assert.Equal(t, 12*time.Hour, cfg.BulkMeterUsageTracking.DeduplicationTTL())
 
 	t.Setenv("FLEXPRICE_BULK_METER_USAGE_TRACKING_REDIS_DEDUPLICATION_TTL", "15m")
 	t.Setenv("FLEXPRICE_METER_USAGE_TRACKING_REDIS_DEDUPLICATION_TTL", "2h")

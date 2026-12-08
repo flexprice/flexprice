@@ -870,7 +870,7 @@ func TestDedupLockTTL(t *testing.T) {
 		ttl  time.Duration
 		want time.Duration
 	}{
-		{"default when unset", 0, 24 * time.Hour},
+		{"default when unset", 0, 12 * time.Hour},
 		{"default when negative", -time.Minute, eventDeduplicationLockTTL},
 		{"override", 20 * time.Minute, 20 * time.Minute},
 	}
