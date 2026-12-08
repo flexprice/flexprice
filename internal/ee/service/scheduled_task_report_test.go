@@ -74,7 +74,7 @@ func viewCreateReq() dto.CreateScheduledTaskRequest {
 	}
 }
 
-func TestRequireAnalyticsRead(t *testing.T) {
+func TestRequireExportSource(t *testing.T) {
 	r := testRBAC(t)
 	base := exportCtx()
 	tests := []struct {
@@ -94,7 +94,7 @@ func TestRequireAnalyticsRead(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := requireAnalyticsRead(tt.ctx, tt.rbac, tt.entity)
+			err := tt.rbac.RequireExportSource(types.GetRoles(tt.ctx), tt.entity)
 			if tt.denied {
 				require.Error(t, err)
 				require.True(t, ierr.IsPermissionDenied(err), "got %v", err)
@@ -250,6 +250,19 @@ func TestUpdateAndForceRun_ReportNeedsAnalyticsRead(t *testing.T) {
 			require.Error(t, err)
 			require.True(t, ierr.IsPermissionDenied(err), "got %v", err)
 			require.Nil(t, tc.args)
+		})
+		t.Run(string(entity)+"/delete", func(t *testing.T) {
+			repo := &exportRepoFake{task: storedExportTask(entity)}
+			sched := &exportSchedulerFake{}
+			s := newExportService(repo, &exportTemporalFake{})
+			s.scheduler = sched
+			s.rbac = testRBAC(t)
+
+			err := s.DeleteScheduledTask(withRoles(exportCtx(), roleWithoutAnalytics), "st_1")
+			require.Error(t, err)
+			require.True(t, ierr.IsPermissionDenied(err), "got %v", err)
+			require.Empty(t, repo.updates)
+			require.Empty(t, sched.calls)
 		})
 	}
 }

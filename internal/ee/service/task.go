@@ -1275,7 +1275,7 @@ func (s *taskService) GenerateDownloadURL(ctx context.Context, id string) (strin
 			Mark(ierr.ErrNotFound)
 	}
 
-	if err := requireAnalyticsRead(ctx, s.RBAC, scheduledTask.EntityType); err != nil {
+	if err := s.RBAC.RequireExportSource(types.GetRoles(ctx), scheduledTask.EntityType); err != nil {
 		return "", err
 	}
 

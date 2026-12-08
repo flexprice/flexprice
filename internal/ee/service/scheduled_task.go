@@ -67,19 +67,6 @@ func NewScheduledTaskService(
 	}
 }
 
-// Denies report exports without analytics read.
-func requireAnalyticsRead(ctx context.Context, rbacService *rbac.RBACService, entity types.ScheduledTaskEntityType) error {
-	if !scheduledtask.IsReportSource(entity) {
-		return nil
-	}
-	if rbacService != nil && rbacService.HasPermission(types.GetRoles(ctx), string(types.EntityAnalytics), string(types.ActionRead)) {
-		return nil
-	}
-	return ierr.NewError("analytics read permission required").
-		WithHint("Report exports require analytics read access").
-		Mark(ierr.ErrPermissionDenied)
-}
-
 func (s *scheduledTaskService) validateSource(ctx context.Context, req dto.CreateScheduledTaskRequest) error {
 	if !scheduledtask.IsReportSource(req.EntityType) {
 		return nil
@@ -149,7 +136,7 @@ func (s *scheduledTaskService) CreateScheduledTask(ctx context.Context, req dto.
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
-	if err := requireAnalyticsRead(ctx, s.rbac, req.EntityType); err != nil {
+	if err := s.rbac.RequireExportSource(types.GetRoles(ctx), req.EntityType); err != nil {
 		return nil, err
 	}
 	if err := s.validateSource(ctx, req); err != nil {
@@ -243,7 +230,7 @@ func (s *scheduledTaskService) GetScheduledTask(ctx context.Context, id string) 
 			WithHint("Scheduled task not found").
 			Mark(ierr.ErrNotFound)
 	}
-	if err := requireAnalyticsRead(ctx, s.rbac, task.EntityType); err != nil {
+	if err := s.rbac.RequireExportSource(types.GetRoles(ctx), task.EntityType); err != nil {
 		return nil, err
 	}
 
@@ -298,7 +285,7 @@ func (s *scheduledTaskService) ListScheduledTasks(ctx context.Context, filter *t
 
 	resp := dto.ToScheduledTaskListResponse(tasks, pagination)
 	for _, item := range resp.Items {
-		if requireAnalyticsRead(ctx, s.rbac, item.EntityType) != nil {
+		if s.rbac.RequireExportSource(types.GetRoles(ctx), item.EntityType) != nil {
 			item.SourceConfig = nil
 		}
 	}
@@ -323,7 +310,7 @@ func (s *scheduledTaskService) UpdateScheduledTask(ctx context.Context, id strin
 			Mark(ierr.ErrNotFound)
 	}
 
-	if err := requireAnalyticsRead(ctx, s.rbac, task.EntityType); err != nil {
+	if err := s.rbac.RequireExportSource(types.GetRoles(ctx), task.EntityType); err != nil {
 		return nil, err
 	}
 
@@ -430,6 +417,10 @@ func (s *scheduledTaskService) DeleteScheduledTask(ctx context.Context, id strin
 		return ierr.WithError(err).
 			WithHint("Scheduled task not found").
 			Mark(ierr.ErrNotFound)
+	}
+
+	if err := s.rbac.RequireExportSource(types.GetRoles(ctx), task.EntityType); err != nil {
+		return err
 	}
 
 	// Check if already archived
@@ -561,7 +552,7 @@ func (s *scheduledTaskService) triggerForceRun(ctx context.Context, taskID strin
 		return "", time.Time{}, time.Time{}, "", err
 	}
 
-	if err := requireAnalyticsRead(ctx, s.rbac, task.EntityType); err != nil {
+	if err := s.rbac.RequireExportSource(types.GetRoles(ctx), task.EntityType); err != nil {
 		return "", time.Time{}, time.Time{}, "", err
 	}
 
