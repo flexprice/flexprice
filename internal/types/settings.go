@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"reflect"
+	"sort"
 	"strings"
 	"time"
 
@@ -114,8 +115,10 @@ type SettingsOverride struct {
 }
 
 // settingsOverrideKeys are the JSON keys SettingsOverride accepts.
-var settingsOverrideKeys = func() []string {
-	t := reflect.TypeOf(SettingsOverride{})
+var settingsOverrideKeys = jsonKeys(reflect.TypeOf(SettingsOverride{}))
+
+// jsonKeys lists the JSON keys of a struct type's fields.
+func jsonKeys(t reflect.Type) []string {
 	keys := make([]string, 0, t.NumField())
 	for i := 0; i < t.NumField(); i++ {
 		if name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ","); name != "" && name != "-" {
@@ -123,22 +126,34 @@ var settingsOverrideKeys = func() []string {
 		}
 	}
 	return keys
-}()
+}
+
+// splitUnknownKeys decodes a JSON object and removes the keys not in allowed, returning them sorted.
+func splitUnknownKeys(data []byte, allowed []string) (map[string]json.RawMessage, []string, error) {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, nil, err
+	}
+	var unknown []string
+	for key := range raw {
+		if !lo.Contains(allowed, key) {
+			unknown = append(unknown, key)
+			delete(raw, key)
+		}
+	}
+	sort.Strings(unknown)
+	return raw, unknown, nil
+}
 
 // UnmarshalJSON keeps unknown keys for Validate to reject, so a misspelt key is not read as
 // an empty update that clears every override. A key sent as null clears only that key.
 func (s *SettingsOverride) UnmarshalJSON(data []byte) error {
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(data, &raw); err != nil {
+	raw, unknown, err := splitUnknownKeys(data, settingsOverrideKeys)
+	if err != nil {
 		return err
 	}
-
-	s.unknownKeys = nil
+	s.unknownKeys = unknown
 	for key, value := range raw {
-		if !lo.Contains(settingsOverrideKeys, key) {
-			s.unknownKeys = append(s.unknownKeys, key)
-			continue
-		}
 		if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
 			raw[key] = json.RawMessage("{}")
 		}
@@ -152,9 +167,48 @@ func (s *SettingsOverride) UnmarshalJSON(data []byte) error {
 	return json.Unmarshal(known, (*plain)(s))
 }
 
+// unknownSettingsKeys lists every unknown key in the override as a dotted path.
+func (s *SettingsOverride) unknownSettingsKeys() []string {
+	keys := append([]string{}, s.unknownKeys...)
+	if s.IntegrationSync == nil {
+		return keys
+	}
+	for _, key := range s.IntegrationSync.unknownKeys {
+		keys = append(keys, "integration_sync."+key)
+	}
+	if s.IntegrationSync.Invoice != nil {
+		for _, key := range s.IntegrationSync.Invoice.unknownKeys {
+			keys = append(keys, "integration_sync.invoice."+key)
+		}
+	}
+	return keys
+}
+
 // IntegrationSyncOverride turns off syncing to chosen providers.
 type IntegrationSyncOverride struct {
 	Invoice *EntitySyncOverride `json:"invoice,omitempty"`
+
+	unknownKeys []string
+}
+
+var integrationSyncOverrideKeys = jsonKeys(reflect.TypeOf(IntegrationSyncOverride{}))
+
+// UnmarshalJSON keeps unknown keys for Validate to reject, so a misspelt key cannot clear the stored lists.
+func (o *IntegrationSyncOverride) UnmarshalJSON(data []byte) error {
+	raw, unknown, err := splitUnknownKeys(data, integrationSyncOverrideKeys)
+	if err != nil {
+		return err
+	}
+	known, err := json.Marshal(raw)
+	if err != nil {
+		return err
+	}
+	type plain IntegrationSyncOverride
+	if err := json.Unmarshal(known, (*plain)(o)); err != nil {
+		return err
+	}
+	o.unknownKeys = unknown
+	return nil
 }
 
 // EntitySyncOverride lists the providers an entity is not pushed to.
@@ -162,6 +216,28 @@ type IntegrationSyncOverride struct {
 type EntitySyncOverride struct {
 	// Providers that do not receive these invoices; send an empty list to clear it.
 	DisabledProviders []SecretProvider `json:"disabled_providers"`
+
+	unknownKeys []string
+}
+
+var entitySyncOverrideKeys = jsonKeys(reflect.TypeOf(EntitySyncOverride{}))
+
+// UnmarshalJSON keeps unknown keys for Validate to reject, so a misspelt key cannot clear the stored list.
+func (o *EntitySyncOverride) UnmarshalJSON(data []byte) error {
+	raw, unknown, err := splitUnknownKeys(data, entitySyncOverrideKeys)
+	if err != nil {
+		return err
+	}
+	known, err := json.Marshal(raw)
+	if err != nil {
+		return err
+	}
+	type plain EntitySyncOverride
+	if err := json.Unmarshal(known, (*plain)(o)); err != nil {
+		return err
+	}
+	o.unknownKeys = unknown
+	return nil
 }
 
 // InvoiceSyncProviders are the providers a finalized invoice is pushed to; the invoice sync dispatch starts one sync per provider here.
@@ -184,9 +260,12 @@ func (s *SettingsOverride) Validate() error {
 	if s == nil {
 		return nil
 	}
-	if len(s.unknownKeys) > 0 {
-		return ierr.NewErrorf("unknown settings key: %s", strings.Join(s.unknownKeys, ", ")).
-			WithHintf("Settings accept only %s", strings.Join(settingsOverrideKeys, ", ")).
+	if unknown := s.unknownSettingsKeys(); len(unknown) > 0 {
+		return ierr.NewErrorf("unknown settings key: %s", strings.Join(unknown, ", ")).
+			WithHintf("Settings accept only %s; integration_sync accepts %s; integration_sync.invoice accepts %s",
+				strings.Join(settingsOverrideKeys, ", "),
+				strings.Join(integrationSyncOverrideKeys, ", "),
+				strings.Join(entitySyncOverrideKeys, ", ")).
 			Mark(ierr.ErrValidation)
 	}
 	if s.IntegrationSync == nil || s.IntegrationSync.Invoice == nil {

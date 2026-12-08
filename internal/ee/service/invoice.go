@@ -4575,10 +4575,11 @@ func (s *invoiceService) PublishInvoiceSyncWebhook(ctx context.Context, invoiceI
 	if syncErr == "" {
 		disabled, err := s.IsInvoiceSyncDisabled(ctx, invoiceID, provider)
 		if err != nil {
-			s.Logger.Error(ctx, "failed to check invoice sync opt-out for the sync webhook",
+			s.Logger.Error(ctx, "failed to check invoice sync opt-out, not sending the sync webhook",
 				"error", err,
 				"invoice_id", invoiceID,
 				"provider", provider)
+			return
 		}
 		if disabled {
 			return

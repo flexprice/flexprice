@@ -3895,10 +3895,14 @@ func (s *InvoiceServiceSuite) TestPublishInvoiceSyncWebhook() {
 		invoiceID   string
 		withMapping bool
 		syncErr     string
+		syncOff     bool // the customer turns Stripe off after the invoice was synced
+		noInvoice   bool // the opt-out check cannot read the invoice
 		wantEvent   types.WebhookEventName
 		wantError   string
 	}{
 		{name: "success with mapping", invoiceID: "inv_sync_ok", withMapping: true, wantEvent: types.WebhookEventInvoiceSyncSuccess},
+		{name: "success with mapping but provider turned off", invoiceID: "inv_sync_turned_off", withMapping: true, syncOff: true},
+		{name: "success with mapping but opt-out check fails", invoiceID: "inv_sync_check_fails", withMapping: true, noInvoice: true},
 		{name: "success without mapping is a skip", invoiceID: "inv_sync_skip"},
 		{name: "failure without mapping", invoiceID: "inv_sync_fail", syncErr: "stripe down", wantEvent: types.WebhookEventInvoiceSyncFailed, wantError: "stripe down"},
 		{name: "failure after mapping was created", invoiceID: "inv_sync_fail_mapped", withMapping: true, syncErr: "finalize failed", wantEvent: types.WebhookEventInvoiceSyncFailed, wantError: "finalize failed"},
@@ -3907,6 +3911,23 @@ func (s *InvoiceServiceSuite) TestPublishInvoiceSyncWebhook() {
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			ctx := s.GetContext()
+			if !tt.noInvoice {
+				cust := &customer.Customer{
+					ID:         "cust_" + tt.invoiceID,
+					ExternalID: "ext_" + tt.invoiceID,
+					Name:       tt.invoiceID,
+					BaseModel:  types.GetDefaultBaseModel(ctx),
+				}
+				if tt.syncOff {
+					cust.Settings = invoiceSyncOff(types.SecretProviderStripe)
+				}
+				s.Require().NoError(s.GetStores().CustomerRepo.Create(ctx, cust))
+				s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, &invoice.Invoice{
+					ID:         tt.invoiceID,
+					CustomerID: cust.ID,
+					BaseModel:  types.GetDefaultBaseModel(ctx),
+				}))
+			}
 			if tt.withMapping {
 				s.NoError(s.GetStores().EntityIntegrationMappingRepo.Create(ctx, &entityintegrationmapping.EntityIntegrationMapping{
 					ID:               "eim_" + tt.invoiceID,

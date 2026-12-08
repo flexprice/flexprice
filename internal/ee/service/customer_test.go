@@ -562,6 +562,26 @@ func (s *CustomerServiceSuite) TestUpdateCustomer() {
 			errorCode:     ierr.ErrCodeValidation,
 		},
 		{
+			name:          "settings_nested_unknown_key_rejected",
+			id:            "cust-1",
+			request:       dto.UpdateCustomerRequest{Settings: settingsJSON(`{"integration_sync": {"invoices": {"disabled_providers": ["razorpay"]}}}`)},
+			expectedError: true,
+			errorCode:     ierr.ErrCodeValidation,
+		},
+		{
+			name:          "settings_misspelt_providers_key_rejected",
+			id:            "cust-1",
+			request:       dto.UpdateCustomerRequest{Settings: settingsJSON(`{"integration_sync": {"invoice": {"disabled_provider": ["razorpay"]}}}`)},
+			expectedError: true,
+			errorCode:     ierr.ErrCodeValidation,
+		},
+		{
+			name:         "settings_kept_after_rejected_updates",
+			id:           "cust-1",
+			request:      dto.UpdateCustomerRequest{Name: lo.ToPtr("Kept")},
+			wantSettings: invoiceSyncOff(types.SecretProviderRazorpay, types.SecretProviderZohoBooks),
+		},
+		{
 			name:          "settings_nested_empty_object_clears_it",
 			id:            "cust-1",
 			request:       dto.UpdateCustomerRequest{Settings: settingsJSON(`{"integration_sync": {"invoice": {}}}`)},
