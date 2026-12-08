@@ -1,11 +1,20 @@
 package types
 
 import (
+	"net"
+	"strings"
 	"testing"
 
+	"github.com/cockroachdb/errors"
+	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/validator"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestScheduledTaskEntityType_ValidateAnalyticsView(t *testing.T) {
+	require.NoError(t, ScheduledTaskEntityTypeAnalyticsView.Validate())
+}
 
 // TestStorageExportConfig_ValidateForProvider_RegionRequirement covers Finding B:
 // Region must be required for S3 but must NOT be required for GCS, since GCS
@@ -69,5 +78,56 @@ func TestStorageExportConfig_ValidateForProvider_RegionRequirement(t *testing.T)
 			Region: "",
 		}
 		assert.NoError(t, cfg.Validate())
+	})
+}
+
+// Wildcard DNS such as nip.io resolves "127-0-0-1.nip.io" to loopback while
+// "nip.io" itself is public, so the virtual-hosted bucket host must be checked.
+func TestS3JobConfig_Validate_VirtualHostedBucketHost(t *testing.T) {
+	validator.StubResolverFuncForTest(t, func(host string) ([]net.IP, error) {
+		if strings.HasPrefix(host, "127-0-0-1.") {
+			return []net.IP{net.ParseIP("127.0.0.1")}, nil
+		}
+		return []net.IP{net.ParseIP("93.184.216.34")}, nil
+	})
+
+	newConfig := func(bucket string, usePathStyle bool) *S3JobConfig {
+		return &S3JobConfig{
+			Bucket:       bucket,
+			Region:       "us-east-1",
+			EndpointURL:  "https://nip.io",
+			UsePathStyle: usePathStyle,
+		}
+	}
+
+	t.Run("virtual-hosted bucket expanding to loopback is rejected", func(t *testing.T) {
+		err := newConfig("127-0-0-1", false).Validate()
+		require.Error(t, err)
+		assert.True(t, ierr.IsValidation(err))
+		assert.Contains(t, errors.FlattenHints(err), "publicly routable host")
+	})
+
+	t.Run("path-style keeps the validated endpoint host", func(t *testing.T) {
+		require.NoError(t, newConfig("127-0-0-1", true).Validate())
+	})
+
+	t.Run("virtual-hosted bucket on a public host is accepted", func(t *testing.T) {
+		require.NoError(t, newConfig("exports", false).Validate())
+	})
+
+	t.Run("dotted bucket uses path style and keeps the endpoint host", func(t *testing.T) {
+		require.NoError(t, newConfig("127-0-0-1.exports", false).Validate())
+	})
+
+	t.Run("IP-literal endpoint uses path style", func(t *testing.T) {
+		cfg := newConfig("127-0-0-1", false)
+		cfg.EndpointURL = "https://93.184.216.34:9000"
+		require.NoError(t, cfg.Validate())
+	})
+
+	t.Run("flexprice-managed path also checks the bucket host", func(t *testing.T) {
+		err := newConfig("127-0-0-1", false).ValidateForFlexpriceManaged()
+		require.Error(t, err)
+		assert.True(t, ierr.IsValidation(err))
 	})
 }

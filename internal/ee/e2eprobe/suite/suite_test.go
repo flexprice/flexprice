@@ -87,13 +87,13 @@ func TestDefault_ParsesAndAppliesDefaults(t *testing.T) {
 		t.Errorf("tick = %s, want 10m", s.Defaults.Tick)
 	}
 	if s.Defaults.Concurrency != 4 || s.Defaults.Alert.AfterFailures != 3 || s.Defaults.Alert.AfterDuration.Duration != 20*time.Minute ||
-		s.Defaults.Alert.RenotifyEvery.Duration != 6*time.Hour || s.Defaults.Alert.SkipAfter.Duration != 24*time.Hour ||
+		s.Defaults.Alert.RenotifyEvery.Duration != 0 || s.Defaults.Alert.SkipAfter.Duration != 24*time.Hour ||
 		s.Defaults.Load.MaxEventsPerDay != 100000 || s.Defaults.Janitor.MaxAge.Duration != time.Hour || s.Defaults.Digest.Every.Duration != 24*time.Hour ||
 		s.Tenant.Webhooks.SilenceAfter.Duration != 6*time.Hour {
 		t.Errorf("defaults not applied: %+v %+v", s.Defaults, s.Tenant.Webhooks)
 	}
-	if len(s.Personas) != 10 {
-		t.Errorf("personas = %d, want 10", len(s.Personas))
+	if len(s.Personas) != 11 {
+		t.Errorf("personas = %d, want 11", len(s.Personas))
 	}
 	canary, ok := s.Persona("alert-canary")
 	if !ok || !canary.HasTrait(e2eprobe.TraitWallet) || !canary.HasTrait(e2eprobe.TraitAlerts) || canary.HasTrait(e2eprobe.TraitEvents) {

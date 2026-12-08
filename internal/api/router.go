@@ -1,6 +1,8 @@
 package api
 
 import (
+	"net/url"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/flexprice/flexprice/docs/swagger"
@@ -115,8 +117,7 @@ func NewRouter(
 	// Process-global: also covers the admin engine and any future engine.
 	middleware.InstallMicrosecondBinding()
 
-	// Create a new gin engine without default middleware
-	router := gin.New()
+	router := newEngine()
 
 	// Add recovery middleware (panic recovery)
 	router.Use(gin.RecoveryWithWriter(logger.GetGinLogger()))
@@ -256,6 +257,8 @@ func NewRouter(
 			events.POST("/raw/reprocess/all", write(types.EntityEvent, types.ActionWrite), handlers.Events.ReprocessRawEvents)
 			events.POST("/raw/reprocess/pending", write(types.EntityEvent, types.ActionWrite), handlers.Events.ReprocessUnprocessedRawEvents)
 			events.POST("/delete", write(types.EntityEvent, types.ActionWrite, superAdminOnly), handlers.Events.DeleteEvents)
+			events.GET("/delete/:request_id", permissionMW.RequirePermission(types.EntityEvent, types.ActionRead, middleware.Shadow(), superAdminOnly), handlers.Events.GetEventDeletion)
+			events.POST("/delete/:request_id/retry", write(types.EntityEvent, types.ActionWrite, superAdminOnly), handlers.Events.RetryEventDeletion)
 		}
 
 		// Meter usage query endpoints (reads from meter_usage ClickHouse table)
@@ -336,6 +339,10 @@ func NewRouter(
 			// New endpoints for entitlements and usage
 			customer.GET("/:id/entitlements", observe(types.EntityCustomer), handlers.Customer.GetCustomerEntitlements)
 			customer.GET("/external/:external_id/entitlements", observe(types.EntityCustomer), handlers.Customer.GetCustomerEntitlementsByExternalID)
+			customer.POST("/:id/deletion-request", write(types.EntityCustomer, types.ActionWrite, superAdminOnly), handlers.Customer.CreateCustomerDeletionRequest)
+			customer.GET("/deletion-requests", read(types.EntityCustomer, types.ActionRead, superAdminOnly), handlers.Customer.ListCustomerDeletionRequests)
+			customer.GET("/:id/deletion-request", read(types.EntityCustomer, types.ActionRead, superAdminOnly), handlers.Customer.GetCustomerDeletionRequest)
+			customer.GET("/external/:external_id/deletion-request", read(types.EntityCustomer, types.ActionRead, superAdminOnly), handlers.Customer.GetCustomerDeletionRequestByExternalID)
 			customer.GET("/external/:external_id/subscriptions", observe(types.EntitySubscription), handlers.Subscription.GetSubscriptionsForCustomer)
 			customer.GET("/usage", observe(types.EntityCustomer), handlers.Customer.GetCustomerUsageSummary)
 			customer.GET("/:id/usage", observe(types.EntityCustomer), handlers.Customer.GetCustomerUsageSummary)
@@ -407,6 +414,7 @@ func NewRouter(
 			contract.GET("/:id", handlers.Contract.GetContract)
 			contract.GET("/:id/review", handlers.Contract.GetContractReview)
 			contract.PUT("/:id/review/:step", write(types.EntityContract, types.ActionWrite), handlers.Contract.SaveContractReviewStep)
+			contract.POST("/:id/complete-draft", write(types.EntitySubscription, types.ActionWrite), handlers.Contract.CompleteDraft)
 		}
 
 		performanceObligation := v1Private.Group("/performance_obligations")
@@ -1021,4 +1029,29 @@ func NewRouter(
 	}
 
 	return router
+}
+
+// newEngine routes on the escaped path so a percent-encoded slash in an ID
+// (e.g. an external_id) stays inside one path segment and is decoded into the param.
+// Gin's own unescaping uses query rules (turning "+" into a space), so params are
+// decoded with path rules instead.
+func newEngine() *gin.Engine {
+	engine := gin.New()
+	engine.UseRawPath = true
+	engine.UnescapePathValues = false
+	engine.Use(unescapeRawPathParams)
+	return engine
+}
+
+// unescapeRawPathParams decodes params only when gin routed on RawPath; otherwise
+// they come from the already-decoded URL.Path and must not be decoded twice.
+func unescapeRawPathParams(c *gin.Context) {
+	if c.Request.URL.RawPath != "" {
+		for i := range c.Params {
+			if v, err := url.PathUnescape(c.Params[i].Value); err == nil {
+				c.Params[i].Value = v
+			}
+		}
+	}
+	c.Next()
 }

@@ -4445,6 +4445,11 @@ func (s *subscriptionService) ValidateAndFilterPricesForSubscription(
 		return filterValidPricesForSubscription(items, subscription, includePriceIDs)
 	}
 
+	// An empty include list attaches no plan prices, so the plan may have none.
+	if entityType == types.PRICE_ENTITY_TYPE_PLAN && includePriceIDs != nil && len(*includePriceIDs) == 0 {
+		return []*dto.PriceResponse{}, nil
+	}
+
 	// Check if empty prices are allowed for this workflow type
 	if !s.allowsEmptyPrices(workflowType) {
 		if len(pricesResponse.Items) == 0 {
@@ -4459,11 +4464,6 @@ func (s *subscriptionService) ValidateAndFilterPricesForSubscription(
 
 		validPrices := filter(pricesResponse.Items)
 		if len(validPrices) == 0 {
-			// An empty include list on the plan path is a legal way to attach
-			// zero plan prices — don't treat it as a "no valid prices" error.
-			if entityType == types.PRICE_ENTITY_TYPE_PLAN && includePriceIDs != nil && len(*includePriceIDs) == 0 {
-				return validPrices, nil
-			}
 			return nil, ierr.NewError("no valid prices found for subscription").
 				WithHint("No prices match the subscription criteria").
 				WithReportableDetails(map[string]interface{}{
@@ -4959,6 +4959,7 @@ func (s *subscriptionService) publishSystemEvent(ctx context.Context, eventName 
 	if err := s.WebhookPublisher.PublishWebhook(ctx, webhookEvent); err != nil {
 		s.Logger.Error(ctx, "failed to publish webhook event", "event_name", webhookEvent.EventName, "error", err)
 	}
+	NewUsageRollupService(s.ServiceParams).ClearEligibility(ctx, UsageRollupSubscription, subscriptionID)
 }
 
 func (s *subscriptionService) PublishCancellationEvents(ctx context.Context, sub *subscription.Subscription) {
@@ -6725,6 +6726,7 @@ func toSubscriptionMeterUsageRequest(req *dto.GetUsageBySubscriptionRequest) *Ge
 		LifetimeUsage:   req.LifetimeUsage,
 		UseFinal:        req.Source == string(types.UsageSourceInvoiceCreation),
 		IncludeFeatures: false,
+		Source:          types.UsageSource(req.Source),
 		// Billing for a Parent subscription must roll up every inherited
 		// child's usage — that is the consolidated-invoice contract.
 		IncludeChildren: true,

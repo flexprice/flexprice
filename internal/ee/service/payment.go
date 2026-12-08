@@ -291,19 +291,19 @@ func (s *paymentService) validateInvoicePaymentEligibility(ctx context.Context, 
 		return errInvoiceCheckoutGated(invoice.ID, "pay")
 	}
 
-	// Paying a draft in full finalizes it outside FinalizeInvoice, the one path that
-	// takes the deletion gate, so it would seal usage the deletion is about to remove.
-	gatedDeletion, err := invSvc.isInvoiceGatedOnEventDeletion(ctx, invoice)
-	if err != nil {
-		return err
-	}
-	if gatedDeletion != nil {
-		return errInvoiceEventDeletionGated(invoice.ID, gatedDeletion.RequestID)
-	}
-
 	// A payment a gateway already collected (process_payment false) is still recorded; ProcessPayment checks it if it
 	// is charged later.
 	if p.ProcessPayment {
+		// Paying a draft in full finalizes it outside FinalizeInvoice, the one path that
+		// takes the deletion gate, so it would seal usage the deletion is about to remove.
+		gatedDeletion, err := invSvc.isInvoiceGatedOnEventDeletion(ctx, invoice)
+		if err != nil {
+			return err
+		}
+		if gatedDeletion != nil {
+			return errInvoiceEventDeletionGated(invoice.ID, gatedDeletion.RequestID)
+		}
+
 		if err := invSvc.requireFreshDraft(ctx, invoice); err != nil {
 			return err
 		}

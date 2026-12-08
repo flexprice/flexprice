@@ -17,12 +17,17 @@ var digestSections = []struct {
 	{KindCoverage, "No coverage"},
 }
 
-// FormatDigest renders the periodic summary for Slack and the log: totals,
-// open incidents by severity, skipping bindings with their reasons. The digest
-// is the only repeat of a setup incident, so it names every outstanding need.
+// FormatDigest renders the startup report and the periodic summary for Slack
+// and the log: totals, open incidents by severity, skipping bindings with
+// their reasons. Setup and coverage incidents appear nowhere else, so it
+// names every outstanding need.
 func FormatDigest(d Digest, id Identity) string {
 	var b strings.Builder
-	b.WriteString(":clipboard: *DIGEST*")
+	if d.Startup {
+		b.WriteString(":clipboard: *STARTED*")
+	} else {
+		b.WriteString(":clipboard: *DIGEST*")
+	}
 	if where := id.Where(); where != "" {
 		b.WriteString(" · " + where)
 	}

@@ -10,14 +10,10 @@ import (
 	"github.com/samber/lo"
 )
 
-// DeletionRequest is one customer's leg of a bulk event deletion: the fence
-// invoice finalization reads, the window ingestion reads, and the outcome.
 type DeletionRequest struct {
 	ID            string `json:"id"`
 	EnvironmentID string `json:"environment_id"`
 
-	// RequestID is generated, shared by every row of one request, and stamped on
-	// every audit row.
 	RequestID string `json:"request_id"`
 
 	ExternalCustomerID string    `json:"external_customer_id"`
@@ -32,13 +28,38 @@ type DeletionRequest struct {
 	FailureReason *string    `json:"failure_reason,omitempty"`
 	SkipPayload   bool       `json:"skip_payload"`
 
+	ExternalCustomerIDs []string `json:"external_customer_ids,omitempty"`
+	FeatureIDs          []string `json:"feature_ids,omitempty"`
+	EventIDs            []string `json:"event_ids,omitempty"`
+
+	Step types.EventDeletionStep `json:"step,omitempty"`
+
+	ManifestRows          uint64                      `json:"manifest_rows"`
+	ManifestEvents        uint64                      `json:"manifest_events"`
+	DeletedMeterUsageRows uint64                      `json:"deleted_meter_usage_rows"`
+	MutationAttempts      map[string]int              `json:"mutation_attempts,omitempty"`
+	LastError             *string                     `json:"last_error,omitempty"`
+	Recheck               *types.EventDeletionRecheck `json:"recheck,omitempty"`
+
 	types.BaseModel
+}
+
+type DeletionProgress struct {
+	Step                  *types.EventDeletionStep
+	ManifestRows          *uint64
+	ManifestEvents        *uint64
+	DeletedMeterUsageRows *uint64
+	MutationAttempts      map[string]int
+	LastError             *string
+	ClearLastError        bool
+	Recheck               *types.EventDeletionRecheck
 }
 
 func DeletionRequestFromEnt(e *ent.EventDeletionRequest) *DeletionRequest {
 	if e == nil {
 		return nil
 	}
+	scope := lo.FromPtr(e.Scope)
 	return &DeletionRequest{
 		ID:                 e.ID,
 		EnvironmentID:      e.EnvironmentID,
@@ -52,6 +73,19 @@ func DeletionRequestFromEnt(e *ent.EventDeletionRequest) *DeletionRequest {
 		FailedAt:           e.FailedAt,
 		FailureReason:      e.FailureReason,
 		SkipPayload:        e.SkipPayload,
+
+		ExternalCustomerIDs: scope.ExternalCustomerIDs,
+		FeatureIDs:          scope.FeatureIDs,
+		EventIDs:            scope.EventIDs,
+
+		Step: e.Step,
+
+		ManifestRows:          e.ManifestRows,
+		ManifestEvents:        e.ManifestEvents,
+		DeletedMeterUsageRows: e.DeletedMeterUsageRows,
+		MutationAttempts:      e.MutationAttempts,
+		LastError:             e.LastError,
+		Recheck:               e.Recheck,
 		BaseModel: types.BaseModel{
 			TenantID:  e.TenantID,
 			Status:    types.Status(e.Status),
@@ -72,8 +106,6 @@ func DeletionRequestListFromEnt(list []*ent.EventDeletionRequest) []*DeletionReq
 	})
 }
 
-// IncludesTimestamp reports whether ts falls in the half-open period being
-// deleted. Nil-safe: a customer with no deletion running includes nothing.
 func (r *DeletionRequest) IncludesTimestamp(ts time.Time) bool {
 	if r == nil {
 		return false
@@ -81,8 +113,6 @@ func (r *DeletionRequest) IncludesTimestamp(ts time.Time) bool {
 	return !ts.Before(r.PeriodStart) && ts.Before(r.PeriodEnd)
 }
 
-// Validate checks the fields the state row cannot be written without. request_id
-// is not among them: it comes from the context, not the caller.
 func (r *DeletionRequest) Validate() error {
 	if r.ExternalCustomerID == "" {
 		return ierr.NewError("external_customer_id is required").
@@ -97,8 +127,6 @@ func (r *DeletionRequest) Validate() error {
 	return r.DeletionStatus.Validate()
 }
 
-// DeletionStamp is what every audit row of one request carries. DeletedAt is one
-// value for the whole request, so batches cannot disagree.
 type DeletionStamp struct {
 	RequestID   string
 	DeletedBy   string
@@ -106,62 +134,90 @@ type DeletionStamp struct {
 	SkipPayload bool
 }
 
-// DeletionTargets is what the resolve step found in scope.
-type DeletionTargets struct {
-	// Metered are the events that produced meter_usage.
-	Metered []string
-	// Unmetered are the events that produced none. Empty for a feature-narrowed scope.
-	Unmetered []string
-	// MeterUsageRows counts the meter_usage rows behind Metered, which is what the
-	// audit records and the delete removes.
-	MeterUsageRows uint64
-}
-
-// StrandedMeters is the multi-meter guard's answer: matched events that also
-// carry usage on a meter the request did not name.
 type StrandedMeters struct {
 	EventCount     uint64
 	MetersInvolved []string
 }
 
-// DeletionRequestRepository is the Postgres state row for a deletion request.
 type DeletionRequestRepository interface {
-	// CreateBulk inserts one row per customer. Returns ierr.ErrAlreadyExists when
-	// a deletion is already in progress for any of them.
 	CreateBulk(ctx context.Context, requests []*DeletionRequest) error
 
-	// ListAll returns every row matching the filter, without pagination.
 	ListAll(ctx context.Context, filter *types.EventDeletionRequestFilter) ([]*DeletionRequest, error)
 
-	// MarkTerminal closes the given rows. reason is empty for COMPLETED. Keyed on
-	// row ids, not request_id, which is audit correlation and need not be unique.
 	MarkTerminal(ctx context.Context, ids []string, status types.EventDeletionStatus, reason types.EventDeletionFailureReason) error
+
+	ListByRequestID(ctx context.Context, requestID string) ([]*DeletionRequest, error)
+
+	UpdateProgress(ctx context.Context, requestID string, progress *DeletionProgress) error
 }
 
-// MaxEventsPerRequest caps the id set one deletion request may resolve. The
-// repository reads one row more than this, so the service reaches the refusal
-// without materialising an unbounded result.
 const MaxEventsPerRequest = 1_000_000
 
-// DeletedEventsLogRepository is the ClickHouse side of a deletion: what is in
-// scope, recording it, then deleting it. scope carries every dimension a deletion
-// narrows on and builds the WHERE clause for both tables.
 type DeletedEventsLogRepository interface {
-	// ResolveEventIDs returns the ids in scope and the meter_usage rows behind them.
-	ResolveEventIDs(ctx context.Context, scope *MeterUsageQueryParams) (*DeletionTargets, error)
+	CountTargets(ctx context.Context, scope *MeterUsageQueryParams, ref ManifestRef) (*DeletionCounts, error)
 
-	// FindStrandedMeters reports matched events carrying meter_usage on a meter
-	// outside scope.MeterIDs. Empty for a scope that names no meter.
-	FindStrandedMeters(ctx context.Context, scope *MeterUsageQueryParams, eventIDs []string) (*StrandedMeters, error)
+	CountStrandedMeters(ctx context.Context, scope *MeterUsageQueryParams) (*StrandedMeters, error)
 
-	// RecordDeletedEvents writes deleted_events_logs for both id sets before
-	// anything is deleted: one row per (event_id, meter_id) for metered, one
-	// row with meter_id = '' and qty_total = 0 for unmetered.
-	RecordDeletedEvents(ctx context.Context, scope *MeterUsageQueryParams, metered, unmetered []string, stamp DeletionStamp) error
+	RecordManifest(ctx context.Context, scope *MeterUsageQueryParams, stamp DeletionStamp) (uint64, error)
 
-	// DeleteMeterUsage issues one mutation and waits for it.
-	DeleteMeterUsage(ctx context.Context, scope *MeterUsageQueryParams, eventIDs []string) error
+	CountManifest(ctx context.Context, ref ManifestRef) (ManifestCounts, error)
 
-	// DeleteEvents issues one mutation and waits for it.
-	DeleteEvents(ctx context.Context, scope *MeterUsageQueryParams, eventIDs []string) error
+	ManifestIDsAfter(ctx context.Context, ref ManifestRef, after string, limit int) ([]string, error)
+
+	DeleteManifest(ctx context.Context, ref ManifestRef) error
+
+	SubmitDelete(ctx context.Context, table DeletionTable, scope *MeterUsageQueryParams, ref ManifestRef, marker string) error
+
+	GetMutationStatus(ctx context.Context, table DeletionTable, marker string) (*MutationStatus, error)
+
+	KillMutation(ctx context.Context, table DeletionTable, marker string) error
+
+	OtherDeletionRunning(ctx context.Context, table DeletionTable, marker string) (bool, error)
+
+	CountSurvivors(ctx context.Context, scope *MeterUsageQueryParams, ref ManifestRef, ingestedAfter *time.Time) (*Survivors, error)
+}
+
+type DeletionTable string
+
+const (
+	DeletionTableMeterUsage DeletionTable = "meter_usage"
+	DeletionTableEvents     DeletionTable = "events"
+)
+
+type ManifestRef struct {
+	TenantID      string
+	EnvironmentID string
+	RequestID     string
+}
+
+// ManifestCounts: Rows are distinct (event, meter) pairs, Events distinct event ids.
+type ManifestCounts struct {
+	Rows   uint64
+	Events uint64
+}
+
+type DeletionCounts struct {
+	Events         uint64
+	MeterUsageRows uint64
+}
+
+type MutationState string
+
+const (
+	MutationAbsent  MutationState = "ABSENT"
+	MutationRunning MutationState = "RUNNING"
+	MutationDone    MutationState = "DONE"
+	MutationFailing MutationState = "FAILING"
+)
+
+type MutationStatus struct {
+	State MutationState
+}
+
+type Survivors struct {
+	ManifestMeterUsage uint64
+	ManifestEvents     uint64
+	ScopeMeterUsage    uint64
+	ScopeEvents        uint64
+	Reingested         uint64
 }

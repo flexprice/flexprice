@@ -191,7 +191,9 @@ type UsageActivityParams struct {
 	// entire history every run. Backdating further than this is picked up by
 	// the scheduled full rebuild instead.
 	TimestampAfter time.Time
-	UseFinal       bool
+	// TimestampBefore, when set, excludes usage stamped at or after it.
+	TimestampBefore time.Time
+	UseFinal        bool
 }
 
 // UsageActivity names the customers with recent usage. These are EXTERNAL
@@ -218,6 +220,13 @@ type PropertyLookupParams struct {
 	Key                string
 	Prefix             string
 	Limit              int
+}
+
+// MeterTotal is one customer's usage of one meter in a window, under the query's aggregation.
+type MeterTotal struct {
+	ExternalCustomerID string
+	MeterID            string
+	Quantity           decimal.Decimal
 }
 
 // MeterUsageRepository defines read/write operations on the meter_usage ClickHouse table
@@ -249,6 +258,10 @@ type MeterUsageRepository interface {
 	// path to populate expand:"source" without polluting MeterUsageQueryParams with an
 	// analytics-only concern.
 	GetSourcesForBucketedMeter(ctx context.Context, params *MeterUsageQueryParams) ([]string, error)
+
+	// GetUsageByCustomerAndMeter returns, per customer and meter, the usage of the params' MeterIDs under
+	// AggregationType (SUM, COUNT or MAX) for the params' ExternalCustomerIDs and window.
+	GetUsageByCustomerAndMeter(ctx context.Context, params *MeterUsageQueryParams) ([]*MeterTotal, error)
 
 	// GetDistinctMeterIDs returns the set of meter_ids that have data in the meter_usage table
 	// for the given customer(s) and time range. Used to skip meters with zero usage.

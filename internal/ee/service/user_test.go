@@ -21,6 +21,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/user"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/rbac"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -39,6 +40,53 @@ func (f *fakeRemoveProvider) RemoveUser(context.Context, string) error {
 	err := f.errs[f.calls]
 	f.calls++
 	return err
+}
+
+type fakeInviteProvider struct {
+	authProvider.Provider
+	confirmed  bool
+	confirmErr error
+	sendErr    error
+	invites    []authProvider.UserInviteRequest
+	sentTo     []string
+	sendCtxErr error
+	removed    []string
+}
+
+func (f *fakeInviteProvider) UserInvite(_ context.Context, req authProvider.UserInviteRequest) (*authProvider.UserInviteResponse, error) {
+	f.invites = append(f.invites, req)
+	resp := &authProvider.UserInviteResponse{ID: "supabase-user-1"}
+	if !req.EmailInvite {
+		resp.Password = "generated-password"
+	}
+	return resp, nil
+}
+
+func (f *fakeInviteProvider) SendInvite(ctx context.Context, _ string, redirectTo string) error {
+	f.sentTo = append(f.sentTo, redirectTo)
+	f.sendCtxErr = ctx.Err()
+	return f.sendErr
+}
+
+func (f *fakeInviteProvider) EmailConfirmed(context.Context, string) (bool, error) {
+	return f.confirmed, f.confirmErr
+}
+
+func (f *fakeInviteProvider) RemoveUser(_ context.Context, userID string) error {
+	f.removed = append(f.removed, userID)
+	return nil
+}
+
+// commitLostDB runs the transaction body, then fails the commit as if its acknowledgement was lost.
+type commitLostDB struct {
+	postgres.IClient
+}
+
+func (d commitLostDB) WithTx(ctx context.Context, fn func(context.Context) error) error {
+	if err := fn(ctx); err != nil {
+		return err
+	}
+	return cockroachErrors.New("committing transaction: connection reset")
 }
 
 type UserServiceSuite struct {
@@ -193,6 +241,20 @@ func (s *UserServiceSuite) TestCreateUser_TableDriven() {
 			},
 			wantErr:     true,
 			errContains: "invalid",
+		},
+		{
+			name: "invalid_redirect_to_returns_error",
+			req:  dto.CreateUserRequest{Type: types.UserTypeUser, Email: "u@example.com", RedirectTo: "not-a-url"},
+			setup: func() *userService {
+				return &userService{
+					userRepo:        s.userRepo,
+					tenantRepo:      s.tenantRepo,
+					rbacService:     nil,
+					settingsService: nil,
+				}
+			},
+			wantErr:     true,
+			errContains: "RedirectTo",
 		},
 	}
 
@@ -539,6 +601,182 @@ func (s *UserServiceSuite) TestInviteUser_RoleAssignment() {
 			s.Equal(tc.wantRoles, stored.Roles)
 		})
 	}
+}
+
+func (s *UserServiceSuite) TestInviteUser_EmailInvite() {
+	const redirectTo = "https://app.example/accept-invite"
+
+	ctx := testutil.SetupContext()
+	ctx = context.WithValue(ctx, types.CtxTenantID, types.DefaultTenantID)
+	ctx = context.WithValue(ctx, types.CtxUserID, "actor-1")
+	ctx = context.WithValue(ctx, types.CtxRoles, []string{types.RoleSuperAdmin.String()})
+
+	newMember := func(id, email string) *user.User {
+		baseModel := types.GetDefaultBaseModel(ctx)
+		baseModel.TenantID = types.DefaultTenantID
+		return &user.User{ID: id, Email: email, Type: types.UserTypeUser, Roles: []string{types.RoleSuperAdmin.String()}, BaseModel: baseModel}
+	}
+
+	newService := func(fake *fakeInviteProvider, members ...*user.User) (*userService, *testutil.InMemoryUserStore) {
+		userRepo := testutil.NewInMemoryUserStore()
+		_ = userRepo.Create(ctx, newMember("actor-1", "actor@example.com"))
+		for _, member := range members {
+			_ = userRepo.Create(ctx, member)
+		}
+		return &userService{
+			userRepo:   userRepo,
+			tenantRepo: s.tenantRepo,
+			db:         testutil.NewMockPostgresClient(testLogger(s.T())),
+			cfg:        &config.Configuration{},
+			logger:     testLogger(s.T()),
+			settingsService: &settingsService{
+				ServiceParams: ServiceParams{SettingsRepo: testutil.NewInMemorySettingsStore()},
+			},
+			newProvider: func(*config.Configuration) authProvider.Provider { return fake },
+		}, userRepo
+	}
+
+	invite := func(svc *userService, ctx context.Context, email, redirect string) (*user.User, *string, error) {
+		return svc.InviteUser(ctx, &dto.CreateUserRequest{Type: types.UserTypeUser, Email: email, RedirectTo: redirect}, "actor-1")
+	}
+
+	s.Run("emails a new invite", func() {
+		fake := &fakeInviteProvider{}
+		svc, userRepo := newService(fake)
+
+		created, password, err := invite(svc, ctx, "sam@acme.com", redirectTo)
+
+		s.Require().NoError(err)
+		s.Require().Len(fake.invites, 1)
+		s.True(fake.invites[0].EmailInvite)
+		s.Equal("Test Tenant", fake.invites[0].TenantName)
+		s.Equal("actor@example.com", fake.invites[0].InvitedBy)
+		s.Equal([]string{redirectTo}, fake.sentTo)
+		s.Empty(*password)
+
+		saved, err := userRepo.GetByID(ctx, "supabase-user-1")
+		s.Require().NoError(err)
+		s.Equal(created.ID, saved.ID)
+		s.Equal("sam@acme.com", saved.Email)
+		s.Equal([]string{types.RoleSuperAdmin.String()}, saved.Roles)
+	})
+
+	s.Run("failed email removes the provider account", func() {
+		fake := &fakeInviteProvider{sendErr: ierr.NewError("smtp down").Mark(ierr.ErrSystem)}
+		svc, _ := newService(fake)
+
+		created, _, err := invite(svc, ctx, "sam@acme.com", redirectTo)
+
+		s.Error(err)
+		s.Nil(created)
+		s.Equal([]string{"supabase-user-1"}, fake.removed)
+	})
+
+	s.Run("a lost commit acknowledgement keeps the saved invite", func() {
+		fake := &fakeInviteProvider{}
+		svc, userRepo := newService(fake)
+		svc.db = commitLostDB{IClient: testutil.NewMockPostgresClient(testLogger(s.T()))}
+
+		created, _, err := invite(svc, ctx, "sam@acme.com", redirectTo)
+
+		s.Require().NoError(err)
+		s.Equal("supabase-user-1", created.ID)
+		s.Equal([]string{redirectTo}, fake.sentTo)
+		s.Empty(fake.removed, "the account must stay while the member row exists")
+		_, err = userRepo.GetByID(ctx, "supabase-user-1")
+		s.NoError(err)
+	})
+
+	s.Run("a cancelled request still finishes the invite", func() {
+		fake := &fakeInviteProvider{}
+		svc, _ := newService(fake)
+		cancelled, cancel := context.WithCancel(ctx)
+		cancel()
+
+		_, _, err := invite(svc, cancelled, "sam@acme.com", redirectTo)
+
+		s.Require().NoError(err)
+		s.Equal([]string{redirectTo}, fake.sentTo)
+		s.NoError(fake.sendCtxErr)
+	})
+
+	s.Run("re-invites a member who has not joined, even at the user limit", func() {
+		fake := &fakeInviteProvider{}
+		members := []*user.User{newMember("sam-1", "sam@acme.com")}
+		for i := 0; i < 8; i++ {
+			members = append(members, newMember("member-"+string(rune('a'+i)), "member"+string(rune('a'+i))+"@acme.com"))
+		}
+		svc, _ := newService(fake, members...)
+
+		existing, password, err := invite(svc, ctx, "Sam@Acme.com", redirectTo)
+
+		s.Require().NoError(err)
+		s.Equal("sam-1", existing.ID)
+		s.Empty(*password)
+		s.Empty(fake.invites, "a re-invite must not create another account")
+		s.Equal([]string{redirectTo}, fake.sentTo)
+	})
+
+	s.Run("refuses a member who joined", func() {
+		fake := &fakeInviteProvider{confirmed: true}
+		svc, _ := newService(fake, newMember("sam-1", "sam@acme.com"))
+
+		existing, _, err := invite(svc, ctx, "sam@acme.com", redirectTo)
+
+		s.Error(err)
+		s.Nil(existing)
+		s.True(ierr.IsAlreadyExists(err))
+		s.Contains(err.Error(), "user already joined")
+		s.Contains(cockroachErrors.FlattenHints(err), "They can reset their password from the sign-in page")
+		s.Empty(fake.sentTo)
+	})
+
+	s.Run("refuses a member who signs in with SSO", func() {
+		fake := &fakeInviteProvider{confirmErr: ierr.NewError("no account").Mark(ierr.ErrNotFound)}
+		svc, _ := newService(fake, newMember("user_01sso", "sam@acme.com"))
+
+		existing, _, err := invite(svc, ctx, "sam@acme.com", redirectTo)
+
+		s.Nil(existing)
+		s.True(ierr.IsAlreadyExists(err))
+		s.Equal("sam@acme.com is already a member of this workspace.", cockroachErrors.FlattenHints(err))
+		s.Empty(fake.sentTo)
+	})
+
+	s.Run("a provider outage is not read as already a member", func() {
+		fake := &fakeInviteProvider{confirmErr: ierr.NewError("supabase down").Mark(ierr.ErrSystem)}
+		svc, _ := newService(fake, newMember("sam-1", "sam@acme.com"))
+
+		_, _, err := invite(svc, ctx, "sam@acme.com", redirectTo)
+
+		s.True(ierr.IsSystem(err))
+		s.False(ierr.IsAlreadyExists(err))
+		s.Empty(fake.sentTo)
+	})
+
+	s.Run("without redirect_to the password invite is unchanged", func() {
+		fake := &fakeInviteProvider{}
+		svc, _ := newService(fake)
+
+		_, password, err := invite(svc, ctx, "sam@acme.com", "")
+
+		s.Require().NoError(err)
+		s.Require().Len(fake.invites, 1)
+		s.False(fake.invites[0].EmailInvite)
+		s.Empty(fake.sentTo)
+		s.Equal("generated-password", *password)
+	})
+
+	s.Run("without redirect_to an existing member is still refused", func() {
+		fake := &fakeInviteProvider{}
+		svc, _ := newService(fake, newMember("sam-1", "sam@acme.com"))
+
+		_, _, err := invite(svc, ctx, "sam@acme.com", "")
+
+		s.Error(err)
+		s.Contains(err.Error(), "email already in use")
+		s.Empty(fake.sentTo)
+	})
 }
 
 func (s *UserServiceSuite) TestCreateUser_FlexpriceReturnsInviteLink() {

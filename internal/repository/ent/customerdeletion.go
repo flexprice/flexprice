@@ -6,12 +6,20 @@ import (
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/ent/customerdeletioncategory"
 	"github.com/flexprice/flexprice/ent/customerdeletionrequest"
+	"github.com/flexprice/flexprice/ent/predicate"
 	domaincd "github.com/flexprice/flexprice/internal/domain/customerdeletion"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
 )
+
+var customerDeletionSortFields = map[string]string{
+	"created_at":   customerdeletionrequest.FieldCreatedAt,
+	"updated_at":   customerdeletionrequest.FieldUpdatedAt,
+	"requested_at": customerdeletionrequest.FieldRequestedAt,
+	"state":        customerdeletionrequest.FieldState,
+}
 
 type customerDeletionRepository struct {
 	client postgres.IClient
@@ -259,6 +267,145 @@ func (r *customerDeletionRepository) ListCategories(ctx context.Context, request
 
 	SetSpanSuccess(span)
 	return domaincd.CategoryListFromEnt(categories), nil
+}
+
+func (r *customerDeletionRepository) listPredicates(ctx context.Context, filter *types.CustomerDeletionFilter) []predicate.CustomerDeletionRequest {
+	preds := []predicate.CustomerDeletionRequest{
+		customerdeletionrequest.TenantID(types.GetTenantID(ctx)),
+		customerdeletionrequest.EnvironmentID(types.GetEnvironmentID(ctx)),
+		customerdeletionrequest.StatusEQ(filter.GetStatus()),
+	}
+	if len(filter.States) > 0 {
+		preds = append(preds, customerdeletionrequest.StateIn(filter.States...))
+	}
+	if len(filter.CustomerIDs) > 0 {
+		preds = append(preds, customerdeletionrequest.CustomerIDIn(filter.CustomerIDs...))
+	}
+	if filter.SubjectRef != "" {
+		preds = append(preds, customerdeletionrequest.SubjectRef(filter.SubjectRef))
+	}
+	if filter.TimeRangeFilter != nil {
+		if filter.StartTime != nil {
+			preds = append(preds, customerdeletionrequest.RequestedAtGTE(*filter.StartTime))
+		}
+		if filter.EndTime != nil {
+			preds = append(preds, customerdeletionrequest.RequestedAtLTE(*filter.EndTime))
+		}
+	}
+	return preds
+}
+
+func (r *customerDeletionRepository) List(ctx context.Context, filter *types.CustomerDeletionFilter) ([]*domaincd.CustomerDeletionRequest, error) {
+	if filter == nil {
+		filter = types.NewCustomerDeletionFilter()
+	}
+
+	span := StartRepositorySpan(ctx, "customer_deletion_request", "list", map[string]interface{}{
+		"filter": filter,
+	})
+	defer FinishSpan(span)
+
+	sortField, ok := customerDeletionSortFields[filter.GetSort()]
+	if !ok {
+		err := ierr.NewError("invalid sort field").
+			WithHintf("Cannot sort deletion requests by %s", filter.GetSort()).
+			Mark(ierr.ErrValidation)
+		SetSpanError(span, err)
+		return nil, err
+	}
+
+	query := r.client.Reader(ctx).CustomerDeletionRequest.
+		Query().
+		Where(r.listPredicates(ctx, filter)...)
+
+	if filter.GetOrder() == types.OrderDesc {
+		query = query.Order(ent.Desc(sortField), ent.Desc(customerdeletionrequest.FieldID))
+	} else {
+		query = query.Order(ent.Asc(sortField), ent.Asc(customerdeletionrequest.FieldID))
+	}
+	if filter.GetLimit() > 0 {
+		query = query.Limit(filter.GetLimit())
+	}
+	if filter.GetOffset() > 0 {
+		query = query.Offset(filter.GetOffset())
+	}
+
+	requests, err := query.All(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to list customer deletion requests").
+			Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	out := make([]*domaincd.CustomerDeletionRequest, 0, len(requests))
+	for _, e := range requests {
+		out = append(out, domaincd.FromEnt(e))
+	}
+	return out, nil
+}
+
+func (r *customerDeletionRepository) Count(ctx context.Context, filter *types.CustomerDeletionFilter) (int, error) {
+	if filter == nil {
+		filter = types.NewCustomerDeletionFilter()
+	}
+
+	span := StartRepositorySpan(ctx, "customer_deletion_request", "count", map[string]interface{}{
+		"filter": filter,
+	})
+	defer FinishSpan(span)
+
+	count, err := r.client.Reader(ctx).CustomerDeletionRequest.
+		Query().
+		Where(r.listPredicates(ctx, filter)...).
+		Count(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return 0, ierr.WithError(err).
+			WithHint("Failed to count customer deletion requests").
+			Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	return count, nil
+}
+
+func (r *customerDeletionRepository) ListCategoriesByRequestIDs(ctx context.Context, requestIDs []string) (map[string][]*domaincd.CustomerDeletionCategory, error) {
+	span := StartRepositorySpan(ctx, "customer_deletion_category", "list_categories_by_request_ids", map[string]interface{}{
+		"request_count": len(requestIDs),
+	})
+	defer FinishSpan(span)
+
+	grouped := make(map[string][]*domaincd.CustomerDeletionCategory, len(requestIDs))
+	if len(requestIDs) == 0 {
+		SetSpanSuccess(span)
+		return grouped, nil
+	}
+
+	categories, err := r.client.Reader(ctx).CustomerDeletionCategory.
+		Query().
+		Where(
+			customerdeletioncategory.RequestIDIn(requestIDs...),
+			customerdeletioncategory.TenantID(types.GetTenantID(ctx)),
+			customerdeletioncategory.EnvironmentID(types.GetEnvironmentID(ctx)),
+			customerdeletioncategory.StatusEQ(string(types.StatusPublished)),
+		).
+		Order(ent.Asc(customerdeletioncategory.FieldCategory)).
+		All(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to list customer deletion categories").
+			Mark(ierr.ErrDatabase)
+	}
+
+	for _, c := range domaincd.CategoryListFromEnt(categories) {
+		grouped[c.RequestID] = append(grouped[c.RequestID], c)
+	}
+
+	SetSpanSuccess(span)
+	return grouped, nil
 }
 
 func (r *customerDeletionRepository) UpdateState(ctx context.Context, requestID string, from, to types.CustomerDeletionState) error {

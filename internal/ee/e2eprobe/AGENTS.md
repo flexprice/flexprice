@@ -134,10 +134,15 @@ and ids; tenant and environment), with the `Identity` read at send time so a
 tenant discovered after boot still shows. An incident is narrated by its
 `Verdict`, the run that last judged it: announcements, retries and the digest
 read step, lines and ids from there, never from the binding's latest run, which
-an API error or a skip may have overwritten. Reminders are one `STILL OPEN`
-message per renotify window carrying every open failure; setup and coverage
-incidents do not remind. Keep new kinds inside that grammar: add a `severity`
-in `slack.go` and a section in `digest.go`, not a new message shape.
+an API error or a skip may have overwritten. Only the kinds `pages` names
+(failure, the API-errors rollup) send an open or a recovery; setup and coverage
+incidents exist for the startup report and the digest, which is also where a
+setup need's fix is spelled out. Reminders are opt-in (`renotify_every`): one
+`STILL OPEN` message per window carrying every open failure. Keep new kinds
+inside that grammar: decide whether the kind pages, add a `severity` in
+`slack.go` only if it does and a section in `digest.go`, not a new message
+shape. The client retries a 404 within three seconds of the probe's own write
+(`ReadAfterWrite`), so a scenario never needs its own wait for a replica.
 
 ## 6a. Developer loop
 

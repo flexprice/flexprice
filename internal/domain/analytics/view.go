@@ -1,6 +1,7 @@
 package analytics
 
 import (
+	"errors"
 	"regexp"
 	"slices"
 	"strings"
@@ -9,6 +10,12 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 )
+
+// ViewDeletedMessage is safe to show users.
+const ViewDeletedMessage = "The saved view used by this export was deleted"
+
+// ErrViewDeleted marks a missing saved view.
+var ErrViewDeleted = errors.New(ViewDeletedMessage)
 
 // validPropertyField matches the charset allowed after "properties.".
 var validPropertyField = regexp.MustCompile(`^[A-Za-z0-9_.]+$`)

@@ -75,6 +75,7 @@ type cronActivityBundle struct {
 	meterUsageOptimize           *cronActivities.MeterUsageOptimizeActivities
 	revenueRecognition           *cronActivities.RevenueRecognitionActivities
 	selfBillingHourly            *cronActivities.SelfBillingHourlyActivities
+	usageCheckpoint              *cronActivities.UsageCheckpointActivities
 	commitment                   *cronActivities.CommitmentCronActivities
 	emailDispatch                *cronActivities.EmailDispatchActivities
 }
@@ -118,22 +119,10 @@ func RegisterWorkflowsAndActivities(
 	// Export activities
 	taskActivity := exportActivities.NewTaskActivity(params.TaskRepo, params.Logger)
 
-	// Create scheduled task service for interval boundary calculations
-	// Note: temporal client is nil because activity only uses CalculateIntervalBoundaries method
-	scheduledTaskService := service.NewScheduledTaskService(
-		params.ScheduledTaskRepo,
-		params.ConnectionRepo,
-		nil, // temporal client not needed for boundary calculations
-		params.Logger,
-		params.Config,
-		params.StorageResolver,
-	)
-
 	scheduledTaskActivity := exportActivities.NewScheduledTaskActivity(
 		params.ScheduledTaskRepo,
 		params.TaskRepo,
 		params.Logger,
-		scheduledTaskService,
 	)
 
 	// Meter usage service satisfies UsageAnalyticsGetter for the usage_analytics
@@ -158,6 +147,7 @@ func RegisterWorkflowsAndActivities(
 		params.EventRepo,
 		params.SubscriptionLineItemRepo,
 		params.RevenueFactRepo,
+		service.NewAnalyticsService(params),
 	)
 
 	entityScope := service.NewBillingEntityService(params)
@@ -344,6 +334,8 @@ func RegisterWorkflowsAndActivities(
 	envAccessService := service.NewEnvAccessService(params.Config)
 	settingsService := service.NewSettingsService(params)
 	environmentService := service.NewEnvironmentService(params.EnvironmentRepo, envAccessService, settingsService, params)
+	eventDeletionActivities := eventsActivities.NewEventDeletionActivities(
+		service.NewEventDeletionService(params), tenantService, environmentService, params.Logger)
 	// Marketplace activities
 	awsMarketplaceClient := awsmarketplace.NewClient(params.Config, params.Logger)
 	gcpMarketplaceClient := gcpmarketplace.NewClient(params.Config, params.Logger)
@@ -377,6 +369,7 @@ func RegisterWorkflowsAndActivities(
 		meterUsageOptimize:           cronActivities.NewMeterUsageOptimizeActivities(chStore.GetConn(), params.Config),
 		revenueRecognition:           cronActivities.NewRevenueRecognitionActivities(params.JournalService, params.Logger),
 		selfBillingHourly:            cronActivities.NewSelfBillingHourlyActivities(selfbilling.New(params), params.Logger),
+		usageCheckpoint:              cronActivities.NewUsageCheckpointActivities(service.NewUsageCheckpointService(params), params.Config, params.Logger),
 		commitment:                   cronActivities.NewCommitmentCronActivities(service.NewCommitmentService(params), params.Logger),
 		emailDispatch:                cronActivities.NewEmailDispatchActivities(service.NewEmailNotificationService(params), params.Logger),
 	}
@@ -420,6 +413,7 @@ func RegisterWorkflowsAndActivities(
 			billingActivities,
 			invoiceActs,
 			reprocessRawEventsActivities,
+			eventDeletionActivities,
 			replayDLQActivities,
 			envActivities,
 			beActivities,
@@ -474,6 +468,7 @@ func buildWorkerConfig(
 	billingActivities *subscriptionActivities.BillingActivities,
 	invoiceActs *invoiceActivities.InvoiceActivities,
 	reprocessRawEventsActivities *eventsActivities.ReprocessRawEventsActivities,
+	eventDeletionActivities *eventsActivities.EventDeletionActivities,
 	replayDLQActivities *dlqActivities.ReplayDLQActivities,
 	envActivities *environmentActivities.EnvironmentActivities,
 	beActivities *billingEntityActivities.BillingEntityActivities,
@@ -667,6 +662,14 @@ func buildWorkerConfig(
 			replayDLQActivities.ReplayDLQ,
 		)
 
+	case types.TemporalTaskQueueEventDeletion:
+		workflowsList = append(workflowsList,
+			eventsWorkflows.EventDeletionSchedulerWorkflow,
+		)
+		activitiesList = append(activitiesList,
+			eventDeletionActivities,
+		)
+
 	case types.TemporalTaskQueueCron:
 		workflowsList = append(workflowsList,
 			cronWorkflows.CreditGrantProcessingWorkflow,
@@ -690,6 +693,7 @@ func buildWorkerConfig(
 			cronWorkflows.RevenueRecognitionWorkflow,
 			cronWorkflows.RevenueRecognitionBackfillWorkflow,
 			cronWorkflows.SelfBillingHourlyWorkflow,
+			cronWorkflows.UsageCheckpointWorkflow,
 			cronWorkflows.BillingInstalmentsDueWorkflow,
 			cronWorkflows.EmailDispatchWorkflow,
 		)
@@ -717,6 +721,8 @@ func buildWorkerConfig(
 			cron.revenueRecognition.RecognizeRevenueActivity,
 			cron.revenueRecognition.BackfillRevenueActivity,
 			cron.selfBillingHourly.SelfBillingHourlyActivity,
+			cron.usageCheckpoint.ListUsageCheckpointEnvironmentsActivity,
+			cron.usageCheckpoint.CheckpointEnvironmentUsageActivity,
 			cron.commitment.BillDueInstalmentsActivity,
 			cron.emailDispatch.DispatchEmailsActivity,
 		)

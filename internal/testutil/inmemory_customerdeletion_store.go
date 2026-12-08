@@ -3,13 +3,13 @@ package testutil
 import (
 	"context"
 	"reflect"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/customerdeletion"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/samber/lo"
 )
 
 // InMemoryCustomerDeletionStore implements customerdeletion.Repository
@@ -300,9 +300,112 @@ func (s *InMemoryCustomerDeletionStore) ListCategories(ctx context.Context, requ
 	if err != nil {
 		return nil, err
 	}
-	return lo.Map(items, func(c *customerdeletion.CustomerDeletionCategory, _ int) *customerdeletion.CustomerDeletionCategory {
-		return copyDeletionCategory(c)
-	}), nil
+	out := make([]*customerdeletion.CustomerDeletionCategory, 0, len(items))
+	for _, c := range items {
+		out = append(out, copyDeletionCategory(c))
+	}
+	return out, nil
+}
+
+func (s *InMemoryCustomerDeletionStore) matches(ctx context.Context, r *customerdeletion.CustomerDeletionRequest, f *types.CustomerDeletionFilter) bool {
+	if !deletionScoped(ctx, r.TenantID, r.EnvironmentID) || string(r.Status) != f.GetStatus() {
+		return false
+	}
+	if len(f.States) > 0 && !slices.Contains(f.States, r.State) {
+		return false
+	}
+	if len(f.CustomerIDs) > 0 && !slices.Contains(f.CustomerIDs, r.CustomerID) {
+		return false
+	}
+	if f.SubjectRef != "" && r.SubjectRef != f.SubjectRef {
+		return false
+	}
+	if f.TimeRangeFilter != nil {
+		if f.StartTime != nil && r.RequestedAt.Before(*f.StartTime) {
+			return false
+		}
+		if f.EndTime != nil && r.RequestedAt.After(*f.EndTime) {
+			return false
+		}
+	}
+	return true
+}
+
+// Mirrors ent sort fields so doubles match production order
+func deletionLessFunc(filter *types.CustomerDeletionFilter) (func(i, j *customerdeletion.CustomerDeletionRequest) bool, error) {
+	desc := filter.GetOrder() == types.OrderDesc
+	var key func(r *customerdeletion.CustomerDeletionRequest) string
+	switch filter.GetSort() {
+	case "requested_at":
+		key = func(r *customerdeletion.CustomerDeletionRequest) string {
+			return r.RequestedAt.UTC().Format(time.RFC3339Nano)
+		}
+	case "created_at":
+		key = func(r *customerdeletion.CustomerDeletionRequest) string {
+			return r.CreatedAt.UTC().Format(time.RFC3339Nano)
+		}
+	case "updated_at":
+		key = func(r *customerdeletion.CustomerDeletionRequest) string {
+			return r.UpdatedAt.UTC().Format(time.RFC3339Nano)
+		}
+	case "state":
+		key = func(r *customerdeletion.CustomerDeletionRequest) string { return string(r.State) }
+	default:
+		return nil, ierr.NewError("invalid sort field").
+			WithHintf("Cannot sort deletion requests by %s", filter.GetSort()).
+			Mark(ierr.ErrValidation)
+	}
+	return func(i, j *customerdeletion.CustomerDeletionRequest) bool {
+		ki, kj := key(i), key(j)
+		if ki == kj {
+			return (i.ID < j.ID) != desc
+		}
+		return (ki < kj) != desc
+	}, nil
+}
+
+func (s *InMemoryCustomerDeletionStore) List(ctx context.Context, filter *types.CustomerDeletionFilter) ([]*customerdeletion.CustomerDeletionRequest, error) {
+	if filter == nil {
+		filter = types.NewCustomerDeletionFilter()
+	}
+	less, err := deletionLessFunc(filter)
+	if err != nil {
+		return nil, err
+	}
+	items, err := s.requests.List(ctx, filter, func(ctx context.Context, r *customerdeletion.CustomerDeletionRequest, _ interface{}) bool {
+		return s.matches(ctx, r, filter)
+	}, less)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*customerdeletion.CustomerDeletionRequest, 0, len(items))
+	for _, r := range items {
+		out = append(out, copyDeletionRequest(r))
+	}
+	return out, nil
+}
+
+func (s *InMemoryCustomerDeletionStore) Count(ctx context.Context, filter *types.CustomerDeletionFilter) (int, error) {
+	if filter == nil {
+		filter = types.NewCustomerDeletionFilter()
+	}
+	return s.requests.Count(ctx, filter, func(ctx context.Context, r *customerdeletion.CustomerDeletionRequest, _ interface{}) bool {
+		return s.matches(ctx, r, filter)
+	})
+}
+
+func (s *InMemoryCustomerDeletionStore) ListCategoriesByRequestIDs(ctx context.Context, requestIDs []string) (map[string][]*customerdeletion.CustomerDeletionCategory, error) {
+	grouped := make(map[string][]*customerdeletion.CustomerDeletionCategory, len(requestIDs))
+	for _, id := range requestIDs {
+		items, err := s.ListCategories(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if len(items) > 0 {
+			grouped[id] = items
+		}
+	}
+	return grouped, nil
 }
 
 func (s *InMemoryCustomerDeletionStore) UpdateState(ctx context.Context, requestID string, from, to types.CustomerDeletionState) error {
@@ -338,6 +441,12 @@ func (s *InMemoryCustomerDeletionStore) UpdateState(ctx context.Context, request
 		updated.ExternalID = ""
 	}
 	return s.requests.Update(ctx, requestID, updated)
+}
+
+func (s *InMemoryCustomerDeletionStore) Counts(ctx context.Context) (requests, categories int) {
+	requests, _ = s.requests.Count(ctx, nil, nil)
+	categories, _ = s.categories.Count(ctx, nil, nil)
+	return requests, categories
 }
 
 func (s *InMemoryCustomerDeletionStore) Clear() {
