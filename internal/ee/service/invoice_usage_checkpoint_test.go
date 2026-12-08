@@ -68,7 +68,7 @@ func (s *InvoiceServiceSuite) checkpointCycleDraft(id string, amount decimal.Dec
 			MeterID: m.ID, QtyTotal: decimal.NewFromInt(quantity),
 		})
 	}
-	s.Require().NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, records))
+	s.Require().NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, records, 0))
 	draft, err := s.service.CreateDraftInvoiceForSubscription(ctx, dto.CreateSubscriptionDraftInvoiceRequest{
 		SubscriptionID: sub.ID, PeriodStart: start, PeriodEnd: cutoff, ReferencePoint: types.ReferencePointPeriodEnd,
 	})

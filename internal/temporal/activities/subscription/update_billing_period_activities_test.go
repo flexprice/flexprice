@@ -680,7 +680,7 @@ func (s *BillingActivitiesSuite) TestUpdateCurrentPeriodActivity_QuietNeverCycle
 		Event: events.Event{ID: "event-previous-period", TenantID: types.GetTenantID(ctx), EnvironmentID: envID,
 			ExternalCustomerID: cust.ExternalID, Timestamp: currentStart.Add(-time.Hour)},
 		MeterID: m.ID, QtyTotal: decimal.NewFromInt(120),
-	}}))
+	}}, 0))
 	params := s.newServiceParams()
 	_, err = service.NewMeterUsageService(params).SaveUsageCheckpoint(ctx, service.CheckpointedUsageRequest{
 		CustomerID: cust.ID, ExternalCustomerIDs: []string{cust.ExternalID}, MeterID: m.ID,

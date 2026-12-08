@@ -31,6 +31,10 @@ func (l *fakeLocker) AcquireLock(_ context.Context, _ string, _ time.Duration) (
 	return fakeLock{acquired: l.acquiredOnCall > 0 && l.calls >= l.acquiredOnCall}, nil
 }
 
+func (l *fakeLocker) AcquireLocks(context.Context, []string, time.Duration) ([]Lock, error) {
+	return nil, errors.New("unused")
+}
+
 func TestAcquireLockWithRetry(t *testing.T) {
 	tests := []struct {
 		name           string

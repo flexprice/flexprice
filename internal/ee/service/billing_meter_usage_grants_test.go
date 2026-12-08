@@ -339,7 +339,7 @@ func newMergedWindowBillingService(t *testing.T, events []struct {
 			QtyTotal: decimal.NewFromInt(e.qty),
 		})
 	}
-	if err := store.BulkInsertMeterUsage(context.Background(), rows); err != nil {
+	if err := store.BulkInsertMeterUsage(context.Background(), rows, 0); err != nil {
 		t.Fatalf("seed failed: %v", err)
 	}
 	bs := &billingService{ServiceParams: ServiceParams{Logger: newTestLogger(), MeterUsageRepo: store}}

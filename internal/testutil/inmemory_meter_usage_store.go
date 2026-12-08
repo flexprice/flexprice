@@ -43,7 +43,7 @@ func (s *InMemoryMeterUsageStore) Clear() {
 	s.records = nil
 }
 
-func (s *InMemoryMeterUsageStore) BulkInsertMeterUsage(_ context.Context, records []*events.MeterUsage) error {
+func (s *InMemoryMeterUsageStore) BulkInsertMeterUsage(_ context.Context, records []*events.MeterUsage, _ int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.records = append(s.records, records...)

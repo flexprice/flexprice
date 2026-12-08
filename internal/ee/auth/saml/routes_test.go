@@ -440,6 +440,22 @@ func (l *fakeLocker) AcquireLock(_ context.Context, key string, _ time.Duration)
 	return &fakeLock{acquired: true, locker: l, key: key}, nil
 }
 
+func (l *fakeLocker) AcquireLocks(ctx context.Context, keys []string, ttl time.Duration) ([]cache.Lock, error) {
+	locks := make([]cache.Lock, len(keys))
+	var firstErr error
+	for i, key := range keys {
+		lock, err := l.AcquireLock(ctx, key, ttl)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		locks[i] = lock
+	}
+	return locks, firstErr
+}
+
 type fakeLock struct {
 	acquired bool
 	locker   *fakeLocker

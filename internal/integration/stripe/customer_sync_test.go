@@ -110,6 +110,22 @@ func (l *syncTestLocker) AcquireLock(_ context.Context, _ string, _ time.Duratio
 	return syncTestLock{acquired: acquired, releaseCalls: &l.releaseCalls}, nil
 }
 
+func (l *syncTestLocker) AcquireLocks(ctx context.Context, keys []string, ttl time.Duration) ([]cache.Lock, error) {
+	locks := make([]cache.Lock, len(keys))
+	var firstErr error
+	for i, key := range keys {
+		lock, err := l.AcquireLock(ctx, key, ttl)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		locks[i] = lock
+	}
+	return locks, firstErr
+}
+
 // stubConnectionRepo resolves every provider to one published test connection.
 type stubConnectionRepo struct {
 	connection.Repository

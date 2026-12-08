@@ -117,7 +117,7 @@ func (s *CreditExpiryInvoiceRaceSuite) usage(sub *subscription.Subscription, at 
 		MeterID:    "meter_" + sub.ID,
 		QtyTotal:   decimal.NewFromInt(qty),
 		UniqueHash: id,
-	}}))
+	}}, 0))
 }
 
 // openDrafts returns sub's open cycle drafts, oldest first.

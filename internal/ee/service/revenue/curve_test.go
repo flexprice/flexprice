@@ -97,7 +97,7 @@ func buildTestCurveInput(t *testing.T, ctx context.Context, store *testutil.InMe
 			UniqueHash: id,
 		})
 	}
-	require.NoError(t, store.BulkInsertMeterUsage(ctx, records))
+	require.NoError(t, store.BulkInsertMeterUsage(ctx, records, 0))
 
 	return usageCurveInput{
 		Price:            cfg.price,
@@ -485,7 +485,7 @@ func TestBuildUsageCurve_ScopesToExternalCustomers(t *testing.T) {
 	require.NoError(t, store.BulkInsertMeterUsage(ctx, []*events.MeterUsage{
 		seed("mu_mine", "cust_mine", 100),
 		seed("mu_other", "cust_other", 900),
-	}))
+	}, 0))
 
 	got, err := svc.buildUsageCurve(ctx, usageCurveInput{
 		Price:               &price.Price{ID: "p_scope", Amount: decimal.RequireFromString("1"), Currency: "usd", Type: types.PRICE_TYPE_USAGE, BillingModel: types.BILLING_MODEL_FLAT_FEE},
@@ -698,7 +698,7 @@ func TestCumulativeUsageByDay_PartialBoundaryDays(t *testing.T) {
 			MeterID: "meter_bnd", QtyTotal: decimal.NewFromInt(seed.qty), UniqueHash: id,
 		})
 	}
-	require.NoError(t, store.BulkInsertMeterUsage(ctx, records))
+	require.NoError(t, store.BulkInsertMeterUsage(ctx, records, 0))
 
 	in := grantCurveInput{
 		Meter: &meter.Meter{ID: "meter_bnd"},

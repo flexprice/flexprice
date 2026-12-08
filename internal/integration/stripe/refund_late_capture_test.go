@@ -25,6 +25,22 @@ func (l *fakeRefundLocker) AcquireLock(_ context.Context, _ string, _ time.Durat
 	return &fakeRefundLock{acquired: l.acquired}, nil
 }
 
+func (l *fakeRefundLocker) AcquireLocks(ctx context.Context, keys []string, ttl time.Duration) ([]cache.Lock, error) {
+	locks := make([]cache.Lock, len(keys))
+	var firstErr error
+	for i, key := range keys {
+		lock, err := l.AcquireLock(ctx, key, ttl)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		locks[i] = lock
+	}
+	return locks, firstErr
+}
+
 type fakeLateCapturePaymentSvc struct {
 	interfaces.PaymentService
 	payment    *dto.PaymentResponse

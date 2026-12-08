@@ -698,6 +698,7 @@ bulk_meter_usage_tracking:
   redis_deduplication_enabled: true
   redis_deduplication_ttl: "24h"
   post_insert_side_effects_enabled: true
+  insert_chunk_size: 100
 
 integration_events:
   enabled: true
