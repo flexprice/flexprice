@@ -629,6 +629,13 @@ func TestRecordUsageRollup(t *testing.T) {
 			wantSum:     "5",
 		},
 		{
+			name:        "shadow tenant writes like an enabled one",
+			usageRollup: config.UsageRollupConfig{Enabled: true, ShadowTenants: []string{"tenant_on"}},
+			records:     []*events.MeterUsage{usage("mtr_sum", now, 2)},
+			wantCalls:   1,
+			wantSum:     "2",
+		},
+		{
 			name:        "windowed meters are skipped",
 			usageRollup: config.UsageRollupConfig{Enabled: true, EnabledTenants: []string{"tenant_on"}},
 			records:     []*events.MeterUsage{usage("mtr_windowed_max", now, 5), usage("mtr_windowed_max", now, 7)},

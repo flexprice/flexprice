@@ -21,7 +21,7 @@ func SupportsAggregation(aggregation types.AggregationType) bool {
 }
 
 // HourlyUsage is one customer's quantity for one meter in one UTC hour. For COUNT the quantity
-// is the number of events.
+// is the number of events. Reads set Aggregation only for MAX; SUM and COUNT share one Redis field per meter.
 type HourlyUsage struct {
 	ExternalCustomerID string
 	Hour               time.Time
