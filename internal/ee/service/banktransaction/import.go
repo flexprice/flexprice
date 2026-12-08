@@ -196,6 +196,7 @@ func (s *paymentImportService) load(ctx context.Context, upload PaymentImportUpl
 	}
 	imp.Headers, imp.RawRows = table.headers, table.rows
 	imp.Sheet, imp.HeaderRowIndex = lo.EmptyableToPtr(table.sheet), lo.ToPtr(table.headerRow)
+	imp.TopRows = table.topRows
 
 	hints, err := s.invoiceHints(ctx)
 	if err != nil {

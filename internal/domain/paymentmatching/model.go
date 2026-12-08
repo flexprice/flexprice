@@ -60,10 +60,18 @@ type Import struct {
 	Sheets         []types.StatementSheet
 	Sheet          *string
 	HeaderRowIndex *int
+	// TopRows are the sheet's first non-blank rows, from its first row, for choosing the header row.
+	TopRows []RawRow
 	// NewLines is how many rows importing would write as bank transactions (the NEW rows).
 	NewLines int
 	// AlreadyImportedFile is an earlier import of this same file, by content hash, in the environment.
 	AlreadyImportedFile *ImportedFile
+}
+
+// RawRow is one row of a sheet as text, with its zero-based position in the sheet (blank rows counted).
+type RawRow struct {
+	Index int
+	Cells []string
 }
 
 // ImportedFile is a statement file whose content was imported before: when, how many bank transactions it wrote, and

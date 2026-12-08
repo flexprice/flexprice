@@ -8183,6 +8183,15 @@ definitions:
       total:
         type: integer
     type: object
+  PaymentImportRawRow:
+    properties:
+      cells:
+        items:
+          type: string
+        type: array
+      index:
+        type: integer
+    type: object
   PaymentImportResponse:
     properties:
       already_imported_file:
@@ -8269,6 +8278,13 @@ definitions:
           Summary counts rows per status (NEW, ALREADY_IMPORTED, CONFLICT, DEBIT_IGNORED, UNPARSEABLE) and, after commit,
           created.
         type: object
+      top_rows:
+        description: |-
+          TopRows are the first 20 non-blank rows of the sheet read, from its first row and including the header, for
+          choosing the header row; index counts blank rows like header_row_index.
+        items:
+          $ref: '#/definitions/PaymentImportRawRow'
+        type: array
     type: object
   PaymentIntegration:
     properties:

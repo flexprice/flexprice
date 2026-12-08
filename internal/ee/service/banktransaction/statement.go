@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/flexprice/flexprice/internal/domain/paymentmatching"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -69,12 +70,17 @@ type statementTable struct {
 	format    statementFormat
 	sheet     string
 	headerRow int
+	// topRows are the sheet's first non-blank rows from its first row, header included, for choosing the header.
+	topRows []paymentmatching.RawRow
 }
 
 const (
 	// statementMaxRows and statementMaxColumns bound what one statement may hold.
 	statementMaxRows    = 50000
 	statementMaxColumns = 256
+	// statementTopRows and statementTopCellChars bound the rows shown for choosing the header row.
+	statementTopRows      = 20
+	statementTopCellChars = 200
 	// statementHeaderScanRows is how many leading rows are searched for the header row.
 	statementHeaderScanRows = 60
 	// statementMaxSheets bounds how many sheets of a workbook are read.
@@ -222,7 +228,8 @@ func (p *statementParser) table(sheets []types.StatementSheet, format statementF
 		return nil, ierr.NewError("sheet has no rows").WithHint("The sheet is empty").Mark(ierr.ErrValidation)
 	}
 
-	table := &statementTable{headers: p.trimAll(records[header]), format: format, sheet: sheets[sheetIndex].Name, headerRow: header}
+	table := &statementTable{headers: p.trimAll(records[header]), format: format, sheet: sheets[sheetIndex].Name, headerRow: header,
+		topRows: p.topRows(records)}
 	if len(table.headers) > statementMaxColumns {
 		return nil, ierr.NewErrorf("statement has %d columns", len(table.headers)).
 			WithHintf("A statement can have up to %d columns", statementMaxColumns).
@@ -239,6 +246,27 @@ func (p *statementParser) table(sheets []types.StatementSheet, format statementF
 		}
 	}
 	return table, nil
+}
+
+// topRows are the first non-blank records of a sheet with their positions, trimmed and bounded.
+func (p *statementParser) topRows(records [][]string) []paymentmatching.RawRow {
+	rows := []paymentmatching.RawRow{}
+	for i, record := range records {
+		if len(rows) == statementTopRows {
+			break
+		}
+		if p.isBlank(record) {
+			continue
+		}
+		cells := p.trimAll(record[:min(len(record), statementMaxColumns)])
+		for j, cell := range cells {
+			if runes := []rune(cell); len(runes) > statementTopCellChars {
+				cells[j] = string(runes[:statementTopCellChars])
+			}
+		}
+		rows = append(rows, paymentmatching.RawRow{Index: i, Cells: cells})
+	}
+	return rows
 }
 
 // read parses a file and cuts its detected table; tests and simple callers use it.
@@ -676,9 +704,13 @@ func (p *statementParser) detectDateOrder(table *statementTable, mapping types.S
 		if match == nil {
 			continue
 		}
-		numeric = true
 		first, _ := strconv.Atoi(match[1])
 		second, _ := strconv.Atoi(match[2])
+		if first > 12 && second > 12 {
+			// A date in neither order (31/13/2026) is unreadable either way and says nothing about the order.
+			continue
+		}
+		numeric = true
 		dayFirst = dayFirst || first > 12
 		monthFirst = monthFirst || second > 12
 	}

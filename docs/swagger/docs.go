@@ -31913,6 +31913,20 @@ const docTemplate = `{
                 }
             }
         },
+        "PaymentImportRawRow": {
+            "type": "object",
+            "properties": {
+                "cells": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "index": {
+                    "type": "integer"
+                }
+            }
+        },
         "PaymentImportResponse": {
             "type": "object",
             "properties": {
@@ -32023,6 +32037,13 @@ const docTemplate = `{
                     "type": "object",
                     "additionalProperties": {
                         "type": "integer"
+                    }
+                },
+                "top_rows": {
+                    "description": "TopRows are the first 20 non-blank rows of the sheet read, from its first row and including the header, for\nchoosing the header row; index counts blank rows like header_row_index.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PaymentImportRawRow"
                     }
                 }
             }

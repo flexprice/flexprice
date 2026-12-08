@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	cerrors "github.com/cockroachdb/errors"
+	"github.com/flexprice/flexprice/internal/domain/paymentmatching"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -329,6 +330,14 @@ func TestStatementParser_DateOrder(t *testing.T) {
 	require.Equal(t, types.StatementDateOrder(""), got, "ISO dates need no order")
 	require.False(t, ambiguous)
 
+	got, ambiguous = order("Date,Narration,Amount\n2026-11-03,A,1.00\n31/13/2026,BAD,1.00\n")
+	require.Equal(t, types.StatementDateOrder(""), got, "a date that is wrong both ways does not make ISO dates ambiguous")
+	require.False(t, ambiguous)
+
+	got, ambiguous = order("Date,Narration,Amount\n25/11/2026,A,1.00\n31/13/2026,BAD,1.00\n")
+	require.Equal(t, types.StatementDateOrderDayFirst, got, "nor flip a clear day-first statement")
+	require.False(t, ambiguous)
+
 	// A saved order is never flipped by the data: a date that does not fit it is unreadable.
 	table, err := p.read("d.csv", []byte("Date,Narration,Amount,Currency\n25/11/2026,A,1.00,USD\n03/11/2026,B,1.00,USD\n"))
 	require.NoError(t, err)
@@ -449,6 +458,8 @@ func TestStatementParser_XLSXWorkbookNamesOrderAndDates(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"2026-11-20", "2026-11-21"}, []string{table.rows[0][0], table.rows[1][0]}, "date cells count from 1904")
 	require.Equal(t, "1.2340", table.rows[0][2], "a number cell's dot is decimal even with three digits after it")
+	require.Equal(t, table.headers, table.topRows[table.headerRow].Cells, "the second sheet's own rows, header included")
+	require.Equal(t, table.rows[0], table.topRows[table.headerRow+1].Cells)
 
 	rows := p.rows(statementRowsInput{table: table, mapping: p.detect(table.headers), account: "acct", defaultCurrency: "kwd"})
 	require.Equal(t, []string{"1.234", "2"}, lo.Map(rows, func(r types.StatementRow, _ int) string { return r.Amount }))
@@ -575,6 +586,28 @@ func TestStatementParser_HeaderVariants(t *testing.T) {
 	require.Equal(t, []string{"2000", "-500"}, lo.Map(rows, func(r types.StatementRow, _ int) string { return r.Amount }))
 }
 
+// The header row picker's rows: metadata above the header, blank rows skipped but counted, cells trimmed and bounded.
+func TestStatementParser_TopRows(t *testing.T) {
+	p := &statementParser{}
+	long := strings.Repeat("x", statementTopCellChars+50)
+	// A CSV reader drops empty lines; a row of empty cells is a blank row the indexes still count.
+	csv := "Bank of QA\n,,\n  Account No: 1234  ,\n , ,\nDate,Narration,Credit\n2026-11-20,  WIRE IN HOOLI INC  ," + long + "\n"
+	table, err := p.read("meta.csv", []byte(csv))
+	require.NoError(t, err)
+	require.Equal(t, 4, table.headerRow)
+	require.Equal(t, []paymentmatching.RawRow{
+		{Index: 0, Cells: []string{"Bank of QA"}},
+		{Index: 2, Cells: []string{"Account No: 1234", ""}},
+		{Index: 4, Cells: []string{"Date", "Narration", "Credit"}},
+		{Index: 5, Cells: []string{"2026-11-20", "WIRE IN HOOLI INC", long[:statementTopCellChars]}},
+	}, table.topRows)
+
+	empty, err := p.table([]types.StatementSheet{{Records: [][]string{{"Date", "Credit"}}}}, statementFormatCSV, statementTableChoice{})
+	require.NoError(t, err)
+	require.NotNil(t, empty.topRows)
+	require.Equal(t, []paymentmatching.RawRow{{Index: 0, Cells: []string{"Date", "Credit"}}}, empty.topRows)
+}
+
 func TestStatementParser_FindsTheHeaderAfterALongPreamble(t *testing.T) {
 	p := &statementParser{}
 	var csv strings.Builder
@@ -587,6 +620,9 @@ func TestStatementParser_FindsTheHeaderAfterALongPreamble(t *testing.T) {
 	require.Equal(t, []string{"Txn Date", "Description", "Credit"}, table.headers)
 	require.Equal(t, 45, table.headerRow)
 	require.Len(t, table.preamble, 45)
+	require.Len(t, table.topRows, statementTopRows, "the header row picker shows the first 20 rows")
+	require.Equal(t, paymentmatching.RawRow{Index: 0, Cells: []string{"Statement line 0 of the bank's title block"}}, table.topRows[0])
+	require.Equal(t, 19, table.topRows[19].Index)
 }
 
 func TestStatementParser_UsesTheSheetThatHoldsTheTable(t *testing.T) {
@@ -599,11 +635,15 @@ func TestStatementParser_UsesTheSheetThatHoldsTheTable(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "Transactions", table.sheet)
 	require.Equal(t, 0, table.headerRow)
+	require.Equal(t, []paymentmatching.RawRow{{Index: 0, Cells: []string{"Date", "Description", "Credit"}}, {Index: 1, Cells: []string{"2026-11-20", "WIRE IN HOOLI INC", "2000"}}},
+		table.topRows, "the rows of the sheet the table came from, the second one here")
 
 	// A person can pick the sheet and header row.
 	table, err = p.table(sheets, statementFormatXLSX, statementTableChoice{sheet: "Summary", headerRow: lo.ToPtr(1)})
 	require.NoError(t, err)
 	require.Equal(t, []string{"Opening balance", "1000"}, table.headers)
+	require.Equal(t, []paymentmatching.RawRow{{Index: 0, Cells: []string{"Account summary"}}, {Index: 1, Cells: []string{"Opening balance", "1000"}}},
+		table.topRows, "a chosen sheet and header show the same rows as a detected one")
 	_, err = p.table(sheets, statementFormatXLSX, statementTableChoice{sheet: "Missing"})
 	require.Error(t, err)
 	_, err = p.table(sheets, statementFormatXLSX, statementTableChoice{sheet: "Summary", headerRow: lo.ToPtr(9)})

@@ -317,8 +317,11 @@ type PaymentImportResponse struct {
 	Currency         *string                   `json:"currency,omitempty"`
 	Headers          []string                  `json:"headers"`
 	// SampleRows are the first data rows as raw cell text, aligned with headers.
-	SampleRows [][]string             `json:"sample_rows"`
-	Mapping    types.StatementMapping `json:"mapping"`
+	SampleRows [][]string `json:"sample_rows"`
+	// TopRows are the first 20 non-blank rows of the sheet read, from its first row and including the header, for
+	// choosing the header row; index counts blank rows like header_row_index.
+	TopRows []PaymentImportRawRow  `json:"top_rows"`
+	Mapping types.StatementMapping `json:"mapping"`
 	// MissingColumns are the mapping keys still needed before commit: date, narration, amount (credit or signed).
 	MissingColumns []types.StatementColumn `json:"missing_columns"`
 	// HeaderRowIndex is the zero-based row of the sheet holding the column names; Sheet and SheetNames are set for
@@ -428,6 +431,7 @@ func NewPaymentImportResponse(i *paymentmatching.Import) *PaymentImportResponse 
 		Currency:            i.Currency,
 		Headers:             i.Headers,
 		SampleRows:          append([][]string{}, i.RawRows[:min(len(i.RawRows), paymentImportSampleRows)]...),
+		TopRows:             newPaymentImportRawRows(i.TopRows),
 		Mapping:             i.Mapping,
 		MissingColumns:      i.Mapping.MissingColumns(),
 		HeaderRowIndex:      i.HeaderRowIndex,
@@ -442,6 +446,20 @@ func NewPaymentImportResponse(i *paymentmatching.Import) *PaymentImportResponse 
 		NewLines:            i.NewLines,
 		AlreadyImportedFile: i.AlreadyImportedFile,
 	}
+}
+
+// PaymentImportRawRow is one row of the sheet as text and its zero-based position in the sheet.
+type PaymentImportRawRow struct {
+	Index int      `json:"index"`
+	Cells []string `json:"cells"`
+}
+
+func newPaymentImportRawRows(rows []paymentmatching.RawRow) []PaymentImportRawRow {
+	out := make([]PaymentImportRawRow, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, PaymentImportRawRow{Index: r.Index, Cells: r.Cells})
+	}
+	return out
 }
 
 // paymentImportSampleRows is how many raw data rows an import response shows.

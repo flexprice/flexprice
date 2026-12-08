@@ -33546,6 +33546,20 @@
           }
         }
       },
+      "PaymentImportRawRow": {
+        "type": "object",
+        "properties": {
+          "cells": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "index": {
+            "type": "integer"
+          }
+        }
+      },
       "PaymentImportResponse": {
         "type": "object",
         "properties": {
@@ -33642,6 +33656,13 @@
               "type": "integer"
             },
             "description": "Summary counts rows per status (NEW, ALREADY_IMPORTED, CONFLICT, DEBIT_IGNORED, UNPARSEABLE) and, after commit,\ncreated."
+          },
+          "top_rows": {
+            "type": "array",
+            "description": "TopRows are the first 20 non-blank rows of the sheet read, from its first row and including the header, for\nchoosing the header row; index counts blank rows like header_row_index.",
+            "items": {
+              "$ref": "#/components/schemas/PaymentImportRawRow"
+            }
           }
         }
       },
