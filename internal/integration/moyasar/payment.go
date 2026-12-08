@@ -481,6 +481,10 @@ func (s *PaymentService) createExternalPaymentRecord(
 			"external_payment":   "true",
 		},
 	}
+	// Each failed attempt is its own record; the default key would hand a later attempt on the same invoice this one.
+	if status == types.PaymentStatusFailed {
+		createReq.IdempotencyKey = "moyasar_" + moyasarPaymentID
+	}
 
 	paymentResp, err := paymentService.CreatePayment(ctx, createReq)
 	if err != nil {
