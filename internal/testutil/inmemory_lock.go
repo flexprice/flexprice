@@ -106,6 +106,17 @@ func (l *inMemoryRedisLock) Release(ctx context.Context) error {
 	return nil
 }
 
+func (r *inMemoryRedisLocker) KeyExists(_ context.Context, key string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	entry, ok := r.values[key]
+	if !ok {
+		return false, nil
+	}
+	return entry.expiration.IsZero() || time.Now().Before(entry.expiration), nil
+}
+
 func (r *inMemoryRedisLocker) ReleaseKeys(_ context.Context, keys ...string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()

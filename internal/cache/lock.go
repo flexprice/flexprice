@@ -28,6 +28,11 @@ type KeyReleaser interface {
 	ReleaseKeys(ctx context.Context, keys ...string) error
 }
 
+// KeyChecker reports whether a lock key is held.
+type KeyChecker interface {
+	KeyExists(ctx context.Context, key string) (bool, error)
+}
+
 type Lock interface {
 	AcquiredSuccessfully() bool
 	Release(ctx context.Context) error
@@ -127,6 +132,11 @@ func (l *redisLocker) AcquireLock(ctx context.Context, key string, ttl time.Dura
 		token:   token,
 		success: ok,
 	}, nil
+}
+
+func (l *redisLocker) KeyExists(ctx context.Context, key string) (bool, error) {
+	n, err := l.client.Exists(ctx, key).Result()
+	return n > 0, err
 }
 
 func (l *redisLock) AcquiredSuccessfully() bool {
