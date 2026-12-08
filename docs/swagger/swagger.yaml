@@ -5223,10 +5223,8 @@ definitions:
     type: object
   DeleteEventsResponse:
     properties:
-      deleted_events:
-        type: integer
-      deleted_meter_usage_rows:
-        type: integer
+      request_id:
+        type: string
     type: object
   DeletePriceRequest:
     properties:
@@ -5517,6 +5515,33 @@ definitions:
         type: string
       timestamp:
         type: string
+    type: object
+  EventDeletionStatusResponse:
+    properties:
+      completed_at:
+        type: string
+      deleted_events:
+        type: integer
+        x-nullable: true
+      deleted_meter_usage_rows:
+        type: integer
+        x-nullable: true
+      failed_at:
+        type: string
+      failure_reason:
+        type: string
+      last_error:
+        type: string
+      recheck:
+        $ref: '#/definitions/types.EventDeletionRecheck'
+      request_id:
+        type: string
+      started_at:
+        type: string
+      status:
+        $ref: '#/definitions/types.EventDeletionStatus'
+      step:
+        $ref: '#/definitions/types.EventDeletionStep'
     type: object
   ExecuteInvoiceModifyRequest:
     properties:
@@ -14175,8 +14200,8 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 3600000000000
     - 604800000000000
+    - 3600000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -14184,8 +14209,8 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - EntitlementGrantMinDuration
     - CollectionsPaidWindow
+    - EntitlementGrantMinDuration
   types.DurationUnit:
     enum:
     - second
@@ -18374,6 +18399,47 @@ definitions:
     x-enum-varnames:
     - EmailTypeInvoice
     - EmailTypeInvoicePaymentReminder
+  types.EventDeletionRecheck:
+    properties:
+      checked_at:
+        type: string
+      reingested:
+        type: integer
+      survivors:
+        type: integer
+    type: object
+  types.EventDeletionStatus:
+    enum:
+    - DELETING
+    - COMPLETED
+    - FAILED
+    type: string
+    x-enum-varnames:
+    - EventDeletionStatusDeleting
+    - EventDeletionStatusCompleted
+    - EventDeletionStatusFailed
+  types.EventDeletionStep:
+    enum:
+    - WAITING
+    - RECORDING
+    - DELETING_METER_USAGE
+    - DELETING_EVENTS
+    - VERIFYING
+    - RECOMPUTING
+    - COMPLETING
+    - RECHECKING
+    - DONE
+    type: string
+    x-enum-varnames:
+    - EventDeletionStepWaiting
+    - EventDeletionStepRecording
+    - EventDeletionStepDeletingMeterUsage
+    - EventDeletionStepDeletingEvents
+    - EventDeletionStepVerifying
+    - EventDeletionStepRecomputing
+    - EventDeletionStepCompleting
+    - EventDeletionStepRechecking
+    - EventDeletionStepDone
   types.ExportSchedule:
     properties:
       day_of_month:
@@ -24279,9 +24345,17 @@ paths:
     post:
       consumes:
       - application/json
-      description: Hard-deletes ingested events and the meter usage they produced
+      description: 'Hard-deletes ingested events and the meter usage they produced
         for the named customers and period, optionally narrowed by feature or by exact
-        event id. Refused when anything in scope has already been invoiced. Irreversible.
+        event id. Irreversible. The deletion is asynchronous: a 202 only means the
+        request was accepted and queued, and a schedule that runs every 30 minutes
+        picks it up; pickup can take longer behind other requests. Poll GET /events/delete/{request_id}
+        for the outcome. Synchronous refusals are an invalid request, a marketplace
+        customer, an already invoiced period, a manually edited draft invoice in the
+        period, a deletion already in progress, and replicated ClickHouse. A request
+        with more than 1,000,000 events (TOO_MANY_EVENTS) or an event shared with
+        a meter outside the request (MULTIPLE_METERS_PER_EVENT) is accepted, then
+        surfaces as FAILED with a failure_reason.'
       operationId: deleteEvents
       parameters:
       - description: Deletion scope
@@ -24293,16 +24367,13 @@ paths:
       produces:
       - application/json
       responses:
-        "200":
-          description: OK
-          headers:
-            X-Request-ID:
-              description: Identifies this deletion in deleted_events_logs
-              type: string
+        "202":
+          description: Accepted
           schema:
             $ref: '#/definitions/DeleteEventsResponse'
         "400":
-          description: Invalid request, or a guard refused the deletion
+          description: Invalid request, or a synchronous guard refused it (marketplace
+            customer, invoiced period, manually edited draft, replicated ClickHouse)
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "403":
@@ -24320,6 +24391,95 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Delete events
+      tags:
+      - Events
+      x-scope: delete
+  /events/delete/{request_id}:
+    get:
+      description: 'Returns the progress of an event deletion request. A new request
+        stays DELETING at step WAITING until a scheduled run picks it up. Runs start
+        every 30 minutes; pickup can take longer behind other requests. A FAILED request
+        carries a failure_reason: TOO_MANY_EVENTS or MULTIPLE_METERS_PER_EVENT. A
+        DELETING request with a last_error is skipped by the schedule until it is
+        retried.'
+      operationId: getEventDeletion
+      parameters:
+      - description: Deletion request id
+        in: path
+        name: request_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/EventDeletionStatusResponse'
+        "403":
+          description: Caller lacks the capability, or is a service account
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: No deletion request with this id
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get event deletion status
+      tags:
+      - Events
+      x-scope: read
+  /events/delete/{request_id}/retry:
+    post:
+      description: Requeues a deletion request that is still deleting and recorded
+        a failure (last_error). It clears the failure; a later scheduled run picks
+        it up. A request without a recorded failure is already queued for the next
+        scheduled run; poll GET /events/delete/{request_id} for status. A Phase 1
+        request that predates retry support is refused with 400; it is closed automatically
+        after an hour, then resubmit the deletion.
+      operationId: retryEventDeletion
+      parameters:
+      - description: Deletion request id
+        in: path
+        name: request_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/DeleteEventsResponse'
+        "400":
+          description: The request is completed or failed, or is a Phase 1 request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Caller lacks the capability, or is a service account
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: No deletion request with this id
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: The request has no recorded failure and is already queued for
+            the next scheduled run
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Retry event deletion
       tags:
       - Events
       x-scope: delete
