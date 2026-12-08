@@ -79,6 +79,11 @@ func (s *paymentMatchingService) confirm(ctx context.Context, id string, req dto
 		if req.CustomerID != nil {
 			customerID = strings.TrimSpace(*req.CustomerID)
 		}
+		if customerID != "" {
+			if _, err := s.CustomerRepo.Get(txCtx, customerID); err != nil {
+				return err
+			}
+		}
 		split := lo.Ternary(req.Split != nil, req.Split, line.ChosenSplit())
 		if split == nil {
 			return ierr.NewError("nothing to confirm yet").
@@ -116,15 +121,9 @@ func (s *paymentMatchingService) confirm(ctx context.Context, id string, req dto
 				return err
 			}
 		}
-		line.ReconciliationStatus = types.BankTransactionStatusConfirmed
-		line.CustomerID, line.Split = lo.EmptyableToPtr(customerID), split
-		line.ConfirmedBy, line.ConfirmedAt = lo.EmptyableToPtr(types.GetUserID(txCtx)), &now
-		line.UpdatedAt = now
+		line.Confirm(customerID, split, types.GetUserID(txCtx), now)
 		confirmed = line
-		if err := s.BankTransactionRepo.Update(activity.WithAction(txCtx, line.ID, activity.BankTransactionConfirmed), line); err != nil {
-			return err
-		}
-		return s.refreshDisplaced(txCtx, line, customerID, split)
+		return s.BankTransactionRepo.Update(activity.WithAction(txCtx, line.ID, activity.BankTransactionConfirmed), line)
 	})
 	if err != nil {
 		return "", err
@@ -133,6 +132,10 @@ func (s *paymentMatchingService) confirm(ctx context.Context, id string, req dto
 		service.PostPaymentJournal(ctx, s.ServiceParams, paymentID)
 	}
 	if confirmed != nil {
+		// After the commit: re-matching other lines holds none of this confirmation's locks and cannot undo it.
+		if err := s.refreshDisplaced(ctx, confirmed, lo.FromPtr(confirmed.CustomerID), confirmed.Split); err != nil {
+			s.Logger.Error(ctx, "failed to refresh suggestions a confirmation displaced", "error", err, "bank_transaction_id", confirmed.ID)
+		}
 		s.learnPayer(ctx, confirmed, lo.FromPtr(confirmed.CustomerID))
 	}
 	return result, nil
@@ -144,7 +147,7 @@ func (s *paymentMatchingService) isExactSuggestion(line *bankline.BankTransactio
 		(currency == "" || types.IsMatchingCurrency(line.Currency, currency))
 }
 
-// refreshDisplaced suggests again, in the confirmation's transaction, the other pending lines whose suggestion (split
+// refreshDisplaced suggests again, after the confirmation committed, the other pending lines whose suggestion (split
 // or candidates) names an invoice this confirmation pays, so none keeps pointing at money already placed.
 func (s *paymentMatchingService) refreshDisplaced(ctx context.Context, line *bankline.BankTransaction, customerID string, split *types.BankTransactionSplit) error {
 	paid := lo.SliceToMap(split.Lines, func(l types.BankTransactionSplitLine) (string, bool) { return l.InvoiceID, true })
@@ -204,21 +207,10 @@ func (s *paymentMatchingService) payInvoice(ctx context.Context, line *bankline.
 	if err := s.PaymentRepo.Create(ctx, p); err != nil {
 		return nil, err
 	}
-	if err := invoices.ReconcilePaymentStatus(ctx, inv.ID, s.invoiceStatusAfter(inv, l.Amount), &l.Amount); err != nil {
-		return nil, err
-	}
 	// The money arrived on the line's value date, so an invoice it settles was paid then, not when it was confirmed.
-	if inv.PaidAt == nil {
-		paid, err := s.InvoiceRepo.Get(ctx, inv.ID)
-		if err != nil {
-			return nil, err
-		}
-		if paid.PaidAt != nil {
-			paid.PaidAt = lo.ToPtr(line.ValueDate)
-			if err := s.InvoiceRepo.Update(ctx, paid); err != nil {
-				return nil, err
-			}
-		}
+	status := service.InvoicePaymentStatus(inv.AmountDue, inv.AmountPaid.Add(l.Amount))
+	if err := invoices.ReconcilePaymentStatusAt(ctx, inv.ID, status, &l.Amount, lo.ToPtr(line.ValueDate)); err != nil {
+		return nil, err
 	}
 	return p, nil
 }
@@ -226,6 +218,11 @@ func (s *paymentMatchingService) payInvoice(ctx context.Context, line *bankline.
 // payWallet keeps money as the customer's credit: a payment into their prepaid wallet in the line's currency (created
 // when missing) and the wallet credit it pays for.
 func (s *paymentMatchingService) payWallet(ctx context.Context, line *bankline.BankTransaction, customerID string, amount decimal.Decimal, token string) (*payment.Payment, error) {
+	// EnsurePrepaidWallet reads then creates; two confirmations crediting one customer must not both create a wallet.
+	walletKey := "prepaid_wallet:" + customerID + ":" + strings.ToLower(line.Currency)
+	if err := s.DB.LockWithWait(ctx, postgres.LockRequest{Key: walletKey}); err != nil {
+		return nil, ierr.WithError(err).WithHint("Failed to acquire the customer's wallet lock").Mark(ierr.ErrInternal)
+	}
 	wallets := service.NewWalletService(s.ServiceParams)
 	w, err := wallets.EnsurePrepaidWallet(ctx, customerID, line.Currency)
 	if err != nil {
@@ -277,19 +274,6 @@ func linePaymentKey(lineID, key string) string {
 	return "btxn:" + hex.EncodeToString(sum[:])[:40]
 }
 
-// invoiceStatusAfter is the invoice's payment status once amount more is paid, as the gateway payment paths compute it.
-func (s *paymentMatchingService) invoiceStatusAfter(inv *invoice.Invoice, amount decimal.Decimal) types.PaymentStatus {
-	remaining := inv.AmountDue.Sub(inv.AmountPaid.Add(amount))
-	switch {
-	case remaining.IsZero():
-		return types.PaymentStatusSucceeded
-	case remaining.IsNegative():
-		return types.PaymentStatusOverpaid
-	default:
-		return types.PaymentStatusPending
-	}
-}
-
 // Reopen returns a line to PENDING. Undoing a confirmation voids its payments, takes their amounts back off the
 // invoices and takes the credit back out of the wallet, in one transaction; it is refused once any of it was synced to
 // an external provider, or once the credit is spent. What an invoice becoming paid triggered (a subscription
@@ -317,22 +301,18 @@ func (s *paymentMatchingService) Reopen(ctx context.Context, id string, req dto.
 
 		// The audit log records who reopened the line and when; ignore_reason carries why into its snapshot.
 		action := lo.Ternary(undone != nil, activity.BankTransactionReversed, activity.BankTransactionReopened)
-		line.ReconciliationStatus = types.BankTransactionStatusPending
-		line.ConfirmedBy, line.ConfirmedAt = nil, nil
-		line.IgnoreReason, line.DuplicateOfID = &req.Reason, nil
-		line.UpdatedAt = clock.Now()
-		if err := s.BankTransactionRepo.Update(activity.WithAction(txCtx, line.ID, action), line); err != nil {
-			return err
-		}
-		if undone == nil {
-			return nil
-		}
-		// The customer's invoices are open again: their pending lines, this one included, are suggested afresh.
-		_, err = s.classify(txCtx, classifyScope{customerIDs: []string{lo.FromPtr(undone.CustomerID)}})
-		return err
+		line.Reopen(req.Reason, clock.Now())
+		return s.BankTransactionRepo.Update(activity.WithAction(txCtx, line.ID, action), line)
 	})
 	if err != nil {
 		return nil, err
+	}
+	if undone != nil {
+		// The customer's invoices are open again: their pending lines, this one included, are suggested afresh, after
+		// the commit so the re-match holds none of the undo's locks.
+		if _, err := s.classify(ctx, classifyScope{customerIDs: []string{lo.FromPtr(undone.CustomerID)}}); err != nil {
+			s.Logger.Error(ctx, "failed to suggest again after undoing a bank transaction confirmation", "error", err, "bank_transaction_id", undone.ID)
+		}
 	}
 	for _, p := range voided {
 		service.PostPaymentJournal(ctx, s.ServiceParams, p.ID)
@@ -346,14 +326,30 @@ func (s *paymentMatchingService) Reopen(ctx context.Context, id string, req dto.
 }
 
 // undoConfirmation voids the line's payments and reverses what each did: the invoice amount, or the wallet credit.
-// Invoices are locked first, by id, then the wallet, the same order as Confirm.
+// Invoices are locked first, by id, then the wallet, the same order as Confirm; what blocks an undo is read from the
+// locked invoices, so a void or refund committing meanwhile is seen.
 func (s *paymentMatchingService) undoConfirmation(ctx context.Context, line *bankline.BankTransaction) ([]*payment.Payment, error) {
 	byLine, err := s.linePayments(ctx, []string{line.ID})
 	if err != nil {
 		return nil, err
 	}
 	payments := byLine[line.ID]
-	blockers, err := s.undoBlockers(ctx, byLine)
+	invoicePayments := lo.Filter(payments, func(p *payment.Payment, _ int) bool { return p.DestinationType == types.PaymentDestinationTypeInvoice })
+	walletPayments := lo.Filter(payments, func(p *payment.Payment, _ int) bool { return p.DestinationType == types.PaymentDestinationTypeWallet })
+	sort.Slice(invoicePayments, func(i, j int) bool { return invoicePayments[i].DestinationID < invoicePayments[j].DestinationID })
+
+	locked := map[string]*invoice.Invoice{}
+	for _, p := range invoicePayments {
+		if locked[p.DestinationID] != nil {
+			continue
+		}
+		inv, err := s.InvoiceRepo.GetForUpdate(ctx, p.DestinationID)
+		if err != nil {
+			return nil, err
+		}
+		locked[inv.ID] = inv
+	}
+	blockers, err := s.undoBlockers(ctx, byLine, locked)
 	if err != nil {
 		return nil, err
 	}
@@ -364,16 +360,8 @@ func (s *paymentMatchingService) undoConfirmation(ctx context.Context, line *ban
 			Mark(ierr.ErrVersionConflict)
 	}
 
-	invoicePayments := lo.Filter(payments, func(p *payment.Payment, _ int) bool { return p.DestinationType == types.PaymentDestinationTypeInvoice })
-	walletPayments := lo.Filter(payments, func(p *payment.Payment, _ int) bool { return p.DestinationType == types.PaymentDestinationTypeWallet })
-	sort.Slice(invoicePayments, func(i, j int) bool { return invoicePayments[i].DestinationID < invoicePayments[j].DestinationID })
-
 	invoices := service.NewInvoiceService(s.ServiceParams)
-	now := clock.Now()
 	for _, p := range invoicePayments {
-		if _, err := s.InvoiceRepo.GetForUpdate(ctx, p.DestinationID); err != nil {
-			return nil, err
-		}
 		if err := invoices.UnapplyPayment(ctx, p.DestinationID, p.Amount); err != nil {
 			return nil, err
 		}
@@ -383,6 +371,7 @@ func (s *paymentMatchingService) undoConfirmation(ctx context.Context, line *ban
 			return nil, err
 		}
 	}
+	now := clock.Now()
 	for _, p := range payments {
 		p.PaymentStatus, p.VoidedAt = types.PaymentStatusVoided, &now
 		if p.Metadata == nil {
@@ -518,10 +507,11 @@ func (s *paymentMatchingService) linePayments(ctx context.Context, lineIDs []str
 }
 
 // undoBlockers says, per line, why its confirmation can no longer be undone; a line not in the map can be undone. A
-// line is blocked once one of its payments was refunded or voided since; once a payment or an invoice it paid is
-// synced to an external provider (QuickBooks, Xero, Zoho, Stripe), so the money may have left Flexprice; once an
-// invoice it paid was voided, which moves the invoice's payments to the wallet; or once the credit it added is spent.
-func (s *paymentMatchingService) undoBlockers(ctx context.Context, paymentsByLine map[string][]*payment.Payment) (map[string]string, error) {
+// line is blocked once one of its payments was refunded or voided since, or a refund names it; once an invoice it paid
+// was refunded (a refund credit note) or voided, which moves the invoice's payments to the wallet; once a payment or an
+// invoice it paid is synced to an external provider, so the money may have left Flexprice; or once the credit it added
+// is spent. Invoices are read unless the caller passes them, locked.
+func (s *paymentMatchingService) undoBlockers(ctx context.Context, paymentsByLine map[string][]*payment.Payment, invoices map[string]*invoice.Invoice) (map[string]string, error) {
 	var paymentIDs, invoiceIDs []string
 	for _, payments := range paymentsByLine {
 		for _, p := range payments {
@@ -539,7 +529,12 @@ func (s *paymentMatchingService) undoBlockers(ctx context.Context, paymentsByLin
 	if err != nil {
 		return nil, err
 	}
-	voided, err := s.voidedInvoices(ctx, invoiceIDs)
+	if invoices == nil {
+		if invoices, err = s.invoicesByID(ctx, invoiceIDs); err != nil {
+			return nil, err
+		}
+	}
+	refunded, err := s.refundedPayments(ctx, paymentIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -547,7 +542,7 @@ func (s *paymentMatchingService) undoBlockers(ctx context.Context, paymentsByLin
 	blocked := map[string]string{}
 	for lineID, payments := range paymentsByLine {
 		for _, p := range payments {
-			reason, err := s.undoBlockedBy(ctx, p, syncedPayments, syncedInvoices, voided)
+			reason, err := s.undoBlockedBy(ctx, p, undoState{syncedPayments: syncedPayments, syncedInvoices: syncedInvoices, invoices: invoices, refunded: refunded})
 			if err != nil {
 				return nil, err
 			}
@@ -560,19 +555,36 @@ func (s *paymentMatchingService) undoBlockers(ctx context.Context, paymentsByLin
 	return blocked, nil
 }
 
-// undoBlockedBy is why one payment keeps its line's confirmation from being undone, or "".
-func (s *paymentMatchingService) undoBlockedBy(ctx context.Context, p *payment.Payment, syncedPayments, syncedInvoices map[string]string, voided map[string]bool) (string, error) {
+// undoState is what undoBlockedBy reads about a line's payments and their invoices.
+type undoState struct {
+	syncedPayments, syncedInvoices map[string]string
+	invoices                       map[string]*invoice.Invoice
+	refunded                       map[string]bool
+}
+
+// undoBlockedBy is why one payment keeps its line's confirmation from being undone, or "". The reason is shown to
+// finance users, so it names invoices by number and never by internal id.
+func (s *paymentMatchingService) undoBlockedBy(ctx context.Context, p *payment.Payment, st undoState) (string, error) {
 	isInvoice := p.DestinationType == types.PaymentDestinationTypeInvoice
+	inv := st.invoices[p.DestinationID]
+	invoiceName := "an invoice"
+	if inv != nil {
+		invoiceName = "invoice " + lo.CoalesceOrEmpty(lo.FromPtr(inv.InvoiceNumber), "without a number")
+	}
 	switch {
 	case p.PaymentStatus != types.PaymentStatusSucceeded && p.PaymentStatus != types.PaymentStatusOverpaid:
 		// The money moved again; undoing would pay it twice.
-		return "payment " + p.ID + " is " + strings.ToLower(string(p.PaymentStatus)) + " since it was confirmed; undo is not possible", nil
-	case syncedPayments[p.ID] != "":
-		return "payment " + p.ID + " is synced to " + syncedPayments[p.ID] + "; undo it there first", nil
-	case isInvoice && syncedInvoices[p.DestinationID] != "":
-		return "invoice " + p.DestinationID + " is synced to " + syncedInvoices[p.DestinationID] + "; undo it there first", nil
-	case isInvoice && voided[p.DestinationID]:
-		return "invoice " + p.DestinationID + " was voided since it was paid, which moved its payments to the wallet; undo is not possible", nil
+		return "a payment on this line is " + strings.ToLower(string(p.PaymentStatus)) + " since it was confirmed; undo is not possible", nil
+	case st.refunded[p.ID]:
+		return "a payment on this line was refunded since it was confirmed; undo is not possible", nil
+	case st.syncedPayments[p.ID] != "":
+		return "a payment on this line is synced to " + st.syncedPayments[p.ID] + "; undo it there first", nil
+	case isInvoice && st.syncedInvoices[p.DestinationID] != "":
+		return invoiceName + " is synced to " + st.syncedInvoices[p.DestinationID] + "; undo it there first", nil
+	case isInvoice && inv != nil && inv.InvoiceStatus == types.InvoiceStatusVoided:
+		return invoiceName + " was voided since it was paid, which moved its payments to the wallet; undo is not possible", nil
+	case isInvoice && inv != nil && inv.RefundedAmount.IsPositive():
+		return invoiceName + " was refunded since it was paid; undo is not possible", nil
 	case p.DestinationType == types.PaymentDestinationTypeWallet:
 		credit, err := s.paymentCredit(ctx, p)
 		if err != nil {
@@ -583,6 +595,24 @@ func (s *paymentMatchingService) undoBlockedBy(ctx context.Context, p *payment.P
 		}
 	}
 	return "", nil
+}
+
+// refundedPayments are the payments, of those listed, that a refund names, in any state but failed or cancelled.
+func (s *paymentMatchingService) refundedPayments(ctx context.Context, ids []string) (map[string]bool, error) {
+	refunded := map[string]bool{}
+	if len(ids) == 0 || s.RefundRepo == nil {
+		return refunded, nil
+	}
+	refunds, err := s.RefundRepo.List(ctx, &types.RefundFilter{QueryFilter: types.NewNoLimitQueryFilter(), PaymentIDs: lo.Uniq(ids)})
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range refunds {
+		if r.PaymentID != nil && r.RefundStatus != types.RefundStatusFailed && r.RefundStatus != types.RefundStatusCancelled {
+			refunded[*r.PaymentID] = true
+		}
+	}
+	return refunded, nil
 }
 
 // syncedEntities are the entities, of those listed, linked to an external provider: id to provider.
@@ -602,11 +632,11 @@ func (s *paymentMatchingService) syncedEntities(ctx context.Context, entityType 
 	return synced, nil
 }
 
-// voidedInvoices are the invoices, of those listed, that are VOIDED.
-func (s *paymentMatchingService) voidedInvoices(ctx context.Context, ids []string) (map[string]bool, error) {
-	voided := map[string]bool{}
+// invoicesByID reads the invoices listed, by id.
+func (s *paymentMatchingService) invoicesByID(ctx context.Context, ids []string) (map[string]*invoice.Invoice, error) {
+	byID := map[string]*invoice.Invoice{}
 	if len(ids) == 0 {
-		return voided, nil
+		return byID, nil
 	}
 	filter := types.NewNoLimitInvoiceFilter()
 	filter.InvoiceIDs = lo.Uniq(ids)
@@ -616,7 +646,7 @@ func (s *paymentMatchingService) voidedInvoices(ctx context.Context, ids []strin
 		return nil, err
 	}
 	for _, inv := range invoices {
-		voided[inv.ID] = inv.InvoiceStatus == types.InvoiceStatusVoided
+		byID[inv.ID] = inv
 	}
-	return voided, nil
+	return byID, nil
 }

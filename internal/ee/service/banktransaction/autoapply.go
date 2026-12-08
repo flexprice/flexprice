@@ -138,7 +138,7 @@ func (s *paymentMatchingService) invoicesOweTheSplit(line *bankline.BankTransact
 	byID := lo.SliceToMap(invoices, func(inv *invoice.Invoice) (string, *invoice.Invoice) { return inv.ID, inv })
 	for _, l := range line.SuggestedSplit.Lines {
 		inv := byID[l.InvoiceID]
-		if inv == nil || inv.InvoiceStatus != types.InvoiceStatusFinalized {
+		if inv == nil || inv.InvoiceStatus != types.InvoiceStatusFinalized || isPurchasedCredit(inv) {
 			return false
 		}
 		if inv.CustomerID != *line.SuggestedCustomerID || !types.IsMatchingCurrency(inv.Currency, line.Currency) {

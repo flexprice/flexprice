@@ -81,9 +81,23 @@ func (s *PaymentMatchingSuite) TestUndoIsBlockedWhenALinePaymentChanged() {
 		change func(p *payment.Payment)
 		reason string
 	}{
-		{"a refunded payment", "EMBER FOODS", func(p *payment.Payment) {
-			p.PaymentStatus = types.PaymentStatusRefunded
-			s.Require().NoError(s.GetStores().PaymentRepo.Update(ctx, p))
+		{"a refund credit note on the invoice it paid", "EMBER FOODS", func(p *payment.Payment) {
+			// A real refund: a credit note on the paid invoice. It leaves the payment SUCCEEDED and records the refund
+			// on the invoice and as a refund row naming the payment.
+			s.Require().NoError(s.GetStores().InvoiceLineItemRepo.Create(ctx, &invoice.InvoiceLineItem{ID: "li_ember", InvoiceID: p.DestinationID,
+				CustomerID: "cust_ember", Amount: decimal.NewFromInt(9065), Quantity: decimal.NewFromInt(1), Currency: "usd", BaseModel: types.GetDefaultBaseModel(ctx)}))
+			st := s.GetStores()
+			params := s.params.ServiceParams
+			params.TaxAppliedRepo, params.CreditNoteLineItemRepo, params.TaxRateRepo = st.TaxAppliedRepo, st.CreditNoteLineItemRepo, st.TaxRateRepo
+			params.TaxAssociationRepo, params.WalletRepo, params.SubRepo = st.TaxAssociationRepo, st.WalletRepo, st.SubscriptionRepo
+			_, err := service.NewCreditNoteService(params).CreateCreditNote(ctx, &dto.CreateCreditNoteRequest{
+				InvoiceID: p.DestinationID, Reason: types.CreditNoteReasonDuplicate, ProcessCreditNote: true,
+				LineItems: []dto.CreateCreditNoteLineItemRequest{{InvoiceLineItemID: "li_ember", Amount: decimal.NewFromInt(1000)}},
+			})
+			s.Require().NoError(err)
+			paid, err := s.GetStores().PaymentRepo.Get(ctx, p.ID)
+			s.Require().NoError(err)
+			s.Require().Equal(types.PaymentStatusSucceeded, paid.PaymentStatus, "a refund never changes the payment's status")
 		}, "refunded"},
 		{"a voided invoice, whose payments moved to the wallet", "COBALT ANALYTICS", func(p *payment.Payment) {
 			inv := s.invoice(ctx, p.DestinationID)
@@ -162,7 +176,8 @@ func (s *PaymentMatchingSuite) TestConfirmAndUndoLockInvoicesInIDOrder() {
 	reversed := split(0, 0, pays("inv_MOCK-OD-44-3", 6964), pays("inv_MOCK-OD-44-2", 6693))
 	_, err := matching.Confirm(ctx, iris.ID, dto.ConfirmBankTransactionRequest{CustomerID: lo.ToPtr("cust_iris"), Split: reversed})
 	s.Require().NoError(err)
-	s.Equal([]string{"inv_MOCK-OD-44-2", "inv_MOCK-OD-44-3"}, recorder.locked)
+	// The invoice service locks the row again in the same transaction when it records the payment.
+	s.Equal([]string{"inv_MOCK-OD-44-2", "inv_MOCK-OD-44-3"}, lo.Uniq(recorder.locked))
 
 	recorder.locked = nil
 	_, err = matching.Reopen(ctx, iris.ID, dto.BankTransactionReasonRequest{Reason: "lock order"})
@@ -226,7 +241,13 @@ func (s *PaymentMatchingSuite) TestConfirmDatesTheInvoicePaymentByValueDate() {
 	s.Require().NoError(err)
 	inv := s.invoice(ctx, "inv_MOCK-ND-45")
 	s.Require().NotNil(inv.PaidAt)
-	s.Equal("2026-11-20", inv.PaidAt.Format("2006-01-02"))
+	// The statement's date is kept at noon UTC, so it reads as 20 Nov from UTC-11 to UTC+12.
+	want := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	s.True(want.Equal(*inv.PaidAt), "paid_at %s", inv.PaidAt)
+	s.True(want.Equal(s.line(ctx, ember.ID).ValueDate))
+	paid := s.payments(ctx)[0]
+	s.True(want.Equal(lo.FromPtr(paid.SucceededAt)), "succeeded_at %s", paid.SucceededAt)
+	s.Equal("2026-11-20", inv.PaidAt.In(time.FixedZone("PST", -8*3600)).Format("2006-01-02"), "the same date in a US timezone")
 }
 
 // The latest confirmation wins an alias: a payer confirmed for another customer moves its alias there.
@@ -383,4 +404,65 @@ func (s *PaymentMatchingSuite) TestConfirmRefreshesSuggestionsItDisplaced() {
 	s.Equal(types.MatchClassificationDoublePayment, lo.FromPtr(refreshed.Classification))
 	s.Require().NotNil(refreshed.MatchEvidence.DisplacedBy)
 	s.ElementsMatch([]string{"inv_MOCK-OD-44-2", "inv_MOCK-OD-44-3"}, refreshed.MatchEvidence.DisplacedBy.InvoiceIDs)
+}
+
+// Taking a payment back off an invoice is refused once the invoice was voided or refunded, whatever the caller checked
+// before it took the lock.
+func (s *PaymentMatchingSuite) TestUnapplyPaymentRefusesAVoidedOrRefundedInvoice() {
+	ctx := s.GetContext()
+	invoices := service.NewInvoiceService(s.params.ServiceParams)
+	tests := []struct {
+		name   string
+		change func(inv *invoice.Invoice)
+	}{
+		{"voided", func(inv *invoice.Invoice) { inv.InvoiceStatus = types.InvoiceStatusVoided }},
+		{"refunded", func(inv *invoice.Invoice) { inv.RefundedAmount = decimal.NewFromInt(100) }},
+	}
+	for i, tt := range tests {
+		id := []string{"inv_MOCK-ND-22", "inv_MOCK-HD-9-1"}[i]
+		inv := s.invoice(ctx, id)
+		inv.AmountPaid, inv.AmountRemaining, inv.PaymentStatus = inv.AmountDue, decimal.Zero, types.PaymentStatusSucceeded
+		tt.change(inv)
+		s.Require().NoError(s.GetStores().InvoiceRepo.Update(ctx, inv))
+
+		err := invoices.UnapplyPayment(ctx, id, inv.AmountDue)
+		s.True(ierr.IsVersionConflict(err), "%s: %v", tt.name, err)
+		s.True(s.invoice(ctx, id).AmountRemaining.IsZero(), "%s: the invoice is left as it was", tt.name)
+	}
+}
+
+// countedInvoiceLists counts invoice list reads.
+type countedInvoiceLists struct {
+	invoice.Repository
+	lists int
+}
+
+func (r *countedInvoiceLists) List(ctx context.Context, filter *types.InvoiceFilter) ([]*invoice.Invoice, error) {
+	r.lists++
+	return r.Repository.List(ctx, filter)
+}
+
+// An invoice finalized or voided asks to rematch its customer's lines; with no pending line nothing else is read.
+func (s *PaymentMatchingSuite) TestReclassifyWithNothingPendingReadsNoInvoices() {
+	ctx := s.GetContext()
+	counted := &countedInvoiceLists{Repository: s.GetStores().InvoiceRepo}
+	params := s.params
+	params.InvoiceRepo = counted
+	params.PaymentReclassifier = NewPaymentReclassifier()
+	params.PaymentReclassifier.Enqueue(ctx, params, "cust_ember")
+	s.Require().NoError(params.PaymentReclassifier.Wait(ctx))
+	s.Zero(counted.lists)
+}
+
+// Every payment path reaches ReconcilePaymentStatus; it reads the invoice under its row lock itself, so a gateway
+// webhook and a bank confirmation never overwrite each other's amount_paid.
+func (s *PaymentMatchingSuite) TestReconcilePaymentStatusLocksTheInvoice() {
+	ctx := s.GetContext()
+	recorder := &lockOrderInvoices{Repository: s.GetStores().InvoiceRepo}
+	params := s.params.ServiceParams
+	params.InvoiceRepo = recorder
+	amount := decimal.NewFromInt(100)
+	s.Require().NoError(service.NewInvoiceService(params).ReconcilePaymentStatus(ctx, "inv_MOCK-ND-45", types.PaymentStatusPending, &amount))
+	s.Equal([]string{"inv_MOCK-ND-45"}, recorder.locked)
+	s.True(decimal.NewFromInt(8965).Equal(s.invoice(ctx, "inv_MOCK-ND-45").AmountRemaining))
 }

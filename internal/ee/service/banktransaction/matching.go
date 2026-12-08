@@ -57,6 +57,8 @@ const (
 	classifyMaxLines = 1000
 	// resolverNamesakeLookups bounds the customers a narrowed run checks for namesakes, and the namesakes read per name.
 	resolverNamesakeLookups = 50
+	// resolverLookupChunk is how many customer ids one customer query binds.
+	resolverLookupChunk = 5000
 	// batch results
 	batchConfirmed        = "confirmed"
 	batchAlreadyConfirmed = "already_confirmed"
@@ -136,9 +138,7 @@ func (s *paymentMatchingService) Ignore(ctx context.Context, id string, req dto.
 		if !line.IsPending() {
 			return s.notPending(line, "ignored")
 		}
-		line.ReconciliationStatus = types.BankTransactionStatusIgnored
-		line.IgnoreReason = &req.Reason
-		line.UpdatedAt = clock.Now()
+		line.Ignore(req.Reason, clock.Now())
 		return s.BankTransactionRepo.Update(activity.WithAction(txCtx, line.ID, activity.BankTransactionIgnored), line)
 	})
 	if err != nil {
@@ -165,9 +165,7 @@ func (s *paymentMatchingService) MarkDuplicate(ctx context.Context, id string, r
 		if !line.IsPending() {
 			return s.notPending(line, "marked duplicate")
 		}
-		line.ReconciliationStatus = types.BankTransactionStatusDuplicate
-		line.DuplicateOfID = &req.DuplicateOfID
-		line.UpdatedAt = clock.Now()
+		line.MarkDuplicate(req.DuplicateOfID, clock.Now())
 		return s.BankTransactionRepo.Update(activity.WithAction(txCtx, line.ID, activity.BankTransactionMarkedDuplicate), line)
 	})
 	if err != nil {
@@ -216,6 +214,12 @@ func (s *paymentMatchingService) checkSplit(ctx context.Context, line *bankline.
 	return invoices, nil
 }
 
+// isPurchasedCredit reports an invoice for purchased wallet credit: paying it completes the credit grant, which an
+// undo cannot take back, so bank lines never pay one.
+func isPurchasedCredit(inv *invoice.Invoice) bool {
+	return inv.Metadata != nil && inv.Metadata["wallet_transaction_id"] != ""
+}
+
 func (s *paymentMatchingService) checkSplitInvoice(inv *invoice.Invoice, l types.BankTransactionSplitLine, customerID, currency string) error {
 	details := map[string]any{"invoice_id": l.InvoiceID}
 	switch {
@@ -225,6 +229,11 @@ func (s *paymentMatchingService) checkSplitInvoice(inv *invoice.Invoice, l types
 		return ierr.NewErrorf("invoice %s belongs to another customer", l.InvoiceID).WithHint("Choose an invoice of the line's customer").WithReportableDetails(details).Mark(ierr.ErrValidation)
 	case inv.InvoiceStatus != types.InvoiceStatusFinalized:
 		return ierr.NewErrorf("invoice %s is %s", l.InvoiceID, inv.InvoiceStatus).WithHint("Only a finalized invoice can be paid").WithReportableDetails(details).Mark(ierr.ErrValidation)
+	case isPurchasedCredit(inv):
+		return ierr.NewErrorf("invoice %s is for purchased credit", l.InvoiceID).
+			WithHint("Credit purchase invoices cannot be paid from a bank line yet; pay it through its checkout").
+			WithReportableDetails(details).
+			Mark(ierr.ErrValidation)
 	case !types.IsMatchingCurrency(inv.Currency, currency):
 		return ierr.NewErrorf("invoice %s is in %s, the line in %s", l.InvoiceID, inv.Currency, currency).WithHint("Choose an invoice in the line's currency").WithReportableDetails(details).Mark(ierr.ErrValidation)
 	case l.Amount.GreaterThan(inv.AmountRemaining):

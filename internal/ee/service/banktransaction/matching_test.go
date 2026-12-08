@@ -50,7 +50,7 @@ func (s *PaymentMatchingSuite) SetupTest() {
 	s.params = Params{ServiceParams: service.ServiceParams{
 		Logger: s.GetLogger(), Config: s.GetConfig(), DB: s.GetDB(),
 		CustomerRepo: st.CustomerRepo, InvoiceRepo: st.InvoiceRepo, InvoiceLineItemRepo: st.InvoiceLineItemRepo,
-		PaymentRepo: st.PaymentRepo, BankTransactionRepo: st.BankTransactionRepo,
+		PaymentRepo: st.PaymentRepo, BankTransactionRepo: st.BankTransactionRepo, RefundRepo: st.RefundRepo,
 		CustomerAliasRepo: st.CustomerAliasRepo, TransactionRepo: st.TransactionRepo,
 		EntityIntegrationMappingRepo: st.EntityIntegrationMappingRepo,
 		SubRepo:                      st.SubscriptionRepo, SettingsRepo: st.SettingsRepo, WalletRepo: st.WalletRepo, TenantRepo: st.TenantRepo,
@@ -548,6 +548,9 @@ func (s *PaymentMatchingSuite) TestConfirmValidatesTheSplit() {
 	s.importStatement(ctx, "acme-sandbox-statement-nov-1.csv")
 	got := s.classifications(ctx)
 	hooli, ember := got["HOOLI INC"], got["EMBER FOODS"]
+	credit := s.invoice(ctx, "inv_MOCK-OD-46-1")
+	credit.Metadata = types.Metadata{"wallet_transaction_id": "wtx_purchase"}
+	s.Require().NoError(s.GetStores().InvoiceRepo.Update(ctx, credit))
 
 	cases := map[string]struct {
 		id    string
@@ -559,6 +562,8 @@ func (s *PaymentMatchingSuite) TestConfirmValidatesTheSplit() {
 		"an invoice of another customer":       {ember.ID, dto.ConfirmBankTransactionRequest{Split: split(0, 131, pays("inv_MOCK-ND-22", 8934)), CustomerID: lo.ToPtr("cust_ember")}, ierr.IsValidation},
 		"more than the invoice owes":           {ember.ID, dto.ConfirmBankTransactionRequest{Split: split(0, 0, pays("inv_MOCK-OD-33-1", 9065)), CustomerID: lo.ToPtr("cust_willow")}, ierr.IsVersionConflict},
 		"credit with no customer":              {hooli.ID, dto.ConfirmBankTransactionRequest{Split: split(2000, 0)}, ierr.IsValidation},
+		"a purchased-credit invoice":           {ember.ID, dto.ConfirmBankTransactionRequest{Split: split(2030, 0, pays("inv_MOCK-OD-46-1", 7035)), CustomerID: lo.ToPtr("cust_maple")}, ierr.IsValidation},
+		"a customer that does not exist":       {hooli.ID, dto.ConfirmBankTransactionRequest{Split: split(0, 2000), CustomerID: lo.ToPtr("cust_missing")}, ierr.IsNotFound},
 		"an invoice in another currency":       {ember.ID, dto.ConfirmBankTransactionRequest{Split: split(4445, 0, pays("inv_MOCK-FX-Z-INR_OD", 4620)), CustomerID: lo.ToPtr("cust_summit")}, ierr.IsValidation},
 	}
 	for name, tc := range cases {

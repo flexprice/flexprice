@@ -5,6 +5,7 @@ import (
 
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 )
 
@@ -49,6 +50,36 @@ type BankTransaction struct {
 // IsPending reports a line still waiting for a person: matching may suggest, and the person may edit.
 func (b *BankTransaction) IsPending() bool {
 	return b != nil && b.ReconciliationStatus == types.BankTransactionStatusPending
+}
+
+// Confirm places the line's money with the customer as split, confirmed by by at at.
+func (b *BankTransaction) Confirm(customerID string, split *types.BankTransactionSplit, by string, at time.Time) {
+	b.ReconciliationStatus = types.BankTransactionStatusConfirmed
+	b.CustomerID, b.Split = lo.EmptyableToPtr(customerID), split
+	b.ConfirmedBy, b.ConfirmedAt = lo.EmptyableToPtr(by), &at
+	b.UpdatedAt = at
+}
+
+// Reopen returns the line to PENDING for reason, clearing its confirmation or its ignore or duplicate mark.
+func (b *BankTransaction) Reopen(reason string, at time.Time) {
+	b.ReconciliationStatus = types.BankTransactionStatusPending
+	b.ConfirmedBy, b.ConfirmedAt = nil, nil
+	b.IgnoreReason, b.DuplicateOfID = &reason, nil
+	b.UpdatedAt = at
+}
+
+// Ignore sets the line aside for reason.
+func (b *BankTransaction) Ignore(reason string, at time.Time) {
+	b.ReconciliationStatus = types.BankTransactionStatusIgnored
+	b.IgnoreReason = &reason
+	b.UpdatedAt = at
+}
+
+// MarkDuplicate records the line as a duplicate of another line.
+func (b *BankTransaction) MarkDuplicate(duplicateOfID string, at time.Time) {
+	b.ReconciliationStatus = types.BankTransactionStatusDuplicate
+	b.DuplicateOfID = &duplicateOfID
+	b.UpdatedAt = at
 }
 
 // HasPersonChoice reports a line where a person saved a customer or a split.

@@ -32,6 +32,9 @@ type autoApplyCase struct {
 func (s *PaymentMatchingSuite) TestAutoApplyQualifyingRule() {
 	ctx := s.GetContext()
 	matching := s.matching.(*paymentMatchingService)
+	purchase := s.invoice(ctx, "inv_MOCK-OD-47-1")
+	purchase.Metadata = types.Metadata{"wallet_transaction_id": "wtx_purchase"}
+	s.Require().NoError(s.GetStores().InvoiceRepo.Update(ctx, purchase))
 	base := func() *bankline.BankTransaction {
 		return &bankline.BankTransaction{
 			ID: "btxn_rule", Amount: decimal.NewFromInt(9065), Currency: "usd", ReconciliationStatus: types.BankTransactionStatusPending,
@@ -83,6 +86,9 @@ func (s *PaymentMatchingSuite) TestAutoApplyQualifyingRule() {
 		}, "0.90", false},
 		{"an invoice in another currency", func(l *bankline.BankTransaction) { l.Currency = "eur" }, "0.90", false},
 		{"an invoice of another customer", func(l *bankline.BankTransaction) { l.SuggestedCustomerID = lo.ToPtr("cust_granite") }, "0.90", false},
+		{"an invoice for purchased credit", func(l *bankline.BankTransaction) {
+			l.SuggestedCustomerID, l.Amount, l.SuggestedSplit = lo.ToPtr("cust_oak"), decimal.NewFromInt(7035), split(0, 0, pays("inv_MOCK-OD-47-1", 7035))
+		}, "0.90", false},
 		{"a customer a person chose", func(l *bankline.BankTransaction) { l.CustomerID = lo.ToPtr("cust_ember") }, "0.90", false},
 		{"a split a person saved", func(l *bankline.BankTransaction) { l.Split = split(0, 0, pays("inv_MOCK-ND-45", 9065)) }, "0.90", false},
 		{"a line no longer pending", func(l *bankline.BankTransaction) { l.ReconciliationStatus = types.BankTransactionStatusIgnored }, "0.90", false},

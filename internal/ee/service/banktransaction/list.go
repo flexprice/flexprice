@@ -168,7 +168,7 @@ func (s *paymentMatchingService) bankResponses(ctx context.Context, lines []*ban
 	if err != nil {
 		return nil, err
 	}
-	blockers, err := s.undoBlockers(ctx, paymentsByLine)
+	blockers, err := s.undoBlockers(ctx, paymentsByLine, nil)
 	if err != nil {
 		return nil, err
 	}

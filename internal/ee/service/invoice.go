@@ -47,6 +47,8 @@ type InvoiceService interface {
 	interfaces.InvoiceService
 
 	// Additional methods specific to this service
+	// ReconcilePaymentStatusAt is ReconcilePaymentStatus dating a payment that settles the invoice at paidAt (nil: now).
+	ReconcilePaymentStatusAt(ctx context.Context, id string, status types.PaymentStatus, amount *decimal.Decimal, paidAt *time.Time) error
 	// CheckInvoicePayable returns an invalid-operation error when the customer cannot pay the invoice now.
 	CheckInvoicePayable(ctx context.Context, inv *dto.InvoiceResponse) error
 	CreateOneOffInvoice(ctx context.Context, req dto.CreateInvoiceRequest) (*dto.InvoiceResponse, error)
@@ -379,7 +381,7 @@ func (s *invoiceService) CreateEmptyDraftInvoice(ctx context.Context, req dto.Cr
 	}
 
 	if resp.InvoiceStatus == types.InvoiceStatusFinalized {
-		notifyInvoiceFinalized(ctx, s.ServiceParams, resp.ID)
+		notifyInvoiceFinalized(ctx, s.ServiceParams, resp.ID, resp.CustomerID)
 	}
 
 	return resp, nil
@@ -1680,7 +1682,7 @@ func (s *invoiceService) performFinalizeInvoiceActions(ctx context.Context, inv 
 	}
 	recordInvoiceTransition(ctx, inv)
 
-	notifyInvoiceFinalized(ctx, s.ServiceParams, inv.ID)
+	notifyInvoiceFinalized(ctx, s.ServiceParams, inv.ID, inv.CustomerID)
 
 	if inv.PaymentStatus == types.PaymentStatusSucceeded {
 		if err := s.HandleIncompleteSubscriptionPayment(ctx, inv); err != nil {
@@ -2069,7 +2071,7 @@ func (s *invoiceService) VoidInvoice(ctx context.Context, id string, req dto.Inv
 			"invoice_number", lo.FromPtr(inv.InvoiceNumber))
 	}
 
-	notifyInvoiceVoided(ctx, s.ServiceParams, inv.ID)
+	notifyInvoiceVoided(ctx, s.ServiceParams, inv.ID, inv.CustomerID)
 
 	return inv, nil
 }
@@ -2881,99 +2883,108 @@ func (s *invoiceService) UpdatePaymentStatus(ctx context.Context, id string, sta
 	return nil
 }
 
-// ReconcilePaymentStatus updates the invoice payment status and amounts for payment reconciliation
-// This method bypasses the payment record validation since it's called during payment processing
+// ReconcilePaymentStatus updates the invoice payment status and amounts for payment reconciliation, dating a payment
+// that settles it now. This method bypasses the payment record validation since it's called during payment processing.
 func (s *invoiceService) ReconcilePaymentStatus(ctx context.Context, id string, status types.PaymentStatus, amount *decimal.Decimal) error {
-	inv, err := s.InvoiceRepo.Get(ctx, id)
-	if err != nil {
-		return err
-	}
+	return s.ReconcilePaymentStatusAt(ctx, id, status, amount, nil)
+}
 
-	// Validate the invoice status
-	allowedInvoiceStatuses := []types.InvoiceStatus{
-		types.InvoiceStatusDraft, //check should we allow draft status as we dont allow payment to be take for draft invoices oayment can only be done for finzalized invoices
-		types.InvoiceStatusFinalized,
-	}
-	if !lo.Contains(allowedInvoiceStatuses, inv.InvoiceStatus) {
-		return ierr.NewError("invoice status is not allowed").
-			WithHintf("invoice status - %s is not allowed", inv.InvoiceStatus).
-			WithReportableDetails(map[string]any{
-				"allowed_statuses": allowedInvoiceStatuses,
-			}).
-			Mark(ierr.ErrValidation)
-	}
-
-	// Validate the payment status transition
-	if err := s.validatePaymentStatusTransition(inv.PaymentStatus, status); err != nil {
-		return err
-	}
-
-	// Validate the request amount
-	if amount != nil && amount.IsNegative() {
-		return ierr.NewError("amount must be non-negative").
-			WithHint("amount must be non-negative").
-			Mark(ierr.ErrValidation)
-	}
-
-	now := clock.Now()
-	inv.PaymentStatus = status
-
-	switch status {
-	case types.PaymentStatusPending:
-		if amount != nil {
-			inv.AmountPaid = inv.AmountPaid.Add(*amount)
-			inv.AmountRemaining = inv.AmountDue.Sub(inv.AmountPaid)
-		}
-	case types.PaymentStatusSucceeded:
-		if amount != nil {
-			inv.AmountPaid = inv.AmountPaid.Add(*amount)
-		} else {
-			inv.AmountPaid = inv.AmountDue
+// ReconcilePaymentStatusAt is ReconcilePaymentStatus with the time the money arrived (nil: now), which a settled
+// invoice records as paid_at. It reads the invoice under its row lock, in the caller's transaction or its own, so
+// concurrent payments never overwrite each other's amounts.
+func (s *invoiceService) ReconcilePaymentStatusAt(ctx context.Context, id string, status types.PaymentStatus, amount *decimal.Decimal, paidAt *time.Time) error {
+	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		inv, err := s.InvoiceRepo.GetForUpdate(txCtx, id)
+		if err != nil {
+			return err
 		}
 
-		// Check if invoice is overpaid
-		if inv.AmountPaid.GreaterThan(inv.AmountDue) {
-			inv.PaymentStatus = types.PaymentStatusOverpaid
+		// Validate the invoice status
+		allowedInvoiceStatuses := []types.InvoiceStatus{
+			types.InvoiceStatusDraft, //check should we allow draft status as we dont allow payment to be take for draft invoices oayment can only be done for finzalized invoices
+			types.InvoiceStatusFinalized,
+		}
+		if !lo.Contains(allowedInvoiceStatuses, inv.InvoiceStatus) {
+			return ierr.NewError("invoice status is not allowed").
+				WithHintf("invoice status - %s is not allowed", inv.InvoiceStatus).
+				WithReportableDetails(map[string]any{
+					"allowed_statuses": allowedInvoiceStatuses,
+				}).
+				Mark(ierr.ErrValidation)
+		}
+
+		// Validate the payment status transition
+		if err := s.validatePaymentStatusTransition(inv.PaymentStatus, status); err != nil {
+			return err
+		}
+
+		// Validate the request amount
+		if amount != nil && amount.IsNegative() {
+			return ierr.NewError("amount must be non-negative").
+				WithHint("amount must be non-negative").
+				Mark(ierr.ErrValidation)
+		}
+
+		paid := lo.ToPtr(lo.FromPtrOr(paidAt, clock.Now()))
+		inv.PaymentStatus = status
+
+		switch status {
+		case types.PaymentStatusPending:
+			if amount != nil {
+				inv.AmountPaid = inv.AmountPaid.Add(*amount)
+				inv.AmountRemaining = inv.AmountDue.Sub(inv.AmountPaid)
+			}
+		case types.PaymentStatusSucceeded:
+			if amount != nil {
+				inv.AmountPaid = inv.AmountPaid.Add(*amount)
+			} else {
+				inv.AmountPaid = inv.AmountDue
+			}
+
+			// Check if invoice is overpaid
+			if inv.AmountPaid.GreaterThan(inv.AmountDue) {
+				inv.PaymentStatus = types.PaymentStatusOverpaid
+				// For overpaid invoices, amount_remaining is always 0
+				inv.AmountRemaining = decimal.Zero
+			} else {
+				inv.AmountRemaining = inv.AmountDue.Sub(inv.AmountPaid)
+			}
+
+			inv.PaidAt = paid
+
+		case types.PaymentStatusOverpaid:
+			// Handle additional payments to an already overpaid invoice
+			if amount != nil {
+				inv.AmountPaid = inv.AmountPaid.Add(*amount)
+			}
 			// For overpaid invoices, amount_remaining is always 0
 			inv.AmountRemaining = decimal.Zero
-		} else {
-			inv.AmountRemaining = inv.AmountDue.Sub(inv.AmountPaid)
+			// Status remains OVERPAID
+			if inv.PaidAt == nil {
+				inv.PaidAt = paid
+			}
+		case types.PaymentStatusFailed:
+			// Don't change amount_paid for failed payments
+			inv.PaidAt = nil
 		}
 
-		inv.PaidAt = &now
-
-	case types.PaymentStatusOverpaid:
-		// Handle additional payments to an already overpaid invoice
-		if amount != nil {
-			inv.AmountPaid = inv.AmountPaid.Add(*amount)
+		// Validate the final state
+		if err := inv.Validate(); err != nil {
+			return err
 		}
-		// For overpaid invoices, amount_remaining is always 0
-		inv.AmountRemaining = decimal.Zero
-		// Status remains OVERPAID
-		if inv.PaidAt == nil {
-			inv.PaidAt = &now
+
+		ctx = withInvoicePaid(txCtx, id, inv.PaymentStatus)
+		if err := s.InvoiceRepo.Update(txCtx, inv); err != nil {
+			return err
 		}
-	case types.PaymentStatusFailed:
-		// Don't change amount_paid for failed payments
-		inv.PaidAt = nil
-	}
 
-	// Validate the final state
-	if err := inv.Validate(); err != nil {
-		return err
-	}
-
-	ctx = withInvoicePaid(ctx, id, inv.PaymentStatus)
-	if err := s.InvoiceRepo.Update(ctx, inv); err != nil {
-		return err
-	}
-
-	// Inside a caller's transaction (a confirmed bank line), what the payment triggers waits for the commit.
-	after := func() { s.afterPaymentStatus(types.WithoutDBTransaction(ctx), inv, status) }
-	if !types.RegisterPostCommit(ctx, after) {
-		after()
-	}
-	return nil
+		// Inside a caller's transaction (a confirmed bank line), what the payment triggers waits for the commit.
+		after := func() { s.afterPaymentStatus(types.WithoutDBTransaction(txCtx), inv, status) }
+		if !types.RegisterPostCommit(txCtx, after) {
+			after()
+		}
+		return nil
+	})
 }
 
 // afterPaymentStatus is what a payment on an invoice triggers once stored: a paid invoice activates its incomplete
@@ -3039,6 +3050,20 @@ func (s *invoiceService) stillPaid(ctx context.Context, id string) bool {
 	return current.PaymentStatus == types.PaymentStatusSucceeded || current.PaymentStatus == types.PaymentStatusOverpaid
 }
 
+// InvoicePaymentStatus is an invoice's payment status once amountPaid of its amountDue is paid: overpaid above it,
+// succeeded at it, pending below it (or with nothing paid).
+func InvoicePaymentStatus(amountDue, amountPaid decimal.Decimal) types.PaymentStatus {
+	remaining := amountDue.Sub(amountPaid)
+	switch {
+	case remaining.IsNegative():
+		return types.PaymentStatusOverpaid
+	case remaining.IsZero() && amountPaid.IsPositive():
+		return types.PaymentStatusSucceeded
+	default:
+		return types.PaymentStatusPending
+	}
+}
+
 // UnapplyPayment takes a payment's amount back off an invoice it paid: amount_paid drops, and amount_remaining,
 // payment_status and paid_at follow. Call it holding the invoice row lock, in the transaction that voids the payment.
 // What the payment triggered when the invoice became paid (a subscription activated, a provider marked paid) stays.
@@ -3047,15 +3072,24 @@ func (s *invoiceService) UnapplyPayment(ctx context.Context, id string, amount d
 	if err != nil {
 		return err
 	}
+	// A voided invoice moved its payments to the wallet and a refunded one paid money back: taking a payment off
+	// either would hand the customer the money twice.
+	switch {
+	case inv.InvoiceStatus != types.InvoiceStatusFinalized:
+		return ierr.NewErrorf("invoice is %s", inv.InvoiceStatus).
+			WithHint("A payment can be taken back only from a finalized invoice").
+			WithReportableDetails(map[string]any{"invoice_id": id}).
+			Mark(ierr.ErrVersionConflict)
+	case inv.RefundedAmount.IsPositive():
+		return ierr.NewError("invoice was refunded").
+			WithHint("A payment cannot be taken back from a refunded invoice").
+			WithReportableDetails(map[string]any{"invoice_id": id}).
+			Mark(ierr.ErrVersionConflict)
+	}
 	inv.AmountPaid = decimal.Max(inv.AmountPaid.Sub(amount), decimal.Zero)
 	inv.AmountRemaining = decimal.Max(inv.AmountDue.Sub(inv.AmountPaid), decimal.Zero)
-	switch {
-	case inv.AmountPaid.GreaterThan(inv.AmountDue):
-		inv.PaymentStatus = types.PaymentStatusOverpaid
-	case inv.AmountRemaining.IsZero() && inv.AmountPaid.IsPositive():
-		inv.PaymentStatus = types.PaymentStatusSucceeded
-	default:
-		inv.PaymentStatus = types.PaymentStatusPending
+	inv.PaymentStatus = InvoicePaymentStatus(inv.AmountDue, inv.AmountPaid)
+	if inv.PaymentStatus == types.PaymentStatusPending {
 		inv.PaidAt = nil
 	}
 	if err := inv.Validate(); err != nil {

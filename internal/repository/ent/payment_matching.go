@@ -36,6 +36,9 @@ type customerAliasRepository struct {
 	log    *logger.Logger
 }
 
+// aliasLookupChunk is how many alias values one lookup query binds.
+const aliasLookupChunk = 10000
+
 func NewCustomerAliasRepository(client postgres.IClient, log *logger.Logger) paymentmatching.CustomerAliasRepository {
 	return &customerAliasRepository{client: client, log: log}
 }
@@ -92,23 +95,23 @@ func (r *customerAliasRepository) Create(ctx context.Context, a *paymentmatching
 
 func (r *customerAliasRepository) Find(ctx context.Context, kind types.CustomerAliasKind, values []string) (map[string]string, error) {
 	result := map[string]string{}
-	if len(values) == 0 {
-		return result, nil
-	}
-	rows, err := r.client.Reader(ctx).CustomerAlias.Query().
-		Where(
-			customeralias.TenantID(types.GetTenantID(ctx)),
-			customeralias.EnvironmentID(types.GetEnvironmentID(ctx)),
-			customeralias.Status(string(types.StatusPublished)),
-			customeralias.Kind(kind),
-			customeralias.ValueNormalizedIn(values...),
-		).
-		All(ctx)
-	if err != nil {
-		return nil, ierr.WithError(err).WithHint("Failed to read customer aliases").Mark(ierr.ErrDatabase)
-	}
-	for _, row := range rows {
-		result[row.ValueNormalized] = row.CustomerID
+	// Chunked: one IN per query stays far below Postgres's 65,535 bind parameters however many payers a run has.
+	for _, chunk := range lo.Chunk(values, aliasLookupChunk) {
+		rows, err := r.client.Reader(ctx).CustomerAlias.Query().
+			Where(
+				customeralias.TenantID(types.GetTenantID(ctx)),
+				customeralias.EnvironmentID(types.GetEnvironmentID(ctx)),
+				customeralias.Status(string(types.StatusPublished)),
+				customeralias.Kind(kind),
+				customeralias.ValueNormalizedIn(chunk...),
+			).
+			All(ctx)
+		if err != nil {
+			return nil, ierr.WithError(err).WithHint("Failed to read customer aliases").Mark(ierr.ErrDatabase)
+		}
+		for _, row := range rows {
+			result[row.ValueNormalized] = row.CustomerID
+		}
 	}
 	return result, nil
 }

@@ -1071,7 +1071,7 @@ func (p *paymentProcessor) handleInvoicePostProcessing(ctx context.Context, paym
 	// This path finalizes without performFinalizeInvoiceActions, so it emits
 	// the finalized webhook + facts flip itself.
 	if finalizedNow {
-		notifyInvoiceFinalized(ctx, p.ServiceParams, invoice.ID)
+		notifyInvoiceFinalized(ctx, p.ServiceParams, invoice.ID, invoice.CustomerID)
 	}
 
 	// Check if this invoice is for a purchased credit (has wallet_transaction_id in metadata)

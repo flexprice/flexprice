@@ -4,6 +4,7 @@ package ent_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -106,4 +107,17 @@ func TestTransactionRepositoryStatementFiles(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "first.csv", progress.FileName)
 	require.Equal(t, 1, progress.AIRetryable, "the failed line; not the timed-out one a person chose a customer for")
+}
+
+// Looking up more payer names than Postgres allows bind parameters (65,535) still works: the lookup is chunked.
+func TestCustomerAliasFindBeyondTheBindParameterLimit(t *testing.T) {
+	f := newReminderFixture(t)
+	repo := entrepo.NewCustomerAliasRepository(f.client, logger.NewNoopLogger())
+	values := make([]string, 70000)
+	for i := range values {
+		values[i] = fmt.Sprintf("PAYER %d", i)
+	}
+	found, err := repo.Find(f.ctx, types.CustomerAliasKindName, values)
+	require.NoError(t, err)
+	require.Empty(t, found)
 }

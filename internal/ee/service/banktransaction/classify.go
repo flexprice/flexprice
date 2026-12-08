@@ -65,6 +65,10 @@ func (s *paymentMatchingService) classify(ctx context.Context, scope classifySco
 	if err != nil {
 		return nil, err
 	}
+	if len(open) == 0 {
+		// Nothing to match: no customers or invoices are read (invoice finalize and void ask for every customer).
+		return &classifyResult{ClassifyBankTransactionsResponse: &dto.ClassifyBankTransactionsResponse{Counts: map[types.MatchClassification]int{}, Version: paymentClassifierVersion}}, nil
+	}
 	if scope.maxLines > 0 && len(scope.lineIDs) == 0 && len(scope.customerIDs) == 0 && len(open) > scope.maxLines {
 		return nil, ierr.NewErrorf("%d pending lines is more than one request classifies", len(open)).
 			WithHintf("Classify at most %d lines per request, passing their ids", scope.maxLines).
@@ -325,7 +329,9 @@ func (s *paymentMatchingService) classifierInvoices(ctx context.Context, custome
 		if err != nil {
 			return nil, nil, err
 		}
-		open = append(open, lo.Filter(owing, func(inv *invoice.Invoice, _ int) bool { return inv.PaymentStatus != types.PaymentStatusSucceeded })...)
+		open = append(open, lo.Filter(owing, func(inv *invoice.Invoice, _ int) bool {
+			return inv.PaymentStatus != types.PaymentStatusSucceeded && !isPurchasedCredit(inv)
+		})...)
 
 		paidFilter := types.NewNoLimitInvoiceFilter()
 		paidFilter.CustomerID = customerID
@@ -473,14 +479,16 @@ func (s *paymentMatchingService) newCustomerResolver(ctx context.Context, lines 
 		customerIDs = append(customerIDs, lo.Values(found)...)
 	}
 	customerIDs = lo.Uniq(customerIDs)
-	if len(customerIDs) == 0 {
-		return r, nil
-	}
-	filter := types.NewNoLimitCustomerFilter()
-	filter.CustomerIDs = customerIDs
-	readable, err := s.CustomerRepo.List(ctx, filter)
-	if err != nil {
-		return nil, err
+	var readable []*customer.Customer
+	// Chunked: one IN per query stays far below Postgres's 65,535 bind parameters.
+	for _, chunk := range lo.Chunk(customerIDs, resolverLookupChunk) {
+		filter := types.NewNoLimitCustomerFilter()
+		filter.CustomerIDs = chunk
+		found, err := s.CustomerRepo.List(ctx, filter)
+		if err != nil {
+			return nil, err
+		}
+		readable = append(readable, found...)
 	}
 
 	var customers []*customer.Customer

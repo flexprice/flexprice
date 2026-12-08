@@ -17,41 +17,34 @@ import (
 
 // notifyInvoiceFinalized emits the finalized webhook and kicks the revenue-facts
 // FINAL flip. Finalization paths call this, never the two pieces separately.
-func notifyInvoiceFinalized(ctx context.Context, params ServiceParams, invoiceID string) {
+func notifyInvoiceFinalized(ctx context.Context, params ServiceParams, invoiceID, customerID string) {
 	publishInvoiceWebhook(ctx, params, types.WebhookEventInvoiceUpdateFinalized, invoiceID)
 	asyncRevenueFactsUpdate(ctx, params, "final flip", invoiceID,
 		func(ctx context.Context, rs interfaces.RevenueService) error {
 			return rs.FinalizeSubscriptionPeriod(ctx, invoiceID)
 		})
 	postInvoiceJournal(ctx, params, invoiceID)
-	reclassifyBankTransactions(ctx, params, invoiceID)
+	reclassifyBankTransactions(ctx, params, customerID)
 }
 
 // notifyInvoiceVoided is the void-side twin of notifyInvoiceFinalized.
-func notifyInvoiceVoided(ctx context.Context, params ServiceParams, invoiceID string) {
+func notifyInvoiceVoided(ctx context.Context, params ServiceParams, invoiceID, customerID string) {
 	publishInvoiceWebhook(ctx, params, types.WebhookEventInvoiceUpdateVoided, invoiceID)
 	asyncRevenueFactsUpdate(ctx, params, "revert", invoiceID,
 		func(ctx context.Context, rs interfaces.RevenueService) error {
 			return rs.RevertInvoiceFacts(ctx, invoiceID)
 		})
 	postInvoiceJournal(ctx, params, invoiceID)
-	reclassifyBankTransactions(ctx, params, invoiceID)
+	reclassifyBankTransactions(ctx, params, customerID)
 }
 
-// reclassifyBankTransactions queues the invoice customer's pending bank lines for a fresh match suggestion; best effort.
-func reclassifyBankTransactions(ctx context.Context, params ServiceParams, invoiceID string) {
-	if params.BankTransactions == nil {
+// reclassifyBankTransactions queues the invoice customer's pending bank lines for a fresh match suggestion; best effort,
+// after the commit and off the request path.
+func reclassifyBankTransactions(ctx context.Context, params ServiceParams, customerID string) {
+	if params.BankTransactions == nil || customerID == "" {
 		return
 	}
-	filter := types.NewNoLimitInvoiceFilter()
-	filter.InvoiceIDs = []string{invoiceID}
-	filter.SkipLineItems = true
-	invoices, err := params.InvoiceRepo.List(ctx, filter)
-	if err != nil || len(invoices) == 0 {
-		params.Logger.Error(ctx, "failed to read the invoice to reclassify bank transactions", "error", err, "invoice_id", invoiceID)
-		return
-	}
-	params.BankTransactions.Reclassify(ctx, params, invoices[0].CustomerID)
+	params.BankTransactions.Reclassify(ctx, params, customerID)
 }
 
 // postInvoiceJournal posts the invoice's journal entries after commit.

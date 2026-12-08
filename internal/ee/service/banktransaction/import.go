@@ -275,6 +275,12 @@ func (s *paymentImportService) ListImports(ctx context.Context, filter *types.Qu
 	return dto.NewListPaymentImportsResponse(files, total, filter), nil
 }
 
+// valueDateAtNoon stores a statement's calendar date at 12:00 UTC: it reads as that same date in every timezone from
+// UTC-11 to UTC+12, where midnight UTC shows as the day before anywhere west of UTC.
+func valueDateAtNoon(date time.Time) time.Time {
+	return time.Date(date.Year(), date.Month(), date.Day(), 12, 0, 0, 0, time.UTC)
+}
+
 // importedFile is the earlier import of a file with this content hash, or nil when it was never imported.
 func (s *paymentImportService) importedFile(ctx context.Context, fileSHA256 string) (*paymentmatching.ImportedFile, error) {
 	counts, err := s.TransactionRepo.ImportProgress(ctx, fileSHA256)
@@ -590,7 +596,7 @@ func (s *paymentImportService) newLine(ctx context.Context, imp *paymentmatching
 		FileName:             lo.EmptyableToPtr(imp.FileName),
 		Amount:               amount,
 		Currency:             row.Currency,
-		ValueDate:            *row.ValueDate,
+		ValueDate:            valueDateAtNoon(*row.ValueDate),
 		Narration:            lo.EmptyableToPtr(s.narration(row)),
 		PayerName:            lo.EmptyableToPtr(row.Payer),
 		PayerAccount:         lo.EmptyableToPtr(strings.TrimSpace(row.PayerAccount)),
