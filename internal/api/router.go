@@ -1,6 +1,8 @@
 package api
 
 import (
+	"net/url"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/flexprice/flexprice/docs/swagger"
@@ -1028,9 +1030,25 @@ func NewRouter(
 
 // newEngine routes on the escaped path so a percent-encoded slash in an ID
 // (e.g. an external_id) stays inside one path segment and is decoded into the param.
+// Gin's own unescaping uses query rules (turning "+" into a space), so params are
+// decoded with path rules instead.
 func newEngine() *gin.Engine {
 	engine := gin.New()
 	engine.UseRawPath = true
-	engine.UnescapePathValues = true
+	engine.UnescapePathValues = false
+	engine.Use(unescapeRawPathParams)
 	return engine
+}
+
+// unescapeRawPathParams decodes params only when gin routed on RawPath; otherwise
+// they come from the already-decoded URL.Path and must not be decoded twice.
+func unescapeRawPathParams(c *gin.Context) {
+	if c.Request.URL.RawPath != "" {
+		for i := range c.Params {
+			if v, err := url.PathUnescape(c.Params[i].Value); err == nil {
+				c.Params[i].Value = v
+			}
+		}
+	}
+	c.Next()
 }

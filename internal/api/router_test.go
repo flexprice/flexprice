@@ -29,6 +29,10 @@ func TestNewEngine_ExternalIDWithEncodedSlash(t *testing.T) {
 		{"encoded slash nested route", "/v1/customers/external/a%2Fb/subscriptions", http.StatusOK, "subscriptions:a/b"},
 		{"plain id", "/v1/customers/external/cust-123", http.StatusOK, "cust-123"},
 		{"other encoded chars", "/v1/customers/external/a%20b%3Fc", http.StatusOK, "a b?c"},
+		{"plus kept with encoded slash", "/v1/customers/external/a+b%2Fc", http.StatusOK, "a+b/c"},
+		{"encoded plus", "/v1/customers/external/a%2Bb", http.StatusOK, "a+b"},
+		{"plus without encoding", "/v1/customers/external/a+b", http.StatusOK, "a+b"},
+		{"double-encoded slash decoded once", "/v1/customers/external/a%252Fb", http.StatusOK, "a%2Fb"},
 		{"raw slash is not one segment", "/v1/customers/external/a/b", http.StatusNotFound, ""},
 	}
 	for _, tt := range tests {
