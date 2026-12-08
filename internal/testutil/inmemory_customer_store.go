@@ -143,6 +143,16 @@ func (s *InMemoryCustomerStore) Update(ctx context.Context, c *customer.Customer
 	return s.InMemoryStore.Update(ctx, c.ID, copyCustomer(c))
 }
 
+func (s *InMemoryCustomerStore) UpdateStatus(ctx context.Context, customerID string, status types.Status) error {
+	c, err := s.InMemoryStore.Get(ctx, customerID)
+	if err != nil {
+		return err
+	}
+	updated := copyCustomer(c)
+	updated.Status = status
+	return s.InMemoryStore.Update(ctx, customerID, updated)
+}
+
 func (s *InMemoryCustomerStore) Delete(ctx context.Context, customer *customer.Customer) error {
 	return s.InMemoryStore.Delete(ctx, customer.ID)
 }

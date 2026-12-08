@@ -340,6 +340,12 @@ func (s *InMemoryCustomerDeletionStore) UpdateState(ctx context.Context, request
 	return s.requests.Update(ctx, requestID, updated)
 }
 
+func (s *InMemoryCustomerDeletionStore) Counts(ctx context.Context) (requests, categories int) {
+	requests, _ = s.requests.Count(ctx, nil, nil)
+	categories, _ = s.categories.Count(ctx, nil, nil)
+	return requests, categories
+}
+
 func (s *InMemoryCustomerDeletionStore) Clear() {
 	s.requests.Clear()
 	s.categories.Clear()

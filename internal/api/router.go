@@ -336,6 +336,9 @@ func NewRouter(
 			// New endpoints for entitlements and usage
 			customer.GET("/:id/entitlements", observe(types.EntityCustomer), handlers.Customer.GetCustomerEntitlements)
 			customer.GET("/external/:external_id/entitlements", observe(types.EntityCustomer), handlers.Customer.GetCustomerEntitlementsByExternalID)
+			customer.POST("/:id/deletion-request", write(types.EntityCustomer, types.ActionWrite, superAdminOnly), handlers.Customer.CreateCustomerDeletionRequest)
+			customer.GET("/:id/deletion-request", observe(types.EntityCustomer), handlers.Customer.GetCustomerDeletionRequest)
+			customer.GET("/external/:external_id/deletion-request", observe(types.EntityCustomer), handlers.Customer.GetCustomerDeletionRequestByExternalID)
 			customer.GET("/external/:external_id/subscriptions", observe(types.EntitySubscription), handlers.Subscription.GetSubscriptionsForCustomer)
 			customer.GET("/usage", observe(types.EntityCustomer), handlers.Customer.GetCustomerUsageSummary)
 			customer.GET("/:id/usage", observe(types.EntityCustomer), handlers.Customer.GetCustomerUsageSummary)

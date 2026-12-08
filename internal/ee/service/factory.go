@@ -25,6 +25,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/creditgrantapplication"
 	"github.com/flexprice/flexprice/internal/domain/creditnote"
 	"github.com/flexprice/flexprice/internal/domain/customer"
+	"github.com/flexprice/flexprice/internal/domain/customerdeletion"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/entitlement"
 	"github.com/flexprice/flexprice/internal/domain/entitlementgrant"
@@ -172,6 +173,7 @@ type ServiceParams struct {
 	CollectionsRepo              collections.CollectionsRepository
 	EventDeletionRequestRepo     events.DeletionRequestRepository
 	EventDeletionLogRepo         events.DeletedEventsLogRepository
+	CustomerDeletionRepo         customerdeletion.Repository
 
 	// Publishers
 	EventPublisher   publisher.EventPublisher
@@ -306,6 +308,7 @@ func NewServiceParams(
 	collectionsRepo collections.CollectionsRepository,
 	eventDeletionRequestRepo events.DeletionRequestRepository,
 	eventDeletionLogRepo events.DeletedEventsLogRepository,
+	customerDeletionRepo customerdeletion.Repository,
 ) ServiceParams {
 	return ServiceParams{
 		Logger:                       logger,
@@ -403,5 +406,6 @@ func NewServiceParams(
 		CollectionsRepo:              collectionsRepo,
 		EventDeletionRequestRepo:     eventDeletionRequestRepo,
 		EventDeletionLogRepo:         eventDeletionLogRepo,
+		CustomerDeletionRepo:         customerDeletionRepo,
 	}
 }
