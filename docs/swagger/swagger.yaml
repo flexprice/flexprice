@@ -81,6 +81,15 @@ definitions:
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
     type: object
+  ListCustomerDeletionRequestsResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/CustomerDeletionRequestResponse'
+        type: array
+      pagination:
+        $ref: '#/definitions/types.PaginationResponse'
+    type: object
   ListCustomersResponse:
     description: Response object for listing customers with pagination
     properties:
@@ -23034,7 +23043,8 @@ paths:
       x-scope: read
   /customers/{id}/deletion-request:
     get:
-      description: Use when checking the open deletion request of a customer.
+      description: Use when checking the open deletion request of a customer. Requires
+        Super Admin access; service-account credentials are rejected.
       operationId: getCustomerDeletionRequest
       parameters:
       - description: Customer ID
@@ -23053,6 +23063,12 @@ paths:
           description: Invalid request
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Super Admin access required
+          schema:
+            additionalProperties:
+              type: string
+            type: object
         "404":
           description: Resource not found
           schema:
@@ -23336,6 +23352,82 @@ paths:
       summary: Get wallets by customer ID
       tags:
       - Wallets
+  /customers/deletion-requests:
+    get:
+      description: Use when reviewing deletion requests across customers, including
+        suppressed customers. Requires Super Admin access; service-account credentials
+        are rejected. Lists the current environment only.
+      operationId: listCustomerDeletionRequests
+      parameters:
+      - collectionFormat: multi
+        description: Filter by deletion state
+        in: query
+        items:
+          type: string
+        name: states
+        type: array
+      - collectionFormat: multi
+        description: Filter by customer IDs
+        in: query
+        items:
+          type: string
+        name: customer_ids
+        type: array
+      - description: Filter by subject reference
+        in: query
+        name: subject_ref
+        type: string
+      - description: Requested at or after (RFC3339)
+        in: query
+        name: start_time
+        type: string
+      - description: Requested at or before (RFC3339)
+        in: query
+        name: end_time
+        type: string
+      - description: Page size
+        in: query
+        name: limit
+        type: integer
+      - description: Page offset
+        in: query
+        name: offset
+        type: integer
+      - description: 'Sort field: created_at, updated_at, requested_at, state'
+        in: query
+        name: sort
+        type: string
+      - description: 'Sort order: asc or desc'
+        in: query
+        name: order
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ListCustomerDeletionRequestsResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Super Admin access required
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List customer deletion requests
+      tags:
+      - Customers
+      x-scope: read
   /customers/external/{external_id}:
     get:
       description: Use when resolving a customer by your app's id (e.g. from your
@@ -23374,7 +23466,8 @@ paths:
   /customers/external/{external_id}/deletion-request:
     get:
       description: Use when checking the open deletion request of a customer by your
-        own customer id.
+        own customer id. Requires Super Admin access; service-account credentials
+        are rejected.
       operationId: getCustomerDeletionRequestByExternalID
       parameters:
       - description: Customer external ID
@@ -23393,6 +23486,12 @@ paths:
           description: Invalid request
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Super Admin access required
+          schema:
+            additionalProperties:
+              type: string
+            type: object
         "404":
           description: Resource not found
           schema:

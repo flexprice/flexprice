@@ -59,3 +59,5 @@ func NewCustomerDeletionRequestResponse(r *customerdeletion.CustomerDeletionRequ
 	}
 	return resp
 }
+
+type ListCustomerDeletionRequestsResponse = types.ListResponse[*CustomerDeletionRequestResponse] // @name ListCustomerDeletionRequestsResponse

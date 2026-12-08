@@ -17,6 +17,7 @@ type CustomerDeletionService interface {
 	CreateDeletionRequest(ctx context.Context, customerID string, req *dto.CreateCustomerDeletionRequest) (*dto.CustomerDeletionRequestResponse, bool, error)
 	GetDeletionRequestByCustomerID(ctx context.Context, customerID string) (*dto.CustomerDeletionRequestResponse, error)
 	GetDeletionRequestByExternalID(ctx context.Context, externalID string) (*dto.CustomerDeletionRequestResponse, error)
+	ListDeletionRequests(ctx context.Context, filter *types.CustomerDeletionFilter) (*dto.ListCustomerDeletionRequestsResponse, error)
 }
 
 type customerDeletionService struct {
@@ -113,6 +114,42 @@ func (s *customerDeletionService) GetDeletionRequestByExternalID(ctx context.Con
 		return nil, err
 	}
 	return s.respond(ctx, r)
+}
+
+func (s *customerDeletionService) ListDeletionRequests(ctx context.Context, filter *types.CustomerDeletionFilter) (*dto.ListCustomerDeletionRequestsResponse, error) {
+	if filter == nil {
+		filter = types.NewCustomerDeletionFilter()
+	}
+	if err := filter.Validate(); err != nil {
+		return nil, err
+	}
+
+	requests, err := s.CustomerDeletionRepo.List(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	total, err := s.CustomerDeletionRepo.Count(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+
+	ids := make([]string, 0, len(requests))
+	for _, r := range requests {
+		ids = append(ids, r.ID)
+	}
+	categories, err := s.CustomerDeletionRepo.ListCategoriesByRequestIDs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	items := make([]*dto.CustomerDeletionRequestResponse, 0, len(requests))
+	for _, r := range requests {
+		items = append(items, dto.NewCustomerDeletionRequestResponse(r, categories[r.ID]))
+	}
+	return &dto.ListCustomerDeletionRequestsResponse{
+		Items:      items,
+		Pagination: types.NewPaginationResponse(total, filter.GetLimit(), filter.GetOffset()),
+	}, nil
 }
 
 func (s *customerDeletionService) respond(ctx context.Context, r *customerdeletion.CustomerDeletionRequest) (*dto.CustomerDeletionRequestResponse, error) {
