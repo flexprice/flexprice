@@ -431,3 +431,44 @@ func TestRequirePermission_Shadow(t *testing.T) {
 		})
 	}
 }
+
+func TestRequirePermission_TaskReadDeniesEventScopedKeys(t *testing.T) {
+	rbacSvc := realRBACService(t)
+
+	tests := []struct {
+		name  string
+		roles []string
+		want  int
+	}{
+		{"event_reader cannot read tasks", []string{types.RoleEventReader.String()}, http.StatusForbidden},
+		{"event_ingestor cannot read tasks", []string{types.RoleEventIngestor.String()}, http.StatusForbidden},
+		{"caller with no roles cannot read tasks", nil, http.StatusForbidden},
+		{"all_reader can read tasks", []string{types.RoleAllReader.String()}, http.StatusOK},
+		{"all_writer can read tasks", []string{types.RoleAllWriter.String()}, http.StatusOK},
+		{"super_admin can read tasks", []string{types.RoleSuperAdmin.String()}, http.StatusOK},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gin.SetMode(gin.TestMode)
+			pm := NewPermissionMiddleware(rbacSvc, newTestLogger(t))
+
+			r := gin.New()
+			r.Use(func(c *gin.Context) {
+				ctx := c.Request.Context()
+				if tt.roles != nil {
+					ctx = context.WithValue(ctx, types.CtxRoles, tt.roles)
+				}
+				c.Request = c.Request.WithContext(ctx)
+				c.Next()
+			})
+			r.GET("/tasks/:id/download", pm.RequirePermission(types.EntityTask, types.ActionRead), func(c *gin.Context) {
+				c.Status(http.StatusOK)
+			})
+
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/tasks/task_1/download", nil))
+			assert.Equal(t, tt.want, w.Code)
+		})
+	}
+}

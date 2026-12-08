@@ -635,17 +635,17 @@ func NewRouter(
 		tasks := v1Private.Group("/tasks")
 		{
 			tasks.POST("", write(types.EntityTask, types.ActionWrite), handlers.Task.CreateTask)
-			tasks.GET("", observe(types.EntityTask), handlers.Task.ListTasks)
-			tasks.GET("/:id", observe(types.EntityTask), handlers.Task.GetTask)
+			tasks.GET("", read(types.EntityTask, types.ActionRead), handlers.Task.ListTasks)
+			tasks.GET("/:id", read(types.EntityTask, types.ActionRead), handlers.Task.GetTask)
 			tasks.PUT("/:id/status", write(types.EntityTask, types.ActionWrite), handlers.Task.UpdateTaskStatus)
-			tasks.GET("/:id/download", observe(types.EntityTask), handlers.Task.DownloadTaskFile)
+			tasks.GET("/:id/download", read(types.EntityTask, types.ActionRead), handlers.Task.DownloadTaskFile)
 
 			// Scheduled tasks routes under /tasks/scheduled
 			scheduledTasks := tasks.Group("/scheduled")
 			{
 				scheduledTasks.POST("", write(types.EntityTask, types.ActionWrite), handlers.ScheduledTask.CreateScheduledTask)
-				scheduledTasks.GET("", observe(types.EntityTask), handlers.ScheduledTask.ListScheduledTasks)
-				scheduledTasks.GET("/:id", observe(types.EntityTask), handlers.ScheduledTask.GetScheduledTask)
+				scheduledTasks.GET("", read(types.EntityTask, types.ActionRead), handlers.ScheduledTask.ListScheduledTasks)
+				scheduledTasks.GET("/:id", read(types.EntityTask, types.ActionRead), handlers.ScheduledTask.GetScheduledTask)
 				scheduledTasks.PUT("/:id", write(types.EntityTask, types.ActionWrite), handlers.ScheduledTask.UpdateScheduledTask)
 				scheduledTasks.DELETE("/:id", write(types.EntityTask, types.ActionWrite), handlers.ScheduledTask.DeleteScheduledTask)
 				scheduledTasks.POST("/:id/run", write(types.EntityTask, types.ActionWrite), handlers.ScheduledTask.TriggerForceRun)
