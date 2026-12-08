@@ -21,6 +21,7 @@ import (
 	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
+	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -109,6 +110,102 @@ func (s *MeterUsageTrackingSuite) TestPublishRejectedWebhook_NoLockerFiresEveryT
 		svc.publishRejectedEventWebhook(context.Background(), rejectedTestEvent("api_call"), types.RejectedEventReasonNoMatchingMeter)
 	}
 	assert.Len(s.T(), s.GetPublishedWebhooks(), 3)
+}
+
+type recordingMeterUsageRepo struct {
+	events.MeterUsageRepository
+	err      error
+	inserted []*events.MeterUsage
+}
+
+func (r *recordingMeterUsageRepo) BulkInsertMeterUsage(_ context.Context, records []*events.MeterUsage) error {
+	if r.err != nil {
+		return r.err
+	}
+	r.inserted = append(r.inserted, records...)
+	return nil
+}
+
+func (s *MeterUsageTrackingSuite) TestProcessBulkMessage_RejectedEventWebhook() {
+	s.WithEnvironment("env_bulk")
+	ctx := s.GetContext()
+	s.Require().NoError(s.GetStores().MeterRepo.CreateMeter(ctx, &meter.Meter{
+		ID:          "mtr_gpt4",
+		EventName:   "api_call",
+		Aggregation: meter.Aggregation{Type: types.AggregationCount},
+		Filters:     []meter.Filter{{Key: "model", Values: []string{"gpt-4"}}},
+		BaseModel:   types.GetDefaultBaseModel(ctx),
+	}))
+
+	mkEvent := func(id, name, model string) *events.Event {
+		return &events.Event{
+			ID:            id,
+			TenantID:      types.GetTenantID(ctx),
+			EnvironmentID: types.GetEnvironmentID(ctx),
+			EventName:     name,
+			Timestamp:     time.Now().UTC(),
+			Properties:    map[string]interface{}{"model": model},
+		}
+	}
+	batch := events.EventBatch{
+		TenantID:      types.GetTenantID(ctx),
+		EnvironmentID: types.GetEnvironmentID(ctx),
+		Events: []*events.Event{
+			mkEvent("evt_match", "api_call", "gpt-4"),
+			mkEvent("evt_filtered", "api_call", "claude"),
+			mkEvent("evt_unknown", "unknown_event", "gpt-4"),
+		},
+	}
+	payload, err := json.Marshal(batch)
+	s.Require().NoError(err)
+
+	tests := []struct {
+		name        string
+		insertErr   error
+		wantErr     bool
+		wantRecords int
+		wantReasons map[string]types.RejectedEventReason
+	}{
+		{
+			name:        "rejected events fire after insert",
+			wantRecords: 1,
+			wantReasons: map[string]types.RejectedEventReason{
+				"evt_filtered": types.RejectedEventReasonNoMatchingMeter,
+				"evt_unknown":  types.RejectedEventReasonNoMeterForName,
+			},
+		},
+		{
+			name:        "failed insert fires none",
+			insertErr:   errors.New("clickhouse down"),
+			wantErr:     true,
+			wantReasons: map[string]types.RejectedEventReason{},
+		},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			before := len(s.GetPublishedWebhooks())
+			repo := &recordingMeterUsageRepo{err: tt.insertErr}
+			svc := s.newRejectedService(true, 0, nil)
+			svc.MeterRepo = s.GetStores().MeterRepo
+			svc.meterUsageRepo = repo
+
+			err := svc.processBulkMessage(ctx, message.NewMessage("msg_1", payload))
+			if tt.wantErr {
+				s.Error(err)
+			} else {
+				s.NoError(err)
+			}
+			s.Len(repo.inserted, tt.wantRecords)
+
+			got := map[string]types.RejectedEventReason{}
+			for _, w := range s.GetPublishedWebhooks()[before:] {
+				var rejected webhookDto.InternalRejectedEvent
+				s.Require().NoError(json.Unmarshal(w.Payload, &rejected))
+				got[rejected.Event.ID] = rejected.Reason
+			}
+			s.Equal(tt.wantReasons, got)
+		})
+	}
 }
 
 // --- checkMeterFilters tests ---
@@ -501,6 +598,35 @@ func TestRunMeterUsagePostInsertSideEffects(t *testing.T) {
 
 	svc.runMeterUsagePostInsertSideEffects(ctx, event, []*events.MeterUsage{})
 	assert.Equal(t, existing.ID, event.CustomerID)
+
+	// Resolves even with usage alerts off, from the earliest event.
+	now := time.Now().UTC()
+	bulk := []*events.Event{
+		{ID: "evt_2", ExternalCustomerID: "ext_1", Timestamp: now},
+		{ID: "evt_3", ExternalCustomerID: "ext_1", Timestamp: now.Add(-time.Hour)},
+	}
+	svc.runBulkMeterUsagePostInsertSideEffects(ctx, bulk)
+	assert.Empty(t, bulk[0].CustomerID)
+	assert.Equal(t, existing.ID, bulk[1].CustomerID)
+
+	// An expired batch ctx still resolves customers.
+	svc.CustomerRepo = ctxAwareCustomerRepo{customerStore}
+	expired, cancel := context.WithCancel(ctx)
+	cancel()
+	late := []*events.Event{{ID: "evt_4", ExternalCustomerID: "ext_1", Timestamp: now}}
+	svc.runBulkMeterUsagePostInsertSideEffects(expired, late)
+	assert.Equal(t, existing.ID, late[0].CustomerID)
+}
+
+type ctxAwareCustomerRepo struct {
+	*testutil.InMemoryCustomerStore
+}
+
+func (r ctxAwareCustomerRepo) GetByLookupKey(ctx context.Context, key string) (*customer.Customer, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return r.InMemoryCustomerStore.GetByLookupKey(ctx, key)
 }
 
 func (s *MeterUsageTrackingSuite) TestEffectiveUsageAlertTiming() {

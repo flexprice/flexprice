@@ -302,6 +302,7 @@ func (s *meterUsageTrackingService) processBulkMessage(ctx context.Context, msg 
 	records := make([]*events.MeterUsage, 0, len(batch.Events))
 	eventsToInsert := make([]*events.Event, 0, len(batch.Events))
 	metersByID := make(map[string]*meter.Meter)
+	var rejected []rejectedEvent
 	for _, evt := range batch.Events {
 		if evt == nil {
 			continue
@@ -356,6 +357,7 @@ func (s *meterUsageTrackingService) processBulkMessage(ctx context.Context, msg 
 			return fmt.Errorf("list meters for event %s: %w", evt.EventName, err)
 		}
 		if len(meters) == 0 {
+			rejected = append(rejected, rejectedEvent{evt, types.RejectedEventReasonNoMeterForName})
 			continue
 		}
 
@@ -388,10 +390,13 @@ func (s *meterUsageTrackingService) processBulkMessage(ctx context.Context, msg 
 		}
 		if eventProducedRecord {
 			eventsToInsert = append(eventsToInsert, evt)
+		} else {
+			rejected = append(rejected, rejectedEvent{evt, types.RejectedEventReasonNoMatchingMeter})
 		}
 	}
 
 	if len(records) == 0 {
+		s.publishRejectedEventWebhooks(ctx, rejected)
 		s.Logger.Debug(ctx, "bulk meter usage batch produced zero records, skipping",
 			"batch_size", len(batch.Events),
 			"message_uuid", msg.UUID,
@@ -408,6 +413,7 @@ func (s *meterUsageTrackingService) processBulkMessage(ctx context.Context, msg 
 		)
 		return fmt.Errorf("bulk insert meter usage: %w", err)
 	}
+	s.publishRejectedEventWebhooks(ctx, rejected)
 
 	if s.analyticsPublisher != nil {
 		s.analyticsPublisher.PublishMeterUsage(ctx, records)
@@ -670,6 +676,17 @@ func (s *meterUsageTrackingService) recordUsageRollup(
 	metrics.RecordCounter(ctx, metrics.UsageRollupRows, int64(rowCount), metrics.L(metrics.KeyOutcome, "written"))
 }
 
+type rejectedEvent struct {
+	event  *events.Event
+	reason types.RejectedEventReason
+}
+
+func (s *meterUsageTrackingService) publishRejectedEventWebhooks(ctx context.Context, rejected []rejectedEvent) {
+	for _, r := range rejected {
+		s.publishRejectedEventWebhook(ctx, r.event, r.reason)
+	}
+}
+
 // publishRejectedEventWebhook fires the event.rejected webhook when an event
 // produced no meter usage. Opt-in, best-effort (failures are logged, never
 // returned), and throttled to once per window per (tenant, env, event_name).
@@ -682,7 +699,7 @@ func (s *meterUsageTrackingService) publishRejectedEventWebhook(ctx context.Cont
 	// lock is never released — it expires by TTL, which is the window. No Locker =
 	// fail open (publish every time).
 	if window := s.Config.MeterUsageTracking.RejectedEventWebhookWindow; window > 0 && s.Locker != nil {
-		throttleKey := cache.GenerateKey(ctx, cache.PrefixEvent, "rejected_webhook", event.EventName)
+		throttleKey := cache.GenerateKey(ctx, cache.PrefixRejectedWebhook, event.EventName)
 		lock, err := s.Locker.AcquireLock(ctx, throttleKey, window)
 		if err != nil {
 			s.Logger.Error(ctx, "failed to acquire throttle lock for rejected event webhook",

@@ -152,6 +152,8 @@ const (
 	PrefixUsageRollupEligibility    = "usage_rollup_eligibility:v1:"
 	PrefixUsageRollupEntityPrices   = "usage_rollup_entity_prices:v1:"
 	PrefixUsageRollupCustomerAddons = "usage_rollup_customer_addons:v1:"
+	// Kept apart from PrefixEvent dedup keys.
+	PrefixRejectedWebhook = "rejected_webhook:v1:"
 	// Usage rollup: a customer's hourly SUM/COUNT hash and MAX sorted set.
 	PrefixUsageRollupQty = "usage_rollup_qty:v1:"
 	PrefixUsageRollupMax = "usage_rollup_max:v1:"
