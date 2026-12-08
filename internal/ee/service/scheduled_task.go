@@ -280,9 +280,11 @@ func (s *scheduledTaskService) UpdateScheduledTask(ctx context.Context, id strin
 			err = s.resumeSchedule(ctx, task)
 			if err != nil {
 				s.logger.Error(ctx, "failed to resume temporal schedule", "task_id", id, "error", err)
-				// Rollback the database change
-				task.Enabled = wasEnabled
-				_ = s.repo.Update(ctx, task)
+				// Resume may have created it.
+				if pauseErr := s.scheduler.Pause(ctx, task); pauseErr != nil {
+					s.logger.Error(ctx, "failed to pause schedule after resume failure", "task_id", id, "error", pauseErr)
+				}
+				s.rollbackEnabled(ctx, task, wasEnabled)
 				return nil, ierr.WithError(err).
 					WithHint("Failed to resume schedule in Temporal").
 					Mark(ierr.ErrInternal)
@@ -294,9 +296,7 @@ func (s *scheduledTaskService) UpdateScheduledTask(ctx context.Context, id strin
 			err = s.scheduler.Pause(ctx, task)
 			if err != nil {
 				s.logger.Error(ctx, "failed to pause temporal schedule", "task_id", id, "error", err)
-				// Rollback the database change
-				task.Enabled = wasEnabled
-				_ = s.repo.Update(ctx, task)
+				s.rollbackEnabled(ctx, task, wasEnabled)
 				return nil, ierr.WithError(err).
 					WithHint("Failed to pause schedule in Temporal").
 					Mark(ierr.ErrInternal)
@@ -407,6 +407,14 @@ func (s *scheduledTaskService) TriggerForceRun(ctx context.Context, id string, r
 }
 
 // ===== PRIVATE HELPER METHODS =====
+
+// rollbackEnabled restores enabled after a Temporal failure.
+func (s *scheduledTaskService) rollbackEnabled(ctx context.Context, task *scheduledtask.ScheduledTask, wasEnabled bool) {
+	task.Enabled = wasEnabled
+	if err := s.repo.Update(ctx, task); err != nil {
+		s.logger.Error(ctx, "failed to roll back scheduled task", "task_id", task.ID, "error", err)
+	}
+}
 
 // resumeSchedule also records the schedule ID.
 func (s *scheduledTaskService) resumeSchedule(ctx context.Context, task *scheduledtask.ScheduledTask) error {

@@ -961,7 +961,7 @@ func TestUpdate_EnabledToggleWithScheduler(t *testing.T) {
 		},
 		{
 			name: "resume failure restores row", toggleTo: true, sched: &exportSchedulerFake{resumeErr: errBoom},
-			wantErr: ierr.IsInternal, wantCalls: []string{"resume"}, wantUpdates: 2, wantEnabled: false,
+			wantErr: ierr.IsInternal, wantCalls: []string{"resume", "pause"}, wantUpdates: 2, wantEnabled: false,
 		},
 		{
 			name: "pause", enabledRow: true, sched: &exportSchedulerFake{},
