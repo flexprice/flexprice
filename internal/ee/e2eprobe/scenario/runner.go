@@ -29,6 +29,9 @@ type Options struct {
 	TrackerTick time.Duration
 	// RunTimeout bounds one run so a hung call cannot pin a slot and silence a binding.
 	RunTimeout time.Duration
+	// StartupReportAfter sends the startup report even if some binding has not
+	// finished its first run by then.
+	StartupReportAfter time.Duration
 	// Identity names the probe in /status; nil leaves it blank.
 	Identity func() incident.Identity
 }
@@ -42,6 +45,9 @@ func (o Options) withDefaults() Options {
 	}
 	if o.RunTimeout <= 0 {
 		o.RunTimeout = 30 * time.Minute
+	}
+	if o.StartupReportAfter <= 0 {
+		o.StartupReportAfter = 15 * time.Minute
 	}
 	return o
 }
@@ -178,7 +184,8 @@ func (r *Runner) scheduleNext(it *item, every time.Duration) {
 	r.status[bindingKey(it.binding).String()].NextRun = r.deps.now().Add(every)
 }
 
-// housekeeping drives the tracker clock, the heartbeat log and the digest.
+// housekeeping drives the tracker clock, the heartbeat log, the startup
+// report once the first cycle is complete and the digest from then on.
 func (r *Runner) housekeeping(ctx context.Context) {
 	tick := time.NewTicker(r.opts.TrackerTick)
 	defer tick.Stop()
@@ -188,24 +195,57 @@ func (r *Runner) housekeeping(ctx context.Context) {
 		defer h.Stop()
 		heartbeat = h.C
 	}
-	if r.opts.DigestEvery > 0 && r.notifier != nil {
-		d := time.NewTicker(r.opts.DigestEvery)
-		defer d.Stop()
-		digest = d.C
-	}
+	var daily *time.Ticker
+	defer func() {
+		if daily != nil {
+			daily.Stop()
+		}
+	}()
+	reportDue := r.notifier != nil
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
 			r.tracker.Tick(ctx)
+			if reportDue && r.firstCycleDone() {
+				reportDue = false
+				r.sendDigest(ctx, true)
+				if r.opts.DigestEvery > 0 {
+					daily = time.NewTicker(r.opts.DigestEvery)
+					digest = daily.C
+				}
+			}
 		case <-heartbeat:
 			r.logHeartbeat(ctx)
 		case <-digest:
-			if err := r.notifier.Digest(ctx, r.tracker.Digest(r.digestExtra())); err != nil && r.deps.Logger != nil {
-				r.deps.Logger.Error(ctx, "e2eprobe digest delivery failed", "error", err)
-			}
+			r.sendDigest(ctx, false)
 		}
+	}
+}
+
+// firstCycleDone reports every binding having run once, or the startup window
+// having passed with some still running, so a hung first run cannot silence
+// the report.
+func (r *Runner) firstCycleDone() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.deps.now().Sub(r.started) >= r.opts.StartupReportAfter {
+		return true
+	}
+	for _, st := range r.status {
+		if st.Runs == 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func (r *Runner) sendDigest(ctx context.Context, startup bool) {
+	d := r.tracker.Digest(r.digestExtra())
+	d.Startup = startup
+	if err := r.notifier.Digest(ctx, d); err != nil && r.deps.Logger != nil {
+		r.deps.Logger.Error(ctx, "e2eprobe digest delivery failed", "error", err, "startup", startup)
 	}
 }
 

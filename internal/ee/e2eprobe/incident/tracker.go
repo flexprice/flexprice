@@ -447,9 +447,11 @@ func (t *Tracker) openLocked() []Incident {
 }
 
 // Digest is the periodic summary: open incidents, every binding's state and
-// whatever extra facts the runner adds (inbox counts, event budget).
+// whatever extra facts the runner adds (inbox counts, event budget). The first
+// one, sent once every binding has run, is the startup report.
 type Digest struct {
 	GeneratedAt time.Time
+	Startup     bool
 	Open        []Incident
 	Bindings    []BindingState
 	Extra       map[string]string
