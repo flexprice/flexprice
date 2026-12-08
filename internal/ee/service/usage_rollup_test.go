@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"testing"
@@ -488,6 +489,39 @@ func (s *UsageRollupSuite) TestEligibilityReadsCacheThenPostgresThenEvaluates() 
 	s.Require().NoError(err)
 	s.Nil(saved, "a write clears the flag")
 	s.True(s.eligible(sub), "and the next read evaluates it again")
+}
+
+// transactionCheckingCustomers records whether the eligibility clear ran on a transaction.
+type transactionCheckingCustomers struct {
+	customer.Repository
+	clearedInTransaction bool
+}
+
+func (c *transactionCheckingCustomers) ClearUsageRollupEligible(ctx context.Context, ids []string) error {
+	if ctx.Value(types.CtxDBTransaction) != nil {
+		c.clearedInTransaction = true
+	}
+	return c.Repository.ClearUsageRollupEligible(ctx, ids)
+}
+
+// Called inside a transaction, the clear waits for the commit and then runs off that transaction, which has finished.
+func (s *UsageRollupSuite) TestClearEligibilityAfterCommitDropsTransaction() {
+	sub := s.seed(nil)
+	customers := &transactionCheckingCustomers{Repository: s.GetStores().CustomerRepo}
+	s.svc.CustomerRepo = customers
+	s.Require().NoError(customers.SetUsageRollupEligible(s.GetContext(), sub.CustomerID, true))
+
+	txCtx := types.WithPostCommitHooks(context.WithValue(s.GetContext(), types.CtxDBTransaction, "tx"))
+	s.svc.ClearEligibility(txCtx, UsageRollupSubscription, sub.ID)
+	saved, err := customers.GetUsageRollupEligible(s.GetContext(), sub.CustomerID)
+	s.Require().NoError(err)
+	s.Equal(lo.ToPtr(true), saved, "nothing is cleared before the commit")
+
+	types.RunPostCommitHooks(txCtx)
+	saved, err = customers.GetUsageRollupEligible(s.GetContext(), sub.CustomerID)
+	s.Require().NoError(err)
+	s.Nil(saved, "the commit clears the flag")
+	s.False(customers.clearedInTransaction, "the clear does not reuse the committed transaction")
 }
 
 func (s *UsageRollupSuite) TestClearEligibilitySkipsTenantsWithoutUsageRollup() {
