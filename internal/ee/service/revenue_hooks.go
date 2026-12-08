@@ -55,7 +55,7 @@ func postInvoiceJournal(ctx context.Context, params ServiceParams, invoiceID str
 			return err
 		}
 		switch {
-		case c != nil && !c.Legacy():
+		case c != nil:
 			return startRecognition(ctx, models.RevenueRecognitionInput{ContractID: c.ID()})
 		case c == nil && subscriptionID != "":
 			// A standalone subscription's invoices are recognized by a run over their customer.

@@ -176,6 +176,15 @@ func (s *InMemoryJournalStore) List(ctx context.Context, filter *journalRepo.Fil
 	return s.InMemoryStore.List(ctx, filter, journalFilterFn, nil)
 }
 
+func (s *InMemoryJournalStore) ContractIDsPostedSince(ctx context.Context, since time.Time) ([]string, error) {
+	entries, err := s.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter()})
+	if err != nil {
+		return nil, err
+	}
+	posted := lo.Filter(entries, func(e *journal.Entry, _ int) bool { return e.ContractID() != "" && !e.CreatedAt().Before(since) })
+	return lo.Uniq(lo.Map(posted, func(e *journal.Entry, _ int) string { return e.ContractID() })), nil
+}
+
 func (s *InMemoryJournalStore) Currencies(ctx context.Context) ([]string, error) {
 	entries, err := s.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter()})
 	if err != nil {

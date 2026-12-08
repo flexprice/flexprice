@@ -258,22 +258,6 @@ type InvoicingScheduleMonth struct {
 	Upcoming decimal.Decimal `json:"upcoming" swaggertype:"string"`
 }
 
-// StartRevenueRecognitionRunRequest limits a recognition run to one contract or one customer; empty runs the whole
-// environment.
-type StartRevenueRecognitionRunRequest struct {
-	ContractID string `json:"contract_id,omitempty"`
-	CustomerID string `json:"customer_id,omitempty"`
-}
-
-func (r *StartRevenueRecognitionRunRequest) Validate() error {
-	if r.ContractID != "" && r.CustomerID != "" {
-		return ierr.NewError("set contract_id or customer_id, not both").
-			WithHint("Run recognition for one contract, one customer, or the whole environment").
-			Mark(ierr.ErrValidation)
-	}
-	return nil
-}
-
 // RevenueRecognitionRunStatus is queued until a worker picks the run up, then running, completed or failed.
 type RevenueRecognitionRunStatus string
 
@@ -294,23 +278,23 @@ type RevenueRecognitionRunResponse struct {
 	ClosedAt   *time.Time                  `json:"closed_at,omitempty"`
 }
 
-// RecalculateRevenueRecognitionRequest limits recalculation to one contract or one customer; empty recalculates the whole environment.
-type RecalculateRevenueRecognitionRequest struct {
+// RecognizeRevenueRequest limits recognition to one contract or one customer; empty covers the whole environment.
+type RecognizeRevenueRequest struct {
 	ContractID string     `json:"contract_id,omitempty"`
 	CustomerID string     `json:"customer_id,omitempty"`
 	AsOf       *time.Time `json:"as_of,omitempty"`
 }
 
-func (r *RecalculateRevenueRecognitionRequest) Validate() error {
+func (r *RecognizeRevenueRequest) Validate() error {
 	if r.ContractID != "" && r.CustomerID != "" {
 		return ierr.NewError("set contract_id or customer_id, not both").
-			WithHint("Recalculate revenue recognition for one contract, one customer, or the whole environment").
+			WithHint("Recognize revenue for one contract, one customer, or the whole environment").
 			Mark(ierr.ErrValidation)
 	}
 	// Recalculation books ended months as drafts, so a future cutoff would book revenue not yet earned.
 	if r.AsOf != nil && r.AsOf.After(clock.Now()) {
 		return ierr.NewError("as_of cannot be in the future").
-			WithHint("Leave as_of empty to recalculate up to now").
+			WithHint("Leave as_of empty to recognize up to now").
 			Mark(ierr.ErrValidation)
 	}
 	return nil

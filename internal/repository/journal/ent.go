@@ -128,6 +128,32 @@ func (r *repository) CreateWithLines(ctx context.Context, e *domainJournal.Entry
 	return nil
 }
 
+func (r *repository) ContractIDsPostedSince(ctx context.Context, since time.Time) ([]string, error) {
+	span := entRepo.StartRepositorySpan(ctx, "journal_entry", "contract_ids_posted_since", nil)
+	defer entRepo.FinishSpan(span)
+
+	ids, err := r.client.Reader(ctx).JournalEntry.Query().
+		Where(
+			entJournalEntry.TenantID(types.GetTenantID(ctx)),
+			entJournalEntry.EnvironmentID(types.GetEnvironmentID(ctx)),
+			entJournalEntry.Status(string(types.StatusPublished)),
+			entJournalEntry.CreatedAtGTE(since),
+			entJournalEntry.ContractIDNotNil(),
+		).
+		Unique(true).
+		Select(entJournalEntry.FieldContractID).
+		Strings(ctx)
+	if err != nil {
+		entRepo.SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to list contracts with journal entries").
+			Mark(ierr.ErrDatabase)
+	}
+
+	entRepo.SetSpanSuccess(span)
+	return ids, nil
+}
+
 func (r *repository) Currencies(ctx context.Context) ([]string, error) {
 	span := entRepo.StartRepositorySpan(ctx, "journal_entry", "currencies", nil)
 	defer entRepo.FinishSpan(span)

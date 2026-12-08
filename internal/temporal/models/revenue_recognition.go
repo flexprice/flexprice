@@ -50,9 +50,8 @@ type RevenueRecognitionBackfillInput struct {
 	EnvironmentID string `json:"environment_id"`
 }
 
-// BackfillRevenueActivityInput is the environment to rebuild, recognized as of AsOf.
+// BackfillRevenueActivityInput is the environment whose contracts and POBs to sync.
 type BackfillRevenueActivityInput struct {
-	TenantID      string    `json:"tenant_id"`
-	EnvironmentID string    `json:"environment_id"`
-	AsOf          time.Time `json:"as_of"`
+	TenantID      string `json:"tenant_id"`
+	EnvironmentID string `json:"environment_id"`
 }

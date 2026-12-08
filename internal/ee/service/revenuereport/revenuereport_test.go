@@ -19,10 +19,11 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/taxapplied"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	accountingperiodsvc "github.com/flexprice/flexprice/internal/ee/service/accountingperiod"
+	"github.com/flexprice/flexprice/internal/ee/service/billingjournal"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
-	recognitionsvc "github.com/flexprice/flexprice/internal/ee/service/recognition"
+	revrecsvc "github.com/flexprice/flexprice/internal/ee/service/revrec"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
 	journalRepo "github.com/flexprice/flexprice/internal/repository/journal"
@@ -34,7 +35,7 @@ import (
 )
 
 type fakeRecognizer struct {
-	recognitionsvc.RecognitionService
+	revrecsvc.RevenueRecognitionService
 	contracts *testutil.InMemoryContractStore
 	previews  map[string][]*domainJournal.Entry
 	schedules map[string][]*domainJournal.Entry
@@ -42,7 +43,7 @@ type fakeRecognizer struct {
 	asOfs     []time.Time
 }
 
-func (f *fakeRecognizer) Forecast(ctx context.Context, req recognitionsvc.ForecastRequest) ([]*domainJournal.Entry, error) {
+func (f *fakeRecognizer) Forecast(ctx context.Context, req revrecsvc.ForecastRequest) ([]*domainJournal.Entry, error) {
 	contracts, err := f.contracts.List(ctx, &contractRepo.Filter{
 		QueryFilter:      types.NewNoLimitQueryFilter(),
 		ContractIDs:      req.Filter.ContractIDs,
@@ -590,9 +591,9 @@ type e2eStack struct {
 	t           *testing.T
 	ctx         context.Context
 	journal     journalsvc.JournalService
-	billing     journalsvc.BillingJournalService
+	billing     billingjournal.BillingJournalService
 	periods     accountingperiodsvc.AccountingPeriodService
-	recognition recognitionsvc.RecognitionService
+	recognition revrecsvc.RevenueRecognitionService
 	reports     RevenueReportService
 	store       *testutil.InMemoryJournalStore
 	invoices    *testutil.InMemoryInvoiceStore
@@ -642,12 +643,10 @@ func newE2EStack(t *testing.T, pobs ...e2ePOB) *e2eStack {
 	pobService := pobsvc.NewPerformanceObligationService(pobStore, contracts, subs, invoices, taxes, prices, settingsStore, store)
 	periods := accountingperiodsvc.NewAccountingPeriodService(periodStore)
 	journal := journalsvc.NewJournalService(store, periods)
-	billing := journalsvc.NewBillingJournalService(testutil.NewMockPostgresClient(nil), journal, store, pobService, contracts, subs, customers, invoices,
+	billing := billingjournal.NewBillingJournalService(testutil.NewMockPostgresClient(nil), journal, store, pobService, contracts, subs, customers, invoices,
 		testutil.NewInMemoryCreditNoteStore(), testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes)
-	cRec := recognitionsvc.NewContractRecognizer(contracts, pobStore, pobService, periods, store, invoices, subs, customers)
-	iRec := recognitionsvc.NewInvoiceRecognizer(invoices, testutil.NewInMemoryCreditNoteStore(), taxes, contracts, store, periods, subs, customers, settingsStore)
-	recService := recognitionsvc.NewRecognitionService(testutil.NewMockPostgresClient(nil), []recognitionsvc.Recognizer{cRec, iRec},
-		journal, billing, contractsvc.NewContractService(contracts), pobService, subs, settingsStore)
+	recService := revrecsvc.NewRevenueRecognitionService(testutil.NewMockPostgresClient(nil), journal, contractsvc.NewContractService(contracts), pobService, periods,
+		store, contracts, pobStore, invoices, testutil.NewInMemoryCreditNoteStore(), taxes, subs, customers, settingsStore, nil)
 	return &e2eStack{t: t, ctx: ctx, journal: journal, billing: billing, periods: periods, recognition: recService, reports: NewRevenueReportService(store, recService, contracts, subs, invoices, nil),
 		store: store, invoices: invoices, taxes: taxes}
 }
@@ -668,8 +667,7 @@ func (e *e2eStack) invoice(id, sli string, amount int64, finalized, start, end t
 }
 
 func (e *e2eStack) recognize(asOf time.Time) {
-	_, err := e.recognition.Recognize(e.ctx, recognitionsvc.RecognizeRequest{ContractID: "contract_1", AsOf: asOf})
-	require.NoError(e.t, err)
+	require.NoError(e.t, e.recognition.Recalculate(e.ctx, revrecsvc.RecalculateRequest{Scope: domainJournal.Scope{ContractID: "contract_1"}, AsOf: asOf}))
 }
 
 // waterfall returns the rows as key|cells and the totals, checking that no dry run saved anything.
@@ -862,18 +860,16 @@ func TestWaterfall_ContractAndStandalone(t *testing.T) {
 	periods := accountingperiodsvc.NewAccountingPeriodService(periodStore)
 	pobService := pobsvc.NewPerformanceObligationService(pobStore, contracts, subs, invoices, taxes, prices, settingsStore, store)
 	journal := journalsvc.NewJournalService(store, periods)
-	billing := journalsvc.NewBillingJournalService(testutil.NewMockPostgresClient(nil), journal, store, pobService, contracts, subs, customers, invoices,
+	billing := billingjournal.NewBillingJournalService(testutil.NewMockPostgresClient(nil), journal, store, pobService, contracts, subs, customers, invoices,
 		testutil.NewInMemoryCreditNoteStore(), testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes)
-	cRec := recognitionsvc.NewContractRecognizer(contracts, pobStore, pobService, periods, store, invoices, subs, customers)
-	iRec := recognitionsvc.NewInvoiceRecognizer(invoices, testutil.NewInMemoryCreditNoteStore(), taxes, contracts, store, periods, subs, customers, settingsStore)
-	recService := recognitionsvc.NewRecognitionService(testutil.NewMockPostgresClient(nil), []recognitionsvc.Recognizer{cRec, iRec},
-		journal, billing, contractsvc.NewContractService(contracts), pobService, subs, settingsStore)
+	iRec := revrecsvc.NewInvoiceRecognizer(invoices, testutil.NewInMemoryCreditNoteStore(), taxes, contracts, store, periods, subs, customers, settingsStore)
+	recService := revrecsvc.NewRevenueRecognitionService(testutil.NewMockPostgresClient(nil), journal, contractsvc.NewContractService(contracts), pobService, periods,
+		store, contracts, pobStore, invoices, testutil.NewInMemoryCreditNoteStore(), taxes, subs, customers, settingsStore, nil)
 
 	// Recognize prevMonth for both contract and standalone invoice so prevMonth is actual.
 	require.NoError(t, billing.PostInvoice(ctx, standaloneInv))
-	_, err := recService.Recognize(ctx, recognitionsvc.RecognizeRequest{ContractID: c.ID(), AsOf: thisMonth.Add(time.Hour)})
-	require.NoError(t, err)
-	invEntries, err := iRec.Recognize(ctx, standaloneInv.ID, thisMonth.Add(time.Hour), recognitionsvc.RecognizeOptions{})
+	require.NoError(t, recService.Recalculate(ctx, revrecsvc.RecalculateRequest{Scope: domainJournal.Scope{ContractID: c.ID()}, AsOf: thisMonth.Add(time.Hour)}))
+	invEntries, err := iRec.Recognize(ctx, standaloneInv.ID, thisMonth.Add(time.Hour), revrecsvc.RecognizeOptions{})
 	require.NoError(t, err)
 	require.NoError(t, journal.PostBatch(ctx, invEntries))
 

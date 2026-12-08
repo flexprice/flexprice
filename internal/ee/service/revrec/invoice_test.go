@@ -1,4 +1,4 @@
-package recognition
+package revrec
 
 import (
 	"testing"
@@ -18,7 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestInvoiceRecognizerDue(t *testing.T) {
+func TestInvoiceRecognizerUnits(t *testing.T) {
 	ctx := testutil.SetupContext()
 	asOf := time.Date(2026, 4, 2, 0, 0, 0, 0, time.UTC)
 	invoices := testutil.NewInMemoryInvoiceStore()
@@ -60,50 +60,43 @@ func TestInvoiceRecognizerDue(t *testing.T) {
 	tests := []struct {
 		name  string
 		since time.Time
-		scope Scope
+		scope domainJournal.Scope
 		want  []string
 	}{
 		{name: "environment: recent standalone invoices and those changed since last month; not a contract's, nor an unreadable subscription's",
 			since: weekAgo, want: []string{"inv_late", "inv_other_customer", "inv_standalone"}},
-		{name: "customer: all of the customer's standalone invoices", since: weekAgo, scope: Scope{CustomerID: "cust_1"}, want: []string{"inv_late", "inv_old", "inv_standalone"}},
-		{name: "contract: no standalone invoices", scope: Scope{ContractID: "contract_1"}},
+		{name: "customer: all of the customer's standalone invoices", since: weekAgo, scope: domainJournal.Scope{CustomerID: "cust_1"}, want: []string{"inv_late", "inv_old", "inv_standalone"}},
+		{name: "contract: no standalone invoices", scope: domainJournal.Scope{ContractID: "contract_1"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			due, err := r.Due(ctx, tt.since, asOf, tt.scope)
+			due, err := r.Units(ctx, scopeFilter(tt.scope, tt.since, asOf))
 			require.NoError(t, err)
 			require.Equal(t, tt.want, due)
 		})
 	}
 }
 
-func TestContractRecognizerDueScope(t *testing.T) {
+func TestContractRecognizerUnitsScope(t *testing.T) {
 	ctx := testutil.SetupContext()
 	contracts := testutil.NewInMemoryContractStore()
 	for id, customerID := range map[string]string{"contract_a": "cust_1", "contract_b": "cust_1", "contract_c": "cust_2"} {
 		require.NoError(t, contracts.Create(ctx, domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).WithID(id).WithCustomerID(customerID).
 			WithContractStatus(types.ContractStatusActive).WithStatus(types.StatusPublished).Build()))
 	}
-	// A contract made per subscription before contract upload, with no document.
-	require.NoError(t, contracts.Create(ctx, domainContract.NewBuilder(nil).WithID("contract_legacy").WithCustomerID("cust_1").
-		WithContractStatus(types.ContractStatusActive).WithStatus(types.StatusPublished).Build()))
-	r := NewContractRecognizer(contracts, nil, nil, nil, nil, testutil.NewInMemoryInvoiceStore(), nil, nil)
+	r := NewContractRecognizer(contracts, nil, nil, nil, nil, nil, nil)
 
-	due, err := r.Due(ctx, time.Time{}, time.Now(), Scope{ContractID: "contract_c"})
+	due, err := r.Units(ctx, scopeFilter(domainJournal.Scope{ContractID: "contract_c"}, time.Time{}, time.Now()))
 	require.NoError(t, err)
 	require.Equal(t, []string{"contract_c"}, due)
 
-	due, err = r.Due(ctx, time.Time{}, time.Now(), Scope{CustomerID: "cust_1"})
+	due, err = r.Units(ctx, scopeFilter(domainJournal.Scope{CustomerID: "cust_1"}, time.Time{}, time.Now()))
 	require.NoError(t, err)
-	require.Equal(t, []string{"contract_a", "contract_b"}, due, "every contract of the customer but the legacy one")
+	require.Equal(t, []string{"contract_a", "contract_b"}, due, "every contract of the customer")
 
-	due, err = r.Due(ctx, time.Time{}, time.Now(), Scope{ContractID: "contract_legacy"})
+	due, err = r.Units(ctx, scopeFilter(domainJournal.Scope{}, time.Time{}, time.Now()))
 	require.NoError(t, err)
-	require.Empty(t, due, "a legacy contract is never recognized")
-
-	due, err = r.Due(ctx, time.Time{}, time.Now(), Scope{})
-	require.NoError(t, err)
-	require.Equal(t, []string{"contract_a", "contract_b", "contract_c"}, due, "every active contract but the legacy one")
+	require.Equal(t, []string{"contract_a", "contract_b", "contract_c"}, due, "every active contract")
 }
 
 func TestInvoiceRecognizer_AmortizationConfig(t *testing.T) {
@@ -220,7 +213,7 @@ func TestInvoiceRecognizer_AmortizationConfig(t *testing.T) {
 	}
 }
 
-func TestRecognizerMatch(t *testing.T) {
+func TestRecognizerUnitsFilter(t *testing.T) {
 	ctx := testutil.SetupContext()
 	invoices := testutil.NewInMemoryInvoiceStore()
 	subs := testutil.NewInMemorySubscriptionStore()
@@ -250,33 +243,33 @@ func TestRecognizerMatch(t *testing.T) {
 		require.NoError(t, invoices.CreateWithLineItems(ctx, inv))
 	}
 
-	cRec := NewContractRecognizer(contracts, nil, nil, nil, nil, invoices, subs, nil)
+	cRec := NewContractRecognizer(contracts, nil, nil, nil, nil, subs, nil)
 	iRec := NewInvoiceRecognizer(invoices, nil, testutil.NewInMemoryTaxAppliedStore(), contracts, nil, nil, subs, nil, nil)
 
 	require.Equal(t, RecognizerKindContract, cRec.Kind())
 	require.Equal(t, RecognizerKindInvoice, iRec.Kind())
 
-	cIDs, err := cRec.Match(ctx, ForecastFilter{Currency: "usd"})
+	cIDs, err := cRec.Units(ctx, UnitFilter{Currency: "usd"})
 	require.NoError(t, err)
 	require.Equal(t, []string{"contract_usd"}, cIDs)
 
-	iIDs, err := iRec.Match(ctx, ForecastFilter{Currency: "usd"})
+	iIDs, err := iRec.Units(ctx, UnitFilter{Currency: "usd"})
 	require.NoError(t, err)
 	require.Equal(t, []string{"inv_other", "inv_usd_1", "inv_usd_2", "inv_void"}, iIDs)
 
-	iCust, err := iRec.Match(ctx, ForecastFilter{Currency: "usd", CustomerIDs: []string{"cust_1"}})
+	iCust, err := iRec.Units(ctx, UnitFilter{Currency: "usd", CustomerIDs: []string{"cust_1"}})
 	require.NoError(t, err)
 	require.Equal(t, []string{"inv_other", "inv_usd_1", "inv_void"}, iCust)
 
-	iSub, err := iRec.Match(ctx, ForecastFilter{Currency: "usd", SubscriptionIDs: []string{"subs_standalone"}})
+	iSub, err := iRec.Units(ctx, UnitFilter{Currency: "usd", SubscriptionIDs: []string{"subs_standalone"}})
 	require.NoError(t, err)
 	require.Equal(t, []string{"inv_usd_1", "inv_usd_2", "inv_void"}, iSub)
 
-	cSub, err := cRec.Match(ctx, ForecastFilter{Currency: "usd", SubscriptionIDs: []string{"subs_contract"}})
+	cSub, err := cRec.Units(ctx, UnitFilter{Currency: "usd", SubscriptionIDs: []string{"subs_contract"}})
 	require.NoError(t, err)
 	require.Empty(t, cSub, "contract revenue is not matched by subscription")
 
-	iScopedContract, err := iRec.Match(ctx, ForecastFilter{Currency: "usd", ContractIDs: []string{"contract_usd"}})
+	iScopedContract, err := iRec.Units(ctx, UnitFilter{Currency: "usd", ContractIDs: []string{"contract_usd"}})
 	require.NoError(t, err)
 	require.Empty(t, iScopedContract)
 }

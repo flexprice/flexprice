@@ -352,6 +352,15 @@ type ContractReviewResponse struct {
 	Promises []ContractReviewPromise `json:"promises"`
 	// SuggestedPromises are Ferry AI's promises, one per charge, whatever has been saved.
 	SuggestedPromises []ContractReviewPromise `json:"suggested_promises"`
+	// Checks are what does not add up across the contract, each counted in to_check under its step.
+	Checks []ContractReviewCheck `json:"checks"`
+}
+
+// ContractReviewCheck is one thing to check on a review step, e.g. charges that do not come to the contract value.
+type ContractReviewCheck struct {
+	Step    string `json:"step"`
+	Path    string `json:"path"`
+	Message string `json:"message"`
 }
 
 func (r *SaveContractReviewRequest) Validate() error {

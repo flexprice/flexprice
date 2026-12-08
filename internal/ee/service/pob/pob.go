@@ -14,7 +14,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	domainPOB "github.com/flexprice/flexprice/internal/domain/pob"
 	"github.com/flexprice/flexprice/internal/domain/price"
-	domainRecognition "github.com/flexprice/flexprice/internal/domain/recognition"
+	domainRevrec "github.com/flexprice/flexprice/internal/domain/revrec"
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/taxapplied"
@@ -150,7 +150,11 @@ func (s *performanceObligationService) GetPerformanceObligation(ctx context.Cont
 	if err != nil {
 		return nil, err
 	}
-	return dto.NewPerformanceObligationResponse(p), nil
+	resp := dto.NewPerformanceObligationResponse(p)
+	if err := s.addEarnedToDate(ctx, []*dto.PerformanceObligationResponse{resp}); err != nil {
+		return nil, err
+	}
+	return resp, nil
 }
 
 func (s *performanceObligationService) GetPerformanceObligations(ctx context.Context, filter *pobRepo.Filter) (*dto.ListPerformanceObligationsResponse, error) {
@@ -262,7 +266,7 @@ func (s *performanceObligationService) EarnedToDate(ctx context.Context, contrac
 	for _, p := range allocated {
 		end := lo.FromPtrOr(p.ServiceEnd(), p.ServiceStart())
 		for i, asOf := range asOfs {
-			earned[i][p.ID()] = domainRecognition.Earned(p.AllocatedAmount(), p.ServiceStart(), end, p.RecognitionMethod(), p.AmortizationMethod(), asOf, loc)
+			earned[i][p.ID()] = domainRevrec.Earned(p.AllocatedAmount(), p.ServiceStart(), end, p.RecognitionMethod(), p.AmortizationMethod(), asOf, loc)
 		}
 	}
 	if len(billed) == 0 {
@@ -394,7 +398,7 @@ func earnedByPOB(pricePOBs map[string]*domainPOB.PerformanceObligation, inputs *
 			end := lo.FromPtrOr(line.PeriodEnd, start)
 			// Usage earns on the days its line covers.
 			amortization := lo.Ternary(p.RecognitionMethod() == types.RecognitionMethodAsConsumed, types.AmortizationDaily, p.AmortizationMethod())
-			earned[p.ID()] = earned[p.ID()].Add(domainRecognition.Earned(nets[line.ID], start, end, p.RecognitionMethod(), amortization, asOf, loc))
+			earned[p.ID()] = earned[p.ID()].Add(domainRevrec.Earned(nets[line.ID], start, end, p.RecognitionMethod(), amortization, asOf, loc))
 		}
 	}
 

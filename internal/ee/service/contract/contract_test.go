@@ -127,23 +127,6 @@ func (s *ContractServiceSuite) TestSyncWithoutContractCreatesNone() {
 	s.Equal(0, s.countContracts())
 }
 
-func (s *ContractServiceSuite) TestSyncLeavesLegacyContractAlone() {
-	sub := s.newSubscription(types.SubscriptionStatusActive)
-	legacy := domainContract.NewBuilder(nil).WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CONTRACT)).
-		WithCustomerID(sub.CustomerID).WithCurrency(sub.Currency).WithContractStatus(types.ContractStatusDraft).WithStatus(types.StatusPublished).Build()
-	s.Require().NoError(s.contractRepo.CreateWithAssociation(s.ctx, legacy, domainContract.NewAssociationBuilder(nil).
-		WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CONTRACT_ASSOCIATION)).WithEntityType(types.RevRecEntityTypeSubscription).
-		WithEntityID(sub.ID).WithStatus(types.StatusPublished).Build()))
-
-	c, err := s.contractService.SyncForSubscription(s.ctx, sub)
-	s.Require().NoError(err)
-	s.Nil(c, "a contract with no document is legacy and not synced")
-
-	stored, err := s.contractRepo.GetByID(s.ctx, legacy.ID())
-	s.Require().NoError(err)
-	s.Equal(types.ContractStatusDraft, stored.ContractStatus(), "its status does not follow the subscription")
-}
-
 func (s *ContractServiceSuite) TestSyncIsIdempotent() {
 	sub := s.newSubscription(types.SubscriptionStatusActive)
 	s.link(sub)

@@ -46,6 +46,8 @@ type Repository interface {
 	Count(ctx context.Context, filter *Filter) (int, error)
 	// Currencies lists the currencies of published entries, most entries first.
 	Currencies(ctx context.Context) ([]string, error)
+	// ContractIDsPostedSince is every contract with a published entry created at or after since.
+	ContractIDsPostedSince(ctx context.Context, since time.Time) ([]string, error)
 	// SumLines nets matching lines per period, account, event type and group; earlier periods fold into one opening row.
 	SumLines(ctx context.Context, f *SumFilter) ([]*LineSum, error)
 	// SumEntryLines nets matching lines per entry, account and POB, oldest business date first, without loading entries.

@@ -1,4 +1,4 @@
-package recognition
+package revrec
 
 import (
 	"context"
@@ -10,10 +10,8 @@ import (
 
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/domain/customer"
-	"github.com/flexprice/flexprice/internal/domain/invoice"
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
 	domainPOB "github.com/flexprice/flexprice/internal/domain/pob"
-	domainRecognition "github.com/flexprice/flexprice/internal/domain/recognition"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	accountingperiodsvc "github.com/flexprice/flexprice/internal/ee/service/accountingperiod"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
@@ -30,27 +28,25 @@ type contractRecognizer struct {
 	pobService    pobsvc.PerformanceObligationService
 	periodService accountingperiodsvc.AccountingPeriodService
 	journalRepo   journalRepo.Repository
-	invoiceRepo   invoice.Repository
 	timezones     timezones
 }
 
+// NewContractRecognizer recognizes uploaded contracts, per performance obligation.
 func NewContractRecognizer(
 	contractRepo contractRepo.Repository,
 	pobRepo pobRepo.Repository,
 	pobService pobsvc.PerformanceObligationService,
 	periodService accountingperiodsvc.AccountingPeriodService,
 	journalRepo journalRepo.Repository,
-	invoiceRepo invoice.Repository,
 	subRepo subscription.Repository,
 	customerRepo customer.Repository,
-) ContractRecognizer {
+) Recognizer {
 	return &contractRecognizer{
 		contractRepo:  contractRepo,
 		pobRepo:       pobRepo,
 		pobService:    pobService,
 		periodService: periodService,
 		journalRepo:   journalRepo,
-		invoiceRepo:   invoiceRepo,
 		timezones:     timezones{subRepo: subRepo, customerRepo: customerRepo},
 	}
 }
@@ -59,105 +55,57 @@ func (r *contractRecognizer) Kind() RecognizerKind {
 	return RecognizerKindContract
 }
 
-func (r *contractRecognizer) LockKey(id string) string {
-	return domainRecognition.ContractLockKey(id)
-}
-
-func (r *contractRecognizer) ReplaceFilter(id string, statuses []types.JournalEntryStatus) *journalRepo.Filter {
-	return &journalRepo.Filter{
-		ContractIDs:   []string{id},
-		EventTypes:    []types.JournalEventType{types.JournalEventRevenueEarned, types.JournalEventRevenueOffset},
-		EntryStatuses: statuses,
-	}
-}
-
-func (r *contractRecognizer) Prepare(ctx context.Context, id string) error {
-	return r.pobService.Reconcile(ctx, id)
-}
-
-func (r *contractRecognizer) Match(ctx context.Context, filter ForecastFilter) ([]string, error) {
+// Units is the filter's active and ended contracts. With Since and no contract or customer, it is every active
+// contract, every contract ended in the last two months (it may still owe its last month), and every contract with
+// journal entries posted since then, whatever billing source posted them.
+func (r *contractRecognizer) Units(ctx context.Context, filter UnitFilter) ([]string, error) {
 	if len(filter.SubscriptionIDs) > 0 {
 		return nil, nil
 	}
-	contracts, err := r.contractRepo.List(ctx, &contractRepo.Filter{
-		QueryFilter:      types.NewNoLimitQueryFilter(),
-		ContractIDs:      filter.ContractIDs,
-		CustomerIDs:      filter.CustomerIDs,
-		ContractStatuses: []types.ContractStatus{types.ContractStatusActive, types.ContractStatusEnded},
-	})
-	if err != nil {
-		return nil, err
+	recognized := []types.ContractStatus{types.ContractStatusActive, types.ContractStatusEnded}
+	list := func(f *contractRepo.Filter) ([]*domainContract.Contract, error) {
+		f.QueryFilter = types.NewNoLimitQueryFilter()
+		return r.contractRepo.List(ctx, f)
 	}
-	ids := lo.FilterMap(contracts, func(c *domainContract.Contract, _ int) (string, bool) {
-		return c.ID(), !c.Legacy() && (filter.Currency == "" || c.Currency() == filter.Currency)
-	})
-	sort.Strings(ids)
-	return ids, nil
-}
 
-// Due is the scoped contract, or every contract of the scoped customer; else every active contract, every contract
-// ended in the last two months (it may still owe its last month), and every contract of a subscription with an
-// invoice changed since `since`. Legacy contracts are never due.
-func (r *contractRecognizer) Due(ctx context.Context, since, asOf time.Time, scope Scope) ([]string, error) {
-	if scope.ContractID != "" {
-		c, err := r.contractRepo.GetByID(ctx, scope.ContractID)
-		if err != nil || c.Legacy() {
-			return nil, err
-		}
-		return []string{scope.ContractID}, nil
-	}
-	if scope.CustomerID != "" {
-		contracts, err := r.contractRepo.List(ctx, &contractRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(), CustomerIDs: []string{scope.CustomerID}})
+	if filter.Since.IsZero() || len(filter.ContractIDs) > 0 || len(filter.CustomerIDs) > 0 {
+		contracts, err := list(&contractRepo.Filter{ContractIDs: filter.ContractIDs, CustomerIDs: filter.CustomerIDs, ContractStatuses: recognized})
 		if err != nil {
 			return nil, err
 		}
-		return dueIDs(contracts), nil
+		return contractIDs(contracts, filter.Currency), nil
 	}
 
-	active, err := r.contractRepo.List(ctx, &contractRepo.Filter{
-		QueryFilter:      types.NewNoLimitQueryFilter(),
-		ContractStatuses: []types.ContractStatus{types.ContractStatusActive},
-	})
+	active, err := list(&contractRepo.Filter{ContractStatuses: []types.ContractStatus{types.ContractStatusActive}})
 	if err != nil {
 		return nil, err
 	}
-	ended, err := r.contractRepo.List(ctx, &contractRepo.Filter{
-		QueryFilter:      types.NewNoLimitQueryFilter(),
+	ended, err := list(&contractRepo.Filter{
 		ContractStatuses: []types.ContractStatus{types.ContractStatusEnded},
-		EndedAtGTE:       lo.ToPtr(asOf.AddDate(0, -2, 0)),
+		EndedAtGTE:       lo.ToPtr(filter.AsOf.AddDate(0, -2, 0)),
 	})
 	if err != nil {
 		return nil, err
 	}
-
-	invoiceFilter := types.NewNoLimitInvoiceFilter()
-	invoiceFilter.UpdatedAtGTE = &since
-	invoices, err := r.invoiceRepo.List(ctx, invoiceFilter)
+	postedIDs, err := r.journalRepo.ContractIDsPostedSince(ctx, filter.Since)
 	if err != nil {
 		return nil, err
 	}
-	subscriptionIDs := lo.Uniq(lo.FilterMap(invoices, func(inv *invoice.Invoice, _ int) (string, bool) {
-		return lo.FromPtr(inv.SubscriptionID), lo.FromPtr(inv.SubscriptionID) != ""
-	}))
-
-	var billed []*domainContract.Contract
-	if len(subscriptionIDs) > 0 {
-		if billed, err = r.contractRepo.List(ctx, &contractRepo.Filter{
-			QueryFilter:     types.NewNoLimitQueryFilter(),
-			SubscriptionIDs: subscriptionIDs,
-		}); err != nil {
+	var posted []*domainContract.Contract
+	if len(postedIDs) > 0 {
+		if posted, err = list(&contractRepo.Filter{ContractIDs: postedIDs, ContractStatuses: recognized}); err != nil {
 			return nil, err
 		}
 	}
 
-	return dueIDs(append(append(active, ended...), billed...)), nil
+	return contractIDs(append(append(active, ended...), posted...), filter.Currency), nil
 }
 
-// dueIDs is the sorted, unique IDs of the contracts that are not legacy.
-func dueIDs(contracts []*domainContract.Contract) []string {
+// contractIDs is the sorted, unique IDs of the contracts in the currency, or in any currency when it is empty.
+func contractIDs(contracts []*domainContract.Contract, currency string) []string {
 	var ids []string
 	for _, c := range contracts {
-		if !c.Legacy() {
+		if currency == "" || c.Currency() == currency {
 			ids = append(ids, c.ID())
 		}
 	}
@@ -172,8 +120,12 @@ func dueIDs(contracts []*domainContract.Contract) []string {
 // $90 for January that a credit note later cuts to $80 gives −10 for January.
 func (r *contractRecognizer) Recognize(ctx context.Context, id string, asOf time.Time, opts RecognizeOptions) ([]*domainJournal.Entry, error) {
 	c, err := r.contractRepo.GetByID(ctx, id)
-	if err != nil || c.Legacy() {
+	if err != nil {
 		return nil, err
+	}
+	// A draft contract has not started and a cancelled one earns nothing more.
+	if c.ContractStatus() != types.ContractStatusActive && c.ContractStatus() != types.ContractStatusEnded {
+		return nil, nil
 	}
 	pobs, err := r.pobRepo.List(ctx, &pobRepo.Filter{
 		QueryFilter: types.NewNoLimitQueryFilter(),

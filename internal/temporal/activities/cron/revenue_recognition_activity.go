@@ -2,9 +2,13 @@ package cron
 
 import (
 	"context"
+	"errors"
 	"time"
 
-	"github.com/flexprice/flexprice/internal/ee/service/recognition"
+	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
+	"github.com/flexprice/flexprice/internal/domain/settings"
+	"github.com/flexprice/flexprice/internal/ee/service/billingjournal"
+	revrecsvc "github.com/flexprice/flexprice/internal/ee/service/revrec"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/temporal/activities/heartbeat"
 	cronModels "github.com/flexprice/flexprice/internal/temporal/models"
@@ -13,12 +17,47 @@ import (
 )
 
 type RevenueRecognitionActivities struct {
-	recognitionService recognition.RecognitionService
+	recognitionService revrecsvc.RevenueRecognitionService
+	billingJournal     billingjournal.BillingJournalService
+	settingsRepo       settings.Repository
 	logger             *logger.Logger
 }
 
-func NewRevenueRecognitionActivities(recognitionService recognition.RecognitionService, log *logger.Logger) *RevenueRecognitionActivities {
-	return &RevenueRecognitionActivities{recognitionService: recognitionService, logger: log}
+func NewRevenueRecognitionActivities(
+	recognitionService revrecsvc.RevenueRecognitionService,
+	billingJournal billingjournal.BillingJournalService,
+	settingsRepo settings.Repository,
+	log *logger.Logger,
+) *RevenueRecognitionActivities {
+	return &RevenueRecognitionActivities{
+		recognitionService: recognitionService,
+		billingJournal:     billingJournal,
+		settingsRepo:       settingsRepo,
+		logger:             log,
+	}
+}
+
+// ReconcileBillingActivity posts the billing entries missed since in.Since in every environment the input selects that
+// has revenue recognition on; a zero Since reposts all history.
+func (a *RevenueRecognitionActivities) ReconcileBillingActivity(ctx context.Context, in cronModels.RecognizeRevenueActivityInput) error {
+	defer heartbeat.Start(ctx, time.Minute)()
+
+	configs, err := settings.RevenueRecognitionEnvironments(ctx, a.settingsRepo, in.TenantID, in.EnvironmentID)
+	if err != nil {
+		return err
+	}
+
+	var errs []error
+	for _, cfg := range configs {
+		envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, cfg.TenantID), cfg.EnvironmentID)
+		err := a.billingJournal.Reconcile(envCtx, in.Since, domainJournal.Scope{ContractID: in.ContractID, CustomerID: in.CustomerID})
+		if err != nil {
+			a.logger.Error(envCtx, "billing journal reconcile failed", "error", err, "since", in.Since,
+				"tenant_id", cfg.TenantID, "environment_id", cfg.EnvironmentID, "contract_id", in.ContractID, "customer_id", in.CustomerID)
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (a *RevenueRecognitionActivities) RecognizeRevenueActivity(ctx context.Context, in cronModels.RecognizeRevenueActivityInput) error {
@@ -26,8 +65,8 @@ func (a *RevenueRecognitionActivities) RecognizeRevenueActivity(ctx context.Cont
 		ctx = types.SetEnvironmentID(types.SetTenantID(ctx, in.TenantID), in.EnvironmentID)
 		// Recalculation has no resume cursor, so it heartbeats on a timer for its whole run.
 		defer heartbeat.Start(ctx, time.Minute)()
-		err := a.recognitionService.Recalculate(ctx, recognition.RecalculateRequest{
-			Scope: recognition.Scope{ContractID: in.ContractID, CustomerID: in.CustomerID},
+		err := a.recognitionService.Recalculate(ctx, revrecsvc.RecalculateRequest{
+			Scope: domainJournal.Scope{ContractID: in.ContractID, CustomerID: in.CustomerID},
 			AsOf:  in.AsOf,
 		})
 		if err != nil {
@@ -37,14 +76,14 @@ func (a *RevenueRecognitionActivities) RecognizeRevenueActivity(ctx context.Cont
 		return err
 	}
 
-	err := a.recognitionService.RunRecognition(ctx, recognition.RecognitionRunRequest{
+	err := a.recognitionService.RunRecognition(ctx, revrecsvc.RecognitionRunRequest{
 		Since:         in.Since,
 		AsOf:          in.AsOf,
 		TenantID:      in.TenantID,
 		EnvironmentID: in.EnvironmentID,
-		Scope:         recognition.Scope{ContractID: in.ContractID, CustomerID: in.CustomerID},
+		Scope:         domainJournal.Scope{ContractID: in.ContractID, CustomerID: in.CustomerID},
 		Resume:        heartbeatCursor(ctx),
-		OnProgress:    func(c recognition.RecognitionCursor) { activity.RecordHeartbeat(ctx, c) },
+		OnProgress:    func(c revrecsvc.RecognitionCursor) { activity.RecordHeartbeat(ctx, c) },
 	})
 	if err != nil {
 		a.logger.Error(ctx, "revenue recognition run failed", "error", err, "since", in.Since, "as_of", in.AsOf,
@@ -56,19 +95,17 @@ func (a *RevenueRecognitionActivities) RecognizeRevenueActivity(ctx context.Cont
 func (a *RevenueRecognitionActivities) BackfillRevenueActivity(ctx context.Context, in cronModels.BackfillRevenueActivityInput) error {
 	ctx = types.SetEnvironmentID(types.SetTenantID(ctx, in.TenantID), in.EnvironmentID)
 
-	err := a.recognitionService.Backfill(ctx, recognition.BackfillRequest{
-		AsOf:       in.AsOf,
-		Resume:     heartbeatCursor(ctx),
-		OnProgress: func(c recognition.RecognitionCursor) { activity.RecordHeartbeat(ctx, c) },
-	})
+	defer heartbeat.Start(ctx, time.Minute)()
+
+	err := a.recognitionService.Backfill(ctx)
 	if err != nil {
 		a.logger.Error(ctx, "revenue recognition backfill failed", "error", err, "tenant_id", in.TenantID, "environment_id", in.EnvironmentID)
 	}
 	return err
 }
 
-func heartbeatCursor(ctx context.Context) *recognition.RecognitionCursor {
-	var recorded recognition.RecognitionCursor
+func heartbeatCursor(ctx context.Context) *revrecsvc.RecognitionCursor {
+	var recorded revrecsvc.RecognitionCursor
 	if !activity.HasHeartbeatDetails(ctx) || activity.GetHeartbeatDetails(ctx, &recorded) != nil {
 		return nil
 	}

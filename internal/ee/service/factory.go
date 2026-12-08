@@ -66,7 +66,8 @@ import (
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
-	recognitionsvc "github.com/flexprice/flexprice/internal/ee/service/recognition"
+	"github.com/flexprice/flexprice/internal/ee/service/billingjournal"
+	revrecsvc "github.com/flexprice/flexprice/internal/ee/service/revrec"
 	"github.com/flexprice/flexprice/internal/email"
 	"github.com/flexprice/flexprice/internal/httpclient"
 	"github.com/flexprice/flexprice/internal/integration"
@@ -172,8 +173,8 @@ type ServiceParams struct {
 	POBService                   pobsvc.PerformanceObligationService
 	JournalRepo                  journalRepo.Repository
 	JournalService               journalsvc.JournalService
-	BillingJournalService        journalsvc.BillingJournalService
-	RecognitionService           recognitionsvc.RecognitionService
+	BillingJournalService        billingjournal.BillingJournalService
+	RevenueRecognitionService    revrecsvc.RevenueRecognitionService
 	BillingEntityRepo            billingentity.Repository
 	InvoiceReminderRepo          collections.InvoiceReminderRepository
 	CollectionsRepo              collections.CollectionsRepository
@@ -310,8 +311,8 @@ func NewServiceParams(
 	pobService pobsvc.PerformanceObligationService,
 	journalRepo journalRepo.Repository,
 	journalService journalsvc.JournalService,
-	billingJournalService journalsvc.BillingJournalService,
-	recognitionService recognitionsvc.RecognitionService,
+	billingJournalService billingjournal.BillingJournalService,
+	revenueRecognitionService revrecsvc.RevenueRecognitionService,
 	billingEntityRepo billingentity.Repository,
 	invoiceReminderRepo collections.InvoiceReminderRepository,
 	collectionsRepo collections.CollectionsRepository,
@@ -412,7 +413,7 @@ func NewServiceParams(
 		JournalRepo:                  journalRepo,
 		JournalService:               journalService,
 		BillingJournalService:        billingJournalService,
-		RecognitionService:           recognitionService,
+		RevenueRecognitionService:    revenueRecognitionService,
 		BillingEntityRepo:            billingEntityRepo,
 		InvoiceReminderRepo:          invoiceReminderRepo,
 		CollectionsRepo:              collectionsRepo,

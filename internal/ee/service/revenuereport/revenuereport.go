@@ -15,7 +15,7 @@ import (
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/ee/service"
-	recognitionsvc "github.com/flexprice/flexprice/internal/ee/service/recognition"
+	revrecsvc "github.com/flexprice/flexprice/internal/ee/service/revrec"
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
 	journalRepo "github.com/flexprice/flexprice/internal/repository/journal"
 	"github.com/flexprice/flexprice/internal/types"
@@ -34,7 +34,7 @@ type RevenueReportService interface {
 
 type revenueReportService struct {
 	journalRepo        journalRepo.Repository
-	recognitionService recognitionsvc.RecognitionService
+	recognitionService revrecsvc.RevenueRecognitionService
 	contractRepo       contractRepo.Repository
 	subRepo            subscription.Repository
 	invoiceRepo        invoice.Repository
@@ -43,7 +43,7 @@ type revenueReportService struct {
 
 func NewRevenueReportService(
 	journalRepo journalRepo.Repository,
-	recognitionService recognitionsvc.RecognitionService,
+	recognitionService revrecsvc.RevenueRecognitionService,
 	contractRepo contractRepo.Repository,
 	subRepo subscription.Repository,
 	invoiceRepo invoice.Repository,
@@ -363,14 +363,19 @@ func (s *revenueReportService) actualRevenue(ctx context.Context, req *dto.Water
 // when the range has no open month.
 // e.g. on Mar 15, annual 1,200 from Jan 1: now → Mar 45.16; at the range end → Mar–Dec 100 each; scheduled Mar 54.84.
 func (s *revenueReportService) forecastRevenue(ctx context.Context, req *dto.WaterfallRequest, groupBy types.RevenueReportGroupBy, periods []string, end, now time.Time) (pending, scheduled map[cellKey]decimal.Decimal, err error) {
-	filter := recognitionsvc.ForecastFilter{
+	// With no journal entries and no requested currency there is no single currency to forecast in.
+	if req.Currency == "" {
+		return map[cellKey]decimal.Decimal{}, map[cellKey]decimal.Decimal{}, nil
+	}
+
+	filter := revrecsvc.UnitFilter{
 		Currency:        req.Currency,
 		CustomerIDs:     req.CustomerIDs,
 		ContractIDs:     req.ContractIDs,
 		SubscriptionIDs: req.SubscriptionIDs,
 	}
 
-	nowEntries, err := s.recognitionService.Forecast(ctx, recognitionsvc.ForecastRequest{Filter: filter, AsOf: now})
+	nowEntries, err := s.recognitionService.Forecast(ctx, revrecsvc.ForecastRequest{Filter: filter, AsOf: now})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -382,7 +387,7 @@ func (s *revenueReportService) forecastRevenue(ctx context.Context, req *dto.Wat
 	}
 
 	// Noon UTC on the 1st after the range is the 1st in every timezone, so no partial month is added.
-	endEntries, err := s.recognitionService.Forecast(ctx, recognitionsvc.ForecastRequest{
+	endEntries, err := s.recognitionService.Forecast(ctx, revrecsvc.ForecastRequest{
 		Filter: filter,
 		AsOf:   end.AddDate(0, 1, 0).Add(12 * time.Hour),
 	})

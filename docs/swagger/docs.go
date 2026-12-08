@@ -12333,14 +12333,14 @@ const docTemplate = `{
                 "x-scope": "write"
             }
         },
-        "/revenue_recognition/recalculate": {
+        "/revenue_recognition/recognize": {
             "post": {
                 "security": [
                     {
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Starts a run that recomputes non-finalized (preview and draft) revenue recognition journal entries against finalized history for one contract, one customer, or the whole environment. Finalized entries are never modified. Poll GET /revenue_recognition/runs/{workflow_id} for its status; it shares the scope's run slot with recognition runs.",
+                "description": "Use to recognize revenue now instead of waiting for the daily run, for one contract, one customer or the whole environment. Posts billing the hooks missed, then recomputes the non-finalized (preview and draft) recognition entries; finalized entries are never changed. Runs in the background; poll GET /revenue_recognition/recognize/{workflow_id}.",
                 "consumes": [
                     "application/json"
                 ],
@@ -12350,8 +12350,8 @@ const docTemplate = `{
                 "tags": [
                     "Revenue Recognition"
                 ],
-                "summary": "Recalculate revenue recognition",
-                "operationId": "recalculateRevenueRecognition",
+                "summary": "Recognize revenue",
+                "operationId": "recognizeRevenue",
                 "parameters": [
                     {
                         "description": "Scope: contract_id, customer_id, or empty for the whole environment",
@@ -12359,7 +12359,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/RecalculateRevenueRecognitionRequest"
+                            "$ref": "#/definitions/RecognizeRevenueRequest"
                         }
                     }
                 ],
@@ -12398,79 +12398,14 @@ const docTemplate = `{
                 "x-scope": "write"
             }
         },
-        "/revenue_recognition/runs": {
-            "post": {
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ],
-                "description": "Use to recognize revenue now instead of waiting for the daily run: for one contract, one customer, or the whole environment. Posts billing the hooks missed, then the recognition and offset entries due up to now. Runs in the background; poll GET /revenue_recognition/runs/{workflow_id}.",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Revenue Recognition"
-                ],
-                "summary": "Start revenue recognition run",
-                "operationId": "startRevenueRecognitionRun",
-                "parameters": [
-                    {
-                        "description": "Scope: contract_id, customer_id, or empty for the whole environment",
-                        "name": "request",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/StartRevenueRecognitionRunRequest"
-                        }
-                    }
-                ],
-                "responses": {
-                    "202": {
-                        "description": "Accepted",
-                        "schema": {
-                            "$ref": "#/definitions/RevenueRecognitionRunResponse"
-                        }
-                    },
-                    "400": {
-                        "description": "Invalid request",
-                        "schema": {
-                            "$ref": "#/definitions/errors.ErrorResponse"
-                        }
-                    },
-                    "404": {
-                        "description": "Contract or customer not found",
-                        "schema": {
-                            "$ref": "#/definitions/errors.ErrorResponse"
-                        }
-                    },
-                    "409": {
-                        "description": "A run for this scope is already running",
-                        "schema": {
-                            "$ref": "#/definitions/errors.ErrorResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Server error",
-                        "schema": {
-                            "$ref": "#/definitions/errors.ErrorResponse"
-                        }
-                    }
-                },
-                "x-scope": "write"
-            }
-        },
-        "/revenue_recognition/runs/{workflow_id}": {
+        "/revenue_recognition/recognize/{workflow_id}": {
             "get": {
                 "security": [
                     {
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use to follow a recognition run started from POST /revenue_recognition/runs: queued, running, completed or failed.",
+                "description": "Use to follow a run started from POST /revenue_recognition/recognize: queued, running, completed or failed.",
                 "produces": [
                     "application/json"
                 ],
@@ -12478,7 +12413,7 @@ const docTemplate = `{
                     "Revenue Recognition"
                 ],
                 "summary": "Get revenue recognition run",
-                "operationId": "getRevenueRecognitionRun",
+                "operationId": "getRevenueRecognition",
                 "parameters": [
                     {
                         "type": "string",
@@ -22871,6 +22806,20 @@ const docTemplate = `{
                 }
             }
         },
+        "ContractReviewCheck": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "step": {
+                    "type": "string"
+                }
+            }
+        },
         "ContractReviewCustomer": {
             "type": "object",
             "required": [
@@ -22980,6 +22929,13 @@ const docTemplate = `{
         "ContractReviewResponse": {
             "type": "object",
             "properties": {
+                "checks": {
+                    "description": "Checks are what does not add up across the contract, each counted in to_check under its step.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ContractReviewCheck"
+                    }
+                },
                 "confirmed": {
                     "type": "array",
                     "items": {
@@ -30670,7 +30626,7 @@ const docTemplate = `{
                 }
             }
         },
-        "RecalculateRevenueRecognitionRequest": {
+        "RecognizeRevenueRequest": {
             "type": "object",
             "properties": {
                 "as_of": {
@@ -32101,17 +32057,6 @@ const docTemplate = `{
                 },
                 "usage": {
                     "description": "usage is the total usage amount from this source (optional, for additional context)",
-                    "type": "string"
-                }
-            }
-        },
-        "StartRevenueRecognitionRunRequest": {
-            "type": "object",
-            "properties": {
-                "contract_id": {
-                    "type": "string"
-                },
-                "customer_id": {
                     "type": "string"
                 }
             }

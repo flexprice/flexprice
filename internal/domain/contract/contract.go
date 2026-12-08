@@ -123,12 +123,6 @@ func (c *Contract) UpdatedAt() time.Time {
 	return c.updatedAt
 }
 
-// Legacy reports whether revenue recognition ignores the contract. Contracts are created only by upload, with a
-// document; one without was made per subscription before that.
-func (c *Contract) Legacy() bool {
-	return c != nil && c.document == nil
-}
-
 func (c *Contract) Document() *types.ContractDocument {
 	if c == nil {
 		return nil

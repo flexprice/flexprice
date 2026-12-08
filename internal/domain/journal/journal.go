@@ -340,3 +340,15 @@ func Reversed(postings []Posting) []Posting {
 	}
 	return out
 }
+
+// Scope limits a reconciliation or a recognition run to one contract or one customer; empty means the environment.
+type Scope struct {
+	ContractID string
+	CustomerID string
+}
+
+// ContractLockKey and InvoiceLockKey serialize everything that reads and posts a contract's, or a standalone
+// invoice's, deferred revenue: billing posts and recognition runs.
+func ContractLockKey(contractID string) string { return "revrec:contract:" + contractID }
+
+func InvoiceLockKey(invoiceID string) string { return "revrec:invoice:" + invoiceID }

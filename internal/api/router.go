@@ -443,9 +443,8 @@ func NewRouter(
 
 		revenueRecognition := v1Private.Group("/revenue_recognition")
 		{
-			revenueRecognition.POST("/runs", write(types.EntityInvoice, types.ActionWrite), handlers.RevenueRecognition.StartRun)
-			revenueRecognition.GET("/runs/:workflow_id", read(types.EntityWorkflow, types.ActionRead), handlers.RevenueRecognition.GetRun)
-			revenueRecognition.POST("/recalculate", write(types.EntityInvoice, types.ActionWrite), handlers.RevenueRecognition.Recalculate)
+			revenueRecognition.POST("/recognize", write(types.EntityInvoice, types.ActionWrite), handlers.RevenueRecognition.Recognize)
+			revenueRecognition.GET("/recognize/:workflow_id", read(types.EntityWorkflow, types.ActionRead), handlers.RevenueRecognition.GetRecognition)
 		}
 
 		group := v1Private.Group("/groups")

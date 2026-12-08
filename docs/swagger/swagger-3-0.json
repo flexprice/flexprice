@@ -14542,20 +14542,20 @@
         "x-scope": "write"
       }
     },
-    "/revenue_recognition/recalculate": {
+    "/revenue_recognition/recognize": {
       "post": {
         "tags": [
           "Revenue Recognition"
         ],
-        "summary": "Recalculate revenue recognition",
-        "description": "Starts a run that recomputes non-finalized (preview and draft) revenue recognition journal entries against finalized history for one contract, one customer, or the whole environment. Finalized entries are never modified. Poll GET /revenue_recognition/runs/{workflow_id} for its status; it shares the scope's run slot with recognition runs.",
-        "operationId": "recalculateRevenueRecognition",
+        "summary": "Recognize revenue",
+        "description": "Use to recognize revenue now instead of waiting for the daily run, for one contract, one customer or the whole environment. Posts billing the hooks missed, then recomputes the non-finalized (preview and draft) recognition entries; finalized entries are never changed. Runs in the background; poll GET /revenue_recognition/recognize/{workflow_id}.",
+        "operationId": "recognizeRevenue",
         "requestBody": {
           "description": "Scope: contract_id, customer_id, or empty for the whole environment",
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RecalculateRevenueRecognitionRequest"
+                "$ref": "#/components/schemas/RecognizeRevenueRequest"
               }
             }
           },
@@ -14622,94 +14622,14 @@
         "x-codegen-request-body-name": "request"
       }
     },
-    "/revenue_recognition/runs": {
-      "post": {
-        "tags": [
-          "Revenue Recognition"
-        ],
-        "summary": "Start revenue recognition run",
-        "description": "Use to recognize revenue now instead of waiting for the daily run: for one contract, one customer, or the whole environment. Posts billing the hooks missed, then the recognition and offset entries due up to now. Runs in the background; poll GET /revenue_recognition/runs/{workflow_id}.",
-        "operationId": "startRevenueRecognitionRun",
-        "requestBody": {
-          "description": "Scope: contract_id, customer_id, or empty for the whole environment",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StartRevenueRecognitionRunRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "description": "Accepted",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RevenueRecognitionRunResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Contract or customer not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "A run for this scope is already running",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "ApiKeyAuth": []
-          }
-        ],
-        "x-scope": "write",
-        "x-codegen-request-body-name": "request"
-      }
-    },
-    "/revenue_recognition/runs/{workflow_id}": {
+    "/revenue_recognition/recognize/{workflow_id}": {
       "get": {
         "tags": [
           "Revenue Recognition"
         ],
         "summary": "Get revenue recognition run",
-        "description": "Use to follow a recognition run started from POST /revenue_recognition/runs: queued, running, completed or failed.",
-        "operationId": "getRevenueRecognitionRun",
+        "description": "Use to follow a run started from POST /revenue_recognition/recognize: queued, running, completed or failed.",
+        "operationId": "getRevenueRecognition",
         "parameters": [
           {
             "name": "workflow_id",
@@ -24601,6 +24521,20 @@
           }
         }
       },
+      "ContractReviewCheck": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "step": {
+            "type": "string"
+          }
+        }
+      },
       "ContractReviewCustomer": {
         "required": [
           "choice"
@@ -24710,6 +24644,13 @@
       "ContractReviewResponse": {
         "type": "object",
         "properties": {
+          "checks": {
+            "type": "array",
+            "description": "Checks are what does not add up across the contract, each counted in to_check under its step.",
+            "items": {
+              "$ref": "#/components/schemas/ContractReviewCheck"
+            }
+          },
           "confirmed": {
             "type": "array",
             "items": {
@@ -30445,13 +30386,11 @@
           },
           "period_end": {
             "type": "string",
-            "description": "YYYY-MM, at most 36 months from period_start",
-            "format": "date-time"
+            "description": "YYYY-MM, at most 36 months from period_start"
           },
           "period_start": {
             "type": "string",
-            "description": "YYYY-MM",
-            "format": "date-time"
+            "description": "YYYY-MM"
           },
           "subscription_ids": {
             "type": "array",
@@ -31466,8 +31405,7 @@
           },
           "earned_to_date": {
             "type": "string",
-            "description": "EarnedToDate is the revenue its posted (draft and finalized) journal entries recognized; previews are left out.",
-            "format": "date-time"
+            "description": "EarnedToDate is the revenue its posted (draft and finalized) journal entries recognized; previews are left out."
           },
           "id": {
             "type": "string"
@@ -32100,7 +32038,7 @@
           }
         }
       },
-      "RecalculateRevenueRecognitionRequest": {
+      "RecognizeRevenueRequest": {
         "type": "object",
         "properties": {
           "as_of": {
@@ -32823,13 +32761,11 @@
           },
           "period_end": {
             "type": "string",
-            "description": "YYYY-MM, an ended month; defaults to period_start",
-            "format": "date-time"
+            "description": "YYYY-MM, an ended month; defaults to period_start"
           },
           "period_start": {
             "type": "string",
-            "description": "YYYY-MM",
-            "format": "date-time"
+            "description": "YYYY-MM"
           },
           "pob_ids": {
             "type": "array",
@@ -33448,17 +33384,6 @@
           "usage": {
             "type": "string",
             "description": "usage is the total usage amount from this source (optional, for additional context)"
-          }
-        }
-      },
-      "StartRevenueRecognitionRunRequest": {
-        "type": "object",
-        "properties": {
-          "contract_id": {
-            "type": "string"
-          },
-          "customer_id": {
-            "type": "string"
           }
         }
       },
@@ -37592,13 +37517,11 @@
           },
           "period_end": {
             "type": "string",
-            "description": "YYYY-MM, at most 36 months from period_start",
-            "format": "date-time"
+            "description": "YYYY-MM, at most 36 months from period_start"
           },
           "period_start": {
             "type": "string",
-            "description": "YYYY-MM",
-            "format": "date-time"
+            "description": "YYYY-MM"
           },
           "pob_ids": {
             "type": "array",

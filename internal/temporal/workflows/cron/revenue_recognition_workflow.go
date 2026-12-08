@@ -9,6 +9,7 @@ import (
 )
 
 const (
+	ActivityReconcileBilling = "ReconcileBillingActivity"
 	ActivityRecognizeRevenue = "RecognizeRevenueActivity"
 	ActivityBackfillRevenue  = "BackfillRevenueActivity"
 
@@ -17,7 +18,7 @@ const (
 	recognitionBillingLookback = 7 * 24 * time.Hour
 )
 
-// RevenueRecognitionWorkflow posts missed billing and recognizes revenue as of its scheduled time.
+// RevenueRecognitionWorkflow posts missed billing, then recognizes revenue as of its scheduled time.
 func RevenueRecognitionWorkflow(ctx workflow.Context, in cronModels.RevenueRecognitionInput) error {
 	asOf, ok := scheduledStartTime(ctx)
 	if !ok {
@@ -29,6 +30,10 @@ func RevenueRecognitionWorkflow(ctx workflow.Context, in cronModels.RevenueRecog
 	since := asOf.Add(-recognitionBillingLookback)
 	if in.Since != nil {
 		since = *in.Since
+	}
+	billingSince := since
+	if in.Recalculate {
+		billingSince = time.Time{}
 	}
 
 	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
@@ -43,12 +48,20 @@ func RevenueRecognitionWorkflow(ctx workflow.Context, in cronModels.RevenueRecog
 		},
 	})
 
+	billing := cronModels.RecognizeRevenueActivityInput{
+		Since: billingSince, TenantID: in.TenantID, EnvironmentID: in.EnvironmentID, ContractID: in.ContractID, CustomerID: in.CustomerID,
+	}
+	if err := workflow.ExecuteActivity(ctx, ActivityReconcileBilling, billing).Get(ctx, nil); err != nil {
+		return err
+	}
+
 	return workflow.ExecuteActivity(ctx, ActivityRecognizeRevenue, cronModels.RecognizeRevenueActivityInput{
 		Since: since, AsOf: asOf, Recalculate: in.Recalculate, TenantID: in.TenantID, EnvironmentID: in.EnvironmentID, ContractID: in.ContractID, CustomerID: in.CustomerID,
 	}).Get(ctx, nil)
 }
 
-// RevenueRecognitionBackfillWorkflow rebuilds one environment's revenue recognition from history, as of its start.
+// RevenueRecognitionBackfillWorkflow rebuilds one environment's revenue recognition from history, as of its start: it
+// syncs contracts and POBs, posts all billing, then recognizes every unit.
 func RevenueRecognitionBackfillWorkflow(ctx workflow.Context, in cronModels.RevenueRecognitionBackfillInput) error {
 	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
 		// A full history can be large; the run heartbeats per contract and resumes from its cursor on retry.
@@ -62,9 +75,14 @@ func RevenueRecognitionBackfillWorkflow(ctx workflow.Context, in cronModels.Reve
 		},
 	})
 
-	return workflow.ExecuteActivity(ctx, ActivityBackfillRevenue, cronModels.BackfillRevenueActivityInput{
-		TenantID:      in.TenantID,
-		EnvironmentID: in.EnvironmentID,
-		AsOf:          workflow.Now(ctx),
-	}).Get(ctx, nil)
+	sync := cronModels.BackfillRevenueActivityInput{TenantID: in.TenantID, EnvironmentID: in.EnvironmentID}
+	if err := workflow.ExecuteActivity(ctx, ActivityBackfillRevenue, sync).Get(ctx, nil); err != nil {
+		return err
+	}
+
+	all := cronModels.RecognizeRevenueActivityInput{AsOf: workflow.Now(ctx), TenantID: in.TenantID, EnvironmentID: in.EnvironmentID}
+	if err := workflow.ExecuteActivity(ctx, ActivityReconcileBilling, all).Get(ctx, nil); err != nil {
+		return err
+	}
+	return workflow.ExecuteActivity(ctx, ActivityRecognizeRevenue, all).Get(ctx, nil)
 }

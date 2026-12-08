@@ -1,4 +1,4 @@
-package journal
+package billingjournal
 
 import (
 	"context"
@@ -15,10 +15,10 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
 	"github.com/flexprice/flexprice/internal/domain/payment"
-	domainRecognition "github.com/flexprice/flexprice/internal/domain/recognition"
 	"github.com/flexprice/flexprice/internal/domain/refund"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/taxapplied"
+	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/postgres"
@@ -33,31 +33,24 @@ type BillingJournalService interface {
 	PostCreditNote(ctx context.Context, cn *creditnote.CreditNote) error
 	PostPayment(ctx context.Context, p *payment.Payment) error
 	PostRefund(ctx context.Context, r *refund.Refund) error
-	Reconcile(ctx context.Context, since time.Time, scope domainRecognition.Scope) error
-}
-
-type sourceResolver struct {
-	subRepo      subscription.Repository
-	customerRepo customer.Repository
-	contractRepo contractRepo.Repository
-	pobService   pobsvc.PerformanceObligationService
+	Reconcile(ctx context.Context, since time.Time, scope domainJournal.Scope) error
 }
 
 // resolve is the source's timezone and the contract of its subscription, nil when it has none.
-func (r sourceResolver) resolve(ctx context.Context, customerID string, subscriptionID *string) (*time.Location, *domainContract.Contract, error) {
+func (s *billingJournalService) resolve(ctx context.Context, customerID string, subscriptionID *string) (*time.Location, *domainContract.Contract, error) {
 	if subscriptionID == nil {
-		c, err := r.customerRepo.Get(ctx, customerID)
+		c, err := s.customerRepo.Get(ctx, customerID)
 		if err != nil {
 			return nil, nil, err
 		}
 		return types.LoadTimezone(c.Timezone), nil, nil
 	}
 
-	sub, err := r.subRepo.Get(ctx, *subscriptionID)
+	sub, err := s.subRepo.Get(ctx, *subscriptionID)
 	if err != nil {
 		return nil, nil, err
 	}
-	c, err := r.contractRepo.GetBySubscriptionID(ctx, sub.ID)
+	c, err := s.contractRepo.GetBySubscriptionID(ctx, sub.ID)
 	if err != nil && !ierr.IsNotFound(err) {
 		return nil, nil, err
 	}
@@ -65,21 +58,23 @@ func (r sourceResolver) resolve(ctx context.Context, customerID string, subscrip
 	return types.LoadTimezone(sub.Timezone), c, nil
 }
 
-func (r sourceResolver) pobFor(contractID string) func(context.Context, *invoice.InvoiceLineItem) (string, error) {
+func (s *billingJournalService) pobFor(contractID string) func(context.Context, *invoice.InvoiceLineItem) (string, error) {
 	if contractID == "" {
 		return func(context.Context, *invoice.InvoiceLineItem) (string, error) { return "", nil }
 	}
 	return func(ctx context.Context, li *invoice.InvoiceLineItem) (string, error) {
-		return r.pobService.POBIDForInvoiceLine(ctx, contractID, li)
+		return s.pobService.POBIDForInvoiceLine(ctx, contractID, li)
 	}
 }
 
 type billingJournalService struct {
 	db             postgres.IClient
-	journal        JournalService
+	journal        journalsvc.JournalService
 	journalRepo    journalRepo.Repository
-	resolver       sourceResolver
+	pobService     pobsvc.PerformanceObligationService
 	contractRepo   contractRepo.Repository
+	subRepo        subscription.Repository
+	customerRepo   customer.Repository
 	invoiceRepo    invoice.Repository
 	creditNoteRepo creditnote.Repository
 	paymentRepo    payment.Repository
@@ -89,7 +84,7 @@ type billingJournalService struct {
 
 func NewBillingJournalService(
 	db postgres.IClient,
-	journal JournalService,
+	journal journalsvc.JournalService,
 	journalRepo journalRepo.Repository,
 	pobService pobsvc.PerformanceObligationService,
 	contractRepo contractRepo.Repository,
@@ -102,16 +97,13 @@ func NewBillingJournalService(
 	taxAppliedRepo taxapplied.Repository,
 ) BillingJournalService {
 	return &billingJournalService{
-		db:          db,
-		journal:     journal,
-		journalRepo: journalRepo,
-		resolver: sourceResolver{
-			subRepo:      subRepo,
-			customerRepo: customerRepo,
-			contractRepo: contractRepo,
-			pobService:   pobService,
-		},
+		db:             db,
+		journal:        journal,
+		journalRepo:    journalRepo,
+		pobService:     pobService,
 		contractRepo:   contractRepo,
+		subRepo:        subRepo,
+		customerRepo:   customerRepo,
 		invoiceRepo:    invoiceRepo,
 		creditNoteRepo: creditNoteRepo,
 		paymentRepo:    paymentRepo,
@@ -125,13 +117,9 @@ func (s *billingJournalService) PostInvoice(ctx context.Context, inv *invoice.In
 		return nil
 	}
 
-	loc, c, err := s.resolver.resolve(ctx, inv.CustomerID, inv.SubscriptionID)
+	loc, c, err := s.resolve(ctx, inv.CustomerID, inv.SubscriptionID)
 	if err != nil {
 		return err
-	}
-	// A legacy contract's invoices, credit notes, payments and refunds post nothing.
-	if c.Legacy() {
-		return nil
 	}
 	contractID := c.ID()
 
@@ -144,7 +132,7 @@ func (s *billingJournalService) PostInvoice(ctx context.Context, inv *invoice.In
 }
 
 func (s *billingJournalService) postInvoice(ctx context.Context, inv *invoice.Invoice, loc *time.Location, contractID string) error {
-	revenuePostings, err := s.invoiceRevenuePostings(ctx, inv, s.resolver.pobFor(contractID))
+	revenuePostings, err := s.invoiceRevenuePostings(ctx, inv, s.pobFor(contractID))
 	if err != nil {
 		return err
 	}
@@ -301,13 +289,9 @@ func (s *billingJournalService) PostCreditNote(ctx context.Context, cn *creditno
 		return nil
 	}
 
-	loc, c, err := s.resolver.resolve(ctx, cn.CustomerID, cn.SubscriptionID)
+	loc, c, err := s.resolve(ctx, cn.CustomerID, cn.SubscriptionID)
 	if err != nil {
 		return err
-	}
-	// A legacy contract's invoices, credit notes, payments and refunds post nothing.
-	if c.Legacy() {
-		return nil
 	}
 	contractID := c.ID()
 
@@ -344,7 +328,7 @@ func (s *billingJournalService) postCreditNote(ctx context.Context, cn *creditno
 	}
 
 	businessDate := utils.LocalDay(*cn.FinalizedAt, loc)
-	revenuePostings, err := s.creditNoteRevenuePostings(ctx, cn, inv, cn.TotalAmount.Sub(tax), businessDate, s.resolver.pobFor(contractID))
+	revenuePostings, err := s.creditNoteRevenuePostings(ctx, cn, inv, cn.TotalAmount.Sub(tax), businessDate, s.pobFor(contractID))
 	if err != nil {
 		return err
 	}
@@ -389,9 +373,9 @@ func (s *billingJournalService) postCreditNote(ctx context.Context, cn *creditno
 // lock takes the recognizer's lock on the contract, or on the standalone invoice, so posts that read a deferred balance
 // see each other's writes and recognition's.
 func (s *billingJournalService) lock(ctx context.Context, contractID, invoiceID string) error {
-	key := domainRecognition.InvoiceLockKey(invoiceID)
+	key := domainJournal.InvoiceLockKey(invoiceID)
 	if contractID != "" {
-		key = domainRecognition.ContractLockKey(contractID)
+		key = domainJournal.ContractLockKey(contractID)
 	}
 	return s.db.LockWithWait(ctx, postgres.LockRequest{Key: key})
 }
@@ -548,13 +532,9 @@ func (s *billingJournalService) PostPayment(ctx context.Context, p *payment.Paym
 	if err != nil {
 		return err
 	}
-	loc, c, err := s.resolver.resolve(ctx, inv.CustomerID, inv.SubscriptionID)
+	loc, c, err := s.resolve(ctx, inv.CustomerID, inv.SubscriptionID)
 	if err != nil {
 		return err
-	}
-	// A legacy contract's invoices, credit notes, payments and refunds post nothing.
-	if c.Legacy() {
-		return nil
 	}
 	contractID := c.ID()
 
@@ -601,13 +581,9 @@ func (s *billingJournalService) PostRefund(ctx context.Context, r *refund.Refund
 	if err != nil {
 		return err
 	}
-	loc, c, err := s.resolver.resolve(ctx, inv.CustomerID, inv.SubscriptionID)
+	loc, c, err := s.resolve(ctx, inv.CustomerID, inv.SubscriptionID)
 	if err != nil {
 		return err
-	}
-	// A legacy contract's invoices, credit notes, payments and refunds post nothing.
-	if c.Legacy() {
-		return nil
 	}
 	contractID := c.ID()
 
@@ -631,8 +607,9 @@ func (s *billingJournalService) PostRefund(ctx context.Context, r *refund.Refund
 }
 
 // Reconcile posts missed billing entries since `since`; a scoped run reconciles only the contract's subscriptions' or
-// the customer's invoices and credit notes, so unrelated failures do not fail it. Credit notes replay oldest first.
-func (s *billingJournalService) Reconcile(ctx context.Context, since time.Time, scope domainRecognition.Scope) error {
+// the customer's invoices and credit notes, so unrelated failures do not fail it. Credit notes replay in finalization
+// order, since each one's split between deferred and contra revenue depends on the ones before it.
+func (s *billingJournalService) Reconcile(ctx context.Context, since time.Time, scope domainJournal.Scope) error {
 	reconcile := func(f *types.InvoiceFilter) error {
 		return postChanged(func(page *types.QueryFilter) ([]*invoice.Invoice, error) {
 			f.QueryFilter, f.UpdatedAtGTE = page, &since
@@ -642,7 +619,7 @@ func (s *billingJournalService) Reconcile(ctx context.Context, since time.Time, 
 	reconcileCreditNotes := func(inScope func(*creditnote.CreditNote) bool) error {
 		return postChanged(func(page *types.QueryFilter) ([]*creditnote.CreditNote, error) {
 			f := types.NewNoLimitCreditNoteFilter()
-			page.Sort, page.Order = lo.ToPtr("created_at"), lo.ToPtr("asc")
+			page.Sort, page.Order = lo.ToPtr("finalized_at"), lo.ToPtr("asc")
 			f.QueryFilter, f.UpdatedAtGTE = page, &since
 			return s.creditNoteRepo.List(ctx, f)
 		}, func(cn *creditnote.CreditNote) error {
