@@ -152,6 +152,28 @@ func (s *environmentService) GetEnvironments(ctx context.Context, filter types.F
 	// explicitly set status to published
 	filter.Status = types.StatusPublished
 
+	// A pinned credential sees exactly its own environment. Look it up directly:
+	// filtering a paginated List would drop it whenever it falls off the page.
+	if bound := types.GetBoundEnvironmentID(ctx); bound != "" {
+		response := &dto.ListEnvironmentsResponse{
+			Environments: []dto.EnvironmentResponse{},
+			Offset:       filter.Offset,
+			Limit:        filter.Limit,
+		}
+		if filter.Offset > 0 {
+			return response, nil
+		}
+		env, err := s.repo.Get(ctx, bound)
+		if err != nil {
+			return nil, err
+		}
+		if env.Status == types.StatusPublished {
+			response.Environments = append(response.Environments, *dto.NewEnvironmentResponse(env))
+		}
+		response.Total = len(response.Environments)
+		return response, nil
+	}
+
 	environments, err := s.repo.List(ctx, filter)
 	if err != nil {
 		return nil, err
@@ -163,13 +185,7 @@ func (s *environmentService) GetEnvironments(ctx context.Context, filter types.F
 
 	var allowedEnvironments []*environment.Environment
 
-	if bound := types.GetBoundEnvironmentID(ctx); bound != "" {
-		for _, env := range environments {
-			if env.ID == bound {
-				allowedEnvironments = append(allowedEnvironments, env)
-			}
-		}
-	} else if userID != "" && tenantID != "" {
+	if userID != "" && tenantID != "" {
 		// Get user's allowed environments
 		userAllowedEnvs := s.envAccessService.GetAllowedEnvironments(ctx, userID, tenantID)
 

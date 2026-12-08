@@ -170,8 +170,8 @@ func (s *EnvironmentServiceSuite) TestUpdateEnvironmentDeniesUnauthorisedTarget(
 // service must refuse any other environment for such a key — reading,
 // renaming, listing or creating — otherwise a development key reaches production.
 func (s *EnvironmentServiceSuite) TestEnvironmentBoundCredentialIsConfinedToItsEnvironment() {
-	_ = s.environmentRepo.Create(s.ctx, &environment.Environment{ID: "env_home", Name: "Home", Type: types.EnvironmentDevelopment})
-	_ = s.environmentRepo.Create(s.ctx, &environment.Environment{ID: "env_other", Name: "Other", Type: types.EnvironmentProduction})
+	_ = s.environmentRepo.Create(s.ctx, &environment.Environment{ID: "env_home", Name: "Home", Type: types.EnvironmentDevelopment, BaseModel: types.BaseModel{Status: types.StatusPublished}})
+	_ = s.environmentRepo.Create(s.ctx, &environment.Environment{ID: "env_other", Name: "Other", Type: types.EnvironmentProduction, BaseModel: types.BaseModel{Status: types.StatusPublished}})
 
 	ctx := context.WithValue(s.ctx, types.CtxUserID, "usr_key_owner")
 	ctx = types.SetEnvironmentID(ctx, "env_home")
@@ -201,6 +201,14 @@ func (s *EnvironmentServiceSuite) TestEnvironmentBoundCredentialIsConfinedToItsE
 	s.NoError(err)
 	s.Len(list.Environments, 1)
 	s.Equal("env_home", list.Environments[0].ID)
+
+	// The key's own environment is returned even when other environments
+	// would fill the requested page.
+	list, err = s.environmentService.GetEnvironments(ctx, types.Filter{Limit: 1})
+	s.NoError(err)
+	s.Len(list.Environments, 1)
+	s.Equal("env_home", list.Environments[0].ID)
+	s.Equal(1, list.Total)
 
 	_, err = s.environmentService.CreateEnvironment(ctx, dto.CreateEnvironmentRequest{Name: "Spawned", Type: string(types.EnvironmentDevelopment)})
 	s.True(ierr.IsPermissionDenied(err))
