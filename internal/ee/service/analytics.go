@@ -33,8 +33,6 @@ type AnalyticsService interface {
 	RunViewForExport(ctx context.Context, viewID, rng string) (*dto.AnalyticsQueryResult, time.Time, error)
 }
 
-const maxExportRows = 1_000_000
-
 type analyticsService struct {
 	ServiceParams
 	views      analytics.Repository
@@ -728,11 +726,6 @@ func (s *analyticsService) RunViewForExport(ctx context.Context, viewID, rng str
 	res, err := s.ExecuteView(ctx, def, nil)
 	if err != nil {
 		return nil, time.Time{}, err
-	}
-	if len(res.Rows) > maxExportRows {
-		return nil, time.Time{}, ierr.NewErrorf("export exceeds %d rows", maxExportRows).
-			WithHint("Narrow the view or shorten the export window").
-			Mark(ierr.ErrValidation)
 	}
 	return res, v.UpdatedAt, nil
 }
