@@ -42,7 +42,8 @@ func TestWindow(t *testing.T) {
 		{"catch-up", types.ScheduledTaskIntervalDaily, &types.ExportSchedule{Hour: 9, Timezone: "UTC"}, "2026-11-01T09:00:00Z", "2026-10-31T00:00:00Z", "2026-11-01T00:00:00Z", false},
 		{"daily nil schedule", types.ScheduledTaskIntervalDaily, nil, "2026-11-10T00:00:00Z", "", "", true},
 		{"unknown timezone", types.ScheduledTaskIntervalDaily, &types.ExportSchedule{Timezone: "Mars/Base"}, "2026-11-10T00:00:00Z", "", "", true},
-		{"interval without window", types.ScheduledTaskIntervalEvery15Minutes, &types.ExportSchedule{Timezone: "UTC"}, "2026-11-10T00:00:00Z", "", "", true},
+		{"retired 15MIN", "15MIN", &types.ExportSchedule{Timezone: "UTC"}, "2026-11-10T00:00:00Z", "", "", true},
+		{"retired custom nil schedule", "custom", nil, "2026-11-10T00:00:00Z", "", "", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -78,7 +79,9 @@ func TestCron(t *testing.T) {
 		{"manual", types.ScheduledTaskIntervalManual, nil, "", true},
 		{"weekly without day", types.ScheduledTaskIntervalWeekly, &types.ExportSchedule{Hour: 9, Timezone: "UTC"}, "", true},
 		{"monthly without day", types.ScheduledTaskIntervalMonthly, &types.ExportSchedule{Hour: 9, Timezone: "UTC"}, "", true},
-		{"interval without cron", types.ScheduledTaskIntervalEvery15Minutes, &types.ExportSchedule{Timezone: "UTC"}, "", true},
+		{"retired 15MIN", "15MIN", &types.ExportSchedule{Timezone: "UTC"}, "", true},
+		{"retired 30MIN nil schedule", "30MIN", nil, "", true},
+		{"retired custom nil schedule", "custom", nil, "", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -95,12 +98,9 @@ func TestCron(t *testing.T) {
 
 func TestCronLegacyDefaults(t *testing.T) {
 	tests := map[types.ScheduledTaskInterval]string{
-		types.ScheduledTaskIntervalCustom:         "*/10 * * * *",
-		types.ScheduledTaskIntervalEvery15Minutes: "*/15 * * * *",
-		types.ScheduledTaskIntervalHourly:         "15 * * * *",
-		types.ScheduledTaskIntervalDaily:          "15 0 * * *",
-		types.ScheduledTaskIntervalEvery30Minutes: "*/30 * * * *",
-		types.ScheduledTaskIntervalWeekly:         "15 0 * * *",
+		types.ScheduledTaskIntervalHourly: "15 * * * *",
+		types.ScheduledTaskIntervalDaily:  "15 0 * * *",
+		types.ScheduledTaskIntervalWeekly: "15 0 * * *",
 	}
 	for interval, want := range tests {
 		got, err := Cron(interval, nil)
@@ -117,16 +117,19 @@ func TestBoundsLegacyCurrentPeriod(t *testing.T) {
 		wantStart string
 		wantEnd   string
 	}{
-		{types.ScheduledTaskIntervalCustom, "2026-11-10T14:07:30Z", "2026-11-10T14:00:00Z", "2026-11-10T14:10:00Z"},
 		{types.ScheduledTaskIntervalHourly, "2026-11-10T10:30:00Z", "2026-11-10T10:00:00Z", "2026-11-10T11:00:00Z"},
 		{types.ScheduledTaskIntervalDaily, "2026-11-10T10:30:00Z", "2026-11-10T00:00:00Z", "2026-11-11T00:00:00Z"},
-		{types.ScheduledTaskIntervalEvery15Minutes, "2026-11-10T14:22:00Z", "2026-11-10T14:15:00Z", "2026-11-10T14:30:00Z"},
 		{types.ScheduledTaskIntervalWeekly, "2026-11-10T10:30:00Z", "2026-11-10T00:00:00Z", "2026-11-11T00:00:00Z"},
 	}
 	for _, tt := range tests {
 		start, end, err := Bounds(tt.interval, nil, mustTime(t, tt.at))
 		if err != nil || !start.Equal(mustTime(t, tt.wantStart)) || !end.Equal(mustTime(t, tt.wantEnd)) {
 			t.Fatalf("%s: got %s..%s err=%v", tt.interval, start, end, err)
+		}
+	}
+	for _, retired := range []types.ScheduledTaskInterval{"15MIN", "30MIN", "custom"} {
+		if _, _, err := Bounds(retired, nil, mustTime(t, "2026-11-10T10:30:00Z")); err == nil {
+			t.Fatalf("%s: want retired error", retired)
 		}
 	}
 }

@@ -16,11 +16,10 @@ type CreateScheduledTaskRequest struct {
 	ConnectionID string                        `json:"connection_id,omitempty"`
 	Name         string                        `json:"name,omitempty"`
 	EntityType   types.ScheduledTaskEntityType `json:"entity_type" binding:"required" validate:"required"`
-	// "custom" is excluded from API.
-	Interval  types.ScheduledTaskInterval `json:"interval" binding:"required" validate:"required" enums:"hourly,daily,weekly,monthly,manual"`
-	Enabled   bool                        `json:"enabled"`
-	JobConfig *types.S3JobConfig          `json:"job_config,omitempty"`
-	Schedule  *types.ExportSchedule       `json:"schedule,omitempty"`
+	Interval     types.ScheduledTaskInterval   `json:"interval" binding:"required" validate:"required" enums:"hourly,daily,weekly,monthly,manual"`
+	Enabled      bool                          `json:"enabled"`
+	JobConfig    *types.S3JobConfig            `json:"job_config,omitempty"`
+	Schedule     *types.ExportSchedule         `json:"schedule,omitempty"`
 }
 
 const maxScheduledTaskNameLength = 120
@@ -31,26 +30,12 @@ func (r *CreateScheduledTaskRequest) Validate() error {
 		return err
 	}
 
-	// Reject "custom" interval from API requests (internal testing only)
-	if r.Interval == types.ScheduledTaskIntervalCustom {
-		return ierr.NewError("interval 'custom' is not available for API usage").
-			WithHint("Please use 'hourly' or 'daily' intervals.").
-			Mark(ierr.ErrValidation)
-	}
-
 	if err := r.EntityType.Validate(); err != nil {
 		return err
 	}
 
 	if err := r.Interval.Validate(); err != nil {
 		return err
-	}
-
-	switch r.Interval {
-	case types.ScheduledTaskIntervalEvery15Minutes, types.ScheduledTaskIntervalEvery30Minutes:
-		return ierr.NewError("interval is not available for exports").
-			WithHint("Exports run hourly at most. Use hourly, daily, weekly, monthly or manual.").
-			Mark(ierr.ErrValidation)
 	}
 
 	if len(r.Name) > maxScheduledTaskNameLength {
@@ -116,16 +101,15 @@ type ScheduledTaskResponse struct {
 	EnvironmentID string                        `json:"environment_id"`
 	ConnectionID  string                        `json:"connection_id"`
 	EntityType    types.ScheduledTaskEntityType `json:"entity_type"`
-	// "custom" is excluded from API.
-	Interval    types.ScheduledTaskInterval `json:"interval" enums:"hourly,daily,weekly,monthly,manual"`
-	Enabled     bool                        `json:"enabled"`
-	JobConfig   *types.S3JobConfig          `json:"job_config"`
-	Name        string                      `json:"name,omitempty"`
-	ManagedCopy bool                        `json:"managed_copy,omitempty"`
-	Schedule    *types.ExportSchedule       `json:"schedule,omitempty"`
-	Status      string                      `json:"status"`
-	CreatedAt   time.Time                   `json:"created_at"`
-	UpdatedAt   time.Time                   `json:"updated_at"`
+	Interval      types.ScheduledTaskInterval   `json:"interval" enums:"hourly,daily,weekly,monthly,manual"`
+	Enabled       bool                          `json:"enabled"`
+	JobConfig     *types.S3JobConfig            `json:"job_config"`
+	Name          string                        `json:"name,omitempty"`
+	ManagedCopy   bool                          `json:"managed_copy,omitempty"`
+	Schedule      *types.ExportSchedule         `json:"schedule,omitempty"`
+	Status        string                        `json:"status"`
+	CreatedAt     time.Time                     `json:"created_at"`
+	UpdatedAt     time.Time                     `json:"updated_at"`
 }
 
 // ListScheduledTasksResponse represents a list of scheduled tasks

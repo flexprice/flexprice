@@ -1,6 +1,7 @@
 package types
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -64,10 +65,6 @@ func TestValidateExportSchedule(t *testing.T) {
 		{"daily nil", ScheduledTaskIntervalDaily, nil, false},
 		{"hourly nil", ScheduledTaskIntervalHourly, nil, false},
 		{"daily non-nil", ScheduledTaskIntervalDaily, daily, false},
-		{"15min non-nil", ScheduledTaskIntervalEvery15Minutes, daily, true},
-		{"30min non-nil", ScheduledTaskIntervalEvery30Minutes, daily, true},
-		{"custom non-nil", ScheduledTaskIntervalCustom, daily, true},
-		{"15min nil", ScheduledTaskIntervalEvery15Minutes, nil, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -136,7 +133,9 @@ func TestScheduledTaskIntervalValidate(t *testing.T) {
 		{ScheduledTaskIntervalWeekly, false},
 		{ScheduledTaskIntervalMonthly, false},
 		{ScheduledTaskIntervalManual, false},
-		{ScheduledTaskIntervalEvery15Minutes, false},
+		{"15MIN", true},
+		{"30MIN", true},
+		{"custom", true},
 		{"", true},
 		{"yearly", true},
 	}
@@ -145,6 +144,11 @@ func TestScheduledTaskIntervalValidate(t *testing.T) {
 			err := tt.interval.Validate()
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("err=%v wantErr=%v", err, tt.wantErr)
+			}
+			if tt.interval == "15MIN" || tt.interval == "30MIN" || tt.interval == "custom" {
+				if err == nil || !strings.Contains(err.Error(), "retired") {
+					t.Fatalf("want retired error, got %v", err)
+				}
 			}
 			if err != nil && !ierr.IsValidation(err) {
 				t.Fatalf("want validation error, got %v", err)

@@ -79,6 +79,11 @@ func (a *ScheduledTaskActivity) GetScheduledTaskDetails(ctx context.Context, inp
 			Mark(ierr.ErrDatabase)
 	}
 
+	if err := task.Interval.Validate(); err != nil {
+		a.logger.Error(ctx, "export interval is not runnable", "error", err, "scheduled_task_id", input.ScheduledTaskID)
+		return nil, temporal.NewNonRetryableApplicationError("invalid export interval", "InvalidInterval", err)
+	}
+
 	// Parse job config
 	jobConfig, err := task.GetS3JobConfig()
 	if err != nil {
@@ -160,8 +165,6 @@ func (a *ScheduledTaskActivity) calculateTimeRange(ctx context.Context, task *sc
 	// Calculate start of previous interval based on interval type
 	var startTime time.Time
 	switch interval {
-	case types.ScheduledTaskIntervalCustom:
-		startTime = endTime.Add(-10 * time.Minute)
 	case types.ScheduledTaskIntervalHourly:
 		startTime = endTime.Add(-1 * time.Hour)
 	case types.ScheduledTaskIntervalDaily:

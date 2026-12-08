@@ -16,22 +16,16 @@ import (
 type ScheduledTaskInterval string
 
 const (
-	ScheduledTaskIntervalEvery15Minutes ScheduledTaskInterval = "15MIN"
-	ScheduledTaskIntervalEvery30Minutes ScheduledTaskInterval = "30MIN"
-	ScheduledTaskIntervalCustom         ScheduledTaskInterval = "custom" // 10 minutes for testing
-	ScheduledTaskIntervalHourly         ScheduledTaskInterval = "hourly"
-	ScheduledTaskIntervalDaily          ScheduledTaskInterval = "daily"
-	ScheduledTaskIntervalWeekly         ScheduledTaskInterval = "weekly"
-	ScheduledTaskIntervalMonthly        ScheduledTaskInterval = "monthly"
-	ScheduledTaskIntervalManual         ScheduledTaskInterval = "manual"
+	ScheduledTaskIntervalHourly  ScheduledTaskInterval = "hourly"
+	ScheduledTaskIntervalDaily   ScheduledTaskInterval = "daily"
+	ScheduledTaskIntervalWeekly  ScheduledTaskInterval = "weekly"
+	ScheduledTaskIntervalMonthly ScheduledTaskInterval = "monthly"
+	ScheduledTaskIntervalManual  ScheduledTaskInterval = "manual"
 )
 
 // Validate validates the scheduled task interval
 func (s ScheduledTaskInterval) Validate() error {
 	allowedIntervals := []ScheduledTaskInterval{
-		ScheduledTaskIntervalEvery15Minutes,
-		ScheduledTaskIntervalEvery30Minutes,
-		ScheduledTaskIntervalCustom,
 		ScheduledTaskIntervalHourly,
 		ScheduledTaskIntervalDaily,
 		ScheduledTaskIntervalWeekly,
@@ -48,8 +42,14 @@ func (s ScheduledTaskInterval) Validate() error {
 			return nil
 		}
 	}
+	switch s {
+	case "15MIN", "30MIN", "custom":
+		return ierr.NewError("scheduled task interval is retired").
+			WithHintf("Interval %q is retired. Use hourly, daily, weekly, monthly or manual.", string(s)).
+			Mark(ierr.ErrValidation)
+	}
 	return ierr.NewError("invalid scheduled task interval").
-		WithHint("Interval must be one of: 15MIN, 30MIN, custom, hourly, daily, weekly, monthly, manual").
+		WithHint("Interval must be one of: hourly, daily, weekly, monthly, manual").
 		Mark(ierr.ErrValidation)
 }
 
@@ -160,12 +160,6 @@ func ValidateExportSchedule(interval ScheduledTaskInterval, s *ExportSchedule) e
 		if s != nil {
 			return ierr.NewError("schedule not allowed").
 				WithHint("Manual exports do not take a schedule").
-				Mark(ierr.ErrValidation)
-		}
-	case ScheduledTaskIntervalEvery15Minutes, ScheduledTaskIntervalEvery30Minutes, ScheduledTaskIntervalCustom:
-		if s != nil {
-			return ierr.NewError("schedule not allowed").
-				WithHint("Only hourly, daily, weekly and monthly exports take a schedule").
 				Mark(ierr.ErrValidation)
 		}
 	}

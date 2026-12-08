@@ -236,6 +236,12 @@ func (s *scheduledTaskService) UpdateScheduledTask(ctx context.Context, id strin
 			Mark(ierr.ErrValidation)
 	}
 
+	if req.Enabled != nil && *req.Enabled {
+		if err := task.Interval.Validate(); err != nil {
+			return nil, err
+		}
+	}
+
 	if req.Name != nil || req.Schedule != nil {
 		if err := s.updateExportSettings(ctx, task, req); err != nil {
 			return nil, err
@@ -440,6 +446,10 @@ func (s *scheduledTaskService) triggerForceRun(ctx context.Context, taskID strin
 				"status":  task.Status,
 			}).
 			Mark(ierr.ErrValidation)
+	}
+
+	if err := task.Interval.Validate(); err != nil {
+		return "", time.Time{}, time.Time{}, "", err
 	}
 
 	if !task.Enabled {

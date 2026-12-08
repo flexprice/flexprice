@@ -391,6 +391,19 @@ func scheduledRow(schedule *types.ExportSchedule) *scheduledtask.ScheduledTask {
 	}
 }
 
+func TestUpdate_ResumeRetiredIntervalRejected(t *testing.T) {
+	row := intervalRow("15MIN")
+	row.Enabled = false
+	repo := &exportRepoFake{task: row}
+	s := newExportService(repo, &exportTemporalFake{handle: &exportHandleFake{}})
+
+	enabled := true
+	_, err := s.UpdateScheduledTask(exportCtx(), "st_1", dto.UpdateScheduledTaskRequest{Enabled: &enabled})
+	require.True(t, ierr.IsValidation(err), "got %v", err)
+	require.Contains(t, err.Error(), "retired")
+	require.Empty(t, repo.updates)
+}
+
 func TestUpdate_EnabledOnlyUnchanged(t *testing.T) {
 	handle := &exportHandleFake{}
 	tc := &exportTemporalFake{handle: handle}
@@ -623,7 +636,7 @@ func TestUpdate_RenameAndDisableMonthly(t *testing.T) {
 }
 
 func TestCreate_RejectsSubHourlyIntervals(t *testing.T) {
-	for _, interval := range []types.ScheduledTaskInterval{types.ScheduledTaskIntervalEvery15Minutes, types.ScheduledTaskIntervalEvery30Minutes} {
+	for _, interval := range []types.ScheduledTaskInterval{"15MIN", "30MIN", "custom"} {
 		t.Run(string(interval), func(t *testing.T) {
 			repo, tc := &exportRepoFake{}, &exportTemporalFake{}
 			s := newExportService(repo, tc)
@@ -645,7 +658,7 @@ func TestUpdate_RenameExisting15MinExport(t *testing.T) {
 	tc := &exportTemporalFake{handle: handle}
 	row := scheduledRow(nil)
 	row.ConnectionID = "conn_1"
-	row.Interval = types.ScheduledTaskIntervalEvery15Minutes
+	row.Interval = "15MIN"
 	repo := &exportRepoFake{task: row}
 	s := newExportService(repo, tc)
 
@@ -653,7 +666,7 @@ func TestUpdate_RenameExisting15MinExport(t *testing.T) {
 	resp, err := s.UpdateScheduledTask(exportCtx(), "st_1", dto.UpdateScheduledTaskRequest{Name: &name, Enabled: &enabled})
 	require.NoError(t, err)
 	require.Equal(t, "x", repo.settings.Name)
-	require.Equal(t, types.ScheduledTaskIntervalEvery15Minutes, resp.Interval)
+	require.Equal(t, types.ScheduledTaskInterval("15MIN"), resp.Interval)
 	require.False(t, resp.Enabled)
 }
 
@@ -1117,6 +1130,7 @@ func TestTriggerForceRun_Responses(t *testing.T) {
 		{name: "no scheduler", row: scheduledRow(nil), noSched: true, wantErr: ierr.IsInternal},
 		{name: "row missing", row: scheduledRow(nil), getErr: errBoom, wantErr: ierr.IsDatabase},
 		{name: "start fails", row: scheduledRow(nil), startErr: errBoom, wantErr: func(err error) bool { return errors.Is(err, errBoom) }},
+		{name: "retired interval row", row: intervalRow("15MIN"), wantErr: ierr.IsValidation},
 		{name: "legacy row computes window", row: scheduledRow(nil), wantMode: "force run", wantWindow: true},
 		{name: "scheduled row has no window", row: scheduledRow(kolkata()), wantMode: "force run"},
 		{
