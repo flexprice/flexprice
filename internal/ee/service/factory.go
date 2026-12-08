@@ -59,6 +59,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/tenant"
 	"github.com/flexprice/flexprice/internal/domain/usageanalytics"
 	"github.com/flexprice/flexprice/internal/domain/usagerecord"
+	"github.com/flexprice/flexprice/internal/domain/usagerollup"
 	"github.com/flexprice/flexprice/internal/domain/user"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
 	"github.com/flexprice/flexprice/internal/domain/workflowexecution"
@@ -95,6 +96,8 @@ type ServiceParams struct {
 	InMemoryCache cache.InMemoryCache
 	RedisCache    cache.RedisCache
 	Locker        cache.Locker
+	// HourlyUsageRepo holds hourly per-customer meter quantities in Redis; nil without Redis.
+	HourlyUsageRepo usagerollup.Repository
 
 	// Repositories
 	AuthRepo                     auth.Repository
@@ -222,6 +225,7 @@ func NewServiceParams(
 	inMemoryCache cache.InMemoryCache,
 	redisCache cache.RedisCache,
 	locker cache.Locker,
+	hourlyUsageRepository usagerollup.Repository,
 	authRepo auth.Repository,
 	userRepo user.Repository,
 	eventRepo events.Repository,
@@ -320,6 +324,7 @@ func NewServiceParams(
 		InMemoryCache:                inMemoryCache,
 		RedisCache:                   redisCache,
 		Locker:                       locker,
+		HourlyUsageRepo:              hourlyUsageRepository,
 		AuthRepo:                     authRepo,
 		UserRepo:                     userRepo,
 		EventRepo:                    eventRepo,

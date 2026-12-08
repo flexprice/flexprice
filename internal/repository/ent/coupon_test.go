@@ -226,3 +226,6 @@ func TestIncrementRedemptions_UnlimitedCouponAlwaysSucceeds(t *testing.T) {
 func (noopRedisCache) GetBulk(_ context.Context, keys []string) (map[string]interface{}, []string) {
 	return nil, keys
 }
+
+func (noopRedisCache) HSetIncrementBulk(context.Context, []cache.HashIncrement) error { return nil }
+func (noopRedisCache) SetMaxBulk(context.Context, []cache.MaxScore) error             { return nil }
