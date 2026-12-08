@@ -6,6 +6,7 @@ package probetest
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"sync"
@@ -1297,6 +1298,10 @@ type Tenant struct {
 	ConnectionsErr error
 	SettingsErr    error
 	UpdateErr      error
+	// StaleReads makes that many reads after a write answer with the value
+	// before it, as a replica trailing the writer does.
+	StaleReads int
+	before     map[string]map[string]any
 }
 
 // SettingUpdate is one setting write the fake received.
@@ -1320,6 +1325,13 @@ func (f *Tenant) GetSetting(_ context.Context, key string) (map[string]any, erro
 	if f.SettingsErr != nil {
 		return nil, f.SettingsErr
 	}
+	if old, written := f.before[key]; written && f.StaleReads > 0 {
+		f.StaleReads--
+		if old == nil {
+			return nil, NotFound()
+		}
+		return old, nil
+	}
 	v, ok := f.Settings[key]
 	if !ok {
 		return nil, NotFound()
@@ -1334,8 +1346,14 @@ func (f *Tenant) UpdateSetting(_ context.Context, key string, value map[string]a
 	if f.UpdateErr != nil {
 		return f.UpdateErr
 	}
+	if f.before == nil {
+		f.before = map[string]map[string]any{}
+	}
+	f.before[key] = nil
 	stored := f.Settings[key]
-	if stored == nil {
+	if stored != nil {
+		f.before[key] = maps.Clone(stored)
+	} else {
 		stored = map[string]any{}
 	}
 	for k, v := range value {

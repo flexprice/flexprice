@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe"
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/probetest"
@@ -137,6 +138,35 @@ func TestFixtures_EnsuresTenantSettings(t *testing.T) {
 	}
 	if gap := w.SettingGap("wallet_balance_alert_config"); gap != "" {
 		t.Errorf("no gap once the write succeeded, got %q", gap)
+	}
+}
+
+func TestFixtures_ASettingWriteIsVerifiedOnTheReadPath(t *testing.T) {
+	w, fc := newWorld(t, suite.Default())
+	w.sleep = func(time.Duration) {}
+	fc.TenantOps.Settings["wallet_balance_alert_config"] = map[string]any{"alert_enabled": false}
+	fc.TenantOps.StaleReads = 3
+	if err := w.Provision(context.Background()); err != nil {
+		t.Fatalf("provision: %v", err)
+	}
+	if gap := w.SettingGap("wallet_balance_alert_config"); gap != "" {
+		t.Fatalf("a write that reads back after a few stale reads is no gap, got %q", gap)
+	}
+	if len(fc.TenantOps.Updates) != 1 || fc.TenantOps.StaleReads != 0 {
+		t.Fatalf("the value is written once and read until it shows: %d writes, %d stale reads left", len(fc.TenantOps.Updates), fc.TenantOps.StaleReads)
+	}
+}
+
+func TestFixtures_ASettingThatNeverReadsBackIsAGap(t *testing.T) {
+	w, fc := newWorld(t, suite.Default())
+	w.sleep = func(time.Duration) {}
+	fc.TenantOps.Settings["wallet_balance_alert_config"] = map[string]any{"alert_enabled": false}
+	fc.TenantOps.StaleReads = 1000
+	if err := w.Provision(context.Background()); err != nil {
+		t.Fatalf("a value that does not show on the read path is a gap, not a provisioning error: %v", err)
+	}
+	if gap := w.SettingGap("wallet_balance_alert_config"); !strings.Contains(gap, "did not read back within 5s") {
+		t.Fatalf("gap = %q", gap)
 	}
 }
 

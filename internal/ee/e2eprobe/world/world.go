@@ -35,6 +35,7 @@ type World struct {
 	sweepers     map[string]OrphanSweeper
 	sweeperOrder []string
 	now          func() time.Time
+	sleep        func(time.Duration)
 	// tenantID and environmentID are read off the first customer response, so
 	// alerts can name them without an extra call or configuration.
 	tenantID      string
@@ -45,7 +46,7 @@ type World struct {
 }
 
 func New(c e2eprobe.Client, s *suite.Suite, runID string, lg *logger.Logger) *World {
-	w := &World{client: c, suite: s, runID: runID, lg: lg, fixtures: newFixtures(), personas: map[string]*Persona{}, eph: NewEphemerals(), now: time.Now, settingGaps: map[string]string{}}
+	w := &World{client: c, suite: s, runID: runID, lg: lg, fixtures: newFixtures(), personas: map[string]*Persona{}, eph: NewEphemerals(), now: time.Now, sleep: time.Sleep, settingGaps: map[string]string{}}
 	for _, spec := range s.Personas {
 		w.personas[spec.Name] = newPersona(spec)
 	}
