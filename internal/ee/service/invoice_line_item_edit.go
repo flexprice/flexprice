@@ -47,6 +47,9 @@ func (s *invoiceService) UpdateLineItem(ctx context.Context, invoiceID, lineItem
 		if gatedSession != nil {
 			return errInvoiceCheckoutGated(invoiceID, "edit line items on")
 		}
+		if err := s.rejectIfGatedOnEventDeletion(txCtx, inv); err != nil {
+			return err
+		}
 		if inv.InvoiceStatus != types.InvoiceStatusDraft {
 			return ierr.NewError("invoice is not in draft status").
 				WithHint("invoice must be in draft status to be edited").
@@ -155,6 +158,9 @@ func (s *invoiceService) AddBulkLineItem(ctx context.Context, invoiceID string, 
 		if gatedSession != nil {
 			return errInvoiceCheckoutGated(invoiceID, "add line items to")
 		}
+		if err := s.rejectIfGatedOnEventDeletion(txCtx, inv); err != nil {
+			return err
+		}
 		if inv.InvoiceStatus != types.InvoiceStatusDraft {
 			return ierr.NewError("invoice is not in draft status").
 				WithHint("invoice must be in draft status to be edited").
@@ -224,6 +230,9 @@ func (s *invoiceService) RemoveBulkLineItem(ctx context.Context, invoiceID strin
 		}
 		if gatedSession != nil {
 			return errInvoiceCheckoutGated(invoiceID, "remove line items from")
+		}
+		if err := s.rejectIfGatedOnEventDeletion(txCtx, inv); err != nil {
+			return err
 		}
 		if inv.InvoiceStatus != types.InvoiceStatusDraft {
 			return ierr.NewError("invoice is not in draft status").
@@ -309,6 +318,9 @@ func (s *invoiceService) executeLineItemModification(ctx context.Context, invoic
 			return err
 		}
 		if err := rejectVoidedInvoiceEdit(locked); err != nil {
+			return err
+		}
+		if err := s.rejectIfGatedOnEventDeletion(txCtx, locked); err != nil {
 			return err
 		}
 

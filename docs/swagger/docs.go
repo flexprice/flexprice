@@ -7015,7 +7015,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Hard-deletes ingested events and the meter usage they produced for the named customers and period, optionally narrowed by feature or by exact event id. Refused when anything in scope has already been invoiced. Irreversible.",
+                "description": "Hard-deletes ingested events and the meter usage they produced for the named customers and period, optionally narrowed by feature or by exact event id. Irreversible. The deletion is asynchronous: a 202 only means the request was accepted and queued, and a schedule that runs every 30 minutes picks it up; pickup can take longer behind other requests. Poll GET /events/delete/{request_id} for the outcome. Synchronous refusals are an invalid request, a marketplace customer, an already invoiced period, a manually edited draft invoice in the period, a deletion already in progress, and replicated ClickHouse. A request with more than 1,000,000 events (TOO_MANY_EVENTS) or an event shared with a meter outside the request (MULTIPLE_METERS_PER_EVENT) is accepted, then surfaces as FAILED with a failure_reason.",
                 "consumes": [
                     "application/json"
                 ],
@@ -7039,20 +7039,14 @@ const docTemplate = `{
                     }
                 ],
                 "responses": {
-                    "200": {
-                        "description": "OK",
+                    "202": {
+                        "description": "Accepted",
                         "schema": {
                             "$ref": "#/definitions/DeleteEventsResponse"
-                        },
-                        "headers": {
-                            "X-Request-ID": {
-                                "type": "string",
-                                "description": "Identifies this deletion in deleted_events_logs"
-                            }
                         }
                     },
                     "400": {
-                        "description": "Invalid request, or a guard refused the deletion",
+                        "description": "Invalid request, or a synchronous guard refused it (marketplace customer, invoiced period, manually edited draft, replicated ClickHouse)",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -7065,6 +7059,126 @@ const docTemplate = `{
                     },
                     "409": {
                         "description": "A deletion is already in progress for a customer in this request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "delete"
+            }
+        },
+        "/events/delete/{request_id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Returns the progress of an event deletion request. A new request stays DELETING at step WAITING until a scheduled run picks it up. Runs start every 30 minutes; pickup can take longer behind other requests. A FAILED request carries a failure_reason: TOO_MANY_EVENTS or MULTIPLE_METERS_PER_EVENT. A DELETING request with a last_error is skipped by the schedule until it is retried.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Events"
+                ],
+                "summary": "Get event deletion status",
+                "operationId": "getEventDeletion",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Deletion request id",
+                        "name": "request_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/EventDeletionStatusResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Caller lacks the capability, or is a service account",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No deletion request with this id",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
+        "/events/delete/{request_id}/retry": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Requeues a deletion request that is still deleting and recorded a failure (last_error). It clears the failure; a later scheduled run picks it up. A request without a recorded failure is already queued for the next scheduled run; poll GET /events/delete/{request_id} for status. A Phase 1 request that predates retry support is refused with 400; it is closed automatically after an hour, then resubmit the deletion.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Events"
+                ],
+                "summary": "Retry event deletion",
+                "operationId": "retryEventDeletion",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Deletion request id",
+                        "name": "request_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/DeleteEventsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "The request is completed or failed, or is a Phase 1 request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Caller lacks the capability, or is a service account",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No deletion request with this id",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "The request has no recorded failure and is already queued for the next scheduled run",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -14601,7 +14715,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when listing or managing scheduled tasks in an admin UI. Returns a list; supports filtering by status, type, and pagination.",
+                "description": "Use when listing or managing scheduled tasks in an admin UI. Returns all exports, including those without a connection; supports filtering and pagination.\nreport and analytics_view rows omit source_config when the caller lacks analytics read access.",
                 "consumes": [
                     "application/json"
                 ],
@@ -14678,7 +14792,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when setting up recurring data exports or other scheduled jobs. Ideal for report generation or syncing data on a schedule.",
+                "description": "Use when setting up recurring data exports or other scheduled jobs. Ideal for report generation or syncing data on a schedule.\nconnection_id is optional. Without it the export is written to a Flexprice-managed bucket (managed_copy=true) and downloaded from the console; job_config may then only set export_metadata_fields and compression. job_config is required when connection_id is set.\ninterval is hourly, daily, weekly, monthly or manual; 15MIN, 30MIN and custom are retired and rejected; a pre-existing export may still report one. Clients should tolerate new values. schedule ({hour, minute, day_of_week 0 (Sunday) to 6 (Saturday), day_of_month 1-28, timezone}) is required for weekly and monthly, optional for hourly and daily, and not allowed for manual; timezone is an IANA name and is required inside schedule. Weekly schedules require day_of_week and monthly schedules require day_of_month; each is rejected for other intervals. A schedule time that daylight saving skips or repeats in its timezone (for example 02:30 or 01:30 America/Los_Angeles) is rejected for daily, weekly and monthly exports.\nWindow = the previous full period before the scheduled time, in the schedule's timezone; weekly = the previous full ISO week (Monday 00:00 to the following Monday 00:00) whatever day_of_week is, so a Sunday run covers the week that ended six days earlier; monthly = previous calendar month; manual = previous UTC day unless a window is given.\nentity_type report or analytics_view exports a predefined report or a saved view and requires source_config ({report_key, report_params} for report, {view_id} for analytics_view); source_config is rejected for other entity types and cannot be changed later. Clients should tolerate new entity_type values.\nReport sources allow interval daily, weekly, monthly or manual; schedule is required unless manual. The window is the period before the scheduled time's date in the schedule's timezone, as whole UTC days (a Dec 1 00:30 Asia/Kolkata monthly run covers November UTC), and a custom run window must be whole UTC days and its end is exclusive (Nov 1 to Nov 10 excludes Nov 10). A timeseries report grain (or the report's default grain) may not be coarser than the interval: week or month on daily and month on weekly are rejected. export_metadata_fields is not allowed. These exports also need analytics read access.",
                 "consumes": [
                     "application/json"
                 ],
@@ -14730,7 +14844,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when you need to load a single scheduled task (e.g. to show details in a UI or check its configuration).",
+                "description": "Use when you need to load a single scheduled task (e.g. to show details in a UI or check its configuration).\nreport and analytics_view exports need analytics read access; without it this returns 403.",
                 "consumes": [
                     "application/json"
                 ],
@@ -14764,6 +14878,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
                     "404": {
                         "description": "Resource not found",
                         "schema": {
@@ -14784,7 +14904,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when pausing or resuming a scheduled task. Only the enabled field can be changed.",
+                "description": "Use when pausing, resuming, renaming or rescheduling a scheduled task. Send at least one of enabled, name or schedule.\nChanging schedule.timezone (an export without a schedule runs in UTC) is rejected once the export has a completed run; create a new export instead. A schedule time that daylight saving skips in its timezone is rejected for daily, weekly and monthly exports.",
                 "consumes": [
                     "application/json"
                 ],
@@ -14805,7 +14925,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Update request (enabled: true/false to pause/resume)",
+                        "description": "Update request (enabled, name, schedule)",
                         "name": "scheduled_task",
                         "in": "body",
                         "required": true,
@@ -14900,7 +15020,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when you need to run a scheduled export immediately (e.g. on-demand report or catch-up). Supports optional custom time range.",
+                "description": "Use when you need to run a scheduled export immediately (e.g. on-demand report or catch-up). Supports optional custom time range.\nWithout a requested time range, manual exports and exports with a schedule omit start_time and end_time from the response; other exports return the calculated range.\nReturns 400 when the export is paused (enabled is false); turn it on first.\nA custom window's end_time is exclusive: a window from Nov 1 to Nov 10 excludes Nov 10.",
                 "consumes": [
                     "application/json"
                 ],
@@ -24861,10 +24981,8 @@ const docTemplate = `{
         "CreateScheduledTaskRequest": {
             "type": "object",
             "required": [
-                "connection_id",
                 "entity_type",
-                "interval",
-                "job_config"
+                "interval"
             ],
             "properties": {
                 "connection_id": {
@@ -24877,10 +24995,12 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.ScheduledTaskEntityType"
                 },
                 "interval": {
-                    "description": "Note: \"custom\" is excluded from API (internal testing only)",
                     "enum": [
                         "hourly",
-                        "daily"
+                        "daily",
+                        "weekly",
+                        "monthly",
+                        "manual"
                     ],
                     "allOf": [
                         {
@@ -24890,6 +25010,20 @@ const docTemplate = `{
                 },
                 "job_config": {
                     "$ref": "#/definitions/types.S3JobConfig"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "schedule": {
+                    "$ref": "#/definitions/types.ExportSchedule"
+                },
+                "source_config": {
+                    "description": "Required for report and analytics_view exports.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.ExportSourceConfig"
+                        }
+                    ]
                 }
             }
         },
@@ -26269,11 +26403,8 @@ const docTemplate = `{
         "DeleteEventsResponse": {
             "type": "object",
             "properties": {
-                "deleted_events": {
-                    "type": "integer"
-                },
-                "deleted_meter_usage_rows": {
-                    "type": "integer"
+                "request_id": {
+                    "type": "string"
                 }
             }
         },
@@ -26706,6 +26837,46 @@ const docTemplate = `{
                 },
                 "timestamp": {
                     "type": "string"
+                }
+            }
+        },
+        "EventDeletionStatusResponse": {
+            "type": "object",
+            "properties": {
+                "completed_at": {
+                    "type": "string"
+                },
+                "deleted_events": {
+                    "type": "integer",
+                    "x-nullable": true
+                },
+                "deleted_meter_usage_rows": {
+                    "type": "integer",
+                    "x-nullable": true
+                },
+                "failed_at": {
+                    "type": "string"
+                },
+                "failure_reason": {
+                    "type": "string"
+                },
+                "last_error": {
+                    "type": "string"
+                },
+                "recheck": {
+                    "$ref": "#/definitions/types.EventDeletionRecheck"
+                },
+                "request_id": {
+                    "type": "string"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/types.EventDeletionStatus"
+                },
+                "step": {
+                    "$ref": "#/definitions/types.EventDeletionStep"
                 }
             }
         },
@@ -31353,10 +31524,12 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "interval": {
-                    "description": "Note: \"custom\" is excluded from API docs",
                     "enum": [
                         "hourly",
-                        "daily"
+                        "daily",
+                        "weekly",
+                        "monthly",
+                        "manual"
                     ],
                     "allOf": [
                         {
@@ -31366,6 +31539,18 @@ const docTemplate = `{
                 },
                 "job_config": {
                     "$ref": "#/definitions/types.S3JobConfig"
+                },
+                "managed_copy": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "schedule": {
+                    "$ref": "#/definitions/types.ExportSchedule"
+                },
+                "source_config": {
+                    "$ref": "#/definitions/types.ExportSourceConfig"
                 },
                 "status": {
                     "type": "string"
@@ -34344,6 +34529,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "start_time": {
+                    "description": "Omitted when the run computes its own window.",
                     "type": "string"
                 },
                 "workflow_id": {
@@ -34959,12 +35145,15 @@ const docTemplate = `{
         },
         "UpdateScheduledTaskRequest": {
             "type": "object",
-            "required": [
-                "enabled"
-            ],
             "properties": {
                 "enabled": {
                     "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "schedule": {
+                    "$ref": "#/definitions/types.ExportSchedule"
                 }
             }
         },
@@ -38713,8 +38902,8 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                3600000000000,
-                604800000000000
+                604800000000000,
+                3600000000000
             ],
             "properties": {
                 "unit": {
@@ -38725,8 +38914,8 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "EntitlementGrantMinDuration",
-                "CollectionsPaidWindow"
+                "CollectionsPaidWindow",
+                "EntitlementGrantMinDuration"
             ]
         },
         "types.DurationUnit": {
@@ -41251,7 +41440,9 @@ const docTemplate = `{
                 "wallet_ledger",
                 "credit_usage",
                 "usage_analytics",
-                "revenue_facts"
+                "revenue_facts",
+                "report",
+                "analytics_view"
             ],
             "x-enum-varnames": [
                 "ScheduledTaskEntityTypeEvents",
@@ -41261,27 +41452,26 @@ const docTemplate = `{
                 "ScheduledTaskEntityTypeWalletLedger",
                 "ScheduledTaskEntityTypeCreditUsage",
                 "ScheduledTaskEntityTypeUsageAnalytics",
-                "ScheduledTaskEntityTypeRevenueFacts"
+                "ScheduledTaskEntityTypeRevenueFacts",
+                "ScheduledTaskEntityTypeReport",
+                "ScheduledTaskEntityTypeAnalyticsView"
             ]
         },
         "types.ScheduledTaskInterval": {
             "type": "string",
             "enum": [
-                "15MIN",
-                "30MIN",
-                "custom",
                 "hourly",
-                "daily"
+                "daily",
+                "weekly",
+                "monthly",
+                "manual"
             ],
-            "x-enum-comments": {
-                "ScheduledTaskIntervalCustom": "10 minutes for testing"
-            },
             "x-enum-varnames": [
-                "ScheduledTaskIntervalEvery15Minutes",
-                "ScheduledTaskIntervalEvery30Minutes",
-                "ScheduledTaskIntervalCustom",
                 "ScheduledTaskIntervalHourly",
-                "ScheduledTaskIntervalDaily"
+                "ScheduledTaskIntervalDaily",
+                "ScheduledTaskIntervalWeekly",
+                "ScheduledTaskIntervalMonthly",
+                "ScheduledTaskIntervalManual"
             ]
         },
         "types.SecretProvider": {
@@ -44217,6 +44407,105 @@ const docTemplate = `{
                 "EmailTypeInvoicePaymentReminder"
             ]
         },
+        "types.EventDeletionRecheck": {
+            "type": "object",
+            "properties": {
+                "checked_at": {
+                    "type": "string"
+                },
+                "reingested": {
+                    "type": "integer"
+                },
+                "survivors": {
+                    "type": "integer"
+                }
+            }
+        },
+        "types.EventDeletionStatus": {
+            "type": "string",
+            "enum": [
+                "DELETING",
+                "COMPLETED",
+                "FAILED"
+            ],
+            "x-enum-varnames": [
+                "EventDeletionStatusDeleting",
+                "EventDeletionStatusCompleted",
+                "EventDeletionStatusFailed"
+            ]
+        },
+        "types.EventDeletionStep": {
+            "type": "string",
+            "enum": [
+                "WAITING",
+                "RECORDING",
+                "DELETING_METER_USAGE",
+                "DELETING_EVENTS",
+                "VERIFYING",
+                "RECOMPUTING",
+                "COMPLETING",
+                "RECHECKING",
+                "DONE"
+            ],
+            "x-enum-varnames": [
+                "EventDeletionStepWaiting",
+                "EventDeletionStepRecording",
+                "EventDeletionStepDeletingMeterUsage",
+                "EventDeletionStepDeletingEvents",
+                "EventDeletionStepVerifying",
+                "EventDeletionStepRecomputing",
+                "EventDeletionStepCompleting",
+                "EventDeletionStepRechecking",
+                "EventDeletionStepDone"
+            ]
+        },
+        "types.ExportSchedule": {
+            "type": "object",
+            "required": [
+                "timezone"
+            ],
+            "properties": {
+                "day_of_month": {
+                    "description": "Required for monthly.",
+                    "type": "integer",
+                    "maximum": 28,
+                    "minimum": 1
+                },
+                "day_of_week": {
+                    "description": "Required for weekly; 0 is Sunday.",
+                    "type": "integer",
+                    "maximum": 6,
+                    "minimum": 0
+                },
+                "hour": {
+                    "type": "integer",
+                    "maximum": 23,
+                    "minimum": 0
+                },
+                "minute": {
+                    "type": "integer",
+                    "maximum": 59,
+                    "minimum": 0
+                },
+                "timezone": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.ExportSourceConfig": {
+            "type": "object",
+            "properties": {
+                "report_key": {
+                    "type": "string"
+                },
+                "report_params": {
+                    "$ref": "#/definitions/types.ReportParams"
+                },
+                "view_id": {
+                    "type": "string"
+                }
+            }
+        },
         "types.InstrumentDetails": {
             "type": "object",
             "properties": {
@@ -44339,6 +44628,66 @@ const docTemplate = `{
                 "ReminderToneFirm",
                 "ReminderToneFinal"
             ]
+        },
+        "types.ReportParamFilter": {
+            "type": "object",
+            "properties": {
+                "field": {
+                    "type": "string"
+                },
+                "op": {
+                    "type": "string",
+                    "enum": [
+                        "eq",
+                        "in"
+                    ]
+                },
+                "value": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "types.ReportParams": {
+            "type": "object",
+            "required": [
+                "shape"
+            ],
+            "properties": {
+                "currency": {
+                    "type": "string"
+                },
+                "dimensions": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "filters": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.ReportParamFilter"
+                    }
+                },
+                "grain": {
+                    "type": "string",
+                    "enum": [
+                        "day",
+                        "week",
+                        "month"
+                    ]
+                },
+                "shape": {
+                    "type": "string",
+                    "enum": [
+                        "timeseries",
+                        "breakdown",
+                        "scalar"
+                    ]
+                }
+            }
         },
         "types.UPIDetails": {
             "type": "object",

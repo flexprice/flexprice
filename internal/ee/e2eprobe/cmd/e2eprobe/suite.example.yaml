@@ -8,7 +8,7 @@
 #
 # Vocabulary
 #   traits    subscription, tax, coupon, commitment, wallet, alerts, soft_limit,
-#             additive_grant, bucketed, multi_cadence, payment (events is implied
+#             additive_grant, bucketed, multi_cadence, payment, usage_rollup (events is implied
 #             by an events profile and must not be listed)
 #   profiles  standard (27 events/tick across every unbucketed meter plus the
 #             hour-bucketed ones), bucketed (6 events/tick on the 15MIN, HOUR
@@ -72,6 +72,10 @@ personas:
     external_id: e2eprobe-cust-persistent-2
     traits: [subscription, wallet]
     wallet: { balance: "100.00" }
+  # On a plan the server can serve from the usage rollup, so wallet-debit checks that read path.
+  - name: wallet-rollup
+    traits: [subscription, wallet, usage_rollup]
+    wallet: { balance: "100.00" }
   - name: alert-canary
     external_id: e2eprobe-cust-alert-canary
     traits: [subscription, wallet, alerts]
@@ -97,7 +101,7 @@ scenarios:
   - { name: ingest }                                   # runs every tick
   - { name: usage, every: 15m }
   - { name: analytics-hourly, every: 1h, personas: [baseline-a] }   # hourly points of the unbucketed meters
-  - { name: wallet-debit, every: 1h, personas: [wallet-a] }   # 500 events a run
+  - { name: wallet-debit, every: 1h, personas: [wallet-a, wallet-rollup] }   # 500 events a run per persona
   - { name: invoice-freshness, every: 1h, alert: { skip_after: 840h } }   # the first invoice lands after one cycle
   - { name: invoice, every: 1h, families: [tax, coupon, commitment], alert: { skip_after: 840h } }
   - { name: invoice-multi-cadence, every: 1h, alert: { skip_after: 2280h } }   # quarterly: first invoice after ~90 days

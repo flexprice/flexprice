@@ -666,16 +666,15 @@ func (h *EventsHandler) ReprocessUnprocessedRawEvents(c *gin.Context) {
 
 // @Summary Delete events
 // @ID deleteEvents
-// @Description Hard-deletes ingested events and the meter usage they produced for the named customers and period, optionally narrowed by feature or by exact event id. Refused when anything in scope has already been invoiced. Irreversible.
+// @Description Hard-deletes ingested events and the meter usage they produced for the named customers and period, optionally narrowed by feature or by exact event id. Irreversible. The deletion is asynchronous: a 202 only means the request was accepted and queued, and a schedule that runs every 30 minutes picks it up; pickup can take longer behind other requests. Poll GET /events/delete/{request_id} for the outcome. Synchronous refusals are an invalid request, a marketplace customer, an already invoiced period, a manually edited draft invoice in the period, a deletion already in progress, and replicated ClickHouse. A request with more than 1,000,000 events (TOO_MANY_EVENTS) or an event shared with a meter outside the request (MULTIPLE_METERS_PER_EVENT) is accepted, then surfaces as FAILED with a failure_reason.
 // @Tags Events
 // @Accept json
 // @Produce json
 // @Security ApiKeyAuth
 // @x-scope "delete"
 // @Param request body dto.DeleteEventsRequest true "Deletion scope"
-// @Success 200 {object} dto.DeleteEventsResponse
-// @Header 200 {string} X-Request-ID "Identifies this deletion in deleted_events_logs"
-// @Failure 400 {object} ierr.ErrorResponse "Invalid request, or a guard refused the deletion"
+// @Success 202 {object} dto.DeleteEventsResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request, or a synchronous guard refused it (marketplace customer, invoiced period, manually edited draft, replicated ClickHouse)"
 // @Failure 403 {object} ierr.ErrorResponse "Caller lacks the capability, or is a service account"
 // @Failure 409 {object} ierr.ErrorResponse "A deletion is already in progress for a customer in this request"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
@@ -695,5 +694,53 @@ func (h *EventsHandler) DeleteEvents(c *gin.Context) {
 		return
 	}
 
+	c.JSON(http.StatusAccepted, response)
+}
+
+// @Summary Get event deletion status
+// @ID getEventDeletion
+// @Description Returns the progress of an event deletion request. A new request stays DELETING at step WAITING until a scheduled run picks it up. Runs start every 30 minutes; pickup can take longer behind other requests. A FAILED request carries a failure_reason: TOO_MANY_EVENTS or MULTIPLE_METERS_PER_EVENT. A DELETING request with a last_error is skipped by the schedule until it is retried.
+// @Tags Events
+// @Produce json
+// @Security ApiKeyAuth
+// @x-scope "read"
+// @Param request_id path string true "Deletion request id"
+// @Success 200 {object} dto.EventDeletionStatusResponse
+// @Failure 403 {object} ierr.ErrorResponse "Caller lacks the capability, or is a service account"
+// @Failure 404 {object} ierr.ErrorResponse "No deletion request with this id"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /events/delete/{request_id} [get]
+func (h *EventsHandler) GetEventDeletion(c *gin.Context) {
+	response, err := h.eventDeletionService.Get(c.Request.Context(), c.Param("request_id"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+
 	c.JSON(http.StatusOK, response)
+}
+
+// @Summary Retry event deletion
+// @ID retryEventDeletion
+// @Description Requeues a deletion request that is still deleting and recorded a failure (last_error). It clears the failure; a later scheduled run picks it up. A request without a recorded failure is already queued for the next scheduled run; poll GET /events/delete/{request_id} for status. A Phase 1 request that predates retry support is refused with 400; it is closed automatically after an hour, then resubmit the deletion.
+// @Tags Events
+// @Produce json
+// @Security ApiKeyAuth
+// @x-scope "delete"
+// @Param request_id path string true "Deletion request id"
+// @Success 202 {object} dto.DeleteEventsResponse
+// @Failure 400 {object} ierr.ErrorResponse "The request is completed or failed, or is a Phase 1 request"
+// @Failure 403 {object} ierr.ErrorResponse "Caller lacks the capability, or is a service account"
+// @Failure 404 {object} ierr.ErrorResponse "No deletion request with this id"
+// @Failure 409 {object} ierr.ErrorResponse "The request has no recorded failure and is already queued for the next scheduled run"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /events/delete/{request_id}/retry [post]
+func (h *EventsHandler) RetryEventDeletion(c *gin.Context) {
+	response, err := h.eventDeletionService.Retry(c.Request.Context(), c.Param("request_id"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+
+	c.JSON(http.StatusAccepted, response)
 }

@@ -111,6 +111,14 @@ func (p *paymentProcessor) ProcessPayment(ctx context.Context, id string) (*paym
 				return errInvoiceVoided(inv.ID)
 			}
 
+			gatedDeletion, err := invoices.isInvoiceGatedOnEventDeletion(txCtx, inv)
+			if err != nil {
+				return err
+			}
+			if gatedDeletion != nil {
+				return errInvoiceEventDeletionGated(inv.ID, gatedDeletion.RequestID)
+			}
+
 			if err := invoices.requireFreshDraft(txCtx, inv); err != nil {
 				return err
 			}

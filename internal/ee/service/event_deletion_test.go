@@ -2,17 +2,24 @@ package service
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
+	cockroachErrors "github.com/cockroachdb/errors"
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/cache"
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/entityintegrationmapping"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/domain/feature"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/meter"
+	"github.com/flexprice/flexprice/internal/domain/meterusagecheckpoint"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
@@ -33,9 +40,6 @@ type EventDeletionServiceSuite struct {
 	insidePeriod time.Time
 }
 
-// recordingSubRepo keeps the filters the service asked with. The in-memory store
-// returns every status regardless, so only the filter itself shows whether the
-// service opted out of the Postgres default of active subscriptions only.
 type recordingSubRepo struct {
 	subscription.Repository
 	filters []*types.SubscriptionFilter
@@ -44,6 +48,17 @@ type recordingSubRepo struct {
 func (r *recordingSubRepo) ListAll(ctx context.Context, filter *types.SubscriptionFilter) ([]*subscription.Subscription, error) {
 	r.filters = append(r.filters, filter)
 	return r.Repository.ListAll(ctx, filter)
+}
+
+type strandedLogRepo struct {
+	events.DeletedEventsLogRepository
+	stranded *events.StrandedMeters
+	calls    int
+}
+
+func (r *strandedLogRepo) CountStrandedMeters(ctx context.Context, scope *events.MeterUsageQueryParams) (*events.StrandedMeters, error) {
+	r.calls++
+	return r.stranded, nil
 }
 
 func TestEventDeletionService(t *testing.T) {
@@ -85,18 +100,18 @@ func (s *EventDeletionServiceSuite) params() ServiceParams {
 		EntityIntegrationMappingRepo: s.GetStores().EntityIntegrationMappingRepo,
 		PlanRepo:                     s.GetStores().PlanRepo,
 		PriceRepo:                    s.GetStores().PriceRepo,
+		SettingsRepo:                 s.GetStores().SettingsRepo,
 		EnvironmentRepo:              s.GetStores().EnvironmentRepo,
 		TenantRepo:                   s.GetStores().TenantRepo,
 		EventDeletionRequestRepo:     s.requestRepo,
 		EventDeletionLogRepo:         s.logRepo,
+		MeterUsageCheckpointRepo:     s.GetStores().MeterUsageCheckpointRepo,
 	}
 }
 
-// newService returns the service with the pre-resolve wait disabled, so a test
-// does not sit out the suppression cache interval.
 func (s *EventDeletionServiceSuite) newService() *eventDeletionService {
 	svc := NewEventDeletionService(s.params()).(*eventDeletionService)
-	svc.suppressionWait = 0
+	svc.temporalUp = func() bool { return true }
 	return svc
 }
 
@@ -131,7 +146,6 @@ func (s *EventDeletionServiceSuite) seedMeteredFeature(featureID, meterID, event
 	return feat
 }
 
-// seedSubscription creates a subscription with one usage line item per meter.
 func (s *EventDeletionServiceSuite) seedSubscription(subID, customerID string, meterIDs ...string) *subscription.Subscription {
 	sub := &subscription.Subscription{
 		ID:                 subID,
@@ -209,7 +223,6 @@ func (s *EventDeletionServiceSuite) request() *dto.DeleteEventsRequest {
 	}
 }
 
-// stateRows returns every state row the suite's repo holds.
 func (s *EventDeletionServiceSuite) stateRows() []*events.DeletionRequest {
 	rows, err := s.requestRepo.ListAll(s.GetContext(), types.NewNoLimitEventDeletionRequestFilter())
 	s.NoError(err)
@@ -220,18 +233,10 @@ func (s *EventDeletionServiceSuite) assertNoStateRow() {
 	s.Empty(s.stateRows(), "a refused request must leave no state row behind")
 }
 
-func (s *EventDeletionServiceSuite) assertStateRow(status types.EventDeletionStatus, reason types.EventDeletionFailureReason) {
+func (s *EventDeletionServiceSuite) assertRowOpened() {
 	rows := s.stateRows()
 	s.Len(rows, 1)
-	s.Equal(status, rows[0].DeletionStatus)
-	if status == types.EventDeletionStatusCompleted {
-		s.NotNil(rows[0].CompletedAt)
-		s.Nil(rows[0].FailureReason)
-		return
-	}
-	s.NotNil(rows[0].FailedAt)
-	s.Require().NotNil(rows[0].FailureReason)
-	s.Equal(reason.String(), *rows[0].FailureReason)
+	s.Equal(types.EventDeletionStatusDeleting, rows[0].DeletionStatus)
 }
 
 func (s *EventDeletionServiceSuite) assertNothingDeleted() {
@@ -321,7 +326,7 @@ func (s *EventDeletionServiceSuite) TestDelete_AllowsNonMarketplaceMapping() {
 	resp, err := s.svc.Delete(s.GetContext(), s.request())
 
 	s.NoError(err)
-	s.Equal(1, resp.DeletedEvents)
+	s.NotEmpty(resp.RequestID)
 }
 
 // ---------- finalized invoice guard ----------
@@ -358,8 +363,6 @@ func (s *EventDeletionServiceSuite) TestDelete_FinalizedInvoiceOverlapShapes() {
 			blocks:      true,
 		},
 		{
-			// Periods are half-open, so an invoice ending where the request begins
-			// shares no instant with it. January must not block a February delete.
 			name:        "invoice ends exactly at period_start",
 			periodStart: s.periodStart.AddDate(0, 0, -10),
 			periodEnd:   s.periodStart,
@@ -411,9 +414,38 @@ func (s *EventDeletionServiceSuite) TestDelete_FinalizedInvoiceOverlapShapes() {
 				return
 			}
 			s.NoError(err)
-			s.assertStateRow(types.EventDeletionStatusCompleted, "")
+			s.assertRowOpened()
 		})
 	}
+}
+
+func (s *EventDeletionServiceSuite) TestDelete_RefusesManuallyEditedDraft() {
+	s.seedCustomer("cust_1", "ext_1")
+	s.seedMeteredFeature("feat_a", "meter_a", "event_a")
+	s.seedSubscription("subs_1", "cust_1", "meter_a")
+	edited := s.seedInvoice("inv_edited", "cust_1", lo.ToPtr("subs_1"), types.InvoiceStatusDraft, s.periodStart, s.periodEnd)
+	edited.IsManuallyEdited = true
+	s.NoError(s.GetStores().InvoiceRepo.Update(s.GetContext(), edited))
+
+	_, err := s.svc.Delete(s.GetContext(), s.request())
+
+	s.Error(err)
+	s.True(ierr.IsValidation(err))
+	s.Equal("inv_edited", s.errorDetails(err)["invoice_id"])
+	s.Equal(string(types.EventDeletionReasonManuallyEditedDraft), s.errorDetails(err)["reason"])
+	s.assertNoStateRow()
+}
+
+func (s *EventDeletionServiceSuite) TestDelete_AllowsUneditedDraftOnAffectedSubscription() {
+	s.seedCustomer("cust_1", "ext_1")
+	s.seedMeteredFeature("feat_a", "meter_a", "event_a")
+	s.seedSubscription("subs_1", "cust_1", "meter_a")
+	s.seedInvoice("inv_plain", "cust_1", lo.ToPtr("subs_1"), types.InvoiceStatusDraft, s.periodStart, s.periodEnd)
+
+	_, err := s.svc.Delete(s.GetContext(), s.request())
+
+	s.NoError(err)
+	s.assertRowOpened()
 }
 
 func (s *EventDeletionServiceSuite) TestDelete_NonFinalizedInvoiceDoesNotBlock() {
@@ -433,13 +465,11 @@ func (s *EventDeletionServiceSuite) TestDelete_NonFinalizedInvoiceDoesNotBlock()
 			_, err := s.svc.Delete(s.GetContext(), s.request())
 
 			s.NoError(err)
-			s.assertStateRow(types.EventDeletionStatusCompleted, "")
+			s.assertRowOpened()
 		})
 	}
 }
 
-// A finalized invoice on a subscription the deletion cannot touch is no reason to
-// refuse, so the feature-narrowed guard is subscription level.
 func (s *EventDeletionServiceSuite) TestDelete_FeatureNarrowedGuardIgnoresUnrelatedSubscription() {
 	s.seedCustomer("cust_1", "ext_1")
 	s.seedMeteredFeature("feat_a", "meter_a", "event_a")
@@ -459,7 +489,7 @@ func (s *EventDeletionServiceSuite) TestDelete_FeatureNarrowedGuardIgnoresUnrela
 	resp, err := s.svc.Delete(s.GetContext(), req)
 
 	s.NoError(err, "only subs_a carries meter_a, so inv_b must not block")
-	s.Equal(1, resp.DeletedEvents)
+	s.NotEmpty(resp.RequestID)
 }
 
 func (s *EventDeletionServiceSuite) TestDelete_FeatureNarrowedGuardBlocksOnOwnSubscription() {
@@ -478,8 +508,6 @@ func (s *EventDeletionServiceSuite) TestDelete_FeatureNarrowedGuardBlocksOnOwnSu
 	s.assertNoStateRow()
 }
 
-// An inherited child owns no line items, so the meter lives on the parent and the
-// parent's finalized invoice must block.
 func (s *EventDeletionServiceSuite) TestDelete_ParentSubscriptionInvoiceBlocks() {
 	s.seedCustomer("cust_1", "ext_1")
 	s.seedMeteredFeature("feat_a", "meter_a", "event_a")
@@ -498,6 +526,29 @@ func (s *EventDeletionServiceSuite) TestDelete_ParentSubscriptionInvoiceBlocks()
 
 	s.Error(err)
 	s.True(ierr.IsInvalidOperation(err))
+}
+
+func (s *EventDeletionServiceSuite) TestDelete_ChildDeletionBlockedByParentFinalizedInvoice() {
+	s.seedCustomer("cust_parent", "ext_parent")
+	s.seedCustomer("cust_child", "ext_child")
+	s.seedCustomer("cust_payer", "ext_payer")
+
+	parent := s.seedSubscription("subs_parent", "cust_parent", "meter_a")
+	child := s.seedSubscription("subs_child", "cust_child")
+	child.ParentSubscriptionID = lo.ToPtr(parent.ID)
+	s.NoError(s.GetStores().SubscriptionRepo.Update(s.GetContext(), child))
+
+	s.seedInvoice("inv_parent", "cust_payer", lo.ToPtr(parent.ID), types.InvoiceStatusFinalized, s.periodStart, s.periodEnd)
+
+	req := s.request()
+	req.ExternalCustomerIDs = []string{"ext_child"}
+
+	_, err := s.svc.Delete(s.GetContext(), req)
+
+	s.Error(err)
+	s.True(ierr.IsInvalidOperation(err))
+	s.Equal("inv_parent", s.errorDetails(err)["invoice_id"])
+	s.assertNoStateRow()
 }
 
 func (s *EventDeletionServiceSuite) TestDelete_CancelledSubscriptionInvoiceBlocks() {
@@ -531,64 +582,55 @@ func (s *EventDeletionServiceSuite) TestDelete_RefusesWhenAnotherDeletionIsInPro
 		PeriodEnd:          s.periodEnd,
 		DeletionStatus:     types.EventDeletionStatusDeleting,
 		StartedAt:          time.Now().UTC(),
+		Step:               types.EventDeletionStepRecording,
 	}}))
 
 	_, err := s.svc.Delete(s.GetContext(), s.request())
 
 	s.Error(err)
 	s.True(ierr.IsAlreadyExists(err))
+	s.Equal("req_existing", s.errorDetails(err)["request_id"])
+	s.Equal(string(types.EventDeletionStepRecording), s.errorDetails(err)["step"])
 	s.assertNothingDeleted()
 	s.Len(s.stateRows(), 1, "the loser must not add a row")
 }
 
-// A process killed mid-deletion leaves a row nothing will ever close. The unique
-// index would refuse every retry, so the retry closes it and proceeds.
-func (s *EventDeletionServiceSuite) TestDelete_ClosesAnAbandonedRowAndProceeds() {
-	s.seedCustomer("cust_1", "ext_1")
-	s.logRepo.SeedUsage(testutil.SeededUsage{EventID: "evt_1", MeterID: "meter_a",
-		ExternalCustomerID: "ext_1", Timestamp: s.insidePeriod, QtyTotal: decimal.NewFromInt(5)})
-	s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{{
-		ID:                 "evtdel_abandoned",
-		RequestID:          "req_abandoned",
-		ExternalCustomerID: "ext_1",
-		PeriodStart:        s.periodStart,
-		PeriodEnd:          s.periodEnd,
-		DeletionStatus:     types.EventDeletionStatusDeleting,
-		StartedAt:          time.Now().UTC().Add(-2 * staleDeletionAge),
-	}}))
+// DELETING always holds the fence.
+func (s *EventDeletionServiceSuite) TestDelete_RefusesWhileAnyDeletingRowHoldsTheFence() {
+	tests := []struct {
+		name string
+		age  time.Duration
+		step types.EventDeletionStep
+	}{
+		{name: "just queued", age: time.Minute, step: types.EventDeletionStepWaiting},
+		{name: "queued for hours", age: 3 * time.Hour, step: types.EventDeletionStepWaiting},
+		{name: "running for hours", age: 3 * time.Hour, step: types.EventDeletionStepDeletingEvents},
+	}
 
-	_, err := s.svc.Delete(s.GetContext(), s.request())
-	s.NoError(err)
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+			s.seedCustomer("cust_1", "ext_1")
+			s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{{
+				ID:                 "evtdel_old",
+				RequestID:          "req_old",
+				ExternalCustomerID: "ext_1",
+				PeriodStart:        s.periodStart,
+				PeriodEnd:          s.periodEnd,
+				DeletionStatus:     types.EventDeletionStatusDeleting,
+				StartedAt:          time.Now().UTC().Add(-tt.age),
+				Step:               tt.step,
+			}}))
 
-	rows := s.stateRows()
-	s.Len(rows, 2, "the abandoned row is closed, the retry adds its own")
+			_, err := s.svc.Delete(s.GetContext(), s.request())
 
-	byID := lo.SliceToMap(rows, func(r *events.DeletionRequest) (string, *events.DeletionRequest) { return r.ID, r })
-	abandoned := byID["evtdel_abandoned"]
-	s.Equal(types.EventDeletionStatusFailed, abandoned.DeletionStatus)
-	s.Require().NotNil(abandoned.FailureReason)
-	s.Equal(types.EventDeletionReasonAbandoned.String(), *abandoned.FailureReason)
-}
-
-// A deletion still inside its own deadline is slow, not abandoned, and must
-// still refuse a second one.
-func (s *EventDeletionServiceSuite) TestDelete_RefusesWhileAnotherIsStillWithinItsDeadline() {
-	s.seedCustomer("cust_1", "ext_1")
-	s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{{
-		ID:                 "evtdel_slow",
-		RequestID:          "req_slow",
-		ExternalCustomerID: "ext_1",
-		PeriodStart:        s.periodStart,
-		PeriodEnd:          s.periodEnd,
-		DeletionStatus:     types.EventDeletionStatusDeleting,
-		StartedAt:          time.Now().UTC().Add(-deletionRunDeadline),
-	}}))
-
-	_, err := s.svc.Delete(s.GetContext(), s.request())
-
-	s.Error(err)
-	s.True(ierr.IsAlreadyExists(err))
-	s.assertNothingDeleted()
+			s.Error(err)
+			s.True(ierr.IsAlreadyExists(err))
+			s.Equal("req_old", s.errorDetails(err)["request_id"])
+			s.assertNothingDeleted()
+			s.Len(s.stateRows(), 1)
+		})
+	}
 }
 
 func (s *EventDeletionServiceSuite) TestDelete_AllowsAfterAPreviousDeletionCompleted() {
@@ -610,324 +652,7 @@ func (s *EventDeletionServiceSuite) TestDelete_AllowsAfterAPreviousDeletionCompl
 	s.Len(s.stateRows(), 2)
 }
 
-// ---------- execution ----------
-
-func (s *EventDeletionServiceSuite) TestDelete_DeletesMeteredAndUnmeteredEvents() {
-	s.seedCustomer("cust_1", "ext_1")
-	s.logRepo.SeedUsage(
-		testutil.SeededUsage{EventID: "evt_1", MeterID: "meter_a", ExternalCustomerID: "ext_1",
-			Timestamp: s.insidePeriod, QtyTotal: decimal.NewFromInt(5), Properties: `{"a":1}`},
-		testutil.SeededUsage{EventID: "evt_1", MeterID: "meter_b", ExternalCustomerID: "ext_1",
-			Timestamp: s.insidePeriod, QtyTotal: decimal.NewFromInt(7), Properties: `{"a":1}`},
-	)
-	s.logRepo.SeedEvents(testutil.SeededEvent{
-		EventID: "evt_2", ExternalCustomerID: "ext_1", Timestamp: s.insidePeriod, Properties: `{"b":2}`,
-	})
-	// Out of scope: outside the period, and a different customer.
-	s.logRepo.SeedUsage(testutil.SeededUsage{EventID: "evt_late", MeterID: "meter_a",
-		ExternalCustomerID: "ext_1", Timestamp: s.periodEnd, QtyTotal: decimal.NewFromInt(1)})
-	s.logRepo.SeedUsage(testutil.SeededUsage{EventID: "evt_other", MeterID: "meter_a",
-		ExternalCustomerID: "ext_2", Timestamp: s.insidePeriod, QtyTotal: decimal.NewFromInt(1)})
-
-	resp, err := s.svc.Delete(s.GetContext(), s.request())
-	s.NoError(err)
-
-	s.Equal(2, resp.DeletedEvents, "evt_1 and evt_2")
-	s.Equal(uint64(2), resp.DeletedMeterUsageRows, "evt_1 produced two meter rows, evt_2 none")
-	s.assertStateRow(types.EventDeletionStatusCompleted, "")
-
-	// Exactly one mutation per table per request, however many events.
-	s.Equal(1, s.logRepo.MeterUsageMutations)
-	s.Equal(1, s.logRepo.EventMutations)
-	s.Equal(1, s.logRepo.RecordCalls)
-
-	remainingUsage := lo.Map(s.logRepo.RemainingUsage(), func(u testutil.SeededUsage, _ int) string { return u.EventID })
-	s.ElementsMatch([]string{"evt_late", "evt_other"}, remainingUsage)
-	remainingEvents := lo.Map(s.logRepo.RemainingEvents(), func(e testutil.SeededEvent, _ int) string { return e.EventID })
-	s.ElementsMatch([]string{"evt_late", "evt_other"}, remainingEvents)
-}
-
-func (s *EventDeletionServiceSuite) TestDelete_RecordsOneRowPerEventAndMeter() {
-	s.seedCustomer("cust_1", "ext_1")
-	s.logRepo.SeedUsage(
-		testutil.SeededUsage{EventID: "evt_1", MeterID: "meter_a", ExternalCustomerID: "ext_1",
-			Timestamp: s.insidePeriod, QtyTotal: decimal.NewFromInt(5), Properties: `{"a":1}`},
-		testutil.SeededUsage{EventID: "evt_1", MeterID: "meter_b", ExternalCustomerID: "ext_1",
-			Timestamp: s.insidePeriod, QtyTotal: decimal.NewFromInt(7), Properties: `{"a":1}`},
-	)
-	s.logRepo.SeedEvents(testutil.SeededEvent{
-		EventID: "evt_2", ExternalCustomerID: "ext_1", Timestamp: s.insidePeriod, Properties: `{"b":2}`,
-	})
-
-	req := s.request()
-	req.SkipPayload = lo.ToPtr(false)
-
-	_, err := s.svc.Delete(s.GetContext(), req)
-	s.NoError(err)
-
-	logs := s.logRepo.Logs()
-	s.Len(logs, 3)
-
-	byKey := lo.SliceToMap(logs, func(l testutil.DeletedEventLog) (string, testutil.DeletedEventLog) {
-		return l.EventID + "/" + l.MeterID, l
-	})
-
-	s.Equal(decimal.NewFromInt(5), byKey["evt_1/meter_a"].QtyTotal)
-	s.Equal(`{"a":1}`, byKey["evt_1/meter_a"].Properties)
-	s.Equal(decimal.NewFromInt(7), byKey["evt_1/meter_b"].QtyTotal)
-
-	// An event with no meter usage is recorded, not silently deleted.
-	unmetered := byKey["evt_2/"]
-	s.Equal("evt_2", unmetered.EventID)
-	s.Empty(unmetered.MeterID)
-	s.True(unmetered.QtyTotal.IsZero())
-
-	// One deleted_at for the whole request, and the actor is stamped.
-	deletedAt := logs[0].DeletedAt
-	for _, l := range logs {
-		s.Equal(deletedAt, l.DeletedAt)
-		s.Equal(types.DefaultUserID, l.DeletedBy)
-		s.NotEmpty(l.RequestID)
-	}
-}
-
-func (s *EventDeletionServiceSuite) TestDelete_SkipPayloadStoresNoProperties() {
-	s.seedCustomer("cust_1", "ext_1")
-	s.logRepo.SeedUsage(testutil.SeededUsage{
-		EventID: "evt_1", MeterID: "meter_a", ExternalCustomerID: "ext_1",
-		Timestamp: s.insidePeriod, QtyTotal: decimal.NewFromInt(5), Properties: `{"secret":"x"}`,
-	})
-
-	req := s.request()
-	req.SkipPayload = lo.ToPtr(true)
-
-	_, err := s.svc.Delete(s.GetContext(), req)
-	s.NoError(err)
-
-	logs := s.logRepo.Logs()
-	s.Len(logs, 1)
-	s.Empty(logs[0].Properties)
-	s.Equal(decimal.NewFromInt(5), logs[0].QtyTotal, "everything but the payload is still recorded")
-
-	rows := s.stateRows()
-	s.Len(rows, 1)
-	s.True(rows[0].SkipPayload, "the flag is recorded on the request, not on every audit row")
-}
-
-// A deletion is usually an erasure, so an unset flag must not leave a payload copy.
-func (s *EventDeletionServiceSuite) TestDelete_SkipsThePayloadByDefault() {
-	s.seedCustomer("cust_1", "ext_1")
-	s.logRepo.SeedUsage(testutil.SeededUsage{
-		EventID: "evt_1", MeterID: "meter_a", ExternalCustomerID: "ext_1",
-		Timestamp: s.insidePeriod, QtyTotal: decimal.NewFromInt(5), Properties: `{"secret":"x"}`,
-	})
-
-	req := s.request()
-	s.Nil(req.SkipPayload, "the request leaves it unset")
-
-	_, err := s.svc.Delete(s.GetContext(), req)
-	s.NoError(err)
-
-	logs := s.logRepo.Logs()
-	s.Len(logs, 1)
-	s.Empty(logs[0].Properties)
-	s.True(s.stateRows()[0].SkipPayload)
-}
-
-// Retaining the payload stays possible, it just has to be asked for.
-func (s *EventDeletionServiceSuite) TestDelete_RetainsThePayloadWhenAsked() {
-	s.seedCustomer("cust_1", "ext_1")
-	s.logRepo.SeedUsage(testutil.SeededUsage{
-		EventID: "evt_1", MeterID: "meter_a", ExternalCustomerID: "ext_1",
-		Timestamp: s.insidePeriod, QtyTotal: decimal.NewFromInt(5), Properties: `{"secret":"x"}`,
-	})
-
-	req := s.request()
-	req.SkipPayload = lo.ToPtr(false)
-
-	_, err := s.svc.Delete(s.GetContext(), req)
-	s.NoError(err)
-
-	logs := s.logRepo.Logs()
-	s.Len(logs, 1)
-	s.Equal(`{"secret":"x"}`, logs[0].Properties)
-}
-
-func (s *EventDeletionServiceSuite) TestDelete_EventIDsNarrowsToThoseIDs() {
-	s.seedCustomer("cust_1", "ext_1")
-	s.logRepo.SeedUsage(
-		testutil.SeededUsage{EventID: "evt_1", MeterID: "meter_a", ExternalCustomerID: "ext_1",
-			Timestamp: s.insidePeriod, QtyTotal: decimal.NewFromInt(1)},
-		testutil.SeededUsage{EventID: "evt_2", MeterID: "meter_a", ExternalCustomerID: "ext_1",
-			Timestamp: s.insidePeriod, QtyTotal: decimal.NewFromInt(2)},
-	)
-
-	req := s.request()
-	req.EventIDs = []string{"evt_1"}
-
-	resp, err := s.svc.Delete(s.GetContext(), req)
-	s.NoError(err)
-
-	s.Equal(1, resp.DeletedEvents)
-	remaining := lo.Map(s.logRepo.RemainingUsage(), func(u testutil.SeededUsage, _ int) string { return u.EventID })
-	s.Equal([]string{"evt_2"}, remaining)
-}
-
-func (s *EventDeletionServiceSuite) TestDelete_MatchingNothingCompletesWithZeroCounts() {
-	s.seedCustomer("cust_1", "ext_1")
-
-	resp, err := s.svc.Delete(s.GetContext(), s.request())
-	s.NoError(err)
-
-	s.Zero(resp.DeletedEvents)
-	s.Zero(resp.DeletedMeterUsageRows)
-	s.assertStateRow(types.EventDeletionStatusCompleted, "")
-	s.assertNothingDeleted()
-	s.Zero(s.logRepo.RecordCalls, "nothing to record means no insert is issued")
-}
-
-// ---------- multi-meter guard ----------
-
-func (s *EventDeletionServiceSuite) TestDelete_RefusesWhenAnEventFeedsAnUnnamedMeter() {
-	s.seedCustomer("cust_1", "ext_1")
-	s.seedMeteredFeature("feat_a", "meter_a", "event_a")
-	s.seedSubscription("subs_a", "cust_1", "meter_a")
-
-	// One event feeding two meters; the request names only one of them.
-	s.logRepo.SeedUsage(
-		testutil.SeededUsage{EventID: "evt_1", MeterID: "meter_a", ExternalCustomerID: "ext_1",
-			Timestamp: s.insidePeriod, QtyTotal: decimal.NewFromInt(5)},
-		testutil.SeededUsage{EventID: "evt_1", MeterID: "meter_other", ExternalCustomerID: "ext_1",
-			Timestamp: s.insidePeriod, QtyTotal: decimal.NewFromInt(9)},
-	)
-
-	req := s.request()
-	req.FeatureIDs = []string{"feat_a"}
-
-	_, err := s.svc.Delete(s.GetContext(), req)
-
-	s.Error(err)
-	s.True(ierr.IsInvalidOperation(err))
-	s.assertStateRow(types.EventDeletionStatusFailed, types.EventDeletionReasonMultipleMetersPerEvent)
-	s.assertNothingDeleted()
-	s.Len(s.logRepo.RemainingUsage(), 2, "neither meter row may be touched")
-}
-
-func (s *EventDeletionServiceSuite) TestDelete_AllowsWhenEveryMeterOfTheEventIsNamed() {
-	s.seedCustomer("cust_1", "ext_1")
-	s.seedMeteredFeature("feat_a", "meter_a", "event_a")
-	s.seedMeteredFeature("feat_b", "meter_b", "event_a")
-	s.seedSubscription("subs_a", "cust_1", "meter_a", "meter_b")
-
-	s.logRepo.SeedUsage(
-		testutil.SeededUsage{EventID: "evt_1", MeterID: "meter_a", ExternalCustomerID: "ext_1",
-			Timestamp: s.insidePeriod, QtyTotal: decimal.NewFromInt(5)},
-		testutil.SeededUsage{EventID: "evt_1", MeterID: "meter_b", ExternalCustomerID: "ext_1",
-			Timestamp: s.insidePeriod, QtyTotal: decimal.NewFromInt(9)},
-	)
-
-	req := s.request()
-	req.FeatureIDs = []string{"feat_a", "feat_b"}
-
-	resp, err := s.svc.Delete(s.GetContext(), req)
-
-	s.NoError(err, "naming every feature the event feeds is the most correct request a tenant can send")
-	s.Equal(1, resp.DeletedEvents)
-	s.Equal(uint64(2), resp.DeletedMeterUsageRows)
-	s.Empty(s.logRepo.RemainingUsage())
-}
-
-// A feature-narrowed request never matches an event that produced no meter usage.
-func (s *EventDeletionServiceSuite) TestDelete_FeatureNarrowedIgnoresUnmeteredEvents() {
-	s.seedCustomer("cust_1", "ext_1")
-	s.seedMeteredFeature("feat_a", "meter_a", "event_a")
-	s.seedSubscription("subs_a", "cust_1", "meter_a")
-
-	s.logRepo.SeedUsage(testutil.SeededUsage{EventID: "evt_1", MeterID: "meter_a",
-		ExternalCustomerID: "ext_1", Timestamp: s.insidePeriod, QtyTotal: decimal.NewFromInt(5)})
-	s.logRepo.SeedEvents(testutil.SeededEvent{EventID: "evt_unmetered",
-		ExternalCustomerID: "ext_1", Timestamp: s.insidePeriod})
-
-	req := s.request()
-	req.FeatureIDs = []string{"feat_a"}
-
-	resp, err := s.svc.Delete(s.GetContext(), req)
-	s.NoError(err)
-
-	s.Equal(1, resp.DeletedEvents)
-	remaining := lo.Map(s.logRepo.RemainingEvents(), func(e testutil.SeededEvent, _ int) string { return e.EventID })
-	s.Equal([]string{"evt_unmetered"}, remaining)
-}
-
-// ---------- failure paths ----------
-
-func (s *EventDeletionServiceSuite) TestDelete_MarksFailedWhenAMutationTimesOut() {
-	s.seedCustomer("cust_1", "ext_1")
-	s.logRepo.SeedUsage(testutil.SeededUsage{EventID: "evt_1", MeterID: "meter_a",
-		ExternalCustomerID: "ext_1", Timestamp: s.insidePeriod, QtyTotal: decimal.NewFromInt(5)})
-	s.logRepo.FailOn = "delete_meter_usage"
-	s.logRepo.FailWith = types.ErrMutationTimeout
-
-	_, err := s.svc.Delete(s.GetContext(), s.request())
-
-	s.Error(err)
-	s.assertStateRow(types.EventDeletionStatusFailed, types.EventDeletionReasonMutationTimeout)
-	s.Equal(1, s.logRepo.RecordCalls, "the record is written before the delete is attempted")
-	s.Zero(s.logRepo.EventMutations, "events is never touched once meter_usage failed")
-}
-
-func (s *EventDeletionServiceSuite) TestDelete_MarksFailedWhenAMutationErrors() {
-	s.seedCustomer("cust_1", "ext_1")
-	s.logRepo.SeedUsage(testutil.SeededUsage{EventID: "evt_1", MeterID: "meter_a",
-		ExternalCustomerID: "ext_1", Timestamp: s.insidePeriod, QtyTotal: decimal.NewFromInt(5)})
-	s.logRepo.FailOn = "delete_events"
-	s.logRepo.FailWith = ierr.NewError("clickhouse said no").Mark(ierr.ErrDatabase)
-
-	_, err := s.svc.Delete(s.GetContext(), s.request())
-
-	s.Error(err)
-	s.assertStateRow(types.EventDeletionStatusFailed, types.EventDeletionReasonMutationFailed)
-	s.Equal(1, s.logRepo.MeterUsageMutations, "meter_usage went first and succeeded")
-}
-
-func (s *EventDeletionServiceSuite) TestDelete_MarksFailedWhenTheResolveFails() {
-	s.seedCustomer("cust_1", "ext_1")
-	s.logRepo.FailOn = "resolve"
-	s.logRepo.FailWith = ierr.NewError("clickhouse unreachable").Mark(ierr.ErrDatabase)
-
-	_, err := s.svc.Delete(s.GetContext(), s.request())
-
-	s.Error(err)
-	s.assertStateRow(types.EventDeletionStatusFailed, types.EventDeletionReasonMutationFailed)
-	s.assertNothingDeleted()
-}
-
-// A dropped client connection must leave neither the invoicing blocked nor the
-// deletion half done, with meter_usage gone and the events still there.
-func (s *EventDeletionServiceSuite) TestDelete_RunsToTheEndOnACancelledRequest() {
-	s.seedCustomer("cust_1", "ext_1")
-	s.logRepo.SeedUsage(testutil.SeededUsage{EventID: "evt_1", MeterID: "meter_a",
-		ExternalCustomerID: "ext_1", Timestamp: s.insidePeriod, QtyTotal: decimal.NewFromInt(5)})
-
-	// A non-zero wait, so cancelling the request lands inside the run.
-	s.svc.suppressionWait = 50 * time.Millisecond
-
-	ctx, cancel := context.WithCancel(s.GetContext())
-	go func() {
-		time.Sleep(10 * time.Millisecond)
-		cancel()
-	}()
-
-	_, err := s.svc.Delete(ctx, s.request())
-
-	s.NoError(err, "the run is detached once the state row is committed")
-	s.assertStateRow(types.EventDeletionStatusCompleted, "")
-	s.Equal(1, s.logRepo.MeterUsageMutations)
-	s.Equal(1, s.logRepo.EventMutations, "both mutations ran, so nothing is left half deleted")
-}
-
-// The finalization gate keys on both customer columns, so the guard must too. A
-// delegated-invoicing invoice is billed to one customer and carries another's usage.
+// Gate keys on both customer columns.
 func (s *EventDeletionServiceSuite) TestDelete_BlockedByAFinalizedDelegatedInvoice() {
 	s.seedCustomer("cust_1", "ext_1")
 	s.seedCustomer("cust_payer", "ext_payer")
@@ -945,29 +670,6 @@ func (s *EventDeletionServiceSuite) TestDelete_BlockedByAFinalizedDelegatedInvoi
 	s.True(ierr.IsInvalidOperation(err))
 	s.assertNoStateRow()
 	s.assertNothingDeleted()
-}
-
-// ---------- dedup locks ----------
-
-func (s *EventDeletionServiceSuite) TestDelete_ReleasesDedupLocksForDeletedEvents() {
-	s.seedCustomer("cust_1", "ext_1")
-	s.logRepo.SeedUsage(testutil.SeededUsage{EventID: "evt_1", MeterID: "meter_a",
-		ExternalCustomerID: "ext_1", Timestamp: s.insidePeriod, QtyTotal: decimal.NewFromInt(5)})
-
-	ctx := s.GetContext()
-	key := cache.GenerateKey(ctx, cache.PrefixEvent, "evt_1")
-
-	held, err := s.GetLocker().AcquireLock(ctx, key, time.Hour)
-	s.NoError(err)
-	s.True(held.AcquiredSuccessfully())
-
-	_, err = s.svc.Delete(ctx, s.request())
-	s.NoError(err)
-
-	// A re-ingest under the same id must be able to take the lock again.
-	reacquired, err := s.GetLocker().AcquireLock(ctx, key, time.Hour)
-	s.NoError(err)
-	s.True(reacquired.AcquiredSuccessfully(), "the dedup lock must be released, or the re-ingest is silently skipped")
 }
 
 // ---------- multi-customer ----------
@@ -988,21 +690,21 @@ func (s *EventDeletionServiceSuite) TestDelete_WritesOneStateRowPerCustomer() {
 	resp, err := s.svc.Delete(s.GetContext(), req)
 	s.NoError(err)
 
-	s.Equal(2, resp.DeletedEvents)
 	rows := s.stateRows()
 	s.Len(rows, 2)
 
-	// One request id shared by both rows, distinct row ids.
+	s.Equal(resp.RequestID, rows[0].RequestID)
 	s.Equal(rows[0].RequestID, rows[1].RequestID)
 	s.NotEqual(rows[0].ID, rows[1].ID)
 	s.ElementsMatch([]string{"ext_1", "ext_2"},
 		lo.Map(rows, func(r *events.DeletionRequest, _ int) string { return r.ExternalCustomerID }))
 	for _, row := range rows {
-		s.Equal(types.EventDeletionStatusCompleted, row.DeletionStatus)
+		s.Equal(types.EventDeletionStatusDeleting, row.DeletionStatus)
+		s.Equal(types.EventDeletionStepWaiting, row.Step)
+		s.Equal([]string{"ext_1", "ext_2"}, row.ExternalCustomerIDs)
 	}
 }
 
-// One customer already under deletion refuses the whole request.
 func (s *EventDeletionServiceSuite) TestDelete_RefusesWholeRequestWhenOneCustomerIsBusy() {
 	s.seedCustomer("cust_1", "ext_1")
 	s.seedCustomer("cust_2", "ext_2")
@@ -1026,28 +728,7 @@ func (s *EventDeletionServiceSuite) TestDelete_RefusesWholeRequestWhenOneCustome
 	s.Len(s.stateRows(), 1, "nothing is started for any customer in the request")
 }
 
-// The request id is the HTTP request id, so an audit row points at the call.
-func (s *EventDeletionServiceSuite) TestDelete_StampsTheHTTPRequestID() {
-	s.seedCustomer("cust_1", "ext_1")
-	s.logRepo.SeedUsage(testutil.SeededUsage{EventID: "evt_1", MeterID: "meter_a",
-		ExternalCustomerID: "ext_1", Timestamp: s.insidePeriod, QtyTotal: decimal.NewFromInt(5)})
-
-	ctx := context.WithValue(s.GetContext(), types.CtxRequestID, "req-abc-123")
-
-	_, err := s.svc.Delete(ctx, s.request())
-	s.NoError(err)
-
-	rows, err := s.requestRepo.ListAll(ctx, types.NewNoLimitEventDeletionRequestFilter())
-	s.NoError(err)
-	s.Len(rows, 1)
-	s.Equal("req-abc-123", rows[0].RequestID)
-	s.True(lo.EveryBy(s.logRepo.Logs(), func(l testutil.DeletedEventLog) bool {
-		return l.RequestID == "req-abc-123"
-	}))
-}
-
-// A customer pulled in by the parent hop is guarded, so it must also be fenced:
-// otherwise its invoice can finalize while the child's usage is being deleted.
+// Parent-hop customers must be fenced too.
 func (s *EventDeletionServiceSuite) TestDelete_FencesSubscriptionOwnersFromTheParentHop() {
 	s.seedCustomer("cust_child", "ext_child")
 	s.seedCustomer("cust_parent", "ext_parent")
@@ -1069,8 +750,7 @@ func (s *EventDeletionServiceSuite) TestDelete_FencesSubscriptionOwnersFromThePa
 		"the guard checks the parent's customer, so the fence must cover it too")
 }
 
-// request_id is audit correlation and may repeat across calls, so closing one
-// deletion must never close another's rows.
+// Closing one request spares others.
 func (s *EventDeletionServiceSuite) TestMarkTerminal_ClosesOnlyTheGivenRows() {
 	ctx := s.GetContext()
 	open := func(id, externalCustomerID string) {
@@ -1097,9 +777,7 @@ func (s *EventDeletionServiceSuite) TestMarkTerminal_ClosesOnlyTheGivenRows() {
 		"a shared request id must not let one deletion close another's row")
 }
 
-// The Postgres repository narrows to active subscriptions when a filter names no
-// status, which would hide a cancelled subscription's finalized invoices from the
-// guard. Asserted on the filter, because the in-memory store applies no such default.
+// Memory store applies no status default.
 func (s *EventDeletionServiceSuite) TestDelete_AsksForEverySubscriptionStatus() {
 	s.seedCustomer("cust_1", "ext_1")
 	_, err := s.svc.Delete(s.GetContext(), s.request())
@@ -1112,59 +790,1152 @@ func (s *EventDeletionServiceSuite) TestDelete_AsksForEverySubscriptionStatus() 
 	}
 }
 
-// Naming a feature deletes that meter's events and nothing else, even when the
-// other meter belongs to the same customer and the same period.
-func (s *EventDeletionServiceSuite) TestDelete_FeatureNarrowsToTheNamedMeter() {
-	s.seedCustomer("cust_1", "ext_1")
-	s.seedMeteredFeature("feat_a", "meter_a", "event_a")
-	s.seedMeteredFeature("feat_b", "meter_b", "event_b")
-	s.seedSubscription("subs_a", "cust_1", "meter_a", "meter_b")
+func (s *EventDeletionServiceSuite) TestInProgressFilter_HoldsEveryDeletingRow() {
+	ids := map[types.EventDeletionStatus]string{
+		types.EventDeletionStatusDeleting:  "ext_deleting",
+		types.EventDeletionStatusCompleted: "ext_completed",
+		types.EventDeletionStatusFailed:    "ext_failed",
+	}
+	for status, externalID := range ids {
+		s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{{
+			ID:                 "evtdel_" + externalID,
+			RequestID:          "req_" + externalID,
+			ExternalCustomerID: externalID,
+			PeriodStart:        s.periodStart,
+			PeriodEnd:          s.periodEnd,
+			DeletionStatus:     types.EventDeletionStatusDeleting,
+			StartedAt:          time.Now().UTC().Add(-3 * time.Hour),
+			Step:               types.EventDeletionStepWaiting,
+		}}))
+		if status != types.EventDeletionStatusDeleting {
+			s.NoError(s.requestRepo.MarkTerminal(s.GetContext(), []string{"evtdel_" + externalID}, status, ""))
+		}
+	}
 
-	s.logRepo.SeedUsage(
-		testutil.SeededUsage{EventID: "evt_a", MeterID: "meter_a", ExternalCustomerID: "ext_1",
-			Timestamp: s.insidePeriod, QtyTotal: decimal.NewFromInt(5)},
-		testutil.SeededUsage{EventID: "evt_b", MeterID: "meter_b", ExternalCustomerID: "ext_1",
-			Timestamp: s.insidePeriod, QtyTotal: decimal.NewFromInt(9)},
-	)
+	rows, err := s.requestRepo.ListAll(s.GetContext(), inProgressDeletionFilter(lo.Values(ids)))
 
-	req := s.request()
-	req.FeatureIDs = []string{"feat_a"}
-
-	resp, err := s.svc.Delete(s.GetContext(), req)
 	s.NoError(err)
-
-	s.Equal(1, resp.DeletedEvents)
-	remaining := lo.Map(s.logRepo.RemainingUsage(), func(u testutil.SeededUsage, _ int) string { return u.EventID })
-	s.Equal([]string{"evt_b"}, remaining, "the unnamed feature's usage must survive")
+	s.Require().Len(rows, 1)
+	s.Equal("ext_deleting", rows[0].ExternalCustomerID)
 }
 
-// Customer and feature narrow together: only the row matching both is removed.
-func (s *EventDeletionServiceSuite) TestDelete_FeatureAndCustomerNarrowTogether() {
+// ---------- async delete, status, retry ----------
+
+func (s *EventDeletionServiceSuite) TestDelete_RefusesWithoutTemporal() {
 	s.seedCustomer("cust_1", "ext_1")
-	s.seedCustomer("cust_2", "ext_2")
+	s.svc.temporalUp = func() bool { return false }
+
+	_, err := s.svc.Delete(s.GetContext(), s.request())
+
+	s.True(ierr.IsInvalidOperation(err))
+	s.assertNoStateRow()
+}
+
+func (s *EventDeletionServiceSuite) TestDelete_QueuesWaitingRows() {
+	s.seedCustomer("cust_1", "ext_1")
+
+	resp, err := s.svc.Delete(s.GetContext(), s.request())
+
+	s.NoError(err)
+	s.True(strings.HasPrefix(resp.RequestID, "evdrun_"))
+
+	rows, err := s.requestRepo.ListByRequestID(s.GetContext(), resp.RequestID)
+	s.NoError(err)
+	s.Require().Len(rows, 1)
+	s.Equal(types.EventDeletionStatusDeleting, rows[0].DeletionStatus)
+	s.Equal(types.EventDeletionStepWaiting, rows[0].Step)
+	s.Nil(rows[0].LastError)
+	s.False(rows[0].StartedAt.IsZero())
+}
+
+func (s *EventDeletionServiceSuite) TestDelete_StoresNamedScopeOnEveryRow() {
+	s.seedCustomer("cust_child", "ext_child")
+	s.seedCustomer("cust_parent", "ext_parent")
 	s.seedMeteredFeature("feat_a", "meter_a", "event_a")
-	s.seedMeteredFeature("feat_b", "meter_b", "event_b")
-	s.seedSubscription("subs_1", "cust_1", "meter_a", "meter_b")
-	s.seedSubscription("subs_2", "cust_2", "meter_a", "meter_b")
 
-	s.logRepo.SeedUsage(
-		testutil.SeededUsage{EventID: "evt_1a", MeterID: "meter_a", ExternalCustomerID: "ext_1",
-			Timestamp: s.insidePeriod, QtyTotal: decimal.NewFromInt(1)},
-		testutil.SeededUsage{EventID: "evt_1b", MeterID: "meter_b", ExternalCustomerID: "ext_1",
-			Timestamp: s.insidePeriod, QtyTotal: decimal.NewFromInt(2)},
-		testutil.SeededUsage{EventID: "evt_2a", MeterID: "meter_a", ExternalCustomerID: "ext_2",
-			Timestamp: s.insidePeriod, QtyTotal: decimal.NewFromInt(3)},
-		testutil.SeededUsage{EventID: "evt_2b", MeterID: "meter_b", ExternalCustomerID: "ext_2",
-			Timestamp: s.insidePeriod, QtyTotal: decimal.NewFromInt(4)},
-	)
+	parent := s.seedSubscription("subs_parent", "cust_parent", "meter_a")
+	child := s.seedSubscription("subs_child", "cust_child")
+	child.ParentSubscriptionID = lo.ToPtr(parent.ID)
+	s.NoError(s.GetStores().SubscriptionRepo.Update(s.GetContext(), child))
 
-	req := s.request() // external_customer_ids = ["ext_1"]
+	req := s.request()
+	req.ExternalCustomerIDs = []string{"ext_child"}
 	req.FeatureIDs = []string{"feat_a"}
 
-	resp, err := s.svc.Delete(s.GetContext(), req)
+	_, err := s.svc.Delete(s.GetContext(), req)
 	s.NoError(err)
 
-	s.Equal(1, resp.DeletedEvents)
-	remaining := lo.Map(s.logRepo.RemainingUsage(), func(u testutil.SeededUsage, _ int) string { return u.EventID })
-	s.ElementsMatch([]string{"evt_1b", "evt_2a", "evt_2b"}, remaining)
+	rows := s.stateRows()
+	s.Len(rows, 2, "the parent is fenced")
+	for _, row := range rows {
+		s.Equal([]string{"ext_child"}, row.ExternalCustomerIDs, "the fenced parent is never a delete target")
+		s.Equal([]string{"feat_a"}, row.FeatureIDs)
+	}
+}
+
+func (s *EventDeletionServiceSuite) TestDelete_OverlappingRequestConflicts() {
+	s.seedCustomer("cust_1", "ext_1")
+
+	first, err := s.svc.Delete(s.GetContext(), s.request())
+	s.NoError(err)
+
+	_, err = s.svc.Delete(s.GetContext(), s.request())
+
+	s.True(ierr.IsAlreadyExists(err))
+	s.Equal(first.RequestID, s.errorDetails(err)["request_id"])
+}
+
+// errorDetails reads reportable details.
+func (s *EventDeletionServiceSuite) errorDetails(err error) map[string]any {
+	const jsonDetailsPrefix = "__json__:"
+	for _, sdp := range cockroachErrors.GetAllSafeDetails(err) {
+		for _, payload := range sdp.SafeDetails {
+			if !strings.HasPrefix(payload, jsonDetailsPrefix) {
+				continue
+			}
+			var details map[string]any
+			if json.Unmarshal([]byte(payload[len(jsonDetailsPrefix):]), &details) == nil {
+				return details
+			}
+		}
+	}
+	s.Failf("no reportable details", "error carried no JSON details: %v", err)
+	return nil
+}
+
+func (s *EventDeletionServiceSuite) TestGet_UnknownIs404() {
+	_, err := s.svc.Get(s.GetContext(), "evdrun_missing")
+
+	s.True(ierr.IsNotFound(err))
+}
+
+func (s *EventDeletionServiceSuite) TestGet_ReportsProgress() {
+	s.seedRequest("r1", []string{"ext_1"}, nil, "ext_1")
+	ctx := s.GetContext()
+	deleted := uint64(7)
+	meterUsageRows := uint64(9)
+	s.NoError(s.requestRepo.UpdateProgress(ctx, "r1", &events.DeletionProgress{
+		ManifestRows:          lo.ToPtr(uint64(11)),
+		ManifestEvents:        &deleted,
+		DeletedMeterUsageRows: &meterUsageRows,
+	}))
+
+	tests := []struct {
+		step    types.EventDeletionStep
+		counted bool
+	}{
+		{types.EventDeletionStepDeletingMeterUsage, false},
+		{types.EventDeletionStepDeletingEvents, false},
+		{types.EventDeletionStepVerifying, true},
+		{types.EventDeletionStepDone, true},
+	}
+	for _, tt := range tests {
+		step := tt.step
+		s.NoError(s.requestRepo.UpdateProgress(ctx, "r1", &events.DeletionProgress{Step: &step}))
+
+		resp, err := s.svc.Get(ctx, "r1")
+
+		s.NoError(err)
+		s.Equal("r1", resp.RequestID)
+		s.Equal(types.EventDeletionStatusDeleting, resp.Status)
+		s.Equal(step, resp.Step)
+		if !tt.counted {
+			s.Nil(resp.DeletedEvents, step)
+			s.Nil(resp.DeletedMeterUsageRows, step)
+			continue
+		}
+		s.Equal(deleted, lo.FromPtr(resp.DeletedEvents), "distinct events, not manifest rows")
+		s.Equal(meterUsageRows, lo.FromPtr(resp.DeletedMeterUsageRows))
+	}
+}
+
+func (s *EventDeletionServiceSuite) TestRetry_RefusesCompletedFailedAndQueued() {
+	ctx := s.GetContext()
+	s.seedRequest("queued", []string{"ext_1"}, nil, "ext_1")
+	s.seedRequest("completed", []string{"ext_2"}, nil, "ext_2")
+	s.seedRequest("failed", []string{"ext_3"}, nil, "ext_3")
+
+	completedRows, err := s.requestRepo.ListByRequestID(ctx, "completed")
+	s.NoError(err)
+	s.NoError(s.requestRepo.MarkTerminal(ctx, []string{completedRows[0].ID}, types.EventDeletionStatusCompleted, ""))
+	failedRows, err := s.requestRepo.ListByRequestID(ctx, "failed")
+	s.NoError(err)
+	s.NoError(s.requestRepo.MarkTerminal(ctx, []string{failedRows[0].ID}, types.EventDeletionStatusFailed, types.EventDeletionReasonTooManyEvents))
+
+	for _, id := range []string{"completed", "failed"} {
+		_, err := s.svc.Retry(ctx, id)
+		s.True(ierr.IsInvalidOperation(err), id)
+	}
+
+	_, err = s.svc.Retry(ctx, "queued")
+	s.True(ierr.IsAlreadyExists(err), "no recorded failure is a 409")
+}
+
+func (s *EventDeletionServiceSuite) TestRetry_ClearsLastErrorAndKeepsStep() {
+	ctx := s.GetContext()
+	s.seedRequest("r1", []string{"ext_1"}, nil, "ext_1")
+	s.NoError(s.svc.NoteFailure(ctx, "r1", types.EventDeletionStepRecomputing, "VALIDATION_ERROR"))
+	s.NotNil(s.firstRow("r1").LastError)
+
+	resp, err := s.svc.Retry(ctx, "r1")
+
+	s.NoError(err)
+	s.Equal("r1", resp.RequestID)
+	s.Nil(s.firstRow("r1").LastError)
+	s.Equal(types.EventDeletionStepRecomputing, s.firstRow("r1").Step)
+
+	_, err = s.svc.Retry(ctx, "r1")
+	s.True(ierr.IsAlreadyExists(err), "a second retry finds the request already queued")
+}
+
+func (s *EventDeletionServiceSuite) TestRetry_UnknownIs404() {
+	_, err := s.svc.Retry(s.GetContext(), "evdrun_missing")
+
+	s.True(ierr.IsNotFound(err))
+}
+
+func (s *EventDeletionServiceSuite) seedPending(reqID, externalID string, startedAgo time.Duration) {
+	s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{{
+		ID:                  "evtdel_" + reqID,
+		RequestID:           reqID,
+		ExternalCustomerID:  externalID,
+		PeriodStart:         s.periodStart,
+		PeriodEnd:           s.periodEnd,
+		DeletionStatus:      types.EventDeletionStatusDeleting,
+		StartedAt:           clock.Now().Add(-startedAgo),
+		Step:                types.EventDeletionStepWaiting,
+		ExternalCustomerIDs: []string{externalID},
+	}}))
+}
+
+func (s *EventDeletionServiceSuite) completeAt(reqID string, completedAgo time.Duration) {
+	ctx := s.GetContext()
+	rows, err := s.requestRepo.ListByRequestID(ctx, reqID)
+	s.NoError(err)
+	s.NoError(s.requestRepo.MarkTerminal(ctx, []string{rows[0].ID}, types.EventDeletionStatusCompleted, ""))
+
+	completedAt := clock.Now().Add(-completedAgo)
+	s.firstRow(reqID).CompletedAt = &completedAt
+}
+
+func (s *EventDeletionServiceSuite) TestListPending_SelectsDueDeletionsOldestFirst() {
+	s.seedPending("fresh", "ext_fresh", 10*time.Second)
+	s.seedPending("newer", "ext_newer", time.Minute)
+	s.seedPending("older", "ext_older", time.Hour)
+	s.seedPending("failed_step", "ext_failed_step", time.Hour)
+	s.NoError(s.svc.NoteFailure(s.GetContext(), "failed_step", types.EventDeletionStepRecording, "INTERNAL_ERROR"))
+	s.seedRequest("legacy", []string{"ext_legacy"}, nil, "ext_legacy")
+	s.firstRow("legacy").Step = ""
+	s.firstRow("legacy").StartedAt = clock.Now().Add(-2 * time.Hour)
+
+	pending, err := s.svc.ListPending(s.GetContext())
+
+	s.NoError(err)
+	s.Equal([]string{"older", "newer"}, lo.Map(pending.Deletions, func(row *events.DeletionRequest, _ int) string {
+		return row.RequestID
+	}), "under 30s old, with a recorded failure, or without a step are all skipped")
+	s.Empty(pending.Rechecks)
+}
+
+func (s *EventDeletionServiceSuite) TestListPending_ReturnsOneRowPerMultiCustomerRequest() {
+	s.seedRequest("multi", []string{"ext_1"}, nil, "ext_1", "ext_parent")
+	for _, row := range s.stateRows() {
+		row.StartedAt = clock.Now().Add(-time.Hour)
+		row.Step = types.EventDeletionStepWaiting
+	}
+
+	pending, err := s.svc.ListPending(s.GetContext())
+
+	s.NoError(err)
+	s.Require().Len(pending.Deletions, 1)
+	s.Equal("multi", pending.Deletions[0].RequestID)
+}
+
+func (s *EventDeletionServiceSuite) TestListPending_SelectsDueRechecks() {
+	ctx := s.GetContext()
+	s.seedPending("due", "ext_due", time.Hour)
+	s.seedPending("not_due", "ext_not_due", time.Hour)
+	s.seedPending("rechecked", "ext_rechecked", time.Hour)
+	s.seedPending("running", "ext_running", time.Hour)
+	s.seedPending("recheck_failed", "ext_recheck_failed", time.Hour)
+	s.completeAt("due", 2*time.Hour)
+	s.completeAt("not_due", 10*time.Minute)
+	s.completeAt("rechecked", 3*time.Hour)
+	s.completeAt("recheck_failed", 3*time.Hour)
+	s.NoError(s.requestRepo.UpdateProgress(ctx, "rechecked", &events.DeletionProgress{
+		Recheck: &types.EventDeletionRecheck{CheckedAt: clock.Now()},
+	}))
+	s.NoError(s.svc.NoteFailure(ctx, "recheck_failed", types.EventDeletionStepRechecking, "INTERNAL_ERROR"))
+
+	pending, err := s.svc.ListPending(ctx)
+
+	s.NoError(err)
+	s.Equal([]string{"running"}, lo.Map(pending.Deletions, func(row *events.DeletionRequest, _ int) string {
+		return row.RequestID
+	}))
+	s.Equal([]string{"due"}, lo.Map(pending.Rechecks, func(row *events.DeletionRequest, _ int) string {
+		return row.RequestID
+	}), "a recheck waits one hour and runs once")
+}
+
+func (s *EventDeletionServiceSuite) TestListPending_StaysInsideTenantAndEnvironment() {
+	s.WithEnvironment("env_main")
+	s.seedPending("mine", "ext_mine", time.Hour)
+	s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{{
+		ID:                 "evtdel_other_tenant",
+		RequestID:          "other_tenant",
+		ExternalCustomerID: "ext_x",
+		PeriodStart:        s.periodStart,
+		PeriodEnd:          s.periodEnd,
+		DeletionStatus:     types.EventDeletionStatusDeleting,
+		StartedAt:          clock.Now().Add(-time.Hour),
+		Step:               types.EventDeletionStepWaiting,
+		BaseModel:          types.BaseModel{TenantID: "tenant_other", Status: types.StatusPublished},
+	}}))
+	s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{{
+		ID:                 "evtdel_other_env",
+		RequestID:          "other_env",
+		EnvironmentID:      "env_other",
+		ExternalCustomerID: "ext_y",
+		PeriodStart:        s.periodStart,
+		PeriodEnd:          s.periodEnd,
+		DeletionStatus:     types.EventDeletionStatusDeleting,
+		StartedAt:          clock.Now().Add(-time.Hour),
+		Step:               types.EventDeletionStepWaiting,
+	}}))
+
+	pending, err := s.svc.ListPending(s.GetContext())
+
+	s.NoError(err)
+	s.Require().Len(pending.Deletions, 1)
+	s.Equal("mine", pending.Deletions[0].RequestID)
+}
+
+// ---------- phase 2 steps ----------
+
+func (s *EventDeletionServiceSuite) seedRequest(reqID string, named []string, featureIDs []string, fenced ...string) {
+	rows := make([]*events.DeletionRequest, 0, len(fenced))
+	for _, ext := range fenced {
+		rows = append(rows, &events.DeletionRequest{
+			ID:                  types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EVENT_DELETION_REQUEST),
+			RequestID:           reqID,
+			ExternalCustomerID:  ext,
+			PeriodStart:         s.periodStart,
+			PeriodEnd:           s.periodEnd,
+			DeletionStatus:      types.EventDeletionStatusDeleting,
+			StartedAt:           clock.Now(),
+			Step:                types.EventDeletionStepWaiting,
+			SkipPayload:         true,
+			ExternalCustomerIDs: named,
+			FeatureIDs:          featureIDs,
+		})
+	}
+	s.NoError(s.requestRepo.CreateBulk(s.GetContext(), rows))
+}
+
+func (s *EventDeletionServiceSuite) firstRow(reqID string) *events.DeletionRequest {
+	rows, err := s.requestRepo.ListByRequestID(s.GetContext(), reqID)
+	s.NoError(err)
+	s.Require().NotEmpty(rows)
+	return rows[0]
+}
+
+func (s *EventDeletionServiceSuite) usage(eventID, meterID, customer string) testutil.SeededUsage {
+	return testutil.SeededUsage{
+		EventID:            eventID,
+		MeterID:            meterID,
+		ExternalCustomerID: customer,
+		Timestamp:          s.insidePeriod,
+		QtyTotal:           decimal.NewFromInt(1),
+		IngestedAt:         s.periodStart,
+	}
+}
+
+func (s *EventDeletionServiceSuite) recordedRequest(reqID string) {
+	s.seedMeteredFeature("feat_m1", "m1", "ev_m1")
+	s.seedRequest(reqID, []string{"c1"}, []string{"feat_m1"}, "c1")
+	s.logRepo.SeedUsage(s.usage("e1", "m1", "c1"), s.usage("e2", "m1", "c1"))
+	refused, err := s.svc.Record(s.GetContext(), reqID)
+	s.NoError(err)
+	s.False(refused)
+}
+
+func (s *EventDeletionServiceSuite) TestRecord_StoresCounts() {
+	s.seedMeteredFeature("feat_m1", "m1", "ev_m1")
+	s.seedMeteredFeature("feat_m2", "m2", "ev_m2")
+	s.seedRequest("r1", []string{"c1"}, []string{"feat_m1", "feat_m2"}, "c1")
+	s.logRepo.SeedUsage(
+		s.usage("e1", "m1", "c1"), s.usage("e1", "m2", "c1"),
+		s.usage("e2", "m1", "c1"), s.usage("e3", "m2", "c1"),
+	)
+
+	refused, err := s.svc.Record(s.GetContext(), "r1")
+
+	s.NoError(err)
+	s.False(refused)
+	row := s.firstRow("r1")
+	s.EqualValues(3, row.ManifestEvents, "e1 on two meters is one event")
+	s.EqualValues(4, row.ManifestRows)
+	s.EqualValues(4, row.DeletedMeterUsageRows)
+	s.True(row.Step.Recorded())
+	s.Equal(types.EventDeletionStepDeletingMeterUsage, row.Step)
+}
+
+func (s *EventDeletionServiceSuite) TestRecord_ScopeIsNamedCustomersOnly() {
+	s.seedMeteredFeature("feat_m1", "m1", "ev_m1")
+	s.seedRequest("r1", []string{"child_1"}, []string{"feat_m1"}, "child_1", "parent_1")
+	s.logRepo.SeedUsage(s.usage("e1", "m1", "child_1"), s.usage("e2", "m1", "parent_1"))
+
+	refused, err := s.svc.Record(s.GetContext(), "r1")
+
+	s.NoError(err)
+	s.False(refused)
+	logs := s.logRepo.Logs()
+	s.Require().Len(logs, 1)
+	s.Equal("child_1", logs[0].ExternalCustomerID)
+}
+
+func (s *EventDeletionServiceSuite) TestRecord_StrandedMeterRefusesAndClearsManifest() {
+	s.seedMeteredFeature("feat_m1", "m1", "ev_m1")
+	s.seedRequest("r1", []string{"c1"}, []string{"feat_m1"}, "c1", "parent_1")
+	s.logRepo.SeedUsage(s.usage("e1", "m1", "c1"), s.usage("e1", "m2", "c1"))
+	s.logRepo.SeedLogs(
+		testutil.DeletedEventLog{EventID: "partial", MeterID: "m1", ExternalCustomerID: "c1", RequestID: "r1"},
+		testutil.DeletedEventLog{EventID: "other", MeterID: "m1", ExternalCustomerID: "c9", RequestID: "r2"},
+	)
+	s.logRepo.FailOn = "record_manifest"
+
+	refused, err := s.svc.Record(s.GetContext(), "r1")
+
+	s.NoError(err)
+	s.True(refused)
+	rows, _ := s.requestRepo.ListByRequestID(s.GetContext(), "r1")
+	s.Require().Len(rows, 2)
+	for _, row := range rows {
+		s.Equal(types.EventDeletionStatusFailed, row.DeletionStatus)
+		s.Equal(string(types.EventDeletionReasonMultipleMetersPerEvent), *row.FailureReason)
+	}
+	logs := s.logRepo.Logs()
+	s.Require().Len(logs, 1, "refusal removes only this request's partial manifest")
+	s.Equal("r2", logs[0].RequestID)
+}
+
+func (s *EventDeletionServiceSuite) TestRecord_SkipsWhenManifestRecorded() {
+	s.recordedRequest("r1")
+	logsBefore := len(s.logRepo.Logs())
+	s.logRepo.SeedUsage(s.usage("e9", "m1", "c1"))
+
+	refused, err := s.svc.Record(s.GetContext(), "r1")
+
+	s.NoError(err)
+	s.False(refused)
+	s.Len(s.logRepo.Logs(), logsBefore)
+	s.EqualValues(2, s.firstRow("r1").ManifestRows)
+}
+
+func (s *EventDeletionServiceSuite) TestRecord_UnknownRequest() {
+	_, err := s.svc.Record(s.GetContext(), "missing")
+
+	s.True(ierr.IsNotFound(err))
+}
+
+func (s *EventDeletionServiceSuite) TestDeleteFrom_DeletesAndSubmitsFirstMarker() {
+	s.recordedRequest("r1")
+	s.svc.mutationPoll = 0
+
+	err := s.svc.DeleteFrom(s.GetContext(), "r1", events.DeletionTableMeterUsage)
+
+	s.NoError(err)
+	s.Equal([]string{"r1:meter_usage:0"}, s.logRepo.Submitted())
+	s.Empty(s.logRepo.RemainingUsage())
+	s.Equal(types.EventDeletionStepDeletingMeterUsage, s.firstRow("r1").Step)
+}
+
+func (s *EventDeletionServiceSuite) TestDeleteFrom_ReattachesRunningMutation() {
+	s.recordedRequest("r1")
+	s.svc.mutationPoll = 0
+	s.logRepo.QueueMutationStatus("r1:meter_usage:0", events.MutationStatus{State: events.MutationRunning}, events.MutationStatus{State: events.MutationDone})
+
+	err := s.svc.DeleteFrom(s.GetContext(), "r1", events.DeletionTableMeterUsage)
+
+	s.NoError(err)
+	s.Empty(s.logRepo.Submitted())
+	s.Zero(s.firstRow("r1").MutationAttempts["meter_usage"])
+}
+
+func (s *EventDeletionServiceSuite) TestDeleteFrom_ResubmitsAfterFailingGrace() {
+	s.recordedRequest("r1")
+	s.svc.mutationPoll = 0
+	s.svc.mutationPoll = 2 * time.Millisecond
+	s.svc.failingGrace = 20 * time.Millisecond
+	failing := make([]events.MutationStatus, 500)
+	for i := range failing {
+		failing[i] = events.MutationStatus{State: events.MutationFailing}
+	}
+	s.logRepo.QueueMutationStatus("r1:meter_usage:0", failing...)
+
+	err := s.svc.DeleteFrom(s.GetContext(), "r1", events.DeletionTableMeterUsage)
+
+	s.NoError(err)
+	s.Equal([]string{"r1:meter_usage:0"}, s.logRepo.Killed())
+	s.Equal([]string{"r1:meter_usage:1"}, s.logRepo.Submitted())
+	row := s.firstRow("r1")
+	s.Equal(1, row.MutationAttempts["meter_usage"])
+	s.Equal("MUTATION_FAILING", lo.FromPtr(row.LastError))
+}
+
+func (s *EventDeletionServiceSuite) TestDeleteFrom_WaitsAfterSubmitBeforeReadingStatus() {
+	s.recordedRequest("r1")
+	s.svc.mutationPoll = 40 * time.Millisecond
+	started := time.Now()
+
+	err := s.svc.DeleteFrom(s.GetContext(), "r1", events.DeletionTableMeterUsage)
+
+	s.NoError(err)
+	s.GreaterOrEqual(time.Since(started), 40*time.Millisecond)
+}
+
+func (s *EventDeletionServiceSuite) TestDeleteFrom_KeepsPollingWhileFailingInsideGrace() {
+	s.recordedRequest("r1")
+	s.svc.mutationPoll = 0
+	s.logRepo.QueueMutationStatus("r1:meter_usage:0",
+		events.MutationStatus{State: events.MutationFailing},
+		events.MutationStatus{State: events.MutationDone},
+	)
+
+	err := s.svc.DeleteFrom(s.GetContext(), "r1", events.DeletionTableMeterUsage)
+
+	s.NoError(err)
+	s.Empty(s.logRepo.Killed())
+	s.Empty(s.logRepo.Submitted())
+}
+
+func (s *EventDeletionServiceSuite) TestDeleteFrom_WaitsWhileOtherDeletionRunning() {
+	s.recordedRequest("r1")
+	s.svc.mutationPoll = time.Millisecond
+	s.logRepo.OtherRunning = true
+	ctx, cancel := context.WithTimeout(s.GetContext(), 50*time.Millisecond)
+	defer cancel()
+
+	err := s.svc.DeleteFrom(ctx, "r1", events.DeletionTableEvents)
+
+	s.ErrorIs(err, context.DeadlineExceeded)
+	s.Empty(s.logRepo.Submitted())
+}
+
+func (s *EventDeletionServiceSuite) TestDeleteFrom_RefusesBeforeManifest() {
+	s.seedRequest("r1", []string{"c1"}, nil, "c1")
+
+	err := s.svc.DeleteFrom(s.GetContext(), "r1", events.DeletionTableMeterUsage)
+
+	s.Error(err)
+	s.Empty(s.logRepo.Submitted())
+}
+
+func (s *EventDeletionServiceSuite) TestDeleteFrom_ManifestCountMismatchIsRetryable() {
+	s.recordedRequest("r1")
+	five := uint64(5)
+	s.NoError(s.requestRepo.UpdateProgress(s.GetContext(), "r1", &events.DeletionProgress{ManifestRows: &five}))
+
+	err := s.svc.DeleteFrom(s.GetContext(), "r1", events.DeletionTableMeterUsage)
+
+	s.Error(err)
+	s.True(ierr.IsDatabase(err))
+	s.Empty(s.logRepo.Submitted())
+}
+
+func (s *EventDeletionServiceSuite) TestDeleteFrom_EmptyManifestSubmitsNothing() {
+	s.seedMeteredFeature("feat_m1", "m1", "ev_m1")
+	s.seedRequest("r1", []string{"c1"}, []string{"feat_m1"}, "c1")
+	refused, err := s.svc.Record(s.GetContext(), "r1")
+	s.NoError(err)
+	s.False(refused)
+
+	s.NoError(s.svc.DeleteFrom(s.GetContext(), "r1", events.DeletionTableEvents))
+
+	s.Empty(s.logRepo.Submitted())
+}
+
+func (s *EventDeletionServiceSuite) TestNoteFailure_RecordsCode() {
+	s.seedRequest("r1", []string{"c1"}, nil, "c1")
+
+	s.NoError(s.svc.NoteFailure(s.GetContext(), "r1", types.EventDeletionStepRecording, "CH_TIMEOUT"))
+
+	row := s.firstRow("r1")
+	s.Equal(types.EventDeletionStepRecording, row.Step)
+	s.Equal("CH_TIMEOUT", *row.LastError)
+}
+
+func (s *EventDeletionServiceSuite) TestRecord_TooManyEventsRefusesAndClearsManifest() {
+	s.seedMeteredFeature("feat_m1", "m1", "ev_m1")
+	s.seedRequest("r1", []string{"c1"}, []string{"feat_m1"}, "c1")
+	s.logRepo.SeedUsage(s.usage("e1", "m1", "c1"))
+	s.logRepo.CountTargetsOverride = &events.DeletionCounts{Events: events.MaxEventsPerRequest + 1}
+	s.logRepo.FailOn = "record_manifest"
+
+	refused, err := s.svc.Record(s.GetContext(), "r1")
+
+	s.NoError(err)
+	s.True(refused)
+	row := s.firstRow("r1")
+	s.Equal(types.EventDeletionStatusFailed, row.DeletionStatus)
+	s.Equal(string(types.EventDeletionReasonTooManyEvents), *row.FailureReason)
+	s.False(row.Step.Recorded())
+}
+
+func (s *EventDeletionServiceSuite) TestRecord_ResumeKeepsSavedStepAndManifest() {
+	ctx := s.GetContext()
+	s.seedRequest("r1", []string{"c1"}, nil, "c1")
+	progress := &events.DeletionProgress{
+		Step:                  lo.ToPtr(types.EventDeletionStepDeletingEvents),
+		ManifestRows:          lo.ToPtr(uint64(7)),
+		DeletedMeterUsageRows: lo.ToPtr(uint64(3)),
+	}
+	s.NoError(s.requestRepo.UpdateProgress(ctx, "r1", progress))
+
+	refused, err := s.svc.Record(ctx, "r1")
+
+	s.NoError(err)
+	s.False(refused)
+	row := s.firstRow("r1")
+	s.Equal(uint64(7), row.ManifestRows)
+	s.Equal(uint64(3), row.DeletedMeterUsageRows)
+	s.Equal(types.EventDeletionStepDeletingEvents, row.Step)
+}
+
+// ---------- phase 2 verify, recompute, complete, recheck ----------
+
+func (s *EventDeletionServiceSuite) deletedRequest(reqID string) {
+	s.recordedRequest(reqID)
+	s.svc.mutationPoll = 0
+	s.NoError(s.svc.DeleteFrom(s.GetContext(), reqID, events.DeletionTableMeterUsage))
+	s.NoError(s.svc.DeleteFrom(s.GetContext(), reqID, events.DeletionTableEvents))
+}
+
+func (s *EventDeletionServiceSuite) verifiedRequest(reqID string) {
+	s.deletedRequest(reqID)
+	passed, _, err := s.svc.Verify(s.GetContext(), reqID)
+	s.NoError(err)
+	s.True(passed)
+	s.NoError(s.svc.RecomputeDrafts(s.GetContext(), reqID))
+}
+
+func (s *EventDeletionServiceSuite) TestVerify_PassesWhenNothingRemains() {
+	s.deletedRequest("r1")
+
+	passed, appended, err := s.svc.Verify(s.GetContext(), "r1")
+
+	s.NoError(err)
+	s.True(passed)
+	s.Zero(appended)
+	s.Equal(types.EventDeletionStepVerifying, s.firstRow("r1").Step)
+}
+
+func (s *EventDeletionServiceSuite) TestVerify_RechecksStrandedMetersBeforePassing() {
+	tests := []struct {
+		name     string
+		stranded *events.StrandedMeters
+		passes   bool
+	}{
+		{name: "nothing stranded", stranded: &events.StrandedMeters{}, passes: true},
+		{name: "late row stranded a meter", stranded: &events.StrandedMeters{EventCount: 1, MetersInvolved: []string{"m2"}}},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+			s.deletedRequest("r1")
+			logRepo := &strandedLogRepo{DeletedEventsLogRepository: s.logRepo, stranded: tt.stranded}
+			s.svc.EventDeletionLogRepo = logRepo
+
+			passed, _, err := s.svc.Verify(s.GetContext(), "r1")
+
+			s.Equal(1, logRepo.calls)
+			s.Equal(tt.passes, passed)
+			if tt.passes {
+				s.NoError(err)
+				return
+			}
+			s.ErrorIs(err, types.ErrEventDeletionFailureNoted)
+			s.Equal("STRANDED_METER", lo.FromPtr(s.firstRow("r1").LastError))
+		})
+	}
+}
+
+func (s *EventDeletionServiceSuite) TestVerify_PartialAppendRecountsFromClickHouse() {
+	s.deletedRequest("r1")
+	s.logRepo.SeedUsage(s.usage("e3", "m1", "c1"))
+
+	scope, ref, err := s.svc.scopeFor(s.GetContext(), []*events.DeletionRequest{s.firstRow("r1")})
+	s.NoError(err)
+	_, err = s.logRepo.RecordManifest(s.GetContext(), scope, events.DeletionStamp{RequestID: "r1", DeletedAt: clock.Now()})
+	s.NoError(err)
+	s.EqualValues(2, s.firstRow("r1").ManifestRows, "the append crashed before storing counts")
+
+	passed, appended, err := s.svc.Verify(s.GetContext(), "r1")
+
+	s.NoError(err)
+	s.False(passed)
+	s.Zero(appended, "the rows were already appended")
+	counts, err := s.logRepo.CountManifest(s.GetContext(), ref)
+	s.NoError(err)
+	s.Equal(counts.Rows, s.firstRow("r1").ManifestRows)
+	s.Equal(counts.Events, s.firstRow("r1").ManifestEvents)
+	s.EqualValues(3, counts.Rows)
+
+	s.NoError(s.svc.DeleteFrom(s.GetContext(), "r1", events.DeletionTableMeterUsage))
+	s.Empty(s.logRepo.RemainingUsage())
+}
+
+func (s *EventDeletionServiceSuite) TestDeleteFrom_StaleZeroManifestStillDeletes() {
+	s.seedMeteredFeature("feat_m1", "m1", "ev_m1")
+	s.seedRequest("r1", []string{"c1"}, []string{"feat_m1"}, "c1")
+	s.svc.mutationPoll = 0
+	refused, err := s.svc.Record(s.GetContext(), "r1")
+	s.NoError(err)
+	s.False(refused)
+	s.Zero(s.firstRow("r1").ManifestRows)
+
+	s.logRepo.SeedUsage(s.usage("e1", "m1", "c1"))
+	scope, _, err := s.svc.scopeFor(s.GetContext(), []*events.DeletionRequest{s.firstRow("r1")})
+	s.NoError(err)
+	_, err = s.logRepo.RecordManifest(s.GetContext(), scope, events.DeletionStamp{RequestID: "r1", DeletedAt: clock.Now()})
+	s.NoError(err)
+
+	s.NoError(s.svc.DeleteFrom(s.GetContext(), "r1", events.DeletionTableMeterUsage))
+
+	s.Empty(s.logRepo.RemainingUsage())
+}
+
+func (s *EventDeletionServiceSuite) TestVerify_PastVerifyingShortCircuits() {
+	s.deletedRequest("r1")
+	s.NoError(s.requestRepo.UpdateProgress(s.GetContext(), "r1", &events.DeletionProgress{Step: lo.ToPtr(types.EventDeletionStepRecomputing)}))
+	s.logRepo.SeedUsage(s.usage("e3", "m1", "c1"))
+
+	passed, appended, err := s.svc.Verify(s.GetContext(), "r1")
+
+	s.NoError(err)
+	s.True(passed)
+	s.Zero(appended)
+	s.Equal(types.EventDeletionStepRecomputing, s.firstRow("r1").Step)
+}
+
+func (s *EventDeletionServiceSuite) TestVerify_AppendsLateScopeRow() {
+	s.deletedRequest("r1")
+	prevManifestRows := s.firstRow("r1").ManifestRows
+	s.logRepo.SeedUsage(s.usage("e3", "m1", "c1"))
+
+	passed, appended, err := s.svc.Verify(s.GetContext(), "r1")
+
+	s.NoError(err)
+	s.False(passed)
+	s.EqualValues(1, appended)
+	s.EqualValues(prevManifestRows+1, s.firstRow("r1").ManifestRows)
+	s.False(s.firstRow("r1").Step.Verified())
+	s.Equal(map[string]int{"meter_usage": 1, "events": 1}, s.firstRow("r1").MutationAttempts)
+}
+
+func (s *EventDeletionServiceSuite) TestVerify_StrandedLateRowIsNotAppended() {
+	s.deletedRequest("r1")
+	manifestRows := s.firstRow("r1").ManifestRows
+	s.logRepo.SeedUsage(s.usage("e3", "m1", "c1"), s.usage("e3", "m2", "c1"))
+
+	passed, appended, err := s.svc.Verify(s.GetContext(), "r1")
+
+	s.Error(err)
+	s.ErrorIs(err, types.ErrEventDeletionFailureNoted)
+	s.False(passed)
+	s.Zero(appended)
+	row := s.firstRow("r1")
+	s.Equal("STRANDED_METER", lo.FromPtr(row.LastError))
+	s.Equal(manifestRows, row.ManifestRows)
+	s.Len(s.logRepo.Logs(), int(manifestRows), "the stranded row never joins the manifest")
+}
+
+func (s *EventDeletionServiceSuite) TestVerify_NotPassedRearmsDeletes() {
+	s.deletedRequest("r1")
+	s.logRepo.SeedUsage(s.usage("e3", "m1", "c1"))
+
+	passed, _, err := s.svc.Verify(s.GetContext(), "r1")
+	s.NoError(err)
+	s.False(passed)
+
+	s.NoError(s.svc.DeleteFrom(s.GetContext(), "r1", events.DeletionTableMeterUsage))
+
+	submitted := s.logRepo.Submitted()
+	s.Equal("r1:meter_usage:1", submitted[len(submitted)-1])
+	s.Empty(s.logRepo.RemainingUsage())
+}
+
+func (s *EventDeletionServiceSuite) TestVerify_RequiresVisibleManifest() {
+	s.recordedRequest("r1")
+	s.NoError(s.requestRepo.UpdateProgress(s.GetContext(), "r1", &events.DeletionProgress{ManifestRows: lo.ToPtr(uint64(9))}))
+
+	_, _, err := s.svc.Verify(s.GetContext(), "r1")
+
+	s.Error(err)
+	s.False(s.firstRow("r1").Step.Verified())
+}
+
+func (s *EventDeletionServiceSuite) TestVerify_EmptyScopeCompletesWithZero() {
+	s.seedMeteredFeature("feat_m1", "m1", "ev_m1")
+	s.seedRequest("r1", []string{"c1"}, []string{"feat_m1"}, "c1")
+	s.svc.mutationPoll = 0
+	ctx := s.GetContext()
+
+	refused, err := s.svc.Record(ctx, "r1")
+	s.NoError(err)
+	s.False(refused)
+	s.NoError(s.svc.DeleteFrom(ctx, "r1", events.DeletionTableMeterUsage))
+	s.NoError(s.svc.DeleteFrom(ctx, "r1", events.DeletionTableEvents))
+
+	passed, _, err := s.svc.Verify(ctx, "r1")
+	s.NoError(err)
+	s.True(passed)
+	s.NoError(s.svc.RecomputeDrafts(ctx, "r1"))
+	s.NoError(s.svc.Complete(ctx, "r1"))
+
+	s.Equal(types.EventDeletionStatusCompleted, s.firstRow("r1").DeletionStatus)
+	s.Zero(s.firstRow("r1").ManifestRows)
+}
+
+func (s *EventDeletionServiceSuite) TestRecomputeDrafts_ErrorIsReturned() {
+	s.seedCustomer("cust_1", "c1")
+	s.seedMeteredFeature("feat_1", "m1", "api_call")
+	s.seedSubscription("sub_1", "cust_1", "m1")
+	edited := s.seedInvoice("inv_edited", "cust_1", lo.ToPtr("sub_1"), types.InvoiceStatusDraft, s.periodStart, s.periodEnd)
+	edited.IsManuallyEdited = true
+	s.NoError(s.GetStores().InvoiceRepo.Update(s.GetContext(), edited))
+	s.seedRequest("r1", []string{"c1"}, []string{"feat_1"}, "c1")
+	s.NoError(s.requestRepo.UpdateProgress(s.GetContext(), "r1", &events.DeletionProgress{ManifestRows: lo.ToPtr(uint64(2))}))
+
+	err := s.svc.RecomputeDrafts(s.GetContext(), "r1")
+
+	s.Error(err)
+	s.NotErrorIs(err, types.ErrEventDeletionRetryable, "an edited draft refusal is permanent")
+	s.Equal(types.EventDeletionStepRecomputing, s.firstRow("r1").Step)
+}
+
+func (s *EventDeletionServiceSuite) TestComputeDrafts_ComputeFailureStaysRetryable() {
+	s.seedCustomer("cust_1", "c1")
+	s.seedInvoice("inv_draft", "cust_1", lo.ToPtr("sub_gone"), types.InvoiceStatusDraft, s.periodStart, s.periodEnd)
+
+	scope := &events.MeterUsageQueryParams{StartTime: s.periodStart, EndTime: s.periodEnd}
+	err := s.svc.computeDrafts(s.GetContext(), NewInvoiceService(s.params()), "sub_gone", scope)
+
+	s.Require().Error(err)
+	s.ErrorIs(err, types.ErrEventDeletionRetryable)
+	s.True(ierr.IsNotFound(err), "the underlying cause stays visible")
+}
+
+func (s *EventDeletionServiceSuite) TestRecomputeDrafts_EmptyManifestStillRepairsDrafts() {
+	s.seedCustomer("cust_1", "c1")
+	s.seedMeteredFeature("feat_1", "m1", "api_call")
+	s.seedSubscription("sub_1", "cust_1", "m1")
+	edited := s.seedInvoice("inv_edited", "cust_1", lo.ToPtr("sub_1"), types.InvoiceStatusDraft, s.periodStart, s.periodEnd)
+	edited.IsManuallyEdited = true
+	s.NoError(s.GetStores().InvoiceRepo.Update(s.GetContext(), edited))
+	s.seedRequest("r1", []string{"c1"}, []string{"feat_1"}, "c1")
+
+	err := s.svc.RecomputeDrafts(s.GetContext(), "r1")
+
+	s.Error(err, "a resubmitted request with an empty manifest still visits the drafts")
+	s.Equal(types.EventDeletionStepRecomputing, s.firstRow("r1").Step)
+}
+
+func (s *EventDeletionServiceSuite) TestRecomputeDrafts_DropsCheckpointsSpanningTheWindow() {
+	s.seedCustomer("cust_1", "c1")
+	s.seedCustomer("cust_2", "c2")
+	s.seedMeteredFeature("feat_1", "m1", "api_call")
+	s.seedRequest("r1", []string{"c1"}, []string{"feat_1"}, "c1")
+
+	seed := func(id, customerID, meterID string, until time.Time) {
+		_, err := s.GetStores().MeterUsageCheckpointRepo.Upsert(s.GetContext(), &meterusagecheckpoint.MeterUsageCheckpoint{
+			ID:              id,
+			CustomerID:      customerID,
+			MeterID:         meterID,
+			AggregationType: types.AggregationSum,
+			Total:           decimal.NewFromInt(5),
+			AggregatedUntil: until,
+			EnvironmentID:   types.GetEnvironmentID(s.GetContext()),
+			BaseModel:       types.GetDefaultBaseModel(s.GetContext()),
+		})
+		s.NoError(err)
+	}
+	seed("ck_before", "cust_1", "m1", s.periodStart)
+	seed("ck_inside", "cust_1", "m1", s.periodEnd)
+	seed("ck_other_meter", "cust_1", "m2", s.periodEnd)
+	seed("ck_other_customer", "cust_2", "m1", s.periodEnd)
+
+	s.NoError(s.svc.RecomputeDrafts(s.GetContext(), "r1"))
+
+	latest := func(customerID, meterID string) *meterusagecheckpoint.MeterUsageCheckpoint {
+		got, err := s.GetStores().MeterUsageCheckpointRepo.GetLatestBefore(s.GetContext(), meterusagecheckpoint.GetLatestBeforeParams{
+			CustomerID:      customerID,
+			MeterID:         meterID,
+			AggregationType: types.AggregationSum,
+			Before:          s.periodEnd.AddDate(1, 0, 0),
+		})
+		s.NoError(err)
+		return got
+	}
+
+	s.Require().NotNil(latest("cust_1", "m1"))
+	s.Equal("ck_before", latest("cust_1", "m1").ID, "a checkpoint at the window start is kept; the one after is removed")
+	s.NotNil(latest("cust_1", "m2"), "another meter is untouched")
+	s.NotNil(latest("cust_2", "m1"), "another customer is untouched")
+}
+
+func (s *EventDeletionServiceSuite) TestComputeDrafts_RefusesManuallyEditedDraft() {
+	s.seedCustomer("cust_1", "c1")
+	s.seedSubscription("sub_1", "cust_1")
+	edited := s.seedInvoice("inv_edited", "cust_1", lo.ToPtr("sub_1"), types.InvoiceStatusDraft, s.periodStart, s.periodEnd)
+	edited.IsManuallyEdited = true
+	s.NoError(s.GetStores().InvoiceRepo.Update(s.GetContext(), edited))
+
+	scope := &events.MeterUsageQueryParams{StartTime: s.periodStart, EndTime: s.periodEnd}
+	err := s.svc.computeDrafts(s.GetContext(), NewInvoiceService(s.params()), "sub_1", scope)
+
+	s.Error(err)
+	s.True(ierr.IsValidation(err))
+	s.NotErrorIs(err, types.ErrEventDeletionRetryable)
+	s.Equal(string(types.EventDeletionReasonManuallyEditedDraft), s.errorDetails(err)["reason"])
+	s.Equal("inv_edited", s.errorDetails(err)["invoice_id"])
+}
+
+func (s *EventDeletionServiceSuite) TestRecomputeDrafts_NoAffectedSubscriptionsIsNoop() {
+	s.seedCustomer("cust_1", "c1")
+	s.seedMeteredFeature("feat_m1", "m1", "ev_m1")
+	s.seedRequest("r1", []string{"c1"}, []string{"feat_m1"}, "c1")
+
+	s.NoError(s.svc.RecomputeDrafts(s.GetContext(), "r1"))
+}
+
+func (s *EventDeletionServiceSuite) TestComplete_RequiresVerified() {
+	s.deletedRequest("r1")
+
+	s.Error(s.svc.Complete(s.GetContext(), "r1"))
+
+	s.Equal(types.EventDeletionStatusDeleting, s.firstRow("r1").DeletionStatus)
+}
+
+func (s *EventDeletionServiceSuite) TestComplete_ReleasesLocksAndMovesToRechecking() {
+	s.verifiedRequest("r1")
+	ctx := s.GetContext()
+	s.NoError(s.svc.NoteFailure(ctx, "r1", types.EventDeletionStepRecomputing, "CH_TIMEOUT"))
+	key := cache.GenerateKey(ctx, cache.PrefixEvent, "e1")
+	held, err := s.GetLocker().AcquireLock(ctx, key, time.Hour)
+	s.NoError(err)
+	s.True(held.AcquiredSuccessfully())
+
+	s.NoError(s.svc.Complete(ctx, "r1"))
+
+	row := s.firstRow("r1")
+	s.Equal(types.EventDeletionStatusCompleted, row.DeletionStatus)
+	s.Equal(types.EventDeletionStepRechecking, row.Step)
+	s.Nil(row.LastError, "completed rows carry no last_error")
+	reacquired, err := s.GetLocker().AcquireLock(ctx, key, time.Hour)
+	s.NoError(err)
+	s.True(reacquired.AcquiredSuccessfully())
+}
+
+type failingReleaseLocker struct {
+	cache.Locker
+}
+
+func (failingReleaseLocker) ReleaseKeys(context.Context, ...string) error {
+	return errors.New("redis unavailable")
+}
+
+func (s *EventDeletionServiceSuite) TestComplete_ReleaseErrorFailsAndLeavesRequestOpen() {
+	s.verifiedRequest("r1")
+	s.svc.Locker = failingReleaseLocker{Locker: s.GetLocker()}
+
+	err := s.svc.Complete(s.GetContext(), "r1")
+
+	s.Error(err)
+	s.Equal(types.EventDeletionStatusDeleting, s.firstRow("r1").DeletionStatus)
+}
+
+func (s *EventDeletionServiceSuite) TestComplete_RetryAfterCompletedKeepsFreshLocks() {
+	s.verifiedRequest("r1")
+	ctx := s.GetContext()
+	s.NoError(s.svc.Complete(ctx, "r1"))
+	s.NoError(s.requestRepo.UpdateProgress(ctx, "r1", &events.DeletionProgress{Step: lo.ToPtr(types.EventDeletionStepCompleting)}))
+	key := cache.GenerateKey(ctx, cache.PrefixEvent, "e1")
+	fresh, err := s.GetLocker().AcquireLock(ctx, key, time.Hour)
+	s.NoError(err)
+	s.True(fresh.AcquiredSuccessfully())
+
+	s.NoError(s.svc.Complete(ctx, "r1"))
+
+	s.Equal(types.EventDeletionStepRechecking, s.firstRow("r1").Step)
+	contender, err := s.GetLocker().AcquireLock(ctx, key, time.Hour)
+	s.NoError(err)
+	s.False(contender.AcquiredSuccessfully(), "the re-ingest's lock must not be released by a retry")
+}
+
+func (s *EventDeletionServiceSuite) TestRecheck_CountsReingestSeparately() {
+	s.verifiedRequest("r1")
+	s.NoError(s.svc.Complete(s.GetContext(), "r1"))
+	completedAt := *s.firstRow("r1").CompletedAt
+	s.logRepo.SeedEvents(testutil.SeededEvent{
+		EventID:            "e1",
+		ExternalCustomerID: "c1",
+		Timestamp:          s.insidePeriod,
+		IngestedAt:         completedAt.Add(time.Minute),
+	})
+
+	s.NoError(s.svc.Recheck(s.GetContext(), "r1"))
+
+	row := s.firstRow("r1")
+	s.EqualValues(0, row.Recheck.Survivors)
+	s.EqualValues(1, row.Recheck.Reingested)
+	s.False(row.Recheck.CheckedAt.IsZero())
+	s.Equal(types.EventDeletionStepDone, row.Step)
+}
+
+func (s *EventDeletionServiceSuite) TestRecheck_SurvivorsAreCounted() {
+	s.verifiedRequest("r1")
+	s.NoError(s.svc.Complete(s.GetContext(), "r1"))
+	completedAt := *s.firstRow("r1").CompletedAt
+	late := s.usage("e1", "m1", "c1")
+	late.IngestedAt = completedAt.Add(-time.Minute)
+	s.logRepo.SeedUsage(late)
+
+	s.NoError(s.svc.Recheck(s.GetContext(), "r1"))
+
+	s.EqualValues(2, s.firstRow("r1").Recheck.Survivors)
+}
+
+func (s *EventDeletionServiceSuite) TestScopeFor_ResolvesMeterIDsFromFeatureIDs() {
+	s.seedMeteredFeature("feat_m1", "m1", "ev_m1")
+	s.seedRequest("r1", []string{"c1"}, []string{"feat_m1"}, "c1")
+	row := s.firstRow("r1")
+	s.Equal([]string{"feat_m1"}, row.FeatureIDs)
+
+	scope, _, err := s.svc.scopeFor(s.GetContext(), []*events.DeletionRequest{row})
+
+	s.NoError(err)
+	s.Equal([]string{"m1"}, scope.MeterIDs)
+	s.Equal([]string{"c1"}, scope.ExternalCustomerIDs)
+}
+
+func (s *EventDeletionServiceSuite) TestDriveMutation_StopsReplacingAfterCap() {
+	s.recordedRequest("r1")
+	s.svc.mutationPoll = 0
+	s.svc.failingGrace = 0
+	failing := make([]events.MutationStatus, 10)
+	for i := range failing {
+		failing[i] = events.MutationStatus{State: events.MutationFailing}
+	}
+	for attempt := 0; attempt <= maxMutationAttempts+1; attempt++ {
+		s.logRepo.QueueMutationStatus(deletionMarker("r1", events.DeletionTableMeterUsage, attempt), failing...)
+	}
+
+	err := s.svc.DeleteFrom(s.GetContext(), "r1", events.DeletionTableMeterUsage)
+
+	s.Require().Error(err)
+	s.True(errors.Is(err, types.ErrEventDeletionFailureNoted))
+	s.True(ierr.IsInvalidOperation(err))
+	s.Len(s.logRepo.Killed(), maxMutationAttempts+1)
+	s.Len(s.logRepo.Submitted(), maxMutationAttempts)
+	s.Equal("MUTATION_FAILING", lo.FromPtr(s.firstRow("r1").LastError))
+}
+
+func (s *EventDeletionServiceSuite) TestComplete_RetryAfterCompletedClearsLastError() {
+	s.verifiedRequest("r1")
+	ctx := s.GetContext()
+	s.NoError(s.svc.Complete(ctx, "r1"))
+	s.NoError(s.svc.NoteFailure(ctx, "r1", types.EventDeletionStepCompleting, "INTERNAL_ERROR"))
+
+	s.NoError(s.svc.Complete(ctx, "r1"))
+
+	row := s.firstRow("r1")
+	s.Equal(types.EventDeletionStepRechecking, row.Step)
+	s.Nil(row.LastError, "a retried completion must stay eligible for its recheck")
+}
+
+func (s *EventDeletionServiceSuite) TestRecheck_DropsCheckpointsSavedAfterTheDelete() {
+	s.seedCustomer("cust_1", "c1")
+	s.verifiedRequest("r1")
+	s.NoError(s.svc.Complete(s.GetContext(), "r1"))
+	_, err := s.GetStores().MeterUsageCheckpointRepo.Upsert(s.GetContext(), &meterusagecheckpoint.MeterUsageCheckpoint{
+		ID:              "ck_late",
+		CustomerID:      "cust_1",
+		MeterID:         "m1",
+		AggregationType: types.AggregationSum,
+		Total:           decimal.NewFromInt(5),
+		AggregatedUntil: s.periodEnd,
+		EnvironmentID:   types.GetEnvironmentID(s.GetContext()),
+		BaseModel:       types.GetDefaultBaseModel(s.GetContext()),
+	})
+	s.NoError(err)
+
+	s.NoError(s.svc.Recheck(s.GetContext(), "r1"))
+
+	got, err := s.GetStores().MeterUsageCheckpointRepo.GetLatestBefore(s.GetContext(), meterusagecheckpoint.GetLatestBeforeParams{
+		CustomerID:      "cust_1",
+		MeterID:         "m1",
+		AggregationType: types.AggregationSum,
+		Before:          s.periodEnd.AddDate(1, 0, 0),
+	})
+	s.NoError(err)
+	s.Nil(got)
+}
+
+func (s *EventDeletionServiceSuite) seedLegacy(reqID, externalID string, startedAgo time.Duration) {
+	s.seedRequest(reqID, []string{externalID}, nil, externalID)
+	s.firstRow(reqID).Step = ""
+	s.firstRow(reqID).StartedAt = clock.Now().Add(-startedAgo)
+}
+
+func (s *EventDeletionServiceSuite) TestListPending_ClosesAbandonedLegacyRowsOnly() {
+	s.seedLegacy("old_legacy", "ext_old", 2*time.Hour)
+	s.seedLegacy("young_legacy", "ext_young", 10*time.Minute)
+
+	pending, err := s.svc.ListPending(s.GetContext())
+
+	s.NoError(err)
+	s.Empty(pending.Deletions)
+	old := s.firstRow("old_legacy")
+	s.Equal(types.EventDeletionStatusFailed, old.DeletionStatus)
+	s.Equal(types.EventDeletionReasonAbandoned.String(), lo.FromPtr(old.FailureReason))
+	s.Equal(types.EventDeletionStatusDeleting, s.firstRow("young_legacy").DeletionStatus, "an old pod may still run it")
+}
+
+func (s *EventDeletionServiceSuite) TestListPending_SkipsLegacyCompletedRechecks() {
+	s.seedLegacy("legacy_done", "ext_legacy", 5*time.Hour)
+	s.completeAt("legacy_done", 3*time.Hour)
+
+	pending, err := s.svc.ListPending(s.GetContext())
+
+	s.NoError(err)
+	s.Empty(pending.Rechecks)
+}
+
+func (s *EventDeletionServiceSuite) TestListPending_CapsEachListOldestFirst() {
+	total := MaxPendingDeletions + 5
+	for i := 0; i < total; i++ {
+		ext := fmt.Sprintf("ext_%d", i)
+		s.seedPending(fmt.Sprintf("d%d", i), ext, time.Hour+time.Duration(total-i)*time.Second)
+		s.seedPending(fmt.Sprintf("c%d", i), ext+"_c", 5*time.Hour)
+		s.completeAt(fmt.Sprintf("c%d", i), 2*time.Hour+time.Duration(total-i)*time.Second)
+	}
+
+	pending, err := s.svc.ListPending(s.GetContext())
+
+	s.NoError(err)
+	s.Len(pending.Deletions, MaxPendingDeletions)
+	s.Len(pending.Rechecks, MaxPendingDeletions)
+	s.Equal("d0", pending.Deletions[0].RequestID, "oldest first")
+	s.Equal("c0", pending.Rechecks[0].RequestID, "oldest first")
+}
+
+func (s *EventDeletionServiceSuite) TestRetry_LegacyRowIsInvalidNotConflict() {
+	s.seedLegacy("legacy", "ext_legacy", 10*time.Minute)
+
+	_, err := s.svc.Retry(s.GetContext(), "legacy")
+
+	s.True(ierr.IsInvalidOperation(err))
+	s.False(ierr.IsAlreadyExists(err))
 }

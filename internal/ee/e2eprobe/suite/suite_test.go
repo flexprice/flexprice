@@ -92,8 +92,8 @@ func TestDefault_ParsesAndAppliesDefaults(t *testing.T) {
 		s.Tenant.Webhooks.SilenceAfter.Duration != 6*time.Hour {
 		t.Errorf("defaults not applied: %+v %+v", s.Defaults, s.Tenant.Webhooks)
 	}
-	if len(s.Personas) != 10 {
-		t.Errorf("personas = %d, want 10", len(s.Personas))
+	if len(s.Personas) != 11 {
+		t.Errorf("personas = %d, want 11", len(s.Personas))
 	}
 	canary, ok := s.Persona("alert-canary")
 	if !ok || !canary.HasTrait(e2eprobe.TraitWallet) || !canary.HasTrait(e2eprobe.TraitAlerts) || canary.HasTrait(e2eprobe.TraitEvents) {

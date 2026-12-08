@@ -12,6 +12,9 @@ import (
 
 var temporalScheduledStartTimeKey = temporal.NewSearchAttributeKeyTime("TemporalScheduledStartTime")
 
+// IngestionLag delays scheduled runs after window end.
+const IngestionLag = 15 * time.Minute
+
 // ExecuteExportWorkflowInput represents input for the export workflow
 type ExecuteExportWorkflowInput struct {
 	ScheduledTaskID string
@@ -155,6 +158,16 @@ func ExecuteExportWorkflow(ctx workflow.Context, input ExecuteExportWorkflowInpu
 
 	logger.Info("Task created in database", "task_id", taskID)
 
+	lagVersion := workflow.GetVersion(ctx, "export-ingestion-lag", workflow.DefaultVersion, 1)
+	if lagVersion >= 1 && ok && taskDetails.HasSchedule {
+		// Let late events land first.
+		if wait := taskDetails.EndTime.Add(IngestionLag).Sub(workflow.Now(ctx)); wait > 0 && wait <= IngestionLag {
+			if err := workflow.Sleep(ctx, wait); err != nil {
+				return nil, err
+			}
+		}
+	}
+
 	// ================================================================================
 	// STEP 4: Update Task to Processing
 	// ================================================================================
@@ -187,6 +200,9 @@ func ExecuteExportWorkflow(ctx workflow.Context, input ExecuteExportWorkflowInpu
 		EndTime:             taskDetails.EndTime,
 		JobConfig:           taskDetails.JobConfig,
 		CustomerExternalIDs: input.CustomerExternalIDs,
+		ManagedCopy:         taskDetails.ManagedCopy,
+		TaskID:              taskID,
+		SourceConfig:        taskDetails.SourceConfig,
 	}
 
 	var exportOutput export.ExportDataOutput
@@ -230,6 +246,7 @@ func ExecuteExportWorkflow(ctx workflow.Context, input ExecuteExportWorkflowInpu
 			FileURL:     exportOutput.FileURL,
 			RecordCount: exportOutput.RecordCount,
 			FileSize:    exportOutput.FileSizeBytes,
+			Metadata:    exportOutput.Metadata,
 		}
 
 		err = workflow.ExecuteActivity(ctx, taskActivity.CompleteTask, completeInput).Get(ctx, nil)
