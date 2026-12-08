@@ -104,16 +104,16 @@ func (s *ExportSchedule) Validate(interval ScheduledTaskInterval) error {
 			WithHint("day_of_month is only allowed for monthly schedules").
 			Mark(ierr.ErrValidation)
 	}
-	if interval != ScheduledTaskIntervalHourly && s.skippedByDST(loc, interval, clock.Now()) {
-		return ierr.NewError("schedule time is skipped by daylight saving").
-			WithHintf("%02d:%02d does not exist on some run days in %s. Pick a time outside the clock change.", s.Hour, s.Minute, s.Timezone).
+	if interval != ScheduledTaskIntervalHourly && s.ambiguousUnderDST(loc, interval, clock.Now()) {
+		return ierr.NewError("schedule time is ambiguous under daylight saving").
+			WithHintf("%02d:%02d does not exist or occurs twice on some run days in %s. Pick a time outside the clock change.", s.Hour, s.Minute, s.Timezone).
 			Mark(ierr.ErrValidation)
 	}
 	return nil
 }
 
-// skippedByDST reports a missing run time within two years.
-func (s *ExportSchedule) skippedByDST(loc *time.Location, interval ScheduledTaskInterval, from time.Time) bool {
+// ambiguousUnderDST reports a skipped or repeated run time within two years.
+func (s *ExportSchedule) ambiguousUnderDST(loc *time.Location, interval ScheduledTaskInterval, from time.Time) bool {
 	day := from.In(loc)
 	for i := 0; i < 2*366; i++ {
 		date := time.Date(day.Year(), day.Month(), day.Day()+i, 12, 0, 0, 0, loc)
@@ -126,6 +126,13 @@ func (s *ExportSchedule) skippedByDST(loc *time.Location, interval ScheduledTask
 		t := time.Date(date.Year(), date.Month(), date.Day(), s.Hour, s.Minute, 0, 0, loc)
 		if t.Hour() != s.Hour || t.Minute() != s.Minute {
 			return true
+		}
+		// Go may resolve to either occurrence.
+		for _, shift := range []time.Duration{-time.Hour, -30 * time.Minute, 30 * time.Minute, time.Hour} {
+			repeat := t.Add(shift).In(loc)
+			if repeat.Hour() == s.Hour && repeat.Minute() == s.Minute {
+				return true
+			}
 		}
 	}
 	return false

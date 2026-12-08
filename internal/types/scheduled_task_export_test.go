@@ -35,7 +35,8 @@ func TestExportScheduleValidate(t *testing.T) {
 		{"daily in dst gap", ScheduledTaskIntervalDaily, ExportSchedule{Hour: 2, Minute: 30, Timezone: "America/Los_Angeles"}, true},
 		{"weekly in dst gap", ScheduledTaskIntervalWeekly, ExportSchedule{Hour: 2, DayOfWeek: intPtr(0), Timezone: "America/Los_Angeles"}, true},
 		{"daily outside dst gap", ScheduledTaskIntervalDaily, ExportSchedule{Hour: 3, Timezone: "America/Los_Angeles"}, false},
-		{"daily repeated hour ok", ScheduledTaskIntervalDaily, ExportSchedule{Hour: 1, Minute: 30, Timezone: "America/Los_Angeles"}, false},
+		{"daily repeated hour rejected", ScheduledTaskIntervalDaily, ExportSchedule{Hour: 1, Minute: 30, Timezone: "America/Los_Angeles"}, true},
+		{"daily 01:00 fall back rejected", ScheduledTaskIntervalDaily, ExportSchedule{Hour: 1, Minute: 0, Timezone: "America/Los_Angeles"}, true},
 		{"hourly ignores dst gap", ScheduledTaskIntervalHourly, ExportSchedule{Hour: 2, Minute: 30, Timezone: "America/Los_Angeles"}, false},
 		{"weekly monday skips sunday gap", ScheduledTaskIntervalWeekly, ExportSchedule{Hour: 2, Minute: 30, DayOfWeek: intPtr(1), Timezone: "America/Los_Angeles"}, false},
 		{"monthly day 1 skips gap", ScheduledTaskIntervalMonthly, ExportSchedule{Hour: 2, Minute: 30, DayOfMonth: intPtr(1), Timezone: "America/Los_Angeles"}, false},
@@ -75,12 +76,16 @@ func TestValidateExportSchedule(t *testing.T) {
 	}
 }
 
-func TestSkippedByDST(t *testing.T) {
+func TestAmbiguousUnderDST(t *testing.T) {
 	la, err := time.LoadLocation("America/Los_Angeles")
 	if err != nil {
 		t.Fatal(err)
 	}
 	kolkata, err := time.LoadLocation("Asia/Kolkata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lordHowe, err := time.LoadLocation("Australia/Lord_Howe")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +103,15 @@ func TestSkippedByDST(t *testing.T) {
 		{"la 02:00 spring forward", la, daily, ExportSchedule{Hour: 2}, true},
 		{"la 02:59 spring forward", la, daily, ExportSchedule{Hour: 2, Minute: 59}, true},
 		{"la 03:00", la, daily, ExportSchedule{Hour: 3}, false},
-		{"la 01:59", la, daily, ExportSchedule{Hour: 1, Minute: 59}, false},
+		{"la 01:59 fall back", la, daily, ExportSchedule{Hour: 1, Minute: 59}, true},
+		{"la 00:59", la, daily, ExportSchedule{Hour: 0, Minute: 59}, false},
+		{"la 01:00 fall back", la, daily, ExportSchedule{Hour: 1}, true},
+		{"la weekly sunday 01:30 fall back", la, weekly, ExportSchedule{Hour: 1, Minute: 30, DayOfWeek: intPtr(0)}, true},
+		{"la weekly monday 01:30", la, weekly, ExportSchedule{Hour: 1, Minute: 30, DayOfWeek: intPtr(1)}, false},
+		{"la monthly day 1 01:30 hits 2026-11-01", la, monthly, ExportSchedule{Hour: 1, Minute: 30, DayOfMonth: intPtr(1)}, true},
+		{"lord howe 01:45 half-hour fall back", lordHowe, daily, ExportSchedule{Hour: 1, Minute: 45}, true},
+		{"lord howe 02:15 half-hour spring forward", lordHowe, daily, ExportSchedule{Hour: 2, Minute: 15}, true},
+		{"lord howe 12:00", lordHowe, daily, ExportSchedule{Hour: 12}, false},
 		{"kolkata no dst", kolkata, daily, ExportSchedule{Hour: 2, Minute: 30}, false},
 		{"utc", time.UTC, daily, ExportSchedule{Hour: 2, Minute: 30}, false},
 		{"la weekly monday 02:30", la, weekly, ExportSchedule{Hour: 2, Minute: 30, DayOfWeek: intPtr(1)}, false},
@@ -109,7 +122,7 @@ func TestSkippedByDST(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.s.skippedByDST(tt.loc, tt.interval, from); got != tt.want {
+			if got := tt.s.ambiguousUnderDST(tt.loc, tt.interval, from); got != tt.want {
 				t.Fatalf("got %v want %v", got, tt.want)
 			}
 		})
