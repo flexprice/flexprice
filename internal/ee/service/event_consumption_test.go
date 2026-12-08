@@ -3,7 +3,11 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"math/rand"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,9 +25,13 @@ import (
 type recordingEventRepo struct {
 	events.Repository
 	inserted []*events.Event
+	err      error
 }
 
 func (r *recordingEventRepo) BulkInsertEvents(_ context.Context, evs []*events.Event) error {
+	if r.err != nil {
+		return r.err
+	}
 	r.inserted = append(r.inserted, evs...)
 	return nil
 }
@@ -161,7 +169,7 @@ func TestEventConsumption_SingleScope(t *testing.T) {
 				eventRepo:     repo,
 				pubSub:        bus,
 			}
-			s.bulkBatcher = newEventBatcher(1, 60_000, s.publishBatchLocal, s.Logger)
+			s.bulkBatcher = newEventBatcher(1, 60_000, 0, s.publishBatchLocal, s.Logger)
 			defer s.bulkBatcher.Close()
 
 			require.NoError(t, s.processMessageBatchToBulk(ctx, message.NewMessage("m1", payload)))
@@ -191,12 +199,239 @@ type publishedMsg struct {
 
 type recordingPubSub struct {
 	pubsub.PubSub
+	mu        sync.Mutex
+	calls     int
 	published []publishedMsg
+	// Optional failure injection per call.
+	fail func(ctx context.Context, call int) error
 }
 
-func (r *recordingPubSub) Publish(_ context.Context, topic string, msg *message.Message) error {
+func (r *recordingPubSub) Publish(ctx context.Context, topic string, msg *message.Message) error {
+	r.mu.Lock()
+	r.calls++
+	call := r.calls
+	r.mu.Unlock()
+
+	if r.fail != nil {
+		if err := r.fail(ctx, call); err != nil {
+			return err
+		}
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.published = append(r.published, publishedMsg{topic: topic, msg: msg})
 	return nil
+}
+
+func (r *recordingPubSub) publishedIDs(t *testing.T) map[string]bool {
+	t.Helper()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	ids := make(map[string]bool)
+	for _, pub := range r.published {
+		var batch events.EventBatch
+		require.NoError(t, json.Unmarshal(pub.msg.Payload, &batch))
+		for _, e := range batch.Events {
+			ids[e.ID] = true
+		}
+	}
+	return ids
+}
+
+// Invariant: ack implies published or inserted.
+func TestBatchToBulk_NoAckWithoutPublish(t *testing.T) {
+	errBroker := errors.New("broker unavailable")
+	big := mkEvt("big", "tA", "e1")
+	big.Properties["blob"] = strings.Repeat("x", 2048)
+
+	tests := []struct {
+		name           string
+		evts           []*events.Event
+		flushSize      int
+		publishTimeout time.Duration
+		fail           func(ctx context.Context, call int) error
+		repoErr        error
+		closeFirst     bool
+		cancelAfter    time.Duration
+		wantAcked      int
+	}{
+		{
+			name:      "publish ok",
+			evts:      []*events.Event{mkEvt("a", "tA", "e1")},
+			wantAcked: 1,
+		},
+		{
+			name:      "broker error nacks",
+			evts:      []*events.Event{mkEvt("a", "tA", "e1")},
+			fail:      func(context.Context, int) error { return errBroker },
+			wantAcked: 0,
+		},
+		{
+			name:      "partial batch publish nacks every waiter",
+			evts:      []*events.Event{mkEvt("a", "tA", "e1"), mkEvt("b", "tB", "e1")},
+			flushSize: 2,
+			fail: func(_ context.Context, call int) error {
+				if call == 2 {
+					return errBroker
+				}
+				return nil
+			},
+			wantAcked: 0,
+		},
+		{
+			name:      "publish panic nacks",
+			evts:      []*events.Event{mkEvt("a", "tA", "e1")},
+			fail:      func(context.Context, int) error { panic("producer bug") },
+			wantAcked: 0,
+		},
+		{
+			name:           "stalled publish times out and nacks",
+			evts:           []*events.Event{mkEvt("a", "tA", "e1")},
+			publishTimeout: 50 * time.Millisecond,
+			fail: func(ctx context.Context, _ int) error {
+				<-ctx.Done()
+				return ctx.Err()
+			},
+			wantAcked: 0,
+		},
+		{
+			name: "handler ctx cancelled mid-publish nacks",
+			evts: []*events.Event{mkEvt("a", "tA", "e1")},
+			fail: func(context.Context, int) error {
+				time.Sleep(200 * time.Millisecond)
+				return nil
+			},
+			cancelAfter: 20 * time.Millisecond,
+			wantAcked:   0,
+		},
+		{
+			name:       "enqueue after close nacks",
+			evts:       []*events.Event{mkEvt("a", "tA", "e1")},
+			closeFirst: true,
+			wantAcked:  0,
+		},
+		{
+			name:      "oversized direct insert failure nacks",
+			evts:      []*events.Event{big},
+			repoErr:   errBroker,
+			wantAcked: 0,
+		},
+		{
+			name:      "oversized direct insert acks after insert",
+			evts:      []*events.Event{big},
+			wantAcked: 1,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &recordingEventRepo{err: tt.repoErr}
+			bus := &recordingPubSub{fail: tt.fail}
+			cfg := &config.Configuration{Kafka: config.KafkaConfig{TopicBulk: "events_bulk", BulkMaxBatchSize: 200, BulkMaxBatchBytes: 1024}}
+			s := &eventConsumptionService{
+				ServiceParams: ServiceParams{Logger: logger.NewNoopLogger(), Config: cfg},
+				eventRepo:     repo,
+				pubSub:        bus,
+			}
+			flushSize := tt.flushSize
+			if flushSize == 0 {
+				flushSize = 1
+			}
+			s.bulkBatcher = newEventBatcher(flushSize, 60_000, tt.publishTimeout, s.publishBatchLocal, s.Logger)
+			if tt.closeFirst {
+				s.bulkBatcher.Close()
+			}
+			defer s.bulkBatcher.Close()
+
+			results := make([]error, len(tt.evts))
+			var wg sync.WaitGroup
+			for i, evt := range tt.evts {
+				payload, err := json.Marshal(evt)
+				require.NoError(t, err)
+
+				ctx, cancel := context.WithCancel(scopedCtx(evt.TenantID, evt.EnvironmentID))
+				if tt.cancelAfter > 0 {
+					time.AfterFunc(tt.cancelAfter, cancel)
+				}
+				defer cancel()
+
+				wg.Add(1)
+				go func(i int, msg *message.Message) {
+					defer wg.Done()
+					results[i] = s.processMessageBatchToBulk(ctx, msg)
+				}(i, message.NewMessage("m"+evt.ID, payload))
+			}
+			wg.Wait()
+
+			published := bus.publishedIDs(t)
+			acked := 0
+			for i, err := range results {
+				if err != nil {
+					continue
+				}
+				acked++
+				id := tt.evts[i].ID
+				stored := false
+				for _, e := range repo.inserted {
+					stored = stored || e.ID == id
+				}
+				assert.True(t, published[id] || stored, "event %s acked but neither published nor inserted", id)
+			}
+			assert.Equal(t, tt.wantAcked, acked)
+		})
+	}
+}
+
+// Redelivery until ack; nothing may vanish.
+func TestBatchToBulk_RandomFailuresNeverLose(t *testing.T) {
+	const total = 300
+	var rngMu sync.Mutex
+	rng := rand.New(rand.NewSource(42)) // #nosec G404 -- test fault injection
+	bus := &recordingPubSub{fail: func(context.Context, int) error {
+		rngMu.Lock()
+		roll := rng.Intn(100)
+		rngMu.Unlock()
+
+		switch {
+		case roll < 5:
+			panic("producer bug")
+		case roll < 25:
+			return errors.New("broker unavailable")
+		}
+		return nil
+	}}
+	cfg := &config.Configuration{Kafka: config.KafkaConfig{TopicBulk: "events_bulk", BulkMaxBatchSize: 7}}
+	s := &eventConsumptionService{
+		ServiceParams: ServiceParams{Logger: logger.NewNoopLogger(), Config: cfg},
+		pubSub:        bus,
+	}
+	s.bulkBatcher = newEventBatcher(25, 5, 0, s.publishBatchLocal, s.Logger)
+	defer s.bulkBatcher.Close()
+
+	var wg sync.WaitGroup
+	for i := 0; i < total; i++ {
+		tenant := fmt.Sprintf("t%d", i%4)
+		evt := mkEvt(fmt.Sprintf("e%d", i), tenant, "env")
+		payload, err := json.Marshal(evt)
+		require.NoError(t, err)
+
+		wg.Add(1)
+		go func(id string, ctx context.Context, payload []byte) {
+			defer wg.Done()
+			for attempt := 0; attempt < 50; attempt++ {
+				if err := s.processMessageBatchToBulk(ctx, message.NewMessage(id, payload)); err != nil {
+					continue
+				}
+				assert.True(t, bus.publishedIDs(t)[id], "event %s acked before publish", id)
+				return
+			}
+			t.Errorf("event %s never acked", id)
+		}(evt.ID, scopedCtx(tenant, "env"), payload)
+	}
+	wg.Wait()
+
+	assert.Len(t, bus.publishedIDs(t), total)
 }
 
 func TestValidateBatchToBulk(t *testing.T) {
@@ -386,7 +621,7 @@ func TestBatchToBulk_Routing(t *testing.T) {
 				eventRepo:     repo,
 				pubSub:        bus,
 			}
-			s.bulkBatcher = newEventBatcher(1, 60_000, s.publishBatchLocal, s.Logger)
+			s.bulkBatcher = newEventBatcher(1, 60_000, 0, s.publishBatchLocal, s.Logger)
 			defer s.bulkBatcher.Close()
 			payload, err := json.Marshal(tt.evt)
 			require.NoError(t, err)

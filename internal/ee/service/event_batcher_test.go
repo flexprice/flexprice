@@ -21,7 +21,7 @@ func mkEvents(n int) []*events.Event {
 
 func TestEventBatcher_SizeTriggerReleasesAllWaiters(t *testing.T) {
 	var calls int32
-	b := newEventBatcher(100, 60_000, func(ctx context.Context, evts []*events.Event) error {
+	b := newEventBatcher(100, 60_000, 0, func(ctx context.Context, evts []*events.Event) error {
 		atomic.AddInt32(&calls, 1)
 		return nil
 	}, nil)
@@ -46,7 +46,7 @@ func TestEventBatcher_SizeTriggerReleasesAllWaiters(t *testing.T) {
 }
 
 func TestEventBatcher_TimeTriggerFlushes(t *testing.T) {
-	b := newEventBatcher(10_000, 50, func(ctx context.Context, evts []*events.Event) error {
+	b := newEventBatcher(10_000, 50, 0, func(ctx context.Context, evts []*events.Event) error {
 		return nil
 	}, nil)
 	defer b.Close()
@@ -59,7 +59,7 @@ func TestEventBatcher_TimeTriggerFlushes(t *testing.T) {
 
 func TestEventBatcher_PublishErrorPropagates(t *testing.T) {
 	want := errors.New("boom")
-	b := newEventBatcher(2, 60_000, func(ctx context.Context, evts []*events.Event) error {
+	b := newEventBatcher(2, 60_000, 0, func(ctx context.Context, evts []*events.Event) error {
 		return want
 	}, nil)
 	defer b.Close()
@@ -79,7 +79,7 @@ func TestEventBatcher_PublishErrorPropagates(t *testing.T) {
 
 func TestEventBatcher_CloseReleasesInFlight(t *testing.T) {
 	release := make(chan struct{})
-	b := newEventBatcher(1, 60_000, func(ctx context.Context, evts []*events.Event) error {
+	b := newEventBatcher(1, 60_000, 0, func(ctx context.Context, evts []*events.Event) error {
 		<-release
 		return nil
 	}, nil)
@@ -112,7 +112,7 @@ func TestEventBatcher_CloseReleasesInFlight(t *testing.T) {
 // Panic fails waiters; collector survives.
 func TestEventBatcher_PublishPanicRecoversAndSurvives(t *testing.T) {
 	var boom int32 = 1
-	b := newEventBatcher(1, 60_000, func(ctx context.Context, evts []*events.Event) error {
+	b := newEventBatcher(1, 60_000, 0, func(ctx context.Context, evts []*events.Event) error {
 		if atomic.LoadInt32(&boom) == 1 {
 			panic("kaboom")
 		}
@@ -148,7 +148,7 @@ func TestEventBatcher_PublishPanicRecoversAndSurvives(t *testing.T) {
 // Cancelled ctx never reports success.
 func TestEventBatcher_EnqueueRespectsCtxCancel(t *testing.T) {
 	block := make(chan struct{})
-	b := newEventBatcher(1, 60_000, func(ctx context.Context, evts []*events.Event) error {
+	b := newEventBatcher(1, 60_000, 0, func(ctx context.Context, evts []*events.Event) error {
 		<-block
 		return nil
 	}, nil)
@@ -174,7 +174,7 @@ func TestEventBatcher_EnqueueRespectsCtxCancel(t *testing.T) {
 // Waiter released only after publish.
 func TestEventBatcher_WaiterReleasedAfterPublish(t *testing.T) {
 	var publishDone int32
-	b := newEventBatcher(1, 60_000, func(ctx context.Context, evts []*events.Event) error {
+	b := newEventBatcher(1, 60_000, 0, func(ctx context.Context, evts []*events.Event) error {
 		time.Sleep(30 * time.Millisecond)
 		atomic.StoreInt32(&publishDone, 1)
 		return nil
@@ -192,7 +192,7 @@ func TestEventBatcher_WaiterReleasedAfterPublish(t *testing.T) {
 // Router drains first; batcher still flushes.
 func TestEventBatcher_ShutdownSequenceNoDeadlock(t *testing.T) {
 	published := make(chan struct{}, 1)
-	b := newEventBatcher(100, 20, func(ctx context.Context, evts []*events.Event) error {
+	b := newEventBatcher(100, 20, 0, func(ctx context.Context, evts []*events.Event) error {
 		published <- struct{}{}
 		return nil
 	}, nil)
@@ -225,7 +225,7 @@ func TestEventBatcher_ShutdownSequenceNoDeadlock(t *testing.T) {
 
 func TestEventBatcher_CloseFlushesBelowThreshold(t *testing.T) {
 	var published int32
-	b := newEventBatcher(100, 60_000, func(ctx context.Context, evts []*events.Event) error {
+	b := newEventBatcher(100, 60_000, 0, func(ctx context.Context, evts []*events.Event) error {
 		atomic.AddInt32(&published, int32(len(evts)))
 		return nil
 	}, nil)
