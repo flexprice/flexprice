@@ -590,12 +590,3 @@ func TestEventDeletion_OtherTenantAndEnvironmentAreUntouched(t *testing.T) {
 			sibling.tenant, sibling.env, requestID))
 	}
 }
-
-func TestTablesReplicated_FalseOnSingleNode(t *testing.T) {
-	f := newDeletionFixture(t)
-
-	replicated, err := f.repo.TablesReplicated(context.Background())
-
-	require.NoError(t, err)
-	require.False(t, replicated)
-}

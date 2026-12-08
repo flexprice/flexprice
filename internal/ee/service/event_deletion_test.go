@@ -864,17 +864,6 @@ func (s *EventDeletionServiceSuite) TestDelete_StoresNamedScopeOnEveryRow() {
 	}
 }
 
-func (s *EventDeletionServiceSuite) TestDelete_RefusesReplicatedClickHouse() {
-	s.seedCustomer("cust_1", "ext_1")
-	s.logRepo.Replicated = true
-
-	_, err := s.svc.Delete(s.GetContext(), s.request())
-
-	s.Error(err)
-	s.True(ierr.IsInvalidOperation(err))
-	s.assertNoStateRow()
-}
-
 func (s *EventDeletionServiceSuite) TestDelete_OverlappingRequestConflicts() {
 	s.seedCustomer("cust_1", "ext_1")
 

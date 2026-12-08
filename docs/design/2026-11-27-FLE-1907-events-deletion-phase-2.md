@@ -157,9 +157,13 @@ Rows written by Phase 1 have no `step`. The schedule skips them, and they hold t
 
 ### 5.6 ClickHouse
 
-- `deleted_events_logs` stays `MergeTree`. The request id is now stable, the manifest is read with `DISTINCT (event_id, meter_id)`, and its size is checked against `manifest_rows`.
+- `deleted_events_logs` keeps its engine (replicated in production). The request id is now stable, the manifest is read with `DISTINCT (event_id, meter_id)`, and its size is checked against `manifest_rows`.
 - Its sort key already leads with `(tenant_id, environment_id, request_id)`, which is the manifest lookup.
-- ClickHouse support in this phase is single-node. `clusterAllReplicas` reads and replica checks are deferred, so deletes and verification read the local replica only. `POST /v1/events/delete` refuses with an invalid-operation error when `events` or `meter_usage` is replicated. A replicated deployment needs the spike in section 8 first.
+- The same code runs on single-node and replicated ClickHouse, with no cluster setting:
+  - Manifest inserts use `insert_quorum = 'auto'`, so every replica holds the manifest before a delete reads it. Plain `MergeTree` ignores the setting. With a replica down, the insert fails and the step retries.
+  - Deletes run with `allow_nondeterministic_mutations = 1`. Each replica evaluates the manifest subquery against its own copy of `deleted_events_logs`.
+  - `system.mutations` reports only the local replica. A mutation counts as done only when every replica's `mutation_pointer` in Keeper (read through `system.zookeeper`) has reached its `mutation_id`, the same check `mutations_sync = 2` uses. A table with no `system.replicas` row uses the local status.
+  - Survivor and recheck counts read one replica. They run after every replica has applied the delete, and the recheck catches rows that replicated late.
 
 ### 5.7 Delayed recheck
 
@@ -212,7 +216,7 @@ Rows written by Phase 1 have no `step`. The schedule skips them, and they hold t
 
 ## 8. Rollout
 
-1. **Deferred, single-node only in this phase. Spike on the replicated staging cluster:** confirm that a replicated `ALTER TABLE ... DELETE` accepts the manifest subquery and that every replica applies the same set, including whether `allow_nondeterministic_mutations` is needed. Run it at one million ids. Confirm the replica-read mechanism per environment. If the subquery is refused, stop and bring it back to design: the fallback is inlined ids with a lower `MaxEventsPerRequest`.
+1. **Replicated ClickHouse.** Every production region runs one shard with two replicas. A local two-replica cluster (ClickHouse 24.8) confirmed three things: the subquery delete needs `allow_nondeterministic_mutations`; `system.mutations` reports done while another replica is paused; and the `mutation_pointer` check reports running until that replica catches up. Still to measure: mutation time at one million ids on staging.
 2. **Deploy.** The route changes in one release. A Phase 1 run on an old pod during the rolling deploy can still be left half done; the prior-attempt fold-in in 5.1 picks up its leftovers on the next request.
 3. **Repair half-deleted customers** by submitting the same deletion again. The fold-in finds the events their first attempt recorded.
 

@@ -174,9 +174,6 @@ type DeletedEventsLogRepository interface {
 
 	OtherDeletionRunning(ctx context.Context, table DeletionTable, marker string) (bool, error)
 
-	// Replicated events or meter_usage.
-	TablesReplicated(ctx context.Context) (bool, error)
-
 	CountSurvivors(ctx context.Context, scope *MeterUsageQueryParams, ref ManifestRef, ingestedAfter *time.Time) (*Survivors, error)
 }
 

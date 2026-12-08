@@ -345,7 +345,11 @@ func (r *EventDeletionLogRepository) insertFoldInManifest(
 }
 
 func (r *EventDeletionLogRepository) execInsert(ctx context.Context, query string, args []interface{}, hint, requestID string) error {
-	if err := r.store.GetConn().Exec(ctx, query, args...); err != nil {
+	// Replicas need the manifest before deleting.
+	execCtx := clickhouse_go.Context(ctx, clickhouse_go.WithSettings(clickhouse_go.Settings{
+		"insert_quorum": "auto",
+	}))
+	if err := r.store.GetConn().Exec(execCtx, query, args...); err != nil {
 		return ierr.WithError(err).
 			WithHint(hint).
 			WithReportableDetails(map[string]interface{}{"request_id": requestID}).
@@ -484,6 +488,13 @@ func (r *EventDeletionLogRepository) GetMutationStatus(
 	case total == 0:
 		return &events.MutationStatus{State: events.MutationAbsent}, nil
 	case done == total:
+		applied, err := r.appliedOnAllReplicas(ctx, table, marker)
+		if err != nil {
+			return nil, err
+		}
+		if !applied {
+			return &events.MutationStatus{State: events.MutationRunning}, nil
+		}
 		return &events.MutationStatus{State: events.MutationDone}, nil
 	case failing > 0:
 		return &events.MutationStatus{State: events.MutationFailing}, nil
@@ -518,18 +529,57 @@ func (r *EventDeletionLogRepository) OtherDeletionRunning(ctx context.Context, t
 	return count > 0, nil
 }
 
-func (r *EventDeletionLogRepository) TablesReplicated(ctx context.Context) (bool, error) {
-	query := `
-		SELECT count() FROM system.replicas
-		WHERE database = currentDatabase() AND table IN ('events', 'meter_usage')
+// Every replica applied the marked mutation.
+func (r *EventDeletionLogRepository) appliedOnAllReplicas(ctx context.Context, table events.DeletionTable, marker string) (bool, error) {
+	pathQuery := `
+		SELECT zookeeper_path FROM system.replicas
+		WHERE database = currentDatabase() AND table = ?
 		SETTINGS ` + maxMemoryUsageSetting + `
 	`
 
-	var count uint64
-	if err := r.store.GetConn().QueryRow(ctx, query).Scan(&count); err != nil {
-		return false, dbError(err, "Failed to check whether the event tables are replicated")
+	var paths []string
+	rows, err := r.store.GetConn().Query(ctx, pathQuery, string(table))
+	if err != nil {
+		return false, dbError(err, "Failed to read the table replication path")
 	}
-	return count > 0, nil
+	defer rows.Close()
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return false, dbError(err, "Failed to read the table replication path")
+		}
+		paths = append(paths, path)
+	}
+	if err := rows.Err(); err != nil {
+		return false, dbError(err, "Failed to read the table replication path")
+	}
+	if len(paths) == 0 {
+		return true, nil
+	}
+
+	idQuery := `
+		SELECT max(mutation_id) FROM system.mutations
+		WHERE database = currentDatabase() AND table = ? AND is_killed = 0 AND position(command, ?) > 0
+		SETTINGS ` + maxMemoryUsageSetting + `
+	`
+
+	var mutationID string
+	if err := r.store.GetConn().QueryRow(ctx, idQuery, string(table), markerLiteral(marker)).Scan(&mutationID); err != nil {
+		return false, dbError(err, "Failed to read the delete mutation id")
+	}
+
+	replicasPath := paths[0] + "/replicas"
+	pointerQuery := `
+		SELECT count(), countIf(value >= ?) FROM system.zookeeper
+		WHERE path IN (SELECT ? || '/' || name FROM system.zookeeper WHERE path = ?) AND name = 'mutation_pointer'
+		SETTINGS ` + maxMemoryUsageSetting + `
+	`
+
+	var replicas, applied uint64
+	if err := r.store.GetConn().QueryRow(ctx, pointerQuery, mutationID, replicasPath, replicasPath).Scan(&replicas, &applied); err != nil {
+		return false, dbError(err, "Failed to read the replica mutation progress")
+	}
+	return replicas > 0 && applied == replicas, nil
 }
 
 func (r *EventDeletionLogRepository) CountSurvivors(

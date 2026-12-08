@@ -217,16 +217,6 @@ func firstRowPerRequest(rows []*events.DeletionRequest, at func(*events.Deletion
 }
 
 func (s *eventDeletionService) openRequest(ctx context.Context, req *dto.DeleteEventsRequest, requestID string) error {
-	replicated, err := s.EventDeletionLogRepo.TablesReplicated(ctx)
-	if err != nil {
-		return err
-	}
-	if replicated {
-		return ierr.NewError("event deletion does not support replicated ClickHouse").
-			WithHint("Replicated ClickHouse is not supported for event deletion in this phase").
-			Mark(ierr.ErrInvalidOperation)
-	}
-
 	meterIDs, err := s.resolveMeterIDs(ctx, req.FeatureIDs)
 	if err != nil {
 		return err
