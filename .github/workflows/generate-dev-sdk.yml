@@ -124,7 +124,7 @@ jobs:
       SDK_HASH: ${{ needs.generate.outputs.sdk_hash }}
       REPO: ${{ vars.SDK_TYPESCRIPT_REPO || 'flexprice/javascript-sdk' }}
     steps:
-      # Skip when npm dev and the SDK repo's develop branch both have this SDK, or npm dev was built from this commit or a newer one, so a re-run never publishes older code.
+      # Skip when npm dev and the SDK repo's develop branch both have this SDK, or develop has moved past this commit, so a re-run never publishes older code.
       - name: Check npm dev tag
         id: devtag
         shell: bash
@@ -138,12 +138,9 @@ jobs:
             echo "publish=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          DEV_COMMIT=$(npm view @flexprice/sdk@dev flexpriceCommit)
-          if [ -n "$DEV_COMMIT" ]; then
-            STATUS=$(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" "https://api.github.com/repos/${GITHUB_REPOSITORY}/compare/${DEV_COMMIT}...${GITHUB_SHA}?per_page=1" | jq -r .status)
-          fi
-          if [ "$STATUS" = "identical" ] || [ "$STATUS" = "behind" ]; then
-            echo "::notice::npm dev was built from ${DEV_COMMIT::7}, the same as or newer than ${GITHUB_SHA::7}, so ${VERSION} is not pushed or published."
+          DEVELOP_SHA=$(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github.sha" "https://api.github.com/repos/${GITHUB_REPOSITORY}/commits/develop")
+          if [ "$DEVELOP_SHA" != "$GITHUB_SHA" ]; then
+            echo "::notice::develop has moved on to ${DEVELOP_SHA::7}, so ${VERSION} from ${GITHUB_SHA::7} is not pushed or published."
             echo "publish=false" >> "$GITHUB_OUTPUT"
           else
             echo "publish=true" >> "$GITHUB_OUTPUT"
