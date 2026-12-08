@@ -524,6 +524,7 @@ func (s *eventConsumptionService) RegisterHandlerBatchToBulk(
 	s.bulkBatcher = newEventBatcher(
 		cfg.EventProcessing.BatchFlushSize,
 		cfg.EventProcessing.BatchFlushMillis,
+		defaultPublishTimeout,
 		s.publishBatchLocal,
 		s.Logger,
 	)

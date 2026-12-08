@@ -15,7 +15,7 @@ import (
 var errBatcherClosed = errors.New("event batcher is closed")
 
 // Bounds one flush; stalls cannot hang shutdown.
-const publishTimeout = 30 * time.Second
+const defaultPublishTimeout = 30 * time.Second
 
 // One message's events plus its result barrier.
 type batchItem struct {
@@ -27,9 +27,10 @@ type batchItem struct {
 type eventBatcher struct {
 	input       chan batchItem
 	publish     func(ctx context.Context, evts []*events.Event) error
-	flushSize   int
-	flushMillis int
-	logger      *logger.Logger
+	flushSize      int
+	flushMillis    int
+	publishTimeout time.Duration
+	logger         *logger.Logger
 
 	closeOnce sync.Once
 	done      chan struct{}
@@ -38,6 +39,7 @@ type eventBatcher struct {
 
 func newEventBatcher(
 	flushSize, flushMillis int,
+	publishTimeout time.Duration,
 	publish func(ctx context.Context, evts []*events.Event) error,
 	log *logger.Logger,
 ) *eventBatcher {
@@ -47,13 +49,17 @@ func newEventBatcher(
 	if flushMillis <= 0 {
 		flushMillis = 50
 	}
+	if publishTimeout <= 0 {
+		publishTimeout = defaultPublishTimeout
+	}
 	b := &eventBatcher{
-		input:       make(chan batchItem, 256),
-		publish:     publish,
-		flushSize:   flushSize,
-		flushMillis: flushMillis,
-		logger:      log,
-		done:        make(chan struct{}),
+		input:          make(chan batchItem, 256),
+		publish:        publish,
+		flushSize:      flushSize,
+		flushMillis:    flushMillis,
+		publishTimeout: publishTimeout,
+		logger:         log,
+		done:           make(chan struct{}),
 	}
 	b.wg.Add(1)
 	go b.run()
@@ -151,7 +157,7 @@ func (b *eventBatcher) publishRecovered(all []*events.Event) (err error) {
 			}
 		}
 	}()
-	ctx, cancel := context.WithTimeout(context.Background(), publishTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), b.publishTimeout)
 	defer cancel()
 	return b.publish(ctx, all)
 }
