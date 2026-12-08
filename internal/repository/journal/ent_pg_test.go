@@ -177,7 +177,7 @@ func TestCreateWithLines(t *testing.T) {
 
 // TestSumLines: acme invoices 1,300 in Jan and earns 200; in Feb beta invoices 100 and each earns 100.
 func TestSumLines(t *testing.T) {
-	ctx, client, log, _ := newPGClient(t)
+	ctx, client, log, runID := newPGClient(t)
 	repo := NewRepository(client, log)
 	periods := accountingPeriodRepo.NewRepository(client, log)
 
@@ -210,7 +210,7 @@ func TestSumLines(t *testing.T) {
 		require.NoError(t, repo.CreateWithLines(ctx, domainJournal.NewBuilder(nil).
 			WithID(id).
 			WithEventType(eventType).
-			WithSource(types.RevRecEntityTypeInvoice, "inv_1").
+			WithSource(types.RevRecEntityTypeInvoice, "inv_"+runID).
 			WithAccountingPeriodID(periodID).
 			WithBusinessDate(businessDate).
 			WithCustomerID(customerID).
@@ -224,7 +224,7 @@ func TestSumLines(t *testing.T) {
 	}
 	deferred, unbilled, ar := types.LedgerAccountDeferredRevenue, types.LedgerAccountUnbilledReceivable, types.LedgerAccountReceivable
 	_, err := client.Writer(ctx).ExecContext(ctx, `INSERT INTO invoices (id, tenant_id, environment_id, created_at, updated_at, customer_id, subscription_id, invoice_type, currency, amount_due, amount_paid, amount_remaining)
-		VALUES ('inv_1', $1, $2, $3, $3, 'cust_acme', 'subs_1', 'SUBSCRIPTION', 'usd', 0, 0, 0)`, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), now)
+		VALUES ($4, $1, $2, $3, $3, 'cust_acme', $5, 'SUBSCRIPTION', 'usd', 0, 0, 0)`, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), now, "inv_"+runID, "subs_"+runID)
 	require.NoError(t, err)
 
 	post(types.JournalEventInvoiceFinalized, jan, month(time.January, 1), "cust_acme", "contract_1", "usd", now,
@@ -310,7 +310,7 @@ func TestSumLines(t *testing.T) {
 		},
 		{
 			name:   "filtered by the subscription of their invoice",
-			filter: febDeferred(func(f *SumFilter) { f.SubscriptionIDs = []string{"subs_1"} }),
+			filter: febDeferred(func(f *SumFilter) { f.SubscriptionIDs = []string{"subs_" + runID} }),
 			want: []string{
 				"opening|deferred_revenue|||||1100",
 				"2026-02|deferred_revenue|invoice_finalized||||100",
@@ -319,7 +319,7 @@ func TestSumLines(t *testing.T) {
 		},
 		{
 			name:   "filtered by another subscription",
-			filter: febDeferred(func(f *SumFilter) { f.SubscriptionIDs = []string{"subs_2"} }),
+			filter: febDeferred(func(f *SumFilter) { f.SubscriptionIDs = []string{"subs_other_" + runID} }),
 			want:   []string{},
 		},
 		{
