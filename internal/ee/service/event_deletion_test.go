@@ -50,6 +50,17 @@ func (r *recordingSubRepo) ListAll(ctx context.Context, filter *types.Subscripti
 	return r.Repository.ListAll(ctx, filter)
 }
 
+type strandedLogRepo struct {
+	events.DeletedEventsLogRepository
+	stranded *events.StrandedMeters
+	calls    int
+}
+
+func (r *strandedLogRepo) CountStrandedMeters(ctx context.Context, scope *events.MeterUsageQueryParams) (*events.StrandedMeters, error) {
+	r.calls++
+	return r.stranded, nil
+}
+
 func TestEventDeletionService(t *testing.T) {
 	suite.Run(t, new(EventDeletionServiceSuite))
 }
@@ -904,19 +915,40 @@ func (s *EventDeletionServiceSuite) TestGet_ReportsProgress() {
 	s.seedRequest("r1", []string{"ext_1"}, nil, "ext_1")
 	ctx := s.GetContext()
 	deleted := uint64(7)
-	step := types.EventDeletionStepVerifying
+	meterUsageRows := uint64(9)
 	s.NoError(s.requestRepo.UpdateProgress(ctx, "r1", &events.DeletionProgress{
-		Step:         &step,
-		ManifestRows: &deleted,
+		ManifestRows:          lo.ToPtr(uint64(11)),
+		ManifestEvents:        &deleted,
+		DeletedMeterUsageRows: &meterUsageRows,
 	}))
 
-	resp, err := s.svc.Get(ctx, "r1")
+	tests := []struct {
+		step    types.EventDeletionStep
+		counted bool
+	}{
+		{types.EventDeletionStepDeletingMeterUsage, false},
+		{types.EventDeletionStepDeletingEvents, false},
+		{types.EventDeletionStepVerifying, true},
+		{types.EventDeletionStepDone, true},
+	}
+	for _, tt := range tests {
+		step := tt.step
+		s.NoError(s.requestRepo.UpdateProgress(ctx, "r1", &events.DeletionProgress{Step: &step}))
 
-	s.NoError(err)
-	s.Equal("r1", resp.RequestID)
-	s.Equal(types.EventDeletionStatusDeleting, resp.Status)
-	s.Equal(step, resp.Step)
-	s.Equal(deleted, resp.DeletedEvents)
+		resp, err := s.svc.Get(ctx, "r1")
+
+		s.NoError(err)
+		s.Equal("r1", resp.RequestID)
+		s.Equal(types.EventDeletionStatusDeleting, resp.Status)
+		s.Equal(step, resp.Step)
+		if !tt.counted {
+			s.Nil(resp.DeletedEvents, step)
+			s.Nil(resp.DeletedMeterUsageRows, step)
+			continue
+		}
+		s.Equal(deleted, lo.FromPtr(resp.DeletedEvents), "distinct events, not manifest rows")
+		s.Equal(meterUsageRows, lo.FromPtr(resp.DeletedMeterUsageRows))
+	}
 }
 
 func (s *EventDeletionServiceSuite) TestRetry_RefusesCompletedFailedAndQueued() {
@@ -1142,6 +1174,7 @@ func (s *EventDeletionServiceSuite) TestRecord_StoresCounts() {
 	s.NoError(err)
 	s.False(refused)
 	row := s.firstRow("r1")
+	s.EqualValues(3, row.ManifestEvents, "e1 on two meters is one event")
 	s.EqualValues(4, row.ManifestRows)
 	s.EqualValues(4, row.DeletedMeterUsageRows)
 	s.True(row.Step.Recorded())
@@ -1396,6 +1429,81 @@ func (s *EventDeletionServiceSuite) TestVerify_PassesWhenNothingRemains() {
 	s.True(passed)
 	s.Zero(appended)
 	s.Equal(types.EventDeletionStepVerifying, s.firstRow("r1").Step)
+}
+
+func (s *EventDeletionServiceSuite) TestVerify_RechecksStrandedMetersBeforePassing() {
+	tests := []struct {
+		name     string
+		stranded *events.StrandedMeters
+		passes   bool
+	}{
+		{name: "nothing stranded", stranded: &events.StrandedMeters{}, passes: true},
+		{name: "late row stranded a meter", stranded: &events.StrandedMeters{EventCount: 1, MetersInvolved: []string{"m2"}}},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+			s.deletedRequest("r1")
+			logRepo := &strandedLogRepo{DeletedEventsLogRepository: s.logRepo, stranded: tt.stranded}
+			s.svc.EventDeletionLogRepo = logRepo
+
+			passed, _, err := s.svc.Verify(s.GetContext(), "r1")
+
+			s.Equal(1, logRepo.calls)
+			s.Equal(tt.passes, passed)
+			if tt.passes {
+				s.NoError(err)
+				return
+			}
+			s.ErrorIs(err, types.ErrEventDeletionFailureNoted)
+			s.Equal("STRANDED_METER", lo.FromPtr(s.firstRow("r1").LastError))
+		})
+	}
+}
+
+func (s *EventDeletionServiceSuite) TestVerify_PartialAppendRecountsFromClickHouse() {
+	s.deletedRequest("r1")
+	s.logRepo.SeedUsage(s.usage("e3", "m1", "c1"))
+
+	scope, ref, err := s.svc.scopeFor(s.GetContext(), []*events.DeletionRequest{s.firstRow("r1")})
+	s.NoError(err)
+	_, err = s.logRepo.RecordManifest(s.GetContext(), scope, events.DeletionStamp{RequestID: "r1", DeletedAt: clock.Now()})
+	s.NoError(err)
+	s.EqualValues(2, s.firstRow("r1").ManifestRows, "the append crashed before storing counts")
+
+	passed, appended, err := s.svc.Verify(s.GetContext(), "r1")
+
+	s.NoError(err)
+	s.False(passed)
+	s.Zero(appended, "the rows were already appended")
+	counts, err := s.logRepo.CountManifest(s.GetContext(), ref)
+	s.NoError(err)
+	s.Equal(counts.Rows, s.firstRow("r1").ManifestRows)
+	s.Equal(counts.Events, s.firstRow("r1").ManifestEvents)
+	s.EqualValues(3, counts.Rows)
+
+	s.NoError(s.svc.DeleteFrom(s.GetContext(), "r1", events.DeletionTableMeterUsage))
+	s.Empty(s.logRepo.RemainingUsage())
+}
+
+func (s *EventDeletionServiceSuite) TestDeleteFrom_StaleZeroManifestStillDeletes() {
+	s.seedMeteredFeature("feat_m1", "m1", "ev_m1")
+	s.seedRequest("r1", []string{"c1"}, []string{"feat_m1"}, "c1")
+	s.svc.mutationPoll = 0
+	refused, err := s.svc.Record(s.GetContext(), "r1")
+	s.NoError(err)
+	s.False(refused)
+	s.Zero(s.firstRow("r1").ManifestRows)
+
+	s.logRepo.SeedUsage(s.usage("e1", "m1", "c1"))
+	scope, _, err := s.svc.scopeFor(s.GetContext(), []*events.DeletionRequest{s.firstRow("r1")})
+	s.NoError(err)
+	_, err = s.logRepo.RecordManifest(s.GetContext(), scope, events.DeletionStamp{RequestID: "r1", DeletedAt: clock.Now()})
+	s.NoError(err)
+
+	s.NoError(s.svc.DeleteFrom(s.GetContext(), "r1", events.DeletionTableMeterUsage))
+
+	s.Empty(s.logRepo.RemainingUsage())
 }
 
 func (s *EventDeletionServiceSuite) TestVerify_PastVerifyingShortCircuits() {

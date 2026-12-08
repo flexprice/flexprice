@@ -124,14 +124,15 @@ func (s *eventDeletionService) Record(ctx context.Context, requestID string) (bo
 		return false, err
 	}
 
-	manifestRows, err := s.EventDeletionLogRepo.CountManifest(ctx, ref)
+	manifest, err := s.EventDeletionLogRepo.CountManifest(ctx, ref)
 	if err != nil {
 		return false, err
 	}
 
 	progress := &events.DeletionProgress{
 		Step:                  lo.ToPtr(types.EventDeletionStepDeletingMeterUsage),
-		ManifestRows:          &manifestRows,
+		ManifestRows:          &manifest.Rows,
+		ManifestEvents:        &manifest.Events,
 		DeletedMeterUsageRows: &counts.MeterUsageRows,
 	}
 
@@ -173,38 +174,44 @@ func (s *eventDeletionService) DeleteFrom(ctx context.Context, requestID string,
 		return err
 	}
 
-	if first.ManifestRows == 0 {
-		return nil
-	}
-
 	scope, ref, err := s.scopeFor(ctx, rows)
 	if err != nil {
 		return err
 	}
 
-	if err := s.requireManifestVisible(ctx, first, ref); err != nil {
+	// ClickHouse is the truth; the stored count can lag a late append.
+	manifest, err := s.requireManifestVisible(ctx, first, ref)
+	if err != nil {
 		return err
+	}
+
+	if manifest.Rows == 0 {
+		return nil
 	}
 
 	return s.driveMutation(ctx, requestID, table, scope, ref, first.MutationAttempts[string(table)])
 }
 
-func (s *eventDeletionService) requireManifestVisible(ctx context.Context, first *events.DeletionRequest, ref events.ManifestRef) error {
+func (s *eventDeletionService) requireManifestVisible(
+	ctx context.Context,
+	first *events.DeletionRequest,
+	ref events.ManifestRef,
+) (events.ManifestCounts, error) {
 	recorded, err := s.EventDeletionLogRepo.CountManifest(ctx, ref)
 	if err != nil {
-		return err
+		return events.ManifestCounts{}, err
 	}
 
-	if recorded >= first.ManifestRows {
-		return nil
+	if recorded.Rows >= first.ManifestRows {
+		return recorded, nil
 	}
 
-	return ierr.NewError("manifest rows are not all visible yet").
+	return events.ManifestCounts{}, ierr.NewError("manifest rows are not all visible yet").
 		WithHint("Retry once the manifest replicates").
 		WithReportableDetails(map[string]interface{}{
 			"request_id": first.RequestID,
 			"expected":   first.ManifestRows,
-			"found":      recorded,
+			"found":      recorded.Rows,
 		}).
 		Mark(ierr.ErrDatabase)
 }
@@ -390,7 +397,7 @@ func (s *eventDeletionService) Verify(ctx context.Context, requestID string) (bo
 		return false, 0, err
 	}
 
-	if err := s.requireManifestVisible(ctx, first, ref); err != nil {
+	if _, err := s.requireManifestVisible(ctx, first, ref); err != nil {
 		return false, 0, err
 	}
 
@@ -401,6 +408,12 @@ func (s *eventDeletionService) Verify(ctx context.Context, requestID string) (bo
 
 	remaining := survivors.ManifestMeterUsage + survivors.ManifestEvents + survivors.ScopeMeterUsage + survivors.ScopeEvents
 	if remaining == 0 {
+		// Late rows may have landed on another meter since recording.
+		if len(scope.MeterIDs) > 0 {
+			if err := s.requireNoStrandedMeters(ctx, requestID, scope); err != nil {
+				return false, 0, err
+			}
+		}
 		return true, 0, nil
 	}
 
@@ -410,10 +423,15 @@ func (s *eventDeletionService) Verify(ctx context.Context, requestID string) (bo
 			return false, 0, err
 		}
 
-		appended, err = s.appendLateRows(ctx, first, scope, ref)
+		appended, err = s.appendLateRows(ctx, first, scope)
 		if err != nil {
 			return false, 0, err
 		}
+	}
+
+	// A crashed append leaves stored counts stale, so always recount.
+	if err := s.storeManifestCounts(ctx, requestID, ref); err != nil {
+		return false, 0, err
 	}
 
 	if err := s.rearmDeletes(ctx, requestID, first.MutationAttempts); err != nil {
@@ -451,7 +469,6 @@ func (s *eventDeletionService) appendLateRows(
 	ctx context.Context,
 	first *events.DeletionRequest,
 	scope *events.MeterUsageQueryParams,
-	ref events.ManifestRef,
 ) (uint64, error) {
 	stamp := events.DeletionStamp{
 		RequestID:   first.RequestID,
@@ -460,18 +477,17 @@ func (s *eventDeletionService) appendLateRows(
 		SkipPayload: first.SkipPayload,
 	}
 
-	appended, err := s.EventDeletionLogRepo.RecordManifest(ctx, scope, stamp)
+	return s.EventDeletionLogRepo.RecordManifest(ctx, scope, stamp)
+}
+
+func (s *eventDeletionService) storeManifestCounts(ctx context.Context, requestID string, ref events.ManifestRef) error {
+	manifest, err := s.EventDeletionLogRepo.CountManifest(ctx, ref)
 	if err != nil {
-		return 0, err
+		return err
 	}
 
-	manifestRows, err := s.EventDeletionLogRepo.CountManifest(ctx, ref)
-	if err != nil {
-		return 0, err
-	}
-
-	progress := &events.DeletionProgress{ManifestRows: &manifestRows}
-	return appended, s.EventDeletionRequestRepo.UpdateProgress(ctx, first.RequestID, progress)
+	progress := &events.DeletionProgress{ManifestRows: &manifest.Rows, ManifestEvents: &manifest.Events}
+	return s.EventDeletionRequestRepo.UpdateProgress(ctx, requestID, progress)
 }
 
 func (s *eventDeletionService) rearmDeletes(ctx context.Context, requestID string, attempts map[string]int) error {

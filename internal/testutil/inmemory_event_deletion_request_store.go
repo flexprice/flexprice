@@ -186,6 +186,9 @@ func (s *InMemoryEventDeletionRequestStore) UpdateProgress(
 		if progress.ManifestRows != nil {
 			row.ManifestRows = *progress.ManifestRows
 		}
+		if progress.ManifestEvents != nil {
+			row.ManifestEvents = *progress.ManifestEvents
+		}
 		if progress.DeletedMeterUsageRows != nil {
 			row.DeletedMeterUsageRows = *progress.DeletedMeterUsageRows
 		}

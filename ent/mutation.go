@@ -45666,6 +45666,8 @@ type EventDeletionRequestMutation struct {
 	step                        *types.EventDeletionStep
 	manifest_rows               *uint64
 	addmanifest_rows            *int64
+	manifest_events             *uint64
+	addmanifest_events          *int64
 	deleted_meter_usage_rows    *uint64
 	adddeleted_meter_usage_rows *int64
 	mutation_attempts           *map[string]int
@@ -46625,6 +46627,62 @@ func (m *EventDeletionRequestMutation) ResetManifestRows() {
 	m.addmanifest_rows = nil
 }
 
+// SetManifestEvents sets the "manifest_events" field.
+func (m *EventDeletionRequestMutation) SetManifestEvents(u uint64) {
+	m.manifest_events = &u
+	m.addmanifest_events = nil
+}
+
+// ManifestEvents returns the value of the "manifest_events" field in the mutation.
+func (m *EventDeletionRequestMutation) ManifestEvents() (r uint64, exists bool) {
+	v := m.manifest_events
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldManifestEvents returns the old "manifest_events" field's value of the EventDeletionRequest entity.
+// If the EventDeletionRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EventDeletionRequestMutation) OldManifestEvents(ctx context.Context) (v uint64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldManifestEvents is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldManifestEvents requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldManifestEvents: %w", err)
+	}
+	return oldValue.ManifestEvents, nil
+}
+
+// AddManifestEvents adds u to the "manifest_events" field.
+func (m *EventDeletionRequestMutation) AddManifestEvents(u int64) {
+	if m.addmanifest_events != nil {
+		*m.addmanifest_events += u
+	} else {
+		m.addmanifest_events = &u
+	}
+}
+
+// AddedManifestEvents returns the value that was added to the "manifest_events" field in this mutation.
+func (m *EventDeletionRequestMutation) AddedManifestEvents() (r int64, exists bool) {
+	v := m.addmanifest_events
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetManifestEvents resets all changes to the "manifest_events" field.
+func (m *EventDeletionRequestMutation) ResetManifestEvents() {
+	m.manifest_events = nil
+	m.addmanifest_events = nil
+}
+
 // SetDeletedMeterUsageRows sets the "deleted_meter_usage_rows" field.
 func (m *EventDeletionRequestMutation) SetDeletedMeterUsageRows(u uint64) {
 	m.deleted_meter_usage_rows = &u
@@ -46862,7 +46920,7 @@ func (m *EventDeletionRequestMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *EventDeletionRequestMutation) Fields() []string {
-	fields := make([]string, 0, 24)
+	fields := make([]string, 0, 25)
 	if m.tenant_id != nil {
 		fields = append(fields, eventdeletionrequest.FieldTenantID)
 	}
@@ -46922,6 +46980,9 @@ func (m *EventDeletionRequestMutation) Fields() []string {
 	}
 	if m.manifest_rows != nil {
 		fields = append(fields, eventdeletionrequest.FieldManifestRows)
+	}
+	if m.manifest_events != nil {
+		fields = append(fields, eventdeletionrequest.FieldManifestEvents)
 	}
 	if m.deleted_meter_usage_rows != nil {
 		fields = append(fields, eventdeletionrequest.FieldDeletedMeterUsageRows)
@@ -46983,6 +47044,8 @@ func (m *EventDeletionRequestMutation) Field(name string) (ent.Value, bool) {
 		return m.Step()
 	case eventdeletionrequest.FieldManifestRows:
 		return m.ManifestRows()
+	case eventdeletionrequest.FieldManifestEvents:
+		return m.ManifestEvents()
 	case eventdeletionrequest.FieldDeletedMeterUsageRows:
 		return m.DeletedMeterUsageRows()
 	case eventdeletionrequest.FieldMutationAttempts:
@@ -47040,6 +47103,8 @@ func (m *EventDeletionRequestMutation) OldField(ctx context.Context, name string
 		return m.OldStep(ctx)
 	case eventdeletionrequest.FieldManifestRows:
 		return m.OldManifestRows(ctx)
+	case eventdeletionrequest.FieldManifestEvents:
+		return m.OldManifestEvents(ctx)
 	case eventdeletionrequest.FieldDeletedMeterUsageRows:
 		return m.OldDeletedMeterUsageRows(ctx)
 	case eventdeletionrequest.FieldMutationAttempts:
@@ -47197,6 +47262,13 @@ func (m *EventDeletionRequestMutation) SetField(name string, value ent.Value) er
 		}
 		m.SetManifestRows(v)
 		return nil
+	case eventdeletionrequest.FieldManifestEvents:
+		v, ok := value.(uint64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetManifestEvents(v)
+		return nil
 	case eventdeletionrequest.FieldDeletedMeterUsageRows:
 		v, ok := value.(uint64)
 		if !ok {
@@ -47236,6 +47308,9 @@ func (m *EventDeletionRequestMutation) AddedFields() []string {
 	if m.addmanifest_rows != nil {
 		fields = append(fields, eventdeletionrequest.FieldManifestRows)
 	}
+	if m.addmanifest_events != nil {
+		fields = append(fields, eventdeletionrequest.FieldManifestEvents)
+	}
 	if m.adddeleted_meter_usage_rows != nil {
 		fields = append(fields, eventdeletionrequest.FieldDeletedMeterUsageRows)
 	}
@@ -47249,6 +47324,8 @@ func (m *EventDeletionRequestMutation) AddedField(name string) (ent.Value, bool)
 	switch name {
 	case eventdeletionrequest.FieldManifestRows:
 		return m.AddedManifestRows()
+	case eventdeletionrequest.FieldManifestEvents:
+		return m.AddedManifestEvents()
 	case eventdeletionrequest.FieldDeletedMeterUsageRows:
 		return m.AddedDeletedMeterUsageRows()
 	}
@@ -47266,6 +47343,13 @@ func (m *EventDeletionRequestMutation) AddField(name string, value ent.Value) er
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddManifestRows(v)
+		return nil
+	case eventdeletionrequest.FieldManifestEvents:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddManifestEvents(v)
 		return nil
 	case eventdeletionrequest.FieldDeletedMeterUsageRows:
 		v, ok := value.(int64)
@@ -47429,6 +47513,9 @@ func (m *EventDeletionRequestMutation) ResetField(name string) error {
 		return nil
 	case eventdeletionrequest.FieldManifestRows:
 		m.ResetManifestRows()
+		return nil
+	case eventdeletionrequest.FieldManifestEvents:
+		m.ResetManifestEvents()
 		return nil
 	case eventdeletionrequest.FieldDeletedMeterUsageRows:
 		m.ResetDeletedMeterUsageRows()

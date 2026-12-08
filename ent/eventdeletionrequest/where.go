@@ -162,6 +162,11 @@ func ManifestRows(v uint64) predicate.EventDeletionRequest {
 	return predicate.EventDeletionRequest(sql.FieldEQ(FieldManifestRows, v))
 }
 
+// ManifestEvents applies equality check predicate on the "manifest_events" field. It's identical to ManifestEventsEQ.
+func ManifestEvents(v uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldEQ(FieldManifestEvents, v))
+}
+
 // DeletedMeterUsageRows applies equality check predicate on the "deleted_meter_usage_rows" field. It's identical to DeletedMeterUsageRowsEQ.
 func DeletedMeterUsageRows(v uint64) predicate.EventDeletionRequest {
 	return predicate.EventDeletionRequest(sql.FieldEQ(FieldDeletedMeterUsageRows, v))
@@ -1268,6 +1273,46 @@ func ManifestRowsLT(v uint64) predicate.EventDeletionRequest {
 // ManifestRowsLTE applies the LTE predicate on the "manifest_rows" field.
 func ManifestRowsLTE(v uint64) predicate.EventDeletionRequest {
 	return predicate.EventDeletionRequest(sql.FieldLTE(FieldManifestRows, v))
+}
+
+// ManifestEventsEQ applies the EQ predicate on the "manifest_events" field.
+func ManifestEventsEQ(v uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldEQ(FieldManifestEvents, v))
+}
+
+// ManifestEventsNEQ applies the NEQ predicate on the "manifest_events" field.
+func ManifestEventsNEQ(v uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldNEQ(FieldManifestEvents, v))
+}
+
+// ManifestEventsIn applies the In predicate on the "manifest_events" field.
+func ManifestEventsIn(vs ...uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldIn(FieldManifestEvents, vs...))
+}
+
+// ManifestEventsNotIn applies the NotIn predicate on the "manifest_events" field.
+func ManifestEventsNotIn(vs ...uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldNotIn(FieldManifestEvents, vs...))
+}
+
+// ManifestEventsGT applies the GT predicate on the "manifest_events" field.
+func ManifestEventsGT(v uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldGT(FieldManifestEvents, v))
+}
+
+// ManifestEventsGTE applies the GTE predicate on the "manifest_events" field.
+func ManifestEventsGTE(v uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldGTE(FieldManifestEvents, v))
+}
+
+// ManifestEventsLT applies the LT predicate on the "manifest_events" field.
+func ManifestEventsLT(v uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldLT(FieldManifestEvents, v))
+}
+
+// ManifestEventsLTE applies the LTE predicate on the "manifest_events" field.
+func ManifestEventsLTE(v uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldLTE(FieldManifestEvents, v))
 }
 
 // DeletedMeterUsageRowsEQ applies the EQ predicate on the "deleted_meter_usage_rows" field.

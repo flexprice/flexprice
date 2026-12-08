@@ -235,10 +235,10 @@ func (r *EventDeletionLogRepository) RecordManifest(
 	}
 
 	SetSpanSuccess(span)
-	if after < before {
+	if after.Rows < before.Rows {
 		return 0, nil
 	}
-	return after - before, nil
+	return after.Rows - before.Rows, nil
 }
 
 func (r *EventDeletionLogRepository) insertMeteredManifest(
@@ -354,19 +354,19 @@ func (r *EventDeletionLogRepository) execInsert(ctx context.Context, query strin
 	return nil
 }
 
-func (r *EventDeletionLogRepository) CountManifest(ctx context.Context, ref events.ManifestRef) (uint64, error) {
+func (r *EventDeletionLogRepository) CountManifest(ctx context.Context, ref events.ManifestRef) (events.ManifestCounts, error) {
 	query := fmt.Sprintf(`
-		SELECT uniqExact((event_id, meter_id))
+		SELECT uniqExact((event_id, meter_id)), uniqExact(event_id)
 		FROM deleted_events_logs
 		WHERE tenant_id = ? AND environment_id = ? AND request_id = ?
 		SETTINGS %s
 	`, maxMemoryUsageSetting)
 
-	var count uint64
-	if err := r.store.GetConn().QueryRow(ctx, query, refArgs(ref)...).Scan(&count); err != nil {
-		return 0, dbError(err, "Failed to count the recorded manifest")
+	var counts events.ManifestCounts
+	if err := r.store.GetConn().QueryRow(ctx, query, refArgs(ref)...).Scan(&counts.Rows, &counts.Events); err != nil {
+		return events.ManifestCounts{}, dbError(err, "Failed to count the recorded manifest")
 	}
-	return count, nil
+	return counts, nil
 }
 
 func (r *EventDeletionLogRepository) DeleteManifest(ctx context.Context, ref events.ManifestRef) error {

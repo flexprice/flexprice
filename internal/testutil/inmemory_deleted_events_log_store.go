@@ -364,10 +364,13 @@ func (s *InMemoryDeletedEventsLogStore) RecordManifest(
 	return added, nil
 }
 
-func (s *InMemoryDeletedEventsLogStore) CountManifest(ctx context.Context, ref events.ManifestRef) (uint64, error) {
+func (s *InMemoryDeletedEventsLogStore) CountManifest(ctx context.Context, ref events.ManifestRef) (events.ManifestCounts, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return uint64(len(s.manifestPairs(ref.RequestID))), nil
+	return events.ManifestCounts{
+		Rows:   uint64(len(s.manifestPairs(ref.RequestID))),
+		Events: uint64(len(s.manifestIDs(ref.RequestID))),
+	}, nil
 }
 
 func (s *InMemoryDeletedEventsLogStore) ManifestIDsAfter(ctx context.Context, ref events.ManifestRef, after string, limit int) ([]string, error) {

@@ -176,7 +176,8 @@ func TestRecordManifest_FeatureNarrowed_FoldsInPriorLeftovers(t *testing.T) {
 
 	got, err := f.repo.CountManifest(ctx, ref)
 	require.NoError(t, err)
-	require.EqualValues(t, 3, got)
+	require.EqualValues(t, 3, got.Rows)
+	require.EqualValues(t, 3, got.Events)
 
 	folded := f.count("SELECT count() FROM deleted_events_logs WHERE tenant_id = ? AND request_id = ? AND event_id = 'e3' AND meter_id = ''",
 		f.tenant, requestID)
@@ -264,10 +265,12 @@ func TestCountManifest_DuplicateRowsCountOnce(t *testing.T) {
 
 	f.seedLog(requestID, "e1", "m1", "c1", deletionEventTime)
 	f.seedLog(requestID, "e1", "m1", "c1", deletionEventTime)
+	f.seedLog(requestID, "e1", "m2", "c1", deletionEventTime)
 
 	got, err := f.repo.CountManifest(context.Background(), f.ref(requestID))
 	require.NoError(t, err)
-	require.EqualValues(t, 1, got)
+	require.EqualValues(t, 2, got.Rows)
+	require.EqualValues(t, 1, got.Events)
 }
 
 func TestRecordManifest_Replay_AddsNothing(t *testing.T) {
@@ -290,7 +293,7 @@ func TestRecordManifest_Replay_AddsNothing(t *testing.T) {
 
 	got, err := f.repo.CountManifest(ctx, f.ref(requestID))
 	require.NoError(t, err)
-	require.EqualValues(t, 2, got)
+	require.EqualValues(t, 2, got.Rows)
 }
 
 func TestRecordManifest_EventIDsOnly(t *testing.T) {
@@ -308,7 +311,7 @@ func TestRecordManifest_EventIDsOnly(t *testing.T) {
 
 	got, err := f.repo.CountManifest(ctx, f.ref(requestID))
 	require.NoError(t, err)
-	require.EqualValues(t, 2, got)
+	require.EqualValues(t, 2, got.Rows)
 
 	unmetered := f.count("SELECT count() FROM deleted_events_logs WHERE tenant_id = ? AND request_id = ? AND event_id = 'e4' AND meter_id = ''", f.tenant, requestID)
 	require.EqualValues(t, 1, unmetered)
@@ -564,7 +567,7 @@ func TestEventDeletion_OtherTenantAndEnvironmentAreUntouched(t *testing.T) {
 
 	manifest, err := f.repo.CountManifest(ctx, ref)
 	require.NoError(t, err)
-	require.EqualValues(t, 2, manifest)
+	require.EqualValues(t, 2, manifest.Rows)
 
 	f.deleteAndWait(events.DeletionTableMeterUsage, scope, ref, "0")
 	f.deleteAndWait(events.DeletionTableEvents, scope, ref, "0")

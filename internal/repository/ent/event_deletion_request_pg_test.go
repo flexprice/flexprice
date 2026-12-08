@@ -142,11 +142,13 @@ func TestUpdateProgress_WritesOnlyNonNilFields(t *testing.T) {
 	f := newDeletionFixture(t, time.Now(), "a")
 	step := types.EventDeletionStepRecording
 	rows := uint64(7)
+	manifestEvents := uint64(5)
 	lastError := "X"
 
 	require.NoError(t, f.repo.UpdateProgress(f.ctx, f.requestID, &events.DeletionProgress{
-		Step:         &step,
-		ManifestRows: &rows,
+		Step:           &step,
+		ManifestRows:   &rows,
+		ManifestEvents: &manifestEvents,
 	}))
 	require.NoError(t, f.repo.UpdateProgress(f.ctx, f.requestID, &events.DeletionProgress{LastError: &lastError}))
 
@@ -155,6 +157,7 @@ func TestUpdateProgress_WritesOnlyNonNilFields(t *testing.T) {
 	require.Len(t, got, 1)
 	require.Equal(t, step, got[0].Step)
 	require.Equal(t, rows, got[0].ManifestRows)
+	require.Equal(t, manifestEvents, got[0].ManifestEvents)
 	require.Equal(t, "X", *got[0].LastError)
 
 	require.NoError(t, f.repo.UpdateProgress(f.ctx, f.requestID, &events.DeletionProgress{ClearLastError: true}))

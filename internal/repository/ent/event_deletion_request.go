@@ -250,6 +250,9 @@ func (r *eventDeletionRequestRepository) UpdateProgress(
 	if progress.ManifestRows != nil {
 		update = update.SetManifestRows(*progress.ManifestRows)
 	}
+	if progress.ManifestEvents != nil {
+		update = update.SetManifestEvents(*progress.ManifestEvents)
+	}
 	if progress.DeletedMeterUsageRows != nil {
 		update = update.SetDeletedMeterUsageRows(*progress.DeletedMeterUsageRows)
 	}

@@ -53,6 +53,8 @@ const (
 	FieldStep = "step"
 	// FieldManifestRows holds the string denoting the manifest_rows field in the database.
 	FieldManifestRows = "manifest_rows"
+	// FieldManifestEvents holds the string denoting the manifest_events field in the database.
+	FieldManifestEvents = "manifest_events"
 	// FieldDeletedMeterUsageRows holds the string denoting the deleted_meter_usage_rows field in the database.
 	FieldDeletedMeterUsageRows = "deleted_meter_usage_rows"
 	// FieldMutationAttempts holds the string denoting the mutation_attempts field in the database.
@@ -88,6 +90,7 @@ var Columns = []string{
 	FieldScope,
 	FieldStep,
 	FieldManifestRows,
+	FieldManifestEvents,
 	FieldDeletedMeterUsageRows,
 	FieldMutationAttempts,
 	FieldLastError,
@@ -127,6 +130,8 @@ var (
 	DefaultSkipPayload bool
 	// DefaultManifestRows holds the default value on creation for the "manifest_rows" field.
 	DefaultManifestRows uint64
+	// DefaultManifestEvents holds the default value on creation for the "manifest_events" field.
+	DefaultManifestEvents uint64
 	// DefaultDeletedMeterUsageRows holds the default value on creation for the "deleted_meter_usage_rows" field.
 	DefaultDeletedMeterUsageRows uint64
 )
@@ -232,6 +237,11 @@ func ByStep(opts ...sql.OrderTermOption) OrderOption {
 // ByManifestRows orders the results by the manifest_rows field.
 func ByManifestRows(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldManifestRows, opts...).ToFunc()
+}
+
+// ByManifestEvents orders the results by the manifest_events field.
+func ByManifestEvents(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldManifestEvents, opts...).ToFunc()
 }
 
 // ByDeletedMeterUsageRows orders the results by the deleted_meter_usage_rows field.

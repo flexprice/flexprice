@@ -118,14 +118,21 @@ func (s *eventDeletionService) Get(ctx context.Context, requestID string) (*dto.
 
 	first := rows[0]
 
+	// Counts are final only once the deletes ran.
+	var deletedEvents, deletedMeterUsageRows *uint64
+	if first.Step.Deleted() {
+		deletedEvents = &first.ManifestEvents
+		deletedMeterUsageRows = &first.DeletedMeterUsageRows
+	}
+
 	return &dto.EventDeletionStatusResponse{
 		RequestID:             first.RequestID,
 		Status:                first.DeletionStatus,
 		Step:                  first.Step,
 		FailureReason:         first.FailureReason,
 		LastError:             first.LastError,
-		DeletedEvents:         first.ManifestRows,
-		DeletedMeterUsageRows: first.DeletedMeterUsageRows,
+		DeletedEvents:         deletedEvents,
+		DeletedMeterUsageRows: deletedMeterUsageRows,
 		Recheck:               first.Recheck,
 		StartedAt:             first.StartedAt,
 		CompletedAt:           first.CompletedAt,

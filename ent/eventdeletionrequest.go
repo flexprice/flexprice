@@ -59,6 +59,8 @@ type EventDeletionRequest struct {
 	Step types.EventDeletionStep `json:"step,omitempty"`
 	// ManifestRows holds the value of the "manifest_rows" field.
 	ManifestRows uint64 `json:"manifest_rows,omitempty"`
+	// ManifestEvents holds the value of the "manifest_events" field.
+	ManifestEvents uint64 `json:"manifest_events,omitempty"`
 	// DeletedMeterUsageRows holds the value of the "deleted_meter_usage_rows" field.
 	DeletedMeterUsageRows uint64 `json:"deleted_meter_usage_rows,omitempty"`
 	// MutationAttempts holds the value of the "mutation_attempts" field.
@@ -79,7 +81,7 @@ func (*EventDeletionRequest) scanValues(columns []string) ([]any, error) {
 			values[i] = new([]byte)
 		case eventdeletionrequest.FieldSkipPayload:
 			values[i] = new(sql.NullBool)
-		case eventdeletionrequest.FieldManifestRows, eventdeletionrequest.FieldDeletedMeterUsageRows:
+		case eventdeletionrequest.FieldManifestRows, eventdeletionrequest.FieldManifestEvents, eventdeletionrequest.FieldDeletedMeterUsageRows:
 			values[i] = new(sql.NullInt64)
 		case eventdeletionrequest.FieldID, eventdeletionrequest.FieldTenantID, eventdeletionrequest.FieldStatus, eventdeletionrequest.FieldCreatedBy, eventdeletionrequest.FieldUpdatedBy, eventdeletionrequest.FieldEnvironmentID, eventdeletionrequest.FieldRequestID, eventdeletionrequest.FieldExternalCustomerID, eventdeletionrequest.FieldDeletionStatus, eventdeletionrequest.FieldFailureReason, eventdeletionrequest.FieldStep, eventdeletionrequest.FieldLastError:
 			values[i] = new(sql.NullString)
@@ -231,6 +233,12 @@ func (_m *EventDeletionRequest) assignValues(columns []string, values []any) err
 			} else if value.Valid {
 				_m.ManifestRows = uint64(value.Int64)
 			}
+		case eventdeletionrequest.FieldManifestEvents:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field manifest_events", values[i])
+			} else if value.Valid {
+				_m.ManifestEvents = uint64(value.Int64)
+			}
 		case eventdeletionrequest.FieldDeletedMeterUsageRows:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field deleted_meter_usage_rows", values[i])
@@ -361,6 +369,9 @@ func (_m *EventDeletionRequest) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("manifest_rows=")
 	builder.WriteString(fmt.Sprintf("%v", _m.ManifestRows))
+	builder.WriteString(", ")
+	builder.WriteString("manifest_events=")
+	builder.WriteString(fmt.Sprintf("%v", _m.ManifestEvents))
 	builder.WriteString(", ")
 	builder.WriteString("deleted_meter_usage_rows=")
 	builder.WriteString(fmt.Sprintf("%v", _m.DeletedMeterUsageRows))

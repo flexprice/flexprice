@@ -237,6 +237,20 @@ func (_c *EventDeletionRequestCreate) SetNillableManifestRows(v *uint64) *EventD
 	return _c
 }
 
+// SetManifestEvents sets the "manifest_events" field.
+func (_c *EventDeletionRequestCreate) SetManifestEvents(v uint64) *EventDeletionRequestCreate {
+	_c.mutation.SetManifestEvents(v)
+	return _c
+}
+
+// SetNillableManifestEvents sets the "manifest_events" field if the given value is not nil.
+func (_c *EventDeletionRequestCreate) SetNillableManifestEvents(v *uint64) *EventDeletionRequestCreate {
+	if v != nil {
+		_c.SetManifestEvents(*v)
+	}
+	return _c
+}
+
 // SetDeletedMeterUsageRows sets the "deleted_meter_usage_rows" field.
 func (_c *EventDeletionRequestCreate) SetDeletedMeterUsageRows(v uint64) *EventDeletionRequestCreate {
 	_c.mutation.SetDeletedMeterUsageRows(v)
@@ -342,6 +356,10 @@ func (_c *EventDeletionRequestCreate) defaults() {
 		v := eventdeletionrequest.DefaultManifestRows
 		_c.mutation.SetManifestRows(v)
 	}
+	if _, ok := _c.mutation.ManifestEvents(); !ok {
+		v := eventdeletionrequest.DefaultManifestEvents
+		_c.mutation.SetManifestEvents(v)
+	}
 	if _, ok := _c.mutation.DeletedMeterUsageRows(); !ok {
 		v := eventdeletionrequest.DefaultDeletedMeterUsageRows
 		_c.mutation.SetDeletedMeterUsageRows(v)
@@ -405,6 +423,9 @@ func (_c *EventDeletionRequestCreate) check() error {
 	}
 	if _, ok := _c.mutation.ManifestRows(); !ok {
 		return &ValidationError{Name: "manifest_rows", err: errors.New(`ent: missing required field "EventDeletionRequest.manifest_rows"`)}
+	}
+	if _, ok := _c.mutation.ManifestEvents(); !ok {
+		return &ValidationError{Name: "manifest_events", err: errors.New(`ent: missing required field "EventDeletionRequest.manifest_events"`)}
 	}
 	if _, ok := _c.mutation.DeletedMeterUsageRows(); !ok {
 		return &ValidationError{Name: "deleted_meter_usage_rows", err: errors.New(`ent: missing required field "EventDeletionRequest.deleted_meter_usage_rows"`)}
@@ -523,6 +544,10 @@ func (_c *EventDeletionRequestCreate) createSpec() (*EventDeletionRequest, *sqlg
 	if value, ok := _c.mutation.ManifestRows(); ok {
 		_spec.SetField(eventdeletionrequest.FieldManifestRows, field.TypeUint64, value)
 		_node.ManifestRows = value
+	}
+	if value, ok := _c.mutation.ManifestEvents(); ok {
+		_spec.SetField(eventdeletionrequest.FieldManifestEvents, field.TypeUint64, value)
+		_node.ManifestEvents = value
 	}
 	if value, ok := _c.mutation.DeletedMeterUsageRows(); ok {
 		_spec.SetField(eventdeletionrequest.FieldDeletedMeterUsageRows, field.TypeUint64, value)

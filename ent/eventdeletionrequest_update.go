@@ -196,6 +196,27 @@ func (_u *EventDeletionRequestUpdate) AddManifestRows(v int64) *EventDeletionReq
 	return _u
 }
 
+// SetManifestEvents sets the "manifest_events" field.
+func (_u *EventDeletionRequestUpdate) SetManifestEvents(v uint64) *EventDeletionRequestUpdate {
+	_u.mutation.ResetManifestEvents()
+	_u.mutation.SetManifestEvents(v)
+	return _u
+}
+
+// SetNillableManifestEvents sets the "manifest_events" field if the given value is not nil.
+func (_u *EventDeletionRequestUpdate) SetNillableManifestEvents(v *uint64) *EventDeletionRequestUpdate {
+	if v != nil {
+		_u.SetManifestEvents(*v)
+	}
+	return _u
+}
+
+// AddManifestEvents adds value to the "manifest_events" field.
+func (_u *EventDeletionRequestUpdate) AddManifestEvents(v int64) *EventDeletionRequestUpdate {
+	_u.mutation.AddManifestEvents(v)
+	return _u
+}
+
 // SetDeletedMeterUsageRows sets the "deleted_meter_usage_rows" field.
 func (_u *EventDeletionRequestUpdate) SetDeletedMeterUsageRows(v uint64) *EventDeletionRequestUpdate {
 	_u.mutation.ResetDeletedMeterUsageRows()
@@ -380,6 +401,12 @@ func (_u *EventDeletionRequestUpdate) sqlSave(ctx context.Context) (_node int, e
 	}
 	if value, ok := _u.mutation.AddedManifestRows(); ok {
 		_spec.AddField(eventdeletionrequest.FieldManifestRows, field.TypeUint64, value)
+	}
+	if value, ok := _u.mutation.ManifestEvents(); ok {
+		_spec.SetField(eventdeletionrequest.FieldManifestEvents, field.TypeUint64, value)
+	}
+	if value, ok := _u.mutation.AddedManifestEvents(); ok {
+		_spec.AddField(eventdeletionrequest.FieldManifestEvents, field.TypeUint64, value)
 	}
 	if value, ok := _u.mutation.DeletedMeterUsageRows(); ok {
 		_spec.SetField(eventdeletionrequest.FieldDeletedMeterUsageRows, field.TypeUint64, value)
@@ -589,6 +616,27 @@ func (_u *EventDeletionRequestUpdateOne) SetNillableManifestRows(v *uint64) *Eve
 // AddManifestRows adds value to the "manifest_rows" field.
 func (_u *EventDeletionRequestUpdateOne) AddManifestRows(v int64) *EventDeletionRequestUpdateOne {
 	_u.mutation.AddManifestRows(v)
+	return _u
+}
+
+// SetManifestEvents sets the "manifest_events" field.
+func (_u *EventDeletionRequestUpdateOne) SetManifestEvents(v uint64) *EventDeletionRequestUpdateOne {
+	_u.mutation.ResetManifestEvents()
+	_u.mutation.SetManifestEvents(v)
+	return _u
+}
+
+// SetNillableManifestEvents sets the "manifest_events" field if the given value is not nil.
+func (_u *EventDeletionRequestUpdateOne) SetNillableManifestEvents(v *uint64) *EventDeletionRequestUpdateOne {
+	if v != nil {
+		_u.SetManifestEvents(*v)
+	}
+	return _u
+}
+
+// AddManifestEvents adds value to the "manifest_events" field.
+func (_u *EventDeletionRequestUpdateOne) AddManifestEvents(v int64) *EventDeletionRequestUpdateOne {
+	_u.mutation.AddManifestEvents(v)
 	return _u
 }
 
@@ -806,6 +854,12 @@ func (_u *EventDeletionRequestUpdateOne) sqlSave(ctx context.Context) (_node *Ev
 	}
 	if value, ok := _u.mutation.AddedManifestRows(); ok {
 		_spec.AddField(eventdeletionrequest.FieldManifestRows, field.TypeUint64, value)
+	}
+	if value, ok := _u.mutation.ManifestEvents(); ok {
+		_spec.SetField(eventdeletionrequest.FieldManifestEvents, field.TypeUint64, value)
+	}
+	if value, ok := _u.mutation.AddedManifestEvents(); ok {
+		_spec.AddField(eventdeletionrequest.FieldManifestEvents, field.TypeUint64, value)
 	}
 	if value, ok := _u.mutation.DeletedMeterUsageRows(); ok {
 		_spec.SetField(eventdeletionrequest.FieldDeletedMeterUsageRows, field.TypeUint64, value)

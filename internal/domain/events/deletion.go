@@ -35,6 +35,7 @@ type DeletionRequest struct {
 	Step types.EventDeletionStep `json:"step,omitempty"`
 
 	ManifestRows          uint64                      `json:"manifest_rows"`
+	ManifestEvents        uint64                      `json:"manifest_events"`
 	DeletedMeterUsageRows uint64                      `json:"deleted_meter_usage_rows"`
 	MutationAttempts      map[string]int              `json:"mutation_attempts,omitempty"`
 	LastError             *string                     `json:"last_error,omitempty"`
@@ -46,6 +47,7 @@ type DeletionRequest struct {
 type DeletionProgress struct {
 	Step                  *types.EventDeletionStep
 	ManifestRows          *uint64
+	ManifestEvents        *uint64
 	DeletedMeterUsageRows *uint64
 	MutationAttempts      map[string]int
 	LastError             *string
@@ -79,6 +81,7 @@ func DeletionRequestFromEnt(e *ent.EventDeletionRequest) *DeletionRequest {
 		Step: e.Step,
 
 		ManifestRows:          e.ManifestRows,
+		ManifestEvents:        e.ManifestEvents,
 		DeletedMeterUsageRows: e.DeletedMeterUsageRows,
 		MutationAttempts:      e.MutationAttempts,
 		LastError:             e.LastError,
@@ -157,7 +160,7 @@ type DeletedEventsLogRepository interface {
 
 	RecordManifest(ctx context.Context, scope *MeterUsageQueryParams, stamp DeletionStamp) (uint64, error)
 
-	CountManifest(ctx context.Context, ref ManifestRef) (uint64, error)
+	CountManifest(ctx context.Context, ref ManifestRef) (ManifestCounts, error)
 
 	ManifestIDsAfter(ctx context.Context, ref ManifestRef, after string, limit int) ([]string, error)
 
@@ -188,6 +191,12 @@ type ManifestRef struct {
 	TenantID      string
 	EnvironmentID string
 	RequestID     string
+}
+
+// ManifestCounts: Rows are distinct (event, meter) pairs, Events distinct event ids.
+type ManifestCounts struct {
+	Rows   uint64
+	Events uint64
 }
 
 type DeletionCounts struct {

@@ -1610,6 +1610,7 @@ var (
 		{Name: "scope", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "step", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(32)"}},
 		{Name: "manifest_rows", Type: field.TypeUint64, Default: 0},
+		{Name: "manifest_events", Type: field.TypeUint64, Default: 0},
 		{Name: "deleted_meter_usage_rows", Type: field.TypeUint64, Default: 0},
 		{Name: "mutation_attempts", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "last_error", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(64)"}},
