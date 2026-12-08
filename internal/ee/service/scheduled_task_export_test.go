@@ -404,6 +404,13 @@ func TestUpdate_ResumeRetiredIntervalRejected(t *testing.T) {
 	require.Empty(t, repo.updates)
 }
 
+func disabledRow(interval types.ScheduledTaskInterval, schedule *types.ExportSchedule) *scheduledtask.ScheduledTask {
+	row := scheduledRow(schedule)
+	row.Interval = interval
+	row.Enabled = false
+	return row
+}
+
 func TestUpdate_EnabledOnlyUnchanged(t *testing.T) {
 	handle := &exportHandleFake{}
 	tc := &exportTemporalFake{handle: handle}
@@ -556,18 +563,28 @@ func TestRun_ScheduledRowNoBodyPassesNoWindow(t *testing.T) {
 	require.Nil(t, input.CustomEndTime)
 }
 
-func TestRun_RejectsPausedExport(t *testing.T) {
-	for _, interval := range []types.ScheduledTaskInterval{types.ScheduledTaskIntervalDaily, types.ScheduledTaskIntervalManual} {
-		tc := &exportTemporalFake{}
-		row := scheduledRow(nil)
-		row.Interval = interval
-		row.Enabled = false
-		s := newExportService(&exportRepoFake{task: row}, tc)
+func TestRun_PausedExport(t *testing.T) {
+	tests := []struct {
+		name     string
+		interval types.ScheduledTaskInterval
+		wantErr  bool
+	}{
+		{"daily paused is rejected", types.ScheduledTaskIntervalDaily, true},
+		{"manual ignores enabled", types.ScheduledTaskIntervalManual, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tc := &exportTemporalFake{}
+			s := newExportService(&exportRepoFake{task: disabledRow(tt.interval, nil)}, tc)
+			s.scheduler = &exportSchedulerFake{}
 
-		_, err := s.TriggerForceRun(exportCtx(), "st_1", dto.TriggerForceRunRequest{})
-		require.Error(t, err, interval)
-		require.True(t, ierr.IsValidation(err))
-		require.Nil(t, tc.args)
+			_, err := s.TriggerForceRun(exportCtx(), "st_1", dto.TriggerForceRunRequest{})
+			if tt.wantErr {
+				require.True(t, ierr.IsValidation(err), "got %v", err)
+				return
+			}
+			require.NoError(t, err)
+		})
 	}
 }
 
@@ -1130,6 +1147,8 @@ func TestTriggerForceRun_Responses(t *testing.T) {
 		{name: "no scheduler", row: scheduledRow(nil), noSched: true, wantErr: ierr.IsInternal},
 		{name: "row missing", row: scheduledRow(nil), getErr: errBoom, wantErr: ierr.IsDatabase},
 		{name: "start fails", row: scheduledRow(nil), startErr: errBoom, wantErr: func(err error) bool { return errors.Is(err, errBoom) }},
+		{name: "paused scheduled row", row: disabledRow(types.ScheduledTaskIntervalDaily, kolkata()), wantErr: ierr.IsValidation},
+		{name: "disabled manual row runs", row: disabledRow(types.ScheduledTaskIntervalManual, nil), wantMode: "force run"},
 		{name: "retired interval row", row: intervalRow("15MIN"), wantErr: ierr.IsValidation},
 		{name: "legacy row computes window", row: scheduledRow(nil), wantMode: "force run", wantWindow: true},
 		{name: "scheduled row has no window", row: scheduledRow(kolkata()), wantMode: "force run"},

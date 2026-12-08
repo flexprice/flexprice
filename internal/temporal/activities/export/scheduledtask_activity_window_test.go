@@ -73,6 +73,19 @@ func TestDetails_ManualDefaultsToPreviousUTCDay(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, mustTime(t, "2026-11-09T00:00:00Z"), got.StartTime)
 	require.Equal(t, mustTime(t, "2026-11-10T00:00:00Z"), got.EndTime)
+	require.True(t, got.Enabled)
+	require.False(t, got.HasSchedule)
+}
+
+func TestDetails_RetiredIntervalIsNonRetryable(t *testing.T) {
+	a := newDetailsActivity(t, &scheduledtask.ScheduledTask{ID: "st1", Interval: "15MIN"})
+	_, err := a.GetScheduledTaskDetails(context.Background(), GetScheduledTaskDetailsInput{
+		ScheduledTaskID:       "st1",
+		WorkflowExecutionTime: mustTime(t, "2026-11-09T19:00:00Z"),
+	})
+	var appErr *temporal.ApplicationError
+	require.ErrorAs(t, err, &appErr)
+	require.True(t, appErr.NonRetryable())
 }
 
 func TestDetails_BadTimezoneIsNonRetryable(t *testing.T) {

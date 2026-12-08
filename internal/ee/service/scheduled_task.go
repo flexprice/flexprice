@@ -452,7 +452,7 @@ func (s *scheduledTaskService) triggerForceRun(ctx context.Context, taskID strin
 		return "", time.Time{}, time.Time{}, "", err
 	}
 
-	if !task.Enabled {
+	if !task.Enabled && task.Interval != types.ScheduledTaskIntervalManual {
 		return "", time.Time{}, time.Time{}, "", ierr.NewError("export is paused").
 			WithHint("Turn the export on to run it.").
 			WithReportableDetails(map[string]interface{}{"task_id": taskID}).

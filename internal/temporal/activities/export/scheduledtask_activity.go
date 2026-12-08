@@ -139,7 +139,7 @@ func (a *ScheduledTaskActivity) GetScheduledTaskDetails(ctx context.Context, inp
 		TenantID:        task.TenantID,
 		EnvID:           task.EnvironmentID,
 		EntityType:      task.EntityType,
-		Enabled:         task.Enabled,
+		Enabled:         task.Enabled || task.Interval == types.ScheduledTaskIntervalManual,
 		ConnectionID:    task.ConnectionID,
 		StartTime:       startTime,
 		EndTime:         endTime,
