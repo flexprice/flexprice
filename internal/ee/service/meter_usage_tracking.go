@@ -282,11 +282,7 @@ func (s *meterUsageTrackingService) processBulkMessage(ctx context.Context, msg 
 
 	dedupEnabled := s.Config.BulkMeterUsageTracking.RedisDeduplicationEnabled && s.ServiceParams.Locker != nil
 	dedupKeys := make(map[string]struct{})
-	defer func() {
-		if err == nil {
-			s.markEventsProcessed(ctx, s.Config.BulkMeterUsageTracking.DeduplicationTTL(), lo.Keys(dedupKeys)...)
-		}
-	}()
+	dedupTTL := s.Config.BulkMeterUsageTracking.DeduplicationTTL()
 
 	records := make([]*events.MeterUsage, 0, len(batch.Events))
 	eventsToInsert := make([]*events.Event, 0, len(batch.Events))
@@ -378,6 +374,7 @@ func (s *meterUsageTrackingService) processBulkMessage(ctx context.Context, msg 
 	}
 
 	if len(records) == 0 {
+		s.markEventsProcessed(ctx, dedupTTL, lo.Keys(dedupKeys)...)
 		s.publishRejectedEventWebhooks(ctx, rejected)
 		s.Logger.Debug(ctx, "bulk meter usage batch produced zero records, skipping",
 			"batch_size", len(batch.Events),
@@ -395,6 +392,7 @@ func (s *meterUsageTrackingService) processBulkMessage(ctx context.Context, msg 
 		)
 		return fmt.Errorf("bulk insert meter usage: %w", err)
 	}
+	s.markEventsProcessed(ctx, dedupTTL, lo.Keys(dedupKeys)...)
 	s.publishRejectedEventWebhooks(ctx, rejected)
 
 	if s.analyticsPublisher != nil {
@@ -491,6 +489,8 @@ func (s *meterUsageTrackingService) processEvent(ctx context.Context, event *eve
 	}
 
 	// Step 0: Check if the event is already processed
+	var dedupKeys []string
+	dedupTTL := s.Config.MeterUsageTracking.DeduplicationTTL()
 	if event.ID != "" &&
 		!event.ForceReprocess &&
 		s.Config.MeterUsageTracking.RedisDeduplicationEnabled &&
@@ -500,11 +500,7 @@ func (s *meterUsageTrackingService) processEvent(ctx context.Context, event *eve
 			s.Logger.Info(ctx, "event already processed, skipping", "event_id", event.ID)
 			return nil
 		}
-		defer func() {
-			if err == nil {
-				s.markEventsProcessed(ctx, s.Config.MeterUsageTracking.DeduplicationTTL(), cacheKey)
-			}
-		}()
+		dedupKeys = append(dedupKeys, cacheKey)
 	}
 
 	// Step 1: Lookup meters by event name (cache-first)
@@ -562,6 +558,7 @@ func (s *meterUsageTrackingService) processEvent(ctx context.Context, event *eve
 		if len(meters) == 0 {
 			reason = types.RejectedEventReasonNoMeterForName
 		}
+		s.markEventsProcessed(ctx, dedupTTL, dedupKeys...)
 		s.publishRejectedEventWebhook(ctx, event, reason)
 		return nil
 	}
@@ -571,6 +568,7 @@ func (s *meterUsageTrackingService) processEvent(ctx context.Context, event *eve
 	if err := s.meterUsageRepo.BulkInsertMeterUsage(ctx, records); err != nil {
 		return fmt.Errorf("failed to bulk insert meter usage: %w", err)
 	}
+	s.markEventsProcessed(ctx, dedupTTL, dedupKeys...)
 
 	if s.analyticsPublisher != nil {
 		s.analyticsPublisher.PublishMeterUsage(ctx, records)
