@@ -423,41 +423,17 @@ func (h *Handler) voidOrRefundAuthPayment(ctx context.Context, flexpricePaymentI
 
 // handleInvoicePayment handles payments made via Moyasar-hosted invoice page (external flow).
 func (h *Handler) handleInvoicePayment(ctx context.Context, payment *moyasar.MoyasarPayment, services *ServiceDependencies) error {
-	moyasarInvoiceID := payment.InvoiceID
 	h.logger.Info(ctx, "processing Moyasar invoice payment",
 		"moyasar_payment_id", payment.ID,
-		"moyasar_invoice_id", moyasarInvoiceID)
+		"moyasar_invoice_id", payment.InvoiceID)
 
-	conn, err := h.client.GetConnection(ctx)
+	flexpriceInvoiceID, err := h.findFlexPriceInvoiceID(ctx, payment.InvoiceID)
 	if err != nil {
 		return err
 	}
-
-	filter := &types.EntityIntegrationMappingFilter{
-		ProviderTypes:     []string{string(types.SecretProviderMoyasar)},
-		ProviderEntityIDs: []string{moyasarInvoiceID},
-		EntityType:        types.IntegrationEntityTypeInvoice,
-		ConnectionID:      conn.ID,
-	}
-
-	mappings, err := h.entityIntegrationMappingRepo.List(ctx, filter)
-	if err != nil {
-		h.logger.Error(ctx, "failed to find mapping for Moyasar invoice",
-			"error", err,
-			"moyasar_invoice_id", moyasarInvoiceID)
+	if flexpriceInvoiceID == "" {
 		return nil
 	}
-
-	if len(mappings) == 0 {
-		h.logger.Info(ctx, "no FlexPrice invoice found for Moyasar invoice, skipping",
-			"moyasar_invoice_id", moyasarInvoiceID)
-		return nil
-	}
-
-	flexpriceInvoiceID := mappings[0].EntityID
-	h.logger.Info(ctx, "found FlexPrice invoice for Moyasar invoice",
-		"flexprice_invoice_id", flexpriceInvoiceID,
-		"moyasar_invoice_id", moyasarInvoiceID)
 
 	if err := h.paymentSvc.ProcessExternalMoyasarPayment(ctx, payment, flexpriceInvoiceID, services.PaymentService, services.InvoiceService); err != nil {
 		h.logger.Error(ctx, "failed to process external Moyasar payment",
@@ -474,23 +450,110 @@ func (h *Handler) handleInvoicePayment(ctx context.Context, payment *moyasar.Moy
 	return nil
 }
 
+// findFlexPriceInvoiceID returns the FlexPrice invoice synced to a Moyasar invoice, or "" when none is mapped.
+func (h *Handler) findFlexPriceInvoiceID(ctx context.Context, moyasarInvoiceID string) (string, error) {
+	conn, err := h.client.GetConnection(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	filter := &types.EntityIntegrationMappingFilter{
+		ProviderTypes:     []string{string(types.SecretProviderMoyasar)},
+		ProviderEntityIDs: []string{moyasarInvoiceID},
+		EntityType:        types.IntegrationEntityTypeInvoice,
+		ConnectionID:      conn.ID,
+	}
+
+	mappings, err := h.entityIntegrationMappingRepo.List(ctx, filter)
+	if err != nil {
+		h.logger.Error(ctx, "failed to find mapping for Moyasar invoice",
+			"error", err,
+			"moyasar_invoice_id", moyasarInvoiceID)
+		return "", nil
+	}
+
+	if len(mappings) == 0 {
+		h.logger.Info(ctx, "no FlexPrice invoice found for Moyasar invoice, skipping",
+			"moyasar_invoice_id", moyasarInvoiceID)
+		return "", nil
+	}
+
+	flexpriceInvoiceID := mappings[0].EntityID
+	h.logger.Info(ctx, "found FlexPrice invoice for Moyasar invoice",
+		"flexprice_invoice_id", flexpriceInvoiceID,
+		"moyasar_invoice_id", moyasarInvoiceID)
+
+	return flexpriceInvoiceID, nil
+}
+
+// handleInvoicePaymentFailed records a declined payment made via Moyasar-hosted invoice page (external flow).
+func (h *Handler) handleInvoicePaymentFailed(ctx context.Context, payment *moyasar.MoyasarPayment, services *ServiceDependencies) error {
+	flexpriceInvoiceID, err := h.findFlexPriceInvoiceID(ctx, payment.InvoiceID)
+	if err != nil {
+		return err
+	}
+	if flexpriceInvoiceID == "" {
+		return nil
+	}
+
+	exists, err := h.paymentSvc.PaymentExistsByGatewayPaymentID(ctx, payment.ID, services.PaymentService)
+	if err != nil {
+		return nil
+	}
+	if exists {
+		h.logger.Info(ctx, "payment already exists for this Moyasar payment, skipping",
+			"moyasar_payment_id", payment.ID,
+			"flexprice_invoice_id", flexpriceInvoiceID)
+		return nil
+	}
+
+	// A decline on an invoice already paid elsewhere is not a failure of the invoice.
+	inv, err := services.InvoiceService.GetInvoice(ctx, flexpriceInvoiceID)
+	if err != nil {
+		h.logger.Error(ctx, "failed to get FlexPrice invoice for failed Moyasar payment",
+			"error", err,
+			"flexprice_invoice_id", flexpriceInvoiceID,
+			"moyasar_payment_id", payment.ID)
+		return nil
+	}
+	if inv.PaymentStatus == types.PaymentStatusSucceeded || inv.PaymentStatus == types.PaymentStatusOverpaid {
+		h.logger.Info(ctx, "Moyasar payment failed on an invoice already paid in FlexPrice, skipping",
+			"moyasar_payment_id", payment.ID,
+			"flexprice_invoice_id", flexpriceInvoiceID)
+		return nil
+	}
+
+	if err := h.paymentSvc.CreateExternalPaymentRecord(ctx, payment, flexpriceInvoiceID, types.PaymentStatusFailed, services.PaymentService); err != nil {
+		h.logger.Error(ctx, "failed to record failed external Moyasar payment",
+			"error", err,
+			"flexprice_invoice_id", flexpriceInvoiceID,
+			"moyasar_payment_id", payment.ID)
+		return nil
+	}
+
+	h.logger.Info(ctx, "recorded failed invoice payment",
+		"flexprice_invoice_id", flexpriceInvoiceID,
+		"moyasar_payment_id", payment.ID)
+
+	return nil
+}
+
 // handlePaymentFailed handles payment_failed events.
-// For lifecycle-managed payments, records the failure so the Flexprice payment
-// transitions to FAILED and the invoice remains unpaid for retry/manual action.
+// Lifecycle-managed payments transition to FAILED; Moyasar-hosted invoice payments get a FAILED payment record.
+// Either way the invoice remains unpaid for retry/manual action.
 func (h *Handler) handlePaymentFailed(ctx context.Context, payment *moyasar.MoyasarPayment, services *ServiceDependencies) error {
 	h.logger.Info(ctx, "received payment_failed webhook",
 		"moyasar_payment_id", payment.ID,
 		"status", payment.Status,
 	)
 
-	if payment.Metadata == nil {
-		h.logger.Info(ctx, "payment_failed has no metadata, skipping", "moyasar_payment_id", payment.ID)
-		return nil
-	}
-
 	flexpricePaymentID := payment.Metadata["flexprice_payment_id"]
 	if flexpricePaymentID == "" {
-		h.logger.Info(ctx, "payment_failed has no flexprice_payment_id, skipping", "moyasar_payment_id", payment.ID)
+		if payment.InvoiceID != "" {
+			return h.handleInvoicePaymentFailed(ctx, payment, services)
+		}
+
+		h.logger.Info(ctx, "payment_failed has no known anchor, skipping", "moyasar_payment_id", payment.ID)
 		return nil
 	}
 	errorMessage := "payment failed"
