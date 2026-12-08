@@ -454,7 +454,7 @@ func (c *contractIngestService) CompleteDraft(ctx context.Context, contractID st
 		}
 
 		if req.Activate {
-			_, err = c.Activate(ctx, contractID, &dto.ActivateContractRequest{TermStart: *req.TermStart})
+			err = c.activate(ctx, contractID, *req.TermStart)
 		}
 		return err
 	})
@@ -468,10 +468,19 @@ func (c *contractIngestService) Activate(ctx context.Context, contractID string,
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
-	// Subscriptions start on a whole second, so the contract's term does too.
-	termStart := req.TermStart.Truncate(time.Second)
+	if err := c.activate(ctx, contractID, req.TermStart); err != nil {
+		return nil, err
+	}
+	return c.contractService.GetContract(ctx, contractID)
+}
 
-	err := c.db.WithTx(ctx, func(ctx context.Context) error {
+// activate starts a completed draft contract and its subscriptions on termStart. It only writes, so completion can
+// call it inside its own transaction and read the contract after commit.
+func (c *contractIngestService) activate(ctx context.Context, contractID string, termStart time.Time) error {
+	// Subscriptions start on a whole second, so the contract's term does too.
+	termStart = termStart.Truncate(time.Second)
+
+	return c.db.WithTx(ctx, func(ctx context.Context) error {
 		// Same lock as completion, so activation reads the contract completion committed.
 		if err := c.db.LockWithWait(ctx, postgres.LockRequest{Key: "contract_complete:" + contractID}); err != nil {
 			return err
@@ -533,10 +542,6 @@ func (c *contractIngestService) Activate(ctx context.Context, contractID string,
 		}
 		return nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	return c.contractService.GetContract(ctx, contractID)
 }
 
 // canCompleteDraft checks the contract is a draft with no subscription or running extraction, and agrees with the requested currency.
