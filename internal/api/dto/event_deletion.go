@@ -112,8 +112,8 @@ type EventDeletionStatusResponse struct {
 	Step                  types.EventDeletionStep     `json:"step,omitempty"`
 	FailureReason         *string                     `json:"failure_reason,omitempty"`
 	LastError             *string                     `json:"last_error,omitempty"`
-	DeletedEvents         *uint64                     `json:"deleted_events"`
-	DeletedMeterUsageRows *uint64                     `json:"deleted_meter_usage_rows"`
+	DeletedEvents         *uint64                     `json:"deleted_events" extensions:"x-nullable"`
+	DeletedMeterUsageRows *uint64                     `json:"deleted_meter_usage_rows" extensions:"x-nullable"`
 	Recheck               *types.EventDeletionRecheck `json:"recheck,omitempty"`
 	StartedAt             time.Time                   `json:"started_at"`
 	CompletedAt           *time.Time                  `json:"completed_at,omitempty"`

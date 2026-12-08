@@ -722,7 +722,7 @@ func (h *EventsHandler) GetEventDeletion(c *gin.Context) {
 
 // @Summary Retry event deletion
 // @ID retryEventDeletion
-// @Description Requeues a deletion request that is still deleting and recorded a failure (last_error). It clears the failure and the next scheduled run, within 30 minutes, picks it up. A request without a recorded failure is already queued.
+// @Description Requeues a deletion request that is still deleting and recorded a failure (last_error). It clears the failure and the next scheduled run picks it up. A request without a recorded failure is already queued for the next scheduled run; poll GET /events/delete/{request_id} for status. A Phase 1 request that predates retry support is refused with 400; it is closed automatically after an hour, then resubmit the deletion.
 // @Tags Events
 // @Produce json
 // @Security ApiKeyAuth
@@ -732,7 +732,7 @@ func (h *EventsHandler) GetEventDeletion(c *gin.Context) {
 // @Failure 400 {object} ierr.ErrorResponse "The request is completed or failed"
 // @Failure 403 {object} ierr.ErrorResponse "Caller lacks the capability, or is a service account"
 // @Failure 404 {object} ierr.ErrorResponse "No deletion request with this id"
-// @Failure 409 {object} ierr.ErrorResponse "The request has no recorded failure and is already queued"
+// @Failure 409 {object} ierr.ErrorResponse "The request has no recorded failure and is already queued for the next scheduled run"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /events/delete/{request_id}/retry [post]
 func (h *EventsHandler) RetryEventDeletion(c *gin.Context) {
