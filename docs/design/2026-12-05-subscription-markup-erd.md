@@ -8,7 +8,7 @@ Links: FLE-2501 · PRs #3653, #3654, #3655, #3656
 
 **Today.** A tenant can give one subscription its own rate for a charge by overriding that charge: when the subscription is created, in a later phase, when an add-on is attached, or on a live subscription. The overridden charge then keeps that rate. When the tenant changes a plan price and runs price sync, subscriptions on the plan price move to the new price and overridden charges are left as they are.
 
-**The gap.** Tenants who sell through resellers bill a reseller's customers at the standard rate plus a percentage. The only way to do that is to work out and enter an override for every usage charge on every such subscription, and to redo it by hand each time a standard rate changes, because an override does not follow the plan. Until someone does, the customer is billed below the agreed margin: with SMS at $0.010 and a 25% margin the subscription pays $0.0125; when the standard rate becomes $0.012 it still pays $0.0125 where $0.015 is owed.
+**The gap.** Tenants who sell through resellers bill a reseller's customers at the standard rate plus a percentage. The only way to do that is to work out and enter an override for every usage charge on every such subscription, and to redo it by hand each time a standard rate changes, because an override does not follow the plan. Until someone does, the customer is billed below the agreed markup: with SMS at $0.010 and a 25% markup the subscription pays $0.0125; when the standard rate becomes $0.012 it still pays $0.0125 where $0.015 is owed.
 
 **The outcome.** A tenant states the percentage once on the subscription. Usage charges from the plan and its add-ons bill at the standard rate plus that percentage, and keep doing so when a standard rate changes and when the subscription moves to another plan. The tenant can change or remove the percentage on a live subscription.
 
@@ -59,7 +59,7 @@ erDiagram
 
 | Table | Column | Type | Null | Default | Why |
 |---|---|---|---|---|---|
-| `subscriptions` | `markup_percent` | `decimal(10,2)` | yes | none | The percentage added to the standard rate of every usage charge. Null means the subscription has no markup. |
+| `subscriptions` | `markup_percent` | `decimal(10,2)` | yes | none | The percentage added to the standard rate of the subscription's plan usage charges, at most 1000. A usage charge with a hand-typed override keeps its override rate, and fixed charges are not marked up. Null means the subscription has no markup. |
 | `prices` | `markup_source_price_id` | `varchar(50)` | yes | none | The plan or add-on price version a subscription's marked-up price was built from. Set only on marked-up prices; null on every other price. |
 
 Line items get no new column. A marked-up charge is a line item that points at a price owned by the subscription, the same shape an override has today.

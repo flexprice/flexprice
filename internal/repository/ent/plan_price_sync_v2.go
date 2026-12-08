@@ -296,7 +296,8 @@ func (r *planPriceSyncRepository) TerminatePlanPricesLineItemsV2(
 		return 0, ierr.WithError(err).Mark(ierr.ErrDatabase)
 	}
 
-	// Same rule for a sub's marked-up copies: the line item ends with the plan price the copy was made from.
+	// Same rule for a sub's marked-up copies: the line item ends with the plan price the copy was made from,
+	// including a line already bounded by a later subscription end date.
 	markupQuery := fmt.Sprintf(`
 		UPDATE subscription_line_items li
 		SET end_date   = GREATEST(COALESCE(li.start_date, p.end_date), p.end_date),
@@ -322,7 +323,7 @@ func (r *planPriceSyncRepository) TerminatePlanPricesLineItemsV2(
 		  AND li.environment_id  = $2
 		  AND li.status          = '%s'
 		  AND li.entity_type     = '%s'
-		  AND li.end_date IS NULL
+		  AND (li.end_date IS NULL OR li.end_date > p.end_date)
 		  AND li.subscription_id = s.id
 		  AND li.price_id        = mp.id
 	`,
