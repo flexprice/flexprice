@@ -136,8 +136,8 @@ type statementWorkbook struct {
 	sheets []types.StatementSheet
 }
 
-// workbook parses a statement whatever its name says: CSV, XLSX, legacy XLS, or an HTML table or XML spreadsheet
-// saved as .xls.
+// workbook parses a statement whatever its name says: CSV, XLSX, or an HTML table or XML spreadsheet saved as .xls.
+// A legacy binary .xls (Excel 97-2003) is refused: its parser trusts the file's own sizes and links.
 func (p *statementParser) workbook(data []byte) (*statementWorkbook, error) {
 	book := &statementWorkbook{format: p.format(data)}
 	var err error
@@ -145,7 +145,9 @@ func (p *statementParser) workbook(data []byte) (*statementWorkbook, error) {
 	case statementFormatXLSX:
 		book.sheets, err = p.readXLSX(data)
 	case statementFormatXLS:
-		book.sheets, err = p.readXLS(data)
+		return nil, ierr.NewError("legacy Excel files are not supported").
+			WithHint("This is an Excel 97-2003 .xls file. Open it in Excel or Google Sheets, save it as .xlsx or .csv, and upload that").
+			Mark(ierr.ErrValidation)
 	case statementFormatXMLSS:
 		book.sheets, err = p.readXMLSpreadsheet(data)
 	default:

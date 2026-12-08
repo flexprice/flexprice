@@ -2,21 +2,12 @@ package banktransaction
 
 import (
 	"bytes"
-	"encoding/binary"
 	"encoding/xml"
-	"fmt"
-	"io"
-	"os"
 	"strconv"
 	"strings"
-	"time"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/pbnjay/grate"
-	"github.com/pbnjay/grate/commonxl"
-	"github.com/pbnjay/grate/xls"
-	"github.com/pbnjay/grate/xls/cfb"
 	"golang.org/x/net/html"
 )
 
@@ -38,7 +29,7 @@ var (
 	zipMagic  = []byte("PK\x03\x04")
 )
 
-// format reads the file's real format from its first bytes: OLE2 is a legacy .xls, a zip is .xlsx, markup is an HTML
+// format reads the file's real format from its first bytes: OLE2 is a legacy .xls (refused), a zip is .xlsx, markup is an HTML
 // table or an XML spreadsheet, anything else is CSV.
 func (p *statementParser) format(data []byte) statementFormat {
 	switch {
@@ -60,147 +51,6 @@ func (p *statementParser) format(data []byte) statementFormat {
 	default:
 		return statementFormatCSV
 	}
-}
-
-// xlsMaxBytes caps a legacy .xls below the upload limit: its reader allocates by the container's own metadata.
-const xlsMaxBytes = 5 << 20
-
-// readXLS reads the worksheets of a legacy BIFF .xls (up to statementMaxSheets). Dates come back as ISO dates (the workbook's 1900 or 1904
-// base applied) and numbers in plain notation. A file the library cannot read, or that panics it, is a 400.
-func (p *statementParser) readXLS(data []byte) (sheets []types.StatementSheet, err error) {
-	if len(data) > xlsMaxBytes {
-		return nil, ierr.NewErrorf("xls is %d bytes", len(data)).
-			WithHintf("A legacy XLS statement can be up to %d MB; save it as XLSX or CSV", xlsMaxBytes>>20).
-			Mark(ierr.ErrValidation)
-	}
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			sheets, err = nil, ierr.NewErrorf("xls reader failed: %v", recovered).WithHint("The XLS file is damaged").Mark(ierr.ErrValidation)
-		}
-	}()
-
-	// The library opens files by name; the upload lives in a private temporary file only while it is read.
-	file, err := os.CreateTemp("", "statement-*.xls")
-	if err != nil {
-		return nil, ierr.WithError(err).WithHint("The XLS file could not be read").Mark(ierr.ErrSystem)
-	}
-	defer os.Remove(file.Name()) // #nosec G104 -- best-effort cleanup of our own temp file
-	if _, err := file.Write(data); err != nil {
-		file.Close() // #nosec G104 -- closing after a failed write
-		return nil, ierr.WithError(err).WithHint("The XLS file could not be read").Mark(ierr.ErrSystem)
-	}
-	if err := file.Close(); err != nil {
-		return nil, ierr.WithError(err).WithHint("The XLS file could not be read").Mark(ierr.ErrSystem)
-	}
-
-	book, err := xls.Open(file.Name())
-	if err != nil {
-		return nil, ierr.WithError(err).WithHint("The file is not a readable XLS").Mark(ierr.ErrValidation)
-	}
-	// The library reads the workbook's date base but dates every cell from 1900; a 1904 workbook is shifted here.
-	shift := 0
-	if p.xlsDate1904(file.Name()) {
-		shift = xlsDate1904Days
-	}
-	defer book.Close() // #nosec G104 -- read-only workbook
-	names, err := book.List()
-	if err != nil || len(names) == 0 {
-		return nil, ierr.NewError("xls has no worksheet").WithHint("The XLS file has no worksheet").Mark(ierr.ErrValidation)
-	}
-	for _, name := range names[:min(len(names), statementMaxSheets)] {
-		records, err := p.readXLSSheet(book, name, shift)
-		if err != nil {
-			return nil, err
-		}
-		sheets = append(sheets, types.StatementSheet{Name: name, Records: records})
-	}
-	return sheets, nil
-}
-
-func (p *statementParser) readXLSSheet(book grate.Source, name string, shiftDays int) ([][]string, error) {
-	collection, err := book.Get(name)
-	if err != nil {
-		return nil, ierr.WithError(err).WithHint("The XLS worksheet could not be read").Mark(ierr.ErrValidation)
-	}
-	sheet, ok := collection.(*commonxl.Sheet)
-	if !ok {
-		return nil, ierr.NewError("unexpected xls worksheet").WithHint("The XLS worksheet could not be read").Mark(ierr.ErrValidation)
-	}
-	if sheet.NumRows > statementMaxRows || sheet.NumCols > statementMaxColumns {
-		return nil, ierr.NewErrorf("worksheet is %d rows by %d columns", sheet.NumRows, sheet.NumCols).
-			WithHintf("A statement can have up to %d rows and %d columns", statementMaxRows, statementMaxColumns).
-			Mark(ierr.ErrValidation)
-	}
-
-	var records [][]string
-	for sheet.Next() {
-		if len(records) >= statementMaxRows {
-			return nil, ierr.NewErrorf("worksheet has more than %d rows", statementMaxRows).
-				WithHintf("A statement can have up to %d rows; split the file", statementMaxRows).
-				Mark(ierr.ErrValidation)
-		}
-		cells := sheet.Raw()
-		if len(cells) > statementMaxColumns {
-			return nil, ierr.NewErrorf("row has %d columns", len(cells)).
-				WithHintf("A statement can have up to %d columns", statementMaxColumns).
-				Mark(ierr.ErrValidation)
-		}
-		record := make([]string, len(cells))
-		for i, cell := range cells {
-			record[i] = p.xlsCellText(cell, shiftDays)
-		}
-		records = append(records, record)
-	}
-	return records, sheet.Err()
-}
-
-func (p *statementParser) xlsCellText(cell commonxl.Cell, shiftDays int) string {
-	switch value := cell.Value().(type) {
-	case nil:
-		return ""
-	case time.Time:
-		return value.AddDate(0, 0, shiftDays).Format("2006-01-02")
-	case float64:
-		return p.normalizeNumber(strconv.FormatFloat(value, 'f', -1, 64))
-	case int64:
-		return strconv.FormatInt(value, 10)
-	case string:
-		return value
-	default:
-		return fmt.Sprint(value)
-	}
-}
-
-// xlsDate1904Days is how many days the 1904 date base is ahead of the 1900 one.
-const xlsDate1904Days = 1462
-
-// xlsDate1904 reports a workbook whose DATEMODE record says its dates count from 1904 (old Mac Excel files).
-func (p *statementParser) xlsDate1904(fileName string) bool {
-	doc, err := cfb.Open(fileName)
-	if err != nil {
-		return false
-	}
-	stream, err := doc.Open("Workbook")
-	if err != nil {
-		return false
-	}
-	raw, err := io.ReadAll(io.LimitReader(stream, paymentImportMaxBytes))
-	if err != nil {
-		return false
-	}
-	// Records of the workbook globals, up to their EOF: type, length, data.
-	for pos := 0; pos+4 <= len(raw); {
-		kind, size := binary.LittleEndian.Uint16(raw[pos:]), int(binary.LittleEndian.Uint16(raw[pos+2:]))
-		data := raw[pos+4 : min(len(raw), pos+4+size)]
-		switch {
-		case kind == 0x0022 && len(data) >= 2:
-			return binary.LittleEndian.Uint16(data) == 1
-		case kind == 0x000A:
-			return false
-		}
-		pos += 4 + size
-	}
-	return false
 }
 
 // readHTML reads every table row of an HTML document in order, so a bank's title rows above the transactions stay

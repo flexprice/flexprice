@@ -234,6 +234,9 @@ type TransactionListInclude string
 
 const TransactionListIncludeSummary TransactionListInclude = "summary"
 
+// MaxBankStatementBytes caps an uploaded bank statement file.
+const MaxBankStatementBytes = 10 << 20
+
 // TransactionFilter is GET /transactions: bank statement lines in any status, and payments no bank line wrote.
 type TransactionFilter struct {
 	*QueryFilter

@@ -61,8 +61,6 @@ func NewPaymentImportService(params Params) PaymentImportService {
 var invoiceNumberRuns = regexp.MustCompile(`([A-Z]+)[-_/ ]?(\d)?`)
 
 const (
-	// paymentImportMaxBytes caps an uploaded statement.
-	paymentImportMaxBytes = 10 << 20
 	// paymentImportMaxRows caps the data rows of a statement, so a commit stays one request.
 	paymentImportMaxRows = 50_000
 	// paymentImportBatch is how many lines one insert writes.
@@ -165,7 +163,7 @@ func (s *paymentImportService) load(ctx context.Context, upload PaymentImportUpl
 	if err := req.Validate(); err != nil {
 		return nil, nil, err
 	}
-	if len(upload.Data) == 0 || len(upload.Data) > paymentImportMaxBytes {
+	if len(upload.Data) == 0 || len(upload.Data) > types.MaxBankStatementBytes {
 		return nil, nil, ierr.NewError("statement file is empty or too large").
 			WithHint("Upload a CSV, XLS or XLSX statement up to 10 MB").
 			Mark(ierr.ErrValidation)

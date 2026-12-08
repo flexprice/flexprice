@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	cerrors "github.com/cockroachdb/errors"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -416,7 +417,7 @@ func TestStatementParser_RejectsForgedXLSX(t *testing.T) {
 		"xl/sharedStrings.xml":     "<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><si><t>" + big + "</t></si><si><t>" + big + "</t></si></sst>",
 		"xl/worksheets/sheet1.xml": `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c></row></sheetData></worksheet>`,
 	})
-	require.Less(t, len(data), paymentImportMaxBytes)
+	require.Less(t, len(data), types.MaxBankStatementBytes)
 	_, err = p.read("bomb.xlsx", data)
 	require.Error(t, err)
 	require.True(t, ierr.IsValidation(err), "%v", err)
@@ -722,24 +723,13 @@ func TestStatementParser_LegacyAndDisguisedFormats(t *testing.T) {
 		return table, book.format
 	}
 
-	for _, fixture := range []string{"hdfc-statement.xls", "hdfc-statement-1904.xls"} {
-		t.Run("BIFF "+fixture, func(t *testing.T) {
-			table, format := read(fixture, readStatementFixture(t, fixture))
-			require.Equal(t, statementFormatXLS, format)
-			require.Equal(t, "Statement", table.sheet)
-			require.Equal(t, 4, table.headerRow, "after the bank's title rows")
-			mapping := p.detect(table.headers)
-			require.Equal(t, "Value Dt", mapping[types.StatementColumnDate])
-			rows := p.rows(statementRowsInput{table: table, mapping: mapping, account: "acct", defaultCurrency: "inr"})
-			require.Equal(t, []string{"NEW 9065 2026-11-20", "DEBIT_IGNORED -2500 2026-11-21", "NEW 7035.5 2026-11-22"},
-				lo.Map(rows, func(r types.StatementRow, _ int) string {
-					return string(r.Status) + " " + r.Amount + " " + r.ValueDate.Format("2006-01-02")
-				}), "the 1904 date base gives the same dates")
-			require.Equal(t, "XXXX6789", p.detectBankAccount(table, mapping, fixture).AccountNumberMasked)
-			require.Equal(t, "HDFC Bank", p.detectBankAccount(table, mapping, fixture).BankName)
-			require.Equal(t, types.DetectedCurrency{Value: "inr", Source: types.CurrencySourceHeader}, p.detectCurrency(table, mapping))
-		})
-	}
+	t.Run("a legacy binary .xls is refused with a hint to save it as .xlsx or .csv", func(t *testing.T) {
+		for _, data := range [][]byte{readStatementFixture(t, "hdfc-statement.xls"), append(append([]byte{}, ole2Magic...), bytes.Repeat([]byte{0xFF}, 2048)...)} {
+			_, err := p.workbook(data)
+			require.True(t, ierr.IsValidation(err), "%v", err)
+			require.Contains(t, cerrors.FlattenHints(err), "save it as .xlsx or .csv")
+		}
+	})
 
 	t.Run("HTML table saved as .xls", func(t *testing.T) {
 		html := `<html><body><table><tr><td>HDFC BANK Ltd.</td></tr><tr><td>Account No :50100123456789</td></tr></table>
@@ -770,17 +760,6 @@ func TestStatementParser_LegacyAndDisguisedFormats(t *testing.T) {
 		data := buildXLSX(t, [][]xlsxCell{{{"A1", "s", "Date"}, {"B1", "s", "Description"}, {"C1", "s", "Credit"}}, {{"A2", "", "46346"}, {"B2", "s", "X"}, {"C2", "", "5"}}})
 		_, format := read("statement.xls", data)
 		require.Equal(t, statementFormatXLSX, format)
-	})
-
-	t.Run("a corrupt .xls is a 400, not a panic", func(t *testing.T) {
-		corrupt := append(append([]byte{}, ole2Magic...), bytes.Repeat([]byte{0xFF}, 2048)...)
-		_, err := p.workbook(corrupt)
-		require.Error(t, err)
-		require.True(t, ierr.IsValidation(err), "%v", err)
-
-		truncated := readStatementFixture(t, "hdfc-statement.xls")[:1100]
-		_, err = p.workbook(truncated)
-		require.Error(t, err)
 	})
 }
 

@@ -38,7 +38,6 @@ require (
 	github.com/nyaruka/phonenumbers v1.8.1
 	github.com/oklog/ulid/v2 v2.1.2
 	github.com/patrickmn/go-cache v2.1.0+incompatible
-	github.com/pbnjay/grate v0.0.0-20231006022435-3f8e65d74a14
 	github.com/pkg/errors v0.9.1
 	github.com/razorpay/razorpay-go v1.4.1
 	github.com/redis/go-redis/v9 v9.23.0

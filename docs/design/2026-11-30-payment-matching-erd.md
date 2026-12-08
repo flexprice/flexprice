@@ -19,7 +19,7 @@ where each line's money goes, and only that decision writes.
 
 Goals:
 
-- Import CSV, XLSX, legacy XLS and HTML/XML statement exports; detect columns, account, currency and date order.
+- Import CSV, XLSX and HTML/XML statement exports (legacy binary XLS is refused: save it as XLSX or CSV); detect columns, account, currency and date order.
 - Stage every credit as a bank line; suggest a customer and a split; never move money before a person confirms.
 - Confirm writes payments, invoice balances and wallet credit in one transaction; undo reverses it while every effect
   is still internal.
@@ -170,14 +170,15 @@ flowchart LR
   (`first_imported_at`, `lines`, `file_name` at first import). A commit with no `NEW` row writes nothing: 409 when its credits are
   already imported or conflict, 400 when the file has no readable credit. Lines written before a failed insert are still
   classified. A row in a currency Flexprice does not know is `UNPARSEABLE`.
-- Readers: XLSX with excelize (`xuri/excelize/v2`), legacy XLS with `pbnjay/grate`, CSV, HTML tables and XML
-  Spreadsheet 2003 files (both often saved as .xls by Indian banks) with our own readers. grate's XLSX reader was not
-  used: it ignores the 1904 date base, sizes its grid from the file's own dimension and has no unpack limit.
+- Readers: XLSX with excelize (`xuri/excelize/v2`), CSV, HTML tables and XML Spreadsheet 2003 files (both often saved
+  as .xls by Indian banks) with our own readers. A legacy binary .xls (Excel 97-2003, OLE2) is a 400 with a hint to save
+  it as .xlsx or .csv: the available parser (`pbnjay/grate`) follows the file's sector chains without loop checks and
+  sizes allocations from the file's own counts, so a small malformed file can hang or exhaust an API pod.
 - Parsing limits: an XLSX's parts may unpack to 64 MB together (excelize's unzip limit) and a worksheet may have 50,000
   rows and 256 columns; worksheets are read in tab order with their tab names;
   date-formatted cells become ISO dates (1900 or 1904 base); a number cell is written plainly, a three-digit fraction
   with a fourth zero so it never reads as a thousands group, and a number with an exponent beyond ±30 or more than 40
-  digits is `#NUM!`. Legacy XLS is capped at 5 MB, 50,000 rows and 256 columns. Amounts accept thousands and Indian
+  digits is `#NUM!`. Amounts accept thousands and Indian
   lakh grouping. The CSV delimiter is counted outside quoted fields. A `Debit/Credit` header is the Dr/Cr indicator.
 - Classification runs in the background after commit (§7, §8). A server without the background runner classifies
   before answering.

@@ -1104,14 +1104,8 @@ func (s *PaymentMatchingSuite) TestImportReadsTheAccountAndCurrencyFromTheStatem
 }
 
 func (s *PaymentMatchingSuite) TestImportOfALegacyXLS() {
-	ctx := s.GetContext()
-	preview, err := s.imports.Preview(ctx, upload("hdfc.xls", readStatementFixture(s.T(), "hdfc-statement.xls"), dto.PaymentImportRequest{}))
-	s.Require().NoError(err)
-	s.Equal("Statement", lo.FromPtr(preview.Sheet))
-	s.Equal([]string{"Statement"}, preview.SheetNames)
-	s.Equal("XXXX6789", preview.DetectedBankAccount.AccountNumberMasked)
-	s.Equal("inr", preview.DetectedCurrency.Value)
-	s.Equal(map[string]int{"NEW": 2, "DEBIT_IGNORED": 1}, preview.Summary)
+	_, err := s.imports.Preview(s.GetContext(), upload("hdfc.xls", readStatementFixture(s.T(), "hdfc-statement.xls"), dto.PaymentImportRequest{}))
+	s.True(ierr.IsValidation(err), "a legacy .xls is refused: %v", err)
 }
 
 // fakePayerMatcher answers the AI customer matcher's questions from a table, counting the calls.
