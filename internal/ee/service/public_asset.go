@@ -9,7 +9,6 @@ import (
 	"image"
 	"image/jpeg"
 	"image/png"
-	"path"
 	"regexp"
 	"strings"
 
@@ -43,14 +42,9 @@ func (s *publicAssetService) StoreImage(ctx context.Context, img *processedImage
 	if err != nil {
 		return "", err
 	}
-	bc, err := s.StorageResolver.BucketConfigFor(storage.PurposePublicAsset)
-	if err != nil {
-		return "", err
-	}
 
 	key := publicAssetKey(types.GetTenantID(ctx), img)
-	objectKey := publicAssetObjectKey(bc.KeyPrefix, key)
-	exists, err := store.Exists(ctx, objectKey)
+	exists, err := store.Exists(ctx, key)
 	if err != nil {
 		s.Logger.Error(ctx, "public asset existence check failed", "error", err, "key", key)
 		return "", err
@@ -63,7 +57,7 @@ func (s *publicAssetService) StoreImage(ctx context.Context, img *processedImage
 	if img.Ext() == "jpg" {
 		format = storage.UploadFormatJPEG
 	}
-	if _, err := store.Upload(ctx, &storage.UploadRequest{Key: objectKey, Data: img.Data(), Format: format}); err != nil {
+	if _, err := store.Upload(ctx, &storage.UploadRequest{Key: key, Data: img.Data(), Format: format}); err != nil {
 		s.Logger.Error(ctx, "public asset upload failed", "error", err, "key", key)
 		return "", err
 	}
@@ -109,11 +103,7 @@ func (s *publicAssetService) Read(ctx context.Context, key string) ([]byte, erro
 	if err != nil {
 		return nil, err
 	}
-	bc, err := s.StorageResolver.BucketConfigFor(storage.PurposePublicAsset)
-	if err != nil {
-		return nil, err
-	}
-	return store.Download(ctx, publicAssetObjectKey(bc.KeyPrefix, key))
+	return store.Download(ctx, key)
 }
 
 func (s *publicAssetService) exists(ctx context.Context, key string) (bool, error) {
@@ -121,18 +111,7 @@ func (s *publicAssetService) exists(ctx context.Context, key string) (bool, erro
 	if err != nil {
 		return false, err
 	}
-	bc, err := s.StorageResolver.BucketConfigFor(storage.PurposePublicAsset)
-	if err != nil {
-		return false, err
-	}
-	return store.Exists(ctx, publicAssetObjectKey(bc.KeyPrefix, key))
-}
-
-// publicAssetObjectKey is the storage object for an asset key <tenant>/<file>: <prefix>/<tenant>/assets/<file>.
-func publicAssetObjectKey(prefix, key string) string {
-	tenantDir, file := path.Split(key)
-	ext := path.Ext(file)
-	return storage.ObjectKey(prefix, path.Join(tenantDir, "assets"), strings.TrimSuffix(file, ext), strings.TrimPrefix(ext, "."), false)
+	return store.Exists(ctx, key)
 }
 
 // publicAssetURL is assets.base_url, a slash and the asset key, or "" when the key or the base URL is unset.

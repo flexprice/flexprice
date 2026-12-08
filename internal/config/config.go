@@ -182,9 +182,15 @@ type RedisCacheConfig struct {
 }
 
 type S3Config struct {
-	Enabled             bool         `mapstructure:"enabled" validate:"required"`
-	Region              string       `mapstructure:"region" validate:"required"`
-	InvoiceBucketConfig BucketConfig `mapstructure:"invoice" validate:"required"`
+	Enabled                 bool                    `mapstructure:"enabled" validate:"required"`
+	Region                  string                  `mapstructure:"region" validate:"required"`
+	InvoiceBucketConfig     BucketConfig            `mapstructure:"invoice" validate:"required"`
+	PublicAssetBucketConfig PublicAssetBucketConfig `mapstructure:"public_asset" validate:"omitempty"`
+}
+
+// PublicAssetBucketConfig is the bucket for publicly served images (logos, icons). Objects sit at <tenant>/<sha256>.<ext>.
+type PublicAssetBucketConfig struct {
+	Bucket string `mapstructure:"bucket" validate:"omitempty"`
 }
 
 type BucketConfig struct {
@@ -314,8 +320,9 @@ type StorageConfig struct {
 }
 
 type GCSConfig struct {
-	Enabled             bool         `mapstructure:"enabled" default:"false"`
-	InvoiceBucketConfig BucketConfig `mapstructure:"invoice" validate:"omitempty"`
+	Enabled                 bool                    `mapstructure:"enabled" default:"false"`
+	InvoiceBucketConfig     BucketConfig            `mapstructure:"invoice" validate:"omitempty"`
+	PublicAssetBucketConfig PublicAssetBucketConfig `mapstructure:"public_asset" validate:"omitempty"`
 	// SignerServiceAccountEmail signs presigned GET URLs (Workload Identity can't
 	// self-sign; needs roles/iam.serviceAccountTokenCreator). The resolver rejects
 	// an empty value under GCS.

@@ -436,6 +436,9 @@ s3:
     bucket: "flexprice-invoices"
     presign_expiry_duration: "1h"
     key_prefix: ""
+  # Logos and icons, served publicly (FLEXPRICE_S3_PUBLIC_ASSET_BUCKET).
+  public_asset:
+    bucket: ""
 
 storage:
   # provider: "" auto-detects via CloudDetector (GCP metadata -> gcs, AWS metadata -> s3).
@@ -448,6 +451,9 @@ gcs:
     bucket: "" # Set via FLEXPRICE_GCS_INVOICE_BUCKET env var
     presign_expiry_duration: "1h"
     key_prefix: ""
+  # Logos and icons, served publicly (FLEXPRICE_GCS_PUBLIC_ASSET_BUCKET).
+  public_asset:
+    bucket: ""
   # Identity used to sign presigned invoice PDF links. Ambient Workload Identity
   # credentials cannot self-sign, so this must name a service account the workload
   # may impersonate (roles/iam.serviceAccountTokenCreator). Required when the
