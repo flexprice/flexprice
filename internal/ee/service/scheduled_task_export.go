@@ -177,7 +177,7 @@ func (s *scheduledTaskService) flexpriceJobConfig(ctx context.Context, req dto.C
 	}
 
 	jobConfig := &types.S3JobConfig{
-		KeyPrefix: "exports/" + types.GetTenantID(ctx) + "/" + types.GetEnvironmentID(ctx) + "/" + taskID,
+		KeyPrefix: storage.ManagedExportPrefix(types.GetTenantID(ctx), types.GetEnvironmentID(ctx)) + taskID,
 	}
 	if req.JobConfig != nil {
 		jobConfig.Compression = req.JobConfig.Compression

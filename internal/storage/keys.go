@@ -20,6 +20,11 @@ func IsCleanKey(key string) bool {
 	return true
 }
 
+// ManagedExportPrefix is the Flexprice-bucket key prefix owned by one tenant environment.
+func ManagedExportPrefix(tenantID, envID string) string {
+	return "exports/" + tenantID + "/" + envID + "/"
+}
+
 // ObjectKey builds a backend-agnostic object key of the form
 // {prefix}/{entityType}/{filename}.{format}[.gz]. Empty prefix segments
 // are dropped so callers don't need to special-case an empty KeyPrefix.

@@ -358,7 +358,7 @@ func (s *ExportService) checkManagedDestination(ctx context.Context, conn *conne
 		bucket = s.config.FlexpriceGCSExports.Bucket
 	}
 	scope := fmt.Sprintf("%s/%s", types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
-	inScope := strings.HasPrefix(cfg.KeyPrefix, "exports/"+scope+"/") || cfg.KeyPrefix == scope || strings.HasPrefix(cfg.KeyPrefix, scope+"/")
+	inScope := strings.HasPrefix(cfg.KeyPrefix, storage.ManagedExportPrefix(types.GetTenantID(ctx), types.GetEnvironmentID(ctx))) || cfg.KeyPrefix == scope || strings.HasPrefix(cfg.KeyPrefix, scope+"/")
 	if bucket == "" || cfg.Bucket != bucket || !inScope || !storage.IsCleanKey(cfg.KeyPrefix) {
 		return ierr.NewError("managed export destination mismatch").
 			WithHint("job config does not match the Flexprice export bucket or tenant prefix").
@@ -384,7 +384,7 @@ func (s *ExportService) resolvePlatformExportStore(ctx context.Context, request 
 	if cfgProvider == "" {
 		cfgProvider = types.SecretProviderS3
 	}
-	prefix := fmt.Sprintf("exports/%s/%s/", types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
+	prefix := storage.ManagedExportPrefix(types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
 	if cfg.Bucket != bucket || string(cfgProvider) != string(store.Provider()) || !storage.IsCleanKey(cfg.KeyPrefix) || !strings.HasPrefix(cfg.KeyPrefix, prefix) {
 		return nil, ierr.NewError("managed export destination mismatch").
 			WithHint("job config does not match the Flexprice export bucket or tenant prefix").

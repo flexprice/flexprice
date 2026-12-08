@@ -1379,7 +1379,7 @@ func (s *taskService) GenerateDownloadURL(ctx context.Context, id string) (strin
 // Presigns a Flexprice-bucket run file.
 func (s *taskService) presignManagedCopy(ctx context.Context, t *task.Task, st *scheduledtask.ScheduledTask, bucket, key string) (string, error) {
 	tenantID, envID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
-	prefix := fmt.Sprintf("exports/%s/%s/", tenantID, envID)
+	prefix := storage.ManagedExportPrefix(tenantID, envID)
 	if tenantID == "" || envID == "" || t.TaskType != types.TaskTypeExport ||
 		st.JobConfig == nil || bucket != st.JobConfig.Bucket ||
 		!storage.IsCleanKey(key) || !strings.HasPrefix(key, prefix) {

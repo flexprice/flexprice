@@ -52,6 +52,10 @@ func TestObjectKey(t *testing.T) {
 	}
 }
 
+func TestManagedExportPrefix(t *testing.T) {
+	assert.Equal(t, "exports/t1/e1/", storage.ManagedExportPrefix("t1", "e1"))
+}
+
 func TestIsCleanKey(t *testing.T) {
 	for key, want := range map[string]bool{
 		"exports/t1/e1/":        true,
