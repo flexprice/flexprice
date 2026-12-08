@@ -149,12 +149,6 @@ func (s *meterUsageTrackingService) RegisterHandler(router *pubsubRouter.Router,
 		return
 	}
 
-	// Metered from topic_bulk instead.
-	if cfg.EventProcessing.Enabled && cfg.EventProcessing.BatchToBulk {
-		s.Logger.Info(context.Background(), "meter usage tracking handler skipped: batch_to_bulk enabled")
-		return
-	}
-
 	throttle := middleware.NewThrottle(cfg.MeterUsageTracking.RateLimit, time.Second)
 
 	router.AddNoPublishHandler(
@@ -305,7 +299,6 @@ func (s *meterUsageTrackingService) processBulkMessage(ctx context.Context, msg 
 
 	records := make([]*events.MeterUsage, 0, len(batch.Events))
 	eventsToInsert := make([]*events.Event, 0, len(batch.Events))
-	var rejected []rejectedEvent
 	for _, evt := range batch.Events {
 		if evt == nil {
 			continue
@@ -360,7 +353,6 @@ func (s *meterUsageTrackingService) processBulkMessage(ctx context.Context, msg 
 			return fmt.Errorf("list meters for event %s: %w", evt.EventName, err)
 		}
 		if len(meters) == 0 {
-			rejected = append(rejected, rejectedEvent{evt, types.RejectedEventReasonNoMeterForName})
 			continue
 		}
 
@@ -391,13 +383,10 @@ func (s *meterUsageTrackingService) processBulkMessage(ctx context.Context, msg 
 		}
 		if eventProducedRecord {
 			eventsToInsert = append(eventsToInsert, evt)
-		} else {
-			rejected = append(rejected, rejectedEvent{evt, types.RejectedEventReasonNoMatchingMeter})
 		}
 	}
 
 	if len(records) == 0 {
-		s.publishRejectedEventWebhooks(ctx, rejected)
 		s.Logger.Debug(ctx, "bulk meter usage batch produced zero records, skipping",
 			"batch_size", len(batch.Events),
 			"message_uuid", msg.UUID,
@@ -414,7 +403,6 @@ func (s *meterUsageTrackingService) processBulkMessage(ctx context.Context, msg 
 		)
 		return fmt.Errorf("bulk insert meter usage: %w", err)
 	}
-	s.publishRejectedEventWebhooks(ctx, rejected)
 
 	if s.analyticsPublisher != nil {
 		s.analyticsPublisher.PublishMeterUsage(ctx, records)
@@ -619,17 +607,6 @@ func (s *meterUsageTrackingService) processEvent(ctx context.Context, event *eve
 	s.runMeterUsagePostInsertSideEffects(ctx, event, records)
 
 	return nil
-}
-
-type rejectedEvent struct {
-	event  *events.Event
-	reason types.RejectedEventReason
-}
-
-func (s *meterUsageTrackingService) publishRejectedEventWebhooks(ctx context.Context, rejected []rejectedEvent) {
-	for _, r := range rejected {
-		s.publishRejectedEventWebhook(ctx, r.event, r.reason)
-	}
 }
 
 // publishRejectedEventWebhook fires the event.rejected webhook when an event

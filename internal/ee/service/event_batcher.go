@@ -14,8 +14,11 @@ import (
 // Returned by Enqueue after Close.
 var errBatcherClosed = errors.New("event batcher is closed")
 
+// Keeps the ticker period from overflowing.
+const maxFlushMillis = 60 * 60 * 1000
+
 // Bounds one flush; stalls cannot hang shutdown.
-const defaultPublishTimeout = 30 * time.Second
+const defaultWriteTimeout = 30 * time.Second
 
 // One message's events plus its result barrier.
 type batchItem struct {
@@ -23,14 +26,14 @@ type batchItem struct {
 	result chan error
 }
 
-// Coalesces Enqueue callers into one publish.
+// Coalesces Enqueue callers into one write.
 type eventBatcher struct {
-	input          chan batchItem
-	publish        func(ctx context.Context, evts []*events.Event) error
-	flushSize      int
-	flushMillis    int
-	publishTimeout time.Duration
-	logger         *logger.Logger
+	input        chan batchItem
+	write        func(ctx context.Context, evts []*events.Event) error
+	flushSize    int
+	flushMillis  int
+	writeTimeout time.Duration
+	logger       *logger.Logger
 
 	closeOnce sync.Once
 	done      chan struct{}
@@ -39,34 +42,34 @@ type eventBatcher struct {
 
 func newEventBatcher(
 	flushSize, flushMillis int,
-	publishTimeout time.Duration,
-	publish func(ctx context.Context, evts []*events.Event) error,
+	writeTimeout time.Duration,
+	write func(ctx context.Context, evts []*events.Event) error,
 	log *logger.Logger,
 ) *eventBatcher {
 	if flushSize <= 0 {
 		flushSize = 500
 	}
-	if flushMillis <= 0 {
+	if flushMillis <= 0 || flushMillis > maxFlushMillis {
 		flushMillis = 50
 	}
-	if publishTimeout <= 0 {
-		publishTimeout = defaultPublishTimeout
+	if writeTimeout <= 0 {
+		writeTimeout = defaultWriteTimeout
 	}
 	b := &eventBatcher{
-		input:          make(chan batchItem, 256),
-		publish:        publish,
-		flushSize:      flushSize,
-		flushMillis:    flushMillis,
-		publishTimeout: publishTimeout,
-		logger:         log,
-		done:           make(chan struct{}),
+		input:        make(chan batchItem, 256),
+		write:        write,
+		flushSize:    flushSize,
+		flushMillis:  flushMillis,
+		writeTimeout: writeTimeout,
+		logger:       log,
+		done:         make(chan struct{}),
 	}
 	b.wg.Add(1)
 	go b.run()
 	return b
 }
 
-// Enqueue blocks until publish returns its result.
+// Enqueue blocks until the write returns its result.
 func (b *eventBatcher) Enqueue(ctx context.Context, evts []*events.Event) error {
 	if len(evts) == 0 {
 		return nil
@@ -113,7 +116,7 @@ func (b *eventBatcher) run() {
 		for _, it := range pending {
 			all = append(all, it.events...)
 		}
-		err := b.publishRecovered(all)
+		err := b.writeRecovered(all)
 		for _, it := range pending {
 			it.result <- err
 		}
@@ -147,19 +150,19 @@ func (b *eventBatcher) run() {
 	}
 }
 
-// Turns a publish panic into an error.
-func (b *eventBatcher) publishRecovered(all []*events.Event) (err error) {
+// Turns a write panic into an error.
+func (b *eventBatcher) writeRecovered(all []*events.Event) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			err = fmt.Errorf("publish panicked: %v", r)
+			err = fmt.Errorf("write panicked: %v", r)
 			if b.logger != nil {
-				b.logger.Error(context.Background(), "event batcher publish panicked", "error", err)
+				b.logger.Error(context.Background(), "event batcher write panicked", "error", err)
 			}
 		}
 	}()
-	ctx, cancel := context.WithTimeout(context.Background(), b.publishTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), b.writeTimeout)
 	defer cancel()
-	return b.publish(ctx, all)
+	return b.write(ctx, all)
 }
 
 // Close flushes pending items and stops.
