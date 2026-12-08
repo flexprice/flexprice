@@ -146,6 +146,16 @@ func TestReconcileExportScheduleTimeouts(t *testing.T) {
 	require.Equal(t, 1, old.updates)
 }
 
+func TestReconcilePass_SkipsRetiredIntervals(t *testing.T) {
+	broken := &rcHandle{describeErr: errors.New("must not be called")}
+	rows := []*scheduledtask.ScheduledTask{
+		{ID: "r", TemporalScheduleID: "r", Interval: types.ScheduledTaskInterval("15MIN")},
+	}
+
+	err := reconcilePass(context.Background(), rcHandles{"r": broken}, fakeTenants{}, fakeEnvs{}, fakeScheduledTasks{rows: rows}, logger.NewNoopLogger(), 10, 10)
+	require.NoError(t, err)
+}
+
 type racedHandle struct {
 	rcHandle
 	described sdkclient.Schedule

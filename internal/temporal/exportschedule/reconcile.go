@@ -142,7 +142,8 @@ func reconcilePass(
 					break
 				}
 				for _, st := range page {
-					if st.Interval == types.ScheduledTaskIntervalManual {
+					// Retired intervals can never run.
+					if st.Interval == types.ScheduledTaskIntervalManual || st.Interval.Validate() != nil {
 						continue
 					}
 					changed, drift, err := reconcileExportSchedule(ctx, tc, st)
