@@ -104,10 +104,7 @@ func (s *eventDeletionService) Delete(ctx context.Context, req *dto.DeleteEvents
 		"period_end", req.PeriodEnd,
 	)
 
-	return &dto.DeleteEventsResponse{
-		RequestID: requestID,
-		Status:    types.EventDeletionStatusDeleting,
-	}, nil
+	return &dto.DeleteEventsResponse{RequestID: requestID}, nil
 }
 
 func (s *eventDeletionService) Get(ctx context.Context, requestID string) (*dto.EventDeletionStatusResponse, error) {
@@ -169,10 +166,7 @@ func (s *eventDeletionService) Retry(ctx context.Context, requestID string) (*dt
 		return nil, err
 	}
 
-	return &dto.DeleteEventsResponse{
-		RequestID: requestID,
-		Status:    types.EventDeletionStatusDeleting,
-	}, nil
+	return &dto.DeleteEventsResponse{RequestID: requestID}, nil
 }
 
 func (s *eventDeletionService) ListPending(ctx context.Context) (*PendingEventDeletions, error) {

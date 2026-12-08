@@ -324,7 +324,7 @@ func (s *EventDeletionServiceSuite) TestDelete_AllowsNonMarketplaceMapping() {
 	resp, err := s.svc.Delete(s.GetContext(), s.request())
 
 	s.NoError(err)
-	s.Equal(types.EventDeletionStatusDeleting, resp.Status)
+	s.NotEmpty(resp.RequestID)
 }
 
 // ---------- finalized invoice guard ----------
@@ -487,7 +487,7 @@ func (s *EventDeletionServiceSuite) TestDelete_FeatureNarrowedGuardIgnoresUnrela
 	resp, err := s.svc.Delete(s.GetContext(), req)
 
 	s.NoError(err, "only subs_a carries meter_a, so inv_b must not block")
-	s.Equal(types.EventDeletionStatusDeleting, resp.Status)
+	s.NotEmpty(resp.RequestID)
 }
 
 func (s *EventDeletionServiceSuite) TestDelete_FeatureNarrowedGuardBlocksOnOwnSubscription() {
@@ -828,7 +828,6 @@ func (s *EventDeletionServiceSuite) TestDelete_QueuesWaitingRowsWithoutTemporal(
 
 	s.NoError(err)
 	s.True(strings.HasPrefix(resp.RequestID, "evdrun_"))
-	s.Equal(types.EventDeletionStatusDeleting, resp.Status)
 
 	rows, err := s.requestRepo.ListByRequestID(s.GetContext(), resp.RequestID)
 	s.NoError(err)
@@ -972,7 +971,6 @@ func (s *EventDeletionServiceSuite) TestRetry_ClearsLastErrorAndKeepsStep() {
 
 	s.NoError(err)
 	s.Equal("r1", resp.RequestID)
-	s.Equal(types.EventDeletionStatusDeleting, resp.Status)
 	s.Nil(s.firstRow("r1").LastError)
 	s.Equal(types.EventDeletionStepRecomputing, s.firstRow("r1").Step)
 

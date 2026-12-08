@@ -177,7 +177,7 @@ Rows written by Phase 1 have no `step`. The schedule skips them, and they hold t
 `POST /v1/events/delete`
 
 - Request body unchanged.
-- `202` with `{request_id, status}`. The request starts within 30 minutes. The route is super-admin only, so callers are internal; list them, and regenerate Swagger and the SDKs.
+- `202` with `{request_id}`; `GET` reports status. The request starts within 30 minutes. The route is super-admin only, so callers are internal; list them, and regenerate Swagger and the SDKs.
 - Rejections from the guards in the request stay synchronous. The too-many-events and stranded-meter guards now fail the deletion asynchronously, visible through the status endpoint.
 - The in-progress conflict already returns the `request_id` of the running deletion. It now carries the generated id.
 
@@ -187,7 +187,7 @@ Rows written by Phase 1 have no `step`. The schedule skips them, and they hold t
 - Same access rule as the delete route. `@x-scope "read"`.
 - `404` when no row matches in the caller's tenant and environment.
 
-`POST /v1/events/delete/{request_id}/retry`: see 5.4. It returns `202` with `{request_id, status}`.
+`POST /v1/events/delete/{request_id}/retry`: see 5.4. It returns `202` with `{request_id}`.
 
 ### 5.9 Temporal
 

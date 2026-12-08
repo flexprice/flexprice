@@ -103,8 +103,7 @@ func (r *DeleteEventsRequest) Validate() error {
 
 // DeleteEventsResponse acknowledges an accepted deletion.
 type DeleteEventsResponse struct {
-	RequestID string                    `json:"request_id"`
-	Status    types.EventDeletionStatus `json:"status"`
+	RequestID string `json:"request_id"`
 }
 
 type EventDeletionStatusResponse struct {

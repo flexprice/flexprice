@@ -13,7 +13,6 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/rest/middleware"
-	"github.com/flexprice/flexprice/internal/types"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
@@ -30,7 +29,7 @@ func (s *stubEventDeletionService) Retry(_ context.Context, requestID string) (*
 		return nil, s.err
 	}
 
-	return &dto.DeleteEventsResponse{RequestID: requestID, Status: types.EventDeletionStatusDeleting}, nil
+	return &dto.DeleteEventsResponse{RequestID: requestID}, nil
 }
 
 func TestEventsHandler_RetryEventDeletion(t *testing.T) {
@@ -63,7 +62,7 @@ func TestEventsHandler_RetryEventDeletion(t *testing.T) {
 			require.Equal(t, tt.wantStatus, recorder.Code)
 			require.Equal(t, "evdrun_1", svc.gotRetry)
 			if tt.wantStatus == http.StatusAccepted {
-				require.JSONEq(t, `{"request_id":"evdrun_1","status":"DELETING"}`, recorder.Body.String())
+				require.JSONEq(t, `{"request_id":"evdrun_1"}`, recorder.Body.String())
 			}
 		})
 	}
