@@ -47,7 +47,7 @@ func (r *CreateScheduledTaskRequest) Validate() error {
 	}
 	if cf := r.SourceConfig.GetCustomerFilter(); cf != nil {
 		sourceConfig := *r.SourceConfig
-		sourceConfig.CustomerFilter = types.SanitizeExportCustomerFilter(cf)
+		sourceConfig.CustomerFilter = scheduledtask.SanitizeCustomerFilter(cf)
 		r.SourceConfig = &sourceConfig
 	}
 
@@ -73,7 +73,7 @@ func (r *CreateScheduledTaskRequest) Validate() error {
 		return err
 	}
 
-	if err := r.SourceConfig.Validate(r.EntityType); err != nil {
+	if err := scheduledtask.ValidateSourceConfig(r.EntityType, r.SourceConfig); err != nil {
 		return err
 	}
 
@@ -81,7 +81,7 @@ func (r *CreateScheduledTaskRequest) Validate() error {
 		return err
 	}
 
-	if r.EntityType.IsReportSource() {
+	if scheduledtask.IsReportSource(r.EntityType) {
 		if err := r.validateReportSource(); err != nil {
 			return err
 		}
