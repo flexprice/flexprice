@@ -483,12 +483,6 @@ func (s *eventConsumptionService) processMessage(ctx context.Context, msg *messa
 	return nil
 }
 
-// Marks topic_bulk batches forwarded from the events topic.
-const (
-	batchOriginKey       = "batch_origin"
-	batchOriginForwarded = "events_forwarded"
-)
-
 // validateBatchToBulk rejects configs that strand or double-count events.
 func validateBatchToBulk(cfg *config.Configuration) error {
 	topic := cfg.Kafka.TopicBulk
@@ -503,6 +497,15 @@ func validateBatchToBulk(cfg *config.Configuration) error {
 	}
 	if cfg.BulkEventConsumption.Topic != topic {
 		return fmt.Errorf("bulk_event_consumption.topic %q must equal kafka.topic_bulk %q", cfg.BulkEventConsumption.Topic, topic)
+	}
+	if !cfg.BulkMeterUsageTracking.Enabled {
+		return fmt.Errorf("bulk_meter_usage_tracking.enabled must be true")
+	}
+	if cfg.BulkMeterUsageTracking.Topic != topic {
+		return fmt.Errorf("bulk_meter_usage_tracking.topic %q must equal kafka.topic_bulk %q", cfg.BulkMeterUsageTracking.Topic, topic)
+	}
+	if !cfg.BulkMeterUsageTracking.PostInsertSideEffectsEnabled {
+		return fmt.Errorf("bulk_meter_usage_tracking.post_insert_side_effects_enabled must be true")
 	}
 	return nil
 }
@@ -559,7 +562,6 @@ func (s *eventConsumptionService) publishBatchLocal(ctx context.Context, evts []
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		msg.Metadata.Set(batchOriginKey, batchOriginForwarded)
 		if err := s.pubSub.Publish(ctx, s.Config.Kafka.TopicBulk, msg); err != nil {
 			return err
 		}
@@ -569,11 +571,6 @@ func (s *eventConsumptionService) publishBatchLocal(ctx context.Context, evts []
 
 // processMessageBatchToBulk acks only after the event's batch is published.
 func (s *eventConsumptionService) processMessageBatchToBulk(ctx context.Context, msg *message.Message) error {
-	// Envelope overhead could exceed Kafka limits.
-	if maxBytes := s.Config.Kafka.BulkMaxBatchBytes; maxBytes > 0 && len(msg.Payload) > maxBytes {
-		return s.processMessage(ctx, msg)
-	}
-
 	var event events.Event
 	if err := json.Unmarshal(msg.Payload, &event); err != nil {
 		s.Logger.Error(ctx, "failed to unmarshal event",
@@ -607,6 +604,11 @@ func (s *eventConsumptionService) processMessageBatchToBulk(ctx context.Context,
 	// One invalid event must not fail its batch.
 	if err := event.Validate(); err != nil {
 		return err
+	}
+
+	// Alone, so a broker rejection fails only it.
+	if maxBytes := s.Config.Kafka.BulkMaxBatchBytes; maxBytes > 0 && len(msg.Payload) > maxBytes {
+		return s.publishBatchLocal(ctx, []*events.Event{&event})
 	}
 
 	return s.bulkBatcher.Enqueue(ctx, []*events.Event{&event})
