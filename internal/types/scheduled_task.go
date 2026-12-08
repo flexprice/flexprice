@@ -1,6 +1,11 @@
 package types
 
 import (
+	"errors"
+	"net"
+	"net/url"
+	"strings"
+
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/validator"
 )
@@ -296,15 +301,67 @@ func (s *S3JobConfig) validateEndpointURL() error {
 	}
 
 	if err := validator.ValidateOutboundURL(s.EndpointURL); err != nil {
-		return ierr.WithError(err).
-			WithHint("S3 endpoint_url must be an https URL pointing to a publicly routable host").
-			WithReportableDetails(map[string]any{
-				"endpoint_url": s.EndpointURL,
-			}).
-			Mark(ierr.ErrValidation)
+		return s.endpointNotPublicError(err)
+	}
+
+	// With virtual-hosted addressing the SDK connects to "<bucket>.<endpoint
+	// host>", so the bucket name decides the final host. Wildcard DNS such as
+	// nip.io turns a bucket like "127-0-0-1" into a loopback target, so the
+	// expanded host has to pass the same check as the endpoint itself.
+	virtualHostURL, ok, err := virtualHostedEndpointURL(s.EndpointURL, s.Bucket, s.UsePathStyle)
+	if err != nil {
+		return s.endpointNotPublicError(err)
+	}
+	if ok {
+		if err := validator.ValidateOutboundURL(virtualHostURL); err != nil {
+			return s.endpointNotPublicError(err)
+		}
 	}
 
 	return nil
+}
+
+func (s *S3JobConfig) endpointNotPublicError(err error) error {
+	return ierr.WithError(err).
+		WithHint("S3 endpoint_url must be an https URL pointing to a publicly routable host").
+		WithReportableDetails(map[string]any{
+			"endpoint_url":   s.EndpointURL,
+			"bucket":         s.Bucket,
+			"use_path_style": s.UsePathStyle,
+		}).
+		Mark(ierr.ErrValidation)
+}
+
+// virtualHostedEndpointURL returns the URL the S3 SDK connects to when it puts
+// the bucket in the host, and false when the SDK uses path-style addressing
+// instead. It mirrors the SDK's endpoint rules for https custom endpoints:
+// path style is used when forced, when the endpoint host is an IP literal, or
+// when the bucket is not a single lowercase DNS label.
+func virtualHostedEndpointURL(endpointURL, bucket string, usePathStyle bool) (string, bool, error) {
+	if usePathStyle || !isVirtualHostableBucket(bucket) {
+		return "", false, nil
+	}
+	u, err := url.Parse(strings.TrimSpace(endpointURL))
+	if err != nil {
+		return "", false, errors.New("url must be a valid URL")
+	}
+	if net.ParseIP(u.Hostname()) != nil {
+		return "", false, nil
+	}
+	u.Host = bucket + "." + u.Host
+	return u.String(), true, nil
+}
+
+func isVirtualHostableBucket(bucket string) bool {
+	if len(bucket) < 3 || len(bucket) > 63 || net.ParseIP(bucket) != nil {
+		return false
+	}
+	for _, r := range bucket {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
+			return false
+		}
+	}
+	return true
 }
 
 // SetDefaults sets default values for the S3 job configuration
