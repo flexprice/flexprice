@@ -29,7 +29,7 @@ const (
 	recheckDelay             = time.Hour
 	legacyAbandonedAfter     = time.Hour
 
-	// MaxPendingDeletions caps deletions and rechecks per run.
+	// Caps deletions and rechecks per run.
 	MaxPendingDeletions = 500
 )
 

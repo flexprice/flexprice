@@ -554,7 +554,7 @@ func (s *eventDeletionService) RecomputeDrafts(ctx context.Context, requestID st
 	return s.recomputeDrafts(ctx, subscriptionIDs, scope)
 }
 
-// Running totals spanning the window are stale.
+// Spanning running totals are stale.
 func (s *eventDeletionService) dropCheckpointsAfter(ctx context.Context, customerIDs []string, scope *events.MeterUsageQueryParams) error {
 	return s.MeterUsageCheckpointRepo.DeleteAfter(ctx, meterusagecheckpoint.DeleteAfterParams{
 		CustomerIDs: customerIDs,
@@ -673,7 +673,7 @@ func (s *eventDeletionService) Recheck(ctx context.Context, requestID string) er
 		return err
 	}
 
-	// A usage run in flight can save a checkpoint late.
+	// In-flight usage runs save late checkpoints.
 	if err := s.dropCheckpointsAfter(ctx, customerIDs, scope); err != nil {
 		return err
 	}
