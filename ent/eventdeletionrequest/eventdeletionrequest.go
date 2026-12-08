@@ -47,6 +47,22 @@ const (
 	FieldFailureReason = "failure_reason"
 	// FieldSkipPayload holds the string denoting the skip_payload field in the database.
 	FieldSkipPayload = "skip_payload"
+	// FieldScope holds the string denoting the scope field in the database.
+	FieldScope = "scope"
+	// FieldStep holds the string denoting the step field in the database.
+	FieldStep = "step"
+	// FieldManifestRows holds the string denoting the manifest_rows field in the database.
+	FieldManifestRows = "manifest_rows"
+	// FieldManifestEvents holds the string denoting the manifest_events field in the database.
+	FieldManifestEvents = "manifest_events"
+	// FieldDeletedMeterUsageRows holds the string denoting the deleted_meter_usage_rows field in the database.
+	FieldDeletedMeterUsageRows = "deleted_meter_usage_rows"
+	// FieldMutationAttempts holds the string denoting the mutation_attempts field in the database.
+	FieldMutationAttempts = "mutation_attempts"
+	// FieldLastError holds the string denoting the last_error field in the database.
+	FieldLastError = "last_error"
+	// FieldRecheck holds the string denoting the recheck field in the database.
+	FieldRecheck = "recheck"
 	// Table holds the table name of the eventdeletionrequest in the database.
 	Table = "event_deletion_requests"
 )
@@ -71,6 +87,14 @@ var Columns = []string{
 	FieldFailedAt,
 	FieldFailureReason,
 	FieldSkipPayload,
+	FieldScope,
+	FieldStep,
+	FieldManifestRows,
+	FieldManifestEvents,
+	FieldDeletedMeterUsageRows,
+	FieldMutationAttempts,
+	FieldLastError,
+	FieldRecheck,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -104,6 +128,12 @@ var (
 	DeletionStatusValidator func(string) error
 	// DefaultSkipPayload holds the default value on creation for the "skip_payload" field.
 	DefaultSkipPayload bool
+	// DefaultManifestRows holds the default value on creation for the "manifest_rows" field.
+	DefaultManifestRows uint64
+	// DefaultManifestEvents holds the default value on creation for the "manifest_events" field.
+	DefaultManifestEvents uint64
+	// DefaultDeletedMeterUsageRows holds the default value on creation for the "deleted_meter_usage_rows" field.
+	DefaultDeletedMeterUsageRows uint64
 )
 
 // OrderOption defines the ordering options for the EventDeletionRequest queries.
@@ -197,4 +227,29 @@ func ByFailureReason(opts ...sql.OrderTermOption) OrderOption {
 // BySkipPayload orders the results by the skip_payload field.
 func BySkipPayload(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldSkipPayload, opts...).ToFunc()
+}
+
+// ByStep orders the results by the step field.
+func ByStep(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldStep, opts...).ToFunc()
+}
+
+// ByManifestRows orders the results by the manifest_rows field.
+func ByManifestRows(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldManifestRows, opts...).ToFunc()
+}
+
+// ByManifestEvents orders the results by the manifest_events field.
+func ByManifestEvents(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldManifestEvents, opts...).ToFunc()
+}
+
+// ByDeletedMeterUsageRows orders the results by the deleted_meter_usage_rows field.
+func ByDeletedMeterUsageRows(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldDeletedMeterUsageRows, opts...).ToFunc()
+}
+
+// ByLastError orders the results by the last_error field.
+func ByLastError(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldLastError, opts...).ToFunc()
 }

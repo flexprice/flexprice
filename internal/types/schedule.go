@@ -43,6 +43,8 @@ const (
 	ScheduleIDBillingInstalmentsDue ScheduleID = "billing-instalments-due"
 	// ScheduleIDEmailDispatch drives EmailDispatchWorkflow, sending queued customer emails.
 	ScheduleIDEmailDispatch ScheduleID = "email-dispatch"
+	// ScheduleIDEventDeletion runs due deletions.
+	ScheduleIDEventDeletion ScheduleID = "event-deletion"
 	// ScheduleIDMeterUsageOptimize drives MeterUsageOptimizeWorkflow; a no-op unless clickhouse.meter_usage_optimize.enabled.
 	ScheduleIDMeterUsageOptimize ScheduleID = "meter-usage-optimize"
 )
@@ -78,6 +80,7 @@ func AllTemporalServerScheduleIDs() []ScheduleID {
 		ScheduleIDBillingInstalmentsDue,
 		ScheduleIDEmailDispatch,
 		ScheduleIDMeterUsageOptimize,
+		ScheduleIDEventDeletion,
 	}
 }
 

@@ -6945,7 +6945,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Hard-deletes ingested events and the meter usage they produced for the named customers and period, optionally narrowed by feature or by exact event id. Refused when anything in scope has already been invoiced. Irreversible.",
+                "description": "Hard-deletes ingested events and the meter usage they produced for the named customers and period, optionally narrowed by feature or by exact event id. Irreversible. The deletion is asynchronous: a 202 only means the request was accepted and queued, and a schedule that runs every 30 minutes picks it up; pickup can take longer behind other requests. Poll GET /events/delete/{request_id} for the outcome. Synchronous refusals are an invalid request, a marketplace customer, an already invoiced period, a manually edited draft invoice in the period, a deletion already in progress, and replicated ClickHouse. A request with more than 1,000,000 events (TOO_MANY_EVENTS) or an event shared with a meter outside the request (MULTIPLE_METERS_PER_EVENT) is accepted, then surfaces as FAILED with a failure_reason.",
                 "consumes": [
                     "application/json"
                 ],
@@ -6969,20 +6969,14 @@
                     }
                 ],
                 "responses": {
-                    "200": {
-                        "description": "OK",
+                    "202": {
+                        "description": "Accepted",
                         "schema": {
                             "$ref": "#/definitions/DeleteEventsResponse"
-                        },
-                        "headers": {
-                            "X-Request-ID": {
-                                "type": "string",
-                                "description": "Identifies this deletion in deleted_events_logs"
-                            }
                         }
                     },
                     "400": {
-                        "description": "Invalid request, or a guard refused the deletion",
+                        "description": "Invalid request, or a synchronous guard refused it (marketplace customer, invoiced period, manually edited draft, replicated ClickHouse)",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -6995,6 +6989,126 @@
                     },
                     "409": {
                         "description": "A deletion is already in progress for a customer in this request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "delete"
+            }
+        },
+        "/events/delete/{request_id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Returns the progress of an event deletion request. A new request stays DELETING at step WAITING until a scheduled run picks it up. Runs start every 30 minutes; pickup can take longer behind other requests. A FAILED request carries a failure_reason: TOO_MANY_EVENTS or MULTIPLE_METERS_PER_EVENT. A DELETING request with a last_error is skipped by the schedule until it is retried.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Events"
+                ],
+                "summary": "Get event deletion status",
+                "operationId": "getEventDeletion",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Deletion request id",
+                        "name": "request_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/EventDeletionStatusResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Caller lacks the capability, or is a service account",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No deletion request with this id",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
+        "/events/delete/{request_id}/retry": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Requeues a deletion request that is still deleting and recorded a failure (last_error). It clears the failure; a later scheduled run picks it up. A request without a recorded failure is already queued for the next scheduled run; poll GET /events/delete/{request_id} for status. A Phase 1 request that predates retry support is refused with 400; it is closed automatically after an hour, then resubmit the deletion.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Events"
+                ],
+                "summary": "Retry event deletion",
+                "operationId": "retryEventDeletion",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Deletion request id",
+                        "name": "request_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/DeleteEventsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "The request is completed or failed, or is a Phase 1 request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Caller lacks the capability, or is a service account",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No deletion request with this id",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "The request has no recorded failure and is already queued for the next scheduled run",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -25793,11 +25907,8 @@
         "DeleteEventsResponse": {
             "type": "object",
             "properties": {
-                "deleted_events": {
-                    "type": "integer"
-                },
-                "deleted_meter_usage_rows": {
-                    "type": "integer"
+                "request_id": {
+                    "type": "string"
                 }
             }
         },
@@ -26222,6 +26333,46 @@
                 },
                 "timestamp": {
                     "type": "string"
+                }
+            }
+        },
+        "EventDeletionStatusResponse": {
+            "type": "object",
+            "properties": {
+                "completed_at": {
+                    "type": "string"
+                },
+                "deleted_events": {
+                    "type": "integer",
+                    "x-nullable": true
+                },
+                "deleted_meter_usage_rows": {
+                    "type": "integer",
+                    "x-nullable": true
+                },
+                "failed_at": {
+                    "type": "string"
+                },
+                "failure_reason": {
+                    "type": "string"
+                },
+                "last_error": {
+                    "type": "string"
+                },
+                "recheck": {
+                    "$ref": "#/definitions/types.EventDeletionRecheck"
+                },
+                "request_id": {
+                    "type": "string"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/types.EventDeletionStatus"
+                },
+                "step": {
+                    "$ref": "#/definitions/types.EventDeletionStep"
                 }
             }
         },
@@ -37639,8 +37790,8 @@
         "types.Duration": {
             "type": "object",
             "enum": [
-                3600000000000,
-                604800000000000
+                604800000000000,
+                3600000000000
             ],
             "properties": {
                 "unit": {
@@ -37651,8 +37802,8 @@
                 }
             },
             "x-enum-varnames": [
-                "EntitlementGrantMinDuration",
-                "CollectionsPaidWindow"
+                "CollectionsPaidWindow",
+                "EntitlementGrantMinDuration"
             ]
         },
         "types.DurationUnit": {
@@ -42998,6 +43149,58 @@
             "x-enum-varnames": [
                 "EmailTypeInvoice",
                 "EmailTypeInvoicePaymentReminder"
+            ]
+        },
+        "types.EventDeletionRecheck": {
+            "type": "object",
+            "properties": {
+                "checked_at": {
+                    "type": "string"
+                },
+                "reingested": {
+                    "type": "integer"
+                },
+                "survivors": {
+                    "type": "integer"
+                }
+            }
+        },
+        "types.EventDeletionStatus": {
+            "type": "string",
+            "enum": [
+                "DELETING",
+                "COMPLETED",
+                "FAILED"
+            ],
+            "x-enum-varnames": [
+                "EventDeletionStatusDeleting",
+                "EventDeletionStatusCompleted",
+                "EventDeletionStatusFailed"
+            ]
+        },
+        "types.EventDeletionStep": {
+            "type": "string",
+            "enum": [
+                "WAITING",
+                "RECORDING",
+                "DELETING_METER_USAGE",
+                "DELETING_EVENTS",
+                "VERIFYING",
+                "RECOMPUTING",
+                "COMPLETING",
+                "RECHECKING",
+                "DONE"
+            ],
+            "x-enum-varnames": [
+                "EventDeletionStepWaiting",
+                "EventDeletionStepRecording",
+                "EventDeletionStepDeletingMeterUsage",
+                "EventDeletionStepDeletingEvents",
+                "EventDeletionStepVerifying",
+                "EventDeletionStepRecomputing",
+                "EventDeletionStepCompleting",
+                "EventDeletionStepRechecking",
+                "EventDeletionStepDone"
             ]
         },
         "types.ExportSchedule": {

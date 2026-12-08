@@ -78,6 +78,7 @@ const (
 	UUID_PREFIX_CREDIT_NOTE                      = "cn"
 	UUID_PREFIX_FEATURE                          = "feat"
 	UUID_PREFIX_EVENT                            = "event"
+	UUID_PREFIX_EVENT_DELETION_RUN               = "evdrun"
 	UUID_PREFIX_METER                            = "meter"
 	UUID_PREFIX_METER_USAGE_CHECKPOINT           = "muc"
 	UUID_PREFIX_METER_USAGE_CHECKPOINT_WATERMARK = "mucw"

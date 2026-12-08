@@ -8,10 +8,6 @@ import (
 	"github.com/samber/lo"
 )
 
-// EventDeletionStatus tracks one customer's leg of a bulk event deletion.
-//
-//	DELETING ──► COMPLETED
-//	    └──────► FAILED
 type EventDeletionStatus string
 
 const (
@@ -37,8 +33,75 @@ func (s EventDeletionStatus) Validate() error {
 	return nil
 }
 
-// EventDeletionFailureReason is the one reason a refused or failed deletion
-// reports. It is stored on the state row and returned to the caller.
+type EventDeletionStep string
+
+const (
+	EventDeletionStepWaiting            EventDeletionStep = "WAITING"
+	EventDeletionStepRecording          EventDeletionStep = "RECORDING"
+	EventDeletionStepDeletingMeterUsage EventDeletionStep = "DELETING_METER_USAGE"
+	EventDeletionStepDeletingEvents     EventDeletionStep = "DELETING_EVENTS"
+	EventDeletionStepVerifying          EventDeletionStep = "VERIFYING"
+	EventDeletionStepRecomputing        EventDeletionStep = "RECOMPUTING"
+	EventDeletionStepCompleting         EventDeletionStep = "COMPLETING"
+	EventDeletionStepRechecking         EventDeletionStep = "RECHECKING"
+	EventDeletionStepDone               EventDeletionStep = "DONE"
+)
+
+func (s EventDeletionStep) String() string { return string(s) }
+
+// Recorded reports whether the manifest has been stored.
+func (s EventDeletionStep) Recorded() bool {
+	switch s {
+	case EventDeletionStepDeletingMeterUsage,
+		EventDeletionStepDeletingEvents,
+		EventDeletionStepVerifying,
+		EventDeletionStepRecomputing,
+		EventDeletionStepCompleting,
+		EventDeletionStepRechecking,
+		EventDeletionStepDone:
+		return true
+	}
+	return false
+}
+
+// Deleted reports whether both table deletes have been submitted.
+func (s EventDeletionStep) Deleted() bool {
+	switch s {
+	case EventDeletionStepVerifying,
+		EventDeletionStepRecomputing,
+		EventDeletionStepCompleting,
+		EventDeletionStepRechecking,
+		EventDeletionStepDone:
+		return true
+	}
+	return false
+}
+
+// Verified reports whether verification has passed.
+func (s EventDeletionStep) Verified() bool {
+	switch s {
+	case EventDeletionStepRecomputing,
+		EventDeletionStepCompleting,
+		EventDeletionStepRechecking,
+		EventDeletionStepDone:
+		return true
+	}
+	return false
+}
+
+// EventDeletionRecheck is the post-completion survivor check.
+type EventDeletionRecheck struct {
+	CheckedAt  time.Time `json:"checked_at"`
+	Survivors  uint64    `json:"survivors"`
+	Reingested uint64    `json:"reingested"`
+}
+
+type EventDeletionScope struct {
+	ExternalCustomerIDs []string `json:"external_customer_ids,omitempty"`
+	FeatureIDs          []string `json:"feature_ids,omitempty"`
+	EventIDs            []string `json:"event_ids,omitempty"`
+}
+
 type EventDeletionFailureReason string
 
 const (
@@ -46,62 +109,43 @@ const (
 	EventDeletionReasonFinalizedInvoiceExists EventDeletionFailureReason = "FINALIZED_INVOICE_EXISTS"
 	EventDeletionReasonMultipleMetersPerEvent EventDeletionFailureReason = "MULTIPLE_METERS_PER_EVENT"
 	EventDeletionReasonTooManyEvents          EventDeletionFailureReason = "TOO_MANY_EVENTS"
-	EventDeletionReasonMutationFailed         EventDeletionFailureReason = "MUTATION_FAILED"
-	EventDeletionReasonMutationTimeout        EventDeletionFailureReason = "MUTATION_TIMEOUT"
 	EventDeletionReasonDeletionInProgress     EventDeletionFailureReason = "DELETION_IN_PROGRESS"
-	// EventDeletionReasonDeadlineExceeded closes a run that outlived its own
-	// deadline. The caller dropping the connection does not cause it: the run is
-	// detached from the request and finishes whether or not anyone is listening.
-	EventDeletionReasonDeadlineExceeded EventDeletionFailureReason = "DEADLINE_EXCEEDED"
-	// EventDeletionReasonAbandoned closes a row left DELETING by a process that
-	// died before it could write a terminal status.
-	EventDeletionReasonAbandoned EventDeletionFailureReason = "ABANDONED"
+	EventDeletionReasonManuallyEditedDraft    EventDeletionFailureReason = "MANUALLY_EDITED_DRAFT"
+	EventDeletionReasonAbandoned              EventDeletionFailureReason = "ABANDONED"
 )
 
 func (r EventDeletionFailureReason) String() string { return string(r) }
 
-// ErrMutationTimeout is the cause of a delete that was submitted and is still
-// running when the wait gives up, so what was deleted is unknown.
-var ErrMutationTimeout = errors.New("delete mutation did not finish in time")
-
-// ErrEventDeletionInProgress fails an event that belongs to a running deletion.
-// The router keeps it out of the dead letter queue so Kafka redelivers it.
 var ErrEventDeletionInProgress = errors.New("event belongs to an event deletion in progress")
 
-// EventDeletionRequestFilter filters event_deletion_requests. Every read of that
-// table goes through it: the deletion guard, the ingestion window, the invoice gate.
+// Failure already recorded on rows.
+var ErrEventDeletionFailureNoted = errors.New("event deletion failure already noted")
+
+// Failure the activity must retry.
+var ErrEventDeletionRetryable = errors.New("event deletion step failed, retryable")
+
 type EventDeletionRequestFilter struct {
 	*QueryFilter
 
 	ExternalCustomerIDs []string            `json:"external_customer_ids,omitempty" form:"external_customer_ids" validate:"omitempty"`
 	DeletionStatus      EventDeletionStatus `json:"deletion_status,omitempty" form:"deletion_status" validate:"omitempty"`
 
-	// PeriodStartLT with PeriodEndGT is the period overlap test. Strict, because
-	// periods are half-open: [Jan, Feb) and [Feb, Mar) touch but do not overlap.
 	PeriodStartLT *time.Time `json:"period_start_lt,omitempty" form:"period_start_lt" validate:"omitempty"`
 	PeriodEndGT   *time.Time `json:"period_end_gt,omitempty" form:"period_end_gt" validate:"omitempty"`
 
-	// StartedAtGT keeps a row that has outlived any honest run out of the fence.
-	// StartedAtLT is its complement, used to find those rows and close them.
-	StartedAtGT *time.Time `json:"started_at_gt,omitempty" form:"started_at_gt" validate:"omitempty"`
-	StartedAtLT *time.Time `json:"started_at_lt,omitempty" form:"started_at_lt" validate:"omitempty"`
+	StartedAtLT   *time.Time `json:"started_at_lt,omitempty" form:"started_at_lt" validate:"omitempty"`
+	CompletedAtLT *time.Time `json:"completed_at_lt,omitempty" form:"completed_at_lt" validate:"omitempty"`
+
+	HasLastError *bool `json:"has_last_error,omitempty" form:"has_last_error" validate:"omitempty"`
+	Rechecked    *bool `json:"rechecked,omitempty" form:"rechecked" validate:"omitempty"`
 }
 
-// NewDefaultEventDeletionRequestFilter creates a filter with default pagination.
-func NewDefaultEventDeletionRequestFilter() *EventDeletionRequestFilter {
-	return &EventDeletionRequestFilter{
-		QueryFilter: NewDefaultQueryFilter(),
-	}
-}
-
-// NewNoLimitEventDeletionRequestFilter creates a filter with no pagination limits.
 func NewNoLimitEventDeletionRequestFilter() *EventDeletionRequestFilter {
 	return &EventDeletionRequestFilter{
 		QueryFilter: NewNoLimitQueryFilter(),
 	}
 }
 
-// Validate validates the event deletion request filter.
 func (f *EventDeletionRequestFilter) Validate() error {
 	if f.QueryFilter != nil {
 		if err := f.QueryFilter.Validate(); err != nil {

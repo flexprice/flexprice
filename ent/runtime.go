@@ -1652,6 +1652,18 @@ func init() {
 	eventdeletionrequestDescSkipPayload := eventdeletionrequestFields[10].Descriptor()
 	// eventdeletionrequest.DefaultSkipPayload holds the default value on creation for the skip_payload field.
 	eventdeletionrequest.DefaultSkipPayload = eventdeletionrequestDescSkipPayload.Default.(bool)
+	// eventdeletionrequestDescManifestRows is the schema descriptor for manifest_rows field.
+	eventdeletionrequestDescManifestRows := eventdeletionrequestFields[13].Descriptor()
+	// eventdeletionrequest.DefaultManifestRows holds the default value on creation for the manifest_rows field.
+	eventdeletionrequest.DefaultManifestRows = eventdeletionrequestDescManifestRows.Default.(uint64)
+	// eventdeletionrequestDescManifestEvents is the schema descriptor for manifest_events field.
+	eventdeletionrequestDescManifestEvents := eventdeletionrequestFields[14].Descriptor()
+	// eventdeletionrequest.DefaultManifestEvents holds the default value on creation for the manifest_events field.
+	eventdeletionrequest.DefaultManifestEvents = eventdeletionrequestDescManifestEvents.Default.(uint64)
+	// eventdeletionrequestDescDeletedMeterUsageRows is the schema descriptor for deleted_meter_usage_rows field.
+	eventdeletionrequestDescDeletedMeterUsageRows := eventdeletionrequestFields[15].Descriptor()
+	// eventdeletionrequest.DefaultDeletedMeterUsageRows holds the default value on creation for the deleted_meter_usage_rows field.
+	eventdeletionrequest.DefaultDeletedMeterUsageRows = eventdeletionrequestDescDeletedMeterUsageRows.Default.(uint64)
 	fxrateMixin := schema.FXRate{}.Mixin()
 	fxrateMixinFields0 := fxrateMixin[0].Fields()
 	_ = fxrateMixinFields0

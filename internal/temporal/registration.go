@@ -334,6 +334,8 @@ func RegisterWorkflowsAndActivities(
 	envAccessService := service.NewEnvAccessService(params.Config)
 	settingsService := service.NewSettingsService(params)
 	environmentService := service.NewEnvironmentService(params.EnvironmentRepo, envAccessService, settingsService, params)
+	eventDeletionActivities := eventsActivities.NewEventDeletionActivities(
+		service.NewEventDeletionService(params), tenantService, environmentService, params.Logger)
 	// Marketplace activities
 	awsMarketplaceClient := awsmarketplace.NewClient(params.Config, params.Logger)
 	gcpMarketplaceClient := gcpmarketplace.NewClient(params.Config, params.Logger)
@@ -411,6 +413,7 @@ func RegisterWorkflowsAndActivities(
 			billingActivities,
 			invoiceActs,
 			reprocessRawEventsActivities,
+			eventDeletionActivities,
 			replayDLQActivities,
 			envActivities,
 			beActivities,
@@ -465,6 +468,7 @@ func buildWorkerConfig(
 	billingActivities *subscriptionActivities.BillingActivities,
 	invoiceActs *invoiceActivities.InvoiceActivities,
 	reprocessRawEventsActivities *eventsActivities.ReprocessRawEventsActivities,
+	eventDeletionActivities *eventsActivities.EventDeletionActivities,
 	replayDLQActivities *dlqActivities.ReplayDLQActivities,
 	envActivities *environmentActivities.EnvironmentActivities,
 	beActivities *billingEntityActivities.BillingEntityActivities,
@@ -656,6 +660,14 @@ func buildWorkerConfig(
 		activitiesList = append(activitiesList,
 			reprocessRawEventsActivities.ReprocessRawEvents,
 			replayDLQActivities.ReplayDLQ,
+		)
+
+	case types.TemporalTaskQueueEventDeletion:
+		workflowsList = append(workflowsList,
+			eventsWorkflows.EventDeletionSchedulerWorkflow,
+		)
+		activitiesList = append(activitiesList,
+			eventDeletionActivities,
 		)
 
 	case types.TemporalTaskQueueCron:
