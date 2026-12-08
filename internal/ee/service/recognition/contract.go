@@ -204,18 +204,24 @@ func (r *contractRecognizer) Recognize(ctx context.Context, id string, asOf time
 		return nil, err
 	}
 
+	sums, err := r.journalRepo.SumEntryLines(ctx, &journalRepo.EntrySumFilter{
+		POBIDs: lo.Map(pobs, func(p *domainPOB.PerformanceObligation, _ int) string { return p.ID() }),
+	})
+	if err != nil {
+		return nil, err
+	}
+	sums = lo.Reject(sums, func(s *journalRepo.EntryLineSum, _ int) bool {
+		return isRecognitionEvent(s.EventType) && lo.Contains(opts.ExcludeStatuses, s.EntryStatus)
+	})
+	sumsByPOB := lo.GroupBy(sums, func(s *journalRepo.EntryLineSum) string { return s.POBID })
+
 	precision := types.GetCurrencyPrecision(c.Currency())
 	var missing []*domainJournal.Entry
 	for _, p := range pobs {
-		entries, err := r.journalRepo.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(), POBIDs: []string{p.ID()}})
-		if err != nil {
-			return nil, err
-		}
-		if len(opts.ExcludeStatuses) > 0 {
-			entries = lo.Reject(entries, func(e *domainJournal.Entry, _ int) bool {
-				return isRecognitionEvent(e.EventType()) && lo.Contains(opts.ExcludeStatuses, e.EntryStatus())
-			})
-		}
+		// The sums come oldest first, so each month adds the ones dated up to its last day to the running position.
+		pobSums := sumsByPOB[p.ID()]
+		var pos pobPosition
+		next := 0
 
 		entry := func(eventType types.JournalEventType, lastDay time.Time, status types.JournalEntryStatus, postings []domainJournal.Posting) *domainJournal.Entry {
 			return domainJournal.NewBuilder(nil).
@@ -233,7 +239,9 @@ func (r *contractRecognizer) Recognize(ctx context.Context, id string, asOf time
 		for i, monthEnd := range ends {
 			lastDay := monthEnd.AddDate(0, 0, -1)
 			status := entryStatusForDate(lastDay, openMonthStart)
-			pos := positionAt(entries, p.ID(), lastDay)
+			for ; next < len(pobSums) && !pobSums[next].BusinessDate.After(lastDay); next++ {
+				pos.add(pobSums[next])
+			}
 			toRecognize, toOffset := computeMonth(pos, earned[i][p.ID()].Round(precision))
 
 			// e.g. arrears Feb 28: [revenue_earned Dr unbilled 250, revenue_offset Dr deferred 300 / Cr unbilled 300]
@@ -258,10 +266,12 @@ func (r *contractRecognizer) Recognize(ctx context.Context, id string, asOf time
 				}
 			}
 
-			// Zero amounts leave no lines; the rest join the in-memory totals for the next month.
+			// Zero amounts leave no lines. The month's own postings count toward the next month; the prepaid single entry
+			// moves the same amounts, since its offset equals its recognition.
 			month = lo.Filter(month, func(e *domainJournal.Entry, _ int) bool { return len(e.Lines()) > 0 })
-			entries = append(entries, month...)
 			missing = append(missing, month...)
+			pos.revenue = pos.revenue.Add(toRecognize)
+			pos.offset = pos.offset.Add(toOffset)
 		}
 	}
 	return missing, nil
@@ -274,41 +284,24 @@ type pobPosition struct {
 	offset  decimal.Decimal // deferred debits − credits on recognition entries (offsets and prepaid single entries)
 }
 
-// positionAt sums the POB's lines on entries dated on or before monthEnd.
+// add counts one entry's net on one of the POB's accounts.
 // e.g. a Jan 1 invoice crediting deferred 1,200 and a Jan 31 offset debiting it 100 → billed 1,200, offset 100.
-func positionAt(entries []*domainJournal.Entry, pobID string, monthEnd time.Time) pobPosition {
-	var pos pobPosition
-
-	for _, e := range entries {
-		if e.BusinessDate().After(monthEnd) {
-			continue
+func (p *pobPosition) add(s *journalRepo.EntryLineSum) {
+	switch {
+	case isRecognitionEvent(s.EventType):
+		// A prepaid month's single entry debits deferred directly, so it counts as offset too.
+		switch s.Account {
+		case types.LedgerAccountRevenue:
+			p.revenue = p.revenue.Add(s.Net)
+		case types.LedgerAccountDeferredRevenue:
+			p.offset = p.offset.Sub(s.Net)
 		}
-
-		for _, l := range e.Lines() {
-			if l.POBID() != pobID {
-				continue
-			}
-
-			credit := l.Net()
-			switch {
-			case e.EventType() == types.JournalEventRevenueEarned || e.EventType() == types.JournalEventRevenueOffset:
-				// A prepaid month's single entry debits deferred directly, so it counts as offset too.
-				switch l.Account() {
-				case types.LedgerAccountRevenue:
-					pos.revenue = pos.revenue.Add(credit)
-				case types.LedgerAccountDeferredRevenue:
-					pos.offset = pos.offset.Sub(credit)
-				}
-			case e.EventType() == types.JournalEventInvoiceVoided && l.Account() == types.LedgerAccountUnbilledReceivable:
-				pos.billed = pos.billed.Add(credit)
-				pos.offset = pos.offset.Add(credit)
-			case l.Account() == types.LedgerAccountDeferredRevenue:
-				pos.billed = pos.billed.Add(credit)
-			}
-		}
+	case s.EventType == types.JournalEventInvoiceVoided && s.Account == types.LedgerAccountUnbilledReceivable:
+		p.billed = p.billed.Add(s.Net)
+		p.offset = p.offset.Add(s.Net)
+	case s.Account == types.LedgerAccountDeferredRevenue:
+		p.billed = p.billed.Add(s.Net)
 	}
-
-	return pos
 }
 
 // computeMonth is the month's recognition δ and offset given the position and the rounded earned-to-date at its end.

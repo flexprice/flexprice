@@ -41,10 +41,11 @@ func TestPostInvoice(t *testing.T) {
 		invoice func() *invoice.Invoice
 		taxes   []*taxapplied.TaxApplied
 		// earned is revenue already taken out of pob_1's deferred before the void, by a Nov 1 recognition.
-		earned    int64
-		wantLines map[types.JournalEventType][]string
-		wantDate  string
-		wantErr   bool
+		earned       int64
+		earnedStatus types.JournalEntryStatus
+		wantLines    map[types.JournalEventType][]string
+		wantDate     string
+		wantErr      bool
 	}{
 		{
 			name: "100 with 20 credits applied, then voided",
@@ -88,6 +89,35 @@ func TestPostInvoice(t *testing.T) {
 			},
 		},
 		{
+			name: "void nets a POB's charge and credit lines before taking back what is deferred",
+			invoice: func() *invoice.Invoice {
+				inv := newInvoice("inv_10", sub, newLine("l_10a", lo.ToPtr("sli_1"), 100), newLine("l_10b", lo.ToPtr("sli_1"), -30))
+				inv.InvoiceStatus, inv.VoidedAt = types.InvoiceStatusVoided, lo.ToPtr(voidedAt)
+				return inv
+			},
+			earned: 50,
+			wantLines: map[types.JournalEventType][]string{
+				types.JournalEventRevenueEarned:    {"debit deferred_revenue 50 pob_1", "credit revenue 50 pob_1"},
+				types.JournalEventInvoiceFinalized: {"debit accounts_receivable 70", "credit deferred_revenue 100 pob_1", "debit deferred_revenue 30 pob_1"},
+				types.JournalEventInvoiceVoided:    {"credit accounts_receivable 70", "debit deferred_revenue 20 pob_1", "debit unbilled_receivable 50 pob_1"},
+			},
+		},
+		{
+			name: "an open-month preview does not take from the deferred a void reverses",
+			invoice: func() *invoice.Invoice {
+				inv := newInvoice("inv_11", sub, newLine("l_11", lo.ToPtr("sli_1"), 100))
+				inv.InvoiceStatus, inv.VoidedAt = types.InvoiceStatusVoided, lo.ToPtr(voidedAt)
+				return inv
+			},
+			earned:       40,
+			earnedStatus: types.JournalEntryStatusPreview,
+			wantLines: map[types.JournalEventType][]string{
+				types.JournalEventRevenueEarned:    {"debit deferred_revenue 40 pob_1", "credit revenue 40 pob_1"},
+				types.JournalEventInvoiceFinalized: {"debit accounts_receivable 100", "credit deferred_revenue 100 pob_1"},
+				types.JournalEventInvoiceVoided:    {"credit accounts_receivable 100", "debit deferred_revenue 100 pob_1"},
+			},
+		},
+		{
 			name: "inclusive tax is not revenue",
 			invoice: func() *invoice.Invoice {
 				inv := newInvoice("inv_2", sub, newLine("l_2", lo.ToPtr("sli_1"), 118))
@@ -122,7 +152,7 @@ func TestPostInvoice(t *testing.T) {
 			name: "draft posts nothing",
 			invoice: func() *invoice.Invoice {
 				inv := newInvoice("inv_5", sub, newLine("l_5", lo.ToPtr("sli_1"), 100))
-				inv.FinalizedAt = nil
+				inv.InvoiceStatus, inv.FinalizedAt = types.InvoiceStatusDraft, nil
 				return inv
 			},
 			wantLines: map[types.JournalEventType][]string{},
@@ -161,7 +191,7 @@ func TestPostInvoice(t *testing.T) {
 			if tt.earned > 0 {
 				earned := decimal.NewFromInt(tt.earned)
 				require.NoError(t, store.CreateWithLines(ctx, domainJournal.NewBuilder(nil).WithID("je_earned").
-					WithEventType(types.JournalEventRevenueEarned).WithEntryStatus(types.JournalEntryStatusDraft).WithSource(types.RevRecEntityTypePOB, "pob_1").
+					WithEventType(types.JournalEventRevenueEarned).WithEntryStatus(lo.CoalesceOrEmpty(tt.earnedStatus, types.JournalEntryStatusDraft)).WithSource(types.RevRecEntityTypePOB, "pob_1").
 					WithBusinessDate(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)).WithCustomerID("cust_1").WithContractID("contract_1").
 					WithCurrency("usd").WithLines(domainJournal.LinesFrom([]domainJournal.Posting{
 					{Account: types.LedgerAccountDeferredRevenue, Amount: earned.Neg(), POBID: "pob_1"},
@@ -486,6 +516,14 @@ func TestReconcile(t *testing.T) {
 			SucceededAt: lo.ToPtr(voidedAt), BaseModel: base}},
 	})
 
+	// A customer-scoped run posts the customer's credit notes along with its invoices.
+	err := billing.Reconcile(ctx, time.Time{}, domainRecognition.Scope{CustomerID: "cust_1"})
+	require.ErrorContains(t, err, "invoice inv_unsynced")
+	scoped, err := store.InMemoryStore.List(ctx, nil, nil, nil)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []types.JournalEventType{types.JournalEventInvoiceFinalized, types.JournalEventCreditNoteFinalized},
+		lo.Map(scoped, func(e *domainJournal.Entry, _ int) types.JournalEventType { return e.EventType() }))
+
 	for range 2 {
 		err := billing.Reconcile(ctx, time.Time{}, domainRecognition.Scope{})
 		require.ErrorContains(t, err, "invoice inv_unsynced")
@@ -500,7 +538,7 @@ func TestReconcile(t *testing.T) {
 	}
 
 	// A contract-scoped run reconciles the contract's subscription, not the customer's other one.
-	err := billing.Reconcile(ctx, time.Time{}, domainRecognition.Scope{ContractID: "contract_1"})
+	err = billing.Reconcile(ctx, time.Time{}, domainRecognition.Scope{ContractID: "contract_1"})
 	require.ErrorContains(t, err, "invoice inv_unsynced")
 	require.NotContains(t, err.Error(), "inv_other")
 }
@@ -538,6 +576,32 @@ func TestPostCreditNoteVoidReversesAsPosted(t *testing.T) {
 	require.ElementsMatch(t, []string{"credit contra_revenue 100 pob_1", "debit accounts_receivable 100"}, lineSummary(byType[types.JournalEventCreditNoteVoided]))
 }
 
+// A credit note dated before one already posted takes only what that one left in deferred revenue.
+func TestPostCreditNoteOutOfOrder(t *testing.T) {
+	ctx := testutil.SetupContext()
+	base := types.GetDefaultBaseModel(ctx)
+	inv := &invoice.Invoice{ID: "inv_1", CustomerID: "cust_1", SubscriptionID: lo.ToPtr(testSubscriptionID), Currency: "usd",
+		InvoiceStatus: types.InvoiceStatusFinalized, Subtotal: decimal.NewFromInt(100), Total: decimal.NewFromInt(100),
+		FinalizedAt: lo.ToPtr(finalizedAt), BaseModel: base,
+		LineItems: []*invoice.InvoiceLineItem{{ID: "l_pob", SubscriptionLineItemID: lo.ToPtr("sli_1"), PriceID: linePrice(lo.ToPtr("sli_1")), Amount: decimal.NewFromInt(100), BaseModel: base}}}
+	newCreditNote := func(id string, at time.Time) *creditnote.CreditNote {
+		return &creditnote.CreditNote{ID: id, InvoiceID: inv.ID, CustomerID: "cust_1", SubscriptionID: lo.ToPtr(testSubscriptionID),
+			CreditNoteStatus: types.CreditNoteStatusFinalized, CreditNoteType: types.CreditNoteTypeAdjustment, Currency: "usd",
+			TotalAmount: decimal.NewFromInt(60), FinalizedAt: lo.ToPtr(at), BaseModel: base,
+			LineItems: []*creditnote.CreditNoteLineItem{{ID: id + "_line", InvoiceLineItemID: "l_pob", Amount: decimal.NewFromInt(60), BaseModel: base}}}
+	}
+	_, billing, store := newTestService(t, ctx, testSources{invoices: []*invoice.Invoice{inv}})
+
+	later, earlier := newCreditNote("cn_later", voidedAt), newCreditNote("cn_earlier", finalizedAt)
+	require.NoError(t, billing.PostCreditNote(ctx, later))
+	require.NoError(t, billing.PostCreditNote(ctx, earlier))
+
+	entries, err := store.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(), SourceEntityIDs: []string{earlier.ID}})
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	require.ElementsMatch(t, []string{"debit deferred_revenue 40 pob_1", "debit contra_revenue 20 pob_1", "credit accounts_receivable 60"}, lineSummary(entries[0]))
+}
+
 func TestPostCreditNoteStandalone(t *testing.T) {
 	ctx := testutil.SetupContext()
 	base := types.GetDefaultBaseModel(ctx)
@@ -550,11 +614,13 @@ func TestPostCreditNoteStandalone(t *testing.T) {
 	_, billing, store := newTestService(t, ctx, testSources{invoices: []*invoice.Invoice{inv}})
 	require.NoError(t, billing.(*billingJournalService).resolver.subRepo.Create(ctx, &subscription.Subscription{ID: "subs_standalone", Timezone: "Asia/Kolkata", BaseModel: base}))
 
+	// The credit note posts before its invoice's own post, so it posts the invoice first and comes off deferred revenue.
 	require.NoError(t, billing.PostCreditNote(ctx, cn))
+	invoiceEntries, err := store.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(), SourceEntityIDs: []string{inv.ID}})
+	require.NoError(t, err)
+	require.Len(t, invoiceEntries, 1)
 	entries, err := store.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(), SourceEntityIDs: []string{cn.ID}})
 	require.NoError(t, err)
 	require.Len(t, entries, 1)
-	contra := lo.Filter(entries[0].Lines(), func(l *domainJournal.Line, _ int) bool { return l.Account() == types.LedgerAccountContraRevenue })
-	require.Len(t, contra, 1)
-	require.Empty(t, contra[0].POBID())
+	require.ElementsMatch(t, []string{"debit deferred_revenue 10", "credit accounts_receivable 10"}, lineSummary(entries[0]))
 }

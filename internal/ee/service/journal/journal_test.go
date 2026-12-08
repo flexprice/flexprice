@@ -192,7 +192,7 @@ func TestReplaceNonFinalized(t *testing.T) {
 		require.Equal(t, origID, saved[0].ID())
 	})
 
-	t.Run("keeps unchanged, replaces changed, deletes removed, and inserts new", func(t *testing.T) {
+	t.Run("keeps unchanged, updates a changed preview in place, deletes removed, and inserts new", func(t *testing.T) {
 		svc, store, _ := setup(t)
 		filter := &journalRepo.Filter{ContractIDs: []string{"contract_1"}, EventTypes: []types.JournalEventType{types.JournalEventRevenueEarned}}
 
@@ -215,12 +215,30 @@ func TestReplaceNonFinalized(t *testing.T) {
 
 		bySource := lo.KeyBy(saved, func(e *domainJournal.Entry) string { return e.SourceEntityID() })
 		require.Equal(t, unchangedID, bySource["pob_keep"].ID())
-		require.NotEqual(t, changedID, bySource["pob_change"].ID())
+		require.Equal(t, changedID, bySource["pob_change"].ID(), "a changed preview keeps its row")
 		require.True(t, bySource["pob_change"].Lines()[0].Amount().Equal(decimal.NewFromInt(250)))
 		require.Contains(t, bySource, "pob_new")
 		require.NotContains(t, bySource, "pob_remove")
 		_, err = store.Get(ctx, removedID)
 		require.True(t, ierr.IsNotFound(err))
+	})
+
+	t.Run("replaces a changed draft rather than updating it", func(t *testing.T) {
+		svc, store, _ := setup(t)
+		filter := &journalRepo.Filter{ContractIDs: []string{"contract_1"}, EventTypes: []types.JournalEventType{types.JournalEventRevenueEarned}}
+
+		draftID, err := svc.Post(ctx, recEntry("pob_1", "100", types.JournalEntryStatusDraft, false))
+		require.NoError(t, err)
+
+		require.NoError(t, svc.ReplaceNonFinalized(ctx, filter, []*domainJournal.Entry{
+			recEntry("pob_1", "150", types.JournalEntryStatusDraft, false),
+		}))
+
+		saved, err := store.List(ctx, filter)
+		require.NoError(t, err)
+		require.Len(t, saved, 1)
+		require.NotEqual(t, draftID, saved[0].ID())
+		require.True(t, saved[0].Lines()[0].Amount().Equal(decimal.NewFromInt(150)))
 	})
 
 	t.Run("replaces preview with draft when status changes", func(t *testing.T) {
@@ -275,6 +293,19 @@ func TestReplaceNonFinalized(t *testing.T) {
 		require.Len(t, saved, 1)
 		require.Equal(t, draftID, saved[0].ID())
 		require.Equal(t, types.JournalEntryStatusFinalized, saved[0].EntryStatus())
+	})
+
+	t.Run("another environment cannot delete the entry", func(t *testing.T) {
+		svc, store, _ := setup(t)
+		id, err := svc.Post(ctx, recEntry("pob_1", "100", types.JournalEntryStatusDraft, false))
+		require.NoError(t, err)
+
+		otherEnv := types.SetEnvironmentID(ctx, "env_other")
+		require.NoError(t, store.SoftDeleteNonFinalized(otherEnv, []string{id}))
+		_, err = store.Get(otherEnv, id)
+		require.True(t, ierr.IsNotFound(err))
+		_, err = store.Get(ctx, id)
+		require.NoError(t, err)
 	})
 
 	t.Run("validation errors leave existing entries untouched", func(t *testing.T) {
@@ -493,7 +524,7 @@ func newTestService(t *testing.T, ctx context.Context, src testSources) (Journal
 	}
 
 	settingsStore := testutil.NewInMemorySettingsStore()
-	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, subs, invoices, taxes, testutil.NewInMemoryRevenueFactStore(), prices, settingsStore, store)
+	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, subs, invoices, taxes, prices, settingsStore, store)
 	journal := NewJournalService(store, periods)
 	billing := NewBillingJournalService(testutil.NewMockPostgresClient(nil), journal, store, pobService, contracts, subs, customers, invoices, creditNotes, payments, refunds, taxes)
 	return journal, billing, store

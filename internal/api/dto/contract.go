@@ -138,8 +138,9 @@ type CreatePOBRequest struct {
 	ProductLookupKey  string                  `json:"product_lookup_key,omitempty"`
 	RecognitionMethod types.RecognitionMethod `json:"recognition_method" validate:"required"`
 	ServiceStart      time.Time               `json:"service_start" validate:"required"`
-	ServiceEnd        time.Time               `json:"service_end" validate:"required"`
-	AllocatedAmount   decimal.Decimal         `json:"allocated_amount" swaggertype:"string"`
+	// ServiceEnd is required except for point_in_time, which is delivered on its service_start when omitted.
+	ServiceEnd      time.Time       `json:"service_end,omitempty"`
+	AllocatedAmount decimal.Decimal `json:"allocated_amount" swaggertype:"string"`
 }
 
 func (r *CompleteDraftRequest) Validate() error {
@@ -169,7 +170,8 @@ func (r *CompleteDraftRequest) Validate() error {
 	}
 
 	allocated := decimal.Zero
-	for _, p := range r.PerformanceObligations {
+	for i := range r.PerformanceObligations {
+		p := &r.PerformanceObligations[i]
 		if err := p.Validate(); err != nil {
 			return err
 		}
@@ -241,6 +243,15 @@ func (r *CreatePOBRequest) Validate() error {
 	}
 	if err := maxStoredDecimals(r.AllocatedAmount, "allocated_amount"); err != nil {
 		return err
+	}
+	if r.ServiceEnd.IsZero() && r.RecognitionMethod == types.RecognitionMethodPointInTime {
+		r.ServiceEnd = r.ServiceStart
+	}
+	if r.ServiceEnd.IsZero() {
+		return ierr.NewError("service_end is required").
+			WithHint("Set when the performance obligation's service ends; only point_in_time may omit it").
+			WithReportableDetails(map[string]any{"name": r.Name}).
+			Mark(ierr.ErrValidation)
 	}
 	if r.ServiceEnd.Before(r.ServiceStart) {
 		return ierr.NewError("service_end is before service_start").

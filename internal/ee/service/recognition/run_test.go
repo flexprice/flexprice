@@ -11,6 +11,7 @@ import (
 	"go.temporal.io/api/workflowservice/v1"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/clock"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/settings"
@@ -19,6 +20,7 @@ import (
 	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 )
 
@@ -165,6 +167,7 @@ func TestRunService_Recalculate(t *testing.T) {
 		{name: "one customer", req: dto.RecalculateRevenueRecognitionRequest{CustomerID: "cust_1"}, wantID: "revenue-recognition-run-" + env + "-customer-cust_1",
 			wantInput: tmodels.RevenueRecognitionInput{TenantID: types.GetTenantID(ctx), EnvironmentID: env, CustomerID: "cust_1", Recalculate: true}},
 		{name: "both contract and customer rejected", req: dto.RecalculateRevenueRecognitionRequest{ContractID: "contract_1", CustomerID: "cust_1"}, wantErr: ierr.IsValidation},
+		{name: "a future as_of rejected", req: dto.RecalculateRevenueRecognitionRequest{AsOf: lo.ToPtr(clock.Now().Add(time.Hour))}, wantErr: ierr.IsValidation},
 		{name: "revrec disabled rejected", disabled: true, wantErr: ierr.IsValidation},
 		{name: "unknown contract returns not found", req: dto.RecalculateRevenueRecognitionRequest{ContractID: "contract_missing"}, wantErr: ierr.IsNotFound},
 		{name: "unknown customer returns not found", req: dto.RecalculateRevenueRecognitionRequest{CustomerID: "cust_missing"}, wantErr: ierr.IsNotFound},

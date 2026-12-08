@@ -221,7 +221,7 @@ func (r *invoiceRecognizer) Recognize(ctx context.Context, id string, asOf time.
 		wantBilled = 2
 	}
 	if len(billed) < wantBilled {
-		return nil, nil
+		return nil, errBillingPending
 	}
 	loc, err := r.timezones.of(ctx, inv.CustomerID, lo.FromPtr(inv.SubscriptionID))
 	if err != nil {
@@ -312,12 +312,31 @@ func (r *invoiceRecognizer) creditNoteDeferredEntries(ctx context.Context, invoi
 		return nil, err
 	}
 	cnIDs := lo.Map(cns, func(cn *creditnote.CreditNote, _ int) string { return cn.ID })
-	return r.journalRepo.List(ctx, &journalRepo.Filter{
+	entries, err := r.journalRepo.List(ctx, &journalRepo.Filter{
 		QueryFilter:      types.NewNoLimitQueryFilter(),
+		EventTypes:       []types.JournalEventType{types.JournalEventCreditNoteFinalized, types.JournalEventCreditNoteVoided},
 		SourceEntityType: types.RevRecEntityTypeCreditNote,
 		SourceEntityIDs:  cnIDs,
-		Accounts:         []types.LedgerAccountKey{types.LedgerAccountDeferredRevenue},
 	})
+	if err != nil {
+		return nil, err
+	}
+
+	// Each finalized credit note needs its entry, and a voided one its void too, before revenue can account for it.
+	posted := lo.CountValues(lo.Map(entries, func(e *domainJournal.Entry, _ int) string { return e.SourceEntityID() }))
+	for _, cn := range cns {
+		want := 0
+		if cn.FinalizedAt != nil {
+			want = 1
+		}
+		if cn.CreditNoteStatus == types.CreditNoteStatusVoided && cn.VoidedAt != nil {
+			want = 2
+		}
+		if posted[cn.ID] < want {
+			return nil, errBillingPending
+		}
+	}
+	return entries, nil
 }
 
 func creditNoteDeferredDebit(entries []*domainJournal.Entry, lastDay time.Time) decimal.Decimal {

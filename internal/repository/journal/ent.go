@@ -291,8 +291,14 @@ func (r *repository) SumLines(ctx context.Context, f *SumFilter) ([]*LineSum, er
 		args = append(args, v)
 		return fmt.Sprintf("$%d", len(args))
 	}
+	// As of a cutoff, an entry replaced after it still counts: the books showed it then.
+	published := "e.status = $3"
+	if f.CreatedAtLTE != nil {
+		cutoff := arg(*f.CreatedAtLTE)
+		published = "(e.status = $3 OR (e.status = " + arg(string(types.StatusDeleted)) + " AND e.updated_at > " + cutoff + "))"
+	}
 	where := []string{
-		"l.tenant_id = $1", "l.environment_id = $2", "e.status = $3", "e.currency = $4", "p.period_start <= $6::date",
+		"l.tenant_id = $1", "l.environment_id = $2", published, "e.currency = $4", "p.period_start <= $6::date",
 	}
 	if len(f.Accounts) > 0 {
 		where = append(where, "l.account = ANY("+arg(pq.Array(lo.Map(f.Accounts, func(a types.LedgerAccountKey, _ int) string {
@@ -384,13 +390,149 @@ func (r *repository) SumLines(ctx context.Context, f *SumFilter) ([]*LineSum, er
 	return sums, nil
 }
 
+func (r *repository) SumEntryLines(ctx context.Context, f *EntrySumFilter) ([]*EntryLineSum, error) {
+	span := entRepo.StartRepositorySpan(ctx, "journal_line", "sum_entry_lines", map[string]interface{}{
+		"filter": f,
+	})
+	defer entRepo.FinishSpan(span)
+
+	args := []any{types.GetTenantID(ctx), types.GetEnvironmentID(ctx), string(types.StatusPublished), string(types.JournalDirectionCredit)}
+	arg := func(v any) string {
+		args = append(args, v)
+		return fmt.Sprintf("$%d", len(args))
+	}
+	where := []string{"l.tenant_id = $1", "l.environment_id = $2", "e.status = $3"}
+	if len(f.POBIDs) > 0 {
+		where = append(where, "l.pob_id = ANY("+arg(pq.Array(f.POBIDs))+")")
+	}
+	if len(f.Accounts) > 0 {
+		where = append(where, "l.account = ANY("+arg(pq.Array(lo.Map(f.Accounts, func(a types.LedgerAccountKey, _ int) string {
+			return string(a)
+		})))+")")
+	}
+	if len(f.EntryStatuses) > 0 {
+		where = append(where, "e.entry_status = ANY("+arg(pq.Array(lo.Map(f.EntryStatuses, func(s types.JournalEntryStatus, _ int) string {
+			return string(s)
+		})))+")")
+	}
+	if f.SourceEntityType != "" {
+		where = append(where, "e.source_entity_type = "+arg(string(f.SourceEntityType)))
+	}
+	if len(f.SourceEntityIDs) > 0 {
+		where = append(where, "e.source_entity_id = ANY("+arg(pq.Array(f.SourceEntityIDs))+")")
+	}
+
+	query := fmt.Sprintf(`
+		SELECT e.id, e.event_type, e.entry_status, e.source_entity_type, e.source_entity_id, e.business_date, l.account,
+			COALESCE(l.pob_id, ''), SUM(CASE WHEN l.direction = $4 THEN l.amount ELSE -l.amount END)
+		FROM journal_lines l
+		JOIN journal_entries e
+			ON e.id = l.journal_entry_id AND e.tenant_id = l.tenant_id AND e.environment_id = l.environment_id
+		WHERE %s
+		GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
+		ORDER BY 6, 1`, strings.Join(where, " AND "))
+
+	rows, err := r.client.Reader(ctx).QueryContext(ctx, query, args...)
+	if err != nil {
+		entRepo.SetSpanError(span, err)
+		return nil, ierr.WithError(err).WithHint("Failed to sum journal entry lines").Mark(ierr.ErrDatabase)
+	}
+	defer rows.Close()
+
+	var sums []*EntryLineSum
+	for rows.Next() {
+		var (
+			s                                           EntryLineSum
+			eventType, entryStatus, sourceType, account string
+		)
+		if err := rows.Scan(&s.EntryID, &eventType, &entryStatus, &sourceType, &s.SourceEntityID, &s.BusinessDate, &account, &s.POBID, &s.Net); err != nil {
+			entRepo.SetSpanError(span, err)
+			return nil, ierr.WithError(err).WithHint("Failed to scan journal entry line sum").Mark(ierr.ErrDatabase)
+		}
+		s.EventType, s.EntryStatus = types.JournalEventType(eventType), types.JournalEntryStatus(entryStatus)
+		s.SourceEntityType, s.Account = types.RevRecEntityType(sourceType), types.LedgerAccountKey(account)
+		sums = append(sums, &s)
+	}
+	if err := rows.Err(); err != nil {
+		entRepo.SetSpanError(span, err)
+		return nil, ierr.WithError(err).WithHint("Failed to read journal entry line sums").Mark(ierr.ErrDatabase)
+	}
+
+	entRepo.SetSpanSuccess(span)
+	return sums, nil
+}
+
+func (r *repository) UpdatePreviewLines(ctx context.Context, entryID string, lines []*domainJournal.Line) error {
+	tenantID, envID, userID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx), types.GetUserID(ctx)
+	now := clock.Now()
+	return r.client.WithTx(ctx, func(txCtx context.Context) error {
+		// Locks the entry row, so it cannot be promoted or deleted while its lines change.
+		previews, err := r.client.Writer(txCtx).JournalEntry.Update().
+			Where(
+				entJournalEntry.ID(entryID),
+				entJournalEntry.TenantID(tenantID),
+				entJournalEntry.EnvironmentID(envID),
+				entJournalEntry.StatusEQ(string(types.StatusPublished)),
+				entJournalEntry.EntryStatusEQ(string(types.JournalEntryStatusPreview)),
+			).
+			SetUpdatedBy(userID).
+			SetUpdatedAt(now).
+			SaveReturning(txCtx)
+		if err != nil {
+			return ierr.WithError(err).WithHint("Failed to update journal entry").Mark(ierr.ErrDatabase)
+		}
+		if len(previews) == 0 {
+			return ierr.NewError("only a preview journal entry's lines can change").
+				WithHint("Draft and finalized journal entries are immutable").
+				Mark(ierr.ErrValidation)
+		}
+
+		for _, l := range lines {
+			if _, err := r.client.Writer(txCtx).JournalLine.Update().
+				Where(
+					entJournalLine.ID(l.ID()),
+					entJournalLine.JournalEntryID(entryID),
+					entJournalLine.TenantID(tenantID),
+					entJournalLine.EnvironmentID(envID),
+				).
+				SetDirection(string(l.Direction())).
+				SetAmount(l.Amount()).
+				SetUpdatedBy(userID).
+				SetUpdatedAt(now).
+				SaveReturning(txCtx); err != nil {
+				return ierr.WithError(err).WithHint("Failed to update journal lines").Mark(ierr.ErrDatabase)
+			}
+		}
+		return nil
+	})
+}
+
 func (r *repository) SoftDeleteNonFinalized(ctx context.Context, ids []string) error {
 	ids = lo.Compact(lo.Uniq(ids))
 	if len(ids) == 0 {
 		return nil
 	}
+	// The delete skips finalized rows and runs before the check, so an entry finalized concurrently is either left out
+	// of the delete or seen by the check, which rolls the delete back.
 	return r.client.WithTx(ctx, func(txCtx context.Context) error {
 		tenantID, envID, userID := types.GetTenantID(txCtx), types.GetEnvironmentID(txCtx), types.GetUserID(txCtx)
+		now := clock.Now()
+		deleted, err := r.client.Writer(txCtx).JournalEntry.Update().
+			Where(
+				entJournalEntry.TenantID(tenantID),
+				entJournalEntry.EnvironmentID(envID),
+				entJournalEntry.StatusEQ(string(types.StatusPublished)),
+				entJournalEntry.IDIn(ids...),
+				entJournalEntry.EntryStatusNEQ(string(types.JournalEntryStatusFinalized)),
+			).
+			SetStatus(string(types.StatusDeleted)).
+			SetUpdatedBy(userID).
+			SetUpdatedAt(now).
+			SaveReturning(txCtx)
+		if err != nil {
+			return ierr.WithError(err).WithHint("Failed to soft-delete journal entries").Mark(ierr.ErrDatabase)
+		}
+
 		finalizedCount, err := r.client.Writer(txCtx).JournalEntry.Query().
 			Where(
 				entJournalEntry.TenantID(tenantID),
@@ -408,33 +550,22 @@ func (r *repository) SoftDeleteNonFinalized(ctx context.Context, ids []string) e
 				WithHint("Finalized journal entries are immutable").
 				Mark(ierr.ErrValidation)
 		}
-
-		now := clock.Now()
-		if _, err := r.client.Writer(txCtx).JournalEntry.Update().
-			Where(
-				entJournalEntry.TenantID(tenantID),
-				entJournalEntry.EnvironmentID(envID),
-				entJournalEntry.StatusEQ(string(types.StatusPublished)),
-				entJournalEntry.IDIn(ids...),
-			).
-			SetStatus(string(types.StatusDeleted)).
-			SetUpdatedBy(userID).
-			SetUpdatedAt(now).
-			Save(txCtx); err != nil {
-			return ierr.WithError(err).WithHint("Failed to soft-delete journal entries").Mark(ierr.ErrDatabase)
+		if len(deleted) == 0 {
+			return nil
 		}
 
+		deletedIDs := lo.Map(deleted, func(e *ent.JournalEntry, _ int) string { return e.ID })
 		if _, err := r.client.Writer(txCtx).JournalLine.Update().
 			Where(
 				entJournalLine.TenantID(tenantID),
 				entJournalLine.EnvironmentID(envID),
 				entJournalLine.StatusEQ(string(types.StatusPublished)),
-				entJournalLine.JournalEntryIDIn(ids...),
+				entJournalLine.JournalEntryIDIn(deletedIDs...),
 			).
 			SetStatus(string(types.StatusDeleted)).
 			SetUpdatedBy(userID).
 			SetUpdatedAt(now).
-			Save(txCtx); err != nil {
+			SaveReturning(txCtx); err != nil {
 			return ierr.WithError(err).WithHint("Failed to soft-delete journal lines").Mark(ierr.ErrDatabase)
 		}
 		return nil

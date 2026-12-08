@@ -2,6 +2,7 @@ package recognition
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -96,7 +97,7 @@ func newTestStack(t *testing.T, ctx context.Context, src testSources) *testStack
 
 	creditNotes := testutil.NewInMemoryCreditNoteStore()
 	settingsStore := testutil.NewInMemorySettingsStore()
-	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, subs, invoices, taxes, testutil.NewInMemoryRevenueFactStore(), prices, settingsStore, store)
+	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, subs, invoices, taxes, prices, settingsStore, store)
 	journal := journalsvc.NewJournalService(store, periods)
 	billing := journalsvc.NewBillingJournalService(testutil.NewMockPostgresClient(nil), journal, store, pobService, contracts, subs, customers, invoices,
 		creditNotes, testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes)
@@ -462,6 +463,29 @@ func (r activeByDefault) List(ctx context.Context, f *types.SubscriptionFilter) 
 		f.SubscriptionStatus = []types.SubscriptionStatus{types.SubscriptionStatusActive}
 	}
 	return r.Repository.List(ctx, f)
+}
+
+type failingSync struct{ subscription.Repository }
+
+func (failingSync) GetWithLineItems(context.Context, string) (*subscription.Subscription, []*subscription.SubscriptionLineItem, error) {
+	return nil, nil, errors.New("sync failed")
+}
+
+// A subscription that failed to sync is not due yet, so the backfill cursor must not pass it.
+func TestBackfillSyncFailureHoldsCursor(t *testing.T) {
+	ctx := testutil.SetupContext()
+	st := newTestStack(t, ctx, testSources{})
+	require.NoError(t, st.subs.Create(ctx, &subscription.Subscription{ID: "subs_unsynced", CustomerID: "cust_1", Currency: "usd",
+		SubscriptionStatus: types.SubscriptionStatusActive, StartDate: inIST(time.January, 1), BaseModel: types.GetDefaultBaseModel(ctx)}))
+	st.svc.subRepo = failingSync{st.svc.subRepo}
+
+	var cursors []RecognitionCursor
+	err := st.svc.Backfill(ctx, BackfillRequest{AsOf: inIST(time.March, 1), OnProgress: func(c RecognitionCursor) { cursors = append(cursors, c) }})
+	require.ErrorContains(t, err, "sync failed")
+	require.NotEmpty(t, cursors)
+	for _, c := range cursors {
+		require.Empty(t, c.UnitID, "the cursor stays at the start")
+	}
 }
 
 func TestBackfillCoversEverySubscriptionStatus(t *testing.T) {
@@ -843,8 +867,8 @@ func TestRecalculate(t *testing.T) {
 		inv.InvoiceStatus = types.InvoiceStatusVoided
 		inv.VoidedAt = lo.ToPtr(inIST(time.February, 10))
 		require.NoError(t, st.invoices.Update(ctx, inv))
-		require.NoError(t, st.billing.PostInvoice(ctx, inv), "the void hook posts the void first")
 
+		// The void's own post has not run; recalculation reposts it before it recalculates.
 		require.NoError(t, st.svc.Recalculate(ctx, RecalculateRequest{
 			Scope: Scope{CustomerID: "cust_standalone"},
 			AsOf:  mar15,

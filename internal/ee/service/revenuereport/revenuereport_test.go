@@ -639,7 +639,7 @@ func newE2EStack(t *testing.T, pobs ...e2ePOB) *e2eStack {
 	}
 
 	settingsStore := testutil.NewInMemorySettingsStore()
-	pobService := pobsvc.NewPerformanceObligationService(pobStore, contracts, subs, invoices, taxes, testutil.NewInMemoryRevenueFactStore(), prices, settingsStore, store)
+	pobService := pobsvc.NewPerformanceObligationService(pobStore, contracts, subs, invoices, taxes, prices, settingsStore, store)
 	periods := accountingperiodsvc.NewAccountingPeriodService(periodStore)
 	journal := journalsvc.NewJournalService(store, periods)
 	billing := journalsvc.NewBillingJournalService(testutil.NewMockPostgresClient(nil), journal, store, pobService, contracts, subs, customers, invoices,
@@ -860,7 +860,7 @@ func TestWaterfall_ContractAndStandalone(t *testing.T) {
 	require.NoError(t, invoices.CreateWithLineItems(ctx, standaloneInv))
 
 	periods := accountingperiodsvc.NewAccountingPeriodService(periodStore)
-	pobService := pobsvc.NewPerformanceObligationService(pobStore, contracts, subs, invoices, taxes, testutil.NewInMemoryRevenueFactStore(), prices, settingsStore, store)
+	pobService := pobsvc.NewPerformanceObligationService(pobStore, contracts, subs, invoices, taxes, prices, settingsStore, store)
 	journal := journalsvc.NewJournalService(store, periods)
 	billing := journalsvc.NewBillingJournalService(testutil.NewMockPostgresClient(nil), journal, store, pobService, contracts, subs, customers, invoices,
 		testutil.NewInMemoryCreditNoteStore(), testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes)

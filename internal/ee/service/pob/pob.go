@@ -15,7 +15,6 @@ import (
 	domainPOB "github.com/flexprice/flexprice/internal/domain/pob"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	domainRecognition "github.com/flexprice/flexprice/internal/domain/recognition"
-	"github.com/flexprice/flexprice/internal/domain/revenuefact"
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/taxapplied"
@@ -43,15 +42,14 @@ type PerformanceObligationService interface {
 }
 
 type performanceObligationService struct {
-	pobRepo         pobRepo.Repository
-	contractRepo    contractRepo.Repository
-	subRepo         subscription.Repository
-	invoiceRepo     invoice.Repository
-	taxAppliedRepo  taxapplied.Repository
-	revenueFactRepo revenuefact.Repository
-	priceRepo       price.Repository
-	settingsRepo    settings.Repository
-	journalRepo     journalRepo.Repository
+	pobRepo        pobRepo.Repository
+	contractRepo   contractRepo.Repository
+	subRepo        subscription.Repository
+	invoiceRepo    invoice.Repository
+	taxAppliedRepo taxapplied.Repository
+	priceRepo      price.Repository
+	settingsRepo   settings.Repository
+	journalRepo    journalRepo.Repository
 }
 
 func NewPerformanceObligationService(
@@ -60,21 +58,19 @@ func NewPerformanceObligationService(
 	subRepo subscription.Repository,
 	invoiceRepo invoice.Repository,
 	taxAppliedRepo taxapplied.Repository,
-	revenueFactRepo revenuefact.Repository,
 	priceRepo price.Repository,
 	settingsRepo settings.Repository,
 	journalRepo journalRepo.Repository,
 ) PerformanceObligationService {
 	return &performanceObligationService{
-		pobRepo:         pobRepo,
-		contractRepo:    contractRepo,
-		subRepo:         subRepo,
-		invoiceRepo:     invoiceRepo,
-		taxAppliedRepo:  taxAppliedRepo,
-		revenueFactRepo: revenueFactRepo,
-		priceRepo:       priceRepo,
-		settingsRepo:    settingsRepo,
-		journalRepo:     journalRepo,
+		pobRepo:        pobRepo,
+		contractRepo:   contractRepo,
+		subRepo:        subRepo,
+		invoiceRepo:    invoiceRepo,
+		taxAppliedRepo: taxAppliedRepo,
+		priceRepo:      priceRepo,
+		settingsRepo:   settingsRepo,
+		journalRepo:    journalRepo,
 	}
 }
 
@@ -237,7 +233,7 @@ func (s *performanceObligationService) EarnedToDate(ctx context.Context, contrac
 	}
 
 	for _, sub := range subs {
-		inputs, err := s.loadEarningInputs(ctx, sub, lo.Latest(asOfs...))
+		inputs, err := s.loadEarningInputs(ctx, sub)
 		if err != nil {
 			return nil, err
 		}
@@ -296,15 +292,13 @@ func earnsAllocation(p *domainPOB.PerformanceObligation) bool {
 	return p.RecognitionMethod() != types.RecognitionMethodAsConsumed
 }
 
-// earningInputs is what a subscription's POBs earn from: its finalized invoices, their applied taxes, and the
-// PROVISIONAL revenue facts that accrue un-invoiced periods while revenue analytics is on.
+// earningInputs is what a subscription's POBs earn from: its finalized invoices and their applied taxes.
 type earningInputs struct {
 	invoices []*invoice.Invoice
 	taxes    []*taxapplied.TaxApplied
-	facts    []*revenuefact.RevenueFact
 }
 
-// priceIDs is every price the inputs' invoice lines and facts bill.
+// priceIDs is every price the inputs' invoice lines bill.
 func (in *earningInputs) priceIDs() []string {
 	var ids []string
 	for _, inv := range in.invoices {
@@ -312,16 +306,12 @@ func (in *earningInputs) priceIDs() []string {
 			ids = append(ids, lo.FromPtr(line.PriceID))
 		}
 	}
-	for _, fact := range in.facts {
-		ids = append(ids, lo.FromPtr(fact.PriceID))
-	}
 	return ids
 }
 
-// loadEarningInputs reads the subscription's finalized invoices (voided and draft ones never earn) with all their lines,
-// their taxes, and its PROVISIONAL facts up to asOf. With revenue analytics off there are no facts, so revenue is
-// recognized only once invoiced.
-func (s *performanceObligationService) loadEarningInputs(ctx context.Context, sub *subscription.Subscription, asOf time.Time) (*earningInputs, error) {
+// loadEarningInputs reads the subscription's finalized invoices (voided and draft ones never earn) with all their lines
+// and their taxes, so usage is recognized only once invoiced.
+func (s *performanceObligationService) loadEarningInputs(ctx context.Context, sub *subscription.Subscription) (*earningInputs, error) {
 	invoiceFilter := types.NewNoLimitInvoiceFilter()
 	invoiceFilter.SubscriptionID = sub.ID
 	invoiceFilter.InvoiceStatus = []types.InvoiceStatus{types.InvoiceStatusFinalized}
@@ -340,27 +330,15 @@ func (s *performanceObligationService) loadEarningInputs(ctx context.Context, su
 		}
 	}
 
-	facts, err := s.revenueFactRepo.ListFacts(ctx, revenuefact.FactsFilter{
-		DayEnd:          utils.LocalDay(asOf, types.LoadTimezone(sub.Timezone)),
-		Status:          types.FactProvisional,
-		SubscriptionIDs: []string{sub.ID},
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	return &earningInputs{invoices: invoices, taxes: taxes, facts: facts}, nil
+	return &earningInputs{invoices: invoices, taxes: taxes}, nil
 }
 
 // earnedByPOB is what each POB earned before asOf's local day, keyed by POB ID. pricePOBs maps each price to its POB.
 // Each finalized invoice line earns its LineNets amount over its own service period with the POB's methods, usage daily
-// (a line with no period earns at finalization); proration lines simply add. A PROVISIONAL fact earns on its day (a
-// period_only fact evenly over its period), unless a SUBSCRIPTION invoice line already covers that day.
-// e.g. a $90 April line, a −$30 and a +$40 proration line over [Apr 21, May 1), and a $5 fact for May 2: by May 3 → 105.
+// (a line with no period earns at finalization); proration lines simply add.
+// e.g. a $90 April line and a −$30 and a +$40 proration line over [Apr 21, May 1): by May 1 → 100.
 func earnedByPOB(pricePOBs map[string]*domainPOB.PerformanceObligation, inputs *earningInputs, asOf time.Time, loc *time.Location) map[string]decimal.Decimal {
 	earned := make(map[string]decimal.Decimal)
-	// e.g. sli_1 → [Apr 1, May 1) once its April SUBSCRIPTION invoice line is finalized
-	invoiced := make(map[string][]domainRecognition.DayRange)
 
 	for _, inv := range inputs.invoices {
 		nets := inv.LineNets(inputs.taxes)
@@ -380,29 +358,7 @@ func earnedByPOB(pricePOBs map[string]*domainPOB.PerformanceObligation, inputs *
 			// Usage earns on the days its line covers.
 			amortization := lo.Ternary(p.RecognitionMethod() == types.RecognitionMethodAsConsumed, types.AmortizationDaily, p.AmortizationMethod())
 			earned[p.ID()] = earned[p.ID()].Add(domainRecognition.Earned(nets[line.ID], start, end, p.RecognitionMethod(), amortization, asOf, loc))
-
-			if inv.InvoiceType == types.InvoiceTypeSubscription {
-				lineItemID := lo.FromPtr(line.SubscriptionLineItemID)
-				invoiced[lineItemID] = append(invoiced[lineItemID], domainRecognition.NewDayRange(utils.LocalDay(start, loc), utils.LocalDay(end, loc)))
-			}
 		}
-	}
-
-	// Fact days are already local dates stamped as UTC midnight.
-	asOfDay := utils.LocalDay(asOf, loc)
-	for _, fact := range inputs.facts {
-		lineItemID := lo.FromPtr(fact.SubLineItemID)
-		p, ok := pricePOBs[lo.FromPtr(fact.PriceID)]
-		if !ok || lo.ContainsBy(invoiced[lineItemID], func(r domainRecognition.DayRange) bool { return r.Contains(fact.Day) }) {
-			continue
-		}
-
-		// e.g. a marginal fact for May 2 earns on May 2; a period_only fact for [May 1, May 31] spreads over May
-		start, end := fact.Day, fact.Day
-		if fact.DecompositionMode == types.PeriodOnly {
-			start, end = fact.PeriodStart, fact.PeriodEnd.AddDate(0, 0, 1)
-		}
-		earned[p.ID()] = earned[p.ID()].Add(domainRecognition.Earned(fact.NetAmount, start, end, types.RecognitionMethodStraightLine, types.AmortizationDaily, asOfDay, time.UTC))
 	}
 
 	return earned
@@ -453,20 +409,20 @@ func (s *performanceObligationService) pobsByPrice(ctx context.Context, pobs []*
 
 	pricePOBs := make(map[string]*domainPOB.PerformanceObligation, len(prices))
 	for _, pr := range prices {
-		if p, ok := byKey[key{productID: pr.ProductID, method: recognitionMethod(pr)}]; ok && pr.ProductID != "" {
+		if p, ok := byKey[key{productID: pr.ProductID, method: RecognitionMethod(pr.Type, pr.BillingPeriod)}]; ok && pr.ProductID != "" {
 			pricePOBs[pr.ID] = p
 		}
 	}
 	return pricePOBs, nil
 }
 
-// recognitionMethod is how a price's charge earns: usage as consumed, a one-time charge at a point in time, else
-// straight line.
-func recognitionMethod(p *price.Price) types.RecognitionMethod {
+// RecognitionMethod is how a price's charge earns: usage as consumed, a one-time charge at a point in time, else
+// straight line. An invoice line's POB is the contract's POB with the price's product and this method.
+func RecognitionMethod(priceType types.PriceType, billingPeriod types.BillingPeriod) types.RecognitionMethod {
 	switch {
-	case p.Type == types.PRICE_TYPE_USAGE:
+	case priceType == types.PRICE_TYPE_USAGE:
 		return types.RecognitionMethodAsConsumed
-	case p.BillingPeriod == types.BILLING_PERIOD_ONETIME:
+	case billingPeriod == types.BILLING_PERIOD_ONETIME:
 		return types.RecognitionMethodPointInTime
 	default:
 		return types.RecognitionMethodStraightLine

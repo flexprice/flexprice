@@ -42,14 +42,28 @@ func TestStandaloneCreditNoteDeferredFirst(t *testing.T) {
 	nextJan1 := jan1.AddDate(1, 0, 0).Add(2 * time.Hour)
 
 	tests := []struct {
-		name         string
-		cnAmount     int64
-		voidCN       bool
+		name     string
+		cnAmount int64
+		voidCN   bool
+		// unposted leaves the credit note without its entry, as when its post fails after commit.
+		unposted     bool
 		wantBalances map[types.LedgerAccountKey]string
 	}{
 		{
 			name:     "partial credit note with sufficient deferred reduces deferred and future recognition",
 			cnAmount: 50,
+			wantBalances: map[types.LedgerAccountKey]string{
+				types.LedgerAccountReceivable:         "70",
+				types.LedgerAccountDeferredRevenue:    "0",
+				types.LedgerAccountUnbilledReceivable: "0",
+				types.LedgerAccountRevenue:            "70",
+				types.LedgerAccountContraRevenue:      "0",
+			},
+		},
+		{
+			name:     "a credit note whose post failed is posted by the scoped run before it recognizes",
+			cnAmount: 50,
+			unposted: true,
 			wantBalances: map[types.LedgerAccountKey]string{
 				types.LedgerAccountReceivable:         "70",
 				types.LedgerAccountDeferredRevenue:    "0",
@@ -106,7 +120,9 @@ func TestStandaloneCreditNoteDeferredFirst(t *testing.T) {
 			}
 			cnRepo := st.svc.recognizers[1].(*invoiceRecognizer).creditNoteRepo
 			require.NoError(t, cnRepo.CreateWithLineItems(ctx, cn))
-			require.NoError(t, st.billing.PostCreditNote(ctx, cn))
+			if !tt.unposted {
+				require.NoError(t, st.billing.PostCreditNote(ctx, cn))
+			}
 
 			if tt.voidCN {
 				cn.CreditNoteStatus = types.CreditNoteStatusVoided

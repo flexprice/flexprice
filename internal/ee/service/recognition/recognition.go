@@ -8,6 +8,7 @@ import (
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
 	domainRecognition "github.com/flexprice/flexprice/internal/domain/recognition"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	journalRepo "github.com/flexprice/flexprice/internal/repository/journal"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -18,6 +19,12 @@ const (
 	RecognizerKindContract RecognizerKind = "contract"
 	RecognizerKindInvoice  RecognizerKind = "invoice"
 )
+
+// errBillingPending fails a unit whose invoice or credit note entries are not posted yet, so it is retried rather than
+// recognized from incomplete billing.
+var errBillingPending = ierr.NewError("billing entries are not posted yet").
+	WithHint("Recognition retries once the invoice and credit note entries are posted").
+	Mark(ierr.ErrInvalidOperation)
 
 type ForecastFilter struct {
 	Currency    string
@@ -76,8 +83,10 @@ type ForecastRequest struct {
 	AsOf   time.Time
 }
 
+// RecalculateRequest recalculates the scope as of AsOf, after reposting billing missed since Since.
 type RecalculateRequest struct {
 	Scope Scope
+	Since time.Time
 	AsOf  time.Time
 }
 

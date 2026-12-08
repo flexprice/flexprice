@@ -31,10 +31,9 @@ func TestPostInsideTransaction(t *testing.T) {
 
 	runID := types.GenerateUUIDWithPrefix("jt")
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), types.DefaultTenantID), "env_"+runID)
-	svc := NewJournalService(
-		journalRepo.NewRepository(client, log),
-		accountingperiodsvc.NewAccountingPeriodService(accountingPeriodRepo.NewRepository(client, log)),
-	)
+	repo := journalRepo.NewRepository(client, log)
+	periods := accountingperiodsvc.NewAccountingPeriodService(accountingPeriodRepo.NewRepository(client, log))
+	svc := NewJournalService(repo, periods)
 
 	postings := []domainJournal.Posting{
 		{Account: types.LedgerAccountReceivable, Amount: decimal.NewFromInt(-118)},
@@ -74,4 +73,14 @@ func TestPostInsideTransaction(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, got.Items, 2)
 	require.NotEmpty(t, voidID)
+
+	// Once its period is finalized, a delete naming the finalize entry is refused and deletes nothing.
+	period, err := periods.PeriodFor(ctx, time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC))
+	require.NoError(t, err)
+	require.NoError(t, repo.MarkFinalized(ctx, period.ID()))
+	err = repo.SoftDeleteNonFinalized(ctx, []string{finalizeID, voidID})
+	require.Error(t, err)
+	got, err = svc.GetJournalEntries(ctx, journalRepo.NewFilter())
+	require.NoError(t, err)
+	require.Len(t, got.Items, 2, "the refused delete rolled back")
 }

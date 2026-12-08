@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
@@ -123,31 +124,51 @@ func (s *journalService) ReplaceNonFinalized(ctx context.Context, filter *journa
 		}
 	}
 
-	matched := make([]bool, len(existing))
+	// Entries in the same slot (all but the lines) are compared: equal lines keep the row, and a preview whose lines have
+	// the same accounts and POBs takes the new amounts in place.
+	bySlot := map[string][]*domainJournal.Entry{}
+	for _, e := range existing {
+		bySlot[entrySlot(e)] = append(bySlot[entrySlot(e)], e)
+	}
+
 	var toInsert []*domainJournal.Entry
+	var toUpdate []*domainJournal.Entry
 	for _, d := range desired {
-		found := false
-		for i, e := range existing {
-			if !matched[i] && entriesEquivalent(e, d) {
-				matched[i] = true
-				found = true
-				break
+		slot := entrySlot(d)
+		candidates := bySlot[slot]
+
+		i := slices.IndexFunc(candidates, func(e *domainJournal.Entry) bool { return linesEquivalent(e.Lines(), d.Lines()) })
+		if i < 0 && d.EntryStatus() == types.JournalEntryStatusPreview {
+			shape, ok := lineShape(d.Lines())
+			i = slices.IndexFunc(candidates, func(e *domainJournal.Entry) bool {
+				existingShape, existingOK := lineShape(e.Lines())
+				return ok && existingOK && existingShape == shape
+			})
+			if i >= 0 {
+				toUpdate = append(toUpdate, withAmountsOf(candidates[i], d))
 			}
 		}
-		if !found {
+		if i < 0 {
 			toInsert = append(toInsert, d)
+			continue
 		}
+		bySlot[slot] = slices.Delete(candidates, i, i+1)
 	}
 
 	var toDelete []string
-	for i, e := range existing {
-		if !matched[i] {
+	for _, unmatched := range bySlot {
+		for _, e := range unmatched {
 			toDelete = append(toDelete, e.ID())
 		}
 	}
 
 	if len(toDelete) > 0 {
 		if err := s.journalRepo.SoftDeleteNonFinalized(ctx, toDelete); err != nil {
+			return err
+		}
+	}
+	for _, e := range toUpdate {
+		if err := s.journalRepo.UpdatePreviewLines(ctx, e.ID(), e.Lines()); err != nil {
 			return err
 		}
 	}
@@ -194,20 +215,32 @@ func (s *journalService) prepareEntry(ctx context.Context, e *domainJournal.Entr
 	return b.Build(), nil
 }
 
-func entriesEquivalent(a, b *domainJournal.Entry) bool {
-	if a.EventType() != b.EventType() ||
-		a.SourceEntityType() != b.SourceEntityType() ||
-		a.SourceEntityID() != b.SourceEntityID() ||
-		a.AccountingPeriodID() != b.AccountingPeriodID() ||
-		a.BusinessDate().Format(time.DateOnly) != b.BusinessDate().Format(time.DateOnly) ||
-		a.CustomerID() != b.CustomerID() ||
-		a.ContractID() != b.ContractID() ||
-		a.Currency() != b.Currency() ||
-		a.ReversalOf() != b.ReversalOf() ||
-		a.EntryStatus() != b.EntryStatus() {
-		return false
+// entrySlot is everything that identifies an entry but its lines.
+func entrySlot(e *domainJournal.Entry) string {
+	return strings.Join([]string{
+		string(e.EventType()), string(e.SourceEntityType()), e.SourceEntityID(), e.AccountingPeriodID(),
+		e.BusinessDate().Format(time.DateOnly), e.CustomerID(), e.ContractID(), e.Currency(), e.ReversalOf(), string(e.EntryStatus()),
+	}, "|")
+}
+
+// lineShape is the entry's sorted account:POB pairs; ok is false when a pair repeats, so lines can't be paired by it.
+func lineShape(lines []*domainJournal.Line) (string, bool) {
+	keys := lo.Map(lines, func(l *domainJournal.Line, _ int) string { return string(l.Account()) + ":" + l.POBID() })
+	if len(lo.Uniq(keys)) != len(keys) {
+		return "", false
 	}
-	return linesEquivalent(a.Lines(), b.Lines())
+	slices.Sort(keys)
+	return strings.Join(keys, ","), true
+}
+
+// withAmountsOf is the existing entry with each line's direction and amount taken from the same account:POB line of next.
+func withAmountsOf(existing, next *domainJournal.Entry) *domainJournal.Entry {
+	nextLines := lo.KeyBy(next.Lines(), func(l *domainJournal.Line) string { return string(l.Account()) + ":" + l.POBID() })
+	lines := lo.Map(existing.Lines(), func(l *domainJournal.Line, _ int) *domainJournal.Line {
+		n := nextLines[string(l.Account())+":"+l.POBID()]
+		return domainJournal.NewLineBuilder(l).WithDirection(n.Direction()).WithAmount(n.Amount()).Build()
+	})
+	return domainJournal.NewBuilder(existing).WithLines(lines).Build()
 }
 
 func linesEquivalent(a, b []*domainJournal.Line) bool {

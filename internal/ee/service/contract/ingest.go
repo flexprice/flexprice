@@ -445,7 +445,7 @@ func (c *contractIngestService) CompleteDraft(ctx context.Context, contractID st
 			return err
 		}
 
-		pobs, err := c.resolvePOBProducts(ctx, req.PerformanceObligations, productIDs)
+		pobs, err := c.resolvePOBProducts(ctx, req.PerformanceObligations, productIDs, lineItems)
 		if err != nil {
 			return err
 		}
@@ -646,8 +646,8 @@ func (c *contractIngestService) resolveProduct(ctx context.Context, id, lookupKe
 }
 
 // resolvePOBProducts names each POB's product by id. Invoice lines find their POB by product and recognition method,
-// so two POBs can't share both.
-func (c *contractIngestService) resolvePOBProducts(ctx context.Context, reqs []dto.CreatePOBRequest, productIDs map[string]string) ([]dto.CreatePOBRequest, error) {
+// so two POBs can't share both, and every charge's line items need one.
+func (c *contractIngestService) resolvePOBProducts(ctx context.Context, reqs []dto.CreatePOBRequest, productIDs map[string]string, lineItems []dto.CreateSubscriptionLineItemRequest) ([]dto.CreatePOBRequest, error) {
 	resolved := make([]dto.CreatePOBRequest, 0, len(reqs))
 	seen := map[string]bool{}
 	for _, req := range reqs {
@@ -667,6 +667,18 @@ func (c *contractIngestService) resolvePOBProducts(ctx context.Context, reqs []d
 
 		req.ProductID = productID
 		resolved = append(resolved, req)
+	}
+
+	// e.g. a monthly platform charge needs a straight_line POB for the platform product; a one-time setup term needs a
+	// point_in_time one.
+	for _, li := range lineItems {
+		method := pobsvc.RecognitionMethod(li.Price.Type, li.Price.BillingPeriod)
+		if !seen[li.Price.ProductID+":"+string(method)] {
+			return nil, ierr.NewError("a charge has no performance obligation for its product and recognition method").
+				WithHint("Add a performance obligation with the charge's product and recognition method").
+				WithReportableDetails(map[string]any{"product_id": li.Price.ProductID, "recognition_method": method}).
+				Mark(ierr.ErrValidation)
+		}
 	}
 
 	return resolved, nil

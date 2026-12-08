@@ -25,6 +25,7 @@ type stubRecognizer struct {
 	recognized []string
 	entries    map[string][]*domainJournal.Entry
 	fail       string
+	failPrep   string
 }
 
 func (s *stubRecognizer) Kind() RecognizerKind     { return s.kind }
@@ -37,6 +38,9 @@ func (s *stubRecognizer) Match(context.Context, ForecastFilter) ([]string, error
 }
 func (s *stubRecognizer) Prepare(_ context.Context, id string) error {
 	s.prepared = append(s.prepared, id)
+	if id == s.failPrep {
+		return errors.New("prepare failed")
+	}
 	return nil
 }
 func (s *stubRecognizer) Recognize(_ context.Context, id string, _ time.Time, _ RecognizeOptions) ([]*domainJournal.Entry, error) {
@@ -69,6 +73,7 @@ func TestRecognitionService_CursorResumesAcrossRecognizers(t *testing.T) {
 		name          string
 		resume        *RecognitionCursor
 		failContract  string
+		failPrepare   string
 		wantContracts []string
 		wantInvoices  []string
 		wantCursors   []RecognitionCursor
@@ -116,6 +121,12 @@ func TestRecognitionService_CursorResumesAcrossRecognizers(t *testing.T) {
 				{EnvironmentID: envID, Kind: RecognizerKindContract, UnitID: "c_1"},
 			},
 		},
+		{
+			name:          "a unit that failed to prepare is not recognized, and the cursor stays at the start",
+			failPrepare:   "c_2",
+			wantContracts: []string{"c_1"},
+			wantInvoices:  []string{"inv_1", "inv_2"},
+		},
 	}
 
 	for _, tt := range tests {
@@ -131,7 +142,7 @@ func TestRecognitionService_CursorResumesAcrossRecognizers(t *testing.T) {
 
 			periodStore := testutil.NewInMemoryAccountingPeriodStore()
 			journal := journalsvc.NewJournalService(testutil.NewInMemoryJournalStore(periodStore), accountingperiodsvc.NewAccountingPeriodService(periodStore))
-			cRec := &stubRecognizer{kind: RecognizerKindContract, due: []string{"c_1", "c_2"}, fail: tt.failContract}
+			cRec := &stubRecognizer{kind: RecognizerKindContract, due: []string{"c_1", "c_2"}, fail: tt.failContract, failPrep: tt.failPrepare}
 			iRec := &stubRecognizer{kind: RecognizerKindInvoice, due: []string{"inv_1", "inv_2"}}
 			billing := &stubBillingJournal{}
 
@@ -147,8 +158,8 @@ func TestRecognitionService_CursorResumesAcrossRecognizers(t *testing.T) {
 					}
 				},
 			})
-			if tt.failContract != "" {
-				require.ErrorContains(t, err, tt.failContract)
+			if failed := tt.failContract + tt.failPrepare; failed != "" {
+				require.ErrorContains(t, err, failed)
 			} else {
 				require.NoError(t, err)
 			}

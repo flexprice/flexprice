@@ -199,13 +199,19 @@ func TestInvoiceRecognizer_AmortizationConfig(t *testing.T) {
 				store, periods, subs, testutil.NewInMemoryCustomerStore(), settingsStore)
 
 			entries, err := r.Recognize(ctx, inv.ID, d(2026, 5, 1), RecognizeOptions{})
+			if tt.unbilled {
+				require.ErrorIs(t, err, errBillingPending)
+				return
+			}
 			require.NoError(t, err)
 
 			got := map[string]string{}
 			for _, e := range entries {
 				for _, l := range e.Lines() {
 					if l.Account() == types.LedgerAccountRevenue {
-						got[e.BusinessDate().Format("2006-01-02")] = l.Net().String()
+						date := e.BusinessDate().Format("2006-01-02")
+						require.NotContains(t, got, date, "one entry per month")
+						got[date] = l.Net().String()
 					}
 				}
 			}

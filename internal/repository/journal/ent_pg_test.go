@@ -159,9 +159,10 @@ func TestSumLines(t *testing.T) {
 	credit := func(account types.LedgerAccountKey, amount int64, pobID string) *domainJournal.Line {
 		return line(account, types.JournalDirectionCredit, amount, pobID)
 	}
-	post := func(eventType types.JournalEventType, periodID string, businessDate time.Time, customerID, contractID, currency string, createdAt time.Time, lines ...*domainJournal.Line) {
+	post := func(eventType types.JournalEventType, periodID string, businessDate time.Time, customerID, contractID, currency string, createdAt time.Time, lines ...*domainJournal.Line) string {
+		id := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_JOURNAL_ENTRY)
 		require.NoError(t, repo.CreateWithLines(ctx, domainJournal.NewBuilder(nil).
-			WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_JOURNAL_ENTRY)).
+			WithID(id).
 			WithEventType(eventType).
 			WithSource(types.RevRecEntityTypeInvoice, "inv_1").
 			WithAccountingPeriodID(periodID).
@@ -173,6 +174,7 @@ func TestSumLines(t *testing.T) {
 			WithLines(lines).
 			WithCreatedAt(createdAt).
 			Build()))
+		return id
 	}
 	deferred, unbilled, ar := types.LedgerAccountDeferredRevenue, types.LedgerAccountUnbilledReceivable, types.LedgerAccountReceivable
 
@@ -196,6 +198,10 @@ func TestSumLines(t *testing.T) {
 		debit(ar, 500, ""), credit(deferred, 500, "pob_annual"))
 	post(types.JournalEventRevenueOffset, feb, month(time.February, 28), "cust_acme", "contract_1", "usd", now.Add(time.Hour),
 		debit(deferred, 50, "pob_annual"), credit(unbilled, 50, "pob_annual"))
+	// Posted before as_of and replaced after it, as a recalculation does.
+	replaced := post(types.JournalEventRevenueEarned, feb, month(time.February, 28), "cust_acme", "contract_1", "usd", now.Add(-time.Hour),
+		debit(unbilled, 30, "pob_annual"), credit(types.LedgerAccountRevenue, 30, "pob_annual"))
+	require.NoError(t, repo.SoftDeleteNonFinalized(ctx, []string{replaced}))
 
 	febDeferred := func(edit func(f *SumFilter)) *SumFilter {
 		f := &SumFilter{
@@ -271,6 +277,19 @@ func TestSumLines(t *testing.T) {
 			},
 		},
 		{
+			name:   "as of a cutoff, an entry replaced after it still counts",
+			filter: febDeferred(func(f *SumFilter) { f.Accounts = []types.LedgerAccountKey{types.LedgerAccountRevenue} }),
+			want:   []string{"2026-02|revenue|revenue_earned||||30"},
+		},
+		{
+			name: "without as_of, a replaced entry does not count",
+			filter: febDeferred(func(f *SumFilter) {
+				f.Accounts = []types.LedgerAccountKey{types.LedgerAccountRevenue}
+				f.CreatedAtLTE = nil
+			}),
+			want: []string{},
+		},
+		{
 			name: "a line counts in its entry's period, not its business date",
 			filter: febDeferred(func(f *SumFilter) {
 				f.PeriodStart = month(time.January, 1)
@@ -295,4 +314,104 @@ func sumRow(s *LineSum) string {
 		period, string(s.Account), string(s.EventType),
 		lo.FromPtr(s.CustomerID), lo.FromPtr(s.ContractID), lo.FromPtr(s.POBID), s.Net.String(),
 	}, "|")
+}
+
+// TestSumEntryLines: an invoice defers 300 across two POBs, a preview earns 100 of pob_a, and a deleted draft is ignored.
+func TestSumEntryLines(t *testing.T) {
+	ctx, client, log, runID := newPGClient(t)
+	repo := NewRepository(client, log)
+
+	line := func(account types.LedgerAccountKey, direction types.JournalDirection, amount int64, pobID string) *domainJournal.Line {
+		return domainJournal.NewLineBuilder(nil).
+			WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_JOURNAL_LINE)).
+			WithAccount(account).
+			WithDirection(direction).
+			WithAmount(decimal.NewFromInt(amount)).
+			WithPOBID(pobID).
+			Build()
+	}
+	post := func(eventType types.JournalEventType, status types.JournalEntryStatus, day int, lines ...*domainJournal.Line) *domainJournal.Entry {
+		entry := domainJournal.NewBuilder(nil).
+			WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_JOURNAL_ENTRY)).
+			WithEventType(eventType).
+			WithSource(types.RevRecEntityTypeInvoice, "inv_"+runID).
+			WithAccountingPeriodID("acct_period_" + runID).
+			WithBusinessDate(time.Date(2026, 1, day, 0, 0, 0, 0, time.UTC)).
+			WithCustomerID("cust_" + runID).
+			WithCurrency("usd").
+			WithEntryStatus(status).
+			WithLines(lines).
+			WithCreatedAt(time.Now().UTC()).
+			Build()
+		require.NoError(t, repo.CreateWithLines(ctx, entry))
+		return entry
+	}
+	deferred, revenue, ar := types.LedgerAccountDeferredRevenue, types.LedgerAccountRevenue, types.LedgerAccountReceivable
+	debit, credit := types.JournalDirectionDebit, types.JournalDirectionCredit
+	pobA, pobB := "pob_a_"+runID, "pob_b_"+runID
+
+	invoice := post(types.JournalEventInvoiceFinalized, types.JournalEntryStatusDraft, 1,
+		line(ar, debit, 300, ""), line(deferred, credit, 200, pobA), line(deferred, credit, 100, pobB))
+	preview := post(types.JournalEventRevenueEarned, types.JournalEntryStatusPreview, 31,
+		line(deferred, debit, 100, pobA), line(revenue, credit, 100, pobA))
+	deleted := post(types.JournalEventRevenueEarned, types.JournalEntryStatusDraft, 15,
+		line(deferred, debit, 50, pobA), line(revenue, credit, 50, pobA))
+	require.NoError(t, repo.SoftDeleteNonFinalized(ctx, []string{deleted.ID()}))
+
+	row := func(s *EntryLineSum) string {
+		return strings.Join([]string{s.EntryID, string(s.EntryStatus), s.BusinessDate.Format("01-02"), string(s.Account), s.POBID, s.Net.String()}, "|")
+	}
+	tests := []struct {
+		name   string
+		filter *EntrySumFilter
+		want   []string
+	}{
+		{
+			name:   "nets each entry, account and POB in business-date order",
+			filter: &EntrySumFilter{POBIDs: []string{pobA, pobB}},
+			want: []string{
+				invoice.ID() + "|draft|01-01|deferred_revenue|" + pobA + "|200",
+				invoice.ID() + "|draft|01-01|deferred_revenue|" + pobB + "|100",
+				preview.ID() + "|preview|01-31|deferred_revenue|" + pobA + "|-100",
+				preview.ID() + "|preview|01-31|revenue|" + pobA + "|100",
+			},
+		},
+		{
+			name:   "statuses and accounts narrow the lines",
+			filter: &EntrySumFilter{Accounts: []types.LedgerAccountKey{deferred}, EntryStatuses: []types.JournalEntryStatus{types.JournalEntryStatusDraft}, SourceEntityType: types.RevRecEntityTypeInvoice, SourceEntityIDs: []string{"inv_" + runID}},
+			want: []string{
+				invoice.ID() + "|draft|01-01|deferred_revenue|" + pobA + "|200",
+				invoice.ID() + "|draft|01-01|deferred_revenue|" + pobB + "|100",
+			},
+		},
+		{
+			name:   "a line without a POB groups under an empty one",
+			filter: &EntrySumFilter{Accounts: []types.LedgerAccountKey{ar}, SourceEntityIDs: []string{"inv_" + runID}},
+			want:   []string{invoice.ID() + "|draft|01-01|accounts_receivable||-300"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sums, err := repo.SumEntryLines(ctx, tt.filter)
+			require.NoError(t, err)
+			require.Equal(t, tt.want, lo.Map(sums, func(s *EntryLineSum, _ int) string { return row(s) }))
+		})
+	}
+
+	t.Run("a preview's amounts change in place", func(t *testing.T) {
+		lines := lo.Map(preview.Lines(), func(l *domainJournal.Line, _ int) *domainJournal.Line {
+			return domainJournal.NewLineBuilder(l).WithAmount(decimal.NewFromInt(120)).Build()
+		})
+		require.NoError(t, repo.UpdatePreviewLines(ctx, preview.ID(), lines))
+		got, err := repo.Get(ctx, preview.ID())
+		require.NoError(t, err)
+		for _, l := range got.Lines() {
+			require.Equal(t, "120", l.Amount().String())
+		}
+	})
+
+	t.Run("a draft's lines cannot change", func(t *testing.T) {
+		err := repo.UpdatePreviewLines(ctx, invoice.ID(), invoice.Lines())
+		require.True(t, ierr.IsValidation(err), err)
+	})
 }

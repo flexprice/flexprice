@@ -82,8 +82,17 @@ type SumFilter struct {
 	CustomerIDs   []string
 	ContractIDs   []string
 	POBIDs        []string
-	CreatedAtLTE  *time.Time // only entries created at or before it
+	CreatedAtLTE  *time.Time // only entries created at or before it, including those replaced since
 	GroupBy       []types.RevenueReportGroupBy
 	// ExcludeOpening keeps only periods from PeriodStart: no opening row, nothing before the range summed.
 	ExcludeOpening bool
+}
+
+// EntrySumFilter selects lines for SumEntryLines. POBIDs and Accounts match lines; the rest match their entries.
+type EntrySumFilter struct {
+	POBIDs           []string
+	Accounts         []types.LedgerAccountKey
+	EntryStatuses    []types.JournalEntryStatus
+	SourceEntityType types.RevRecEntityType
+	SourceEntityIDs  []string
 }

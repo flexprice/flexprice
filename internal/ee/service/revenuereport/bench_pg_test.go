@@ -55,7 +55,7 @@ func TestReportsAtScale(t *testing.T) {
 	journals := journalRepo.NewRepository(client, log)
 	pobs := pobRepo.NewRepository(client, log)
 	settingsStore := entRepo.NewSettingsRepository(client, log, cache.NewInMemoryCache())
-	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, subs, invoices, taxes, entRepo.NewRevenueFactRepository(client, log),
+	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, subs, invoices, taxes,
 		entRepo.NewPriceRepository(client, log, redis), settingsStore, journals)
 	periods := accountingperiodsvc.NewAccountingPeriodService(accountingPeriodRepo.NewRepository(client, log))
 	customers := entRepo.NewCustomerRepository(client, log, redis)

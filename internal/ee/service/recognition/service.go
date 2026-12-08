@@ -80,6 +80,9 @@ func (s *recognitionService) Forecast(ctx context.Context, req ForecastRequest) 
 				OpenMonth:       true,
 				ExcludeStatuses: []types.JournalEntryStatus{types.JournalEntryStatusPreview},
 			})
+			if errors.Is(err, errBillingPending) {
+				continue
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -107,10 +110,19 @@ func (s *recognitionService) Recalculate(ctx context.Context, req RecalculateReq
 			errs = append(errs, unitError(string(rec.Kind()), "due", err))
 			continue
 		}
+		prepared := make([]string, 0, len(ids))
 		for _, id := range ids {
-			errs = append(errs, unitError(string(rec.Kind()), id, rec.Prepare(ctx, id)))
+			if err := rec.Prepare(ctx, id); err != nil {
+				errs = append(errs, unitError(string(rec.Kind()), id, err))
+				continue
+			}
+			prepared = append(prepared, id)
 		}
-		plan = append(plan, pendingUnits{rec: rec, ids: ids})
+		plan = append(plan, pendingUnits{rec: rec, ids: prepared})
+	}
+
+	if s.billingJournal != nil {
+		errs = append(errs, s.billingJournal.Reconcile(ctx, req.Since, req.Scope))
 	}
 
 	for _, item := range plan {
@@ -189,6 +201,8 @@ func (s *recognitionService) Backfill(ctx context.Context, req BackfillRequest) 
 
 		return unitError("subscription", sub.ID, err)
 	})
+	// A unit whose sync failed is not due yet, so the cursor must not move past it.
+	progress.failed = syncErr != nil
 
 	return errors.Join(syncErr, s.recognizeEnvironment(ctx, RecognitionRunRequest{AsOf: req.AsOf}, envResume, progress))
 }
@@ -230,12 +244,16 @@ func (s *recognitionService) recognizeEnvironment(ctx context.Context, req Recog
 		if i == startIdx && afterUnit != "" {
 			ids = lo.Filter(ids, func(id string, _ int) bool { return id > afterUnit })
 		}
+		prepared := make([]string, 0, len(ids))
 		for _, id := range ids {
 			err := rec.Prepare(ctx, id)
 			errs = append(errs, unitError(string(rec.Kind()), id, err))
 			progress.advance(unchanged, err)
+			if err == nil {
+				prepared = append(prepared, id)
+			}
 		}
-		plan = append(plan, pendingUnits{rec: rec, ids: ids})
+		plan = append(plan, pendingUnits{rec: rec, ids: prepared})
 	}
 
 	if s.billingJournal != nil {

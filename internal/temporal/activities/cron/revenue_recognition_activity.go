@@ -24,6 +24,7 @@ func (a *RevenueRecognitionActivities) RecognizeRevenueActivity(ctx context.Cont
 		ctx = types.SetEnvironmentID(types.SetTenantID(ctx, in.TenantID), in.EnvironmentID)
 		err := a.recognitionService.Recalculate(ctx, recognition.RecalculateRequest{
 			Scope: recognition.Scope{ContractID: in.ContractID, CustomerID: in.CustomerID},
+			Since: in.Since,
 			AsOf:  in.AsOf,
 		})
 		if err != nil {

@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/accountingperiod"
@@ -19,6 +20,8 @@ type InMemoryJournalStore struct {
 	*InMemoryStore[*journal.Entry]
 	// keys mirrors the idempotency key unique index.
 	keys *InMemoryStore[string]
+	// owners holds each entry's tenant and environment, which the domain entry does not carry.
+	owners *InMemoryStore[string]
 	// periods resolves an entry's period start for SumLines.
 	periods *InMemoryAccountingPeriodStore
 }
@@ -27,6 +30,7 @@ func NewInMemoryJournalStore(periods *InMemoryAccountingPeriodStore) *InMemoryJo
 	return &InMemoryJournalStore{
 		InMemoryStore: NewInMemoryStore[*journal.Entry](),
 		keys:          NewInMemoryStore[string](),
+		owners:        NewInMemoryStore[string](),
 		periods:       periods,
 	}
 }
@@ -43,10 +47,20 @@ func (s *InMemoryJournalStore) CreateWithLines(ctx context.Context, e *journal.E
 			return err
 		}
 	}
+	if err := s.owners.Create(ctx, e.ID(), s.key(ctx, "")); err != nil {
+		return err
+	}
 	return s.InMemoryStore.Create(ctx, e.ID(), journal.NewBuilder(e).Build())
 }
 
+// owned mirrors the tenant and environment filter every Postgres query applies.
+func (s *InMemoryJournalStore) owned(ctx context.Context, id string) bool {
+	owner, err := s.owners.Get(ctx, id)
+	return err == nil && owner == s.key(ctx, "")
+}
+
 func (s *InMemoryJournalStore) SoftDeleteNonFinalized(ctx context.Context, ids []string) error {
+	ids = lo.Filter(ids, func(id string, _ int) bool { return s.owned(ctx, id) })
 	for _, id := range ids {
 		e, err := s.InMemoryStore.Get(ctx, id)
 		if err != nil {
@@ -62,6 +76,60 @@ func (s *InMemoryJournalStore) SoftDeleteNonFinalized(ctx context.Context, ids [
 		_ = s.InMemoryStore.Delete(ctx, id)
 	}
 	return nil
+}
+
+func (s *InMemoryJournalStore) SumEntryLines(ctx context.Context, f *journalRepo.EntrySumFilter) ([]*journalRepo.EntryLineSum, error) {
+	entries, err := s.List(ctx, &journalRepo.Filter{
+		QueryFilter:      types.NewNoLimitQueryFilter(),
+		EntryStatuses:    f.EntryStatuses,
+		SourceEntityType: f.SourceEntityType,
+		SourceEntityIDs:  f.SourceEntityIDs,
+	})
+	if err != nil {
+		return nil, err
+	}
+	slices.SortStableFunc(entries, func(a, b *journal.Entry) int { return a.BusinessDate().Compare(b.BusinessDate()) })
+
+	var sums []*journalRepo.EntryLineSum
+	for _, e := range entries {
+		byKey := map[string]*journalRepo.EntryLineSum{}
+		for _, l := range e.Lines() {
+			if (len(f.POBIDs) > 0 && !lo.Contains(f.POBIDs, l.POBID())) || (len(f.Accounts) > 0 && !lo.Contains(f.Accounts, l.Account())) {
+				continue
+			}
+			key := string(l.Account()) + ":" + l.POBID()
+			sum, ok := byKey[key]
+			if !ok {
+				sum = &journalRepo.EntryLineSum{EntryID: e.ID(), EventType: e.EventType(), EntryStatus: e.EntryStatus(),
+					SourceEntityType: e.SourceEntityType(), SourceEntityID: e.SourceEntityID(), BusinessDate: e.BusinessDate(),
+					Account: l.Account(), POBID: l.POBID()}
+				byKey[key] = sum
+				sums = append(sums, sum)
+			}
+			sum.Net = sum.Net.Add(l.Net())
+		}
+	}
+	return sums, nil
+}
+
+func (s *InMemoryJournalStore) UpdatePreviewLines(ctx context.Context, entryID string, lines []*journal.Line) error {
+	e, err := s.Get(ctx, entryID)
+	if err != nil {
+		return err
+	}
+	if e.EntryStatus() != types.JournalEntryStatusPreview {
+		return ierr.NewError("only a preview journal entry's lines can change").
+			WithHint("Draft and finalized journal entries are immutable").
+			Mark(ierr.ErrValidation)
+	}
+	byID := lo.KeyBy(lines, func(l *journal.Line) string { return l.ID() })
+	updated := lo.Map(e.Lines(), func(l *journal.Line, _ int) *journal.Line {
+		if next, ok := byID[l.ID()]; ok {
+			return journal.NewLineBuilder(l).WithDirection(next.Direction()).WithAmount(next.Amount()).Build()
+		}
+		return l
+	})
+	return s.InMemoryStore.Update(ctx, entryID, journal.NewBuilder(e).WithLines(updated).Build())
 }
 
 func (s *InMemoryJournalStore) MarkFinalized(ctx context.Context, periodID string) error {
@@ -90,7 +158,7 @@ func (s *InMemoryJournalStore) key(ctx context.Context, idempotencyKey string) s
 
 func (s *InMemoryJournalStore) Get(ctx context.Context, id string) (*journal.Entry, error) {
 	e, err := s.InMemoryStore.Get(ctx, id)
-	if err != nil {
+	if err != nil || !s.owned(ctx, id) {
 		return nil, ierr.NewError("journal entry not found").
 			WithHintf("Journal entry with ID %s was not found", id).
 			Mark(ierr.ErrNotFound)

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
+	journalRepo "github.com/flexprice/flexprice/internal/repository/journal"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
@@ -37,7 +38,8 @@ func TestComputeMonth(t *testing.T) {
 	}
 }
 
-func TestPositionAt(t *testing.T) {
+// TestPOBPosition adds a POB's line sums dated up to each month end, as Recognize walks them.
+func TestPOBPosition(t *testing.T) {
 	day := func(m time.Month, d int) time.Time { return time.Date(2026, m, d, 0, 0, 0, 0, time.UTC) }
 	entry := func(eventType types.JournalEventType, date time.Time, postings ...domainJournal.Posting) *domainJournal.Entry {
 		return domainJournal.NewBuilder(nil).WithEventType(eventType).WithBusinessDate(date).WithLines(domainJournal.LinesFrom(postings)).Build()
@@ -83,7 +85,14 @@ func TestPositionAt(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			pos := positionAt(entries, tt.pob, tt.monthEnd)
+			var pos pobPosition
+			for _, e := range entries {
+				for _, l := range e.Lines() {
+					if l.POBID() == tt.pob && !e.BusinessDate().After(tt.monthEnd) {
+						pos.add(&journalRepo.EntryLineSum{EventType: e.EventType(), BusinessDate: e.BusinessDate(), Account: l.Account(), POBID: l.POBID(), Net: l.Net()})
+					}
+				}
+			}
 			require.Equal(t, decimal.NewFromInt(tt.billed).String(), pos.billed.String(), "billed")
 			require.Equal(t, decimal.NewFromInt(tt.revenue).String(), pos.revenue.String(), "revenue")
 			require.Equal(t, decimal.NewFromInt(tt.offset).String(), pos.offset.String(), "offset")

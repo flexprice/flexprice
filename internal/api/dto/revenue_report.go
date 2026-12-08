@@ -252,5 +252,11 @@ func (r *RecalculateRevenueRecognitionRequest) Validate() error {
 			WithHint("Recalculate revenue recognition for one contract, one customer, or the whole environment").
 			Mark(ierr.ErrValidation)
 	}
+	// Recalculation books ended months as drafts, so a future cutoff would book revenue not yet earned.
+	if r.AsOf != nil && r.AsOf.After(clock.Now()) {
+		return ierr.NewError("as_of cannot be in the future").
+			WithHint("Leave as_of empty to recalculate up to now").
+			Mark(ierr.ErrValidation)
+	}
 	return nil
 }

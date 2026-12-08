@@ -12,6 +12,7 @@ import (
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/plan"
+	domainPOB "github.com/flexprice/flexprice/internal/domain/pob"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
 	contractagent "github.com/flexprice/flexprice/internal/ee/agents/services/extraction/contract"
@@ -463,7 +464,7 @@ func newCompleteFixture(t *testing.T, ctx context.Context, contract *domainContr
 	catalog := &fakeCatalogServices{}
 	require.NoError(t, contracts.Create(ctx, contract.WithID("contract_1").WithStatus(types.StatusPublished).Build()))
 
-	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil, nil, nil, nil)
+	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil, nil, nil)
 	svc := NewContractIngestService(contracts, testutil.NewMockPostgresClient(nil), subs, NewContractService(contracts), pobService,
 		nil, nil, nil, catalog, catalog, plans, &config.Configuration{}, logger.NewNoopLogger()).(*contractIngestService)
 	return &completeFixture{svc: svc, pobs: pobs, subs: subs, plans: plans, catalog: catalog}
@@ -473,8 +474,12 @@ func draftContract() *domainContract.Builder {
 	return domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).WithContractStatus(types.ContractStatusDraft)
 }
 
-// completeRequest completes contract_1 for cust_1 over the term, its contract value the POBs' allocations.
+// completeRequest completes contract_1 for cust_1 over the term, its contract value the POBs' allocations; with no POBs
+// given, the monthly platform charge gets a platform POB allocated 0.
 func completeRequest(activate bool, pobs ...dto.CreatePOBRequest) *dto.CompleteDraftRequest {
+	if len(pobs) == 0 {
+		pobs = []dto.CreatePOBRequest{platformPOB(0)}
+	}
 	value := decimal.Zero
 	for _, p := range pobs {
 		value = value.Add(p.AllocatedAmount)
@@ -565,12 +570,13 @@ func TestCompleteDraft_CreatesCustomerAndCatalog(t *testing.T) {
 	ctx := testutil.SetupContext()
 	f := newCompleteFixture(t, ctx, draftContract())
 	req := completeRequest(false, dto.CreatePOBRequest{Name: "Agent usage", ProductLookupKey: "agent_usage",
-		RecognitionMethod: types.RecognitionMethodAsConsumed, ServiceStart: termStart, ServiceEnd: termEnd})
+		RecognitionMethod: types.RecognitionMethodStraightLine, ServiceStart: termStart, ServiceEnd: termEnd},
+		dto.CreatePOBRequest{Name: "Onboarding", ProductLookupKey: "agent_usage", RecognitionMethod: types.RecognitionMethodPointInTime, ServiceStart: termStart})
 	req.CustomerID = ""
 	req.Customer = &dto.CreateCustomerRequest{ExternalID: "acme", Name: "Acme"}
 	req.Products = []dto.CreateProductRequest{{Name: "Agent usage", LookupKey: "agent_usage"}}
-	req.Charges = []dto.CreateContractChargeRequest{{ProductLookupKey: "agent_usage", TotalAmount: decimal.NewFromInt(12),
-		BillingPeriod: types.BILLING_PERIOD_MONTHLY, BillingTerms: []dto.BillingTermInput{recurringRemainder()}}}
+	req.Charges = []dto.CreateContractChargeRequest{{ProductLookupKey: "agent_usage", TotalAmount: decimal.NewFromInt(24),
+		BillingPeriod: types.BILLING_PERIOD_MONTHLY, BillingTerms: []dto.BillingTermInput{onceFixed("12"), recurringRemainder()}}}
 
 	resp, err := f.svc.CompleteDraft(ctx, "contract_1", req)
 	require.NoError(t, err)
@@ -579,13 +585,18 @@ func TestCompleteDraft_CreatesCustomerAndCatalog(t *testing.T) {
 	require.Equal(t, "Asia/Kolkata", f.catalog.customers[0].Timezone, "the customer bills in the contract's timezone")
 	sub := f.subs.created[0]
 	require.Equal(t, "cust_acme", sub.CustomerID)
-	require.Len(t, sub.LineItems, 1)
+	require.Len(t, sub.LineItems, 2)
 	require.Equal(t, "prod_agent_usage", sub.LineItems[0].Price.ProductID, "the price belongs to the created product")
 
 	pobs, err := f.pobs.List(ctx, nil)
 	require.NoError(t, err)
-	require.Len(t, pobs, 1)
+	require.Len(t, pobs, 2)
 	require.Equal(t, "prod_agent_usage", pobs[0].ProductID(), "the POB names the created product by lookup key")
+	onboarding, ok := lo.Find(pobs, func(p *domainPOB.PerformanceObligation) bool {
+		return p.RecognitionMethod() == types.RecognitionMethodPointInTime
+	})
+	require.True(t, ok)
+	require.True(t, onboarding.ServiceEnd().Equal(termStart), "a point-in-time POB without a service end is delivered on its start")
 }
 
 func TestCompleteDraft_ActivatesFromTermStart(t *testing.T) {
@@ -687,6 +698,19 @@ func TestCompleteDraft_Rejects(t *testing.T) {
 		{name: "two POBs with the same product and method", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
 			r.PerformanceObligations = []dto.CreatePOBRequest{platformPOB(60), platformPOB(60)}
 			r.ContractValue = decimal.NewFromInt(120)
+		}},
+		{name: "charge without a performance obligation", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
+			r.Charges = append(r.Charges, platformCharge("500", "", 0, onceFixed("500")))
+		}},
+		{name: "monthly charge with only an as-consumed POB", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
+			p := platformPOB(0)
+			p.RecognitionMethod = types.RecognitionMethodAsConsumed
+			r.PerformanceObligations = []dto.CreatePOBRequest{p}
+		}},
+		{name: "straight-line POB without a service end", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
+			p := platformPOB(0)
+			p.ServiceEnd = time.Time{}
+			r.PerformanceObligations = []dto.CreatePOBRequest{p}
 		}},
 		{name: "negative allocation", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
 			r.PerformanceObligations = []dto.CreatePOBRequest{platformPOB(-1)}

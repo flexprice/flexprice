@@ -49,7 +49,7 @@ const (
 	periodLayout = "2006-01"
 )
 
-var actualEntryStatuses = []types.JournalEntryStatus{
+var draftAndFinalized = []types.JournalEntryStatus{
 	types.JournalEntryStatusDraft,
 	types.JournalEntryStatusFinalized,
 }
@@ -71,7 +71,7 @@ func (s *revenueReportService) GetRollforward(ctx context.Context, req *dto.Roll
 		PeriodStart:   start,
 		PeriodEnd:     end,
 		Accounts:      req.ReportAccounts(),
-		EntryStatuses: actualEntryStatuses,
+		EntryStatuses: draftAndFinalized,
 		CustomerIDs:   req.CustomerIDs,
 		ContractIDs:   req.ContractIDs,
 		POBIDs:        req.POBIDs,
@@ -292,7 +292,7 @@ func (s *revenueReportService) actualRevenue(ctx context.Context, req *dto.Water
 		PeriodStart:    start,
 		PeriodEnd:      end,
 		Accounts:       []types.LedgerAccountKey{types.LedgerAccountRevenue},
-		EntryStatuses:  actualEntryStatuses,
+		EntryStatuses:  draftAndFinalized,
 		CustomerIDs:    req.CustomerIDs,
 		ContractIDs:    req.ContractIDs,
 		POBIDs:         req.POBIDs,
@@ -363,7 +363,7 @@ func (s *revenueReportService) monthEndBalances(ctx context.Context, req *dto.Wa
 		PeriodStart:   start,
 		PeriodEnd:     detailsEnd,
 		Accounts:      []types.LedgerAccountKey{types.LedgerAccountDeferredRevenue, types.LedgerAccountUnbilledReceivable},
-		EntryStatuses: actualEntryStatuses,
+		EntryStatuses: draftAndFinalized,
 		CustomerIDs:   req.CustomerIDs,
 		ContractIDs:   req.ContractIDs,
 		POBIDs:        req.POBIDs,

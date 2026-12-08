@@ -11,7 +11,6 @@ import (
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
 	domainPOB "github.com/flexprice/flexprice/internal/domain/pob"
 	"github.com/flexprice/flexprice/internal/domain/price"
-	"github.com/flexprice/flexprice/internal/domain/revenuefact"
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/taxapplied"
@@ -73,7 +72,7 @@ func (s *POBServiceSuite) SetupTest() {
 	s.ctx = testutil.SetupContext()
 	contracts := testutil.NewInMemoryContractStore()
 	s.pobRepo = testutil.NewInMemoryPOBStore(contracts)
-	s.pobService = NewPerformanceObligationService(s.pobRepo, contracts, nil, nil, nil, nil, nil, testutil.NewInMemorySettingsStore(), nil)
+	s.pobService = NewPerformanceObligationService(s.pobRepo, contracts, nil, nil, nil, nil, testutil.NewInMemorySettingsStore(), nil)
 	s.contract = domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).
 		WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CONTRACT)).
 		WithContractStatus(types.ContractStatusDraft).
@@ -135,7 +134,7 @@ func TestCreateForContract_AmortizationConfig(t *testing.T) {
 				}))
 			}
 
-			svc := NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil, nil, settingsStore, nil)
+			svc := NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil, settingsStore, nil)
 			c := domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).WithID("contract_1").WithContractStatus(types.ContractStatusDraft).WithStatus(types.StatusPublished).Build()
 
 			created, err := svc.CreateForContract(ctx, c, []dto.CreatePOBRequest{
@@ -182,9 +181,6 @@ func TestEarnedByPOB(t *testing.T) {
 	inv := func(id string, invoiceType types.InvoiceType, finalizedAt time.Time, lines ...*invoice.InvoiceLineItem) *invoice.Invoice {
 		return &invoice.Invoice{ID: id, InvoiceType: invoiceType, Currency: "usd", FinalizedAt: lo.ToPtr(finalizedAt), LineItems: lines}
 	}
-	fact := func(sli, net string, day time.Time) *revenuefact.RevenueFact {
-		return &revenuefact.RevenueFact{SubLineItemID: lo.ToPtr(sli), PriceID: lo.ToPtr("price_" + sli), NetAmount: d(net), Day: day, DecompositionMode: types.Marginal}
-	}
 
 	april := inv("inv_apr", types.InvoiceTypeSubscription, at(4, 1),
 		line("l_apr", "sli_seats", "90", lo.ToPtr(at(4, 1)), lo.ToPtr(at(5, 1))),
@@ -211,33 +207,6 @@ func TestEarnedByPOB(t *testing.T) {
 			inputs: &earningInputs{invoices: []*invoice.Invoice{april}},
 			asOf:   at(4, 2),
 			want:   map[string]string{"pob_seats": "3", "pob_setup": "50"},
-		},
-		{
-			name: "un-invoiced days accrue from facts; invoiced days do not count twice",
-			inputs: &earningInputs{
-				invoices: []*invoice.Invoice{april, upgrade},
-				facts:    []*revenuefact.RevenueFact{fact("sli_seats", "3", at(4, 30)), fact("sli_seats", "5", at(5, 2)), fact("sli_unknown", "7", at(5, 2))},
-			},
-			asOf: at(5, 3),
-			want: map[string]string{"pob_seats": "105", "pob_setup": "50"},
-		},
-		{
-			name: "a day covered only by a proration line still accrues its fact",
-			inputs: &earningInputs{
-				invoices: []*invoice.Invoice{upgrade},
-				facts:    []*revenuefact.RevenueFact{fact("sli_seats", "4", at(4, 25))},
-			},
-			asOf: at(5, 1),
-			want: map[string]string{"pob_seats": "14"},
-		},
-		{
-			name: "a period_only fact spreads over its period",
-			inputs: &earningInputs{facts: []*revenuefact.RevenueFact{{
-				SubLineItemID: lo.ToPtr("sli_seats"), PriceID: lo.ToPtr("price_sli_seats"), NetAmount: d("31"), DecompositionMode: types.PeriodOnly,
-				Day: at(5, 1), PeriodStart: at(5, 1), PeriodEnd: at(5, 31),
-			}}},
-			asOf: at(5, 11),
-			want: map[string]string{"pob_seats": "10"},
 		},
 		{
 			name: "a priced line with no subscription line item earns nothing, as it posts to revenue",
@@ -269,7 +238,7 @@ func TestEarnedByPOB(t *testing.T) {
 	}
 }
 
-// TestEarnedToDate earns a straight-line POB from its allocation and an as-consumed POB from the invoice/fact path,
+// TestEarnedToDate earns a straight-line POB from its allocation and an as-consumed POB from its invoices,
 // through the in-memory stores.
 func TestEarnedToDate(t *testing.T) {
 	ctx := testutil.SetupContext()
@@ -279,10 +248,9 @@ func TestEarnedToDate(t *testing.T) {
 	pobs := testutil.NewInMemoryPOBStore(contracts)
 	subs := testutil.NewInMemorySubscriptionStore()
 	invoices := testutil.NewInMemoryInvoiceStore()
-	facts := testutil.NewInMemoryRevenueFactStore()
 	prices := testutil.NewInMemoryPriceStore()
 	journals := testutil.NewInMemoryJournalStore(testutil.NewInMemoryAccountingPeriodStore())
-	service := NewPerformanceObligationService(pobs, contracts, subs, invoices, testutil.NewInMemoryTaxAppliedStore(), facts, prices, nil, journals)
+	service := NewPerformanceObligationService(pobs, contracts, subs, invoices, testutil.NewInMemoryTaxAppliedStore(), prices, nil, journals)
 
 	sub := &subscription.Subscription{ID: "subs_1", Timezone: "UTC", BaseModel: types.GetDefaultBaseModel(ctx)}
 	require.NoError(t, subs.Create(ctx, sub))
@@ -317,18 +285,10 @@ func TestEarnedToDate(t *testing.T) {
 	}
 	require.NoError(t, invoices.CreateWithLineItems(ctx, newInvoice("inv_apr", types.InvoiceStatusFinalized, newLine("l_seats", "sli_seats", "90"), newLine("l_usage", "sli_usage", "50"))))
 	require.NoError(t, invoices.CreateWithLineItems(ctx, newInvoice("inv_void", types.InvoiceStatusVoided, newLine("l_void", "sli_seats", "1000"))))
-	require.NoError(t, facts.UpsertProvisional(ctx, []*revenuefact.RevenueFact{{
-		SubscriptionID: sub.ID, SubLineItemID: lo.ToPtr("sli_seats"), PriceID: lo.ToPtr("price_sli_seats"),
-		NetAmount: decimal.NewFromInt(5), Day: at(5, 2), PeriodStart: at(5, 1), PeriodEnd: at(5, 31), DecompositionMode: types.Marginal,
-	}, {
-		SubscriptionID: sub.ID, SubLineItemID: lo.ToPtr("sli_usage"), PriceID: lo.ToPtr("price_sli_usage"),
-		NetAmount: decimal.NewFromInt(7), Day: at(5, 2), PeriodStart: at(5, 1), PeriodEnd: at(5, 31), DecompositionMode: types.Marginal,
-	}}))
-
-	// A 100 credit note on usage, more than it earned, then its void: they cancel whichever is read first.
+	// A 100 credit note on usage on Apr 20, more than it earned, then its void on Apr 25.
 	for i, eventType := range []types.JournalEventType{types.JournalEventCreditNoteFinalized, types.JournalEventCreditNoteVoided} {
 		require.NoError(t, journals.CreateWithLines(ctx, domainJournal.NewBuilder(nil).WithID("je_cn_"+string(eventType)).
-			WithEventType(eventType).WithSource(types.RevRecEntityTypeCreditNote, "cn_1").WithEntryStatus(types.JournalEntryStatusDraft).WithBusinessDate(at(4, 20)).WithCurrency("usd").
+			WithEventType(eventType).WithSource(types.RevRecEntityTypeCreditNote, "cn_1").WithEntryStatus(types.JournalEntryStatusDraft).WithBusinessDate(lo.Ternary(i == 0, at(4, 20), at(4, 25))).WithCurrency("usd").
 			WithLines([]*domainJournal.Line{
 				domainJournal.NewLineBuilder(nil).WithID("jl_d_" + string(eventType)).WithAccount(types.LedgerAccountDeferredRevenue).
 					WithDirection(lo.Ternary(i == 0, types.JournalDirectionDebit, types.JournalDirectionCredit)).WithAmount(decimal.NewFromInt(100)).WithPOBID("pob_sli_usage").Build(),
@@ -337,27 +297,28 @@ func TestEarnedToDate(t *testing.T) {
 			}).Build()))
 	}
 
-	byDate, err := service.EarnedToDate(ctx, c.ID(), []time.Time{at(4, 16), at(5, 3)})
+	byDate, err := service.EarnedToDate(ctx, c.ID(), []time.Time{at(4, 16), at(4, 22), at(5, 3)})
 	require.NoError(t, err)
-	require.Len(t, byDate, 2, "one map per asOf")
-	midApril, earned := byDate[0], byDate[1]
+	require.Len(t, byDate, 3, "one map per asOf")
+	midApril, credited, earned := byDate[0], byDate[1], byDate[2]
 
 	seats, err := pobs.GetByID(ctx, "pob_sli_seats")
 	require.NoError(t, err)
 	usage, err := pobs.GetByID(ctx, "pob_sli_usage")
 	require.NoError(t, err)
 	require.Len(t, earned, 2, "every POB of the contract is present")
-	require.Equal(t, "90", earned[seats.ID()].String(), "seats earn their allocation over April, whatever is billed or accrued")
-	require.Equal(t, "57", earned[usage.ID()].String(), "usage: April's invoiced 50 plus the May 2 accrual of 7; the voided credit note nets out")
+	require.Equal(t, "90", earned[seats.ID()].String(), "seats earn their allocation over April, whatever is billed")
+	require.Equal(t, "50", earned[usage.ID()].String(), "usage: April's invoiced 50 only; the voided credit note nets out")
 	require.Equal(t, "45", midApril[seats.ID()].String(), "15 of April's 30 days of the allocation")
 	require.Equal(t, "25", midApril[usage.ID()].String(), "usage earns daily: 15 of April's 30 days")
+	require.Equal(t, "0", credited[usage.ID()].String(), "the credit note takes the 35 earned by Apr 22 to zero until its void")
 }
 
 func TestReconcileAndRead(t *testing.T) {
 	ctx := testutil.SetupContext()
 	contracts := testutil.NewInMemoryContractStore()
 	pobs := testutil.NewInMemoryPOBStore(contracts)
-	service := NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil, nil, nil, nil)
+	service := NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil, nil, nil)
 
 	c := domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).WithID("contract_1").WithCustomerID("cust_1").WithContractStatus(types.ContractStatusActive).WithStatus(types.StatusPublished).Build()
 	require.NoError(t, contracts.Create(ctx, c))
@@ -398,7 +359,7 @@ func TestPOBIDForInvoiceLine(t *testing.T) {
 	contracts := testutil.NewInMemoryContractStore()
 	pobs := testutil.NewInMemoryPOBStore(contracts)
 	prices := testutil.NewInMemoryPriceStore()
-	service := NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil, prices, nil, nil)
+	service := NewPerformanceObligationService(pobs, contracts, nil, nil, nil, prices, nil, nil)
 
 	for id, pr := range map[string]*price.Price{
 		"price_monthly": {ProductID: "prod_platform", Type: types.PRICE_TYPE_FIXED, BillingPeriod: types.BILLING_PERIOD_MONTHLY},
