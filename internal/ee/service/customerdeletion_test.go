@@ -317,6 +317,29 @@ func (s *CustomerDeletionServiceSuite) TestListDeletionRequestsPagesAreDisjoint(
 	s.Equal(4, page2.Pagination.Offset)
 }
 
+func (s *CustomerDeletionServiceSuite) TestListDeletionRequestsSortsByState() {
+	ctx := s.GetContext()
+	ids := s.seedRequests(3)
+	s.Require().NoError(s.repo.UpdateState(ctx, ids[2], types.CustomerDeletionStateSuppressed, types.CustomerDeletionStateRedacting))
+
+	f := types.NewCustomerDeletionFilter()
+	f.Sort = lo.ToPtr("state")
+	f.Order = lo.ToPtr(string(types.OrderDesc))
+	resp, err := s.svc.ListDeletionRequests(ctx, f)
+	s.Require().NoError(err)
+	s.Require().Len(resp.Items, 3)
+
+	s.Equal(types.CustomerDeletionStateSuppressed, resp.Items[0].State)
+	s.Equal(types.CustomerDeletionStateRedacting, resp.Items[2].State)
+}
+
+func (s *CustomerDeletionServiceSuite) TestListDeletionRequestsRejectsInvalidSort() {
+	f := types.NewCustomerDeletionFilter()
+	f.Sort = lo.ToPtr("bogus")
+	_, err := s.svc.ListDeletionRequests(s.GetContext(), f)
+	s.Error(err)
+}
+
 func (s *CustomerDeletionServiceSuite) TestListDeletionRequestsRejectsInvalidState() {
 	f := types.NewCustomerDeletionFilter()
 	f.States = []types.CustomerDeletionState{"bogus"}

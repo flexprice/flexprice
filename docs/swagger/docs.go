@@ -5168,7 +5168,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when reviewing deletion requests across customers, including suppressed customers.",
+                "description": "Use when reviewing deletion requests across customers, including suppressed customers. Requires Super Admin access; service-account credentials are rejected. Lists the current environment only.",
                 "produces": [
                     "application/json"
                 ],
@@ -5254,6 +5254,15 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     },
+                    "403": {
+                        "description": "Super Admin access required",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
                     "500": {
                         "description": "Server error",
                         "schema": {
@@ -5324,7 +5333,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when checking the open deletion request of a customer by your own customer id.",
+                "description": "Use when checking the open deletion request of a customer by your own customer id. Requires Super Admin access; service-account credentials are rejected.",
                 "produces": [
                     "application/json"
                 ],
@@ -5353,6 +5362,15 @@ const docTemplate = `{
                         "description": "Invalid request",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Super Admin access required",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
                         }
                     },
                     "404": {
@@ -5868,7 +5886,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when checking the open deletion request of a customer.",
+                "description": "Use when checking the open deletion request of a customer. Requires Super Admin access; service-account credentials are rejected.",
                 "produces": [
                     "application/json"
                 ],
@@ -5897,6 +5915,15 @@ const docTemplate = `{
                         "description": "Invalid request",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Super Admin access required",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
                         }
                     },
                     "404": {

@@ -331,19 +331,50 @@ func (s *InMemoryCustomerDeletionStore) matches(ctx context.Context, r *customer
 	return true
 }
 
+// Mirrors ent sort fields so doubles match production order
+func deletionLessFunc(filter *types.CustomerDeletionFilter) (func(i, j *customerdeletion.CustomerDeletionRequest) bool, error) {
+	desc := filter.GetOrder() == types.OrderDesc
+	var key func(r *customerdeletion.CustomerDeletionRequest) string
+	switch filter.GetSort() {
+	case "requested_at":
+		key = func(r *customerdeletion.CustomerDeletionRequest) string {
+			return r.RequestedAt.UTC().Format(time.RFC3339Nano)
+		}
+	case "created_at":
+		key = func(r *customerdeletion.CustomerDeletionRequest) string {
+			return r.CreatedAt.UTC().Format(time.RFC3339Nano)
+		}
+	case "updated_at":
+		key = func(r *customerdeletion.CustomerDeletionRequest) string {
+			return r.UpdatedAt.UTC().Format(time.RFC3339Nano)
+		}
+	case "state":
+		key = func(r *customerdeletion.CustomerDeletionRequest) string { return string(r.State) }
+	default:
+		return nil, ierr.NewError("invalid sort field").
+			WithHintf("Cannot sort deletion requests by %s", filter.GetSort()).
+			Mark(ierr.ErrValidation)
+	}
+	return func(i, j *customerdeletion.CustomerDeletionRequest) bool {
+		ki, kj := key(i), key(j)
+		if ki == kj {
+			return (i.ID < j.ID) != desc
+		}
+		return (ki < kj) != desc
+	}, nil
+}
+
 func (s *InMemoryCustomerDeletionStore) List(ctx context.Context, filter *types.CustomerDeletionFilter) ([]*customerdeletion.CustomerDeletionRequest, error) {
 	if filter == nil {
 		filter = types.NewCustomerDeletionFilter()
 	}
-	desc := filter.GetOrder() == types.OrderDesc
+	less, err := deletionLessFunc(filter)
+	if err != nil {
+		return nil, err
+	}
 	items, err := s.requests.List(ctx, filter, func(ctx context.Context, r *customerdeletion.CustomerDeletionRequest, _ interface{}) bool {
 		return s.matches(ctx, r, filter)
-	}, func(i, j *customerdeletion.CustomerDeletionRequest) bool {
-		if i.RequestedAt.Equal(j.RequestedAt) {
-			return (i.ID < j.ID) != desc
-		}
-		return i.RequestedAt.Before(j.RequestedAt) != desc
-	})
+	}, less)
 	if err != nil {
 		return nil, err
 	}

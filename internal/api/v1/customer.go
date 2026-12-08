@@ -596,7 +596,7 @@ func (h *CustomerHandler) CreateCustomerDeletionRequest(c *gin.Context) {
 
 // @Summary Get customer deletion request
 // @ID getCustomerDeletionRequest
-// @Description Use when checking the open deletion request of a customer.
+// @Description Use when checking the open deletion request of a customer. Requires Super Admin access; service-account credentials are rejected.
 // @Tags Customers
 // @x-scope "read"
 // @Produce json
@@ -604,6 +604,7 @@ func (h *CustomerHandler) CreateCustomerDeletionRequest(c *gin.Context) {
 // @Param id path string true "Customer ID"
 // @Success 200 {object} dto.CustomerDeletionRequestResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 403 {object} map[string]string "Super Admin access required"
 // @Failure 404 {object} ierr.ErrorResponse "Resource not found"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /customers/{id}/deletion-request [get]
@@ -619,7 +620,7 @@ func (h *CustomerHandler) GetCustomerDeletionRequest(c *gin.Context) {
 
 // @Summary Get customer deletion request by external ID
 // @ID getCustomerDeletionRequestByExternalID
-// @Description Use when checking the open deletion request of a customer by your own customer id.
+// @Description Use when checking the open deletion request of a customer by your own customer id. Requires Super Admin access; service-account credentials are rejected.
 // @Tags Customers
 // @x-scope "read"
 // @Produce json
@@ -627,6 +628,7 @@ func (h *CustomerHandler) GetCustomerDeletionRequest(c *gin.Context) {
 // @Param external_id path string true "Customer external ID"
 // @Success 200 {object} dto.CustomerDeletionRequestResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 403 {object} map[string]string "Super Admin access required"
 // @Failure 404 {object} ierr.ErrorResponse "Resource not found"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /customers/external/{external_id}/deletion-request [get]
@@ -642,7 +644,7 @@ func (h *CustomerHandler) GetCustomerDeletionRequestByExternalID(c *gin.Context)
 
 // @Summary List customer deletion requests
 // @ID listCustomerDeletionRequests
-// @Description Use when reviewing deletion requests across customers, including suppressed customers.
+// @Description Use when reviewing deletion requests across customers, including suppressed customers. Requires Super Admin access; service-account credentials are rejected. Lists the current environment only.
 // @Tags Customers
 // @x-scope "read"
 // @Produce json
@@ -658,6 +660,7 @@ func (h *CustomerHandler) GetCustomerDeletionRequestByExternalID(c *gin.Context)
 // @Param order query string false "Sort order: asc or desc"
 // @Success 200 {object} dto.ListCustomerDeletionRequestsResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 403 {object} map[string]string "Super Admin access required"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /customers/deletion-requests [get]
 func (h *CustomerHandler) ListCustomerDeletionRequests(c *gin.Context) {

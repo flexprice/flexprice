@@ -23043,7 +23043,8 @@ paths:
       x-scope: read
   /customers/{id}/deletion-request:
     get:
-      description: Use when checking the open deletion request of a customer.
+      description: Use when checking the open deletion request of a customer. Requires
+        Super Admin access; service-account credentials are rejected.
       operationId: getCustomerDeletionRequest
       parameters:
       - description: Customer ID
@@ -23062,6 +23063,12 @@ paths:
           description: Invalid request
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Super Admin access required
+          schema:
+            additionalProperties:
+              type: string
+            type: object
         "404":
           description: Resource not found
           schema:
@@ -23348,7 +23355,8 @@ paths:
   /customers/deletion-requests:
     get:
       description: Use when reviewing deletion requests across customers, including
-        suppressed customers.
+        suppressed customers. Requires Super Admin access; service-account credentials
+        are rejected. Lists the current environment only.
       operationId: listCustomerDeletionRequests
       parameters:
       - collectionFormat: multi
@@ -23404,6 +23412,12 @@ paths:
           description: Invalid request
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Super Admin access required
+          schema:
+            additionalProperties:
+              type: string
+            type: object
         "500":
           description: Server error
           schema:
@@ -23452,7 +23466,8 @@ paths:
   /customers/external/{external_id}/deletion-request:
     get:
       description: Use when checking the open deletion request of a customer by your
-        own customer id.
+        own customer id. Requires Super Admin access; service-account credentials
+        are rejected.
       operationId: getCustomerDeletionRequestByExternalID
       parameters:
       - description: Customer external ID
@@ -23471,6 +23486,12 @@ paths:
           description: Invalid request
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Super Admin access required
+          schema:
+            additionalProperties:
+              type: string
+            type: object
         "404":
           description: Resource not found
           schema:
