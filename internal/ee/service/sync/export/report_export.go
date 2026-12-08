@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
-	"github.com/flexprice/flexprice/internal/domain/scheduledtask"
+	"github.com/flexprice/flexprice/internal/domain/analytics"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -56,7 +56,7 @@ func (e *ReportExporter) PrepareData(ctx context.Context, request *dto.ExportReq
 			WithHint("report exports need a source configuration").
 			Mark(ierr.ErrValidation)
 	}
-	rng := scheduledtask.ReportRange(request.StartTime, request.EndTime)
+	rng := analytics.FormatRange(request.StartTime, request.EndTime)
 
 	var result *dto.AnalyticsQueryResult
 	var err error

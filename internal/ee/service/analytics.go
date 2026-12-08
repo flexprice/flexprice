@@ -631,7 +631,7 @@ func (s *analyticsService) ValidateViewSource(ctx context.Context, viewID string
 	if v.Definition == nil {
 		return "", ierr.NewError("view has no definition").Mark(ierr.ErrValidation)
 	}
-	def := exportDefinition(*v.Definition, "2026-01-01..2026-01-02")
+	def := exportDefinition(*v.Definition, analytics.FormatRange(time.Unix(0, 0), time.Unix(86400, 0)))
 	if err := rejectUsageView(def); err != nil {
 		return "", err
 	}

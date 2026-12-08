@@ -23,7 +23,7 @@ func ReportRangeMaxDays(rng string) (int, error) {
 	if d, ok := reportPresetDays[rng]; ok {
 		return d, nil
 	}
-	if from, to, ok := strings.Cut(rng, ".."); ok {
+	if from, to, ok := strings.Cut(rng, rangeSeparator); ok {
 		f, ferr := time.Parse(time.DateOnly, from)
 		t, terr := time.Parse(time.DateOnly, to)
 		if ferr == nil && terr == nil && t.After(f) {
