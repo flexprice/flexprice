@@ -453,7 +453,34 @@ func (h *Handler) handleInvoicePaymentFailed(ctx context.Context, payment *moyas
 		return nil
 	}
 
-	if err := h.paymentSvc.RecordFailedExternalMoyasarPayment(ctx, payment, flexpriceInvoiceID, services.PaymentService, services.InvoiceService); err != nil {
+	exists, err := h.paymentSvc.PaymentExistsByGatewayPaymentID(ctx, payment.ID, services.PaymentService)
+	if err != nil {
+		return nil
+	}
+	if exists {
+		h.logger.Info(ctx, "payment already exists for this Moyasar payment, skipping",
+			"moyasar_payment_id", payment.ID,
+			"flexprice_invoice_id", flexpriceInvoiceID)
+		return nil
+	}
+
+	// A decline on an invoice already paid elsewhere is not a failure of the invoice.
+	inv, err := services.InvoiceService.GetInvoice(ctx, flexpriceInvoiceID)
+	if err != nil {
+		h.logger.Error(ctx, "failed to get FlexPrice invoice for failed Moyasar payment",
+			"error", err,
+			"flexprice_invoice_id", flexpriceInvoiceID,
+			"moyasar_payment_id", payment.ID)
+		return nil
+	}
+	if inv.PaymentStatus == types.PaymentStatusSucceeded || inv.PaymentStatus == types.PaymentStatusOverpaid {
+		h.logger.Info(ctx, "Moyasar payment failed on an invoice already paid in FlexPrice, skipping",
+			"moyasar_payment_id", payment.ID,
+			"flexprice_invoice_id", flexpriceInvoiceID)
+		return nil
+	}
+
+	if err := h.paymentSvc.CreateExternalPaymentRecord(ctx, payment, flexpriceInvoiceID, types.PaymentStatusFailed, services.PaymentService); err != nil {
 		h.logger.Error(ctx, "failed to record failed external Moyasar payment",
 			"error", err,
 			"flexprice_invoice_id", flexpriceInvoiceID,
