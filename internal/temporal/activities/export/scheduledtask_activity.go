@@ -57,6 +57,7 @@ type ScheduledTaskDetails struct {
 	EndTime         time.Time
 	JobConfig       *types.S3JobConfig
 	ManagedCopy     bool
+	HasSchedule     bool
 }
 
 // GetScheduledTaskDetails fetches scheduled task and calculates time range
@@ -144,6 +145,7 @@ func (a *ScheduledTaskActivity) GetScheduledTaskDetails(ctx context.Context, inp
 		EndTime:         endTime,
 		JobConfig:       jobConfig,
 		ManagedCopy:     task.IsManagedCopy(),
+		HasSchedule:     task.Schedule != nil,
 	}, nil
 }
 

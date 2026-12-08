@@ -71,12 +71,14 @@ func TestExecuteExportWorkflow_WaitsIngestionLagAfterWindowEnd(t *testing.T) {
 	tests := []struct {
 		name      string
 		scheduled bool
+		noSched   bool
 		endOffset time.Duration
 		wantWait  time.Duration
 	}{
 		{name: "scheduled run at window end", scheduled: true, endOffset: 0, wantWait: IngestionLag},
 		{name: "scheduled run past lag", scheduled: true, endOffset: -IngestionLag, wantWait: 0},
-		{name: "legacy window ends later", scheduled: true, endOffset: time.Hour, wantWait: 0},
+		{name: "window ends later", scheduled: true, endOffset: time.Hour, wantWait: 0},
+		{name: "legacy row without schedule", scheduled: true, noSched: true, endOffset: 0, wantWait: 0},
 		{name: "force run", scheduled: false, endOffset: 0, wantWait: 0},
 	}
 	for _, tt := range tests {
@@ -99,8 +101,9 @@ func TestExecuteExportWorkflow_WaitsIngestionLagAfterWindowEnd(t *testing.T) {
 			end := start.Add(tt.endOffset)
 			env.OnActivity("GetScheduledTaskDetails", mock.Anything, mock.Anything).Return(&export.ScheduledTaskDetails{
 				ScheduledTaskID: "st_1", TenantID: "t1", EnvID: "e1", Enabled: true,
-				EntityType: types.ScheduledTaskEntityTypeEvents,
-				StartTime:  end.Add(-time.Hour), EndTime: end,
+				EntityType:  types.ScheduledTaskEntityTypeEvents,
+				HasSchedule: !tt.noSched,
+				StartTime:   end.Add(-time.Hour), EndTime: end,
 			}, nil)
 			env.OnActivity("CreateTask", mock.Anything, mock.Anything).Return(&export.CreateTaskOutput{TaskID: "task_1"}, nil)
 			env.OnActivity("UpdateTaskStatus", mock.Anything, mock.Anything).Return(nil)

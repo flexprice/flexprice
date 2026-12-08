@@ -158,10 +158,13 @@ func ExecuteExportWorkflow(ctx workflow.Context, input ExecuteExportWorkflowInpu
 
 	logger.Info("Task created in database", "task_id", taskID)
 
-	// Let late events land first.
-	if wait := taskDetails.EndTime.Add(IngestionLag).Sub(workflow.Now(ctx)); ok && wait > 0 && wait <= IngestionLag {
-		if err := workflow.Sleep(ctx, wait); err != nil {
-			return nil, err
+	lagVersion := workflow.GetVersion(ctx, "export-ingestion-lag", workflow.DefaultVersion, 1)
+	if lagVersion >= 1 && ok && taskDetails.HasSchedule {
+		// Let late events land first.
+		if wait := taskDetails.EndTime.Add(IngestionLag).Sub(workflow.Now(ctx)); wait > 0 && wait <= IngestionLag {
+			if err := workflow.Sleep(ctx, wait); err != nil {
+				return nil, err
+			}
 		}
 	}
 
