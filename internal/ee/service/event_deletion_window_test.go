@@ -55,39 +55,25 @@ func (s *EventDeletionWindowSuite) seedDeleting(externalCustomerID string) {
 	}}))
 }
 
-// Abandoned rows must not refuse.
-func (s *EventDeletionWindowSuite) TestIsSuppressed_FalseOnceTheDeletionIsAbandoned() {
-	s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{{
-		ID:                 "evtdel_abandoned",
-		RequestID:          "req_abandoned",
-		ExternalCustomerID: "ext_1",
-		PeriodStart:        s.periodStart,
-		PeriodEnd:          s.periodEnd,
-		DeletionStatus:     types.EventDeletionStatusDeleting,
-		StartedAt:          time.Now().UTC().Add(-2 * abandonAge),
-	}}))
+// DELETING always fences.
+func (s *EventDeletionWindowSuite) TestIsSuppressed_TrueForADeletingRowOfAnyAge() {
+	for _, age := range []time.Duration{time.Minute, 2 * time.Hour, 3 * time.Hour} {
+		s.SetupTest()
+		s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{{
+			ID:                 "evtdel_old",
+			RequestID:          "req_old",
+			ExternalCustomerID: "ext_1",
+			PeriodStart:        s.periodStart,
+			PeriodEnd:          s.periodEnd,
+			DeletionStatus:     types.EventDeletionStatusDeleting,
+			StartedAt:          time.Now().UTC().Add(-age),
+			Step:               types.EventDeletionStepWaiting,
+		}}))
 
-	w := s.window(s.requestRepo)
+		w := s.window(s.requestRepo)
 
-	s.False(w.IsSuppressed(s.GetContext(), "ext_1", s.periodStart.AddDate(0, 0, 10)))
-}
-
-// Slow deletions keep fencing.
-func (s *EventDeletionWindowSuite) TestIsSuppressed_TrueWhileTheDeletionIsStillWithinItsDeadline() {
-	s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{{
-		ID:                 "evtdel_slow",
-		RequestID:          "req_slow",
-		ExternalCustomerID: "ext_1",
-		PeriodStart:        s.periodStart,
-		PeriodEnd:          s.periodEnd,
-		DeletionStatus:     types.EventDeletionStatusDeleting,
-		StartedAt:          time.Now().UTC().Add(-abandonAge / 2),
-	}}))
-
-	w := s.window(s.requestRepo)
-
-	s.True(w.IsSuppressed(s.GetContext(), "ext_1", s.periodStart.AddDate(0, 0, 10)),
-		"the cutoff must sit past the run deadline, never before it")
+		s.True(w.IsSuppressed(s.GetContext(), "ext_1", s.periodStart.AddDate(0, 0, 10)), "age %s", age)
+	}
 }
 
 func (s *EventDeletionWindowSuite) TestIsSuppressed() {
@@ -247,16 +233,8 @@ func (failingDeletionRequestRepo) MarkTerminal(
 	return ierr.NewError("unavailable").Mark(ierr.ErrDatabase)
 }
 
-func (failingDeletionRequestRepo) FailUnclaimed(context.Context, []string, types.EventDeletionFailureReason) error {
-	return ierr.NewError("unavailable").Mark(ierr.ErrDatabase)
-}
-
 func (failingDeletionRequestRepo) ListByRequestID(context.Context, string) ([]*events.DeletionRequest, error) {
 	return nil, ierr.NewError("unavailable").Mark(ierr.ErrDatabase)
-}
-
-func (failingDeletionRequestRepo) Claim(context.Context, string, time.Time) (bool, error) {
-	return false, ierr.NewError("unavailable").Mark(ierr.ErrDatabase)
 }
 
 func (failingDeletionRequestRepo) UpdateProgress(context.Context, string, *events.DeletionProgress) error {
@@ -282,16 +260,8 @@ func (r *flakyDeletionRequestRepo) ListAll(
 	return r.inner.ListAll(ctx, filter)
 }
 
-func (r *flakyDeletionRequestRepo) FailUnclaimed(ctx context.Context, ids []string, reason types.EventDeletionFailureReason) error {
-	return r.inner.FailUnclaimed(ctx, ids, reason)
-}
-
 func (r *flakyDeletionRequestRepo) ListByRequestID(ctx context.Context, requestID string) ([]*events.DeletionRequest, error) {
 	return r.inner.ListByRequestID(ctx, requestID)
-}
-
-func (r *flakyDeletionRequestRepo) Claim(ctx context.Context, requestID string, notBefore time.Time) (bool, error) {
-	return r.inner.Claim(ctx, requestID, notBefore)
 }
 
 func (r *flakyDeletionRequestRepo) UpdateProgress(ctx context.Context, requestID string, progress *events.DeletionProgress) error {
@@ -364,19 +334,20 @@ func (s *EventDeletionWindowSuite) TestCreateEvent_AcceptedOnceTheDeletionComple
 	s.True(s.publisher.HasEvent("evt_after_completion"))
 }
 
-func (s *EventDeletionWindowSuite) TestCreateEvent_AcceptedOnceTheDeletionIsAbandoned() {
+func (s *EventDeletionWindowSuite) TestCreateEvent_RefusedWhileAnOldDeletionIsStillDeleting() {
 	s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{{
-		ID:                 "evtdel_abandoned",
-		RequestID:          "req_abandoned",
-		ExternalCustomerID: "cust_abandoned",
+		ID:                 "evtdel_old",
+		RequestID:          "req_old",
+		ExternalCustomerID: "cust_old",
 		PeriodStart:        s.periodStart,
 		PeriodEnd:          s.periodEnd,
 		DeletionStatus:     types.EventDeletionStatusDeleting,
-		StartedAt:          time.Now().UTC().Add(-abandonAge - time.Minute),
+		StartedAt:          time.Now().UTC().Add(-3 * time.Hour),
+		Step:               types.EventDeletionStepWaiting,
 	}}))
 
-	s.NoError(s.ingestThroughTheRealWindow("evt_past_cutoff", "cust_abandoned", s.periodStart.AddDate(0, 0, 10)))
-	s.True(s.publisher.HasEvent("evt_past_cutoff"))
+	s.Error(s.ingestThroughTheRealWindow("evt_old_fence", "cust_old", s.periodStart.AddDate(0, 0, 10)))
+	s.False(s.publisher.HasEvent("evt_old_fence"))
 }
 
 func (s *EventDeletionWindowSuite) TestBulkCreateEvents_RefusedWhileARowIsDeleting() {
@@ -394,23 +365,4 @@ func (s *EventDeletionWindowSuite) TestBulkCreateEvents_RefusedWhileARowIsDeleti
 		s.Error(err, "batched=%v", batched)
 		s.False(s.publisher.HasEvent("evt_bulk_deleting"), "batched=%v", batched)
 	}
-}
-
-// Claimed rows never go stale.
-func (s *EventDeletionWindowSuite) TestIsSuppressed_TrueWhileAClaimedDeletionIsOld() {
-	claimedAt := time.Now().UTC().Add(-3 * time.Hour)
-	s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{{
-		ID:                 "evtdel_claimed",
-		RequestID:          "req_claimed",
-		ExternalCustomerID: "ext_1",
-		PeriodStart:        s.periodStart,
-		PeriodEnd:          s.periodEnd,
-		DeletionStatus:     types.EventDeletionStatusDeleting,
-		StartedAt:          time.Now().UTC().Add(-3 * time.Hour),
-		ClaimedAt:          &claimedAt,
-	}}))
-
-	w := s.window(s.requestRepo)
-
-	s.True(w.IsSuppressed(s.GetContext(), "ext_1", s.periodStart.AddDate(0, 0, 10)))
 }

@@ -5,12 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
+	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	models "github.com/flexprice/flexprice/internal/temporal/models/events"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.temporal.io/sdk/temporal"
@@ -62,7 +66,7 @@ func TestRecomputeDrafts_FailureClassification(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			svc := &recomputeFailingService{recomputeErr: tt.err}
-			activities := NewEventDeletionActivities(svc, logger.NewNoopLogger())
+			activities := NewEventDeletionActivities(svc, nil, nil, logger.NewNoopLogger())
 
 			err := activities.RecomputeDrafts(context.Background(), models.EventDeletionWorkflowInput{RequestID: "r1"})
 
@@ -73,4 +77,104 @@ func TestRecomputeDrafts_FailureClassification(t *testing.T) {
 			assert.Len(t, svc.notedCodes, 1)
 		})
 	}
+}
+
+type stubTenantService struct {
+	service.TenantService
+	tenantIDs []string
+}
+
+func (f *stubTenantService) GetAllTenants(context.Context) ([]*dto.TenantResponse, error) {
+	return lo.Map(f.tenantIDs, func(id string, _ int) *dto.TenantResponse { return &dto.TenantResponse{ID: id} }), nil
+}
+
+type stubEnvironmentService struct {
+	service.EnvironmentService
+	environmentIDs map[string][]string
+}
+
+func (f *stubEnvironmentService) GetEnvironments(ctx context.Context, _ types.Filter) (*dto.ListEnvironmentsResponse, error) {
+	ids := f.environmentIDs[types.GetTenantID(ctx)]
+
+	return &dto.ListEnvironmentsResponse{
+		Environments: lo.Map(ids, func(id string, _ int) dto.EnvironmentResponse { return dto.EnvironmentResponse{ID: id} }),
+	}, nil
+}
+
+type pendingService struct {
+	service.EventDeletionService
+	byScope map[string]*service.PendingEventDeletions
+	failFor string
+}
+
+func (f *pendingService) ListPending(ctx context.Context) (*service.PendingEventDeletions, error) {
+	scope := types.GetTenantID(ctx) + "/" + types.GetEnvironmentID(ctx)
+	if scope == f.failFor {
+		return nil, errors.New("database down")
+	}
+
+	return f.byScope[scope], nil
+}
+
+func pendingRow(tenantID, environmentID, requestID, createdBy string, startedAgo time.Duration) *events.DeletionRequest {
+	return &events.DeletionRequest{
+		RequestID:     requestID,
+		EnvironmentID: environmentID,
+		StartedAt:     time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC).Add(-startedAgo),
+		BaseModel:     types.BaseModel{TenantID: tenantID, CreatedBy: createdBy},
+	}
+}
+
+func TestListPending_WalksTenantsAndEnvironmentsOldestFirst(t *testing.T) {
+	completedAt := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	recheck := pendingRow("t1", "e1", "recheck_t1", "u1", 0)
+	recheck.CompletedAt = &completedAt
+
+	svc := &pendingService{
+		failFor: "t2/e_broken",
+		byScope: map[string]*service.PendingEventDeletions{
+			"t1/e1": {
+				Deletions: []*events.DeletionRequest{pendingRow("t1", "e1", "newer", "u1", time.Hour)},
+				Rechecks:  []*events.DeletionRequest{recheck},
+			},
+			"t2/e2": {
+				Deletions: []*events.DeletionRequest{pendingRow("t2", "e2", "older", "u2", 5*time.Hour)},
+			},
+			"t2/e_broken": {
+				Deletions: []*events.DeletionRequest{pendingRow("t2", "e_broken", "never_listed", "u2", time.Minute)},
+			},
+		},
+	}
+	tenants := &stubTenantService{tenantIDs: []string{"t1", "t2"}}
+	environments := &stubEnvironmentService{environmentIDs: map[string][]string{
+		"t1": {"e1"},
+		"t2": {"e_broken", "e2"},
+	}}
+	activities := NewEventDeletionActivities(svc, tenants, environments, logger.NewNoopLogger())
+
+	pending, err := activities.ListPending(context.Background())
+
+	require.NoError(t, err)
+	assert.Equal(t, []models.EventDeletionWorkflowInput{
+		{TenantID: "t2", EnvironmentID: "e2", UserID: "u2", RequestID: "older"},
+		{TenantID: "t1", EnvironmentID: "e1", UserID: "u1", RequestID: "newer"},
+	}, pending.Deletions, "a failing environment is skipped, the rest are listed oldest first")
+	assert.Equal(t, []models.EventDeletionWorkflowInput{
+		{TenantID: "t1", EnvironmentID: "e1", UserID: "u1", RequestID: "recheck_t1"},
+	}, pending.Rechecks)
+}
+
+func TestFail_AlreadyNotedFailureIsNotNotedAgain(t *testing.T) {
+	svc := &recomputeFailingService{
+		recomputeErr: ierr.WithError(types.ErrEventDeletionFailureNoted).Mark(ierr.ErrInvalidOperation),
+	}
+	activities := NewEventDeletionActivities(svc, nil, nil, logger.NewNoopLogger())
+
+	err := activities.RecomputeDrafts(context.Background(), models.EventDeletionWorkflowInput{RequestID: "r1"})
+
+	var appErr *temporal.ApplicationError
+	require.True(t, errors.As(err, &appErr))
+	assert.True(t, appErr.NonRetryable())
+	assert.Equal(t, ErrTypeFailureNoted, appErr.Type())
+	assert.Empty(t, svc.notedCodes)
 }

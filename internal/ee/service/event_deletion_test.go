@@ -20,6 +20,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -95,11 +96,8 @@ func (s *EventDeletionServiceSuite) params() ServiceParams {
 	}
 }
 
-// newService stubs the workflow start.
 func (s *EventDeletionServiceSuite) newService() *eventDeletionService {
-	svc := NewEventDeletionService(s.params()).(*eventDeletionService)
-	svc.startWorkflow = func(context.Context, string) error { return nil }
-	return svc
+	return NewEventDeletionService(s.params()).(*eventDeletionService)
 }
 
 // ---------- fixtures ----------
@@ -559,52 +557,42 @@ func (s *EventDeletionServiceSuite) TestDelete_RefusesWhenAnotherDeletionIsInPro
 	s.Len(s.stateRows(), 1, "the loser must not add a row")
 }
 
-// Abandoned rows must not refuse.
-func (s *EventDeletionServiceSuite) TestDelete_ClosesAnAbandonedRowAndProceeds() {
-	s.seedCustomer("cust_1", "ext_1")
-	s.logRepo.SeedUsage(testutil.SeededUsage{EventID: "evt_1", MeterID: "meter_a",
-		ExternalCustomerID: "ext_1", Timestamp: s.insidePeriod, QtyTotal: decimal.NewFromInt(5)})
-	s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{{
-		ID:                 "evtdel_abandoned",
-		RequestID:          "req_abandoned",
-		ExternalCustomerID: "ext_1",
-		PeriodStart:        s.periodStart,
-		PeriodEnd:          s.periodEnd,
-		DeletionStatus:     types.EventDeletionStatusDeleting,
-		StartedAt:          time.Now().UTC().Add(-2 * abandonAge),
-	}}))
+// DELETING always holds the fence.
+func (s *EventDeletionServiceSuite) TestDelete_RefusesWhileAnyDeletingRowHoldsTheFence() {
+	tests := []struct {
+		name string
+		age  time.Duration
+		step types.EventDeletionStep
+	}{
+		{name: "just queued", age: time.Minute, step: types.EventDeletionStepWaiting},
+		{name: "queued for hours", age: 3 * time.Hour, step: types.EventDeletionStepWaiting},
+		{name: "running for hours", age: 3 * time.Hour, step: types.EventDeletionStepDeletingEvents},
+	}
 
-	_, err := s.svc.Delete(s.GetContext(), s.request())
-	s.NoError(err)
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+			s.seedCustomer("cust_1", "ext_1")
+			s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{{
+				ID:                 "evtdel_old",
+				RequestID:          "req_old",
+				ExternalCustomerID: "ext_1",
+				PeriodStart:        s.periodStart,
+				PeriodEnd:          s.periodEnd,
+				DeletionStatus:     types.EventDeletionStatusDeleting,
+				StartedAt:          time.Now().UTC().Add(-tt.age),
+				Step:               tt.step,
+			}}))
 
-	rows := s.stateRows()
-	s.Len(rows, 2, "the abandoned row is closed, the retry adds its own")
+			_, err := s.svc.Delete(s.GetContext(), s.request())
 
-	byID := lo.SliceToMap(rows, func(r *events.DeletionRequest) (string, *events.DeletionRequest) { return r.ID, r })
-	abandoned := byID["evtdel_abandoned"]
-	s.Equal(types.EventDeletionStatusFailed, abandoned.DeletionStatus)
-	s.Require().NotNil(abandoned.FailureReason)
-	s.Equal(types.EventDeletionReasonAbandoned.String(), *abandoned.FailureReason)
-}
-
-// Slow deletions still refuse.
-func (s *EventDeletionServiceSuite) TestDelete_RefusesWhileAnotherIsStillWithinItsDeadline() {
-	s.seedCustomer("cust_1", "ext_1")
-	s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{{
-		ID:                 "evtdel_slow",
-		RequestID:          "req_slow",
-		ExternalCustomerID: "ext_1",
-		PeriodStart:        s.periodStart,
-		PeriodEnd:          s.periodEnd,
-		DeletionStatus:     types.EventDeletionStatusDeleting,
-		StartedAt:          time.Now().UTC().Add(-abandonAge / 2),
-	}}))
-
-	_, err := s.svc.Delete(s.GetContext(), s.request())
-
-	s.Error(err)
-	s.True(ierr.IsAlreadyExists(err))
-	s.assertNothingDeleted()
+			s.Error(err)
+			s.True(ierr.IsAlreadyExists(err))
+			s.Equal("req_old", s.errorDetails(err)["request_id"])
+			s.assertNothingDeleted()
+			s.Len(s.stateRows(), 1)
+		})
+	}
 }
 
 func (s *EventDeletionServiceSuite) TestDelete_AllowsAfterAPreviousDeletionCompleted() {
@@ -764,85 +752,55 @@ func (s *EventDeletionServiceSuite) TestDelete_AsksForEverySubscriptionStatus() 
 	}
 }
 
-func (s *EventDeletionServiceSuite) TestInProgressFilter_ClaimedRowNeverStale() {
-	claimedAt := time.Now().UTC().Add(-3 * time.Hour)
-	s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{
-		{
-			ID:                 "evtdel_claimed",
-			RequestID:          "req_claimed",
-			ExternalCustomerID: "cust_1",
+func (s *EventDeletionServiceSuite) TestInProgressFilter_HoldsEveryDeletingRow() {
+	ids := map[types.EventDeletionStatus]string{
+		types.EventDeletionStatusDeleting:  "ext_deleting",
+		types.EventDeletionStatusCompleted: "ext_completed",
+		types.EventDeletionStatusFailed:    "ext_failed",
+	}
+	for status, externalID := range ids {
+		s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{{
+			ID:                 "evtdel_" + externalID,
+			RequestID:          "req_" + externalID,
+			ExternalCustomerID: externalID,
 			PeriodStart:        s.periodStart,
 			PeriodEnd:          s.periodEnd,
 			DeletionStatus:     types.EventDeletionStatusDeleting,
 			StartedAt:          time.Now().UTC().Add(-3 * time.Hour),
-			ClaimedAt:          &claimedAt,
-		},
-	}))
+			Step:               types.EventDeletionStepWaiting,
+		}}))
+		if status != types.EventDeletionStatusDeleting {
+			s.NoError(s.requestRepo.MarkTerminal(s.GetContext(), []string{"evtdel_" + externalID}, status, ""))
+		}
+	}
 
-	rows, err := s.requestRepo.ListAll(s.GetContext(), inProgressDeletionFilter([]string{"cust_1"}))
-
-	s.NoError(err)
-	s.Len(rows, 1)
-}
-
-func (s *EventDeletionServiceSuite) TestAbandonedFilter_SkipsClaimedRows() {
-	claimedAt := time.Now().UTC().Add(-3 * time.Hour)
-	s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{
-		{
-			ID:                 "evtdel_claimed",
-			RequestID:          "req_claimed",
-			ExternalCustomerID: "cust_1",
-			PeriodStart:        s.periodStart,
-			PeriodEnd:          s.periodEnd,
-			DeletionStatus:     types.EventDeletionStatusDeleting,
-			StartedAt:          time.Now().UTC().Add(-3 * time.Hour),
-			ClaimedAt:          &claimedAt,
-		},
-		{
-			ID:                 "evtdel_unclaimed",
-			RequestID:          "req_unclaimed",
-			ExternalCustomerID: "cust_2",
-			PeriodStart:        s.periodStart,
-			PeriodEnd:          s.periodEnd,
-			DeletionStatus:     types.EventDeletionStatusDeleting,
-			StartedAt:          time.Now().UTC().Add(-3 * time.Hour),
-		},
-	}))
-
-	rows, err := s.requestRepo.ListAll(s.GetContext(), abandonedDeletionFilter([]string{"cust_1", "cust_2"}))
+	rows, err := s.requestRepo.ListAll(s.GetContext(), inProgressDeletionFilter(lo.Values(ids)))
 
 	s.NoError(err)
 	s.Require().Len(rows, 1)
-	s.Equal("cust_2", rows[0].ExternalCustomerID)
+	s.Equal("ext_deleting", rows[0].ExternalCustomerID)
 }
 
-// ---------- async delete, status, resume ----------
+// ---------- async delete, status, retry ----------
 
-func (s *EventDeletionServiceSuite) TestDelete_StartsWorkflowThenCommits() {
+// Delete needs no Temporal service.
+func (s *EventDeletionServiceSuite) TestDelete_QueuesWaitingRowsWithoutTemporal() {
 	s.seedCustomer("cust_1", "ext_1")
-	ctx := s.GetContext()
+	s.Nil(temporalservice.GetGlobalTemporalService())
 
-	var started string
-	s.svc.startWorkflow = func(_ context.Context, id string) error {
-		started = id
-
-		fenced, listErr := s.requestRepo.ListByRequestID(ctx, id)
-		s.NoError(listErr)
-		s.Empty(fenced, "the workflow must start before the fence exists")
-
-		return nil
-	}
-
-	resp, err := s.svc.Delete(ctx, s.request())
+	resp, err := s.svc.Delete(s.GetContext(), s.request())
 
 	s.NoError(err)
 	s.True(strings.HasPrefix(resp.RequestID, "evdrun_"))
-	s.Equal(started, resp.RequestID)
 	s.Equal(types.EventDeletionStatusDeleting, resp.Status)
 
-	rows, err := s.requestRepo.ListByRequestID(ctx, resp.RequestID)
+	rows, err := s.requestRepo.ListByRequestID(s.GetContext(), resp.RequestID)
 	s.NoError(err)
-	s.Len(rows, 1)
+	s.Require().Len(rows, 1)
+	s.Equal(types.EventDeletionStatusDeleting, rows[0].DeletionStatus)
+	s.Equal(types.EventDeletionStepWaiting, rows[0].Step)
+	s.Nil(rows[0].LastError)
+	s.False(rows[0].StartedAt.IsZero())
 }
 
 func (s *EventDeletionServiceSuite) TestDelete_StoresNamedScopeOnEveryRow() {
@@ -868,16 +826,6 @@ func (s *EventDeletionServiceSuite) TestDelete_StoresNamedScopeOnEveryRow() {
 		s.Equal([]string{"ext_child"}, row.ExternalCustomerIDs, "the fenced parent is never a delete target")
 		s.Equal([]string{"feat_a"}, row.FeatureIDs)
 	}
-}
-
-func (s *EventDeletionServiceSuite) TestDelete_StartFailureWritesNothing() {
-	s.seedCustomer("cust_1", "ext_1")
-	s.svc.startWorkflow = func(context.Context, string) error { return errors.New("unavailable") }
-
-	_, err := s.svc.Delete(s.GetContext(), s.request())
-
-	s.Error(err)
-	s.assertNoStateRow()
 }
 
 func (s *EventDeletionServiceSuite) TestDelete_RefusesReplicatedClickHouse() {
@@ -946,115 +894,164 @@ func (s *EventDeletionServiceSuite) TestGet_ReportsProgress() {
 	s.Equal(deleted, resp.DeletedEvents)
 }
 
-func (s *EventDeletionServiceSuite) TestResume_RefusesCompletedFailedAndUnclaimed() {
+func (s *EventDeletionServiceSuite) TestRetry_RefusesCompletedFailedAndQueued() {
 	ctx := s.GetContext()
-	s.seedRequest("unclaimed", []string{"ext_1"}, nil, "ext_1")
+	s.seedRequest("queued", []string{"ext_1"}, nil, "ext_1")
 	s.seedRequest("completed", []string{"ext_2"}, nil, "ext_2")
 	s.seedRequest("failed", []string{"ext_3"}, nil, "ext_3")
 
-	for _, id := range []string{"completed", "failed"} {
-		claimed, err := s.requestRepo.Claim(ctx, id, clock.Now().Add(-abandonAge))
-		s.NoError(err)
-		s.True(claimed)
-	}
 	completedRows, err := s.requestRepo.ListByRequestID(ctx, "completed")
 	s.NoError(err)
 	s.NoError(s.requestRepo.MarkTerminal(ctx, []string{completedRows[0].ID}, types.EventDeletionStatusCompleted, ""))
 	failedRows, err := s.requestRepo.ListByRequestID(ctx, "failed")
 	s.NoError(err)
-	s.NoError(s.requestRepo.MarkTerminal(ctx, []string{failedRows[0].ID}, types.EventDeletionStatusFailed, types.EventDeletionReasonAbandoned))
-
-	calls := 0
-	s.svc.startWorkflow = func(context.Context, string) error {
-		calls++
-		return nil
-	}
+	s.NoError(s.requestRepo.MarkTerminal(ctx, []string{failedRows[0].ID}, types.EventDeletionStatusFailed, types.EventDeletionReasonTooManyEvents))
 
 	for _, id := range []string{"completed", "failed"} {
-		_, err := s.svc.Resume(ctx, id)
+		_, err := s.svc.Retry(ctx, id)
 		s.True(ierr.IsInvalidOperation(err), id)
 	}
 
-	_, err = s.svc.Resume(ctx, "unclaimed")
-	s.True(ierr.IsAlreadyExists(err), "unclaimed is a 409")
-	s.Zero(calls)
+	_, err = s.svc.Retry(ctx, "queued")
+	s.True(ierr.IsAlreadyExists(err), "no recorded failure is a 409")
 }
 
-func (s *EventDeletionServiceSuite) TestResume_StartsClaimedRequest() {
+func (s *EventDeletionServiceSuite) TestRetry_ClearsLastErrorAndKeepsStep() {
 	ctx := s.GetContext()
 	s.seedRequest("r1", []string{"ext_1"}, nil, "ext_1")
-	claimed, err := s.requestRepo.Claim(ctx, "r1", clock.Now().Add(-abandonAge))
-	s.NoError(err)
-	s.True(claimed)
-
-	var started string
-	s.svc.startWorkflow = func(_ context.Context, id string) error {
-		started = id
-		return nil
-	}
-
-	resp, err := s.svc.Resume(ctx, "r1")
-
-	s.NoError(err)
-	s.Equal("r1", started)
-	s.Equal("r1", resp.RequestID)
-	s.Equal(types.EventDeletionStatusDeleting, resp.Status)
-}
-
-func (s *EventDeletionServiceSuite) TestResume_AlreadyRunningIsNoop() {
-	ctx := s.GetContext()
-	s.seedRequest("r1", []string{"ext_1"}, nil, "ext_1")
-	claimed, err := s.requestRepo.Claim(ctx, "r1", clock.Now().Add(-abandonAge))
-	s.NoError(err)
-	s.True(claimed)
-
-	s.svc.startWorkflow = func(context.Context, string) error {
-		return ierr.NewError("running").Mark(ierr.ErrAlreadyExists)
-	}
-
-	resp, err := s.svc.Resume(ctx, "r1")
-
-	s.NoError(err)
-	s.Equal("r1", resp.RequestID)
-}
-
-func (s *EventDeletionServiceSuite) TestResume_ClearsLastErrorOnStart() {
-	ctx := s.GetContext()
-	s.seedRequest("r1", []string{"ext_1"}, nil, "ext_1")
-	claimed, err := s.requestRepo.Claim(ctx, "r1", clock.Now().Add(-abandonAge))
-	s.NoError(err)
-	s.True(claimed)
 	s.NoError(s.svc.NoteFailure(ctx, "r1", types.EventDeletionStepRecomputing, "VALIDATION_ERROR"))
 	s.NotNil(s.firstRow("r1").LastError)
 
-	_, err = s.svc.Resume(ctx, "r1")
+	resp, err := s.svc.Retry(ctx, "r1")
 
 	s.NoError(err)
+	s.Equal("r1", resp.RequestID)
+	s.Equal(types.EventDeletionStatusDeleting, resp.Status)
 	s.Nil(s.firstRow("r1").LastError)
 	s.Equal(types.EventDeletionStepRecomputing, s.firstRow("r1").Step)
+
+	_, err = s.svc.Retry(ctx, "r1")
+	s.True(ierr.IsAlreadyExists(err), "a second retry finds the request already queued")
 }
 
-func (s *EventDeletionServiceSuite) TestResume_AlreadyRunningKeepsLastError() {
-	ctx := s.GetContext()
-	s.seedRequest("r1", []string{"ext_1"}, nil, "ext_1")
-	claimed, err := s.requestRepo.Claim(ctx, "r1", clock.Now().Add(-abandonAge))
-	s.NoError(err)
-	s.True(claimed)
-	s.NoError(s.svc.NoteFailure(ctx, "r1", types.EventDeletionStepRecomputing, "VALIDATION_ERROR"))
-	s.svc.startWorkflow = func(context.Context, string) error {
-		return ierr.NewError("running").Mark(ierr.ErrAlreadyExists)
-	}
-
-	_, err = s.svc.Resume(ctx, "r1")
-
-	s.NoError(err)
-	s.NotNil(s.firstRow("r1").LastError)
-}
-
-func (s *EventDeletionServiceSuite) TestResume_UnknownIs404() {
-	_, err := s.svc.Resume(s.GetContext(), "evdrun_missing")
+func (s *EventDeletionServiceSuite) TestRetry_UnknownIs404() {
+	_, err := s.svc.Retry(s.GetContext(), "evdrun_missing")
 
 	s.True(ierr.IsNotFound(err))
+}
+
+func (s *EventDeletionServiceSuite) seedPending(reqID, externalID string, startedAgo time.Duration) {
+	s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{{
+		ID:                  "evtdel_" + reqID,
+		RequestID:           reqID,
+		ExternalCustomerID:  externalID,
+		PeriodStart:         s.periodStart,
+		PeriodEnd:           s.periodEnd,
+		DeletionStatus:      types.EventDeletionStatusDeleting,
+		StartedAt:           clock.Now().Add(-startedAgo),
+		Step:                types.EventDeletionStepWaiting,
+		ExternalCustomerIDs: []string{externalID},
+	}}))
+}
+
+func (s *EventDeletionServiceSuite) completeAt(reqID string, completedAgo time.Duration) {
+	ctx := s.GetContext()
+	rows, err := s.requestRepo.ListByRequestID(ctx, reqID)
+	s.NoError(err)
+	s.NoError(s.requestRepo.MarkTerminal(ctx, []string{rows[0].ID}, types.EventDeletionStatusCompleted, ""))
+
+	completedAt := clock.Now().Add(-completedAgo)
+	s.firstRow(reqID).CompletedAt = &completedAt
+}
+
+func (s *EventDeletionServiceSuite) TestListPending_SelectsDueDeletionsOldestFirst() {
+	s.seedPending("fresh", "ext_fresh", 10*time.Second)
+	s.seedPending("newer", "ext_newer", time.Minute)
+	s.seedPending("older", "ext_older", time.Hour)
+	s.seedPending("failed_step", "ext_failed_step", time.Hour)
+	s.NoError(s.svc.NoteFailure(s.GetContext(), "failed_step", types.EventDeletionStepRecording, "INTERNAL_ERROR"))
+	s.seedRequest("legacy", []string{"ext_legacy"}, nil, "ext_legacy")
+	s.firstRow("legacy").Step = ""
+	s.firstRow("legacy").StartedAt = clock.Now().Add(-2 * time.Hour)
+
+	pending, err := s.svc.ListPending(s.GetContext())
+
+	s.NoError(err)
+	s.Equal([]string{"older", "newer"}, lo.Map(pending.Deletions, func(row *events.DeletionRequest, _ int) string {
+		return row.RequestID
+	}), "under 30s old, with a recorded failure, or without a step are all skipped")
+	s.Empty(pending.Rechecks)
+}
+
+func (s *EventDeletionServiceSuite) TestListPending_ReturnsOneRowPerMultiCustomerRequest() {
+	s.seedRequest("multi", []string{"ext_1"}, nil, "ext_1", "ext_parent")
+	for _, row := range s.stateRows() {
+		row.StartedAt = clock.Now().Add(-time.Hour)
+		row.Step = types.EventDeletionStepWaiting
+	}
+
+	pending, err := s.svc.ListPending(s.GetContext())
+
+	s.NoError(err)
+	s.Require().Len(pending.Deletions, 1)
+	s.Equal("multi", pending.Deletions[0].RequestID)
+}
+
+func (s *EventDeletionServiceSuite) TestListPending_SelectsDueRechecks() {
+	ctx := s.GetContext()
+	s.seedPending("due", "ext_due", time.Hour)
+	s.seedPending("not_due", "ext_not_due", time.Hour)
+	s.seedPending("rechecked", "ext_rechecked", time.Hour)
+	s.seedPending("running", "ext_running", time.Hour)
+	s.completeAt("due", 2*time.Hour)
+	s.completeAt("not_due", 10*time.Minute)
+	s.completeAt("rechecked", 3*time.Hour)
+	s.NoError(s.requestRepo.UpdateProgress(ctx, "rechecked", &events.DeletionProgress{
+		Recheck: &types.EventDeletionRecheck{CheckedAt: clock.Now()},
+	}))
+
+	pending, err := s.svc.ListPending(ctx)
+
+	s.NoError(err)
+	s.Equal([]string{"running"}, lo.Map(pending.Deletions, func(row *events.DeletionRequest, _ int) string {
+		return row.RequestID
+	}))
+	s.Equal([]string{"due"}, lo.Map(pending.Rechecks, func(row *events.DeletionRequest, _ int) string {
+		return row.RequestID
+	}), "a recheck waits one hour and runs once")
+}
+
+func (s *EventDeletionServiceSuite) TestListPending_StaysInsideTenantAndEnvironment() {
+	s.WithEnvironment("env_main")
+	s.seedPending("mine", "ext_mine", time.Hour)
+	s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{{
+		ID:                 "evtdel_other_tenant",
+		RequestID:          "other_tenant",
+		ExternalCustomerID: "ext_x",
+		PeriodStart:        s.periodStart,
+		PeriodEnd:          s.periodEnd,
+		DeletionStatus:     types.EventDeletionStatusDeleting,
+		StartedAt:          clock.Now().Add(-time.Hour),
+		Step:               types.EventDeletionStepWaiting,
+		BaseModel:          types.BaseModel{TenantID: "tenant_other", Status: types.StatusPublished},
+	}}))
+	s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{{
+		ID:                 "evtdel_other_env",
+		RequestID:          "other_env",
+		EnvironmentID:      "env_other",
+		ExternalCustomerID: "ext_y",
+		PeriodStart:        s.periodStart,
+		PeriodEnd:          s.periodEnd,
+		DeletionStatus:     types.EventDeletionStatusDeleting,
+		StartedAt:          clock.Now().Add(-time.Hour),
+		Step:               types.EventDeletionStepWaiting,
+	}}))
+
+	pending, err := s.svc.ListPending(s.GetContext())
+
+	s.NoError(err)
+	s.Require().Len(pending.Deletions, 1)
+	s.Equal("mine", pending.Deletions[0].RequestID)
 }
 
 // ---------- phase 2 steps ----------
@@ -1070,6 +1067,7 @@ func (s *EventDeletionServiceSuite) seedRequest(reqID string, named []string, fe
 			PeriodEnd:           s.periodEnd,
 			DeletionStatus:      types.EventDeletionStatusDeleting,
 			StartedAt:           clock.Now(),
+			Step:                types.EventDeletionStepWaiting,
 			SkipPayload:         true,
 			ExternalCustomerIDs: named,
 			FeatureIDs:          featureIDs,
@@ -1103,45 +1101,6 @@ func (s *EventDeletionServiceSuite) recordedRequest(reqID string) {
 	refused, err := s.svc.Record(s.GetContext(), reqID)
 	s.NoError(err)
 	s.False(refused)
-}
-
-func (s *EventDeletionServiceSuite) TestClaim_MultiCustomerRequest() {
-	s.seedRequest("r1", []string{"cust_1"}, nil, "cust_1", "parent_1")
-
-	ok, err := s.svc.Claim(s.GetContext(), "r1")
-
-	s.NoError(err)
-	s.True(ok)
-	rows, _ := s.requestRepo.ListByRequestID(s.GetContext(), "r1")
-	s.Require().Len(rows, 2)
-	s.NotNil(rows[0].ClaimedAt)
-	s.NotNil(rows[1].ClaimedAt)
-	s.Equal(types.EventDeletionStepClaiming, rows[0].Step)
-}
-
-func (s *EventDeletionServiceSuite) TestFailUnclaimed_ClosesUnclaimedOnly() {
-	ctx := s.GetContext()
-	s.seedRequest("unclaimed", []string{"ext_1"}, nil, "ext_1")
-	s.seedRequest("claimed", []string{"ext_2"}, nil, "ext_2")
-	claimed, err := s.requestRepo.Claim(ctx, "claimed", clock.Now().Add(-abandonAge))
-	s.NoError(err)
-	s.True(claimed)
-
-	s.NoError(s.svc.FailUnclaimed(ctx, "unclaimed"))
-	s.NoError(s.svc.FailUnclaimed(ctx, "claimed"))
-
-	failed := s.firstRow("unclaimed")
-	s.Equal(types.EventDeletionStatusFailed, failed.DeletionStatus)
-	s.Equal(string(types.EventDeletionReasonClaimTimeout), lo.FromPtr(failed.FailureReason))
-	s.Equal(types.EventDeletionStatusDeleting, s.firstRow("claimed").DeletionStatus,
-		"a row claimed in the meantime must survive")
-}
-
-func (s *EventDeletionServiceSuite) TestClaim_UnknownRequest() {
-	ok, err := s.svc.Claim(s.GetContext(), "missing")
-
-	s.NoError(err)
-	s.False(ok)
 }
 
 func (s *EventDeletionServiceSuite) TestRecord_StoresCounts() {
@@ -1366,21 +1325,7 @@ func (s *EventDeletionServiceSuite) TestRecord_TooManyEventsRefusesAndClearsMani
 	s.False(row.Step.Recorded())
 }
 
-func (s *EventDeletionServiceSuite) TestClaim_LoserLeavesStepUnchanged() {
-	s.seedRequest("r1", []string{"c1"}, nil, "c1")
-	old := clock.Now().Add(-2 * abandonAge)
-	rows, _ := s.requestRepo.ListByRequestID(s.GetContext(), "r1")
-	rows[0].StartedAt = old
-	s.NoError(s.requestRepo.UpdateProgress(s.GetContext(), "r1", &events.DeletionProgress{Step: lo.ToPtr(types.EventDeletionStepRecording)}))
-
-	ok, err := s.svc.Claim(s.GetContext(), "r1")
-
-	s.NoError(err)
-	s.False(ok)
-	s.Equal(types.EventDeletionStepRecording, s.firstRow("r1").Step)
-}
-
-func (s *EventDeletionServiceSuite) TestClaim_ResumeKeepsSavedStepAndManifest() {
+func (s *EventDeletionServiceSuite) TestRecord_ResumeKeepsSavedStepAndManifest() {
 	ctx := s.GetContext()
 	s.seedRequest("r1", []string{"c1"}, nil, "c1")
 	progress := &events.DeletionProgress{
@@ -1389,15 +1334,6 @@ func (s *EventDeletionServiceSuite) TestClaim_ResumeKeepsSavedStepAndManifest() 
 		DeletedMeterUsageRows: lo.ToPtr(uint64(3)),
 	}
 	s.NoError(s.requestRepo.UpdateProgress(ctx, "r1", progress))
-	claimed, err := s.requestRepo.Claim(ctx, "r1", clock.Now().Add(-abandonAge))
-	s.NoError(err)
-	s.True(claimed)
-
-	ok, err := s.svc.Claim(ctx, "r1")
-
-	s.NoError(err)
-	s.True(ok)
-	s.Equal(types.EventDeletionStepDeletingEvents, s.firstRow("r1").Step)
 
 	refused, err := s.svc.Record(ctx, "r1")
 

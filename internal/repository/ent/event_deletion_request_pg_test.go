@@ -4,11 +4,13 @@ package ent_test
 
 import (
 	"context"
+	"sort"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/lib/pq"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 
 	"github.com/flexprice/flexprice/internal/config"
@@ -70,83 +72,70 @@ func newDeletionFixture(t *testing.T, startedAt time.Time, customers ...string) 
 	return f
 }
 
-func (f *deletionFixture) claimedAt(t *testing.T) []*time.Time {
+func (f *deletionFixture) idsByCustomer(t *testing.T) map[string]string {
 	t.Helper()
 	rows, err := f.repo.ListByRequestID(f.ctx, f.requestID)
 	require.NoError(t, err)
 
-	claimed := make([]*time.Time, 0, len(rows))
+	ids := make(map[string]string, len(rows))
 	for _, row := range rows {
-		claimed = append(claimed, row.ClaimedAt)
+		ids[strings.SplitN(row.ExternalCustomerID, "_", 2)[0]] = row.ID
 	}
 
-	return claimed
+	return ids
 }
 
-func TestClaim_AllOrNothing(t *testing.T) {
-	f := newDeletionFixture(t, time.Now(), "a", "b")
-	rows, err := f.repo.ListByRequestID(f.ctx, f.requestID)
+func (f *deletionFixture) exec(t *testing.T, query string, args ...any) {
+	t.Helper()
+	_, err := f.client.Writer(f.ctx).ExecContext(f.ctx, query, args...)
 	require.NoError(t, err)
-	require.Len(t, rows, 2)
-	require.NoError(t, f.repo.MarkTerminal(f.ctx, []string{rows[0].ID}, types.EventDeletionStatusFailed, types.EventDeletionReasonAbandoned))
-
-	ok, err := f.repo.Claim(f.ctx, f.requestID, time.Now().Add(-time.Hour))
-
-	require.NoError(t, err)
-	require.False(t, ok)
-	for _, claimed := range f.claimedAt(t) {
-		require.Nil(t, claimed)
-	}
 }
 
-func TestClaim_ReclaimIsTrue(t *testing.T) {
-	f := newDeletionFixture(t, time.Now(), "a", "b")
-
-	first, err := f.repo.Claim(f.ctx, f.requestID, time.Now().Add(-time.Hour))
-	require.NoError(t, err)
-	second, err := f.repo.Claim(f.ctx, f.requestID, time.Now().Add(-time.Hour))
+func (f *deletionFixture) listCustomers(t *testing.T, filter *types.EventDeletionRequestFilter) []string {
+	t.Helper()
+	rows, err := f.repo.ListAll(f.ctx, filter)
 	require.NoError(t, err)
 
-	require.True(t, first)
-	require.True(t, second)
-	for _, claimed := range f.claimedAt(t) {
-		require.NotNil(t, claimed)
+	customers := make([]string, 0, len(rows))
+	for _, row := range rows {
+		customers = append(customers, strings.SplitN(row.ExternalCustomerID, "_", 2)[0])
 	}
+	sort.Strings(customers)
+
+	return customers
 }
 
-func TestClaim_RefusesRowsOlderThanAbandonAge(t *testing.T) {
-	f := newDeletionFixture(t, time.Now().Add(-61*time.Minute), "a", "b")
+func TestListAll_SchedulerFilters(t *testing.T) {
+	f := newDeletionFixture(t, time.Now(), "fresh", "old", "errored", "due", "notdue", "rechecked")
+	ids := f.idsByCustomer(t)
 
-	ok, err := f.repo.Claim(f.ctx, f.requestID, time.Now().Add(-time.Hour))
+	f.exec(t, "UPDATE event_deletion_requests SET started_at = now() - interval '5 minutes' WHERE id = ANY($1)",
+		pq.Array([]string{ids["old"], ids["errored"]}))
+	f.exec(t, "UPDATE event_deletion_requests SET last_error = 'X' WHERE id = $1", ids["errored"])
+	f.exec(t, "UPDATE event_deletion_requests SET deletion_status = 'COMPLETED', completed_at = now() - interval '2 hours' WHERE id = ANY($1)",
+		pq.Array([]string{ids["due"], ids["rechecked"]}))
+	f.exec(t, "UPDATE event_deletion_requests SET deletion_status = 'COMPLETED', completed_at = now() - interval '10 minutes' WHERE id = $1", ids["notdue"])
+	f.exec(t, `UPDATE event_deletion_requests SET recheck = '{"checked_at":"2026-12-01T00:00:00Z","survivors":0,"reingested":0}' WHERE id = $1`, ids["rechecked"])
 
-	require.NoError(t, err)
-	require.False(t, ok)
-	for _, claimed := range f.claimedAt(t) {
-		require.Nil(t, claimed)
-	}
-}
+	deleting := types.NewNoLimitEventDeletionRequestFilter()
+	deleting.DeletionStatus = types.EventDeletionStatusDeleting
+	deleting.HasLastError = lo.ToPtr(false)
+	deleting.StartedAtLT = lo.ToPtr(time.Now().Add(-30 * time.Second))
+	require.Equal(t, []string{"old"}, f.listCustomers(t, deleting))
 
-func TestFailUnclaimed_SkipsClaimedRows(t *testing.T) {
-	f := newDeletionFixture(t, time.Now(), "a", "b")
-	rows, err := f.repo.ListByRequestID(f.ctx, f.requestID)
-	require.NoError(t, err)
-	require.Len(t, rows, 2)
-	_, err = f.client.Writer(f.ctx).ExecContext(f.ctx,
-		"UPDATE event_deletion_requests SET claimed_at = now() WHERE id = $1", rows[0].ID)
-	require.NoError(t, err)
+	withError := types.NewNoLimitEventDeletionRequestFilter()
+	withError.HasLastError = lo.ToPtr(true)
+	require.Equal(t, []string{"errored"}, f.listCustomers(t, withError))
 
-	ids := []string{rows[0].ID, rows[1].ID}
-	require.NoError(t, f.repo.FailUnclaimed(f.ctx, ids, types.EventDeletionReasonClaimTimeout))
+	rechecks := types.NewNoLimitEventDeletionRequestFilter()
+	rechecks.DeletionStatus = types.EventDeletionStatusCompleted
+	rechecks.CompletedAtLT = lo.ToPtr(time.Now().Add(-time.Hour))
+	rechecks.Rechecked = lo.ToPtr(false)
+	require.Equal(t, []string{"due"}, f.listCustomers(t, rechecks))
 
-	after, err := f.repo.ListByRequestID(f.ctx, f.requestID)
-	require.NoError(t, err)
-	byID := map[string]*events.DeletionRequest{}
-	for _, row := range after {
-		byID[row.ID] = row
-	}
-	require.Equal(t, types.EventDeletionStatusDeleting, byID[rows[0].ID].DeletionStatus)
-	require.Equal(t, types.EventDeletionStatusFailed, byID[rows[1].ID].DeletionStatus)
-	require.Equal(t, string(types.EventDeletionReasonClaimTimeout), *byID[rows[1].ID].FailureReason)
+	rechecked := types.NewNoLimitEventDeletionRequestFilter()
+	rechecked.Rechecked = lo.ToPtr(true)
+	require.Equal(t, []string{"rechecked"}, f.listCustomers(t, rechecked))
 }
 
 func TestUpdateProgress_WritesOnlyNonNilFields(t *testing.T) {
@@ -174,24 +163,6 @@ func TestUpdateProgress_WritesOnlyNonNilFields(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, cleared[0].LastError)
 	require.Equal(t, step, cleared[0].Step)
-}
-
-func TestClaim_ReclaimsWhenAnotherRowIsAlreadyClaimed(t *testing.T) {
-	f := newDeletionFixture(t, time.Now(), "a", "b")
-	rows, err := f.repo.ListByRequestID(f.ctx, f.requestID)
-	require.NoError(t, err)
-	require.Len(t, rows, 2)
-	_, err = f.client.Writer(f.ctx).ExecContext(f.ctx,
-		"UPDATE event_deletion_requests SET claimed_at = now() WHERE id = $1", rows[0].ID)
-	require.NoError(t, err)
-
-	ok, err := f.repo.Claim(f.ctx, f.requestID, time.Now().Add(-time.Hour))
-
-	require.NoError(t, err)
-	require.True(t, ok)
-	for _, claimed := range f.claimedAt(t) {
-		require.NotNil(t, claimed)
-	}
 }
 
 func TestMarkTerminal_CompletedClearsLastError(t *testing.T) {

@@ -236,7 +236,7 @@ func (s *InvoiceEventDeletionGateSuite) TestGate_ReleasesOnceTheDeletionIsTermin
 			inv := s.draftInvoice("inv_1", "cust_1", nil, s.periodStart, s.periodEnd)
 
 			s.NoError(s.requestRepo.MarkTerminal(s.GetContext(), []string{"evtdel_ext_1"}, status,
-				types.EventDeletionReasonAbandoned))
+				types.EventDeletionReasonTooManyEvents))
 
 			gated, err := s.svc.isInvoiceGatedOnEventDeletion(s.GetContext(), inv)
 			s.NoError(err)
@@ -313,38 +313,18 @@ func (s *InvoiceEventDeletionGateSuite) TestPayment_AllowedForAnInvoiceOutsideTh
 	s.NoError(err)
 }
 
-func (s *InvoiceEventDeletionGateSuite) TestGate_ReleasesOnceTheDeletionIsAbandoned() {
+// Queued rows hold the fence.
+func (s *InvoiceEventDeletionGateSuite) TestGate_HoldsForAQueuedDeletionOfAnyAge() {
 	s.seedCustomer("cust_1", "ext_1")
 	s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{{
-		ID:                 "evtdel_abandoned",
-		RequestID:          "req_abandoned",
-		ExternalCustomerID: "ext_1",
-		PeriodStart:        s.periodStart,
-		PeriodEnd:          s.periodEnd,
-		DeletionStatus:     types.EventDeletionStatusDeleting,
-		StartedAt:          time.Now().UTC().Add(-2 * abandonAge),
-	}}))
-	inv := s.draftInvoice("inv_1", "cust_1", nil, s.periodStart, s.periodEnd)
-
-	gated, err := s.svc.isInvoiceGatedOnEventDeletion(s.GetContext(), inv)
-
-	s.NoError(err)
-	s.Nil(gated)
-}
-
-// Claimed rows never go stale.
-func (s *InvoiceEventDeletionGateSuite) TestGate_HoldsWhileAClaimedDeletionIsOld() {
-	s.seedCustomer("cust_1", "ext_1")
-	claimedAt := time.Now().UTC().Add(-3 * time.Hour)
-	s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{{
-		ID:                 "evtdel_claimed",
-		RequestID:          "req_claimed",
+		ID:                 "evtdel_queued",
+		RequestID:          "req_queued",
 		ExternalCustomerID: "ext_1",
 		PeriodStart:        s.periodStart,
 		PeriodEnd:          s.periodEnd,
 		DeletionStatus:     types.EventDeletionStatusDeleting,
 		StartedAt:          time.Now().UTC().Add(-3 * time.Hour),
-		ClaimedAt:          &claimedAt,
+		Step:               types.EventDeletionStepWaiting,
 	}}))
 	inv := s.draftInvoice("inv_1", "cust_1", nil, s.periodStart, s.periodEnd)
 
@@ -352,7 +332,7 @@ func (s *InvoiceEventDeletionGateSuite) TestGate_HoldsWhileAClaimedDeletionIsOld
 
 	s.NoError(err)
 	s.Require().NotNil(gated)
-	s.Equal("req_claimed", gated.RequestID)
+	s.Equal("req_queued", gated.RequestID)
 }
 
 func (s *InvoiceEventDeletionGateSuite) TestLineItemEdits_RefusedWhileADeletionCoversTheInvoicePeriod() {
