@@ -117,11 +117,12 @@ func subscriptionFilterFn(ctx context.Context, sub *subscription.Subscription, f
 		}
 	}
 
-	if f.EffectiveDateForUpdate == nil && f.TimeRangeFilter != nil {
-		if f.StartTime != nil && sub.CreatedAt.Before(*f.StartTime) {
+	// Matches the ent repository: the current period lies inside the range.
+	if f.TimeRangeFilter != nil {
+		if f.StartTime != nil && sub.CurrentPeriodStart.Before(*f.StartTime) {
 			return false
 		}
-		if f.EndTime != nil && sub.CreatedAt.After(*f.EndTime) {
+		if f.EndTime != nil && sub.CurrentPeriodEnd.After(*f.EndTime) {
 			return false
 		}
 	}
@@ -748,7 +749,8 @@ func (s *InMemorySubscriptionStore) MarkOverdueGatedSubscriptionsIncomplete(ctx 
 		if inv.Status != types.StatusPublished ||
 			inv.InvoiceType != types.InvoiceTypeSubscription ||
 			inv.InvoiceStatus != types.InvoiceStatusFinalized ||
-			inv.BillingReason != string(types.InvoiceBillingReasonSubscriptionCycle) ||
+			(inv.BillingReason != string(types.InvoiceBillingReasonSubscriptionCycle) &&
+				inv.BillingReason != string(types.InvoiceBillingReasonSubscriptionRenewal)) ||
 			!lo.Contains([]types.PaymentStatus{types.PaymentStatusPending, types.PaymentStatusFailed}, inv.PaymentStatus) ||
 			!inv.AmountRemaining.IsPositive() {
 			continue
