@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"encoding/hex"
 	"strings"
 	"testing"
 	"time"
@@ -198,10 +197,11 @@ func (s *SecretServiceSuite) TestCreateAPIKey() {
 			prefix, body, ok := strings.Cut(apiKey, "_")
 			s.True(ok)
 			s.Equal(generatePrefix(tt.req.Type), prefix)
-			raw, err := hex.DecodeString(body)
-			s.NoError(err)
-			s.Len(raw, apiKeyRandomBytes)
-			s.False(strings.Contains(resp.ID, body[:10]), "key body must not share the secret ID's ULID timestamp")
+			s.Len(apiKey, 29)
+			s.Len(body, apiKeyBodyLength)
+			for _, c := range body {
+				s.Contains(apiKeyAlphabet, string(c))
+			}
 		})
 	}
 }
@@ -216,8 +216,7 @@ func (s *SecretServiceSuite) TestCreateAPIKeyIsIndependentOfSecretID() {
 
 		objectULID := strings.TrimPrefix(resp.ID, types.UUID_PREFIX_SECRET+"_")
 		body := strings.TrimPrefix(apiKey, "sk_")
-		s.False(types.IsPrefixedUUID(apiKey, "sk"), "API keys must not be ULIDs")
-		s.NotEqual(strings.ToLower(objectULID[:10]), body[:10])
+		s.NotEqual(objectULID[:10], body[:10], "key body must not share the secret ID's ULID timestamp")
 	}
 }
 

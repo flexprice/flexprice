@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 
 	"github.com/flexprice/flexprice/internal/clock"
@@ -86,19 +85,28 @@ func generateDisplayID(apiKey string) string {
 	return fmt.Sprintf("%s***%s", apiKey[:5], apiKey[len(apiKey)-2:])
 }
 
-// apiKeyRandomBytes is the amount of CSPRNG output in a key body. Keys must not be
-// ULIDs: a ULID minted in the same millisecond as the secret's object ID shares
-// its timestamp and monotonic entropy, which the list endpoint exposes.
-const apiKeyRandomBytes = 32
+// apiKeyAlphabet is Crockford base32. Each key character takes the low 5 bits of
+// one CSPRNG byte, which is uniform because 256 is a multiple of 32.
+const (
+	apiKeyAlphabet   = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+	apiKeyBodyLength = 26
+)
 
+// generateAPIKey returns 130 bits of CSPRNG output. Keys must not be ULIDs: a
+// ULID minted in the same millisecond as the secret's object ID shares its
+// timestamp and monotonic entropy, which the list endpoint exposes.
 func generateAPIKey(prefix string) (string, error) {
-	key := make([]byte, apiKeyRandomBytes)
-	if _, err := rand.Read(key); err != nil {
+	raw := make([]byte, apiKeyBodyLength)
+	if _, err := rand.Read(raw); err != nil {
 		return "", ierr.WithError(err).
 			WithHint("Failed to generate API key").
 			Mark(ierr.ErrInternal)
 	}
-	return fmt.Sprintf("%s_%s", prefix, hex.EncodeToString(key)), nil
+	body := make([]byte, apiKeyBodyLength)
+	for i, b := range raw {
+		body[i] = apiKeyAlphabet[b&31]
+	}
+	return fmt.Sprintf("%s_%s", prefix, body), nil
 }
 
 func (s *secretService) CreateAPIKey(ctx context.Context, req *dto.CreateAPIKeyRequest) (*secret.Secret, string, error) {
