@@ -105,11 +105,7 @@ func checkReportGrain(key string, params *types.ReportParams, interval types.Sch
 	if params == nil || params.Shape != string(types.ShapeTimeseries) {
 		return nil
 	}
-	grain := types.Grain(params.Grain)
-	if entry, ok := analytics.LookupReport(key); grain == "" && ok && len(entry.Grains) > 0 {
-		grain = entry.Grains[0]
-	}
-	return checkGrain(grain, interval)
+	return checkGrain(analytics.ReportGrain(key, types.Grain(params.Grain)), interval)
 }
 
 func checkGrain(grain types.Grain, interval types.ScheduledTaskInterval) error {
@@ -138,23 +134,13 @@ func intervalWindowDays(interval types.ScheduledTaskInterval) int {
 
 func (s *scheduledTaskService) checkWindowRange(ctx context.Context, task *scheduledtask.ScheduledTask, days int) error {
 	if task.EntityType != types.ScheduledTaskEntityTypeAnalyticsView {
-		return checkReportRange(task.SourceConfig.ReportKey, days)
+		return analytics.CheckReportRange(task.SourceConfig.ReportKey, days)
 	}
 	if s.analytics == nil {
 		return ierr.NewError("analytics service not configured").Mark(ierr.ErrInternal)
 	}
 	_, err := s.analytics.ValidateViewSource(ctx, task.SourceConfig.ViewID, days)
 	return err
-}
-
-func checkReportRange(key string, days int) error {
-	entry, ok := analytics.LookupReport(key)
-	if !ok || entry.MaxRangeDays <= 0 || days <= entry.MaxRangeDays {
-		return nil
-	}
-	return ierr.NewErrorf("report covers at most %d days", entry.MaxRangeDays).
-		WithHintf("This report covers at most %d days; choose a shorter interval or window", entry.MaxRangeDays).
-		Mark(ierr.ErrValidation)
 }
 
 // CreateScheduledTask creates a new scheduled task

@@ -2,7 +2,7 @@ package service
 
 import (
 	"context"
-	"fmt"
+	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -89,11 +89,11 @@ func (s *analyticsService) executeBilling(ctx context.Context, rv *analytics.Res
 		return nil, err
 	}
 	if len(rv.Metrics) == 1 {
-		if bm, ok := analytics.LookupBillingMetric(rv.Metrics[0]); ok && bm.MaxRangeDays > 0 &&
-			rv.Time.To.Sub(rv.Time.From) > time.Duration(bm.MaxRangeDays)*24*time.Hour {
-			return nil, ierr.NewErrorf("range exceeds %d days for this report", bm.MaxRangeDays).
-				WithHint(fmt.Sprintf("Choose a range of %d days or less", bm.MaxRangeDays)).
-				Mark(ierr.ErrValidation)
+		if bm, ok := analytics.LookupBillingMetric(rv.Metrics[0]); ok {
+			days := int(math.Ceil(rv.Time.To.Sub(rv.Time.From).Hours() / 24))
+			if err := analytics.CheckRangeDays(bm.MaxRangeDays, days); err != nil {
+				return nil, err
+			}
 		}
 	}
 	out, err := s.ReportsRepo.RunReport(ctx, rv, types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
@@ -619,7 +619,7 @@ func (s *analyticsService) ValidateReportSource(_ context.Context, key string, p
 	if _, err := reportRequestFromParams(params, "").ValidateForReport(key, s.ReportsRepo.MaxRows()); err != nil {
 		return err
 	}
-	return checkReportRange(key, windowDays)
+	return analytics.CheckReportRange(key, windowDays)
 }
 
 // ValidateViewSource checks the view and returns its timeseries grain.
@@ -643,17 +643,15 @@ func (s *analyticsService) ValidateViewSource(ctx context.Context, viewID string
 		if _, err := analytics.ResolveVariables(def, nil); err != nil {
 			return "", err
 		}
-		return grain, checkReportRange(string(def.Metrics[0]), windowDays)
+		return grain, analytics.CheckReportRange(string(def.Metrics[0]), windowDays)
 	}
 	rv, err := analytics.ResolveVariables(def, nil)
 	if err != nil {
 		return "", err
 	}
 	if rv.Family == types.FamilyBilling && len(rv.Metrics) == 1 {
-		if bm, ok := analytics.LookupBillingMetric(rv.Metrics[0]); ok && bm.MaxRangeDays > 0 && windowDays > bm.MaxRangeDays {
-			return "", ierr.NewErrorf("view covers at most %d days", bm.MaxRangeDays).
-				WithHintf("This view covers at most %d days; choose a shorter interval", bm.MaxRangeDays).
-				Mark(ierr.ErrValidation)
+		if bm, ok := analytics.LookupBillingMetric(rv.Metrics[0]); ok {
+			return grain, analytics.CheckRangeDays(bm.MaxRangeDays, windowDays)
 		}
 	}
 	return grain, nil
@@ -673,14 +671,10 @@ func viewGrain(def *analytics.ViewDefinition) types.Grain {
 	if def.Shape != types.ShapeTimeseries {
 		return ""
 	}
-	grain := def.Time.Grain
-	if grain != "" || def.Family != types.FamilyReport || len(def.Metrics) == 0 {
-		return grain
+	if def.Family != types.FamilyReport || len(def.Metrics) == 0 {
+		return def.Time.Grain
 	}
-	if entry, ok := analytics.LookupReport(string(def.Metrics[0])); ok && len(entry.Grains) > 0 {
-		return entry.Grains[0]
-	}
-	return ""
+	return analytics.ReportGrain(string(def.Metrics[0]), def.Time.Grain)
 }
 
 // exportDefinition pins the range and drops its variable.
