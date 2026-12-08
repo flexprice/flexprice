@@ -68,6 +68,8 @@ func buildMarkupPriceRequest(p *dto.PriceResponse, percent decimal.Decimal, subI
 	}
 
 	req.MarkupSourcePriceID = p.ID
+	req.GroupID = p.GroupID
+	req.StartDate = p.StartDate
 	if p.MinQuantity != nil {
 		req.MinQuantity = lo.ToPtr(p.MinQuantity.IntPart())
 	}

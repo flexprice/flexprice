@@ -669,7 +669,7 @@ type CreateSubscriptionRequest struct {
 	AutoInvoiceThreshold *decimal.Decimal `json:"auto_invoice_threshold,omitempty" swaggertype:"string"`
 
 	// MarkupPercent raises every usage price from the plan by this percentage for this subscription.
-	// Greater than 0, at most 2 decimal places. Cannot be used with phases.
+	// Greater than 0 and at most 1000, with at most 2 decimal places. Cannot be used with phases.
 	MarkupPercent *decimal.Decimal `json:"markup_percent,omitempty" swaggertype:"string"`
 
 	// IncludePriceIDs selects which plan prices to attach. Nil/omitted attaches matching-cadence
@@ -1122,12 +1122,22 @@ func (r *CreateSubscriptionRequest) validateMarkupPercent() error {
 	return nil
 }
 
-// checkMarkupPercent accepts a markup percentage greater than 0 with at most 2 decimal places.
+// maxMarkupPercent is the largest markup percentage a subscription accepts.
+var maxMarkupPercent = decimal.NewFromInt(1000)
+
+// checkMarkupPercent accepts a markup percentage greater than 0 and at most maxMarkupPercent, with at most 2 decimal places.
 func checkMarkupPercent(percent decimal.Decimal) error {
 	details := map[string]any{"markup_percent": percent.String()}
 	if !percent.IsPositive() {
 		return ierr.NewError("markup_percent must be greater than 0").
 			WithHint("markup_percent must be greater than 0").
+			WithReportableDetails(details).
+			Mark(ierr.ErrValidation)
+	}
+
+	if percent.GreaterThan(maxMarkupPercent) {
+		return ierr.NewErrorf("markup_percent can be at most %s", maxMarkupPercent.String()).
+			WithHintf("markup_percent can be at most %s", maxMarkupPercent.String()).
 			WithReportableDetails(details).
 			Mark(ierr.ErrValidation)
 	}

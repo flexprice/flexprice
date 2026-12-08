@@ -11893,6 +11893,8 @@ func TestBuildMarkupPriceRequest(t *testing.T) {
 		TransformQuantity: price.JSONBTransformQuantity{DivideBy: 100},
 		MinQuantity:       lo.ToPtr(dec("5")),
 		MeterID:           "meter_1",
+		GroupID:           "group_1",
+		StartDate:         lo.ToPtr(time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)),
 	}
 
 	req, err := buildMarkupPriceRequest(&dto.PriceResponse{Price: planPrice}, dec("25"), "subs_1")
@@ -11906,4 +11908,6 @@ func TestBuildMarkupPriceRequest(t *testing.T) {
 	require.Equal(t, 100, req.TransformQuantity.DivideBy)
 	require.Equal(t, int64(5), *req.MinQuantity)
 	require.Equal(t, "meter_1", req.MeterID)
+	require.Equal(t, "group_1", req.GroupID, "group-scoped commitments still cover the copy")
+	require.Equal(t, planPrice.StartDate, req.StartDate, "draft activation keeps the plan price's start")
 }
