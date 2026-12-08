@@ -214,14 +214,15 @@ func partialUpdateCases() []partialUpdateCase {
 			},
 		},
 		{
-			key: types.SettingKeyFeatureFlags,
+			key: types.SettingKeyUIFeatureFlags,
 			requests: []map[string]interface{}{
 				{"flags": []map[string]interface{}{{"key": "dunning", "is_enabled": true, "value": "v1"}}},
 				{"flags": []map[string]interface{}{{"key": "transactions", "is_enabled": true}}},
-				{"flags": []map[string]interface{}{{"key": "dunning", "is_enabled": false, "value": "v1"}}},
+				{"flags": []map[string]interface{}{{"key": "dunning", "is_enabled": false}}},
+				{"flags": []map[string]interface{}{{"key": "transactions", "value": "beta"}}},
 			},
 			want: map[string]string{
-				"flags": "[map[is_enabled:false key:dunning value:v1] map[is_enabled:true key:transactions value:]]",
+				"flags": "[map[is_enabled:false key:dunning value:v1] map[is_enabled:true key:transactions value:beta]]",
 			},
 		},
 	}
@@ -318,12 +319,12 @@ func (s *SettingsServiceSuite) TestUpdateSettingByKey_InvalidFieldRejected() {
 		value map[string]interface{}
 	}{
 		{name: "invoice format", key: types.SettingKeyInvoiceConfig, value: map[string]interface{}{"format": "MMYYYY"}},
-		{name: "unknown feature flag", key: types.SettingKeyFeatureFlags, value: featureFlagsValue(map[string]interface{}{"key": "billing", "is_enabled": true})},
-		{name: "empty feature flag key", key: types.SettingKeyFeatureFlags, value: featureFlagsValue(map[string]interface{}{"key": "", "is_enabled": true})},
-		{name: "non-boolean is_enabled", key: types.SettingKeyFeatureFlags, value: featureFlagsValue(map[string]interface{}{"key": "dunning", "is_enabled": "yes"})},
-		{name: "non-string value", key: types.SettingKeyFeatureFlags, value: featureFlagsValue(map[string]interface{}{"key": "dunning", "value": 5})},
-		{name: "duplicate feature flag", key: types.SettingKeyFeatureFlags, value: featureFlagsValue(map[string]interface{}{"key": "dunning"}, map[string]interface{}{"key": "dunning"})},
-		{name: "no feature flags", key: types.SettingKeyFeatureFlags, value: map[string]interface{}{"dunning": true}},
+		{name: "unknown feature flag", key: types.SettingKeyUIFeatureFlags, value: featureFlagsValue(map[string]interface{}{"key": "billing", "is_enabled": true})},
+		{name: "empty feature flag key", key: types.SettingKeyUIFeatureFlags, value: featureFlagsValue(map[string]interface{}{"key": "", "is_enabled": true})},
+		{name: "non-boolean is_enabled", key: types.SettingKeyUIFeatureFlags, value: featureFlagsValue(map[string]interface{}{"key": "dunning", "is_enabled": "yes"})},
+		{name: "non-string value", key: types.SettingKeyUIFeatureFlags, value: featureFlagsValue(map[string]interface{}{"key": "dunning", "value": 5})},
+		{name: "duplicate feature flag", key: types.SettingKeyUIFeatureFlags, value: featureFlagsValue(map[string]interface{}{"key": "dunning"}, map[string]interface{}{"key": "dunning"})},
+		{name: "no feature flags", key: types.SettingKeyUIFeatureFlags, value: map[string]interface{}{"dunning": true}},
 	}
 	for _, tc := range tests {
 		s.Run(tc.name, func() {
@@ -347,7 +348,7 @@ func featureFlagsResponse(dunning, transactions bool) map[string]interface{} {
 
 // Feature flags default to off and are kept apart per tenant and environment.
 func (s *SettingsServiceSuite) TestFeatureFlags_DefaultsAndIsolation() {
-	key := types.SettingKeyFeatureFlags
+	key := types.SettingKeyUIFeatureFlags
 	enabledCtx := s.GetContext()
 	otherEnvCtx := types.SetEnvironmentID(enabledCtx, "env_other")
 	otherTenantCtx := types.SetTenantID(enabledCtx, "tenant_other")
@@ -387,7 +388,7 @@ func (s *SettingsServiceSuite) TestFeatureFlags_StoredRowIsCompleted() {
 		ID:            types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SETTING),
 		BaseModel:     types.GetDefaultBaseModel(ctx),
 		EnvironmentID: types.GetEnvironmentID(ctx),
-		Key:           types.SettingKeyFeatureFlags,
+		Key:           types.SettingKeyUIFeatureFlags,
 		Value: featureFlagsValue(
 			map[string]interface{}{"key": "transactions", "is_enabled": true, "value": ""},
 			map[string]interface{}{"key": "retired", "is_enabled": true, "value": ""},
@@ -395,7 +396,7 @@ func (s *SettingsServiceSuite) TestFeatureFlags_StoredRowIsCompleted() {
 	})
 	s.Require().NoError(err)
 
-	resp, err := s.service.GetSettingByKey(ctx, types.SettingKeyFeatureFlags)
+	resp, err := s.service.GetSettingByKey(ctx, types.SettingKeyUIFeatureFlags)
 	s.Require().NoError(err)
 	s.Equal(featureFlagsResponse(false, true), resp.Value)
 }

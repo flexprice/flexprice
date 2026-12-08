@@ -44,7 +44,7 @@ const (
 	SettingKeyBillingEntityConfig         SettingKey = "billing_entity_config"
 	SettingKeyEmailNotificationConfig     SettingKey = "email_notification_config"
 	SettingKeyCollectionsConfig           SettingKey = "collections_config"
-	SettingKeyFeatureFlags                SettingKey = "feature_flags"
+	SettingKeyUIFeatureFlags              SettingKey = "ui_feature_flags"
 )
 
 func (s *SettingKey) Validate() error {
@@ -75,7 +75,7 @@ func (s *SettingKey) Validate() error {
 		SettingKeyBillingEntityConfig,
 		SettingKeyEmailNotificationConfig,
 		SettingKeyCollectionsConfig,
-		SettingKeyFeatureFlags,
+		SettingKeyUIFeatureFlags,
 	}
 
 	if !lo.Contains(allowedKeys, *s) {
@@ -1007,8 +1007,8 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 			DefaultValue: map[string]interface{}{"enabled": false},
 			Description:  "Enable Collections (the board and payment reminders); needs emails to be enabled",
 		},
-		SettingKeyFeatureFlags: {
-			Key:          SettingKeyFeatureFlags,
+		SettingKeyUIFeatureFlags: {
+			Key:          SettingKeyUIFeatureFlags,
 			DefaultValue: defaultFeatureFlagsValue(),
 			Description:  "Feature flags of this environment; every flag is off unless enabled",
 		},
@@ -1209,7 +1209,7 @@ func ValidateSettingValue(key SettingKey, value map[string]interface{}) error {
 		}
 		return cfg.Validate()
 
-	case SettingKeyFeatureFlags:
+	case SettingKeyUIFeatureFlags:
 		cfg, err := utils.ToStruct[FeatureFlagsConfig](value)
 		if err != nil {
 			return err
@@ -1379,7 +1379,9 @@ func (c CollectionsConfig) Validate() error {
 type FeatureFlag string
 
 const (
-	FeatureFlagDunning      FeatureFlag = "dunning"
+	// FeatureFlagDunning shows the dunning area.
+	FeatureFlagDunning FeatureFlag = "dunning"
+	// FeatureFlagTransactions shows the transactions area.
 	FeatureFlagTransactions FeatureFlag = "transactions"
 )
 
@@ -1391,15 +1393,14 @@ func AllFeatureFlags() []FeatureFlag {
 	}
 }
 
-// FeatureFlagState is one feature flag's setting in an environment.
+// FeatureFlagState is one feature flag's state in an environment.
 type FeatureFlagState struct {
 	Key       FeatureFlag `json:"key"`
 	IsEnabled bool        `json:"is_enabled"`
 	Value     string      `json:"value"`
 }
 
-// FeatureFlagsConfig holds an environment's feature flags. It only controls what the dashboard shows;
-// a flag that was never stored is off with an empty value.
+// FeatureFlagsConfig holds an environment's feature flags; a flag never stored is off with an empty value.
 type FeatureFlagsConfig struct {
 	Flags []FeatureFlagState `json:"flags"`
 }
@@ -1415,37 +1416,23 @@ func (c FeatureFlagsConfig) IsEnabled(key FeatureFlag) bool {
 }
 
 func (c FeatureFlagsConfig) Validate() error {
-	allowed := AllFeatureFlags()
-	seen := make(map[FeatureFlag]bool, len(c.Flags))
+	keys := make([]FeatureFlag, 0, len(c.Flags))
 	for _, flag := range c.Flags {
-		if !lo.Contains(allowed, flag.Key) {
-			return ierr.NewErrorf("unknown feature flag %q", flag.Key).
-				WithHintf("Feature flag must be one of %v", allowed).
-				Mark(ierr.ErrValidation)
-		}
-		if seen[flag.Key] {
-			return ierr.NewErrorf("feature flag %q is listed more than once", flag.Key).
-				WithHint("List each feature flag at most once").
-				Mark(ierr.ErrValidation)
-		}
-		seen[flag.Key] = true
+		keys = append(keys, flag.Key)
 	}
-	return nil
+	return validateFeatureFlagKeys(keys)
 }
 
-// WithFlags returns every known flag in order, each taken from flags, else from c, else off.
-func (c FeatureFlagsConfig) WithFlags(flags []FeatureFlagState) FeatureFlagsConfig {
-	byKey := make(map[FeatureFlag]FeatureFlagState, len(c.Flags)+len(flags))
+// Resolve returns every known flag in order, filling in flags never stored and dropping retired ones.
+func (c FeatureFlagsConfig) Resolve() FeatureFlagsConfig {
+	stored := make(map[FeatureFlag]FeatureFlagState, len(AllFeatureFlags()))
 	for _, flag := range c.Flags {
-		byKey[flag.Key] = flag
-	}
-	for _, flag := range flags {
-		byKey[flag.Key] = flag
+		stored[flag.Key] = flag
 	}
 
 	resolved := make([]FeatureFlagState, 0, len(AllFeatureFlags()))
 	for _, key := range AllFeatureFlags() {
-		flag, ok := byKey[key]
+		flag, ok := stored[key]
 		if !ok {
 			flag = FeatureFlagState{Key: key}
 		}
@@ -1454,9 +1441,69 @@ func (c FeatureFlagsConfig) WithFlags(flags []FeatureFlagState) FeatureFlagsConf
 	return FeatureFlagsConfig{Flags: resolved}
 }
 
-// Resolve returns every known flag in order, filling in flags never stored and dropping retired ones.
-func (c FeatureFlagsConfig) Resolve() FeatureFlagsConfig {
-	return c.WithFlags(nil)
+// Apply returns every known flag with the patch's supplied fields set; fields it leaves out keep their value.
+func (c FeatureFlagsConfig) Apply(patch FeatureFlagsPatch) FeatureFlagsConfig {
+	resolved := c.Resolve()
+
+	for _, change := range patch.Flags {
+		for i := range resolved.Flags {
+			if resolved.Flags[i].Key != change.Key {
+				continue
+			}
+			if change.IsEnabled != nil {
+				resolved.Flags[i].IsEnabled = *change.IsEnabled
+			}
+			if change.Value != nil {
+				resolved.Flags[i].Value = *change.Value
+			}
+		}
+	}
+	return resolved
+}
+
+// FeatureFlagPatch changes one flag; a nil field keeps the stored value.
+type FeatureFlagPatch struct {
+	Key       FeatureFlag `json:"key"`
+	IsEnabled *bool       `json:"is_enabled,omitempty"`
+	Value     *string     `json:"value,omitempty"`
+}
+
+// FeatureFlagsPatch is a feature flags update carrying only the flags and fields it changes.
+type FeatureFlagsPatch struct {
+	Flags []FeatureFlagPatch `json:"flags"`
+}
+
+func (p FeatureFlagsPatch) Validate() error {
+	if len(p.Flags) == 0 {
+		return ierr.NewError("no feature flags to update").
+			WithHint("Send flags as a list of {key, is_enabled, value}").
+			Mark(ierr.ErrValidation)
+	}
+
+	keys := make([]FeatureFlag, 0, len(p.Flags))
+	for _, change := range p.Flags {
+		keys = append(keys, change.Key)
+	}
+	return validateFeatureFlagKeys(keys)
+}
+
+func validateFeatureFlagKeys(keys []FeatureFlag) error {
+	allowed := AllFeatureFlags()
+	seen := make(map[FeatureFlag]bool, len(allowed))
+	for _, key := range keys {
+		if !lo.Contains(allowed, key) {
+			return ierr.NewErrorf("unknown feature flag %q", key).
+				WithHintf("Feature flag must be one of %v", allowed).
+				Mark(ierr.ErrValidation)
+		}
+		if seen[key] {
+			return ierr.NewErrorf("feature flag %q is listed more than once", key).
+				WithHint("List each feature flag at most once").
+				Mark(ierr.ErrValidation)
+		}
+		seen[key] = true
+	}
+	return nil
 }
 
 func defaultFeatureFlagsValue() map[string]interface{} {

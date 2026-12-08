@@ -6,6 +6,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/postgres"
 	workflowModels "github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
@@ -216,7 +217,7 @@ func resolvedValueMap[T any](key types.SettingKey, fetched map[string]interface{
 	return resolveValueMap[T](resolvedSettingMap)
 }
 
-// resolver is a setting whose value needs completing beyond the top-level default overlay.
+// resolver is a setting type whose stored value is completed after defaults are applied, such as by adding missing list entries.
 type resolver[T any] interface {
 	Resolve() T
 }
@@ -235,32 +236,66 @@ func resolveValueMap[T any](value map[string]interface{}) (map[string]interface{
 	return utils.ToMap(any(typed).(resolver[T]).Resolve())
 }
 
-// mergeFeatureFlags turns a request carrying some flags into one carrying every flag, so the
-// top-level merge does not drop the flags the request leaves out.
-func (s *settingsService) mergeFeatureFlags(ctx context.Context, req *dto.UpdateSettingRequest) (*dto.UpdateSettingRequest, error) {
-	update, err := utils.ToStruct[types.FeatureFlagsConfig](req.Value)
+// updateFeatureFlags applies a patch to the stored flags. The read, apply and write run under one lock per
+// tenant and environment, so concurrent patches to different flags do not undo each other.
+func (s *settingsService) updateFeatureFlags(ctx context.Context, req *dto.UpdateSettingRequest) (*dto.SettingResponse, error) {
+	key := types.SettingKeyUIFeatureFlags
+
+	patch, err := utils.ToStruct[types.FeatureFlagsPatch](req.Value)
 	if err != nil {
 		return nil, err
 	}
-	if len(update.Flags) == 0 {
-		return nil, ierr.NewError("no feature flags to update").
-			WithHint("Send flags as a list of {key, is_enabled, value}").
-			Mark(ierr.ErrValidation)
-	}
-	if err := update.Validate(); err != nil {
+	if err := patch.Validate(); err != nil {
 		return nil, err
 	}
 
-	current, err := GetSetting[types.FeatureFlagsConfig](s, ctx, types.SettingKeyFeatureFlags)
+	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if err := s.DB.LockWithWait(txCtx, postgres.LockRequest{Key: featureFlagsLockKey(txCtx)}); err != nil {
+			return ierr.WithError(err).
+				WithHint("Failed to acquire feature flags lock").
+				Mark(ierr.ErrInternal)
+		}
+
+		stored, err := s.SettingsRepo.GetByKeyUncached(txCtx, types.GetEnvironmentID(txCtx), key)
+		if err != nil && !ierr.IsNotFound(err) {
+			return err
+		}
+
+		var current types.FeatureFlagsConfig
+		if stored != nil {
+			current, err = utils.ToStruct[types.FeatureFlagsConfig](stored.Value)
+			if err != nil {
+				return err
+			}
+		}
+
+		value, err := utils.ToMap(current.Apply(patch))
+		if err != nil {
+			return err
+		}
+
+		if stored != nil {
+			stored.Value = value
+			return s.SettingsRepo.Update(txCtx, stored)
+		}
+
+		return s.SettingsRepo.Create(txCtx, &settings.Setting{
+			ID:            types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SETTING),
+			BaseModel:     types.GetDefaultBaseModel(txCtx),
+			EnvironmentID: types.GetEnvironmentID(txCtx),
+			Key:           key,
+			Value:         value,
+		})
+	})
 	if err != nil {
 		return nil, err
 	}
 
-	value, err := utils.ToMap(current.WithFlags(update.Flags))
-	if err != nil {
-		return nil, err
-	}
-	return &dto.UpdateSettingRequest{Value: value}, nil
+	return s.GetSettingByKey(ctx, key)
+}
+
+func featureFlagsLockKey(ctx context.Context) string {
+	return "settings:" + string(types.SettingKeyUIFeatureFlags) + ":" + types.GetTenantID(ctx) + ":" + types.GetEnvironmentID(ctx)
 }
 
 // GetSetting retrieves a setting and returns it as a typed struct
@@ -461,7 +496,7 @@ func (s *settingsService) GetSettingByKeyUnchecked(ctx context.Context, key type
 		return getSettingByKey[types.EmailNotificationConfig](s, ctx, key)
 	case types.SettingKeyCollectionsConfig:
 		return getSettingByKey[types.CollectionsConfig](s, ctx, key)
-	case types.SettingKeyFeatureFlags:
+	case types.SettingKeyUIFeatureFlags:
 		return getSettingByKey[types.FeatureFlagsConfig](s, ctx, key)
 	default:
 		return nil, ierr.NewErrorf("unknown setting key: %s", key).
@@ -547,12 +582,8 @@ func (s *settingsService) UpdateSettingByKey(ctx context.Context, key types.Sett
 			return nil, err
 		}
 		return updateSettingByKey[types.CollectionsConfig](s, ctx, key, req)
-	case types.SettingKeyFeatureFlags:
-		merged, err := s.mergeFeatureFlags(ctx, req)
-		if err != nil {
-			return nil, err
-		}
-		return updateSettingByKey[types.FeatureFlagsConfig](s, ctx, key, merged)
+	case types.SettingKeyUIFeatureFlags:
+		return s.updateFeatureFlags(ctx, req)
 	default:
 		return nil, ierr.NewErrorf("unknown setting key: %s", key).
 			WithHintf("Unknown setting key: %s", key).
