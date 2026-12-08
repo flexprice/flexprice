@@ -133,7 +133,7 @@ func TestDescribeCommand_PrintsMatrix(t *testing.T) {
 	if err := describeSuite("", cat, &out, &out); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "events/day: 53472") || !strings.Contains(out.String(), "taxed") {
+	if !strings.Contains(out.String(), "events/day: 65472") || !strings.Contains(out.String(), "taxed") {
 		t.Errorf("describe output:\n%s", out.String())
 	}
 	if err := validateSuite("", cat, &out); err != nil {
@@ -146,7 +146,7 @@ func TestValidateCommand_DefaultSuiteWithRealCatalog(t *testing.T) {
 	if err := validateSuite("", newCatalog(), &out); err != nil {
 		t.Fatalf("the embedded suite must validate against the shipped catalog: %v", err)
 	}
-	if !strings.Contains(out.String(), "46 bindings") || !strings.Contains(out.String(), "53472 events/day") {
+	if !strings.Contains(out.String(), "48 bindings") || !strings.Contains(out.String(), "65472 events/day") {
 		t.Errorf("summary = %q", out.String())
 	}
 }
