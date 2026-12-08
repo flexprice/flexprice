@@ -20,6 +20,8 @@ type CreateScheduledTaskRequest struct {
 	Enabled      bool                          `json:"enabled"`
 	JobConfig    *types.S3JobConfig            `json:"job_config,omitempty"`
 	Schedule     *types.ExportSchedule         `json:"schedule,omitempty"`
+	// Required for report and analytics_view exports.
+	SourceConfig *types.ExportSourceConfig `json:"source_config,omitempty"`
 }
 
 const maxScheduledTaskNameLength = 120
@@ -48,6 +50,16 @@ func (r *CreateScheduledTaskRequest) Validate() error {
 		return err
 	}
 
+	if err := scheduledtask.ValidateSourceConfig(r.EntityType, r.SourceConfig); err != nil {
+		return err
+	}
+
+	if scheduledtask.IsReportSource(r.EntityType) {
+		if err := r.validateReportSource(); err != nil {
+			return err
+		}
+	}
+
 	if r.ConnectionID != "" {
 		if r.JobConfig == nil {
 			return ierr.NewError("job_config is required").
@@ -69,6 +81,28 @@ func (r *CreateScheduledTaskRequest) Validate() error {
 		}
 	}
 
+	return nil
+}
+
+func (r *CreateScheduledTaskRequest) validateReportSource() error {
+	switch r.Interval {
+	case types.ScheduledTaskIntervalDaily, types.ScheduledTaskIntervalWeekly, types.ScheduledTaskIntervalMonthly:
+		if r.Schedule == nil {
+			return ierr.NewError("schedule is required").
+				WithHint("Scheduled report exports require a schedule").
+				Mark(ierr.ErrValidation)
+		}
+	case types.ScheduledTaskIntervalManual:
+	default:
+		return ierr.NewError("invalid interval for report export").
+			WithHint("Use daily, weekly, monthly or manual").
+			Mark(ierr.ErrValidation)
+	}
+	if r.JobConfig != nil && len(r.JobConfig.ExportMetadataFields) > 0 {
+		return ierr.NewError("export_metadata_fields not supported").
+			WithHint("Report exports do not take metadata fields").
+			Mark(ierr.ErrValidation)
+	}
 	return nil
 }
 
@@ -107,6 +141,7 @@ type ScheduledTaskResponse struct {
 	Name          string                        `json:"name,omitempty"`
 	ManagedCopy   bool                          `json:"managed_copy,omitempty"`
 	Schedule      *types.ExportSchedule         `json:"schedule,omitempty"`
+	SourceConfig  *types.ExportSourceConfig     `json:"source_config,omitempty"`
 	Status        string                        `json:"status"`
 	CreatedAt     time.Time                     `json:"created_at"`
 	UpdatedAt     time.Time                     `json:"updated_at"`
@@ -129,6 +164,7 @@ func ToScheduledTaskResponse(task *scheduledtask.ScheduledTask) *ScheduledTaskRe
 		Name:          task.Name,
 		ManagedCopy:   task.IsManagedCopy(),
 		Schedule:      task.Schedule,
+		SourceConfig:  task.SourceConfig,
 		Status:        string(task.Status),
 		CreatedAt:     task.CreatedAt,
 		UpdatedAt:     task.UpdatedAt,
@@ -257,7 +293,8 @@ type ExportRequest struct {
 	// Writes to the Flexprice bucket.
 	ManagedCopy bool `json:"managed_copy,omitempty"`
 	// Run identifier; makes each run write a distinct object.
-	TaskID string `json:"task_id,omitempty"`
+	TaskID       string                    `json:"task_id,omitempty"`
+	SourceConfig *types.ExportSourceConfig `json:"source_config,omitempty"`
 }
 
 // ExportResponse represents the result of an export operation
@@ -267,4 +304,5 @@ type ExportResponse struct {
 	FileURL       string                        `json:"file_url"`
 	FileSizeBytes int64                         `json:"file_size_bytes"`
 	ExportedAt    time.Time                     `json:"exported_at"`
+	Metadata      map[string]string             `json:"metadata,omitempty"`
 }

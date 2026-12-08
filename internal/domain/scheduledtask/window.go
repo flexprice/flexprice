@@ -86,6 +86,16 @@ func Window(interval types.ScheduledTaskInterval, schedule *types.ExportSchedule
 	return start.UTC(), end.UTC(), nil
 }
 
+// ReportWindow returns the last full UTC period before scheduledStart.
+func ReportWindow(interval types.ScheduledTaskInterval, scheduledStart time.Time) (time.Time, time.Time, error) {
+	if interval == types.ScheduledTaskIntervalHourly {
+		return time.Time{}, time.Time{}, ierr.NewError("hourly report exports are not supported").
+			WithHint("Report exports run daily, weekly or monthly").
+			Mark(ierr.ErrValidation)
+	}
+	return Window(interval, &types.ExportSchedule{Timezone: "UTC"}, scheduledStart.UTC())
+}
+
 // Cron returns the schedule's cron expression.
 func Cron(interval types.ScheduledTaskInterval, schedule *types.ExportSchedule) (string, error) {
 	if err := interval.Validate(); err != nil {

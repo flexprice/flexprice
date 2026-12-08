@@ -148,3 +148,46 @@ func TestBoundsScheduledMatchesWindow(t *testing.T) {
 		}
 	}
 }
+
+func TestReportWindow(t *testing.T) {
+	tests := []struct {
+		name      string
+		interval  types.ScheduledTaskInterval
+		tz        string
+		start     string
+		wantStart string
+		wantEnd   string
+		wantErr   bool
+	}{
+		{"daily", types.ScheduledTaskIntervalDaily, "UTC", "2026-11-10T19:00:00Z", "2026-11-09T00:00:00Z", "2026-11-10T00:00:00Z", false},
+		{"weekly", types.ScheduledTaskIntervalWeekly, "UTC", "2026-11-11T05:00:00Z", "2026-11-02T00:00:00Z", "2026-11-09T00:00:00Z", false},
+		{"monthly", types.ScheduledTaskIntervalMonthly, "UTC", "2026-11-01T00:30:00Z", "2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z", false},
+		{"manual no schedule", types.ScheduledTaskIntervalManual, "", "2026-11-11T08:00:00Z", "2026-11-10T00:00:00Z", "2026-11-11T00:00:00Z", false},
+		{"hourly", types.ScheduledTaskIntervalHourly, "UTC", "2026-11-11T08:00:00Z", "", "", true},
+		{"daily IST", types.ScheduledTaskIntervalDaily, "Asia/Kolkata", "2026-11-10T19:00:00Z", "2026-11-09T00:00:00Z", "2026-11-10T00:00:00Z", false},
+		{"daily IST next day", types.ScheduledTaskIntervalDaily, "Asia/Kolkata", "2026-11-11T19:00:00Z", "2026-11-10T00:00:00Z", "2026-11-11T00:00:00Z", false},
+		{"weekly IST", types.ScheduledTaskIntervalWeekly, "Asia/Kolkata", "2026-11-15T19:00:00Z", "2026-11-02T00:00:00Z", "2026-11-09T00:00:00Z", false},
+		{"monthly IST", types.ScheduledTaskIntervalMonthly, "Asia/Kolkata", "2026-11-30T19:00:00Z", "2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z", false},
+		{"monthly LA", types.ScheduledTaskIntervalMonthly, "America/Los_Angeles", "2026-12-01T05:00:00Z", "2026-11-01T00:00:00Z", "2026-12-01T00:00:00Z", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s, e, err := ReportWindow(tt.interval, mustTime(t, tt.start))
+			if tt.wantErr {
+				if err == nil {
+					t.Fatal("expected error")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if e.After(mustTime(t, tt.start)) {
+				t.Fatalf("end %v after fire time", e)
+			}
+			if !s.Equal(mustTime(t, tt.wantStart)) || !e.Equal(mustTime(t, tt.wantEnd)) {
+				t.Fatalf("got [%v, %v)", s, e)
+			}
+		})
+	}
+}

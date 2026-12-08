@@ -82,12 +82,7 @@ func (v ViewDefinition) ValidateReport(maxRows int) error {
 		return err
 	}
 	days, _ := ReportRangeMaxDays(v.Time.Range)
-	if d := entry.MaxRangeDays; d > 0 && days > d {
-		return ierr.NewErrorf("range exceeds %d days for this report", d).
-			WithHint(fmt.Sprintf("Choose a range of %d days or less", d)).
-			Mark(ierr.ErrValidation)
-	}
-	return nil
+	return CheckRangeDays(entry.MaxRangeDays, days)
 }
 
 func (req *ReportQuery) ValidateAgainst(e *ReportCatalogEntry, maxRows int) error {

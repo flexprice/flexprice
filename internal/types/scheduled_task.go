@@ -74,7 +74,32 @@ const (
 	ScheduledTaskEntityTypeCreditUsage    ScheduledTaskEntityType = "credit_usage"
 	ScheduledTaskEntityTypeUsageAnalytics ScheduledTaskEntityType = "usage_analytics"
 	ScheduledTaskEntityTypeRevenueFacts   ScheduledTaskEntityType = "revenue_facts"
+	ScheduledTaskEntityTypeReport         ScheduledTaskEntityType = "report"
+	ScheduledTaskEntityTypeAnalyticsView  ScheduledTaskEntityType = "analytics_view"
 )
+
+// One report filter.
+type ReportParamFilter struct {
+	Field string   `json:"field"`
+	Op    string   `json:"op" enums:"eq,in"`
+	Value []string `json:"value,omitempty"`
+}
+
+// Report export parameters.
+type ReportParams struct {
+	Shape      string              `json:"shape" validate:"required" enums:"timeseries,breakdown,scalar"`
+	Dimensions []string            `json:"dimensions,omitempty"`
+	Grain      string              `json:"grain,omitempty" enums:"day,week,month"`
+	Currency   string              `json:"currency,omitempty"`
+	Filters    []ReportParamFilter `json:"filters,omitempty"`
+}
+
+// Report or view source.
+type ExportSourceConfig struct {
+	ReportKey    string        `json:"report_key,omitempty"`
+	ReportParams *ReportParams `json:"report_params,omitempty"`
+	ViewID       string        `json:"view_id,omitempty"`
+}
 
 // Validate validates the entity type
 func (e ScheduledTaskEntityType) Validate() error {
@@ -87,6 +112,8 @@ func (e ScheduledTaskEntityType) Validate() error {
 		ScheduledTaskEntityTypeCreditUsage,
 		ScheduledTaskEntityTypeUsageAnalytics,
 		ScheduledTaskEntityTypeRevenueFacts,
+		ScheduledTaskEntityTypeReport,
+		ScheduledTaskEntityTypeAnalyticsView,
 	}
 	if e == "" {
 		return ierr.NewError("entity type is required").
@@ -99,7 +126,7 @@ func (e ScheduledTaskEntityType) Validate() error {
 		}
 	}
 	return ierr.NewError("invalid entity type").
-		WithHint("Entity type must be one of: events, invoice, credit_topups, wallet_debits, wallet_ledger, credit_usage, usage_analytics, revenue_facts").
+		WithHint("Entity type must be one of: events, invoice, credit_topups, wallet_debits, wallet_ledger, credit_usage, usage_analytics, revenue_facts, report, analytics_view").
 		Mark(ierr.ErrValidation)
 }
 

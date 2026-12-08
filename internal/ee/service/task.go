@@ -1275,6 +1275,10 @@ func (s *taskService) GenerateDownloadURL(ctx context.Context, id string) (strin
 			Mark(ierr.ErrNotFound)
 	}
 
+	if err := s.RBAC.RequireExportSource(types.GetRoles(ctx), scheduledTask.EntityType); err != nil {
+		return "", err
+	}
+
 	if scheduledTask.IsManagedCopy() {
 		return s.presignManagedCopy(ctx, t, scheduledTask, bucket, key)
 	}

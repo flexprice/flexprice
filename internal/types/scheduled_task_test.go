@@ -12,6 +12,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestScheduledTaskEntityType_ValidateAnalyticsView(t *testing.T) {
+	require.NoError(t, ScheduledTaskEntityTypeAnalyticsView.Validate())
+}
+
 // TestStorageExportConfig_ValidateForProvider_RegionRequirement covers Finding B:
 // Region must be required for S3 but must NOT be required for GCS, since GCS
 // buckets in this codebase's usage don't carry a region requirement (see
