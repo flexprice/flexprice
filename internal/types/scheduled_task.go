@@ -14,21 +14,21 @@ import (
 type ScheduledTaskInterval string
 
 const (
-	ScheduledTaskIntervalEvery15Minutes ScheduledTaskInterval = "15MIN"
-	ScheduledTaskIntervalEvery30Minutes ScheduledTaskInterval = "30MIN"
-	ScheduledTaskIntervalCustom         ScheduledTaskInterval = "custom" // 10 minutes for testing
-	ScheduledTaskIntervalHourly         ScheduledTaskInterval = "hourly"
-	ScheduledTaskIntervalDaily          ScheduledTaskInterval = "daily"
+	ScheduledTaskIntervalHourly  ScheduledTaskInterval = "hourly"
+	ScheduledTaskIntervalDaily   ScheduledTaskInterval = "daily"
+	ScheduledTaskIntervalWeekly  ScheduledTaskInterval = "weekly"
+	ScheduledTaskIntervalMonthly ScheduledTaskInterval = "monthly"
+	ScheduledTaskIntervalManual  ScheduledTaskInterval = "manual"
 )
 
 // Validate validates the scheduled task interval
 func (s ScheduledTaskInterval) Validate() error {
 	allowedIntervals := []ScheduledTaskInterval{
-		ScheduledTaskIntervalEvery15Minutes,
-		ScheduledTaskIntervalEvery30Minutes,
-		ScheduledTaskIntervalCustom,
 		ScheduledTaskIntervalHourly,
 		ScheduledTaskIntervalDaily,
+		ScheduledTaskIntervalWeekly,
+		ScheduledTaskIntervalMonthly,
+		ScheduledTaskIntervalManual,
 	}
 	if s == "" {
 		return ierr.NewError("interval is required").
@@ -40,9 +40,26 @@ func (s ScheduledTaskInterval) Validate() error {
 			return nil
 		}
 	}
+	switch s {
+	case "15MIN", "30MIN", "custom":
+		return ierr.NewError("scheduled task interval is retired").
+			WithHintf("Interval %q is retired. Use hourly, daily, weekly, monthly or manual.", string(s)).
+			Mark(ierr.ErrValidation)
+	}
 	return ierr.NewError("invalid scheduled task interval").
-		WithHint("Interval must be one of: 15MIN, 30MIN, custom, hourly, daily").
+		WithHint("Interval must be one of: hourly, daily, weekly, monthly, manual").
 		Mark(ierr.ErrValidation)
+}
+
+// ExportSchedule is an export's run time.
+type ExportSchedule struct {
+	Hour   int `json:"hour" minimum:"0" maximum:"23"`
+	Minute int `json:"minute" minimum:"0" maximum:"59"`
+	// Required for weekly; 0 is Sunday.
+	DayOfWeek *int `json:"day_of_week,omitempty" minimum:"0" maximum:"6"`
+	// Required for monthly.
+	DayOfMonth *int   `json:"day_of_month,omitempty" minimum:"1" maximum:"28"`
+	Timezone   string `json:"timezone" binding:"required"`
 }
 
 // ScheduledTaskEntityType represents the entity type for scheduled tasks
@@ -199,8 +216,8 @@ func (s *StorageExportConfig) ValidateForProvider(providerType SecretProvider) e
 // S3JobConfig represents the configuration for an S3 export job
 // This is stored in the job_config JSON field of scheduled_tasks table
 type S3JobConfig struct {
-	Bucket               string               `json:"bucket"`                           // S3 bucket name
-	Region               string               `json:"region"`                           // AWS region (e.g., "us-west-2")
+	Bucket               string               `json:"bucket,omitempty"`                 // S3 bucket name
+	Region               string               `json:"region,omitempty"`                 // AWS region (e.g., "us-west-2")
 	KeyPrefix            string               `json:"key_prefix,omitempty"`             // Optional prefix for S3 keys (e.g., "flexprice-exports/")
 	Compression          S3CompressionType    `json:"compression,omitempty"`            // Compression type: "gzip", "none" (default: "none")
 	Encryption           S3EncryptionType     `json:"encryption,omitempty"`             // Encryption type: "AES256", "aws:kms", "aws:kms:dsse" (default: "AES256")
