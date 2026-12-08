@@ -115,8 +115,7 @@ func NewRouter(
 	// Process-global: also covers the admin engine and any future engine.
 	middleware.InstallMicrosecondBinding()
 
-	// Create a new gin engine without default middleware
-	router := gin.New()
+	router := newEngine()
 
 	// Add recovery middleware (panic recovery)
 	router.Use(gin.RecoveryWithWriter(logger.GetGinLogger()))
@@ -1025,4 +1024,13 @@ func NewRouter(
 	}
 
 	return router
+}
+
+// newEngine routes on the escaped path so a percent-encoded slash in an ID
+// (e.g. an external_id) stays inside one path segment and is decoded into the param.
+func newEngine() *gin.Engine {
+	engine := gin.New()
+	engine.UseRawPath = true
+	engine.UnescapePathValues = true
+	return engine
 }
