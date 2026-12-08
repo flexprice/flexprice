@@ -149,7 +149,7 @@ func (h *BillingEntityHandler) GetBranding(c *gin.Context) {
 
 // @Summary Upload a billing entity logo or icon
 // @ID uploadBillingEntityBrandingAsset
-// @Description Upload the billing entity's logo or icon as a PNG or JPEG of at most 512 KB. An icon must be square and at least 128 x 128 px; a logo at least 128 px on each side. An entity with either asset uses only its own; one with none uses its environment's.
+// @Description Upload the billing entity's logo or icon as a PNG or JPEG of at most 512 KB. An icon must be square and at least 128 x 128 px; a logo at least 128 px on each side; at most 4,000,000 pixels. An entity with either asset uses only its own; one with none uses its environment's.
 // @Tags Billing Entities
 // @x-scope "write"
 // @Accept multipart/form-data
@@ -160,6 +160,7 @@ func (h *BillingEntityHandler) GetBranding(c *gin.Context) {
 // @Param file formData file true "PNG or JPEG image"
 // @Success 200 {object} dto.BrandingResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid image or billing entities not enabled"
+// @Failure 403 {object} ierr.ErrorResponse "Forbidden"
 // @Failure 404 {object} ierr.ErrorResponse "Not found"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /billing-entities/{id}/branding/{asset} [put]
@@ -189,6 +190,7 @@ func (h *BillingEntityHandler) UploadBrandingAsset(c *gin.Context) {
 // @Param asset path string true "Asset" Enums(logo, icon)
 // @Success 200 {object} dto.BrandingResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid asset or billing entities not enabled"
+// @Failure 403 {object} ierr.ErrorResponse "Forbidden"
 // @Failure 404 {object} ierr.ErrorResponse "Not found"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /billing-entities/{id}/branding/{asset} [delete]

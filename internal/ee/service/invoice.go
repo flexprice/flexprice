@@ -86,7 +86,7 @@ type InvoiceService interface {
 	// An issued invoice without a frozen billing entity predates billing entities, so the tenant stays its biller.
 	GetInvoiceBillingEntity(ctx context.Context, inv *invoice.Invoice) (*types.InvoiceBillingEntity, error)
 	// GetInvoiceIssuerBranding is the invoice issuer's name and branding image keys, read live.
-	GetInvoiceIssuerBranding(ctx context.Context, inv *invoice.Invoice) (*IssuerBranding, error)
+	GetInvoiceIssuerBranding(ctx context.Context, inv *invoice.Invoice) (*issuerBrand, error)
 	RecalculateInvoice(ctx context.Context, id string) (*dto.InvoiceResponse, error)
 	RecalculateInvoiceV2(ctx context.Context, id string, finalize bool) (*dto.InvoiceResponse, error)
 	RecalculateInvoiceAmounts(ctx context.Context, invoiceID string) error

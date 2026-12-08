@@ -1959,7 +1959,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Upload the billing entity's logo or icon as a PNG or JPEG of at most 512 KB. An icon must be square and at least 128 x 128 px; a logo at least 128 px on each side. An entity with either asset uses only its own; one with none uses its environment's.",
+                "description": "Upload the billing entity's logo or icon as a PNG or JPEG of at most 512 KB. An icon must be square and at least 128 x 128 px; a logo at least 128 px on each side; at most 4,000,000 pixels. An entity with either asset uses only its own; one with none uses its environment's.",
                 "consumes": [
                     "multipart/form-data"
                 ],
@@ -2007,6 +2007,12 @@
                     },
                     "400": {
                         "description": "Invalid image or billing entities not enabled",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -2070,6 +2076,12 @@
                     },
                     "400": {
                         "description": "Invalid asset or billing entities not enabled",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -7084,7 +7096,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Upload the environment's logo or icon as a PNG or JPEG of at most 512 KB. An icon must be square and at least 128 x 128 px; a logo at least 128 px on each side. Replaces the current asset.",
+                "description": "Upload the environment's logo or icon as a PNG or JPEG of at most 512 KB. An icon must be square and at least 128 x 128 px; a logo at least 128 px on each side; at most 4,000,000 pixels. Replaces the current asset.",
                 "consumes": [
                     "multipart/form-data"
                 ],
@@ -23300,9 +23312,11 @@
             "type": "object",
             "properties": {
                 "icon_url": {
+                    "description": "IconURL is omitted when no icon is uploaded or the deployment has no assets.base_url.",
                     "type": "string"
                 },
                 "logo_url": {
+                    "description": "LogoURL is omitted when no logo is uploaded or the deployment has no assets.base_url.",
                     "type": "string"
                 }
             }
@@ -40401,9 +40415,9 @@
         "types.Duration": {
             "type": "object",
             "enum": [
-                604800000000000,
+                7200000000000,
                 3600000000000,
-                7200000000000
+                604800000000000
             ],
             "properties": {
                 "unit": {
@@ -40414,9 +40428,9 @@
                 }
             },
             "x-enum-varnames": [
-                "CollectionsPaidWindow",
+                "ExportWorkflowTimeout",
                 "EntitlementGrantMinDuration",
-                "ExportWorkflowTimeout"
+                "CollectionsPaidWindow"
             ]
         },
         "types.DurationUnit": {
@@ -43004,10 +43018,6 @@
         "types.SettingsOverride": {
             "type": "object",
             "properties": {
-                "branding_config": {
-                    "description": "BrandingConfig is set only on billing entities, through their branding endpoints.",
-                    "$ref": "#/definitions/types.BrandingConfig"
-                },
                 "subscription_config": {
                     "$ref": "#/definitions/types.SubscriptionConfigOverride"
                 }
@@ -45714,17 +45724,6 @@
                 "BankTransactionStatusConfirmed",
                 "BankTransactionStatusIgnored"
             ]
-        },
-        "types.BrandingConfig": {
-            "type": "object",
-            "properties": {
-                "icon_key": {
-                    "type": "string"
-                },
-                "logo_key": {
-                    "type": "string"
-                }
-            }
         },
         "types.CardDetails": {
             "type": "object",
