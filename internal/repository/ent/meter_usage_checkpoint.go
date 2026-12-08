@@ -124,6 +124,37 @@ func (r *meterUsageCheckpointRepository) Upsert(
 	return saved, nil
 }
 
+func (r *meterUsageCheckpointRepository) DeleteAfter(ctx context.Context, params domainCheckpoint.DeleteAfterParams) error {
+	if len(params.CustomerIDs) == 0 {
+		return nil
+	}
+
+	span := StartRepositorySpan(ctx, "meter_usage_checkpoint", "delete_after", map[string]interface{}{
+		"customer_count": len(params.CustomerIDs),
+		"meter_count":    len(params.MeterIDs),
+	})
+	defer FinishSpan(span)
+
+	query := r.client.Writer(ctx).MeterUsageCheckpoint.Delete().
+		Where(
+			meterusagecheckpoint.TenantID(types.GetTenantID(ctx)),
+			meterusagecheckpoint.EnvironmentID(types.GetEnvironmentID(ctx)),
+			meterusagecheckpoint.CustomerIDIn(params.CustomerIDs...),
+			meterusagecheckpoint.AggregatedUntilGT(params.After),
+		)
+	if len(params.MeterIDs) > 0 {
+		query = query.Where(meterusagecheckpoint.MeterIDIn(params.MeterIDs...))
+	}
+
+	if _, err := query.Exec(ctx); err != nil {
+		SetSpanError(span, err)
+		return ierr.WithError(err).
+			WithHint("Failed to delete meter usage checkpoints").
+			Mark(ierr.ErrDatabase)
+	}
+	return nil
+}
+
 // updateExisting sets the total on the checkpoint with the same key, returning nil
 // when there is none yet.
 func (r *meterUsageCheckpointRepository) updateExisting(

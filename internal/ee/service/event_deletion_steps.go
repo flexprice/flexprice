@@ -8,6 +8,7 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/events"
+	"github.com/flexprice/flexprice/internal/domain/meterusagecheckpoint"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -493,17 +494,27 @@ func (s *eventDeletionService) RecomputeDrafts(ctx context.Context, requestID st
 		return err
 	}
 
-	first := rows[0]
-	if first.ManifestRows == 0 {
-		return nil
-	}
-
 	scope, _, err := s.scopeFor(ctx, rows)
 	if err != nil {
 		return err
 	}
 
-	subscriptionIDs, err := s.affectedSubscriptionIDs(ctx, scope.ExternalCustomerIDs, scope.MeterIDs)
+	customerIDs, err := s.customerIDsByExternalID(ctx, scope.ExternalCustomerIDs)
+	if err != nil {
+		return err
+	}
+
+	// Running totals spanning the window are stale.
+	err = s.MeterUsageCheckpointRepo.DeleteAfter(ctx, meterusagecheckpoint.DeleteAfterParams{
+		CustomerIDs: customerIDs,
+		MeterIDs:    scope.MeterIDs,
+		After:       scope.StartTime,
+	})
+	if err != nil {
+		return err
+	}
+
+	subscriptionIDs, err := s.affectedSubscriptionIDs(ctx, customerIDs, scope.MeterIDs)
 	if err != nil {
 		return err
 	}
@@ -511,7 +522,7 @@ func (s *eventDeletionService) RecomputeDrafts(ctx context.Context, requestID st
 	return s.recomputeDrafts(ctx, subscriptionIDs, scope)
 }
 
-func (s *eventDeletionService) affectedSubscriptionIDs(ctx context.Context, externalCustomerIDs, meterIDs []string) ([]string, error) {
+func (s *eventDeletionService) customerIDsByExternalID(ctx context.Context, externalCustomerIDs []string) ([]string, error) {
 	filter := types.NewCustomerFilter()
 	filter.ExternalIDs = externalCustomerIDs
 
@@ -520,8 +531,10 @@ func (s *eventDeletionService) affectedSubscriptionIDs(ctx context.Context, exte
 		return nil, err
 	}
 
-	customerIDs := lo.Map(customers, func(c *customer.Customer, _ int) string { return c.ID })
+	return lo.Map(customers, func(c *customer.Customer, _ int) string { return c.ID }), nil
+}
 
+func (s *eventDeletionService) affectedSubscriptionIDs(ctx context.Context, customerIDs, meterIDs []string) ([]string, error) {
 	subs, err := s.resolveSubscriptions(ctx, customerIDs)
 	if err != nil {
 		return nil, err

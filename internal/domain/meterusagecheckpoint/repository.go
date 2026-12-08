@@ -39,6 +39,14 @@ type CustomerCheckpointUpdate struct {
 	Totals []PeriodTotal
 }
 
+// DeleteAfterParams selects checkpoints whose running total spans instants after After.
+// Empty MeterIDs selects every meter.
+type DeleteAfterParams struct {
+	CustomerIDs []string
+	MeterIDs    []string
+	After       time.Time
+}
+
 // Repository stores running totals, one per customer, meter and instant, and per-period
 // totals, one per customer, meter and billing period.
 type Repository interface {
@@ -61,4 +69,8 @@ type Repository interface {
 	// keeps the higher value. An update whose watermark is no longer at From is skipped, so a retry or
 	// an overlapping run never adds usage twice. It returns the number of updates applied.
 	UpdateCustomerCheckpoints(ctx context.Context, updates []*CustomerCheckpointUpdate) (int, error)
+
+	// DeleteAfter removes the checkpoints with aggregated_until > params.After, so their
+	// totals are rebuilt from the usage that remains.
+	DeleteAfter(ctx context.Context, params DeleteAfterParams) error
 }

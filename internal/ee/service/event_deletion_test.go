@@ -18,6 +18,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/feature"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/meter"
+	"github.com/flexprice/flexprice/internal/domain/meterusagecheckpoint"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
@@ -93,6 +94,7 @@ func (s *EventDeletionServiceSuite) params() ServiceParams {
 		TenantRepo:                   s.GetStores().TenantRepo,
 		EventDeletionRequestRepo:     s.requestRepo,
 		EventDeletionLogRepo:         s.logRepo,
+		MeterUsageCheckpointRepo:     s.GetStores().MeterUsageCheckpointRepo,
 	}
 }
 
@@ -1517,16 +1519,62 @@ func (s *EventDeletionServiceSuite) TestComputeDrafts_ComputeFailureStaysRetryab
 	s.True(ierr.IsNotFound(err), "the underlying cause stays visible")
 }
 
-func (s *EventDeletionServiceSuite) TestRecomputeDrafts_EmptyManifestDoesNothing() {
+func (s *EventDeletionServiceSuite) TestRecomputeDrafts_EmptyManifestStillRepairsDrafts() {
 	s.seedCustomer("cust_1", "c1")
 	s.seedMeteredFeature("feat_1", "m1", "api_call")
 	s.seedSubscription("sub_1", "cust_1", "m1")
+	edited := s.seedInvoice("inv_edited", "cust_1", lo.ToPtr("sub_1"), types.InvoiceStatusDraft, s.periodStart, s.periodEnd)
+	edited.IsManuallyEdited = true
+	s.NoError(s.GetStores().InvoiceRepo.Update(s.GetContext(), edited))
 	s.seedRequest("r1", []string{"c1"}, []string{"feat_1"}, "c1")
 
 	err := s.svc.RecomputeDrafts(s.GetContext(), "r1")
 
-	s.NoError(err, "a deletion that removed nothing must not recompute")
+	s.Error(err, "a resubmitted request with an empty manifest still visits the drafts")
 	s.Equal(types.EventDeletionStepRecomputing, s.firstRow("r1").Step)
+}
+
+func (s *EventDeletionServiceSuite) TestRecomputeDrafts_DropsCheckpointsSpanningTheWindow() {
+	s.seedCustomer("cust_1", "c1")
+	s.seedCustomer("cust_2", "c2")
+	s.seedMeteredFeature("feat_1", "m1", "api_call")
+	s.seedRequest("r1", []string{"c1"}, []string{"feat_1"}, "c1")
+
+	seed := func(id, customerID, meterID string, until time.Time) {
+		_, err := s.GetStores().MeterUsageCheckpointRepo.Upsert(s.GetContext(), &meterusagecheckpoint.MeterUsageCheckpoint{
+			ID:              id,
+			CustomerID:      customerID,
+			MeterID:         meterID,
+			AggregationType: types.AggregationSum,
+			Total:           decimal.NewFromInt(5),
+			AggregatedUntil: until,
+			EnvironmentID:   types.GetEnvironmentID(s.GetContext()),
+			BaseModel:       types.GetDefaultBaseModel(s.GetContext()),
+		})
+		s.NoError(err)
+	}
+	seed("ck_before", "cust_1", "m1", s.periodStart)
+	seed("ck_inside", "cust_1", "m1", s.periodEnd)
+	seed("ck_other_meter", "cust_1", "m2", s.periodEnd)
+	seed("ck_other_customer", "cust_2", "m1", s.periodEnd)
+
+	s.NoError(s.svc.RecomputeDrafts(s.GetContext(), "r1"))
+
+	latest := func(customerID, meterID string) *meterusagecheckpoint.MeterUsageCheckpoint {
+		got, err := s.GetStores().MeterUsageCheckpointRepo.GetLatestBefore(s.GetContext(), meterusagecheckpoint.GetLatestBeforeParams{
+			CustomerID:      customerID,
+			MeterID:         meterID,
+			AggregationType: types.AggregationSum,
+			Before:          s.periodEnd.AddDate(1, 0, 0),
+		})
+		s.NoError(err)
+		return got
+	}
+
+	s.Require().NotNil(latest("cust_1", "m1"))
+	s.Equal("ck_before", latest("cust_1", "m1").ID, "a checkpoint at the window start is kept; the one after is removed")
+	s.NotNil(latest("cust_1", "m2"), "another meter is untouched")
+	s.NotNil(latest("cust_2", "m1"), "another customer is untouched")
 }
 
 func (s *EventDeletionServiceSuite) TestComputeDrafts_RefusesManuallyEditedDraft() {

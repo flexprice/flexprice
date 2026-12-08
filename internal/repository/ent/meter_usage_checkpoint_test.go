@@ -155,3 +155,46 @@ func TestMeterUsageCheckpointRepositoryUpdateCustomerCheckpoints(t *testing.T) {
 	require.Equal(t, 1, n)
 	require.Equal(t, map[string]string{"m_sum": "2"}, totals("cust_two_periods"))
 }
+
+func TestMeterUsageCheckpointRepository_DeleteAfter(t *testing.T) {
+	client := newRealPostgresTestClient(t)
+	repo := NewMeterUsageCheckpointRepository(client, logger.NewNoopLogger())
+	tenantID := types.GenerateUUIDWithPrefix("tenant")
+	ctx := types.SetUserID(types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), "env_checkpoint"), "checkpoint_test")
+	start := time.Now().UTC().Truncate(time.Second)
+
+	save := func(customerID, meterID string, until time.Time) {
+		_, err := repo.Upsert(ctx, &meterusagecheckpoint.MeterUsageCheckpoint{
+			ID: types.GenerateUUIDWithPrefix("muc"), CustomerID: customerID, MeterID: meterID,
+			AggregationType: types.AggregationSum, Total: decimal.NewFromInt(1), AggregatedUntil: until,
+			EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+		})
+		require.NoError(t, err)
+	}
+	latest := func(callCtx context.Context, customerID, meterID string) *meterusagecheckpoint.MeterUsageCheckpoint {
+		got, err := repo.GetLatestBefore(callCtx, meterusagecheckpoint.GetLatestBeforeParams{
+			CustomerID: customerID, MeterID: meterID, AggregationType: types.AggregationSum, Before: start.Add(100 * time.Hour),
+		})
+		require.NoError(t, err)
+		return got
+	}
+
+	save("cust_a", "meter_1", start)
+	save("cust_a", "meter_1", start.Add(time.Hour))
+	save("cust_a", "meter_2", start.Add(time.Hour))
+	save("cust_b", "meter_1", start.Add(time.Hour))
+
+	otherTenant := types.SetTenantID(ctx, types.GenerateUUIDWithPrefix("tenant"))
+	require.NoError(t, repo.DeleteAfter(otherTenant, meterusagecheckpoint.DeleteAfterParams{CustomerIDs: []string{"cust_a"}, After: start}))
+	require.NotNil(t, latest(ctx, "cust_a", "meter_2"), "another tenant cannot delete")
+
+	require.NoError(t, repo.DeleteAfter(ctx, meterusagecheckpoint.DeleteAfterParams{
+		CustomerIDs: []string{"cust_a"}, MeterIDs: []string{"meter_1"}, After: start,
+	}))
+	require.True(t, latest(ctx, "cust_a", "meter_1").AggregatedUntil.Equal(start), "the checkpoint at After is kept")
+	require.NotNil(t, latest(ctx, "cust_a", "meter_2"))
+	require.NotNil(t, latest(ctx, "cust_b", "meter_1"))
+
+	require.NoError(t, repo.DeleteAfter(ctx, meterusagecheckpoint.DeleteAfterParams{CustomerIDs: []string{"cust_a"}, After: start}))
+	require.Nil(t, latest(ctx, "cust_a", "meter_2"), "no meters named deletes every meter")
+}
