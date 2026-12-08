@@ -469,77 +469,27 @@ func (s *scheduledTaskService) DeleteScheduledTask(ctx context.Context, id strin
 	return nil
 }
 
-// TriggerForceRun triggers a force run export immediately with optional custom time range
-func (s *scheduledTaskService) TriggerForceRun(ctx context.Context, id string, req dto.TriggerForceRunRequest) (*dto.TriggerForceRunResponse, error) {
+// TriggerForceRun starts an export run now, bypassing the schedule.
+func (s *scheduledTaskService) TriggerForceRun(ctx context.Context, taskID string, req dto.TriggerForceRunRequest) (*dto.TriggerForceRunResponse, error) {
 	if s.scheduler == nil {
 		return nil, ierr.NewError("temporal client not configured").
 			WithHint("Temporal client is not available").
 			Mark(ierr.ErrInternal)
 	}
 
-	workflowID, startTime, endTime, mode, err := s.triggerForceRun(ctx, id, req)
-	if err != nil {
-		s.logger.Error(ctx, "failed to trigger force run", "id", id, "error", err)
-		return nil, err
-	}
-
-	s.logger.Info(ctx, "force run triggered",
-		"id", id,
-		"workflow_id", workflowID,
-		"start_time", startTime,
-		"end_time", endTime,
-		"mode", mode)
-
-	resp := &dto.TriggerForceRunResponse{
-		WorkflowID: workflowID,
-		Message:    "Force run triggered successfully",
-		Mode:       mode,
-	}
-	if !startTime.IsZero() && !endTime.IsZero() {
-		resp.StartTime, resp.EndTime = &startTime, &endTime
-	}
-	return resp, nil
-}
-
-// ===== PRIVATE HELPER METHODS =====
-
-// rollbackEnabled restores enabled after a Temporal failure.
-func (s *scheduledTaskService) rollbackEnabled(ctx context.Context, task *scheduledtask.ScheduledTask, wasEnabled bool) {
-	task.Enabled = wasEnabled
-	if err := s.repo.Update(ctx, task); err != nil {
-		s.logger.Error(ctx, "failed to roll back scheduled task", "task_id", task.ID, "error", err)
-	}
-}
-
-// resumeSchedule also records the schedule ID.
-func (s *scheduledTaskService) resumeSchedule(ctx context.Context, task *scheduledtask.ScheduledTask) error {
-	if err := s.scheduler.Resume(ctx, task); err != nil {
-		return err
-	}
-	if task.TemporalScheduleID != "" {
-		return nil
-	}
-	task.TemporalScheduleID = task.ID
-	return s.repo.Update(ctx, task)
-}
-
-// triggerForceRun executes the export workflow immediately (bypasses schedule)
-// If customStart and customEnd are provided, uses those times. Otherwise, calculates automatically.
-// Returns: workflowID, startTime, endTime, mode, error
-func (s *scheduledTaskService) triggerForceRun(ctx context.Context, taskID string, req dto.TriggerForceRunRequest) (string, time.Time, time.Time, string, error) {
 	customStart, customEnd := req.StartTime, req.EndTime
 	s.logger.Info(ctx, "triggering force run", "task_id", taskID, "custom_start", customStart, "custom_end", customEnd)
 
 	// Get the task
 	task, err := s.repo.Get(ctx, taskID)
 	if err != nil {
-		return "", time.Time{}, time.Time{}, "", ierr.WithError(err).
+		return nil, ierr.WithError(err).
 			WithHint("Failed to get scheduled task").
 			Mark(ierr.ErrDatabase)
 	}
 
 	if task.Status == types.StatusArchived || task.Status == types.StatusDeleted {
-		return "", time.Time{}, time.Time{}, "", ierr.NewError("cannot run archived or deleted scheduled task").
+		return nil, ierr.NewError("cannot run archived or deleted scheduled task").
 			WithHint("This scheduled task has been archived or deleted and cannot be run").
 			WithReportableDetails(map[string]interface{}{
 				"task_id": taskID,
@@ -549,22 +499,22 @@ func (s *scheduledTaskService) triggerForceRun(ctx context.Context, taskID strin
 	}
 
 	if err := task.Interval.Validate(); err != nil {
-		return "", time.Time{}, time.Time{}, "", err
+		return nil, err
 	}
 
 	if err := s.rbac.RequireExportSource(types.GetRoles(ctx), task.EntityType); err != nil {
-		return "", time.Time{}, time.Time{}, "", err
+		return nil, err
 	}
 
 	if !task.Enabled && task.Interval != types.ScheduledTaskIntervalManual {
-		return "", time.Time{}, time.Time{}, "", ierr.NewError("export is paused").
+		return nil, ierr.NewError("export is paused").
 			WithHint("Turn the export on to run it.").
 			WithReportableDetails(map[string]interface{}{"task_id": taskID}).
 			Mark(ierr.ErrValidation)
 	}
 
 	if len(req.CustomerExternalIDs) > 0 && task.EntityType != types.ScheduledTaskEntityTypeWalletLedger {
-		return "", time.Time{}, time.Time{}, "", ierr.NewError("customer filter is not supported for this export").
+		return nil, ierr.NewError("customer filter is not supported for this export").
 			WithHintf("customer_external_ids can only be used with %s exports", types.ScheduledTaskEntityTypeWalletLedger).
 			Mark(ierr.ErrValidation)
 	}
@@ -572,7 +522,7 @@ func (s *scheduledTaskService) triggerForceRun(ctx context.Context, taskID strin
 	if scheduledtask.IsReportSource(task.EntityType) {
 		for _, bound := range []*time.Time{customStart, customEnd} {
 			if bound != nil && !bound.UTC().Equal(bound.UTC().Truncate(24*time.Hour)) {
-				return "", time.Time{}, time.Time{}, "", ierr.NewError("report window must be whole UTC days").
+				return nil, ierr.NewError("report window must be whole UTC days").
 					WithHint("start_time and end_time must be midnight UTC for report exports").
 					Mark(ierr.ErrValidation)
 			}
@@ -580,7 +530,7 @@ func (s *scheduledTaskService) triggerForceRun(ctx context.Context, taskID strin
 		if customStart != nil && customEnd != nil && task.SourceConfig != nil {
 			days := int(customEnd.Sub(*customStart).Hours()+23) / 24
 			if err := s.checkWindowRange(ctx, task, days); err != nil {
-				return "", time.Time{}, time.Time{}, "", err
+				return nil, err
 			}
 		}
 	}
@@ -610,7 +560,7 @@ func (s *scheduledTaskService) triggerForceRun(ctx context.Context, taskID strin
 
 		// Calculate interval boundaries for force run
 		if startTime, endTime, err = scheduledtask.Bounds(interval, nil, currentTime); err != nil {
-			return "", time.Time{}, time.Time{}, "", err
+			return nil, err
 		}
 		mode = "force run"
 
@@ -645,7 +595,7 @@ func (s *scheduledTaskService) triggerForceRun(ctx context.Context, taskID strin
 
 	startedID, err := s.scheduler.StartRun(ctx, task, run)
 	if err != nil {
-		return "", time.Time{}, time.Time{}, "", err
+		return nil, err
 	}
 
 	s.logger.Info(ctx, "force run triggered",
@@ -655,5 +605,35 @@ func (s *scheduledTaskService) triggerForceRun(ctx context.Context, taskID strin
 		"end_time", endTime,
 		"mode", mode)
 
-	return startedID, startTime, endTime, mode, nil
+	resp := &dto.TriggerForceRunResponse{
+		WorkflowID: startedID,
+		Message:    "Force run triggered successfully",
+		Mode:       mode,
+	}
+	if !noWindow {
+		resp.StartTime, resp.EndTime = &startTime, &endTime
+	}
+	return resp, nil
+}
+
+// ===== PRIVATE HELPER METHODS =====
+
+// rollbackEnabled restores enabled after a Temporal failure.
+func (s *scheduledTaskService) rollbackEnabled(ctx context.Context, task *scheduledtask.ScheduledTask, wasEnabled bool) {
+	task.Enabled = wasEnabled
+	if err := s.repo.Update(ctx, task); err != nil {
+		s.logger.Error(ctx, "failed to roll back scheduled task", "task_id", task.ID, "error", err)
+	}
+}
+
+// resumeSchedule also records the schedule ID.
+func (s *scheduledTaskService) resumeSchedule(ctx context.Context, task *scheduledtask.ScheduledTask) error {
+	if err := s.scheduler.Resume(ctx, task); err != nil {
+		return err
+	}
+	if task.TemporalScheduleID != "" {
+		return nil
+	}
+	task.TemporalScheduleID = task.ID
+	return s.repo.Update(ctx, task)
 }

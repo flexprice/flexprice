@@ -47,7 +47,7 @@ func TestTriggerForceRunPassesCustomerFilterToTheLedgerExport(t *testing.T) {
 	starter := &workflowStarter{}
 	s := &scheduledTaskService{repo: scheduledTaskGetter{task: task}, scheduler: exportschedule.NewScheduler(starter, logger.NewNoopLogger()), logger: logger.NewNoopLogger()}
 
-	_, _, _, _, err := s.triggerForceRun(context.Background(), task.ID, dto.TriggerForceRunRequest{CustomerExternalIDs: []string{"acme"}})
+	_, err := s.TriggerForceRun(context.Background(), task.ID, dto.TriggerForceRunRequest{CustomerExternalIDs: []string{"acme"}})
 	require.NoError(t, err)
 	require.Len(t, starter.args, 1)
 	input, ok := starter.args[0].(exportWorkflows.ExecuteExportWorkflowInput)
@@ -57,11 +57,13 @@ func TestTriggerForceRunPassesCustomerFilterToTheLedgerExport(t *testing.T) {
 
 func TestTriggerForceRunRejectsCustomerFilterOutsideTheLedger(t *testing.T) {
 	task := &scheduledtask.ScheduledTask{ID: "st_1", EntityType: types.ScheduledTaskEntityTypeWalletDebits, Interval: types.ScheduledTaskIntervalDaily, Enabled: true}
-	s := &scheduledTaskService{repo: scheduledTaskGetter{task: task}, logger: logger.NewNoopLogger()}
+	starter := &workflowStarter{}
+	s := &scheduledTaskService{repo: scheduledTaskGetter{task: task}, scheduler: exportschedule.NewScheduler(starter, logger.NewNoopLogger()), logger: logger.NewNoopLogger()}
 
-	_, _, _, _, err := s.triggerForceRun(context.Background(), task.ID, dto.TriggerForceRunRequest{CustomerExternalIDs: []string{"acme"}})
+	_, err := s.TriggerForceRun(context.Background(), task.ID, dto.TriggerForceRunRequest{CustomerExternalIDs: []string{"acme"}})
 	require.Error(t, err)
 	require.True(t, ierr.IsValidation(err), "got %v", err)
+	require.Nil(t, starter.args)
 }
 
 func TestTriggerForceRunRequestValidatesCustomerIDs(t *testing.T) {
@@ -109,14 +111,14 @@ func TestTriggerForceRun_ReportWindowMustBeWholeUTCDays(t *testing.T) {
 	starter := &workflowStarter{}
 	s := &scheduledTaskService{repo: scheduledTaskGetter{task: task}, scheduler: exportschedule.NewScheduler(starter, logger.NewNoopLogger()), logger: logger.NewNoopLogger(), rbac: testRBAC(t)}
 	ctx := withRoles(context.Background(), roleWithAnalytics)
-	_, _, _, _, err := s.triggerForceRun(ctx, task.ID, dto.TriggerForceRunRequest{
+	_, err := s.TriggerForceRun(ctx, task.ID, dto.TriggerForceRunRequest{
 		StartTime: at("2026-11-09T05:00:00Z"), EndTime: at("2026-11-10T00:00:00Z"),
 	})
 	require.Error(t, err)
 	require.True(t, ierr.IsValidation(err), "got %v", err)
 	require.Nil(t, starter.args)
 
-	_, _, _, _, err = s.triggerForceRun(ctx, task.ID, dto.TriggerForceRunRequest{
+	_, err = s.TriggerForceRun(ctx, task.ID, dto.TriggerForceRunRequest{
 		StartTime: at("2026-11-09T00:00:00Z"), EndTime: at("2026-11-10T00:00:00Z"),
 	})
 	require.NoError(t, err)
@@ -140,14 +142,14 @@ func TestTriggerForceRun_ReportWindowCappedByMaxRangeDays(t *testing.T) {
 	s := &scheduledTaskService{repo: scheduledTaskGetter{task: task}, scheduler: exportschedule.NewScheduler(starter, logger.NewNoopLogger()), logger: logger.NewNoopLogger(), rbac: testRBAC(t)}
 	ctx := withRoles(context.Background(), roleWithAnalytics)
 
-	_, _, _, _, err := s.triggerForceRun(ctx, task.ID, dto.TriggerForceRunRequest{
+	_, err := s.TriggerForceRun(ctx, task.ID, dto.TriggerForceRunRequest{
 		StartTime: at("2026-11-01T00:00:00Z"), EndTime: at("2026-11-11T00:00:00Z"),
 	})
 	require.Error(t, err)
 	require.True(t, ierr.IsValidation(err), "got %v", err)
 	require.Nil(t, starter.args)
 
-	_, _, _, _, err = s.triggerForceRun(ctx, task.ID, dto.TriggerForceRunRequest{
+	_, err = s.TriggerForceRun(ctx, task.ID, dto.TriggerForceRunRequest{
 		StartTime: at("2026-11-04T00:00:00Z"), EndTime: at("2026-11-11T00:00:00Z"),
 	})
 	require.NoError(t, err)
@@ -172,14 +174,14 @@ func TestTriggerForceRun_ViewWindowValidatedAgainstView(t *testing.T) {
 	starter := &workflowStarter{}
 	fake := &sourceValidatorFake{viewErr: ierr.NewError("too wide").Mark(ierr.ErrValidation)}
 	s := &scheduledTaskService{repo: scheduledTaskGetter{task: task}, scheduler: exportschedule.NewScheduler(starter, logger.NewNoopLogger()), analytics: fake, logger: logger.NewNoopLogger(), rbac: testRBAC(t)}
-	_, _, _, _, err := s.triggerForceRun(ctx, task.ID, req)
+	_, err := s.TriggerForceRun(ctx, task.ID, req)
 	require.True(t, ierr.IsValidation(err), "got %v", err)
 	require.Equal(t, "view_1", fake.viewID)
 	require.Equal(t, 10, fake.viewDays)
 	require.Nil(t, starter.args)
 
 	fake.viewErr = nil
-	_, _, _, _, err = s.triggerForceRun(ctx, task.ID, req)
+	_, err = s.TriggerForceRun(ctx, task.ID, req)
 	require.NoError(t, err)
 	require.NotNil(t, starter.args)
 }

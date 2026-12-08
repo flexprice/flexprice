@@ -556,7 +556,7 @@ func TestRun_ScheduledRowNoBodyPassesNoWindow(t *testing.T) {
 	repo := &exportRepoFake{task: scheduledRow(kolkata())}
 	s := newExportService(repo, tc)
 
-	_, _, _, _, err := s.triggerForceRun(exportCtx(), "st_1", dto.TriggerForceRunRequest{})
+	_, err := s.TriggerForceRun(exportCtx(), "st_1", dto.TriggerForceRunRequest{})
 	require.NoError(t, err)
 	input := tc.args[0].(exportWorkflows.ExecuteExportWorkflowInput)
 	require.Nil(t, input.CustomStartTime)
@@ -609,7 +609,7 @@ func TestRun_OldRowUnchanged(t *testing.T) {
 	repo := &exportRepoFake{task: scheduledRow(nil)}
 	s := newExportService(repo, tc)
 
-	_, _, _, _, err := s.triggerForceRun(exportCtx(), "st_1", dto.TriggerForceRunRequest{})
+	_, err := s.TriggerForceRun(exportCtx(), "st_1", dto.TriggerForceRunRequest{})
 	require.NoError(t, err)
 	input := tc.args[0].(exportWorkflows.ExecuteExportWorkflowInput)
 	require.NotNil(t, input.CustomStartTime)
