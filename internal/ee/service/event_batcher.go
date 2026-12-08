@@ -25,8 +25,8 @@ type batchItem struct {
 
 // Coalesces Enqueue callers into one publish.
 type eventBatcher struct {
-	input       chan batchItem
-	publish     func(ctx context.Context, evts []*events.Event) error
+	input          chan batchItem
+	publish        func(ctx context.Context, evts []*events.Event) error
 	flushSize      int
 	flushMillis    int
 	publishTimeout time.Duration
