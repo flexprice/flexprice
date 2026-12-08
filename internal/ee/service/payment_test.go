@@ -736,6 +736,41 @@ func (s *PaymentServiceSuite) TestUpdatePaymentRejectsConcurrentStatusChange() {
 		"the concurrent writer's status must survive")
 }
 
+// A webhook that saw the payment PENDING claims it with ExpectedStatus. When a
+// concurrent delivery already settled it, the claim must fail instead of
+// re-applying SUCCEEDED, which the lifecycle allows as a no-op transition.
+func (s *PaymentServiceSuite) TestUpdatePaymentExpectedStatusRejectsAlreadySettledPayment() {
+	ctx := s.GetContext()
+	repo := s.GetStores().PaymentRepo
+
+	p := &payment.Payment{
+		ID:                "pay_duplicate_settlement",
+		DestinationType:   types.PaymentDestinationTypeInvoice,
+		DestinationID:     s.testData.invoice.ID,
+		PaymentMethodType: types.PaymentMethodTypePaymentLink,
+		PaymentStatus:     types.PaymentStatusPending,
+		Amount:            decimal.NewFromFloat(23),
+		Currency:          "usd",
+		BaseModel:         types.GetDefaultBaseModel(ctx),
+	}
+	s.NoError(repo.Create(ctx, p))
+
+	claim := dto.UpdatePaymentRequest{
+		PaymentStatus:  lo.ToPtr(string(types.PaymentStatusSucceeded)),
+		ExpectedStatus: lo.ToPtr(types.PaymentStatusPending),
+	}
+	_, err := s.service.UpdatePayment(ctx, p.ID, claim)
+	s.NoError(err, "the first delivery claims the pending payment")
+
+	_, err = s.service.UpdatePayment(ctx, p.ID, claim)
+	s.Error(err)
+	s.True(ierr.IsVersionConflict(err), "the duplicate delivery must lose the claim")
+
+	stored, getErr := repo.Get(ctx, p.ID)
+	s.NoError(getErr)
+	s.Equal(types.PaymentStatusSucceeded, stored.PaymentStatus)
+}
+
 // The guard must not reject an update when nothing else touched the payment.
 func (s *PaymentServiceSuite) TestUpdatePaymentAppliesWhenStatusUnchanged() {
 	ctx := s.GetContext()
