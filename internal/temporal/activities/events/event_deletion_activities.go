@@ -101,7 +101,7 @@ func (a *EventDeletionActivities) fail(ctx context.Context, in models.EventDelet
 	return temporal.NewApplicationError(code, code)
 }
 
-func (a *EventDeletionActivities) Record(ctx context.Context, in models.EventDeletionWorkflowInput) (bool, error) {
+func (a *EventDeletionActivities) EventDeletionRecord(ctx context.Context, in models.EventDeletionWorkflowInput) (bool, error) {
 	ctx = a.scope(ctx, in)
 	stop := heartbeat.Start(ctx, eventDeletionHeartbeatInterval)
 	defer stop()
@@ -114,7 +114,7 @@ func (a *EventDeletionActivities) Record(ctx context.Context, in models.EventDel
 	return refused, nil
 }
 
-func (a *EventDeletionActivities) DeleteMeterUsage(ctx context.Context, in models.EventDeletionWorkflowInput) error {
+func (a *EventDeletionActivities) EventDeletionDeleteMeterUsage(ctx context.Context, in models.EventDeletionWorkflowInput) error {
 	ctx = a.scope(ctx, in)
 	stop := heartbeat.Start(ctx, eventDeletionHeartbeatInterval)
 	defer stop()
@@ -127,7 +127,7 @@ func (a *EventDeletionActivities) DeleteMeterUsage(ctx context.Context, in model
 	return nil
 }
 
-func (a *EventDeletionActivities) DeleteEvents(ctx context.Context, in models.EventDeletionWorkflowInput) error {
+func (a *EventDeletionActivities) EventDeletionDeleteEvents(ctx context.Context, in models.EventDeletionWorkflowInput) error {
 	ctx = a.scope(ctx, in)
 	stop := heartbeat.Start(ctx, eventDeletionHeartbeatInterval)
 	defer stop()
@@ -140,7 +140,7 @@ func (a *EventDeletionActivities) DeleteEvents(ctx context.Context, in models.Ev
 	return nil
 }
 
-func (a *EventDeletionActivities) Verify(ctx context.Context, in models.EventDeletionWorkflowInput) (*VerifyResult, error) {
+func (a *EventDeletionActivities) EventDeletionVerify(ctx context.Context, in models.EventDeletionWorkflowInput) (*VerifyResult, error) {
 	ctx = a.scope(ctx, in)
 	stop := heartbeat.Start(ctx, eventDeletionHeartbeatInterval)
 	defer stop()
@@ -153,7 +153,7 @@ func (a *EventDeletionActivities) Verify(ctx context.Context, in models.EventDel
 	return &VerifyResult{Passed: passed, Appended: appended}, nil
 }
 
-func (a *EventDeletionActivities) RecomputeDrafts(ctx context.Context, in models.EventDeletionWorkflowInput) error {
+func (a *EventDeletionActivities) EventDeletionRecomputeDrafts(ctx context.Context, in models.EventDeletionWorkflowInput) error {
 	ctx = a.scope(ctx, in)
 	stop := heartbeat.Start(ctx, eventDeletionHeartbeatInterval)
 	defer stop()
@@ -166,7 +166,7 @@ func (a *EventDeletionActivities) RecomputeDrafts(ctx context.Context, in models
 	return nil
 }
 
-func (a *EventDeletionActivities) Complete(ctx context.Context, in models.EventDeletionWorkflowInput) error {
+func (a *EventDeletionActivities) EventDeletionComplete(ctx context.Context, in models.EventDeletionWorkflowInput) error {
 	ctx = a.scope(ctx, in)
 	stop := heartbeat.Start(ctx, eventDeletionHeartbeatInterval)
 	defer stop()
@@ -179,7 +179,7 @@ func (a *EventDeletionActivities) Complete(ctx context.Context, in models.EventD
 	return nil
 }
 
-func (a *EventDeletionActivities) Recheck(ctx context.Context, in models.EventDeletionWorkflowInput) error {
+func (a *EventDeletionActivities) EventDeletionRecheck(ctx context.Context, in models.EventDeletionWorkflowInput) error {
 	ctx = a.scope(ctx, in)
 	stop := heartbeat.Start(ctx, eventDeletionHeartbeatInterval)
 	defer stop()
@@ -192,7 +192,7 @@ func (a *EventDeletionActivities) Recheck(ctx context.Context, in models.EventDe
 	return nil
 }
 
-func (a *EventDeletionActivities) NoteFailure(ctx context.Context, in NoteFailureInput) error {
+func (a *EventDeletionActivities) EventDeletionNoteFailure(ctx context.Context, in NoteFailureInput) error {
 	ctx = a.scope(ctx, in.EventDeletionWorkflowInput)
 
 	err := a.svc.NoteFailure(ctx, in.RequestID, in.Step, in.Code)
@@ -204,8 +204,8 @@ func (a *EventDeletionActivities) NoteFailure(ctx context.Context, in NoteFailur
 	return nil
 }
 
-// ListPending spans all tenants.
-func (a *EventDeletionActivities) ListPending(ctx context.Context) (*models.EventDeletionPending, error) {
+// EventDeletionListPending spans all tenants.
+func (a *EventDeletionActivities) EventDeletionListPending(ctx context.Context) (*models.EventDeletionPending, error) {
 	tenants, err := a.tenantService.GetAllTenants(ctx)
 	if err != nil {
 		a.logger.Error(ctx, "failed to list tenants for event deletion", "error", err)

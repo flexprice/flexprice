@@ -12,15 +12,15 @@ import (
 )
 
 const (
-	ActivityEventDeletionListPending     = "ListPending"
-	ActivityEventDeletionRecord          = "Record"
-	ActivityEventDeletionMeterUsage      = "DeleteMeterUsage"
-	ActivityEventDeletionEvents          = "DeleteEvents"
-	ActivityEventDeletionVerify          = "Verify"
-	ActivityEventDeletionRecomputeDrafts = "RecomputeDrafts"
-	ActivityEventDeletionComplete        = "Complete"
-	ActivityEventDeletionRecheck         = "Recheck"
-	ActivityEventDeletionNoteFailure     = "NoteFailure"
+	ActivityEventDeletionListPending     = "EventDeletionListPending"
+	ActivityEventDeletionRecord          = "EventDeletionRecord"
+	ActivityEventDeletionMeterUsage      = "EventDeletionDeleteMeterUsage"
+	ActivityEventDeletionEvents          = "EventDeletionDeleteEvents"
+	ActivityEventDeletionVerify          = "EventDeletionVerify"
+	ActivityEventDeletionRecomputeDrafts = "EventDeletionRecomputeDrafts"
+	ActivityEventDeletionComplete        = "EventDeletionComplete"
+	ActivityEventDeletionRecheck         = "EventDeletionRecheck"
+	ActivityEventDeletionNoteFailure     = "EventDeletionNoteFailure"
 
 	eventDeletionVerifyPasses    = 3
 	eventDeletionVerifyExhausted = "VERIFY_EXHAUSTED"

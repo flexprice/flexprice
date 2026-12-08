@@ -68,7 +68,7 @@ func TestRecomputeDrafts_FailureClassification(t *testing.T) {
 			svc := &recomputeFailingService{recomputeErr: tt.err}
 			activities := NewEventDeletionActivities(svc, nil, nil, logger.NewNoopLogger())
 
-			err := activities.RecomputeDrafts(context.Background(), models.EventDeletionWorkflowInput{RequestID: "r1"})
+			err := activities.EventDeletionRecomputeDrafts(context.Background(), models.EventDeletionWorkflowInput{RequestID: "r1"})
 
 			require.Error(t, err)
 			var appErr *temporal.ApplicationError
@@ -152,7 +152,7 @@ func TestListPending_WalksTenantsAndEnvironmentsOldestFirst(t *testing.T) {
 	}}
 	activities := NewEventDeletionActivities(svc, tenants, environments, logger.NewNoopLogger())
 
-	pending, err := activities.ListPending(context.Background())
+	pending, err := activities.EventDeletionListPending(context.Background())
 
 	require.NoError(t, err)
 	assert.Equal(t, []models.EventDeletionWorkflowInput{
@@ -170,7 +170,7 @@ func TestFail_AlreadyNotedFailureIsNotNotedAgain(t *testing.T) {
 	}
 	activities := NewEventDeletionActivities(svc, nil, nil, logger.NewNoopLogger())
 
-	err := activities.RecomputeDrafts(context.Background(), models.EventDeletionWorkflowInput{RequestID: "r1"})
+	err := activities.EventDeletionRecomputeDrafts(context.Background(), models.EventDeletionWorkflowInput{RequestID: "r1"})
 
 	var appErr *temporal.ApplicationError
 	require.True(t, errors.As(err, &appErr))

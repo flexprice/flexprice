@@ -64,6 +64,19 @@ func (s EventDeletionStep) Recorded() bool {
 	return false
 }
 
+// Deleted reports whether both table deletes have been submitted.
+func (s EventDeletionStep) Deleted() bool {
+	switch s {
+	case EventDeletionStepVerifying,
+		EventDeletionStepRecomputing,
+		EventDeletionStepCompleting,
+		EventDeletionStepRechecking,
+		EventDeletionStepDone:
+		return true
+	}
+	return false
+}
+
 // Verified reports whether verification has passed.
 func (s EventDeletionStep) Verified() bool {
 	switch s {
@@ -124,12 +137,6 @@ type EventDeletionRequestFilter struct {
 
 	HasLastError *bool `json:"has_last_error,omitempty" form:"has_last_error" validate:"omitempty"`
 	Rechecked    *bool `json:"rechecked,omitempty" form:"rechecked" validate:"omitempty"`
-}
-
-func NewDefaultEventDeletionRequestFilter() *EventDeletionRequestFilter {
-	return &EventDeletionRequestFilter{
-		QueryFilter: NewDefaultQueryFilter(),
-	}
 }
 
 func NewNoLimitEventDeletionRequestFilter() *EventDeletionRequestFilter {
