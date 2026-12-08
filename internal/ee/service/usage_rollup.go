@@ -131,6 +131,8 @@ func (s *usageRollupService) ClearEligibility(ctx context.Context, entity UsageR
 	ctx = context.WithoutCancel(ctx)
 	// Run after the caller's write commits, so a read in between can't cache the old flag again.
 	clearEligibility := func() {
+		// The caller's transaction has committed by now, so it must not be reused.
+		ctx := types.WithoutDBTransaction(ctx)
 		for offset := 0; ; offset += eligibilityPageSize {
 			customerIDs, more, err := s.eligibilityCustomers(ctx, entity, entityID, offset)
 			if err == nil && len(customerIDs) > 0 {
@@ -641,8 +643,8 @@ func (s *usageRollupService) PeriodQuantities(ctx context.Context, sub *subscrip
 		metersByAggregation[m.Aggregation.Type] = append(metersByAggregation[m.Aggregation.Type], meterID)
 	}
 	for _, window := range clickhouseWindows {
-		metrics.RecordCounter(ctx, metrics.UsageRollupGapQueries, 1)
 		for aggregation, meterIDs := range metersByAggregation {
+			metrics.RecordCounter(ctx, metrics.UsageRollupGapQueries, 1)
 			totals, err := s.MeterUsageRepo.GetUsageByCustomerAndMeter(ctx, &events.MeterUsageQueryParams{
 				TenantID:            types.GetTenantID(ctx),
 				EnvironmentID:       types.GetEnvironmentID(ctx),
@@ -734,6 +736,8 @@ func usageSnapshotKey(ctx context.Context, customerID string, periodStart time.T
 
 // periodSnapshot reads a period's checkpoint through the snapshot cache. A period with no checkpoint has a zero
 // AggregatedUntil.
+// TODO: read the watermark and the rows from one state. A checkpoint committed between the two reads counts its
+// hour twice, and the snapshot can stay cached until it expires.
 func (s *usageRollupService) periodSnapshot(ctx context.Context, customerID string, periodStart time.Time) (*usageSnapshot, error) {
 	key := usageSnapshotKey(ctx, customerID, periodStart)
 	if cached, found := s.RedisCache.ForceCacheGet(ctx, key); found {
