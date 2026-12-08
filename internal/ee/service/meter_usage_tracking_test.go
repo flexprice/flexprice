@@ -882,8 +882,9 @@ func TestDedupLockTTL(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			locker := &recordingLocker{}
 			svc := &meterUsageTrackingService{ServiceParams: ServiceParams{
-				Logger: logger.NewNoopLogger(),
-				Locker: locker,
+				Logger:    logger.NewNoopLogger(),
+				Locker:    locker,
+				MeterRepo: testutil.NewInMemoryMeterStore(),
 				Config: &config.Configuration{
 					MeterUsageTracking: config.MeterUsageTrackingConfig{
 						RedisDeduplicationEnabled: true,
@@ -1039,6 +1040,88 @@ func TestSingleConsumerUsageRollup(t *testing.T) {
 				require.NoError(t, svc.processEvent(usageRollupCtx(), evt))
 			}
 			require.True(t, decimal.RequireFromString(tt.wantTotal).Equal(store.total("mtr_sum")), "got %s", store.total("mtr_sum"))
+		})
+	}
+}
+
+type flakyMeterUsageRepo struct {
+	events.MeterUsageRepository
+	fail    bool
+	records int
+}
+
+func (r *flakyMeterUsageRepo) BulkInsertMeterUsage(_ context.Context, records []*events.MeterUsage) error {
+	if r.fail {
+		return errors.New("insert failed")
+	}
+	r.records += len(records)
+	return nil
+}
+
+func (s *MeterUsageTrackingSuite) TestDedupMarkerSetOnlyAfterWrite() {
+	s.WithEnvironment("env_dedup")
+	ctx := s.GetContext()
+	s.Require().NoError(s.GetStores().MeterRepo.CreateMeter(ctx, &meter.Meter{
+		ID:          "mtr_dedup",
+		EventName:   "api_call",
+		Aggregation: meter.Aggregation{Type: types.AggregationCount},
+		BaseModel:   types.GetDefaultBaseModel(ctx),
+	}))
+
+	bulkMessage := func(id string) *message.Message {
+		payload, err := json.Marshal(events.EventBatch{
+			TenantID:      types.GetTenantID(ctx),
+			EnvironmentID: "env_dedup",
+			Events:        []*events.Event{{ID: id, EventName: "api_call"}, {ID: id, EventName: "api_call"}},
+		})
+		s.Require().NoError(err)
+		return message.NewMessage("msg_"+id, payload)
+	}
+
+	tests := []struct {
+		name    string
+		process func(svc *meterUsageTrackingService, id string) error
+	}{
+		{"single", func(svc *meterUsageTrackingService, id string) error {
+			return svc.processEvent(ctx, &events.Event{ID: id, EventName: "api_call"})
+		}},
+		{"bulk", func(svc *meterUsageTrackingService, id string) error {
+			return svc.processBulkMessage(ctx, bulkMessage(id))
+		}},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			id := "evt_dedup_" + tt.name
+			key := cache.GenerateKey(ctx, cache.PrefixEvent, id)
+			checker := s.GetLocker().(cache.KeyChecker)
+			repo := &flakyMeterUsageRepo{fail: true}
+			svc := &meterUsageTrackingService{
+				ServiceParams: ServiceParams{
+					Logger:    logger.NewNoopLogger(),
+					Locker:    s.GetLocker(),
+					MeterRepo: s.GetStores().MeterRepo,
+					Config: &config.Configuration{
+						MeterUsageTracking:     config.MeterUsageTrackingConfig{RedisDeduplicationEnabled: true},
+						BulkMeterUsageTracking: config.BulkMeterUsageTrackingConfig{RedisDeduplicationEnabled: true},
+					},
+				},
+				meterUsageRepo: repo,
+			}
+
+			s.Require().Error(tt.process(svc, id))
+			held, err := checker.KeyExists(ctx, key)
+			s.Require().NoError(err)
+			s.False(held, "failed write must leave no marker")
+
+			repo.fail = false
+			s.Require().NoError(tt.process(svc, id))
+			s.Equal(1, repo.records, "redelivery writes once")
+			held, err = checker.KeyExists(ctx, key)
+			s.Require().NoError(err)
+			s.True(held)
+
+			s.Require().NoError(tt.process(svc, id))
+			s.Equal(1, repo.records, "marked event is skipped")
 		})
 	}
 }
