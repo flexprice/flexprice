@@ -305,7 +305,7 @@ func deliverRun(ctx workflow.Context, details *export.ScheduledTaskDetails, task
 		var out export.SendExportEmailsOutput
 		emailCtx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
 			StartToCloseTimeout: 5 * time.Minute,
-			RetryPolicy:         &temporal.RetryPolicy{MaximumAttempts: 3},
+			RetryPolicy:         &temporal.RetryPolicy{MaximumAttempts: export.EmailSendAttempts},
 		})
 		err := workflow.ExecuteActivity(emailCtx, delivery.SendExportEmails, export.SendExportEmailsInput{
 			TaskID:          taskID,

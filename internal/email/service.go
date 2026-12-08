@@ -71,7 +71,7 @@ func (s *Email) SendEmail(ctx context.Context, req SendEmailRequest) (*SendEmail
 		fromAddress = req.FromAddress
 	}
 
-	messageID, err := s.client.SendEmailIdempotent(ctx, fromAddress, req.ToAddress, req.Subject, "", req.Text, req.IdempotencyKey)
+	messageID, err := s.client.SendEmail(ctx, fromAddress, req.ToAddress, req.Subject, "", req.Text)
 	if err != nil {
 		s.logger.Error(ctx, "failed to send email",
 			"error", err,

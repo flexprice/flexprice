@@ -15,20 +15,17 @@ import (
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/require"
+	"go.temporal.io/sdk/testsuite"
 )
 
 type fakeSender struct {
-	sent []email.SendEmailRequest
-	resp *email.SendEmailResponse
+	sent []email.OutboundEmail
 	err  error
 }
 
-func (f *fakeSender) SendEmail(_ context.Context, r email.SendEmailRequest) (*email.SendEmailResponse, error) {
-	f.sent = append(f.sent, r)
-	if f.resp != nil || f.err != nil {
-		return f.resp, f.err
-	}
-	return &email.SendEmailResponse{Success: true}, nil
+func (f *fakeSender) Send(_ context.Context, msg email.OutboundEmail) (email.SendResult, error) {
+	f.sent = append(f.sent, msg)
+	return email.SendResult{}, f.err
 }
 
 type fakeUsers struct {
@@ -85,7 +82,7 @@ func newDeliveryActivity(sender *fakeSender, users *fakeUsers, c *fakeCounter, a
 	cfg := &config.Configuration{}
 	if available {
 		cfg.Email.Enabled = true
-		cfg.Email.Resend.APIKey = "k"
+		cfg.Email.Provider = "resend"
 		cfg.Email.FromAddress = "noreply@x.com"
 		cfg.Cache.Enabled = true
 		cfg.Cache.Redis.Enabled = true
@@ -125,7 +122,7 @@ func TestSendExportEmails_Rules(t *testing.T) {
 		{"redis disabled no cap", true, &fakeCounter{enabled: false, n: map[string]int64{}}, 1, &fakeSender{}, []string{"a@x.com", "b@x.com"}, []string{"delivered", "delivered"}, "", 2},
 		{"incr error", true, &fakeCounter{enabled: true, err: errors.New("boom"), n: map[string]int64{}}, 5, &fakeSender{}, []string{"a@x.com"}, []string{"failed"}, "rate limit check failed", 0},
 		{"send error", true, &fakeCounter{enabled: true, n: map[string]int64{}}, 5, &fakeSender{err: errors.New("to a@x.com failed")}, []string{"a@x.com"}, []string{"failed"}, "send failed", 1},
-		{"send not success", true, &fakeCounter{enabled: true, n: map[string]int64{}}, 5, &fakeSender{resp: &email.SendEmailResponse{Success: false, Error: "a@x.com bounced"}}, []string{"a@x.com"}, []string{"failed"}, "send failed", 1},
+		{"transient on last attempt", true, &fakeCounter{enabled: true, n: map[string]int64{}}, 5, &fakeSender{err: ierr.NewError("busy").Mark(ierr.ErrTooManyRequests)}, []string{"a@x.com"}, []string{"failed"}, "send failed", 1},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -167,6 +164,8 @@ func TestSendExportEmails_ContentAndKey(t *testing.T) {
 	require.True(t, strings.HasPrefix(sender.sent[0].IdempotencyKey, "exports-task 1-"))
 	require.Len(t, strings.TrimPrefix(sender.sent[0].IdempotencyKey, "exports-task 1-"), 16)
 	require.Equal(t, "Flexprice export completed", sender.sent[0].Subject)
+	require.Equal(t, "noreply@x.com", sender.sent[0].From)
+	require.Equal(t, []string{"a@x.com"}, sender.sent[0].To)
 	require.Equal(t, strings.Join([]string{
 		"Export: Monthlyrevenue",
 		"Data: 2026-11-01 00:00 to 2026-11-02 00:00 (UTC)",
@@ -217,7 +216,7 @@ func TestSendExportEmails_RetryKeepsRateLimit(t *testing.T) {
 	require.Len(t, c.keys, 2)
 	require.Len(t, sender.sent, 3)
 	for _, s := range sender.sent {
-		require.Equal(t, "a@x.com", s.ToAddress)
+		require.Equal(t, []string{"a@x.com"}, s.To)
 	}
 }
 
@@ -358,4 +357,40 @@ func TestRecordDeliveries_OnlyWritesDeliveriesKey(t *testing.T) {
 	require.Equal(t, ds, repo.stored.Metadata["deliveries"])
 	require.Equal(t, "s", repo.stored.Metadata["start_time"])
 	require.Equal(t, types.TaskStatusCompleted, repo.stored.TaskStatus)
+}
+
+func TestSendExportEmails_TransientFailureRetriesActivity(t *testing.T) {
+	tests := []struct {
+		name    string
+		err     error
+		wantErr bool
+	}{
+		{"rate limited retries", ierr.NewError("busy").Mark(ierr.ErrTooManyRequests), true},
+		{"unavailable retries", ierr.NewError("down").Mark(ierr.ErrServiceUnavailable), true},
+		{"rejected records failure", ierr.NewError("bad").Mark(ierr.ErrValidation), false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var suite testsuite.WorkflowTestSuite
+			env := suite.NewTestActivityEnvironment()
+			sender := &fakeSender{err: tc.err}
+			users := &fakeUsers{known: map[string]bool{"a@x.com": true, "b@x.com": true}}
+			a := newDeliveryActivity(sender, users, &fakeCounter{enabled: true, n: map[string]int64{}}, true, 5)
+			env.RegisterActivity(a.SendExportEmails)
+
+			val, err := env.ExecuteActivity(a.SendExportEmails, baseInput("a@x.com", "b@x.com"))
+			require.Len(t, sender.sent, 2)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			var out SendExportEmailsOutput
+			require.NoError(t, val.Get(&out))
+			require.Len(t, out.Deliveries, 2)
+			for _, d := range out.Deliveries {
+				require.Equal(t, types.ExportDeliveryStatusFailed, d.Status)
+			}
+		})
+	}
 }

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"html"
 	"net/url"
 	"strings"
 	"sync"
@@ -19,6 +20,7 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
+	"go.temporal.io/sdk/activity"
 )
 
 const (
@@ -30,8 +32,11 @@ const (
 	emailDecisionAdmitted   = "admitted"
 )
 
+// EmailSendAttempts bounds SendExportEmails retries.
+const EmailSendAttempts = 3
+
 type emailSender interface {
-	SendEmail(ctx context.Context, req email.SendEmailRequest) (*email.SendEmailResponse, error)
+	Send(ctx context.Context, msg email.OutboundEmail) (email.SendResult, error)
 }
 
 type userLookup interface {
@@ -88,6 +93,7 @@ type SendExportEmailsOutput struct {
 }
 
 // SendExportEmails reports per-recipient failures as results.
+// Temporary send failures retry the activity until the last attempt.
 func (a *DeliveryActivity) SendExportEmails(ctx context.Context, in SendExportEmailsInput) (*SendExportEmailsOutput, error) {
 	out := &SendExportEmailsOutput{}
 	if !in.Interval.SupportsEmail() {
@@ -118,6 +124,7 @@ func (a *DeliveryActivity) SendExportEmails(ctx context.Context, in SendExportEm
 		limit = defaultMaxEmailsPerHour
 	}
 
+	retry := false
 	for _, addr := range in.Recipients {
 		if !a.cfg.ExportEmailAvailable() {
 			record(addr, types.ExportDeliveryStatusSkipped, "email not configured")
@@ -150,21 +157,44 @@ func (a *DeliveryActivity) SendExportEmails(ctx context.Context, in SendExportEm
 		}
 
 		sendCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		resp, err := a.sender.SendEmail(sendCtx, email.SendEmailRequest{
-			ToAddress:      addr,
+		_, err := a.sender.Send(sendCtx, email.OutboundEmail{
+			IdempotencyKey: idempotencyKey(in.TaskID, addr),
+			From:           a.cfg.Email.FromAddress,
+			ReplyTo:        a.cfg.Email.ReplyTo,
+			To:             []string{addr},
 			Subject:        subject,
 			Text:           body,
-			IdempotencyKey: idempotencyKey(in.TaskID, addr),
+			HTML:           "<pre>" + html.EscapeString(body) + "</pre>",
 		})
 		cancel()
-		if err != nil || resp == nil || !resp.Success {
-			a.logger.Error(ctx, "export email send failed", "error", sendErrorText(err, resp), "task_id", in.TaskID, "recipient", email.MaskAddress(addr))
+		if err != nil {
+			a.logger.Error(ctx, "export email send failed", "error", err, "task_id", in.TaskID, "recipient", email.MaskAddress(addr))
+			if isTransient(err) && !finalAttempt(ctx) {
+				retry = true
+			}
 			record(addr, types.ExportDeliveryStatusFailed, "send failed")
 			continue
 		}
 		record(addr, types.ExportDeliveryStatusDelivered, "")
 	}
+	if retry {
+		return nil, ierr.NewError("export email send failed temporarily").
+			WithHint("Email delivery will be retried").
+			Mark(ierr.ErrServiceUnavailable)
+	}
 	return out, nil
+}
+
+// Resends are deduped by the idempotency key.
+func isTransient(err error) bool {
+	return ierr.IsTooManyRequests(err) || ierr.IsServiceUnavailable(err)
+}
+
+func finalAttempt(ctx context.Context) bool {
+	if !activity.IsActivity(ctx) {
+		return true
+	}
+	return activity.GetInfo(ctx).Attempt >= EmailSendAttempts
 }
 
 // Retries reuse the stored cap decision.
@@ -243,17 +273,6 @@ func idempotencyKey(taskID, recipient string) string {
 
 func sentMarkerKey(taskID, recipient string) string {
 	return "exports:email:sent:" + taskID + ":" + recipientDigest(recipient)
-}
-
-// Avoids logging provider text.
-func sendErrorText(err error, resp *email.SendEmailResponse) string {
-	if err != nil {
-		return "send error"
-	}
-	if resp == nil {
-		return "empty response"
-	}
-	return "provider rejected"
 }
 
 type RecordDeliveriesInput struct {
