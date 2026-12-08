@@ -191,6 +191,7 @@ func (s *eventDeletionService) ListPending(ctx context.Context) (*PendingEventDe
 	recheckFilter.DeletionStatus = types.EventDeletionStatusCompleted
 	recheckFilter.CompletedAtLT = lo.ToPtr(now.Add(-recheckDelay))
 	recheckFilter.Rechecked = lo.ToPtr(false)
+	recheckFilter.HasLastError = lo.ToPtr(false)
 	completed, err := s.EventDeletionRequestRepo.ListAll(ctx, recheckFilter)
 	if err != nil {
 		return nil, err

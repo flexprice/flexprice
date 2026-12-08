@@ -1060,12 +1060,15 @@ func (s *EventDeletionServiceSuite) TestListPending_SelectsDueRechecks() {
 	s.seedPending("not_due", "ext_not_due", time.Hour)
 	s.seedPending("rechecked", "ext_rechecked", time.Hour)
 	s.seedPending("running", "ext_running", time.Hour)
+	s.seedPending("recheck_failed", "ext_recheck_failed", time.Hour)
 	s.completeAt("due", 2*time.Hour)
 	s.completeAt("not_due", 10*time.Minute)
 	s.completeAt("rechecked", 3*time.Hour)
+	s.completeAt("recheck_failed", 3*time.Hour)
 	s.NoError(s.requestRepo.UpdateProgress(ctx, "rechecked", &events.DeletionProgress{
 		Recheck: &types.EventDeletionRecheck{CheckedAt: clock.Now()},
 	}))
+	s.NoError(s.svc.NoteFailure(ctx, "recheck_failed", types.EventDeletionStepRechecking, "INTERNAL_ERROR"))
 
 	pending, err := s.svc.ListPending(ctx)
 
