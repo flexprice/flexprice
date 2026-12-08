@@ -22,6 +22,9 @@ func RevenueRecognitionWorkflow(ctx workflow.Context, in cronModels.RevenueRecog
 	if !ok {
 		asOf = workflow.Now(ctx)
 	}
+	if in.AsOf != nil {
+		asOf = *in.AsOf
+	}
 	since := asOf.Add(-recognitionBillingLookback)
 	if in.Since != nil {
 		since = *in.Since
@@ -40,7 +43,7 @@ func RevenueRecognitionWorkflow(ctx workflow.Context, in cronModels.RevenueRecog
 	})
 
 	return workflow.ExecuteActivity(ctx, ActivityRecognizeRevenue, cronModels.RecognizeRevenueActivityInput{
-		Since: since, AsOf: asOf, TenantID: in.TenantID, EnvironmentID: in.EnvironmentID, ContractID: in.ContractID, CustomerID: in.CustomerID,
+		Since: since, AsOf: asOf, Recalculate: in.Recalculate, TenantID: in.TenantID, EnvironmentID: in.EnvironmentID, ContractID: in.ContractID, CustomerID: in.CustomerID,
 	}).Get(ctx, nil)
 }
 

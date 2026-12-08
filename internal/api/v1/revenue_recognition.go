@@ -76,14 +76,14 @@ func (h *RevenueRecognitionHandler) GetRun(c *gin.Context) {
 
 // @Summary Recalculate revenue recognition
 // @ID recalculateRevenueRecognition
-// @Description Recomputes non-finalized (preview and draft) revenue recognition journal entries against finalized history for one contract, one customer, or the whole environment. Finalized entries are never modified.
+// @Description Starts a run that recomputes non-finalized (preview and draft) revenue recognition journal entries against finalized history for one contract, one customer, or the whole environment. Finalized entries are never modified. Poll GET /revenue_recognition/runs/{workflow_id} for its status; it shares the scope's run slot with recognition runs.
 // @Tags Revenue Recognition
 // @Accept json
 // @Produce json
 // @Security ApiKeyAuth
 // @x-scope "write"
 // @Param request body dto.RecalculateRevenueRecognitionRequest true "Scope: contract_id, customer_id, or empty for the whole environment"
-// @Success 200 {object} dto.RecalculateRevenueRecognitionResponse
+// @Success 202 {object} dto.RevenueRecognitionRunResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"
 // @Failure 404 {object} ierr.ErrorResponse "Contract or customer not found"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
@@ -103,5 +103,5 @@ func (h *RevenueRecognitionHandler) Recalculate(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, resp)
+	c.JSON(http.StatusAccepted, resp)
 }

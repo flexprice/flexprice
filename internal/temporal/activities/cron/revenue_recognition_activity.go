@@ -20,6 +20,19 @@ func NewRevenueRecognitionActivities(recognitionService recognition.RecognitionS
 }
 
 func (a *RevenueRecognitionActivities) RecognizeRevenueActivity(ctx context.Context, in cronModels.RecognizeRevenueActivityInput) error {
+	if in.Recalculate {
+		ctx = types.SetEnvironmentID(types.SetTenantID(ctx, in.TenantID), in.EnvironmentID)
+		err := a.recognitionService.Recalculate(ctx, recognition.RecalculateRequest{
+			Scope: recognition.Scope{ContractID: in.ContractID, CustomerID: in.CustomerID},
+			AsOf:  in.AsOf,
+		})
+		if err != nil {
+			a.logger.Error(ctx, "revenue recognition recalculation failed", "error", err, "as_of", in.AsOf,
+				"tenant_id", in.TenantID, "environment_id", in.EnvironmentID, "contract_id", in.ContractID, "customer_id", in.CustomerID)
+		}
+		return err
+	}
+
 	err := a.recognitionService.RunRecognition(ctx, recognition.RecognitionRunRequest{
 		Since:         in.Since,
 		AsOf:          in.AsOf,

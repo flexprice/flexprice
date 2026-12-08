@@ -51,6 +51,17 @@ func (s *journalService) Post(ctx context.Context, e *domainJournal.Entry) (stri
 		return "", err
 	}
 
+	// Look the key up first: a duplicate insert aborts the caller's transaction.
+	if key := entry.IdempotencyKey(); key != "" {
+		id, err := s.journalRepo.GetIDByIdempotencyKey(ctx, key)
+		if err == nil {
+			return id, nil
+		}
+		if !ierr.IsNotFound(err) {
+			return "", err
+		}
+	}
+
 	err = s.journalRepo.CreateWithLines(ctx, entry)
 	if ierr.IsAlreadyExists(err) {
 		return s.journalRepo.GetIDByIdempotencyKey(ctx, entry.IdempotencyKey())

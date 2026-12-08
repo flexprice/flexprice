@@ -254,7 +254,3 @@ func (r *RecalculateRevenueRecognitionRequest) Validate() error {
 	}
 	return nil
 }
-
-type RecalculateRevenueRecognitionResponse struct {
-	Status string `json:"status"`
-}

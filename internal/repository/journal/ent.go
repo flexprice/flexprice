@@ -42,7 +42,7 @@ func NewRepository(client postgres.IClient, log *logger.Logger) Repository {
 	}
 }
 
-// CreateWithLines needs its own transaction: a duplicate key aborts the enclosing one.
+// CreateWithLines joins the caller's transaction, so a duplicate key aborts it; check the key first inside one.
 func (r *repository) CreateWithLines(ctx context.Context, e *domainJournal.Entry) error {
 	span := entRepo.StartRepositorySpan(ctx, "journal_entry", "create_with_lines", map[string]interface{}{
 		"journal_entry_id": e.ID(),

@@ -31,8 +31,9 @@ type RunService interface {
 	StartRun(ctx context.Context, req *dto.StartRevenueRecognitionRunRequest) (*dto.RevenueRecognitionRunResponse, error)
 	// GetRun reports a run of the caller's environment.
 	GetRun(ctx context.Context, workflowID string) (*dto.RevenueRecognitionRunResponse, error)
-	// Recalculate recomputes non-finalized recognition entries for the requested scope against finalized history.
-	Recalculate(ctx context.Context, req *dto.RecalculateRevenueRecognitionRequest) (*dto.RecalculateRevenueRecognitionResponse, error)
+	// Recalculate starts a run that recomputes non-finalized recognition entries for the requested scope against
+	// finalized history; it shares the scope's run slot, so it never overlaps a run of the same scope.
+	Recalculate(ctx context.Context, req *dto.RecalculateRevenueRecognitionRequest) (*dto.RevenueRecognitionRunResponse, error)
 }
 
 type runService struct {
@@ -66,29 +67,33 @@ func (s *runService) StartRun(ctx context.Context, req *dto.StartRevenueRecognit
 	if err := s.requireEnabled(ctx); err != nil {
 		return nil, err
 	}
+	return s.startRun(ctx, tmodels.RevenueRecognitionInput{ContractID: req.ContractID, CustomerID: req.CustomerID})
+}
 
+// startRun starts the run workflow for the input's scope in the caller's environment.
+func (s *runService) startRun(ctx context.Context, in tmodels.RevenueRecognitionInput) (*dto.RevenueRecognitionRunResponse, error) {
 	// e.g. revenue-recognition-run-env_1, or …-contract-contract_7 for one contract
 	workflowID := runWorkflowPrefix + types.GetEnvironmentID(ctx)
 	switch {
-	case req.ContractID != "":
-		if _, err := s.contractRepo.GetByID(ctx, req.ContractID); err != nil {
+	case in.ContractID != "":
+		if _, err := s.contractRepo.GetByID(ctx, in.ContractID); err != nil {
 			return nil, err
 		}
-		workflowID += "-contract-" + req.ContractID
-	case req.CustomerID != "":
-		if _, err := s.customerRepo.Get(ctx, req.CustomerID); err != nil {
+		workflowID += "-contract-" + in.ContractID
+	case in.CustomerID != "":
+		if _, err := s.customerRepo.Get(ctx, in.CustomerID); err != nil {
 			return nil, err
 		}
-		workflowID += "-customer-" + req.CustomerID
+		workflowID += "-customer-" + in.CustomerID
 	}
+
+	in.TenantID, in.EnvironmentID = types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
 
 	run, err := s.temporal.StartWorkflow(ctx, tmodels.StartWorkflowOptions{
 		ID:                                       workflowID,
 		TaskQueue:                                types.TemporalRevenueRecognitionWorkflow.TaskQueueName(),
 		WorkflowExecutionErrorWhenAlreadyStarted: true,
-	}, types.TemporalRevenueRecognitionWorkflow, tmodels.RevenueRecognitionInput{
-		TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx), ContractID: req.ContractID, CustomerID: req.CustomerID,
-	})
+	}, types.TemporalRevenueRecognitionWorkflow, in)
 	if _, ok := stderrors.AsType[*serviceerror.WorkflowExecutionAlreadyStarted](err); ok {
 		return nil, ierr.WithError(err).WithHint("A recognition run for this scope is already running; wait for it to finish").
 			WithReportableDetails(map[string]any{"workflow_id": workflowID}).Mark(ierr.ErrAlreadyExists)
@@ -120,33 +125,16 @@ func (s *runService) GetRun(ctx context.Context, workflowID string) (*dto.Revenu
 	return runResponse(workflowID, desc), nil
 }
 
-func (s *runService) Recalculate(ctx context.Context, req *dto.RecalculateRevenueRecognitionRequest) (*dto.RecalculateRevenueRecognitionResponse, error) {
+func (s *runService) Recalculate(ctx context.Context, req *dto.RecalculateRevenueRecognitionRequest) (*dto.RevenueRecognitionRunResponse, error) {
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
 	if err := s.requireEnabled(ctx); err != nil {
 		return nil, err
 	}
-
-	switch {
-	case req.ContractID != "":
-		if _, err := s.contractRepo.GetByID(ctx, req.ContractID); err != nil {
-			return nil, err
-		}
-	case req.CustomerID != "":
-		if _, err := s.customerRepo.Get(ctx, req.CustomerID); err != nil {
-			return nil, err
-		}
-	}
-
-	if err := s.recognition.Recalculate(ctx, RecalculateRequest{
-		Scope: Scope{ContractID: req.ContractID, CustomerID: req.CustomerID},
-		AsOf:  lo.FromPtr(req.AsOf),
-	}); err != nil {
-		return nil, err
-	}
-
-	return &dto.RecalculateRevenueRecognitionResponse{Status: "completed"}, nil
+	return s.startRun(ctx, tmodels.RevenueRecognitionInput{
+		ContractID: req.ContractID, CustomerID: req.CustomerID, AsOf: req.AsOf, Recalculate: true,
+	})
 }
 
 // requireEnabled refuses a run while revenue recognition is off for the environment.
