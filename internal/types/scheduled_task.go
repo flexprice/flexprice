@@ -2,13 +2,12 @@ package types
 
 import (
 	"errors"
-	"github.com/flexprice/flexprice/internal/clock"
-	ierr "github.com/flexprice/flexprice/internal/errors"
-	"github.com/flexprice/flexprice/internal/validator"
 	"net"
 	"net/url"
 	"strings"
-	"time"
+
+	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/validator"
 )
 
 // ScheduledTaskInterval represents the interval for scheduled tasks
