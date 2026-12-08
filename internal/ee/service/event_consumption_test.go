@@ -177,7 +177,6 @@ func TestEventConsumption_SingleScope(t *testing.T) {
 
 			for _, pub := range bus.published {
 				assert.Equal(t, "events_bulk", pub.topic)
-				assert.Equal(t, batchOriginForwarded, pub.msg.Metadata.Get(batchOriginKey))
 				bulkCtx := context.WithValue(context.Background(), types.CtxTenantID, pub.msg.Metadata.Get("tenant_id"))
 				bulkCtx = context.WithValue(bulkCtx, types.CtxEnvironmentID, pub.msg.Metadata.Get("environment_id"))
 				require.NoError(t, s.processBulkMessage(bulkCtx, pub.msg))
@@ -252,7 +251,6 @@ func TestBatchToBulk_NoAckWithoutPublish(t *testing.T) {
 		flushSize      int
 		publishTimeout time.Duration
 		fail           func(ctx context.Context, call int) error
-		repoErr        error
 		closeFirst     bool
 		cancelAfter    time.Duration
 		wantAcked      int
@@ -313,20 +311,20 @@ func TestBatchToBulk_NoAckWithoutPublish(t *testing.T) {
 			wantAcked:  0,
 		},
 		{
-			name:      "oversized direct insert failure nacks",
+			name:      "oversized broker reject nacks",
 			evts:      []*events.Event{big},
-			repoErr:   errBroker,
+			fail:      func(context.Context, int) error { return errBroker },
 			wantAcked: 0,
 		},
 		{
-			name:      "oversized direct insert acks after insert",
+			name:      "oversized acks after publish",
 			evts:      []*events.Event{big},
 			wantAcked: 1,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			repo := &recordingEventRepo{err: tt.repoErr}
+			repo := &recordingEventRepo{}
 			bus := &recordingPubSub{fail: tt.fail}
 			cfg := &config.Configuration{Kafka: config.KafkaConfig{TopicBulk: "events_bulk", BulkMaxBatchSize: 200, BulkMaxBatchBytes: 1024}}
 			s := &eventConsumptionService{
@@ -440,6 +438,11 @@ func TestValidateBatchToBulk(t *testing.T) {
 			Kafka:                config.KafkaConfig{TopicBulk: "events_bulk"},
 			EventProcessing:      config.EventProcessingConfig{Topic: "events"},
 			BulkEventConsumption: config.BulkEventConsumptionConfig{Enabled: true, Topic: "events_bulk"},
+			BulkMeterUsageTracking: config.BulkMeterUsageTrackingConfig{
+				Enabled:                      true,
+				Topic:                        "events_bulk",
+				PostInsertSideEffectsEnabled: true,
+			},
 		}
 	}
 	tests := []struct {
@@ -454,7 +457,11 @@ func TestValidateBatchToBulk(t *testing.T) {
 		{"bulk topic is source topic", func(c *config.Configuration) {
 			c.Kafka.TopicBulk = "events"
 			c.BulkEventConsumption.Topic = "events"
+			c.BulkMeterUsageTracking.Topic = "events"
 		}, "must differ from event_processing.topic"},
+		{"bulk meter off", func(c *config.Configuration) { c.BulkMeterUsageTracking.Enabled = false }, "bulk_meter_usage_tracking.enabled"},
+		{"bulk meter other topic", func(c *config.Configuration) { c.BulkMeterUsageTracking.Topic = "raw_events" }, "bulk_meter_usage_tracking.topic"},
+		{"bulk meter side effects off", func(c *config.Configuration) { c.BulkMeterUsageTracking.PostInsertSideEffectsEnabled = false }, "post_insert_side_effects_enabled"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -568,12 +575,10 @@ func TestMeterUsageBulk_EmptyScopeSkipped(t *testing.T) {
 	tests := []struct {
 		name       string
 		batch      events.EventBatch
-		origin     string
 		wantLookup []string
 	}{
-		{"empty scope skipped", events.EventBatch{Events: []*events.Event{mkEvt("a", "", "")}}, "", nil},
-		{"bulk api batch metered", events.EventBatch{TenantID: "tA", EnvironmentID: "e1", Events: []*events.Event{mkEvt("a", "tA", "e1")}}, "", []string{"tA|e1"}},
-		{"forwarded batch skipped", events.EventBatch{TenantID: "tA", EnvironmentID: "e1", Events: []*events.Event{mkEvt("a", "tA", "e1")}}, batchOriginForwarded, nil},
+		{"empty scope skipped", events.EventBatch{Events: []*events.Event{mkEvt("a", "", "")}}, nil},
+		{"scoped batch metered", events.EventBatch{TenantID: "tA", EnvironmentID: "e1", Events: []*events.Event{mkEvt("a", "tA", "e1")}}, []string{"tA|e1"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -583,12 +588,7 @@ func TestMeterUsageBulk_EmptyScopeSkipped(t *testing.T) {
 				Config:    &config.Configuration{},
 				MeterRepo: mr,
 			}}
-			msg := scopedMsg(t, tt.batch)
-			if tt.origin != "" {
-				msg.Metadata.Set(batchOriginKey, tt.origin)
-			}
-
-			require.NoError(t, s.processBulkMessage(context.Background(), msg))
+			require.NoError(t, s.processBulkMessage(context.Background(), scopedMsg(t, tt.batch)))
 			assert.Equal(t, tt.wantLookup, mr.scopes)
 		})
 	}
@@ -608,7 +608,7 @@ func TestBatchToBulk_Routing(t *testing.T) {
 		wantDirect    int
 	}{
 		{"small event batched", mkEvt("a", "tA", "e1"), false, 1, 0},
-		{"oversized event inserted directly", big, false, 0, 1},
+		{"oversized event published alone", big, false, 1, 0},
 		{"invalid event fails alone", blank, true, 0, 0},
 	}
 	for _, tt := range tests {
@@ -637,4 +637,15 @@ func TestBatchToBulk_Routing(t *testing.T) {
 			assert.Len(t, repo.inserted, tt.wantDirect)
 		})
 	}
+}
+
+func TestMeterUsageTracking_BatchToBulkSkipsEventsTopic(t *testing.T) {
+	cfg := &config.Configuration{
+		MeterUsageTracking: config.MeterUsageTrackingConfig{Enabled: true, Topic: "events"},
+		EventProcessing:    config.EventProcessingConfig{Enabled: true, BatchToBulk: true},
+	}
+	s := &meterUsageTrackingService{ServiceParams: ServiceParams{Logger: logger.NewNoopLogger(), Config: cfg}}
+
+	// nil router panics if a handler registers.
+	assert.NotPanics(t, func() { s.RegisterHandler(nil, cfg) })
 }

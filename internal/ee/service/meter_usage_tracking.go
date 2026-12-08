@@ -154,6 +154,12 @@ func (s *meterUsageTrackingService) RegisterHandler(router *pubsubRouter.Router,
 		return
 	}
 
+	// Metered from topic_bulk instead.
+	if cfg.EventProcessing.Enabled && cfg.EventProcessing.BatchToBulk {
+		s.Logger.Info(context.Background(), "meter usage tracking handler skipped: batch_to_bulk enabled")
+		return
+	}
+
 	throttle := middleware.NewThrottle(cfg.MeterUsageTracking.RateLimit, time.Second)
 
 	router.AddNoPublishHandler(
@@ -243,11 +249,6 @@ func stampIngestedAt(records []*events.MeterUsage) {
 // meters, and issues a single BulkInsertMeterUsage. Malformed rows inside the
 // batch are skipped so healthy siblings still land in ClickHouse.
 func (s *meterUsageTrackingService) processBulkMessage(ctx context.Context, msg *message.Message) (err error) {
-	// Already metered from the events topic.
-	if msg.Metadata.Get(batchOriginKey) == batchOriginForwarded {
-		return nil
-	}
-
 	var batch events.EventBatch
 	if err := json.Unmarshal(msg.Payload, &batch); err != nil {
 		s.Logger.Error(ctx, "failed to unmarshal bulk meter usage batch",
