@@ -222,7 +222,7 @@ func storedExportTask(entity types.ScheduledTaskEntityType) *scheduledtask.Sched
 		Schedule:   &types.ExportSchedule{Timezone: "UTC"},
 		Enabled:    true,
 	}
-	if entity.IsReportSource() {
+	if scheduledtask.IsReportSource(entity) {
 		task.SourceConfig = &types.ExportSourceConfig{ReportKey: "k", ReportParams: &types.ReportParams{Shape: "timeseries"}}
 	}
 	return task

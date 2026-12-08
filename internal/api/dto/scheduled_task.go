@@ -50,11 +50,11 @@ func (r *CreateScheduledTaskRequest) Validate() error {
 		return err
 	}
 
-	if err := r.SourceConfig.Validate(r.EntityType); err != nil {
+	if err := scheduledtask.ValidateSourceConfig(r.EntityType, r.SourceConfig); err != nil {
 		return err
 	}
 
-	if r.EntityType.IsReportSource() {
+	if scheduledtask.IsReportSource(r.EntityType) {
 		if err := r.validateReportSource(); err != nil {
 			return err
 		}

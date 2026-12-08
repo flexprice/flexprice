@@ -69,7 +69,7 @@ func NewScheduledTaskService(
 
 // Denies report exports without analytics read.
 func requireAnalyticsRead(ctx context.Context, rbacService *rbac.RBACService, entity types.ScheduledTaskEntityType) error {
-	if !entity.IsReportSource() {
+	if !scheduledtask.IsReportSource(entity) {
 		return nil
 	}
 	if rbacService != nil && rbacService.HasPermission(types.GetRoles(ctx), string(types.EntityAnalytics), string(types.ActionRead)) {
@@ -81,7 +81,7 @@ func requireAnalyticsRead(ctx context.Context, rbacService *rbac.RBACService, en
 }
 
 func (s *scheduledTaskService) validateSource(ctx context.Context, req dto.CreateScheduledTaskRequest) error {
-	if !req.EntityType.IsReportSource() {
+	if !scheduledtask.IsReportSource(req.EntityType) {
 		return nil
 	}
 	if s.analytics == nil {
@@ -578,7 +578,7 @@ func (s *scheduledTaskService) triggerForceRun(ctx context.Context, taskID strin
 			Mark(ierr.ErrValidation)
 	}
 
-	if task.EntityType.IsReportSource() {
+	if scheduledtask.IsReportSource(task.EntityType) {
 		for _, bound := range []*time.Time{customStart, customEnd} {
 			if bound != nil && !bound.UTC().Equal(bound.UTC().Truncate(24*time.Hour)) {
 				return "", time.Time{}, time.Time{}, "", ierr.NewError("report window must be whole UTC days").
