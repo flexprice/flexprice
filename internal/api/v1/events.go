@@ -722,14 +722,14 @@ func (h *EventsHandler) GetEventDeletion(c *gin.Context) {
 
 // @Summary Retry event deletion
 // @ID retryEventDeletion
-// @Description Requeues a deletion request that is still deleting and recorded a failure (last_error). It clears the failure and the next scheduled run picks it up. A request without a recorded failure is already queued for the next scheduled run; poll GET /events/delete/{request_id} for status. A Phase 1 request that predates retry support is refused with 400; it is closed automatically after an hour, then resubmit the deletion.
+// @Description Requeues a deletion request that is still deleting and recorded a failure (last_error). It clears the failure; a later scheduled run picks it up. A request without a recorded failure is already queued for the next scheduled run; poll GET /events/delete/{request_id} for status. A Phase 1 request that predates retry support is refused with 400; it is closed automatically after an hour, then resubmit the deletion.
 // @Tags Events
 // @Produce json
 // @Security ApiKeyAuth
 // @x-scope "delete"
 // @Param request_id path string true "Deletion request id"
 // @Success 202 {object} dto.DeleteEventsResponse
-// @Failure 400 {object} ierr.ErrorResponse "The request is completed or failed"
+// @Failure 400 {object} ierr.ErrorResponse "The request is completed or failed, or is a Phase 1 request"
 // @Failure 403 {object} ierr.ErrorResponse "Caller lacks the capability, or is a service account"
 // @Failure 404 {object} ierr.ErrorResponse "No deletion request with this id"
 // @Failure 409 {object} ierr.ErrorResponse "The request has no recorded failure and is already queued for the next scheduled run"
