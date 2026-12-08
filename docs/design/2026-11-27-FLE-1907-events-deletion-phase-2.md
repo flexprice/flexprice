@@ -59,7 +59,7 @@ The request handler keeps everything that can reject the call and never talks to
 In the request (unchanged from Phase 1 unless noted):
 
 1. Validate. Resolve meters, customers, subscriptions and parents.
-2. New: generate `request_id` with `types.GenerateUUIDWithPrefix` and a new `evtdel` prefix.
+2. New: generate `request_id` with `types.GenerateUUIDWithPrefix` and a `evdrun` prefix.
 3. In one transaction: take the advisory locks, run the marketplace and finalized-invoice guards, insert the `DELETING` fence rows at step `WAITING` with `request_id` and the request scope.
 4. Return `202`.
 
@@ -77,11 +77,11 @@ The run then handles each deletion in turn, one activity per step, and then each
 | Step | What it does |
 |---|---|
 | `WAITING` | Queued. No work until the schedule picks the request up |
-| `RECORDING` | Run the too-many-events and stranded-meter guards as count queries. Write the manifest with one quorum `INSERT ... SELECT` that runs inside ClickHouse. Store `manifest_rows` and `deleted_meter_usage_rows` |
+| `RECORDING` | Run the too-many-events and stranded-meter guards as count queries. Write the manifest with one quorum `INSERT ... SELECT` that runs inside ClickHouse. Store `manifest_rows`, `manifest_events` and `deleted_meter_usage_rows` |
 | `DELETING_METER_USAGE` | Delete from `meter_usage` the ids in the manifest |
 | `DELETING_EVENTS` | Delete from `events` the ids in the manifest |
 | `VERIFYING` | See 5.3 |
-| `RECOMPUTING` | Recompute the overlapping drafts. A permanent error holds the fence and is surfaced through `last_error` |
+| `RECOMPUTING` | Delete the named customers' `meter_usage_checkpoints` that end after the window start, then recompute the overlapping drafts, including when the manifest is empty. A permanent error holds the fence and is surfaced through `last_error` |
 | `COMPLETING` | Release dedup locks, mark the rows `COMPLETED`. The fence lifts here |
 | `RECHECKING` | See 5.7 |
 
@@ -115,8 +115,9 @@ Rules:
 1. No manifest id remains in `meter_usage` or `events`, using the same predicate as the delete.
 2. No `meter_usage` row remains in the request scope. This catches a row that reached ClickHouse after resolution because it passed the suppression check before the fence.
 3. When the request named no feature, no `events` row remains in the request scope.
+4. When the request named features, the stranded-meter check passes again, because a late row can land on another meter after recording.
 
-If check 2 or 3 finds rows that are not in the manifest, they are appended to the manifest under the same request, `manifest_rows` is updated, and the workflow returns to the deletes. The loop runs at most three times. After that the rows stay `DELETING` with `last_error` set, and an alert fires.
+If check 2 or 3 finds rows that are not in the manifest, they are appended to the manifest under the same request, `manifest_rows` and `manifest_events` are recounted from ClickHouse, and the workflow returns to the deletes. The loop runs at most three times. After that the rows stay `DELETING` with `last_error` set, and an alert fires.
 
 ### 5.4 Failure handling and the fence
 
@@ -143,7 +144,8 @@ New columns on `event_deletion_requests`, set identically on every row of one re
 |---|---|
 | `scope` (jsonb) | The request's external customer ids, feature ids, event ids, as sent. The named customers define the delete scope; `external_customer_id` per row is the fence. Period stays in its existing columns, which the invoice gate and ingestion window read |
 | `step` | Current step |
-| `manifest_rows` | Set once the id set is saved |
+| `manifest_rows` | Distinct (event, meter) pairs, recounted from ClickHouse whenever the manifest changes |
+| `manifest_events` | Distinct event ids in the manifest |
 | `deleted_meter_usage_rows` | Counted at resolution |
 | `mutation_attempts` (jsonb) | Current marker attempt per table |
 | `last_error` | Retry visibility; a code, never a raw driver message |
@@ -177,7 +179,7 @@ Rows written by Phase 1 have no `step`. The schedule skips them, and they hold t
 
 `GET /v1/events/delete/{request_id}`
 
-- Returns `request_id`, `status`, `step`, `failure_reason`, `last_error`, `deleted_events`, `deleted_meter_usage_rows`, `recheck`, `started_at`, `completed_at`, `failed_at`.
+- Returns `request_id`, `status`, `step`, `failure_reason`, `last_error`, `deleted_events` (distinct events), `deleted_meter_usage_rows` (both null until the step is past `DELETING_EVENTS`), `recheck`, `started_at`, `completed_at`, `failed_at`.
 - Same access rule as the delete route. `@x-scope "read"`.
 - `404` when no row matches in the caller's tenant and environment.
 
