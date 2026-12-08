@@ -100,7 +100,7 @@ the **suite file**.
 | `E2EPROBE_WEBHOOK_TOKEN` | shared secret the inbox requires in `X-E2EProbe-Token` | empty: no check |
 | `E2EPROBE_SLACK_WEBHOOK_URL`, `E2EPROBE_SLACK_BOT_TOKEN`, `E2EPROBE_SLACK_CHANNEL` | Slack delivery; bot token wins and needs a channel | empty: Slack off |
 | `E2EPROBE_REGION` | label on every alert, `/status` and the bundle | empty: the API host |
-| `E2EPROBE_TENANT_ID`, `E2EPROBE_ENVIRONMENT_ID` | tenant and environment on every alert | empty: read off the first customer response |
+| `E2EPROBE_TENANT_ID`, `E2EPROBE_ENVIRONMENT_ID` | tenant and environment on every alert until the API names them | empty: read off the first customer response, which wins over a configured value |
 | `E2EPROBE_ENABLED`, `E2EPROBE_DRY_RUN`, `E2EPROBE_LOG_LEVEL`, `E2EPROBE_LISTENER_PORT`, `E2EPROBE_OTEL_ENABLED` | process knobs | `true`, `false`, `info`, `8765`, `false` |
 
 Removed: `E2EPROBE_CHECK_*`, `E2EPROBE_PAYMENTS_*`, `E2EPROBE_BILLING_MATRIX_*`,

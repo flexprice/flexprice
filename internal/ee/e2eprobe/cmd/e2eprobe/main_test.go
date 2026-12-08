@@ -383,26 +383,26 @@ func TestFetchBundle_WritesTheProbesBundle(t *testing.T) {
 	}
 }
 
-func TestProbeIdentity_RegionThenHostAndTheWorldsTenant(t *testing.T) {
+func TestProbeIdentity_RegionThenHostAndTheAPIsTenantOverTheConfiguredOne(t *testing.T) {
 	cat := newCatalog()
-	cfg := &e2eprobe.Config{APIHost: "https://api-dev.cloud.flexprice.io/v1"}
+	cfg := &e2eprobe.Config{APIHost: "https://api-dev.cloud.flexprice.io/v1", TenantID: "aws-prod-aps1", EnvironmentID: "env_stale"}
 	rt, err := newRuntime(cat, cfg, suite.Default(), probetest.New(), logger.Noop(), "run-test", runtimeOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	identity := probeIdentity(cfg, rt.world)
-	if got := identity(); got.Where() != "api-dev.cloud.flexprice.io" || got.TenantID != "" {
-		t.Fatalf("before provisioning only the host is known, got %+v", got)
+	if got := identity(); got.Where() != "api-dev.cloud.flexprice.io" || got.TenantID != "aws-prod-aps1" || got.EnvironmentID != "env_stale" {
+		t.Fatalf("before provisioning the configured ids are all that is known, got %+v", got)
 	}
 	if err := rt.world.Provision(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if got := identity(); got.TenantID != probetest.TenantID || got.EnvironmentID != probetest.EnvironmentID {
-		t.Fatalf("the tenant and environment come from the API once a customer was read, got %+v", got)
+		t.Fatalf("the tenant and environment the API answers with win over configured ones, which go stale, got %+v", got)
 	}
-	cfg.Region, cfg.TenantID, cfg.EnvironmentID = "staging-mumbai", "tnt_cfg", "env_cfg"
-	if got := identity(); got.Where() != "staging-mumbai" || got.TenantID != "tnt_cfg" || got.EnvironmentID != "env_cfg" {
-		t.Fatalf("configured values win, got %+v", got)
+	cfg.Region = "staging-mumbai"
+	if got := identity(); got.Where() != "staging-mumbai" {
+		t.Fatalf("the configured region names the place, got %+v", got)
 	}
 }
 

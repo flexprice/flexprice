@@ -373,17 +373,15 @@ func newRuntime(cat *scenario.Catalog, cfg *e2eprobe.Config, s *suite.Suite, cli
 }
 
 // probeIdentity names this probe in alerts, /status and the bundle: the
-// configured region (else the API host) and the configured tenant and
-// environment (else the ones the world read off its first customer).
+// configured region (else the API host) and the tenant and environment the
+// API answers with, which a configured value only stands in for until the
+// first customer response (a configured id goes stale when the tenant is
+// recreated; the API's never does).
 func probeIdentity(cfg *e2eprobe.Config, wld *world.World) func() incident.Identity {
 	return func() incident.Identity {
 		id := incident.Identity{Region: cfg.Region, Host: hostOf(cfg.APIHost), TenantID: cfg.TenantID, EnvironmentID: cfg.EnvironmentID}
-		tenant, env := wld.Tenant()
-		if id.TenantID == "" {
-			id.TenantID = tenant
-		}
-		if id.EnvironmentID == "" {
-			id.EnvironmentID = env
+		if tenant, env := wld.Tenant(); tenant != "" {
+			id.TenantID, id.EnvironmentID = tenant, env
 		}
 		return id
 	}
