@@ -513,6 +513,18 @@ func (s *PaymentService) createExternalPaymentRecord(
 
 	_, err = paymentService.UpdatePayment(ctx, paymentResp.ID, updateReq)
 	if err != nil {
+		// A concurrent delivery of the same event may have settled the row first; keep its record.
+		current, getErr := paymentService.GetPayment(ctx, apidto.GetPaymentRequest{ID: paymentResp.ID, SkipGatewaySync: true})
+		if getErr == nil && current.PaymentStatus != types.PaymentStatusInitiated {
+			if current.PaymentStatus == status && lo.FromPtr(current.GatewayPaymentID) == moyasarPaymentID {
+				s.logger.Info(ctx, "external payment already recorded by a concurrent delivery",
+					"payment_id", paymentResp.ID,
+					"moyasar_payment_id", moyasarPaymentID)
+				return nil
+			}
+			return err
+		}
+
 		s.logger.Error(ctx, "failed to update external payment status, attempting cleanup",
 			"error", err,
 			"payment_id", paymentResp.ID,
