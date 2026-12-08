@@ -38913,12 +38913,12 @@
           }
         },
         "enum": [
-          "604800000000000",
-          "3600000000000"
+          "3600000000000",
+          "604800000000000"
         ],
         "x-enum-varnames": [
-          "CollectionsPaidWindow",
-          "EntitlementGrantMinDuration"
+          "EntitlementGrantMinDuration",
+          "CollectionsPaidWindow"
         ],
         "x-speakeasy-name-override": "Duration"
       },
@@ -40464,7 +40464,14 @@
           "credit_consumption",
           "credit_topups",
           "net_billing",
-          "active_customers"
+          "active_customers",
+          "checkout_sessions",
+          "checkout_conversion_rate",
+          "payments",
+          "payment_volume",
+          "payments_collected",
+          "payment_failures",
+          "refunds"
         ],
         "x-enum-varnames": [
           "MetricUsageQuantity",
@@ -40479,7 +40486,14 @@
           "MetricCreditConsumption",
           "MetricCreditTopups",
           "MetricNetBilling",
-          "MetricActiveCustomers"
+          "MetricActiveCustomers",
+          "MetricCheckoutSessions",
+          "MetricCheckoutConversion",
+          "MetricPayments",
+          "MetricPaymentVolume",
+          "MetricPaymentsCollected",
+          "MetricPaymentFailures",
+          "MetricRefunds"
         ],
         "x-speakeasy-name-override": "Metric"
       },
@@ -41267,14 +41281,16 @@
           "receivables",
           "customers",
           "credits",
-          "usage"
+          "usage",
+          "payments"
         ],
         "x-enum-varnames": [
           "ReportCategoryBilling",
           "ReportCategoryReceivables",
           "ReportCategoryCustomers",
           "ReportCategoryCredits",
-          "ReportCategoryUsage"
+          "ReportCategoryUsage",
+          "ReportCategoryPayments"
         ],
         "x-speakeasy-name-override": "ReportCategory"
       },
@@ -41297,12 +41313,14 @@
         "enum": [
           "money",
           "count",
-          "days"
+          "days",
+          "percent"
         ],
         "x-enum-varnames": [
           "ReportValueTypeMoney",
           "ReportValueTypeCount",
-          "ReportValueTypeDays"
+          "ReportValueTypeDays",
+          "ReportValueTypePercent"
         ],
         "x-speakeasy-name-override": "ReportValueType"
       },

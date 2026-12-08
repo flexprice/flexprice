@@ -29391,7 +29391,8 @@
                         "receivables",
                         "customers",
                         "credits",
-                        "usage"
+                        "usage",
+                        "payments"
                     ],
                     "$ref": "#/definitions/types.ReportCategory"
                 },
@@ -29462,10 +29463,12 @@
                     "type": "boolean"
                 },
                 "value_type": {
+                    "description": "Percent values are fractions from 0 to 1.",
                     "enum": [
                         "money",
                         "count",
-                        "days"
+                        "days",
+                        "percent"
                     ],
                     "$ref": "#/definitions/types.ReportValueType"
                 },
@@ -36981,8 +36984,8 @@
         "types.Duration": {
             "type": "object",
             "enum": [
-                604800000000000,
-                3600000000000
+                3600000000000,
+                604800000000000
             ],
             "properties": {
                 "unit": {
@@ -36993,8 +36996,8 @@
                 }
             },
             "x-enum-varnames": [
-                "CollectionsPaidWindow",
-                "EntitlementGrantMinDuration"
+                "EntitlementGrantMinDuration",
+                "CollectionsPaidWindow"
             ]
         },
         "types.DurationUnit": {
@@ -38454,7 +38457,14 @@
                 "credit_consumption",
                 "credit_topups",
                 "net_billing",
-                "active_customers"
+                "active_customers",
+                "checkout_sessions",
+                "checkout_conversion_rate",
+                "payments",
+                "payment_volume",
+                "payments_collected",
+                "payment_failures",
+                "refunds"
             ],
             "x-enum-varnames": [
                 "MetricUsageQuantity",
@@ -38469,7 +38479,14 @@
                 "MetricCreditConsumption",
                 "MetricCreditTopups",
                 "MetricNetBilling",
-                "MetricActiveCustomers"
+                "MetricActiveCustomers",
+                "MetricCheckoutSessions",
+                "MetricCheckoutConversion",
+                "MetricPayments",
+                "MetricPaymentVolume",
+                "MetricPaymentsCollected",
+                "MetricPaymentFailures",
+                "MetricRefunds"
             ]
         },
         "types.ModifySubscriptionLineItem": {
@@ -39201,14 +39218,16 @@
                 "receivables",
                 "customers",
                 "credits",
-                "usage"
+                "usage",
+                "payments"
             ],
             "x-enum-varnames": [
                 "ReportCategoryBilling",
                 "ReportCategoryReceivables",
                 "ReportCategoryCustomers",
                 "ReportCategoryCredits",
-                "ReportCategoryUsage"
+                "ReportCategoryUsage",
+                "ReportCategoryPayments"
             ]
         },
         "types.ReportKind": {
@@ -39229,12 +39248,14 @@
             "enum": [
                 "money",
                 "count",
-                "days"
+                "days",
+                "percent"
             ],
             "x-enum-varnames": [
                 "ReportValueTypeMoney",
                 "ReportValueTypeCount",
-                "ReportValueTypeDays"
+                "ReportValueTypeDays",
+                "ReportValueTypePercent"
             ]
         },
         "types.ReportingUnit": {
