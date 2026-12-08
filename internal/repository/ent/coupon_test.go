@@ -233,6 +233,6 @@ func (noopRedisCache) SetMaxBulk(context.Context, []cache.MaxScore) error       
 func (noopRedisCache) GetHashBulk(context.Context, []string) ([]map[string]string, error) {
 	return nil, nil
 }
-func (noopRedisCache) GetSortedSetBulk(context.Context, []string) ([]map[string]float64, error) {
+func (noopRedisCache) GetMaxBulk(context.Context, []string) ([]map[string]float64, error) {
 	return nil, nil
 }

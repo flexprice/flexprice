@@ -548,6 +548,6 @@ func (f *fakeRedis) SetMaxBulk(context.Context, []cache.MaxScore) error         
 func (f *fakeRedis) GetHashBulk(context.Context, []string) ([]map[string]string, error) {
 	return nil, nil
 }
-func (f *fakeRedis) GetSortedSetBulk(context.Context, []string) ([]map[string]float64, error) {
+func (f *fakeRedis) GetMaxBulk(context.Context, []string) ([]map[string]float64, error) {
 	return nil, nil
 }

@@ -69,8 +69,8 @@ type RedisCache interface {
 	SetMaxBulk(ctx context.Context, items []MaxScore) error
 	// GetHashBulk returns every field of each hash, in key order, in one round trip; a missing key returns an empty map.
 	GetHashBulk(ctx context.Context, keys []string) ([]map[string]string, error)
-	// GetSortedSetBulk returns each sorted set as member to score, in key order, in one round trip.
-	GetSortedSetBulk(ctx context.Context, keys []string) ([]map[string]float64, error)
+	// GetMaxBulk returns the maxima SetMaxBulk kept under each key, member to score, in key order, in one round trip.
+	GetMaxBulk(ctx context.Context, keys []string) ([]map[string]float64, error)
 }
 
 // HashIncrement adds Value to Field of the hash at Key and sets the key's TTL.
