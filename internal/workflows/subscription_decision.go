@@ -66,9 +66,12 @@ type SubscriptionOutcome struct {
 // DecideSubscription decides what ensure_subscription does. A recorded create or change that already applied is
 // reported, never applied again.
 func DecideSubscription(f SubscriptionFacts) SubscriptionOutcome {
-	subs := lo.Filter(f.Subscriptions, func(s SubscriptionFact, _ int) bool {
-		return lo.Contains(BillableSubscriptionStatuses, s.Status)
-	})
+	var subs []SubscriptionFact
+	for _, sub := range f.Subscriptions {
+		if lo.Contains(BillableSubscriptionStatuses, sub.Status) {
+			subs = append(subs, sub)
+		}
+	}
 
 	if outcome, ok := recordedOutcome(f, subs); ok {
 		return outcome
