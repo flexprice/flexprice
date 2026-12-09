@@ -39,7 +39,12 @@ func validateTrustedProxies(entries []string) error {
 		if err != nil {
 			return fmt.Errorf("invalid trusted proxy %q: %w", entry, err)
 		}
-		if prefix.Bits() == 0 {
+		bits := prefix.Bits()
+		// Mapped /96 covers all IPv4.
+		if prefix.Addr().Is4In6() && bits >= 96 {
+			bits -= 96
+		}
+		if bits == 0 {
 			return fmt.Errorf("trusted proxy %q trusts every address", entry)
 		}
 	}

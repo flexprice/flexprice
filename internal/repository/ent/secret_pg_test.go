@@ -32,7 +32,7 @@ func TestSecretRepository_UpdateAllowedCIDRs(t *testing.T) {
 
 	run := strings.ReplaceAll(types.GenerateUUID(), "-", "")[:12]
 	tenant, other := "tenant_pg_"+run, "tenant_pg_other_"+run
-	ctx := types.SetUserID(types.SetEnvironmentID(types.SetTenantID(context.Background(), tenant), "env_pg_"+run), "user_test")
+	ctx := types.SetUserID(types.SetEnvironmentID(types.SetTenantID(types.WithWriterPinning(context.Background()), tenant), "env_pg_"+run), "user_test")
 	otherCtx := types.SetTenantID(ctx, other)
 	t.Cleanup(func() {
 		_, err := client.Writer(context.Background()).ExecContext(context.Background(),

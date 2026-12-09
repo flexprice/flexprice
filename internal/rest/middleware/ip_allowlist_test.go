@@ -142,10 +142,10 @@ func TestAPIKeyIPAllowlist(t *testing.T) {
 }
 
 func TestConfigureClientIPRejectsInvalidProxies(t *testing.T) {
-	for _, entry := range []string{"0.0.0.0/0", "::/0", "not-an-ip", "10.0.0.0/33"} {
+	for _, entry := range []string{"0.0.0.0/0", "::/0", "::ffff:0.0.0.0/96", "not-an-ip", "10.0.0.0/33"} {
 		assert.Error(t, ConfigureClientIP(gin.New(), []string{entry}), entry)
 	}
-	assert.NoError(t, ConfigureClientIP(gin.New(), []string{"10.0.0.0/8", "192.0.2.1", "2001:db8::/32"}))
+	assert.NoError(t, ConfigureClientIP(gin.New(), []string{"10.0.0.0/8", "192.0.2.1", "2001:db8::/32", "::ffff:10.0.0.0/104"}))
 	assert.NoError(t, ConfigureClientIP(gin.New(), nil))
 }
 
