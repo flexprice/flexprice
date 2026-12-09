@@ -48,7 +48,7 @@ func NewUsageAnalyticsExporter(
 		lineItemRepo:         lineItemRepo,
 		usageAnalyticsGetter: usageAnalyticsGetter,
 		logger:               logger,
-		scope:                newCustomerScope(customerRepo, maxScopedCustomers),
+		scope:                newCustomerScope(customerRepo, types.MaxExportFilteredCustomers),
 	}
 }
 

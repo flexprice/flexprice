@@ -55,7 +55,7 @@ func NewWalletLedgerExporter(walletRepo wallet.Repository, customerRepo customer
 	return &WalletLedgerExporter{
 		walletRepo: walletRepo,
 		logger:     logger,
-		scope:      newCustomerScope(customerRepo, maxScopedCustomers),
+		scope:      newCustomerScope(customerRepo, types.MaxExportFilteredCustomers),
 	}
 }
 

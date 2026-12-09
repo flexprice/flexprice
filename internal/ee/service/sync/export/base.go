@@ -22,7 +22,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/revenuefact"
-	"github.com/flexprice/flexprice/internal/domain/scheduledtask"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -172,12 +171,6 @@ func (s *ExportService) Export(ctx context.Context, request *dto.ExportRequest) 
 		if err := request.JobConfig.GetExportMetadataFields().ValidateAndDefault(request.EntityType); err != nil {
 			return nil, err
 		}
-	}
-
-	if request.SourceConfig.GetCustomerFilter() != nil && !scheduledtask.AllowsCustomerFilter(request.EntityType) {
-		return nil, ierr.NewError("customer_filter not supported for this export").
-			WithHint("This data can't be limited to customers yet.").
-			Mark(ierr.ErrValidation)
 	}
 
 	// Get the appropriate exporter for the entity type

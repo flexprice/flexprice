@@ -173,7 +173,7 @@ func (s *scheduledTaskService) validateCustomerFilter(ctx context.Context, req d
 		}
 		return err
 	}
-	if max := req.EntityType.MaxFilteredCustomers(); max > 0 && count > max {
+	if max := req.EntityType.MaxFilteredCustomers(); count > max {
 		return types.FilteredCustomersCapError(max)
 	}
 	return nil

@@ -96,11 +96,9 @@ const (
 	MaxReportFilteredCustomers = 1000
 )
 
-// Zero means uncapped.
+// MaxFilteredCustomers is the customer cap for an export source.
 func (e ScheduledTaskEntityType) MaxFilteredCustomers() int {
 	switch e {
-	case ScheduledTaskEntityTypeCustomers:
-		return 0
 	case ScheduledTaskEntityTypeReport:
 		return MaxReportFilteredCustomers
 	}
@@ -111,13 +109,6 @@ func (e ScheduledTaskEntityType) MaxFilteredCustomers() int {
 func FilteredCustomersCapError(max int) error {
 	return ierr.NewErrorf("Filter matches more than %d customers; narrow it", max).
 		WithHintf("Filter matches more than %d customers; narrow it", max).
-		Mark(ierr.ErrValidation)
-}
-
-// CustomersExportCapError fails customer exports over cap.
-func CustomersExportCapError(max int) error {
-	return ierr.NewErrorf("Export has more than %d customers; narrow the customer filter", max).
-		WithHintf("Export has more than %d customers; narrow the customer filter", max).
 		Mark(ierr.ErrValidation)
 }
 

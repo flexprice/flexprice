@@ -54,7 +54,7 @@ func NewCreditTopupExporter(
 		walletRepo:         walletRepo,
 		integrationFactory: integrationFactory,
 		logger:             logger,
-		scope:              newCustomerScope(customerRepo, maxScopedCustomers),
+		scope:              newCustomerScope(customerRepo, types.MaxExportFilteredCustomers),
 	}
 }
 

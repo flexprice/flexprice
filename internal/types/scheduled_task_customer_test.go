@@ -64,7 +64,7 @@ func TestScheduledTaskEntityType_FilteredCustomerCaps(t *testing.T) {
 		allowed     bool
 		maxCustomer int
 	}{
-		{ScheduledTaskEntityTypeCustomers, true, 0},
+		{ScheduledTaskEntityTypeCustomers, true, MaxExportFilteredCustomers},
 		{ScheduledTaskEntityTypeReport, true, MaxReportFilteredCustomers},
 		{ScheduledTaskEntityTypeInvoice, true, MaxExportFilteredCustomers},
 		{ScheduledTaskEntityTypeWalletLedger, true, MaxExportFilteredCustomers},
@@ -80,8 +80,4 @@ func TestScheduledTaskEntityType_FilteredCustomerCaps(t *testing.T) {
 	capErr := FilteredCustomersCapError(7)
 	require.True(t, ierr.IsValidation(capErr))
 	require.Equal(t, "Filter matches more than 7 customers; narrow it", errors.GetAllHints(capErr)[0])
-
-	exportErr := CustomersExportCapError(9)
-	require.True(t, ierr.IsValidation(exportErr))
-	require.Equal(t, "Export has more than 9 customers; narrow the customer filter", errors.GetAllHints(exportErr)[0])
 }

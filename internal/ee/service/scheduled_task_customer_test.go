@@ -89,7 +89,8 @@ func TestCreate_CustomerFilterCountCap(t *testing.T) {
 		{"invoice over cap", invoice(), 10001, "Filter matches more than 10000 customers; narrow it"},
 		{"report at cap", report(), 1000, ""},
 		{"report over cap", report(), 1001, "Filter matches more than 1000 customers; narrow it"},
-		{"customers uncapped", customersReq(), 50000, ""},
+		{"customers at cap", customersReq(), 10000, ""},
+		{"customers over cap", customersReq(), 10001, "Filter matches more than 10000 customers; narrow it"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

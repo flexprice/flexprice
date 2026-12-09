@@ -78,7 +78,7 @@ func NewInvoiceExporter(
 		invoiceRepo:        invoiceRepo,
 		integrationFactory: integrationFactory,
 		logger:             logger,
-		scope:              newCustomerScope(customerRepo, maxScopedCustomers),
+		scope:              newCustomerScope(customerRepo, types.MaxExportFilteredCustomers),
 	}
 }
 

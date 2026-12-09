@@ -67,11 +67,6 @@ func (e *ReportExporter) PrepareData(ctx context.Context, request *dto.ExportReq
 	var result *dto.AnalyticsQueryResult
 	var err error
 	reportParams := request.SourceConfig.ReportParams
-	if request.SourceConfig.GetCustomerFilter() != nil && e.entity != types.ScheduledTaskEntityTypeReport {
-		return nil, 0, ierr.NewError("customer_filter not supported for this export").
-			WithHint("This data can't be limited to customers yet.").
-			Mark(ierr.ErrValidation)
-	}
 	refs, scoped, err := e.scope.resolve(ctx, request)
 	if err != nil {
 		return nil, 0, err

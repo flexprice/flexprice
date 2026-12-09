@@ -11,7 +11,6 @@ import (
 )
 
 const (
-	maxScopedCustomers       = types.MaxExportFilteredCustomers
 	maxScopedReportCustomers = types.MaxReportFilteredCustomers
 )
 

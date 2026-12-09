@@ -11,7 +11,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
 	"github.com/flexprice/flexprice/internal/logger"
-	"github.com/flexprice/flexprice/internal/storage"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -467,27 +466,4 @@ func TestReportExporter_CustomerScope(t *testing.T) {
 		require.Contains(t, err.Error(), overCapMessage)
 		require.Zero(t, runner.calls)
 	})
-	t.Run("view exports reject a customer filter", func(t *testing.T) {
-		runner := &fakeRunner{result: result}
-		customers, ctx := twoCustomers(t)
-		e := NewReportExporter(runner, types.ScheduledTaskEntityTypeAnalyticsView, customers)
-		req := scopedRequest(types.ScheduledTaskEntityTypeAnalyticsView, "a")
-		req.SourceConfig.ViewID = "v1"
-		_, _, err := e.PrepareData(ctx, req)
-		require.Error(t, err)
-		require.Zero(t, runner.calls)
-	})
-}
-
-func TestExport_CustomerFilterOnUnsupportedEntity(t *testing.T) {
-	store := &recordingStore{provider: storage.ProviderS3, bucket: "platform-bucket"}
-	svc := managedService(store, nil, &panicConnRepo{})
-	req := scopedRequest(types.ScheduledTaskEntityTypeWalletDebits, "a")
-	req.JobConfig = platformCfg("exports/t1/e1/st_1")
-
-	_, err := svc.Export(context.Background(), req)
-
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "customer_filter not supported")
-	require.Empty(t, store.keys)
 }
