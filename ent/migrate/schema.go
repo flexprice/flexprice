@@ -3012,6 +3012,7 @@ var (
 		{Name: "roles", Type: field.TypeJSON, Nullable: true},
 		{Name: "user_type", Type: field.TypeString, Nullable: true, Default: "user"},
 		{Name: "user_id", Type: field.TypeString, Nullable: true},
+		{Name: "allowed_cidrs", Type: field.TypeJSON, Nullable: true},
 	}
 	// SecretsTable holds the schema information for the "secrets" table.
 	SecretsTable = &schema.Table{

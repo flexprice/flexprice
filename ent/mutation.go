@@ -86674,32 +86674,34 @@ func (m *ScheduledTaskMutation) ResetEdge(name string) error {
 // SecretMutation represents an operation that mutates the Secret nodes in the graph.
 type SecretMutation struct {
 	config
-	op             Op
-	typ            string
-	id             *string
-	tenant_id      *string
-	status         *string
-	created_at     *time.Time
-	updated_at     *time.Time
-	created_by     *string
-	updated_by     *string
-	environment_id *string
-	name           *string
-	_type          *string
-	provider       *string
-	value          *string
-	display_id     *string
-	expires_at     *time.Time
-	last_used_at   *time.Time
-	provider_data  *map[string]string
-	roles          *[]string
-	appendroles    []string
-	user_type      *string
-	user_id        *string
-	clearedFields  map[string]struct{}
-	done           bool
-	oldValue       func(context.Context) (*Secret, error)
-	predicates     []predicate.Secret
+	op                  Op
+	typ                 string
+	id                  *string
+	tenant_id           *string
+	status              *string
+	created_at          *time.Time
+	updated_at          *time.Time
+	created_by          *string
+	updated_by          *string
+	environment_id      *string
+	name                *string
+	_type               *string
+	provider            *string
+	value               *string
+	display_id          *string
+	expires_at          *time.Time
+	last_used_at        *time.Time
+	provider_data       *map[string]string
+	roles               *[]string
+	appendroles         []string
+	user_type           *string
+	user_id             *string
+	allowed_cidrs       *[]string
+	appendallowed_cidrs []string
+	clearedFields       map[string]struct{}
+	done                bool
+	oldValue            func(context.Context) (*Secret, error)
+	predicates          []predicate.Secret
 }
 
 var _ ent.Mutation = (*SecretMutation)(nil)
@@ -87613,6 +87615,71 @@ func (m *SecretMutation) ResetUserID() {
 	delete(m.clearedFields, secret.FieldUserID)
 }
 
+// SetAllowedCidrs sets the "allowed_cidrs" field.
+func (m *SecretMutation) SetAllowedCidrs(s []string) {
+	m.allowed_cidrs = &s
+	m.appendallowed_cidrs = nil
+}
+
+// AllowedCidrs returns the value of the "allowed_cidrs" field in the mutation.
+func (m *SecretMutation) AllowedCidrs() (r []string, exists bool) {
+	v := m.allowed_cidrs
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAllowedCidrs returns the old "allowed_cidrs" field's value of the Secret entity.
+// If the Secret object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SecretMutation) OldAllowedCidrs(ctx context.Context) (v []string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAllowedCidrs is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAllowedCidrs requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAllowedCidrs: %w", err)
+	}
+	return oldValue.AllowedCidrs, nil
+}
+
+// AppendAllowedCidrs adds s to the "allowed_cidrs" field.
+func (m *SecretMutation) AppendAllowedCidrs(s []string) {
+	m.appendallowed_cidrs = append(m.appendallowed_cidrs, s...)
+}
+
+// AppendedAllowedCidrs returns the list of values that were appended to the "allowed_cidrs" field in this mutation.
+func (m *SecretMutation) AppendedAllowedCidrs() ([]string, bool) {
+	if len(m.appendallowed_cidrs) == 0 {
+		return nil, false
+	}
+	return m.appendallowed_cidrs, true
+}
+
+// ClearAllowedCidrs clears the value of the "allowed_cidrs" field.
+func (m *SecretMutation) ClearAllowedCidrs() {
+	m.allowed_cidrs = nil
+	m.appendallowed_cidrs = nil
+	m.clearedFields[secret.FieldAllowedCidrs] = struct{}{}
+}
+
+// AllowedCidrsCleared returns if the "allowed_cidrs" field was cleared in this mutation.
+func (m *SecretMutation) AllowedCidrsCleared() bool {
+	_, ok := m.clearedFields[secret.FieldAllowedCidrs]
+	return ok
+}
+
+// ResetAllowedCidrs resets all changes to the "allowed_cidrs" field.
+func (m *SecretMutation) ResetAllowedCidrs() {
+	m.allowed_cidrs = nil
+	m.appendallowed_cidrs = nil
+	delete(m.clearedFields, secret.FieldAllowedCidrs)
+}
+
 // Where appends a list predicates to the SecretMutation builder.
 func (m *SecretMutation) Where(ps ...predicate.Secret) {
 	m.predicates = append(m.predicates, ps...)
@@ -87647,7 +87714,7 @@ func (m *SecretMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SecretMutation) Fields() []string {
-	fields := make([]string, 0, 18)
+	fields := make([]string, 0, 19)
 	if m.tenant_id != nil {
 		fields = append(fields, secret.FieldTenantID)
 	}
@@ -87702,6 +87769,9 @@ func (m *SecretMutation) Fields() []string {
 	if m.user_id != nil {
 		fields = append(fields, secret.FieldUserID)
 	}
+	if m.allowed_cidrs != nil {
+		fields = append(fields, secret.FieldAllowedCidrs)
+	}
 	return fields
 }
 
@@ -87746,6 +87816,8 @@ func (m *SecretMutation) Field(name string) (ent.Value, bool) {
 		return m.UserType()
 	case secret.FieldUserID:
 		return m.UserID()
+	case secret.FieldAllowedCidrs:
+		return m.AllowedCidrs()
 	}
 	return nil, false
 }
@@ -87791,6 +87863,8 @@ func (m *SecretMutation) OldField(ctx context.Context, name string) (ent.Value, 
 		return m.OldUserType(ctx)
 	case secret.FieldUserID:
 		return m.OldUserID(ctx)
+	case secret.FieldAllowedCidrs:
+		return m.OldAllowedCidrs(ctx)
 	}
 	return nil, fmt.Errorf("unknown Secret field %s", name)
 }
@@ -87926,6 +88000,13 @@ func (m *SecretMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetUserID(v)
 		return nil
+	case secret.FieldAllowedCidrs:
+		v, ok := value.([]string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAllowedCidrs(v)
+		return nil
 	}
 	return fmt.Errorf("unknown Secret field %s", name)
 }
@@ -87989,6 +88070,9 @@ func (m *SecretMutation) ClearedFields() []string {
 	if m.FieldCleared(secret.FieldUserID) {
 		fields = append(fields, secret.FieldUserID)
 	}
+	if m.FieldCleared(secret.FieldAllowedCidrs) {
+		fields = append(fields, secret.FieldAllowedCidrs)
+	}
 	return fields
 }
 
@@ -88035,6 +88119,9 @@ func (m *SecretMutation) ClearField(name string) error {
 		return nil
 	case secret.FieldUserID:
 		m.ClearUserID()
+		return nil
+	case secret.FieldAllowedCidrs:
+		m.ClearAllowedCidrs()
 		return nil
 	}
 	return fmt.Errorf("unknown Secret nullable field %s", name)
@@ -88097,6 +88184,9 @@ func (m *SecretMutation) ResetField(name string) error {
 		return nil
 	case secret.FieldUserID:
 		m.ResetUserID()
+		return nil
+	case secret.FieldAllowedCidrs:
+		m.ResetAllowedCidrs()
 		return nil
 	}
 	return fmt.Errorf("unknown Secret field %s", name)

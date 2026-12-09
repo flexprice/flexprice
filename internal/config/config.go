@@ -425,6 +425,8 @@ type ServerConfig struct {
 	// Grace period for in-flight requests to finish after SIGTERM.
 	// Must stay below the ECS task stopTimeout.
 	ShutdownTimeout time.Duration `mapstructure:"shutdown_timeout"`
+	// Load balancer IPs/CIDRs; empty trusts none.
+	TrustedProxies []string `mapstructure:"trusted_proxies"`
 }
 
 // GetShutdownTimeout clamps the configured drain so it cannot outlive the fx stop budget.

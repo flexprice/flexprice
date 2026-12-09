@@ -25,6 +25,7 @@ type SecretService interface {
 	CreateAPIKey(ctx context.Context, req *dto.CreateAPIKeyRequest) (*secret.Secret, string, error)
 	ListAPIKeys(ctx context.Context, filter *types.SecretFilter) (*dto.ListSecretsResponse, error)
 	Delete(ctx context.Context, id string) error
+	UpdateAPIKey(ctx context.Context, id string, req *dto.UpdateAPIKeyRequest) (*secret.Secret, error)
 
 	// Integration operations
 	CreateIntegration(ctx context.Context, req *dto.CreateIntegrationRequest) (*secret.Secret, error)
@@ -185,6 +186,7 @@ func (s *secretService) CreateAPIKey(ctx context.Context, req *dto.CreateAPIKeyR
 		Roles:         roles,
 		UserType:      userType,
 		UserID:        userID,
+		AllowedCIDRs:  req.AllowedCIDRs,
 		BaseModel:     types.GetDefaultBaseModel(ctx),
 	}
 
@@ -359,6 +361,29 @@ func (s *secretService) Delete(ctx context.Context, id string) error {
 		return err
 	}
 	return nil
+}
+
+func (s *secretService) UpdateAPIKey(ctx context.Context, id string, req *dto.UpdateAPIKeyRequest) (*secret.Secret, error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+
+	existing, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if existing.Type != types.SecretTypePrivateKey || existing.Status != types.StatusPublished {
+		return nil, ierr.NewError("API key not found").
+			WithHint("Only active private API keys can be updated").
+			Mark(ierr.ErrNotFound)
+	}
+	if !types.IsSuperAdminUser(ctx) && existing.UserID != "" && existing.UserID != types.GetUserID(ctx) {
+		return nil, ierr.NewError("cannot update a secret owned by another principal").
+			WithHint("Ask a tenant super_admin to update this API key").
+			Mark(ierr.ErrPermissionDenied)
+	}
+
+	return s.repo.UpdateAllowedCIDRs(ctx, id, req.AllowedCIDRs)
 }
 
 func (s *secretService) VerifyAPIKey(ctx context.Context, apiKey string) (*secret.Secret, error) {

@@ -797,3 +797,48 @@ func (s *SecretServiceSuite) TestVerifyAPIKeyAllowsMissingOwner() {
 	_, err := s.service.VerifyAPIKey(ctx, "missing_owner_key")
 	s.NoError(err)
 }
+
+func (s *SecretServiceSuite) TestUpdateAPIKeyAllowedCIDRs() {
+	ctx := s.GetContext()
+	id := s.testData.secrets.apiKey.ID
+
+	updated, err := s.service.UpdateAPIKey(ctx, id, &dto.UpdateAPIKeyRequest{
+		AllowedCIDRs: []string{" 1.2.3.4 ", "10.1.0.0/8", "1.2.3.4/32"},
+	})
+	s.Require().NoError(err)
+	s.Equal([]string{"1.2.3.4/32", "10.0.0.0/8"}, updated.AllowedCIDRs)
+
+	stored, err := s.secretRepo.Get(ctx, id)
+	s.Require().NoError(err)
+	s.Equal([]string{"1.2.3.4/32", "10.0.0.0/8"}, stored.AllowedCIDRs)
+
+	cleared, err := s.service.UpdateAPIKey(ctx, id, &dto.UpdateAPIKeyRequest{AllowedCIDRs: []string{}})
+	s.Require().NoError(err)
+	s.Empty(cleared.AllowedCIDRs)
+
+	_, err = s.service.UpdateAPIKey(ctx, id, &dto.UpdateAPIKeyRequest{AllowedCIDRs: []string{"0.0.0.0/0"}})
+	s.True(ierr.IsValidation(err), "expected validation error, got: %v", err)
+
+	_, err = s.service.UpdateAPIKey(ctx, s.testData.secrets.integration.ID, &dto.UpdateAPIKeyRequest{AllowedCIDRs: []string{"1.2.3.4"}})
+	s.True(ierr.IsNotFound(err), "integration must not be updatable, got: %v", err)
+
+	_, err = s.service.UpdateAPIKey(s.writerCtx("user_attacker"), id, &dto.UpdateAPIKeyRequest{AllowedCIDRs: []string{"1.2.3.4"}})
+	s.True(ierr.IsPermissionDenied(err), "expected permission denied, got: %v", err)
+}
+
+func (s *SecretServiceSuite) TestCreateAPIKeyAllowedCIDRs() {
+	created, _, err := s.service.CreateAPIKey(s.GetContext(), &dto.CreateAPIKeyRequest{
+		Name:         "allowlisted",
+		Type:         types.SecretTypePrivateKey,
+		AllowedCIDRs: []string{"2001:db8::1"},
+	})
+	s.Require().NoError(err)
+	s.Equal([]string{"2001:db8::1/128"}, created.AllowedCIDRs)
+
+	_, _, err = s.service.CreateAPIKey(s.GetContext(), &dto.CreateAPIKeyRequest{
+		Name:         "bad",
+		Type:         types.SecretTypePrivateKey,
+		AllowedCIDRs: []string{"nope"},
+	})
+	s.True(ierr.IsValidation(err), "expected validation error, got: %v", err)
+}
