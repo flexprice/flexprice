@@ -820,9 +820,29 @@ func (s *SecretServiceSuite) TestUpdateAPIKeyAllowedCIDRs() {
 	s.True(ierr.IsValidation(err), "expected validation error, got: %v", err)
 
 	_, err = s.service.UpdateAPIKey(ctx, s.testData.secrets.integration.ID, &dto.UpdateAPIKeyRequest{AllowedCIDRs: []string{"1.2.3.4"}})
-	s.True(ierr.IsNotFound(err), "integration must not be updatable, got: %v", err)
+	s.True(ierr.IsValidation(err), "integration must not be updatable, got: %v", err)
 
-	_, err = s.service.UpdateAPIKey(s.writerCtx("user_attacker"), id, &dto.UpdateAPIKeyRequest{AllowedCIDRs: []string{"1.2.3.4"}})
+	_, err = s.service.UpdateAPIKey(ctx, "secret_missing", &dto.UpdateAPIKeyRequest{AllowedCIDRs: []string{"1.2.3.4"}})
+	s.True(ierr.IsNotFound(err), "expected not found, got: %v", err)
+
+	s.Require().NoError(s.secretRepo.Create(ctx, &secret.Secret{
+		ID:       "secret_archived",
+		Name:     "archived key",
+		Type:     types.SecretTypePrivateKey,
+		Provider: types.SecretProviderFlexPrice,
+		Value:    s.encryptionSvc.Hash("archived_key"),
+		BaseModel: types.BaseModel{
+			TenantID: types.DefaultTenantID,
+			Status:   types.StatusArchived,
+		},
+	}))
+	_, err = s.service.UpdateAPIKey(ctx, "secret_archived", &dto.UpdateAPIKeyRequest{AllowedCIDRs: []string{"1.2.3.4"}})
+	s.True(ierr.IsNotFound(err), "archived key must be not found, got: %v", err)
+}
+
+func (s *SecretServiceSuite) TestUpdateAPIKeyOwnership() {
+	id := s.testData.secrets.apiKey.ID
+	_, err := s.service.UpdateAPIKey(s.writerCtx("user_attacker"), id, &dto.UpdateAPIKeyRequest{AllowedCIDRs: []string{"1.2.3.4"}})
 	s.True(ierr.IsPermissionDenied(err), "expected permission denied, got: %v", err)
 }
 

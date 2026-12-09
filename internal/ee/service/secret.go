@@ -372,10 +372,15 @@ func (s *secretService) UpdateAPIKey(ctx context.Context, id string, req *dto.Up
 	if err != nil {
 		return nil, err
 	}
-	if existing.Type != types.SecretTypePrivateKey || existing.Status != types.StatusPublished {
+	if existing.Status != types.StatusPublished {
 		return nil, ierr.NewError("API key not found").
-			WithHint("Only active private API keys can be updated").
+			WithHint("Only active API keys can be updated").
 			Mark(ierr.ErrNotFound)
+	}
+	if existing.Type != types.SecretTypePrivateKey {
+		return nil, ierr.NewError("allowed_cidrs is only supported for private keys").
+			WithHint("Only private API keys accept allowed_cidrs").
+			Mark(ierr.ErrValidation)
 	}
 	if !types.IsSuperAdminUser(ctx) && existing.UserID != "" && existing.UserID != types.GetUserID(ctx) {
 		return nil, ierr.NewError("cannot update a secret owned by another principal").

@@ -119,7 +119,7 @@ func NewRouter(
 	middleware.InstallMicrosecondBinding()
 
 	router := newEngine()
-	if err := router.SetTrustedProxies(trustedProxies(cfg.Server.TrustedProxies)); err != nil {
+	if err := middleware.ConfigureClientIP(router, cfg.Server.TrustedProxies); err != nil {
 		logger.Fatal(context.Background(), "invalid server.trusted_proxies", "error", err)
 	}
 
@@ -1034,14 +1034,6 @@ func NewRouter(
 	}
 
 	return router
-}
-
-// trustedProxies maps empty config to trust-nobody.
-func trustedProxies(cidrs []string) []string {
-	if len(cidrs) == 0 {
-		return nil
-	}
-	return cidrs
 }
 
 // newEngine routes on the escaped path so a percent-encoded slash in an ID

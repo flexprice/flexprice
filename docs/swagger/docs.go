@@ -12688,7 +12688,13 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Invalid request",
+                        "description": "Invalid request or not a private key",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "API key owned by another principal",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
