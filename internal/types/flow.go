@@ -66,10 +66,6 @@ type FlowStepDecision struct {
 // FlowStepStates maps step id to its decision.
 type FlowStepStates map[string]FlowStepDecision
 
-func enumValues[T any](values []T) []any {
-	return lo.Map(values, func(v T, _ int) any { return v })
-}
-
 // FlowFilter represents the filter options for flows
 type FlowFilter struct {
 	*QueryFilter
