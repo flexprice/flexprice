@@ -1741,6 +1741,124 @@ var (
 			},
 		},
 	}
+	// FlowsColumns holds the columns for the "flows" table.
+	FlowsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by", Type: field.TypeString, Nullable: true},
+		{Name: "updated_by", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "lookup_key", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(255)"}},
+		{Name: "name", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(255)"}},
+		{Name: "current_version_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+	}
+	// FlowsTable holds the schema information for the "flows" table.
+	FlowsTable = &schema.Table{
+		Name:       "flows",
+		Columns:    FlowsColumns,
+		PrimaryKey: []*schema.Column{FlowsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "idx_flows_tenant_env_lookup_key_published",
+				Unique:  true,
+				Columns: []*schema.Column{FlowsColumns[1], FlowsColumns[7], FlowsColumns[8]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "(((status)::text = 'published'::text) AND (lookup_key IS NOT NULL) AND ((lookup_key)::text <> ''::text))",
+				},
+			},
+			{
+				Name:    "idx_flows_tenant_env_status_created",
+				Unique:  false,
+				Columns: []*schema.Column{FlowsColumns[1], FlowsColumns[7], FlowsColumns[2], FlowsColumns[3]},
+			},
+		},
+	}
+	// FlowRunsColumns holds the columns for the "flow_runs" table.
+	FlowRunsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by", Type: field.TypeString, Nullable: true},
+		{Name: "updated_by", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "flow_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "flow_version_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "idempotency_key", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(255)"}},
+		{Name: "request_hash", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(64)"}},
+		{Name: "input", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "concurrency_value", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(255)"}},
+		{Name: "run_status", Type: field.TypeString, Default: "queued", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "output", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "step_state", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "failed_step_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "failure_reason", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(100)"}},
+		{Name: "failure_message", Type: field.TypeString, Nullable: true, Size: 2147483647},
+		{Name: "temporal_workflow_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(255)"}},
+		{Name: "temporal_run_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(255)"}},
+		{Name: "started_at", Type: field.TypeTime, Nullable: true},
+		{Name: "completed_at", Type: field.TypeTime, Nullable: true},
+	}
+	// FlowRunsTable holds the schema information for the "flow_runs" table.
+	FlowRunsTable = &schema.Table{
+		Name:       "flow_runs",
+		Columns:    FlowRunsColumns,
+		PrimaryKey: []*schema.Column{FlowRunsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "idx_flow_runs_flow_idempotency_key_unique",
+				Unique:  true,
+				Columns: []*schema.Column{FlowRunsColumns[8], FlowRunsColumns[10]},
+			},
+			{
+				Name:    "idx_flow_runs_tenant_env_flow_created",
+				Unique:  false,
+				Columns: []*schema.Column{FlowRunsColumns[1], FlowRunsColumns[7], FlowRunsColumns[8], FlowRunsColumns[3]},
+			},
+			{
+				Name:    "idx_flow_runs_tenant_env_flow_concurrency_status",
+				Unique:  false,
+				Columns: []*schema.Column{FlowRunsColumns[1], FlowRunsColumns[7], FlowRunsColumns[8], FlowRunsColumns[13], FlowRunsColumns[14]},
+			},
+			{
+				Name:    "idx_flow_runs_tenant_env_created",
+				Unique:  false,
+				Columns: []*schema.Column{FlowRunsColumns[1], FlowRunsColumns[7], FlowRunsColumns[3]},
+			},
+		},
+	}
+	// FlowVersionsColumns holds the columns for the "flow_versions" table.
+	FlowVersionsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by", Type: field.TypeString, Nullable: true},
+		{Name: "updated_by", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "flow_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "version", Type: field.TypeInt},
+		{Name: "schema_version", Type: field.TypeInt},
+		{Name: "definition", Type: field.TypeJSON, SchemaType: map[string]string{"postgres": "jsonb"}},
+	}
+	// FlowVersionsTable holds the schema information for the "flow_versions" table.
+	FlowVersionsTable = &schema.Table{
+		Name:       "flow_versions",
+		Columns:    FlowVersionsColumns,
+		PrimaryKey: []*schema.Column{FlowVersionsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "idx_flow_versions_flow_version_unique",
+				Unique:  true,
+				Columns: []*schema.Column{FlowVersionsColumns[8], FlowVersionsColumns[9]},
+			},
+		},
+	}
 	// GroupsColumns holds the columns for the "groups" table.
 	GroupsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
@@ -4009,6 +4127,9 @@ var (
 		EventDeletionRequestsTable,
 		FxRatesTable,
 		FeaturesTable,
+		FlowsTable,
+		FlowRunsTable,
+		FlowVersionsTable,
 		GroupsTable,
 		HostedInvoiceTokensTable,
 		IncomingWebhookEventsTable,

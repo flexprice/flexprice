@@ -1,0 +1,434 @@
+package flow
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+
+	ierr "github.com/flexprice/flexprice/internal/errors"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestValueJSON(t *testing.T) {
+	tests := []struct {
+		name        string
+		in          string
+		check       func(t *testing.T, v Value)
+		wantInvalid bool
+	}{
+		{name: "fixed", in: `"plan_pro"`, check: func(t *testing.T, v Value) { assert.Equal(t, "plan_pro", v.Fixed) }},
+		{name: "ref", in: `{"$ref":"input.x"}`, check: func(t *testing.T, v Value) {
+			assert.Equal(t, "input.x", v.Ref)
+			assert.Nil(t, v.Or)
+		}},
+		{name: "ref with or", in: `{"$ref":"steps.a.output.id","$or":{"$ref":"steps.b.output.id"}}`, check: func(t *testing.T, v Value) {
+			assert.Equal(t, "steps.a.output.id", v.Ref)
+			require.NotNil(t, v.Or)
+			assert.Equal(t, "steps.b.output.id", v.Or.Ref)
+		}},
+		{name: "ref with fixed or", in: `{"$ref":"input.x","$or":"z"}`, check: func(t *testing.T, v Value) {
+			require.NotNil(t, v.Or)
+			assert.Equal(t, "z", v.Or.Fixed)
+		}},
+		{name: "group", in: `{"change_at":"immediate"}`, check: func(t *testing.T, v Value) {
+			require.True(t, v.IsGroup())
+			assert.Equal(t, "immediate", v.Fields["change_at"].Fixed)
+		}},
+		{name: "number", in: `12.5`, check: func(t *testing.T, v Value) { assert.Equal(t, json.Number("12.5"), v.Fixed) }},
+		{name: "group in a group", in: `{"a":{"b":"c"}}`, check: func(t *testing.T, v Value) {
+			assert.Equal(t, "c", v.Fields["a"].Fields["b"].Fixed)
+		}},
+		{name: "nested or", in: `{"$ref":"input.x","$or":{"$ref":"input.y","$or":"z"}}`, wantInvalid: true},
+		{name: "extra key next to ref", in: `{"$ref":"input.x","extra":1}`, wantInvalid: true},
+		{name: "or without ref", in: `{"$or":"z"}`, wantInvalid: true},
+		{name: "group in or", in: `{"$ref":"input.x","$or":{"a":"b"}}`, wantInvalid: true},
+		{name: "ref that is not a string", in: `{"$ref":5}`, wantInvalid: true},
+		{name: "group three deep", in: `{"a":{"b":{"c":"d"}}}`, wantInvalid: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var v Value
+			require.NoError(t, json.Unmarshal([]byte(tt.in), &v))
+			if tt.wantInvalid {
+				assert.True(t, hasInvalid(v))
+				return
+			}
+			assert.False(t, hasInvalid(v))
+			tt.check(t, v)
+
+			out, err := json.Marshal(v)
+			require.NoError(t, err)
+			assert.JSONEq(t, tt.in, string(out))
+		})
+	}
+}
+
+func hasInvalid(v Value) bool {
+	if v.invalid != "" {
+		return true
+	}
+	for _, field := range v.Fields {
+		if hasInvalid(field) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestParseRef(t *testing.T) {
+	tests := []struct {
+		in      string
+		want    Ref
+		wantErr bool
+	}{
+		{in: "input.a", want: Ref{Input: "a"}},
+		{in: "steps.s1.output.customer_id", want: Ref{StepID: "s1", OutputKey: "customer_id"}},
+		{in: "steps.s1.customer_id", wantErr: true},
+		{in: "foo.bar", wantErr: true},
+		{in: "input.", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.in, func(t *testing.T) {
+			got, err := ParseRef(tt.in)
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+			assert.Equal(t, tt.in, got.String())
+		})
+	}
+}
+
+func TestCatalogSchemas(t *testing.T) {
+	cat := NewCatalog()
+
+	var names, categories []string
+	for _, a := range cat.List() {
+		names = append(names, a.Name)
+		categories = append(categories, string(a.Category))
+	}
+	assert.Equal(t, []string{"if", "ensure_customer", "ensure_subscription"}, names)
+	assert.Equal(t, []string{"Logic", "Customer", "Subscription"}, categories)
+
+	a, err := cat.Lookup("ensure_subscription")
+	require.NoError(t, err)
+	raw, err := json.Marshal(a.InputSchema())
+	require.NoError(t, err)
+
+	var schema struct {
+		Required   []string `json:"required"`
+		Properties struct {
+			PlanID struct {
+				Entity string `json:"x-entity"`
+			} `json:"plan_id"`
+			Create struct {
+				Required   []string `json:"required"`
+				Properties struct {
+					BillingPeriod struct {
+						Enum []string `json:"enum"`
+					} `json:"billing_period"`
+					CollectionMethod struct {
+						Enum []string `json:"enum"`
+					} `json:"collection_method"`
+					Currency struct {
+						Format string `json:"x-format"`
+					} `json:"currency"`
+				} `json:"properties"`
+			} `json:"create"`
+		} `json:"properties"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &schema))
+
+	assert.Equal(t, []string{"MONTHLY", "ANNUAL", "WEEKLY", "DAILY", "QUARTERLY", "HALF_YEARLY"}, schema.Properties.Create.Properties.BillingPeriod.Enum)
+	assert.Equal(t, []string{"charge_automatically", "send_invoice"}, schema.Properties.Create.Properties.CollectionMethod.Enum)
+	assert.Equal(t, "plan", schema.Properties.PlanID.Entity)
+	assert.Equal(t, "currency", schema.Properties.Create.Properties.Currency.Format)
+	assert.ElementsMatch(t, []string{"customer_id", "plan_id", "change", "create"}, schema.Required)
+	assert.ElementsMatch(t, []string{"currency", "billing_period"}, schema.Properties.Create.Required)
+}
+
+func TestCatalogLookup(t *testing.T) {
+	cat := NewCatalog()
+
+	for _, ref := range []string{"ensure_customer", "ensure_customer@1"} {
+		a, err := cat.Lookup(ref)
+		require.NoError(t, err, ref)
+		assert.Equal(t, "ensure_customer", a.Name)
+	}
+
+	for _, ref := range []string{"ensure_customer@2", "nope"} {
+		_, err := cat.Lookup(ref)
+		require.Error(t, err, ref)
+	}
+}
+
+const exampleFlow = `{
+  "schema_version": 1,
+  "trigger": {"type": "api"},
+  "inputs": {"external_customer_id": {"type": "string", "required": true}},
+  "concurrency": {"key": {"$ref": "input.external_customer_id"}},
+  "steps": [
+    {"id": "customer", "kind": "action", "action": "ensure_customer",
+     "inputs": {"external_id": {"$ref": "input.external_customer_id"}}},
+    {"id": "plan", "kind": "action", "action": "ensure_subscription",
+     "inputs": {
+       "customer_id": {"$ref": "steps.customer.output.customer_id"},
+       "plan_id": "plan_pro",
+       "replace": "any",
+       "change": %s,
+       "create": {"currency": "usd", "billing_cycle": "anniversary", "billing_period": %s}
+     }}
+  ]
+}`
+
+const immediateChange = `{"change_at": "immediate", "proration_behavior": "create_prorations"}`
+
+func example(change, period string) string {
+	return fmt.Sprintf(exampleFlow, change, period)
+}
+
+// branchFlow is the route flow; next reads tail as its customer_id.
+func branchFlow(elseSteps, tail string) string {
+	return fmt.Sprintf(`{
+  "schema_version": 1,
+  "trigger": {"type": "api"},
+  "inputs": {"external_customer_id": {"type": "string", "required": true}},
+  "steps": [
+    {"id": "customer", "kind": "action", "action": "ensure_customer",
+     "inputs": {"external_id": {"$ref": "input.external_customer_id"}}},
+    {"id": "route", "kind": "if", "condition": "steps.customer.output.decision == 'created'",
+     "then": [{"id": "starter", "kind": "action", "action": "ensure_subscription", "inputs": {
+       "customer_id": {"$ref": "steps.customer.output.customer_id"}, "plan_id": "plan_basic",
+       "change": {"proration_behavior": "none"}, "create": {"currency": "usd", "billing_period": "MONTHLY"}}}]
+     %s},
+    {"id": "next", "kind": "action", "action": "ensure_subscription", "inputs": {
+       "customer_id": %s, "plan_id": "plan_pro",
+       "change": {"proration_behavior": "none"}, "create": {"currency": "usd", "billing_period": "MONTHLY"}}}
+  ]
+}`, elseSteps, tail)
+}
+
+const upgradeElse = `, "else": [{"id": "upgrade", "kind": "action", "action": "ensure_subscription", "inputs": {
+       "customer_id": {"$ref": "steps.customer.output.customer_id"}, "plan_id": "plan_pro",
+       "change": {"proration_behavior": "none"}, "create": {"currency": "usd", "billing_period": "MONTHLY"}}}]`
+
+const nestedElse = `, "else": [{"id": "inner", "kind": "if", "condition": "steps.customer.output.decision == 'found'",
+     "then": [{"id": "deep", "kind": "action", "action": "ensure_subscription", "inputs": {
+       "customer_id": {"$ref": "steps.customer.output.customer_id"}, "plan_id": "plan_pro",
+       "change": {"proration_behavior": "none"}, "create": {"currency": "usd", "billing_period": "MONTHLY"}}}]}]`
+
+func manyCustomers(n int) string {
+	steps := make([]string, n)
+	for i := range steps {
+		steps[i] = fmt.Sprintf(`{"id": "c%d", "kind": "action", "action": "ensure_customer", "inputs": {"external_id": "x"}}`, i)
+	}
+	return `{"schema_version": 1, "trigger": {"type": "api"}, "steps": [` + strings.Join(steps, ",") + `]}`
+}
+
+func withCreate(fields string) string {
+	return strings.Replace(example(immediateChange, `"MONTHLY"`), `"currency": "usd", `, `"currency": "usd", `+fields+`, `, 1)
+}
+
+func withCondition(condition string) string {
+	return strings.Replace(branchFlow(upgradeElse, `{"$ref": "steps.customer.output.customer_id"}`),
+		`"steps.customer.output.decision == 'created'"`, condition, 1)
+}
+
+func TestValidate(t *testing.T) {
+	tests := []struct {
+		name      string
+		def       string
+		wantPaths []string
+	}{
+		{name: "example flow", def: example(immediateChange, `"MONTHLY"`)},
+		{
+			name:      "reference to a missing step",
+			def:       strings.Replace(example(immediateChange, `"MONTHLY"`), "steps.customer.output.customer_id", "steps.cust.output.customer_id", 1),
+			wantPaths: []string{"steps.plan.inputs.customer_id"},
+		},
+		{name: "51 steps", def: manyCustomers(51), wantPaths: []string{"steps"}},
+		{name: "50 steps", def: manyCustomers(50)},
+		{
+			name:      "end_of_period with create_prorations",
+			def:       example(`{"change_at": "end_of_period", "proration_behavior": "create_prorations"}`, `"MONTHLY"`),
+			wantPaths: []string{"steps.plan.inputs.change"},
+		},
+		{name: "or to the other branch", def: branchFlow(upgradeElse, `{"$ref": "steps.starter.output.subscription_id", "$or": {"$ref": "steps.upgrade.output.subscription_id"}}`)},
+		{name: "branch step without or", def: branchFlow(upgradeElse, `{"$ref": "steps.starter.output.subscription_id"}`), wantPaths: []string{"steps.next.inputs.customer_id"}},
+		{name: "or fixed", def: branchFlow(upgradeElse, `{"$ref": "steps.starter.output.subscription_id", "$or": "sub_fixed"}`)},
+		{name: "or null", def: branchFlow(upgradeElse, `{"$ref": "steps.starter.output.subscription_id", "$or": null}`), wantPaths: []string{"steps.next.inputs.customer_id"}},
+		{
+			name: "or to an optional input",
+			def: strings.Replace(branchFlow(upgradeElse, `{"$ref": "steps.starter.output.subscription_id", "$or": {"$ref": "input.fallback_id"}}`),
+				`"inputs": {"external_customer_id"`, `"inputs": {"fallback_id": {"type": "string"}, "external_customer_id"`, 1),
+			wantPaths: []string{"steps.next.inputs.customer_id"},
+		},
+		{name: "or to a step that doesn't exist", def: branchFlow(upgradeElse, `{"$ref": "steps.customer.output.customer_id", "$or": {"$ref": "steps.typo.output.x"}}`), wantPaths: []string{"steps.next.inputs.customer_id"}},
+		{name: "or to a step inside a nested if", def: branchFlow(nestedElse, `{"$ref": "steps.starter.output.subscription_id", "$or": {"$ref": "steps.deep.output.subscription_id"}}`), wantPaths: []string{"steps.next.inputs.customer_id"}},
+		{name: "or to a step that always runs", def: branchFlow(upgradeElse, `{"$ref": "steps.starter.output.subscription_id", "$or": {"$ref": "steps.customer.output.customer_id"}}`)},
+		{
+			name:      "if without else, or to the same branch",
+			def:       branchFlow("", `{"$ref": "steps.starter.output.subscription_id", "$or": {"$ref": "steps.upgrade.output.subscription_id"}}`),
+			wantPaths: []string{"steps.next.inputs.customer_id"},
+		},
+		{
+			name: "condition reads a step inside an earlier if",
+			def: strings.Replace(branchFlow(upgradeElse, `{"$ref": "steps.customer.output.customer_id"}`),
+				`{"id": "next", "kind": "action"`,
+				`{"id": "again", "kind": "if", "condition": "steps.starter.output.decision == 'created'", "then": [{"id": "c2", "kind": "action", "action": "ensure_customer", "inputs": {"external_id": "x"}}]},
+    {"id": "next", "kind": "action"`, 1),
+			wantPaths: []string{"steps.again.condition"},
+		},
+		{name: "condition on decision", def: withCondition(`"steps.customer.output.decision == 'created'"`)},
+		{name: "condition does not compile", def: withCondition(`"1 +"`), wantPaths: []string{"steps.route.condition"}},
+		{name: "condition is not boolean", def: withCondition(`"1 + 2"`), wantPaths: []string{"steps.route.condition"}},
+		{
+			name:      "unknown action",
+			def:       `{"schema_version": 1, "trigger": {"type": "api"}, "steps": [{"id": "x", "kind": "action", "action": "nope"}]}`,
+			wantPaths: []string{"steps.x.action"},
+		},
+		{name: "ONETIME billing period", def: example(immediateChange, `"ONETIME"`), wantPaths: []string{"steps.plan.inputs.create.billing_period"}},
+		{name: "unknown billing period", def: example(immediateChange, `"WEEKLY_X"`), wantPaths: []string{"steps.plan.inputs.create.billing_period"}},
+		{
+			name:      "duplicate step id inside a branch",
+			def:       strings.Replace(branchFlow(upgradeElse, `{"$ref": "steps.customer.output.customer_id"}`), `"id": "upgrade"`, `"id": "starter"`, 1),
+			wantPaths: []string{"steps.starter"},
+		},
+		{
+			name:      "concurrency key on an undeclared input",
+			def:       strings.Replace(example(immediateChange, `"MONTHLY"`), `"key": {"$ref": "input.external_customer_id"}`, `"key": {"$ref": "input.missing"}`, 1),
+			wantPaths: []string{"concurrency.key"},
+		},
+		{
+			name:      "unknown input name",
+			def:       strings.Replace(example(immediateChange, `"MONTHLY"`), `"replace": "any"`, `"replaces": "any"`, 1),
+			wantPaths: []string{"steps.plan.inputs.replaces"},
+		},
+		{
+			name:      "create without currency",
+			def:       strings.Replace(example(immediateChange, `"MONTHLY"`), `"currency": "usd", `, "", 1),
+			wantPaths: []string{"steps.plan.inputs.create.currency"},
+		},
+		{name: "collection method and payment terms", def: withCreate(`"collection_method": "send_invoice", "payment_terms_type": "DAYS", "payment_terms_days": 30`)},
+		{name: "unknown collection method", def: withCreate(`"collection_method": "manual"`), wantPaths: []string{"steps.plan.inputs.create.collection_method"}},
+		{name: "unknown payment terms type", def: withCreate(`"payment_terms_type": "NET"`), wantPaths: []string{"steps.plan.inputs.create.payment_terms_type"}},
+		{name: "DAYS without days", def: withCreate(`"payment_terms_type": "DAYS"`), wantPaths: []string{"steps.plan.inputs.create.payment_terms_days"}},
+		{name: "days with DUE_ON_RECEIPT", def: withCreate(`"payment_terms_type": "DUE_ON_RECEIPT", "payment_terms_days": 30`), wantPaths: []string{"steps.plan.inputs.create.payment_terms_days"}},
+		{name: "days without a type", def: withCreate(`"payment_terms_days": 30`), wantPaths: []string{"steps.plan.inputs.create.payment_terms_type"}},
+		{
+			name:      "fixed value of the wrong type",
+			def:       strings.Replace(example(immediateChange, `"MONTHLY"`), `"plan_id": "plan_pro"`, `"plan_id": 5`, 1),
+			wantPaths: []string{"steps.plan.inputs.plan_id"},
+		},
+		{
+			name:      "malformed reference",
+			def:       strings.Replace(example(immediateChange, `"MONTHLY"`), `"plan_id": "plan_pro"`, `"plan_id": {"$ref": "input.external_customer_id", "extra": 1}`, 1),
+			wantPaths: []string{"steps.plan.inputs.plan_id"},
+		},
+		{
+			name:      "group where a single value belongs",
+			def:       strings.Replace(example(immediateChange, `"MONTHLY"`), `"plan_id": "plan_pro"`, `"plan_id": {"id": "plan_pro"}`, 1),
+			wantPaths: []string{"steps.plan.inputs.plan_id"},
+		},
+	}
+
+	cat := NewCatalog()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			def, err := ParseDefinition(json.RawMessage(tt.def))
+			require.NoError(t, err)
+
+			err = Validate(def, cat)
+			if len(tt.wantPaths) == 0 {
+				require.NoError(t, err)
+				return
+			}
+
+			assert.Equal(t, tt.wantPaths, problemPaths(t, err))
+		})
+	}
+}
+
+func problemPaths(t *testing.T, err error) []string {
+	require.Error(t, err)
+	assert.True(t, ierr.IsValidation(err))
+	var problems Problems
+	require.True(t, ierr.As(err, &problems))
+	paths := make([]string, len(problems))
+	for i, p := range problems {
+		paths[i] = p.Path
+	}
+	return paths
+}
+
+func TestParseDefinition(t *testing.T) {
+	step := func(id string) string {
+		return `{"id": "` + id + `", "kind": "action", "action": "ensure_customer", "inputs": {"external_id": "x"}}`
+	}
+
+	tests := []struct {
+		name      string
+		def       string
+		wantPaths []string
+		wantSteps []string
+	}{
+		{
+			name:      "case-variant duplicate key",
+			def:       `{"schema_version": 1, "trigger": {"type": "api"}, "steps": [` + step("a") + `], "Steps": [` + step("b") + `]}`,
+			wantSteps: []string{"b"},
+		},
+		{name: "wrong type", def: `{"schema_version": "1"}`, wantPaths: []string{"schema_version"}},
+		{name: "wrong type inside a branch", def: `{"steps": [{"id": "a"}, {"id": "b", "then": [{"id": 5}]}]}`, wantPaths: []string{"steps.b.then[0].id"}},
+		{name: "unknown field", def: `{"schema_version": 1, "bogus": true}`, wantPaths: []string{"bogus"}},
+		{name: "unknown field inside a branch", def: `{"steps": [{"id": "a"}, {"id": "b", "then": [{"id": "c", "bogus": 1}]}]}`, wantPaths: []string{"steps.c.bogus"}},
+		{name: "not an object", def: `"flow"`, wantPaths: []string{"definition"}},
+		{
+			name:      "over the size limit",
+			def:       `{"schema_version": 1, "trigger": {"type": "` + strings.Repeat("a", MaxDefinitionBytes) + `"}}`,
+			wantPaths: []string{"definition"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			def, err := ParseDefinition(json.RawMessage(tt.def))
+			if len(tt.wantPaths) > 0 {
+				assert.Equal(t, tt.wantPaths, problemPaths(t, err))
+				return
+			}
+			require.NoError(t, err)
+
+			stored, err := json.Marshal(def)
+			require.NoError(t, err)
+
+			var keys map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(stored, &keys))
+			assert.NotContains(t, keys, "Steps")
+
+			reparsed, err := ParseDefinition(stored)
+			require.NoError(t, err)
+			for _, d := range []*Definition{def, reparsed} {
+				ids := make([]string, len(d.Steps))
+				for i, s := range d.Steps {
+					ids[i] = s.ID
+				}
+				assert.Equal(t, tt.wantSteps, ids)
+			}
+		})
+	}
+}
+
+func TestFixedEntityRefs(t *testing.T) {
+	def, err := ParseDefinition(json.RawMessage(example(immediateChange, `"MONTHLY"`)))
+	require.NoError(t, err)
+
+	refs := FixedEntityRefs(def, NewCatalog())
+	assert.Equal(t, []EntityRef{{Path: "steps.plan.inputs.plan_id", Entity: "plan", ID: "plan_pro"}}, refs)
+}

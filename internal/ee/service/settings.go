@@ -414,6 +414,8 @@ func (s *settingsService) GetSettingByKeyUnchecked(ctx context.Context, key type
 		return getSettingByKey[types.EmailNotificationConfig](s, ctx, key)
 	case types.SettingKeyCollectionsConfig:
 		return getSettingByKey[types.CollectionsConfig](s, ctx, key)
+	case types.SettingKeyFlowsConfig:
+		return getSettingByKey[types.FlowsConfig](s, ctx, key)
 	default:
 		return nil, ierr.NewErrorf("unknown setting key: %s", key).
 			WithHintf("Unknown setting key: %s", key).
@@ -498,6 +500,8 @@ func (s *settingsService) UpdateSettingByKey(ctx context.Context, key types.Sett
 			return nil, err
 		}
 		return updateSettingByKey[types.CollectionsConfig](s, ctx, key, req)
+	case types.SettingKeyFlowsConfig:
+		return updateSettingByKey[types.FlowsConfig](s, ctx, key, req)
 	default:
 		return nil, ierr.NewErrorf("unknown setting key: %s", key).
 			WithHintf("Unknown setting key: %s", key).

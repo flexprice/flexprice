@@ -208,3 +208,16 @@ func (s *RBACService) RequireExportSource(roles []string, source types.Scheduled
 		WithHintf("This export requires %s read access", entity).
 		Mark(ierr.ErrPermissionDenied)
 }
+
+// RequireFlowEntities denies a flow save or run when the roles can't write every entity its actions touch.
+func (s *RBACService) RequireFlowEntities(roles []string, entities []types.Entity, verb, flowName string) error {
+	for _, entity := range entities {
+		if s != nil && s.HasPermission(roles, string(entity), string(types.ActionWrite)) {
+			continue
+		}
+		return ierr.NewErrorf("%s write permission required", entity).
+			WithHintf("You need %s write permission to %s %s.", entity, verb, flowName).
+			Mark(ierr.ErrPermissionDenied)
+	}
+	return nil
+}

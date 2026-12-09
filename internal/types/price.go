@@ -4,6 +4,7 @@ import (
 	"time"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/invopop/jsonschema"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 )
@@ -242,21 +243,26 @@ func (b BillingCadence) Validate() error {
 	return nil
 }
 
+var BillingPeriodValues = []BillingPeriod{
+	BILLING_PERIOD_MONTHLY,
+	BILLING_PERIOD_ANNUAL,
+	BILLING_PERIOD_WEEKLY,
+	BILLING_PERIOD_DAILY,
+	BILLING_PERIOD_QUARTER,
+	BILLING_PERIOD_HALF_YEAR,
+	BILLING_PERIOD_ONETIME,
+}
+
+func (BillingPeriod) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Enum: enumValues(BillingPeriodValues)}
+}
+
 func (b BillingPeriod) Validate() error {
 	if b == "" {
 		return nil
 	}
 
-	allowed := []BillingPeriod{
-		BILLING_PERIOD_MONTHLY,
-		BILLING_PERIOD_ANNUAL,
-		BILLING_PERIOD_WEEKLY,
-		BILLING_PERIOD_DAILY,
-		BILLING_PERIOD_QUARTER,
-		BILLING_PERIOD_HALF_YEAR,
-		BILLING_PERIOD_ONETIME,
-	}
-	if !lo.Contains(allowed, b) {
+	if !lo.Contains(BillingPeriodValues, b) {
 		return ierr.NewError("invalid billing period").
 			WithHint("Invalid billing period").
 			WithReportableDetails(map[string]interface{}{

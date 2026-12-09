@@ -108,6 +108,11 @@ func partialUpdateCases() []partialUpdateCase {
 			want:     map[string]string{"workflow_type": "prepare_processed_events"},
 		},
 		{
+			key:      types.SettingKeyFlowsConfig,
+			requests: []map[string]interface{}{{"enabled": true}},
+			want:     map[string]string{"enabled": "true"},
+		},
+		{
 			key:      types.SettingKeyCustomAnalytics,
 			requests: []map[string]interface{}{{"rules": []interface{}{}}},
 			want:     map[string]string{"rules": "[]"},

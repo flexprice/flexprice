@@ -46,6 +46,9 @@ import (
 	"github.com/flexprice/flexprice/ent/environment"
 	"github.com/flexprice/flexprice/ent/eventdeletionrequest"
 	"github.com/flexprice/flexprice/ent/feature"
+	"github.com/flexprice/flexprice/ent/flow"
+	"github.com/flexprice/flexprice/ent/flowrun"
+	"github.com/flexprice/flexprice/ent/flowversion"
 	"github.com/flexprice/flexprice/ent/fxrate"
 	"github.com/flexprice/flexprice/ent/group"
 	"github.com/flexprice/flexprice/ent/hostedinvoicetoken"
@@ -184,6 +187,9 @@ func checkColumn(t, c string) error {
 			eventdeletionrequest.Table:             eventdeletionrequest.ValidColumn,
 			fxrate.Table:                           fxrate.ValidColumn,
 			feature.Table:                          feature.ValidColumn,
+			flow.Table:                             flow.ValidColumn,
+			flowrun.Table:                          flowrun.ValidColumn,
+			flowversion.Table:                      flowversion.ValidColumn,
 			group.Table:                            group.ValidColumn,
 			hostedinvoicetoken.Table:               hostedinvoicetoken.ValidColumn,
 			incomingwebhookevent.Table:             incomingwebhookevent.ValidColumn,

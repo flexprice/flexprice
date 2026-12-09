@@ -84,6 +84,12 @@ type Tx struct {
 	FXRate *FXRateClient
 	// Feature is the client for interacting with the Feature builders.
 	Feature *FeatureClient
+	// Flow is the client for interacting with the Flow builders.
+	Flow *FlowClient
+	// FlowRun is the client for interacting with the FlowRun builders.
+	FlowRun *FlowRunClient
+	// FlowVersion is the client for interacting with the FlowVersion builders.
+	FlowVersion *FlowVersionClient
 	// Group is the client for interacting with the Group builders.
 	Group *GroupClient
 	// HostedInvoiceToken is the client for interacting with the HostedInvoiceToken builders.
@@ -334,6 +340,9 @@ func (tx *Tx) init() {
 	tx.EventDeletionRequest = NewEventDeletionRequestClient(tx.config)
 	tx.FXRate = NewFXRateClient(tx.config)
 	tx.Feature = NewFeatureClient(tx.config)
+	tx.Flow = NewFlowClient(tx.config)
+	tx.FlowRun = NewFlowRunClient(tx.config)
+	tx.FlowVersion = NewFlowVersionClient(tx.config)
 	tx.Group = NewGroupClient(tx.config)
 	tx.HostedInvoiceToken = NewHostedInvoiceTokenClient(tx.config)
 	tx.IncomingWebhookEvent = NewIncomingWebhookEventClient(tx.config)

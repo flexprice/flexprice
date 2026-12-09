@@ -118,6 +118,15 @@ definitions:
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
     type: object
+  ListFlowsResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/FlowResponse'
+        type: array
+      pagination:
+        $ref: '#/definitions/types.PaginationResponse'
+    type: object
   ListGroupsResponse:
     properties:
       items:
@@ -3628,6 +3637,21 @@ definitions:
     - name
     - type
     type: object
+  CreateFlowRequest:
+    properties:
+      definition:
+        type: object
+      lookup_key:
+        maxLength: 255
+        type: string
+      name:
+        maxLength: 255
+        type: string
+    required:
+    - definition
+    - lookup_key
+    - name
+    type: object
   CreateGroupRequest:
     properties:
       entity_type:
@@ -5743,6 +5767,96 @@ definitions:
           refund_target asks where a refund credit note should send the money: BACK_TO_SOURCE
           returns it the way it arrived, PREPAID_WALLET (the default) keeps it as customer credit.
     type: object
+  FlowActionResponse:
+    properties:
+      category:
+        type: string
+      description:
+        type: string
+      kind:
+        type: string
+      name:
+        type: string
+      title:
+        type: string
+      version:
+        type: integer
+    type: object
+  FlowActionSchemaResponse:
+    properties:
+      category:
+        type: string
+      description:
+        type: string
+      input_schema:
+        type: object
+      kind:
+        type: string
+      name:
+        type: string
+      output_schema:
+        type: object
+      title:
+        type: string
+      version:
+        type: integer
+    type: object
+  FlowResponse:
+    properties:
+      created_at:
+        type: string
+      created_by:
+        type: string
+      current_version:
+        type: integer
+      current_version_id:
+        type: string
+      definition:
+        type: object
+      environment_id:
+        type: string
+      id:
+        type: string
+      lookup_key:
+        type: string
+      name:
+        type: string
+      status:
+        $ref: '#/definitions/types.Status'
+      tenant_id:
+        type: string
+      updated_at:
+        type: string
+      updated_by:
+        type: string
+    type: object
+  FlowVersionResponse:
+    properties:
+      created_at:
+        type: string
+      created_by:
+        type: string
+      definition:
+        type: object
+      environment_id:
+        type: string
+      flow_id:
+        type: string
+      id:
+        type: string
+      schema_version:
+        type: integer
+      status:
+        $ref: '#/definitions/types.Status'
+      tenant_id:
+        type: string
+      updated_at:
+        type: string
+      updated_by:
+        type: string
+      version:
+        type: integer
+    type: object
   GCPMarketplaceAgreement:
     properties:
       account_id:
@@ -7323,6 +7437,13 @@ definitions:
         type: array
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
+    type: object
+  ListFlowActionsResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/FlowActionResponse'
+        type: array
     type: object
   ListInstalmentsResponse:
     properties:
@@ -11342,6 +11463,17 @@ definitions:
         type: string
       unit_singular:
         type: string
+    type: object
+  UpdateFlowRequest:
+    properties:
+      definition:
+        type: object
+      name:
+        maxLength: 255
+        type: string
+    required:
+    - definition
+    - name
     type: object
   UpdateInvoiceRequest:
     properties:
@@ -16635,6 +16767,9 @@ definitions:
     - commitment
     - billing_term
     - billing_instalment
+    - flow
+    - flow_version
+    - flow_run
     type: string
     x-enum-varnames:
     - SystemEntityTypeFeature
@@ -16654,6 +16789,9 @@ definitions:
     - SystemEntityTypeCommitment
     - SystemEntityTypeBillingTerm
     - SystemEntityTypeBillingInstalment
+    - SystemEntityTypeFlow
+    - SystemEntityTypeFlowVersion
+    - SystemEntityTypeFlowRun
   types.TaskStatus:
     enum:
     - PENDING
@@ -24835,6 +24973,393 @@ paths:
       summary: Query features
       tags:
       - Features
+  /flow-actions:
+    get:
+      description: 'Use when building the flow editor palette: every action and control
+        step a flow can use, with its kind, category and version.'
+      operationId: listFlowActions
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ListFlowActionsResponse'
+        "403":
+          description: Flows are not enabled for this environment
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List flow actions
+      tags:
+      - Flow Actions
+  /flow-actions/{name}:
+    get:
+      description: 'Use when rendering a step''s form: the action''s input and output
+        JSON Schemas. x-entity marks a field filled from an entity list and x-format
+        currency marks a currency field.'
+      operationId: getFlowAction
+      parameters:
+      - description: Action name
+        in: path
+        name: name
+        required: true
+        type: string
+      - description: Action version (default 1)
+        in: query
+        name: version
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/FlowActionSchemaResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Flows are not enabled for this environment
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Flow action not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get flow action
+      tags:
+      - Flow Actions
+  /flows:
+    get:
+      description: Use when listing the environment's flows, each with its current
+        version number. Definitions are not included; get a flow by id for its definition.
+      operationId: listFlows
+      parameters:
+      - in: query
+        name: end_time
+        type: string
+      - in: query
+        name: expand
+        type: string
+      - in: query
+        maximum: 1000
+        minimum: 1
+        name: limit
+        type: integer
+      - collectionFormat: csv
+        in: query
+        items:
+          type: string
+        name: lookup_keys
+        type: array
+      - in: query
+        minimum: 0
+        name: offset
+        type: integer
+      - enum:
+        - asc
+        - desc
+        in: query
+        name: order
+        type: string
+      - in: query
+        name: sort
+        type: string
+      - in: query
+        name: start_time
+        type: string
+      - enum:
+        - published
+        - deleted
+        - archived
+        - suppressed
+        in: query
+        name: status
+        type: string
+        x-enum-varnames:
+        - StatusPublished
+        - StatusDeleted
+        - StatusArchived
+        - StatusSuppressed
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ListFlowsResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Flows are not enabled for this environment
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List flows
+      tags:
+      - Flows
+    post:
+      consumes:
+      - application/json
+      description: 'Use when saving a new flow: a named sequence of actions, such
+        as ensuring a customer and moving it to a plan, that later runs through POST
+        /flow-runs. The definition is validated step by step and saved as version
+        1. A 400 lists every problem in details.errors.'
+      operationId: createFlow
+      parameters:
+      - description: Flow
+        in: body
+        name: flow
+        required: true
+        schema:
+          $ref: '#/definitions/CreateFlowRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/FlowResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Flows are not enabled for this environment
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: A flow with this lookup key already exists
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Create flow
+      tags:
+      - Flows
+  /flows/{id}:
+    delete:
+      description: 'Use when retiring a flow. The flow is archived: new runs are refused,
+        runs in flight finish, and its lookup key can be used by a new flow.'
+      operationId: deleteFlow
+      parameters:
+      - description: Flow ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/SuccessResponse'
+        "403":
+          description: Flows are not enabled for this environment
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Flow not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Delete flow
+      tags:
+      - Flows
+    get:
+      description: Use when you need a flow and its current definition, for example
+        to open it in the builder.
+      operationId: getFlow
+      parameters:
+      - description: Flow ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/FlowResponse'
+        "403":
+          description: Flows are not enabled for this environment
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Flow not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get flow
+      tags:
+      - Flows
+    put:
+      consumes:
+      - application/json
+      description: Use when changing a flow. Send the name and the whole definition;
+        they are validated and saved as a new version, which new runs use at once.
+        Runs already started keep their version.
+      operationId: updateFlow
+      parameters:
+      - description: Flow ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Flow
+        in: body
+        name: flow
+        required: true
+        schema:
+          $ref: '#/definitions/UpdateFlowRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/FlowResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Flows are not enabled for this environment
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Flow not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: Another request saved this flow at the same time
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Update flow
+      tags:
+      - Flows
+  /flows/{id}/versions/{version}:
+    get:
+      description: Use when you need the definition of one saved version of a flow,
+        for example the version a run executed.
+      operationId: getFlowVersion
+      parameters:
+      - description: Flow ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Version number
+        in: path
+        name: version
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/FlowVersionResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Flows are not enabled for this environment
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Flow or version not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get flow version
+      tags:
+      - Flows
+  /flows/lookup/{lookup_key}:
+    get:
+      description: Use when you know a flow's lookup key (for example migrate-to-pro)
+        and need the flow and its current definition. Archived flows are not found.
+      operationId: getFlowByLookupKey
+      parameters:
+      - description: Flow lookup key
+        in: path
+        name: lookup_key
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/FlowResponse'
+        "403":
+          description: Flows are not enabled for this environment
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Flow not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get flow by lookup key
+      tags:
+      - Flows
   /forex:
     post:
       consumes:
