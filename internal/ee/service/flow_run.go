@@ -42,6 +42,7 @@ type FlowRunService interface {
 	RecordStepDecision(ctx context.Context, runID, stepID string, d types.FlowStepDecision) (moved bool, err error)
 	FinishRun(ctx context.Context, runID string, output types.FlowRunOutput, runErr *types.FlowRunError) error
 	EnsureCustomer(ctx context.Context, runID, stepID string, in flowdef.EnsureCustomerInput) (*flowdef.EnsureCustomerOutput, error)
+	EnsureSubscription(ctx context.Context, runID, stepID string, in flowdef.EnsureSubscriptionInput) (*flowdef.EnsureSubscriptionOutput, error)
 	// GetRunForDelivery reads a run and its flow without the flows gate, so webhooks still go out after a switch-off.
 	GetRunForDelivery(ctx context.Context, id string) (*domainFlow.Run, *domainFlow.Flow, error)
 }

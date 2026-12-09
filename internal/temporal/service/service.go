@@ -330,6 +330,9 @@ func (s *temporalService) StopWorker(taskQueue types.TemporalTaskQueue) error {
 	return s.workerManager.StopWorker(taskQueue)
 }
 
+// flowsMaxConcurrentActivities keeps flows below half the default Postgres pool: a subscription step holds a lock connection and needs a second.
+const flowsMaxConcurrentActivities = 4
+
 // buildWorkerOptions creates worker options for a task queue, applying global
 // config then that queue's overrides, with interceptors.
 func (s *temporalService) buildWorkerOptions(taskQueue types.TemporalTaskQueue) *models.WorkerOptions {
@@ -347,6 +350,10 @@ func (s *temporalService) buildWorkerOptions(taskQueue types.TemporalTaskQueue) 
 	}
 	if s.workerConfig.TaskQueueActivitiesPerSecond > 0 {
 		options.TaskQueueActivitiesPerSecond = s.workerConfig.TaskQueueActivitiesPerSecond
+	}
+
+	if taskQueue == types.TemporalTaskQueueFlows {
+		options.MaxConcurrentActivityExecutionSize = min(options.MaxConcurrentActivityExecutionSize, flowsMaxConcurrentActivities)
 	}
 
 	if q, ok := s.workerConfig.Queues[taskQueue.String()]; ok {

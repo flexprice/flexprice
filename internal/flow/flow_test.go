@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/types"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -594,4 +595,115 @@ func TestWorkflowID(t *testing.T) {
 	assert.NotEqual(t, a, WorkflowID("flow_1", "frun_1", "org_43"))
 	assert.NotEqual(t, a, WorkflowID("flow_2", "frun_1", "org_42"))
 	assert.NotEqual(t, WorkflowID("flow_1", "frun_1", ""), WorkflowID("flow_1", "frun_2", ""))
+}
+
+func TestDecideSubscription(t *testing.T) {
+	active := func(id, plan string) SubscriptionFact {
+		return SubscriptionFact{ID: id, PlanID: plan, Status: types.SubscriptionStatusActive}
+	}
+	with := func(s SubscriptionFact, edit func(*SubscriptionFact)) SubscriptionFact {
+		edit(&s)
+		return s
+	}
+
+	tests := []struct {
+		name          string
+		subs          []SubscriptionFact
+		recorded      *types.FlowStepDecision
+		changeAt      types.ScheduleType
+		wantKind      OutcomeKind
+		wantCode      ErrorCode
+		wantSub       string
+		wantPrevious  string
+		wantSupersede bool
+	}{
+		{name: "none creates", wantKind: OutcomeCreate},
+		{name: "cancelled and draft are ignored", subs: []SubscriptionFact{
+			with(active("sub_1", "plan_basic"), func(s *SubscriptionFact) { s.Status = types.SubscriptionStatusCancelled }),
+			with(active("sub_2", "plan_basic"), func(s *SubscriptionFact) { s.Status = types.SubscriptionStatusDraft }),
+		}, wantKind: OutcomeCreate},
+		{name: "active on basic changes", subs: []SubscriptionFact{active("sub_1", "plan_basic")}, wantKind: OutcomeChange, wantSub: "sub_1", wantPrevious: "plan_basic"},
+		{name: "trialing on basic changes", subs: []SubscriptionFact{
+			with(active("sub_1", "plan_basic"), func(s *SubscriptionFact) { s.Status = types.SubscriptionStatusTrialing }),
+		}, wantKind: OutcomeChange, wantSub: "sub_1", wantPrevious: "plan_basic"},
+		{name: "active on pro is unchanged", subs: []SubscriptionFact{active("sub_1", "plan_pro")}, wantKind: OutcomeUnchanged, wantSub: "sub_1"},
+		{name: "paused", subs: []SubscriptionFact{
+			with(active("sub_77", "plan_basic"), func(s *SubscriptionFact) { s.Status = types.SubscriptionStatusPaused }),
+		}, wantKind: OutcomeFail, wantCode: ErrorCodeSubscriptionPaused},
+		{name: "scheduled pause", subs: []SubscriptionFact{
+			with(active("sub_1", "plan_basic"), func(s *SubscriptionFact) { s.PauseStatus = types.PauseStatusScheduled }),
+		}, wantKind: OutcomeFail, wantCode: ErrorCodeSubscriptionPaused},
+		{name: "incomplete", subs: []SubscriptionFact{
+			with(active("sub_1", "plan_basic"), func(s *SubscriptionFact) { s.Status = types.SubscriptionStatusIncomplete }),
+		}, wantKind: OutcomeFail, wantCode: ErrorCodeSubscriptionNotActive},
+		{name: "two active", subs: []SubscriptionFact{active("sub_1", "plan_basic"), active("sub_2", "plan_basic")}, wantKind: OutcomeFail, wantCode: ErrorCodeAmbiguousSubscription},
+		{name: "active and incomplete", subs: []SubscriptionFact{
+			active("sub_1", "plan_basic"),
+			with(active("sub_2", "plan_basic"), func(s *SubscriptionFact) { s.Status = types.SubscriptionStatusIncomplete }),
+		}, wantKind: OutcomeFail, wantCode: ErrorCodeAmbiguousSubscription},
+		{name: "active and draft", subs: []SubscriptionFact{
+			active("sub_1", "plan_basic"),
+			with(active("sub_2", "plan_basic"), func(s *SubscriptionFact) { s.Status = types.SubscriptionStatusDraft }),
+		}, wantKind: OutcomeChange, wantSub: "sub_1", wantPrevious: "plan_basic"},
+		{name: "pending change to another plan", subs: []SubscriptionFact{
+			with(active("sub_1", "plan_pro"), func(s *SubscriptionFact) { s.PendingPlanChangeTo = "plan_basic" }),
+		}, wantKind: OutcomeFail, wantCode: ErrorCodePendingChange},
+		{name: "pending change to the plan, immediate", subs: []SubscriptionFact{
+			with(active("sub_1", "plan_basic"), func(s *SubscriptionFact) { s.PendingPlanChangeTo = "plan_pro" }),
+		}, wantKind: OutcomeChange, wantSub: "sub_1", wantPrevious: "plan_basic", wantSupersede: true},
+		{name: "pending change to the plan, end of period", changeAt: types.ScheduleTypePeriodEnd, subs: []SubscriptionFact{
+			with(active("sub_1", "plan_basic"), func(s *SubscriptionFact) { s.PendingPlanChangeTo = "plan_pro" }),
+		}, wantKind: OutcomeScheduled, wantSub: "sub_1"},
+		{name: "pending cancellation", subs: []SubscriptionFact{
+			with(active("sub_1", "plan_pro"), func(s *SubscriptionFact) { s.PendingCancellation = true }),
+		}, wantKind: OutcomeFail, wantCode: ErrorCodePendingChange},
+		{name: "pending cancellation next to a change to the plan", subs: []SubscriptionFact{
+			with(active("sub_1", "plan_basic"), func(s *SubscriptionFact) {
+				s.PendingCancellation = true
+				s.PendingPlanChangeTo = "plan_pro"
+			}),
+		}, wantKind: OutcomeFail, wantCode: ErrorCodePendingChange},
+		{name: "phases", subs: []SubscriptionFact{
+			with(active("sub_1", "plan_basic"), func(s *SubscriptionFact) { s.HasPhases = true }),
+		}, wantKind: OutcomeFail, wantCode: ErrorCodeSubscriptionHasPhases},
+		{name: "recorded changed and now on the plan", subs: []SubscriptionFact{active("sub_1", "plan_pro")},
+			recorded: &types.FlowStepDecision{Decision: DecisionChanged, SubscriptionID: "sub_1", PreviousPlanID: "plan_basic"},
+			wantKind: OutcomeChanged, wantSub: "sub_1", wantPrevious: "plan_basic"},
+		{name: "recorded changed but not applied yet", subs: []SubscriptionFact{active("sub_1", "plan_basic")},
+			recorded: &types.FlowStepDecision{Decision: DecisionChanged, SubscriptionID: "sub_1", PreviousPlanID: "plan_basic"},
+			wantKind: OutcomeChange, wantSub: "sub_1", wantPrevious: "plan_basic"},
+		{name: "recorded created and one subscription on the plan", subs: []SubscriptionFact{active("sub_9", "plan_pro")},
+			recorded: &types.FlowStepDecision{Decision: DecisionCreated},
+			wantKind: OutcomeCreated, wantSub: "sub_9"},
+		{name: "recorded created but not created yet",
+			recorded: &types.FlowStepDecision{Decision: DecisionCreated},
+			wantKind: OutcomeCreate},
+		{name: "recorded scheduled and the change still pending", subs: []SubscriptionFact{
+			with(active("sub_1", "plan_basic"), func(s *SubscriptionFact) { s.PendingPlanChangeTo = "plan_pro" }),
+		}, recorded: &types.FlowStepDecision{Decision: DecisionScheduled, SubscriptionID: "sub_1"},
+			wantKind: OutcomeScheduled, wantSub: "sub_1"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := DecideSubscription(SubscriptionFacts{
+				CustomerID:    "cust_1",
+				Subscriptions: tt.subs,
+				Recorded:      tt.recorded,
+				PlanID:        "plan_pro",
+				ChangeAt:      tt.changeAt,
+			})
+
+			assert.Equal(t, tt.wantKind, got.Kind)
+			assert.Equal(t, tt.wantSub, got.SubscriptionID)
+			assert.Equal(t, tt.wantPrevious, got.PreviousPlanID)
+			assert.Equal(t, tt.wantSupersede, got.Supersede)
+			if tt.wantCode == "" {
+				assert.Nil(t, got.Err)
+				return
+			}
+			require.NotNil(t, got.Err)
+			assert.Equal(t, tt.wantCode, got.Err.Code)
+		})
+	}
 }

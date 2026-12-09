@@ -56,6 +56,20 @@ func (a *FlowActivities) EnsureCustomerActivity(ctx context.Context, in models.F
 	return a.runService.EnsureCustomer(ctx, in.FlowRunID, in.StepID, input)
 }
 
+func (a *FlowActivities) EnsureSubscriptionActivity(ctx context.Context, in models.FlowActionInput) (*flowdef.EnsureSubscriptionOutput, error) {
+	var input flowdef.EnsureSubscriptionInput
+	if err := decodeInputs(in, &input); err != nil {
+		return nil, err
+	}
+
+	if err := input.Validate(); err != nil {
+		return nil, &flowdef.StepError{Code: flowdef.ErrorCodeInvalidInput, Message: ierr.DisplayMessage(err)}
+	}
+
+	ctx = scopedCtx(ctx, in.TenantID, in.EnvironmentID, in.UserID)
+	return a.runService.EnsureSubscription(ctx, in.FlowRunID, in.StepID, input)
+}
+
 // decodeInputs decodes a step's resolved inputs into its action's input struct.
 func decodeInputs(in models.FlowActionInput, out any) error {
 	raw, err := json.Marshal(in.Inputs)
