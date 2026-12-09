@@ -386,7 +386,7 @@ func (r *EventDeletionLogRepository) TableReplication(ctx context.Context, table
 
 	replicasQuery := "SELECT total_replicas FROM system.replicas WHERE database = currentDatabase() AND table = ? SETTINGS " + maxMemoryUsageSetting
 
-	var replicas uint8
+	var replicas uint32
 	if err := r.store.GetConn().QueryRow(ctx, replicasQuery, table).Scan(&replicas); err != nil {
 		return events.TableReplication{}, dbError(err, "Failed to read the table replica count")
 	}
