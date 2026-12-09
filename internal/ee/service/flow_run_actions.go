@@ -236,11 +236,12 @@ func (s *flowRunService) createFlowSubscription(ctx context.Context, runID, step
 	}
 
 	created, err := NewSubscriptionService(s.ServiceParams).CreateSubscription(ctx, dto.CreateSubscriptionRequest{
-		CustomerID:       in.CustomerID,
-		PlanID:           in.PlanID,
-		Currency:         create.Currency,
-		BillingCycle:     lo.CoalesceOrEmpty(create.BillingCycle, types.BillingCycleAnniversary),
-		BillingPeriod:    create.BillingPeriod,
+		CustomerID:    in.CustomerID,
+		PlanID:        in.PlanID,
+		Currency:      create.Currency,
+		BillingCycle:  lo.CoalesceOrEmpty(create.BillingCycle, types.BillingCycleAnniversary),
+		BillingPeriod: create.BillingPeriod,
+
 		CollectionMethod: lo.EmptyableToPtr(create.CollectionMethod),
 		PaymentTermsType: create.PaymentTermsType,
 		PaymentTermsDays: create.PaymentTermsDays,
