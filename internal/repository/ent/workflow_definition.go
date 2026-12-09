@@ -142,7 +142,37 @@ func (r *workflowDefinitionRepository) GetByLookupKey(ctx context.Context, looku
 	return workflowDefinitionFromEnt(f), nil
 }
 
-func (r *workflowDefinitionRepository) List(ctx context.Context, filter *types.WorkflowDefinitionFilter) ([]*workflows.WorkflowDefinition, error) {
+func (r *workflowDefinitionRepository) ListByIDs(ctx context.Context, ids []string) ([]*domainWorkflowDefinition.WorkflowDefinition, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+
+	client := r.client.Reader(ctx)
+
+	span := StartRepositorySpan(ctx, "workflow_definition", "list_by_ids", map[string]interface{}{
+		"count": len(ids),
+	})
+	defer FinishSpan(span)
+
+	definitions, err := client.WorkflowDefinition.Query().
+		Where(
+			workflowdefinition.IDIn(ids...),
+			workflowdefinition.TenantID(types.GetTenantID(ctx)),
+			workflowdefinition.EnvironmentID(types.GetEnvironmentID(ctx)),
+		).
+		All(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to list workflows").
+			Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	return domainWorkflowDefinition.FromEntList(definitions), nil
+}
+
+func (r *workflowDefinitionRepository) List(ctx context.Context, filter *types.WorkflowDefinitionFilter) ([]*domainWorkflowDefinition.WorkflowDefinition, error) {
 	client := r.client.Reader(ctx)
 
 	span := StartRepositorySpan(ctx, "workflow_definition", "list", map[string]interface{}{

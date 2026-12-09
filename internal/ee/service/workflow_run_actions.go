@@ -31,7 +31,7 @@ func (s *workflowRunService) EnsureCustomer(ctx context.Context, runID, stepID s
 		return nil, err
 	}
 
-	if err := s.RecordStepDecision(ctx, runID, stepID, types.WorkflowStepDecision{Decision: workflowdef.DecisionCreated}); err != nil {
+	if _, err := s.RecordStepDecision(ctx, runID, stepID, types.WorkflowStepDecision{Decision: workflowdef.DecisionCreated}); err != nil {
 		return nil, err
 	}
 
@@ -55,7 +55,7 @@ func (s *workflowRunService) EnsureCustomer(ctx context.Context, runID, stepID s
 	}
 
 	decision := types.WorkflowStepDecision{Decision: workflowdef.DecisionExisting, CustomerID: existing.ID}
-	if err := s.RecordStepDecision(ctx, runID, stepID, decision); err != nil {
+	if _, err := s.RecordStepDecision(ctx, runID, stepID, decision); err != nil {
 		return nil, err
 	}
 
