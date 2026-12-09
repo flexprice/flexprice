@@ -1,0 +1,28 @@
+{{define "body"}}
+<tr><td style="background:#ffffff;border:1px solid #e8e8e8;border-radius:14px;padding:22px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+<tr>
+<td style="font-size:14px;color:#6b6b6b;">Scheduled export</td>
+<td align="right"><span style="{{if eq .State "failed"}}background:#fdecec;color:#b42318;border:1px solid #f6c9c5;{{else}}background:#e8f7ef;color:#067647;border:1px solid #bfe8d1;{{end}}border-radius:999px;padding:2px 10px;font-size:13px;font-weight:500;white-space:nowrap;">{{.Badge}}</span></td>
+</tr>
+<tr><td colspan="2" style="padding-top:12px;font-size:22px;line-height:30px;font-weight:500;">{{.Name}}</td></tr>
+{{- if .Note}}
+<tr><td colspan="2" style="padding-top:8px;font-size:14px;color:#7a4b00;">{{.Note}}</td></tr>
+{{- end}}
+<tr><td colspan="2" style="padding-top:18px;"><div style="border-top:1px solid #e8e8e8;"></div></td></tr>
+<tr>
+<td style="padding-top:14px;font-size:14px;color:#6b6b6b;">Data</td>
+<td align="right" style="padding-top:14px;font-size:14px;font-weight:500;">{{.Window}}</td>
+</tr>
+{{- if .Delivered}}
+<tr>
+<td style="padding-top:10px;font-size:14px;color:#6b6b6b;">Rows</td>
+<td align="right" style="padding-top:10px;font-size:14px;font-weight:500;">{{.Rows}}</td>
+</tr>
+{{- end}}
+<tr><td colspan="2" style="padding-top:20px;">
+<a href="{{.ViewURL}}" style="display:block;background:#0f2a3d;color:#ffffff;text-decoration:none;text-align:center;font-size:15px;font-weight:500;padding:12px 16px;border-radius:8px;">View run</a>
+</td></tr>
+</table>
+</td></tr>
+{{end}}

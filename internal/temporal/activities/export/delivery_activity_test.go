@@ -167,13 +167,19 @@ func TestSendExportEmails_ContentAndKey(t *testing.T) {
 	require.Equal(t, "noreply@x.com", sender.sent[0].From)
 	require.Equal(t, []string{"a@x.com"}, sender.sent[0].To)
 	require.Equal(t, strings.Join([]string{
+		"Flexprice",
+		"",
 		"Export: Monthlyrevenue",
-		"Data: 2026-11-01 00:00 to 2026-11-02 00:00 (UTC)",
-		"Rows: 42",
 		"Status: Completed",
+		"Data: Nov 1, 2026 (UTC)",
+		"Rows: 42",
 		"",
 		"View the run: https://console.example.com/exports/st_1/runs/task%201?env=e1",
+		"",
+		"Powered by Flexprice",
+		"",
 	}, "\n"), sender.sent[0].Text)
+	require.Contains(t, sender.sent[0].HTML, `href="https://console.example.com/exports/st_1/runs/task%201?env=e1"`)
 	require.Contains(t, c.keys[0], "exports:email:t1:")
 	require.Len(t, c.keys[0], len("exports:email:t1:")+10)
 	require.Equal(t, []string{"t1", "t1"}, users.tenantCtx)
@@ -293,7 +299,7 @@ func TestSendExportEmails_EmptyNameUsesEntityType(t *testing.T) {
 
 	_, err := a.SendExportEmails(context.Background(), in)
 	require.NoError(t, err)
-	require.True(t, strings.HasPrefix(sender.sent[0].Text, "Export: "+string(types.ScheduledTaskEntityTypeEvents)+"\n"))
+	require.Contains(t, sender.sent[0].Text, "Export: "+string(types.ScheduledTaskEntityTypeEvents)+"\n")
 }
 
 func TestSendExportEmails_FailedRun(t *testing.T) {
@@ -405,5 +411,5 @@ func TestSendExportEmails_DeliveredButStatusNotSaved(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "Flexprice export delivered", sender.sent[0].Subject)
 	require.Contains(t, sender.sent[0].Text, "Rows: 42")
-	require.Contains(t, sender.sent[0].Text, "Status: File delivered, but the run status could not be saved")
+	require.Contains(t, sender.sent[0].Text, "Status: Delivered\nThe file was delivered, but the run status could not be saved.")
 }
