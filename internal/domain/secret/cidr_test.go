@@ -27,6 +27,8 @@ func TestNormalizeAllowedCIDRs(t *testing.T) {
 		{name: "bare ipv4 gets /32", in: []string{"1.2.3.4"}, want: []string{"1.2.3.4/32"}},
 		{name: "bare ipv6 gets /128", in: []string{"2001:db8::1"}, want: []string{"2001:db8::1/128"}},
 		{name: "v4-mapped v6 ip unmapped", in: []string{"::ffff:1.2.3.4"}, want: []string{"1.2.3.4/32"}},
+		{name: "v4-mapped v6 prefix unmapped", in: []string{"::ffff:203.0.113.7/128", "::ffff:10.0.0.0/104"}, want: []string{"203.0.113.7/32", "10.0.0.0/8"}},
+		{name: "v4-mapped /96 rejected", in: []string{"::ffff:0.0.0.0/96"}, wantErr: true},
 		{name: "cidr masked", in: []string{"10.1.2.3/8"}, want: []string{"10.0.0.0/8"}},
 		{name: "v6 cidr masked", in: []string{"2001:db8::1/32"}, want: []string{"2001:db8::/32"}},
 		{name: "whitespace trimmed", in: []string{"  1.2.3.4 \n"}, want: []string{"1.2.3.4/32"}},

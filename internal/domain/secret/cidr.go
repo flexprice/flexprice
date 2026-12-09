@@ -24,6 +24,9 @@ func NormalizeAllowedCIDRs(entries []string) ([]string, error) {
 				WithHint("Use an IP address like 203.0.113.7 or a CIDR like 10.0.0.0/8").
 				Mark(ierr.ErrValidation)
 		}
+		if p.Addr().Is4In6() && p.Bits() >= 96 {
+			p = netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-96)
+		}
 		p = p.Masked()
 		if p.Bits() == 0 {
 			return nil, ierr.NewErrorf("CIDR %q allows every address", raw).
