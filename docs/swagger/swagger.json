@@ -7755,6 +7755,246 @@
                 }
             }
         },
+        "/flow-runs": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when listing runs, newest first, filtered by flow, status, concurrency value or creation time.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Flow Runs"
+                ],
+                "summary": "List flow runs",
+                "operationId": "listFlowRuns",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "name": "concurrency_value",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "name": "end_time",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "name": "expand",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "name": "flow_id",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 1000,
+                        "minimum": 1,
+                        "type": "integer",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "minimum": 0,
+                        "type": "integer",
+                        "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "asc",
+                            "desc"
+                        ],
+                        "type": "string",
+                        "name": "order",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "name": "sort",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "name": "start_time",
+                        "in": "query"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "enum": [
+                                "queued",
+                                "running",
+                                "completed",
+                                "failed"
+                            ],
+                            "type": "string"
+                        },
+                        "collectionFormat": "csv",
+                        "name": "status",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ListFlowRunsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Flows are not enabled for this environment",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when starting a flow, by flow_lookup_key or flow_id, with its input. The run executes the flow's current version in the background: 202 returns it queued, and GET /flow-runs/{id} or the flow_run.completed and flow_run.failed webhooks give the outcome. Sending the same idempotency_key and request again returns the same run with 200.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Flow Runs"
+                ],
+                "summary": "Trigger flow run",
+                "operationId": "createFlowRun",
+                "parameters": [
+                    {
+                        "description": "Flow run",
+                        "name": "flow_run",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/CreateFlowRunRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Run already created for this idempotency_key",
+                        "schema": {
+                            "$ref": "#/definitions/FlowRunResponse"
+                        }
+                    },
+                    "202": {
+                        "description": "Run accepted",
+                        "schema": {
+                            "$ref": "#/definitions/FlowRunResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request or input",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Flows are not enabled for this environment",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Flow not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "idempotency_key reused with a different request, or a run is already in progress for the concurrency value",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/flow-runs/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when checking a run's outcome: its status, input, the version it executed, each step's result and, when it failed, the error with the failed step, code and message.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Flow Runs"
+                ],
+                "summary": "Get flow run",
+                "operationId": "getFlowRun",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Flow run ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/FlowRunResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Flows are not enabled for this environment",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Flow run not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/flows": {
             "get": {
                 "security": [
@@ -18282,6 +18522,52 @@
                 }
             }
         },
+        "/webhook-events/flow_run.completed": {
+            "post": {
+                "description": "Fired when a flow run completes; every step succeeded. Step results come from GET /flow-runs/{id}. Doc-only for parsing.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Flow Runs"
+                ],
+                "summary": "flow_run.completed",
+                "responses": {
+                    "200": {
+                        "description": "Webhook payload",
+                        "schema": {
+                            "$ref": "#/definitions/webhookDto.FlowRunWebhookPayload"
+                        }
+                    }
+                }
+            }
+        },
+        "/webhook-events/flow_run.failed": {
+            "post": {
+                "description": "Fired when a flow run fails. `flow_run.error` names the failed step, its code and message. Doc-only for parsing.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Flow Runs"
+                ],
+                "summary": "flow_run.failed",
+                "responses": {
+                    "200": {
+                        "description": "Webhook payload",
+                        "schema": {
+                            "$ref": "#/definitions/webhookDto.FlowRunWebhookPayload"
+                        }
+                    }
+                }
+            }
+        },
         "/webhook-events/invoice.communication.triggered": {
             "post": {
                 "description": "Fired when an invoice communication (e.g. email notification) is triggered. `invoice.line_items` omits line items with neither an amount nor a quantity (period fan-out emits one per window whether or not usage landed in it), and `invoice.subscription.plan.prices` carries only the prices this invoice references, not the plan's full catalogue. Doc-only for parsing.",
@@ -19731,6 +20017,20 @@
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/FeatureResponse"
+                    }
+                },
+                "pagination": {
+                    "$ref": "#/definitions/types.PaginationResponse"
+                }
+            }
+        },
+        "ListFlowRunsResponse": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/FlowRunResponse"
                     }
                 },
                 "pagination": {
@@ -24574,6 +24874,28 @@
                 }
             }
         },
+        "CreateFlowRunRequest": {
+            "type": "object",
+            "required": [
+                "idempotency_key"
+            ],
+            "properties": {
+                "flow_id": {
+                    "type": "string"
+                },
+                "flow_lookup_key": {
+                    "type": "string"
+                },
+                "idempotency_key": {
+                    "type": "string",
+                    "maxLength": 255
+                },
+                "input": {
+                    "type": "object",
+                    "additionalProperties": {}
+                }
+            }
+        },
         "CreateGroupRequest": {
             "type": "object",
             "required": [
@@ -27370,6 +27692,48 @@
                 },
                 "updated_by": {
                     "type": "string"
+                }
+            }
+        },
+        "FlowRunResponse": {
+            "type": "object",
+            "properties": {
+                "completed_at": {
+                    "type": "string"
+                },
+                "concurrency_value": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "error": {
+                    "$ref": "#/definitions/types.FlowRunError"
+                },
+                "flow_id": {
+                    "type": "string"
+                },
+                "flow_version_id": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "idempotency_key": {
+                    "type": "string"
+                },
+                "input": {
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "output": {
+                    "$ref": "#/definitions/types.FlowRunOutput"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/types.FlowRunStatus"
                 }
             }
         },
@@ -42434,6 +42798,8 @@
                 "commitment.created",
                 "commitment.updated",
                 "commitment.terminated",
+                "flow_run.completed",
+                "flow_run.failed",
                 "billing_terms.created",
                 "billing_terms.updated",
                 "billing_instalment.created",
@@ -42516,6 +42882,8 @@
                 "WebhookEventCommitmentCreated",
                 "WebhookEventCommitmentUpdated",
                 "WebhookEventCommitmentTerminated",
+                "WebhookEventFlowRunCompleted",
+                "WebhookEventFlowRunFailed",
                 "WebhookEventBillingTermsCreated",
                 "WebhookEventBillingTermsUpdated",
                 "WebhookEventBillingInstalmentCreated",
@@ -44032,6 +44400,56 @@
                 }
             }
         },
+        "types.FlowRunError": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "step_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.FlowRunOutput": {
+            "type": "object",
+            "additionalProperties": {
+                "$ref": "#/definitions/types.FlowStepResult"
+            }
+        },
+        "types.FlowRunStatus": {
+            "type": "string",
+            "enum": [
+                "queued",
+                "running",
+                "completed",
+                "failed"
+            ],
+            "x-enum-varnames": [
+                "FlowRunStatusQueued",
+                "FlowRunStatusRunning",
+                "FlowRunStatusCompleted",
+                "FlowRunStatusFailed"
+            ]
+        },
+        "types.FlowStepResult": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "$ref": "#/definitions/types.FlowRunError"
+                },
+                "output": {
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
         "types.InstrumentDetails": {
             "type": "object",
             "properties": {
@@ -44653,6 +45071,49 @@
                 },
                 "feature": {
                     "$ref": "#/definitions/webhookDto.Feature"
+                }
+            }
+        },
+        "webhookDto.FlowRunSummary": {
+            "type": "object",
+            "properties": {
+                "completed_at": {
+                    "type": "string"
+                },
+                "error": {
+                    "$ref": "#/definitions/types.FlowRunError"
+                },
+                "flow_id": {
+                    "type": "string"
+                },
+                "flow_lookup_key": {
+                    "type": "string"
+                },
+                "flow_version_id": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "idempotency_key": {
+                    "type": "string"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/types.FlowRunStatus"
+                }
+            }
+        },
+        "webhookDto.FlowRunWebhookPayload": {
+            "type": "object",
+            "properties": {
+                "event_type": {
+                    "$ref": "#/definitions/types.WebhookEventName"
+                },
+                "flow_run": {
+                    "$ref": "#/definitions/webhookDto.FlowRunSummary"
                 }
             }
         },

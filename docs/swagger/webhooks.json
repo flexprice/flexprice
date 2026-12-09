@@ -21,6 +21,9 @@
       "name": "Feature and entitlement"
     },
     {
+      "name": "Flow Runs"
+    },
+    {
       "name": "Invoice"
     },
     {
@@ -1451,6 +1454,112 @@
             "sidebarTitle": "feature.wallet_balance.alert"
           },
           "href": "/api-reference/webhook-events/featurewallet_balancealert"
+        }
+      }
+    },
+    "flow_run.completed": {
+      "post": {
+        "tags": [
+          "Flow Runs"
+        ],
+        "summary": "flow_run.completed",
+        "description": "Fired when a flow run completes; every step succeeded. Step results come from GET /flow-runs/{id}.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SvixId"
+          },
+          {
+            "$ref": "#/components/parameters/SvixTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/SvixSignature"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "event_type": {
+                    "type": "string",
+                    "enum": [
+                      "flow_run.completed"
+                    ]
+                  },
+                  "flow_run": {
+                    "$ref": "#/components/schemas/webhookDto.FlowRunSummary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Return any 2xx status to acknowledge receipt."
+          }
+        },
+        "x-mint": {
+          "metadata": {
+            "title": "Flow run completed",
+            "sidebarTitle": "flow_run.completed"
+          },
+          "href": "/api-reference/webhook-events/flow_runcompleted"
+        }
+      }
+    },
+    "flow_run.failed": {
+      "post": {
+        "tags": [
+          "Flow Runs"
+        ],
+        "summary": "flow_run.failed",
+        "description": "Fired when a flow run fails. `flow_run.error` names the failed step, its code and message.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SvixId"
+          },
+          {
+            "$ref": "#/components/parameters/SvixTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/SvixSignature"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "event_type": {
+                    "type": "string",
+                    "enum": [
+                      "flow_run.failed"
+                    ]
+                  },
+                  "flow_run": {
+                    "$ref": "#/components/schemas/webhookDto.FlowRunSummary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Return any 2xx status to acknowledge receipt."
+          }
+        },
+        "x-mint": {
+          "metadata": {
+            "title": "Flow run failed",
+            "sidebarTitle": "flow_run.failed"
+          },
+          "href": "/api-reference/webhook-events/flow_runfailed"
         }
       }
     },
@@ -5679,6 +5788,37 @@
         ],
         "x-speakeasy-name-override": "FeatureType"
       },
+      "types.FlowRunError": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "step_id": {
+            "type": "string"
+          }
+        },
+        "x-speakeasy-name-override": "FlowRunError"
+      },
+      "types.FlowRunStatus": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "running",
+          "completed",
+          "failed"
+        ],
+        "x-enum-varnames": [
+          "FlowRunStatusQueued",
+          "FlowRunStatusRunning",
+          "FlowRunStatusCompleted",
+          "FlowRunStatusFailed"
+        ],
+        "x-speakeasy-name-override": "FlowRunStatus"
+      },
       "types.FxConversion": {
         "type": "object",
         "properties": {
@@ -6814,6 +6954,40 @@
           },
           "unit_singular": {
             "type": "string"
+          }
+        }
+      },
+      "webhookDto.FlowRunSummary": {
+        "type": "object",
+        "properties": {
+          "completed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "error": {
+            "$ref": "#/components/schemas/types.FlowRunError"
+          },
+          "flow_id": {
+            "type": "string"
+          },
+          "flow_lookup_key": {
+            "type": "string"
+          },
+          "flow_version_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "idempotency_key": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "$ref": "#/components/schemas/types.FlowRunStatus"
           }
         }
       },

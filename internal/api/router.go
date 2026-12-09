@@ -74,6 +74,7 @@ type Handlers struct {
 	SetupIntent              *v1.SetupIntentHandler
 	Group                    *v1.GroupHandler
 	Flow                     *v1.FlowHandler
+	FlowRun                  *v1.FlowRunHandler
 	ScheduledTask            *v1.ScheduledTaskHandler
 	AlertLogsHandler         *v1.AlertLogsHandler
 	AlertSettingsHandler     *v1.AlertSettingsHandler
@@ -464,6 +465,13 @@ func NewRouter(
 		{
 			flowActions.GET("", observe(types.EntityFlow), handlers.Flow.ListFlowActions)
 			flowActions.GET("/:name", observe(types.EntityFlow), handlers.Flow.GetFlowAction)
+		}
+
+		flowRuns := v1Private.Group("/flow-runs")
+		{
+			flowRuns.POST("", write(types.EntityFlowRun, types.ActionWrite), handlers.FlowRun.CreateFlowRun)
+			flowRuns.GET("", observe(types.EntityFlowRun), handlers.FlowRun.ListFlowRuns)
+			flowRuns.GET("/:id", observe(types.EntityFlowRun), handlers.FlowRun.GetFlowRun)
 		}
 
 		subscription := v1Private.Group("/subscriptions")
