@@ -33387,7 +33387,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "settings": {
-                    "description": "settings merges into the customer's setting overrides when provided; send {} to inherit the environment settings",
+                    "description": "settings merges into the customer's setting overrides when provided; send {} to inherit the environment's subscription_config, and integration_sync: {} to clear the provider lists",
                     "allOf": [
                         {
                             "$ref": "#/definitions/types.SettingsOverride"
@@ -33966,7 +33966,7 @@ const docTemplate = `{
                     ]
                 },
                 "settings": {
-                    "description": "Settings merges into the subscription's setting overrides when provided; send {} to inherit.",
+                    "description": "Settings merges into the subscription's setting overrides when provided; send {} to inherit subscription_config, and integration_sync: {} to clear the provider lists.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/types.SettingsOverride"
@@ -37452,6 +37452,9 @@ const docTemplate = `{
                 "outbound": {
                     "description": "Outbound from FlexPrice to external provider",
                     "type": "boolean"
+                },
+                "outbound_options": {
+                    "$ref": "#/definitions/types.OutboundOptions"
                 }
             }
         },
@@ -38533,6 +38536,12 @@ const docTemplate = `{
                 "LineItemGroupingPerChargePeriod",
                 "LineItemGroupingPerBillingPeriod"
             ]
+        },
+        "types.Metadata": {
+            "type": "object",
+            "additionalProperties": {
+                "type": "string"
+            }
         },
         "types.MetadataCustomField": {
             "type": "object",
@@ -42514,10 +42523,12 @@ const docTemplate = `{
                 }
             }
         },
-        "types.Metadata": {
+        "types.OutboundOptions": {
             "type": "object",
-            "additionalProperties": {
-                "type": "string"
+            "properties": {
+                "sync_automatically": {
+                    "type": "boolean"
+                }
             }
         },
         "types.PaymentAttemptError": {

@@ -114,45 +114,16 @@ type SettingsOverride struct {
 	unknownKeys []string
 }
 
-// settingsOverrideKeys are the JSON keys SettingsOverride accepts.
-var settingsOverrideKeys = jsonKeys(reflect.TypeOf(SettingsOverride{}))
+// settingsOverridePaths lists every key path SettingsOverride accepts, for the unknown key hint.
+var settingsOverridePaths = jsonPaths(reflect.TypeOf(SettingsOverride{}), "")
 
-// jsonKeys lists the JSON keys of a struct type's fields.
-func jsonKeys(t reflect.Type) []string {
-	keys := make([]string, 0, t.NumField())
-	for i := 0; i < t.NumField(); i++ {
-		if name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ","); name != "" && name != "-" {
-			keys = append(keys, name)
-		}
-	}
-	return keys
-}
-
-// splitUnknownKeys decodes a JSON object and removes the keys not in allowed, returning them sorted.
-func splitUnknownKeys(data []byte, allowed []string) (map[string]json.RawMessage, []string, error) {
+// UnmarshalJSON records unknown keys at any depth for Validate to reject, so a misspelt key is not
+// read as an empty update that clears the stored overrides. A key sent as null clears only that key.
+func (s *SettingsOverride) UnmarshalJSON(data []byte) error {
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(data, &raw); err != nil {
-		return nil, nil, err
-	}
-	var unknown []string
-	for key := range raw {
-		if !lo.Contains(allowed, key) {
-			unknown = append(unknown, key)
-			delete(raw, key)
-		}
-	}
-	sort.Strings(unknown)
-	return raw, unknown, nil
-}
-
-// UnmarshalJSON keeps unknown keys for Validate to reject, so a misspelt key is not read as
-// an empty update that clears every override. A key sent as null clears only that key.
-func (s *SettingsOverride) UnmarshalJSON(data []byte) error {
-	raw, unknown, err := splitUnknownKeys(data, settingsOverrideKeys)
-	if err != nil {
 		return err
 	}
-	s.unknownKeys = unknown
 	for key, value := range raw {
 		if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
 			raw[key] = json.RawMessage("{}")
@@ -164,51 +135,86 @@ func (s *SettingsOverride) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	type plain SettingsOverride
-	return json.Unmarshal(known, (*plain)(s))
+	if err := json.Unmarshal(known, (*plain)(s)); err != nil {
+		return err
+	}
+	s.unknownKeys = unknownJSONKeys(raw, reflect.TypeOf(SettingsOverride{}), "")
+	return nil
 }
 
-// unknownSettingsKeys lists every unknown key in the override as a dotted path.
-func (s *SettingsOverride) unknownSettingsKeys() []string {
-	keys := append([]string{}, s.unknownKeys...)
-	if s.IntegrationSync == nil {
-		return keys
-	}
-	for _, key := range s.IntegrationSync.unknownKeys {
-		keys = append(keys, "integration_sync."+key)
-	}
-	if s.IntegrationSync.Invoice != nil {
-		for _, key := range s.IntegrationSync.Invoice.unknownKeys {
-			keys = append(keys, "integration_sync.invoice."+key)
+// unknownJSONKeys lists, as sorted dotted paths, the keys of raw that typ does not declare, recursing
+// into fields that are structs.
+func unknownJSONKeys(raw map[string]json.RawMessage, typ reflect.Type, prefix string) []string {
+	fields := jsonFields(typ)
+	var unknown []string
+	for key, value := range raw {
+		field, ok := fields[key]
+		if !ok {
+			unknown = append(unknown, prefix+key)
+			continue
+		}
+		nested := structType(field)
+		if nested == nil {
+			continue
+		}
+		var object map[string]json.RawMessage
+		if json.Unmarshal(value, &object) == nil {
+			unknown = append(unknown, unknownJSONKeys(object, nested, prefix+key+".")...)
 		}
 	}
-	return keys
+	sort.Strings(unknown)
+	return unknown
+}
+
+// jsonPaths lists the dotted paths of typ's JSON leaf fields.
+func jsonPaths(typ reflect.Type, prefix string) []string {
+	fields := jsonFields(typ)
+	paths := make([]string, 0, len(fields))
+	for key, field := range fields {
+		if nested := structType(field); nested != nil {
+			paths = append(paths, jsonPaths(nested, prefix+key+".")...)
+			continue
+		}
+		paths = append(paths, prefix+key)
+	}
+	sort.Strings(paths)
+	return paths
+}
+
+// jsonFields maps the JSON key of each exported field of a struct type to the field's type.
+func jsonFields(typ reflect.Type) map[string]reflect.Type {
+	fields := make(map[string]reflect.Type, typ.NumField())
+	for i := 0; i < typ.NumField(); i++ {
+		field := typ.Field(i)
+		if !field.IsExported() {
+			continue
+		}
+		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+		if name == "-" {
+			continue
+		}
+		if name == "" {
+			name = field.Name
+		}
+		fields[name] = field.Type
+	}
+	return fields
+}
+
+// structType returns the struct a field holds directly or through a pointer, or nil.
+func structType(t reflect.Type) reflect.Type {
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t.Kind() != reflect.Struct {
+		return nil
+	}
+	return t
 }
 
 // IntegrationSyncOverride turns off syncing to chosen providers.
 type IntegrationSyncOverride struct {
 	Invoice *EntitySyncOverride `json:"invoice,omitempty"`
-
-	unknownKeys []string
-}
-
-var integrationSyncOverrideKeys = jsonKeys(reflect.TypeOf(IntegrationSyncOverride{}))
-
-// UnmarshalJSON keeps unknown keys for Validate to reject, so a misspelt key cannot clear the stored lists.
-func (o *IntegrationSyncOverride) UnmarshalJSON(data []byte) error {
-	raw, unknown, err := splitUnknownKeys(data, integrationSyncOverrideKeys)
-	if err != nil {
-		return err
-	}
-	known, err := json.Marshal(raw)
-	if err != nil {
-		return err
-	}
-	type plain IntegrationSyncOverride
-	if err := json.Unmarshal(known, (*plain)(o)); err != nil {
-		return err
-	}
-	o.unknownKeys = unknown
-	return nil
 }
 
 // EntitySyncOverride lists the providers an entity is not pushed to.
@@ -216,28 +222,6 @@ func (o *IntegrationSyncOverride) UnmarshalJSON(data []byte) error {
 type EntitySyncOverride struct {
 	// Providers that do not receive these invoices; send an empty list to clear it.
 	DisabledProviders []SecretProvider `json:"disabled_providers"`
-
-	unknownKeys []string
-}
-
-var entitySyncOverrideKeys = jsonKeys(reflect.TypeOf(EntitySyncOverride{}))
-
-// UnmarshalJSON keeps unknown keys for Validate to reject, so a misspelt key cannot clear the stored list.
-func (o *EntitySyncOverride) UnmarshalJSON(data []byte) error {
-	raw, unknown, err := splitUnknownKeys(data, entitySyncOverrideKeys)
-	if err != nil {
-		return err
-	}
-	known, err := json.Marshal(raw)
-	if err != nil {
-		return err
-	}
-	type plain EntitySyncOverride
-	if err := json.Unmarshal(known, (*plain)(o)); err != nil {
-		return err
-	}
-	o.unknownKeys = unknown
-	return nil
 }
 
 // InvoiceSyncProviders are the providers a finalized invoice is pushed to; the invoice sync dispatch starts one sync per provider here.
@@ -260,12 +244,9 @@ func (s *SettingsOverride) Validate() error {
 	if s == nil {
 		return nil
 	}
-	if unknown := s.unknownSettingsKeys(); len(unknown) > 0 {
-		return ierr.NewErrorf("unknown settings key: %s", strings.Join(unknown, ", ")).
-			WithHintf("Settings accept only %s; integration_sync accepts %s; integration_sync.invoice accepts %s",
-				strings.Join(settingsOverrideKeys, ", "),
-				strings.Join(integrationSyncOverrideKeys, ", "),
-				strings.Join(entitySyncOverrideKeys, ", ")).
+	if len(s.unknownKeys) > 0 {
+		return ierr.NewErrorf("unknown settings key: %s", strings.Join(s.unknownKeys, ", ")).
+			WithHintf("Settings accept only %s", strings.Join(settingsOverridePaths, ", ")).
 			Mark(ierr.ErrValidation)
 	}
 	if s.IntegrationSync == nil || s.IntegrationSync.Invoice == nil {

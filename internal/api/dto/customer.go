@@ -140,7 +140,7 @@ type UpdateCustomerRequest struct {
 	// contact_persons replaces the customer's contact persons when provided; at most one may be primary
 	ContactPersons []*customer.ContactPerson `json:"contact_persons,omitempty" validate:"omitempty,max=5,dive"`
 
-	// settings merges into the customer's setting overrides when provided; send {} to inherit the environment settings
+	// settings merges into the customer's setting overrides when provided; send {} to inherit the environment's subscription_config, and integration_sync: {} to clear the provider lists
 	Settings *types.SettingsOverride `json:"settings,omitempty"`
 
 	// metadata contains updated key-value pairs that will replace existing metadata
@@ -260,14 +260,12 @@ func NormalizeSettingsOverride(s *types.SettingsOverride) (*types.SettingsOverri
 }
 
 // MergeSettingsOverride lays update over existing field by field. An object sent with nothing set
-// clears that object, and an update with no keys clears every override.
+// clears that object. An update with no keys clears only subscription_config: clients send {} to
+// reset the grace period, and that must not turn invoice sync back on.
 func MergeSettingsOverride(existing, update *types.SettingsOverride) (*types.SettingsOverride, error) {
 	patch, err := utils.ToMap(update)
 	if err != nil {
 		return nil, err
-	}
-	if len(patch) == 0 {
-		return nil, nil
 	}
 
 	merged, err := utils.ToMap(existing)
@@ -277,10 +275,15 @@ func MergeSettingsOverride(existing, update *types.SettingsOverride) (*types.Set
 	if merged == nil {
 		merged = map[string]interface{}{}
 	}
+	if len(patch) == 0 {
+		delete(merged, settingsKeySubscriptionConfig)
+	}
 	overlaySettings(merged, patch)
 
 	return settingsOverrideFromMap(merged)
 }
+
+const settingsKeySubscriptionConfig = "subscription_config"
 
 // overlaySettings copies src onto dst, recursing into objects. A null keeps dst's value and an
 // object with nothing set clears dst's.

@@ -10835,8 +10835,9 @@ definitions:
       settings:
         allOf:
         - $ref: '#/definitions/types.SettingsOverride'
-        description: settings merges into the customer's setting overrides when provided;
-          send {} to inherit the environment settings
+        description: 'settings merges into the customer''s setting overrides when
+          provided; send {} to inherit the environment''s subscription_config, and
+          integration_sync: {} to clear the provider lists'
       tax_treatment:
         allOf:
         - $ref: '#/definitions/types.TaxTreatment'
@@ -11247,8 +11248,9 @@ definitions:
       settings:
         allOf:
         - $ref: '#/definitions/types.SettingsOverride'
-        description: Settings merges into the subscription's setting overrides when
-          provided; send {} to inherit.
+        description: 'Settings merges into the subscription''s setting overrides when
+          provided; send {} to inherit subscription_config, and integration_sync:
+          {} to clear the provider lists.'
       status:
         $ref: '#/definitions/types.SubscriptionStatus'
     type: object
@@ -13759,6 +13761,8 @@ definitions:
       outbound:
         description: Outbound from FlexPrice to external provider
         type: boolean
+      outbound_options:
+        $ref: '#/definitions/types.OutboundOptions'
     type: object
   types.EntityType:
     enum:
@@ -14607,6 +14611,10 @@ definitions:
     x-enum-varnames:
     - LineItemGroupingPerChargePeriod
     - LineItemGroupingPerBillingPeriod
+  types.Metadata:
+    additionalProperties:
+      type: string
+    type: object
   types.MetadataCustomField:
     properties:
       field:
@@ -17616,9 +17624,10 @@ definitions:
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
     type: object
-  types.Metadata:
-    additionalProperties:
-      type: string
+  types.OutboundOptions:
+    properties:
+      sync_automatically:
+        type: boolean
     type: object
   types.PaymentAttemptError:
     properties:

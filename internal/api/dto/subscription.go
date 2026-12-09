@@ -782,7 +782,7 @@ type UpdateSubscriptionRequest struct {
 	// ProrationBehavior updates the stored behavior. Omit to leave it unchanged.
 	ProrationBehavior *types.ProrationBehavior `json:"proration_behavior,omitempty"`
 
-	// Settings merges into the subscription's setting overrides when provided; send {} to inherit.
+	// Settings merges into the subscription's setting overrides when provided; send {} to inherit subscription_config, and integration_sync: {} to clear the provider lists.
 	Settings *types.SettingsOverride `json:"settings,omitempty"`
 
 	// PaymentTermsType sets when invoices fall due. Omit to leave unchanged; send "" to use the tenant's.

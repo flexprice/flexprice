@@ -32535,7 +32535,7 @@
                     "type": "string"
                 },
                 "settings": {
-                    "description": "settings merges into the customer's setting overrides when provided; send {} to inherit the environment settings",
+                    "description": "settings merges into the customer's setting overrides when provided; send {} to inherit the environment's subscription_config, and integration_sync: {} to clear the provider lists",
                     "$ref": "#/definitions/types.SettingsOverride"
                 },
                 "tax_treatment": {
@@ -33058,7 +33058,7 @@
                     "$ref": "#/definitions/types.ProrationBehavior"
                 },
                 "settings": {
-                    "description": "Settings merges into the subscription's setting overrides when provided; send {} to inherit.",
+                    "description": "Settings merges into the subscription's setting overrides when provided; send {} to inherit subscription_config, and integration_sync: {} to clear the provider lists.",
                     "$ref": "#/definitions/types.SettingsOverride"
                 },
                 "status": {
@@ -36448,6 +36448,9 @@
                 "outbound": {
                     "description": "Outbound from FlexPrice to external provider",
                     "type": "boolean"
+                },
+                "outbound_options": {
+                    "$ref": "#/definitions/types.OutboundOptions"
                 }
             }
         },
@@ -37493,6 +37496,12 @@
                 "LineItemGroupingPerChargePeriod",
                 "LineItemGroupingPerBillingPeriod"
             ]
+        },
+        "types.Metadata": {
+            "type": "object",
+            "additionalProperties": {
+                "type": "string"
+            }
         },
         "types.MetadataCustomField": {
             "type": "object",
@@ -41366,10 +41375,12 @@
                 }
             }
         },
-        "types.Metadata": {
+        "types.OutboundOptions": {
             "type": "object",
-            "additionalProperties": {
-                "type": "string"
+            "properties": {
+                "sync_automatically": {
+                    "type": "boolean"
+                }
             }
         },
         "types.PaymentAttemptError": {

@@ -84,7 +84,7 @@ Variation: a manual sync with no connection named reaches every provider except 
 | FR-7 | A skipped provider sends no invoice sync success or failure webhook, also when the invoice reached that provider before it was turned off | UC1, UC2 | No `invoice.sync.*` webhook for the skipped provider after finalize or after a resync |
 | FR-8 | A manual sync naming a connection whose provider is skipped is refused | UC4 | 400 with a message saying invoice sync to that provider is turned off for the customer or subscription |
 | FR-9 | A manual sync naming no connection skips listed providers and syncs the rest | UC4 | Only unlisted providers receive the invoice |
-| FR-10 | An update merges into stored overrides: a sent field replaces the stored one, an empty list clears the list, an object sent with nothing set (or a key sent as null) clears that object, `{}` clears everything, and an omitted `settings` changes nothing | UC3, UC5 | Each rule shown on a customer and a subscription by GET after PUT |
+| FR-10 | An update merges into stored overrides: a sent field replaces the stored one, an empty list clears the list, an object sent with nothing set (or a key sent as null) clears that object, `{}` clears only `subscription_config` (the console's reset-grace button sends it), and an omitted `settings` changes nothing | UC3, UC5 | Each rule shown on a customer and a subscription by GET after PUT |
 | FR-11 | Overrides that end up empty are stored as nothing, as today | UC3 | After clearing the only list, the customer's `settings` is absent from the response |
 | FR-12 | An unknown key inside `settings` is rejected instead of being read as an empty update | UC5 | `{"integration_syncs": {...}}` returns 400 naming the key; stored overrides are unchanged |
 
@@ -203,7 +203,7 @@ Update rules (FR-10), shown for a stored `grace_period_days: 10` and `disabled_p
 | `{"integration_sync":{}}` | grace 10 |
 | `{"integration_sync":{"invoice":{}}}` or `{"integration_sync":null}` | grace 10 |
 | `{"subscription_config":{}}` | `["stripe"]` |
-| `{}` | nothing |
+| `{}` | `["stripe"]` (only `subscription_config` is cleared; clear the lists with `{"integration_sync":{}}`) |
 | `{"integration_syncs":{...}}` (unknown key) | 400, unchanged |
 
 Errors:
@@ -251,7 +251,7 @@ today and each provider's sync step applies the check.
 
 | Concern | How the design handles it | NFR |
 |---|---|---|
-| Backward compatibility | Stored overrides keep their shape; the generic merge reproduces today's results for the grace period key, including `{}` and `{"subscription_config":{}}` clearing it | NFR-1 |
+| Backward compatibility | Stored overrides keep their shape; the generic merge reproduces today's results for the grace period key, including `{}` and `{"subscription_config":{}}` clearing it; `{}` leaves `integration_sync` alone, so a client resetting the grace period does not turn invoice sync back on | NFR-1 |
 | Failure modes | Reading the invoice or customer fails → the sync step returns the error and the workflow's retries apply; nothing is pushed until the check succeeds. A deleted subscription is read as having no list | NFR-3 |
 | Idempotency | The check only reads; a retried step decides the same way unless the lists changed in between | — |
 | Observability | One info log per skipped provider with the invoice, customer, subscription and provider | — |

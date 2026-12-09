@@ -606,9 +606,24 @@ func (s *CustomerServiceSuite) TestUpdateCustomer() {
 			},
 		},
 		{
+			name:    "settings_providers_set_again",
+			id:      "cust-1",
+			request: dto.UpdateCustomerRequest{Settings: invoiceSyncOff(types.SecretProviderStripe)},
+			wantSettings: &types.SettingsOverride{
+				SubscriptionConfig: &types.SubscriptionConfigOverride{GracePeriodDays: lo.ToPtr(3)},
+				IntegrationSync:    invoiceSyncOff(types.SecretProviderStripe).IntegrationSync,
+			},
+		},
+		{
+			name:         "settings_empty_patch_clears_only_subscription_config",
+			id:           "cust-1",
+			request:      dto.UpdateCustomerRequest{Settings: settingsJSON(`{}`)},
+			wantSettings: invoiceSyncOff(types.SecretProviderStripe),
+		},
+		{
 			name:          "settings_cleared",
 			id:            "cust-1",
-			request:       dto.UpdateCustomerRequest{Settings: &types.SettingsOverride{}},
+			request:       dto.UpdateCustomerRequest{Settings: settingsJSON(`{"integration_sync": {}}`)},
 			wantNoSetting: true,
 		},
 		{
