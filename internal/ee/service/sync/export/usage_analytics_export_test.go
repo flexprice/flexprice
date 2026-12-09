@@ -565,6 +565,9 @@ func TestUsageAnalyticsExport_DoesNotGroupBySource(t *testing.T) {
 		if req.ForceApplyCommitment {
 			t.Error("export must not set ForceApplyCommitment")
 		}
+		if req.CustomerID != c.ID {
+			t.Errorf("export must resolve by customer id, got %q", req.CustomerID)
+		}
 		for _, g := range req.GroupBy {
 			if g == "source" || strings.HasPrefix(g, "properties.") {
 				t.Fatalf("export must not group by %q; group_by=%v", g, req.GroupBy)

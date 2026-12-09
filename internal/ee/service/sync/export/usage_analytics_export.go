@@ -185,6 +185,7 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 	for _, c := range customers {
 		response, err := e.usageAnalyticsGetter.GetDetailedUsageAnalytics(ctx, &dto.GetUsageAnalyticsRequest{
 			ExternalCustomerID: c.ExternalID,
+			CustomerID:         c.ID,
 			StartTime:          request.StartTime,
 			EndTime:            request.EndTime,
 			// No "source": fanning by source applied the line item's
