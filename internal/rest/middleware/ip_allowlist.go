@@ -47,16 +47,15 @@ func abortIfIPDenied(c *gin.Context, log *logger.Logger, tenantID string, actor 
 	if secret.IPAllowed(cidrs, clientIP) {
 		return false
 	}
-	fields := []interface{}{
-		"secret_id", actor.ID,
-		"tenant_id", tenantID,
-		"client_ip", clientIP,
-	}
+	ctx := c.Request.Context()
 	// Forwarded header ignored: trusted_proxies misconfigured.
 	if c.GetHeader("X-Forwarded-For") != "" && clientIP == c.RemoteIP() {
-		log.Error(c.Request.Context(), "api key ip allowlist: client ip unresolved", fields...)
+		log.Error(ctx, "api key ip allowlist: client ip unresolved",
+			"error", "x-forwarded-for ignored; check server.trusted_proxies",
+			"secret_id", actor.ID, "tenant_id", tenantID, "client_ip", clientIP)
 	} else {
-		log.Warn(c.Request.Context(), "api key used from disallowed ip", fields...)
+		log.Info(ctx, "api key used from disallowed ip",
+			"secret_id", actor.ID, "tenant_id", tenantID, "client_ip", clientIP)
 	}
 	c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": fmt.Sprintf("request IP %s is not allowed for this API key", clientIP)})
 	return true
