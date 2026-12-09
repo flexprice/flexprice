@@ -27,6 +27,10 @@ const (
 
 	SystemEntityTypeBillingTerm       SystemEntityType = "billing_term"
 	SystemEntityTypeBillingInstalment SystemEntityType = "billing_instalment"
+
+	SystemEntityTypeFlow        SystemEntityType = "flow"
+	SystemEntityTypeFlowVersion SystemEntityType = "flow_version"
+	SystemEntityTypeFlowRun     SystemEntityType = "flow_run"
 )
 
 type EntityCreationStatus string

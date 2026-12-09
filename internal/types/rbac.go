@@ -107,4 +107,6 @@ const (
 	EntityFXRate          Entity = "fxrate"
 	EntityBillingEntity   Entity = "billing_entity"
 	EntityCollections     Entity = "collections"
+	EntityFlow            Entity = "flow"
+	EntityFlowRun         Entity = "flow_run"
 )

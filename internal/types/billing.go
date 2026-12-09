@@ -4,6 +4,7 @@ import (
 	"time"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/invopop/jsonschema"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 )
@@ -96,11 +97,17 @@ const (
 	BillingCycleCalendar    BillingCycle = "calendar"
 )
 
+var BillingCycleValues = []BillingCycle{
+	BillingCycleAnniversary,
+	BillingCycleCalendar,
+}
+
+func (BillingCycle) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Enum: enumValues(BillingCycleValues)}
+}
+
 func (b BillingCycle) Validate() error {
-	allowedValues := []BillingCycle{
-		BillingCycleAnniversary,
-		BillingCycleCalendar,
-	}
+	allowedValues := BillingCycleValues
 
 	if !lo.Contains(allowedValues, b) {
 		return ierr.NewError("invalid billing cycle").
