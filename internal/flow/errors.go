@@ -8,7 +8,6 @@ import (
 type ErrorCode string
 
 const (
-	ErrorCodeNoSubscription        ErrorCode = "no_subscription"
 	ErrorCodeAmbiguousSubscription ErrorCode = "ambiguous_subscription"
 	ErrorCodePendingChange         ErrorCode = "pending_change"
 	ErrorCodeSubscriptionPaused    ErrorCode = "subscription_paused"

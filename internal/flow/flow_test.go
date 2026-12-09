@@ -129,7 +129,7 @@ func TestCatalogSchemas(t *testing.T) {
 				Entity string `json:"x-entity"`
 			} `json:"plan_id"`
 			Create struct {
-				ShowWhen   map[string]string `json:"x-show-when"`
+				Required   []string `json:"required"`
 				Properties struct {
 					BillingPeriod struct {
 						Enum []string `json:"enum"`
@@ -145,9 +145,9 @@ func TestCatalogSchemas(t *testing.T) {
 
 	assert.Equal(t, []string{"MONTHLY", "ANNUAL", "WEEKLY", "DAILY", "QUARTERLY", "HALF_YEARLY"}, schema.Properties.Create.Properties.BillingPeriod.Enum)
 	assert.Equal(t, "plan", schema.Properties.PlanID.Entity)
-	assert.Equal(t, map[string]string{"on_none": "create"}, schema.Properties.Create.ShowWhen)
 	assert.Equal(t, "currency", schema.Properties.Create.Properties.Currency.Format)
-	assert.ElementsMatch(t, []string{"customer_id", "plan_id", "change", "on_none"}, schema.Required)
+	assert.ElementsMatch(t, []string{"customer_id", "plan_id", "change", "create"}, schema.Required)
+	assert.ElementsMatch(t, []string{"currency", "billing_period"}, schema.Properties.Create.Required)
 }
 
 func TestCatalogLookup(t *testing.T) {
@@ -179,7 +179,6 @@ const exampleFlow = `{
        "plan_id": "plan_pro",
        "replace": "any",
        "change": %s,
-       "on_none": "create",
        "create": {"currency": "usd", "billing_cycle": "anniversary", "billing_period": %s}
      }}
   ]
@@ -203,23 +202,23 @@ func branchFlow(elseSteps, tail string) string {
     {"id": "route", "kind": "if", "condition": "steps.customer.output.decision == 'created'",
      "then": [{"id": "starter", "kind": "action", "action": "ensure_subscription", "inputs": {
        "customer_id": {"$ref": "steps.customer.output.customer_id"}, "plan_id": "plan_basic",
-       "change": {"proration_behavior": "none"}, "on_none": "create", "create": {"billing_period": "MONTHLY"}}}]
+       "change": {"proration_behavior": "none"}, "create": {"currency": "usd", "billing_period": "MONTHLY"}}}]
      %s},
     {"id": "next", "kind": "action", "action": "ensure_subscription", "inputs": {
        "customer_id": %s, "plan_id": "plan_pro",
-       "change": {"proration_behavior": "none"}, "on_none": "fail"}}
+       "change": {"proration_behavior": "none"}, "create": {"currency": "usd", "billing_period": "MONTHLY"}}}
   ]
 }`, elseSteps, tail)
 }
 
 const upgradeElse = `, "else": [{"id": "upgrade", "kind": "action", "action": "ensure_subscription", "inputs": {
        "customer_id": {"$ref": "steps.customer.output.customer_id"}, "plan_id": "plan_pro",
-       "change": {"proration_behavior": "none"}, "on_none": "fail"}}]`
+       "change": {"proration_behavior": "none"}, "create": {"currency": "usd", "billing_period": "MONTHLY"}}}]`
 
 const nestedElse = `, "else": [{"id": "inner", "kind": "if", "condition": "steps.customer.output.decision == 'found'",
      "then": [{"id": "deep", "kind": "action", "action": "ensure_subscription", "inputs": {
        "customer_id": {"$ref": "steps.customer.output.customer_id"}, "plan_id": "plan_pro",
-       "change": {"proration_behavior": "none"}, "on_none": "fail"}}]}]`
+       "change": {"proration_behavior": "none"}, "create": {"currency": "usd", "billing_period": "MONTHLY"}}}]}]`
 
 func manyCustomers(n int) string {
 	steps := make([]string, n)
@@ -298,9 +297,9 @@ func TestValidate(t *testing.T) {
 			wantPaths: []string{"steps.plan.inputs.replaces"},
 		},
 		{
-			name:      "on_none outside its list",
-			def:       strings.Replace(example(immediateChange, `"MONTHLY"`), `"on_none": "create"`, `"on_none": "maybe"`, 1),
-			wantPaths: []string{"steps.plan.inputs.on_none"},
+			name:      "create without currency",
+			def:       strings.Replace(example(immediateChange, `"MONTHLY"`), `"currency": "usd", `, "", 1),
+			wantPaths: []string{"steps.plan.inputs.create.currency"},
 		},
 		{
 			name:      "fixed value of the wrong type",
