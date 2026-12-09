@@ -697,6 +697,7 @@ func buildWorkerConfig(
 			workflowDefinitionActs.MarkWorkflowRunStartedActivity,
 			workflowDefinitionActs.FinishWorkflowRunActivity,
 			workflowDefinitionActs.EnsureCustomerActivity,
+			workflowDefinitionActs.EnsureSubscriptionActivity,
 		)
 
 	case types.TemporalTaskQueueCron:

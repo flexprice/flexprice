@@ -56,6 +56,20 @@ func (a *WorkflowRunActivities) EnsureCustomerActivity(ctx context.Context, in m
 	return a.runService.EnsureCustomer(ctx, in.WorkflowRunID, in.StepID, input)
 }
 
+func (a *WorkflowRunActivities) EnsureSubscriptionActivity(ctx context.Context, in models.WorkflowActionInput) (*workflowdef.EnsureSubscriptionOutput, error) {
+	var input workflowdef.EnsureSubscriptionInput
+	if err := decodeInputs(in, &input); err != nil {
+		return nil, err
+	}
+
+	if err := input.Validate(); err != nil {
+		return nil, &workflowdef.StepError{Code: workflowdef.ErrorCodeInvalidInput, Message: ierr.DisplayMessage(err)}
+	}
+
+	ctx = scopedCtx(ctx, in.TenantID, in.EnvironmentID, in.UserID)
+	return a.runService.EnsureSubscription(ctx, in.WorkflowRunID, in.StepID, input)
+}
+
 // decodeInputs decodes a step's resolved inputs into its action's input struct.
 func decodeInputs(in models.WorkflowActionInput, out any) error {
 	raw, err := json.Marshal(in.Inputs)
