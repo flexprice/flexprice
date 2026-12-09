@@ -40,8 +40,12 @@ func PaddleInvoiceSyncWorkflow(ctx workflow.Context, input models.PaddleInvoiceS
 		return err
 	}
 
+	// A skipped sync reports nothing, so a settings change before the publisher runs cannot turn it into a success.
+	skipped := false
 	defer func() {
-		publishInvoiceSyncOutcome(ctx, types.SecretProviderPaddle, input.InvoiceID, input.TenantID, input.EnvironmentID, err)
+		if !skipped {
+			publishInvoiceSyncOutcome(ctx, types.SecretProviderPaddle, input.InvoiceID, input.TenantID, input.EnvironmentID, err)
+		}
 	}()
 
 	activityOptions := workflow.ActivityOptions{
@@ -105,6 +109,7 @@ func PaddleInvoiceSyncWorkflow(ctx workflow.Context, input models.PaddleInvoiceS
 
 	if subSyncResult.Status == models.SubscriptionSyncStatusInvoiceSyncDisabled {
 		logger.Info("Paddle invoice sync is turned off for this invoice's customer or subscription", "invoice_id", input.InvoiceID)
+		skipped = true
 		return nil
 	}
 
