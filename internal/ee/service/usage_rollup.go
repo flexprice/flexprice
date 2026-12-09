@@ -135,16 +135,15 @@ func (s *usageRollupService) ClearEligibility(ctx context.Context, entity UsageR
 		ctx := types.WithoutDBTransaction(ctx)
 		for offset := 0; ; offset += eligibilityPageSize {
 			customerIDs, more, err := s.eligibilityCustomers(ctx, entity, entityID, offset)
-			if err == nil && len(customerIDs) > 0 {
-				err = s.CustomerRepo.ClearUsageRollupEligible(ctx, customerIDs)
-			}
 			if err != nil {
+				s.Logger.Error(ctx, "usage rollup: failed to list customers to clear eligibility", "error", err, "entity", entity, "entity_id", entityID)
+				return
+			}
+			if err := s.CustomerRepo.ClearUsageRollupEligible(ctx, customerIDs); err != nil {
 				s.Logger.Error(ctx, "usage rollup: failed to clear eligibility", "error", err, "entity", entity, "entity_id", entityID)
 				return
 			}
-			if s.RedisCache != nil && len(customerIDs) > 0 {
-				s.RedisCache.DeleteBulk(ctx, lo.Map(customerIDs, func(id string, _ int) string { return usageRollupEligibilityKey(ctx, id) }))
-			}
+			s.RedisCache.DeleteBulk(ctx, lo.Map(customerIDs, func(id string, _ int) string { return usageRollupEligibilityKey(ctx, id) }))
 			if !more {
 				return
 			}
