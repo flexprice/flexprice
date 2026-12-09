@@ -391,27 +391,34 @@ func TestExportEmailAvailable(t *testing.T) {
 		enabled  bool
 		provider string
 		from     string
+		domain   string
 		baseURL  string
 		redis    bool
 		want     bool
+		sender   string
 	}{
-		{"all set", true, "resend", "a@b.co", "https://app", true, true},
-		{"local provider", true, "local", "a@b.co", "https://app", true, true},
-		{"disabled", false, "resend", "a@b.co", "https://app", true, false},
-		{"no provider", true, "", "a@b.co", "https://app", true, false},
-		{"no from", true, "resend", "", "https://app", true, false},
-		{"no base url", true, "resend", "a@b.co", "", true, false},
-		{"no redis cache", true, "resend", "a@b.co", "https://app", false, false},
+		{"all set", true, "resend", "a@b.co", "", "https://app", true, true, "a@b.co"},
+		{"local provider", true, "local", "a@b.co", "", "https://app", true, true, "a@b.co"},
+		{"disabled", false, "resend", "a@b.co", "", "https://app", true, false, "a@b.co"},
+		{"no provider", true, "", "a@b.co", "", "https://app", true, false, "a@b.co"},
+		{"no from", true, "resend", "", "", "https://app", true, false, ""},
+		{"sender domain wins", true, "resend", "a@b.co", "mail.b.co", "https://app", true, true, `"Flexprice" <exports@mail.b.co>`},
+		{"sender domain without from", true, "resend", "", "mail.b.co", "https://app", true, true, `"Flexprice" <exports@mail.b.co>`},
+		{"no base url", true, "resend", "a@b.co", "", "", true, false, "a@b.co"},
+		{"no redis cache", true, "resend", "a@b.co", "", "https://app", false, false, "a@b.co"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			c := &Configuration{
-				Email:   EmailConfig{Enabled: tt.enabled, Provider: tt.provider, FromAddress: tt.from},
+				Email:   EmailConfig{Enabled: tt.enabled, Provider: tt.provider, FromAddress: tt.from, SenderDomain: tt.domain},
 				Exports: ExportsConfig{ConsoleBaseURL: tt.baseURL},
 				Cache:   CacheConfig{Enabled: tt.redis, Redis: RedisCacheConfig{Enabled: tt.redis}},
 			}
 			if got := c.ExportEmailAvailable(); got != tt.want {
 				t.Errorf("got %v want %v", got, tt.want)
+			}
+			if got := c.ExportEmailSender(); got != tt.sender {
+				t.Errorf("sender got %q want %q", got, tt.sender)
 			}
 		})
 	}

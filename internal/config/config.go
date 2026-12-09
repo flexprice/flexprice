@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/mail"
 	"net/url"
 	"os"
 	"reflect"
@@ -202,8 +203,16 @@ type ExportsConfig struct {
 
 // ExportEmailAvailable reports email delivery readiness.
 func (c *Configuration) ExportEmailAvailable() bool {
-	return c.Email.IsProviderConfigured() && c.Email.FromAddress != "" && c.Exports.ConsoleBaseURL != "" &&
+	return c.Email.IsProviderConfigured() && c.ExportEmailSender() != "" && c.Exports.ConsoleBaseURL != "" &&
 		c.Cache.Enabled && c.Cache.Redis.Enabled
+}
+
+// ExportEmailSender prefers the verified customer-email sender domain.
+func (c *Configuration) ExportEmailSender() string {
+	if domain := strings.TrimSpace(c.Email.SenderDomain); domain != "" {
+		return (&mail.Address{Name: "Flexprice", Address: "exports@" + domain}).String()
+	}
+	return c.Email.FromAddress
 }
 
 // Credential sources for FlexpriceS3ExportsConfig. Exactly one is active per
