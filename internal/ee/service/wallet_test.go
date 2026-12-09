@@ -1434,9 +1434,9 @@ func (s *WalletServiceSuite) TestGetWalletBalanceV2_UnpaidInvoicesBranchingByAll
 			walletType:                     types.WalletTypePrePaid,
 			allowedPriceTypes:              []types.WalletConfigPriceType{types.WalletConfigPriceTypeUsage},
 			excludeInvoicedOverdraftAmount: true,
-			// pending = live usage only = 0; unpaid invoices are never fetched
+			// pending = live usage only = 0; unpaid invoices still reported
 			wantRealtime:     decimal.NewFromInt(1000),
-			wantUnpaidAmount: decimal.Zero,
+			wantUnpaidAmount: decimal.NewFromInt(115),
 		},
 		{
 			name:                           "prepaid_exclude_invoiced_overdraft_overrides_all_price_types",
@@ -1444,7 +1444,7 @@ func (s *WalletServiceSuite) TestGetWalletBalanceV2_UnpaidInvoicesBranchingByAll
 			allowedPriceTypes:              []types.WalletConfigPriceType{types.WalletConfigPriceTypeAll},
 			excludeInvoicedOverdraftAmount: true,
 			wantRealtime:                   decimal.NewFromInt(1000),
-			wantUnpaidAmount:               decimal.Zero,
+			wantUnpaidAmount:               decimal.NewFromInt(115),
 		},
 	}
 
