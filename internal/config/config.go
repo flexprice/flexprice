@@ -74,6 +74,7 @@ type Configuration struct {
 	Checkout               CheckoutConfig               `mapstructure:"checkout" validate:"omitempty"`
 	HostedInvoice          HostedInvoiceConfig          `mapstructure:"hosted_invoice" validate:"omitempty"`
 	BillingEntities        BillingEntitiesConfig        `mapstructure:"billing_entities" validate:"omitempty"`
+	FeatureFlags           FeatureFlagsConfig           `mapstructure:"feature_flags" validate:"omitempty"`
 	Redis                  RedisConfig                  `mapstructure:"redis" validate:"required"`
 	RawEventsReprocessing  RawEventsReprocessingConfig  `mapstructure:"raw_events_reprocessing" validate:"required"`
 	RawEventConsumption    RawEventConsumptionConfig    `mapstructure:"raw_event_consumption" validate:"required"`
@@ -1390,6 +1391,20 @@ type BillingEntitiesConfig struct {
 	Enabled bool `mapstructure:"enabled" default:"false"`
 }
 
+// FeatureFlagsConfig holds the deployment's feature flag defaults; an environment's override in settings wins.
+type FeatureFlagsConfig struct {
+	Defaults map[types.FeatureFlag]bool `mapstructure:"defaults"`
+}
+
+// Validate rejects a default for a flag the code does not know.
+func (c FeatureFlagsConfig) Validate() error {
+	keys := make([]types.FeatureFlag, 0, len(c.Defaults))
+	for key := range c.Defaults {
+		keys = append(keys, key)
+	}
+	return types.ValidateFeatureFlagKeys(keys)
+}
+
 // HostedInvoiceConfig holds the hosted invoice page base; empty returns no Flexprice hosted links.
 type HostedInvoiceConfig struct {
 	BaseURL string `mapstructure:"base_url" validate:"omitempty,url"`
@@ -1473,6 +1488,10 @@ func NewConfig() (*Configuration, error) {
 	// forgotten. Runs once at startup; reflection cost is irrelevant. See bindEnvs below.
 	// clickhouse.protocol (FLEXPRICE_CLICKHOUSE_PROTOCOL) is bound automatically here.
 	bindEnvs(v, reflect.TypeOf(Configuration{}))
+	// bindEnvs skips maps, so bind each known flag's default to its env var here.
+	for _, flag := range types.AllFeatureFlags() {
+		_ = v.BindEnv("feature_flags.defaults." + string(flag))
+	}
 
 	// Exception capture is on by default. Struct `default:` tags aren't applied at runtime
 	// here (defaults live in config.yaml), so guarantee default-on for deploys whose
@@ -1521,6 +1540,10 @@ func NewConfig() (*Configuration, error) {
 	}
 	cfg.Webhook.Tenants = tenantWebhookConfig
 	cfg.Webhook.normalizeTenantKeys()
+
+	if err := cfg.FeatureFlags.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid feature_flags config: %w", err)
+	}
 
 	// Alternative: try to parse user_env_mapping directly
 	userEnvMappingJSON := v.GetString("user_env_mapping")

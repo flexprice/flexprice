@@ -737,6 +737,12 @@ hosted_invoice:
 billing_entities:
   enabled: false
 
+# Feature flag defaults for every environment; an environment's ui_feature_flags setting overrides them.
+feature_flags:
+  defaults:
+    dunning: false
+    transactions: false
+
 onboarding:
   default_tenant_name: "Flexprice"
 

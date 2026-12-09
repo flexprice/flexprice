@@ -38,6 +38,9 @@ type SettingsService interface {
 
 	// DeleteSettingByKey deletes a setting by key
 	DeleteSettingByKey(ctx context.Context, key types.SettingKey) error
+
+	// IsFeatureEnabled reports whether a feature flag is on in the environment in ctx: its override, else the config default.
+	IsFeatureEnabled(ctx context.Context, flag types.FeatureFlag) (bool, error)
 }
 
 type settingsService struct {
@@ -214,29 +217,10 @@ func resolvedValueMap[T any](key types.SettingKey, fetched map[string]interface{
 	for k, v := range fetched {
 		resolvedSettingMap[k] = v
 	}
-	return resolveValueMap[T](resolvedSettingMap)
+	return resolvedSettingMap, nil
 }
 
-// resolver is a setting type whose stored value is completed after defaults are applied, such as by adding missing list entries.
-type resolver[T any] interface {
-	Resolve() T
-}
-
-// resolveValueMap completes the value of a setting type that implements resolver; other values pass through.
-func resolveValueMap[T any](value map[string]interface{}) (map[string]interface{}, error) {
-	var zero T
-	if _, ok := any(zero).(resolver[T]); !ok {
-		return value, nil
-	}
-
-	typed, err := utils.ToStruct[T](value)
-	if err != nil {
-		return nil, err
-	}
-	return utils.ToMap(any(typed).(resolver[T]).Resolve())
-}
-
-// updateFeatureFlags applies a patch to the stored flags. The read, apply and write run under one lock per
+// updateFeatureFlags applies a patch to the stored overrides. The read, apply and write run under one lock per
 // tenant and environment, so concurrent patches to different flags do not undo each other.
 func (s *settingsService) updateFeatureFlags(ctx context.Context, req *dto.UpdateSettingRequest) (*dto.SettingResponse, error) {
 	key := types.SettingKeyUIFeatureFlags
@@ -261,9 +245,9 @@ func (s *settingsService) updateFeatureFlags(ctx context.Context, req *dto.Updat
 			return err
 		}
 
-		var current types.FeatureFlagsConfig
+		var current types.FeatureFlagOverrides
 		if stored != nil {
-			current, err = utils.ToStruct[types.FeatureFlagsConfig](stored.Value)
+			current, err = utils.ToStruct[types.FeatureFlagOverrides](stored.Value)
 			if err != nil {
 				return err
 			}
@@ -296,7 +280,72 @@ func (s *settingsService) updateFeatureFlags(ctx context.Context, req *dto.Updat
 	if err != nil {
 		return nil, err
 	}
-	return dto.NewSettingResponse(written), nil
+	return s.featureFlagsResponse(written)
+}
+
+// getFeatureFlags returns every known flag's effective state in the environment in ctx.
+func (s *settingsService) getFeatureFlags(ctx context.Context) (*dto.SettingResponse, error) {
+	stored, err := s.SettingsRepo.GetByKey(ctx, types.SettingKeyUIFeatureFlags)
+	if err != nil && !ierr.IsNotFound(err) {
+		return nil, err
+	}
+	return s.featureFlagsResponse(stored)
+}
+
+func (s *settingsService) IsFeatureEnabled(ctx context.Context, flag types.FeatureFlag) (bool, error) {
+	if err := types.ValidateFeatureFlagKeys([]types.FeatureFlag{flag}); err != nil {
+		return false, err
+	}
+
+	stored, err := s.SettingsRepo.GetByKey(ctx, types.SettingKeyUIFeatureFlags)
+	if err != nil && !ierr.IsNotFound(err) {
+		return false, err
+	}
+
+	overrides, err := featureFlagOverridesOf(stored)
+	if err != nil {
+		return false, err
+	}
+	return overrides.IsEnabled(flag, s.featureFlagDefaults()), nil
+}
+
+// featureFlagsResponse resolves a stored overrides row, or none, against the config defaults.
+func (s *settingsService) featureFlagsResponse(stored *settings.Setting) (*dto.SettingResponse, error) {
+	overrides, err := featureFlagOverridesOf(stored)
+	if err != nil {
+		return nil, err
+	}
+
+	value, err := utils.ToMap(overrides.Resolve(s.featureFlagDefaults()))
+	if err != nil {
+		return nil, err
+	}
+
+	if stored == nil {
+		return dto.NewSettingResponse(&settings.Setting{Key: types.SettingKeyUIFeatureFlags, Value: value}), nil
+	}
+	return dto.NewSettingResponse(&settings.Setting{
+		ID:            stored.ID,
+		BaseModel:     stored.BaseModel,
+		Key:           stored.Key,
+		Value:         value,
+		EnvironmentID: stored.EnvironmentID,
+	}), nil
+}
+
+// featureFlagDefaults returns the config defaults; with no config, as for SAML, every flag defaults to off.
+func (s *settingsService) featureFlagDefaults() map[types.FeatureFlag]bool {
+	if s.Config == nil {
+		return nil
+	}
+	return s.Config.FeatureFlags.Defaults
+}
+
+func featureFlagOverridesOf(stored *settings.Setting) (types.FeatureFlagOverrides, error) {
+	if stored == nil {
+		return types.FeatureFlagOverrides{}, nil
+	}
+	return utils.ToStruct[types.FeatureFlagOverrides](stored.Value)
 }
 
 func featureFlagsLockKey(ctx context.Context) string {
@@ -502,7 +551,7 @@ func (s *settingsService) GetSettingByKeyUnchecked(ctx context.Context, key type
 	case types.SettingKeyCollectionsConfig:
 		return getSettingByKey[types.CollectionsConfig](s, ctx, key)
 	case types.SettingKeyUIFeatureFlags:
-		return getSettingByKey[types.FeatureFlagsConfig](s, ctx, key)
+		return s.getFeatureFlags(ctx)
 	default:
 		return nil, ierr.NewErrorf("unknown setting key: %s", key).
 			WithHintf("Unknown setting key: %s", key).

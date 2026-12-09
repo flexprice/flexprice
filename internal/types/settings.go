@@ -1009,8 +1009,8 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 		},
 		SettingKeyUIFeatureFlags: {
 			Key:          SettingKeyUIFeatureFlags,
-			DefaultValue: defaultFeatureFlagsValue(),
-			Description:  "Feature flags of this environment; every flag is off unless enabled",
+			DefaultValue: map[string]interface{}{"flags": []interface{}{}},
+			Description:  "Feature flag overrides of this environment; a flag without one uses the deployment default",
 		},
 	}, nil
 }
@@ -1210,7 +1210,7 @@ func ValidateSettingValue(key SettingKey, value map[string]interface{}) error {
 		return cfg.Validate()
 
 	case SettingKeyUIFeatureFlags:
-		cfg, err := utils.ToStruct[FeatureFlagsConfig](value)
+		cfg, err := utils.ToStruct[FeatureFlagOverrides](value)
 		if err != nil {
 			return err
 		}
@@ -1393,79 +1393,135 @@ func AllFeatureFlags() []FeatureFlag {
 	}
 }
 
-// FeatureFlagState is one feature flag's state in an environment.
-type FeatureFlagState struct {
+// FeatureFlagSource says whether a flag's state comes from the deployment default or the environment's override.
+type FeatureFlagSource string
+
+const (
+	FeatureFlagSourceDefault  FeatureFlagSource = "default"
+	FeatureFlagSourceOverride FeatureFlagSource = "override"
+)
+
+// FeatureFlagOverride is an environment's stored override of one flag; a nil IsEnabled inherits the default.
+type FeatureFlagOverride struct {
 	Key       FeatureFlag `json:"key"`
-	IsEnabled bool        `json:"is_enabled"`
-	Value     string      `json:"value"`
+	IsEnabled *bool       `json:"is_enabled,omitempty"`
+	Value     string      `json:"value,omitempty"`
 }
 
-// FeatureFlagsConfig holds an environment's feature flags; a flag never stored is off with an empty value.
-type FeatureFlagsConfig struct {
+// FeatureFlagOverrides is the stored ui_feature_flags value: only the flags an environment overrides.
+type FeatureFlagOverrides struct {
+	Flags []FeatureFlagOverride `json:"flags"`
+}
+
+func (o FeatureFlagOverrides) Validate() error {
+	keys := make([]FeatureFlag, 0, len(o.Flags))
+	for _, flag := range o.Flags {
+		keys = append(keys, flag.Key)
+	}
+	return ValidateFeatureFlagKeys(keys)
+}
+
+// IsEnabled reports whether the flag is on: its override when one is stored, otherwise the default.
+func (o FeatureFlagOverrides) IsEnabled(key FeatureFlag, defaults map[FeatureFlag]bool) bool {
+	for _, flag := range o.Flags {
+		if flag.Key == key && flag.IsEnabled != nil {
+			return *flag.IsEnabled
+		}
+	}
+	return defaults[key]
+}
+
+// Resolve returns every known flag's effective state in order; retired flags are dropped.
+func (o FeatureFlagOverrides) Resolve(defaults map[FeatureFlag]bool) FeatureFlagStates {
+	stored := o.byKey()
+
+	states := make([]FeatureFlagState, 0, len(AllFeatureFlags()))
+	for _, key := range AllFeatureFlags() {
+		state := FeatureFlagState{
+			Key:       key,
+			IsEnabled: defaults[key],
+			Source:    FeatureFlagSourceDefault,
+		}
+
+		override := stored[key]
+		state.Value = override.Value
+		if override.IsEnabled != nil {
+			state.IsEnabled = *override.IsEnabled
+			state.Source = FeatureFlagSourceOverride
+		}
+
+		states = append(states, state)
+	}
+	return FeatureFlagStates{Flags: states}
+}
+
+// Apply returns the overrides with the patch applied. Flags the patch leaves out keep their override,
+// and inherit removes a flag's override.
+func (o FeatureFlagOverrides) Apply(patch FeatureFlagsPatch) FeatureFlagOverrides {
+	stored := o.byKey()
+
+	for _, change := range patch.Flags {
+		if change.Inherit {
+			delete(stored, change.Key)
+			continue
+		}
+
+		override := stored[change.Key]
+		override.Key = change.Key
+		if change.IsEnabled != nil {
+			override.IsEnabled = change.IsEnabled
+		}
+		if change.Value != nil {
+			override.Value = *change.Value
+		}
+		stored[change.Key] = override
+	}
+
+	applied := make([]FeatureFlagOverride, 0, len(stored))
+	for _, key := range AllFeatureFlags() {
+		override, ok := stored[key]
+		if !ok || override.isEmpty() {
+			continue
+		}
+		applied = append(applied, override)
+	}
+	return FeatureFlagOverrides{Flags: applied}
+}
+
+// byKey indexes the stored overrides of known flags.
+func (o FeatureFlagOverrides) byKey() map[FeatureFlag]FeatureFlagOverride {
+	stored := make(map[FeatureFlag]FeatureFlagOverride, len(o.Flags))
+	for _, flag := range o.Flags {
+		if lo.Contains(AllFeatureFlags(), flag.Key) {
+			stored[flag.Key] = flag
+		}
+	}
+	return stored
+}
+
+func (o FeatureFlagOverride) isEmpty() bool {
+	return o.IsEnabled == nil && o.Value == ""
+}
+
+// FeatureFlagState is one flag's effective state in an environment.
+type FeatureFlagState struct {
+	Key       FeatureFlag       `json:"key"`
+	IsEnabled bool              `json:"is_enabled"`
+	Value     string            `json:"value"`
+	Source    FeatureFlagSource `json:"source"`
+}
+
+// FeatureFlagStates is every known flag's effective state, as the settings API returns it.
+type FeatureFlagStates struct {
 	Flags []FeatureFlagState `json:"flags"`
 }
 
-// IsEnabled reports whether the flag is on.
-func (c FeatureFlagsConfig) IsEnabled(key FeatureFlag) bool {
-	for _, flag := range c.Flags {
-		if flag.Key == key {
-			return flag.IsEnabled
-		}
-	}
-	return false
-}
-
-func (c FeatureFlagsConfig) Validate() error {
-	keys := make([]FeatureFlag, 0, len(c.Flags))
-	for _, flag := range c.Flags {
-		keys = append(keys, flag.Key)
-	}
-	return validateFeatureFlagKeys(keys)
-}
-
-// Resolve returns every known flag in order, filling in flags never stored and dropping retired ones.
-func (c FeatureFlagsConfig) Resolve() FeatureFlagsConfig {
-	stored := make(map[FeatureFlag]FeatureFlagState, len(AllFeatureFlags()))
-	for _, flag := range c.Flags {
-		stored[flag.Key] = flag
-	}
-
-	resolved := make([]FeatureFlagState, 0, len(AllFeatureFlags()))
-	for _, key := range AllFeatureFlags() {
-		flag, ok := stored[key]
-		if !ok {
-			flag = FeatureFlagState{Key: key}
-		}
-		resolved = append(resolved, flag)
-	}
-	return FeatureFlagsConfig{Flags: resolved}
-}
-
-// Apply returns every known flag with the patch's supplied fields set; fields it leaves out keep their value.
-func (c FeatureFlagsConfig) Apply(patch FeatureFlagsPatch) FeatureFlagsConfig {
-	resolved := c.Resolve()
-
-	for _, change := range patch.Flags {
-		for i := range resolved.Flags {
-			if resolved.Flags[i].Key != change.Key {
-				continue
-			}
-			if change.IsEnabled != nil {
-				resolved.Flags[i].IsEnabled = *change.IsEnabled
-			}
-			if change.Value != nil {
-				resolved.Flags[i].Value = *change.Value
-			}
-		}
-	}
-	return resolved
-}
-
-// FeatureFlagPatch changes one flag; a nil field keeps the stored value.
+// FeatureFlagPatch changes one flag. A nil field keeps the stored value; Inherit removes the override.
 type FeatureFlagPatch struct {
 	Key       FeatureFlag `json:"key"`
 	IsEnabled *bool       `json:"is_enabled,omitempty"`
 	Value     *string     `json:"value,omitempty"`
+	Inherit   bool        `json:"inherit,omitempty"`
 }
 
 // FeatureFlagsPatch is a feature flags update carrying only the flags and fields it changes.
@@ -1476,18 +1532,24 @@ type FeatureFlagsPatch struct {
 func (p FeatureFlagsPatch) Validate() error {
 	if len(p.Flags) == 0 {
 		return ierr.NewError("no feature flags to update").
-			WithHint("Send flags as a list of {key, is_enabled, value}").
+			WithHint("Send flags as a list of {key, is_enabled, value} or {key, inherit: true}").
 			Mark(ierr.ErrValidation)
 	}
 
 	keys := make([]FeatureFlag, 0, len(p.Flags))
 	for _, change := range p.Flags {
+		if change.Inherit && (change.IsEnabled != nil || change.Value != nil) {
+			return ierr.NewErrorf("feature flag %q sets inherit with other fields", change.Key).
+				WithHint("Send inherit on its own to remove a flag's override").
+				Mark(ierr.ErrValidation)
+		}
 		keys = append(keys, change.Key)
 	}
-	return validateFeatureFlagKeys(keys)
+	return ValidateFeatureFlagKeys(keys)
 }
 
-func validateFeatureFlagKeys(keys []FeatureFlag) error {
+// ValidateFeatureFlagKeys checks that every key names a known flag, at most once.
+func ValidateFeatureFlagKeys(keys []FeatureFlag) error {
 	allowed := AllFeatureFlags()
 	seen := make(map[FeatureFlag]bool, len(allowed))
 	for _, key := range keys {
@@ -1504,14 +1566,6 @@ func validateFeatureFlagKeys(keys []FeatureFlag) error {
 		seen[key] = true
 	}
 	return nil
-}
-
-func defaultFeatureFlagsValue() map[string]interface{} {
-	flags := make([]interface{}, 0, len(AllFeatureFlags()))
-	for _, key := range AllFeatureFlags() {
-		flags = append(flags, map[string]interface{}{"key": string(key), "is_enabled": false, "value": ""})
-	}
-	return map[string]interface{}{"flags": flags}
 }
 
 // BillingEntityConfig holds the environment's billing entities mode.
