@@ -59,6 +59,7 @@ func (r *CreateWorkflowRunRequest) ToRun(ctx context.Context, workflowDefinition
 type WorkflowRunResponse struct {
 	ID                          string                  `json:"id"`
 	WorkflowDefinitionID        string                  `json:"workflow_definition_id"`
+	WorkflowDefinitionLookupKey string                  `json:"workflow_definition_lookup_key"`
 	WorkflowDefinitionVersionID string                  `json:"workflow_definition_version_id"`
 	IdempotencyKey              string                  `json:"idempotency_key"`
 	Input                       map[string]any          `json:"input"`
@@ -71,10 +72,11 @@ type WorkflowRunResponse struct {
 	CreatedAt                   time.Time               `json:"created_at"`
 }
 
-func ToWorkflowRunResponse(run *domainWorkflowDefinition.Run) *WorkflowRunResponse {
+func ToWorkflowRunResponse(run *domainWorkflowDefinition.Run, workflowDefinitionLookupKey string) *WorkflowRunResponse {
 	return &WorkflowRunResponse{
 		ID:                          run.ID,
 		WorkflowDefinitionID:        run.WorkflowDefinitionID,
+		WorkflowDefinitionLookupKey: workflowDefinitionLookupKey,
 		WorkflowDefinitionVersionID: run.WorkflowDefinitionVersionID,
 		IdempotencyKey:              run.IdempotencyKey,
 		Input:                       run.Input,
