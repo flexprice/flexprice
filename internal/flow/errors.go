@@ -39,7 +39,8 @@ type Problem struct {
 	reason  string
 }
 
-func newProblem(path, reason string) Problem {
+// NewProblem reports reason, a finished sentence such as "must be a string.", at path.
+func NewProblem(path, reason string) Problem {
 	return Problem{Path: path, Message: path + " " + reason, reason: reason}
 }
 
@@ -48,7 +49,7 @@ func (p Problem) under(prefix string) Problem {
 	if p.reason == "" {
 		return Problem{Path: prefix + "." + p.Path, Message: p.Message}
 	}
-	return newProblem(prefix+"."+p.Path, p.reason)
+	return NewProblem(prefix+"."+p.Path, p.reason)
 }
 
 // Problems is a list of invalid fields.
