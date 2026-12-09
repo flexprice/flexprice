@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/proto"
+	cockroachErrors "github.com/cockroachdb/errors"
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/analytics"
@@ -119,7 +120,20 @@ const ErrTypeDestinationWrite = "DestinationWrite"
 // ErrTypeTimedOut tags query or deadline timeouts.
 const ErrTypeTimedOut = "TimedOut"
 
-const chCodeTimeoutExceeded = 159
+// ErrTypeValidation tags rejected export settings; message is the user hint.
+const ErrTypeValidation = "ValidationError"
+
+const (
+	chCodeTimeoutExceeded  = 159
+	invalidSettingsMessage = "The export settings are invalid"
+)
+
+func validationHint(err error) string {
+	if hints := cockroachErrors.GetAllHints(err); len(hints) > 0 {
+		return hints[0]
+	}
+	return invalidSettingsMessage
+}
 
 func isTimeout(err error) bool {
 	var ex *proto.Exception
@@ -136,7 +150,7 @@ func exportFailure(err error) error {
 	case errors.Is(err, syncExport.ErrDestinationWrite):
 		return temporal.NewApplicationErrorWithCause(syncExport.DestinationWriteMessage, ErrTypeDestinationWrite, err)
 	case ierr.IsValidation(err):
-		return temporal.NewNonRetryableApplicationError(err.Error(), "ValidationError", err)
+		return temporal.NewNonRetryableApplicationError(validationHint(err), ErrTypeValidation, err)
 	}
 	return err
 }

@@ -409,7 +409,7 @@ func runFailureMessage(err error) string {
 	switch appErr.Type() {
 	case export.ErrTypeTimedOut:
 		return runTimedOutMessage
-	case export.ErrTypeViewDeleted, export.ErrTypeDestinationWrite:
+	case export.ErrTypeViewDeleted, export.ErrTypeDestinationWrite, export.ErrTypeValidation:
 		return appErr.Message()
 	}
 	return runFailedMessage

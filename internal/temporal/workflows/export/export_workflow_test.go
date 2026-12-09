@@ -297,6 +297,8 @@ func TestRunFailureMessage(t *testing.T) {
 	dest := temporal.NewApplicationErrorWithCause(syncExport.DestinationWriteMessage, export.ErrTypeDestinationWrite, errors.New("NoSuchBucket: acme-private"))
 	require.Equal(t, syncExport.DestinationWriteMessage, runFailureMessage(fmt.Errorf("activity: %w", dest)))
 	require.Equal(t, runTimedOutMessage, runFailureMessage(temporal.NewApplicationError("x", export.ErrTypeTimedOut)))
+	invalid := temporal.NewNonRetryableApplicationError("Choose a range of 7 days or less", export.ErrTypeValidation, nil)
+	require.Equal(t, "Choose a range of 7 days or less", runFailureMessage(fmt.Errorf("activity: %w", invalid)))
 	require.Equal(t, runFailedMessage, runFailureMessage(errors.New("timed out talking to secret host")))
 }
 
