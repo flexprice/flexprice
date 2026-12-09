@@ -14,10 +14,10 @@ import (
 
 func TestValueJSON(t *testing.T) {
 	tests := []struct {
-		name    string
-		in      string
-		check   func(t *testing.T, v Value)
-		wantErr bool
+		name        string
+		in          string
+		check       func(t *testing.T, v Value)
+		wantInvalid bool
 	}{
 		{name: "fixed", in: `"plan_pro"`, check: func(t *testing.T, v Value) { assert.Equal(t, "plan_pro", v.Fixed) }},
 		{name: "ref", in: `{"$ref":"input.x"}`, check: func(t *testing.T, v Value) {
@@ -38,21 +38,26 @@ func TestValueJSON(t *testing.T) {
 			assert.Equal(t, "immediate", v.Fields["change_at"].Fixed)
 		}},
 		{name: "number", in: `12.5`, check: func(t *testing.T, v Value) { assert.Equal(t, json.Number("12.5"), v.Fixed) }},
-		{name: "nested or", in: `{"$ref":"input.x","$or":{"$ref":"input.y","$or":"z"}}`, wantErr: true},
-		{name: "extra key next to ref", in: `{"$ref":"input.x","extra":1}`, wantErr: true},
-		{name: "or without ref", in: `{"$or":"z"}`, wantErr: true},
-		{name: "group in or", in: `{"$ref":"input.x","$or":{"a":"b"}}`, wantErr: true},
+		{name: "group in a group", in: `{"a":{"b":"c"}}`, check: func(t *testing.T, v Value) {
+			assert.Equal(t, "c", v.Fields["a"].Fields["b"].Fixed)
+		}},
+		{name: "nested or", in: `{"$ref":"input.x","$or":{"$ref":"input.y","$or":"z"}}`, wantInvalid: true},
+		{name: "extra key next to ref", in: `{"$ref":"input.x","extra":1}`, wantInvalid: true},
+		{name: "or without ref", in: `{"$or":"z"}`, wantInvalid: true},
+		{name: "group in or", in: `{"$ref":"input.x","$or":{"a":"b"}}`, wantInvalid: true},
+		{name: "ref that is not a string", in: `{"$ref":5}`, wantInvalid: true},
+		{name: "group three deep", in: `{"a":{"b":{"c":"d"}}}`, wantInvalid: true},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var v Value
-			err := json.Unmarshal([]byte(tt.in), &v)
-			if tt.wantErr {
-				require.Error(t, err)
+			require.NoError(t, json.Unmarshal([]byte(tt.in), &v))
+			if tt.wantInvalid {
+				assert.True(t, hasInvalid(v))
 				return
 			}
-			require.NoError(t, err)
+			assert.False(t, hasInvalid(v))
 			tt.check(t, v)
 
 			out, err := json.Marshal(v)
@@ -60,6 +65,18 @@ func TestValueJSON(t *testing.T) {
 			assert.JSONEq(t, tt.in, string(out))
 		})
 	}
+}
+
+func hasInvalid(v Value) bool {
+	if v.invalid != "" {
+		return true
+	}
+	for _, field := range v.Fields {
+		if hasInvalid(field) {
+			return true
+		}
+	}
+	return false
 }
 
 func TestParseRef(t *testing.T) {
@@ -199,6 +216,11 @@ const upgradeElse = `, "else": [{"id": "upgrade", "kind": "action", "action": "e
        "customer_id": {"$ref": "steps.customer.output.customer_id"}, "plan_id": "plan_pro",
        "change": {"proration_behavior": "none"}, "on_none": "fail"}}]`
 
+const nestedElse = `, "else": [{"id": "inner", "kind": "if", "condition": "steps.customer.output.decision == 'found'",
+     "then": [{"id": "deep", "kind": "action", "action": "ensure_subscription", "inputs": {
+       "customer_id": {"$ref": "steps.customer.output.customer_id"}, "plan_id": "plan_pro",
+       "change": {"proration_behavior": "none"}, "on_none": "fail"}}]}]`
+
 func manyCustomers(n int) string {
 	steps := make([]string, n)
 	for i := range steps {
@@ -234,6 +256,8 @@ func TestValidate(t *testing.T) {
 		{name: "or to the other branch", def: branchFlow(upgradeElse, `{"$ref": "steps.starter.output.subscription_id", "$or": {"$ref": "steps.upgrade.output.subscription_id"}}`)},
 		{name: "branch step without or", def: branchFlow(upgradeElse, `{"$ref": "steps.starter.output.subscription_id"}`), wantPaths: []string{"steps.next.inputs.customer_id"}},
 		{name: "or fixed", def: branchFlow(upgradeElse, `{"$ref": "steps.starter.output.subscription_id", "$or": "sub_fixed"}`)},
+		{name: "or to a step that doesn't exist", def: branchFlow(upgradeElse, `{"$ref": "steps.customer.output.customer_id", "$or": {"$ref": "steps.typo.output.x"}}`), wantPaths: []string{"steps.next.inputs.customer_id"}},
+		{name: "or to a step inside a nested if", def: branchFlow(nestedElse, `{"$ref": "steps.starter.output.subscription_id", "$or": {"$ref": "steps.deep.output.subscription_id"}}`), wantPaths: []string{"steps.next.inputs.customer_id"}},
 		{name: "or to a step that always runs", def: branchFlow(upgradeElse, `{"$ref": "steps.starter.output.subscription_id", "$or": {"$ref": "steps.customer.output.customer_id"}}`)},
 		{
 			name:      "if without else, or to the same branch",
@@ -284,6 +308,11 @@ func TestValidate(t *testing.T) {
 			wantPaths: []string{"steps.plan.inputs.plan_id"},
 		},
 		{
+			name:      "malformed reference",
+			def:       strings.Replace(example(immediateChange, `"MONTHLY"`), `"plan_id": "plan_pro"`, `"plan_id": {"$ref": "input.external_customer_id", "extra": 1}`, 1),
+			wantPaths: []string{"steps.plan.inputs.plan_id"},
+		},
+		{
 			name:      "group where a single value belongs",
 			def:       strings.Replace(example(immediateChange, `"MONTHLY"`), `"plan_id": "plan_pro"`, `"plan_id": {"id": "plan_pro"}`, 1),
 			wantPaths: []string{"steps.plan.inputs.plan_id"},
@@ -302,15 +331,75 @@ func TestValidate(t *testing.T) {
 				return
 			}
 
-			require.Error(t, err)
-			assert.True(t, ierr.IsValidation(err))
-			var problems Problems
-			require.True(t, ierr.As(err, &problems))
-			paths := make([]string, len(problems))
-			for i, p := range problems {
-				paths[i] = p.Path
+			assert.Equal(t, tt.wantPaths, problemPaths(t, err))
+		})
+	}
+}
+
+func problemPaths(t *testing.T, err error) []string {
+	require.Error(t, err)
+	assert.True(t, ierr.IsValidation(err))
+	var problems Problems
+	require.True(t, ierr.As(err, &problems))
+	paths := make([]string, len(problems))
+	for i, p := range problems {
+		paths[i] = p.Path
+	}
+	return paths
+}
+
+func TestParseDefinition(t *testing.T) {
+	step := func(id string) string {
+		return `{"id": "` + id + `", "kind": "action", "action": "ensure_customer", "inputs": {"external_id": "x"}}`
+	}
+
+	tests := []struct {
+		name      string
+		def       string
+		wantPaths []string
+		wantSteps []string
+	}{
+		{
+			name:      "case-variant duplicate key",
+			def:       `{"schema_version": 1, "trigger": {"type": "api"}, "steps": [` + step("a") + `], "Steps": [` + step("b") + `]}`,
+			wantSteps: []string{"b"},
+		},
+		{name: "wrong type", def: `{"schema_version": "1"}`, wantPaths: []string{"schema_version"}},
+		{name: "wrong type inside a step", def: `{"steps": [{"id": 5}]}`, wantPaths: []string{"steps.0.id"}},
+		{name: "unknown field", def: `{"schema_version": 1, "bogus": true}`, wantPaths: []string{"bogus"}},
+		{name: "not an object", def: `"flow"`, wantPaths: []string{"definition"}},
+		{
+			name:      "over the size limit",
+			def:       `{"schema_version": 1, "trigger": {"type": "` + strings.Repeat("a", MaxDefinitionBytes) + `"}}`,
+			wantPaths: []string{"definition"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			def, err := ParseDefinition(json.RawMessage(tt.def))
+			if len(tt.wantPaths) > 0 {
+				assert.Equal(t, tt.wantPaths, problemPaths(t, err))
+				return
 			}
-			assert.Equal(t, tt.wantPaths, paths)
+			require.NoError(t, err)
+
+			stored, err := json.Marshal(def)
+			require.NoError(t, err)
+
+			var keys map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(stored, &keys))
+			assert.NotContains(t, keys, "Steps")
+
+			reparsed, err := ParseDefinition(stored)
+			require.NoError(t, err)
+			for _, d := range []*Definition{def, reparsed} {
+				ids := make([]string, len(d.Steps))
+				for i, s := range d.Steps {
+					ids[i] = s.ID
+				}
+				assert.Equal(t, tt.wantSteps, ids)
+			}
 		})
 	}
 }

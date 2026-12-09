@@ -58,6 +58,11 @@ type validation struct {
 func Validate(def *Definition, cat *Catalog) error {
 	v := &validation{def: def, cat: cat, steps: map[string]Step{}}
 
+	if overMaxSteps(def.Steps) {
+		v.add("steps", fmt.Sprintf("must have at most %d steps, counting steps inside branches.", MaxSteps))
+		return v.problems.Err()
+	}
+
 	v.checkShape()
 	v.walk(def.Steps, "steps", scope{available: map[string]bool{}, conditional: map[string]branchRef{}})
 
@@ -65,7 +70,7 @@ func Validate(def *Definition, cat *Catalog) error {
 }
 
 func (v *validation) add(path, reason string) {
-	v.problems = append(v.problems, newProblem(path, reason))
+	v.problems = append(v.problems, NewProblem(path, reason))
 }
 
 func (v *validation) checkShape() {
@@ -99,18 +104,29 @@ func (v *validation) checkShape() {
 		v.add("steps", "must have at least one step.")
 	}
 
-	count := 0
 	walkSteps(v.def.Steps, func(s Step) {
-		count++
 		if _, seen := v.steps[s.ID]; !seen {
 			v.steps[s.ID] = s
 		} else if s.ID != "" {
 			v.add("steps."+s.ID, "is used by more than one step.")
 		}
 	})
-	if count > MaxSteps {
-		v.add("steps", fmt.Sprintf("has %d steps; a flow can have at most %d.", count, MaxSteps))
+}
+
+// overMaxSteps reports whether steps, counting those inside branches, exceed MaxSteps; it stops counting once they do.
+func overMaxSteps(steps []Step) bool {
+	count := 0
+	var over func(list []Step) bool
+	over = func(list []Step) bool {
+		for _, s := range list {
+			count++
+			if count > MaxSteps || over(s.Then) || over(s.Else) {
+				return true
+			}
+		}
+		return false
 	}
+	return over(steps)
 }
 
 func (v *validation) inputDeclared(name string) bool {
@@ -212,7 +228,7 @@ func (v *validation) joinBranches(s Step, path string, sc scope) scope {
 
 		for id := range after.available {
 			if !sc.available[id] {
-				out.conditional[id] = branchRef{ifID: s.ID, branch: b, top: slices.ContainsFunc(steps, func(st Step) bool { return st.ID == id })}
+				out.conditional[id] = branchRef{ifID: s.ID, branch: b, top: true}
 			}
 		}
 		for id := range after.conditional {
@@ -242,9 +258,9 @@ func (v *validation) checkInputs(a *Action, s Step, path string, sc scope) {
 	if err := dec.Decode(in); err != nil {
 		var typeErr *json.UnmarshalTypeError
 		if ierr.As(err, &typeErr) && typeErr.Field != "" {
-			v.add(inputsPath+"."+typeErr.Field, fmt.Sprintf("must be a %s.", jsonKind(typeErr.Type)))
+			v.add(inputsPath+"."+typeErr.Field, fmt.Sprintf("must be %s.", jsonKind(typeErr.Type)))
 		} else {
-			v.add(inputsPath, "can't be read: "+strings.TrimPrefix(err.Error(), "json: ")+".")
+			v.add(inputsPath, "can't be read.")
 		}
 		return
 	}
@@ -289,6 +305,12 @@ func (v *validation) assemble(t reflect.Type, values map[string]Value, inputsPat
 			continue
 		}
 
+		if value.invalid != "" {
+			skipPaths[rel] = true
+			v.add(path, value.invalid)
+			continue
+		}
+
 		if isGroupType(f.Type) {
 			if !value.IsGroup() {
 				skipPaths[rel] = true
@@ -316,37 +338,20 @@ func (v *validation) assemble(t reflect.Type, values map[string]Value, inputsPat
 // checkRef checks a reference and its $or fallback against the scope at the step.
 func (v *validation) checkRef(path string, value Value, required bool, sc scope) {
 	ref, ok := v.parseRef(path, value.Ref)
-	if !ok {
+	if !ok || !v.inScope(path, ref, sc) {
 		return
 	}
 	if value.Or != nil && value.Or.IsRef() {
-		if _, ok := v.parseRef(path, value.Or.Ref); !ok {
+		or, ok := v.parseRef(path, value.Or.Ref)
+		if !ok || !v.inScope(path, or, sc) {
 			return
 		}
 	}
 
-	if ref.Input != "" {
-		if !v.inputDeclared(ref.Input) {
-			v.add(path, fmt.Sprintf("refers to %s, which isn't declared in inputs.", ref))
-		}
+	if ref.Input != "" || sc.available[ref.StepID] {
 		return
 	}
-
-	if !v.checkOutputKey(path, ref) {
-		return
-	}
-
-	if sc.available[ref.StepID] {
-		return
-	}
-
-	at, conditional := sc.conditional[ref.StepID]
-	if !conditional {
-		v.add(path, fmt.Sprintf("refers to %s, which isn't available at this step.", ref))
-		return
-	}
-
-	if !required || v.orIsTotal(value.Or, at, sc) {
+	if !required || v.orIsTotal(value.Or, sc.conditional[ref.StepID], sc) {
 		return
 	}
 	v.add(path, fmt.Sprintf("refers to %s, which may not have run; add a $or that is set on every path.", ref))
@@ -361,7 +366,27 @@ func (v *validation) parseRef(path, s string) (Ref, bool) {
 	return ref, true
 }
 
-// orIsTotal reports whether a fallback is set whenever the referenced step inside an if did not run.
+// inScope reports whether a step can read the reference, at least on some paths; otherwise it records the problem.
+func (v *validation) inScope(path string, ref Ref, sc scope) bool {
+	if ref.Input != "" {
+		if !v.inputDeclared(ref.Input) {
+			v.add(path, fmt.Sprintf("refers to %s, which isn't declared in inputs.", ref))
+			return false
+		}
+		return true
+	}
+
+	if !v.checkOutputKey(path, ref) {
+		return false
+	}
+	if _, conditional := sc.conditional[ref.StepID]; conditional || sc.available[ref.StepID] {
+		return true
+	}
+	v.add(path, fmt.Sprintf("refers to %s, which isn't available at this step.", ref))
+	return false
+}
+
+// orIsTotal reports whether an in-scope fallback is set whenever the referenced step inside an if did not run.
 func (v *validation) orIsTotal(or *Value, at branchRef, sc scope) bool {
 	if or == nil {
 		return false
@@ -371,34 +396,24 @@ func (v *validation) orIsTotal(or *Value, at branchRef, sc scope) bool {
 	}
 
 	ref, _ := ParseRef(or.Ref)
-	if ref.Input != "" {
-		return v.inputDeclared(ref.Input)
-	}
-	if !v.checkOutputKey("", ref) {
-		return false
-	}
-	if sc.available[ref.StepID] {
+	if ref.Input != "" || sc.available[ref.StepID] {
 		return true
 	}
 
-	other, ok := sc.conditional[ref.StepID]
-	return ok && at.top && other.top && other.ifID == at.ifID && other.branch != at.branch
+	other := sc.conditional[ref.StepID]
+	return at.top && other.top && other.ifID == at.ifID && other.branch != at.branch
 }
 
-// checkOutputKey reports whether the referenced step has the output key; with a path it records the problem.
+// checkOutputKey reports whether the referenced step has the output key; otherwise it records the problem.
 func (v *validation) checkOutputKey(path string, ref Ref) bool {
 	s, ok := v.steps[ref.StepID]
 	if !ok {
-		if path != "" {
-			v.add(path, fmt.Sprintf("refers to %s, which isn't available at this step.", ref))
-		}
+		v.add(path, fmt.Sprintf("refers to %s, which isn't available at this step.", ref))
 		return false
 	}
 
 	if s.Kind != StepKindAction {
-		if path != "" {
-			v.add(path, fmt.Sprintf("refers to %s, but if steps have no output.", ref))
-		}
+		v.add(path, fmt.Sprintf("refers to %s, but if steps have no output.", ref))
 		return false
 	}
 
@@ -407,9 +422,7 @@ func (v *validation) checkOutputKey(path string, ref Ref) bool {
 		return false
 	}
 	if !slices.Contains(a.outputKeys(), ref.OutputKey) {
-		if path != "" {
-			v.add(path, fmt.Sprintf("refers to %s, but %s has no output %s.", ref, a.Name, ref.OutputKey))
-		}
+		v.add(path, fmt.Sprintf("refers to %s, but %s has no output %s.", ref, a.Name, ref.OutputKey))
 		return false
 	}
 	return true
@@ -477,14 +490,14 @@ func isRequired(f reflect.StructField) bool {
 func jsonKind(t reflect.Type) string {
 	switch indirect(t).Kind() {
 	case reflect.String:
-		return "string"
+		return "a string"
 	case reflect.Bool:
-		return "boolean"
+		return "a boolean"
 	case reflect.Int, reflect.Int32, reflect.Int64, reflect.Float32, reflect.Float64:
-		return "number"
+		return "a number"
 	case reflect.Slice, reflect.Array:
-		return "list"
+		return "a list"
 	default:
-		return "object"
+		return "an object"
 	}
 }
