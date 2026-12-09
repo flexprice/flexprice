@@ -232,6 +232,8 @@ func main() {
 			repository.NewSystemEventRepository,
 			repository.NewSystemEventDomainRepository,
 			repository.NewGroupRepository,
+			repository.NewFlowRepository,
+			repository.NewFlowVersionRepository,
 			repository.NewScheduledTaskRepository,
 			repository.NewCustomerDeletionRepository,
 			repository.NewPriceUnitRepository,

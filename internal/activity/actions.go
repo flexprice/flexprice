@@ -79,3 +79,8 @@ const (
 const (
 	FeatureArchived Action = "feature.archived"
 )
+
+// Flow
+const (
+	FlowArchived Action = "flow.archived"
+)
