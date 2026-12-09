@@ -40463,10 +40463,12 @@
         },
         "enum": [
           "604800000000000",
+          "7200000000000",
           "3600000000000"
         ],
         "x-enum-varnames": [
           "CollectionsPaidWindow",
+          "ExportWorkflowTimeout",
           "EntitlementGrantMinDuration"
         ],
         "x-speakeasy-name-override": "Duration"
