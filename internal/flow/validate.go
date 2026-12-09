@@ -61,7 +61,7 @@ func Validate(def *Definition, cat *Catalog) error {
 	v.checkShape()
 	v.walk(def.Steps, "steps", scope{available: map[string]bool{}, conditional: map[string]branchRef{}})
 
-	return v.problems.asError()
+	return v.problems.Err()
 }
 
 func (v *validation) add(path, reason string) {

@@ -30,7 +30,7 @@ type EnsureCustomerInput struct {
 }
 
 func (in *EnsureCustomerInput) Validate() error {
-	return validateStruct(in).asError()
+	return validateStruct(in).Err()
 }
 
 // EnsureCustomerOutput is the output of ensure_customer.
@@ -84,7 +84,7 @@ func (in *EnsureSubscriptionInput) Validate() error {
 		problems = append(problems, newProblem("create", "is required when on_none is create."))
 	}
 
-	return problems.asError()
+	return problems.Err()
 }
 
 func (EnsureSubscriptionInput) JSONSchemaExtend(s *jsonschema.Schema) {
