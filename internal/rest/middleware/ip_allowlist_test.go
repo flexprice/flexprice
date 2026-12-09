@@ -28,12 +28,11 @@ func (f *fakeSecretService) VerifyAPIKey(_ context.Context, apiKey string) (*sec
 	return nil, ierr.NewError("invalid API key").Mark(ierr.ErrValidation)
 }
 
-func newIPAllowlistRouter(t *testing.T, trusted []string, enforce bool) *gin.Engine {
+func newIPAllowlistRouter(t *testing.T, trusted []string) *gin.Engine {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
 	cfg := &config.Configuration{
-		Server: config.ServerConfig{EnforceIPAllowlist: enforce},
 		Auth: config.AuthConfig{
 			Provider: types.AuthProviderFlexprice,
 			Secret:   testSecret,
@@ -78,12 +77,9 @@ func TestAPIKeyIPAllowlist(t *testing.T) {
 		jwt        bool
 		remoteAddr string
 		xff        string
-		logOnly    bool
 		wantCode   int
 	}{
-		{name: "log-only mode passes disallowed ip", logOnly: true, method: http.MethodPost, path: "/v1/events", apiKey: "sk_allowlisted", remoteAddr: "198.51.100.7:1234", wantCode: http.StatusOK},
-		{name: "log-only mode passes unresolved ip", logOnly: true, method: http.MethodPost, path: "/v1/events", apiKey: "sk_allowlisted", remoteAddr: "10.1.2.3:1234", xff: "203.0.113.9", wantCode: http.StatusOK},
-		{name: "unresolved ip fails closed when enforced", method: http.MethodPost, path: "/v1/events", apiKey: "sk_allowlisted", remoteAddr: "10.1.2.3:1234", xff: "203.0.113.9", wantCode: http.StatusForbidden},
+		{name: "unresolved ip fails closed", method: http.MethodPost, path: "/v1/events", apiKey: "sk_allowlisted", remoteAddr: "10.1.2.3:1234", xff: "203.0.113.9", wantCode: http.StatusForbidden},
 		{name: "allowed v4", method: http.MethodPost, path: "/v1/events", apiKey: "sk_allowlisted", remoteAddr: "203.0.113.9:1234", wantCode: http.StatusOK},
 		{name: "allowed v6", method: http.MethodPost, path: "/v1/events", apiKey: "sk_allowlisted", remoteAddr: "[2001:db8::5]:1234", wantCode: http.StatusOK},
 		{name: "other ip denied", method: http.MethodPost, path: "/v1/events", apiKey: "sk_allowlisted", remoteAddr: "198.51.100.7:1234", wantCode: http.StatusForbidden},
@@ -100,7 +96,7 @@ func TestAPIKeyIPAllowlist(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			r := newIPAllowlistRouter(t, tc.trusted, !tc.logOnly)
+			r := newIPAllowlistRouter(t, tc.trusted)
 			w := httptest.NewRecorder()
 			req, _ := http.NewRequest(tc.method, tc.path, nil)
 			req.RemoteAddr = tc.remoteAddr

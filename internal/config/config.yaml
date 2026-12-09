@@ -7,7 +7,6 @@ server:
   shutdown_timeout: 25s
   # LB IPs/CIDRs. Env: comma-separated list.
   trusted_proxies: []
-  enforce_ip_allowlist: false
 
 # Operator portal (deployment.mode=admin). Empty secret refuses that mode at boot.
 # Prod sets FLEXPRICE_ADMIN_SECRET from the secret manager. Header: X-Admin-Secret.

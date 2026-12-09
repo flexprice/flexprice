@@ -427,8 +427,6 @@ type ServerConfig struct {
 	ShutdownTimeout time.Duration `mapstructure:"shutdown_timeout"`
 	// Load balancer IPs/CIDRs; empty trusts none.
 	TrustedProxies []string `mapstructure:"trusted_proxies"`
-	// False only logs API key IP denials.
-	EnforceIPAllowlist bool `mapstructure:"enforce_ip_allowlist"`
 }
 
 // GetShutdownTimeout clamps the configured drain so it cannot outlive the fx stop budget.
