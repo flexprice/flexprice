@@ -47026,10 +47026,22 @@
             }
           },
           "status": {
-            "type": "string"
+            "$ref": "#/components/schemas/types.FlowStepStatus"
           }
         },
         "x-speakeasy-name-override": "FlowStepResult"
+      },
+      "types.FlowStepStatus": {
+        "type": "string",
+        "enum": [
+          "succeeded",
+          "failed"
+        ],
+        "x-enum-varnames": [
+          "FlowStepStatusSucceeded",
+          "FlowStepStatusFailed"
+        ],
+        "x-speakeasy-name-override": "FlowStepStatus"
       },
       "types.InstrumentDetails": {
         "type": "object",

@@ -18701,8 +18701,16 @@ definitions:
         additionalProperties: {}
         type: object
       status:
-        type: string
+        $ref: '#/definitions/types.FlowStepStatus'
     type: object
+  types.FlowStepStatus:
+    enum:
+    - succeeded
+    - failed
+    type: string
+    x-enum-varnames:
+    - FlowStepStatusSucceeded
+    - FlowStepStatusFailed
   types.InstrumentDetails:
     properties:
       bank:

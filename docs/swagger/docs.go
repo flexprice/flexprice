@@ -45618,9 +45618,20 @@ const docTemplate = `{
                     "additionalProperties": {}
                 },
                 "status": {
-                    "type": "string"
+                    "$ref": "#/definitions/types.FlowStepStatus"
                 }
             }
+        },
+        "types.FlowStepStatus": {
+            "type": "string",
+            "enum": [
+                "succeeded",
+                "failed"
+            ],
+            "x-enum-varnames": [
+                "FlowStepStatusSucceeded",
+                "FlowStepStatusFailed"
+            ]
         },
         "types.InstrumentDetails": {
             "type": "object",

@@ -7,6 +7,7 @@ import (
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/flow"
+	"github.com/flexprice/flexprice/internal/temporal/tracking"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/interceptor"
 	"go.temporal.io/sdk/temporal"
@@ -16,10 +17,10 @@ const flowsDisabledMessage = "Flows were turned off while this run was in progre
 
 // flowBookkeepingActivities run even with flows off, so waiting runs still reach a final status.
 var flowBookkeepingActivities = []string{
-	"MarkFlowRunStartedActivity",
-	"FinishFlowRunActivity",
-	"TrackWorkflowStart",
-	"TrackWorkflowEnd",
+	flow.ActivityMarkRunStarted,
+	flow.ActivityFinishRun,
+	tracking.ActivityTrackWorkflowStart,
+	tracking.ActivityTrackWorkflowEnd,
 }
 
 // FlowActivityInterceptor applies the region kill switch to flow actions and makes business refusals final.

@@ -36,7 +36,8 @@ type FlowRunService interface {
 	CreateRun(ctx context.Context, req dto.CreateFlowRunRequest) (resp *dto.FlowRunResponse, replayed bool, err error)
 	GetRun(ctx context.Context, id string) (*dto.FlowRunResponse, error)
 	ListRuns(ctx context.Context, filter *types.FlowRunFilter) (*dto.ListFlowRunsResponse, error)
-	MarkStarted(ctx context.Context, runID, temporalRunID string) error
+	// MarkStarted moves a queued run to running; final reports a run that already finished.
+	MarkStarted(ctx context.Context, runID, temporalRunID string) (final bool, err error)
 	RecordStepDecision(ctx context.Context, runID, stepID string, d types.FlowStepDecision) error
 	FinishRun(ctx context.Context, runID string, output types.FlowRunOutput, runErr *types.FlowRunError) error
 	EnsureCustomer(ctx context.Context, runID, stepID string, in flowdef.EnsureCustomerInput) (*flowdef.EnsureCustomerOutput, error)
@@ -420,15 +421,22 @@ func (s *flowRunService) ListRuns(ctx context.Context, filter *types.FlowRunFilt
 	}, nil
 }
 
-func (s *flowRunService) MarkStarted(ctx context.Context, runID, temporalRunID string) error {
+func (s *flowRunService) MarkStarted(ctx context.Context, runID, temporalRunID string) (bool, error) {
 	moved, err := s.FlowRunRepo.MarkStarted(ctx, runID, temporalRunID, clock.Now())
 	if err != nil {
-		return err
+		return false, err
 	}
-	if !moved {
-		s.Logger.Info(ctx, "flow run not queued, start not recorded", "flow_run_id", runID)
+	if moved {
+		return false, nil
 	}
-	return nil
+
+	run, err := s.FlowRunRepo.Get(ctx, runID)
+	if err != nil {
+		return false, err
+	}
+
+	s.Logger.Info(ctx, "flow run not queued, start not recorded", "flow_run_id", runID, "status", run.RunStatus)
+	return run.RunStatus.IsFinal(), nil
 }
 
 func (s *flowRunService) RecordStepDecision(ctx context.Context, runID, stepID string, d types.FlowStepDecision) error {
