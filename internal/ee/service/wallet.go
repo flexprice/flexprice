@@ -3420,6 +3420,9 @@ type currentPeriodUsage struct {
 // pendingCharges returns what will still consume w's balance: live usage net of credits already
 // applied to the period's draft, plus unpaid invoices.
 func (s *walletService) pendingCharges(ctx context.Context, w *wallet.Wallet, usage map[string]currentPeriodUsage) (decimal.Decimal, *dto.GetUnpaidInvoicesToBePaidResponse, error) {
+	// Runs even when exclude_invoiced_overdraft_amount is on: the same read reports
+	// this period's draft-applied credits (needed to net live usage below) and
+	// feeds UnpaidInvoicesAmount in the balance response.
 	resp, err := NewInvoiceService(s.ServiceParams).GetUnpaidInvoicesToBePaid(ctx, dto.GetUnpaidInvoicesToBePaidRequest{
 		CustomerID:          w.CustomerID,
 		Currency:            w.Currency,
