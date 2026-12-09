@@ -35,7 +35,8 @@ func TestValidateReportSource(t *testing.T) {
 	assert.NoError(t, svc.ValidateReportSource(billingCtx(), "invoice_total", ok, 31))
 
 	err := svc.ValidateReportSource(billingCtx(), "nope", ok, 1)
-	assert.True(t, ierr.IsNotFound(err))
+	assert.True(t, ierr.IsValidation(err))
+	assert.Contains(t, err.Error(), "nope")
 
 	err = svc.ValidateReportSource(billingCtx(), "invoice_total", &types.ReportParams{Shape: "histogram"}, 1)
 	assert.True(t, ierr.IsValidation(err))

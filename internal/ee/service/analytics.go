@@ -633,8 +633,13 @@ func (s *analyticsService) resolveReport(key string, req *dto.ReportQueryRequest
 	if req.Shape == string(types.ShapeTimeseries) && grain == "" && len(entry.Grains) > 0 {
 		grain = string(entry.Grains[0])
 	}
-	if entry.Key == types.MetricEventsVolume && req.Shape == string(types.ShapeBreakdown) && len(dims) == 0 {
-		dims = []string{"meter_id"}
+	if req.Shape == string(types.ShapeBreakdown) && len(dims) == 0 {
+		if len(entry.Dimensions) == 0 {
+			return nil, nil, ierr.NewError("breakdown needs a dimension").
+				WithHint("This report has no dimensions to break down by").
+				Mark(ierr.ErrValidation)
+		}
+		dims = []string{entry.Dimensions[0].Key}
 	}
 
 	def := analytics.ViewDefinition{
@@ -711,6 +716,11 @@ func reportRequestFromParams(params *types.ReportParams, rng string) *dto.Report
 func (s *analyticsService) ValidateReportSource(_ context.Context, key string, params *types.ReportParams, windowDays int) error {
 	if err := s.requireReports(); err != nil {
 		return err
+	}
+	if _, ok := analytics.LookupReport(key); !ok {
+		return ierr.NewErrorf("unknown report %q", key).
+			WithHintf("report_key %q is not a known report", key).
+			Mark(ierr.ErrValidation)
 	}
 	if _, err := reportRequestFromParams(params, "").ValidateForReport(key, s.ReportsRepo.MaxRows()); err != nil {
 		return err
