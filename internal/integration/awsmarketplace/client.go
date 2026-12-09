@@ -49,6 +49,17 @@ const (
 	StatusDuplicateRecord       = string(mmtypes.UsageRecordResultStatusDuplicateRecord)
 )
 
+// PermanentErrorCodes are BatchMeterUsage errors that resending the same record can never fix.
+var PermanentErrorCodes = map[string]bool{
+	"InvalidCustomerIdentifierException": true,
+	"InvalidLicenseException":            true,
+	"InvalidProductCodeException":        true,
+	"InvalidTagException":                true,
+	"InvalidUsageAllocationsException":   true,
+	"InvalidUsageDimensionException":     true,
+	"TimestampOutOfBoundsException":      true,
+}
+
 // BatchMeterUsageResult is AWS's outcome for a record present in Results. Status must be checked —
 // only StatusSuccess means the record is recorded (billed) on AWS's side.
 type BatchMeterUsageResult struct {
