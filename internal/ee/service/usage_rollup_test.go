@@ -749,38 +749,6 @@ func (s *UsageRollupSuite) TestBackdatedPriceChangePricesEachLineItem() {
 	s.Equal("35", total.String(), "10 at 2 + 5 at 3")
 }
 
-// A subscription write's line item change recomputes the customer's segments after it commits, off the request.
-func (s *UsageRollupSuite) TestSubscriptionWriteRecomputesSegments() {
-	ctx, st := s.GetContext(), s.GetStores()
-	sub := s.seed(nil)
-	change := s.periodStart.AddDate(0, 0, 2)
-	s.Require().NoError(s.svc.MeterUsageRepo.BulkInsertMeterUsage(ctx, []*events.MeterUsage{{
-		Event: events.Event{ID: "evt_after", TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx),
-			ExternalCustomerID: "ext_rt", Timestamp: change.Add(time.Hour)},
-		MeterID: "mtr_rt", QtyTotal: decimal.NewFromInt(4),
-	}}))
-	_, err := s.svc.MeterUsageCheckpointRepo.UpdateCustomerCheckpoints(ctx, []*meterusagecheckpoint.CustomerCheckpointUpdate{{
-		CustomerID: sub.CustomerID, To: s.periodStart.AddDate(0, 0, 5),
-		Totals: []meterusagecheckpoint.PeriodTotal{{PeriodStart: s.periodStart, SegmentStart: s.periodStart, SegmentEnd: sub.CurrentPeriodEnd,
-			MeterID: "mtr_rt", AggregationType: types.AggregationSum, Quantity: decimal.NewFromInt(4)}},
-	}})
-	s.Require().NoError(err)
-	// A price change on day 3: the line item ends and a new one starts.
-	li, err := st.SubscriptionLineItemRepo.Get(ctx, "subli_rt")
-	s.Require().NoError(err)
-	li.EndDate = change
-	s.Require().NoError(st.SubscriptionLineItemRepo.Update(ctx, li))
-	next := *li
-	next.ID, next.StartDate, next.EndDate = "subli_rt_next", change, time.Time{}
-	s.Require().NoError(st.SubscriptionLineItemRepo.Create(ctx, &next))
-
-	s.svc.LineItemsChangedAfterCommit(ctx, []string{sub.ID})
-	s.Eventually(func() bool {
-		rows, err := s.svc.MeterUsageCheckpointRepo.ListPeriodTotals(ctx, sub.CustomerID, s.periodStart)
-		return err == nil && len(rows) == 1 && rows[0].SegmentStart.Equal(change) && rows[0].Total.Equal(decimal.NewFromInt(4))
-	}, 5*time.Second, 20*time.Millisecond, "the usage after the change is moved to the new line item's segment")
-}
-
 func TestPlanUsageReads(t *testing.T) {
 	at := func(hour, minute int) time.Time { return time.Date(2026, 11, 18, hour, minute, 0, 0, time.UTC) }
 	cutoff := at(10, 0)

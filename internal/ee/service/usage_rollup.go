@@ -34,9 +34,6 @@ type UsageRollupService interface {
 	// LineItemsChanged recomputes the checkpointed segments of the subscriptions' customers after their line items
 	// changed. Failures are logged, never returned.
 	LineItemsChanged(ctx context.Context, subscriptionIDs []string)
-	// LineItemsChangedAfterCommit runs LineItemsChanged off the request once the caller's write commits, for a
-	// subscription write that may have changed its line items.
-	LineItemsChangedAfterCommit(ctx context.Context, subscriptionIDs []string)
 	// IsUsageRollupEligible reports whether this read of sub is on the usage rollup path: a wallet read, for a tenant
 	// with the usage rollup enabled, and a customer whose flag is set.
 	IsUsageRollupEligible(ctx context.Context, sub *subscription.Subscription, source types.UsageSource) bool
@@ -71,8 +68,6 @@ const (
 	usageRollupEligibilityTTL = time.Hour
 	// usageSnapshotTTL backs up the checkpoint job, which drops a period's snapshot after updating it.
 	usageSnapshotTTL = time.Hour
-	// usageSegmentRecomputeTimeout bounds a recompute after a subscription write.
-	usageSegmentRecomputeTimeout = 2 * time.Minute
 )
 
 // Outcomes of a wallet read for a tenant that reads from the usage rollup, recorded on usage_rollup.reads.
@@ -163,15 +158,7 @@ func (s *usageRollupService) LineItemsChanged(ctx context.Context, subscriptionI
 	if !s.usageRollupEnabled(ctx) || len(subscriptionIDs) == 0 {
 		return
 	}
-	filter := types.NewNoLimitSubscriptionFilter()
-	filter.SubscriptionIDs = subscriptionIDs
-	filter.SubscriptionStatus = []types.SubscriptionStatus{types.SubscriptionStatusActive, types.SubscriptionStatusTrialing}
-	subs, err := s.SubRepo.List(ctx, filter)
-	if err == nil {
-		customerIDs := lo.Uniq(lo.Map(subs, func(sub *subscription.Subscription, _ int) string { return sub.CustomerID }))
-		err = NewUsageCheckpointService(s.ServiceParams).RecomputeCustomerSegments(ctx, customerIDs)
-	}
-	if err != nil {
+	if err := s.recomputeSubscriptionSegments(ctx, subscriptionIDs); err != nil {
 		// The customers stay on the old line items' prices for the checkpointed part of the period until the next
 		// change or the period ends.
 		metrics.RecordCounter(ctx, metrics.UsageSegmentRecomputes, int64(len(subscriptionIDs)), metrics.L(metrics.KeyOutcome, "error"))
@@ -180,37 +167,18 @@ func (s *usageRollupService) LineItemsChanged(ctx context.Context, subscriptionI
 	}
 }
 
-func (s *usageRollupService) LineItemsChangedAfterCommit(ctx context.Context, subscriptionIDs []string) {
-	if !s.usageRollupEnabled(ctx) || len(subscriptionIDs) == 0 {
-		return
+// recomputeSubscriptionSegments recomputes the segments of the customers of the active subscriptions.
+func (s *usageRollupService) recomputeSubscriptionSegments(ctx context.Context, subscriptionIDs []string) error {
+	filter := types.NewNoLimitSubscriptionFilter()
+	filter.SubscriptionIDs = subscriptionIDs
+	filter.SubscriptionStatus = []types.SubscriptionStatus{types.SubscriptionStatusActive, types.SubscriptionStatusTrialing}
+	subs, err := s.SubRepo.List(ctx, filter)
+	if err != nil {
+		return err
 	}
-	run := func() { s.lineItemsChangedAsync(ctx, subscriptionIDs) }
-	if !types.RegisterPostCommit(ctx, run) {
-		run()
-	}
-}
 
-// lineItemsChangedAsync runs LineItemsChanged off the request: it reads ClickHouse, which a subscription write
-// must not wait for.
-func (s *usageRollupService) lineItemsChangedAsync(ctx context.Context, subscriptionIDs []string) {
-	detached, cancel := context.WithTimeout(types.WithoutDBTransaction(context.WithoutCancel(ctx)), usageSegmentRecomputeTimeout)
-	// The recompute outlives the request, so it works on its own copy of the config.
-	params := s.ServiceParams
-	if params.Config != nil {
-		cfg := *params.Config
-		params.Config = &cfg
-	}
-	recompute := &usageRollupService{ServiceParams: params}
-	go func() {
-		defer cancel()
-		defer func() {
-			if r := recover(); r != nil {
-				s.Logger.Error(detached, "usage rollup: panic recomputing segments", "error", fmt.Sprintf("%v", r),
-					"subscription_ids", subscriptionIDs)
-			}
-		}()
-		recompute.LineItemsChanged(detached, subscriptionIDs)
-	}()
+	customerIDs := lo.Uniq(lo.Map(subs, func(sub *subscription.Subscription, _ int) string { return sub.CustomerID }))
+	return NewUsageCheckpointService(s.ServiceParams).RecomputeCustomerSegments(ctx, customerIDs)
 }
 
 // eligibilityPageSize bounds the customers cleared per Postgres write and Redis round trip.
@@ -511,30 +479,18 @@ func (s *usageRollupService) loadUsageLineItems(ctx context.Context, sub *subscr
 	if err != nil {
 		return nil, err
 	}
-	lineItems := &usageRollupLineItems{prices: make(map[string]*price.Price), meters: make(map[string]*meter.Meter)}
+	var usageLineItems []*subscription.SubscriptionLineItem
 	for _, li := range items {
 		if li.PriceType == types.PRICE_TYPE_USAGE && li.MeterID != "" && li.StartDate.Before(sub.CurrentPeriodEnd) {
-			lineItems.lineItems = append(lineItems.lineItems, li)
+			usageLineItems = append(usageLineItems, li)
 		}
 	}
-	if len(lineItems.lineItems) == 0 {
-		return lineItems, nil
-	}
-	priceFilter := types.NewNoLimitPriceFilter()
-	priceFilter.PriceIDs = lo.Uniq(lo.Map(lineItems.lineItems, func(li *subscription.SubscriptionLineItem, _ int) string { return li.PriceID }))
-	priceFilter.AllowExpiredPrices = true
-	priceFilter.Expand = lo.ToPtr(string(types.ExpandMeters))
-	list, err := NewPriceService(s.ServiceParams).GetPrices(ctx, priceFilter)
+
+	prices, meters, err := loadUsagePrices(ctx, s.ServiceParams, usageLineItems)
 	if err != nil {
 		return nil, err
 	}
-	for _, p := range list.Items {
-		lineItems.prices[p.ID] = p.Price
-		if p.Meter != nil {
-			lineItems.meters[p.MeterID] = p.Meter.ToMeter()
-		}
-	}
-	return lineItems, nil
+	return &usageRollupLineItems{lineItems: usageLineItems, prices: prices, meters: meters}, nil
 }
 
 // PeriodQuantities reads the checkpoint rows, then ClickHouse for any range neither the checkpoint nor Redis holds,

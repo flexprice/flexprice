@@ -86,13 +86,13 @@ func (s *hourlyUsageRepository) Increment(ctx context.Context, usage []usageroll
 		}
 	}
 
-	err := s.cache.HSetIncrementBulk(ctx, increments)
-	if err == nil {
-		err = s.cache.SetMaxBulk(ctx, maxima)
-	}
-	if err != nil {
+	if err := s.cache.HSetIncrementBulk(ctx, increments); err != nil {
 		rediscache.SetSpanError(span, err)
 		return fmt.Errorf("usage rollup increment: %w", err)
+	}
+	if err := s.cache.SetMaxBulk(ctx, maxima); err != nil {
+		rediscache.SetSpanError(span, err)
+		return fmt.Errorf("usage rollup max: %w", err)
 	}
 	return nil
 }

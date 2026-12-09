@@ -588,52 +588,21 @@ func (s *meterUsageService) GetSubscriptionMeterUsageWithSub(
 	}
 	sub.LineItems = lineItems
 
-	// 5. Collect usage line items and fetch prices with meter expansion.
-	// Per-bucket prices are referenced only from CommitmentTimeBuckets, so collect
-	// them too — otherwise bucket summaries would under-report charges as zero.
-	priceIDs := make([]string, 0, len(lineItems))
-	for _, item := range lineItems {
-		if item.PriceType == types.PRICE_TYPE_USAGE && item.MeterID != "" {
-			priceIDs = append(priceIDs, item.PriceID)
-		}
-		for _, b := range item.CommitmentTimeBuckets {
-			if b.PriceID != "" {
-				priceIDs = append(priceIDs, b.PriceID)
-			}
-		}
-	}
-
-	result := &SubscriptionMeterUsage{
-		Subscription:        sub,
-		ExternalCustomerIDs: externalCustomerIDs,
-		MeterMap:            make(map[string]*meter.Meter),
-		PriceMap:            make(map[string]*price.Price),
-		FeatureMap:          make(map[string]*feature.Feature),
-		MeterToFeature:      make(map[string]*feature.Feature),
-	}
-
-	if len(priceIDs) == 0 {
-		return result, nil
-	}
-
-	priceService := NewPriceService(s.ServiceParams)
-	priceFilter := types.NewNoLimitPriceFilter()
-	priceFilter.PriceIDs = priceIDs
-	priceFilter.Expand = lo.ToPtr(string(types.ExpandMeters))
-	priceFilter.AllowExpiredPrices = true
-	pricesList, err := priceService.GetPrices(ctx, priceFilter)
+	// 5. Fetch the usage prices with their meters.
+	prices, meters, err := loadUsagePrices(ctx, s.ServiceParams, lineItems)
 	if err != nil {
 		return nil, err
 	}
-
-	meterDisplayNames := make(map[string]string)
-	for _, p := range pricesList.Items {
-		result.PriceMap[p.ID] = p.Price
-		if p.Meter != nil {
-			m := p.Meter.ToMeter()
-			result.MeterMap[p.Price.MeterID] = m
-			meterDisplayNames[p.Price.MeterID] = p.Meter.Name
-		}
+	result := &SubscriptionMeterUsage{
+		Subscription:        sub,
+		ExternalCustomerIDs: externalCustomerIDs,
+		MeterMap:            meters,
+		PriceMap:            prices,
+		FeatureMap:          make(map[string]*feature.Feature),
+		MeterToFeature:      make(map[string]*feature.Feature),
+	}
+	if len(prices) == 0 {
+		return result, nil
 	}
 
 	// 6. (Optional) Resolve meter → feature mapping for analytics
@@ -2741,6 +2710,48 @@ func (s *meterUsageService) resolveExternalCustomerIDs(ctx context.Context, sub 
 	}
 
 	return externalIDs, nil
+}
+
+// loadUsagePrices reads the prices of lineItems' usage charges and commitment time buckets, ended ones included,
+// with their meters, both by ID. Bucket prices are referenced only from the buckets, so they are read too.
+func loadUsagePrices(
+	ctx context.Context,
+	params ServiceParams,
+	lineItems []*subscription.SubscriptionLineItem,
+) (map[string]*price.Price, map[string]*meter.Meter, error) {
+	prices := make(map[string]*price.Price)
+	meters := make(map[string]*meter.Meter)
+
+	var priceIDs []string
+	for _, li := range lineItems {
+		if li.PriceType == types.PRICE_TYPE_USAGE && li.MeterID != "" {
+			priceIDs = append(priceIDs, li.PriceID)
+		}
+		for _, bucket := range li.CommitmentTimeBuckets {
+			if bucket.PriceID != "" {
+				priceIDs = append(priceIDs, bucket.PriceID)
+			}
+		}
+	}
+	if len(priceIDs) == 0 {
+		return prices, meters, nil
+	}
+
+	filter := types.NewNoLimitPriceFilter()
+	filter.PriceIDs = lo.Uniq(priceIDs)
+	filter.Expand = lo.ToPtr(string(types.ExpandMeters))
+	filter.AllowExpiredPrices = true
+	list, err := NewPriceService(params).GetPrices(ctx, filter)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, p := range list.Items {
+		prices[p.ID] = p.Price
+		if p.Meter != nil {
+			meters[p.Price.MeterID] = p.Meter.ToMeter()
+		}
+	}
+	return prices, meters, nil
 }
 
 func (s *meterUsageService) ListUsageLineItems(ctx context.Context, sub *subscription.Subscription, from time.Time, lifetime bool) ([]*subscription.SubscriptionLineItem, error) {

@@ -908,10 +908,7 @@ func (s *subscriptionModificationService) publishSystemEvent(ctx context.Context
 	if err := s.serviceParams.WebhookPublisher.PublishWebhook(ctx, webhookEvent); err != nil {
 		s.serviceParams.Logger.Error(ctx, "failed to publish webhook event", "event_name", webhookEvent.EventName, "error", err)
 	}
-	usageRollup := NewUsageRollupService(s.serviceParams)
-	usageRollup.ClearEligibility(ctx, UsageRollupSubscription, subscriptionID)
-	// The write may have changed line items behind the customer's checkpoint.
-	usageRollup.LineItemsChangedAfterCommit(ctx, []string{subscriptionID})
+	NewUsageRollupService(s.serviceParams).ClearEligibility(ctx, UsageRollupSubscription, subscriptionID)
 }
 
 // ─────────────────────────────────────────────
