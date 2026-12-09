@@ -185,6 +185,10 @@ func (s *workflowRunService) replay(ctx context.Context, f *domainWorkflowDefini
 		return nil, false, err
 	}
 
+	if err := s.RBAC.RequireWorkflowDefinitionEntities(types.GetRoles(ctx), s.catalog.Entities(def), "run", f.LookupKey); err != nil {
+		return nil, false, err
+	}
+
 	return s.start(ctx, f, run, def)
 }
 
