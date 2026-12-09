@@ -140,6 +140,7 @@ func (h *FlowHandler) GetFlowByLookupKey(c *gin.Context) {
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"
 // @Failure 403 {object} ierr.ErrorResponse "Flows are not enabled for this environment"
 // @Failure 404 {object} ierr.ErrorResponse "Flow not found"
+// @Failure 409 {object} ierr.ErrorResponse "Another request saved this flow at the same time"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /flows/{id} [put]
 func (h *FlowHandler) UpdateFlow(c *gin.Context) {
