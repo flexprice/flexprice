@@ -216,9 +216,12 @@ func (s *flowService) UpdateFlow(ctx context.Context, id string, req dto.UpdateF
 		return nil, err
 	}
 
-	f.Name = req.Name
-	f.CurrentVersionID = version.ID
-	return &dto.FlowResponse{Flow: f, CurrentVersion: version.Version, Definition: def}, nil
+	updated, err := s.FlowRepo.Get(ctx, f.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	return &dto.FlowResponse{Flow: updated, CurrentVersion: version.Version, Definition: def}, nil
 }
 
 func (s *flowService) GetFlowVersion(ctx context.Context, id string, version int) (*dto.FlowVersionResponse, error) {
