@@ -39380,9 +39380,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                3600000000000,
-                5400000000000,
-                604800000000000
+                604800000000000,
+                7200000000000,
+                3600000000000
             ],
             "properties": {
                 "unit": {
@@ -39393,9 +39393,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "EntitlementGrantMinDuration",
+                "CollectionsPaidWindow",
                 "ExportWorkflowTimeout",
-                "CollectionsPaidWindow"
+                "EntitlementGrantMinDuration"
             ]
         },
         "types.DurationUnit": {
