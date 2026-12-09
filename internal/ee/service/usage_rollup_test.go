@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"testing"
@@ -474,13 +475,13 @@ func (s *UsageRollupSuite) TestEligibilityReadsCacheThenPostgresThenEvaluates() 
 	saved, err := customers.GetUsageRollupEligible(ctx, sub.CustomerID)
 	s.Require().NoError(err)
 	s.Equal(lo.ToPtr(true), saved, "the evaluation is saved in Postgres")
-	cached, found := s.svc.RedisCache.ForceCacheGet(ctx, key)
+	cached, found := s.svc.RedisCache.Get(ctx, key)
 	s.Require().True(found, "and cached")
 	s.True(*lo.Must(cache.UnmarshalCacheValue[bool](cached)))
 
 	s.Require().NoError(customers.SetUsageRollupEligible(ctx, sub.CustomerID, false))
 	s.True(s.eligible(sub), "the cache is read first")
-	s.svc.RedisCache.ForceCacheDelete(ctx, key)
+	s.svc.RedisCache.Delete(ctx, key)
 	s.False(s.eligible(sub), "on a cache miss Postgres is read")
 
 	s.svc.ClearEligibility(ctx, UsageRollupSubscription, sub.ID)
@@ -488,6 +489,39 @@ func (s *UsageRollupSuite) TestEligibilityReadsCacheThenPostgresThenEvaluates() 
 	s.Require().NoError(err)
 	s.Nil(saved, "a write clears the flag")
 	s.True(s.eligible(sub), "and the next read evaluates it again")
+}
+
+// transactionCheckingCustomers records whether the eligibility clear ran on a transaction.
+type transactionCheckingCustomers struct {
+	customer.Repository
+	clearedInTransaction bool
+}
+
+func (c *transactionCheckingCustomers) ClearUsageRollupEligible(ctx context.Context, ids []string) error {
+	if ctx.Value(types.CtxDBTransaction) != nil {
+		c.clearedInTransaction = true
+	}
+	return c.Repository.ClearUsageRollupEligible(ctx, ids)
+}
+
+// Called inside a transaction, the clear waits for the commit and then runs off that transaction, which has finished.
+func (s *UsageRollupSuite) TestClearEligibilityAfterCommitDropsTransaction() {
+	sub := s.seed(nil)
+	customers := &transactionCheckingCustomers{Repository: s.GetStores().CustomerRepo}
+	s.svc.CustomerRepo = customers
+	s.Require().NoError(customers.SetUsageRollupEligible(s.GetContext(), sub.CustomerID, true))
+
+	txCtx := types.WithPostCommitHooks(context.WithValue(s.GetContext(), types.CtxDBTransaction, "tx"))
+	s.svc.ClearEligibility(txCtx, UsageRollupSubscription, sub.ID)
+	saved, err := customers.GetUsageRollupEligible(s.GetContext(), sub.CustomerID)
+	s.Require().NoError(err)
+	s.Equal(lo.ToPtr(true), saved, "nothing is cleared before the commit")
+
+	types.RunPostCommitHooks(txCtx)
+	saved, err = customers.GetUsageRollupEligible(s.GetContext(), sub.CustomerID)
+	s.Require().NoError(err)
+	s.Nil(saved, "the commit clears the flag")
+	s.False(customers.clearedInTransaction, "the clear does not reuse the committed transaction")
 }
 
 func (s *UsageRollupSuite) TestClearEligibilitySkipsTenantsWithoutUsageRollup() {
@@ -707,7 +741,15 @@ func (s *UsageRollupSuite) TestShadowTenantServesOldPathAndCompares() {
 	ctx := s.GetContext()
 	sub := s.seed(nil)
 	s.clearEligibility(UsageRollupSubscription, sub.ID)
-	s.svc.Config.UsageRollup = config.UsageRollupConfig{Enabled: true, ShadowTenants: []string{types.DefaultTenantID}}
+	// Served balances are read with shadow off, so no background comparison races the test's Redis writes;
+	// a shadow tenant is served from the same old path.
+	s.svc.Config.UsageRollup = config.UsageRollupConfig{Enabled: true}
+	shadow := func(on bool) {
+		s.svc.Config.UsageRollup.ShadowTenants = nil
+		if on {
+			s.svc.Config.UsageRollup.ShadowTenants = []string{types.DefaultTenantID}
+		}
+	}
 	w := s.prepaidWallet("wallet_shadow", sub.CustomerID)
 	wallets := NewWalletService(s.svc.ServiceParams).(*walletService)
 
@@ -723,13 +765,16 @@ func (s *UsageRollupSuite) TestShadowTenantServesOldPathAndCompares() {
 	served, err := wallets.GetWalletBalanceV2(ctx, w.ID)
 	s.Require().NoError(err)
 	s.Equal("996", lo.FromPtr(served.RealTimeBalance).String(), "1000 - 2 units at 2")
+	shadow(true)
 	s.Equal(usageRollupShadowMatch, wallets.compareUsageRollupBalance(ctx, w, served))
+	shadow(false)
 
 	// A unit only Redis holds: the served balance stays on ClickHouse, the usage rollup balance differs.
 	usageRollup.hourly[time.Now().UTC().Truncate(time.Hour)] = []usagerollup.HourlyUsage{{MeterID: "mtr_rt", Aggregation: types.AggregationSum, Quantity: decimal.NewFromInt(1)}}
 	served, err = wallets.GetWalletBalanceV2(ctx, w.ID)
 	s.Require().NoError(err)
 	s.Equal("996", lo.FromPtr(served.RealTimeBalance).String(), "the usage rollup balance is never served")
+	shadow(true)
 	s.Equal(usageRollupShadowMismatch, wallets.compareUsageRollupBalance(ctx, w, served))
 
 	p, err := s.GetStores().PriceRepo.Get(ctx, "price_rt")
@@ -739,7 +784,7 @@ func (s *UsageRollupSuite) TestShadowTenantServesOldPathAndCompares() {
 	s.clearEligibility(UsageRollupPlan, "plan_rt")
 	s.Equal(usageRollupShadowIneligible, wallets.compareUsageRollupBalance(ctx, w, served))
 
-	s.svc.Config.UsageRollup.ShadowTenants = nil
+	shadow(false)
 	s.Empty(wallets.compareUsageRollupBalance(ctx, w, served), "not a shadow tenant")
 }
 

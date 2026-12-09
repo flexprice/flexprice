@@ -10,6 +10,7 @@ import (
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/temporal/client"
 	"github.com/flexprice/flexprice/internal/temporal/models"
+	eventsModels "github.com/flexprice/flexprice/internal/temporal/models/events"
 	invoiceModels "github.com/flexprice/flexprice/internal/temporal/models/invoice"
 	subscriptionModels "github.com/flexprice/flexprice/internal/temporal/models/subscription"
 	cronWorkflows "github.com/flexprice/flexprice/internal/temporal/workflows/cron"
@@ -158,6 +159,15 @@ func AllTemporalScheduleConfigs() []types.ScheduleConfig {
 			TaskQueue: types.TemporalTaskQueueCron,
 		},
 		{
+			// Always declared; clickhouse.meter_usage_optimize.enabled is the kill switch.
+			ID:        types.ScheduleIDMeterUsageOptimize,
+			Interval:  24 * time.Hour,
+			Offset:    5 * time.Hour,
+			Workflow:  cronWorkflows.MeterUsageOptimizeWorkflow,
+			Input:     models.MeterUsageOptimizeInput{},
+			TaskQueue: types.TemporalTaskQueueCron,
+		},
+		{
 			// Always declared; a no-op unless an environment enables revenue recognition.
 			ID:        types.ScheduleIDRevenueRecognition,
 			Interval:  24 * time.Hour,
@@ -201,6 +211,14 @@ func AllTemporalScheduleConfigs() []types.ScheduleConfig {
 			Workflow:  cronWorkflows.EmailDispatchWorkflow,
 			Input:     models.EmailDispatchWorkflowInput{},
 			TaskQueue: types.TemporalTaskQueueCron,
+		},
+		{
+			// Name avoids an import cycle.
+			ID:        types.ScheduleIDEventDeletion,
+			Interval:  30 * time.Minute,
+			Workflow:  types.TemporalEventDeletionSchedulerWorkflow.String(),
+			Input:     eventsModels.EventDeletionSchedulerWorkflowInput{},
+			TaskQueue: types.TemporalTaskQueueEventDeletion,
 		},
 	}
 }

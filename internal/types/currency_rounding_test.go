@@ -402,3 +402,34 @@ func TestCurrencyRounding_StressTest(t *testing.T) {
 			"Accumulated total should already be rounded")
 	})
 }
+
+func TestGatewayAmountMatches(t *testing.T) {
+	tests := []struct {
+		name             string
+		smallestUnit     int64
+		currency         string
+		expected         string
+		expectedCurrency string
+		want             bool
+	}{
+		{name: "exact sar", smallestUnit: 100, currency: "SAR", expected: "1", expectedCurrency: "SAR", want: true},
+		{name: "case-insensitive currency", smallestUnit: 1000000, currency: "INR", expected: "10000", expectedCurrency: "inr", want: true},
+		{name: "sub-unit expected rounded up", smallestUnit: 1028, currency: "USD", expected: "10.275", expectedCurrency: "USD", want: true},
+		{name: "sub-unit expected truncated", smallestUnit: 1027, currency: "INR", expected: "10.275", expectedCurrency: "INR", want: true},
+		{name: "one unit short of sub-unit expected", smallestUnit: 1026, currency: "INR", expected: "10.275", expectedCurrency: "INR", want: false},
+		{name: "one unit short", smallestUnit: 999, currency: "INR", expected: "10", expectedCurrency: "INR", want: false},
+		{name: "zero-decimal currency", smallestUnit: 1000, currency: "JPY", expected: "1000", expectedCurrency: "JPY", want: true},
+		{name: "three-decimal currency", smallestUnit: 1500, currency: "KWD", expected: "1.5", expectedCurrency: "KWD", want: true},
+		{name: "short charge", smallestUnit: 100, currency: "INR", expected: "10000", expectedCurrency: "INR", want: false},
+		{name: "over charge", smallestUnit: 1000001, currency: "INR", expected: "10000", expectedCurrency: "INR", want: false},
+		{name: "currency mismatch", smallestUnit: 100, currency: "USD", expected: "1", expectedCurrency: "SAR", want: false},
+		{name: "empty gateway currency", smallestUnit: 100, currency: "", expected: "1", expectedCurrency: "SAR", want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := GatewayAmountMatches(tt.smallestUnit, tt.currency, decimal.RequireFromString(tt.expected), tt.expectedCurrency)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}

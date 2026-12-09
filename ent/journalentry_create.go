@@ -194,6 +194,20 @@ func (_c *JournalEntryCreate) SetNillableReversalOf(v *string) *JournalEntryCrea
 	return _c
 }
 
+// SetEntryStatus sets the "entry_status" field.
+func (_c *JournalEntryCreate) SetEntryStatus(v string) *JournalEntryCreate {
+	_c.mutation.SetEntryStatus(v)
+	return _c
+}
+
+// SetNillableEntryStatus sets the "entry_status" field if the given value is not nil.
+func (_c *JournalEntryCreate) SetNillableEntryStatus(v *string) *JournalEntryCreate {
+	if v != nil {
+		_c.SetEntryStatus(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *JournalEntryCreate) SetID(v string) *JournalEntryCreate {
 	_c.mutation.SetID(v)
@@ -250,6 +264,10 @@ func (_c *JournalEntryCreate) defaults() {
 	if _, ok := _c.mutation.EnvironmentID(); !ok {
 		v := journalentry.DefaultEnvironmentID
 		_c.mutation.SetEnvironmentID(v)
+	}
+	if _, ok := _c.mutation.EntryStatus(); !ok {
+		v := journalentry.DefaultEntryStatus
+		_c.mutation.SetEntryStatus(v)
 	}
 }
 
@@ -321,6 +339,14 @@ func (_c *JournalEntryCreate) check() error {
 	if v, ok := _c.mutation.Currency(); ok {
 		if err := journalentry.CurrencyValidator(v); err != nil {
 			return &ValidationError{Name: "currency", err: fmt.Errorf(`ent: validator failed for field "JournalEntry.currency": %w`, err)}
+		}
+	}
+	if _, ok := _c.mutation.EntryStatus(); !ok {
+		return &ValidationError{Name: "entry_status", err: errors.New(`ent: missing required field "JournalEntry.entry_status"`)}
+	}
+	if v, ok := _c.mutation.EntryStatus(); ok {
+		if err := journalentry.EntryStatusValidator(v); err != nil {
+			return &ValidationError{Name: "entry_status", err: fmt.Errorf(`ent: validator failed for field "JournalEntry.entry_status": %w`, err)}
 		}
 	}
 	return nil
@@ -425,6 +451,10 @@ func (_c *JournalEntryCreate) createSpec() (*JournalEntry, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.ReversalOf(); ok {
 		_spec.SetField(journalentry.FieldReversalOf, field.TypeString, value)
 		_node.ReversalOf = &value
+	}
+	if value, ok := _c.mutation.EntryStatus(); ok {
+		_spec.SetField(journalentry.FieldEntryStatus, field.TypeString, value)
+		_node.EntryStatus = value
 	}
 	return _node, _spec
 }

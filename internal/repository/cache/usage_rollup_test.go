@@ -28,14 +28,14 @@ func TestNewUsageRollupKeys(t *testing.T) {
 			usage:     usagerollup.HourlyUsage{ExternalCustomerID: "cust_1", Hour: hour, MeterID: "meter_a", Aggregation: types.AggregationSum},
 			wantQty:   "tenant_1:env_1:usage_rollup_qty:v1::cust_1:2026111813",
 			wantMax:   "tenant_1:env_1:usage_rollup_max:v1::cust_1:2026111813",
-			wantField: "sum:meter_a",
+			wantField: "meter_a",
 		},
 		{
 			name:      "count with a non-UTC hour",
 			usage:     usagerollup.HourlyUsage{ExternalCustomerID: "cust_1", Hour: hour.In(time.FixedZone("IST", 5*3600+1800)), MeterID: "meter_b", Aggregation: types.AggregationCount},
 			wantQty:   "tenant_1:env_1:usage_rollup_qty:v1::cust_1:2026111813",
 			wantMax:   "tenant_1:env_1:usage_rollup_max:v1::cust_1:2026111813",
-			wantField: "count:meter_b",
+			wantField: "meter_b",
 		},
 	}
 	for _, tt := range tests {
@@ -59,8 +59,7 @@ func TestNewHourlyUsageRepositoryWithoutRedis(t *testing.T) {
 		{name: "disabled returns no store, whatever dedup is"},
 		{name: "enabled without tenants returns no store", usageRollup: config.UsageRollupConfig{Enabled: true}, singleDup: true, bulkDedup: true},
 		{name: "enabled for listed tenants without Redis fails", usageRollup: config.UsageRollupConfig{Enabled: true, EnabledTenants: []string{"tenant_1"}}, singleDup: true, bulkDedup: true, wantErrMsg: "Redis is not available"},
-		{name: "enabled with single-event dedup off fails", usageRollup: config.UsageRollupConfig{Enabled: true, EnabledTenants: []string{"tenant_1"}}, bulkDedup: true, wantErrMsg: "meter_usage_tracking.redis_deduplication_enabled=true"},
-		{name: "enabled with bulk dedup off fails", usageRollup: config.UsageRollupConfig{Enabled: true, EnabledTenants: []string{"tenant_1"}}, singleDup: true, wantErrMsg: "bulk_meter_usage_tracking.redis_deduplication_enabled=true"},
+		{name: "enabled with dedup off still boots", usageRollup: config.UsageRollupConfig{Enabled: true, EnabledTenants: []string{"tenant_1"}}, wantErrMsg: "Redis is not available"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -170,8 +169,8 @@ func TestIncrementWritesHourlyUsage(t *testing.T) {
 
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_1"), "env_1")
 	require.NoError(t, repo.Increment(ctx, batch))
-	require.Equal(t, "5", redis.HashField("tenant_1:env_1:usage_rollup_qty:v1::cust_1:2026111813", "sum:meter_sum").String())
-	require.Equal(t, "1", redis.HashField("tenant_1:env_1:usage_rollup_qty:v1::cust_1:2026111813", "count:meter_count").String())
+	require.Equal(t, "5", redis.HashField("tenant_1:env_1:usage_rollup_qty:v1::cust_1:2026111813", "meter_sum").String())
+	require.Equal(t, "1", redis.HashField("tenant_1:env_1:usage_rollup_qty:v1::cust_1:2026111813", "meter_count").String())
 	maxScore, ok := redis.MaxScore("tenant_1:env_1:usage_rollup_max:v1::cust_1:2026111813", "meter_max")
 	require.True(t, ok)
 	require.Equal(t, float64(9), maxScore)
@@ -200,7 +199,6 @@ func TestHourlyUsageRepositoryRoundTrip(t *testing.T) {
 	}
 	require.Len(t, byMeter, 3)
 	require.Equal(t, "0.3", byMeter["m_sum"].Quantity.String())
-	require.Equal(t, types.AggregationCount, byMeter["m_count"].Aggregation)
 	require.Equal(t, "3", byMeter["m_count"].Quantity.String())
 	require.Equal(t, "-2", byMeter["m_max"].Quantity.String())
 }

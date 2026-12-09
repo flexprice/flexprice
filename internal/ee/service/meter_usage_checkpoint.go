@@ -513,12 +513,11 @@ func (s *usageCheckpointService) readSegments(
 
 // dropSnapshots drops the wallet read's cached totals of the subscriptions' current periods.
 func (s *usageCheckpointService) dropSnapshots(ctx context.Context, customerID string, subs []*subscription.Subscription) {
-	if s.RedisCache == nil {
-		return
-	}
+	keys := make([]string, 0, len(subs))
 	for _, sub := range subs {
-		s.RedisCache.ForceCacheDelete(ctx, usageSnapshotKey(ctx, customerID, sub.CurrentPeriodStart.UTC()))
+		keys = append(keys, usageSnapshotKey(ctx, customerID, sub.CurrentPeriodStart.UTC()))
 	}
+	s.RedisCache.DeleteBulk(ctx, keys)
 }
 
 // usageLineItems returns the subscriptions' line items live in their current periods, by subscription.

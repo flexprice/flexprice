@@ -2,7 +2,6 @@ package gcsbackend
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
 	"errors"
 	"io"
@@ -87,15 +86,11 @@ func (c *client) Upload(ctx context.Context, req *fpstorage.UploadRequest) (*fps
 	compressedSize := originalSize
 
 	if req.Compress && c.cfg.CompressionGzip {
-		var buf bytes.Buffer
-		gz := gzip.NewWriter(&buf)
-		if _, err := gz.Write(data); err != nil {
-			return nil, ierr.WithError(err).WithHint("failed to compress data").Mark(ierr.ErrSystem)
+		zipped, err := fpstorage.Gzip(data)
+		if err != nil {
+			return nil, err
 		}
-		if err := gz.Close(); err != nil {
-			return nil, ierr.WithError(err).WithHint("failed to close gzip writer").Mark(ierr.ErrSystem)
-		}
-		data = buf.Bytes()
+		data = zipped
 		compressedSize = int64(len(data))
 	}
 
@@ -199,6 +194,14 @@ func (c *client) Exists(ctx context.Context, key string) (bool, error) {
 		return false, ierr.WithError(err).WithHint("failed to check object existence").Mark(ierr.ErrHTTPClient)
 	}
 	return true, nil
+}
+
+func (c *client) Delete(ctx context.Context, key string) error {
+	err := c.gcs.Bucket(c.cfg.Bucket).Object(key).Delete(ctx)
+	if err != nil && !errors.Is(err, storage.ErrObjectNotExist) {
+		return ierr.WithError(err).WithHint("failed to delete object").Mark(ierr.ErrHTTPClient)
+	}
+	return nil
 }
 
 func (c *client) PresignGet(ctx context.Context, key string, duration time.Duration) (string, error) {

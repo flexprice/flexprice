@@ -147,7 +147,7 @@ func (s *InvoiceService) SyncInvoiceToZoho(ctx context.Context, req ZohoInvoiceS
 	if err != nil {
 		return nil, err
 	}
-	zohoCustomerID, err := s.customerSvc.GetOrCreateZohoCustomer(ctx, flexCustomer)
+	zohoCustomerID, err := s.customerSvc.GetOrCreateZohoCustomer(ctx, flexCustomer, flexInvoice.Currency)
 	if err != nil {
 		return nil, err
 	}
@@ -243,16 +243,16 @@ func (s *InvoiceService) buildInvoiceRequest(ctx context.Context, flexInvoice *i
 
 	reqPayload.PaymentOptions = s.paymentOptions(ctx, flexInvoice.ID, settings)
 
-	curCode, exchRate, err := s.client.ResolveInvoiceCurrency(ctx, flexInvoice.Currency)
+	currencyID, exchRate, err := s.client.ResolveInvoiceCurrency(ctx, flexInvoice.Currency)
 	if err != nil {
 		return nil, err
 	}
 	s.logger.Info(ctx, "resolved Zoho invoice currency for sync",
 		"invoice_id", flexInvoice.ID,
 		"flexprice_currency", flexInvoice.Currency,
-		"zoho_currency_code", curCode,
+		"zoho_currency_id", currencyID,
 		"zoho_exchange_rate", exchRate)
-	reqPayload.CurrencyCode = curCode
+	reqPayload.CurrencyID = currencyID
 	reqPayload.ExchangeRate = exchRate
 	return reqPayload, nil
 }
@@ -479,25 +479,29 @@ func (s *InvoiceService) setDates(ctx context.Context, req *InvoiceCreateRequest
 		return nil
 	}
 
-	terms := lo.FromPtr(sub.PaymentTerms)
-	if terms == "" {
-		var err error
-		if terms, err = s.tenantPaymentTerms(ctx); err != nil {
+	termsType, days := lo.FromPtr(sub.PaymentTermsType), lo.FromPtr(sub.PaymentTermsDays)
+	if termsType == "" {
+		tenantTerms, err := s.tenantPaymentTerms(ctx)
+		if err != nil {
 			return err
 		}
+		tenantType, tenantDays := tenantTerms.Parts()
+		termsType, days = lo.FromPtr(tenantType), lo.FromPtr(tenantDays)
 	}
-	termsDue, ok := types.PaymentTermsDueDate(terms, issueDate)
+	termsDue, ok := termsType.DueDate(days, issueDate)
 	if !ok || !termsDue.Equal(*inv.DueDate) {
 		return nil
 	}
 
-	switch terms {
-	case types.PaymentTermsEndOfMonth:
+	switch termsType {
+	case types.PaymentTermsTypeEndOfMonth:
 		req.PaymentTerms = lo.ToPtr(zohoPaymentTermsEndOfMonth)
-	case types.PaymentTermsEndOfNextMonth:
+	case types.PaymentTermsTypeEndOfNextMonth:
 		req.PaymentTerms = lo.ToPtr(zohoPaymentTermsEndOfNextMonth)
-	default:
-		days, _ := types.PaymentTermsToDueDateDays(terms)
+	case types.PaymentTermsTypeDueOnReceipt:
+		req.PaymentTerms = lo.ToPtr(0)
+		req.PaymentTermsLabel = "Due on Receipt"
+	case types.PaymentTermsTypeDays:
 		req.PaymentTerms = lo.ToPtr(days)
 		req.PaymentTermsLabel = fmt.Sprintf("Net %d", days)
 	}

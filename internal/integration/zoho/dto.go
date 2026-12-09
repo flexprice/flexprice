@@ -70,6 +70,8 @@ type ContactCreateRequest struct {
 	BillingAddress  *ContactAddress `json:"billing_address,omitempty"`
 	ShippingAddress *ContactAddress `json:"shipping_address,omitempty"`
 	ContactPersons  []ContactPerson `json:"contact_persons,omitempty"`
+	// CurrencyID is set only on create; Zoho may reject changing it once the contact has transactions.
+	CurrencyID string `json:"currency_id,omitempty"`
 
 	// India (GST) edition fields. Omitted entirely for non-Indian contacts.
 	GSTNo          string `json:"gst_no,omitempty"`
@@ -80,6 +82,14 @@ type ContactCreateRequest struct {
 // ContactUpdateRequest is the body for PUT /books/v3/contacts/{id}. Zoho replaces
 // the contact wholesale, so this carries the same shape as the create request.
 type ContactUpdateRequest = ContactCreateRequest
+
+// booksCurrency is one entry of GET /books/v3/settings/currencies.
+type booksCurrency struct {
+	CurrencyID     string  `json:"currency_id"`
+	CurrencyCode   string  `json:"currency_code"`
+	IsBaseCurrency bool    `json:"is_base_currency"`
+	ExchangeRate   float64 `json:"exchange_rate"`
+}
 
 type ContactResponse struct {
 	ContactID      string          `json:"contact_id"`
@@ -161,7 +171,7 @@ func NewCustomField(ref, value string) CustomField {
 
 type InvoiceCreateRequest struct {
 	CustomerID          string            `json:"customer_id"`
-	CurrencyCode        string            `json:"currency_code,omitempty"`
+	CurrencyID          string            `json:"currency_id,omitempty"`
 	ExchangeRate        float64           `json:"exchange_rate,omitempty"`
 	Date                string            `json:"date,omitempty"`
 	DueDate             string            `json:"due_date,omitempty"`
@@ -495,4 +505,62 @@ type CreateTaxExemptionRequest struct {
 	TaxExemptionCode string `json:"tax_exemption_code"`
 	Description      string `json:"description,omitempty"`
 	Type             string `json:"type"`
+}
+
+// CreditNoteCreateRequest is the body for POST /books/v3/creditnotes.
+type CreditNoteCreateRequest struct {
+	CustomerID      string               `json:"customer_id"`
+	Date            string               `json:"date"`
+	IsDraft         bool                 `json:"is_draft"`
+	ExchangeRate    float64              `json:"exchange_rate,omitempty"`
+	ReferenceNumber string               `json:"reference_number,omitempty"`
+	LineItems       []CreditNoteLineItem `json:"line_items"`
+}
+
+// CreditNoteLineItem credits the Zoho item of one invoice line.
+type CreditNoteLineItem struct {
+	ItemID    string          `json:"item_id,omitempty"`
+	InvoiceID string          `json:"invoice_id"`
+	Name      string          `json:"name,omitempty"`
+	Rate      decimal.Decimal `json:"rate"`
+	Quantity  decimal.Decimal `json:"quantity"`
+}
+
+type CreditNoteResponse struct {
+	CreditNoteID     string          `json:"creditnote_id"`
+	CreditNoteNumber string          `json:"creditnote_number,omitempty"`
+	Status           string          `json:"status,omitempty"`
+	Total            decimal.Decimal `json:"total,omitempty"`
+	Balance          decimal.Decimal `json:"balance,omitempty"`
+}
+
+// CreditNoteRefundRequest is the body for POST /books/v3/creditnotes/{id}/refunds.
+type CreditNoteRefundRequest struct {
+	Date            string          `json:"date"`
+	RefundMode      string          `json:"refund_mode,omitempty"`
+	Amount          decimal.Decimal `json:"amount"`
+	ExchangeRate    float64         `json:"exchange_rate,omitempty"`
+	FromAccountID   string          `json:"from_account_id,omitempty"`
+	ReferenceNumber string          `json:"reference_number,omitempty"`
+}
+
+type CreditNoteRefundResponse struct {
+	CreditNoteRefundID string `json:"creditnote_refund_id"`
+}
+
+// CreditNoteApplyRequest is the body for POST /books/v3/creditnotes/{id}/invoices.
+type CreditNoteApplyRequest struct {
+	Invoices []CreditNoteInvoiceApply `json:"invoices"`
+}
+
+type CreditNoteInvoiceApply struct {
+	InvoiceID     string          `json:"invoice_id"`
+	AmountApplied decimal.Decimal `json:"amount_applied"`
+}
+
+// InvoiceCreditApplied is one credit note applied to an invoice, from GET /books/v3/invoices/{id}/creditsapplied.
+type InvoiceCreditApplied struct {
+	CreditNoteID         string          `json:"creditnote_id"`
+	CreditNotesInvoiceID string          `json:"creditnotes_invoice_id"`
+	AmountApplied        decimal.Decimal `json:"amount_applied"`
 }

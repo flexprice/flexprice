@@ -380,8 +380,8 @@ func (c *redisCacheImpl) ForceCacheDelete(ctx context.Context, key string) {
 	}
 }
 
-func (c *redisCacheImpl) ForceCacheDeleteBulk(ctx context.Context, keys []string) {
-	if c == nil || c.client == nil || len(keys) == 0 {
+func (c *redisCacheImpl) DeleteBulk(ctx context.Context, keys []string) {
+	if c == nil || !c.IsEnabled() || len(keys) == 0 {
 		return
 	}
 	pipe := c.client.Pipeline()
@@ -452,7 +452,7 @@ func (c *redisCacheImpl) GetHashBulk(ctx context.Context, keys []string) ([]map[
 	return hashes, nil
 }
 
-func (c *redisCacheImpl) GetSortedSetBulk(ctx context.Context, keys []string) ([]map[string]float64, error) {
+func (c *redisCacheImpl) GetMaxBulk(ctx context.Context, keys []string) ([]map[string]float64, error) {
 	if c == nil || c.client == nil {
 		return nil, errRedisUnavailable
 	}

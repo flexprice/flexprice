@@ -514,7 +514,7 @@ func (s *CreditNoteServiceSuite) TestCreateCreditNote() {
 			validate: func(resp *dto.CreditNoteResponse) {
 				s.Equal(types.CreditNoteStatusFinalized, resp.CreditNoteStatus)
 				s.Equal(types.CreditNoteTypeAdjustment, resp.CreditNoteType)
-				s.Equal(decimal.NewFromFloat(20.00), resp.TotalAmount)
+				s.True(decimal.NewFromFloat(20.00).Equal(resp.TotalAmount), "expected total 20, got %s", resp.TotalAmount)
 				s.Equal("USD", resp.Currency)
 				s.Len(resp.LineItems, 1)
 			},
@@ -538,7 +538,7 @@ func (s *CreditNoteServiceSuite) TestCreateCreditNote() {
 			validate: func(resp *dto.CreditNoteResponse) {
 				s.Equal(types.CreditNoteStatusFinalized, resp.CreditNoteStatus)
 				s.Equal(types.CreditNoteTypeRefund, resp.CreditNoteType)
-				s.Equal(decimal.NewFromFloat(50.00), resp.TotalAmount)
+				s.True(decimal.NewFromFloat(50.00).Equal(resp.TotalAmount), "expected total 50, got %s", resp.TotalAmount)
 			},
 		},
 		{
@@ -693,7 +693,7 @@ func (s *CreditNoteServiceSuite) TestCreateCreditNote() {
 			validate: func(resp *dto.CreditNoteResponse) {
 				s.Equal(types.CreditNoteStatusFinalized, resp.CreditNoteStatus)
 				s.Equal(types.CreditNoteTypeAdjustment, resp.CreditNoteType, "Should be ADJUSTMENT type for pending payment status")
-				s.Equal(decimal.NewFromFloat(30.00), resp.TotalAmount)
+				s.True(decimal.NewFromFloat(30.00).Equal(resp.TotalAmount), "expected total 30, got %s", resp.TotalAmount)
 			},
 		},
 	}

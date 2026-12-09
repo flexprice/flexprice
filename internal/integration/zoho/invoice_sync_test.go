@@ -73,8 +73,12 @@ func (f *fakeSyncZohoClient) CreateCustomerPayment(_ context.Context, req *Custo
 	return NewCustomerPaymentResponse("zoho_payment_1"), nil
 }
 
+// ResolveInvoiceCurrency resolves as for an INR-base org with USD enabled.
 func (f *fakeSyncZohoClient) ResolveInvoiceCurrency(_ context.Context, invoiceCurrency string) (string, float64, error) {
-	return invoiceCurrency, 1, nil
+	if invoiceCurrency == "USD" {
+		return "zcur_usd", 85.5, nil
+	}
+	return "zcur_inr", 1, nil
 }
 
 func (f *fakeSyncZohoClient) GetZohoBooksSyncConfig(_ context.Context) (*types.SyncConfig, error) {
@@ -132,7 +136,7 @@ func (f *fakeSyncInvoiceRepo) Update(_ context.Context, _ *invoice.Invoice) erro
 
 type fakeSyncCustomerSvc struct{}
 
-func (fakeSyncCustomerSvc) GetOrCreateZohoCustomer(_ context.Context, _ *customer.Customer) (string, error) {
+func (fakeSyncCustomerSvc) GetOrCreateZohoCustomer(_ context.Context, _ *customer.Customer, _ string) (string, error) {
 	return "zoho_cust_1", nil
 }
 
@@ -149,6 +153,17 @@ type countingCustomerSvc struct {
 func (c *countingCustomerSvc) SyncCustomerUpdate(_ context.Context, _ *customer.Customer) error {
 	c.updates++
 	return nil
+}
+
+// currencyCustomerSvc records the invoice currency passed for contact creation.
+type currencyCustomerSvc struct {
+	fakeSyncCustomerSvc
+	invoiceCurrency string
+}
+
+func (c *currencyCustomerSvc) GetOrCreateZohoCustomer(_ context.Context, _ *customer.Customer, invoiceCurrency string) (string, error) {
+	c.invoiceCurrency = invoiceCurrency
+	return "zoho_cust_1", nil
 }
 
 type fakeSyncItemSyncSvc struct{}
@@ -420,6 +435,38 @@ func TestSyncInvoiceToZoho_ReceivableAccount(t *testing.T) {
 	assert.Equal(t, "460000000000462", client.createInvoiceReq.AccountID)
 }
 
+// The invoice is sent with Zoho's currency_id and rate, and a new contact gets the invoice currency.
+func TestSyncInvoiceToZoho_Currency(t *testing.T) {
+	tests := []struct {
+		name             string
+		currency         string
+		wantCurrencyID   string
+		wantExchangeRate float64
+	}{
+		{name: "USD invoice for an INR-base org", currency: "USD", wantCurrencyID: "zcur_usd", wantExchangeRate: 85.5},
+		{name: "invoice in the base currency", currency: "INR", wantCurrencyID: "zcur_inr", wantExchangeRate: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			line := []testLineItem{{name: "Charge", priceID: "price_1", amount: "100"}}
+			svc, client := newSyncTestService(buildTestInvoice(tt.currency, "0", "", "", line), nil)
+			customerSvc := &currencyCustomerSvc{}
+			svc.customerSvc = customerSvc
+
+			_, err := svc.SyncInvoiceToZoho(context.Background(), ZohoInvoiceSyncRequest{InvoiceID: "inv_1"})
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.currency, customerSvc.invoiceCurrency)
+			assert.Equal(t, tt.wantCurrencyID, client.createInvoiceReq.CurrencyID)
+			assert.Equal(t, tt.wantExchangeRate, client.createInvoiceReq.ExchangeRate)
+
+			raw, err := json.Marshal(client.createInvoiceReq)
+			require.NoError(t, err)
+			assert.Contains(t, string(raw), `"currency_id":"`+tt.wantCurrencyID+`"`)
+		})
+	}
+}
+
 // Zero-amount line items are skipped, and they can never carry a discount.
 func TestSyncInvoiceToZoho_SkipsZeroAmountLines(t *testing.T) {
 	inv := buildTestInvoice("INR", "600", "", "", []testLineItem{
@@ -626,6 +673,8 @@ func TestSetDates(t *testing.T) {
 		{name: "end of month issued 1st", subTerms: lo.ToPtr(types.PaymentTermsEndOfMonth), issueDate: ist(9, 1), dueDate: ist(9, 30), wantDate: "2026-09-01", wantDue: "2026-09-30", wantTerms: lo.ToPtr(-2)},
 		{name: "tenant end of next month", tenantTerms: lo.ToPtr(types.PaymentTermsEndOfNextMonth), issueDate: ist(9, 28), dueDate: ist(10, 31), wantDate: "2026-09-28", wantDue: "2026-10-31", wantTerms: lo.ToPtr(-3)},
 		{name: "subscription net overrides tenant", subTerms: lo.ToPtr(types.PaymentTerms30Net), tenantTerms: lo.ToPtr(types.PaymentTermsEndOfMonth), issueDate: ist(9, 1), dueDate: ist(10, 1), wantDate: "2026-09-01", wantDue: "2026-10-01", wantTerms: lo.ToPtr(30), wantLabel: "Net 30"},
+		{name: "custom net days", subTerms: lo.ToPtr(types.PaymentTerms("120 NET")), issueDate: ist(9, 1), dueDate: ist(12, 30), wantDate: "2026-09-01", wantDue: "2026-12-30", wantTerms: lo.ToPtr(120), wantLabel: "Net 120"},
+		{name: "due on receipt", subTerms: lo.ToPtr(types.PaymentTermsDueOnReceipt), issueDate: ist(9, 1), dueDate: ist(9, 1), wantDate: "2026-09-01", wantDue: "2026-09-01", wantTerms: lo.ToPtr(0), wantLabel: "Due on Receipt"},
 		{name: "due date no longer matches terms", subTerms: lo.ToPtr(types.PaymentTermsEndOfMonth), issueDate: ist(9, 1), dueDate: ist(10, 15), wantDate: "2026-09-01", wantDue: "2026-10-15"},
 		{name: "no terms sends due date only", issueDate: ist(9, 1), dueDate: ist(9, 2), wantDate: "2026-09-01", wantDue: "2026-09-02"},
 		{name: "issue date in subscription timezone", subTerms: lo.ToPtr(types.PaymentTermsEndOfMonth), issueDate: time.Date(2026, 10, 1, 0, 30, 0, 0, kolkata), dueDate: time.Date(2026, 10, 31, 0, 30, 0, 0, kolkata), wantDate: "2026-10-01", wantDue: "2026-10-31", wantTerms: lo.ToPtr(-2)},
@@ -634,8 +683,9 @@ func TestSetDates(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			termsType, days := lo.FromPtr(tt.subTerms).Parts()
 			svc := &InvoiceService{
-				subRepo:      &fakeDueDateSubRepo{sub: &subscription.Subscription{Timezone: "Asia/Kolkata", PaymentTerms: tt.subTerms}},
+				subRepo:      &fakeDueDateSubRepo{sub: &subscription.Subscription{Timezone: "Asia/Kolkata", PaymentTermsType: termsType, PaymentTermsDays: days}},
 				settingsRepo: &fakeDueDateSettingsRepo{terms: tt.tenantTerms},
 			}
 			inv := &invoice.Invoice{DueDate: lo.ToPtr(tt.dueDate.UTC()), IssueDate: lo.ToPtr(tt.issueDate.UTC())}

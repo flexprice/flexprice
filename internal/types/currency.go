@@ -237,6 +237,16 @@ func FromSmallestUnit(smallestUnitAmount int64, currency string) decimal.Decimal
 	return decimal.NewFromInt(smallestUnitAmount).Div(divisor)
 }
 
+// GatewayAmountMatches reports whether a gateway charge in smallest units settles the expected amount and currency.
+func GatewayAmountMatches(smallestUnitAmount int64, currency string, expected decimal.Decimal, expectedCurrency string) bool {
+	if !strings.EqualFold(currency, expectedCurrency) {
+		return false
+	}
+	charged := FromSmallestUnit(smallestUnitAmount, currency)
+	// Accepts truncated or rounded submissions.
+	return charged.Sub(expected).Abs().LessThan(FromSmallestUnit(1, currency))
+}
+
 // RoundToCurrencyPrecision rounds a decimal amount to the appropriate currency precision.
 //
 // This function ensures monetary amounts are displayed and processed with the correct

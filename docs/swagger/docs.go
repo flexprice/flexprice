@@ -1596,13 +1596,15 @@ const docTemplate = `{
                         "enum": [
                             "published",
                             "deleted",
-                            "archived"
+                            "archived",
+                            "suppressed"
                         ],
                         "type": "string",
                         "x-enum-varnames": [
                             "StatusPublished",
                             "StatusDeleted",
-                            "StatusArchived"
+                            "StatusArchived",
+                            "StatusSuppressed"
                         ],
                         "name": "status",
                         "in": "query"
@@ -1956,6 +1958,59 @@ const docTemplate = `{
                 }
             }
         },
+        "/checkout/sessions/search": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when listing checkout sessions, e.g. a customer's sessions. Expand is not supported here; read one session with GET /checkout/sessions/{id}?expand=invoice,payment for its invoice, payment and attempts.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Checkout"
+                ],
+                "summary": "Query checkout sessions",
+                "operationId": "queryCheckoutSession",
+                "parameters": [
+                    {
+                        "description": "Filter",
+                        "name": "filter",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/types.CheckoutSessionFilter"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ListCheckoutSessionsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
         "/checkout/sessions/{id}": {
             "get": {
                 "security": [
@@ -1978,6 +2033,12 @@ const docTemplate = `{
                         "name": "id",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Comma-separated fields to expand: invoice, payment",
+                        "name": "expand",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -1985,6 +2046,12 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/CheckoutSessionResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     },
                     "404": {
@@ -2093,6 +2160,477 @@ const docTemplate = `{
                         }
                     }
                 }
+            }
+        },
+        "/collections/board": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when you need every open invoice by where it stands: sent but not due, overdue (one card per invoice, split by reminder status), and paid in the last 7 days. Counts and per-currency totals cover whole columns and follow the q and currency filters; by default no cards are returned (limit 0): each column carries count and totals, and has_more is true when the column has cards to fetch with GET /collections/board/columns/{key}. With limit above 0 the first page of cards is returned too, and has_more says more cards follow. available_currencies lists the currencies of open invoices and of the invoices the Paid column can show, before q and currency apply.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Collections"
+                ],
+                "summary": "Get collections board",
+                "operationId": "getCollectionsBoard",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Cards per column in this response (0-200, default 0 = counts and totals only)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Start of the date range, YYYY-MM-DD (UTC, inclusive): open columns by due date, Paid by paid date. Without from and to, open columns are unbounded and Paid is the last 7 days",
+                        "name": "from",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "End of the date range, YYYY-MM-DD (UTC, inclusive); at most 5 years after from",
+                        "name": "to",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Keep receivables whose customer name, customer email or invoice number contains this text (case-insensitive, max 100 characters)",
+                        "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Keep receivables in this currency (case-insensitive)",
+                        "name": "currency",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/CollectionsBoardResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Collections is not enabled for this environment",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
+        "/collections/board/columns/{key}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when you need the cards of one board column, one page at a time, after the board call. Pages are numbered from 1 and ordered stably (not due by due date, overdue and held by remaining balance, chasing by newest approval first, paid by newest payment first); send the as_of of the board response, and the same from and to, with every page so the overdue boundary, the date range and the 7-day window do not move while you scroll. A row that changes between page requests can repeat or be skipped, so reset pages when the board changes. Page times limit may not exceed 5000.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Collections"
+                ],
+                "summary": "Get a page of a collections board column",
+                "operationId": "getCollectionsBoardColumn",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Column key: not_due, overdue, chasing, held or paid_this_week",
+                        "name": "key",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page number, from 1 (default 1)",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "as_of (RFC3339) of the board response; within the last 24 hours and not in the future",
+                        "name": "as_of",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Cards per page (1-200, default 15)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Start of the date range, YYYY-MM-DD (UTC, inclusive): open columns by due date, Paid by paid date. Without from and to, open columns are unbounded and Paid is the last 7 days",
+                        "name": "from",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "End of the date range, YYYY-MM-DD (UTC, inclusive); at most 5 years after from",
+                        "name": "to",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Keep receivables whose customer name, customer email or invoice number contains this text (case-insensitive, max 100 characters)",
+                        "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Keep receivables in this currency (case-insensitive)",
+                        "name": "currency",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/CollectionsColumnPageResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request, as_of or page too deep",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Collections is not enabled for this environment",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Unknown column",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
+        "/collections/reminders": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when you need the payment reminder of each overdue invoice with its tone, text and status. A reminder nobody acted on is rendered when read and stored nowhere; only edits and decisions are stored. The id of a reminder is its invoice id. The list is paged and nothing is sent. Order: status=approved lists the newest approval first (ties by invoice id); every other list puts the largest remaining balance first (ties by invoice id). Approvals made after as_of are left out of the list and the summary. from and to narrow the list and the summary by due date (invoices without a due date are left out when either is given); The summary (counts per status, totals per currency) follows from, to, currency and q like the board, and ignores status and customer_id so the status tabs count every status; available_currencies lists the currencies of open invoices and of invoices paid in the last 7 days, regardless of filters.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Collections"
+                ],
+                "summary": "List reminder drafts",
+                "operationId": "listReminderDrafts",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "pending, approved, held or skipped",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Match customer name, email or invoice number",
+                        "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Customer ID",
+                        "name": "customer_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Currency code",
+                        "name": "currency",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (1-100, default 15)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page number, from 1 (default 1); page times limit may not exceed 5000",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Start of the due date range, YYYY-MM-DD (UTC, inclusive); applies to the list and the summary",
+                        "name": "from",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "End of the due date range, YYYY-MM-DD (UTC, inclusive); at most 5 years after from",
+                        "name": "to",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "as_of (RFC3339) of an earlier response; within the last 24 hours and not in the future",
+                        "name": "as_of",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ListRemindersResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Collections is not enabled for this environment",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
+        "/collections/reminders/bulk-update": {
+            "put": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when you want to apply one status (and optionally tone) change to up to 200 invoices at once, with the same rules as updating one reminder. Subject and body are not allowed. All or nothing: if any invoice cannot take the change (unknown or not overdue, a change not legal for its status, someone changed it meanwhile, or, where emails are on, an approval for a customer without an email address), the request fails and no invoice changes. The error details name the invoice. Approving queues each email for the dispatcher.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Collections"
+                ],
+                "summary": "Update reminders in bulk",
+                "operationId": "bulkUpdateReminderDrafts",
+                "parameters": [
+                    {
+                        "description": "Invoice IDs and the change",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/BulkUpdateRemindersRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/BulkUpdateRemindersResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Collections is not enabled for this environment",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "An invoice was not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "An invoice cannot take the change or was changed meanwhile",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
+            }
+        },
+        "/collections/reminders/update/{id}": {
+            "put": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when you need to approve, hold, skip or reopen (status pending) a reminder, edit its tone, subject or body, or both at once. The request decides: status is pending, approved, held or skipped (omit it to keep the current one); status_reason is required for held and optional for skipped. A tone change rewrites subject and body from that tone's template, then a subject or body in the same request is applied on top. Allowed moves: pending to approved, held or skipped; held to pending, approved or skipped; approved or skipped to pending. Mail can only be edited while pending or held. Where emails are on for the environment, approving queues the email and fails with 400 when the customer has no email address (customer_email is empty and no contact person lists invoice_payment_reminder in email_types) or the tenant has no reply-to email; where emails are off, approving only records the decision.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Collections"
+                ],
+                "summary": "Update reminder",
+                "operationId": "updateReminderDraft",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Invoice ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Target status and/or mail changes",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/UpdateReminderRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/InvoiceReminderResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Collections is not enabled for this environment",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Invoice is not open and overdue",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Not allowed in the reminder's status, or changed by someone else",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
+            }
+        },
+        "/collections/reminders/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when you need the reminder of one overdue invoice. The id is the invoice id; 404 when the invoice is not open and overdue.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Collections"
+                ],
+                "summary": "Get reminder draft",
+                "operationId": "getReminderDraft",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Invoice ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/InvoiceReminderResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Collections is not enabled for this environment",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
             }
         },
         "/commitments": {
@@ -2812,6 +3350,63 @@ const docTemplate = `{
                 "x-scope": "read"
             }
         },
+        "/contracts/upload": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when you have a signed contract file to read. Stores the file, creates a draft contract with extraction_status pending and queues AI extraction. Poll GET /contracts/{id} until extraction_status is completed or failed.",
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Contracts"
+                ],
+                "summary": "Upload contract",
+                "operationId": "uploadContract",
+                "parameters": [
+                    {
+                        "type": "file",
+                        "description": "Contract file (PDF, PNG or JPG, up to 20 MB)",
+                        "name": "file",
+                        "in": "formData",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/ContractResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Contract processing unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
+            }
+        },
         "/contracts/{id}": {
             "get": {
                 "security": [
@@ -2864,6 +3459,272 @@ const docTemplate = `{
                     }
                 },
                 "x-scope": "read"
+            }
+        },
+        "/contracts/{id}/activate": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when a completed draft contract starts. Activates the contract and its draft subscriptions from term_start, which must not be before the term start it was completed with. With revenue recognition on, its performance obligations follow asynchronously: active, or satisfied once their service has ended.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Contracts"
+                ],
+                "summary": "Activate contract",
+                "operationId": "activateContract",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Contract ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Term start",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/ActivateContractRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ContractResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
+            }
+        },
+        "/contracts/{id}/complete-draft": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use after reviewing a draft contract. Creates its subscription from the charges, and the given performance obligations, as drafts. With activate true, then activates the contract and its subscription; if activation fails the contract stays a completed draft to activate again. With revenue recognition on, its performance obligations follow asynchronously: active, or satisfied once their service has ended.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Contracts"
+                ],
+                "summary": "Complete draft contract",
+                "operationId": "completeContractDraft",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Contract ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Customer, products, charges, performance obligations and activation",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/CompleteDraftRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ContractResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
+            }
+        },
+        "/contracts/{id}/review": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use to load the reviewer's working copy of an uploaded contract's terms, with derived values and what is left to check. Before the first save it is the extraction.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Contracts"
+                ],
+                "summary": "Get contract review",
+                "operationId": "getContractReview",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Contract ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ContractReviewResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
+        "/contracts/{id}/review/{step}": {
+            "put": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use to save one review step (overview, customer, charges, promises or terms) of an uploaded contract: edited term values, confirmed terms, on the customer step the customer decision, on the charges step added and removed charges, and on the promises step the performance obligations.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Contracts"
+                ],
+                "summary": "Save contract review step",
+                "operationId": "saveContractReviewStep",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Contract ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "overview",
+                            "customer",
+                            "charges",
+                            "promises",
+                            "terms"
+                        ],
+                        "type": "string",
+                        "description": "Review step",
+                        "name": "step",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Step edits",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/SaveContractReviewRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ContractReviewResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
             }
         },
         "/costs": {
@@ -4366,6 +5227,118 @@ const docTemplate = `{
                 "x-scope": "write"
             }
         },
+        "/customers/deletion-requests": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when reviewing deletion requests across customers, including suppressed customers. Requires Super Admin access; service-account credentials are rejected. Lists the current environment only.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Customers"
+                ],
+                "summary": "List customer deletion requests",
+                "operationId": "listCustomerDeletionRequests",
+                "parameters": [
+                    {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "collectionFormat": "multi",
+                        "description": "Filter by deletion state",
+                        "name": "states",
+                        "in": "query"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "collectionFormat": "multi",
+                        "description": "Filter by customer IDs",
+                        "name": "customer_ids",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by subject reference",
+                        "name": "subject_ref",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Requested at or after (RFC3339)",
+                        "name": "start_time",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Requested at or before (RFC3339)",
+                        "name": "end_time",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page offset",
+                        "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Sort field: created_at, updated_at, requested_at, state",
+                        "name": "sort",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Sort order: asc or desc",
+                        "name": "order",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ListCustomerDeletionRequestsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Super Admin access required",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
         "/customers/external/{external_id}": {
             "get": {
                 "security": [
@@ -4417,6 +5390,69 @@ const docTemplate = `{
                         }
                     }
                 }
+            }
+        },
+        "/customers/external/{external_id}/deletion-request": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when checking the open deletion request of a customer by your own customer id. Requires Super Admin access; service-account credentials are rejected.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Customers"
+                ],
+                "summary": "Get customer deletion request by external ID",
+                "operationId": "getCustomerDeletionRequestByExternalID",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Customer external ID",
+                        "name": "external_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/CustomerDeletionRequestResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Super Admin access required",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
             }
         },
         "/customers/external/{external_id}/entitlements": {
@@ -4907,6 +5943,147 @@ const docTemplate = `{
                         }
                     }
                 }
+            }
+        },
+        "/customers/{id}/deletion-request": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when checking the open deletion request of a customer. Requires Super Admin access; service-account credentials are rejected.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Customers"
+                ],
+                "summary": "Get customer deletion request",
+                "operationId": "getCustomerDeletionRequest",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Customer ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/CustomerDeletionRequestResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Super Admin access required",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            },
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when a customer asks to be deleted. Requires Super Admin access; service-account credentials are rejected. Records the request and suppresses the customer, which becomes unreadable; repeat calls return the existing open request.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Customers"
+                ],
+                "summary": "Create customer deletion request",
+                "operationId": "createCustomerDeletionRequest",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Customer ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Deletion request",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/CreateCustomerDeletionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/CustomerDeletionRequestResponse"
+                        }
+                    },
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/CustomerDeletionRequestResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Super Admin access required, or tenant suspended",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
             }
         },
         "/customers/{id}/entitlements": {
@@ -5708,6 +6885,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
+                    },
+                    "503": {
+                        "description": "May be accepted; assign event_id before the first request and reuse it on retry",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
                     }
                 }
             }
@@ -5805,13 +6988,19 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Invalid request",
+                        "description": "Invalid request or oversize event; others may be accepted",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "May be partly accepted; assign event_id to every event before the first request and reuse those IDs on retry",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -5826,7 +7015,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Hard-deletes ingested events and the meter usage they produced for the named customers and period, optionally narrowed by feature or by exact event id. Refused when anything in scope has already been invoiced. Irreversible.",
+                "description": "Hard-deletes ingested events and the meter usage they produced for the named customers and period, optionally narrowed by feature or by exact event id. Irreversible. The deletion is asynchronous: a 202 only means the request was accepted and queued, and a schedule that runs every 30 minutes picks it up; pickup can take longer behind other requests. Poll GET /events/delete/{request_id} for the outcome. Synchronous refusals are an invalid request, a marketplace customer, an already invoiced period, a manually edited draft invoice in the period, a deletion already in progress, and replicated ClickHouse. A request with more than 1,000,000 events (TOO_MANY_EVENTS) or an event shared with a meter outside the request (MULTIPLE_METERS_PER_EVENT) is accepted, then surfaces as FAILED with a failure_reason.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5850,20 +7039,14 @@ const docTemplate = `{
                     }
                 ],
                 "responses": {
-                    "200": {
-                        "description": "OK",
+                    "202": {
+                        "description": "Accepted",
                         "schema": {
                             "$ref": "#/definitions/DeleteEventsResponse"
-                        },
-                        "headers": {
-                            "X-Request-ID": {
-                                "type": "string",
-                                "description": "Identifies this deletion in deleted_events_logs"
-                            }
                         }
                     },
                     "400": {
-                        "description": "Invalid request, or a guard refused the deletion",
+                        "description": "Invalid request, or a synchronous guard refused it (marketplace customer, invoiced period, manually edited draft, replicated ClickHouse)",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -5876,6 +7059,126 @@ const docTemplate = `{
                     },
                     "409": {
                         "description": "A deletion is already in progress for a customer in this request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "delete"
+            }
+        },
+        "/events/delete/{request_id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Returns the progress of an event deletion request. A new request stays DELETING at step WAITING until a scheduled run picks it up. Runs start every 30 minutes; pickup can take longer behind other requests. A FAILED request carries a failure_reason: TOO_MANY_EVENTS or MULTIPLE_METERS_PER_EVENT. A DELETING request with a last_error is skipped by the schedule until it is retried.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Events"
+                ],
+                "summary": "Get event deletion status",
+                "operationId": "getEventDeletion",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Deletion request id",
+                        "name": "request_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/EventDeletionStatusResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Caller lacks the capability, or is a service account",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No deletion request with this id",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
+        "/events/delete/{request_id}/retry": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Requeues a deletion request that is still deleting and recorded a failure (last_error). It clears the failure; a later scheduled run picks it up. A request without a recorded failure is already queued for the next scheduled run; poll GET /events/delete/{request_id} for status. A Phase 1 request that predates retry support is refused with 400; it is closed automatically after an hour, then resubmit the deletion.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Events"
+                ],
+                "summary": "Retry event deletion",
+                "operationId": "retryEventDeletion",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Deletion request id",
+                        "name": "request_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/DeleteEventsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "The request is completed or failed, or is a Phase 1 request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Caller lacks the capability, or is a service account",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No deletion request with this id",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "The request has no recorded failure and is already queued for the next scheduled run",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -8018,7 +9321,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when listing journal entries by period, event type, account, customer, contract, performance obligation or source. Returns a paginated list with lines.",
+                "description": "Use when listing journal entries by period, event type, entry status, account, customer, contract, performance obligation or source. Returns a paginated list with lines.",
                 "consumes": [
                     "application/json"
                 ],
@@ -8277,13 +9580,15 @@ const docTemplate = `{
                         "enum": [
                             "published",
                             "deleted",
-                            "archived"
+                            "archived",
+                            "suppressed"
                         ],
                         "type": "string",
                         "x-enum-varnames": [
                             "StatusPublished",
                             "StatusDeleted",
-                            "StatusArchived"
+                            "StatusArchived",
+                            "StatusSuppressed"
                         ],
                         "name": "status",
                         "in": "query"
@@ -10496,13 +11801,15 @@ const docTemplate = `{
                         "enum": [
                             "published",
                             "deleted",
-                            "archived"
+                            "archived",
+                            "suppressed"
                         ],
                         "type": "string",
                         "x-enum-varnames": [
                             "StatusPublished",
                             "StatusDeleted",
-                            "StatusArchived"
+                            "StatusArchived",
+                            "StatusSuppressed"
                         ],
                         "name": "status",
                         "in": "query"
@@ -11138,6 +12445,178 @@ const docTemplate = `{
                     }
                 },
                 "x-scope": "write"
+            }
+        },
+        "/revenue_recognition/recognize": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use to recognize revenue now instead of waiting for the daily run, for one contract, one customer or the whole environment. Posts billing the hooks missed, then recomputes the non-finalized (preview and draft) recognition entries; finalized entries are never changed. Runs in the background; poll GET /revenue_recognition/recognize/{workflow_id}.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Revenue Recognition"
+                ],
+                "summary": "Recognize revenue",
+                "operationId": "recognizeRevenue",
+                "parameters": [
+                    {
+                        "description": "Scope: contract_id, customer_id, or empty for the whole environment",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/RecognizeRevenueRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/RevenueRecognitionRunResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Contract or customer not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "A run for this scope is already running",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
+            }
+        },
+        "/revenue_recognition/recognize/{workflow_id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use to follow a run started from POST /revenue_recognition/recognize: queued, running, completed or failed.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Revenue Recognition"
+                ],
+                "summary": "Get revenue recognition run",
+                "operationId": "getRevenueRecognition",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workflow ID returned when the run started",
+                        "name": "workflow_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Run ID returned when the run started; omit for the workflow ID's latest run",
+                        "name": "run_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/RevenueRecognitionRunResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Run not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
+        "/revenue_reports/invoicing_schedule": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when showing what contracts or subscriptions invoiced, voided and will still invoice per month, as invoice totals. Invoiced and void come from finalized and voided invoices on their billing date; upcoming comes from draft invoices and the invoice preview of each period not invoiced yet. Covers at most 36 months.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Revenue Reports"
+                ],
+                "summary": "Get invoicing schedule",
+                "operationId": "getInvoicingSchedule",
+                "parameters": [
+                    {
+                        "description": "Invoicing schedule request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/InvoicingScheduleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/InvoicingScheduleResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
             }
         },
         "/revenue_reports/rollforward": {
@@ -12926,7 +14405,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when a customer stops temporarily. Pauses an active subscription now: usage and arrear fixed charges up to the pause are billed on a closing invoice, and every paused period after it gets a $0 skipped invoice.",
+                "description": "Use when a customer stops temporarily. Pauses an active subscription now without raising an invoice.",
                 "consumes": [
                     "application/json"
                 ],
@@ -12991,7 +14470,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when a paused customer comes back. Resumes a paused subscription now on its existing billing anchor: the first period runs from the resume to the next billing date and its advance charges are invoiced at once.",
+                "description": "Use when a paused customer comes back. Resumes a paused subscription now without raising an invoice: its scheduled cancellation is removed and the period's invoice is billed at the period end.",
                 "consumes": [
                     "application/json"
                 ],
@@ -13228,13 +14707,15 @@ const docTemplate = `{
                         "enum": [
                             "published",
                             "deleted",
-                            "archived"
+                            "archived",
+                            "suppressed"
                         ],
                         "type": "string",
                         "x-enum-varnames": [
                             "StatusPublished",
                             "StatusDeleted",
-                            "StatusArchived"
+                            "StatusArchived",
+                            "StatusSuppressed"
                         ],
                         "name": "status",
                         "in": "query"
@@ -13406,7 +14887,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when listing or managing scheduled tasks in an admin UI. Returns a list; supports filtering by status, type, and pagination.",
+                "description": "Use when listing or managing scheduled tasks in an admin UI. Returns all exports, including those without a connection; supports filtering and pagination.\nreport and analytics_view rows omit source_config when the caller lacks analytics read access.",
                 "consumes": [
                     "application/json"
                 ],
@@ -13483,7 +14964,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when setting up recurring data exports or other scheduled jobs. Ideal for report generation or syncing data on a schedule.",
+                "description": "Use when setting up recurring data exports or other scheduled jobs. Ideal for report generation or syncing data on a schedule.\nconnection_id is optional. Without it the export is written to a Flexprice-managed bucket (managed_copy=true) and downloaded from the console; job_config may then only set export_metadata_fields and compression. job_config is required when connection_id is set.\ninterval is hourly, daily, weekly, monthly or manual; 15MIN, 30MIN and custom are retired and rejected; a pre-existing export may still report one. Clients should tolerate new values. schedule ({hour, minute, day_of_week 0 (Sunday) to 6 (Saturday), day_of_month 1-28, timezone}) is required for weekly and monthly, optional for hourly and daily, and not allowed for manual; timezone is an IANA name and is required inside schedule. Weekly schedules require day_of_week and monthly schedules require day_of_month; each is rejected for other intervals. A schedule time that daylight saving skips or repeats in its timezone (for example 02:30 or 01:30 America/Los_Angeles) is rejected for daily, weekly and monthly exports.\nWindow = the previous full period before the scheduled time, in the schedule's timezone; weekly = the previous full ISO week (Monday 00:00 to the following Monday 00:00) whatever day_of_week is, so a Sunday run covers the week that ended six days earlier; monthly = previous calendar month; manual = previous UTC day unless a window is given.\nentity_type report or analytics_view exports a predefined report or a saved view and requires source_config ({report_key, report_params} for report, {view_id} for analytics_view); source_config is rejected for other entity types and cannot be changed later. Clients should tolerate new entity_type values.\nReport sources allow interval daily, weekly, monthly or manual; schedule is required unless manual. The window is the period before the scheduled time's date in the schedule's timezone, as whole UTC days (a Dec 1 00:30 Asia/Kolkata monthly run covers November UTC), and a custom run window must be whole UTC days and its end is exclusive (Nov 1 to Nov 10 excludes Nov 10). A timeseries report grain (or the report's default grain) may not be coarser than the interval: week or month on daily and month on weekly are rejected. export_metadata_fields is not allowed. These exports also need analytics read access.",
                 "consumes": [
                     "application/json"
                 ],
@@ -13535,7 +15016,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when you need to load a single scheduled task (e.g. to show details in a UI or check its configuration).",
+                "description": "Use when you need to load a single scheduled task (e.g. to show details in a UI or check its configuration).\nreport and analytics_view exports need analytics read access; without it this returns 403.",
                 "consumes": [
                     "application/json"
                 ],
@@ -13569,6 +15050,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
                     "404": {
                         "description": "Resource not found",
                         "schema": {
@@ -13589,7 +15076,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when pausing or resuming a scheduled task. Only the enabled field can be changed.",
+                "description": "Use when pausing, resuming, renaming or rescheduling a scheduled task. Send at least one of enabled, name or schedule.\nChanging schedule.timezone (an export without a schedule runs in UTC) is rejected once the export has a completed run; create a new export instead. A schedule time that daylight saving skips in its timezone is rejected for daily, weekly and monthly exports.",
                 "consumes": [
                     "application/json"
                 ],
@@ -13610,7 +15097,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Update request (enabled: true/false to pause/resume)",
+                        "description": "Update request (enabled, name, schedule)",
                         "name": "scheduled_task",
                         "in": "body",
                         "required": true,
@@ -13705,7 +15192,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when you need to run a scheduled export immediately (e.g. on-demand report or catch-up). Supports optional custom time range.",
+                "description": "Use when you need to run a scheduled export immediately (e.g. on-demand report or catch-up). Supports optional custom time range.\nWithout a requested time range, manual exports and exports with a schedule omit start_time and end_time from the response; other exports return the calculated range.\nReturns 400 when the export is paused (enabled is false); turn it on first.\nA custom window's end_time is exclusive: a window from Nov 1 to Nov 10 excludes Nov 10.",
                 "consumes": [
                     "application/json"
                 ],
@@ -14290,13 +15777,15 @@ const docTemplate = `{
                         "enum": [
                             "published",
                             "deleted",
-                            "archived"
+                            "archived",
+                            "suppressed"
                         ],
                         "type": "string",
                         "x-enum-varnames": [
                             "StatusPublished",
                             "StatusDeleted",
-                            "StatusArchived"
+                            "StatusArchived",
+                            "StatusSuppressed"
                         ],
                         "name": "status",
                         "in": "query"
@@ -15659,7 +17148,7 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
-                        "type": "number",
+                        "type": "string",
                         "name": "credits_available_gt",
                         "in": "query"
                     },
@@ -15734,13 +17223,15 @@ const docTemplate = `{
                         "enum": [
                             "published",
                             "deleted",
-                            "archived"
+                            "archived",
+                            "suppressed"
                         ],
                         "type": "string",
                         "x-enum-varnames": [
                             "StatusPublished",
                             "StatusDeleted",
-                            "StatusArchived"
+                            "StatusArchived",
+                            "StatusSuppressed"
                         ],
                         "name": "status",
                         "in": "query"
@@ -16824,6 +18315,29 @@ const docTemplate = `{
                 }
             }
         },
+        "/webhook-events/payment.attempt.succeeded": {
+            "post": {
+                "description": "Fired when one charge attempt succeeds. Doc-only for parsing.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Payment and refund"
+                ],
+                "summary": "payment.attempt.succeeded",
+                "responses": {
+                    "200": {
+                        "description": "Webhook payload",
+                        "schema": {
+                            "$ref": "#/definitions/webhookDto.PaymentAttemptWebhookPayload"
+                        }
+                    }
+                }
+            }
+        },
         "/webhook-events/payment.created": {
             "post": {
                 "description": "Fired when a new payment is created. Doc-only for parsing.",
@@ -17825,6 +19339,20 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/CreditGrantResponse"
+                    }
+                },
+                "pagination": {
+                    "$ref": "#/definitions/types.PaginationResponse"
+                }
+            }
+        },
+        "ListCustomerDeletionRequestsResponse": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/CustomerDeletionRequestResponse"
                     }
                 },
                 "pagination": {
@@ -18934,6 +20462,14 @@ const docTemplate = `{
                 "email": {
                     "type": "string"
                 },
+                "email_types": {
+                    "description": "email_types are the emails this person receives in place of the customer email, e.g. [\"invoice\"]",
+                    "type": "array",
+                    "maxItems": 10,
+                    "items": {
+                        "$ref": "#/definitions/types.EmailType"
+                    }
+                },
                 "first_name": {
                     "type": "string",
                     "maxLength": 100
@@ -19011,6 +20547,17 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.Status"
                 },
                 "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "ActivateContractRequest": {
+            "type": "object",
+            "required": [
+                "term_start"
+            ],
+            "properties": {
+                "term_start": {
                     "type": "string"
                 }
             }
@@ -20094,6 +21641,50 @@ const docTemplate = `{
                 }
             }
         },
+        "BulkUpdateRemindersRequest": {
+            "type": "object",
+            "properties": {
+                "body": {
+                    "type": "string"
+                },
+                "expected_body": {
+                    "type": "string"
+                },
+                "expected_subject": {
+                    "description": "ExpectedSubject and ExpectedBody are the text the reviewer saw. On an approval, the request fails with a conflict\nwhen the text that would be approved now differs (the invoice changed since the preview). Optional, approval only.",
+                    "type": "string"
+                },
+                "invoice_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "status": {
+                    "$ref": "#/definitions/types.ReminderStatus"
+                },
+                "status_reason": {
+                    "type": "string"
+                },
+                "subject": {
+                    "type": "string"
+                },
+                "tone": {
+                    "type": "string"
+                }
+            }
+        },
+        "BulkUpdateRemindersResponse": {
+            "type": "object",
+            "properties": {
+                "drafts": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/InvoiceReminderResponse"
+                    }
+                }
+            }
+        },
         "CancelScheduleRequest": {
             "description": "Request to cancel a subscription schedule (supports two modes)",
             "type": "object",
@@ -20535,6 +22126,9 @@ const docTemplate = `{
                 "checkout_invoice_id": {
                     "type": "string"
                 },
+                "checkout_payment": {
+                    "$ref": "#/definitions/PaymentResponse"
+                },
                 "checkout_payment_id": {
                     "type": "string"
                 },
@@ -20572,6 +22166,14 @@ const docTemplate = `{
                 },
                 "idempotency_key": {
                     "type": "string"
+                },
+                "invoice": {
+                    "description": "CheckoutInvoice and CheckoutPayment are returned only when expanded.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/InvoiceResponse"
+                        }
+                    ]
                 },
                 "metadata": {
                     "$ref": "#/definitions/types.Metadata"
@@ -20681,6 +22283,168 @@ const docTemplate = `{
                 },
                 "name": {
                     "description": "Name is required and must be different from the source plan's name",
+                    "type": "string"
+                }
+            }
+        },
+        "CollectionsBoardColumn": {
+            "type": "object",
+            "properties": {
+                "cards": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/CollectionsItem"
+                    }
+                },
+                "count": {
+                    "description": "Count is the number of invoices in the whole column.",
+                    "type": "integer"
+                },
+                "has_more": {
+                    "description": "HasMore is true when the column has cards beyond the ones in this response.",
+                    "type": "boolean"
+                },
+                "hint": {
+                    "type": "string"
+                },
+                "key": {
+                    "$ref": "#/definitions/types.CollectionsColumnKey"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "totals": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/CollectionsCurrencyTotal"
+                    }
+                }
+            }
+        },
+        "CollectionsBoardResponse": {
+            "type": "object",
+            "properties": {
+                "as_of": {
+                    "type": "string"
+                },
+                "available_currencies": {
+                    "description": "AvailableCurrencies lists the currencies of all open and recently paid receivables, before q and currency apply.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "columns": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/CollectionsBoardColumn"
+                    }
+                },
+                "range": {
+                    "description": "Range is the date range the board was read with (open columns by due date, paid by paid date); null when none\nwas given, then open columns are unbounded and paid is the last 7 days.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/CollectionsRange"
+                        }
+                    ],
+                    "x-nullable": true
+                }
+            }
+        },
+        "CollectionsColumnPageResponse": {
+            "type": "object",
+            "properties": {
+                "as_of": {
+                    "type": "string"
+                },
+                "cards": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/CollectionsItem"
+                    }
+                },
+                "has_more": {
+                    "type": "boolean"
+                },
+                "key": {
+                    "$ref": "#/definitions/types.CollectionsColumnKey"
+                },
+                "page": {
+                    "type": "integer"
+                },
+                "range": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/CollectionsRange"
+                        }
+                    ],
+                    "x-nullable": true
+                }
+            }
+        },
+        "CollectionsCurrencyTotal": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "string"
+                },
+                "currency": {
+                    "type": "string"
+                }
+            }
+        },
+        "CollectionsItem": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "description": "Amount is the remaining balance (not_due, overdue, chasing, held) or the invoice total (paid_this_week).",
+                    "type": "string"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "customer_id": {
+                    "type": "string"
+                },
+                "customer_name": {
+                    "type": "string"
+                },
+                "days_overdue": {
+                    "type": "integer"
+                },
+                "due_date": {
+                    "type": "string"
+                },
+                "due_in_days": {
+                    "type": "integer"
+                },
+                "invoice_id": {
+                    "type": "string"
+                },
+                "invoice_number": {
+                    "type": "string"
+                },
+                "paid_at": {
+                    "type": "string"
+                },
+                "reminder_status": {
+                    "$ref": "#/definitions/types.ReminderStatus"
+                },
+                "reminder_status_reason": {
+                    "type": "string"
+                },
+                "reminder_tone": {
+                    "$ref": "#/definitions/types.ReminderTone"
+                }
+            }
+        },
+        "CollectionsRange": {
+            "type": "object",
+            "properties": {
+                "from": {
+                    "type": "string"
+                },
+                "to": {
                     "type": "string"
                 }
             }
@@ -20953,6 +22717,81 @@ const docTemplate = `{
                 }
             }
         },
+        "CompleteDraftRequest": {
+            "type": "object",
+            "required": [
+                "charges",
+                "currency",
+                "term_end",
+                "term_start"
+            ],
+            "properties": {
+                "activate": {
+                    "type": "boolean"
+                },
+                "charges": {
+                    "description": "Charges set the subscription's frequency: the shortest charge billing period, monthly when there is none.",
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "$ref": "#/definitions/CreateContractChargeRequest"
+                    }
+                },
+                "contract_value": {
+                    "description": "ContractValue is the agreed total; the performance obligations' allocations must add up to it. Omitted means 0.",
+                    "type": "string"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "customer": {
+                    "$ref": "#/definitions/CreateCustomerRequest"
+                },
+                "customer_id": {
+                    "type": "string"
+                },
+                "payment_terms_days": {
+                    "description": "PaymentTermsDays is the days after the issue date an invoice falls due; only with DAYS.",
+                    "type": "integer",
+                    "maximum": 365,
+                    "minimum": 1
+                },
+                "payment_terms_type": {
+                    "description": "PaymentTermsType sets when the subscription's invoices fall due. Omit to use the tenant's.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.PaymentTermsType"
+                        }
+                    ]
+                },
+                "performance_obligations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/CreatePOBRequest"
+                    }
+                },
+                "plan_id": {
+                    "description": "PlanID defaults to a shared plan with no prices.",
+                    "type": "string"
+                },
+                "products": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/CreateProductRequest"
+                    }
+                },
+                "term_end": {
+                    "type": "string"
+                },
+                "term_start": {
+                    "type": "string"
+                },
+                "timezone": {
+                    "description": "Timezone is the IANA timezone the contract, its customer and subscription bill in.\nOmit to use the customer's timezone, else UTC.",
+                    "type": "string"
+                }
+            }
+        },
         "ConfigurationDetails": {
             "type": "object",
             "properties": {
@@ -20978,6 +22817,45 @@ const docTemplate = `{
                 }
             }
         },
+        "ContractProductCandidate": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "lookup_key": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "product_id": {
+                    "type": "string"
+                },
+                "reason": {
+                    "description": "Reason is exact_name, lookup_key or similar_name.",
+                    "type": "string"
+                }
+            }
+        },
+        "ContractProductMatch": {
+            "type": "object",
+            "properties": {
+                "candidates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ContractProductCandidate"
+                    }
+                },
+                "product_id": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "Status is matched, possible, new or unavailable.",
+                    "type": "string"
+                }
+            }
+        },
         "ContractResponse": {
             "type": "object",
             "properties": {
@@ -20990,6 +22868,9 @@ const docTemplate = `{
                 "contract_status": {
                     "$ref": "#/definitions/types.ContractStatus"
                 },
+                "contract_value": {
+                    "type": "string"
+                },
                 "created_at": {
                     "type": "string"
                 },
@@ -20999,14 +22880,40 @@ const docTemplate = `{
                 "customer_id": {
                     "type": "string"
                 },
+                "document": {
+                    "$ref": "#/definitions/types.ContractDocument"
+                },
+                "document_title": {
+                    "description": "DocumentTitle is the title printed on the contract's main document, as read.",
+                    "type": "string"
+                },
                 "ended_at": {
                     "type": "string"
+                },
+                "environment_id": {
+                    "type": "string"
+                },
+                "extraction": {
+                    "type": "object"
+                },
+                "extraction_error": {
+                    "type": "string"
+                },
+                "extraction_status": {
+                    "$ref": "#/definitions/types.ContractExtractionStatus"
                 },
                 "id": {
                     "type": "string"
                 },
+                "name": {
+                    "description": "Name is the contract's name: the reviewer's, else \"Customer · Contract type · Start month\".",
+                    "type": "string"
+                },
                 "status": {
                     "$ref": "#/definitions/types.Status"
+                },
+                "tenant_id": {
+                    "type": "string"
                 },
                 "term_end": {
                     "type": "string"
@@ -21016,6 +22923,187 @@ const docTemplate = `{
                 },
                 "updated_at": {
                     "type": "string"
+                }
+            }
+        },
+        "ContractReviewCheck": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "step": {
+                    "type": "string"
+                }
+            }
+        },
+        "ContractReviewCustomer": {
+            "type": "object",
+            "required": [
+                "choice"
+            ],
+            "properties": {
+                "choice": {
+                    "type": "string",
+                    "enum": [
+                        "existing",
+                        "new"
+                    ]
+                },
+                "customer_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "ContractReviewProduct": {
+            "type": "object",
+            "required": [
+                "choice"
+            ],
+            "properties": {
+                "choice": {
+                    "type": "string",
+                    "enum": [
+                        "existing",
+                        "new"
+                    ]
+                },
+                "product_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "ContractReviewPromise": {
+            "type": "object",
+            "required": [
+                "kind",
+                "recognition",
+                "value"
+            ],
+            "properties": {
+                "delivery_date": {
+                    "description": "DeliveryDate is YYYY-MM-DD, point_in_time only.",
+                    "type": "string",
+                    "format": "date"
+                },
+                "kind": {
+                    "description": "Kind is fixed; only fixed promises count towards the contract value.",
+                    "type": "string",
+                    "enum": [
+                        "fixed"
+                    ]
+                },
+                "name": {
+                    "description": "Name is what the promise is called; Ferry AI names it after its product.",
+                    "type": "string"
+                },
+                "product_id": {
+                    "description": "ProductID is an existing product; leave it empty for a new product named ProductName.",
+                    "type": "string"
+                },
+                "product_name": {
+                    "type": "string"
+                },
+                "recognition": {
+                    "description": "Recognition is straight_line (over ServiceDuration, or from ServiceStart to ServiceEnd) or point_in_time\n(on DeliveryDate).",
+                    "type": "string",
+                    "enum": [
+                        "straight_line",
+                        "point_in_time"
+                    ]
+                },
+                "service_duration": {
+                    "description": "ServiceDuration is a straight_line duration in ServiceDurationUnit (day, month or year), counted from the\ncontract's effective date; set it or the period, never both.",
+                    "type": "integer"
+                },
+                "service_duration_unit": {
+                    "type": "string",
+                    "enum": [
+                        "day",
+                        "month",
+                        "year"
+                    ]
+                },
+                "service_end": {
+                    "type": "string",
+                    "format": "date"
+                },
+                "service_start": {
+                    "description": "ServiceStart and ServiceEnd are a straight_line period, YYYY-MM-DD.",
+                    "type": "string",
+                    "format": "date"
+                },
+                "source": {
+                    "description": "Source is the charge Ferry AI proposed the promise from, e.g. charges[0]; empty for one added by hand.",
+                    "type": "string"
+                },
+                "value": {
+                    "description": "Value is a plain decimal in the contract's currency.",
+                    "type": "string"
+                }
+            }
+        },
+        "ContractReviewResponse": {
+            "type": "object",
+            "properties": {
+                "checks": {
+                    "description": "Checks are what does not add up across the contract, each counted in to_check under its step.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ContractReviewCheck"
+                    }
+                },
+                "confirmed": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "contract_id": {
+                    "type": "string"
+                },
+                "customer": {
+                    "$ref": "#/definitions/ContractReviewCustomer"
+                },
+                "edited": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "product_matches": {
+                    "description": "ProductMatches suggests existing products for every charge, by charge path.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/ContractProductMatch"
+                    }
+                },
+                "products": {
+                    "description": "Products holds the saved product decisions by charge path.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/ContractReviewProduct"
+                    }
+                },
+                "promises": {
+                    "description": "Promises are the performance obligations: the saved ones, or one per charge until saved.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ContractReviewPromise"
+                    }
+                },
+                "result": {
+                    "$ref": "#/definitions/extraction.Result"
+                },
+                "suggested_promises": {
+                    "description": "SuggestedPromises are Ferry AI's promises, one per charge, whatever has been saved.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ContractReviewPromise"
+                    }
                 }
             }
         },
@@ -21751,6 +23839,55 @@ const docTemplate = `{
                 }
             }
         },
+        "CreateContractChargeRequest": {
+            "type": "object",
+            "required": [
+                "billing_terms"
+            ],
+            "properties": {
+                "billing_period": {
+                    "description": "BillingPeriod and BillingPeriodCount are how often its recurring terms bill.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.BillingPeriod"
+                        }
+                    ]
+                },
+                "billing_period_count": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "billing_terms": {
+                    "type": "array",
+                    "maxItems": 100,
+                    "minItems": 1,
+                    "items": {
+                        "$ref": "#/definitions/BillingTermInput"
+                    }
+                },
+                "description": {
+                    "type": "string"
+                },
+                "display_name": {
+                    "type": "string"
+                },
+                "metadata": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "product_id": {
+                    "type": "string"
+                },
+                "product_lookup_key": {
+                    "type": "string"
+                },
+                "total_amount": {
+                    "type": "string"
+                }
+            }
+        },
         "CreateCostsheetRequest": {
             "type": "object",
             "required": [
@@ -22018,6 +24155,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/types.RefundTarget"
                         }
                     ]
+                }
+            }
+        },
+        "CreateCustomerDeletionRequest": {
+            "type": "object",
+            "properties": {
+                "requested_via": {
+                    "$ref": "#/definitions/types.CustomerDeletionRequestedVia"
                 }
             }
         },
@@ -22492,7 +24637,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "billing_reason": {
-                    "description": "billing_reason indicates why this invoice was created (subscription_cycle, manual, etc.)",
+                    "description": "billing_reason indicates why this invoice was created. Required when invoice_type is SUBSCRIPTION: SUBSCRIPTION_CREATE bills the period in advance, SUBSCRIPTION_CYCLE closes it and bills the next period in advance.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/types.InvoiceBillingReason"
@@ -22674,10 +24819,41 @@ const docTemplate = `{
                 }
             }
         },
+        "CreatePOBRequest": {
+            "type": "object",
+            "required": [
+                "name",
+                "recognition_method",
+                "service_start"
+            ],
+            "properties": {
+                "allocated_amount": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "product_id": {
+                    "type": "string"
+                },
+                "product_lookup_key": {
+                    "type": "string"
+                },
+                "recognition_method": {
+                    "$ref": "#/definitions/types.RecognitionMethod"
+                },
+                "service_end": {
+                    "description": "ServiceEnd is required except for point_in_time, which is delivered on its service_start when omitted.",
+                    "type": "string"
+                },
+                "service_start": {
+                    "type": "string"
+                }
+            }
+        },
         "CreatePaymentRequest": {
             "type": "object",
             "required": [
-                "amount",
                 "currency",
                 "destination_id",
                 "destination_type",
@@ -22685,6 +24861,7 @@ const docTemplate = `{
             ],
             "properties": {
                 "amount": {
+                    "description": "Amount defaults to the invoice's amount remaining for invoice payments when zero or omitted.",
                     "type": "string"
                 },
                 "cancel_url": {
@@ -22997,10 +25174,8 @@ const docTemplate = `{
         "CreateScheduledTaskRequest": {
             "type": "object",
             "required": [
-                "connection_id",
                 "entity_type",
-                "interval",
-                "job_config"
+                "interval"
             ],
             "properties": {
                 "connection_id": {
@@ -23013,10 +25188,12 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.ScheduledTaskEntityType"
                 },
                 "interval": {
-                    "description": "Note: \"custom\" is excluded from API (internal testing only)",
                     "enum": [
                         "hourly",
-                        "daily"
+                        "daily",
+                        "weekly",
+                        "monthly",
+                        "manual"
                     ],
                     "allOf": [
                         {
@@ -23026,6 +25203,20 @@ const docTemplate = `{
                 },
                 "job_config": {
                     "$ref": "#/definitions/types.S3JobConfig"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "schedule": {
+                    "$ref": "#/definitions/types.ExportSchedule"
+                },
+                "source_config": {
+                    "description": "Required for report and analytics_view exports.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.ExportSourceConfig"
+                        }
+                    ]
                 }
             }
         },
@@ -23065,7 +25256,7 @@ const docTemplate = `{
             "properties": {
                 "commitment_amount": {
                     "description": "Deprecated: use POST /commitments instead.",
-                    "type": "number"
+                    "type": "string"
                 },
                 "commitment_duration": {
                     "description": "Deprecated: use POST /commitments instead.",
@@ -23077,11 +25268,11 @@ const docTemplate = `{
                 },
                 "commitment_overage_factor": {
                     "description": "Deprecated: use POST /commitments instead.",
-                    "type": "number"
+                    "type": "string"
                 },
                 "commitment_quantity": {
                     "description": "Deprecated: use POST /commitments instead.",
-                    "type": "number"
+                    "type": "string"
                 },
                 "commitment_time_buckets": {
                     "description": "Deprecated: use POST /commitments instead.",
@@ -23139,7 +25330,7 @@ const docTemplate = `{
                     ]
                 },
                 "quantity": {
-                    "type": "number"
+                    "type": "string"
                 },
                 "start_date": {
                     "type": "string"
@@ -23328,7 +25519,26 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.PaymentBehavior"
                 },
                 "payment_terms": {
-                    "$ref": "#/definitions/types.PaymentTerms"
+                    "description": "Deprecated: use payment_terms_type and payment_terms_days, which override it when sent.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.PaymentTerms"
+                        }
+                    ]
+                },
+                "payment_terms_days": {
+                    "description": "PaymentTermsDays is the days after the issue date an invoice falls due; only with DAYS.",
+                    "type": "integer",
+                    "maximum": 365,
+                    "minimum": 1
+                },
+                "payment_terms_type": {
+                    "description": "PaymentTermsType sets when invoices fall due. Omit to use the tenant's.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.PaymentTermsType"
+                        }
+                    ]
                 },
                 "phases": {
                     "type": "array",
@@ -24004,6 +26214,58 @@ const docTemplate = `{
                 }
             }
         },
+        "CustomerDeletionCategoryResponse": {
+            "type": "object",
+            "properties": {
+                "category": {
+                    "$ref": "#/definitions/types.CustomerDeletionCategoryType"
+                },
+                "disposition": {
+                    "$ref": "#/definitions/types.CustomerDeletionDisposition"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "legal_basis": {
+                    "type": "string"
+                },
+                "verified_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "CustomerDeletionRequestResponse": {
+            "type": "object",
+            "properties": {
+                "categories": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/CustomerDeletionCategoryResponse"
+                    }
+                },
+                "customer_id": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "requested_at": {
+                    "type": "string"
+                },
+                "requested_via": {
+                    "$ref": "#/definitions/types.CustomerDeletionRequestedVia"
+                },
+                "state": {
+                    "$ref": "#/definitions/types.CustomerDeletionState"
+                },
+                "subject_ref": {
+                    "type": "string"
+                },
+                "suppressed_at": {
+                    "type": "string"
+                }
+            }
+        },
         "CustomerEntitlementsResponse": {
             "type": "object",
             "properties": {
@@ -24334,11 +26596,8 @@ const docTemplate = `{
         "DeleteEventsResponse": {
             "type": "object",
             "properties": {
-                "deleted_events": {
-                    "type": "integer"
-                },
-                "deleted_meter_usage_rows": {
-                    "type": "integer"
+                "request_id": {
+                    "type": "string"
                 }
             }
         },
@@ -24774,6 +27033,46 @@ const docTemplate = `{
                 }
             }
         },
+        "EventDeletionStatusResponse": {
+            "type": "object",
+            "properties": {
+                "completed_at": {
+                    "type": "string"
+                },
+                "deleted_events": {
+                    "type": "integer",
+                    "x-nullable": true
+                },
+                "deleted_meter_usage_rows": {
+                    "type": "integer",
+                    "x-nullable": true
+                },
+                "failed_at": {
+                    "type": "string"
+                },
+                "failure_reason": {
+                    "type": "string"
+                },
+                "last_error": {
+                    "type": "string"
+                },
+                "recheck": {
+                    "$ref": "#/definitions/types.EventDeletionRecheck"
+                },
+                "request_id": {
+                    "type": "string"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/types.EventDeletionStatus"
+                },
+                "step": {
+                    "$ref": "#/definitions/types.EventDeletionStep"
+                }
+            }
+        },
         "ExecuteInvoiceModifyRequest": {
             "type": "object",
             "required": [
@@ -25167,6 +27466,10 @@ const docTemplate = `{
                         "$ref": "#/definitions/CostAnalyticItem"
                     }
                 },
+                "cost_unavailable_reason": {
+                    "description": "CostUnavailableReason is set when cost could not be calculated; cost, margin and ROI are then zero.",
+                    "type": "string"
+                },
                 "currency": {
                     "type": "string"
                 },
@@ -25437,7 +27740,7 @@ const docTemplate = `{
                     }
                 },
                 "instalments": {
-                    "description": "Instalments lists, with expand \"instalments\", the instalments of the v2 commitments covering a queried meter that\nwere invoiced in the range, or are still scheduled with a bill_on in it; it is empty with property or source\nfilters, or when no usage line runs in the range.",
+                    "description": "Instalments lists the commitment instalments in the range with expand \"instalments\": start \u003c= bill_on \u003c end,\nor start \u003c bill_on \u003c= end for an ARREAR one.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/UsageAnalyticInstalment"
@@ -26399,6 +28702,91 @@ const docTemplate = `{
                 }
             }
         },
+        "InvoiceReminderResponse": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "string"
+                },
+                "approved_at": {
+                    "type": "string"
+                },
+                "body": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "description": "CreatedAt and UpdatedAt are omitted until a person acts on the reminder.",
+                    "type": "string"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "customer_email": {
+                    "type": "string"
+                },
+                "customer_id": {
+                    "type": "string"
+                },
+                "customer_name": {
+                    "type": "string"
+                },
+                "days_overdue": {
+                    "type": "integer"
+                },
+                "due_date": {
+                    "type": "string"
+                },
+                "edited": {
+                    "description": "Edited is true when the mail differs from what the system wrote; the Original fields then hold the system's version.",
+                    "type": "boolean"
+                },
+                "email": {
+                    "description": "Email is where the email of an approved reminder stands; absent until one was queued.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ReminderEmailStatus"
+                        }
+                    ]
+                },
+                "id": {
+                    "type": "string"
+                },
+                "invoice_id": {
+                    "type": "string"
+                },
+                "invoice_number": {
+                    "type": "string"
+                },
+                "original_body": {
+                    "type": "string"
+                },
+                "original_subject": {
+                    "type": "string"
+                },
+                "original_tone": {
+                    "$ref": "#/definitions/types.ReminderTone"
+                },
+                "status": {
+                    "$ref": "#/definitions/types.ReminderStatus"
+                },
+                "status_reason": {
+                    "type": "string"
+                },
+                "subject": {
+                    "type": "string"
+                },
+                "tone": {
+                    "$ref": "#/definitions/types.ReminderTone"
+                },
+                "tone_reason": {
+                    "description": "ToneReason explains the tone shown: the invoice's age, \"Tone set to firm by you\", or \"Approved with a firm tone, kept as approved\". It says nothing about edits or status; use edited and status_reason.",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
         "InvoiceResponse": {
             "type": "object",
             "properties": {
@@ -26574,6 +28962,13 @@ const docTemplate = `{
                         "$ref": "#/definitions/InvoiceLineItemResponse"
                     }
                 },
+                "linked_wallet_transactions": {
+                    "description": "linked_wallet_transactions are the wallet credits this invoice pays for; pending ones are released when it is paid",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/LinkedWalletTransaction"
+                    }
+                },
                 "metadata": {
                     "description": "metadata contains custom key-value pairs for storing additional information about this invoice",
                     "allOf": [
@@ -26698,6 +29093,69 @@ const docTemplate = `{
                 }
             }
         },
+        "InvoicingScheduleMonth": {
+            "type": "object",
+            "properties": {
+                "invoiced": {
+                    "type": "string"
+                },
+                "period": {
+                    "description": "YYYY-MM",
+                    "type": "string"
+                },
+                "upcoming": {
+                    "type": "string"
+                },
+                "void": {
+                    "type": "string"
+                }
+            }
+        },
+        "InvoicingScheduleRequest": {
+            "type": "object",
+            "required": [
+                "currency",
+                "period_end",
+                "period_start"
+            ],
+            "properties": {
+                "contract_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "period_end": {
+                    "description": "YYYY-MM, at most 36 months from period_start",
+                    "type": "string"
+                },
+                "period_start": {
+                    "description": "YYYY-MM",
+                    "type": "string"
+                },
+                "subscription_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "InvoicingScheduleResponse": {
+            "type": "object",
+            "properties": {
+                "months": {
+                    "description": "one per requested period, in order",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/InvoicingScheduleMonth"
+                    }
+                }
+            }
+        },
         "JournalEntryResponse": {
             "type": "object",
             "properties": {
@@ -26718,6 +29176,9 @@ const docTemplate = `{
                 },
                 "customer_id": {
                     "type": "string"
+                },
+                "entry_status": {
+                    "$ref": "#/definitions/types.JournalEntryStatus"
                 },
                 "event_type": {
                     "$ref": "#/definitions/types.JournalEventType"
@@ -26794,7 +29255,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "commitment_amount": {
-                    "type": "number"
+                    "type": "string"
                 },
                 "commitment_duration": {
                     "description": "CommitmentDuration allows a different period than billing (e.g. ANNUAL commitment on MONTHLY billing).",
@@ -26805,7 +29266,7 @@ const docTemplate = `{
                     ]
                 },
                 "commitment_quantity": {
-                    "type": "number"
+                    "type": "string"
                 },
                 "commitment_time_buckets": {
                     "description": "CommitmentTimeBuckets scopes commitment to specific UTC-hour windows; requires IsWindowCommitment=true.",
@@ -26827,7 +29288,7 @@ const docTemplate = `{
                 },
                 "overage_factor": {
                     "description": "OverageFactor is a multiplier on usage beyond commitment; 1.0 = base rate.",
-                    "type": "number"
+                    "type": "string"
                 }
             }
         },
@@ -26884,6 +29345,26 @@ const docTemplate = `{
             "properties": {
                 "mapping": {
                     "$ref": "#/definitions/EntityIntegrationMappingResponse"
+                }
+            }
+        },
+        "LinkedWalletTransaction": {
+            "type": "object",
+            "properties": {
+                "credit_amount": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "transaction_reason": {
+                    "$ref": "#/definitions/types.TransactionReason"
+                },
+                "transaction_status": {
+                    "$ref": "#/definitions/types.TransactionStatus"
+                },
+                "wallet_id": {
+                    "type": "string"
                 }
             }
         },
@@ -26972,6 +29453,20 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/BillingEntityResponse"
+                    }
+                },
+                "pagination": {
+                    "$ref": "#/definitions/types.PaginationResponse"
+                }
+            }
+        },
+        "ListCheckoutSessionsResponse": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/CheckoutSessionResponse"
                     }
                 },
                 "pagination": {
@@ -27085,6 +29580,45 @@ const docTemplate = `{
                 },
                 "pagination": {
                     "$ref": "#/definitions/types.PaginationResponse"
+                }
+            }
+        },
+        "ListRemindersResponse": {
+            "type": "object",
+            "properties": {
+                "as_of": {
+                    "type": "string"
+                },
+                "available_currencies": {
+                    "description": "AvailableCurrencies lists the currencies of all open and recently paid invoices, before q, currency and range apply.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "drafts": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/InvoiceReminderResponse"
+                    }
+                },
+                "has_more": {
+                    "type": "boolean"
+                },
+                "page": {
+                    "type": "integer"
+                },
+                "range": {
+                    "description": "Range is the due date range the list and summary were read with; null when none was given.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/CollectionsRange"
+                        }
+                    ],
+                    "x-nullable": true
+                },
+                "summary": {
+                    "$ref": "#/definitions/ReminderSummary"
                 }
             }
         },
@@ -27393,7 +29927,7 @@ const docTemplate = `{
             }
         },
         "PauseSubscriptionRequest": {
-            "description": "Pauses an active subscription now. Usage and arrear fixed charges up to the pause are billed on a closing invoice.",
+            "description": "Pauses an active subscription now. No invoice is raised: the period keeps its one invoice, billed at the period end or at the cancellation. Usage is billed for the time the subscription was active, and fixed charges for the paused days follow proration_behavior.",
             "type": "object",
             "properties": {
                 "metadata": {
@@ -27403,8 +29937,13 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "pause_grace_period_days": {
+                    "description": "PauseGracePeriodDays cancels the subscription if it is not resumed within these days.\n@Description Must not go past the current period end. When omitted, the pause_grace_period_days of the subscription_config setting is used, capped at the period end, and without it the subscription is cancelled at the current period end if it is still paused.\n@Example 15",
+                    "type": "integer",
+                    "minimum": 1
+                },
                 "proration_behavior": {
-                    "description": "ProrationBehavior controls proration on the closing invoice. Defaults to none.\n@Description none bills arrear fixed charges for the full period and gives no credit. create_prorations bills arrear fixed charges for the used part of the period and credits the unused part of advance fixed charges to the wallet.",
+                    "description": "ProrationBehavior decides whether this pause's days are taken off the fixed charges. Defaults to none.\n@Description none bills fixed charges for the paused days. create_prorations takes the paused days off arrear fixed charges and credits them from advance fixed charges to the wallet once the period closes, when its invoice is finalized or, with nothing to bill, skipped. Fixed charges billed less often than the subscription, such as a quarterly fee on a monthly plan, are not fully prorated yet.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/types.ProrationBehavior"
@@ -27442,6 +29981,9 @@ const docTemplate = `{
                 "created_by": {
                     "type": "string"
                 },
+                "error": {
+                    "$ref": "#/definitions/types.PaymentAttemptError"
+                },
                 "error_message": {
                     "type": "string"
                 },
@@ -27451,11 +29993,14 @@ const docTemplate = `{
                 "id": {
                     "type": "string"
                 },
-                "metadata": {
-                    "$ref": "#/definitions/types.Metadata"
-                },
                 "payment_id": {
                     "type": "string"
+                },
+                "payment_method": {
+                    "$ref": "#/definitions/types.InstrumentDetails"
+                },
+                "payment_status": {
+                    "$ref": "#/definitions/types.PaymentStatus"
                 },
                 "tenant_id": {
                     "type": "string"
@@ -27599,39 +30144,23 @@ const docTemplate = `{
                 }
             }
         },
-        "PerformanceObligationAssociationResponse": {
-            "type": "object",
-            "properties": {
-                "created_at": {
-                    "type": "string"
-                },
-                "entity_id": {
-                    "type": "string"
-                },
-                "entity_type": {
-                    "$ref": "#/definitions/types.RevRecEntityType"
-                },
-                "id": {
-                    "type": "string"
-                }
-            }
-        },
         "PerformanceObligationResponse": {
             "type": "object",
             "properties": {
+                "allocated_amount": {
+                    "type": "string"
+                },
                 "amortization_method": {
                     "$ref": "#/definitions/types.AmortizationMethod"
-                },
-                "associations": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/PerformanceObligationAssociationResponse"
-                    }
                 },
                 "contract_id": {
                     "type": "string"
                 },
                 "created_at": {
+                    "type": "string"
+                },
+                "earned_to_date": {
+                    "description": "EarnedToDate is the revenue its posted (draft and finalized) journal entries recognized; previews are left out.",
                     "type": "string"
                 },
                 "id": {
@@ -27642,6 +30171,9 @@ const docTemplate = `{
                 },
                 "pob_status": {
                     "$ref": "#/definitions/types.PerformanceObligationStatus"
+                },
+                "product_id": {
+                    "type": "string"
                 },
                 "recognition_method": {
                     "$ref": "#/definitions/types.RecognitionMethod"
@@ -28265,6 +30797,20 @@ const docTemplate = `{
                 }
             }
         },
+        "RecognizeRevenueRequest": {
+            "type": "object",
+            "properties": {
+                "as_of": {
+                    "type": "string"
+                },
+                "contract_id": {
+                    "type": "string"
+                },
+                "customer_id": {
+                    "type": "string"
+                }
+            }
+        },
         "RefundResponse": {
             "type": "object",
             "properties": {
@@ -28433,6 +30979,55 @@ const docTemplate = `{
                 }
             }
         },
+        "ReminderEmailStatus": {
+            "type": "object",
+            "properties": {
+                "sent_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/types.EmailDeliveryStatus"
+                },
+                "status_reason": {
+                    "type": "string"
+                },
+                "to": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "ReminderSummary": {
+            "type": "object",
+            "properties": {
+                "approved": {
+                    "type": "integer"
+                },
+                "customer_count": {
+                    "type": "integer"
+                },
+                "held": {
+                    "type": "integer"
+                },
+                "invoice_count": {
+                    "type": "integer"
+                },
+                "overdue_totals": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/CollectionsCurrencyTotal"
+                    }
+                },
+                "skipped": {
+                    "type": "integer"
+                },
+                "to_review": {
+                    "type": "integer"
+                }
+            }
+        },
         "RemoveAddonRequest": {
             "type": "object",
             "required": [
@@ -28487,7 +31082,8 @@ const docTemplate = `{
                         "receivables",
                         "customers",
                         "credits",
-                        "usage"
+                        "usage",
+                        "payments"
                     ],
                     "allOf": [
                         {
@@ -28570,10 +31166,12 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "value_type": {
+                    "description": "Percent values are fractions from 0 to 1.",
                     "enum": [
                         "money",
                         "count",
-                        "days"
+                        "days",
+                        "percent"
                     ],
                     "allOf": [
                         {
@@ -28712,7 +31310,7 @@ const docTemplate = `{
             }
         },
         "ResumeSubscriptionRequest": {
-            "description": "Resumes a paused subscription now. The billing anchor is kept, so the first period runs from the resume time to the next billing date.",
+            "description": "Resumes a paused subscription now. No invoice is raised: the period's invoice carries on and is billed at the period end.",
             "type": "object",
             "properties": {
                 "metadata": {
@@ -28721,14 +31319,6 @@ const docTemplate = `{
                     "additionalProperties": {
                         "type": "string"
                     }
-                },
-                "proration_behavior": {
-                    "description": "ProrationBehavior, when sent, is saved on the subscription and prices the period that starts at the resume.\n@Description none bills fixed charges of the first period at the full price. create_prorations bills them for the remaining part of the period. When omitted, the subscription's current proration_behavior is used.",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/types.ProrationBehavior"
-                        }
-                    ]
                 }
             }
         },
@@ -28853,17 +31443,17 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "billable_qty": {
-                    "type": "number"
+                    "type": "string"
                 },
                 "day": {
                     "description": "Day is set for day granularity; PeriodStart/PeriodEnd for period.",
                     "type": "string"
                 },
                 "entitlement_amount": {
-                    "type": "number"
+                    "type": "string"
                 },
                 "entitlement_qty": {
-                    "type": "number"
+                    "type": "string"
                 },
                 "group": {
                     "description": "Group holds the requested dimensions and their values for this bucket.",
@@ -28873,13 +31463,13 @@ const docTemplate = `{
                     }
                 },
                 "invoice_discount": {
-                    "type": "number"
+                    "type": "string"
                 },
                 "line_discount": {
-                    "type": "number"
+                    "type": "string"
                 },
                 "net_amount": {
-                    "type": "number"
+                    "type": "string"
                 },
                 "period_end": {
                     "type": "string"
@@ -28896,10 +31486,10 @@ const docTemplate = `{
                     ]
                 },
                 "tier_delta": {
-                    "type": "number"
+                    "type": "string"
                 },
                 "usage_at_list_rate": {
-                    "type": "number"
+                    "type": "string"
                 }
             }
         },
@@ -28921,10 +31511,47 @@ const docTemplate = `{
                 }
             }
         },
+        "RevenueRecognitionRunResponse": {
+            "type": "object",
+            "properties": {
+                "closed_at": {
+                    "type": "string"
+                },
+                "last_error": {
+                    "type": "string"
+                },
+                "run_id": {
+                    "type": "string"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/RevenueRecognitionRunStatus"
+                },
+                "workflow_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "RevenueRecognitionRunStatus": {
+            "type": "string",
+            "enum": [
+                "queued",
+                "running",
+                "completed",
+                "failed"
+            ],
+            "x-enum-varnames": [
+                "RevenueRecognitionRunStatusQueued",
+                "RevenueRecognitionRunStatusRunning",
+                "RevenueRecognitionRunStatusCompleted",
+                "RevenueRecognitionRunStatusFailed"
+            ]
+        },
         "RollforwardRequest": {
             "type": "object",
             "required": [
-                "currency",
                 "period_start"
             ],
             "properties": {
@@ -28942,6 +31569,7 @@ const docTemplate = `{
                     }
                 },
                 "currency": {
+                    "description": "defaults to the currency with the most entries",
                     "type": "string"
                 },
                 "customer_ids": {
@@ -28989,6 +31617,17 @@ const docTemplate = `{
         "RollforwardResponse": {
             "type": "object",
             "properties": {
+                "currencies": {
+                    "description": "every currency with entries, most entries first",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "currency": {
+                    "description": "the currency reported",
+                    "type": "string"
+                },
                 "items": {
                     "description": "per period, account and group; empty without group_by",
                     "type": "array",
@@ -29042,40 +31681,62 @@ const docTemplate = `{
                 }
             }
         },
-        "SavedBankAccountDetails": {
+        "SaveContractReviewRequest": {
             "type": "object",
             "properties": {
-                "account_type": {
-                    "type": "string"
+                "add_charges": {
+                    "description": "AddCharges appends a blank charge of each kind after the existing ones; charges step only.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "recurring_fixed",
+                            "one_time"
+                        ]
+                    }
                 },
-                "auth_type": {
-                    "type": "string"
+                "confirmed": {
+                    "description": "Confirmed replaces the step's confirmed term paths; omit it to keep them.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
-                "bank": {
-                    "type": "string"
+                "customer": {
+                    "description": "Customer is the customer decision, saved on the customer step only.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ContractReviewCustomer"
+                        }
+                    ]
                 },
-                "ifsc": {
-                    "type": "string"
+                "products": {
+                    "description": "Products replaces the product decisions by charge path, e.g. \"charges[0]\"; charges step only.\nOmit it to keep them.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/ContractReviewProduct"
+                    }
                 },
-                "last4": {
-                    "type": "string"
-                }
-            }
-        },
-        "SavedCardDetails": {
-            "type": "object",
-            "properties": {
-                "brand": {
-                    "type": "string"
+                "promises": {
+                    "description": "Promises replaces the performance obligations; promises step only. Omit it to keep them.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ContractReviewPromise"
+                    }
                 },
-                "exp_month": {
-                    "type": "integer"
+                "removed_charges": {
+                    "description": "RemovedCharges replaces the removed charge paths, e.g. \"charges[1]\"; charges step only. Omit it to keep them.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
-                "exp_year": {
-                    "type": "integer"
-                },
-                "last4": {
-                    "type": "string"
+                "values": {
+                    "description": "Values sets terms of this step by path, e.g. \"charges[0].amount\": \"184000\". \"\" clears a term.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -29083,14 +31744,14 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "bank_account": {
-                    "$ref": "#/definitions/SavedBankAccountDetails"
+                    "$ref": "#/definitions/types.BankDetails"
                 },
                 "can_auto_charge": {
                     "description": "Capability, not permission: could this be charged with nobody present.\nTrue for any active Chargebee or Stripe card (both vault off-session by\nconstruction); false for a Razorpay token without a mandate.",
                     "type": "boolean"
                 },
                 "card": {
-                    "$ref": "#/definitions/SavedCardDetails"
+                    "$ref": "#/definitions/types.CardDetails"
                 },
                 "id": {
                     "type": "string"
@@ -29115,7 +31776,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.PaymentMethodType"
                 },
                 "upi": {
-                    "$ref": "#/definitions/SavedUPIDetails"
+                    "$ref": "#/definitions/types.UPIDetails"
                 }
             }
         },
@@ -29144,14 +31805,6 @@ const docTemplate = `{
                 }
             }
         },
-        "SavedUPIDetails": {
-            "type": "object",
-            "properties": {
-                "vpa": {
-                    "type": "string"
-                }
-            }
-        },
         "ScheduledTaskResponse": {
             "type": "object",
             "properties": {
@@ -29174,10 +31827,12 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "interval": {
-                    "description": "Note: \"custom\" is excluded from API docs",
                     "enum": [
                         "hourly",
-                        "daily"
+                        "daily",
+                        "weekly",
+                        "monthly",
+                        "manual"
                     ],
                     "allOf": [
                         {
@@ -29187,6 +31842,18 @@ const docTemplate = `{
                 },
                 "job_config": {
                     "$ref": "#/definitions/types.S3JobConfig"
+                },
+                "managed_copy": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "schedule": {
+                    "$ref": "#/definitions/types.ExportSchedule"
+                },
+                "source_config": {
+                    "$ref": "#/definitions/types.ExportSourceConfig"
                 },
                 "status": {
                     "type": "string"
@@ -29582,6 +32249,10 @@ const docTemplate = `{
         "StripePaymentGatewayOptions": {
             "type": "object",
             "properties": {
+                "allow_promotion_codes": {
+                    "description": "AllowPromotionCodes lets the customer enter a promotion code; nil keeps it on.",
+                    "type": "boolean"
+                },
                 "tax_id_collection_enabled": {
                     "description": "TaxIDCollectionEnabled only applies to PAYMENT_LINK Checkout Sessions.",
                     "type": "boolean"
@@ -30546,6 +33217,18 @@ const docTemplate = `{
                 "pause_status": {
                     "$ref": "#/definitions/types.PauseStatus"
                 },
+                "proration_behavior": {
+                    "description": "ProrationBehavior decides whether this pause's days are taken off the fixed charges.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.ProrationBehavior"
+                        }
+                    ]
+                },
+                "proration_credit_applied": {
+                    "description": "ProrationCreditApplied is set once this pause's paused share of advance fixed charges is credited.",
+                    "type": "boolean"
+                },
                 "reason": {
                     "description": "Reason is the reason for pausing",
                     "type": "string"
@@ -30755,6 +33438,9 @@ const docTemplate = `{
                 },
                 "price_unit_type": {
                     "$ref": "#/definitions/types.PriceUnitType"
+                },
+                "product_id": {
+                    "type": "string"
                 },
                 "start_date": {
                     "type": "string"
@@ -30971,10 +33657,22 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "payment_terms": {
-                    "description": "PaymentTerms (e.g. 15 NET, 30 NET) used to compute invoice due date from period end",
+                    "description": "Deprecated: use PaymentTermsType and PaymentTermsDays; it is derived from them.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/types.PaymentTerms"
+                        }
+                    ]
+                },
+                "payment_terms_days": {
+                    "description": "PaymentTermsDays is the days after the issue date an invoice falls due; only with DAYS.",
+                    "type": "integer"
+                },
+                "payment_terms_type": {
+                    "description": "PaymentTermsType sets when invoices fall due; nil uses the tenant's.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.PaymentTermsType"
                         }
                     ]
                 },
@@ -31232,10 +33930,22 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "payment_terms": {
-                    "description": "PaymentTerms (e.g. 15 NET, 30 NET) used to compute invoice due date from period end",
+                    "description": "Deprecated: use PaymentTermsType and PaymentTermsDays; it is derived from them.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/types.PaymentTerms"
+                        }
+                    ]
+                },
+                "payment_terms_days": {
+                    "description": "PaymentTermsDays is the days after the issue date an invoice falls due; only with DAYS.",
+                    "type": "integer"
+                },
+                "payment_terms_type": {
+                    "description": "PaymentTermsType sets when invoices fall due; nil uses the tenant's.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.PaymentTermsType"
                         }
                     ]
                 },
@@ -32122,6 +34832,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "start_time": {
+                    "description": "Omitted when the run computes its own window.",
                     "type": "string"
                 },
                 "workflow_id": {
@@ -32708,14 +35419,44 @@ const docTemplate = `{
                 }
             }
         },
+        "UpdateReminderRequest": {
+            "type": "object",
+            "properties": {
+                "body": {
+                    "type": "string"
+                },
+                "expected_body": {
+                    "type": "string"
+                },
+                "expected_subject": {
+                    "description": "ExpectedSubject and ExpectedBody are the text the reviewer saw. On an approval, the request fails with a conflict\nwhen the text that would be approved now differs (the invoice changed since the preview). Optional, approval only.",
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/types.ReminderStatus"
+                },
+                "status_reason": {
+                    "type": "string"
+                },
+                "subject": {
+                    "type": "string"
+                },
+                "tone": {
+                    "type": "string"
+                }
+            }
+        },
         "UpdateScheduledTaskRequest": {
             "type": "object",
-            "required": [
-                "enabled"
-            ],
             "properties": {
                 "enabled": {
                     "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "schedule": {
+                    "$ref": "#/definitions/types.ExportSchedule"
                 }
             }
         },
@@ -32783,7 +35524,7 @@ const docTemplate = `{
                 },
                 "commitment_amount": {
                     "description": "Deprecated: use POST /commitments instead.",
-                    "type": "number"
+                    "type": "string"
                 },
                 "commitment_duration": {
                     "description": "Deprecated: use POST /commitments instead.",
@@ -32795,11 +35536,11 @@ const docTemplate = `{
                 },
                 "commitment_overage_factor": {
                     "description": "Deprecated: use POST /commitments instead.",
-                    "type": "number"
+                    "type": "string"
                 },
                 "commitment_quantity": {
                     "description": "Deprecated: use POST /commitments instead.",
-                    "type": "number"
+                    "type": "string"
                 },
                 "commitment_time_buckets": {
                     "description": "Pointer so an explicit empty array can clear existing buckets (omission keeps them).\n\nDeprecated: use POST /commitments instead.",
@@ -32884,6 +35625,20 @@ const docTemplate = `{
                 "parent_subscription_id": {
                     "description": "ParentSubscriptionID sets or clears the parent subscription. Omit to leave unchanged; send \"\" to clear.",
                     "type": "string"
+                },
+                "payment_terms_days": {
+                    "description": "PaymentTermsDays is the days after the issue date an invoice falls due; only with DAYS.",
+                    "type": "integer",
+                    "maximum": 365,
+                    "minimum": 1
+                },
+                "payment_terms_type": {
+                    "description": "PaymentTermsType sets when invoices fall due. Omit to leave unchanged; send \"\" to use the tenant's.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.PaymentTermsType"
+                        }
+                    ]
                 },
                 "proration_behavior": {
                     "description": "ProrationBehavior updates the stored behavior. Omit to leave it unchanged.",
@@ -33137,10 +35892,13 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "instalment_status": {
-                    "description": "InstalmentStatus is invoiced, or scheduled for an instalment due in the range that no invoice has billed yet.",
+                    "$ref": "#/definitions/types.InstalmentStatus"
+                },
+                "invoice_cadence": {
+                    "description": "InvoiceCadence is the recurring term's cadence; empty for once terms, settlements and fees.",
                     "allOf": [
                         {
-                            "$ref": "#/definitions/types.InstalmentStatus"
+                            "$ref": "#/definitions/types.InvoiceCadence"
                         }
                     ]
                 },
@@ -33435,7 +36193,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "amount": {
-                    "type": "number"
+                    "type": "string"
                 },
                 "created_at": {
                     "type": "string"
@@ -33468,7 +36226,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "quantity": {
-                    "type": "number"
+                    "type": "string"
                 },
                 "status": {
                     "$ref": "#/definitions/types.Status"
@@ -33916,7 +36674,6 @@ const docTemplate = `{
         "WaterfallRequest": {
             "type": "object",
             "required": [
-                "currency",
                 "period_end",
                 "period_start"
             ],
@@ -33932,6 +36689,7 @@ const docTemplate = `{
                     }
                 },
                 "currency": {
+                    "description": "defaults to the currency with the most entries",
                     "type": "string"
                 },
                 "customer_ids": {
@@ -33975,12 +36733,30 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "subscription_ids": {
+                    "description": "SubscriptionIDs keeps what the subscriptions' invoices and credit notes posted; contract revenue is not by subscription.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
         "WaterfallResponse": {
             "type": "object",
             "properties": {
+                "currencies": {
+                    "description": "every currency with entries, most entries first",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "currency": {
+                    "description": "the currency reported",
+                    "type": "string"
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -34095,6 +36871,458 @@ const docTemplate = `{
                 "ErrCodeTooManyRequests",
                 "ErrCodeNotImplemented"
             ]
+        },
+        "extraction.Billing": {
+            "type": "object",
+            "properties": {
+                "currency": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "invoice_day": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "late_fee": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "payment_terms": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "structure": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "tax": {
+                    "$ref": "#/definitions/extraction.Term"
+                }
+            }
+        },
+        "extraction.Box": {
+            "type": "object",
+            "properties": {
+                "height": {
+                    "type": "number"
+                },
+                "left": {
+                    "type": "number"
+                },
+                "page": {
+                    "type": "integer"
+                },
+                "top": {
+                    "type": "number"
+                },
+                "width": {
+                    "type": "number"
+                }
+            }
+        },
+        "extraction.Charge": {
+            "type": "object",
+            "properties": {
+                "added": {
+                    "description": "Added marks a charge the reviewer added; Removed one the reviewer took out. Set on the review only.",
+                    "type": "boolean"
+                },
+                "amount": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "amount_period": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "billing_period": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "billing_timing": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "delivery_date": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "included_quantity": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "name": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "promise_name": {
+                    "description": "PromiseName is what the customer is promised for the charge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/extraction.Term"
+                        }
+                    ]
+                },
+                "removed": {
+                    "type": "boolean"
+                },
+                "revenue_recognition": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "service_end": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "service_months": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "service_start": {
+                    "description": "ServiceStart, ServiceEnd and ServiceMonths bound a recurring charge's service; DeliveryDate is when a\none-time charge is delivered.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/extraction.Term"
+                        }
+                    ]
+                },
+                "tiers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/extraction.Tier"
+                    }
+                },
+                "trigger": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "unit": {
+                    "$ref": "#/definitions/extraction.Term"
+                }
+            }
+        },
+        "extraction.Commitment": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "covers": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "period": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "shortfall": {
+                    "$ref": "#/definitions/extraction.Term"
+                }
+            }
+        },
+        "extraction.ContractTerm": {
+            "type": "object",
+            "properties": {
+                "auto_renew": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "cancellation": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "effective_date": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "end_date": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "notice_days": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "renewal_price_change": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "renewal_term_months": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "signed_date": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "term_months": {
+                    "$ref": "#/definitions/extraction.Term"
+                }
+            }
+        },
+        "extraction.Credit": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "expiry": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "kind": {
+                    "$ref": "#/definitions/extraction.Term"
+                }
+            }
+        },
+        "extraction.Customer": {
+            "type": "object",
+            "properties": {
+                "billing_address": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "billing_email": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "legal_name": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "primary_contact": {
+                    "$ref": "#/definitions/extraction.Term"
+                }
+            }
+        },
+        "extraction.CustomerMatch": {
+            "type": "object",
+            "properties": {
+                "candidates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/extraction.MatchCandidate"
+                    }
+                },
+                "confidence": {
+                    "type": "integer"
+                },
+                "customer_id": {
+                    "type": "string"
+                },
+                "matched_on": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "model": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "steps": {
+                    "type": "integer"
+                }
+            }
+        },
+        "extraction.Derived": {
+            "type": "object",
+            "properties": {
+                "end_date": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "invoice_schedules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/extraction.InvoiceSchedule"
+                    }
+                },
+                "notice_deadline": {
+                    "$ref": "#/definitions/extraction.Term"
+                }
+            }
+        },
+        "extraction.Document": {
+            "type": "object",
+            "properties": {
+                "page_end": {
+                    "type": "integer"
+                },
+                "page_start": {
+                    "type": "integer"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "extraction.InvoiceSchedule": {
+            "type": "object",
+            "properties": {
+                "amount_per_invoice": {
+                    "type": "string"
+                },
+                "charge_index": {
+                    "type": "integer"
+                },
+                "charge_name": {
+                    "type": "string"
+                },
+                "dates": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "total_amount": {
+                    "description": "TotalAmount is what the charge bills over the whole term, rounded to the currency.",
+                    "type": "string"
+                }
+            }
+        },
+        "extraction.MatchCandidate": {
+            "type": "object",
+            "properties": {
+                "confidence": {
+                    "type": "integer"
+                },
+                "customer_id": {
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "matched_on": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                }
+            }
+        },
+        "extraction.Result": {
+            "type": "object",
+            "properties": {
+                "billing": {
+                    "$ref": "#/definitions/extraction.Billing"
+                },
+                "charges": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/extraction.Charge"
+                    }
+                },
+                "commitments": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/extraction.Commitment"
+                    }
+                },
+                "contract_name": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "contract_type": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "contract_value": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "credits": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/extraction.Credit"
+                    }
+                },
+                "customer": {
+                    "$ref": "#/definitions/extraction.Customer"
+                },
+                "customer_match": {
+                    "$ref": "#/definitions/extraction.CustomerMatch"
+                },
+                "derived": {
+                    "$ref": "#/definitions/extraction.Derived"
+                },
+                "documents": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/extraction.Document"
+                    }
+                },
+                "doubts": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "term": {
+                    "$ref": "#/definitions/extraction.ContractTerm"
+                },
+                "to_check": {
+                    "$ref": "#/definitions/extraction.ToCheck"
+                }
+            }
+        },
+        "extraction.Term": {
+            "type": "object",
+            "properties": {
+                "boxes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/extraction.Box"
+                    }
+                },
+                "confidence": {
+                    "type": "integer"
+                },
+                "derived": {
+                    "type": "boolean"
+                },
+                "note": {
+                    "type": "string"
+                },
+                "options": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "page": {
+                    "type": "integer"
+                },
+                "quote": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": "string"
+                }
+            }
+        },
+        "extraction.Tier": {
+            "type": "object",
+            "properties": {
+                "flat_amount": {
+                    "type": "string"
+                },
+                "unit_amount": {
+                    "type": "string"
+                },
+                "up_to": {
+                    "type": "string"
+                }
+            }
+        },
+        "extraction.ToCheck": {
+            "type": "object",
+            "properties": {
+                "charges": {
+                    "type": "integer"
+                },
+                "customer": {
+                    "type": "integer"
+                },
+                "overview": {
+                    "type": "integer"
+                },
+                "promises": {
+                    "type": "integer"
+                },
+                "terms": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
         },
         "Addon": {
             "type": "object",
@@ -34523,6 +37751,31 @@ const docTemplate = `{
                 }
             }
         },
+        "types.AccountingPeriodStatus": {
+            "type": "string",
+            "enum": [
+                "open",
+                "closed"
+            ],
+            "x-enum-comments": {
+                "AccountingPeriodStatusClosed": "reserved; close is deferred"
+            },
+            "x-enum-varnames": [
+                "AccountingPeriodStatusOpen",
+                "AccountingPeriodStatusClosed"
+            ]
+        },
+        "types.ActiveWindow": {
+            "type": "object",
+            "properties": {
+                "end": {
+                    "$ref": "#/definitions/types.Bucket"
+                },
+                "start": {
+                    "$ref": "#/definitions/types.Bucket"
+                }
+            }
+        },
         "types.AddAddonParams": {
             "type": "object",
             "properties": {
@@ -34578,6 +37831,22 @@ const docTemplate = `{
                 },
                 "start_date": {
                     "type": "string"
+                }
+            }
+        },
+        "types.AddPaymentMethodOptions": {
+            "type": "object",
+            "properties": {
+                "payment_method_types": {
+                    "description": "PaymentMethodTypes are the methods it sets up, e.g. [\"enach\"] for Razorpay.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "sets_default": {
+                    "description": "SetsDefault reports whether it can make the saved method the default (Stripe only).",
+                    "type": "boolean"
                 }
             }
         },
@@ -34660,6 +37929,20 @@ const docTemplate = `{
                 },
                 "status": {
                     "$ref": "#/definitions/types.Status"
+                }
+            }
+        },
+        "types.AddonPriceOverrideRef": {
+            "type": "object",
+            "properties": {
+                "override_price_id": {
+                    "type": "string"
+                },
+                "price_id": {
+                    "type": "string"
+                },
+                "quantity": {
+                    "type": "string"
                 }
             }
         },
@@ -34960,6 +38243,19 @@ const docTemplate = `{
                 "AlertTypeEntitlementGrantExhausted"
             ]
         },
+        "types.AmortizationMethod": {
+            "type": "string",
+            "enum": [
+                "daily",
+                "period_even",
+                "period_even_prorated"
+            ],
+            "x-enum-varnames": [
+                "AmortizationDaily",
+                "AmortizationPeriodEven",
+                "AmortizationPeriodEvenProrated"
+            ]
+        },
         "types.ApplicationStatus": {
             "type": "string",
             "enum": [
@@ -34981,7 +38277,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "amount": {
-                    "type": "number"
+                    "type": "string"
                 },
                 "cooldown": {
                     "description": "Cooldown is an optional cooloff after a successful auto top-up before another may run.",
@@ -34998,7 +38294,30 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "threshold": {
-                    "type": "number"
+                    "type": "string"
+                }
+            }
+        },
+        "types.BillingAddress": {
+            "type": "object",
+            "properties": {
+                "address_city": {
+                    "type": "string"
+                },
+                "address_country": {
+                    "type": "string"
+                },
+                "address_line1": {
+                    "type": "string"
+                },
+                "address_line2": {
+                    "type": "string"
+                },
+                "address_postal_code": {
+                    "type": "string"
+                },
+                "address_state": {
+                    "type": "string"
                 }
             }
         },
@@ -35020,6 +38339,36 @@ const docTemplate = `{
             "x-enum-varnames": [
                 "BillingCycleAnniversary",
                 "BillingCycleCalendar"
+            ]
+        },
+        "types.BillingDetails": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "$ref": "#/definitions/types.BillingAddress"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "help_email": {
+                    "type": "string"
+                },
+                "phone": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.BillingEntityMode": {
+            "type": "string",
+            "enum": [
+                "off",
+                "enabling",
+                "enabled"
+            ],
+            "x-enum-varnames": [
+                "BillingEntityModeOff",
+                "BillingEntityModeEnabling",
+                "BillingEntityModeEnabled"
             ]
         },
         "types.BillingModel": {
@@ -35069,6 +38418,51 @@ const docTemplate = `{
                 "BillingPeriodBehaviourAnchorAtConfig"
             ]
         },
+        "types.BillingTermKind": {
+            "type": "string",
+            "enum": [
+                "once",
+                "recurring"
+            ],
+            "x-enum-varnames": [
+                "BillingTermKindOnce",
+                "BillingTermKindRecurring"
+            ]
+        },
+        "types.BillingTermOwnerType": {
+            "type": "string",
+            "enum": [
+                "commitment"
+            ],
+            "x-enum-varnames": [
+                "BillingTermOwnerCommitment"
+            ]
+        },
+        "types.BillingTermSplit": {
+            "type": "string",
+            "enum": [
+                "even",
+                "proportional"
+            ],
+            "x-enum-varnames": [
+                "BillingTermSplitEven",
+                "BillingTermSplitProportional"
+            ]
+        },
+        "types.BillingTermValueType": {
+            "description": "fixed or remainder; percentage is reserved and rejected as not supported yet",
+            "type": "string",
+            "enum": [
+                "fixed",
+                "percentage",
+                "remainder"
+            ],
+            "x-enum-varnames": [
+                "BillingTermValueFixed",
+                "BillingTermValuePercentage",
+                "BillingTermValueRemainder"
+            ]
+        },
         "types.BillingTier": {
             "type": "string",
             "enum": [
@@ -35104,6 +38498,18 @@ const docTemplate = `{
             "x-enum-varnames": [
                 "CancelImmediatelyInvoicePolicyGenerateInvoice",
                 "CancelImmediatelyInvoicePolicySkip"
+            ]
+        },
+        "types.CancellationFeeType": {
+            "description": "fixed; percentage is reserved and rejected as not supported yet",
+            "type": "string",
+            "enum": [
+                "fixed",
+                "percentage"
+            ],
+            "x-enum-varnames": [
+                "CancellationFeeFixed",
+                "CancellationFeePercentage"
             ]
         },
         "types.CancellationType": {
@@ -35185,6 +38591,14 @@ const docTemplate = `{
                     "description": "CustomerNotPresent is the unattended/MIT opt-in. Zero value (omitted) means\nthe customer is present, so a missed auto-charge may fall back to a hosted\nauthorization link. Set true only from merchant-initiated paths (auto top-up).",
                     "type": "boolean"
                 },
+                "link_expiry": {
+                    "description": "LinkExpiry overrides how long the hosted payment page stays payable; nil keeps the provider default.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.Duration"
+                        }
+                    ]
+                },
                 "max_mandate_limit": {
                     "type": "string"
                 },
@@ -35249,6 +38663,30 @@ const docTemplate = `{
                 "ColumnTypeDatetime"
             ]
         },
+        "types.CommitmentCollectionMethod": {
+            "type": "string",
+            "enum": [
+                "per_period",
+                "billing_terms"
+            ],
+            "x-enum-varnames": [
+                "CommitmentCollectionPerPeriod",
+                "CommitmentCollectionBillingTerms"
+            ]
+        },
+        "types.CommitmentEarlyTermination": {
+            "type": "string",
+            "enum": [
+                "forfeit",
+                "credit_note",
+                "bill_remaining"
+            ],
+            "x-enum-varnames": [
+                "CommitmentTerminationForfeit",
+                "CommitmentTerminationCreditNote",
+                "CommitmentTerminationBillRemaining"
+            ]
+        },
         "types.CommitmentInfo": {
             "type": "object",
             "properties": {
@@ -35297,6 +38735,45 @@ const docTemplate = `{
                 }
             }
         },
+        "types.CommitmentMeasurement": {
+            "type": "string",
+            "enum": [
+                "billing_period",
+                "window"
+            ],
+            "x-enum-varnames": [
+                "CommitmentMeasurementBillingPeriod",
+                "CommitmentMeasurementWindow"
+            ]
+        },
+        "types.CommitmentScopeType": {
+            "type": "string",
+            "enum": [
+                "subscription",
+                "group",
+                "meter",
+                "price"
+            ],
+            "x-enum-varnames": [
+                "CommitmentScopeSubscription",
+                "CommitmentScopeGroup",
+                "CommitmentScopeMeter",
+                "CommitmentScopePrice"
+            ]
+        },
+        "types.CommitmentStatus": {
+            "type": "string",
+            "enum": [
+                "active",
+                "ended",
+                "terminated"
+            ],
+            "x-enum-varnames": [
+                "CommitmentStatusActive",
+                "CommitmentStatusEnded",
+                "CommitmentStatusTerminated"
+            ]
+        },
         "types.CommitmentType": {
             "type": "string",
             "enum": [
@@ -35306,6 +38783,21 @@ const docTemplate = `{
             "x-enum-varnames": [
                 "COMMITMENT_TYPE_AMOUNT",
                 "COMMITMENT_TYPE_QUANTITY"
+            ]
+        },
+        "types.ContractStatus": {
+            "type": "string",
+            "enum": [
+                "draft",
+                "active",
+                "ended",
+                "cancelled"
+            ],
+            "x-enum-varnames": [
+                "ContractStatusDraft",
+                "ContractStatusActive",
+                "ContractStatusEnded",
+                "ContractStatusCancelled"
             ]
         },
         "types.CouponCadence": {
@@ -35735,6 +39227,7 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
+                604800000000000,
                 3600000000000
             ],
             "properties": {
@@ -35746,6 +39239,7 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
+                "CollectionsPaidWindow",
                 "EntitlementGrantMinDuration"
             ]
         },
@@ -35762,6 +39256,127 @@ const docTemplate = `{
                 "DurationUnitMinute",
                 "DurationUnitHour",
                 "DurationUnitDay"
+            ]
+        },
+        "types.EmailDeliveryStatus": {
+            "type": "string",
+            "enum": [
+                "queued",
+                "sent",
+                "delivery_delayed",
+                "delivered",
+                "bounced",
+                "complained",
+                "failed",
+                "suppressed",
+                "skipped"
+            ],
+            "x-enum-varnames": [
+                "EmailDeliveryStatusQueued",
+                "EmailDeliveryStatusSent",
+                "EmailDeliveryStatusDeliveryDelayed",
+                "EmailDeliveryStatusDelivered",
+                "EmailDeliveryStatusBounced",
+                "EmailDeliveryStatusComplained",
+                "EmailDeliveryStatusFailed",
+                "EmailDeliveryStatusSuppressed",
+                "EmailDeliveryStatusSkipped"
+            ]
+        },
+        "types.EmailLogFilter": {
+            "type": "object",
+            "properties": {
+                "customer_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "delivery_statuses": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.EmailDeliveryStatus"
+                    }
+                },
+                "end_time": {
+                    "type": "string"
+                },
+                "entity_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "entity_type": {
+                    "$ref": "#/definitions/types.SystemEntityType"
+                },
+                "expand": {
+                    "type": "string"
+                },
+                "limit": {
+                    "type": "integer",
+                    "maximum": 1000,
+                    "minimum": 1
+                },
+                "offset": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "order": {
+                    "type": "string",
+                    "enum": [
+                        "asc",
+                        "desc"
+                    ]
+                },
+                "sort": {
+                    "type": "string"
+                },
+                "start_time": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/types.Status"
+                },
+                "triggers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.EmailTrigger"
+                    }
+                }
+            }
+        },
+        "types.EmailProvider": {
+            "type": "string",
+            "enum": [
+                "resend",
+                "local"
+            ],
+            "x-enum-varnames": [
+                "EmailProviderResend",
+                "EmailProviderLocal"
+            ]
+        },
+        "types.EmailTemplateKey": {
+            "type": "string",
+            "enum": [
+                "invoice_finalized",
+                "invoice_payment_reminder"
+            ],
+            "x-enum-varnames": [
+                "EmailTemplateInvoiceFinalized",
+                "EmailTemplateInvoicePaymentReminder"
+            ]
+        },
+        "types.EmailTrigger": {
+            "type": "string",
+            "enum": [
+                "auto",
+                "manual"
+            ],
+            "x-enum-varnames": [
+                "EmailTriggerAuto",
+                "EmailTriggerManual"
             ]
         },
         "types.EntitlementAggregationMode": {
@@ -35909,6 +39524,19 @@ const docTemplate = `{
                 "EntitlementGrantMeasureAmount"
             ]
         },
+        "types.EntitlementGrantScopeEntityType": {
+            "type": "string",
+            "enum": [
+                "feature",
+                "subscription",
+                "group"
+            ],
+            "x-enum-varnames": [
+                "EntitlementGrantScopeFeature",
+                "EntitlementGrantScopeSubscription",
+                "EntitlementGrantScopeGroup"
+            ]
+        },
         "types.EntitlementGrantStatus": {
             "type": "string",
             "enum": [
@@ -35977,6 +39605,9 @@ const docTemplate = `{
                 "outbound": {
                     "description": "Outbound from FlexPrice to external provider",
                     "type": "boolean"
+                },
+                "outbound_options": {
+                    "$ref": "#/definitions/types.OutboundOptions"
                 }
             }
         },
@@ -36544,6 +40175,90 @@ const docTemplate = `{
                 }
             }
         },
+        "types.ImprovementDirection": {
+            "type": "string",
+            "enum": [
+                "higher",
+                "lower"
+            ],
+            "x-enum-varnames": [
+                "ImprovementHigher",
+                "ImprovementLower"
+            ]
+        },
+        "types.InstalmentBillTrigger": {
+            "type": "string",
+            "enum": [
+                "date",
+                "manual"
+            ],
+            "x-enum-varnames": [
+                "InstalmentBillTriggerDate",
+                "InstalmentBillTriggerManual"
+            ]
+        },
+        "types.InstalmentDelivery": {
+            "type": "string",
+            "enum": [
+                "subscription_invoice",
+                "separate_invoice"
+            ],
+            "x-enum-varnames": [
+                "InstalmentDeliverySubscriptionInvoice",
+                "InstalmentDeliverySeparateInvoice"
+            ]
+        },
+        "types.InstalmentKind": {
+            "type": "string",
+            "enum": [
+                "instalment",
+                "settlement",
+                "cancellation_fee"
+            ],
+            "x-enum-varnames": [
+                "InstalmentKindInstalment",
+                "InstalmentKindSettlement",
+                "InstalmentKindCancellationFee"
+            ]
+        },
+        "types.InstalmentStatus": {
+            "type": "string",
+            "enum": [
+                "scheduled",
+                "invoiced",
+                "cancelled"
+            ],
+            "x-enum-varnames": [
+                "InstalmentStatusScheduled",
+                "InstalmentStatusInvoiced",
+                "InstalmentStatusCancelled"
+            ]
+        },
+        "types.IntegrationCapabilityType": {
+            "type": "string",
+            "enum": [
+                "checkout",
+                "auto_charge",
+                "set_default_method",
+                "payment_link",
+                "payment_method_management",
+                "invoice_sync",
+                "list_payment_methods",
+                "add_payment_method",
+                "delete_payment_method"
+            ],
+            "x-enum-varnames": [
+                "IntegrationCapabilityCheckout",
+                "IntegrationCapabilityAutoCharge",
+                "IntegrationCapabilitySetDefaultMethod",
+                "IntegrationCapabilityPaymentLink",
+                "IntegrationCapabilityPaymentMethodManagement",
+                "IntegrationCapabilityInvoiceSync",
+                "IntegrationCapabilityListPaymentMethods",
+                "IntegrationCapabilityAddPaymentMethod",
+                "IntegrationCapabilityDeletePaymentMethod"
+            ]
+        },
         "types.IntegrationEntityType": {
             "type": "string",
             "enum": [
@@ -36576,6 +40291,20 @@ const docTemplate = `{
                 "IntegrationEntityTypeSubscriptionLineItem",
                 "IntegrationEntityTypePaymentMethodSetup"
             ]
+        },
+        "types.InvoiceBillingEntity": {
+            "type": "object",
+            "properties": {
+                "billing_details": {
+                    "$ref": "#/definitions/types.BillingDetails"
+                },
+                "billing_entity_id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
         },
         "types.InvoiceBillingReason": {
             "type": "string",
@@ -36626,11 +40355,11 @@ const docTemplate = `{
             "properties": {
                 "amount_due_gt": {
                     "description": "amount_due_gt filters invoices with a total amount due greater than the specified value\nUseful for finding invoices above a certain threshold or identifying high-value invoices",
-                    "type": "number"
+                    "type": "string"
                 },
                 "amount_remaining_gt": {
                     "description": "amount_remaining_gt filters invoices with an outstanding balance greater than the specified value\nUseful for finding invoices that still have significant unpaid amounts",
-                    "type": "number"
+                    "type": "string"
                 },
                 "billing_entity_id": {
                     "description": "billing_entity_id filters by the customer's billing entity",
@@ -36742,7 +40471,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "skip_line_items": {
-                    "description": "SkipLineItems if true, will not include line items in the response",
+                    "description": "SkipLineItems if true, will not include line items in the response.\nPages that include line items are limited to MaxInvoiceListLimitWithLineItems invoices.",
                     "type": "boolean"
                 },
                 "sort": {
@@ -36778,6 +40507,19 @@ const docTemplate = `{
                 }
             }
         },
+        "types.InvoicePaymentFailureReason": {
+            "type": "string",
+            "enum": [
+                "payment_method_unavailable",
+                "provider_error",
+                "declined"
+            ],
+            "x-enum-varnames": [
+                "InvoicePaymentFailureReasonPaymentMethodUnavailable",
+                "InvoicePaymentFailureReasonProviderError",
+                "InvoicePaymentFailureReasonDeclined"
+            ]
+        },
         "types.InvoiceSourceType": {
             "type": "string",
             "enum": [
@@ -36805,6 +40547,10 @@ const docTemplate = `{
         "types.InvoiceSyncSettings": {
             "type": "object",
             "properties": {
+                "auto_advance": {
+                    "description": "Nil lets the sync decide from the collection method and saved payment method.",
+                    "type": "boolean"
+                },
                 "deposit_to_account_id": {
                     "description": "Zoho chart-of-accounts id (\"Deposit To\"). Empty omits account_id, leaving Zoho's\nUndeposited Funds default.a",
                     "type": "string"
@@ -36843,6 +40589,10 @@ const docTemplate = `{
                     "description": "Zoho payment modes are merchant-editable free strings with no id, so this is passed\nthrough verbatim. Empty means DefaultZohoPaymentMode.",
                     "type": "string"
                 },
+                "send_invoice_email": {
+                    "description": "Nil sends Stripe's invoice email for send_invoice invoices.",
+                    "type": "boolean"
+                },
                 "service_period_custom_fields": {
                     "description": "Zoho custom fields that receive the invoice's service start and end dates.",
                     "allOf": [
@@ -36870,6 +40620,65 @@ const docTemplate = `{
                 "InvoiceTypeCredit"
             ]
         },
+        "types.JournalDirection": {
+            "type": "string",
+            "enum": [
+                "debit",
+                "credit"
+            ],
+            "x-enum-varnames": [
+                "JournalDirectionDebit",
+                "JournalDirectionCredit"
+            ]
+        },
+        "types.JournalEventType": {
+            "type": "string",
+            "enum": [
+                "invoice_finalized",
+                "invoice_voided",
+                "credit_note_finalized",
+                "credit_note_voided",
+                "payment_succeeded",
+                "payment_reversed",
+                "refund_succeeded",
+                "revenue_earned",
+                "revenue_offset"
+            ],
+            "x-enum-varnames": [
+                "JournalEventInvoiceFinalized",
+                "JournalEventInvoiceVoided",
+                "JournalEventCreditNoteFinalized",
+                "JournalEventCreditNoteVoided",
+                "JournalEventPaymentSucceeded",
+                "JournalEventPaymentReversed",
+                "JournalEventRefundSucceeded",
+                "JournalEventRevenueEarned",
+                "JournalEventRevenueOffset"
+            ]
+        },
+        "types.LedgerAccountKey": {
+            "type": "string",
+            "enum": [
+                "cash",
+                "accounts_receivable",
+                "unbilled_receivable",
+                "deferred_revenue",
+                "customer_credit",
+                "tax_payable",
+                "revenue",
+                "contra_revenue"
+            ],
+            "x-enum-varnames": [
+                "LedgerAccountCash",
+                "LedgerAccountReceivable",
+                "LedgerAccountUnbilledReceivable",
+                "LedgerAccountDeferredRevenue",
+                "LedgerAccountCustomerCredit",
+                "LedgerAccountTaxPayable",
+                "LedgerAccountRevenue",
+                "LedgerAccountContraRevenue"
+            ]
+        },
         "types.LineItemGrouping": {
             "type": "string",
             "enum": [
@@ -36880,6 +40689,12 @@ const docTemplate = `{
                 "LineItemGroupingPerChargePeriod",
                 "LineItemGroupingPerBillingPeriod"
             ]
+        },
+        "types.Metadata": {
+            "type": "object",
+            "additionalProperties": {
+                "type": "string"
+            }
         },
         "types.MetadataCustomField": {
             "type": "object",
@@ -36921,9 +40736,14 @@ const docTemplate = `{
                 "credit_consumption",
                 "credit_topups",
                 "net_billing",
-                "invoice_total_issued",
-                "net_billing_issued",
-                "active_customers"
+                "active_customers",
+                "checkout_sessions",
+                "checkout_conversion_rate",
+                "payments",
+                "payment_volume",
+                "payments_collected",
+                "payment_failures",
+                "refunds"
             ],
             "x-enum-varnames": [
                 "MetricUsageQuantity",
@@ -36938,9 +40758,14 @@ const docTemplate = `{
                 "MetricCreditConsumption",
                 "MetricCreditTopups",
                 "MetricNetBilling",
-                "MetricInvoiceTotalIssued",
-                "MetricNetBillingIssued",
-                "MetricActiveCustomers"
+                "MetricActiveCustomers",
+                "MetricCheckoutSessions",
+                "MetricCheckoutConversion",
+                "MetricPayments",
+                "MetricPaymentVolume",
+                "MetricPaymentsCollected",
+                "MetricPaymentFailures",
+                "MetricRefunds"
             ]
         },
         "types.ModifySubscriptionLineItem": {
@@ -37206,6 +41031,7 @@ const docTemplate = `{
             ]
         },
         "types.PaymentTerms": {
+            "description": "Deprecated: use payment_terms_type and payment_terms_days. \"\u003cdays\u003e NET\" (days 1–365), DUE_ON_RECEIPT, END_OF_MONTH or END_OF_NEXT_MONTH.",
             "type": "string",
             "enum": [
                 "15 NET",
@@ -37214,6 +41040,7 @@ const docTemplate = `{
                 "60 NET",
                 "75 NET",
                 "90 NET",
+                "DUE_ON_RECEIPT",
                 "END_OF_MONTH",
                 "END_OF_NEXT_MONTH"
             ],
@@ -37224,8 +41051,24 @@ const docTemplate = `{
                 "PaymentTerms60Net",
                 "PaymentTerms75Net",
                 "PaymentTerms90Net",
+                "PaymentTermsDueOnReceipt",
                 "PaymentTermsEndOfMonth",
                 "PaymentTermsEndOfNextMonth"
+            ]
+        },
+        "types.PerformanceObligationStatus": {
+            "type": "string",
+            "enum": [
+                "draft",
+                "active",
+                "satisfied",
+                "cancelled"
+            ],
+            "x-enum-varnames": [
+                "PerformanceObligationStatusDraft",
+                "PerformanceObligationStatusActive",
+                "PerformanceObligationStatusSatisfied",
+                "PerformanceObligationStatusCancelled"
             ]
         },
         "types.PlanFilter": {
@@ -37525,6 +41368,19 @@ const docTemplate = `{
                 }
             }
         },
+        "types.RecognitionMethod": {
+            "type": "string",
+            "enum": [
+                "point_in_time",
+                "straight_line",
+                "as_consumed"
+            ],
+            "x-enum-varnames": [
+                "RecognitionMethodPointInTime",
+                "RecognitionMethodStraightLine",
+                "RecognitionMethodAsConsumed"
+            ]
+        },
         "types.RecurringPaymentStatus": {
             "type": "string",
             "enum": [
@@ -37634,12 +41490,59 @@ const docTemplate = `{
                 }
             }
         },
+        "types.ReportCategory": {
+            "type": "string",
+            "enum": [
+                "billing",
+                "receivables",
+                "customers",
+                "credits",
+                "usage",
+                "payments"
+            ],
+            "x-enum-varnames": [
+                "ReportCategoryBilling",
+                "ReportCategoryReceivables",
+                "ReportCategoryCustomers",
+                "ReportCategoryCredits",
+                "ReportCategoryUsage",
+                "ReportCategoryPayments"
+            ]
+        },
+        "types.ReportKind": {
+            "type": "string",
+            "enum": [
+                "flow",
+                "ratio",
+                "snapshot"
+            ],
+            "x-enum-varnames": [
+                "ReportKindFlow",
+                "ReportKindRatio",
+                "ReportKindSnapshot"
+            ]
+        },
+        "types.ReportValueType": {
+            "type": "string",
+            "enum": [
+                "money",
+                "count",
+                "days",
+                "percent"
+            ],
+            "x-enum-varnames": [
+                "ReportValueTypeMoney",
+                "ReportValueTypeCount",
+                "ReportValueTypeDays",
+                "ReportValueTypePercent"
+            ]
+        },
         "types.ReportingUnit": {
             "type": "object",
             "properties": {
                 "conversion_rate": {
                     "description": "Multiplier: reporting_unit_value = unit_value * conversion_rate; must be \u003e 0",
-                    "type": "number"
+                    "type": "string"
                 },
                 "unit_plural": {
                     "description": "Display unit label, plural (e.g. \"seconds\")",
@@ -37675,6 +41578,27 @@ const docTemplate = `{
                 "ResumeModeAuto"
             ]
         },
+        "types.RevRecEntityType": {
+            "type": "string",
+            "enum": [
+                "subscription",
+                "subscription_line_item",
+                "invoice",
+                "credit_note",
+                "payment",
+                "refund",
+                "pob"
+            ],
+            "x-enum-varnames": [
+                "RevRecEntityTypeSubscription",
+                "RevRecEntityTypeSubscriptionLineItem",
+                "RevRecEntityTypeInvoice",
+                "RevRecEntityTypeCreditNote",
+                "RevRecEntityTypePayment",
+                "RevRecEntityTypeRefund",
+                "RevRecEntityTypePOB"
+            ]
+        },
         "types.RevenueAllocationPolicy": {
             "type": "string",
             "enum": [
@@ -37697,6 +41621,19 @@ const docTemplate = `{
                 "RevenueGranularityDay",
                 "RevenueGranularityPeriod",
                 "RevenueGranularityTotal"
+            ]
+        },
+        "types.RevenueReportGroupBy": {
+            "type": "string",
+            "enum": [
+                "customer_id",
+                "contract_id",
+                "pob_id"
+            ],
+            "x-enum-varnames": [
+                "RevenueReportGroupByCustomer",
+                "RevenueReportGroupByContract",
+                "RevenueReportGroupByPOB"
             ]
         },
         "types.RoundType": {
@@ -37828,7 +41765,9 @@ const docTemplate = `{
                 "wallet_ledger",
                 "credit_usage",
                 "usage_analytics",
-                "revenue_facts"
+                "revenue_facts",
+                "report",
+                "analytics_view"
             ],
             "x-enum-varnames": [
                 "ScheduledTaskEntityTypeEvents",
@@ -37838,27 +41777,26 @@ const docTemplate = `{
                 "ScheduledTaskEntityTypeWalletLedger",
                 "ScheduledTaskEntityTypeCreditUsage",
                 "ScheduledTaskEntityTypeUsageAnalytics",
-                "ScheduledTaskEntityTypeRevenueFacts"
+                "ScheduledTaskEntityTypeRevenueFacts",
+                "ScheduledTaskEntityTypeReport",
+                "ScheduledTaskEntityTypeAnalyticsView"
             ]
         },
         "types.ScheduledTaskInterval": {
             "type": "string",
             "enum": [
-                "15MIN",
-                "30MIN",
-                "custom",
                 "hourly",
-                "daily"
+                "daily",
+                "weekly",
+                "monthly",
+                "manual"
             ],
-            "x-enum-comments": {
-                "ScheduledTaskIntervalCustom": "10 minutes for testing"
-            },
             "x-enum-varnames": [
-                "ScheduledTaskIntervalEvery15Minutes",
-                "ScheduledTaskIntervalEvery30Minutes",
-                "ScheduledTaskIntervalCustom",
                 "ScheduledTaskIntervalHourly",
-                "ScheduledTaskIntervalDaily"
+                "ScheduledTaskIntervalDaily",
+                "ScheduledTaskIntervalWeekly",
+                "ScheduledTaskIntervalMonthly",
+                "ScheduledTaskIntervalManual"
             ]
         },
         "types.SecretProvider": {
@@ -37932,6 +41870,14 @@ const docTemplate = `{
                 }
             }
         },
+        "types.SettingsOverride": {
+            "type": "object",
+            "properties": {
+                "subscription_config": {
+                    "$ref": "#/definitions/types.SubscriptionConfigOverride"
+                }
+            }
+        },
         "types.Shape": {
             "type": "string",
             "enum": [
@@ -37972,12 +41918,14 @@ const docTemplate = `{
             "enum": [
                 "published",
                 "deleted",
-                "archived"
+                "archived",
+                "suppressed"
             ],
             "x-enum-varnames": [
                 "StatusPublished",
                 "StatusDeleted",
-                "StatusArchived"
+                "StatusArchived",
+                "StatusSuppressed"
             ]
         },
         "types.StorageExportConfig": {
@@ -38046,6 +41994,18 @@ const docTemplate = `{
                 "SubscriptionChangeTypeDowngrade",
                 "SubscriptionChangeTypeLateral"
             ]
+        },
+        "types.SubscriptionConfigOverride": {
+            "type": "object",
+            "properties": {
+                "auto_cancellation_enabled": {
+                    "type": "boolean"
+                },
+                "grace_period_days": {
+                    "type": "integer",
+                    "minimum": 0
+                }
+            }
         },
         "types.SubscriptionFilter": {
             "type": "object",
@@ -38360,6 +42320,14 @@ const docTemplate = `{
                         }
                     ]
                 },
+                "credit_note": {
+                    "description": "Credit note sync (Zoho Books only), outbound only",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.EntitySyncConfig"
+                        }
+                    ]
+                },
                 "customer": {
                     "$ref": "#/definitions/types.EntitySyncConfig"
                 },
@@ -38421,6 +42389,47 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.EntitySyncConfig"
                 }
             }
+        },
+        "types.SystemEntityType": {
+            "type": "string",
+            "enum": [
+                "feature",
+                "customer",
+                "plan",
+                "subscription",
+                "invoice",
+                "payment",
+                "credit_note",
+                "refund",
+                "wallet",
+                "entitlement",
+                "checkout_session",
+                "payment_method",
+                "price",
+                "event",
+                "commitment",
+                "billing_term",
+                "billing_instalment"
+            ],
+            "x-enum-varnames": [
+                "SystemEntityTypeFeature",
+                "SystemEntityTypeCustomer",
+                "SystemEntityTypePlan",
+                "SystemEntityTypeSubscription",
+                "SystemEntityTypeInvoice",
+                "SystemEntityTypePayment",
+                "SystemEntityTypeCreditNote",
+                "SystemEntityTypeRefund",
+                "SystemEntityTypeWallet",
+                "SystemEntityTypeEntitlement",
+                "SystemEntityTypeCheckoutSession",
+                "SystemEntityTypePaymentMethod",
+                "SystemEntityTypePrice",
+                "SystemEntityTypeEvent",
+                "SystemEntityTypeCommitment",
+                "SystemEntityTypeBillingTerm",
+                "SystemEntityTypeBillingInstalment"
+            ]
         },
         "types.TaskStatus": {
             "type": "string",
@@ -38602,6 +42611,19 @@ const docTemplate = `{
                 "TaxTreatmentExempt"
             ]
         },
+        "types.TenantInternalStatus": {
+            "type": "string",
+            "enum": [
+                "trialing",
+                "active",
+                "suspended"
+            ],
+            "x-enum-varnames": [
+                "TenantInternalStatusTrialing",
+                "TenantInternalStatusActive",
+                "TenantInternalStatusSuspended"
+            ]
+        },
         "types.TimeOfDayBucket": {
             "type": "object",
             "properties": {
@@ -38619,7 +42641,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "overage_factor": {
-                    "type": "number"
+                    "type": "string"
                 },
                 "price_id": {
                     "description": "PriceID is the SUBSCRIPTION-scoped price created at bucket-creation time.\nImmutable post-create; changing pricing requires a successor line item.",
@@ -39017,7 +43039,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "credits_available_gt": {
-                    "type": "number"
+                    "type": "string"
                 },
                 "end_time": {
                     "type": "string"
@@ -39174,6 +43196,7 @@ const docTemplate = `{
                 "payment.updated",
                 "payment.failed",
                 "payment.attempt.failed",
+                "payment.attempt.succeeded",
                 "payment.success",
                 "payment.pending",
                 "refund.created",
@@ -39255,6 +43278,7 @@ const docTemplate = `{
                 "WebhookEventPaymentUpdated",
                 "WebhookEventPaymentFailed",
                 "WebhookEventPaymentAttemptFailed",
+                "WebhookEventPaymentAttemptSucceeded",
                 "WebhookEventPaymentSuccess",
                 "WebhookEventPaymentPending",
                 "WebhookEventRefundCreated",
@@ -39392,6 +43416,60 @@ const docTemplate = `{
                 },
                 "workflow_type": {
                     "type": "string"
+                }
+            }
+        },
+        "types.ZohoPayPalPaymentMethod": {
+            "type": "string",
+            "enum": [
+                "standard",
+                "adaptive"
+            ],
+            "x-enum-varnames": [
+                "ZohoPayPalPaymentMethodStandard",
+                "ZohoPayPalPaymentMethodAdaptive"
+            ]
+        },
+        "types.ZohoPaymentGateway": {
+            "type": "string",
+            "enum": [
+                "paypal",
+                "stripe",
+                "authorize_net",
+                "payflow_pro",
+                "2checkout",
+                "braintree",
+                "razorpay"
+            ],
+            "x-enum-varnames": [
+                "ZohoPaymentGatewayPayPal",
+                "ZohoPaymentGatewayStripe",
+                "ZohoPaymentGatewayAuthorizeNet",
+                "ZohoPaymentGatewayPayflowPro",
+                "ZohoPaymentGateway2Checkout",
+                "ZohoPaymentGatewayBraintree",
+                "ZohoPaymentGatewayRazorpay"
+            ]
+        },
+        "types.ZohoPaymentGatewaySettings": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "gateways": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.ZohoPaymentGateway"
+                    }
+                },
+                "paypal_payment_method": {
+                    "description": "Sent as additional_field1 on the PayPal gateway. Required when PayPal is selected.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.ZohoPayPalPaymentMethod"
+                        }
+                    ]
                 }
             }
         },
@@ -39609,6 +43687,12 @@ const docTemplate = `{
                 "end_time": {
                     "type": "string"
                 },
+                "entry_statuses": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.JournalEntryStatus"
+                    }
+                },
                 "event_types": {
                     "type": "array",
                     "items": {
@@ -39672,6 +43756,12 @@ const docTemplate = `{
                 },
                 "status": {
                     "$ref": "#/definitions/types.Status"
+                },
+                "subscription_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -40312,6 +44402,18 @@ const docTemplate = `{
                 "pause_status": {
                     "$ref": "#/definitions/types.PauseStatus"
                 },
+                "proration_behavior": {
+                    "description": "ProrationBehavior decides whether this pause's days are taken off the fixed charges.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.ProrationBehavior"
+                        }
+                    ]
+                },
+                "proration_credit_applied": {
+                    "description": "ProrationCreditApplied is set once this pause's paused share of advance fixed charges is credited.",
+                    "type": "boolean"
+                },
                 "reason": {
                     "description": "Reason is the reason for pausing",
                     "type": "string"
@@ -40392,315 +44494,107 @@ const docTemplate = `{
                 }
             }
         },
-        "types.AccountingPeriodStatus": {
-            "type": "string",
-            "enum": [
-                "open",
-                "closed"
-            ],
-            "x-enum-comments": {
-                "AccountingPeriodStatusClosed": "reserved; close is deferred"
-            },
-            "x-enum-varnames": [
-                "AccountingPeriodStatusOpen",
-                "AccountingPeriodStatusClosed"
-            ]
-        },
-        "types.ActiveWindow": {
+        "types.BankDetails": {
             "type": "object",
             "properties": {
-                "end": {
-                    "$ref": "#/definitions/types.Bucket"
+                "account_type": {
+                    "type": "string"
                 },
-                "start": {
-                    "$ref": "#/definitions/types.Bucket"
+                "auth_type": {
+                    "type": "string"
+                },
+                "bank": {
+                    "type": "string"
+                },
+                "ifsc": {
+                    "type": "string"
+                },
+                "last4": {
+                    "type": "string"
                 }
             }
         },
-        "types.AddPaymentMethodOptions": {
+        "types.CardDetails": {
             "type": "object",
             "properties": {
-                "payment_method_types": {
-                    "description": "PaymentMethodTypes are the methods it sets up, e.g. [\"enach\"] for Razorpay.",
+                "brand": {
+                    "type": "string"
+                },
+                "exp_month": {
+                    "type": "integer"
+                },
+                "exp_year": {
+                    "type": "integer"
+                },
+                "fingerprint": {
+                    "type": "string"
+                },
+                "funding": {
+                    "description": "credit, debit or prepaid",
+                    "type": "string"
+                },
+                "issuer": {
+                    "type": "string"
+                },
+                "last4": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.CheckoutConfigurationFilter": {
+            "type": "object",
+            "properties": {
+                "subscription_id": {
+                    "type": "string"
+                },
+                "wallet_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.CheckoutSessionFilter": {
+            "type": "object",
+            "properties": {
+                "actions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.CheckoutAction"
+                    }
+                },
+                "checkout_invoice_ids": {
                     "type": "array",
                     "items": {
                         "type": "string"
                     }
                 },
-                "sets_default": {
-                    "description": "SetsDefault reports whether it can make the saved method the default (Stripe only).",
-                    "type": "boolean"
-                }
-            }
-        },
-        "types.AddonPriceOverrideRef": {
-            "type": "object",
-            "properties": {
-                "override_price_id": {
-                    "type": "string"
+                "checkout_payment_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
-                "price_id": {
-                    "type": "string"
+                "checkout_statuses": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.CheckoutStatus"
+                    }
                 },
-                "quantity": {
-                    "type": "string"
-                }
-            }
-        },
-        "types.AmortizationMethod": {
-            "type": "string",
-            "enum": [
-                "daily",
-                "period_even",
-                "period_even_prorated"
-            ],
-            "x-enum-varnames": [
-                "AmortizationDaily",
-                "AmortizationPeriodEven",
-                "AmortizationPeriodEvenProrated"
-            ]
-        },
-        "types.BillingAddress": {
-            "type": "object",
-            "properties": {
-                "address_city": {
-                    "type": "string"
+                "configuration": {
+                    "$ref": "#/definitions/types.CheckoutConfigurationFilter"
                 },
-                "address_country": {
-                    "type": "string"
-                },
-                "address_line1": {
-                    "type": "string"
-                },
-                "address_line2": {
-                    "type": "string"
-                },
-                "address_postal_code": {
-                    "type": "string"
-                },
-                "address_state": {
-                    "type": "string"
-                }
-            }
-        },
-        "types.BillingDetails": {
-            "type": "object",
-            "properties": {
-                "address": {
-                    "$ref": "#/definitions/types.BillingAddress"
-                },
-                "email": {
-                    "type": "string"
-                },
-                "help_email": {
-                    "type": "string"
-                },
-                "phone": {
-                    "type": "string"
-                }
-            }
-        },
-        "types.BillingEntityMode": {
-            "type": "string",
-            "enum": [
-                "off",
-                "enabling",
-                "enabled"
-            ],
-            "x-enum-varnames": [
-                "BillingEntityModeOff",
-                "BillingEntityModeEnabling",
-                "BillingEntityModeEnabled"
-            ]
-        },
-        "types.BillingTermKind": {
-            "type": "string",
-            "enum": [
-                "once",
-                "recurring"
-            ],
-            "x-enum-varnames": [
-                "BillingTermKindOnce",
-                "BillingTermKindRecurring"
-            ]
-        },
-        "types.BillingTermOwnerType": {
-            "type": "string",
-            "enum": [
-                "commitment"
-            ],
-            "x-enum-varnames": [
-                "BillingTermOwnerCommitment"
-            ]
-        },
-        "types.BillingTermSplit": {
-            "type": "string",
-            "enum": [
-                "even",
-                "proportional"
-            ],
-            "x-enum-varnames": [
-                "BillingTermSplitEven",
-                "BillingTermSplitProportional"
-            ]
-        },
-        "types.BillingTermValueType": {
-            "description": "fixed or remainder; percentage is reserved and rejected as not supported yet",
-            "type": "string",
-            "enum": [
-                "fixed",
-                "percentage",
-                "remainder"
-            ],
-            "x-enum-varnames": [
-                "BillingTermValueFixed",
-                "BillingTermValuePercentage",
-                "BillingTermValueRemainder"
-            ]
-        },
-        "types.CancellationFeeType": {
-            "description": "fixed; percentage is reserved and rejected as not supported yet",
-            "type": "string",
-            "enum": [
-                "fixed",
-                "percentage"
-            ],
-            "x-enum-varnames": [
-                "CancellationFeeFixed",
-                "CancellationFeePercentage"
-            ]
-        },
-        "types.CommitmentCollectionMethod": {
-            "type": "string",
-            "enum": [
-                "per_period",
-                "billing_terms"
-            ],
-            "x-enum-varnames": [
-                "CommitmentCollectionPerPeriod",
-                "CommitmentCollectionBillingTerms"
-            ]
-        },
-        "types.CommitmentEarlyTermination": {
-            "type": "string",
-            "enum": [
-                "forfeit",
-                "credit_note",
-                "bill_remaining"
-            ],
-            "x-enum-varnames": [
-                "CommitmentTerminationForfeit",
-                "CommitmentTerminationCreditNote",
-                "CommitmentTerminationBillRemaining"
-            ]
-        },
-        "types.CommitmentMeasurement": {
-            "type": "string",
-            "enum": [
-                "billing_period",
-                "window"
-            ],
-            "x-enum-varnames": [
-                "CommitmentMeasurementBillingPeriod",
-                "CommitmentMeasurementWindow"
-            ]
-        },
-        "types.CommitmentScopeType": {
-            "type": "string",
-            "enum": [
-                "subscription",
-                "group",
-                "meter",
-                "price"
-            ],
-            "x-enum-varnames": [
-                "CommitmentScopeSubscription",
-                "CommitmentScopeGroup",
-                "CommitmentScopeMeter",
-                "CommitmentScopePrice"
-            ]
-        },
-        "types.CommitmentStatus": {
-            "type": "string",
-            "enum": [
-                "active",
-                "ended",
-                "terminated"
-            ],
-            "x-enum-varnames": [
-                "CommitmentStatusActive",
-                "CommitmentStatusEnded",
-                "CommitmentStatusTerminated"
-            ]
-        },
-        "types.ContractStatus": {
-            "type": "string",
-            "enum": [
-                "draft",
-                "active",
-                "ended",
-                "cancelled"
-            ],
-            "x-enum-varnames": [
-                "ContractStatusDraft",
-                "ContractStatusActive",
-                "ContractStatusEnded",
-                "ContractStatusCancelled"
-            ]
-        },
-        "types.EmailDeliveryStatus": {
-            "type": "string",
-            "enum": [
-                "queued",
-                "sent",
-                "delivery_delayed",
-                "delivered",
-                "bounced",
-                "complained",
-                "failed",
-                "suppressed",
-                "skipped"
-            ],
-            "x-enum-varnames": [
-                "EmailDeliveryStatusQueued",
-                "EmailDeliveryStatusSent",
-                "EmailDeliveryStatusDeliveryDelayed",
-                "EmailDeliveryStatusDelivered",
-                "EmailDeliveryStatusBounced",
-                "EmailDeliveryStatusComplained",
-                "EmailDeliveryStatusFailed",
-                "EmailDeliveryStatusSuppressed",
-                "EmailDeliveryStatusSkipped"
-            ]
-        },
-        "types.EmailLogFilter": {
-            "type": "object",
-            "properties": {
                 "customer_ids": {
                     "type": "array",
                     "items": {
                         "type": "string"
                     }
                 },
-                "delivery_statuses": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/types.EmailDeliveryStatus"
-                    }
-                },
-                "end_time": {
+                "expand": {
                     "type": "string"
                 },
-                "entity_ids": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
+                "expires_at_gt": {
+                    "type": "string"
                 },
-                "entity_type": {
-                    "$ref": "#/definitions/types.SystemEntityType"
-                },
-                "expand": {
+                "expires_at_lt": {
                     "type": "string"
                 },
                 "limit": {
@@ -40719,235 +44613,264 @@ const docTemplate = `{
                         "desc"
                     ]
                 },
-                "sort": {
-                    "type": "string"
+                "payment_providers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.CheckoutPaymentProvider"
+                    }
                 },
-                "start_time": {
+                "sort": {
                     "type": "string"
                 },
                 "status": {
                     "$ref": "#/definitions/types.Status"
-                },
-                "triggers": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/types.EmailTrigger"
-                    }
                 }
             }
         },
-        "types.EmailProvider": {
+        "types.CollectionsColumnKey": {
             "type": "string",
             "enum": [
-                "resend",
-                "local"
+                "not_due",
+                "overdue",
+                "chasing",
+                "held",
+                "paid_this_week"
             ],
             "x-enum-varnames": [
-                "EmailProviderResend",
-                "EmailProviderLocal"
+                "CollectionsColumnNotDue",
+                "CollectionsColumnOverdue",
+                "CollectionsColumnChasing",
+                "CollectionsColumnHeld",
+                "CollectionsColumnPaidThisWeek"
             ]
         },
-        "types.EmailTemplateKey": {
+        "types.ContractDocument": {
+            "type": "object",
+            "properties": {
+                "file_name": {
+                    "type": "string"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "media_type": {
+                    "type": "string"
+                },
+                "sha256": {
+                    "type": "string"
+                },
+                "size_bytes": {
+                    "type": "integer"
+                }
+            }
+        },
+        "types.ContractExtractionStatus": {
             "type": "string",
             "enum": [
-                "invoice_finalized"
+                "pending",
+                "processing",
+                "completed",
+                "failed"
             ],
             "x-enum-varnames": [
-                "EmailTemplateInvoiceFinalized"
+                "ContractExtractionStatusPending",
+                "ContractExtractionStatusProcessing",
+                "ContractExtractionStatusCompleted",
+                "ContractExtractionStatusFailed"
             ]
         },
-        "types.EmailTrigger": {
+        "types.CustomerDeletionCategoryType": {
             "type": "string",
             "enum": [
-                "auto",
-                "manual"
+                "customer_pg"
             ],
             "x-enum-varnames": [
-                "EmailTriggerAuto",
-                "EmailTriggerManual"
+                "CustomerDeletionCategoryCustomerPG"
             ]
         },
-        "types.EntitlementGrantScopeEntityType": {
+        "types.CustomerDeletionDisposition": {
             "type": "string",
             "enum": [
-                "feature",
-                "subscription",
-                "group"
+                "pending",
+                "purged",
+                "redacted",
+                "retained"
             ],
             "x-enum-varnames": [
-                "EntitlementGrantScopeFeature",
-                "EntitlementGrantScopeSubscription",
-                "EntitlementGrantScopeGroup"
+                "CustomerDeletionDispositionPending",
+                "CustomerDeletionDispositionPurged",
+                "CustomerDeletionDispositionRedacted",
+                "CustomerDeletionDispositionRetained"
             ]
         },
-        "types.ImprovementDirection": {
+        "types.CustomerDeletionRequestedVia": {
             "type": "string",
             "enum": [
-                "higher",
-                "lower"
+                "api",
+                "written"
             ],
             "x-enum-varnames": [
-                "ImprovementHigher",
-                "ImprovementLower"
+                "CustomerDeletionRequestedViaAPI",
+                "CustomerDeletionRequestedViaWritten"
             ]
         },
-        "types.InstalmentBillTrigger": {
+        "types.CustomerDeletionState": {
             "type": "string",
             "enum": [
-                "date",
-                "manual"
-            ],
-            "x-enum-varnames": [
-                "InstalmentBillTriggerDate",
-                "InstalmentBillTriggerManual"
-            ]
-        },
-        "types.InstalmentDelivery": {
-            "type": "string",
-            "enum": [
-                "subscription_invoice",
-                "separate_invoice"
-            ],
-            "x-enum-varnames": [
-                "InstalmentDeliverySubscriptionInvoice",
-                "InstalmentDeliverySeparateInvoice"
-            ]
-        },
-        "types.InstalmentKind": {
-            "type": "string",
-            "enum": [
-                "instalment",
-                "settlement",
-                "cancellation_fee"
-            ],
-            "x-enum-varnames": [
-                "InstalmentKindInstalment",
-                "InstalmentKindSettlement",
-                "InstalmentKindCancellationFee"
-            ]
-        },
-        "types.InstalmentStatus": {
-            "type": "string",
-            "enum": [
-                "scheduled",
-                "invoiced",
+                "pending_suppression",
+                "suppressed",
+                "redacting",
+                "completed",
+                "failed",
                 "cancelled"
             ],
             "x-enum-varnames": [
-                "InstalmentStatusScheduled",
-                "InstalmentStatusInvoiced",
-                "InstalmentStatusCancelled"
+                "CustomerDeletionStatePendingSuppression",
+                "CustomerDeletionStateSuppressed",
+                "CustomerDeletionStateRedacting",
+                "CustomerDeletionStateCompleted",
+                "CustomerDeletionStateFailed",
+                "CustomerDeletionStateCancelled"
             ]
         },
-        "types.IntegrationCapabilityType": {
+        "types.EmailType": {
             "type": "string",
             "enum": [
-                "checkout",
-                "auto_charge",
-                "set_default_method",
-                "payment_link",
-                "payment_method_management",
-                "invoice_sync",
-                "list_payment_methods",
-                "add_payment_method",
-                "delete_payment_method"
+                "invoice",
+                "invoice_payment_reminder"
             ],
             "x-enum-varnames": [
-                "IntegrationCapabilityCheckout",
-                "IntegrationCapabilityAutoCharge",
-                "IntegrationCapabilitySetDefaultMethod",
-                "IntegrationCapabilityPaymentLink",
-                "IntegrationCapabilityPaymentMethodManagement",
-                "IntegrationCapabilityInvoiceSync",
-                "IntegrationCapabilityListPaymentMethods",
-                "IntegrationCapabilityAddPaymentMethod",
-                "IntegrationCapabilityDeletePaymentMethod"
+                "EmailTypeInvoice",
+                "EmailTypeInvoicePaymentReminder"
             ]
         },
-        "types.InvoiceBillingEntity": {
+        "types.EventDeletionRecheck": {
             "type": "object",
             "properties": {
-                "billing_details": {
-                    "$ref": "#/definitions/types.BillingDetails"
-                },
-                "billing_entity_id": {
+                "checked_at": {
                     "type": "string"
                 },
-                "name": {
+                "reingested": {
+                    "type": "integer"
+                },
+                "survivors": {
+                    "type": "integer"
+                }
+            }
+        },
+        "types.EventDeletionStatus": {
+            "type": "string",
+            "enum": [
+                "DELETING",
+                "COMPLETED",
+                "FAILED"
+            ],
+            "x-enum-varnames": [
+                "EventDeletionStatusDeleting",
+                "EventDeletionStatusCompleted",
+                "EventDeletionStatusFailed"
+            ]
+        },
+        "types.EventDeletionStep": {
+            "type": "string",
+            "enum": [
+                "WAITING",
+                "RECORDING",
+                "DELETING_METER_USAGE",
+                "DELETING_EVENTS",
+                "VERIFYING",
+                "RECOMPUTING",
+                "COMPLETING",
+                "RECHECKING",
+                "DONE"
+            ],
+            "x-enum-varnames": [
+                "EventDeletionStepWaiting",
+                "EventDeletionStepRecording",
+                "EventDeletionStepDeletingMeterUsage",
+                "EventDeletionStepDeletingEvents",
+                "EventDeletionStepVerifying",
+                "EventDeletionStepRecomputing",
+                "EventDeletionStepCompleting",
+                "EventDeletionStepRechecking",
+                "EventDeletionStepDone"
+            ]
+        },
+        "types.ExportSchedule": {
+            "type": "object",
+            "required": [
+                "timezone"
+            ],
+            "properties": {
+                "day_of_month": {
+                    "description": "Required for monthly.",
+                    "type": "integer",
+                    "maximum": 28,
+                    "minimum": 1
+                },
+                "day_of_week": {
+                    "description": "Required for weekly; 0 is Sunday.",
+                    "type": "integer",
+                    "maximum": 6,
+                    "minimum": 0
+                },
+                "hour": {
+                    "type": "integer",
+                    "maximum": 23,
+                    "minimum": 0
+                },
+                "minute": {
+                    "type": "integer",
+                    "maximum": 59,
+                    "minimum": 0
+                },
+                "timezone": {
                     "type": "string"
                 }
             }
         },
-        "types.InvoicePaymentFailureReason": {
-            "type": "string",
-            "enum": [
-                "payment_method_unavailable",
-                "provider_error",
-                "declined"
-            ],
-            "x-enum-varnames": [
-                "InvoicePaymentFailureReasonPaymentMethodUnavailable",
-                "InvoicePaymentFailureReasonProviderError",
-                "InvoicePaymentFailureReasonDeclined"
-            ]
+        "types.ExportSourceConfig": {
+            "type": "object",
+            "properties": {
+                "report_key": {
+                    "type": "string"
+                },
+                "report_params": {
+                    "$ref": "#/definitions/types.ReportParams"
+                },
+                "view_id": {
+                    "type": "string"
+                }
+            }
         },
-        "types.JournalDirection": {
-            "type": "string",
-            "enum": [
-                "debit",
-                "credit"
-            ],
-            "x-enum-varnames": [
-                "JournalDirectionDebit",
-                "JournalDirectionCredit"
-            ]
+        "types.InstrumentDetails": {
+            "type": "object",
+            "properties": {
+                "bank": {
+                    "$ref": "#/definitions/types.BankDetails"
+                },
+                "card": {
+                    "$ref": "#/definitions/types.CardDetails"
+                },
+                "type": {
+                    "$ref": "#/definitions/types.PaymentAttemptMethod"
+                },
+                "wallet": {
+                    "$ref": "#/definitions/types.WalletDetails"
+                }
+            }
         },
-        "types.JournalEventType": {
+        "types.JournalEntryStatus": {
             "type": "string",
             "enum": [
-                "invoice_finalized",
-                "invoice_voided",
-                "credit_note_finalized",
-                "credit_note_voided",
-                "payment_succeeded",
-                "payment_reversed",
-                "refund_succeeded",
-                "revenue_earned",
-                "revenue_offset"
+                "preview",
+                "draft",
+                "finalized"
             ],
             "x-enum-varnames": [
-                "JournalEventInvoiceFinalized",
-                "JournalEventInvoiceVoided",
-                "JournalEventCreditNoteFinalized",
-                "JournalEventCreditNoteVoided",
-                "JournalEventPaymentSucceeded",
-                "JournalEventPaymentReversed",
-                "JournalEventRefundSucceeded",
-                "JournalEventRevenueEarned",
-                "JournalEventRevenueOffset"
-            ]
-        },
-        "types.LedgerAccountKey": {
-            "type": "string",
-            "enum": [
-                "cash",
-                "accounts_receivable",
-                "unbilled_receivable",
-                "deferred_revenue",
-                "customer_credit",
-                "tax_payable",
-                "revenue",
-                "contra_revenue"
-            ],
-            "x-enum-varnames": [
-                "LedgerAccountCash",
-                "LedgerAccountReceivable",
-                "LedgerAccountUnbilledReceivable",
-                "LedgerAccountDeferredRevenue",
-                "LedgerAccountCustomerCredit",
-                "LedgerAccountTaxPayable",
-                "LedgerAccountRevenue",
-                "LedgerAccountContraRevenue"
+                "JournalEntryStatusPreview",
+                "JournalEntryStatusDraft",
+                "JournalEntryStatusFinalized"
             ]
         },
         "types.ListResponse-dto_WalletResponse": {
@@ -40964,242 +44887,171 @@ const docTemplate = `{
                 }
             }
         },
-        "types.Metadata": {
-            "type": "object",
-            "additionalProperties": {
-                "type": "string"
-            }
-        },
-        "types.PerformanceObligationStatus": {
-            "type": "string",
-            "enum": [
-                "draft",
-                "active",
-                "satisfied",
-                "cancelled"
-            ],
-            "x-enum-varnames": [
-                "PerformanceObligationStatusDraft",
-                "PerformanceObligationStatusActive",
-                "PerformanceObligationStatusSatisfied",
-                "PerformanceObligationStatusCancelled"
-            ]
-        },
-        "types.RecognitionMethod": {
-            "type": "string",
-            "enum": [
-                "point_in_time",
-                "straight_line",
-                "as_consumed"
-            ],
-            "x-enum-varnames": [
-                "RecognitionMethodPointInTime",
-                "RecognitionMethodStraightLine",
-                "RecognitionMethodAsConsumed"
-            ]
-        },
-        "types.ReportCategory": {
-            "type": "string",
-            "enum": [
-                "billing",
-                "receivables",
-                "customers",
-                "credits",
-                "usage"
-            ],
-            "x-enum-varnames": [
-                "ReportCategoryBilling",
-                "ReportCategoryReceivables",
-                "ReportCategoryCustomers",
-                "ReportCategoryCredits",
-                "ReportCategoryUsage"
-            ]
-        },
-        "types.ReportKind": {
-            "type": "string",
-            "enum": [
-                "flow",
-                "ratio",
-                "snapshot"
-            ],
-            "x-enum-varnames": [
-                "ReportKindFlow",
-                "ReportKindRatio",
-                "ReportKindSnapshot"
-            ]
-        },
-        "types.ReportValueType": {
-            "type": "string",
-            "enum": [
-                "money",
-                "count",
-                "days"
-            ],
-            "x-enum-varnames": [
-                "ReportValueTypeMoney",
-                "ReportValueTypeCount",
-                "ReportValueTypeDays"
-            ]
-        },
-        "types.RevRecEntityType": {
-            "type": "string",
-            "enum": [
-                "subscription",
-                "subscription_line_item",
-                "invoice",
-                "credit_note",
-                "payment",
-                "refund",
-                "pob"
-            ],
-            "x-enum-varnames": [
-                "RevRecEntityTypeSubscription",
-                "RevRecEntityTypeSubscriptionLineItem",
-                "RevRecEntityTypeInvoice",
-                "RevRecEntityTypeCreditNote",
-                "RevRecEntityTypePayment",
-                "RevRecEntityTypeRefund",
-                "RevRecEntityTypePOB"
-            ]
-        },
-        "types.RevenueReportGroupBy": {
-            "type": "string",
-            "enum": [
-                "customer_id",
-                "contract_id",
-                "pob_id"
-            ],
-            "x-enum-varnames": [
-                "RevenueReportGroupByCustomer",
-                "RevenueReportGroupByContract",
-                "RevenueReportGroupByPOB"
-            ]
-        },
-        "types.SettingsOverride": {
+        "types.OutboundOptions": {
             "type": "object",
             "properties": {
-                "subscription_config": {
-                    "$ref": "#/definitions/types.SubscriptionConfigOverride"
+                "sync_automatically": {
+                    "type": "boolean"
                 }
             }
         },
-        "types.SubscriptionConfigOverride": {
+        "types.PaymentAttemptError": {
             "type": "object",
             "properties": {
-                "auto_cancellation_enabled": {
-                    "type": "boolean"
+                "code": {
+                    "type": "string"
                 },
-                "grace_period_days": {
-                    "type": "integer",
-                    "minimum": 0
+                "reason": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "step": {
+                    "type": "string"
                 }
             }
         },
-        "types.SystemEntityType": {
+        "types.PaymentAttemptMethod": {
             "type": "string",
             "enum": [
-                "feature",
-                "customer",
-                "plan",
-                "subscription",
-                "invoice",
-                "payment",
-                "credit_note",
-                "refund",
-                "wallet",
-                "entitlement",
-                "checkout_session",
-                "payment_method",
-                "price",
-                "event",
-                "commitment",
-                "billing_term",
-                "billing_instalment"
+                "CARD",
+                "UPI",
+                "NETBANKING",
+                "WALLET",
+                "EMI",
+                "PAYLATER",
+                "BANK_TRANSFER",
+                "OTHER"
             ],
             "x-enum-varnames": [
-                "SystemEntityTypeFeature",
-                "SystemEntityTypeCustomer",
-                "SystemEntityTypePlan",
-                "SystemEntityTypeSubscription",
-                "SystemEntityTypeInvoice",
-                "SystemEntityTypePayment",
-                "SystemEntityTypeCreditNote",
-                "SystemEntityTypeRefund",
-                "SystemEntityTypeWallet",
-                "SystemEntityTypeEntitlement",
-                "SystemEntityTypeCheckoutSession",
-                "SystemEntityTypePaymentMethod",
-                "SystemEntityTypePrice",
-                "SystemEntityTypeEvent",
-                "SystemEntityTypeCommitment",
-                "SystemEntityTypeBillingTerm",
-                "SystemEntityTypeBillingInstalment"
+                "PaymentAttemptMethodCard",
+                "PaymentAttemptMethodUPI",
+                "PaymentAttemptMethodNetBanking",
+                "PaymentAttemptMethodWallet",
+                "PaymentAttemptMethodEMI",
+                "PaymentAttemptMethodPayLater",
+                "PaymentAttemptMethodBankTransfer",
+                "PaymentAttemptMethodOther"
             ]
         },
-        "types.TenantInternalStatus": {
+        "types.PaymentTermsType": {
+            "description": "DAYS (due payment_terms_days after the issue date), DUE_ON_RECEIPT, END_OF_MONTH or END_OF_NEXT_MONTH.",
             "type": "string",
             "enum": [
-                "trialing",
-                "active",
-                "suspended"
+                "DAYS",
+                "DUE_ON_RECEIPT",
+                "END_OF_MONTH",
+                "END_OF_NEXT_MONTH"
             ],
             "x-enum-varnames": [
-                "TenantInternalStatusTrialing",
-                "TenantInternalStatusActive",
-                "TenantInternalStatusSuspended"
+                "PaymentTermsTypeDays",
+                "PaymentTermsTypeDueOnReceipt",
+                "PaymentTermsTypeEndOfMonth",
+                "PaymentTermsTypeEndOfNextMonth"
             ]
         },
-        "types.ZohoPayPalPaymentMethod": {
+        "types.ReminderStatus": {
             "type": "string",
             "enum": [
-                "standard",
-                "adaptive"
+                "pending",
+                "approved",
+                "held",
+                "skipped"
             ],
             "x-enum-varnames": [
-                "ZohoPayPalPaymentMethodStandard",
-                "ZohoPayPalPaymentMethodAdaptive"
+                "ReminderStatusPending",
+                "ReminderStatusApproved",
+                "ReminderStatusHeld",
+                "ReminderStatusSkipped"
             ]
         },
-        "types.ZohoPaymentGateway": {
+        "types.ReminderTone": {
             "type": "string",
             "enum": [
-                "paypal",
-                "stripe",
-                "authorize_net",
-                "payflow_pro",
-                "2checkout",
-                "braintree",
-                "razorpay"
+                "friendly",
+                "firm",
+                "final"
             ],
             "x-enum-varnames": [
-                "ZohoPaymentGatewayPayPal",
-                "ZohoPaymentGatewayStripe",
-                "ZohoPaymentGatewayAuthorizeNet",
-                "ZohoPaymentGatewayPayflowPro",
-                "ZohoPaymentGateway2Checkout",
-                "ZohoPaymentGatewayBraintree",
-                "ZohoPaymentGatewayRazorpay"
+                "ReminderToneFriendly",
+                "ReminderToneFirm",
+                "ReminderToneFinal"
             ]
         },
-        "types.ZohoPaymentGatewaySettings": {
+        "types.ReportParamFilter": {
             "type": "object",
             "properties": {
-                "enabled": {
-                    "type": "boolean"
+                "field": {
+                    "type": "string"
                 },
-                "gateways": {
+                "op": {
+                    "type": "string",
+                    "enum": [
+                        "eq",
+                        "in"
+                    ]
+                },
+                "value": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/types.ZohoPaymentGateway"
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "types.ReportParams": {
+            "type": "object",
+            "required": [
+                "shape"
+            ],
+            "properties": {
+                "currency": {
+                    "type": "string"
+                },
+                "dimensions": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
                     }
                 },
-                "paypal_payment_method": {
-                    "description": "Sent as additional_field1 on the PayPal gateway. Required when PayPal is selected.",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/types.ZohoPayPalPaymentMethod"
-                        }
+                "filters": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.ReportParamFilter"
+                    }
+                },
+                "grain": {
+                    "type": "string",
+                    "enum": [
+                        "day",
+                        "week",
+                        "month"
                     ]
+                },
+                "shape": {
+                    "type": "string",
+                    "enum": [
+                        "timeseries",
+                        "breakdown",
+                        "scalar"
+                    ]
+                }
+            }
+        },
+        "types.UPIDetails": {
+            "type": "object",
+            "properties": {
+                "vpa": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.WalletDetails": {
+            "type": "object",
+            "properties": {
+                "provider": {
+                    "type": "string"
                 }
             }
         },
@@ -41910,10 +45762,10 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "bank_account": {
-                    "$ref": "#/definitions/webhookDto.MandateBankAccount"
+                    "$ref": "#/definitions/types.BankDetails"
                 },
                 "card": {
-                    "$ref": "#/definitions/webhookDto.MandateCard"
+                    "$ref": "#/definitions/types.CardDetails"
                 },
                 "currency": {
                     "type": "string"
@@ -41949,52 +45801,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.PaymentMethodType"
                 },
                 "upi": {
-                    "$ref": "#/definitions/webhookDto.MandateUPI"
-                }
-            }
-        },
-        "webhookDto.MandateBankAccount": {
-            "type": "object",
-            "properties": {
-                "account_type": {
-                    "type": "string"
-                },
-                "auth_type": {
-                    "type": "string"
-                },
-                "bank": {
-                    "type": "string"
-                },
-                "ifsc": {
-                    "type": "string"
-                },
-                "last4": {
-                    "type": "string"
-                }
-            }
-        },
-        "webhookDto.MandateCard": {
-            "type": "object",
-            "properties": {
-                "brand": {
-                    "type": "string"
-                },
-                "exp_month": {
-                    "type": "integer"
-                },
-                "exp_year": {
-                    "type": "integer"
-                },
-                "last4": {
-                    "type": "string"
-                }
-            }
-        },
-        "webhookDto.MandateUPI": {
-            "type": "object",
-            "properties": {
-                "vpa": {
-                    "type": "string"
+                    "$ref": "#/definitions/types.UPIDetails"
                 }
             }
         },
@@ -42088,6 +45895,9 @@ const docTemplate = `{
                 "created_at": {
                     "type": "string"
                 },
+                "error": {
+                    "$ref": "#/definitions/types.PaymentAttemptError"
+                },
                 "error_message": {
                     "type": "string"
                 },
@@ -42099,6 +45909,12 @@ const docTemplate = `{
                 },
                 "metadata": {
                     "$ref": "#/definitions/types.Metadata"
+                },
+                "payment_method": {
+                    "$ref": "#/definitions/types.InstrumentDetails"
+                },
+                "payment_status": {
+                    "$ref": "#/definitions/types.PaymentStatus"
                 }
             }
         },
@@ -42737,10 +46553,10 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "credit_balance": {
-                    "type": "number"
+                    "type": "string"
                 },
                 "current_balance": {
-                    "type": "number"
+                    "type": "string"
                 },
                 "state": {
                     "type": "string"

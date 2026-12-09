@@ -23,6 +23,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
+	"github.com/flexprice/flexprice/internal/domain/taxapplied"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/integration/awsmarketplace"
 	"github.com/flexprice/flexprice/internal/integration/azuremarketplace"
@@ -90,6 +91,7 @@ type Factory struct {
 	// paymentMethodProvider, when set, is returned by GetPaymentMethodProvider instead of
 	// constructing a live adapter. Tests use this; production never sets it.
 	paymentMethodProvider interfaces.PaymentMethodProvider
+	taxAppliedRepo        taxapplied.Repository
 }
 
 // NewFactory creates a new integration factory
@@ -111,6 +113,7 @@ func NewFactory(
 	temporalSvc temporalservice.TemporalService,
 	locker cache.Locker,
 	settingsRepo settings.Repository,
+	taxAppliedRepo taxapplied.Repository,
 ) *Factory {
 	return &Factory{
 		config:                       config,
@@ -131,6 +134,7 @@ func NewFactory(
 		locker:                       locker,
 		temporalSvc:                  temporalSvc,
 		settingsRepo:                 settingsRepo,
+		taxAppliedRepo:               taxAppliedRepo,
 	}
 }
 
@@ -170,6 +174,8 @@ func (f *Factory) GetStripeIntegration(ctx context.Context) (*StripeIntegration,
 		f.invoiceRepo,
 		f.entityIntegrationMappingRepo,
 		priceSyncSvc,
+		f.taxAppliedRepo,
+		f.paymentRepo,
 		f.logger,
 	)
 
@@ -708,12 +714,20 @@ func (f *Factory) GetZohoBooksIntegration(ctx context.Context) (*ZohoBooksIntegr
 		f.logger,
 	)
 
+	creditNoteSvc := zoho.NewCreditNoteService(
+		zohoClient,
+		f.invoiceRepo,
+		f.entityIntegrationMappingRepo,
+		f.logger,
+	)
+
 	return &ZohoBooksIntegration{
-		Client:      zohoClient,
-		CustomerSvc: customerSvc,
-		InvoiceSvc:  invoiceSvc,
-		ItemSyncSvc: itemSyncSvc,
-		TaxSvc:      taxSvc,
+		Client:        zohoClient,
+		CustomerSvc:   customerSvc,
+		InvoiceSvc:    invoiceSvc,
+		CreditNoteSvc: creditNoteSvc,
+		ItemSyncSvc:   itemSyncSvc,
+		TaxSvc:        taxSvc,
 	}, nil
 }
 
@@ -1097,11 +1111,12 @@ func (w *WhopIntegration) PullAndUpdateInvoice(ctx context.Context, invoiceID st
 
 // ZohoBooksIntegration contains all Zoho Books integration services
 type ZohoBooksIntegration struct {
-	Client      zoho.ZohoClient
-	CustomerSvc zoho.ZohoCustomerService
-	InvoiceSvc  zoho.ZohoInvoiceService
-	ItemSyncSvc zoho.ZohoItemSyncService
-	TaxSvc      zoho.ZohoTaxService
+	Client        zoho.ZohoClient
+	CustomerSvc   zoho.ZohoCustomerService
+	InvoiceSvc    zoho.ZohoInvoiceService
+	CreditNoteSvc zoho.ZohoCreditNoteService
+	ItemSyncSvc   zoho.ZohoItemSyncService
+	TaxSvc        zoho.ZohoTaxService
 }
 
 func (z *ZohoBooksIntegration) PullAndUpdateInvoice(ctx context.Context, invoiceID string) error {
@@ -1528,6 +1543,7 @@ func (f *Factory) buildS3Storage(ctx context.Context, conn *connection.Connectio
 	if dst != nil {
 		s3Cfg.EndpointURL = dst.endpointURL
 		s3Cfg.UsePathStyle = dst.usePathStyle
+		s3Cfg.PublicOnlyEndpoint = dst.endpointURL != ""
 	}
 
 	return s3backend.New(ctx, s3Cfg, f.logger)

@@ -1,0 +1,189 @@
+//go:build pgintegration
+
+package ent_test
+
+import (
+	"context"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lib/pq"
+	"github.com/samber/lo"
+	"github.com/stretchr/testify/require"
+
+	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/domain/events"
+	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/postgres"
+	entrepo "github.com/flexprice/flexprice/internal/repository/ent"
+	"github.com/flexprice/flexprice/internal/types"
+)
+
+type deletionFixture struct {
+	ctx       context.Context
+	client    postgres.IClient
+	repo      events.DeletionRequestRepository
+	requestID string
+}
+
+func newDeletionFixture(t *testing.T, startedAt time.Time, customers ...string) *deletionFixture {
+	t.Helper()
+	cfg, err := config.NewConfig()
+	require.NoError(t, err)
+	log, err := logger.NewLogger(cfg)
+	require.NoError(t, err)
+	clients, err := postgres.NewEntClients(cfg, log)
+	require.NoError(t, err)
+	client := postgres.NewClient(clients, log, nil)
+	t.Cleanup(func() { _ = client.Close() })
+
+	run := strings.ReplaceAll(types.GenerateUUID(), "-", "")[:12]
+	ctx := types.SetUserID(types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_pg_"+run), "env_pg_"+run), "user_test")
+	t.Cleanup(func() {
+		_, err := client.Writer(context.Background()).ExecContext(context.Background(),
+			"DELETE FROM event_deletion_requests WHERE tenant_id = ANY($1)", pq.Array([]string{types.GetTenantID(ctx)}))
+		require.NoError(t, err)
+	})
+
+	f := &deletionFixture{
+		ctx:       ctx,
+		client:    client,
+		repo:      entrepo.NewEventDeletionRequestRepository(client, log),
+		requestID: "req_" + run,
+	}
+
+	periodStart := time.Now().UTC().Add(-48 * time.Hour).Truncate(time.Microsecond)
+	rows := make([]*events.DeletionRequest, 0, len(customers))
+	for _, customer := range customers {
+		rows = append(rows, &events.DeletionRequest{
+			ID:                 "evtdel_" + run + "_" + customer,
+			RequestID:          f.requestID,
+			ExternalCustomerID: customer + "_" + run,
+			PeriodStart:        periodStart,
+			PeriodEnd:          periodStart.Add(24 * time.Hour),
+			DeletionStatus:     types.EventDeletionStatusDeleting,
+			StartedAt:          startedAt.Truncate(time.Microsecond),
+		})
+	}
+	require.NoError(t, f.repo.CreateBulk(ctx, rows))
+
+	return f
+}
+
+func (f *deletionFixture) idsByCustomer(t *testing.T) map[string]string {
+	t.Helper()
+	rows, err := f.repo.ListByRequestID(f.ctx, f.requestID)
+	require.NoError(t, err)
+
+	ids := make(map[string]string, len(rows))
+	for _, row := range rows {
+		ids[strings.SplitN(row.ExternalCustomerID, "_", 2)[0]] = row.ID
+	}
+
+	return ids
+}
+
+func (f *deletionFixture) exec(t *testing.T, query string, args ...any) {
+	t.Helper()
+	_, err := f.client.Writer(f.ctx).ExecContext(f.ctx, query, args...)
+	require.NoError(t, err)
+}
+
+func (f *deletionFixture) listCustomers(t *testing.T, filter *types.EventDeletionRequestFilter) []string {
+	t.Helper()
+	rows, err := f.repo.ListAll(f.ctx, filter)
+	require.NoError(t, err)
+
+	customers := make([]string, 0, len(rows))
+	for _, row := range rows {
+		customers = append(customers, strings.SplitN(row.ExternalCustomerID, "_", 2)[0])
+	}
+	sort.Strings(customers)
+
+	return customers
+}
+
+func TestListAll_SchedulerFilters(t *testing.T) {
+	f := newDeletionFixture(t, time.Now(), "fresh", "old", "errored", "due", "notdue", "rechecked")
+	ids := f.idsByCustomer(t)
+
+	f.exec(t, "UPDATE event_deletion_requests SET started_at = now() - interval '5 minutes' WHERE id = ANY($1)",
+		pq.Array([]string{ids["old"], ids["errored"]}))
+	f.exec(t, "UPDATE event_deletion_requests SET last_error = 'X' WHERE id = $1", ids["errored"])
+	f.exec(t, "UPDATE event_deletion_requests SET deletion_status = 'COMPLETED', completed_at = now() - interval '2 hours' WHERE id = ANY($1)",
+		pq.Array([]string{ids["due"], ids["rechecked"]}))
+	f.exec(t, "UPDATE event_deletion_requests SET deletion_status = 'COMPLETED', completed_at = now() - interval '10 minutes' WHERE id = $1", ids["notdue"])
+	f.exec(t, `UPDATE event_deletion_requests SET recheck = '{"checked_at":"2026-12-01T00:00:00Z","survivors":0,"reingested":0}' WHERE id = $1`, ids["rechecked"])
+
+	deleting := types.NewNoLimitEventDeletionRequestFilter()
+	deleting.DeletionStatus = types.EventDeletionStatusDeleting
+	deleting.HasLastError = lo.ToPtr(false)
+	deleting.StartedAtLT = lo.ToPtr(time.Now().Add(-30 * time.Second))
+	require.Equal(t, []string{"old"}, f.listCustomers(t, deleting))
+
+	withError := types.NewNoLimitEventDeletionRequestFilter()
+	withError.HasLastError = lo.ToPtr(true)
+	require.Equal(t, []string{"errored"}, f.listCustomers(t, withError))
+
+	rechecks := types.NewNoLimitEventDeletionRequestFilter()
+	rechecks.DeletionStatus = types.EventDeletionStatusCompleted
+	rechecks.CompletedAtLT = lo.ToPtr(time.Now().Add(-time.Hour))
+	rechecks.Rechecked = lo.ToPtr(false)
+	require.Equal(t, []string{"due"}, f.listCustomers(t, rechecks))
+
+	rechecked := types.NewNoLimitEventDeletionRequestFilter()
+	rechecked.Rechecked = lo.ToPtr(true)
+	require.Equal(t, []string{"rechecked"}, f.listCustomers(t, rechecked))
+}
+
+func TestUpdateProgress_WritesOnlyNonNilFields(t *testing.T) {
+	f := newDeletionFixture(t, time.Now(), "a")
+	step := types.EventDeletionStepRecording
+	rows := uint64(7)
+	manifestEvents := uint64(5)
+	lastError := "X"
+
+	require.NoError(t, f.repo.UpdateProgress(f.ctx, f.requestID, &events.DeletionProgress{
+		Step:           &step,
+		ManifestRows:   &rows,
+		ManifestEvents: &manifestEvents,
+	}))
+	require.NoError(t, f.repo.UpdateProgress(f.ctx, f.requestID, &events.DeletionProgress{LastError: &lastError}))
+
+	got, err := f.repo.ListByRequestID(f.ctx, f.requestID)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	require.Equal(t, step, got[0].Step)
+	require.Equal(t, rows, got[0].ManifestRows)
+	require.Equal(t, manifestEvents, got[0].ManifestEvents)
+	require.Equal(t, "X", *got[0].LastError)
+
+	require.NoError(t, f.repo.UpdateProgress(f.ctx, f.requestID, &events.DeletionProgress{ClearLastError: true}))
+
+	cleared, err := f.repo.ListByRequestID(f.ctx, f.requestID)
+	require.NoError(t, err)
+	require.Nil(t, cleared[0].LastError)
+	require.Equal(t, step, cleared[0].Step)
+}
+
+func TestMarkTerminal_CompletedClearsLastError(t *testing.T) {
+	f := newDeletionFixture(t, time.Now(), "a")
+	rows, err := f.repo.ListByRequestID(f.ctx, f.requestID)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+
+	code := "CH_TIMEOUT"
+	require.NoError(t, f.repo.UpdateProgress(f.ctx, f.requestID, &events.DeletionProgress{LastError: &code}))
+	withError, err := f.repo.ListByRequestID(f.ctx, f.requestID)
+	require.NoError(t, err)
+	require.NotNil(t, withError[0].LastError)
+
+	require.NoError(t, f.repo.MarkTerminal(f.ctx, []string{rows[0].ID}, types.EventDeletionStatusCompleted, ""))
+
+	done, err := f.repo.ListByRequestID(f.ctx, f.requestID)
+	require.NoError(t, err)
+	require.Equal(t, types.EventDeletionStatusCompleted, done[0].DeletionStatus)
+	require.Nil(t, done[0].LastError)
+}

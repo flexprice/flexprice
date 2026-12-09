@@ -234,6 +234,15 @@ func (s *InMemoryInvoiceStore) Get(ctx context.Context, id string) (*invoice.Inv
 	return copyInvoice(inv), nil
 }
 
+func (s *InMemoryInvoiceStore) GetWithoutLineItems(ctx context.Context, id string) (*invoice.Invoice, error) {
+	inv, err := s.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	inv.LineItems = nil
+	return inv, nil
+}
+
 // GetForUpdate returns the invoice; the in-memory store has no row locking, so
 // it cannot provide real mutual exclusion (that is SELECT ... FOR UPDATE in
 // Postgres). It records the access so tests can assert that a code path takes
@@ -312,16 +321,17 @@ func (s *InMemoryInvoiceStore) Update(ctx context.Context, inv *invoice.Invoice)
 	return s.InMemoryStore.Update(ctx, inv.ID, updated)
 }
 
-func (s *InMemoryInvoiceStore) UpdateDraftInvoicePeriod(ctx context.Context, id string, periodEnd time.Time, billingReason string, idempotencyKey string) error {
+func (s *InMemoryInvoiceStore) UpdateDraftInvoicePeriod(ctx context.Context, id string, periodEnd, issueDate time.Time, billingReason string, idempotencyKey string) error {
 	inv, err := s.InMemoryStore.Get(ctx, id)
 	if err != nil {
 		return err
 	}
-	if inv.InvoiceStatus != types.InvoiceStatusDraft {
+	if inv.InvoiceStatus != types.InvoiceStatusDraft && inv.InvoiceStatus != types.InvoiceStatusSkipped {
 		return ierr.NewError("draft invoice not found").WithHint("Only a draft invoice can have its period moved").Mark(ierr.ErrNotFound)
 	}
 	updated := copyInvoice(inv)
 	updated.PeriodEnd = &periodEnd
+	updated.IssueDate = &issueDate
 	updated.BillingReason = billingReason
 	updated.IdempotencyKey = &idempotencyKey
 	return s.InMemoryStore.Update(ctx, id, updated)
@@ -674,6 +684,10 @@ func invoiceFilterFn(ctx context.Context, inv *invoice.Invoice, filter interface
 		}
 	}
 
+	if f.UpdatedAtGTE != nil && inv.UpdatedAt.Before(*f.UpdatedAtGTE) {
+		return false
+	}
+
 	// Filter by period_end_gte (periodEnd >= value)
 	if f.PeriodEndGTE != nil {
 		if inv.PeriodEnd == nil || inv.PeriodEnd.Before(*f.PeriodEndGTE) {
@@ -748,10 +762,10 @@ func (s *InMemoryInvoiceStore) GetRevenueTrend(ctx context.Context, windowCount 
 		for currency := range currencies {
 			totalRevenue := decimal.Zero
 			for _, inv := range invoices {
-				if inv.Currency == currency && inv.FinalizedAt != nil {
-					finalizedTime := *inv.FinalizedAt
-					if (finalizedTime.Equal(windowStart) || finalizedTime.After(windowStart)) &&
-						(finalizedTime.Equal(windowEnd) || finalizedTime.Before(windowEnd)) {
+				if inv.Currency == currency && inv.FinalizedAt != nil && inv.IssueDate != nil {
+					issueTime := *inv.IssueDate
+					if (issueTime.Equal(windowStart) || issueTime.After(windowStart)) &&
+						(issueTime.Equal(windowEnd) || issueTime.Before(windowEnd)) {
 						totalRevenue = totalRevenue.Add(inv.Total)
 					}
 				}

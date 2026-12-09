@@ -78,6 +78,7 @@ const (
 	UUID_PREFIX_CREDIT_NOTE                      = "cn"
 	UUID_PREFIX_FEATURE                          = "feat"
 	UUID_PREFIX_EVENT                            = "event"
+	UUID_PREFIX_EVENT_DELETION_RUN               = "evdrun"
 	UUID_PREFIX_METER                            = "meter"
 	UUID_PREFIX_METER_USAGE_CHECKPOINT           = "muc"
 	UUID_PREFIX_METER_USAGE_CHECKPOINT_WATERMARK = "mucw"
@@ -140,11 +141,13 @@ const (
 	UUID_PREFIX_CONTRACT                         = "contract"
 	UUID_PREFIX_CONTRACT_ASSOCIATION             = "contract_assoc"
 	UUID_PREFIX_PERFORMANCE_OBLIGATION           = "pob"
-	UUID_PREFIX_POB_ASSOCIATION                  = "pob_assoc"
 	UUID_PREFIX_ACCOUNTING_PERIOD                = "acct_period"
 	UUID_PREFIX_JOURNAL_ENTRY                    = "je"
 	UUID_PREFIX_JOURNAL_LINE                     = "jl"
 	UUID_PREFIX_EVENT_DELETION_REQUEST           = "evtdel"
+
+	UUID_PREFIX_CUSTOMER_DELETION_REQUEST  = "cdr"
+	UUID_PREFIX_CUSTOMER_DELETION_CATEGORY = "cdc"
 
 	// UUID_PREFIX_COMMITMENT prefixes first-class subscription commitment IDs.
 	UUID_PREFIX_COMMITMENT = "cmt"
@@ -152,6 +155,7 @@ const (
 	UUID_PREFIX_BILLING_TERM       = "bterm"
 	UUID_PREFIX_BILLING_INSTALMENT = "binst"
 	UUID_PREFIX_BILLING_ENTITY     = "be"
+	UUID_PREFIX_INVOICE_REMINDER   = "irem"
 
 	// UUID_PREFIX_EMAIL_LOG prefixes customer email log ids, also used as the provider idempotency key.
 	UUID_PREFIX_EMAIL_LOG = "email"

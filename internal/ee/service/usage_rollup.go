@@ -131,6 +131,8 @@ func (s *usageRollupService) ClearEligibility(ctx context.Context, entity UsageR
 	ctx = context.WithoutCancel(ctx)
 	// Run after the caller's write commits, so a read in between can't cache the old flag again.
 	clearEligibility := func() {
+		// The caller's transaction has committed by now, so it must not be reused.
+		ctx := types.WithoutDBTransaction(ctx)
 		for offset := 0; ; offset += eligibilityPageSize {
 			customerIDs, more, err := s.eligibilityCustomers(ctx, entity, entityID, offset)
 			if err == nil && len(customerIDs) > 0 {
@@ -141,7 +143,7 @@ func (s *usageRollupService) ClearEligibility(ctx context.Context, entity UsageR
 				return
 			}
 			if s.RedisCache != nil && len(customerIDs) > 0 {
-				s.RedisCache.ForceCacheDeleteBulk(ctx, lo.Map(customerIDs, func(id string, _ int) string { return usageRollupEligibilityKey(ctx, id) }))
+				s.RedisCache.DeleteBulk(ctx, lo.Map(customerIDs, func(id string, _ int) string { return usageRollupEligibilityKey(ctx, id) }))
 			}
 			if !more {
 				return
@@ -499,7 +501,7 @@ func readsUsageRollup(ctx context.Context, cfg *config.Configuration) bool {
 // commitment stays ineligible after it ends, and one eligible stays so when a commitment starts in a later period.
 func (s *usageRollupService) isEligible(ctx context.Context, customerID string) (bool, error) {
 	key := usageRollupEligibilityKey(ctx, customerID)
-	if cached, found := s.RedisCache.ForceCacheGet(ctx, key); found {
+	if cached, found := s.RedisCache.Get(ctx, key); found {
 		if eligible, ok := cache.UnmarshalCacheValue[bool](cached); ok {
 			return *eligible, nil
 		}
@@ -518,7 +520,7 @@ func (s *usageRollupService) isEligible(ctx context.Context, customerID string) 
 			return false, err
 		}
 	}
-	s.RedisCache.ForceCacheSet(ctx, key, *saved, usageRollupEligibilityTTL)
+	s.RedisCache.Set(ctx, key, *saved, usageRollupEligibilityTTL)
 	return *saved, nil
 }
 
@@ -551,7 +553,7 @@ func (s *usageRollupService) UsagePrices(ctx context.Context, sub *subscription.
 // customer ineligible.
 func (s *usageRollupService) cachedCustomerAndAddons(ctx context.Context, sub *subscription.Subscription) (*customerAndAddons, error) {
 	key := customerAndAddonsKey(ctx, sub)
-	if cached, found := s.RedisCache.ForceCacheGet(ctx, key); found {
+	if cached, found := s.RedisCache.Get(ctx, key); found {
 		if value, ok := cache.UnmarshalCacheValue[customerAndAddons](cached); ok {
 			return value, nil
 		}
@@ -565,14 +567,14 @@ func (s *usageRollupService) cachedCustomerAndAddons(ctx context.Context, sub *s
 		return nil, err
 	}
 	value := &customerAndAddons{ExternalCustomerID: cust.ExternalID, AddonIDs: addonIDs}
-	s.RedisCache.ForceCacheSet(ctx, key, value, usageRollupCacheTTL)
+	s.RedisCache.Set(ctx, key, value, usageRollupCacheTTL)
 	return value, nil
 }
 
 // cachedEntityUsagePrices reads a plan's or addon's active usage prices and their meters through the cache.
 func (s *usageRollupService) cachedEntityUsagePrices(ctx context.Context, entityID string) (*usageRollupEntityPrices, error) {
 	key := usageRollupEntityPricesKey(ctx, entityID)
-	if cached, found := s.RedisCache.ForceCacheGet(ctx, key); found {
+	if cached, found := s.RedisCache.Get(ctx, key); found {
 		if entityPrices, ok := cache.UnmarshalCacheValue[usageRollupEntityPrices](cached); ok {
 			return entityPrices, nil
 		}
@@ -581,7 +583,7 @@ func (s *usageRollupService) cachedEntityUsagePrices(ctx context.Context, entity
 	if err != nil {
 		return nil, err
 	}
-	s.RedisCache.ForceCacheSet(ctx, key, entityPrices, usageRollupCacheTTL)
+	s.RedisCache.Set(ctx, key, entityPrices, usageRollupCacheTTL)
 	return entityPrices, nil
 }
 
@@ -641,8 +643,8 @@ func (s *usageRollupService) PeriodQuantities(ctx context.Context, sub *subscrip
 		metersByAggregation[m.Aggregation.Type] = append(metersByAggregation[m.Aggregation.Type], meterID)
 	}
 	for _, window := range clickhouseWindows {
-		metrics.RecordCounter(ctx, metrics.UsageRollupGapQueries, 1)
 		for aggregation, meterIDs := range metersByAggregation {
+			metrics.RecordCounter(ctx, metrics.UsageRollupGapQueries, 1)
 			totals, err := s.MeterUsageRepo.GetUsageByCustomerAndMeter(ctx, &events.MeterUsageQueryParams{
 				TenantID:            types.GetTenantID(ctx),
 				EnvironmentID:       types.GetEnvironmentID(ctx),
@@ -734,9 +736,11 @@ func usageSnapshotKey(ctx context.Context, customerID string, periodStart time.T
 
 // periodSnapshot reads a period's checkpoint through the snapshot cache. A period with no checkpoint has a zero
 // AggregatedUntil.
+// TODO: read the watermark and the rows from one state. A checkpoint committed between the two reads counts its
+// hour twice, and the snapshot can stay cached until it expires.
 func (s *usageRollupService) periodSnapshot(ctx context.Context, customerID string, periodStart time.Time) (*usageSnapshot, error) {
 	key := usageSnapshotKey(ctx, customerID, periodStart)
-	if cached, found := s.RedisCache.ForceCacheGet(ctx, key); found {
+	if cached, found := s.RedisCache.Get(ctx, key); found {
 		if snapshot, ok := cache.UnmarshalCacheValue[usageSnapshot](cached); ok {
 			return snapshot, nil
 		}
@@ -765,6 +769,6 @@ func (s *usageRollupService) periodSnapshot(ctx context.Context, customerID stri
 		}
 		snapshot.Totals[row.MeterID] = stored.Add(row.Total)
 	}
-	s.RedisCache.ForceCacheSet(ctx, key, snapshot, usageSnapshotTTL)
+	s.RedisCache.Set(ctx, key, snapshot, usageSnapshotTTL)
 	return snapshot, nil
 }
