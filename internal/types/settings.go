@@ -44,6 +44,7 @@ const (
 	SettingKeyBillingEntityConfig         SettingKey = "billing_entity_config"
 	SettingKeyEmailNotificationConfig     SettingKey = "email_notification_config"
 	SettingKeyCollectionsConfig           SettingKey = "collections_config"
+	SettingKeyFlowsConfig                 SettingKey = "flows_config"
 )
 
 func (s *SettingKey) Validate() error {
@@ -74,6 +75,7 @@ func (s *SettingKey) Validate() error {
 		SettingKeyBillingEntityConfig,
 		SettingKeyEmailNotificationConfig,
 		SettingKeyCollectionsConfig,
+		SettingKeyFlowsConfig,
 	}
 
 	if !lo.Contains(allowedKeys, *s) {
@@ -1005,6 +1007,11 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 			DefaultValue: map[string]interface{}{"enabled": false},
 			Description:  "Enable Collections (the board and payment reminders); needs emails to be enabled",
 		},
+		SettingKeyFlowsConfig: {
+			Key:          SettingKeyFlowsConfig,
+			DefaultValue: map[string]interface{}{"enabled": false},
+			Description:  "Turns flows on for this environment",
+		},
 	}, nil
 }
 
@@ -1202,6 +1209,13 @@ func ValidateSettingValue(key SettingKey, value map[string]interface{}) error {
 		}
 		return cfg.Validate()
 
+	case SettingKeyFlowsConfig:
+		cfg, err := utils.ToStruct[FlowsConfig](value)
+		if err != nil {
+			return err
+		}
+		return cfg.Validate()
+
 	default:
 		return ierr.NewErrorf("unknown setting key: %s", key).
 			WithHintf("Unknown setting key: %s", key).
@@ -1358,6 +1372,15 @@ type CollectionsConfig struct {
 }
 
 func (c CollectionsConfig) Validate() error {
+	return nil
+}
+
+// FlowsConfig turns flows on for an environment.
+type FlowsConfig struct {
+	Enabled bool `json:"enabled"`
+}
+
+func (c FlowsConfig) Validate() error {
 	return nil
 }
 

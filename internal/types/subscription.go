@@ -4,6 +4,7 @@ import (
 	"time"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/invopop/jsonschema"
 	"github.com/samber/lo"
 )
 
@@ -604,6 +605,10 @@ const (
 var ScheduleTypeValues = []ScheduleType{
 	ScheduleTypeImmediate,
 	ScheduleTypePeriodEnd,
+}
+
+func (ScheduleType) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Enum: enumValues(ScheduleTypeValues)}
 }
 
 func (s ScheduleType) String() string {

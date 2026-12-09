@@ -2,6 +2,7 @@ package types
 
 import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/invopop/jsonschema"
 	"github.com/samber/lo"
 )
 
@@ -150,6 +151,10 @@ func (b BillingCycleAnchor) String() string {
 var ProrationBehaviorValues = []ProrationBehavior{
 	ProrationBehaviorCreateProrations,
 	ProrationBehaviorNone,
+}
+
+func (ProrationBehavior) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Enum: enumValues(ProrationBehaviorValues)}
 }
 
 func (p ProrationBehavior) Validate() error {
