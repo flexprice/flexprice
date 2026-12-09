@@ -55,7 +55,7 @@ func (m *stopWorkers) StopAllWorkers() error {
 }
 
 func newTestService(tc temporalclient.TemporalClient, wm worker.TemporalWorkerManager) TemporalService {
-	return NewTemporalService(tc, wm, logger.NewNoopLogger(), nil, &config.TemporalConfig{})
+	return NewTemporalService(tc, wm, logger.NewNoopLogger(), nil, &config.TemporalConfig{}, config.FlowsConfig{})
 }
 
 func TestTemporalServiceStartRetriesOnlyTransientErrors(t *testing.T) {

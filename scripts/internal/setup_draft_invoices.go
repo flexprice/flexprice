@@ -142,7 +142,7 @@ func setupDraftInvoices(params setupDraftInvoicesParams) error {
 		defer tc.Stop(ctx)
 
 		wm := temporalWorker.NewTemporalWorkerManager(tc, appLogger)
-		temporalService.InitializeGlobalTemporalService(tc, wm, appLogger, sentryService, &cfg.Temporal)
+		temporalService.InitializeGlobalTemporalService(tc, wm, appLogger, sentryService, &cfg.Temporal, cfg.Flows)
 	}
 
 	// 4. Set up context with tenant/environment

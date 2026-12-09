@@ -698,8 +698,8 @@ func provideTemporalWorkerManager(temporalClient client.TemporalClient, log *log
 	return worker.NewTemporalWorkerManager(temporalClient, log)
 }
 
-func provideTemporalService(temporalClient client.TemporalClient, workerManager worker.TemporalWorkerManager, log *logger.Logger, tracingSvc *tracing.Service, cfg *config.TemporalConfig) temporalservice.TemporalService {
-	temporalservice.InitializeGlobalTemporalService(temporalClient, workerManager, log, tracingSvc, cfg)
+func provideTemporalService(temporalClient client.TemporalClient, workerManager worker.TemporalWorkerManager, log *logger.Logger, tracingSvc *tracing.Service, cfg *config.Configuration) temporalservice.TemporalService {
+	temporalservice.InitializeGlobalTemporalService(temporalClient, workerManager, log, tracingSvc, &cfg.Temporal, cfg.Flows)
 	return temporalservice.GetGlobalTemporalService()
 }
 
