@@ -13,7 +13,7 @@ import (
 	"go.temporal.io/sdk/temporal"
 )
 
-const flowsDisabledMessage = "Workflows were turned off while this run was in progress. Run it again once they are back on."
+const workflowRunsDisabledMessage = "Workflows were turned off while this run was in progress. Run it again once they are back on."
 
 // finalStepErrorType is the Temporal error type of every step failure that is not retried.
 const finalStepErrorType = "workflow_step_failed"
@@ -50,7 +50,7 @@ type workflowDefinitionActivityInterceptor struct {
 
 func (a *workflowDefinitionActivityInterceptor) ExecuteActivity(ctx context.Context, in *interceptor.ExecuteActivityInput) (interface{}, error) {
 	if !a.enabled && !slices.Contains(workflowDefinitionBookkeepingActivities, activity.GetInfo(ctx).ActivityType.Name) {
-		return nil, temporal.NewNonRetryableApplicationError(flowsDisabledMessage, finalStepErrorType, nil)
+		return nil, temporal.NewNonRetryableApplicationError(workflowRunsDisabledMessage, finalStepErrorType, nil)
 	}
 
 	out, err := a.Next.ExecuteActivity(ctx, in)
