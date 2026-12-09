@@ -20,13 +20,13 @@ func validateStruct(in any) Problems {
 
 	var fieldErrs playground.ValidationErrors
 	if !ierr.As(err, &fieldErrs) {
-		return Problems{newProblem("input", "is invalid.")}
+		return Problems{NewProblem("input", "is invalid.")}
 	}
 
 	t := reflect.TypeOf(in)
 	problems := make(Problems, 0, len(fieldErrs))
 	for _, fe := range fieldErrs {
-		problems = append(problems, newProblem(jsonPath(t, fe.StructNamespace()), tagReason(fe)))
+		problems = append(problems, NewProblem(jsonPath(t, fe.StructNamespace()), tagReason(fe)))
 	}
 	return problems
 }
@@ -74,7 +74,7 @@ func appendEnumProblem[T ~string](problems Problems, path string, value T, allow
 	for i, v := range allowed {
 		names[i] = string(v)
 	}
-	return append(problems, newProblem(path, "must be one of "+strings.Join(names, ", ")+"."))
+	return append(problems, NewProblem(path, "must be one of "+strings.Join(names, ", ")+"."))
 }
 
 // jsonFieldNames lists the JSON names of a struct's fields.

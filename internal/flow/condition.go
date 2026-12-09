@@ -9,10 +9,7 @@ import (
 	celast "github.com/google/cel-go/common/ast"
 )
 
-const (
-	maxConditionLength = expression.MaxExpressionLength
-	conditionCostLimit = 100000
-)
+const maxConditionLength = expression.MaxExpressionLength
 
 // conditionEnv declares input and steps, the only variables a condition can read.
 var conditionEnv = mustConditionEnv()

@@ -3,6 +3,8 @@ package flow
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"strconv"
 	"strings"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -71,22 +73,46 @@ type Step struct {
 	Else      []Step           `json:"else,omitempty"`
 }
 
-// ParseDefinition strictly decodes a saved definition.
+// MaxDefinitionBytes is the size limit of a saved definition.
+const MaxDefinitionBytes = 256 << 10
+
+// ParseDefinition strictly decodes a saved definition; shape errors come back as Problems.
 func ParseDefinition(raw json.RawMessage) (*Definition, error) {
+	if len(raw) > MaxDefinitionBytes {
+		return nil, Problems{NewProblem("definition", fmt.Sprintf("must be at most %d KB.", MaxDefinitionBytes>>10))}.Err()
+	}
+
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 
 	var def Definition
 	if err := dec.Decode(&def); err != nil {
-		return nil, ierr.WithError(err).
-			WithHintf("The flow definition is invalid: %s.", strings.TrimPrefix(err.Error(), "json: ")).
-			Mark(ierr.ErrValidation)
+		return nil, Problems{decodeProblem(err)}.Err()
 	}
 	if dec.More() {
-		return nil, ierr.NewError("trailing data after flow definition").
-			WithHint("The flow definition must be a single JSON object.").
-			Mark(ierr.ErrValidation)
+		return nil, Problems{NewProblem("definition", "must be a single JSON object.")}.Err()
 	}
 
 	return &def, nil
+}
+
+// decodeProblem turns a JSON decode error into a problem at the field it names.
+func decodeProblem(err error) Problem {
+	var typeErr *json.UnmarshalTypeError
+	if ierr.As(err, &typeErr) {
+		path := typeErr.Field
+		if path == "" {
+			path = "definition"
+		}
+		return NewProblem(path, fmt.Sprintf("must be %s.", jsonKind(typeErr.Type)))
+	}
+
+	if name, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
+		if unquoted, err := strconv.Unquote(name); err == nil {
+			name = unquoted
+		}
+		return NewProblem(name, "is not a field of a flow definition.")
+	}
+
+	return NewProblem("definition", "must be a JSON object.")
 }

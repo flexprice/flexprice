@@ -72,7 +72,7 @@ func (in *EnsureSubscriptionInput) Validate() error {
 	problems = appendEnumProblem(problems, "change.proration_behavior", in.Change.ProrationBehavior, types.ProrationBehaviorValues)
 
 	if in.Change.ChangeAt == types.ScheduleTypePeriodEnd && in.Change.ProrationBehavior == types.ProrationBehaviorCreateProrations {
-		problems = append(problems, newProblem("change", "can't use change_at end_of_period with proration_behavior create_prorations."))
+		problems = append(problems, NewProblem("change", "can't use change_at end_of_period with proration_behavior create_prorations."))
 	}
 
 	if in.Create != nil {
@@ -81,7 +81,7 @@ func (in *EnsureSubscriptionInput) Validate() error {
 	}
 
 	if in.OnNone == OnNoneCreate && in.Create == nil {
-		problems = append(problems, newProblem("create", "is required when on_none is create."))
+		problems = append(problems, NewProblem("create", "is required when on_none is create."))
 	}
 
 	return problems.Err()

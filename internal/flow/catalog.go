@@ -1,7 +1,6 @@
 package flow
 
 import (
-	"encoding/json"
 	"reflect"
 	"slices"
 	"strconv"
@@ -109,11 +108,6 @@ func reflectSchema(v any) *jsonschema.Schema {
 	s.Version = ""
 	s.ID = ""
 	return s
-}
-
-// SchemaJSON marshals a schema for an API response.
-func SchemaJSON(s *jsonschema.Schema) (json.RawMessage, error) {
-	return json.Marshal(s)
 }
 
 // Catalog holds every action a flow can use.
