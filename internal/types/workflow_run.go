@@ -38,6 +38,14 @@ func (s WorkflowRunStatus) IsFinal() bool {
 	return s == WorkflowRunStatusCompleted || s == WorkflowRunStatusFailed
 }
 
+// WorkflowRunConflictReason says why POST /workflow-runs returned 409.
+type WorkflowRunConflictReason string
+
+const (
+	WorkflowRunConflictReasonRunInProgress        WorkflowRunConflictReason = "run_in_progress"
+	WorkflowRunConflictReasonIdempotencyKeyReused WorkflowRunConflictReason = "idempotency_key_reused"
+)
+
 // WorkflowStepStatus is the outcome of one step.
 type WorkflowStepStatus string
 
