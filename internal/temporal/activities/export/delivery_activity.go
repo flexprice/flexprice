@@ -161,7 +161,7 @@ func (a *DeliveryActivity) SendExportEmails(ctx context.Context, in SendExportEm
 		sendCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		_, err := a.sender.Send(sendCtx, email.OutboundEmail{
 			IdempotencyKey: idempotencyKey(in.TaskID, addr),
-			From:           a.cfg.Email.FromAddress,
+			From:           a.cfg.ExportEmailSender(),
 			ReplyTo:        a.cfg.Email.ReplyTo,
 			To:             []string{addr},
 			Subject:        subject,
