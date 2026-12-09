@@ -35,6 +35,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/environment"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/domain/feature"
+	"github.com/flexprice/flexprice/internal/domain/flow"
 	fxrate "github.com/flexprice/flexprice/internal/domain/fxrate"
 	"github.com/flexprice/flexprice/internal/domain/group"
 	"github.com/flexprice/flexprice/internal/domain/hostedinvoicetoken"
@@ -188,6 +189,8 @@ type ServiceParams struct {
 	EventDeletionRequestRepo     events.DeletionRequestRepository
 	EventDeletionLogRepo         events.DeletedEventsLogRepository
 	CustomerDeletionRepo         customerdeletion.Repository
+	FlowRepo                     flow.Repository
+	FlowVersionRepo              flow.VersionRepository
 
 	// Publishers
 	EventPublisher   publisher.EventPublisher
@@ -333,7 +336,8 @@ func NewServiceParams(
 	eventDeletionRequestRepo events.DeletionRequestRepository,
 	eventDeletionLogRepo events.DeletedEventsLogRepository,
 	customerDeletionRepo customerdeletion.Repository,
-	arrFactRepo arrfactRepo.Repository,
+	flowRepo flow.Repository,
+	flowVersionRepo flow.VersionRepository,
 ) ServiceParams {
 	return ServiceParams{
 		Logger:                       logger,
@@ -439,5 +443,7 @@ func NewServiceParams(
 		EventDeletionRequestRepo:     eventDeletionRequestRepo,
 		EventDeletionLogRepo:         eventDeletionLogRepo,
 		CustomerDeletionRepo:         customerDeletionRepo,
+		FlowRepo:                     flowRepo,
+		FlowVersionRepo:              flowVersionRepo,
 	}
 }
