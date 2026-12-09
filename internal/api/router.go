@@ -68,6 +68,7 @@ type Handlers struct {
 	AccountingPeriod         *v1.AccountingPeriodHandler
 	JournalEntry             *v1.JournalEntryHandler
 	RevenueReport            *v1.RevenueReportHandler
+	RevenueRecognition       *v1.RevenueRecognitionHandler
 	Integration              *v1.IntegrationHandler
 	Paddle                   *v1.PaddleHandler
 	Settings                 *v1.SettingsHandler
@@ -439,6 +440,13 @@ func NewRouter(
 		{
 			revenueReport.POST("/rollforward", handlers.RevenueReport.GetRollforward)
 			revenueReport.POST("/waterfall", handlers.RevenueReport.GetWaterfall)
+			revenueReport.POST("/invoicing_schedule", handlers.RevenueReport.GetInvoicingSchedule)
+		}
+
+		revenueRecognition := v1Private.Group("/revenue_recognition")
+		{
+			revenueRecognition.POST("/recognize", write(types.EntityInvoice, types.ActionWrite), handlers.RevenueRecognition.Recognize)
+			revenueRecognition.GET("/recognize/:workflow_id", read(types.EntityWorkflow, types.ActionRead), handlers.RevenueRecognition.GetRecognition)
 		}
 
 		group := v1Private.Group("/groups")

@@ -8,6 +8,8 @@ import (
 
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
 	contractagent "github.com/flexprice/flexprice/internal/ee/agents/services/extraction/contract"
+	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 )
 
@@ -24,7 +26,9 @@ func (c *contractIngestService) derive(r *extraction.Result) *extraction.Derived
 	if !startOK || !monthsOK || months <= 0 || months > maxTermMonths {
 		return d
 	}
-	end := c.addMonths(start, months).AddDate(0, 0, -1)
+	// The term ends where billing's own month arithmetic puts it; the contract states the day before.
+	termEnd := types.AddMonthsClamped(start, months)
+	end := termEnd.AddDate(0, 0, -1)
 	d.EndDate = c.derivedTerm(end.Format(dateLayout), c.minConfidence(r.Term.EffectiveDate, r.Term.TermMonths))
 
 	if days, ok := c.parseInt(r.Term.NoticeDays.Value); ok && days > 0 {
@@ -35,61 +39,58 @@ func (c *contractIngestService) derive(r *extraction.Result) *extraction.Derived
 		if ch.Removed {
 			continue
 		}
-		if s, ok := c.invoiceSchedule(i, ch, start, months); ok {
+		if s, ok := c.invoiceSchedule(i, ch, start, termEnd, months, r.Billing.Currency.Value); ok {
 			d.InvoiceSchedules = append(d.InvoiceSchedules, s)
 		}
 	}
 	return d
 }
 
-func (c *contractIngestService) invoiceSchedule(index int, ch extraction.Charge, start time.Time, termMonths int) (extraction.InvoiceSchedule, bool) {
-	if ch.Kind != contractagent.ChargeKindRecurringFixed || ch.BillingTiming.Value == contractagent.BillingTimingArrears {
+// invoiceSchedule lists a recurring fixed charge's invoice dates from the billing periods a subscription over the
+// term bills (period starts, or ends in arrears), its amount per invoice and its total over the term.
+func (c *contractIngestService) invoiceSchedule(index int, ch extraction.Charge, start, termEnd time.Time, termMonths int, currency string) (extraction.InvoiceSchedule, bool) {
+	if ch.Kind != contractagent.ChargeKindRecurringFixed {
 		return extraction.InvoiceSchedule{}, false
 	}
-	every, ok := c.periodMonths(ch.BillingPeriod.Value)
-	if !ok {
+	// Invoiced as often as it is priced unless the contract says otherwise.
+	period := types.BillingPeriod(lo.CoalesceOrEmpty(ch.BillingPeriod.Value, ch.AmountPeriod.Value))
+	every := types.MonthsPerPeriod(period)
+	if every == 0 {
 		return extraction.InvoiceSchedule{}, false
 	}
-	quotedOver, ok := c.periodMonths(ch.AmountPeriod.Value)
-	if !ok {
-		quotedOver = every
+	quotedOver := every
+	if ch.AmountPeriod.Value != "" {
+		quotedOver = types.MonthsPerPeriod(types.BillingPeriod(ch.AmountPeriod.Value))
 	}
 	amount, err := decimal.NewFromString(ch.Amount.Value)
-	if err != nil || !amount.IsPositive() {
+	if quotedOver == 0 || err != nil || !amount.IsPositive() {
 		return extraction.InvoiceSchedule{}, false
 	}
 
-	dates := []string{}
-	for m := 0; m < termMonths; m += every {
-		dates = append(dates, c.addMonths(start, m).Format(dateLayout))
+	periods, err := types.CalculateBillingPeriods(&types.CalculateBillingPeriodsParams{
+		InitialPeriodStart: start,
+		EndDate:            &termEnd,
+		Anchor:             start,
+		PeriodCount:        1,
+		BillingPeriod:      period,
+	})
+	if err != nil {
+		return extraction.InvoiceSchedule{}, false
 	}
+	arrears := ch.BillingTiming.Value == contractagent.BillingTimingArrears
+	dates := make([]string, 0, len(periods))
+	for _, p := range periods {
+		dates = append(dates, lo.Ternary(arrears, p.End, p.Start).Format(dateLayout))
+	}
+
 	perInvoice := amount.Mul(decimal.NewFromInt(int64(every))).Div(decimal.NewFromInt(int64(quotedOver)))
 	return extraction.InvoiceSchedule{
 		ChargeIndex:      index,
 		ChargeName:       ch.Name.Value,
-		AmountPerInvoice: perInvoice.Round(2).StringFixed(2),
+		AmountPerInvoice: types.RoundToCurrencyPrecision(perInvoice, currency).StringFixed(types.GetCurrencyPrecision(currency)),
+		TotalAmount:      types.RoundToCurrencyPrecision(amount.Mul(decimal.NewFromInt(int64(termMonths))).Div(decimal.NewFromInt(int64(quotedOver))), currency).String(),
 		Dates:            dates,
 	}, true
-}
-
-func (c *contractIngestService) periodMonths(period string) (int, bool) {
-	switch period {
-	case contractagent.BillingPeriodMonthly:
-		return 1, true
-	case contractagent.BillingPeriodQuarterly:
-		return 3, true
-	case contractagent.BillingPeriodHalfYearly:
-		return 6, true
-	case contractagent.BillingPeriodAnnual:
-		return 12, true
-	}
-	return 0, false
-}
-
-func (c *contractIngestService) addMonths(t time.Time, months int) time.Time {
-	first := time.Date(t.Year(), t.Month()+time.Month(months), 1, 0, 0, 0, 0, t.Location())
-	lastDay := first.AddDate(0, 1, -1).Day()
-	return time.Date(first.Year(), first.Month(), min(t.Day(), lastDay), 0, 0, 0, 0, t.Location())
 }
 
 func (c *contractIngestService) derivedTerm(value string, confidence int) extraction.Term {

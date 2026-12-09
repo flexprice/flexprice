@@ -445,7 +445,7 @@ func (c *contractIngestService) CompleteDraft(ctx context.Context, contractID st
 			return err
 		}
 
-		pobs, err := c.resolvePOBProducts(ctx, req.PerformanceObligations, productIDs)
+		pobs, err := c.resolvePOBProducts(ctx, req.PerformanceObligations, productIDs, lineItems)
 		if err != nil {
 			return err
 		}
@@ -588,8 +588,10 @@ func (c *contractIngestService) canCompleteDraft(ctx context.Context, contract *
 }
 
 // contractCustomer puts the customer in the contract's timezone, since the subscription takes it from the customer.
+// An omitted contract timezone takes the customer's, else UTC.
 func (c *contractIngestService) contractCustomer(ctx context.Context, req *dto.CompleteDraftRequest) (string, error) {
 	if req.Customer != nil {
+		req.Timezone = lo.CoalesceOrEmpty(req.Timezone, req.Customer.Timezone, types.DefaultTimezone)
 		create := *req.Customer
 		create.Timezone = req.Timezone
 		customer, err := c.customers.CreateCustomer(ctx, create)
@@ -605,9 +607,10 @@ func (c *contractIngestService) contractCustomer(ctx context.Context, req *dto.C
 	}
 
 	timezone := lo.CoalesceOrEmpty(customer.Timezone, types.DefaultTimezone)
+	req.Timezone = lo.CoalesceOrEmpty(req.Timezone, timezone)
 	if timezone != req.Timezone {
 		return "", ierr.NewError("timezone does not match the customer").
-			WithHintf("The customer is in %s; use that timezone or change the customer's", timezone).
+			WithHint("The customer's and contract timezone are not matching, please fix that.").
 			Mark(ierr.ErrValidation)
 	}
 	return customer.ID, nil
@@ -653,15 +656,40 @@ func (c *contractIngestService) resolveProduct(ctx context.Context, id, lookupKe
 	return id, nil
 }
 
-func (c *contractIngestService) resolvePOBProducts(ctx context.Context, reqs []dto.CreatePOBRequest, productIDs map[string]string) ([]dto.CreatePOBRequest, error) {
+// resolvePOBProducts names each POB's product by id. Invoice lines find their POB by product and recognition method,
+// so two POBs can't share both, and every charge's line items need one.
+func (c *contractIngestService) resolvePOBProducts(ctx context.Context, reqs []dto.CreatePOBRequest, productIDs map[string]string, lineItems []dto.CreateSubscriptionLineItemRequest) ([]dto.CreatePOBRequest, error) {
 	resolved := make([]dto.CreatePOBRequest, 0, len(reqs))
+	seen := map[string]bool{}
 	for _, req := range reqs {
 		productID, err := c.resolveProduct(ctx, req.ProductID, req.ProductLookupKey, productIDs)
 		if err != nil {
 			return nil, err
 		}
+
+		key := productID + ":" + string(req.RecognitionMethod)
+		if seen[key] {
+			return nil, ierr.NewError("two performance obligations have the same product and recognition method").
+				WithHint("Invoice lines are matched to a performance obligation by product and recognition method; keep one obligation per pair").
+				WithReportableDetails(map[string]any{"product_id": productID, "recognition_method": req.RecognitionMethod}).
+				Mark(ierr.ErrValidation)
+		}
+		seen[key] = true
+
 		req.ProductID = productID
 		resolved = append(resolved, req)
+	}
+
+	// e.g. a monthly platform charge needs a straight_line POB for the platform product; a one-time setup term needs a
+	// point_in_time one.
+	for _, li := range lineItems {
+		method := pobsvc.RecognitionMethod(li.Price.Type, li.Price.BillingPeriod)
+		if !seen[li.Price.ProductID+":"+string(method)] {
+			return nil, ierr.NewError("a charge has no performance obligation for its product and recognition method").
+				WithHint("Add a performance obligation with the charge's product and recognition method").
+				WithReportableDetails(map[string]any{"product_id": li.Price.ProductID, "recognition_method": method}).
+				Mark(ierr.ErrValidation)
+		}
 	}
 
 	return resolved, nil

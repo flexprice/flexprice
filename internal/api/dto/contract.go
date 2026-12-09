@@ -103,7 +103,8 @@ type CompleteDraftRequest struct {
 	// ContractValue is the agreed total; the performance obligations' allocations must add up to it. Omitted means 0.
 	ContractValue decimal.Decimal `json:"contract_value" swaggertype:"string"`
 	// Timezone is the IANA timezone the contract, its customer and subscription bill in.
-	Timezone string `json:"timezone" validate:"required,timezone"`
+	// Omit to use the customer's timezone, else UTC.
+	Timezone string `json:"timezone,omitempty" validate:"omitempty,timezone"`
 	// PaymentTermsType sets when the subscription's invoices fall due. Omit to use the tenant's.
 	PaymentTermsType *types.PaymentTermsType `json:"payment_terms_type,omitempty"`
 	// PaymentTermsDays is the days after the issue date an invoice falls due; only with DAYS.
@@ -138,8 +139,9 @@ type CreatePOBRequest struct {
 	ProductLookupKey  string                  `json:"product_lookup_key,omitempty"`
 	RecognitionMethod types.RecognitionMethod `json:"recognition_method" validate:"required"`
 	ServiceStart      time.Time               `json:"service_start" validate:"required"`
-	ServiceEnd        *time.Time              `json:"service_end,omitempty"`
-	AllocatedAmount   decimal.Decimal         `json:"allocated_amount" swaggertype:"string"`
+	// ServiceEnd is required except for point_in_time, which is delivered on its service_start when omitted.
+	ServiceEnd      time.Time       `json:"service_end,omitempty"`
+	AllocatedAmount decimal.Decimal `json:"allocated_amount" swaggertype:"string"`
 }
 
 func (r *CompleteDraftRequest) Validate() error {
@@ -169,7 +171,8 @@ func (r *CompleteDraftRequest) Validate() error {
 	}
 
 	allocated := decimal.Zero
-	for _, p := range r.PerformanceObligations {
+	for i := range r.PerformanceObligations {
+		p := &r.PerformanceObligations[i]
 		if err := p.Validate(); err != nil {
 			return err
 		}
@@ -242,7 +245,16 @@ func (r *CreatePOBRequest) Validate() error {
 	if err := maxStoredDecimals(r.AllocatedAmount, "allocated_amount"); err != nil {
 		return err
 	}
-	if r.ServiceEnd != nil && r.ServiceEnd.Before(r.ServiceStart) {
+	if r.ServiceEnd.IsZero() && r.RecognitionMethod == types.RecognitionMethodPointInTime {
+		r.ServiceEnd = r.ServiceStart
+	}
+	if r.ServiceEnd.IsZero() {
+		return ierr.NewError("service_end is required").
+			WithHint("Set when the performance obligation's service ends; only point_in_time may omit it").
+			WithReportableDetails(map[string]any{"name": r.Name}).
+			Mark(ierr.ErrValidation)
+	}
+	if r.ServiceEnd.Before(r.ServiceStart) {
 		return ierr.NewError("service_end is before service_start").
 			WithHint("A performance obligation's service must end after it starts").
 			WithReportableDetails(map[string]any{"name": r.Name}).
@@ -340,6 +352,15 @@ type ContractReviewResponse struct {
 	Promises []ContractReviewPromise `json:"promises"`
 	// SuggestedPromises are Ferry AI's promises, one per charge, whatever has been saved.
 	SuggestedPromises []ContractReviewPromise `json:"suggested_promises"`
+	// Checks are what does not add up across the contract, each counted in to_check under its step.
+	Checks []ContractReviewCheck `json:"checks"`
+}
+
+// ContractReviewCheck is one thing to check on a review step, e.g. charges that do not come to the contract value.
+type ContractReviewCheck struct {
+	Step    string `json:"step"`
+	Path    string `json:"path"`
+	Message string `json:"message"`
 }
 
 func (r *SaveContractReviewRequest) Validate() error {

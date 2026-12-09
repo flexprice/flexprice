@@ -46,7 +46,6 @@ func (s *contractService) SyncForSubscription(ctx context.Context, sub *subscrip
 	if err != nil {
 		return nil, err
 	}
-
 	next := deriveContractStatus(sub, existing, clock.Now())
 	if err := s.contractRepo.Update(ctx, next); err != nil {
 		return nil, err

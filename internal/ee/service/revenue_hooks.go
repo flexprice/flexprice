@@ -5,8 +5,11 @@ import (
 	"fmt"
 	"time"
 
+	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
+	"github.com/flexprice/flexprice/internal/temporal/models"
+	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
@@ -41,12 +44,24 @@ func postInvoiceJournal(ctx context.Context, params ServiceParams, invoiceID str
 			return err
 		}
 		// The subscription sync runs concurrently and may not have created the lines' POBs yet.
-		if subscriptionID := lo.FromPtr(inv.SubscriptionID); subscriptionID != "" {
-			if err := syncSubscriptionRevRec(ctx, params, subscriptionID); err != nil {
+		var c *domainContract.Contract
+		subscriptionID := lo.FromPtr(inv.SubscriptionID)
+		if subscriptionID != "" {
+			if c, err = syncSubscriptionRevRec(ctx, params, subscriptionID); err != nil {
 				return err
 			}
 		}
-		return params.JournalService.PostInvoice(ctx, inv)
+		if err := params.BillingJournalService.PostInvoice(ctx, inv); err != nil {
+			return err
+		}
+		switch {
+		case c != nil:
+			return startRecognition(ctx, models.RevenueRecognitionInput{ContractID: c.ID()})
+		case c == nil && subscriptionID != "":
+			// A standalone subscription's invoices are recognized by a run over their customer.
+			return startRecognition(ctx, models.RevenueRecognitionInput{CustomerID: inv.CustomerID})
+		}
+		return nil
 	})
 }
 
@@ -57,7 +72,7 @@ func postPaymentJournal(ctx context.Context, params ServiceParams, paymentID str
 		if err != nil {
 			return err
 		}
-		return params.JournalService.PostPayment(ctx, p)
+		return params.BillingJournalService.PostPayment(ctx, p)
 	})
 }
 
@@ -68,7 +83,7 @@ func postRefundJournal(ctx context.Context, params ServiceParams, refundID strin
 		if err != nil {
 			return err
 		}
-		return params.JournalService.PostRefund(ctx, r)
+		return params.BillingJournalService.PostRefund(ctx, r)
 	})
 }
 
@@ -79,7 +94,7 @@ func postCreditNoteJournal(ctx context.Context, params ServiceParams, creditNote
 		if err != nil {
 			return err
 		}
-		return params.JournalService.PostCreditNote(ctx, cn)
+		return params.BillingJournalService.PostCreditNote(ctx, cn)
 	})
 }
 
@@ -129,24 +144,48 @@ func asyncRevenueFactsUpdate(ctx context.Context, params ServiceParams, op, invo
 // Every subscription lifecycle site calls this one helper.
 func NotifySubscriptionChanged(ctx context.Context, params ServiceParams, subscriptionID string) {
 	asyncRevRecUpdate(ctx, params, "subscription sync", subscriptionID, func(ctx context.Context) error {
-		return syncSubscriptionRevRec(ctx, params, subscriptionID)
+		_, err := syncSubscriptionRevRec(ctx, params, subscriptionID)
+		return err
 	})
 }
 
-// syncSubscriptionRevRec updates the subscription's contract and POBs, if it has a contract; safe to run concurrently.
-func syncSubscriptionRevRec(ctx context.Context, params ServiceParams, subscriptionID string) error {
+// recognitionDelay holds a run after an invoice posts, so the other invoices of the same billing run,
+// a backdated activation's catch-up say, post first and one run recognizes them all.
+const recognitionDelay = 10 * time.Second
+
+// startRecognition starts a recognition run for the contract or customer in `in` after recognitionDelay; a run already
+// waiting or running for it is reused, and the daily run picks up an invoice that posted while one was running.
+func startRecognition(ctx context.Context, in models.RevenueRecognitionInput) error {
+	temporalSvc := temporalservice.GetGlobalTemporalService()
+	if temporalSvc == nil {
+		return nil
+	}
+	in.TenantID, in.EnvironmentID = types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
+	_, err := temporalSvc.StartWorkflow(ctx, models.StartWorkflowOptions{
+		ID:         in.RunWorkflowID(),
+		TaskQueue:  types.TemporalRevenueRecognitionWorkflow.TaskQueueName(),
+		StartDelay: recognitionDelay,
+	}, types.TemporalRevenueRecognitionWorkflow, in)
+	return err
+}
+
+// syncSubscriptionRevRec updates the subscription's contract and POBs, if it has a contract, and returns the contract;
+// safe to run concurrently.
+func syncSubscriptionRevRec(ctx context.Context, params ServiceParams, subscriptionID string) (*domainContract.Contract, error) {
 	sub, _, err := params.SubRepo.GetWithLineItems(ctx, subscriptionID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	c, err := params.ContractService.SyncForSubscription(ctx, sub)
 	if err != nil || c == nil {
-		return err
+		return nil, err
 	}
 
-	_, err = params.POBService.SyncForContract(ctx, c)
-	return err
+	if _, err := params.POBService.SyncForContract(ctx, c); err != nil {
+		return nil, err
+	}
+	return c, nil
 }
 
 // notifySubscriptionArchived archives the revenue recognition records of an abandoned draft subscription.

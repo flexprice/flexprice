@@ -1,4 +1,4 @@
-package pob
+package revrec
 
 import (
 	"testing"
@@ -15,7 +15,6 @@ func date(y int, m time.Month, d int) time.Time {
 	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 }
 
-// billedLine is one amount over its service period, as an invoice line carries it.
 type billedLine struct {
 	amount     string
 	start, end time.Time
@@ -29,7 +28,6 @@ func earnedBy(lines []billedLine, recognition types.RecognitionMethod, amortizat
 	return total
 }
 
-// monthAmounts rounds the cumulative earned at each month boundary, so the months sum exactly to the total.
 func monthAmounts(lines []billedLine, recognition types.RecognitionMethod, amortization types.AmortizationMethod, from, to time.Time) []string {
 	var out []string
 	for m := from; m.Before(to); m = m.AddDate(0, 1, 0) {
@@ -48,7 +46,6 @@ func TestEarned_ERDExamples(t *testing.T) {
 		amortization types.AmortizationMethod
 		want         []string
 	}{
-		// The ERD prints Feb as 99.50; 99.51 is exact and makes the months sum to 300.
 		{"period_even_prorated", types.AmortizationPeriodEvenProrated, []string{"54.56", "99.51", "99.50", "46.43"}},
 		{"period_even: three whole months from January", types.AmortizationPeriodEven, []string{"100.00", "100.00", "100.00", "0.00"}},
 		{"daily", types.AmortizationDaily, []string{"56.67", "93.33", "103.33", "46.67"}},
@@ -80,12 +77,11 @@ func TestEarned_PointInTime(t *testing.T) {
 	assert.Equal(t, []string{"0.00", "120.00", "0.00"}, monthAmounts(lines, method, types.AmortizationPeriodEvenProrated, date(2026, 1, 1), date(2026, 4, 1)))
 }
 
-// Stripe's example: 90 for April, upgraded to 120 on Apr 21, earns 60 + 40 = 100 in April.
 func TestEarned_ProrationLinesAdd(t *testing.T) {
 	lines := []billedLine{
 		{"90", date(2026, 4, 1), date(2026, 5, 1)},
-		{"-30", date(2026, 4, 21), date(2026, 5, 1)}, // credit for the unused 10 days at 90
-		{"40", date(2026, 4, 21), date(2026, 5, 1)},  // charge for 10 days at 120
+		{"-30", date(2026, 4, 21), date(2026, 5, 1)},
+		{"40", date(2026, 4, 21), date(2026, 5, 1)},
 	}
 	method, amortization := types.RecognitionMethodStraightLine, types.AmortizationDaily
 
@@ -109,7 +105,6 @@ func TestEarned_PeriodsSumToTotal(t *testing.T) {
 func TestEarned_LocalDays(t *testing.T) {
 	loc, err := time.LoadLocation("Asia/Kolkata")
 	require.NoError(t, err)
-	// Midnight local is 18:30 UTC the previous day; days must be counted in local time.
 	start := time.Date(2026, 2, 1, 0, 0, 0, 0, loc)
 	lines := []billedLine{{"280", start, start.AddDate(0, 0, 28)}}
 
@@ -117,8 +112,6 @@ func TestEarned_LocalDays(t *testing.T) {
 	assert.Equal(t, "10.00", earned.StringFixed(2))
 }
 
-// TestEarned_PeriodEven: a term of N months is N whole calendar months from its start month, so a mid-month start puts a
-// full month in the start month and nothing in the last.
 func TestEarned_PeriodEven(t *testing.T) {
 	var monthly []billedLine
 	for start := date(2026, 4, 22); start.Before(date(2027, 4, 22)); start = start.AddDate(0, 1, 0) {
@@ -150,22 +143,22 @@ func TestWholeMonths(t *testing.T) {
 	tests := []struct {
 		name       string
 		start, end time.Time
-		want       dayRange
+		want       DayRange
 	}{
-		{"one month from mid-month", date(2026, 4, 22), date(2026, 5, 22), dayRange{date(2026, 4, 1), date(2026, 5, 1)}},
-		{"twelve months", date(2026, 4, 22), date(2027, 4, 22), dayRange{date(2026, 4, 1), date(2027, 4, 1)}},
-		{"aligned month", date(2026, 1, 1), date(2026, 2, 1), dayRange{date(2026, 1, 1), date(2026, 2, 1)}},
-		{"a few days is one month", date(2026, 1, 1), date(2026, 1, 15), dayRange{date(2026, 1, 1), date(2026, 2, 1)}},
-		{"a partial extra month counts as one", date(2026, 1, 10), date(2026, 3, 20), dayRange{date(2026, 1, 1), date(2026, 4, 1)}},
-		{"from the 31st into a short month", date(2026, 1, 31), date(2026, 2, 28), dayRange{date(2026, 1, 1), date(2026, 2, 1)}},
-		{"month end to a longer month's end", date(2026, 9, 30), date(2026, 12, 31), dayRange{date(2026, 9, 1), date(2026, 12, 1)}},
-		{"month end to the same day", date(2026, 6, 30), date(2026, 9, 30), dayRange{date(2026, 6, 1), date(2026, 9, 1)}},
-		{"February's end to March's end", date(2026, 2, 28), date(2026, 3, 31), dayRange{date(2026, 2, 1), date(2026, 3, 1)}},
-		{"a day past a month end counts", date(2026, 9, 30), date(2027, 1, 1), dayRange{date(2026, 9, 1), date(2027, 1, 1)}},
+		{"one month from mid-month", date(2026, 4, 22), date(2026, 5, 22), NewDayRange(date(2026, 4, 1), date(2026, 5, 1))},
+		{"twelve months", date(2026, 4, 22), date(2027, 4, 22), NewDayRange(date(2026, 4, 1), date(2027, 4, 1))},
+		{"aligned month", date(2026, 1, 1), date(2026, 2, 1), NewDayRange(date(2026, 1, 1), date(2026, 2, 1))},
+		{"a few days is one month", date(2026, 1, 1), date(2026, 1, 15), NewDayRange(date(2026, 1, 1), date(2026, 2, 1))},
+		{"a partial extra month counts as one", date(2026, 1, 10), date(2026, 3, 20), NewDayRange(date(2026, 1, 1), date(2026, 4, 1))},
+		{"from the 31st into a short month", date(2026, 1, 31), date(2026, 2, 28), NewDayRange(date(2026, 1, 1), date(2026, 2, 1))},
+		{"month end to a longer month's end", date(2026, 9, 30), date(2026, 12, 31), NewDayRange(date(2026, 9, 1), date(2026, 12, 1))},
+		{"month end to the same day", date(2026, 6, 30), date(2026, 9, 30), NewDayRange(date(2026, 6, 1), date(2026, 9, 1))},
+		{"February's end to March's end", date(2026, 2, 28), date(2026, 3, 31), NewDayRange(date(2026, 2, 1), date(2026, 3, 1))},
+		{"a day past a month end counts", date(2026, 9, 30), date(2027, 1, 1), NewDayRange(date(2026, 9, 1), date(2027, 1, 1))},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			require.Equal(t, tt.want, wholeMonths(dayRange{start: tt.start, end: tt.end}))
+			require.Equal(t, tt.want, wholeMonths(NewDayRange(tt.start, tt.end)))
 		})
 	}
 }

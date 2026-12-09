@@ -84,3 +84,29 @@ func TestResponseSchema_Shape(t *testing.T) {
 		require.NotContains(t, charge["properties"], k)
 	}
 }
+
+func TestSanitize_PaymentTerms(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "canonical kept", in: "30 NET", want: "30 NET"},
+		{name: "lowercase uppercased", in: "30 net", want: "30 NET"},
+		{name: "named type cleared", in: "DUE_ON_RECEIPT", want: ""},
+		{name: "free text cleared", in: "QUARTERLY PAYMENTS; NET 30", want: ""},
+		{name: "out of range cleared", in: "400 NET", want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := &extraction.Result{}
+			r.Billing.PaymentTerms = extraction.Term{Value: tt.in, Confidence: 90, Page: 1, Quote: "q"}
+			extractor().sanitize(r)
+			require.Equal(t, tt.want, r.Billing.PaymentTerms.Value)
+			if tt.want == "" {
+				require.Zero(t, r.Billing.PaymentTerms.Confidence)
+				require.Contains(t, r.Billing.PaymentTerms.Note, "not an allowed value")
+			}
+		})
+	}
+}

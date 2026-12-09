@@ -167,10 +167,12 @@ type Derived struct {
 }
 
 type InvoiceSchedule struct {
-	ChargeIndex      int      `json:"charge_index"`
-	ChargeName       string   `json:"charge_name"`
-	AmountPerInvoice string   `json:"amount_per_invoice"`
-	Dates            []string `json:"dates"`
+	ChargeIndex      int    `json:"charge_index"`
+	ChargeName       string `json:"charge_name"`
+	AmountPerInvoice string `json:"amount_per_invoice"`
+	// TotalAmount is what the charge bills over the whole term, rounded to the currency.
+	TotalAmount string   `json:"total_amount"`
+	Dates       []string `json:"dates"`
 }
 
 type ToCheck struct {
