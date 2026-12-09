@@ -185,6 +185,10 @@ func (s *flowRunService) replay(ctx context.Context, f *domainFlow.Flow, run *do
 		return nil, false, err
 	}
 
+	if err := s.RBAC.RequireFlowEntities(types.GetRoles(ctx), s.catalog.Entities(def), "run", f.LookupKey); err != nil {
+		return nil, false, err
+	}
+
 	return s.start(ctx, f, run, def)
 }
 
