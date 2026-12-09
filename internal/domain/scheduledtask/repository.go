@@ -17,7 +17,7 @@ type Repository interface {
 	// Update updates an existing scheduled task
 	Update(ctx context.Context, task *ScheduledTask) error
 
-	// UpdateSettings writes settings, compare-and-set on UpdatedAt.
+	// UpdateSettings compare-and-sets name, schedule and email config.
 	UpdateSettings(ctx context.Context, task *ScheduledTask) error
 
 	// Delete deletes a scheduled task
@@ -38,6 +38,11 @@ type ListFilters struct {
 	EntityType    types.ScheduledTaskEntityType
 	Interval      types.ScheduledTaskInterval
 	Enabled       *bool
+	Origin        types.ExportOrigin
+	ExcludeOrigin types.ExportOrigin
 	Limit         int
 	Offset        int
+	// KeysetByID orders by id ascending and returns rows after AfterID.
+	KeysetByID bool
+	AfterID    string
 }

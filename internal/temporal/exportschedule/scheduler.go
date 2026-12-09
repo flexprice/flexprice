@@ -22,8 +22,7 @@ const (
 	// CatchupWindow bounds missed-run replay.
 	CatchupWindow = 24 * time.Hour
 
-	// One export attempt plus ingestion lag.
-	workflowTimeout     = 7 * time.Hour
+	workflowTimeout     = types.ExportWorkflowTimeout
 	workflowTaskTimeout = 60 * time.Minute
 )
 

@@ -220,6 +220,14 @@ func AllTemporalScheduleConfigs() []types.ScheduleConfig {
 			Input:     eventsModels.EventDeletionSchedulerWorkflowInput{},
 			TaskQueue: types.TemporalTaskQueueEventDeletion,
 		},
+		{
+			ID:        types.ScheduleIDStaleExportSweep,
+			Interval:  1 * time.Hour,
+			Offset:    40 * time.Minute,
+			Workflow:  cronWorkflows.StaleExportSweepWorkflow,
+			Input:     models.StaleExportSweepWorkflowInput{},
+			TaskQueue: types.TemporalTaskQueueCron,
+		},
 	}
 }
 
