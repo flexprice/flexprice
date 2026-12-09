@@ -39,6 +39,7 @@ func newIPAllowlistRouter(t *testing.T, trusted []string) *gin.Engine {
 			Secret:   testSecret,
 			APIKey:   config.APIKeyConfig{Header: "x-api-key"},
 		},
+		Server: config.ServerConfig{TrustedProxies: trusted},
 	}
 	dbKey := func(id string, cidrs []string) *secret.Secret {
 		return &secret.Secret{
@@ -72,6 +73,7 @@ func TestAPIKeyIPAllowlist(t *testing.T) {
 	tests := []struct {
 		name       string
 		trusted    []string
+		unset      bool
 		method     string
 		path       string
 		apiKey     string
@@ -81,12 +83,13 @@ func TestAPIKeyIPAllowlist(t *testing.T) {
 		xRealIP    string
 		wantCode   int
 		wantIP     string
+		wantBody   string
 	}{
-		{name: "unresolved ip fails closed", method: http.MethodPost, path: "/v1/events", apiKey: "sk_allowlisted", remoteAddr: "10.1.2.3:1234", xff: "203.0.113.9", wantCode: http.StatusForbidden},
+		{name: "unresolved ip fails closed", trusted: []string{"192.0.2.0/24"}, method: http.MethodPost, path: "/v1/events", apiKey: "sk_allowlisted", remoteAddr: "10.1.2.3:1234", xff: "203.0.113.9", wantCode: http.StatusForbidden},
 		{name: "allowed v4", method: http.MethodPost, path: "/v1/events", apiKey: "sk_allowlisted", remoteAddr: "203.0.113.9:1234", wantCode: http.StatusOK},
 		{name: "allowed v6", method: http.MethodPost, path: "/v1/events", apiKey: "sk_allowlisted", remoteAddr: "[2001:db8::5]:1234", wantCode: http.StatusOK},
 		{name: "other ip denied", method: http.MethodPost, path: "/v1/events", apiKey: "sk_allowlisted", remoteAddr: "198.51.100.7:1234", wantCode: http.StatusForbidden},
-		{name: "spoofed xff without trusted proxies denied", method: http.MethodPost, path: "/v1/events", apiKey: "sk_allowlisted", remoteAddr: "198.51.100.7:1234", xff: "203.0.113.9", wantCode: http.StatusForbidden},
+		{name: "spoofed xff from untrusted peer denied", method: http.MethodPost, path: "/v1/events", apiKey: "sk_allowlisted", remoteAddr: "198.51.100.7:1234", xff: "203.0.113.9", wantCode: http.StatusForbidden},
 		{name: "xff via trusted proxy allowed", trusted: []string{"10.0.0.0/8"}, method: http.MethodPost, path: "/v1/events", apiKey: "sk_allowlisted", remoteAddr: "10.1.2.3:1234", xff: "203.0.113.9", wantCode: http.StatusOK},
 		{name: "spoofed left xff via trusted proxy denied", trusted: []string{"10.0.0.0/8"}, method: http.MethodPost, path: "/v1/events", apiKey: "sk_allowlisted", remoteAddr: "10.1.2.3:1234", xff: "203.0.113.9, 198.51.100.7", wantCode: http.StatusForbidden, wantIP: "198.51.100.7"},
 		{name: "x-real-ip via trusted proxy ignored", trusted: []string{"10.0.0.0/8"}, method: http.MethodPost, path: "/v1/events", apiKey: "sk_allowlisted", remoteAddr: "10.1.2.3:1234", xRealIP: "203.0.113.9", wantCode: http.StatusForbidden},
@@ -95,12 +98,18 @@ func TestAPIKeyIPAllowlist(t *testing.T) {
 		{name: "non-ingest route denied", method: http.MethodGet, path: "/v1/customers", apiKey: "sk_allowlisted", remoteAddr: "198.51.100.7:1234", wantCode: http.StatusForbidden},
 		{name: "key cannot clear own allowlist", method: http.MethodPatch, path: "/v1/secrets/api/keys/secret_allowlisted", apiKey: "sk_allowlisted", remoteAddr: "198.51.100.7:1234", wantCode: http.StatusForbidden},
 		{name: "api-key-only middleware denied", method: http.MethodGet, path: "/admin/tenants", apiKey: "sk_allowlisted", remoteAddr: "198.51.100.7:1234", wantCode: http.StatusForbidden},
+		{name: "unset proxies deny allowlisted key", unset: true, method: http.MethodPost, path: "/v1/events", apiKey: "sk_allowlisted", remoteAddr: "203.0.113.9:1234", wantCode: http.StatusForbidden, wantBody: `{"error":"IP allowlist cannot be enforced on this server; contact support"}`},
+		{name: "unset proxies pass open key", unset: true, method: http.MethodPost, path: "/v1/events", apiKey: "sk_open", remoteAddr: "198.51.100.7:1234", xff: "203.0.113.9", wantCode: http.StatusOK},
 		{name: "api-key-only middleware allowed", method: http.MethodGet, path: "/admin/tenants", apiKey: "sk_allowlisted", remoteAddr: "203.0.113.9:1234", wantCode: http.StatusOK},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			r := newIPAllowlistRouter(t, tc.trusted)
+			trusted := tc.trusted
+			if trusted == nil && !tc.unset {
+				trusted = []string{"10.0.0.0/8"}
+			}
+			r := newIPAllowlistRouter(t, trusted)
 			w := httptest.NewRecorder()
 			req, _ := http.NewRequest(tc.method, tc.path, nil)
 			req.RemoteAddr = tc.remoteAddr
@@ -119,7 +128,9 @@ func TestAPIKeyIPAllowlist(t *testing.T) {
 			r.ServeHTTP(w, req)
 
 			require.Equal(t, tc.wantCode, w.Code, w.Body.String())
-			if tc.wantCode == http.StatusForbidden {
+			if tc.wantBody != "" {
+				assert.JSONEq(t, tc.wantBody, w.Body.String())
+			} else if tc.wantCode == http.StatusForbidden {
 				wantIP := tc.wantIP
 				if wantIP == "" {
 					wantIP, _, _ = net.SplitHostPort(tc.remoteAddr)
@@ -136,4 +147,17 @@ func TestConfigureClientIPRejectsInvalidProxies(t *testing.T) {
 	}
 	assert.NoError(t, ConfigureClientIP(gin.New(), []string{"10.0.0.0/8", "192.0.2.1", "2001:db8::/32"}))
 	assert.NoError(t, ConfigureClientIP(gin.New(), nil))
+}
+
+func TestConfigureClientIPUnsetKeepsGinDefault(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	require.NoError(t, ConfigureClientIP(r, nil))
+	r.GET("/ip", func(c *gin.Context) { c.String(http.StatusOK, c.ClientIP()) })
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest(http.MethodGet, "/ip", nil)
+	req.RemoteAddr = "10.1.2.3:1234"
+	req.Header.Set("X-Forwarded-For", "203.0.113.9")
+	r.ServeHTTP(w, req)
+	assert.Equal(t, "203.0.113.9", w.Body.String())
 }

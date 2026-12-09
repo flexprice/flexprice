@@ -283,9 +283,9 @@ Set this to the CIDRs or IPs (comma-separated) your load balancer connects from.
 client IP from `X-Forwarded-For` (rightmost untrusted hop); `X-Real-IP` is
 ignored. `/0` entries are rejected at startup.
 
-When unset, the client IP is the direct peer, i.e. the load balancer. Request
-metadata and activity logs record that address, and every API key with
-`allowed_cidrs` set is denied with `403`.
+When unset, client IP resolution is unchanged (any forwarding header is
+trusted), but that address can be spoofed, so every API key with
+`allowed_cidrs` set is denied with `403`. Set this before using IP allowlists.
 
 ## NetworkPolicy
 

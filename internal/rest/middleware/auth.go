@@ -265,7 +265,7 @@ func APIKeyAuthMiddleware(cfg *config.Configuration, secretService service.Secre
 			return
 		}
 
-		if abortIfIPDenied(c, logger, tenantID, actor, allowedCIDRs) {
+		if abortIfIPDenied(c, logger, cfg, tenantID, actor, allowedCIDRs) {
 			return
 		}
 		if err := setContextValues(c, environmentRepo, tenantID, userID, environmentID, userType, roles, actor, types.SourceAPI); err != nil {
@@ -298,7 +298,7 @@ func AuthenticateMiddleware(cfg *config.Configuration, secretService service.Sec
 		apiKey := c.GetHeader(cfg.Auth.APIKey.Header)
 		tenantID, userID, environmentID, userType, roles, actor, allowedCIDRs, valid := validateAPIKey(c.Request.Context(), cfg, secretService, apiKey)
 		if valid {
-			if abortIfIPDenied(c, logger, tenantID, actor, allowedCIDRs) {
+			if abortIfIPDenied(c, logger, cfg, tenantID, actor, allowedCIDRs) {
 				return
 			}
 			if err := setContextValues(c, environmentRepo, tenantID, userID, environmentID, userType, roles, actor, types.SourceAPI); err != nil {

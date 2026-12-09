@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"strings"
 
+	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/secret"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
@@ -14,6 +15,10 @@ import (
 
 // ConfigureClientIP sets how gin resolves ClientIP.
 func ConfigureClientIP(r *gin.Engine, trustedProxies []string) error {
+	// Unset keeps gin's trust-all default.
+	if len(trustedProxies) == 0 {
+		return nil
+	}
 	if err := validateTrustedProxies(trustedProxies); err != nil {
 		return err
 	}
@@ -42,12 +47,23 @@ func validateTrustedProxies(entries []string) error {
 }
 
 // abortIfIPDenied rejects keys used off-allowlist.
-func abortIfIPDenied(c *gin.Context, log *logger.Logger, tenantID string, actor types.Actor, cidrs []string) bool {
+func abortIfIPDenied(c *gin.Context, log *logger.Logger, cfg *config.Configuration, tenantID string, actor types.Actor, cidrs []string) bool {
+	if len(cidrs) == 0 {
+		return false
+	}
+	ctx := c.Request.Context()
+	// Trust-all ClientIP is spoofable; fail closed.
+	if len(cfg.Server.TrustedProxies) == 0 {
+		log.Error(ctx, "api key ip allowlist: trusted proxies not configured",
+			"error", "server.trusted_proxies is empty",
+			"secret_id", actor.ID, "tenant_id", tenantID)
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "IP allowlist cannot be enforced on this server; contact support"})
+		return true
+	}
 	clientIP := c.ClientIP()
 	if secret.IPAllowed(cidrs, clientIP) {
 		return false
 	}
-	ctx := c.Request.Context()
 	// Forwarded header ignored: trusted_proxies misconfigured.
 	if c.GetHeader("X-Forwarded-For") != "" && clientIP == c.RemoteIP() {
 		log.Error(ctx, "api key ip allowlist: client ip unresolved",
