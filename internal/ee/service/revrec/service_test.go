@@ -136,7 +136,8 @@ func TestRecognitionService_CursorResumesAcrossRecognizers(t *testing.T) {
 				},
 			})
 			if tt.failContract != "" {
-				require.ErrorContains(t, err, tt.failContract)
+				require.ErrorContains(t, err, "contract "+tt.failContract)
+				require.ErrorIs(t, err, domainJournal.ErrUnitFailed)
 			} else {
 				require.NoError(t, err)
 			}

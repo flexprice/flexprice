@@ -15,6 +15,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	accountingperiodsvc "github.com/flexprice/flexprice/internal/ee/service/accountingperiod"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
 	journalRepo "github.com/flexprice/flexprice/internal/repository/journal"
 	pobRepo "github.com/flexprice/flexprice/internal/repository/pob"
@@ -142,6 +143,10 @@ func (r *contractRecognizer) Recognize(ctx context.Context, id string, asOf time
 	}
 	sub, _ := lo.Find(sources, func(a *domainContract.Association) bool { return a.EntityType() == types.RevRecEntityTypeSubscription })
 	loc, err := r.timezones.of(ctx, c.CustomerID(), sub.EntityID())
+	// An archived subscription is not found; its contract is not recognized yet.
+	if ierr.IsNotFound(err) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}

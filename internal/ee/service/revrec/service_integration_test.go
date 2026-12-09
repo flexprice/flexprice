@@ -365,6 +365,13 @@ func TestRunRecognition(t *testing.T) {
 		require.Equal(t, []string{"2026-01-31"}, recognized(t, st.store))
 	})
 
+	t.Run("a contract whose subscription is archived is skipped", func(t *testing.T) {
+		st := newRun(t, true)
+		require.NoError(t, st.subs.InMemoryStore.Delete(ctx, testSubscriptionID), "the repository does not find an archived subscription")
+		require.NoError(t, st.svc.RunRecognition(ctx, RecognitionRunRequest{AsOf: feb1}))
+		require.Empty(t, recognized(t, st.store))
+	})
+
 	t.Run("a disabled environment is skipped", func(t *testing.T) {
 		st := newRun(t, false)
 		require.NoError(t, st.svc.RunRecognition(ctx, RecognitionRunRequest{AsOf: feb1, OnProgress: func(RecognitionCursor) { t.Fatal("disabled") }}))
@@ -679,6 +686,7 @@ func TestRecognizeScoped(t *testing.T) {
 				inv.CustomerID, inv.SubscriptionID = customerID, lo.ToPtr("subs_standalone")
 				return inv
 			}
+			// The repository does not find an archived subscription.
 			broken := standalone("inv_broken", "cust_3")
 			broken.SubscriptionID = lo.ToPtr("subs_missing")
 			st := newTestStack(t, ctx, testSources{invoices: []*invoice.Invoice{annual, standalone("inv_cust_1", "cust_1"), standalone("inv_cust_2", "cust_2"), broken}})
@@ -687,11 +695,7 @@ func TestRecognizeScoped(t *testing.T) {
 
 			billingErr := st.billing.Reconcile(ctx, time.Time{}, tt.scope)
 			err := errors.Join(billingErr, st.svc.recognizeEnvironment(ctx, RecognitionRunRequest{AsOf: asOf, Scope: tt.scope}, nil, &progress{}))
-			if tt.scope == (domainJournal.Scope{}) {
-				require.ErrorContains(t, err, "invoice inv_broken")
-			} else {
-				require.NoError(t, err, "a scoped run posts only its customer's billing")
-			}
+			require.NoError(t, err, "inv_broken's subscription is archived, so it is skipped, not failed")
 
 			earned, err := st.store.List(ctx, &journalRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter(), EventTypes: []types.JournalEventType{types.JournalEventRevenueEarned}})
 			require.NoError(t, err)

@@ -37,6 +37,7 @@ type BillingJournalService interface {
 }
 
 // resolve is the source's timezone and the contract of its subscription, nil when it has none.
+// It is not found for an archived subscription, whose sources are not posted yet.
 func (s *billingJournalService) resolve(ctx context.Context, customerID string, subscriptionID *string) (*time.Location, *domainContract.Contract, error) {
 	if subscriptionID == nil {
 		c, err := s.customerRepo.Get(ctx, customerID)
@@ -118,6 +119,9 @@ func (s *billingJournalService) PostInvoice(ctx context.Context, inv *invoice.In
 	}
 
 	loc, c, err := s.resolve(ctx, inv.CustomerID, inv.SubscriptionID)
+	if ierr.IsNotFound(err) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -290,6 +294,9 @@ func (s *billingJournalService) PostCreditNote(ctx context.Context, cn *creditno
 	}
 
 	loc, c, err := s.resolve(ctx, cn.CustomerID, cn.SubscriptionID)
+	if ierr.IsNotFound(err) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -533,6 +540,9 @@ func (s *billingJournalService) PostPayment(ctx context.Context, p *payment.Paym
 		return err
 	}
 	loc, c, err := s.resolve(ctx, inv.CustomerID, inv.SubscriptionID)
+	if ierr.IsNotFound(err) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -582,6 +592,9 @@ func (s *billingJournalService) PostRefund(ctx context.Context, r *refund.Refund
 		return err
 	}
 	loc, c, err := s.resolve(ctx, inv.CustomerID, inv.SubscriptionID)
+	if ierr.IsNotFound(err) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -703,5 +716,5 @@ func sourceError(kind, id string, err error) error {
 	if err == nil {
 		return nil
 	}
-	return fmt.Errorf("%s %s: %w", kind, id, err)
+	return fmt.Errorf("%s %s: %w: %w", kind, id, domainJournal.ErrUnitFailed, err)
 }

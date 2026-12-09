@@ -1,6 +1,7 @@
 package journal
 
 import (
+	"errors"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/types"
@@ -346,6 +347,9 @@ type Scope struct {
 	ContractID string
 	CustomerID string
 }
+
+// ErrUnitFailed marks the failure of one recognition unit or billing source; the run goes on with the others.
+var ErrUnitFailed = errors.New("unit failed")
 
 // ContractLockKey and InvoiceLockKey serialize everything that reads and posts a contract's, or a standalone
 // invoice's, deferred revenue: billing posts and recognition runs.

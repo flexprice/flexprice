@@ -501,7 +501,7 @@ func TestReconcile(t *testing.T) {
 			FinalizedAt: lo.ToPtr(finalizedAt), BaseModel: base,
 			LineItems: []*invoice.InvoiceLineItem{{ID: "l_" + id, SubscriptionLineItemID: lo.ToPtr(sli), PriceID: linePrice(lo.ToPtr(sli)), Amount: decimal.NewFromInt(100), BaseModel: base}}}
 	}
-	// The customer's other subscription is missing, so its invoice fails to post.
+	// The customer's other subscription is archived, which the repository does not find, so its invoice is skipped.
 	other := newInvoice("inv_other", "sli_1")
 	other.SubscriptionID = lo.ToPtr("subs_missing")
 	_, billing, store := newTestService(t, ctx, testSources{
@@ -529,7 +529,8 @@ func TestReconcile(t *testing.T) {
 	for range 2 {
 		err := billing.Reconcile(ctx, time.Time{}, domainJournal.Scope{})
 		require.ErrorContains(t, err, "invoice inv_unsynced")
-		require.ErrorContains(t, err, "invoice inv_other")
+		require.ErrorIs(t, err, domainJournal.ErrUnitFailed, "a source's failure is the unit's alone")
+		require.NotContains(t, err.Error(), "inv_other")
 
 		saved, err := store.InMemoryStore.List(ctx, nil, nil, nil)
 		require.NoError(t, err)

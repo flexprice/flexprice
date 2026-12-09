@@ -14,6 +14,7 @@ import (
 	cronModels "github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
 	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/temporal"
 )
 
 type RevenueRecognitionActivities struct {
@@ -57,7 +58,7 @@ func (a *RevenueRecognitionActivities) ReconcileBillingActivity(ctx context.Cont
 			errs = append(errs, err)
 		}
 	}
-	return errors.Join(errs...)
+	return unitFailures(errors.Join(errs...))
 }
 
 func (a *RevenueRecognitionActivities) RecognizeRevenueActivity(ctx context.Context, in cronModels.RecognizeRevenueActivityInput) error {
@@ -73,7 +74,7 @@ func (a *RevenueRecognitionActivities) RecognizeRevenueActivity(ctx context.Cont
 			a.logger.Error(ctx, "revenue recognition recalculation failed", "error", err, "as_of", in.AsOf,
 				"tenant_id", in.TenantID, "environment_id", in.EnvironmentID, "contract_id", in.ContractID, "customer_id", in.CustomerID)
 		}
-		return err
+		return unitFailures(err)
 	}
 
 	err := a.recognitionService.RunRecognition(ctx, revrecsvc.RecognitionRunRequest{
@@ -89,7 +90,7 @@ func (a *RevenueRecognitionActivities) RecognizeRevenueActivity(ctx context.Cont
 		a.logger.Error(ctx, "revenue recognition run failed", "error", err, "since", in.Since, "as_of", in.AsOf,
 			"tenant_id", in.TenantID, "environment_id", in.EnvironmentID, "contract_id", in.ContractID, "customer_id", in.CustomerID)
 	}
-	return err
+	return unitFailures(err)
 }
 
 func (a *RevenueRecognitionActivities) BackfillRevenueActivity(ctx context.Context, in cronModels.BackfillRevenueActivityInput) error {
@@ -101,7 +102,16 @@ func (a *RevenueRecognitionActivities) BackfillRevenueActivity(ctx context.Conte
 	if err != nil {
 		a.logger.Error(ctx, "revenue recognition backfill failed", "error", err, "tenant_id", in.TenantID, "environment_id", in.EnvironmentID)
 	}
-	return err
+	return unitFailures(err)
+}
+
+// unitFailures stops Temporal retrying an activity whose units failed, since a retry redoes them all and fails the same
+// way; the next run retries them. Any other error is retried.
+func unitFailures(err error) error {
+	if !errors.Is(err, domainJournal.ErrUnitFailed) {
+		return err
+	}
+	return temporal.NewNonRetryableApplicationError("revenue recognition units failed", "UnitFailures", err)
 }
 
 func heartbeatCursor(ctx context.Context) *revrecsvc.RecognitionCursor {

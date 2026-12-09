@@ -1,6 +1,7 @@
 package cron
 
 import (
+	"errors"
 	"time"
 
 	cronModels "github.com/flexprice/flexprice/internal/temporal/models"
@@ -51,13 +52,14 @@ func RevenueRecognitionWorkflow(ctx workflow.Context, in cronModels.RevenueRecog
 	billing := cronModels.RecognizeRevenueActivityInput{
 		Since: billingSince, TenantID: in.TenantID, EnvironmentID: in.EnvironmentID, ContractID: in.ContractID, CustomerID: in.CustomerID,
 	}
-	if err := workflow.ExecuteActivity(ctx, ActivityReconcileBilling, billing).Get(ctx, nil); err != nil {
-		return err
-	}
+	// A failed step does not stop the next one; the run still fails with every step's error.
+	billingErr := workflow.ExecuteActivity(ctx, ActivityReconcileBilling, billing).Get(ctx, nil)
 
-	return workflow.ExecuteActivity(ctx, ActivityRecognizeRevenue, cronModels.RecognizeRevenueActivityInput{
+	recognizeErr := workflow.ExecuteActivity(ctx, ActivityRecognizeRevenue, cronModels.RecognizeRevenueActivityInput{
 		Since: since, AsOf: asOf, Recalculate: in.Recalculate, TenantID: in.TenantID, EnvironmentID: in.EnvironmentID, ContractID: in.ContractID, CustomerID: in.CustomerID,
 	}).Get(ctx, nil)
+
+	return errors.Join(billingErr, recognizeErr)
 }
 
 // RevenueRecognitionBackfillWorkflow rebuilds one environment's revenue recognition from history, as of its start: it
@@ -75,14 +77,14 @@ func RevenueRecognitionBackfillWorkflow(ctx workflow.Context, in cronModels.Reve
 		},
 	})
 
+	// A failed step does not stop the next one; the run still fails with every step's error.
 	sync := cronModels.BackfillRevenueActivityInput{TenantID: in.TenantID, EnvironmentID: in.EnvironmentID}
-	if err := workflow.ExecuteActivity(ctx, ActivityBackfillRevenue, sync).Get(ctx, nil); err != nil {
-		return err
-	}
+	syncErr := workflow.ExecuteActivity(ctx, ActivityBackfillRevenue, sync).Get(ctx, nil)
 
 	all := cronModels.RecognizeRevenueActivityInput{AsOf: workflow.Now(ctx), TenantID: in.TenantID, EnvironmentID: in.EnvironmentID}
-	if err := workflow.ExecuteActivity(ctx, ActivityReconcileBilling, all).Get(ctx, nil); err != nil {
-		return err
-	}
-	return workflow.ExecuteActivity(ctx, ActivityRecognizeRevenue, all).Get(ctx, nil)
+	billingErr := workflow.ExecuteActivity(ctx, ActivityReconcileBilling, all).Get(ctx, nil)
+
+	recognizeErr := workflow.ExecuteActivity(ctx, ActivityRecognizeRevenue, all).Get(ctx, nil)
+
+	return errors.Join(syncErr, billingErr, recognizeErr)
 }

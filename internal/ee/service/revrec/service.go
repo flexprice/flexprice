@@ -473,7 +473,7 @@ func unitError(kind, id string, err error) error {
 	if err == nil {
 		return nil
 	}
-	return fmt.Errorf("%s %s: %w", kind, id, err)
+	return fmt.Errorf("%s %s: %w: %w", kind, id, domainJournal.ErrUnitFailed, err)
 }
 
 // startRun starts the recognition workflow for the input's scope in the caller's environment; one runs at a time per scope.
