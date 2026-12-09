@@ -236,7 +236,7 @@ func (h *FlowHandler) ListFlowActions(c *gin.Context) {
 
 // @Summary Get flow action
 // @ID getFlowAction
-// @Description Use when rendering a step's form: the action's input and output JSON Schemas. x-entity marks a field filled from an entity list, x-format currency marks a currency field and x-show-when shows a group only when a sibling has a value.
+// @Description Use when rendering a step's form: the action's input and output JSON Schemas. x-entity marks a field filled from an entity list and x-format currency marks a currency field.
 // @Tags Flow Actions
 // @Produce json
 // @Security ApiKeyAuth

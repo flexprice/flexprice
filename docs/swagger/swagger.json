@@ -7697,7 +7697,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when rendering a step's form: the action's input and output JSON Schemas. x-entity marks a field filled from an entity list, x-format currency marks a currency field and x-show-when shows a group only when a sibling has a value.",
+                "description": "Use when rendering a step's form: the action's input and output JSON Schemas. x-entity marks a field filled from an entity list and x-format currency marks a currency field.",
                 "produces": [
                     "application/json"
                 ],
