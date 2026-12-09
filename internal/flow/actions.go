@@ -98,7 +98,7 @@ func appendPaymentTermsProblem(problems Problems, c *SubscriptionCreate) Problem
 		if termsType == "" {
 			path = "create.payment_terms_type"
 		}
-		return append(problems, NewProblem(path, "is invalid: "+errors.FlattenHints(err)+"."))
+		return append(problems, NewProblem(path, errors.FlattenHints(err)))
 	}
 	return problems
 }
