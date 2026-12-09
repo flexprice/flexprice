@@ -59,6 +59,7 @@ func (r *CreateFlowRunRequest) ToRun(ctx context.Context, flowID, versionID, req
 type FlowRunResponse struct {
 	ID               string              `json:"id"`
 	FlowID           string              `json:"flow_id"`
+	FlowLookupKey    string              `json:"flow_lookup_key"`
 	FlowVersionID    string              `json:"flow_version_id"`
 	IdempotencyKey   string              `json:"idempotency_key"`
 	Input            map[string]any      `json:"input"`
@@ -71,10 +72,11 @@ type FlowRunResponse struct {
 	CreatedAt        time.Time           `json:"created_at"`
 }
 
-func ToFlowRunResponse(run *domainFlow.Run) *FlowRunResponse {
+func ToFlowRunResponse(run *domainFlow.Run, flowLookupKey string) *FlowRunResponse {
 	return &FlowRunResponse{
 		ID:               run.ID,
 		FlowID:           run.FlowID,
+		FlowLookupKey:    flowLookupKey,
 		FlowVersionID:    run.FlowVersionID,
 		IdempotencyKey:   run.IdempotencyKey,
 		Input:            run.Input,

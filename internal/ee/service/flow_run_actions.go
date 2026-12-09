@@ -31,7 +31,7 @@ func (s *flowRunService) EnsureCustomer(ctx context.Context, runID, stepID strin
 		return nil, err
 	}
 
-	if err := s.RecordStepDecision(ctx, runID, stepID, types.FlowStepDecision{Decision: flowdef.DecisionCreated}); err != nil {
+	if _, err := s.RecordStepDecision(ctx, runID, stepID, types.FlowStepDecision{Decision: flowdef.DecisionCreated}); err != nil {
 		return nil, err
 	}
 
@@ -55,7 +55,7 @@ func (s *flowRunService) EnsureCustomer(ctx context.Context, runID, stepID strin
 	}
 
 	decision := types.FlowStepDecision{Decision: flowdef.DecisionExisting, CustomerID: existing.ID}
-	if err := s.RecordStepDecision(ctx, runID, stepID, decision); err != nil {
+	if _, err := s.RecordStepDecision(ctx, runID, stepID, decision); err != nil {
 		return nil, err
 	}
 

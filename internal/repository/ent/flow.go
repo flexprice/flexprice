@@ -143,6 +143,36 @@ func (r *flowRepository) GetByLookupKey(ctx context.Context, lookupKey string) (
 	return domainFlow.FromEnt(f), nil
 }
 
+func (r *flowRepository) ListByIDs(ctx context.Context, ids []string) ([]*domainFlow.Flow, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+
+	client := r.client.Reader(ctx)
+
+	span := StartRepositorySpan(ctx, "flow", "list_by_ids", map[string]interface{}{
+		"count": len(ids),
+	})
+	defer FinishSpan(span)
+
+	flows, err := client.Flow.Query().
+		Where(
+			flow.IDIn(ids...),
+			flow.TenantID(types.GetTenantID(ctx)),
+			flow.EnvironmentID(types.GetEnvironmentID(ctx)),
+		).
+		All(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to list flows").
+			Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	return domainFlow.FromEntList(flows), nil
+}
+
 func (r *flowRepository) List(ctx context.Context, filter *types.FlowFilter) ([]*domainFlow.Flow, error) {
 	client := r.client.Reader(ctx)
 

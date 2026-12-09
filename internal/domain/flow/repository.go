@@ -12,6 +12,7 @@ type Repository interface {
 	Create(ctx context.Context, f *Flow) error
 	Get(ctx context.Context, id string) (*Flow, error)
 	GetByLookupKey(ctx context.Context, lookupKey string) (*Flow, error)
+	ListByIDs(ctx context.Context, ids []string) ([]*Flow, error)
 	List(ctx context.Context, filter *types.FlowFilter) ([]*Flow, error)
 	Count(ctx context.Context, filter *types.FlowFilter) (int, error)
 	SetCurrentVersion(ctx context.Context, id, name, versionID string) (*Flow, error)

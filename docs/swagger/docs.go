@@ -28141,6 +28141,9 @@ const docTemplate = `{
                 "flow_id": {
                     "type": "string"
                 },
+                "flow_lookup_key": {
+                    "type": "string"
+                },
                 "flow_version_id": {
                     "type": "string"
                 },
