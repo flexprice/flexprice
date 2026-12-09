@@ -819,7 +819,7 @@ func (s *customerService) ChangeBillingEntity(ctx context.Context, id string, re
 		return resp, nil
 	}
 
-	syncService := &integrationSyncService{ServiceParams: s.ServiceParams}
+	syncService := NewIntegrationSyncService(s.ServiceParams)
 	for _, member := range moved {
 		s.Logger.Info(ctx, "customer billing entity changed",
 			"customer_id", member.ID,
@@ -829,7 +829,7 @@ func (s *customerService) ChangeBillingEntity(ctx context.Context, id string, re
 		s.publishSystemEvent(ctx, types.WebhookEventCustomerUpdated, member.ID)
 		// Providers that do not create the customer on first invoice or payment need it pushed
 		// to the new entity's connections now.
-		if err := syncService.syncCustomer(ctx, member.ID); err != nil {
+		if err := syncService.SyncCustomer(ctx, member.ID); err != nil {
 			s.Logger.Error(ctx, "failed to sync customer to the new billing entity's connections",
 				"customer_id", member.ID,
 				"billing_entity_id", resp.ToBillingEntityID,

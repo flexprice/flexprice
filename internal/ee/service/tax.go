@@ -615,7 +615,7 @@ func (s *taxService) CreateTaxAssociation(ctx context.Context, req *dto.CreateTa
 	}
 
 	if req.EntityType == types.TaxRateEntityTypeBillingEntity {
-		beService := &billingEntityService{ServiceParams: s.ServiceParams}
+		beService := NewBillingEntityService(s.ServiceParams)
 		if _, err := beService.EntityInEnvironment(ctx, req.EntityID); err != nil {
 			return nil, err
 		}
