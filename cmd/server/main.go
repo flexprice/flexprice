@@ -33,6 +33,8 @@ import (
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
 	"github.com/flexprice/flexprice/internal/ee/service/revenue"
 	revenuereportsvc "github.com/flexprice/flexprice/internal/ee/service/revenuereport"
+	"github.com/flexprice/flexprice/internal/ee/service/billingjournal"
+	revrecsvc "github.com/flexprice/flexprice/internal/ee/service/revrec"
 	"github.com/flexprice/flexprice/internal/ee/service/selfbilling"
 	"github.com/flexprice/flexprice/internal/email"
 	"github.com/flexprice/flexprice/internal/httpclient"
@@ -47,11 +49,13 @@ import (
 	"github.com/flexprice/flexprice/internal/pyroscope"
 	"github.com/flexprice/flexprice/internal/rbac"
 	"github.com/flexprice/flexprice/internal/repository"
+	cacheRepo "github.com/flexprice/flexprice/internal/repository/cache"
 	"github.com/flexprice/flexprice/internal/storage"
 	"github.com/flexprice/flexprice/internal/svix"
 	"github.com/flexprice/flexprice/internal/telemetry"
 	"github.com/flexprice/flexprice/internal/temporal"
 	"github.com/flexprice/flexprice/internal/temporal/client"
+	"github.com/flexprice/flexprice/internal/temporal/exportschedule"
 	"github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/temporal/queries"
 	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
@@ -126,6 +130,7 @@ func main() {
 			cache.InitializeInMemoryCache,
 			cache.NewRedisCache,
 			cache.NewRedisLocker,
+			cacheRepo.NewHourlyUsageRepository,
 
 			// Postgres
 			postgres.NewEntClients,
@@ -312,6 +317,7 @@ func main() {
 			service.NewMeterUsageTrackingService,
 			service.NewMeterUsageService,
 			service.NewEventDeletionService,
+			service.NewCustomerDeletionService,
 			service.NewCheckoutSessionService,
 			service.NewPriceService,
 			service.NewPriceUnitService,
@@ -364,7 +370,9 @@ func main() {
 			contractsvc.NewContractIngestService,
 			pobsvc.NewPerformanceObligationService,
 			accountingperiodsvc.NewAccountingPeriodService,
+			revrecsvc.NewRevenueRecognitionService,
 			journalsvc.NewJournalService,
+			billingjournal.NewBillingJournalService,
 			revenuereportsvc.NewRevenueReportService,
 			service.NewSettingsService,
 			service.NewSubscriptionChangeService,
@@ -394,6 +402,7 @@ func main() {
 			provideTemporalWorkerManager,
 			provideTemporalService,
 			provideWorkflowQuerier,
+			exportschedule.NewScheduler,
 
 			// API components
 			provideHandlers,
@@ -471,6 +480,7 @@ func provideHandlers(
 	accountingPeriodService accountingperiodsvc.AccountingPeriodService,
 	journalService journalsvc.JournalService,
 	revenueReportService revenuereportsvc.RevenueReportService,
+	revenueRecognitionService revrecsvc.RevenueRecognitionService,
 	settingsService service.SettingsService,
 	subscriptionChangeService service.SubscriptionChangeService,
 	subscriptionModificationService service.SubscriptionModificationService,
@@ -493,6 +503,7 @@ func provideHandlers(
 	workflowService service.WorkflowService,
 	meterUsageService service.MeterUsageService,
 	eventDeletionService service.EventDeletionService,
+	customerDeletionService service.CustomerDeletionService,
 	checkoutSessionService service.CheckoutSessionService,
 	geminiPricingService service.GeminiPricingService,
 	webhookService *webhook.WebhookService,
@@ -510,7 +521,7 @@ func provideHandlers(
 		Health:                   v1.NewHealthHandler(logger),
 		Price:                    v1.NewPriceHandler(priceService, logger),
 		PriceUnit:                v1.NewPriceUnitHandler(priceUnitService, logger),
-		Customer:                 v1.NewCustomerHandler(customerService, billingService, paymentService, entityIntegrationMappingService, logger),
+		Customer:                 v1.NewCustomerHandler(customerService, customerDeletionService, billingService, paymentService, entityIntegrationMappingService, logger),
 		Plan:                     v1.NewPlanHandler(planService, entitlementService, creditGrantService, temporalService, cfg, logger),
 		Subscription:             v1.NewSubscriptionHandler(subscriptionService, logger),
 		SubscriptionPause:        v1.NewSubscriptionPauseHandler(subscriptionService, logger),
@@ -553,6 +564,7 @@ func provideHandlers(
 		AccountingPeriod:         v1.NewAccountingPeriodHandler(accountingPeriodService, logger),
 		JournalEntry:             v1.NewJournalEntryHandler(journalService, logger),
 		RevenueReport:            v1.NewRevenueReportHandler(revenueReportService, logger),
+		RevenueRecognition:       v1.NewRevenueRecognitionHandler(revenueRecognitionService, logger),
 		Commitment:               v1.NewCommitmentHandler(commitmentService, logger),
 		Settings:                 v1.NewSettingsHandler(settingsService, logger),
 		SetupIntent:              v1.NewSetupIntentHandler(integrationFactory, customerService, billingEntityService, cfg, logger),
@@ -970,15 +982,16 @@ func serviceParamsProviders() fx.Option {
 	return fx.Provide(
 		fx.Annotate(revenue.New, fx.ParamTags(`name:"base"`)),
 		fx.Annotate(selfbilling.New, fx.ParamTags(`name:"base"`)),
-		fx.Annotate(enrichServiceParams, fx.ParamTags(`name:"base"`, ``, ``)),
+		fx.Annotate(enrichServiceParams, fx.ParamTags(`name:"base"`, ``, ``, ``)),
 	)
 }
 
 // enrichServiceParams returns the ServiceParams the rest of the app consumes: the base params plus
 // the revenue-facts service the invoice hooks call and the self-billing hook.
-func enrichServiceParams(base service.ServiceParams, revenueFacts interfaces.RevenueService, selfBilling selfbilling.Service) service.ServiceParams {
+func enrichServiceParams(base service.ServiceParams, revenueFacts interfaces.RevenueService, selfBilling selfbilling.Service, rbacService *rbac.RBACService) service.ServiceParams {
 	base.RevenueFacts = revenueFacts
 	base.SelfBilling = selfBilling
+	base.RBAC = rbacService
 	return base
 }
 

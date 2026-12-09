@@ -2,7 +2,6 @@ package s3backend
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
 	"fmt"
 	"io"
@@ -20,6 +19,7 @@ import (
 	"github.com/cockroachdb/errors"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/httpclient"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/storage/storagetypes"
 	"github.com/flexprice/flexprice/internal/utils"
@@ -27,14 +27,18 @@ import (
 
 const defaultPresignExpiry = 30 * time.Minute
 
+const publicOnlyResponseHeaderTimeout = 2 * time.Minute
+
 // Config holds everything needed to construct an S3-backed storagetypes.Storage.
 type Config struct {
-	Bucket             string
-	Region             string
-	CompressionGzip    bool
-	ServerSideEncrypt  string // "", "AES256", "aws:kms", "aws:kms:dsse"
-	EndpointURL        string // custom endpoint (MinIO etc.)
-	UsePathStyle       bool
+	Bucket            string
+	Region            string
+	CompressionGzip   bool
+	ServerSideEncrypt string // "", "AES256", "aws:kms", "aws:kms:dsse"
+	EndpointURL       string // custom endpoint (MinIO etc.)
+	UsePathStyle      bool
+	// Refuses non-public addresses when dialing the endpoint.
+	PublicOnlyEndpoint bool
 	AWSAccessKeyID     string
 	AWSSecretAccessKey string
 	AWSSessionToken    string
@@ -166,6 +170,10 @@ func New(ctx context.Context, cfg *Config, log *logger.Logger) (storagetypes.Sto
 		log.Info(ctx, "s3backend: no explicit credentials configured, using ambient AWS default credential chain")
 	}
 
+	if cfg.PublicOnlyEndpoint {
+		opts = append(opts, awsConfig.WithHTTPClient(httpclient.NewPublicOnlyUploadClient(publicOnlyResponseHeaderTimeout)))
+	}
+
 	awsCfg, err := awsConfig.LoadDefaultConfig(ctx, opts...)
 	if err != nil {
 		return nil, ierr.WithError(err).WithHint("failed to load aws config").Mark(ierr.ErrHTTPClient)
@@ -195,15 +203,11 @@ func (c *client) Upload(ctx context.Context, req *storagetypes.UploadRequest) (*
 	compressedSize := originalSize
 
 	if req.Compress && c.cfg.CompressionGzip {
-		var buf bytes.Buffer
-		gz := gzip.NewWriter(&buf)
-		if _, err := gz.Write(data); err != nil {
-			return nil, ierr.WithError(err).WithHint("failed to compress data").Mark(ierr.ErrSystem)
+		zipped, err := storagetypes.Gzip(data)
+		if err != nil {
+			return nil, err
 		}
-		if err := gz.Close(); err != nil {
-			return nil, ierr.WithError(err).WithHint("failed to close gzip writer").Mark(ierr.ErrSystem)
-		}
-		data = buf.Bytes()
+		data = zipped
 		compressedSize = int64(len(data))
 	}
 

@@ -55,41 +55,25 @@ func (s *EventDeletionWindowSuite) seedDeleting(externalCustomerID string) {
 	}}))
 }
 
-// A process killed mid-deletion leaves a row nothing will ever close. Past the
-// cutoff the fence stops honouring it, so the customer can ingest again.
-func (s *EventDeletionWindowSuite) TestIsSuppressed_FalseOnceTheDeletionIsAbandoned() {
-	s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{{
-		ID:                 "evtdel_abandoned",
-		RequestID:          "req_abandoned",
-		ExternalCustomerID: "ext_1",
-		PeriodStart:        s.periodStart,
-		PeriodEnd:          s.periodEnd,
-		DeletionStatus:     types.EventDeletionStatusDeleting,
-		StartedAt:          time.Now().UTC().Add(-2 * staleDeletionAge),
-	}}))
+// DELETING always fences.
+func (s *EventDeletionWindowSuite) TestIsSuppressed_TrueForADeletingRowOfAnyAge() {
+	for _, age := range []time.Duration{time.Minute, 2 * time.Hour, 3 * time.Hour} {
+		s.SetupTest()
+		s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{{
+			ID:                 "evtdel_old",
+			RequestID:          "req_old",
+			ExternalCustomerID: "ext_1",
+			PeriodStart:        s.periodStart,
+			PeriodEnd:          s.periodEnd,
+			DeletionStatus:     types.EventDeletionStatusDeleting,
+			StartedAt:          time.Now().UTC().Add(-age),
+			Step:               types.EventDeletionStepWaiting,
+		}}))
 
-	w := s.window(s.requestRepo)
+		w := s.window(s.requestRepo)
 
-	s.False(w.IsSuppressed(s.GetContext(), "ext_1", s.periodStart.AddDate(0, 0, 10)))
-}
-
-// A deletion that is merely slow is not abandoned. Unfencing one still running
-// would let events land inside the period it is deleting.
-func (s *EventDeletionWindowSuite) TestIsSuppressed_TrueWhileTheDeletionIsStillWithinItsDeadline() {
-	s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{{
-		ID:                 "evtdel_slow",
-		RequestID:          "req_slow",
-		ExternalCustomerID: "ext_1",
-		PeriodStart:        s.periodStart,
-		PeriodEnd:          s.periodEnd,
-		DeletionStatus:     types.EventDeletionStatusDeleting,
-		StartedAt:          time.Now().UTC().Add(-deletionRunDeadline),
-	}}))
-
-	w := s.window(s.requestRepo)
-
-	s.True(w.IsSuppressed(s.GetContext(), "ext_1", s.periodStart.AddDate(0, 0, 10)),
-		"the cutoff must sit past the run deadline, never before it")
+		s.True(w.IsSuppressed(s.GetContext(), "ext_1", s.periodStart.AddDate(0, 0, 10)), "age %s", age)
+	}
 }
 
 func (s *EventDeletionWindowSuite) TestIsSuppressed() {
@@ -116,7 +100,6 @@ func (s *EventDeletionWindowSuite) TestIsSuppressed() {
 			want:               true,
 		},
 		{
-			// The period is half-open, so period_end itself is outside.
 			name:               "exactly at period_end is outside",
 			externalCustomerID: "ext_1",
 			timestamp:          s.periodEnd,
@@ -165,12 +148,10 @@ func (s *EventDeletionWindowSuite) TestIsSuppressed_FalseOnceTheDeletionIsTermin
 
 	s.NoError(s.requestRepo.MarkTerminal(ctx, []string{"evtdel_ext_1"}, types.EventDeletionStatusCompleted, ""))
 
-	// A fresh window reads the terminal row, so the hold is released.
 	s.False(s.window(s.requestRepo).IsSuppressed(ctx, "ext_1", inside))
 }
 
-// The window is cached for suppressionCacheTTL, which is what keeps the check off
-// the database on the per-event path.
+// Cache keeps checks off database.
 func (s *EventDeletionWindowSuite) TestIsSuppressed_ServesFromCacheWithinTheInterval() {
 	ctx := s.GetContext()
 	inside := s.periodStart.AddDate(0, 0, 10)
@@ -186,16 +167,12 @@ func (s *EventDeletionWindowSuite) TestIsSuppressed_ServesFromCacheWithinTheInte
 		"a fresh load sees it")
 }
 
-// A process that has never loaded successfully has nothing to fall back on, so
-// it writes events rather than holding every one of them.
 func (s *EventDeletionWindowSuite) TestIsSuppressed_FalseWhenTheFirstReadFails() {
 	w := s.window(failingDeletionRequestRepo{})
 
 	s.False(w.IsSuppressed(s.GetContext(), "ext_1", s.periodStart.AddDate(0, 0, 10)))
 }
 
-// Once a window has loaded, a failed reload must not blind the fence: the
-// deletion is still running and still reporting success.
 func (s *EventDeletionWindowSuite) TestIsSuppressed_KeepsTheLastWindowWhenAReloadFails() {
 	s.seedDeleting("ext_1")
 	ctx := s.GetContext()
@@ -223,8 +200,6 @@ func (s *EventDeletionWindowSuite) TestIsSuppressed_FalseWithoutARepository() {
 	s.False(w.IsSuppressed(s.GetContext(), "ext_1", s.periodStart.AddDate(0, 0, 10)))
 }
 
-// The window is keyed per tenant, so one tenant's deletion never suppresses
-// another's ingestion.
 func (s *EventDeletionWindowSuite) TestIsSuppressed_IsScopedPerTenant() {
 	s.seedDeleting("ext_1")
 	inside := s.periodStart.AddDate(0, 0, 10)
@@ -258,7 +233,14 @@ func (failingDeletionRequestRepo) MarkTerminal(
 	return ierr.NewError("unavailable").Mark(ierr.ErrDatabase)
 }
 
-// flakyDeletionRequestRepo serves the real store until fail is set.
+func (failingDeletionRequestRepo) ListByRequestID(context.Context, string) ([]*events.DeletionRequest, error) {
+	return nil, ierr.NewError("unavailable").Mark(ierr.ErrDatabase)
+}
+
+func (failingDeletionRequestRepo) UpdateProgress(context.Context, string, *events.DeletionProgress) error {
+	return ierr.NewError("unavailable").Mark(ierr.ErrDatabase)
+}
+
 type flakyDeletionRequestRepo struct {
 	inner events.DeletionRequestRepository
 	fail  bool
@@ -278,6 +260,14 @@ func (r *flakyDeletionRequestRepo) ListAll(
 	return r.inner.ListAll(ctx, filter)
 }
 
+func (r *flakyDeletionRequestRepo) ListByRequestID(ctx context.Context, requestID string) ([]*events.DeletionRequest, error) {
+	return r.inner.ListByRequestID(ctx, requestID)
+}
+
+func (r *flakyDeletionRequestRepo) UpdateProgress(ctx context.Context, requestID string, progress *events.DeletionProgress) error {
+	return r.inner.UpdateProgress(ctx, requestID, progress)
+}
+
 func (r *flakyDeletionRequestRepo) MarkTerminal(
 	ctx context.Context,
 	ids []string,
@@ -287,9 +277,6 @@ func (r *flakyDeletionRequestRepo) MarkTerminal(
 	return r.inner.MarkTerminal(ctx, ids, status, reason)
 }
 
-// ingestThroughTheRealWindow drives ingestion the way production does: the real
-// event service, the real window, and the rows in the repository deciding the
-// outcome. A fresh window per call, because one caches for an interval.
 func (s *EventDeletionWindowSuite) ingestThroughTheRealWindow(eventID, externalCustomerID string, ts time.Time) error {
 	eventSvc := NewEventService(s.eventRepo, nil, s.publisher, s.GetLogger(), s.GetConfig(), nil, s.window(s.requestRepo))
 	return eventSvc.CreateEvent(s.GetContext(), &dto.IngestEventRequest{
@@ -307,9 +294,6 @@ func (s *EventDeletionWindowSuite) bulkIngestThroughTheRealWindow(batched bool, 
 	return eventSvc.BulkCreateEvents(s.GetContext(), &dto.BulkIngestEventRequest{Events: reqs})
 }
 
-// A DELETING row in the repository is what refuses the event. Refused at
-// ingestion so it never reaches Kafka, where a held message would block the
-// partition for everyone sharing it.
 func (s *EventDeletionWindowSuite) TestCreateEvent_RefusedWhileARowIsDeleting() {
 	s.seedDeleting("cust_deleting")
 
@@ -319,8 +303,6 @@ func (s *EventDeletionWindowSuite) TestCreateEvent_RefusedWhileARowIsDeleting() 
 	s.False(s.publisher.HasEvent("evt_in_period"), "nothing may reach Kafka for that customer and period")
 }
 
-// The block is the deleted period only, on both edges: period_start is inclusive
-// and period_end is exclusive.
 func (s *EventDeletionWindowSuite) TestCreateEvent_AcceptedOutsideTheDeletedPeriod() {
 	s.seedDeleting("cust_deleting")
 
@@ -333,8 +315,6 @@ func (s *EventDeletionWindowSuite) TestCreateEvent_AcceptedOutsideTheDeletedPeri
 	s.True(s.publisher.HasEvent("evt_before"))
 }
 
-// The block is that one customer only. The rest of the tenant keeps ingesting
-// inside the deleted period.
 func (s *EventDeletionWindowSuite) TestCreateEvent_AcceptedForAnotherCustomerOfTheSameTenant() {
 	s.seedDeleting("cust_deleting")
 
@@ -342,8 +322,6 @@ func (s *EventDeletionWindowSuite) TestCreateEvent_AcceptedForAnotherCustomerOfT
 	s.True(s.publisher.HasEvent("evt_other"))
 }
 
-// The fence lifts as soon as the request reaches a terminal status, so a
-// finished deletion never keeps a customer locked out.
 func (s *EventDeletionWindowSuite) TestCreateEvent_AcceptedOnceTheDeletionCompletes() {
 	s.seedDeleting("cust_deleting")
 	inPeriod := s.periodStart.AddDate(0, 0, 10)
@@ -356,25 +334,22 @@ func (s *EventDeletionWindowSuite) TestCreateEvent_AcceptedOnceTheDeletionComple
 	s.True(s.publisher.HasEvent("evt_after_completion"))
 }
 
-// A row left DELETING by a dead process stops being honoured past the cutoff,
-// so the customer is not fenced out forever.
-func (s *EventDeletionWindowSuite) TestCreateEvent_AcceptedOnceTheDeletionIsAbandoned() {
+func (s *EventDeletionWindowSuite) TestCreateEvent_RefusedWhileAnOldDeletionIsStillDeleting() {
 	s.NoError(s.requestRepo.CreateBulk(s.GetContext(), []*events.DeletionRequest{{
-		ID:                 "evtdel_abandoned",
-		RequestID:          "req_abandoned",
-		ExternalCustomerID: "cust_abandoned",
+		ID:                 "evtdel_old",
+		RequestID:          "req_old",
+		ExternalCustomerID: "cust_old",
 		PeriodStart:        s.periodStart,
 		PeriodEnd:          s.periodEnd,
 		DeletionStatus:     types.EventDeletionStatusDeleting,
-		StartedAt:          time.Now().UTC().Add(-staleDeletionAge - time.Minute),
+		StartedAt:          time.Now().UTC().Add(-3 * time.Hour),
+		Step:               types.EventDeletionStepWaiting,
 	}}))
 
-	s.NoError(s.ingestThroughTheRealWindow("evt_past_cutoff", "cust_abandoned", s.periodStart.AddDate(0, 0, 10)))
-	s.True(s.publisher.HasEvent("evt_past_cutoff"))
+	s.Error(s.ingestThroughTheRealWindow("evt_old_fence", "cust_old", s.periodStart.AddDate(0, 0, 10)))
+	s.False(s.publisher.HasEvent("evt_old_fence"))
 }
 
-// Both bulk paths take the same fence, and one refused event fails the whole
-// request rather than poisoning a batch the consumer would retry whole.
 func (s *EventDeletionWindowSuite) TestBulkCreateEvents_RefusedWhileARowIsDeleting() {
 	s.seedDeleting("cust_deleting")
 	inPeriod := s.periodStart.AddDate(0, 0, 10)

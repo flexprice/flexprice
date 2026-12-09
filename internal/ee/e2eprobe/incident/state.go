@@ -19,9 +19,16 @@ const (
 	KindCoverage IncidentKind = "coverage"
 	KindInfra    IncidentKind = "infra"
 	// KindSetup is a tenant setting or probe wiring the suite expects and an
-	// operator must provide; it opens at once and only the digest repeats it.
+	// operator must provide; it opens at once and, like coverage, never pages:
+	// the startup report and the digest list it.
 	KindSetup IncidentKind = "setup"
 )
+
+// pages reports the kinds that send a message when they open: a product
+// failure and the API-errors rollup. The others are the reports' business.
+func pages(kind IncidentKind) bool {
+	return kind == KindFailure || kind == KindInfra
+}
 
 type Incident struct {
 	ID           string       `json:"id"`
@@ -41,6 +48,9 @@ type Incident struct {
 	// Revision counts reclassifications, so a delivery of an earlier kind
 	// cannot stamp the current one as notified.
 	Revision int `json:"revision,omitempty"`
+	// Announced is set once an open was delivered; only an announced incident
+	// sends a recovery, whatever kind it was reclassified to in between.
+	Announced bool `json:"announced,omitempty"`
 }
 
 // recentRuns bounds the per-binding history: two days of a 10-minute cadence.

@@ -16,5 +16,11 @@ type Repository interface {
 
 	ListCategories(ctx context.Context, requestID string) ([]*CustomerDeletionCategory, error)
 
+	List(ctx context.Context, filter *types.CustomerDeletionFilter) ([]*CustomerDeletionRequest, error)
+
+	Count(ctx context.Context, filter *types.CustomerDeletionFilter) (int, error)
+
+	ListCategoriesByRequestIDs(ctx context.Context, requestIDs []string) (map[string][]*CustomerDeletionCategory, error)
+
 	UpdateState(ctx context.Context, requestID string, from, to types.CustomerDeletionState) error
 }

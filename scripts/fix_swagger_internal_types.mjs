@@ -143,12 +143,17 @@ function main() {
     return props;
   }
 
+  // A YYYY-MM month and an amount such as earned_to_date match the suffixes but are not instants.
+  const NOT_TIMESTAMP_NAMES = new Set(['earned_to_date']);
+  const isNotTimestamp = (propName, prop) =>
+    NOT_TIMESTAMP_NAMES.has(propName) || (prop.description || '').startsWith('YYYY-MM');
+
   let dtCount = 0;
   for (const schema of Object.values(schemas)) {
     if (!schema || typeof schema !== 'object') continue;
     const props = getProperties(schema);
     for (const [propName, prop] of Object.entries(props)) {
-      if (prop && prop.type === 'string' && !prop.format && TIMESTAMP_RE.test(propName)) {
+      if (prop && prop.type === 'string' && !prop.format && TIMESTAMP_RE.test(propName) && !isNotTimestamp(propName, prop)) {
         prop.format = 'date-time';
         dtCount++;
       }

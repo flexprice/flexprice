@@ -86,10 +86,11 @@ func (c *remoteClient) EnsureCustomer(ctx context.Context, in customerInput) err
 	}
 
 	_, err = c.sdk.Customers.CreateCustomer(ctx, sdktypes.CreateCustomerRequest{
-		ExternalID: in.extID,
-		Name:       in.name,
-		Email:      lo.EmptyableToPtr(in.email),
-		Metadata:   map[string]string{"tenant_id": in.tenantID},
+		ExternalID:      in.extID,
+		Name:            in.name,
+		Email:           lo.EmptyableToPtr(in.email),
+		BillingCurrency: lo.ToPtr(trialCurrency),
+		Metadata:        map[string]string{"tenant_id": in.tenantID},
 	})
 	return cloudErr(err)
 }

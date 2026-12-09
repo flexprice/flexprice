@@ -6,9 +6,11 @@ import (
 
 	"github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/validator"
 	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
 )
 
 type ContractResponse struct {
@@ -23,6 +25,7 @@ type ContractResponse struct {
 	Currency         string                         `json:"currency"`
 	TermStart        *time.Time                     `json:"term_start,omitempty"`
 	TermEnd          *time.Time                     `json:"term_end,omitempty"`
+	ContractValue    *decimal.Decimal               `json:"contract_value,omitempty" swaggertype:"string"`
 	EndedAt          *time.Time                     `json:"ended_at,omitempty"`
 	ContractStatus   types.ContractStatus           `json:"contract_status"`
 	Status           types.Status                   `json:"status"`
@@ -55,6 +58,7 @@ func NewContractResponse(c *contract.Contract) *ContractResponse {
 		Currency:         c.Currency(),
 		TermStart:        c.TermStart(),
 		TermEnd:          c.TermEnd(),
+		ContractValue:    c.ContractValue(),
 		EndedAt:          c.EndedAt(),
 		ContractStatus:   c.ContractStatus(),
 		Status:           c.Status(),
@@ -88,6 +92,176 @@ func (r *ContractResponse) WithoutExtraction() *ContractResponse {
 
 // ListContractsResponse represents the response for listing contracts
 type ListContractsResponse = types.ListResponse[*ContractResponse] // @name ListContractsResponse
+
+// CompleteDraftRequest completes a draft contract with its subscription and POBs.
+type CompleteDraftRequest struct {
+	CustomerID string                 `json:"customer_id,omitempty"`
+	Customer   *CreateCustomerRequest `json:"customer,omitempty"`
+	Currency   string                 `json:"currency" validate:"required,len=3"`
+	TermStart  *time.Time             `json:"term_start" validate:"required"`
+	TermEnd    time.Time              `json:"term_end" validate:"required"`
+	// ContractValue is the agreed total; the performance obligations' allocations must add up to it. Omitted means 0.
+	ContractValue decimal.Decimal `json:"contract_value" swaggertype:"string"`
+	// Timezone is the IANA timezone the contract, its customer and subscription bill in.
+	// Omit to use the customer's timezone, else UTC.
+	Timezone string `json:"timezone,omitempty" validate:"omitempty,timezone"`
+	// PaymentTermsType sets when the subscription's invoices fall due. Omit to use the tenant's.
+	PaymentTermsType *types.PaymentTermsType `json:"payment_terms_type,omitempty"`
+	// PaymentTermsDays is the days after the issue date an invoice falls due; only with DAYS.
+	PaymentTermsDays *int `json:"payment_terms_days,omitempty" minimum:"1" maximum:"365"`
+	// PlanID defaults to a shared plan with no prices.
+	PlanID   string                 `json:"plan_id,omitempty"`
+	Products []CreateProductRequest `json:"products,omitempty" validate:"omitempty,dive"`
+	// Charges set the subscription's frequency: the shortest charge billing period, monthly when there is none.
+	Charges                []CreateContractChargeRequest `json:"charges" validate:"required,min=1,dive"`
+	PerformanceObligations []CreatePOBRequest            `json:"performance_obligations,omitempty" validate:"omitempty,dive"`
+	Activate               bool                          `json:"activate"`
+}
+
+// CreateContractChargeRequest creates one price per billing term.
+type CreateContractChargeRequest struct {
+	ProductID        string          `json:"product_id,omitempty"`
+	ProductLookupKey string          `json:"product_lookup_key,omitempty"`
+	TotalAmount      decimal.Decimal `json:"total_amount" swaggertype:"string"`
+	// BillingPeriod and BillingPeriodCount are how often its recurring terms bill.
+	BillingPeriod      types.BillingPeriod `json:"billing_period,omitempty"`
+	BillingPeriodCount int                 `json:"billing_period_count,omitempty" validate:"omitempty,min=1"`
+	BillingTerms       []BillingTermInput  `json:"billing_terms" validate:"required,min=1,max=100,dive"`
+	DisplayName        string              `json:"display_name,omitempty"`
+	Description        string              `json:"description,omitempty"`
+	Metadata           map[string]string   `json:"metadata,omitempty"`
+}
+
+// CreatePOBRequest names its product by product_id, or by product_lookup_key for a product created in the same request.
+type CreatePOBRequest struct {
+	Name              string                  `json:"name" validate:"required"`
+	ProductID         string                  `json:"product_id,omitempty"`
+	ProductLookupKey  string                  `json:"product_lookup_key,omitempty"`
+	RecognitionMethod types.RecognitionMethod `json:"recognition_method" validate:"required"`
+	ServiceStart      time.Time               `json:"service_start" validate:"required"`
+	// ServiceEnd is required except for point_in_time, which is delivered on its service_start when omitted.
+	ServiceEnd      time.Time       `json:"service_end,omitempty"`
+	AllocatedAmount decimal.Decimal `json:"allocated_amount" swaggertype:"string"`
+}
+
+func (r *CompleteDraftRequest) Validate() error {
+	if err := validator.ValidateRequest(r); err != nil {
+		return err
+	}
+	if (r.Customer == nil) == (r.CustomerID == "") {
+		return ierr.NewError("set either customer or customer_id").
+			WithHint("Name an existing customer or create one, not both").
+			Mark(ierr.ErrValidation)
+	}
+	if !r.TermEnd.After(*r.TermStart) {
+		return ierr.NewError("contract term_end must be after term_start").
+			WithHint("A contract's term must end after it starts").
+			Mark(ierr.ErrValidation)
+	}
+	if _, err := types.ResolvePaymentTerms(nil, r.PaymentTermsType, r.PaymentTermsDays); err != nil {
+		return err
+	}
+	for _, ch := range r.Charges {
+		if err := ch.Validate(); err != nil {
+			return err
+		}
+	}
+	if err := maxStoredDecimals(r.ContractValue, "contract_value"); err != nil {
+		return err
+	}
+
+	allocated := decimal.Zero
+	for i := range r.PerformanceObligations {
+		p := &r.PerformanceObligations[i]
+		if err := p.Validate(); err != nil {
+			return err
+		}
+		allocated = allocated.Add(p.AllocatedAmount)
+	}
+	if r.ContractValue.IsNegative() || !allocated.Equal(r.ContractValue) {
+		return ierr.NewError("performance obligation allocations must add up to the contract value").
+			WithHint("Allocate the whole contract value across the performance obligations").
+			WithReportableDetails(map[string]any{"contract_value": r.ContractValue, "allocated": allocated}).
+			Mark(ierr.ErrValidation)
+	}
+	return nil
+}
+
+// maxStoredDecimals rejects an amount finer than the 8 decimal places it is stored with.
+func maxStoredDecimals(amount decimal.Decimal, field string) error {
+	if amount.Equal(amount.Truncate(8)) {
+		return nil
+	}
+	return ierr.NewErrorf("%s has more than 8 decimal places", field).
+		WithHint("Round the amount to at most 8 decimal places").
+		Mark(ierr.ErrValidation)
+}
+
+// ActivateContractRequest starts a completed draft contract and its subscriptions.
+type ActivateContractRequest struct {
+	TermStart time.Time `json:"term_start" validate:"required"`
+}
+
+func (r *ActivateContractRequest) Validate() error {
+	return validator.ValidateRequest(r)
+}
+
+func (r *CreateContractChargeRequest) Validate() error {
+	if (r.ProductID == "") == (r.ProductLookupKey == "") {
+		return ierr.NewError("set either product_id or product_lookup_key").
+			WithHint("Name the charge's product once").
+			Mark(ierr.ErrValidation)
+	}
+	if r.BillingPeriod == "" {
+		return nil
+	}
+	if err := r.BillingPeriod.Validate(); err != nil {
+		return err
+	}
+	if r.BillingPeriod == types.BILLING_PERIOD_ONETIME {
+		return ierr.NewError("a charge's billing_period cannot be ONETIME").
+			WithHint("Use a once billing term for a one-time fee").
+			Mark(ierr.ErrValidation)
+	}
+	return nil
+}
+
+func (r *CreatePOBRequest) Validate() error {
+	if (r.ProductID == "") == (r.ProductLookupKey == "") {
+		return ierr.NewError("set either product_id or product_lookup_key").
+			WithHint("Name the performance obligation's product once").
+			WithReportableDetails(map[string]any{"name": r.Name}).
+			Mark(ierr.ErrValidation)
+	}
+	if err := r.RecognitionMethod.Validate(); err != nil {
+		return err
+	}
+	if r.AllocatedAmount.IsNegative() {
+		return ierr.NewError("allocated_amount must not be negative").
+			WithHint("Allocate zero or more to each performance obligation").
+			WithReportableDetails(map[string]any{"name": r.Name}).
+			Mark(ierr.ErrValidation)
+	}
+	if err := maxStoredDecimals(r.AllocatedAmount, "allocated_amount"); err != nil {
+		return err
+	}
+	if r.ServiceEnd.IsZero() && r.RecognitionMethod == types.RecognitionMethodPointInTime {
+		r.ServiceEnd = r.ServiceStart
+	}
+	if r.ServiceEnd.IsZero() {
+		return ierr.NewError("service_end is required").
+			WithHint("Set when the performance obligation's service ends; only point_in_time may omit it").
+			WithReportableDetails(map[string]any{"name": r.Name}).
+			Mark(ierr.ErrValidation)
+	}
+	if r.ServiceEnd.Before(r.ServiceStart) {
+		return ierr.NewError("service_end is before service_start").
+			WithHint("A performance obligation's service must end after it starts").
+			WithReportableDetails(map[string]any{"name": r.Name}).
+			Mark(ierr.ErrValidation)
+	}
+	return nil
+}
 
 // SaveContractReviewRequest saves one review step.
 type SaveContractReviewRequest struct {
@@ -178,6 +352,15 @@ type ContractReviewResponse struct {
 	Promises []ContractReviewPromise `json:"promises"`
 	// SuggestedPromises are Ferry AI's promises, one per charge, whatever has been saved.
 	SuggestedPromises []ContractReviewPromise `json:"suggested_promises"`
+	// Checks are what does not add up across the contract, each counted in to_check under its step.
+	Checks []ContractReviewCheck `json:"checks"`
+}
+
+// ContractReviewCheck is one thing to check on a review step, e.g. charges that do not come to the contract value.
+type ContractReviewCheck struct {
+	Step    string `json:"step"`
+	Path    string `json:"path"`
+	Message string `json:"message"`
 }
 
 func (r *SaveContractReviewRequest) Validate() error {

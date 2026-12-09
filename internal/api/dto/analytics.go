@@ -116,9 +116,9 @@ type ReportCatalogEntry struct {
 	Key             string                     `json:"key"`
 	Name            string                     `json:"name"`
 	Description     string                     `json:"description"`
-	Category        types.ReportCategory       `json:"category" enums:"billing,receivables,customers,credits,usage"`
+	Category        types.ReportCategory       `json:"category" enums:"billing,receivables,customers,credits,usage,payments"`
 	Kind            types.ReportKind           `json:"kind" enums:"flow,ratio,snapshot"`
-	ValueType       types.ReportValueType      `json:"value_type" enums:"money,count,days"`
+	ValueType       types.ReportValueType      `json:"value_type" enums:"money,count,days,percent"` // Percent values are fractions from 0 to 1.
 	Improvement     types.ImprovementDirection `json:"improvement" enums:"higher,lower"`
 	Shapes          []string                   `json:"shapes" enums:"timeseries,breakdown,scalar"`
 	DefaultShape    string                     `json:"default_shape" enums:"timeseries,breakdown,scalar"`

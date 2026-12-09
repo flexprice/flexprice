@@ -25,6 +25,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/creditgrantapplication"
 	"github.com/flexprice/flexprice/internal/domain/creditnote"
 	"github.com/flexprice/flexprice/internal/domain/customer"
+	"github.com/flexprice/flexprice/internal/domain/customerdeletion"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/entitlement"
 	"github.com/flexprice/flexprice/internal/domain/entitlementgrant"
@@ -58,12 +59,15 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/tenant"
 	"github.com/flexprice/flexprice/internal/domain/usageanalytics"
 	"github.com/flexprice/flexprice/internal/domain/usagerecord"
+	"github.com/flexprice/flexprice/internal/domain/usagerollup"
 	"github.com/flexprice/flexprice/internal/domain/user"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
 	"github.com/flexprice/flexprice/internal/domain/workflowexecution"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
+	"github.com/flexprice/flexprice/internal/ee/service/billingjournal"
+	revrecsvc "github.com/flexprice/flexprice/internal/ee/service/revrec"
 	"github.com/flexprice/flexprice/internal/email"
 	"github.com/flexprice/flexprice/internal/httpclient"
 	"github.com/flexprice/flexprice/internal/integration"
@@ -73,6 +77,7 @@ import (
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/publisher"
 	"github.com/flexprice/flexprice/internal/pubsub"
+	"github.com/flexprice/flexprice/internal/rbac"
 	journalRepo "github.com/flexprice/flexprice/internal/repository/journal"
 	productRepo "github.com/flexprice/flexprice/internal/repository/product"
 	"github.com/flexprice/flexprice/internal/security"
@@ -94,6 +99,8 @@ type ServiceParams struct {
 	InMemoryCache cache.InMemoryCache
 	RedisCache    cache.RedisCache
 	Locker        cache.Locker
+	// HourlyUsageRepo holds hourly per-customer meter quantities in Redis; nil without Redis.
+	HourlyUsageRepo usagerollup.Repository
 
 	// Repositories
 	AuthRepo                     auth.Repository
@@ -167,11 +174,14 @@ type ServiceParams struct {
 	POBService                   pobsvc.PerformanceObligationService
 	JournalRepo                  journalRepo.Repository
 	JournalService               journalsvc.JournalService
+	BillingJournalService        billingjournal.BillingJournalService
+	RevenueRecognitionService    revrecsvc.RevenueRecognitionService
 	BillingEntityRepo            billingentity.Repository
 	InvoiceReminderRepo          collections.InvoiceReminderRepository
 	CollectionsRepo              collections.CollectionsRepository
 	EventDeletionRequestRepo     events.DeletionRequestRepository
 	EventDeletionLogRepo         events.DeletedEventsLogRepository
+	CustomerDeletionRepo         customerdeletion.Repository
 
 	// Publishers
 	EventPublisher   publisher.EventPublisher
@@ -207,6 +217,9 @@ type ServiceParams struct {
 
 	// SelfBilling provisions new tenants on Flexprice Cloud. Injected in main to avoid an import cycle; a no-op unless configured.
 	SelfBilling interfaces.SelfBillingHook
+
+	// Gates analytics exports; nil denies.
+	RBAC *rbac.RBACService
 }
 
 // Common service params
@@ -220,6 +233,7 @@ func NewServiceParams(
 	inMemoryCache cache.InMemoryCache,
 	redisCache cache.RedisCache,
 	locker cache.Locker,
+	hourlyUsageRepository usagerollup.Repository,
 	authRepo auth.Repository,
 	userRepo user.Repository,
 	eventRepo events.Repository,
@@ -301,11 +315,14 @@ func NewServiceParams(
 	pobService pobsvc.PerformanceObligationService,
 	journalRepo journalRepo.Repository,
 	journalService journalsvc.JournalService,
+	billingJournalService billingjournal.BillingJournalService,
+	revenueRecognitionService revrecsvc.RevenueRecognitionService,
 	billingEntityRepo billingentity.Repository,
 	invoiceReminderRepo collections.InvoiceReminderRepository,
 	collectionsRepo collections.CollectionsRepository,
 	eventDeletionRequestRepo events.DeletionRequestRepository,
 	eventDeletionLogRepo events.DeletedEventsLogRepository,
+	customerDeletionRepo customerdeletion.Repository,
 ) ServiceParams {
 	return ServiceParams{
 		Logger:                       logger,
@@ -317,6 +334,7 @@ func NewServiceParams(
 		InMemoryCache:                inMemoryCache,
 		RedisCache:                   redisCache,
 		Locker:                       locker,
+		HourlyUsageRepo:              hourlyUsageRepository,
 		AuthRepo:                     authRepo,
 		UserRepo:                     userRepo,
 		EventRepo:                    eventRepo,
@@ -398,10 +416,13 @@ func NewServiceParams(
 		POBService:                   pobService,
 		JournalRepo:                  journalRepo,
 		JournalService:               journalService,
+		BillingJournalService:        billingJournalService,
+		RevenueRecognitionService:    revenueRecognitionService,
 		BillingEntityRepo:            billingEntityRepo,
 		InvoiceReminderRepo:          invoiceReminderRepo,
 		CollectionsRepo:              collectionsRepo,
 		EventDeletionRequestRepo:     eventDeletionRequestRepo,
 		EventDeletionLogRepo:         eventDeletionLogRepo,
+		CustomerDeletionRepo:         customerDeletionRepo,
 	}
 }

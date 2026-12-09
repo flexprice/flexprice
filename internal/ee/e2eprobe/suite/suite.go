@@ -209,7 +209,6 @@ func applyDefaults(s *Suite) {
 		s.Defaults.Alert.AfterFailures = 3
 	}
 	setDuration(&s.Defaults.Alert.AfterDuration, 20*time.Minute)
-	setDuration(&s.Defaults.Alert.RenotifyEvery, 6*time.Hour)
 	setDuration(&s.Defaults.Alert.SkipAfter, 24*time.Hour)
 	if s.Defaults.Load.MaxEventsPerDay == 0 {
 		s.Defaults.Load.MaxEventsPerDay = 100000

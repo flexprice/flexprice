@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
+	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 )
 
@@ -74,6 +75,14 @@ func (s *ContractExtractionService) eachTerm(r *extraction.Result, visit termVis
 
 func (s *ContractExtractionService) sanitize(r *extraction.Result) {
 	s.eachTerm(r, func(_ string, t *extraction.Term, allowed []string) { s.sanitizeTerm(t, allowed) })
+	// Only net-days payment terms are extracted, in the form the subscription takes, e.g. "30 NET".
+	if pt := &r.Billing.PaymentTerms; pt.Value != "" {
+		pt.Value = strings.ToUpper(pt.Value)
+		if termsType, _ := types.PaymentTerms(pt.Value).Parts(); termsType == nil || *termsType != types.PaymentTermsTypeDays {
+			s.rejectValue(pt)
+			pt.Confidence, pt.Page, pt.Quote, pt.Boxes = 0, 0, "", nil
+		}
+	}
 
 	for i := range r.Documents {
 		d := &r.Documents[i]
@@ -125,9 +134,7 @@ func (s *ContractExtractionService) sanitizeTerm(t *extraction.Term, allowed []s
 		if v, ok := s.matchAllowed(t.Value, allowed); ok {
 			t.Value = v
 		} else {
-			t.Note = strings.TrimSpace(t.Note + " Read as \"" + t.Value + "\", which is not an allowed value.")
-			t.Value = ""
-			t.Confidence = 0
+			s.rejectValue(t)
 		}
 	}
 
@@ -136,6 +143,13 @@ func (s *ContractExtractionService) sanitizeTerm(t *extraction.Term, allowed []s
 	if t.Value == "" && len(t.Options) == 0 {
 		t.Confidence, t.Page, t.Quote, t.Boxes = 0, 0, "", nil
 	}
+}
+
+// rejectValue clears a value the API cannot take, noting what was read so a reviewer can set it.
+func (s *ContractExtractionService) rejectValue(t *extraction.Term) {
+	t.Note = strings.TrimSpace(t.Note + " Read as \"" + t.Value + "\", which is not an allowed value.")
+	t.Value = ""
+	t.Confidence = 0
 }
 
 func (s *ContractExtractionService) matchAllowed(v string, allowed []string) (string, bool) {

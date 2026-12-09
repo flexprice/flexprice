@@ -12,8 +12,11 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/agents/services/customermatch"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
+	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/postgres"
+	"github.com/flexprice/flexprice/internal/rbac"
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
 	"github.com/flexprice/flexprice/internal/storage"
 	"github.com/flexprice/flexprice/internal/temporal/client"
@@ -112,6 +115,7 @@ func TestServiceParamsProviders(t *testing.T) {
 			var params service.ServiceParams
 			app := fxtest.New(t,
 				fx.Supply(fx.Annotated{Name: "base", Target: base}),
+				fx.Supply(&rbac.RBACService{}),
 				serviceParamsProviders(),
 				fx.Populate(&params),
 			)
@@ -132,6 +136,11 @@ func TestContractIngestServiceProviders(t *testing.T) {
 			func() storage.Resolver { return nil },
 			func() interfaces.CustomerService { return nil },
 			func() interfaces.ProductService { return nil },
+			func() interfaces.PlanService { return nil },
+			func() interfaces.SubscriptionService { return nil },
+			func() postgres.IClient { return nil },
+			func() pobsvc.PerformanceObligationService { return nil },
+			contractsvc.NewContractService,
 			reducto.NewClient,
 			openrouter.NewClient,
 			provideContractExtractionService,

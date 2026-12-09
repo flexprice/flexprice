@@ -19,6 +19,8 @@ type billingSQL struct {
 	Where          []string
 	// Dimension expressions differing from name.
 	DimExprs map[string]string
+	// Replaces Table with a derived source over the reports database.
+	From func(db string) string
 	// Replaces the generic builder.
 	Build func(buildInput) (*reportQuery, error)
 }
@@ -35,6 +37,98 @@ const agingBucketExpr = "multiIf(nullIf(due_date, toDateTime64(0, 6)) IS NULL, '
 	"dateDiff('day', due_date, now64(6, 'UTC'), 'UTC') <= 30, '1-30', " +
 	"dateDiff('day', due_date, now64(6, 'UTC'), 'UTC') <= 60, '31-60', " +
 	"dateDiff('day', due_date, now64(6, 'UTC'), 'UTC') <= 90, '61-90', '90+')"
+
+var (
+	checkoutPaid = "checkout_status = '" + string(types.CheckoutStatusCompleted) + "'"
+	// The gateway returned a payment page; works whether PeerDB lands the JSON as NULL, '' or 'null'.
+	checkoutReachedGateway = "ifNull(toString(provider_result), '') NOT IN ('', 'null', '{}')"
+	// How a checkout session ended: paid, open, payment_failed, setup_failed, cancelled or abandoned.
+	// Older sessions may carry a 'cancelled' status.
+	checkoutOutcomeExpr = "multiIf(" + checkoutPaid + ", 'paid', " +
+		"checkout_status IN (" + quotedList(types.ActiveCheckoutStatuses()) + "), 'open', " +
+		"checkout_status = '" + string(types.CheckoutStatusFailed) + "' AND " + checkoutReachedGateway + ", 'payment_failed', " +
+		"checkout_status = '" + string(types.CheckoutStatusFailed) + "', 'setup_failed', " +
+		"checkout_status = 'cancelled' OR ifNull(cancelled_at, " + chEpoch + ") > " + chEpoch + ", 'cancelled', 'abandoned')"
+	checkoutActionExpr = "action"
+)
+
+var (
+	paymentTrigger = "JSONExtractString(ifNull(toString(p.metadata), ''), '" + types.MetadataKeyPaymentTrigger + "')"
+	paymentSource  = "JSONExtractString(ifNull(toString(p.metadata), ''), 'payment_source')"
+	// Older auto-charges carry payment_source; newer ones payment_trigger. Imports from a gateway
+	// (e.g. paddle_external) are external even when stored as payment links.
+	paymentChannelExpr = "multiIf(" + paymentTrigger + " = '" + types.PaymentTriggerInvoiceAutoCharge + "' OR " +
+		paymentSource + " IN ('" + types.PaymentTriggerInvoiceAutoCharge + "', 'subscription_auto_payment'), 'auto_charge', " +
+		"endsWith(" + paymentSource + ", '_external'), 'external', " +
+		"p.payment_method_type = '" + string(types.PaymentMethodTypePaymentLink) + "', 'payment_link', " +
+		"p.payment_method_type = '" + string(types.PaymentMethodTypeOffline) + "', 'offline', " +
+		"p.payment_method_type = '" + string(types.PaymentMethodTypeCredits) + "', 'credits', 'other')"
+	paymentStatusGroupExpr = "multiIf(p.payment_status IN ('" + string(types.PaymentStatusSucceeded) + "', '" + string(types.PaymentStatusOverpaid) + "'), 'paid', " +
+		"p.payment_status IN ('" + string(types.PaymentStatusRefunded) + "', '" + string(types.PaymentStatusPartiallyRefunded) + "'), 'refunded', " +
+		"lower(p.payment_status))"
+	paymentRenewalReasons         = []types.InvoiceBillingReason{types.InvoiceBillingReasonSubscriptionCycle, types.InvoiceBillingReasonAutoInvoiceThreshold}
+	paymentNewSubscriptionReasons = []types.InvoiceBillingReason{types.InvoiceBillingReasonSubscriptionCreate, types.InvoiceBillingReasonSubscriptionTrialStart, types.InvoiceBillingReasonSubscriptionTrialEnd}
+	paymentUpgradeReasons         = []types.InvoiceBillingReason{types.InvoiceBillingReasonSubscriptionUpdate, types.InvoiceBillingReasonProration}
+	paymentReason                 = "ifNull(i.billing_reason, '')"
+	// The invoice's purpose; purchased top-ups carry the wallet transaction in invoice metadata.
+	paymentFlowExpr = "multiIf(" +
+		paymentReason + " IN (" + quotedList(paymentRenewalReasons) + "), 'renewal', " +
+		paymentReason + " = '" + string(types.InvoiceBillingReasonWalletAutoTopup) + "' OR JSONHas(ifNull(toString(i.metadata), ''), 'wallet_transaction_id'), 'topup', " +
+		paymentReason + " IN (" + quotedList(paymentNewSubscriptionReasons) + "), 'new_subscription', " +
+		paymentReason + " IN (" + quotedList(paymentUpgradeReasons) + "), 'upgrade', " +
+		"lower(" + paymentReason + ") IN ('', 'manual'), 'one_off', 'other')"
+	// Some deleted payments carry 'archived' in payment_status rather than status.
+	paymentsWhere = []string{"payment_status != '" + string(types.StatusArchived) + "'"}
+	// Refunded payments were collected first, so they count as collected.
+	paymentsCollectedWhere = []string{"payment_status IN (" + quotedList([]types.PaymentStatus{
+		types.PaymentStatusSucceeded, types.PaymentStatusOverpaid, types.PaymentStatusRefunded, types.PaymentStatusPartiallyRefunded,
+	}) + ")"}
+	refundsWhere = []string{"refund_status = '" + string(types.RefundStatusSucceeded) + "'"}
+	// What the gateway refunded, which can be less than requested; older rows never set it.
+	refundedAmount = "if(settled_amount > 0, settled_amount, amount)"
+)
+
+// latestRows keeps each id's newest copied version; the caller's status and deleted filters apply to it.
+func latestRows(db, table string) string {
+	return "SELECT * FROM " + db + "." + table +
+		" WHERE tenant_id = {tenant_id:String} AND environment_id = {environment_id:String}" +
+		" ORDER BY id, _peerdb_version DESC LIMIT 1 BY id"
+}
+
+// attemptError reads one field of a payment attempt's error_details.
+func attemptError(key string) string {
+	return "nullIf(JSONExtractString(ifNull(toString(a.error_details), ''), '" + key + "'), '')"
+}
+
+// attemptsFrom labels each attempt with its gateway failure reason and source, and its payment's
+// currency, gateway, method, final outcome and whether a checkout session started it.
+func attemptsFrom(db string) string {
+	return "SELECT a.*, " +
+		"coalesce(" + attemptError("reason") + ", " + attemptError("code") + ", 'unknown') AS failure_reason, " +
+		"lower(coalesce(" + attemptError("source") + ", 'unknown')) AS failure_source, " +
+		"p.currency AS currency, p.payment_gateway AS payment_gateway, p.payment_method_type AS payment_method_type, " +
+		paymentStatusGroupExpr + " AS payment_outcome, " +
+		"if((p.tenant_id, p.environment_id, p.id) IN (SELECT tenant_id, environment_id, ifNull(checkout_payment_id, '') FROM (" + latestRows(db, "checkout_sessions") + ")), 'checkout', 'other') AS payment_origin " +
+		"FROM (" + latestRows(db, "payment_attempts") + ") AS a " +
+		"INNER JOIN (SELECT id, tenant_id, environment_id, currency, payment_gateway, payment_method_type, payment_status FROM (" + latestRows(db, "payments") + ") WHERE _peerdb_is_deleted = 0) AS p ON p.id = a.payment_id"
+}
+
+// paymentsFrom labels each payment with its status group, flow and channel.
+// Invoices in any status count, so a payment on a deleted invoice keeps its purpose; one with no invoice is left out.
+// collected_at falls back to created_at for older payments without succeeded_at.
+func paymentsFrom(db string) string {
+	return "SELECT p.*, " +
+		paymentStatusGroupExpr + " AS payment_status_group, " +
+		paymentFlowExpr + " AS payment_flow, " +
+		paymentChannelExpr + " AS payment_channel, " +
+		"ifNull(nullIf(p.succeeded_at, " + chEpoch + "), p.created_at) AS collected_at " +
+		"FROM (" + latestRows(db, "payments") + ") AS p " +
+		"INNER JOIN (SELECT id, billing_reason, metadata FROM (" + latestRows(db, "invoices") + ") WHERE _peerdb_is_deleted = 0) AS i ON i.id = p.destination_id"
+}
+
+func checkoutConversionIf(cond string) string {
+	return "if(countIf(" + cond + ") = 0, NULL, countIf(" + checkoutPaid + " AND " + cond + ") / countIf(" + cond + "))"
+}
 
 func invoiceIssueTime(prefix string) string { return prefix + "issue_date" }
 
@@ -151,5 +245,57 @@ var billingSQLs = map[types.Metric]*billingSQL{
 	types.MetricInvoiceTotal:    invoiceTotalSQL("issue_date"),
 	types.MetricNetBilling:      netBillingSQL(types.MetricNetBilling, invoiceIssueTime),
 	types.MetricActiveCustomers: {Build: buildActiveCustomers},
-	types.MetricEventsVolume:    {Build: buildEventsVolume},
+	types.MetricCheckoutSessions: {
+		From:     func(db string) string { return latestRows(db, "checkout_sessions") },
+		TimeCol:  "created_at",
+		Measure:  "count()",
+		Agg:      "count",
+		DimExprs: map[string]string{"checkout_outcome": checkoutOutcomeExpr, "checkout_action": checkoutActionExpr},
+	},
+	types.MetricCheckoutConversion: {
+		From:           func(db string) string { return latestRows(db, "checkout_sessions") },
+		TimeCol:        "created_at",
+		Measure:        "if(count() = 0, NULL, countIf(" + checkoutPaid + ") / count())",
+		CompareMeasure: checkoutConversionIf,
+		DimExprs:       map[string]string{"checkout_action": checkoutActionExpr},
+	},
+	types.MetricPayments: {
+		From:    paymentsFrom,
+		TimeCol: "created_at",
+		Measure: "count()",
+		Agg:     "count",
+		Where:   paymentsWhere,
+	},
+	types.MetricPaymentVolume: {
+		From:    paymentsFrom,
+		TimeCol: "created_at",
+		Measure: "sum(amount)",
+		Agg:     "sum",
+		Arg:     "amount",
+		Where:   paymentsWhere,
+	},
+	types.MetricPaymentsCollected: {
+		From:    paymentsFrom,
+		TimeCol: "collected_at",
+		Measure: "sum(amount)",
+		Agg:     "sum",
+		Arg:     "amount",
+		Where:   paymentsCollectedWhere,
+	},
+	types.MetricPaymentFailures: {
+		From:    attemptsFrom,
+		TimeCol: "created_at",
+		Measure: "count()",
+		Agg:     "count",
+		Where:   []string{"payment_status = '" + string(types.PaymentStatusFailed) + "'"},
+	},
+	types.MetricRefunds: {
+		From:    func(db string) string { return latestRows(db, "refunds") },
+		TimeCol: "succeeded_at",
+		Measure: "sum(" + refundedAmount + ")",
+		Agg:     "sum",
+		Arg:     refundedAmount,
+		Where:   refundsWhere,
+	},
+	types.MetricEventsVolume: {Build: buildEventsVolume},
 }

@@ -88,9 +88,9 @@ func (d *dryRunTenant) GetSetting(ctx context.Context, key string) (map[string]a
 	return d.inner.GetSetting(ctx, key)
 }
 
-func (d *dryRunTenant) UpdateSetting(ctx context.Context, key string, _ map[string]any) error {
+func (d *dryRunTenant) UpdateSetting(ctx context.Context, key string, value map[string]any) (map[string]any, error) {
 	dryLog(ctx, d.lg, "Tenant.UpdateSetting", "key", key)
-	return nil
+	return value, nil
 }
 
 func (c *dryRunClient) Raw() RawOps { return &dryRunRaw{inner: c.inner.Raw(), lg: c.lg} }

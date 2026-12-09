@@ -9,8 +9,8 @@ defaults:
   alert:
     after_failures: 3        # consecutive failures before an incident opens
     after_duration: 20m      # and failing for at least this long
-    renotify_every: 6h       # one STILL OPEN message listing every open failure, this often
-    skip_after: 24h          # a scenario skipping this long is a coverage incident
+    renotify_every: 0        # off: the daily digest repeats open failures; 6h would add one STILL OPEN message that often
+    skip_after: 24h          # a scenario skipping this long is a coverage incident, listed by the digest
   load:
     max_events_per_day: 100000  # profile batches plus every flow's ingest; describe shows the split
   janitor:
@@ -52,6 +52,10 @@ personas:
   - name: wallet-a
     traits: [subscription, wallet]
     wallet: { balance: "100.00" }
+  # On a plan the server can serve from the usage rollup, so wallet-debit checks that read path.
+  - name: wallet-rollup
+    traits: [subscription, wallet, usage_rollup]
+    wallet: { balance: "100.00" }
   - name: alert-canary
     traits: [subscription, wallet, alerts]
     wallet: { balance: "30.00", thresholds: { info: "25", warning: "10", critical: "0" } }
@@ -73,7 +77,7 @@ scenarios:
   - { name: ingest }                                   # runs every tick
   - { name: usage, every: 15m }
   - { name: analytics-hourly, every: 1h, personas: [baseline-a] }   # hourly points of the unbucketed meters
-  - { name: wallet-debit, every: 1h, personas: [wallet-a] }   # 500 events a run
+  - { name: wallet-debit, every: 1h, personas: [wallet-a, wallet-rollup] }   # 500 events a run per persona
   - { name: invoice-freshness, every: 1h, alert: { skip_after: 840h } }   # the first invoice lands after one cycle
   - { name: invoice, every: 1h, families: [tax, coupon, commitment], alert: { skip_after: 840h } }
   - { name: invoice-multi-cadence, every: 1h, alert: { skip_after: 2280h } }   # quarterly: first invoice after ~90 days

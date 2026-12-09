@@ -188,3 +188,23 @@ func (s *RBACService) GetRole(roleID string) (*Role, bool) {
 	role, exists := s.roles[roleID]
 	return role, exists
 }
+
+// exportSourceEntity maps export sources to the entity they read.
+var exportSourceEntity = map[types.ScheduledTaskEntityType]types.Entity{
+	types.ScheduledTaskEntityTypeReport:        types.EntityAnalytics,
+	types.ScheduledTaskEntityTypeAnalyticsView: types.EntityAnalytics,
+}
+
+// RequireExportSource denies exports whose source roles cannot read.
+func (s *RBACService) RequireExportSource(roles []string, source types.ScheduledTaskEntityType) error {
+	entity, ok := exportSourceEntity[source]
+	if !ok {
+		return nil
+	}
+	if s != nil && s.HasPermission(roles, string(entity), string(types.ActionRead)) {
+		return nil
+	}
+	return ierr.NewErrorf("%s read permission required", entity).
+		WithHintf("This export requires %s read access", entity).
+		Mark(ierr.ErrPermissionDenied)
+}

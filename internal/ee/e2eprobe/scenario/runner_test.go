@@ -17,6 +17,7 @@ type recordingNotifier struct {
 	opened, resolved int32
 	mu               sync.Mutex
 	openedCtxErr     []error // ctx.Err() seen by each Opened
+	digests          []incident.Digest
 }
 
 func (r *recordingNotifier) Opened(ctx context.Context, _ incident.Incident, _ incident.BindingState) error {
@@ -31,7 +32,18 @@ func (r *recordingNotifier) Resolved(context.Context, incident.Incident, inciden
 	atomic.AddInt32(&r.resolved, 1)
 	return nil
 }
-func (r *recordingNotifier) Digest(context.Context, incident.Digest) error { return nil }
+func (r *recordingNotifier) Digest(_ context.Context, d incident.Digest) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.digests = append(r.digests, d)
+	return nil
+}
+
+func (r *recordingNotifier) digestsSeen() []incident.Digest {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]incident.Digest(nil), r.digests...)
+}
 
 func newTracker(t *testing.T, deps Deps) (*incident.Tracker, *recordingNotifier) {
 	t.Helper()
@@ -165,6 +177,94 @@ func TestStart_UsesTickWhenEveryZero(t *testing.T) {
 	r.Start(ctx)
 	if got := atomic.LoadInt32(&runs); got < 3 {
 		t.Errorf("a zero interval must fall back to the tick; got %d runs", got)
+	}
+}
+
+func TestStart_SendsOneStartupReportOnceEveryBindingRan(t *testing.T) {
+	deps, _ := newDeps(t, true)
+	cat := NewCatalog()
+	registerStub(cat, "quick", nil, time.Hour, func(context.Context, *Context) e2eprobe.Result { return e2eprobe.Pass() })
+	registerStub(cat, "slow", nil, time.Hour, func(ctx context.Context, _ *Context) e2eprobe.Result {
+		select {
+		case <-time.After(60 * time.Millisecond):
+		case <-ctx.Done():
+		}
+		return e2eprobe.SetupNeeded("wiring", []string{"webhooks are not routed to this probe"}, nil)
+	})
+	tracker, n := newTracker(t, deps)
+	bindings := []suite.Binding{{Scenario: "quick", Persona: "taxed", Every: time.Hour}, {Scenario: "slow", Persona: "taxed", Every: time.Hour}}
+	facts := func() map[string]string { return map[string]string{"reads retried after a write": "2"} }
+	r, err := NewRunner(cat, deps, bindings, tracker, n, Options{Concurrency: 2, TrackerTick: 10 * time.Millisecond, DigestEvery: time.Hour, Facts: facts})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	r.Start(ctx)
+	digests := n.digestsSeen()
+	if len(digests) != 1 || !digests[0].Startup {
+		t.Fatalf("one startup report once the first cycle is complete, got %d", len(digests))
+	}
+	d := digests[0]
+	if len(d.Bindings) != 2 {
+		t.Fatalf("the report waits for every binding's first run: %d bindings", len(d.Bindings))
+	}
+	if len(d.Open) != 1 || d.Open[0].Kind != incident.KindSetup {
+		t.Fatalf("it names the setup needs the first cycle found: %+v", d.Open)
+	}
+	if d.Extra["reads retried after a write"] != "2" || d.Extra["webhooks received"] != "0" {
+		t.Fatalf("the report carries the runner's facts and the client's: %v", d.Extra)
+	}
+}
+
+func TestStart_DailyDigestCountsFromTheStartupReport(t *testing.T) {
+	deps, _ := newDeps(t, true)
+	cat := NewCatalog()
+	registerStub(cat, "quick", nil, time.Hour, func(context.Context, *Context) e2eprobe.Result { return e2eprobe.Pass() })
+	tracker, n := newTracker(t, deps)
+	b := suite.Binding{Scenario: "quick", Persona: "taxed", Every: time.Hour}
+	r, err := NewRunner(cat, deps, []suite.Binding{b}, tracker, n, Options{Concurrency: 1, TrackerTick: 10 * time.Millisecond, DigestEvery: 80 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
+	defer cancel()
+	r.Start(ctx)
+	digests := n.digestsSeen()
+	if len(digests) < 3 || !digests[0].Startup || digests[1].Startup || digests[2].Startup {
+		t.Fatalf("the startup report comes first and the periodic digest follows from it: %d digests, startup flags %v", len(digests), startupFlags(digests))
+	}
+}
+
+func startupFlags(ds []incident.Digest) []bool {
+	out := make([]bool, len(ds))
+	for i, d := range ds {
+		out[i] = d.Startup
+	}
+	return out
+}
+
+func TestStart_StartupReportDoesNotWaitForeverOnAHungFirstRun(t *testing.T) {
+	deps, _ := newDeps(t, true)
+	deps.Now = time.Now
+	cat := NewCatalog()
+	registerStub(cat, "quick", nil, time.Hour, func(context.Context, *Context) e2eprobe.Result { return e2eprobe.Pass() })
+	registerStub(cat, "hung", nil, time.Hour, func(ctx context.Context, _ *Context) e2eprobe.Result {
+		<-ctx.Done()
+		return e2eprobe.Skip("shutdown", "stopped")
+	})
+	tracker, n := newTracker(t, deps)
+	bindings := []suite.Binding{{Scenario: "quick", Persona: "taxed", Every: time.Hour}, {Scenario: "hung", Persona: "taxed", Every: time.Hour}}
+	r, err := NewRunner(cat, deps, bindings, tracker, n, Options{Concurrency: 2, TrackerTick: 10 * time.Millisecond, DigestEvery: time.Hour, StartupReportAfter: 50 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	r.Start(ctx)
+	digests := n.digestsSeen()
+	if len(digests) != 1 || !digests[0].Startup || len(digests[0].Bindings) != 1 {
+		t.Fatalf("after the startup window the report goes out with what ran: %d digests", len(digests))
 	}
 }
 

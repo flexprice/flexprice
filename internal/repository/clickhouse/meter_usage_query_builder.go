@@ -15,7 +15,10 @@ var validMeterUsageGroupByPattern = regexp.MustCompile(`^[A-Za-z0-9_.]+$`)
 // maxMemoryUsageSetting mirrors the inline 90GB bound used by
 // GetEarliestUsageTimestamp/GetMeterUsageForExport/CountMeterUsageForExport/GetEventsByEventIDAndExternalCustomerID in
 // meter_usage.go (AGENTS.md: every ClickHouse query bounded by 90GB).
-const maxMemoryUsageSetting = "max_memory_usage = 96636764160"
+const (
+	maxMemoryUsageValue   = "96636764160"
+	maxMemoryUsageSetting = "max_memory_usage = " + maxMemoryUsageValue
+)
 
 // BucketedGroupByDim describes one group_by dimension supported by the bucketed
 // query: "source" and "properties.X" only. Public so the repo's scan code can
@@ -657,18 +660,23 @@ func (qb *MeterUsageQueryBuilder) BuildUsageActivityQuery(params *events.UsageAc
 		settings = finalSettings + ", " + maxMemoryUsageSetting
 	}
 
+	args := []interface{}{params.TenantID, params.EnvironmentID, params.TimestampAfter, params.IngestedAfter}
+	timestampBefore := ""
+	if !params.TimestampBefore.IsZero() {
+		timestampBefore = "AND timestamp < ?"
+		args = append(args, params.TimestampBefore)
+	}
 	query := fmt.Sprintf(`
 		SELECT DISTINCT external_customer_id
 		FROM meter_usage %s
 		WHERE tenant_id = ? AND environment_id = ?
 			AND timestamp >= ?
 			AND ingested_at >= ?
+			%s
 		%s
-	`, finalClause, settings)
+	`, finalClause, timestampBefore, settings)
 
-	return query, []interface{}{
-		params.TenantID, params.EnvironmentID, params.TimestampAfter, params.IngestedAfter,
-	}
+	return query, args
 }
 
 // BuildDailyUsageQuery builds a per-day SUM(qty_total) query over

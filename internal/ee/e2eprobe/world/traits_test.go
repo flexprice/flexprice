@@ -104,8 +104,8 @@ func TestProvision_AdoptedSubscriptionRecordsGaps(t *testing.T) {
 	if !couponed.Ready() || !strings.Contains(couponed.Gap(e2eprobe.TraitCoupon), "predates") {
 		t.Errorf("couponed: ready=%v gap=%q", couponed.Ready(), couponed.Gap(e2eprobe.TraitCoupon))
 	}
-	if len(fc.Subscription.Created) != 9 {
-		t.Errorf("adopted personas must not get a second subscription: created %d, want 9", len(fc.Subscription.Created))
+	if len(fc.Subscription.Created) != 10 {
+		t.Errorf("adopted personas must not get a second subscription: created %d, want 10", len(fc.Subscription.Created))
 	}
 	if gaps := committed.Gaps(); len(gaps) != 1 {
 		t.Errorf("gaps = %v", gaps)
@@ -314,7 +314,7 @@ func TestProvision_WalletFundingRetriesAfterFailure(t *testing.T) {
 			funded = true
 		}
 	}
-	if !funded || !walletA.Ready() || len(fc.Wallet.Created) != 2 {
+	if !funded || !walletA.Ready() || len(fc.Wallet.Created) != 3 {
 		t.Fatalf("the next pass funds the adopted wallet without creating another: funded=%v ready=%v created=%d", funded, walletA.Ready(), len(fc.Wallet.Created))
 	}
 }

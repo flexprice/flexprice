@@ -313,3 +313,19 @@ func TestResolveVariables_CalendarPresets(t *testing.T) {
 		assert.LessOrEqual(t, rv.Time.To.Sub(rv.Time.From), time.Duration(days)*24*time.Hour, rng)
 	}
 }
+
+func TestFormatRange_RoundTrips(t *testing.T) {
+	from := time.Date(2026, 11, 9, 0, 0, 0, 0, time.UTC)
+	to := from.AddDate(0, 0, 1)
+	rng := FormatRange(from, to)
+	assert.Equal(t, "2026-11-09..2026-11-10", rng)
+
+	spec, err := resolveTime(TimeSpecRaw{Range: rng}, nil)
+	require.NoError(t, err)
+	assert.True(t, spec.From.Equal(from))
+	assert.True(t, spec.To.Equal(to))
+
+	days, err := ReportRangeMaxDays(rng)
+	require.NoError(t, err)
+	assert.Equal(t, 1, days)
+}

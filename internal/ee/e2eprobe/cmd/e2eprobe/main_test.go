@@ -133,7 +133,7 @@ func TestDescribeCommand_PrintsMatrix(t *testing.T) {
 	if err := describeSuite("", cat, &out, &out); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "events/day: 53472") || !strings.Contains(out.String(), "taxed") {
+	if !strings.Contains(out.String(), "events/day: 65472") || !strings.Contains(out.String(), "taxed") {
 		t.Errorf("describe output:\n%s", out.String())
 	}
 	if err := validateSuite("", cat, &out); err != nil {
@@ -146,7 +146,7 @@ func TestValidateCommand_DefaultSuiteWithRealCatalog(t *testing.T) {
 	if err := validateSuite("", newCatalog(), &out); err != nil {
 		t.Fatalf("the embedded suite must validate against the shipped catalog: %v", err)
 	}
-	if !strings.Contains(out.String(), "46 bindings") || !strings.Contains(out.String(), "53472 events/day") {
+	if !strings.Contains(out.String(), "48 bindings") || !strings.Contains(out.String(), "65472 events/day") {
 		t.Errorf("summary = %q", out.String())
 	}
 }
@@ -383,26 +383,58 @@ func TestFetchBundle_WritesTheProbesBundle(t *testing.T) {
 	}
 }
 
-func TestProbeIdentity_RegionThenHostAndTheWorldsTenant(t *testing.T) {
+func TestNewClient_ToleratesAReplicaTrailingTheProbesOwnWrite(t *testing.T) {
+	var reads int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/customers":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id":"cust_1"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/customers/cust_1":
+			if atomic.AddInt32(&reads, 1) == 1 {
+				http.Error(w, `{"message":"customer not found","http_status_code":404}`, http.StatusNotFound)
+				return
+			}
+			_, _ = w.Write([]byte(`{"id":"cust_1"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	cfg := &e2eprobe.Config{APIHost: srv.URL, APIKey: "key"}
+	client, facts := newClient(context.Background(), cfg, logger.Noop())
+	var out map[string]any
+	if err := client.Raw().Do(context.Background(), http.MethodPost, "/customers", map[string]any{"external_id": "x"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Raw().Do(context.Background(), http.MethodGet, "/customers/cust_1", nil, &out); err != nil {
+		t.Fatalf("a read right after the probe's write is retried while the replica catches up: %v", err)
+	}
+	if got := facts(); got["reads retried after a write"] != "1" {
+		t.Fatalf("the digest learns what the guard did: %v", got)
+	}
+}
+
+func TestProbeIdentity_RegionThenHostAndTheAPIsTenantOverTheConfiguredOne(t *testing.T) {
 	cat := newCatalog()
-	cfg := &e2eprobe.Config{APIHost: "https://api-dev.cloud.flexprice.io/v1"}
+	cfg := &e2eprobe.Config{APIHost: "https://api-dev.cloud.flexprice.io/v1", TenantID: "aws-prod-aps1", EnvironmentID: "env_stale"}
 	rt, err := newRuntime(cat, cfg, suite.Default(), probetest.New(), logger.Noop(), "run-test", runtimeOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	identity := probeIdentity(cfg, rt.world)
-	if got := identity(); got.Where() != "api-dev.cloud.flexprice.io" || got.TenantID != "" {
-		t.Fatalf("before provisioning only the host is known, got %+v", got)
+	if got := identity(); got.Where() != "api-dev.cloud.flexprice.io" || got.TenantID != "aws-prod-aps1" || got.EnvironmentID != "env_stale" {
+		t.Fatalf("before provisioning the configured ids are all that is known, got %+v", got)
 	}
 	if err := rt.world.Provision(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if got := identity(); got.TenantID != probetest.TenantID || got.EnvironmentID != probetest.EnvironmentID {
-		t.Fatalf("the tenant and environment come from the API once a customer was read, got %+v", got)
+		t.Fatalf("the tenant and environment the API answers with win over configured ones, which go stale, got %+v", got)
 	}
-	cfg.Region, cfg.TenantID, cfg.EnvironmentID = "staging-mumbai", "tnt_cfg", "env_cfg"
-	if got := identity(); got.Where() != "staging-mumbai" || got.TenantID != "tnt_cfg" || got.EnvironmentID != "env_cfg" {
-		t.Fatalf("configured values win, got %+v", got)
+	cfg.Region = "staging-mumbai"
+	if got := identity(); got.Where() != "staging-mumbai" {
+		t.Fatalf("the configured region names the place, got %+v", got)
 	}
 }
 

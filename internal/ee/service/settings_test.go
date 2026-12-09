@@ -179,6 +179,11 @@ func partialUpdateCases() []partialUpdateCase {
 			want:     map[string]string{"free_credit_limit_per_transaction": "500", "min_topup_amount_per_currency": "map[USD:1]"},
 		},
 		{
+			key:      types.SettingKeyWalletBalanceConfig,
+			requests: []map[string]interface{}{{"exclude_invoiced_overdraft_amount": true}},
+			want:     map[string]string{"exclude_invoiced_overdraft_amount": "true"},
+		},
+		{
 			key: types.SettingKeyCustomCurrencyConfig,
 			requests: []map[string]interface{}{
 				{"default_fiat_currency": "usd"},
