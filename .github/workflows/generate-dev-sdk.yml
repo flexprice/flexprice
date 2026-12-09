@@ -44,7 +44,7 @@ jobs:
           go-version: "1.27.2"
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "20"
 
@@ -183,7 +183,7 @@ jobs:
 
       # Node 24 ships npm 11, which refuses to publish a pre-release without --tag, so a dev build can't become latest.
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "24"
           registry-url: "https://registry.npmjs.org"
