@@ -328,10 +328,6 @@ func (_c *FlowRunCreate) defaults() {
 		v := flowrun.DefaultEnvironmentID
 		_c.mutation.SetEnvironmentID(v)
 	}
-	if _, ok := _c.mutation.ConcurrencyValue(); !ok {
-		v := flowrun.DefaultConcurrencyValue
-		_c.mutation.SetConcurrencyValue(v)
-	}
 	if _, ok := _c.mutation.RunStatus(); !ok {
 		v := flowrun.DefaultRunStatus
 		_c.mutation.SetRunStatus(v)
@@ -465,7 +461,7 @@ func (_c *FlowRunCreate) createSpec() (*FlowRun, *sqlgraph.CreateSpec) {
 	}
 	if value, ok := _c.mutation.ConcurrencyValue(); ok {
 		_spec.SetField(flowrun.FieldConcurrencyValue, field.TypeString, value)
-		_node.ConcurrencyValue = value
+		_node.ConcurrencyValue = &value
 	}
 	if value, ok := _c.mutation.RunStatus(); ok {
 		_spec.SetField(flowrun.FieldRunStatus, field.TypeString, value)

@@ -52,8 +52,7 @@ func (Flow) Fields() []ent.Field {
 			SchemaType(map[string]string{
 				"postgres": "varchar(50)",
 			}).
-			Optional().
-			Nillable(),
+			NotEmpty(),
 	}
 }
 

@@ -44,7 +44,7 @@ type FlowRun struct {
 	// Input holds the value of the "input" field.
 	Input map[string]interface{} `json:"input,omitempty"`
 	// ConcurrencyValue holds the value of the "concurrency_value" field.
-	ConcurrencyValue string `json:"concurrency_value,omitempty"`
+	ConcurrencyValue *string `json:"concurrency_value,omitempty"`
 	// RunStatus holds the value of the "run_status" field.
 	RunStatus types.FlowRunStatus `json:"run_status,omitempty"`
 	// Output holds the value of the "output" field.
@@ -178,7 +178,8 @@ func (_m *FlowRun) assignValues(columns []string, values []any) error {
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field concurrency_value", values[i])
 			} else if value.Valid {
-				_m.ConcurrencyValue = value.String
+				_m.ConcurrencyValue = new(string)
+				*_m.ConcurrencyValue = value.String
 			}
 		case flowrun.FieldRunStatus:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -322,8 +323,10 @@ func (_m *FlowRun) String() string {
 	builder.WriteString("input=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Input))
 	builder.WriteString(", ")
-	builder.WriteString("concurrency_value=")
-	builder.WriteString(_m.ConcurrencyValue)
+	if v := _m.ConcurrencyValue; v != nil {
+		builder.WriteString("concurrency_value=")
+		builder.WriteString(*v)
+	}
 	builder.WriteString(", ")
 	builder.WriteString("run_status=")
 	builder.WriteString(fmt.Sprintf("%v", _m.RunStatus))

@@ -9,7 +9,6 @@ import (
 	"github.com/flexprice/flexprice/ent/schema"
 	domainFlow "github.com/flexprice/flexprice/internal/domain/flow"
 	ierr "github.com/flexprice/flexprice/internal/errors"
-	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/lib/pq"
@@ -17,14 +16,10 @@ import (
 
 type flowVersionRepository struct {
 	client postgres.IClient
-	log    *logger.Logger
 }
 
-func NewFlowVersionRepository(client postgres.IClient, log *logger.Logger) domainFlow.VersionRepository {
-	return &flowVersionRepository{
-		client: client,
-		log:    log,
-	}
+func NewFlowVersionRepository(client postgres.IClient) domainFlow.VersionRepository {
+	return &flowVersionRepository{client: client}
 }
 
 func (r *flowVersionRepository) Create(ctx context.Context, v *domainFlow.Version) error {
@@ -73,6 +68,40 @@ func (r *flowVersionRepository) Create(ctx context.Context, v *domainFlow.Versio
 
 	SetSpanSuccess(span)
 	return nil
+}
+
+func (r *flowVersionRepository) Get(ctx context.Context, id string) (*domainFlow.Version, error) {
+	client := r.client.Reader(ctx)
+
+	span := StartRepositorySpan(ctx, "flow_version", "get", map[string]interface{}{
+		"flow_version_id": id,
+	})
+	defer FinishSpan(span)
+
+	v, err := client.FlowVersion.Query().
+		Where(
+			flowversion.ID(id),
+			flowversion.TenantID(types.GetTenantID(ctx)),
+			flowversion.EnvironmentID(types.GetEnvironmentID(ctx)),
+		).
+		Only(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		if ent.IsNotFound(err) {
+			return nil, ierr.WithError(err).
+				WithHintf("Flow version %s was not found.", id).
+				WithReportableDetails(map[string]any{
+					"flow_version_id": id,
+				}).
+				Mark(ierr.ErrNotFound)
+		}
+		return nil, ierr.WithError(err).
+			WithHint("Failed to get flow version").
+			Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	return domainFlow.VersionFromEnt(v), nil
 }
 
 func (r *flowVersionRepository) GetByNumber(ctx context.Context, flowID string, version int) (*domainFlow.Version, error) {
@@ -172,4 +201,40 @@ func (r *flowVersionRepository) ListByIDs(ctx context.Context, ids []string) ([]
 
 	SetSpanSuccess(span)
 	return domainFlow.VersionFromEntList(versions), nil
+}
+
+func (r *flowVersionRepository) ListNumbersByIDs(ctx context.Context, ids []string) (map[string]int, error) {
+	if len(ids) == 0 {
+		return map[string]int{}, nil
+	}
+
+	client := r.client.Reader(ctx)
+
+	span := StartRepositorySpan(ctx, "flow_version", "list_numbers_by_ids", map[string]interface{}{
+		"count": len(ids),
+	})
+	defer FinishSpan(span)
+
+	versions, err := client.FlowVersion.Query().
+		Where(
+			flowversion.IDIn(ids...),
+			flowversion.TenantID(types.GetTenantID(ctx)),
+			flowversion.EnvironmentID(types.GetEnvironmentID(ctx)),
+		).
+		Select(flowversion.FieldID, flowversion.FieldVersion).
+		All(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to list flow versions").
+			Mark(ierr.ErrDatabase)
+	}
+
+	numbers := make(map[string]int, len(versions))
+	for _, v := range versions {
+		numbers[v.ID] = v.Version
+	}
+
+	SetSpanSuccess(span)
+	return numbers, nil
 }

@@ -1792,6 +1792,10 @@ func init() {
 	flowDescName := flowFields[2].Descriptor()
 	// flow.NameValidator is a validator for the "name" field. It is called by the builders before save.
 	flow.NameValidator = flowDescName.Validators[0].(func(string) error)
+	// flowDescCurrentVersionID is the schema descriptor for current_version_id field.
+	flowDescCurrentVersionID := flowFields[3].Descriptor()
+	// flow.CurrentVersionIDValidator is a validator for the "current_version_id" field. It is called by the builders before save.
+	flow.CurrentVersionIDValidator = flowDescCurrentVersionID.Validators[0].(func(string) error)
 	flowrunMixin := schema.FlowRun{}.Mixin()
 	flowrunMixinFields0 := flowrunMixin[0].Fields()
 	_ = flowrunMixinFields0
@@ -1821,10 +1825,6 @@ func init() {
 	flowrunDescEnvironmentID := flowrunMixinFields1[0].Descriptor()
 	// flowrun.DefaultEnvironmentID holds the default value on creation for the environment_id field.
 	flowrun.DefaultEnvironmentID = flowrunDescEnvironmentID.Default.(string)
-	// flowrunDescConcurrencyValue is the schema descriptor for concurrency_value field.
-	flowrunDescConcurrencyValue := flowrunFields[6].Descriptor()
-	// flowrun.DefaultConcurrencyValue holds the default value on creation for the concurrency_value field.
-	flowrun.DefaultConcurrencyValue = flowrunDescConcurrencyValue.Default.(string)
 	// flowrunDescRunStatus is the schema descriptor for run_status field.
 	flowrunDescRunStatus := flowrunFields[7].Descriptor()
 	// flowrun.DefaultRunStatus holds the default value on creation for the run_status field.

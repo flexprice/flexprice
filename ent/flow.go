@@ -36,7 +36,7 @@ type Flow struct {
 	// Name holds the value of the "name" field.
 	Name string `json:"name,omitempty"`
 	// CurrentVersionID holds the value of the "current_version_id" field.
-	CurrentVersionID *string `json:"current_version_id,omitempty"`
+	CurrentVersionID string `json:"current_version_id,omitempty"`
 	selectValues     sql.SelectValues
 }
 
@@ -128,8 +128,7 @@ func (_m *Flow) assignValues(columns []string, values []any) error {
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field current_version_id", values[i])
 			} else if value.Valid {
-				_m.CurrentVersionID = new(string)
-				*_m.CurrentVersionID = value.String
+				_m.CurrentVersionID = value.String
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -194,10 +193,8 @@ func (_m *Flow) String() string {
 	builder.WriteString("name=")
 	builder.WriteString(_m.Name)
 	builder.WriteString(", ")
-	if v := _m.CurrentVersionID; v != nil {
-		builder.WriteString("current_version_id=")
-		builder.WriteString(*v)
-	}
+	builder.WriteString("current_version_id=")
+	builder.WriteString(_m.CurrentVersionID)
 	builder.WriteByte(')')
 	return builder.String()
 }

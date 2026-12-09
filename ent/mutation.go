@@ -50961,7 +50961,7 @@ func (m *FlowMutation) CurrentVersionID() (r string, exists bool) {
 // OldCurrentVersionID returns the old "current_version_id" field's value of the Flow entity.
 // If the Flow object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowMutation) OldCurrentVersionID(ctx context.Context) (v *string, err error) {
+func (m *FlowMutation) OldCurrentVersionID(ctx context.Context) (v string, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldCurrentVersionID is only allowed on UpdateOne operations")
 	}
@@ -50975,22 +50975,9 @@ func (m *FlowMutation) OldCurrentVersionID(ctx context.Context) (v *string, err 
 	return oldValue.CurrentVersionID, nil
 }
 
-// ClearCurrentVersionID clears the value of the "current_version_id" field.
-func (m *FlowMutation) ClearCurrentVersionID() {
-	m.current_version_id = nil
-	m.clearedFields[flow.FieldCurrentVersionID] = struct{}{}
-}
-
-// CurrentVersionIDCleared returns if the "current_version_id" field was cleared in this mutation.
-func (m *FlowMutation) CurrentVersionIDCleared() bool {
-	_, ok := m.clearedFields[flow.FieldCurrentVersionID]
-	return ok
-}
-
 // ResetCurrentVersionID resets all changes to the "current_version_id" field.
 func (m *FlowMutation) ResetCurrentVersionID() {
 	m.current_version_id = nil
-	delete(m.clearedFields, flow.FieldCurrentVersionID)
 }
 
 // Where appends a list predicates to the FlowMutation builder.
@@ -51233,9 +51220,6 @@ func (m *FlowMutation) ClearedFields() []string {
 	if m.FieldCleared(flow.FieldEnvironmentID) {
 		fields = append(fields, flow.FieldEnvironmentID)
 	}
-	if m.FieldCleared(flow.FieldCurrentVersionID) {
-		fields = append(fields, flow.FieldCurrentVersionID)
-	}
 	return fields
 }
 
@@ -51258,9 +51242,6 @@ func (m *FlowMutation) ClearField(name string) error {
 		return nil
 	case flow.FieldEnvironmentID:
 		m.ClearEnvironmentID()
-		return nil
-	case flow.FieldCurrentVersionID:
-		m.ClearCurrentVersionID()
 		return nil
 	}
 	return fmt.Errorf("unknown Flow nullable field %s", name)
@@ -51992,7 +51973,7 @@ func (m *FlowRunMutation) ConcurrencyValue() (r string, exists bool) {
 // OldConcurrencyValue returns the old "concurrency_value" field's value of the FlowRun entity.
 // If the FlowRun object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowRunMutation) OldConcurrencyValue(ctx context.Context) (v string, err error) {
+func (m *FlowRunMutation) OldConcurrencyValue(ctx context.Context) (v *string, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldConcurrencyValue is only allowed on UpdateOne operations")
 	}

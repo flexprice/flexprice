@@ -96,12 +96,6 @@ func (_u *FlowUpdate) SetNillableCurrentVersionID(v *string) *FlowUpdate {
 	return _u
 }
 
-// ClearCurrentVersionID clears the value of the "current_version_id" field.
-func (_u *FlowUpdate) ClearCurrentVersionID() *FlowUpdate {
-	_u.mutation.ClearCurrentVersionID()
-	return _u
-}
-
 // Mutation returns the FlowMutation object of the builder.
 func (_u *FlowUpdate) Mutation() *FlowMutation {
 	return _u.mutation
@@ -150,6 +144,11 @@ func (_u *FlowUpdate) check() error {
 			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "Flow.name": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.CurrentVersionID(); ok {
+		if err := flow.CurrentVersionIDValidator(v); err != nil {
+			return &ValidationError{Name: "current_version_id", err: fmt.Errorf(`ent: validator failed for field "Flow.current_version_id": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -188,9 +187,6 @@ func (_u *FlowUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.CurrentVersionID(); ok {
 		_spec.SetField(flow.FieldCurrentVersionID, field.TypeString, value)
-	}
-	if _u.mutation.CurrentVersionIDCleared() {
-		_spec.ClearField(flow.FieldCurrentVersionID, field.TypeString)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -280,12 +276,6 @@ func (_u *FlowUpdateOne) SetNillableCurrentVersionID(v *string) *FlowUpdateOne {
 	return _u
 }
 
-// ClearCurrentVersionID clears the value of the "current_version_id" field.
-func (_u *FlowUpdateOne) ClearCurrentVersionID() *FlowUpdateOne {
-	_u.mutation.ClearCurrentVersionID()
-	return _u
-}
-
 // Mutation returns the FlowMutation object of the builder.
 func (_u *FlowUpdateOne) Mutation() *FlowMutation {
 	return _u.mutation
@@ -347,6 +337,11 @@ func (_u *FlowUpdateOne) check() error {
 			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "Flow.name": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.CurrentVersionID(); ok {
+		if err := flow.CurrentVersionIDValidator(v); err != nil {
+			return &ValidationError{Name: "current_version_id", err: fmt.Errorf(`ent: validator failed for field "Flow.current_version_id": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -402,9 +397,6 @@ func (_u *FlowUpdateOne) sqlSave(ctx context.Context) (_node *Flow, err error) {
 	}
 	if value, ok := _u.mutation.CurrentVersionID(); ok {
 		_spec.SetField(flow.FieldCurrentVersionID, field.TypeString, value)
-	}
-	if _u.mutation.CurrentVersionIDCleared() {
-		_spec.ClearField(flow.FieldCurrentVersionID, field.TypeString)
 	}
 	_node = &Flow{config: _u.config}
 	_spec.Assign = _node.assignValues

@@ -115,8 +115,6 @@ var (
 	UpdateDefaultUpdatedAt func() time.Time
 	// DefaultEnvironmentID holds the default value on creation for the "environment_id" field.
 	DefaultEnvironmentID string
-	// DefaultConcurrencyValue holds the default value on creation for the "concurrency_value" field.
-	DefaultConcurrencyValue string
 	// DefaultRunStatus holds the default value on creation for the "run_status" field.
 	DefaultRunStatus types.FlowRunStatus
 )

@@ -734,16 +734,6 @@ func CurrentVersionIDHasSuffix(v string) predicate.Flow {
 	return predicate.Flow(sql.FieldHasSuffix(FieldCurrentVersionID, v))
 }
 
-// CurrentVersionIDIsNil applies the IsNil predicate on the "current_version_id" field.
-func CurrentVersionIDIsNil() predicate.Flow {
-	return predicate.Flow(sql.FieldIsNull(FieldCurrentVersionID))
-}
-
-// CurrentVersionIDNotNil applies the NotNil predicate on the "current_version_id" field.
-func CurrentVersionIDNotNil() predicate.Flow {
-	return predicate.Flow(sql.FieldNotNull(FieldCurrentVersionID))
-}
-
 // CurrentVersionIDEqualFold applies the EqualFold predicate on the "current_version_id" field.
 func CurrentVersionIDEqualFold(v string) predicate.Flow {
 	return predicate.Flow(sql.FieldEqualFold(FieldCurrentVersionID, v))
