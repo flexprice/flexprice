@@ -205,15 +205,21 @@ const (
 	CollectionMethodSendInvoice CollectionMethod = "send_invoice"
 )
 
+var CollectionMethodValues = []CollectionMethod{
+	CollectionMethodChargeAutomatically,
+	CollectionMethodSendInvoice,
+}
+
+func (CollectionMethod) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{Type: "string", Enum: enumValues(CollectionMethodValues)}
+}
+
 func (c CollectionMethod) String() string {
 	return string(c)
 }
 
 func (c CollectionMethod) Validate() error {
-	allowed := []CollectionMethod{
-		CollectionMethodChargeAutomatically,
-		CollectionMethodSendInvoice,
-	}
+	allowed := CollectionMethodValues
 
 	if c != "" && !lo.Contains(allowed, c) {
 		return ierr.NewError("invalid collection method").
