@@ -424,11 +424,9 @@ func (o WorkflowRunQueryOptions) ApplyEnvironmentFilter(ctx context.Context, que
 	return query
 }
 
-func (o WorkflowRunQueryOptions) ApplyStatusFilter(query WorkflowRunQuery, status string) WorkflowRunQuery {
-	if status == "" {
-		return query.Where(workflowrun.Status(string(types.StatusPublished)))
-	}
-	return query.Where(workflowrun.Status(status))
+// ApplyStatusFilter keeps published rows only; the status query parameter filters run_status instead.
+func (o WorkflowRunQueryOptions) ApplyStatusFilter(query WorkflowRunQuery, _ string) WorkflowRunQuery {
+	return query.Where(workflowrun.Status(string(types.StatusPublished)))
 }
 
 func (o WorkflowRunQueryOptions) ApplySortFilter(query WorkflowRunQuery, field string, order string) WorkflowRunQuery {

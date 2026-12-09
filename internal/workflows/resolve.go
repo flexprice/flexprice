@@ -221,3 +221,14 @@ func (d *Definition) ConcurrencyValue(input map[string]any) string {
 		return fmt.Sprint(v)
 	}
 }
+
+// ActionSteps returns every action step, branches included.
+func (d *Definition) ActionSteps() []Step {
+	var out []Step
+	walkSteps(d.Steps, func(s Step) {
+		if s.Kind == StepKindAction {
+			out = append(out, s)
+		}
+	})
+	return out
+}
