@@ -708,6 +708,11 @@ func getSettingByKey[T any](s *settingsService, ctx context.Context, key types.S
 		return nil, err
 	}
 
+	return settingResponse[T](key, setting)
+}
+
+// settingResponse builds the response for a stored setting, or for the defaults when none is stored.
+func settingResponse[T any](key types.SettingKey, setting *settings.Setting) (*dto.SettingResponse, error) {
 	var fetched map[string]interface{}
 	if setting != nil {
 		fetched = setting.Value
@@ -768,8 +773,21 @@ func updateSettingByKey[T types.SettingConfig](s *settingsService, ctx context.C
 		return nil, err
 	}
 
-	// Return updated setting
-	return s.GetSettingByKey(ctx, key)
+	if err := requireSuperAdminToReadSAMLConfig(ctx, key); err != nil {
+		return nil, err
+	}
+
+	envID := types.GetEnvironmentID(ctx)
+	if isTenantLevelSetting(key) {
+		envID = ""
+	}
+
+	// Read the written row, not the cache: inside a transaction it still holds what was read before the write.
+	written, err := s.SettingsRepo.GetByKeyUncached(ctx, envID, key)
+	if err != nil {
+		return nil, err
+	}
+	return settingResponse[T](key, written)
 }
 
 type settingUpdater func(s *settingsService, ctx context.Context, key types.SettingKey, req *dto.UpdateSettingRequest) (*dto.SettingResponse, error)
