@@ -1076,8 +1076,8 @@ func (s *CustomerBillingEntitySuite) addInvoice(id, customerID string, status ty
 	s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, inv))
 }
 
-func (s *CustomerBillingEntitySuite) change(customerID, entityID string, dryRun bool) (*dto.ChangeCustomerBillingEntityResponse, error) {
-	return s.service.ChangeBillingEntity(s.GetContext(), customerID, dto.ChangeCustomerBillingEntityRequest{BillingEntityID: entityID, DryRun: dryRun})
+func (s *CustomerBillingEntitySuite) change(customerID, entityID string) (*dto.ChangeCustomerBillingEntityResponse, error) {
+	return s.service.ChangeBillingEntity(s.GetContext(), customerID, dto.ChangeCustomerBillingEntityRequest{BillingEntityID: entityID})
 }
 
 func (s *CustomerBillingEntitySuite) customerEntity(id string) string {
@@ -1104,7 +1104,7 @@ func (s *CustomerBillingEntitySuite) TestMovesCustomerAndDraftsOnly() {
 	s.addInvoice("inv_final", "c1", types.InvoiceStatusFinalized, lo.ToPtr("US-1"))
 	s.addInvoice("inv_void", "c1", types.InvoiceStatusVoided, lo.ToPtr("US-2"))
 
-	resp, err := s.change("c1", "be_eu", false)
+	resp, err := s.change("c1", "be_eu")
 	s.Require().NoError(err)
 	s.True(resp.Changed)
 	s.Equal(1, resp.MovedDraftInvoiceCount)
@@ -1129,7 +1129,7 @@ func (s *CustomerBillingEntitySuite) TestSameEntityIsNoOp() {
 	s.addInvoice("inv_draft", "c1", types.InvoiceStatusDraft, nil)
 	before := len(s.GetPublishedWebhooks())
 
-	resp, err := s.change("c1", "be_us", false)
+	resp, err := s.change("c1", "be_us")
 	s.Require().NoError(err)
 	s.False(resp.Changed)
 	s.Equal("be_us", s.invoiceEntity("inv_draft"))
@@ -1137,39 +1137,34 @@ func (s *CustomerBillingEntitySuite) TestSameEntityIsNoOp() {
 }
 
 func (s *CustomerBillingEntitySuite) TestMovesChildrenWithParent() {
-	for _, dryRun := range []bool{false, true} {
-		s.Run(lo.Ternary(dryRun, "dry_run", "move"), func() {
-			s.setup(types.BillingEntityModeEnabled)
-			s.addCustomer("c1", "be_us")
-			s.addCustomer("c_grouped", "be_us")
-			s.addCustomer("c_invoiced", "be_us")
-			s.addSub("sub_parent", "c1", nil, nil)
-			s.addSub("sub_grouped", "c_grouped", lo.ToPtr("sub_parent"), nil)
-			s.addSub("sub_invoiced", "c_invoiced", nil, lo.ToPtr("c1"))
-			s.addInvoice("inv_parent", "c1", types.InvoiceStatusDraft, nil)
-			s.addInvoice("inv_child", "c_grouped", types.InvoiceStatusDraft, nil)
-			s.addCustomer("c_inheriting", "be_us")
-			s.Require().NoError(s.GetStores().SubscriptionRepo.Create(s.GetContext(), &subscription.Subscription{
-				ID: "sub_inherited", CustomerID: "c_inheriting", ParentSubscriptionID: lo.ToPtr("sub_parent"),
-				SubscriptionType: types.SubscriptionTypeInherited, SubscriptionStatus: types.SubscriptionStatusActive,
-				EnvironmentID: types.GetEnvironmentID(s.GetContext()), BaseModel: types.GetDefaultBaseModel(s.GetContext()),
-			}))
+	s.setup(types.BillingEntityModeEnabled)
+	s.addCustomer("c1", "be_us")
+	s.addCustomer("c_grouped", "be_us")
+	s.addCustomer("c_invoiced", "be_us")
+	s.addSub("sub_parent", "c1", nil, nil)
+	s.addSub("sub_grouped", "c_grouped", lo.ToPtr("sub_parent"), nil)
+	s.addSub("sub_invoiced", "c_invoiced", nil, lo.ToPtr("c1"))
+	s.addInvoice("inv_parent", "c1", types.InvoiceStatusDraft, nil)
+	s.addInvoice("inv_child", "c_grouped", types.InvoiceStatusDraft, nil)
+	s.addCustomer("c_inheriting", "be_us")
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Create(s.GetContext(), &subscription.Subscription{
+		ID: "sub_inherited", CustomerID: "c_inheriting", ParentSubscriptionID: lo.ToPtr("sub_parent"),
+		SubscriptionType: types.SubscriptionTypeInherited, SubscriptionStatus: types.SubscriptionStatusActive,
+		EnvironmentID: types.GetEnvironmentID(s.GetContext()), BaseModel: types.GetDefaultBaseModel(s.GetContext()),
+	}))
 
-			resp, err := s.change("c1", "be_eu", dryRun)
-			s.Require().NoError(err)
-			s.True(resp.Changed)
-			s.ElementsMatch([]string{"c_grouped", "c_invoiced"}, resp.ChildCustomerIDs)
-			s.Equal(2, resp.MovedDraftInvoiceCount)
-			s.NotEmpty(resp.Warnings)
+	resp, err := s.change("c1", "be_eu")
+	s.Require().NoError(err)
+	s.True(resp.Changed)
+	s.ElementsMatch([]string{"c_grouped", "c_invoiced"}, resp.ChildCustomerIDs)
+	s.Equal(2, resp.MovedDraftInvoiceCount)
+	s.NotEmpty(resp.Warnings)
 
-			want := lo.Ternary(dryRun, "be_us", "be_eu")
-			for _, id := range []string{"c1", "c_grouped", "c_invoiced"} {
-				s.Equal(want, s.customerEntity(id), id)
-			}
-			s.Equal(want, s.invoiceEntity("inv_child"))
-			s.Equal("be_us", s.customerEntity("c_inheriting"))
-		})
+	for _, id := range []string{"c1", "c_grouped", "c_invoiced"} {
+		s.Equal("be_eu", s.customerEntity(id), id)
 	}
+	s.Equal("be_eu", s.invoiceEntity("inv_child"))
+	s.Equal("be_us", s.customerEntity("c_inheriting"))
 }
 
 func (s *CustomerBillingEntitySuite) TestRejections() {
@@ -1221,7 +1216,7 @@ func (s *CustomerBillingEntitySuite) TestRejections() {
 				tc.arrange()
 			}
 
-			_, err := s.change("c1", "be_eu", false)
+			_, err := s.change("c1", "be_eu")
 			s.Require().Error(err)
 			s.True(ierr.IsValidation(err), "want validation error, got %v", err)
 			s.Equal("be_us", s.customerEntity("c1"))
@@ -1237,7 +1232,7 @@ func (s *CustomerBillingEntitySuite) TestStaleCustomerUpdateKeepsNewEntity() {
 	stale, err := s.GetStores().CustomerRepo.Get(ctx, "c1")
 	s.Require().NoError(err)
 
-	_, err = s.change("c1", "be_eu", false)
+	_, err = s.change("c1", "be_eu")
 	s.Require().NoError(err)
 
 	stale.Name = "Renamed"

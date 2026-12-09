@@ -5948,7 +5948,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when a customer was created under the wrong billing entity. Moves the customer, its grouped-invoicing children and their draft invoices to the given entity; finalized, voided and skipped invoices keep their entity. A customer billed through a parent is rejected; move the parent instead. Set dry_run to preview the move. Requires billing entities to be enabled.",
+                "description": "Use when a customer was created under the wrong billing entity. Moves the customer, its grouped-invoicing children and their draft invoices to the given entity; finalized, voided and skipped invoices keep their entity. A customer billed through a parent is rejected; move the parent instead. Requires billing entities to be enabled.",
                 "consumes": [
                     "application/json"
                 ],
@@ -21801,10 +21801,6 @@
                     "description": "billing_entity_id is the billing entity that bills the customer from now on",
                     "type": "string"
                 },
-                "dry_run": {
-                    "description": "dry_run validates the move and returns what it would change without writing anything",
-                    "type": "boolean"
-                },
                 "reassign_tax_rates": {
                     "description": "reassign_tax_rates replaces the customer's tax rates with the new entity's auto-apply default rates; existing rates are kept when false",
                     "type": "boolean"
@@ -21827,9 +21823,6 @@
                 },
                 "customer": {
                     "$ref": "#/definitions/CustomerResponse"
-                },
-                "dry_run": {
-                    "type": "boolean"
                 },
                 "from_billing_entity_id": {
                     "type": "string"

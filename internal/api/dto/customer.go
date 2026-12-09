@@ -159,23 +159,18 @@ type ChangeCustomerBillingEntityRequest struct {
 
 	// reassign_tax_rates replaces the customer's tax rates with the new entity's auto-apply default rates; existing rates are kept when false
 	ReassignTaxRates bool `json:"reassign_tax_rates,omitempty"`
-
-	// dry_run validates the move and returns what it would change without writing anything
-	DryRun bool `json:"dry_run,omitempty"`
 }
 
 func (r *ChangeCustomerBillingEntityRequest) Validate() error {
 	return validator.ValidateRequest(r)
 }
 
-// ChangeCustomerBillingEntityResponse describes a billing entity move, or the move a dry run would make
+// ChangeCustomerBillingEntityResponse describes a billing entity move
 type ChangeCustomerBillingEntityResponse struct {
 	Customer *CustomerResponse `json:"customer"`
 
 	// changed is false when the customer already belongs to the target entity
 	Changed bool `json:"changed"`
-
-	DryRun bool `json:"dry_run"`
 
 	FromBillingEntityID string `json:"from_billing_entity_id,omitempty"`
 	ToBillingEntityID   string `json:"to_billing_entity_id"`

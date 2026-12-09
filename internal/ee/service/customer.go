@@ -727,7 +727,6 @@ func (s *customerService) ChangeBillingEntity(ctx context.Context, id string, re
 	}
 
 	resp := &dto.ChangeCustomerBillingEntityResponse{
-		DryRun:            req.DryRun,
 		ToBillingEntityID: req.BillingEntityID,
 		ChildCustomerIDs:  []string{},
 		Warnings:          []string{},
@@ -781,7 +780,7 @@ func (s *customerService) ChangeBillingEntity(ctx context.Context, id string, re
 		}
 
 		for _, member := range group {
-			count, err := s.moveDraftInvoices(txCtx, member.ID, target.ID, req.DryRun)
+			count, err := s.moveDraftInvoices(txCtx, member.ID, target.ID)
 			if err != nil {
 				return err
 			}
@@ -792,9 +791,6 @@ func (s *customerService) ChangeBillingEntity(ctx context.Context, id string, re
 				WithoutMetadataKeys(gatewayCustomerIDMetadataKeys...).
 				Build()
 			moved = append(moved, updated)
-			if req.DryRun {
-				continue
-			}
 			writeCtx := activity.WithAction(txCtx, updated.ID, activity.CustomerBillingEntityChanged)
 			if err := s.CustomerRepo.UpdateBillingEntity(writeCtx, updated); err != nil {
 				return err
@@ -814,9 +810,6 @@ func (s *customerService) ChangeBillingEntity(ctx context.Context, id string, re
 	})
 	if err != nil {
 		return nil, err
-	}
-	if req.DryRun {
-		return resp, nil
 	}
 
 	syncService := NewIntegrationSyncService(s.ServiceParams)
@@ -1042,9 +1035,8 @@ func (s *customerService) requireNoActiveCheckout(ctx context.Context, customerI
 }
 
 // moveDraftInvoices re-points drafts that have not been numbered or snapshotted yet; each is
-// locked and re-checked so a concurrent finalize keeps the entity it numbered under. A dry run
-// only counts them.
-func (s *customerService) moveDraftInvoices(ctx context.Context, customerID, targetEntityID string, dryRun bool) (int, error) {
+// locked and re-checked so a concurrent finalize keeps the entity it numbered under.
+func (s *customerService) moveDraftInvoices(ctx context.Context, customerID, targetEntityID string) (int, error) {
 	filter := types.NewNoLimitInvoiceFilter()
 	filter.CustomerID = customerID
 	filter.InvoiceStatus = []types.InvoiceStatus{types.InvoiceStatusDraft}
@@ -1065,9 +1057,6 @@ func (s *customerService) moveDraftInvoices(ctx context.Context, customerID, tar
 			continue
 		}
 		count++
-		if dryRun {
-			continue
-		}
 		moved := invoice.NewInvoiceBuilder(inv).WithBillingEntityID(lo.ToPtr(targetEntityID)).Build()
 		if err := s.InvoiceRepo.Update(ctx, moved); err != nil {
 			return 0, err
