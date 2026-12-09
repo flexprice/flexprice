@@ -13,6 +13,10 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
+	"github.com/flexprice/flexprice/internal/domain/customer"
+	"github.com/flexprice/flexprice/internal/domain/revenuefact"
+	"github.com/flexprice/flexprice/internal/domain/subscription"
+	"github.com/flexprice/flexprice/internal/domain/wallet"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/storage"
@@ -406,4 +410,92 @@ func TestRunKeySuffix(t *testing.T) {
 	for _, tt := range tests {
 		require.Equal(t, tt.want, runKeySuffix(tt.in), tt.in)
 	}
+}
+
+func TestUploadFailure_TagsOnlyCustomerConnections(t *testing.T) {
+	raw := io.ErrUnexpectedEOF
+	require.ErrorIs(t, uploadFailure(&dto.ExportRequest{}, raw), ErrDestinationWrite)
+	require.NotErrorIs(t, uploadFailure(&dto.ExportRequest{ManagedCopy: true}, raw), ErrDestinationWrite)
+}
+
+func TestExportObjectKey_CustomerSelectionsGetOwnKeys(t *testing.T) {
+	cfg := &types.S3JobConfig{Bucket: "customer-bucket", KeyPrefix: "mine"}
+	full := exportObjectKey(managedRequest(false, cfg), csvExporter{})
+
+	byIDs := managedRequest(false, cfg)
+	byIDs.CustomerExternalIDs = []string{"b", "a"}
+	reordered := managedRequest(false, cfg)
+	reordered.CustomerExternalIDs = []string{"a", "b", "a"}
+	require.Equal(t, exportObjectKey(byIDs, csvExporter{}), exportObjectKey(reordered, csvExporter{}))
+	require.Contains(t, exportObjectKey(byIDs, csvExporter{}), "-customers-")
+
+	byFilter := managedRequest(false, cfg)
+	byFilter.SourceConfig = &types.ExportSourceConfig{CustomerFilter: &types.CustomerFilter{Email: "a@b.co"}}
+	otherFilter := managedRequest(false, cfg)
+	otherFilter.SourceConfig = &types.ExportSourceConfig{CustomerFilter: &types.CustomerFilter{Email: "c@d.co"}}
+	require.Contains(t, exportObjectKey(byFilter, csvExporter{}), "-filter-")
+	require.NotEqual(t, exportObjectKey(byFilter, csvExporter{}), exportObjectKey(otherFilter, csvExporter{}))
+	require.NotEqual(t, full, exportObjectKey(byFilter, csvExporter{}))
+	require.NotEqual(t, full, exportObjectKey(byIDs, csvExporter{}))
+}
+
+type stubBalanceGetter struct{ WalletBalanceGetter }
+
+type stubUsageGetter struct{ UsageAnalyticsGetter }
+
+type stubReportRunner struct{ ReportRunner }
+
+type stubWalletRepo struct{ wallet.Repository }
+
+type stubCustomerRepo struct{ customer.Repository }
+
+type stubLineItemRepo struct {
+	subscription.LineItemRepository
+}
+
+type stubRevenueRepo struct{ revenuefact.Repository }
+
+func TestGetExporter_RequiresItsRepositories(t *testing.T) {
+	full := &ExportService{
+		walletRepo:               stubWalletRepo{},
+		walletBalanceGetter:      stubBalanceGetter{},
+		customerRepo:             stubCustomerRepo{},
+		usageAnalyticsGetter:     stubUsageGetter{},
+		subscriptionLineItemRepo: stubLineItemRepo{},
+		revenueFactRepo:          stubRevenueRepo{},
+		reportRunner:             stubReportRunner{},
+		logger:                   logger.NewNoopLogger(),
+	}
+	empty := &ExportService{logger: logger.NewNoopLogger()}
+
+	tests := []struct {
+		entity     types.ScheduledTaskEntityType
+		needsDeps  bool
+		wantPrefix string
+	}{
+		{types.ScheduledTaskEntityTypeEvents, false, ""},
+		{types.ScheduledTaskEntityTypeInvoice, false, ""},
+		{types.ScheduledTaskEntityTypeCreditTopups, true, ""},
+		{types.ScheduledTaskEntityTypeWalletDebits, true, ""},
+		{types.ScheduledTaskEntityTypeWalletLedger, true, ""},
+		{types.ScheduledTaskEntityTypeCreditUsage, true, ""},
+		{types.ScheduledTaskEntityTypeRevenueFacts, true, ""},
+		{types.ScheduledTaskEntityTypeUsageAnalytics, true, ""},
+		{types.ScheduledTaskEntityTypeReport, true, ""},
+		{types.ScheduledTaskEntityTypeAnalyticsView, true, ""},
+		{types.ScheduledTaskEntityTypeCustomers, true, "customers"},
+	}
+	for _, tt := range tests {
+		t.Run(string(tt.entity), func(t *testing.T) {
+			exporter := full.getExporter(tt.entity)
+			require.NotNil(t, exporter)
+			if tt.wantPrefix != "" {
+				require.Equal(t, tt.wantPrefix, exporter.GetFilenamePrefix())
+			}
+			if tt.needsDeps {
+				require.Nil(t, empty.getExporter(tt.entity))
+			}
+		})
+	}
+	require.Nil(t, full.getExporter("nope"))
 }

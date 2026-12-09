@@ -33,6 +33,8 @@ import (
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
 	"github.com/flexprice/flexprice/internal/ee/service/revenue"
 	revenuereportsvc "github.com/flexprice/flexprice/internal/ee/service/revenuereport"
+	"github.com/flexprice/flexprice/internal/ee/service/billingjournal"
+	revrecsvc "github.com/flexprice/flexprice/internal/ee/service/revrec"
 	"github.com/flexprice/flexprice/internal/ee/service/selfbilling"
 	"github.com/flexprice/flexprice/internal/email"
 	"github.com/flexprice/flexprice/internal/httpclient"
@@ -368,7 +370,9 @@ func main() {
 			contractsvc.NewContractIngestService,
 			pobsvc.NewPerformanceObligationService,
 			accountingperiodsvc.NewAccountingPeriodService,
+			revrecsvc.NewRevenueRecognitionService,
 			journalsvc.NewJournalService,
+			billingjournal.NewBillingJournalService,
 			revenuereportsvc.NewRevenueReportService,
 			service.NewSettingsService,
 			service.NewSubscriptionChangeService,
@@ -476,6 +480,7 @@ func provideHandlers(
 	accountingPeriodService accountingperiodsvc.AccountingPeriodService,
 	journalService journalsvc.JournalService,
 	revenueReportService revenuereportsvc.RevenueReportService,
+	revenueRecognitionService revrecsvc.RevenueRecognitionService,
 	settingsService service.SettingsService,
 	subscriptionChangeService service.SubscriptionChangeService,
 	subscriptionModificationService service.SubscriptionModificationService,
@@ -559,6 +564,7 @@ func provideHandlers(
 		AccountingPeriod:         v1.NewAccountingPeriodHandler(accountingPeriodService, logger),
 		JournalEntry:             v1.NewJournalEntryHandler(journalService, logger),
 		RevenueReport:            v1.NewRevenueReportHandler(revenueReportService, logger),
+		RevenueRecognition:       v1.NewRevenueRecognitionHandler(revenueRecognitionService, logger),
 		Commitment:               v1.NewCommitmentHandler(commitmentService, logger),
 		Settings:                 v1.NewSettingsHandler(settingsService, logger),
 		SetupIntent:              v1.NewSetupIntentHandler(integrationFactory, customerService, billingEntityService, cfg, logger),
@@ -801,6 +807,13 @@ func startTemporalWorker(
 			if err := temporalservice.EnsureSchedules(ctx, temporalClient, log); err != nil {
 				return fmt.Errorf("ensure temporal server schedules: %w", err)
 			}
+
+			// Background: must not block startup.
+			go func() {
+				bgCtx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+				defer cancel()
+				exportschedule.Reconcile(bgCtx, temporalClient, params.Locker, params.TenantRepo, params.EnvironmentRepo, params.ScheduledTaskRepo, log)
+			}()
 
 			// Register workflows and activities first (this creates the workers)
 			if err := temporal.RegisterWorkflowsAndActivities(temporalService, params, webhookService, chStore, contractIngest); err != nil {

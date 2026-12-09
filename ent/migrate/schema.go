@@ -611,6 +611,7 @@ var (
 		{Name: "name", Type: field.TypeString, Default: ""},
 		{Name: "currency", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(3)"}},
 		{Name: "term_start", Type: field.TypeTime, Nullable: true},
+		{Name: "contract_value", Type: field.TypeOther, Nullable: true, SchemaType: map[string]string{"postgres": "numeric(20,8)"}},
 		{Name: "term_end", Type: field.TypeTime, Nullable: true},
 		{Name: "ended_at", Type: field.TypeTime, Nullable: true},
 		{Name: "contract_status", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(20)"}},
@@ -2205,6 +2206,7 @@ var (
 		{Name: "contract_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "currency", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(10)"}},
 		{Name: "reversal_of", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "entry_status", Type: field.TypeString, Default: "draft", SchemaType: map[string]string{"postgres": "varchar(20)"}},
 	}
 	// JournalEntriesTable holds the schema information for the "journal_entries" table.
 	JournalEntriesTable = &schema.Table{
@@ -2234,6 +2236,11 @@ var (
 				Name:    "idx_journal_entry_customer",
 				Unique:  false,
 				Columns: []*schema.Column{JournalEntriesColumns[1], JournalEntriesColumns[7], JournalEntriesColumns[14]},
+			},
+			{
+				Name:    "idx_journal_entry_status",
+				Unique:  false,
+				Columns: []*schema.Column{JournalEntriesColumns[1], JournalEntriesColumns[7], JournalEntriesColumns[18]},
 			},
 		},
 	}
@@ -2962,6 +2969,8 @@ var (
 		{Name: "name", Type: field.TypeString, Nullable: true},
 		{Name: "schedule", Type: field.TypeJSON, Nullable: true},
 		{Name: "source_config", Type: field.TypeJSON, Nullable: true},
+		{Name: "email_config", Type: field.TypeJSON, Nullable: true},
+		{Name: "origin", Type: field.TypeString, Default: "console", SchemaType: map[string]string{"postgres": "text"}},
 	}
 	// ScheduledTasksTable holds the schema information for the "scheduled_tasks" table.
 	ScheduledTasksTable = &schema.Table{
@@ -3012,6 +3021,7 @@ var (
 		{Name: "roles", Type: field.TypeJSON, Nullable: true},
 		{Name: "user_type", Type: field.TypeString, Nullable: true, Default: "user"},
 		{Name: "user_id", Type: field.TypeString, Nullable: true},
+		{Name: "allowed_cidrs", Type: field.TypeJSON, Nullable: true},
 	}
 	// SecretsTable holds the schema information for the "secrets" table.
 	SecretsTable = &schema.Table{
@@ -3522,6 +3532,14 @@ var (
 				Name:    "idx_tasks_tenant_env_task_status",
 				Unique:  false,
 				Columns: []*schema.Column{TasksColumns[1], TasksColumns[7], TasksColumns[15], TasksColumns[2]},
+			},
+			{
+				Name:    "idx_tasks_unfinished_exports",
+				Unique:  false,
+				Columns: []*schema.Column{TasksColumns[3]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "task_type = 'EXPORT' AND task_status IN ('PENDING','PROCESSING') AND status = 'published'",
+				},
 			},
 		},
 	}

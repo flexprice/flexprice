@@ -385,3 +385,59 @@ func TestSaveReviewStep_ContractType(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"contract_type"}, got.Confirmed)
 }
+
+func TestReviewChecks(t *testing.T) {
+	f := newIngestFixture()
+	svc := f.svc
+	priced := func(r *extraction.Result) { r.Charges[1].Amount = read("0", 95, 9, "") }
+	platform := dto.ContractReviewPromise{Name: "Platform", Value: "196000", Kind: promiseKindFixed, Recognition: "straight_line", ServiceStart: "2026-11-01", ServiceEnd: "2027-10-31"}
+
+	tests := []struct {
+		name     string
+		edit     func(r *extraction.Result)
+		promises []dto.ContractReviewPromise
+		want     []dto.ContractReviewCheck
+	}{
+		{name: "charges come to the contract value", edit: priced, promises: []dto.ContractReviewPromise{platform}, want: []dto.ContractReviewCheck{}},
+		{name: "a charge with no amount skips the value check", edit: func(r *extraction.Result) {}, want: []dto.ContractReviewCheck{}},
+		{
+			name: "charges miss the contract value",
+			edit: func(r *extraction.Result) { priced(r); r.ContractValue = read("200000", 95, 9, "") },
+			want: []dto.ContractReviewCheck{{Step: stepCharges, Path: "contract_value", Message: "The charges come to 196000 over the term, not the contract value of 200000."}},
+		},
+		{
+			name: "a quarterly charge in a 10-month term",
+			edit: func(r *extraction.Result) { r.Term.TermMonths = read("10", 95, 3, "") },
+			want: []dto.ContractReviewCheck{{Step: stepCharges, Path: "charges[0].billing_period", Message: "“Platform Fee” is invoiced every 3 months, which does not divide the 10-month term."}},
+		},
+		{
+			name: "promises outside the term",
+			edit: priced,
+			promises: []dto.ContractReviewPromise{
+				platform,
+				{Name: "Go-live", Value: "0", Kind: promiseKindFixed, Recognition: "point_in_time", DeliveryDate: "2027-11-01"},
+				{ProductName: "Support", Value: "0", Kind: promiseKindFixed, Recognition: "straight_line", ServiceDuration: 13, ServiceDurationUnit: durationMonth},
+				{ProductName: "Onboarding", Value: "0", Kind: promiseKindFixed, Recognition: "straight_line", ServiceStart: "2026-10-01", ServiceEnd: "2026-12-31"},
+			},
+			want: []dto.ContractReviewCheck{
+				{Step: stepPromises, Path: "promises[1]", Message: "“Go-live” falls outside the contract term, 2026-11-01 to 2027-10-31."},
+				{Step: stepPromises, Path: "promises[2]", Message: "“Support” falls outside the contract term, 2026-11-01 to 2027-10-31."},
+				{Step: stepPromises, Path: "promises[3]", Message: "“Onboarding” falls outside the contract term, 2026-11-01 to 2027-10-31."},
+			},
+		},
+		{
+			name: "a stated end date the term length contradicts",
+			edit: func(r *extraction.Result) { priced(r); r.Term.EndDate = read("2027-12-31", 90, 3, "") },
+			want: []dto.ContractReviewCheck{{Step: stepTerms, Path: "term.term_months", Message: "The contract states an end date of 2027-12-31, but a 12-month term from 2026-11-01 ends on 2027-10-31."}},
+		},
+		{name: "a stated end date the term length agrees with", edit: func(r *extraction.Result) { priced(r); r.Term.EndDate = read("2027-10-31", 90, 3, "") }, want: []dto.ContractReviewCheck{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := northwind()
+			tt.edit(r)
+			r.Derived = svc.derive(r)
+			require.Equal(t, tt.want, svc.reviewChecks(r, tt.promises))
+		})
+	}
+}

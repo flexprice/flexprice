@@ -19,9 +19,9 @@ import (
 )
 
 // validateAPIKey validates the API key against the config first, then the database.
-func validateAPIKey(ctx context.Context, cfg *config.Configuration, secretService service.SecretService, apiKey string) (tenantID, userID, environmentID, userType string, roles []string, actor types.Actor, valid bool) {
+func validateAPIKey(ctx context.Context, cfg *config.Configuration, secretService service.SecretService, apiKey string) (tenantID, userID, environmentID, userType string, roles []string, actor types.Actor, allowedCIDRs []string, valid bool) {
 	if apiKey == "" {
-		return "", "", "", "", nil, types.Actor{}, false
+		return "", "", "", "", nil, types.Actor{}, nil, false
 	}
 
 	// First check in config
@@ -29,7 +29,7 @@ func validateAPIKey(ctx context.Context, cfg *config.Configuration, secretServic
 	if valid {
 		// Config keys are operator-provisioned and carry no database record to
 		// hold roles, so they are granted full access explicitly.
-		return tenantID, userID, "", "", []string{types.RoleSuperAdmin.String()}, types.Actor{Type: types.ActorTypeAPIKey, ID: types.ActorIDOperatorKey}, true
+		return tenantID, userID, "", "", []string{types.RoleSuperAdmin.String()}, types.Actor{Type: types.ActorTypeAPIKey, ID: types.ActorIDOperatorKey}, nil, true
 	}
 
 	// If not found in config, check in database
@@ -37,11 +37,11 @@ func validateAPIKey(ctx context.Context, cfg *config.Configuration, secretServic
 		secret, err := secretService.VerifyAPIKey(ctx, apiKey)
 		if err == nil && secret != nil {
 			// Return roles from the secret for RBAC permission checks
-			return secret.TenantID, secret.UserID, secret.EnvironmentID, secret.UserType, secret.Roles, types.Actor{Type: types.ActorTypeAPIKey, ID: secret.ID}, true
+			return secret.TenantID, secret.UserID, secret.EnvironmentID, secret.UserType, secret.Roles, types.Actor{Type: types.ActorTypeAPIKey, ID: secret.ID}, secret.AllowedCIDRs, true
 		}
 	}
 
-	return "", "", "", "", nil, types.Actor{}, false
+	return "", "", "", "", nil, types.Actor{}, nil, false
 }
 
 // errEnvironmentUnresolved signals that no environment could be established for
@@ -280,7 +280,7 @@ func GuestAuthenticateMiddleware(c *gin.Context) {
 func APIKeyAuthMiddleware(cfg *config.Configuration, secretService service.SecretService, environmentRepo domainEnvironment.Repository, logger *logger.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		apiKey := c.GetHeader(cfg.Auth.APIKey.Header)
-		tenantID, userID, environmentID, userType, roles, actor, valid := validateAPIKey(c.Request.Context(), cfg, secretService, apiKey)
+		tenantID, userID, environmentID, userType, roles, actor, allowedCIDRs, valid := validateAPIKey(c.Request.Context(), cfg, secretService, apiKey)
 		if !valid {
 			logger.Debug(c.Request.Context(), "invalid api key")
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid API key"})
@@ -288,6 +288,9 @@ func APIKeyAuthMiddleware(cfg *config.Configuration, secretService service.Secre
 			return
 		}
 
+		if abortIfIPDenied(c, logger, cfg, tenantID, actor, allowedCIDRs) {
+			return
+		}
 		if err := setContextValues(c, environmentRepo, tenantID, userID, environmentID, userType, roles, actor, types.SourceAPI); err != nil {
 			abortEnvironmentResolution(c, logger, err, tenantID, userID)
 			return
@@ -316,8 +319,11 @@ func AuthenticateMiddleware(cfg *config.Configuration, secretService service.Sec
 	return func(c *gin.Context) {
 		// First check for API key
 		apiKey := c.GetHeader(cfg.Auth.APIKey.Header)
-		tenantID, userID, environmentID, userType, roles, actor, valid := validateAPIKey(c.Request.Context(), cfg, secretService, apiKey)
+		tenantID, userID, environmentID, userType, roles, actor, allowedCIDRs, valid := validateAPIKey(c.Request.Context(), cfg, secretService, apiKey)
 		if valid {
+			if abortIfIPDenied(c, logger, cfg, tenantID, actor, allowedCIDRs) {
+				return
+			}
 			if err := setContextValues(c, environmentRepo, tenantID, userID, environmentID, userType, roles, actor, types.SourceAPI); err != nil {
 				abortEnvironmentResolution(c, logger, err, tenantID, userID)
 				return

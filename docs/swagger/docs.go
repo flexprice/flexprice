@@ -3461,6 +3461,72 @@ const docTemplate = `{
                 "x-scope": "read"
             }
         },
+        "/contracts/{id}/activate": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when a completed draft contract starts. Activates the contract and its draft subscriptions from term_start, which must not be before the term start it was completed with. With revenue recognition on, its performance obligations follow asynchronously: active, or satisfied once their service has ended.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Contracts"
+                ],
+                "summary": "Activate contract",
+                "operationId": "activateContract",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Contract ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Term start",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/ActivateContractRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ContractResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
+            }
+        },
         "/contracts/{id}/complete-draft": {
             "post": {
                 "security": [
@@ -3468,7 +3534,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use after reviewing a draft contract. Creates its subscription from the charges, and the given performance obligations, as drafts. With activate true, also activates the subscription; the contract and its performance obligations follow it.",
+                "description": "Use after reviewing a draft contract. Creates its subscription from the charges, and the given performance obligations, as drafts. With activate true, then activates the contract and its subscription; if activation fails the contract stays a completed draft to activate again. With revenue recognition on, its performance obligations follow asynchronously: active, or satisfied once their service has ended.",
                 "consumes": [
                     "application/json"
                 ],
@@ -9255,7 +9321,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when listing journal entries by period, event type, account, customer, contract, performance obligation or source. Returns a paginated list with lines.",
+                "description": "Use when listing journal entries by period, event type, entry status, account, customer, contract, performance obligation or source. Returns a paginated list with lines.",
                 "consumes": [
                     "application/json"
                 ],
@@ -12381,6 +12447,178 @@ const docTemplate = `{
                 "x-scope": "write"
             }
         },
+        "/revenue_recognition/recognize": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use to recognize revenue now instead of waiting for the daily run, for one contract, one customer or the whole environment. Posts billing the hooks missed, then recomputes the non-finalized (preview and draft) recognition entries; finalized entries are never changed. Runs in the background; poll GET /revenue_recognition/recognize/{workflow_id}.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Revenue Recognition"
+                ],
+                "summary": "Recognize revenue",
+                "operationId": "recognizeRevenue",
+                "parameters": [
+                    {
+                        "description": "Scope: contract_id, customer_id, or empty for the whole environment",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/RecognizeRevenueRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/RevenueRecognitionRunResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Contract or customer not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "A run for this scope is already running",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
+            }
+        },
+        "/revenue_recognition/recognize/{workflow_id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use to follow a run started from POST /revenue_recognition/recognize: queued, running, completed or failed.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Revenue Recognition"
+                ],
+                "summary": "Get revenue recognition run",
+                "operationId": "getRevenueRecognition",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workflow ID returned when the run started",
+                        "name": "workflow_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Run ID returned when the run started; omit for the workflow ID's latest run",
+                        "name": "run_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/RevenueRecognitionRunResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Run not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
+        "/revenue_reports/invoicing_schedule": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when showing what contracts or subscriptions invoiced, voided and will still invoice per month, as invoice totals. Invoiced and void come from finalized and voided invoices on their billing date; upcoming comes from draft invoices and the invoice preview of each period not invoiced yet. Covers at most 36 months.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Revenue Reports"
+                ],
+                "summary": "Get invoicing schedule",
+                "operationId": "getInvoicingSchedule",
+                "parameters": [
+                    {
+                        "description": "Invoicing schedule request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/InvoicingScheduleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/InvoicingScheduleResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
         "/revenue_reports/rollforward": {
             "post": {
                 "security": [
@@ -12629,6 +12867,75 @@ const docTemplate = `{
                 "responses": {
                     "204": {
                         "description": "No Content"
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when changing which source IPs may use a private API key. Replaces the whole list; an empty list allows all IPs. Changes take up to 2 minutes to apply.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Secrets"
+                ],
+                "summary": "Update an API key's allowed IPs",
+                "operationId": "updateApiKey",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "API key ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "API key update request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/UpdateAPIKeyRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/SecretResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request or not a private key",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Key owned by another principal; IP denials use a plain error body",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
                     },
                     "404": {
                         "description": "Resource not found",
@@ -14697,6 +15004,26 @@ const docTemplate = `{
                         "description": "Filter by enabled status",
                         "name": "enabled",
                         "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "console",
+                            "customers_page"
+                        ],
+                        "type": "string",
+                        "description": "Only exports created from this origin",
+                        "name": "origin",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "console",
+                            "customers_page"
+                        ],
+                        "type": "string",
+                        "description": "Hide exports created from this origin",
+                        "name": "exclude_origin",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -14726,7 +15053,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when setting up recurring data exports or other scheduled jobs. Ideal for report generation or syncing data on a schedule.\nconnection_id is optional. Without it the export is written to a Flexprice-managed bucket (managed_copy=true) and downloaded from the console; job_config may then only set export_metadata_fields and compression. job_config is required when connection_id is set.\ninterval is hourly, daily, weekly, monthly or manual; 15MIN, 30MIN and custom are retired and rejected; a pre-existing export may still report one. Clients should tolerate new values. schedule ({hour, minute, day_of_week 0 (Sunday) to 6 (Saturday), day_of_month 1-28, timezone}) is required for weekly and monthly, optional for hourly and daily, and not allowed for manual; timezone is an IANA name and is required inside schedule. Weekly schedules require day_of_week and monthly schedules require day_of_month; each is rejected for other intervals. A schedule time that daylight saving skips or repeats in its timezone (for example 02:30 or 01:30 America/Los_Angeles) is rejected for daily, weekly and monthly exports.\nWindow = the previous full period before the scheduled time, in the schedule's timezone; weekly = the previous full ISO week (Monday 00:00 to the following Monday 00:00) whatever day_of_week is, so a Sunday run covers the week that ended six days earlier; monthly = previous calendar month; manual = previous UTC day unless a window is given.\nentity_type report or analytics_view exports a predefined report or a saved view and requires source_config ({report_key, report_params} for report, {view_id} for analytics_view); source_config is rejected for other entity types and cannot be changed later. Clients should tolerate new entity_type values.\nReport sources allow interval daily, weekly, monthly or manual; schedule is required unless manual. The window is the period before the scheduled time's date in the schedule's timezone, as whole UTC days (a Dec 1 00:30 Asia/Kolkata monthly run covers November UTC), and a custom run window must be whole UTC days and its end is exclusive (Nov 1 to Nov 10 excludes Nov 10). A timeseries report grain (or the report's default grain) may not be coarser than the interval: week or month on daily and month on weekly are rejected. export_metadata_fields is not allowed. These exports also need analytics read access.",
+                "description": "Use when setting up recurring data exports or other scheduled jobs. Ideal for report generation or syncing data on a schedule.\nconnection_id is optional. Without it the export is written to a Flexprice-managed bucket (managed_copy=true) and downloaded from the console; job_config may then only set export_metadata_fields and compression. job_config is required when connection_id is set.\ninterval is hourly, daily, weekly, monthly or manual; 15MIN, 30MIN and custom are retired and rejected; a pre-existing export may still report one. Clients should tolerate new values. schedule ({hour, minute, day_of_week 0 (Sunday) to 6 (Saturday), day_of_month 1-28, timezone}) is required for weekly and monthly, optional for hourly and daily, and not allowed for manual; timezone is an IANA name and is required inside schedule. Weekly schedules require day_of_week and monthly schedules require day_of_month; each is rejected for other intervals. A schedule time that daylight saving skips or repeats in its timezone (for example 02:30 or 01:30 America/Los_Angeles) is rejected for daily, weekly and monthly exports.\nWindow = the previous full period before the scheduled time, in the schedule's timezone; weekly = the previous full ISO week (Monday 00:00 to the following Monday 00:00) whatever day_of_week is, so a Sunday run covers the week that ended six days earlier; monthly = previous calendar month; manual = previous UTC day unless a window is given.\nemail_config recipients are allowed only for daily, weekly, monthly and manual exports; hourly rejects them.\nentity_type report or analytics_view exports a predefined report or a saved view and requires source_config ({report_key, report_params} for report, {view_id} for analytics_view); source_config cannot be changed later. Clients should tolerate new entity_type values.\norigin is console (default) or customers_page; customers_page requires customer_filter. customer_filter inside source_config limits the export to matching customers, needs origin customers_page, and is allowed for customers, wallet_ledger, invoice, credit_topups, credit_usage and usage_analytics exports and for reports with a customer dimension; entity_type customers requires it. Until customer filtered exports are enabled for the deployment, customer_filter and entity_type customers return 400.\nAn empty customer_filter exports published customers only; add a status filter to include archived ones. Supported customer_filter fields are filters, metadata, email, billing_entity_id and status; unknown fields and customer id lists are rejected, and limit, offset and sort are ignored.\nA customers export is a snapshot of the customer list at run time and ignores the run window; it allows interval daily, weekly, monthly or manual.\nrun_now (manual exports only) starts a run right after creation, optionally over run_window; the response then carries run.workflow_id. If the run cannot start, the request fails and the export is deleted best-effort; if that delete fails, the error names the export id.\nsource_config is required for report and analytics_view exports and for customers exports; other entity types accept only customer_filter in it, and only when it is allowed for them. run_window needs both start_time and end_time.\nReport sources allow interval daily, weekly, monthly or manual; schedule is required unless manual. The window is the period before the scheduled time's date in the schedule's timezone, as whole UTC days (a Dec 1 00:30 Asia/Kolkata monthly run covers November UTC), and a custom run window must be whole UTC days and its end is exclusive (Nov 1 to Nov 10 excludes Nov 10). A timeseries report grain (or the report's default grain) may not be coarser than the interval: week or month on daily and month on weekly are rejected. export_metadata_fields is not allowed. These exports also need analytics read access.",
                 "consumes": [
                     "application/json"
                 ],
@@ -14769,6 +15096,39 @@ const docTemplate = `{
                         }
                     }
                 }
+            }
+        },
+        "/tasks/scheduled/capabilities": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when building the export form to learn whether email delivery is available and the recipient limit.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Scheduled Tasks"
+                ],
+                "summary": "Get scheduled task capabilities",
+                "operationId": "getScheduledTaskCapabilities",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ScheduledTaskCapabilitiesResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
             }
         },
         "/tasks/scheduled/{id}": {
@@ -14838,7 +15198,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when pausing, resuming, renaming or rescheduling a scheduled task. Send at least one of enabled, name or schedule.\nChanging schedule.timezone (an export without a schedule runs in UTC) is rejected once the export has a completed run; create a new export instead. A schedule time that daylight saving skips in its timezone is rejected for daily, weekly and monthly exports.",
+                "description": "Use when pausing, resuming, renaming, rescheduling or changing the email recipients of a scheduled task. Send at least one of enabled, name, schedule or email_config. Email recipients are rejected for hourly exports.\nChanging schedule.timezone (an export without a schedule runs in UTC) is rejected once the export has a completed run; create a new export instead. A schedule time that daylight saving skips in its timezone is rejected for daily, weekly and monthly exports.",
                 "consumes": [
                     "application/json"
                 ],
@@ -14954,7 +15314,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when you need to run a scheduled export immediately (e.g. on-demand report or catch-up). Supports optional custom time range.\nWithout a requested time range, manual exports and exports with a schedule omit start_time and end_time from the response; other exports return the calculated range.\nReturns 400 when the export is paused (enabled is false); turn it on first.\nA custom window's end_time is exclusive: a window from Nov 1 to Nov 10 excludes Nov 10.",
+                "description": "Use when you need to run a scheduled export immediately (e.g. on-demand report or catch-up). Supports optional custom time range.\nWithout a requested time range, manual exports and exports with a schedule omit start_time and end_time from the response; other exports return the calculated range.\nReturns 400 when the export is paused (enabled is false); turn it on first.\nA custom window's end_time is exclusive: a window from Nov 1 to Nov 10 excludes Nov 10. A customers export is a snapshot of the customer list and ignores the window.",
                 "consumes": [
                     "application/json"
                 ],
@@ -20313,6 +20673,17 @@ const docTemplate = `{
                 }
             }
         },
+        "ActivateContractRequest": {
+            "type": "object",
+            "required": [
+                "term_start"
+            ],
+            "properties": {
+                "term_start": {
+                    "type": "string"
+                }
+            }
+        },
         "ActivateDraftSubscriptionRequest": {
             "type": "object",
             "required": [
@@ -22474,8 +22845,7 @@ const docTemplate = `{
                 "charges",
                 "currency",
                 "term_end",
-                "term_start",
-                "timezone"
+                "term_start"
             ],
             "properties": {
                 "activate": {
@@ -22488,6 +22858,10 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/CreateContractChargeRequest"
                     }
+                },
+                "contract_value": {
+                    "description": "ContractValue is the agreed total; the performance obligations' allocations must add up to it. Omitted means 0.",
+                    "type": "string"
                 },
                 "currency": {
                     "type": "string"
@@ -22535,7 +22909,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "timezone": {
-                    "description": "Timezone is the IANA timezone the contract, its customer and subscription bill in.",
+                    "description": "Timezone is the IANA timezone the contract, its customer and subscription bill in.\nOmit to use the customer's timezone, else UTC.",
                     "type": "string"
                 }
             }
@@ -22616,6 +22990,9 @@ const docTemplate = `{
                 "contract_status": {
                     "$ref": "#/definitions/types.ContractStatus"
                 },
+                "contract_value": {
+                    "type": "string"
+                },
                 "created_at": {
                     "type": "string"
                 },
@@ -22667,6 +23044,20 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "ContractReviewCheck": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "step": {
                     "type": "string"
                 }
             }
@@ -22780,6 +23171,13 @@ const docTemplate = `{
         "ContractReviewResponse": {
             "type": "object",
             "properties": {
+                "checks": {
+                    "description": "Checks are what does not add up across the contract, each counted in to_check under its step.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ContractReviewCheck"
+                    }
+                },
                 "confirmed": {
                     "type": "array",
                     "items": {
@@ -23183,6 +23581,12 @@ const docTemplate = `{
                 "type"
             ],
             "properties": {
+                "allowed_cidrs": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "expires_at": {
                     "type": "string"
                 },
@@ -24567,6 +24971,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.RecognitionMethod"
                 },
                 "service_end": {
+                    "description": "ServiceEnd is required except for point_in_time, which is delivered on its service_start when omitted.",
                     "type": "string"
                 },
                 "service_start": {
@@ -24904,6 +25309,14 @@ const docTemplate = `{
                 "connection_id": {
                     "type": "string"
                 },
+                "email_config": {
+                    "description": "Run recipients; daily, weekly, monthly, manual only.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.ExportEmailConfig"
+                        }
+                    ]
+                },
                 "enabled": {
                     "type": "boolean"
                 },
@@ -24930,11 +25343,35 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "origin": {
+                    "description": "Defaults to console.",
+                    "enum": [
+                        "console",
+                        "customers_page"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.ExportOrigin"
+                        }
+                    ]
+                },
+                "run_now": {
+                    "description": "Manual exports only; starts a run right after creation.",
+                    "type": "boolean"
+                },
+                "run_window": {
+                    "description": "Window for the run_now run.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ExportRunWindow"
+                        }
+                    ]
+                },
                 "schedule": {
                     "$ref": "#/definitions/types.ExportSchedule"
                 },
                 "source_config": {
-                    "description": "Required for report and analytics_view exports.",
+                    "description": "Report and analytics_view sources; customer_filter for allowed entity types.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/types.ExportSourceConfig"
@@ -26856,6 +27293,32 @@ const docTemplate = `{
             "properties": {
                 "plan_change": {
                     "$ref": "#/definitions/PlanChangeScheduleResult"
+                }
+            }
+        },
+        "ExportEmailCapability": {
+            "type": "object",
+            "properties": {
+                "available": {
+                    "type": "boolean"
+                },
+                "max_recipients": {
+                    "type": "integer"
+                }
+            }
+        },
+        "ExportRunWindow": {
+            "type": "object",
+            "required": [
+                "end_time",
+                "start_time"
+            ],
+            "properties": {
+                "end_time": {
+                    "type": "string"
+                },
+                "start_time": {
+                    "type": "string"
                 }
             }
         },
@@ -28816,6 +29279,69 @@ const docTemplate = `{
                 }
             }
         },
+        "InvoicingScheduleMonth": {
+            "type": "object",
+            "properties": {
+                "invoiced": {
+                    "type": "string"
+                },
+                "period": {
+                    "description": "YYYY-MM",
+                    "type": "string"
+                },
+                "upcoming": {
+                    "type": "string"
+                },
+                "void": {
+                    "type": "string"
+                }
+            }
+        },
+        "InvoicingScheduleRequest": {
+            "type": "object",
+            "required": [
+                "currency",
+                "period_end",
+                "period_start"
+            ],
+            "properties": {
+                "contract_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "period_end": {
+                    "description": "YYYY-MM, at most 36 months from period_start",
+                    "type": "string"
+                },
+                "period_start": {
+                    "description": "YYYY-MM",
+                    "type": "string"
+                },
+                "subscription_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "InvoicingScheduleResponse": {
+            "type": "object",
+            "properties": {
+                "months": {
+                    "description": "one per requested period, in order",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/InvoicingScheduleMonth"
+                    }
+                }
+            }
+        },
         "JournalEntryResponse": {
             "type": "object",
             "properties": {
@@ -28836,6 +29362,9 @@ const docTemplate = `{
                 },
                 "customer_id": {
                     "type": "string"
+                },
+                "entry_status": {
+                    "$ref": "#/definitions/types.JournalEntryStatus"
                 },
                 "event_type": {
                     "$ref": "#/definitions/types.JournalEventType"
@@ -29801,23 +30330,6 @@ const docTemplate = `{
                 }
             }
         },
-        "PerformanceObligationAssociationResponse": {
-            "type": "object",
-            "properties": {
-                "created_at": {
-                    "type": "string"
-                },
-                "entity_id": {
-                    "type": "string"
-                },
-                "entity_type": {
-                    "$ref": "#/definitions/types.RevRecEntityType"
-                },
-                "id": {
-                    "type": "string"
-                }
-            }
-        },
         "PerformanceObligationResponse": {
             "type": "object",
             "properties": {
@@ -29827,16 +30339,14 @@ const docTemplate = `{
                 "amortization_method": {
                     "$ref": "#/definitions/types.AmortizationMethod"
                 },
-                "associations": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/PerformanceObligationAssociationResponse"
-                    }
-                },
                 "contract_id": {
                     "type": "string"
                 },
                 "created_at": {
+                    "type": "string"
+                },
+                "earned_to_date": {
+                    "description": "EarnedToDate is the revenue its posted (draft and finalized) journal entries recognized; previews are left out.",
                     "type": "string"
                 },
                 "id": {
@@ -30470,6 +30980,20 @@ const docTemplate = `{
                 "notify_customer": {
                     "description": "NotifyCustomer lets Razorpay SMS/email the payment link to the customer.",
                     "type": "boolean"
+                }
+            }
+        },
+        "RecognizeRevenueRequest": {
+            "type": "object",
+            "properties": {
+                "as_of": {
+                    "type": "string"
+                },
+                "contract_id": {
+                    "type": "string"
+                },
+                "customer_id": {
+                    "type": "string"
                 }
             }
         },
@@ -31173,10 +31697,47 @@ const docTemplate = `{
                 }
             }
         },
+        "RevenueRecognitionRunResponse": {
+            "type": "object",
+            "properties": {
+                "closed_at": {
+                    "type": "string"
+                },
+                "last_error": {
+                    "type": "string"
+                },
+                "run_id": {
+                    "type": "string"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/RevenueRecognitionRunStatus"
+                },
+                "workflow_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "RevenueRecognitionRunStatus": {
+            "type": "string",
+            "enum": [
+                "queued",
+                "running",
+                "completed",
+                "failed"
+            ],
+            "x-enum-varnames": [
+                "RevenueRecognitionRunStatusQueued",
+                "RevenueRecognitionRunStatusRunning",
+                "RevenueRecognitionRunStatusCompleted",
+                "RevenueRecognitionRunStatusFailed"
+            ]
+        },
         "RollforwardRequest": {
             "type": "object",
             "required": [
-                "currency",
                 "period_start"
             ],
             "properties": {
@@ -31194,6 +31755,7 @@ const docTemplate = `{
                     }
                 },
                 "currency": {
+                    "description": "defaults to the currency with the most entries",
                     "type": "string"
                 },
                 "customer_ids": {
@@ -31241,6 +31803,17 @@ const docTemplate = `{
         "RollforwardResponse": {
             "type": "object",
             "properties": {
+                "currencies": {
+                    "description": "every currency with entries, most entries first",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "currency": {
+                    "description": "the currency reported",
+                    "type": "string"
+                },
                 "items": {
                     "description": "per period, account and group; empty without group_by",
                     "type": "array",
@@ -31418,6 +31991,18 @@ const docTemplate = `{
                 }
             }
         },
+        "ScheduledTaskCapabilitiesResponse": {
+            "type": "object",
+            "properties": {
+                "customer_filter": {
+                    "description": "CustomerFilter is true when customer_filter exports are enabled.",
+                    "type": "boolean"
+                },
+                "email": {
+                    "$ref": "#/definitions/ExportEmailCapability"
+                }
+            }
+        },
         "ScheduledTaskResponse": {
             "type": "object",
             "properties": {
@@ -31426,6 +32011,9 @@ const docTemplate = `{
                 },
                 "created_at": {
                     "type": "string"
+                },
+                "email_config": {
+                    "$ref": "#/definitions/types.ExportEmailConfig"
                 },
                 "enabled": {
                     "type": "boolean"
@@ -31462,6 +32050,25 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "origin": {
+                    "enum": [
+                        "console",
+                        "customers_page"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.ExportOrigin"
+                        }
+                    ]
+                },
+                "run": {
+                    "description": "Set on create when run_now started a run.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/TriggerForceRunResponse"
+                        }
+                    ]
+                },
                 "schedule": {
                     "$ref": "#/definitions/types.ExportSchedule"
                 },
@@ -31482,6 +32089,12 @@ const docTemplate = `{
         "SecretResponse": {
             "type": "object",
             "properties": {
+                "allowed_cidrs": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "created_at": {
                     "type": "string"
                 },
@@ -34462,6 +35075,20 @@ const docTemplate = `{
                 }
             }
         },
+        "UpdateAPIKeyRequest": {
+            "type": "object",
+            "required": [
+                "allowed_cidrs"
+            ],
+            "properties": {
+                "allowed_cidrs": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "UpdateAddonRequest": {
             "type": "object",
             "properties": {
@@ -35062,6 +35689,14 @@ const docTemplate = `{
         "UpdateScheduledTaskRequest": {
             "type": "object",
             "properties": {
+                "email_config": {
+                    "description": "Absent keeps; empty clears; daily/weekly/monthly/manual only.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.ExportEmailConfig"
+                        }
+                    ]
+                },
                 "enabled": {
                     "type": "boolean"
                 },
@@ -36287,7 +36922,6 @@ const docTemplate = `{
         "WaterfallRequest": {
             "type": "object",
             "required": [
-                "currency",
                 "period_end",
                 "period_start"
             ],
@@ -36303,6 +36937,7 @@ const docTemplate = `{
                     }
                 },
                 "currency": {
+                    "description": "defaults to the currency with the most entries",
                     "type": "string"
                 },
                 "customer_ids": {
@@ -36346,12 +36981,30 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "subscription_ids": {
+                    "description": "SubscriptionIDs keeps what the subscriptions' invoices and credit notes posted; contract revenue is not by subscription.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
         "WaterfallResponse": {
             "type": "object",
             "properties": {
+                "currencies": {
+                    "description": "every currency with entries, most entries first",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "currency": {
+                    "description": "the currency reported",
+                    "type": "string"
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -36752,6 +37405,10 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "total_amount": {
+                    "description": "TotalAmount is what the charge bills over the whole term, rounded to the currency.",
+                    "type": "string"
                 }
             }
         },
@@ -38819,6 +39476,7 @@ const docTemplate = `{
             "type": "object",
             "enum": [
                 604800000000000,
+                7200000000000,
                 3600000000000
             ],
             "properties": {
@@ -38831,6 +39489,7 @@ const docTemplate = `{
             },
             "x-enum-varnames": [
                 "CollectionsPaidWindow",
+                "ExportWorkflowTimeout",
                 "EntitlementGrantMinDuration"
             ]
         },
@@ -41358,7 +42017,8 @@ const docTemplate = `{
                 "usage_analytics",
                 "revenue_facts",
                 "report",
-                "analytics_view"
+                "analytics_view",
+                "customers"
             ],
             "x-enum-varnames": [
                 "ScheduledTaskEntityTypeEvents",
@@ -41370,7 +42030,8 @@ const docTemplate = `{
                 "ScheduledTaskEntityTypeUsageAnalytics",
                 "ScheduledTaskEntityTypeRevenueFacts",
                 "ScheduledTaskEntityTypeReport",
-                "ScheduledTaskEntityTypeAnalyticsView"
+                "ScheduledTaskEntityTypeAnalyticsView",
+                "ScheduledTaskEntityTypeCustomers"
             ]
         },
         "types.ScheduledTaskInterval": {
@@ -43278,6 +43939,12 @@ const docTemplate = `{
                 "end_time": {
                     "type": "string"
                 },
+                "entry_statuses": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.JournalEntryStatus"
+                    }
+                },
                 "event_types": {
                     "type": "array",
                     "items": {
@@ -43341,6 +44008,12 @@ const docTemplate = `{
                 },
                 "status": {
                     "$ref": "#/definitions/types.Status"
+                },
+                "subscription_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -44375,6 +45048,28 @@ const docTemplate = `{
                 "EventDeletionStepDone"
             ]
         },
+        "types.ExportEmailConfig": {
+            "type": "object",
+            "properties": {
+                "recipients": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "types.ExportOrigin": {
+            "type": "string",
+            "enum": [
+                "console",
+                "customers_page"
+            ],
+            "x-enum-varnames": [
+                "ExportOriginConsole",
+                "ExportOriginCustomersPage"
+            ]
+        },
         "types.ExportSchedule": {
             "type": "object",
             "required": [
@@ -44411,6 +45106,14 @@ const docTemplate = `{
         "types.ExportSourceConfig": {
             "type": "object",
             "properties": {
+                "customer_filter": {
+                    "description": "Limits the export to matching customers.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.CustomerFilter"
+                        }
+                    ]
+                },
                 "report_key": {
                     "type": "string"
                 },
@@ -44438,6 +45141,19 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.WalletDetails"
                 }
             }
+        },
+        "types.JournalEntryStatus": {
+            "type": "string",
+            "enum": [
+                "preview",
+                "draft",
+                "finalized"
+            ],
+            "x-enum-varnames": [
+                "JournalEntryStatusPreview",
+                "JournalEntryStatusDraft",
+                "JournalEntryStatusFinalized"
+            ]
         },
         "types.ListResponse-dto_WalletResponse": {
             "type": "object",

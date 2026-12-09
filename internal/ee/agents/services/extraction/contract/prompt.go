@@ -20,5 +20,6 @@ const systemPrompt = `You read a signed commercial contract and extract the term
   promise_name is the good or service the customer is promised for the charge, in a few words as the contract describes it (e.g. "Platform access", "Implementation services"), not the fee name.
 - credits: granted credits, their kind (onboarding, promotional, SLA) and expiry date.
 - doubts: anything a reviewer should know that does not fit a field, such as a referenced document missing from the file.
+- billing.payment_terms is only the days after the invoice date it falls due, written "<days> NET" (e.g. "Net 30", "quarterly payments; net 30" are "30 NET"). Leave it empty for other terms such as due on receipt or end of month. How often it is invoiced belongs on the charges, not here.
 - term.end_date is the last day of the initial term only when the contract states it; never work it out from the term length.
 - Dates are YYYY-MM-DD. Months and days are whole numbers. Money is a plain decimal with no symbol or separators; put the ISO 4217 currency in billing.currency. Booleans are "true" or "false".`

@@ -54,7 +54,7 @@ func TestDeriveContractStatus(t *testing.T) {
 				StartDate:          start,
 				CancelledAt:        tt.cancelledAt,
 			}
-			existing := domainContract.NewBuilder(nil).
+			existing := domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).
 				WithContractStatus(tt.existing).
 				WithStatus(types.StatusPublished).
 				Build()
@@ -105,7 +105,7 @@ func (s *ContractServiceSuite) countContracts() int {
 
 // link seeds a draft contract linked to sub, as completing a contract does.
 func (s *ContractServiceSuite) link(sub *subscription.Subscription) {
-	c := domainContract.NewBuilder(nil).
+	c := domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).
 		WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CONTRACT)).
 		WithCustomerID(sub.CustomerID).
 		WithCurrency(sub.Currency).
@@ -273,7 +273,7 @@ func (s *ContractServiceSuite) TestContractName() {
 			s.Require().NoError(json.Unmarshal([]byte(tt.extraction), &out))
 			s.Equal(tt.want, suggestedContractName(out.Result))
 
-			c := domainContract.NewBuilder(nil).
+			c := domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).
 				WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CONTRACT)).
 				WithTenantID(types.GetTenantID(s.ctx)).
 				WithEnvironmentID(types.GetEnvironmentID(s.ctx)).
@@ -305,7 +305,7 @@ func (s *ContractServiceSuite) TestContractName() {
 
 func (s *ContractServiceSuite) TestExtractionOnlyOnGetContract() {
 	now := time.Now().UTC()
-	uploaded := domainContract.NewBuilder(nil).
+	uploaded := domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).
 		WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CONTRACT)).
 		WithTenantID(types.GetTenantID(s.ctx)).
 		WithEnvironmentID(types.GetEnvironmentID(s.ctx)).

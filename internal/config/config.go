@@ -49,6 +49,7 @@ type Configuration struct {
 	S3                     S3Config                     `validate:"required"`
 	Storage                StorageConfig                `mapstructure:"storage" validate:"omitempty"`
 	GCS                    GCSConfig                    `mapstructure:"gcs" validate:"omitempty"`
+	Exports                ExportsConfig                `mapstructure:"exports" validate:"omitempty"`
 	FlexpriceS3Exports     FlexpriceS3ExportsConfig     `mapstructure:"flexprice_s3_exports" validate:"omitempty"`
 	FlexpriceGCSExports    FlexpriceGCSExportsConfig    `mapstructure:"flexprice_gcs_exports" validate:"omitempty"`
 	FlexpriceS3Imports     FlexpriceS3ImportsConfig     `mapstructure:"flexprice_s3_imports" validate:"omitempty"`
@@ -189,6 +190,30 @@ type BucketConfig struct {
 	Bucket                string `mapstructure:"bucket" validate:"required"`
 	PresignExpiryDuration string `mapstructure:"presign_expiry_duration" validate:"required"`
 	KeyPrefix             string `mapstructure:"key_prefix" validate:"omitempty"`
+}
+
+// ExportsConfig holds scheduled export delivery settings.
+type ExportsConfig struct {
+	ConsoleBaseURL   string `mapstructure:"console_base_url" validate:"omitempty"`
+	MaxEmailsPerHour int    `mapstructure:"max_emails_per_hour" validate:"omitempty"`
+	// Overrides email.from_address for exports.
+	FromAddress string `mapstructure:"from_address" validate:"omitempty"`
+	// Enable after workers understand customer filters.
+	CustomerFilterEnabled bool `mapstructure:"customer_filter_enabled"`
+}
+
+// ExportEmailAvailable reports email delivery readiness.
+func (c *Configuration) ExportEmailAvailable() bool {
+	return c.Email.IsProviderConfigured() && c.ExportEmailSender() != "" && c.Exports.ConsoleBaseURL != "" &&
+		c.Cache.Enabled && c.Cache.Redis.Enabled
+}
+
+// ExportEmailSender is the From address for export emails.
+func (c *Configuration) ExportEmailSender() string {
+	if from := strings.TrimSpace(c.Exports.FromAddress); from != "" {
+		return from
+	}
+	return c.Email.FromAddress
 }
 
 // Credential sources for FlexpriceS3ExportsConfig. Exactly one is active per
@@ -425,6 +450,8 @@ type ServerConfig struct {
 	// Grace period for in-flight requests to finish after SIGTERM.
 	// Must stay below the ECS task stopTimeout.
 	ShutdownTimeout time.Duration `mapstructure:"shutdown_timeout"`
+	// Load balancer CIDRs; empty keeps gin trust-all.
+	TrustedProxies []string `mapstructure:"trusted_proxies"`
 }
 
 // GetShutdownTimeout clamps the configured drain so it cannot outlive the fx stop budget.
@@ -1515,6 +1542,7 @@ func NewConfig() (*Configuration, error) {
 	if err := v.Unmarshal(&cfg); err != nil {
 		return nil, fmt.Errorf("unable to decode into config struct, %v", err)
 	}
+	cfg.Server.TrustedProxies = trimNonEmpty(cfg.Server.TrustedProxies)
 
 	// Step 6: Parse API keys from env var (JSON string override).
 	// We read the OS env var directly instead of via Viper because the value is a JSON
@@ -1905,4 +1933,15 @@ type OAuthConfig struct {
 	// Base redirect URI - provider-specific paths may be appended
 	// Example: "https://admin-dev.flexprice.io/tools/integrations/oauth/callback"
 	RedirectURI string `mapstructure:"redirect_uri" validate:"required,url"`
+}
+
+// Env lists may carry spaces or trailing commas.
+func trimNonEmpty(entries []string) []string {
+	out := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if e = strings.TrimSpace(e); e != "" {
+			out = append(out, e)
+		}
+	}
+	return out
 }

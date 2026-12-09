@@ -71,6 +71,11 @@ type RedisCache interface {
 	GetHashBulk(ctx context.Context, keys []string) ([]map[string]string, error)
 	// GetMaxBulk returns the maxima SetMaxBulk kept under each key, member to score, in key order, in one round trip.
 	GetMaxBulk(ctx context.Context, keys []string) ([]map[string]float64, error)
+	// Incr increments counter, sets ttl.
+	Incr(ctx context.Context, key string, ttl time.Duration) (int64, error)
+
+	// TrySetNX sets key only if absent; reports whether it was set.
+	TrySetNX(ctx context.Context, key string, value interface{}, expiration time.Duration) (bool, error)
 }
 
 // HashIncrement adds Value to Field of the hash at Key and sets the key's TTL.

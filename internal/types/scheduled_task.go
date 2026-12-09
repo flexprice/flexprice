@@ -1,10 +1,13 @@
 package types
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/url"
 	"strings"
+	"time"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/validator"
@@ -51,6 +54,15 @@ func (s ScheduledTaskInterval) Validate() error {
 		Mark(ierr.ErrValidation)
 }
 
+// SupportsEmail reports whether runs may email recipients.
+func (s ScheduledTaskInterval) SupportsEmail() bool {
+	switch s {
+	case ScheduledTaskIntervalDaily, ScheduledTaskIntervalWeekly, ScheduledTaskIntervalMonthly, ScheduledTaskIntervalManual:
+		return true
+	}
+	return false
+}
+
 // ExportSchedule is an export's run time.
 type ExportSchedule struct {
 	Hour   int `json:"hour" minimum:"0" maximum:"23"`
@@ -76,7 +88,58 @@ const (
 	ScheduledTaskEntityTypeRevenueFacts   ScheduledTaskEntityType = "revenue_facts"
 	ScheduledTaskEntityTypeReport         ScheduledTaskEntityType = "report"
 	ScheduledTaskEntityTypeAnalyticsView  ScheduledTaskEntityType = "analytics_view"
+	ScheduledTaskEntityTypeCustomers      ScheduledTaskEntityType = "customers"
 )
+
+const (
+	MaxExportFilteredCustomers = 10000
+	MaxReportFilteredCustomers = 1000
+)
+
+// MaxFilteredCustomers is the customer cap for an export source.
+func (e ScheduledTaskEntityType) MaxFilteredCustomers() int {
+	switch e {
+	case ScheduledTaskEntityTypeReport:
+		return MaxReportFilteredCustomers
+	}
+	return MaxExportFilteredCustomers
+}
+
+// FilteredCustomersCapError is the over-cap validation error.
+func FilteredCustomersCapError(max int) error {
+	return ierr.NewErrorf("Filter matches more than %d customers; narrow it", max).
+		WithHintf("Filter matches more than %d customers; narrow it", max).
+		Mark(ierr.ErrValidation)
+}
+
+// ExportOrigin is where an export was created.
+type ExportOrigin string
+
+const (
+	ExportOriginConsole       ExportOrigin = "console"
+	ExportOriginCustomersPage ExportOrigin = "customers_page"
+)
+
+// Validate checks the origin; empty is allowed.
+func (o ExportOrigin) Validate() error {
+	switch o {
+	case "", ExportOriginConsole, ExportOriginCustomersPage:
+		return nil
+	}
+	return ierr.NewError("invalid origin").
+		WithHint("Origin must be one of: console, customers_page").
+		Mark(ierr.ErrValidation)
+}
+
+// ValidateExportCustomerFilter rejects id lists a saved export cannot keep.
+func ValidateExportCustomerFilter(f *CustomerFilter) error {
+	if f != nil && (len(f.CustomerIDs) > 0 || len(f.ExternalIDs) > 0 || f.ExternalID != "") {
+		return ierr.NewError("customer ids not supported").
+			WithHint("Filter by fields instead of customer ids.").
+			Mark(ierr.ErrValidation)
+	}
+	return nil
+}
 
 // One report filter.
 type ReportParamFilter struct {
@@ -99,6 +162,45 @@ type ExportSourceConfig struct {
 	ReportKey    string        `json:"report_key,omitempty"`
 	ReportParams *ReportParams `json:"report_params,omitempty"`
 	ViewID       string        `json:"view_id,omitempty"`
+	// Limits the export to matching customers.
+	CustomerFilter *CustomerFilter `json:"customer_filter,omitempty"`
+}
+
+// UnmarshalJSON rejects unknown customer_filter fields.
+func (c *ExportSourceConfig) UnmarshalJSON(data []byte) error {
+	type plain ExportSourceConfig
+	aux := struct {
+		*plain
+		CustomerFilter json.RawMessage `json:"customer_filter"`
+	}{plain: (*plain)(c)}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	c.CustomerFilter = nil
+	if len(aux.CustomerFilter) == 0 || string(aux.CustomerFilter) == "null" {
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(aux.CustomerFilter))
+	dec.DisallowUnknownFields()
+	filter := &CustomerFilter{}
+	if err := dec.Decode(filter); err != nil {
+		if name, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
+			return ierr.NewErrorf("unknown customer filter field %s", name).
+				WithHintf("Unknown customer filter field: %s", strings.Trim(name, `"`)).
+				Mark(ierr.ErrValidation)
+		}
+		return err
+	}
+	c.CustomerFilter = filter
+	return nil
+}
+
+// GetCustomerFilter is nil-safe.
+func (c *ExportSourceConfig) GetCustomerFilter() *CustomerFilter {
+	if c == nil {
+		return nil
+	}
+	return c.CustomerFilter
 }
 
 // Validate validates the entity type
@@ -114,6 +216,7 @@ func (e ScheduledTaskEntityType) Validate() error {
 		ScheduledTaskEntityTypeRevenueFacts,
 		ScheduledTaskEntityTypeReport,
 		ScheduledTaskEntityTypeAnalyticsView,
+		ScheduledTaskEntityTypeCustomers,
 	}
 	if e == "" {
 		return ierr.NewError("entity type is required").
@@ -126,8 +229,34 @@ func (e ScheduledTaskEntityType) Validate() error {
 		}
 	}
 	return ierr.NewError("invalid entity type").
-		WithHint("Entity type must be one of: events, invoice, credit_topups, wallet_debits, wallet_ledger, credit_usage, usage_analytics, revenue_facts, report, analytics_view").
+		WithHint("Entity type must be one of: events, invoice, credit_topups, wallet_debits, wallet_ledger, credit_usage, usage_analytics, revenue_facts, report, analytics_view, customers").
 		Mark(ierr.ErrValidation)
+}
+
+// MaxExportEmailRecipients caps recipients per export.
+const MaxExportEmailRecipients = 10
+
+// ExportEmailConfig lists export email recipients.
+type ExportEmailConfig struct {
+	Recipients []string `json:"recipients"`
+}
+
+// NormalizeRecipients trims, lowercases and dedupes, keeping order.
+func NormalizeRecipients(in []string) []string {
+	seen := make(map[string]struct{}, len(in))
+	out := make([]string, 0, len(in))
+	for _, raw := range in {
+		addr := NormalizeEmail(raw)
+		if addr == "" {
+			continue
+		}
+		if _, dup := seen[addr]; dup {
+			continue
+		}
+		seen[addr] = struct{}{}
+		out = append(out, addr)
+	}
+	return out
 }
 
 // S3CompressionType represents the compression type for S3 uploads
@@ -537,4 +666,48 @@ func (s *S3JobConfig) GetExportMetadataFields() ExportMetadataFields {
 		return nil
 	}
 	return s.ExportMetadataFields
+}
+
+// Export delivery types and statuses.
+const (
+	ExportDeliveryTypeFlexprice = "flexprice"
+	ExportDeliveryTypeS3        = "s3"
+	ExportDeliveryTypeGCS       = "gcs"
+	ExportDeliveryTypeEmail     = "email"
+
+	ExportDeliveryStatusDelivered   = "delivered"
+	ExportDeliveryStatusFailed      = "failed"
+	ExportDeliveryStatusSkipped     = "skipped"
+	ExportDeliveryStatusRateLimited = "rate_limited"
+)
+
+// ExportDelivery is one destination result.
+type ExportDelivery struct {
+	Type   string    `json:"type"`
+	Target string    `json:"target"`
+	Status string    `json:"status"`
+	Detail string    `json:"detail,omitempty"`
+	At     time.Time `json:"at"`
+}
+
+// NewFileDelivery returns a delivered entry for the run's file destination.
+func NewFileDelivery(connectionID string, cfg *S3JobConfig, at time.Time) ExportDelivery {
+	d := ExportDelivery{
+		Type:   ExportDeliveryTypeFlexprice,
+		Target: "Flexprice",
+		Status: ExportDeliveryStatusDelivered,
+		At:     at,
+	}
+	if connectionID == "" {
+		return d
+	}
+	d.Type = ExportDeliveryTypeS3
+	d.Target = "s3"
+	if cfg != nil {
+		d.Target = cfg.Bucket + "/" + cfg.KeyPrefix
+		if cfg.Provider == SecretProviderGCS {
+			d.Type = ExportDeliveryTypeGCS
+		}
+	}
+	return d
 }

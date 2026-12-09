@@ -68,6 +68,20 @@ func (_u *JournalEntryUpdate) ClearUpdatedBy() *JournalEntryUpdate {
 	return _u
 }
 
+// SetEntryStatus sets the "entry_status" field.
+func (_u *JournalEntryUpdate) SetEntryStatus(v string) *JournalEntryUpdate {
+	_u.mutation.SetEntryStatus(v)
+	return _u
+}
+
+// SetNillableEntryStatus sets the "entry_status" field if the given value is not nil.
+func (_u *JournalEntryUpdate) SetNillableEntryStatus(v *string) *JournalEntryUpdate {
+	if v != nil {
+		_u.SetEntryStatus(*v)
+	}
+	return _u
+}
+
 // Mutation returns the JournalEntryMutation object of the builder.
 func (_u *JournalEntryUpdate) Mutation() *JournalEntryMutation {
 	return _u.mutation
@@ -109,7 +123,20 @@ func (_u *JournalEntryUpdate) defaults() {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *JournalEntryUpdate) check() error {
+	if v, ok := _u.mutation.EntryStatus(); ok {
+		if err := journalentry.EntryStatusValidator(v); err != nil {
+			return &ValidationError{Name: "entry_status", err: fmt.Errorf(`ent: validator failed for field "JournalEntry.entry_status": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *JournalEntryUpdate) sqlSave(ctx context.Context) (_node int, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(journalentry.Table, journalentry.Columns, sqlgraph.NewFieldSpec(journalentry.FieldID, field.TypeString))
 	if ps := _u.mutation.predicates; len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
@@ -144,6 +171,9 @@ func (_u *JournalEntryUpdate) sqlSave(ctx context.Context) (_node int, err error
 	}
 	if _u.mutation.ReversalOfCleared() {
 		_spec.ClearField(journalentry.FieldReversalOf, field.TypeString)
+	}
+	if value, ok := _u.mutation.EntryStatus(); ok {
+		_spec.SetField(journalentry.FieldEntryStatus, field.TypeString, value)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -205,6 +235,20 @@ func (_u *JournalEntryUpdateOne) ClearUpdatedBy() *JournalEntryUpdateOne {
 	return _u
 }
 
+// SetEntryStatus sets the "entry_status" field.
+func (_u *JournalEntryUpdateOne) SetEntryStatus(v string) *JournalEntryUpdateOne {
+	_u.mutation.SetEntryStatus(v)
+	return _u
+}
+
+// SetNillableEntryStatus sets the "entry_status" field if the given value is not nil.
+func (_u *JournalEntryUpdateOne) SetNillableEntryStatus(v *string) *JournalEntryUpdateOne {
+	if v != nil {
+		_u.SetEntryStatus(*v)
+	}
+	return _u
+}
+
 // Mutation returns the JournalEntryMutation object of the builder.
 func (_u *JournalEntryUpdateOne) Mutation() *JournalEntryMutation {
 	return _u.mutation
@@ -259,7 +303,20 @@ func (_u *JournalEntryUpdateOne) defaults() {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *JournalEntryUpdateOne) check() error {
+	if v, ok := _u.mutation.EntryStatus(); ok {
+		if err := journalentry.EntryStatusValidator(v); err != nil {
+			return &ValidationError{Name: "entry_status", err: fmt.Errorf(`ent: validator failed for field "JournalEntry.entry_status": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *JournalEntryUpdateOne) sqlSave(ctx context.Context) (_node *JournalEntry, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(journalentry.Table, journalentry.Columns, sqlgraph.NewFieldSpec(journalentry.FieldID, field.TypeString))
 	id, ok := _u.mutation.ID()
 	if !ok {
@@ -311,6 +368,9 @@ func (_u *JournalEntryUpdateOne) sqlSave(ctx context.Context) (_node *JournalEnt
 	}
 	if _u.mutation.ReversalOfCleared() {
 		_spec.ClearField(journalentry.FieldReversalOf, field.TypeString)
+	}
+	if value, ok := _u.mutation.EntryStatus(); ok {
+		_spec.SetField(journalentry.FieldEntryStatus, field.TypeString, value)
 	}
 	_node = &JournalEntry{config: _u.config}
 	_spec.Assign = _node.assignValues

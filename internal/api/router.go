@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/url"
 
 	"github.com/gin-gonic/gin"
@@ -68,6 +69,7 @@ type Handlers struct {
 	AccountingPeriod         *v1.AccountingPeriodHandler
 	JournalEntry             *v1.JournalEntryHandler
 	RevenueReport            *v1.RevenueReportHandler
+	RevenueRecognition       *v1.RevenueRecognitionHandler
 	Integration              *v1.IntegrationHandler
 	Paddle                   *v1.PaddleHandler
 	Settings                 *v1.SettingsHandler
@@ -118,6 +120,9 @@ func NewRouter(
 	middleware.InstallMicrosecondBinding()
 
 	router := newEngine()
+	if err := middleware.ConfigureClientIP(router, cfg.Server.TrustedProxies); err != nil {
+		logger.Fatal(context.Background(), "invalid server.trusted_proxies", "error", err)
+	}
 
 	// Add recovery middleware (panic recovery)
 	router.Use(gin.RecoveryWithWriter(logger.GetGinLogger()))
@@ -415,6 +420,7 @@ func NewRouter(
 			contract.GET("/:id/review", handlers.Contract.GetContractReview)
 			contract.PUT("/:id/review/:step", write(types.EntityContract, types.ActionWrite), handlers.Contract.SaveContractReviewStep)
 			contract.POST("/:id/complete-draft", write(types.EntitySubscription, types.ActionWrite), handlers.Contract.CompleteDraft)
+			contract.POST("/:id/activate", write(types.EntitySubscription, types.ActionWrite), handlers.Contract.Activate)
 		}
 
 		performanceObligation := v1Private.Group("/performance_obligations")
@@ -438,6 +444,13 @@ func NewRouter(
 		{
 			revenueReport.POST("/rollforward", handlers.RevenueReport.GetRollforward)
 			revenueReport.POST("/waterfall", handlers.RevenueReport.GetWaterfall)
+			revenueReport.POST("/invoicing_schedule", handlers.RevenueReport.GetInvoicingSchedule)
+		}
+
+		revenueRecognition := v1Private.Group("/revenue_recognition")
+		{
+			revenueRecognition.POST("/recognize", write(types.EntityInvoice, types.ActionWrite), handlers.RevenueRecognition.Recognize)
+			revenueRecognition.GET("/recognize/:workflow_id", read(types.EntityWorkflow, types.ActionRead), handlers.RevenueRecognition.GetRecognition)
 		}
 
 		group := v1Private.Group("/groups")
@@ -647,6 +660,7 @@ func NewRouter(
 			{
 				scheduledTasks.POST("", write(types.EntityTask, types.ActionWrite), handlers.ScheduledTask.CreateScheduledTask)
 				scheduledTasks.GET("", observe(types.EntityTask), handlers.ScheduledTask.ListScheduledTasks)
+				scheduledTasks.GET("/capabilities", observe(types.EntityTask), handlers.ScheduledTask.GetCapabilities)
 				scheduledTasks.GET("/:id", observe(types.EntityTask), handlers.ScheduledTask.GetScheduledTask)
 				scheduledTasks.PUT("/:id", write(types.EntityTask, types.ActionWrite), handlers.ScheduledTask.UpdateScheduledTask)
 				scheduledTasks.DELETE("/:id", write(types.EntityTask, types.ActionWrite), handlers.ScheduledTask.DeleteScheduledTask)
@@ -705,6 +719,7 @@ func NewRouter(
 				// super_admin sees the whole environment.
 				apiKeys.GET("", read(types.EntitySecret, types.ActionRead), handlers.Secret.ListAPIKeys)
 				apiKeys.POST("", write(types.EntitySecret, types.ActionWrite), handlers.Secret.CreateAPIKey)
+				apiKeys.PATCH("/:id", write(types.EntitySecret, types.ActionWrite), handlers.Secret.UpdateAPIKey)
 				apiKeys.DELETE("/:id", write(types.EntitySecret, types.ActionWrite), handlers.Secret.DeleteAPIKey)
 			}
 		}

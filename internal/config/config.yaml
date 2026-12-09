@@ -5,6 +5,8 @@ server:
   address: ":8080"
   # Grace period for in-flight requests after SIGTERM. Clamped to 45s.
   shutdown_timeout: 25s
+  # LB IPs/CIDRs. Env: comma-separated list.
+  trusted_proxies: []
 
 # Operator portal (deployment.mode=admin). Empty secret refuses that mode at boot.
 # Prod sets FLEXPRICE_ADMIN_SECRET from the secret manager. Header: X-Admin-Secret.
@@ -452,6 +454,12 @@ gcs:
   # resolved storage provider is GCS — without it PDFs upload but every download
   # link fails.
   signer_service_account_email: "" # Set via FLEXPRICE_GCS_SIGNER_SERVICE_ACCOUNT_EMAIL
+
+exports:
+  console_base_url: "" # Set via FLEXPRICE_EXPORTS_CONSOLE_BASE_URL
+  from_address: "" # Falls back to email.from_address
+  max_emails_per_hour: 200
+  customer_filter_enabled: false # Set via FLEXPRICE_EXPORTS_CUSTOMER_FILTER_ENABLED
 
 flexprice_s3_exports:
   bucket: "" # Set via FLEXPRICE_FLEXPRICE_S3_EXPORTS_BUCKET env var

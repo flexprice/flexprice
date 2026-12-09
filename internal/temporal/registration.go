@@ -78,6 +78,7 @@ type cronActivityBundle struct {
 	usageCheckpoint              *cronActivities.UsageCheckpointActivities
 	commitment                   *cronActivities.CommitmentCronActivities
 	emailDispatch                *cronActivities.EmailDispatchActivities
+	staleExportSweep             *cronActivities.StaleExportSweepActivities
 }
 
 // RegisterWorkflowsAndActivities registers all workflows and activities with the temporal service
@@ -148,6 +149,15 @@ func RegisterWorkflowsAndActivities(
 		params.SubscriptionLineItemRepo,
 		params.RevenueFactRepo,
 		service.NewAnalyticsService(params),
+	)
+
+	deliveryActivity := exportActivities.NewDeliveryActivity(
+		params.EmailProvider,
+		params.UserRepo,
+		params.RedisCache,
+		params.TaskRepo,
+		params.Config,
+		params.Logger,
 	)
 
 	entityScope := service.NewBillingEntityService(params)
@@ -367,11 +377,12 @@ func RegisterWorkflowsAndActivities(
 		dailyDraftAndCompute:         cronActivities.NewDailyDraftAndComputeActivities(service.NewInvoiceService(params), subscriptionService, params.Logger),
 		revenueRollup:                cronActivities.NewRevenueRollupActivities(revenue.New(params), params.Config, params.Logger),
 		meterUsageOptimize:           cronActivities.NewMeterUsageOptimizeActivities(chStore.GetConn(), params.Config),
-		revenueRecognition:           cronActivities.NewRevenueRecognitionActivities(params.JournalService, params.Logger),
+		revenueRecognition:           cronActivities.NewRevenueRecognitionActivities(params.RevenueRecognitionService, params.BillingJournalService, params.SettingsRepo, params.Logger),
 		selfBillingHourly:            cronActivities.NewSelfBillingHourlyActivities(selfbilling.New(params), params.Logger),
 		usageCheckpoint:              cronActivities.NewUsageCheckpointActivities(service.NewUsageCheckpointService(params), params.Config, params.Logger),
 		commitment:                   cronActivities.NewCommitmentCronActivities(service.NewCommitmentService(params), params.Logger),
 		emailDispatch:                cronActivities.NewEmailDispatchActivities(service.NewEmailNotificationService(params), params.Logger),
+		staleExportSweep:             cronActivities.NewStaleExportSweepActivities(params.TaskRepo, params.ScheduledTaskRepo, params.Logger),
 	}
 
 	// Get all task queues and register workflows/activities for each
@@ -386,6 +397,7 @@ func RegisterWorkflowsAndActivities(
 			taskActivity,
 			scheduledTaskActivity,
 			exportActivity,
+			deliveryActivity,
 			hubspotDealSyncActivities,
 			hubspotInvoiceSyncActivities,
 			hubspotQuoteSyncActivities,
@@ -441,6 +453,7 @@ func buildWorkerConfig(
 	taskActivity *exportActivities.TaskActivity,
 	scheduledTaskActivity *exportActivities.ScheduledTaskActivity,
 	exportActivity *exportActivities.ExportActivity,
+	deliveryActivity *exportActivities.DeliveryActivity,
 	hubspotDealSyncActivities *hubspotActivities.DealSyncActivities,
 	hubspotInvoiceSyncActivities *hubspotActivities.InvoiceSyncActivities,
 	hubspotQuoteSyncActivities *hubspotActivities.QuoteSyncActivities,
@@ -579,6 +592,8 @@ func buildWorkerConfig(
 			taskActivity.CompleteTask,
 			scheduledTaskActivity.GetScheduledTaskDetails,
 			exportActivity.ExportData,
+			deliveryActivity.SendExportEmails,
+			deliveryActivity.RecordDeliveries,
 		)
 	case types.TemporalTaskQueueSubscription:
 		workflowsList = append(
@@ -696,6 +711,7 @@ func buildWorkerConfig(
 			cronWorkflows.UsageCheckpointWorkflow,
 			cronWorkflows.BillingInstalmentsDueWorkflow,
 			cronWorkflows.EmailDispatchWorkflow,
+			cronWorkflows.StaleExportSweepWorkflow,
 		)
 		activitiesList = append(activitiesList,
 			cron.creditGrant.ProcessScheduledCreditGrantApplicationsActivity,
@@ -718,6 +734,7 @@ func buildWorkerConfig(
 			cron.revenueRollup.RollupDirtyActivity,
 			cron.revenueRollup.ReconcileBookedInvoicesActivity,
 			cron.meterUsageOptimize.OptimizeMeterUsageActivity,
+			cron.revenueRecognition.ReconcileBillingActivity,
 			cron.revenueRecognition.RecognizeRevenueActivity,
 			cron.revenueRecognition.BackfillRevenueActivity,
 			cron.selfBillingHourly.SelfBillingHourlyActivity,
@@ -725,6 +742,7 @@ func buildWorkerConfig(
 			cron.usageCheckpoint.CheckpointEnvironmentUsageActivity,
 			cron.commitment.BillDueInstalmentsActivity,
 			cron.emailDispatch.DispatchEmailsActivity,
+			cron.staleExportSweep.SweepStaleExportRunsActivity,
 		)
 
 	case types.TemporalTaskQueueBilling:

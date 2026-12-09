@@ -30,7 +30,7 @@ type CreateWalletRequest struct {
 	WalletType         types.WalletType `json:"wallet_type"`
 
 	// config is the configuration for the wallet (optional)
-	// currently config only have allowed_price_types field which isnt used by api, but is used by service
+	// not settable on create via api; updated via UpdateWalletRequest
 	Config *types.WalletConfig `json:"-"`
 
 	// amount in the currency =  number of credits * conversion_rate

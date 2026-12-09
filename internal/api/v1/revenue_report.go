@@ -80,3 +80,34 @@ func (h *RevenueReportHandler) GetWaterfall(c *gin.Context) {
 
 	c.JSON(http.StatusOK, resp)
 }
+
+// @Summary Get invoicing schedule
+// @ID getInvoicingSchedule
+// @Description Use when showing what contracts or subscriptions invoiced, voided and will still invoice per month, as invoice totals. Invoiced and void come from finalized and voided invoices on their billing date; upcoming comes from draft invoices and the invoice preview of each period not invoiced yet. Covers at most 36 months.
+// @Tags Revenue Reports
+// @Accept json
+// @Produce json
+// @Security ApiKeyAuth
+// @x-scope "read"
+// @Param request body dto.InvoicingScheduleRequest true "Invoicing schedule request"
+// @Success 200 {object} dto.InvoicingScheduleResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /revenue_reports/invoicing_schedule [post]
+func (h *RevenueReportHandler) GetInvoicingSchedule(c *gin.Context) {
+	var req dto.InvoicingScheduleRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(ierr.WithError(err).
+			WithHint("Invalid request format").
+			Mark(ierr.ErrValidation))
+		return
+	}
+
+	resp, err := h.service.GetInvoicingSchedule(c.Request.Context(), &req)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+
+	c.JSON(http.StatusOK, resp)
+}

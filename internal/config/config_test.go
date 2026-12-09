@@ -384,3 +384,42 @@ func TestDeduplicationTTLFromYAMLAndEnv(t *testing.T) {
 	assert.Equal(t, 15*time.Minute, cfg.BulkMeterUsageTracking.DeduplicationTTL())
 	assert.Equal(t, 2*time.Hour, cfg.MeterUsageTracking.DeduplicationTTL())
 }
+
+func TestExportEmailAvailable(t *testing.T) {
+	tests := []struct {
+		name     string
+		enabled  bool
+		provider string
+		from     string
+		exports  string
+		baseURL  string
+		redis    bool
+		want     bool
+		sender   string
+	}{
+		{"all set", true, "resend", "a@b.co", "", "https://app", true, true, "a@b.co"},
+		{"local provider", true, "local", "a@b.co", "", "https://app", true, true, "a@b.co"},
+		{"disabled", false, "resend", "a@b.co", "", "https://app", true, false, "a@b.co"},
+		{"no provider", true, "", "a@b.co", "", "https://app", true, false, "a@b.co"},
+		{"no from", true, "resend", "", "", "https://app", true, false, ""},
+		{"exports from wins", true, "resend", "a@b.co", "Flexprice <exports@mail.b.co>", "https://app", true, true, "Flexprice <exports@mail.b.co>"},
+		{"exports from without email from", true, "resend", "", "exports@mail.b.co", "https://app", true, true, "exports@mail.b.co"},
+		{"no base url", true, "resend", "a@b.co", "", "", true, false, "a@b.co"},
+		{"no redis cache", true, "resend", "a@b.co", "", "https://app", false, false, "a@b.co"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := &Configuration{
+				Email:   EmailConfig{Enabled: tt.enabled, Provider: tt.provider, FromAddress: tt.from},
+				Exports: ExportsConfig{ConsoleBaseURL: tt.baseURL, FromAddress: tt.exports},
+				Cache:   CacheConfig{Enabled: tt.redis, Redis: RedisCacheConfig{Enabled: tt.redis}},
+			}
+			if got := c.ExportEmailAvailable(); got != tt.want {
+				t.Errorf("got %v want %v", got, tt.want)
+			}
+			if got := c.ExportEmailSender(); got != tt.sender {
+				t.Errorf("sender got %q want %q", got, tt.sender)
+			}
+		})
+	}
+}

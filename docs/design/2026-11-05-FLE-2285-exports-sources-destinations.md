@@ -164,7 +164,7 @@ The window is computed in the `details` step from the **scheduled start time** (
    - `report`: same adapter; builds the `ReportQueryRequest` from `report_key`, `report_params` and the resolved range.
    - `analytics_view`: new adapter. Load the published view; copy its definition and apply the absolute range; usage and billing run through `ExecuteView(def, nil)`, report family builds a `ReportQueryRequest` from the saved settings and calls `RunReport`. Row cap: the reports repository `MaxRows()` (10,000 by default) for every view, failing the run, never truncating silently. A deleted or unpublished view fails the run with a clear reason (views are not version-pinned; the run records `view_updated_at`).
 5. **DeliverS3**: read the managed copy and call `store.Upload(UploadRequest{Key, Data, Format: CSV, Compress: gzip})` through `ForConnectionExport`. New-style key: `{key_prefix}/{entity}/{entity}-{start}-{end}-{task_id_short}.csv[.gz]` (a new key function; the legacy function is unchanged), so two runs never overwrite each other and a retry overwrites only its own object.
-6. **SendEmail**: one plain-text email per recipient with the console deeplink (section 4). Re-validate recipients first. The activity checks `resp.Success`; at-least-once delivery, with a Resend idempotency key `exports-{task_id}-{hash(recipient)}` where the client supports it (add support to the wrapper). A crash between send and record can duplicate one email; accepted. Abuse limits: a per-tenant cap on emails per hour (`exports.max_emails_per_hour`, run is still `COMPLETED` and the delivery is recorded as `rate_limited`), no email on hourly exports, and the export name is stripped of control characters, limited to 120 characters and kept out of the subject line.
+6. **SendEmail**: one plain-text email per recipient with the console deeplink (section 4). Re-validate recipients first. Emails go through the configured email provider (`params.EmailProvider`, Resend or local) with idempotency key `exports-{task_id}-{hash(recipient)}`. A rate limit or provider outage fails the activity so Temporal retries it (3 attempts); delivered recipients are deduped by the key and keep their stored cap decision. A recipient is recorded `failed` only on the last attempt or for a permanent rejection. A crash between send and record can duplicate one email; accepted. Abuse limits: a per-tenant cap on emails per hour (`exports.max_emails_per_hour`, run is still `COMPLETED` and the delivery is recorded as `rate_limited`), no email on hourly exports, and the export name is stripped of control characters, limited to 120 characters and kept out of the subject line.
 
 Limits: query timeout 5 minutes, activity retries 3, validation errors non-retryable. Existing exporters keep their own caps.
 
@@ -204,6 +204,16 @@ Limits: query timeout 5 minutes, activity retries 3, validation errors non-retry
 - `POST /tasks/scheduled` accepts `source_config` and the new entity types, and responses return `source_config`. The entity type enum is open in the OpenAPI overlay.
 - P2-R8: report sources need analytics read on create, update, run and download. The check fails closed. Delete, get and list are not gated. Scheduled runs do not re-check the creator's permissions; download stays gated.
 
+**Phase 3 as built.**
+- Decisions: a Flexprice copy is made only when the export has no S3 connection (no `DeliverS3`, no managed copy for S3 exports). Deleting a connection still deletes its exports (no `DetachConnection`). Email is sent per run, plain text, deeplink only, to at most 10 tenant users, never for hourly exports, with a per-tenant hourly cap. Email is offered only when configured.
+- `email_config {recipients}` column (migration `20261208170000`). Create and update validate recipients (syntax, dedupe, max 10, tenant users only). On `PUT`, an absent `email_config` leaves it unchanged and `[]` clears it.
+- `GET /tasks/scheduled/capabilities` returns `{email:{available,max_recipients}}`. `available` is an email provider configured (`email.enabled` and `email.provider`), `email.from_address`, `exports.console_base_url` and the Redis cache all set.
+- Config: `exports.console_base_url` and `exports.max_emails_per_hour` (default 200); env `FLEXPRICE_EXPORTS_CONSOLE_BASE_URL` and `FLEXPRICE_EXPORTS_MAX_EMAILS_PER_HOUR`.
+- Workflow: after the run completes or fails, `GetVersion("export-deliveries")` v1 runs `SendExportEmails` (non-hourly, with recipients), then `RecordDeliveries`, which writes `metadata.deliveries[{type: flexprice|s3|gcs|email, target (masked), status: delivered|failed|skipped|rate_limited, detail, at}]`. Failed runs also send email.
+- Email cap: Redis counter `exports:email:{tenant}:{yyyymmddhh}`. With Redis disabled there is no cap; a counter error marks the delivery failed. The idempotency key is `exports-{task_id}-{sha256(recipient)[:16]}`.
+- Deeplink: `{console_base_url}/exports/{scheduled_task_id}/runs/{task_id}?env={environment_id}`.
+- Download: a missing object returns 404 "expired or removed".
+
 The shapes below (`destinations`, `source_config`, `style`, `run_now`) are removed from Phase 1 and kept as the later-phase sketch.
 
 Reuse `/tasks/scheduled`; extend its DTOs.
@@ -231,6 +241,15 @@ Reuse `/tasks/scheduled`; extend its DTOs.
 - Logging via `internal/logger`, ctx first, literal `"error"` key on every `Error` call (LL006); never log recipient addresses. `clock.Now()` outside workflows, `workflow.Now()` inside.
 - Handlers parse and delegate; services in `internal/ee/service/`; new deps in `cmd/server/main.go`.
 - Comments under seven words.
+
+### 9. Stuck runs (FLE-2309)
+
+Some runs stayed PROCESSING or PENDING forever. The 60-minute workflow timeout could expire while `ExportData` was still retrying (6h per attempt, 3 attempts), which kills the workflow before any final status is written; a failed final write was also ignored.
+
+- Time budget: workflow timeout 90m (`types.ExportWorkflowTimeout`). `ExportData` is 2 attempts x 30m plus 30s backoff, about 60.5m, with a 2m heartbeat timeout (the activity heartbeats every 30s). The final status write (`CompleteTask` or `UpdateTaskStatus(Failed)`) is 5 attempts x 1m plus 15s backoff, about 5.25m, and runs before deliveries. Worst case before a final status: 6m setup + 60.5m + 5.25m + 5.25m (fallback to Failed) = 77m, under 90m. Queue wait (schedule-to-start) counts against the 90m, so a long backlog on the export queue eats the margin.
+- If `CompleteTask` still fails, the run is marked FAILED with "The file was delivered but the run status could not be saved" and the file delivery is recorded as delivered (behind `GetVersion` `export-terminal-status`). `UpdateTaskStatus(Failed)` leaves a COMPLETED row alone.
+- Existing Temporal export schedules are raised to the 90m timeout at startup (`ReconcileExportScheduleTimeouts`, background, idempotent).
+- Sweeper: hourly `StaleExportSweepWorkflow` fails EXPORT runs still PENDING or PROCESSING more than 2h (timeout + 30m) after creation with "The run stopped before finishing. Run it again." and records a failed file delivery entry (no email is sent). It lists stale runs across tenants (id, tenant, environment; 500 per pass, at most 20 passes), then updates each row scoped to its tenant, environment and unfinished status (`ListStaleExportTasks`, `FailStaleExportTask`).
 
 ## Testing
 
@@ -271,7 +290,19 @@ Four phases. Each merges and ships on its own, and each has an exit check.
 - `origin`, `run_now`, customer scope validation per source, and the customer filter for any entity exporter that lacks one (otherwise it stays unsupported).
 - Exit: from the customer tab, a one-off export for one customer appears in the Exports tab and downloads.
 
-Phase 1 has no feature flag. Release workers before the API, so a row created by the new API is never picked up by old workers. Later phases may add a flag if they introduce rows old workers cannot run. Connection exports default `managed_copy=false`, so nothing changes for them.
+**Phase 4 as built (replaces the customer-tab one-off).**
+- Decision: the export starts from the console `/customers` list, not from inside a customer. The list's current filter is saved with the export and re-applied on every run, so customers who match later are included.
+- Two kinds: the filtered customer list itself (new `entity_type=customers`: id, external id, name, email, status, billing currency and entity, address, timezone, created/updated, one `metadata_<key>` column per key), or a chosen data type limited to those customers.
+- Data types that can be limited: `wallet_ledger`, `invoice`, `credit_topups`, `credit_usage`, `usage_analytics`, and `report` sources whose report has a `customer_id` dimension (`invoice_total`, `invoice_total_issued`, `receivables_aging`, `days_to_pay`, `credit_consumption`, `credit_topups`). Others, and saved views, return 400 "This data can't be limited to customers yet."
+- Storage: `source_config.customer_filter` holds the customers search body without paging, sort or expand (`filters`, `metadata`, `email`, `billing_entity_id`, `status`). Status follows the list: filters without a status match published and archived customers.
+- `origin` column (`console` default, `customers_page`; migration `20261208180000`). `GET /tasks/scheduled?origin=` and `?exclude_origin=`. `customer_filter` is accepted only with `origin=customers_page`, and `origin=customers_page` requires it.
+- `run_now=true` (manual only) creates the export and starts one run; the response carries `run.workflow_id`, which is the run's task id. `run_window` is validated before the export is created. If the run cannot start, the request fails and deleting the export is best-effort: if the delete also fails, the error names the export id and the export may remain, so a retry can create a duplicate. The customer list ignores the window (snapshot) and runs only daily, weekly, monthly or manually.
+- Limits: a run resolves the filter once (keyset by id). Above 10,000 customers (1,000 for reports) the run fails with "Filter matches more than N customers; narrow it" and nothing is uploaded. Create counts the filter and rejects it with the same 400 when it already exceeds the cap. A customer list, filtered or not, fails at run time above 10,000 customers with "Export has more than 10000 customers; narrow the customer filter", and nothing is uploaded.
+- Object key: a filtered run adds `-filter-<digest>` (sha256 of the stored filter's JSON) so exports with different filters over the same window never overwrite each other. Unfiltered keys are unchanged.
+- Rollout: `exports.customer_filter_enabled` (default false) gates `customer_filter` and `entity_type=customers` at create with a 400. Turn it on only after workers that understand `customer_filter` are deployed everywhere. No matches gives a header-only file; a report's empty header comes from the same column builder as a real run.
+- The customer list export streams in two passes (metadata keys, then rows). Customers created between the passes may carry metadata keys not in the header; those values are left out (snapshot).
+
+Phase 1 has no feature flag. Release workers before the API, so a row created by the new API is never picked up by old workers (an old worker ignores `customer_filter` and exports all customers). Later phases may add a flag if they introduce rows old workers cannot run. Connection exports default `managed_copy=false`, so nothing changes for them.
 
 ## Not covered
 
@@ -311,6 +342,5 @@ Custom SQL is parked. If revived: first an operator-authored `template` source (
 - Temporal schedule `Overlap` and `CatchupWindow` values that satisfy the catch-up rule.
 - How to extend `ExportRequest` (or wrap it) to carry `source_config` and the resolved range to the analytics adapter.
 - Whether `GetExportMetadataFields()` is nil-safe on a nil `JobConfig` (the minimal config avoids the question).
-- Whether the Resend client supports an idempotency key and how to pass it through the wrapper.
 - Final deeplink path, agreed with the UI work.
 - Temporal schedule update API details (`ScheduleHandle.Update`, preserving state and overlap policy).

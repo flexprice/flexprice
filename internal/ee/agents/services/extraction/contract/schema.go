@@ -41,7 +41,7 @@ func (s *ContractExtractionService) buildSchema() map[string]any {
 			"structure":     s.str("Overall billing structure, e.g. platform fee plus usage"),
 			"currency":      s.str("ISO 4217 currency code"),
 			"invoice_day":   s.str("When in each period invoices are issued"),
-			"payment_terms": s.str("Payment terms, e.g. Net 30"),
+			"payment_terms": s.str(`Days after the invoice date it falls due, written "<days> NET" with days from 1 to 365 (e.g. "30 NET"); empty for any other kind of terms`),
 			"late_fee":      s.str("Interest or fee on late payment"),
 			"tax":           s.str("Who pays which taxes"),
 		}),

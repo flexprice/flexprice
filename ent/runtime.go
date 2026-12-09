@@ -759,7 +759,7 @@ func init() {
 	// contract.DefaultName holds the default value on creation for the name field.
 	contract.DefaultName = contractDescName.Default.(string)
 	// contractDescContractStatus is the schema descriptor for contract_status field.
-	contractDescContractStatus := contractFields[7].Descriptor()
+	contractDescContractStatus := contractFields[8].Descriptor()
 	// contract.ContractStatusValidator is a validator for the "contract_status" field. It is called by the builders before save.
 	contract.ContractStatusValidator = contractDescContractStatus.Validators[0].(func(string) error)
 	contractassociationMixin := schema.ContractAssociation{}.Mixin()
@@ -2135,6 +2135,12 @@ func init() {
 	journalentryDescCurrency := journalentryFields[9].Descriptor()
 	// journalentry.CurrencyValidator is a validator for the "currency" field. It is called by the builders before save.
 	journalentry.CurrencyValidator = journalentryDescCurrency.Validators[0].(func(string) error)
+	// journalentryDescEntryStatus is the schema descriptor for entry_status field.
+	journalentryDescEntryStatus := journalentryFields[11].Descriptor()
+	// journalentry.DefaultEntryStatus holds the default value on creation for the entry_status field.
+	journalentry.DefaultEntryStatus = journalentryDescEntryStatus.Default.(string)
+	// journalentry.EntryStatusValidator is a validator for the "entry_status" field. It is called by the builders before save.
+	journalentry.EntryStatusValidator = journalentryDescEntryStatus.Validators[0].(func(string) error)
 	journallineMixin := schema.JournalLine{}.Mixin()
 	journallineMixinFields0 := journallineMixin[0].Fields()
 	_ = journallineMixinFields0
@@ -2918,6 +2924,10 @@ func init() {
 	scheduledtaskDescEnabled := scheduledtaskFields[4].Descriptor()
 	// scheduledtask.DefaultEnabled holds the default value on creation for the enabled field.
 	scheduledtask.DefaultEnabled = scheduledtaskDescEnabled.Default.(bool)
+	// scheduledtaskDescOrigin is the schema descriptor for origin field.
+	scheduledtaskDescOrigin := scheduledtaskFields[11].Descriptor()
+	// scheduledtask.DefaultOrigin holds the default value on creation for the origin field.
+	scheduledtask.DefaultOrigin = types.ExportOrigin(scheduledtaskDescOrigin.Default.(string))
 	secretMixin := schema.Secret{}.Mixin()
 	secretMixinFields0 := secretMixin[0].Fields()
 	_ = secretMixinFields0
@@ -2967,6 +2977,10 @@ func init() {
 	secretDescUserType := secretFields[10].Descriptor()
 	// secret.DefaultUserType holds the default value on creation for the user_type field.
 	secret.DefaultUserType = secretDescUserType.Default.(string)
+	// secretDescAllowedCidrs is the schema descriptor for allowed_cidrs field.
+	secretDescAllowedCidrs := secretFields[12].Descriptor()
+	// secret.DefaultAllowedCidrs holds the default value on creation for the allowed_cidrs field.
+	secret.DefaultAllowedCidrs = secretDescAllowedCidrs.Default.([]string)
 	settingsMixin := schema.Settings{}.Mixin()
 	settingsMixinFields0 := settingsMixin[0].Fields()
 	_ = settingsMixinFields0
