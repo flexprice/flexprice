@@ -342,8 +342,8 @@ func (c *contractIngestService) reviewChecks(r *extraction.Result, promises []dt
 		if ch.Removed || ch.Kind != contractagent.ChargeKindRecurringFixed || !monthsOK {
 			continue
 		}
-		every, ok := c.periodMonths(lo.CoalesceOrEmpty(ch.BillingPeriod.Value, ch.AmountPeriod.Value))
-		if ok && termMonths%every != 0 {
+		every := types.MonthsPerPeriod(types.BillingPeriod(lo.CoalesceOrEmpty(ch.BillingPeriod.Value, ch.AmountPeriod.Value)))
+		if every > 0 && termMonths%every != 0 {
 			checks = append(checks, dto.ContractReviewCheck{Step: stepCharges, Path: fmt.Sprintf("charges[%d].billing_period", i),
 				Message: fmt.Sprintf("“%s” is invoiced every %d months, which does not divide the %d-month term.", ch.Name.Value, every, termMonths)})
 		}
@@ -376,9 +376,9 @@ func (c *contractIngestService) promisePeriod(p dto.ContractReviewPromise, termS
 	case durationDay:
 		return termStart, termStart.AddDate(0, 0, p.ServiceDuration-1), p.ServiceDuration > 0
 	case durationMonth:
-		return termStart, c.addMonths(termStart, p.ServiceDuration).AddDate(0, 0, -1), p.ServiceDuration > 0
+		return termStart, types.AddMonthsClamped(termStart, p.ServiceDuration).AddDate(0, 0, -1), p.ServiceDuration > 0
 	case durationYear:
-		return termStart, c.addMonths(termStart, 12*p.ServiceDuration).AddDate(0, 0, -1), p.ServiceDuration > 0
+		return termStart, types.AddMonthsClamped(termStart, 12*p.ServiceDuration).AddDate(0, 0, -1), p.ServiceDuration > 0
 	}
 	from, fromOK := c.parseDate(p.ServiceStart)
 	to, toOK := c.parseDate(p.ServiceEnd)
@@ -547,7 +547,7 @@ func (c *contractIngestService) chargePromises(r *extraction.Result, matches map
 			case startOK && date(ch.ServiceEnd, "") != "":
 				p.ServiceStart, p.ServiceEnd = ch.ServiceStart.Value, ch.ServiceEnd.Value
 			case startOK && monthsOK:
-				p.ServiceStart, p.ServiceEnd = ch.ServiceStart.Value, c.addMonths(start, n).AddDate(0, 0, -1).Format(dateLayout)
+				p.ServiceStart, p.ServiceEnd = ch.ServiceStart.Value, types.AddMonthsClamped(start, n).AddDate(0, 0, -1).Format(dateLayout)
 			case monthsOK:
 				p.ServiceDuration, p.ServiceDurationUnit = c.duration(n)
 			case termOK:
@@ -610,8 +610,8 @@ func (c *contractIngestService) chargeValue(ch extraction.Charge, termMonths int
 	if err != nil {
 		return ""
 	}
-	quotedOver, ok := c.periodMonths(ch.AmountPeriod.Value)
-	if ch.Kind == contractagent.ChargeKindRecurringFixed && ok && termMonths > 0 {
+	quotedOver := types.MonthsPerPeriod(types.BillingPeriod(ch.AmountPeriod.Value))
+	if ch.Kind == contractagent.ChargeKindRecurringFixed && quotedOver > 0 && termMonths > 0 {
 		amount = amount.Mul(decimal.NewFromInt(int64(termMonths))).Div(decimal.NewFromInt(int64(quotedOver)))
 	}
 	return amount.Round(2).String()

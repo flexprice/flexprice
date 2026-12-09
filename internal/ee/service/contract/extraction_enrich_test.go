@@ -2,8 +2,8 @@ package contract
 
 import (
 	"encoding/json"
+	"strconv"
 	"testing"
-	"time"
 
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
 	contractagent "github.com/flexprice/flexprice/internal/ee/agents/services/extraction/contract"
@@ -157,6 +157,20 @@ func TestDerive(t *testing.T) {
 	t.Run("annual", func(t *testing.T) {
 		require.Len(t, schedule("ANNUAL", "ANNUAL", "advance", "99")[0].Dates, 2)
 	})
+	shortTerm := func(months, period, timing string) []string {
+		r := base()
+		r.Term.TermMonths = read(months, 90, 1, "q")
+		r.Charges = []extraction.Charge{{Kind: contractagent.ChargeKindRecurringFixed, Name: read("Fee", 90, 1, "q"), Amount: read("3000", 90, 1, "q"),
+			BillingPeriod: read(period, 90, 1, "q"), BillingTiming: read(timing, 90, 1, "q")}}
+		return enricher().derive(r).InvoiceSchedules[0].Dates
+	}
+	t.Run("arrears in a term shorter than the period is invoiced at the term end", func(t *testing.T) {
+		require.Equal(t, []string{"2026-02-15"}, shortTerm("1", "QUARTERLY", "arrears"))
+	})
+	t.Run("the last period stops at the term end", func(t *testing.T) {
+		require.Equal(t, []string{"2026-01-15", "2026-04-15"}, shortTerm("4", "QUARTERLY", "advance"))
+		require.Equal(t, []string{"2026-04-15", "2026-05-15"}, shortTerm("4", "QUARTERLY", "arrears"))
+	})
 	t.Run("bad amount or period skipped", func(t *testing.T) {
 		require.Empty(t, schedule("MONTHLY", "ANNUAL", "advance", "abc"))
 		require.Empty(t, schedule("WEEKLY", "ANNUAL", "advance", "100"))
@@ -191,20 +205,23 @@ func TestNeedsCheck(t *testing.T) {
 	require.False(t, enricher().needsCheck(enricher().derivedTerm("2027-01-01", 10), 90))
 }
 
-func TestAddMonthsClampsMonthEnd(t *testing.T) {
+func TestDeriveEndsWhereBillingDoes(t *testing.T) {
 	tests := []struct {
 		start  string
 		months int
 		want   string
 	}{
-		{"2026-01-31", 1, "2026-02-28"},
-		{"2028-01-31", 1, "2028-02-29"},
-		{"2026-08-31", 3, "2026-11-30"},
-		{"2026-11-15", 3, "2027-02-15"},
+		{"2026-01-15", 12, "2027-01-14"},
+		{"2026-01-31", 1, "2026-02-27"},
+		{"2028-01-31", 1, "2028-02-28"},
+		{"2028-02-29", 12, "2029-02-27"},
+		{"2026-08-31", 3, "2026-11-29"},
 	}
 	for _, tt := range tests {
-		start, _ := time.Parse(dateLayout, tt.start)
-		require.Equal(t, tt.want, enricher().addMonths(start, tt.months).Format(dateLayout), tt.start)
+		r := &extraction.Result{}
+		r.Term.EffectiveDate = read(tt.start, 90, 1, "q")
+		r.Term.TermMonths = read(strconv.Itoa(tt.months), 90, 1, "q")
+		require.Equal(t, tt.want, enricher().derive(r).EndDate.Value, tt.start)
 	}
 }
 
