@@ -26,9 +26,16 @@ func NewHourlyUsageRepository(cfg *config.Configuration, redisCache rediscache.R
 	if err := cfg.ValidateUsageRollup(); err != nil {
 		return nil, err
 	}
-	for _, flag := range cfg.UsageRollupConsumersWithoutDedup() {
-		log.Warn(context.Background(), "usage rollup is on but a meter usage consumer has Redis dedup off: a redelivered batch counts twice until the checkpoint job finalizes its hour",
-			"set", flag+"=true")
+	// Without dedup a redelivered batch counts twice until the checkpoint job finalizes its hour.
+	if cfg.UsageRollup.IsEnabledForAnyTenant() {
+		if cfg.MeterUsageTracking.Enabled && !cfg.MeterUsageTracking.RedisDeduplicationEnabled {
+			log.Warn(context.Background(), "usage rollup is on but meter usage tracking has Redis dedup off",
+				"set", "meter_usage_tracking.redis_deduplication_enabled=true")
+		}
+		if cfg.BulkMeterUsageTracking.Enabled && !cfg.BulkMeterUsageTracking.RedisDeduplicationEnabled {
+			log.Warn(context.Background(), "usage rollup is on but bulk meter usage tracking has Redis dedup off",
+				"set", "bulk_meter_usage_tracking.redis_deduplication_enabled=true")
+		}
 	}
 	if redisCache == nil {
 		if cfg.UsageRollup.IsEnabledForAnyTenant() {
