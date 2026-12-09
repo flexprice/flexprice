@@ -41,6 +41,7 @@ const (
 	SettingKeyRevenueAnalyticsConfig      SettingKey = "revenue_analytics_config"
 	SettingKeyUsageAlertConfig            SettingKey = "usage_alert_config"
 	SettingKeyTaxConfig                   SettingKey = "tax_config"
+	SettingKeyFlowsConfig                 SettingKey = "flows_config"
 	SettingKeyRevenueRecognitionConfig    SettingKey = "revenue_recognition_config"
 	SettingKeyBillingEntityConfig         SettingKey = "billing_entity_config"
 	SettingKeyEmailNotificationConfig     SettingKey = "email_notification_config"
@@ -81,6 +82,7 @@ func (s *SettingKey) Validate() error {
 		SettingKeyCustomCurrencyConfig,
 		SettingKeyRevenueAnalyticsConfig,
 		SettingKeyUsageAlertConfig,
+		SettingKeyFlowsConfig,
 		SettingKeyTaxConfig,
 		SettingKeyRevenueRecognitionConfig,
 		SettingKeyBillingEntityConfig,
@@ -933,6 +935,11 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 			DefaultValue: map[string]interface{}{},
 			Description:  "Logo and icon image keys of the environment; set only by the environment branding endpoints",
 		},
+		SettingKeyFlowsConfig: {
+			Key:          SettingKeyFlowsConfig,
+			DefaultValue: map[string]interface{}{"enabled": false},
+			Description:  "Turns flows on for this environment",
+		},
 	}, nil
 }
 
@@ -1159,6 +1166,13 @@ func ValidateSettingValue(key SettingKey, value map[string]interface{}) error {
 
 	case SettingKeyBrandingConfig:
 		cfg, err := utils.ToStruct[BrandingConfig](value)
+		if err != nil {
+			return err
+		}
+		return cfg.Validate()
+
+	case SettingKeyFlowsConfig:
+		cfg, err := utils.ToStruct[FlowsConfig](value)
 		if err != nil {
 			return err
 		}
@@ -1398,6 +1412,15 @@ func (f FeatureFlag) Validate() error {
 			WithHintf("Feature flag must be one of %v", AllFeatureFlags()).
 			Mark(ierr.ErrValidation)
 	}
+	return nil
+}
+
+// FlowsConfig turns flows on for an environment.
+type FlowsConfig struct {
+	Enabled bool `json:"enabled"`
+}
+
+func (c FlowsConfig) Validate() error {
 	return nil
 }
 
