@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/validator"
@@ -53,7 +54,7 @@ func jsonPath(t reflect.Type, namespace string) string {
 
 	for _, goName := range parts[1:] {
 		t = indirect(t)
-		f, ok := t.FieldByName(goName)
+		f, ok := structFields(t)[goName]
 		if !ok {
 			names = append(names, goName)
 			continue
@@ -62,6 +63,24 @@ func jsonPath(t reflect.Type, namespace string) string {
 		t = f.Type
 	}
 	return strings.Join(names, ".")
+}
+
+var fieldsByGoName sync.Map // reflect.Type -> map[string]reflect.StructField
+
+// structFields indexes a struct's visible fields, promoted ones included, by Go name.
+func structFields(t reflect.Type) map[string]reflect.StructField {
+	if cached, ok := fieldsByGoName.Load(t); ok {
+		return cached.(map[string]reflect.StructField)
+	}
+	if t.Kind() != reflect.Struct {
+		return nil
+	}
+	fields := map[string]reflect.StructField{}
+	for _, f := range reflect.VisibleFields(t) {
+		fields[f.Name] = f
+	}
+	cached, _ := fieldsByGoName.LoadOrStore(t, fields)
+	return cached.(map[string]reflect.StructField)
 }
 
 // appendEnumProblem reports a non-empty value outside allowed.
