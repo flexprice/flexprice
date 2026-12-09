@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"html"
 	"net/url"
 	"strings"
 	"sync"
@@ -17,6 +16,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/task"
 	"github.com/flexprice/flexprice/internal/domain/user"
 	"github.com/flexprice/flexprice/internal/email"
+	"github.com/flexprice/flexprice/internal/email/render"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
@@ -120,7 +120,10 @@ func (a *DeliveryActivity) SendExportEmails(ctx context.Context, in SendExportEm
 	ctx = types.SetTenantID(ctx, in.TenantID)
 	ctx = types.SetEnvironmentID(ctx, in.EnvID)
 
-	subject, body := a.compose(in)
+	content, err := a.compose(in)
+	if err != nil {
+		return nil, err
+	}
 	limit := int64(a.cfg.Exports.MaxEmailsPerHour)
 	if limit <= 0 {
 		limit = defaultMaxEmailsPerHour
@@ -164,9 +167,9 @@ func (a *DeliveryActivity) SendExportEmails(ctx context.Context, in SendExportEm
 			From:           a.cfg.ExportEmailSender(),
 			ReplyTo:        a.cfg.Email.ReplyTo,
 			To:             []string{addr},
-			Subject:        subject,
-			Text:           body,
-			HTML:           "<pre>" + html.EscapeString(body) + "</pre>",
+			Subject:        content.Subject,
+			Text:           content.Text,
+			HTML:           content.HTML,
 		})
 		cancel()
 		if err != nil {
@@ -223,29 +226,26 @@ func (a *DeliveryActivity) admit(ctx context.Context, in SendExportEmailsInput, 
 	return decision, nil
 }
 
-func (a *DeliveryActivity) compose(in SendExportEmailsInput) (subject, body string) {
-	completed := in.RunStatus == types.TaskStatusCompleted
-	delivered := completed || in.FileDelivered
-	subject, status := "Flexprice export failed", "Failed"
+func (a *DeliveryActivity) compose(in SendExportEmailsInput) (render.Content, error) {
+	state := "failed"
 	switch {
-	case completed:
-		subject, status = "Flexprice export completed", "Completed"
-	case delivered:
-		subject, status = "Flexprice export delivered", "File delivered, but the run status could not be saved"
+	case in.RunStatus == types.TaskStatusCompleted:
+		state = "completed"
+	case in.FileDelivered:
+		state = "delivered"
 	}
 	link := fmt.Sprintf("%s/exports/%s/runs/%s?env=%s",
 		strings.TrimRight(a.cfg.Exports.ConsoleBaseURL, "/"), in.ScheduledTaskID, url.PathEscape(in.TaskID), in.EnvID)
 
-	const layout = "2006-01-02 15:04"
-	lines := []string{
-		"Export: " + exportLabel(in),
-		fmt.Sprintf("Data: %s to %s (UTC)", in.WindowStart.UTC().Format(layout), in.WindowEnd.UTC().Format(layout)),
-	}
-	if delivered {
-		lines = append(lines, fmt.Sprintf("Rows: %d", in.RecordCount))
-	}
-	lines = append(lines, "Status: "+status, "", "View the run: "+link)
-	return subject, strings.Join(lines, "\n")
+	return render.ExportRunEmail(render.ExportRun{
+		Merchant:    "Flexprice",
+		Name:        exportLabel(in),
+		State:       state,
+		WindowStart: in.WindowStart,
+		WindowEnd:   in.WindowEnd,
+		Rows:        in.RecordCount,
+		ViewURL:     link,
+	})
 }
 
 func exportLabel(in SendExportEmailsInput) string {
