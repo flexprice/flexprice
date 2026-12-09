@@ -68,14 +68,14 @@ func (s *flowService) CreateFlow(ctx context.Context, req dto.CreateFlowRequest)
 		return nil, err
 	}
 
-	def, err := s.checkDefinition(ctx, req.Definition)
+	def, definition, err := s.checkDefinition(ctx, req.Definition)
 	if err != nil {
 		return nil, err
 	}
 
 	f := req.ToFlow(ctx)
 	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		version := dto.ToFlowVersion(txCtx, f.ID, 1, req.Definition)
+		version := dto.ToFlowVersion(txCtx, f.ID, 1, definition)
 		if err := s.FlowVersionRepo.Create(txCtx, version); err != nil {
 			return err
 		}
@@ -144,14 +144,9 @@ func (s *flowService) ListFlows(ctx context.Context, filter *types.FlowFilter) (
 		versionIDs = append(versionIDs, f.CurrentVersionID)
 	}
 
-	versions, err := s.FlowVersionRepo.ListByIDs(ctx, versionIDs)
+	numbers, err := s.FlowVersionRepo.ListNumbersByIDs(ctx, versionIDs)
 	if err != nil {
 		return nil, err
-	}
-
-	numbers := make(map[string]int, len(versions))
-	for _, v := range versions {
-		numbers[v.ID] = v.Version
 	}
 
 	items := make([]*dto.FlowResponse, 0, len(flows))
@@ -185,12 +180,13 @@ func (s *flowService) UpdateFlow(ctx context.Context, id string, req dto.UpdateF
 			Mark(ierr.ErrInvalidOperation)
 	}
 
-	def, err := s.checkDefinition(ctx, req.Definition)
+	def, definition, err := s.checkDefinition(ctx, req.Definition)
 	if err != nil {
 		return nil, err
 	}
 
 	var version *domainFlow.Version
+	var updated *domainFlow.Flow
 	save := func() error {
 		return s.DB.WithTx(ctx, func(txCtx context.Context) error {
 			latest, err := s.FlowVersionRepo.GetLatestNumber(txCtx, f.ID)
@@ -198,12 +194,13 @@ func (s *flowService) UpdateFlow(ctx context.Context, id string, req dto.UpdateF
 				return err
 			}
 
-			version = dto.ToFlowVersion(txCtx, f.ID, latest+1, req.Definition)
+			version = dto.ToFlowVersion(txCtx, f.ID, latest+1, definition)
 			if err := s.FlowVersionRepo.Create(txCtx, version); err != nil {
 				return err
 			}
 
-			return s.FlowRepo.SetCurrentVersion(txCtx, f.ID, req.Name, version.ID)
+			updated, err = s.FlowRepo.SetCurrentVersion(txCtx, f.ID, req.Name, version.ID)
+			return err
 		})
 	}
 
@@ -212,11 +209,6 @@ func (s *flowService) UpdateFlow(ctx context.Context, id string, req dto.UpdateF
 	if ierr.IsAlreadyExists(err) {
 		err = save()
 	}
-	if err != nil {
-		return nil, err
-	}
-
-	updated, err := s.FlowRepo.Get(ctx, f.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -304,62 +296,80 @@ func (s *flowService) GetAction(ctx context.Context, name string, version int) (
 	}, nil
 }
 
-// checkDefinition validates a definition, the caller's right to save it and the plans it names.
-func (s *flowService) checkDefinition(ctx context.Context, raw json.RawMessage) (*flowdef.Definition, error) {
+// checkDefinition validates a definition, the plans it names and the caller's right to save it, and returns it encoded for storage.
+func (s *flowService) checkDefinition(ctx context.Context, raw json.RawMessage) (*flowdef.Definition, json.RawMessage, error) {
 	def, err := flowdef.ParseDefinition(raw)
 	if err != nil {
-		return nil, err
-	}
-
-	if err := flowdef.Validate(def, s.catalog); err != nil {
-		return nil, err
-	}
-
-	if err := s.RBAC.RequireFlowEntities(types.GetRoles(ctx), s.catalog.Entities(def), "save", "this flow"); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	var problems flowdef.Problems
+	if err := flowdef.Validate(def, s.catalog); err != nil && !ierr.As(err, &problems) {
+		return nil, nil, err
+	}
+
+	planProblems, err := s.checkPlans(ctx, def)
+	if err != nil {
+		return nil, nil, err
+	}
+	problems = append(problems, planProblems...)
+
+	if err := problems.Err(); err != nil {
+		return nil, nil, err
+	}
+
+	if err := s.RBAC.RequireFlowEntities(types.GetRoles(ctx), s.catalog.Entities(def), "save", "this flow"); err != nil {
+		return nil, nil, err
+	}
+
+	// The validated definition is stored, not the request bytes, so what runs is what was checked.
+	definition, err := json.Marshal(def)
+	if err != nil {
+		return nil, nil, ierr.WithError(err).
+			WithHint("Failed to save the flow definition").
+			Mark(ierr.ErrSystem)
+	}
+
+	return def, definition, nil
+}
+
+// checkPlans reports every fixed plan id in the definition that isn't a published plan.
+func (s *flowService) checkPlans(ctx context.Context, def *flowdef.Definition) (flowdef.Problems, error) {
+	var problems flowdef.Problems
+	published := map[string]bool{}
+
 	for _, ref := range flowdef.FixedEntityRefs(def, s.catalog) {
 		if ref.Entity != string(types.EntityPlan) {
 			continue
 		}
 
-		plan, err := s.PlanRepo.Get(ctx, ref.ID)
-		if err != nil && !ierr.IsNotFound(err) {
-			return nil, err
+		if _, checked := published[ref.ID]; !checked {
+			plan, err := s.PlanRepo.Get(ctx, ref.ID)
+			if err != nil && !ierr.IsNotFound(err) {
+				return nil, err
+			}
+			published[ref.ID] = plan != nil && plan.Status == types.StatusPublished
 		}
-		if plan == nil || plan.Status != types.StatusPublished {
-			problems = append(problems, flowdef.Problem{
-				Path:    ref.Path,
-				Message: fmt.Sprintf("%s refers to plan %s, which doesn't exist.", ref.Path, ref.ID),
-			})
+
+		if !published[ref.ID] {
+			problems = append(problems, flowdef.NewProblem(ref.Path, fmt.Sprintf("refers to plan %s, which doesn't exist.", ref.ID)))
 		}
 	}
 
-	if err := problems.Err(); err != nil {
-		return nil, err
-	}
-
-	return def, nil
+	return problems, nil
 }
 
 // withCurrentDefinition adds the current version's number and definition to a flow.
 func (s *flowService) withCurrentDefinition(ctx context.Context, f *domainFlow.Flow) (*dto.FlowResponse, error) {
-	versions, err := s.FlowVersionRepo.ListByIDs(ctx, []string{f.CurrentVersionID})
-	if err != nil {
-		return nil, err
-	}
-	if len(versions) == 0 {
-		return nil, ierr.NewErrorf("current version %s of flow %s not found", f.CurrentVersionID, f.ID).
-			WithHintf("Flow %s has no saved version.", f.LookupKey).
-			Mark(ierr.ErrSystem)
-	}
-
-	def, err := flowdef.ParseDefinition(versions[0].Definition)
+	version, err := s.FlowVersionRepo.Get(ctx, f.CurrentVersionID)
 	if err != nil {
 		return nil, err
 	}
 
-	return &dto.FlowResponse{Flow: f, CurrentVersion: versions[0].Version, Definition: def}, nil
+	def, err := flowdef.ParseDefinition(version.Definition)
+	if err != nil {
+		return nil, err
+	}
+
+	return &dto.FlowResponse{Flow: f, CurrentVersion: version.Version, Definition: def}, nil
 }

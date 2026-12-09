@@ -5,7 +5,6 @@ import (
 
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/samber/lo"
 )
 
 // Flow is a saved automation that runs its current version.
@@ -39,7 +38,7 @@ func FromEnt(e *ent.Flow) *Flow {
 		ID:               e.ID,
 		LookupKey:        e.LookupKey,
 		Name:             e.Name,
-		CurrentVersionID: lo.FromPtr(e.CurrentVersionID),
+		CurrentVersionID: e.CurrentVersionID,
 		EnvironmentID:    e.EnvironmentID,
 		BaseModel: types.BaseModel{
 			TenantID:  e.TenantID,
