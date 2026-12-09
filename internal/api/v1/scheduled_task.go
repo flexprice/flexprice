@@ -148,7 +148,7 @@ func (h *ScheduledTaskHandler) ListScheduledTasks(c *gin.Context) {
 
 // @Summary Update a scheduled task
 // @ID updateScheduledTask
-// @Description Use when pausing, resuming, renaming or rescheduling a scheduled task. Send at least one of enabled, name or schedule.
+// @Description Use when pausing, resuming, renaming, rescheduling or changing the email recipients of a scheduled task. Send at least one of enabled, name, schedule or email_config. Email recipients are rejected for hourly exports.
 // @Description Changing schedule.timezone (an export without a schedule runs in UTC) is rejected once the export has a completed run; create a new export instead. A schedule time that daylight saving skips in its timezone is rejected for daily, weekly and monthly exports.
 // @Tags Scheduled Tasks
 // @Accept json
