@@ -258,7 +258,7 @@ func (v *validation) checkInputs(a *Action, s Step, path string, sc scope) {
 	if err := dec.Decode(in); err != nil {
 		var typeErr *json.UnmarshalTypeError
 		if ierr.As(err, &typeErr) && typeErr.Field != "" {
-			v.add(inputsPath+"."+typeErr.Field, fmt.Sprintf("must be %s.", jsonKind(typeErr.Type)))
+			v.add(inputsPath+"."+problemPath(typeErr.Field), fmt.Sprintf("must be %s.", jsonKind(typeErr.Type)))
 		} else {
 			v.add(inputsPath, "can't be read.")
 		}

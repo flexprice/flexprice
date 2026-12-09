@@ -365,8 +365,9 @@ func TestParseDefinition(t *testing.T) {
 			wantSteps: []string{"b"},
 		},
 		{name: "wrong type", def: `{"schema_version": "1"}`, wantPaths: []string{"schema_version"}},
-		{name: "wrong type inside a step", def: `{"steps": [{"id": 5}]}`, wantPaths: []string{"steps.0.id"}},
+		{name: "wrong type inside a branch", def: `{"steps": [{"id": "a"}, {"id": "b", "then": [{"id": 5}]}]}`, wantPaths: []string{"steps[1].then[0].id"}},
 		{name: "unknown field", def: `{"schema_version": 1, "bogus": true}`, wantPaths: []string{"bogus"}},
+		{name: "unknown field inside a branch", def: `{"steps": [{"id": "a"}, {"id": "b", "then": [{"id": "c", "bogus": 1}]}]}`, wantPaths: []string{"steps[1].then[0].bogus"}},
 		{name: "not an object", def: `"flow"`, wantPaths: []string{"definition"}},
 		{
 			name:      "over the size limit",
