@@ -6182,12 +6182,14 @@
         "enum": [
           "published",
           "deleted",
-          "archived"
+          "archived",
+          "suppressed"
         ],
         "x-enum-varnames": [
           "StatusPublished",
           "StatusDeleted",
-          "StatusArchived"
+          "StatusArchived",
+          "StatusSuppressed"
         ],
         "x-speakeasy-name-override": "Status"
       },

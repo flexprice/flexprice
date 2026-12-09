@@ -16,6 +16,8 @@ type CreateUserRequest struct {
 	Name  string         `json:"name,omitempty" validate:"omitempty"`         // Display name; optional for service accounts
 	Roles []string       `json:"roles,omitempty" validate:"omitempty"`        // Required when type is "service_account"
 	Email string         `json:"email,omitempty" validate:"omitempty,email"`  // Required when type is "user"
+	// RedirectTo is sent by the dashboard only: the invite is emailed with a link to this page.
+	RedirectTo string `json:"redirect_to,omitempty" validate:"omitempty,url" swaggerignore:"true"`
 }
 
 func (r *CreateUserRequest) Validate() error {

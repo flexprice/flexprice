@@ -157,6 +157,11 @@ const defaultRelativeRangeToken = "last_7_days"
 // rangeSeparator splits an absolute "<from>..<to>" range string.
 const rangeSeparator = ".."
 
+// FormatRange renders an absolute range.
+func FormatRange(from, to time.Time) string {
+	return from.UTC().Format(time.DateOnly) + rangeSeparator + to.UTC().Format(time.DateOnly)
+}
+
 // relativeRangePattern matches "last_<N>_day(s)" / "last_<N>_hour(s)" tokens.
 var relativeRangePattern = regexp.MustCompile(`^last_([0-9]+)_(day|days|hour|hours)$`)
 
@@ -243,7 +248,7 @@ func parseRelativeRange(token string) (time.Time, time.Time, error) {
 }
 
 func parseDate(s string) (time.Time, error) {
-	t, err := time.Parse("2006-01-02", s)
+	t, err := time.Parse(time.DateOnly, s)
 	if err != nil {
 		return time.Time{}, ierr.NewError("invalid date").WithHint("expected YYYY-MM-DD").Mark(ierr.ErrValidation)
 	}

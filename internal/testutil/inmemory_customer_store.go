@@ -3,6 +3,7 @@ package testutil
 import (
 	"context"
 	"strings"
+	"sync"
 
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -13,6 +14,7 @@ import (
 // InMemoryCustomerStore implements customer.Repository
 type InMemoryCustomerStore struct {
 	*InMemoryStore[*customer.Customer]
+	realtimeEligible sync.Map // customer ID -> bool
 }
 
 // NewInMemoryCustomerStore creates a new in-memory customer store
@@ -69,10 +71,22 @@ func (s *InMemoryCustomerStore) Create(ctx context.Context, c *customer.Customer
 	return s.InMemoryStore.Create(ctx, c.ID, copyCustomer(c))
 }
 
+func customerStatusPublished(s types.Status) bool {
+	return types.CustomerStatusOrDefault(s) == string(types.StatusPublished)
+}
+
 func (s *InMemoryCustomerStore) Get(ctx context.Context, id string) (*customer.Customer, error) {
 	c, err := s.InMemoryStore.Get(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+	if !types.IsCustomerStatusReadable(c.Status) {
+		return nil, ierr.NewError("customer not found").
+			WithHintf("Customer with ID %s was not found", id).
+			WithReportableDetails(map[string]any{
+				"customer_id": id,
+			}).
+			Mark(ierr.ErrNotFound)
 	}
 	return copyCustomer(c), nil
 }
@@ -82,6 +96,7 @@ func (s *InMemoryCustomerStore) GetByLookupKey(ctx context.Context, lookupKey st
 	filterFn := func(ctx context.Context, c *customer.Customer, _ interface{}) bool {
 		return c.ExternalID == lookupKey &&
 			c.TenantID == types.GetTenantID(ctx) &&
+			customerStatusPublished(c.Status) &&
 			CheckEnvironmentFilter(ctx, c.EnvironmentID)
 	}
 
@@ -128,6 +143,16 @@ func (s *InMemoryCustomerStore) ListAll(ctx context.Context, filter *types.Custo
 
 func (s *InMemoryCustomerStore) Update(ctx context.Context, c *customer.Customer) error {
 	return s.InMemoryStore.Update(ctx, c.ID, copyCustomer(c))
+}
+
+func (s *InMemoryCustomerStore) UpdateStatus(ctx context.Context, customerID string, status types.Status) error {
+	c, err := s.InMemoryStore.Get(ctx, customerID)
+	if err != nil {
+		return err
+	}
+	updated := copyCustomer(c)
+	updated.Status = status
+	return s.InMemoryStore.Update(ctx, customerID, updated)
 }
 
 func (s *InMemoryCustomerStore) Delete(ctx context.Context, customer *customer.Customer) error {
@@ -194,17 +219,12 @@ func customerFilterFn(ctx context.Context, c *customer.Customer, filter interfac
 		}
 	}
 
-	// Mirror CustomerQueryOptions.ApplyStatusFilter: a non-empty GetStatus is an
-	// equality predicate. Empty means published+archived (search default).
-	cs := string(c.Status)
-	if cs == "" {
-		cs = string(types.StatusPublished)
+	cs := types.CustomerStatusOrDefault(c.Status)
+	// No filter may reach suppressed rows
+	if !types.IsCustomerStatusReadable(c.Status) {
+		return false
 	}
-	if status := f.GetStatus(); status != "" {
-		if cs != status {
-			return false
-		}
-	} else if cs != string(types.StatusPublished) && cs != string(types.StatusArchived) {
+	if status := f.GetStatus(); status != "" && cs != status {
 		return false
 	}
 
@@ -253,6 +273,32 @@ func (s *InMemoryCustomerStore) ListByFilter(ctx context.Context, filter *types.
 // CountByFilter counts customers based on filter
 func (s *InMemoryCustomerStore) CountByFilter(ctx context.Context, filter *types.CustomerFilter) (int, error) {
 	return s.Count(ctx, filter)
+}
+
+func (s *InMemoryCustomerStore) GetUsageRollupEligible(ctx context.Context, id string) (*bool, error) {
+	if _, err := s.InMemoryStore.Get(ctx, id); err != nil {
+		return nil, err
+	}
+	eligible, ok := s.realtimeEligible.Load(id)
+	if !ok {
+		return nil, nil
+	}
+	return lo.ToPtr(eligible.(bool)), nil
+}
+
+func (s *InMemoryCustomerStore) SetUsageRollupEligible(ctx context.Context, id string, eligible bool) error {
+	if _, err := s.InMemoryStore.Get(ctx, id); err != nil {
+		return nil
+	}
+	s.realtimeEligible.Store(id, eligible)
+	return nil
+}
+
+func (s *InMemoryCustomerStore) ClearUsageRollupEligible(ctx context.Context, ids []string) error {
+	for _, id := range ids {
+		s.realtimeEligible.Delete(id)
+	}
+	return nil
 }
 
 // AssignDefaultBillingEntities needs the raw SQL join; it is covered by e2e only.

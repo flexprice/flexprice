@@ -12,6 +12,7 @@ type Repository interface {
 	// Core invoice operations
 	Create(ctx context.Context, inv *Invoice) error
 	Get(ctx context.Context, id string) (*Invoice, error)
+	GetWithoutLineItems(ctx context.Context, id string) (*Invoice, error)
 	// GetForUpdate retrieves an invoice with a row-level lock (SELECT FOR UPDATE).
 	// Must be called within a transaction so the lock is held until commit/rollback.
 	GetForUpdate(ctx context.Context, id string) (*Invoice, error)
@@ -62,7 +63,7 @@ type Repository interface {
 	GetRevenueTrend(ctx context.Context, windowCount int) ([]types.RevenueTrendWindow, error)
 	GetInvoicePaymentStatus(ctx context.Context) (*types.InvoicePaymentStatus, error)
 
-	// ListPendingInvoicesByProvider returns finalized+unpaid invoices for tenant/env pairs
-	// that have an active connection for the given provider.
+	// ListPendingInvoicesByProvider returns finalized+unpaid invoices already synced to
+	// an active connection of the given provider.
 	ListPendingInvoicesByProvider(ctx context.Context, provider types.SecretProvider) ([]PendingProviderInvoice, error)
 }

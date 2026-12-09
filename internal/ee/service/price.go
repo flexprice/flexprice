@@ -139,6 +139,7 @@ func (s *priceService) CreatePrice(ctx context.Context, req dto.CreatePriceReque
 	if p.EntityType == types.PRICE_ENTITY_TYPE_PLAN {
 		s.syncPriceToQuickBooksIfEnabled(ctx, p.ID, p.EntityID)
 	}
+	s.markPriceSourceChanged(ctx, p)
 	return response, nil
 }
 
@@ -467,6 +468,11 @@ func (s *priceService) CreateBulkPrice(ctx context.Context, req dto.CreateBulkPr
 				s.syncPriceToQuickBooksIfEnabled(syncCtx, priceResp.Price.ID, priceResp.Price.EntityID)
 			}
 		}
+	}
+	// One evaluation per plan or addon, however many of its prices the batch created.
+	created := lo.UniqBy(response.Items, func(p *dto.PriceResponse) string { return string(p.EntityType) + ":" + p.EntityID })
+	for _, priceResp := range created {
+		s.markPriceSourceChanged(ctx, priceResp.Price)
 	}
 
 	return response, nil
@@ -1066,6 +1072,7 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 		if newPriceResp.Price.EntityType == types.PRICE_ENTITY_TYPE_PLAN {
 			s.syncPriceToQuickBooksIfEnabled(ctx, newPriceResp.Price.ID, newPriceResp.Price.EntityID)
 		}
+		s.markPriceSourceChanged(ctx, existingPrice)
 
 		return newPriceResp, nil
 	} else {
@@ -1107,6 +1114,7 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 		}
 
 		response := &dto.PriceResponse{Price: existingPrice}
+		s.markPriceSourceChanged(ctx, existingPrice)
 
 		return response, nil
 	}
@@ -1160,28 +1168,28 @@ func (s *priceService) DeletePrice(ctx context.Context, id string, req dto.Delet
 	if err := s.PriceRepo.Update(ctx, price, true); err != nil {
 		return err
 	}
+	s.markPriceSourceChanged(ctx, price)
 
 	return nil
+}
+
+// markPriceSourceChanged clears the usage rollup eligibility of the customers billed on a plan or addon
+// once one of its prices is added, edited or ended.
+func (s *priceService) markPriceSourceChanged(ctx context.Context, p *price.Price) {
+	switch p.EntityType {
+	case types.PRICE_ENTITY_TYPE_PLAN:
+		NewUsageRollupService(s.ServiceParams).ClearEligibility(ctx, UsageRollupPlan, p.EntityID)
+	case types.PRICE_ENTITY_TYPE_ADDON:
+		NewUsageRollupService(s.ServiceParams).ClearEligibility(ctx, UsageRollupAddon, p.EntityID)
+	}
 }
 
 // calculateBucketedMaxCost calculates cost for bucketed max values
 // Each value in the array represents max usage in its time bucket
 func (s *priceService) calculateBucketedMaxCost(ctx context.Context, price *price.Price, bucketedValues []decimal.Decimal) decimal.Decimal {
 	totalCost := decimal.Zero
-
-	// For tiered pricing, handle each bucket's max value according to tier mode
-	if price.BillingModel == types.BILLING_MODEL_TIERED {
-		// Process each bucket's max value independently through its appropriate tier
-		for _, maxValue := range bucketedValues {
-			bucketCost := s.calculateTieredCost(ctx, price, maxValue)
-			totalCost = totalCost.Add(bucketCost)
-		}
-	} else {
-		// For non-tiered pricing (flat fee, package), process each bucket independently
-		for _, maxValue := range bucketedValues {
-			bucketCost := s.calculateSingletonCost(ctx, price, maxValue)
-			totalCost = totalCost.Add(bucketCost)
-		}
+	for _, maxValue := range bucketedValues {
+		totalCost = totalCost.Add(s.calculateSingletonCost(ctx, price, maxValue))
 	}
 
 	return totalCost.Round(types.GetCurrencyPrecision(price.Currency))
@@ -1255,11 +1263,7 @@ func (s *priceService) CalculateBucketedCost(ctx context.Context, price *price.P
 func (s *priceService) CalculateCostFromUsageResults(ctx context.Context, price *price.Price, results []events.UsageResult) decimal.Decimal {
 	totalCost := decimal.Zero
 	for _, r := range results {
-		if price.BillingModel == types.BILLING_MODEL_TIERED {
-			totalCost = totalCost.Add(s.calculateTieredCost(ctx, price, r.Value))
-		} else {
-			totalCost = totalCost.Add(s.calculateSingletonCost(ctx, price, r.Value))
-		}
+		totalCost = totalCost.Add(s.calculateSingletonCost(ctx, price, r.Value))
 	}
 	return totalCost.Round(types.GetCurrencyPrecision(price.Currency))
 }

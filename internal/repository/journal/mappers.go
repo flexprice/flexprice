@@ -23,6 +23,7 @@ func FromEnt(e *ent.JournalEntry, lines []*ent.JournalLine) *domainJournal.Entry
 		WithContractID(lo.FromPtr(e.ContractID)).
 		WithCurrency(e.Currency).
 		WithReversalOf(lo.FromPtr(e.ReversalOf)).
+		WithEntryStatus(types.JournalEntryStatus(e.EntryStatus)).
 		WithLines(lo.Map(lines, func(l *ent.JournalLine, _ int) *domainJournal.Line { return LineFromEnt(l) })).
 		WithCreatedAt(e.CreatedAt).
 		Build()

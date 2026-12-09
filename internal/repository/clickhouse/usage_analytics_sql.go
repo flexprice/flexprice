@@ -216,8 +216,7 @@ func lineSlices(q *usageanalytics.Query, lines []usageanalytics.LineWindow) []li
 // linesCTE has one row per line slice.
 func (b *breakdownSQLBuilder) linesCTE() string {
 	var lineIDs, meterIDs, featureIDs, customerIDs, prices, listPrices []string
-	var starts, ends []int64
-	var primary []uint8
+	var starts, ends, primary []int64
 	for _, sl := range lineSlices(b.query, b.params.Lines) {
 		lineIDs = append(lineIDs, sl.line.LineItemID)
 		meterIDs = append(meterIDs, sl.line.MeterID)
@@ -227,7 +226,7 @@ func (b *breakdownSQLBuilder) linesCTE() string {
 		ends = append(ends, sl.end)
 		prices = append(prices, sl.line.UnitPrice.String())
 		listPrices = append(listPrices, sl.line.ListUnitPrice.String())
-		primary = append(primary, lo.Ternary[uint8](sl.primary, 1, 0))
+		primary = append(primary, lo.Ternary[int64](sl.primary, 1, 0))
 	}
 	return fmt.Sprintf(`lines AS (
     SELECT

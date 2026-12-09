@@ -1,4 +1,4 @@
-# On every push to develop, publish the TypeScript SDK to the SDK repo's develop branch and to npm as @flexprice/sdk@dev.
+# On every push to develop that changes the TypeScript SDK, publish it to the SDK repo's develop branch and to npm as @flexprice/sdk@dev.
 
 name: Generate Dev TypeScript SDK
 
@@ -20,6 +20,7 @@ jobs:
       contents: read
     outputs:
       version: ${{ steps.version.outputs.version }}
+      sdk_hash: ${{ steps.stamp.outputs.sdk_hash }}
     env:
       SPEAKEASY_API_KEY: ${{ secrets.SPEAKEASY_API_KEY }}
     steps:
@@ -93,11 +94,19 @@ jobs:
         run: make ts-sdk-check
 
       - name: Apply dev version to SDK artifact
+        id: stamp
         env:
           SDK_VERSION: ${{ steps.version.outputs.version }}
         run: |
           ./scripts/force-sdk-version.sh "$SDK_VERSION"
-          (cd api/typescript && npm pkg set flexpriceCommit="$GITHUB_SHA")
+          cd api/typescript
+          # Hash the uploaded files with the version masked, so a build that only bumps the version matches the last one.
+          SDK_HASH=$(find . -type f ! -path '*/.*' | LC_ALL=C sort | while read -r f; do
+            echo "$f"
+            sed "s/${SDK_VERSION//./\\.}/VERSION/g" "$f"
+          done | sha256sum | cut -d' ' -f1)
+          npm pkg set flexpriceCommit="$GITHUB_SHA" flexpriceSdkHash="$SDK_HASH"
+          echo "sdk_hash=$SDK_HASH" >> "$GITHUB_OUTPUT"
 
       - name: Upload api-typescript artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -112,21 +121,26 @@ jobs:
       contents: read
     env:
       VERSION: ${{ needs.generate.outputs.version }}
+      SDK_HASH: ${{ needs.generate.outputs.sdk_hash }}
       REPO: ${{ vars.SDK_TYPESCRIPT_REPO || 'flexprice/javascript-sdk' }}
     steps:
-      # Skip when npm dev was built from this commit or a newer one, so a re-run never publishes older code.
+      # Skip when npm dev and the SDK repo's develop branch both have this SDK, or develop has moved past this commit, so a re-run never publishes older code.
       - name: Check npm dev tag
         id: devtag
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          DEV_COMMIT=$(npm view @flexprice/sdk@dev flexpriceCommit)
-          if [ -n "$DEV_COMMIT" ]; then
-            STATUS=$(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" "https://api.github.com/repos/${GITHUB_REPOSITORY}/compare/${DEV_COMMIT}...${GITHUB_SHA}?per_page=1" | jq -r .status)
+          DEV_HASH=$(npm view @flexprice/sdk@dev flexpriceSdkHash)
+          BRANCH_HASH=$(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github.raw+json" "https://api.github.com/repos/${REPO}/contents/package.json?ref=develop" | jq -r '.flexpriceSdkHash // empty' || true)
+          if [ -n "$DEV_HASH" ] && [ "$DEV_HASH" = "$SDK_HASH" ] && [ "$BRANCH_HASH" = "$SDK_HASH" ]; then
+            echo "::notice::The SDK is unchanged on npm dev and ${REPO}@develop, so ${VERSION} is not pushed or published."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
-          if [ "$STATUS" = "identical" ] || [ "$STATUS" = "behind" ]; then
-            echo "::notice::npm dev was built from ${DEV_COMMIT::7}, the same as or newer than ${GITHUB_SHA::7}, so ${VERSION} is not pushed or published."
+          DEVELOP_SHA=$(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github.sha" "https://api.github.com/repos/${GITHUB_REPOSITORY}/commits/develop")
+          if [ "$DEVELOP_SHA" != "$GITHUB_SHA" ]; then
+            echo "::notice::develop has moved on to ${DEVELOP_SHA::7}, so ${VERSION} from ${GITHUB_SHA::7} is not pushed or published."
             echo "publish=false" >> "$GITHUB_OUTPUT"
           else
             echo "publish=true" >> "$GITHUB_OUTPUT"

@@ -35,6 +35,10 @@ func currencyMetric(m types.Metric, shapes ...types.Shape) *BillingMetric {
 	}
 }
 
+var paymentDimensions = []string{"payment_status_group", "payment_flow", "payment_channel", "payment_gateway", "payment_method_type", "currency"}
+
+var refundDimensions = []string{"refund_reason", "payment_gateway", "currency"}
+
 var billingMetrics = map[types.Metric]*BillingMetric{
 	types.MetricTotalReceivables: {
 		Metric:     types.MetricTotalReceivables,
@@ -73,6 +77,46 @@ var billingMetrics = map[types.Metric]*BillingMetric{
 	types.MetricInvoiceTotal:    invoiceTotalMetric(types.MetricInvoiceTotal),
 	types.MetricNetBilling:      currencyMetric(types.MetricNetBilling, types.ShapeScalar, types.ShapeTimeseries),
 	types.MetricActiveCustomers: currencyMetric(types.MetricActiveCustomers, types.ShapeScalar),
+	types.MetricCheckoutSessions: {
+		Metric:     types.MetricCheckoutSessions,
+		Dimensions: []string{"checkout_outcome", "checkout_action", "payment_provider", "customer_id"},
+		Shapes:     types.AllShapes,
+	},
+	types.MetricCheckoutConversion: {
+		Metric:     types.MetricCheckoutConversion,
+		Dimensions: []string{"checkout_action", "payment_provider", "customer_id"},
+		Shapes:     types.AllShapes,
+	},
+	types.MetricPayments: {
+		Metric:     types.MetricPayments,
+		Dimensions: paymentDimensions,
+		Shapes:     types.AllShapes,
+		Currency:   true,
+	},
+	types.MetricPaymentVolume: {
+		Metric:     types.MetricPaymentVolume,
+		Dimensions: paymentDimensions,
+		Shapes:     types.AllShapes,
+		Currency:   true,
+	},
+	types.MetricPaymentsCollected: {
+		Metric:     types.MetricPaymentsCollected,
+		Dimensions: paymentDimensions,
+		Shapes:     types.AllShapes,
+		Currency:   true,
+	},
+	types.MetricPaymentFailures: {
+		Metric:     types.MetricPaymentFailures,
+		Dimensions: []string{"failure_reason", "failure_source", "payment_gateway", "payment_method_type", "payment_outcome", "payment_origin", "currency"},
+		Shapes:     types.AllShapes,
+		Currency:   true,
+	},
+	types.MetricRefunds: {
+		Metric:     types.MetricRefunds,
+		Dimensions: refundDimensions,
+		Shapes:     types.AllShapes,
+		Currency:   true,
+	},
 	types.MetricEventsVolume: {
 		Metric:       types.MetricEventsVolume,
 		Dimensions:   []string{"meter_id"},

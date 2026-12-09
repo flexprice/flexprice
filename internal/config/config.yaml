@@ -507,6 +507,9 @@ flexprice_s3_imports:
 marketplace:
   aws:
     region: "" # Set via FLEXPRICE_MARKETPLACE_AWS_REGION env var
+    # "static" (default) uses access_key_id/secret_access_key; "ambient" uses the AWS default
+    # credential chain (ECS task IAM role, EKS IRSA / Pod Identity, EC2 instance profile).
+    credential_source: "" # Set via FLEXPRICE_MARKETPLACE_AWS_CREDENTIAL_SOURCE env var ("static" or "ambient")
     access_key_id: "" # Set via FLEXPRICE_MARKETPLACE_AWS_ACCESS_KEY_ID env var
     secret_access_key: "" # Set via FLEXPRICE_MARKETPLACE_AWS_SECRET_ACCESS_KEY env var
     # session_token only for temporary (ASIA...) keys; leave unset for a long-lived AKIA... key.
@@ -566,6 +569,15 @@ meter_usage_tracking_lazy:
   consumer_group: "v1_meter_usage_tracking_service_lazy"
   topic_dlq: "meter_usage_tracking_service_lazy_dlq"
 
+# Hourly per-customer meter quantities in Redis for real-time usage reads.
+usage_rollup:
+  enabled: false # master switch; when true, runs only for enabled_tenants
+  enabled_tenants: [] # tenant IDs whose wallet reads are served from the usage rollup
+  shadow_tenants: [] # tenant IDs whose wallet reads are served from the old path and compared with the usage rollup
+  late_window: "3h" # usage newer than this stays in Redis; older is finalized by the checkpoint job
+  cutoff_grace: "10m" # lets ClickHouse catch up before the checkpoint job reads an hour
+  hourly_usage_ttl: "6h" # must exceed late_window + cutoff_grace + 1h
+
 # Usage-driven alert pipeline: meter-usage post-insert schedules a debounced
 # per-customer Temporal workflow (spend + entitlement grants + wallet alerts).
 usage_alerts:
@@ -604,6 +616,28 @@ activity:
 gemini:
   api_key: ""
   model: "gemini-2.5-flash-lite"
+
+reducto:
+  api_key: "" # Set via FLEXPRICE_REDUCTO_API_KEY
+  base_url: "https://platform.reducto.ai"
+  timeout_seconds: 300
+
+openrouter:
+  api_key: ""
+  base_url: "https://openrouter.ai/api/v1"
+  model: "google/gemini-2.5-pro"
+  timeout_seconds: 60
+  zdr: true
+  data_collection: "deny" # "allow" only for free models in local testing: they log prompts
+
+customer_match:
+  enabled: true
+  model: "openai/gpt-4.1-mini"
+  max_steps: 8
+  max_tool_calls: 12
+  timeout_seconds: 60
+  existing_threshold: 85
+  possible_threshold: 40
 
 whop:
   base_url: "" # "https://sandbox-api.whop.com" - for sandbox whop testing

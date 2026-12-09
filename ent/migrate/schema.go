@@ -607,12 +607,19 @@ var (
 		{Name: "created_by", Type: field.TypeString, Nullable: true},
 		{Name: "updated_by", Type: field.TypeString, Nullable: true},
 		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
-		{Name: "customer_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
-		{Name: "currency", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(3)"}},
+		{Name: "customer_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "name", Type: field.TypeString, Default: ""},
+		{Name: "currency", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(3)"}},
 		{Name: "term_start", Type: field.TypeTime, Nullable: true},
+		{Name: "contract_value", Type: field.TypeOther, Nullable: true, SchemaType: map[string]string{"postgres": "numeric(20,8)"}},
 		{Name: "term_end", Type: field.TypeTime, Nullable: true},
 		{Name: "ended_at", Type: field.TypeTime, Nullable: true},
 		{Name: "contract_status", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "document", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "extraction_status", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "extraction", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "extraction_error", Type: field.TypeString, Nullable: true, Size: 2147483647},
+		{Name: "review", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 	}
 	// ContractsTable holds the schema information for the "contracts" table.
 	ContractsTable = &schema.Table{
@@ -1159,6 +1166,7 @@ var (
 		{Name: "contact_persons", Type: field.TypeJSON, Nullable: true},
 		{Name: "billing_entity_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "settings", Type: field.TypeJSON, Nullable: true},
+		{Name: "usage_rollup_eligible", Type: field.TypeBool, Nullable: true},
 	}
 	// CustomersTable holds the schema information for the "customers" table.
 	CustomersTable = &schema.Table{
@@ -1207,6 +1215,95 @@ var (
 				Annotation: &entsql.IndexAnnotation{
 					Where: "((settings IS NOT NULL) AND ((status)::text = 'published'::text))",
 				},
+			},
+		},
+	}
+	// CustomerDeletionCategoriesColumns holds the columns for the "customer_deletion_categories" table.
+	CustomerDeletionCategoriesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by", Type: field.TypeString, Nullable: true},
+		{Name: "updated_by", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "request_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "category", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(60)"}},
+		{Name: "disposition", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(30)"}},
+		{Name: "legal_basis", Type: field.TypeString, Nullable: true, Size: 2147483647},
+		{Name: "verified_at", Type: field.TypeTime, Nullable: true},
+		{Name: "verification_result", Type: field.TypeJSON, Nullable: true},
+	}
+	// CustomerDeletionCategoriesTable holds the schema information for the "customer_deletion_categories" table.
+	CustomerDeletionCategoriesTable = &schema.Table{
+		Name:       "customer_deletion_categories",
+		Columns:    CustomerDeletionCategoriesColumns,
+		PrimaryKey: []*schema.Column{CustomerDeletionCategoriesColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "customerdeletioncategory_request_id_category",
+				Unique:  true,
+				Columns: []*schema.Column{CustomerDeletionCategoriesColumns[8], CustomerDeletionCategoriesColumns[9]},
+			},
+			{
+				Name:    "customerdeletioncategory_tenant_id_environment_id_disposition",
+				Unique:  false,
+				Columns: []*schema.Column{CustomerDeletionCategoriesColumns[1], CustomerDeletionCategoriesColumns[7], CustomerDeletionCategoriesColumns[10]},
+			},
+		},
+	}
+	// CustomerDeletionRequestsColumns holds the columns for the "customer_deletion_requests" table.
+	CustomerDeletionRequestsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by", Type: field.TypeString, Nullable: true},
+		{Name: "updated_by", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "customer_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "external_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(255)"}},
+		{Name: "subject_ref", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(64)"}},
+		{Name: "state", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(30)"}},
+		{Name: "requested_at", Type: field.TypeTime},
+		{Name: "suppressed_at", Type: field.TypeTime, Nullable: true},
+		{Name: "redacted_at", Type: field.TypeTime, Nullable: true},
+		{Name: "cooldown_until", Type: field.TypeTime, Nullable: true},
+		{Name: "irreversible_started_at", Type: field.TypeTime, Nullable: true},
+		{Name: "requested_via", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "retention_policy", Type: field.TypeJSON, Nullable: true},
+		{Name: "failure_reason", Type: field.TypeString, Nullable: true, Size: 2147483647},
+	}
+	// CustomerDeletionRequestsTable holds the schema information for the "customer_deletion_requests" table.
+	CustomerDeletionRequestsTable = &schema.Table{
+		Name:       "customer_deletion_requests",
+		Columns:    CustomerDeletionRequestsColumns,
+		PrimaryKey: []*schema.Column{CustomerDeletionRequestsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "customerdeletionrequest_tenant_id_environment_id_customer_id",
+				Unique:  true,
+				Columns: []*schema.Column{CustomerDeletionRequestsColumns[1], CustomerDeletionRequestsColumns[7], CustomerDeletionRequestsColumns[8]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "((state)::text = ANY (ARRAY['pending_suppression'::text, 'suppressed'::text, 'redacting'::text]) AND (status)::text = 'published'::text)",
+				},
+			},
+			{
+				Name:    "customerdeletionrequest_tenant_id_environment_id_external_id",
+				Unique:  false,
+				Columns: []*schema.Column{CustomerDeletionRequestsColumns[1], CustomerDeletionRequestsColumns[7], CustomerDeletionRequestsColumns[9]},
+			},
+			{
+				Name:    "customerdeletionrequest_tenant_id_environment_id_subject_ref",
+				Unique:  false,
+				Columns: []*schema.Column{CustomerDeletionRequestsColumns[1], CustomerDeletionRequestsColumns[7], CustomerDeletionRequestsColumns[10]},
+			},
+			{
+				Name:    "customerdeletionrequest_tenant_id_environment_id_state",
+				Unique:  false,
+				Columns: []*schema.Column{CustomerDeletionRequestsColumns[1], CustomerDeletionRequestsColumns[7], CustomerDeletionRequestsColumns[11]},
 			},
 		},
 	}
@@ -1511,6 +1608,14 @@ var (
 		{Name: "failed_at", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"postgres": "timestamptz"}},
 		{Name: "failure_reason", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "skip_payload", Type: field.TypeBool, Default: false},
+		{Name: "scope", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "step", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(32)"}},
+		{Name: "manifest_rows", Type: field.TypeUint64, Default: 0},
+		{Name: "manifest_events", Type: field.TypeUint64, Default: 0},
+		{Name: "deleted_meter_usage_rows", Type: field.TypeUint64, Default: 0},
+		{Name: "mutation_attempts", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "last_error", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(64)"}},
+		{Name: "recheck", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 	}
 	// EventDeletionRequestsTable holds the schema information for the "event_deletion_requests" table.
 	EventDeletionRequestsTable = &schema.Table{
@@ -2101,6 +2206,7 @@ var (
 		{Name: "contract_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "currency", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(10)"}},
 		{Name: "reversal_of", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "entry_status", Type: field.TypeString, Default: "draft", SchemaType: map[string]string{"postgres": "varchar(20)"}},
 	}
 	// JournalEntriesTable holds the schema information for the "journal_entries" table.
 	JournalEntriesTable = &schema.Table{
@@ -2130,6 +2236,11 @@ var (
 				Name:    "idx_journal_entry_customer",
 				Unique:  false,
 				Columns: []*schema.Column{JournalEntriesColumns[1], JournalEntriesColumns[7], JournalEntriesColumns[14]},
+			},
+			{
+				Name:    "idx_journal_entry_status",
+				Unique:  false,
+				Columns: []*schema.Column{JournalEntriesColumns[1], JournalEntriesColumns[7], JournalEntriesColumns[18]},
 			},
 		},
 	}
@@ -2219,6 +2330,7 @@ var (
 		{Name: "aggregation_type", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "total", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric(34,15)"}},
 		{Name: "aggregated_until", Type: field.TypeTime},
+		{Name: "period_start", Type: field.TypeTime, Nullable: true},
 		{Name: "invoice_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 	}
 	// MeterUsageCheckpointsTable holds the schema information for the "meter_usage_checkpoints" table.
@@ -2231,6 +2343,43 @@ var (
 				Name:    "meterusagecheckpoint_customer_meter_aggregated_until",
 				Unique:  true,
 				Columns: []*schema.Column{MeterUsageCheckpointsColumns[1], MeterUsageCheckpointsColumns[7], MeterUsageCheckpointsColumns[8], MeterUsageCheckpointsColumns[9], MeterUsageCheckpointsColumns[12]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "(period_start IS NULL)",
+				},
+			},
+			{
+				Name:    "meterusagecheckpoint_period_total",
+				Unique:  true,
+				Columns: []*schema.Column{MeterUsageCheckpointsColumns[1], MeterUsageCheckpointsColumns[7], MeterUsageCheckpointsColumns[8], MeterUsageCheckpointsColumns[9], MeterUsageCheckpointsColumns[13]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "(period_start IS NOT NULL)",
+				},
+			},
+		},
+	}
+	// MeterUsageCheckpointWatermarksColumns holds the columns for the "meter_usage_checkpoint_watermarks" table.
+	MeterUsageCheckpointWatermarksColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by", Type: field.TypeString, Nullable: true},
+		{Name: "updated_by", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "customer_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "aggregated_until", Type: field.TypeTime},
+	}
+	// MeterUsageCheckpointWatermarksTable holds the schema information for the "meter_usage_checkpoint_watermarks" table.
+	MeterUsageCheckpointWatermarksTable = &schema.Table{
+		Name:       "meter_usage_checkpoint_watermarks",
+		Columns:    MeterUsageCheckpointWatermarksColumns,
+		PrimaryKey: []*schema.Column{MeterUsageCheckpointWatermarksColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "meterusagecheckpointwatermark_customer",
+				Unique:  true,
+				Columns: []*schema.Column{MeterUsageCheckpointWatermarksColumns[1], MeterUsageCheckpointWatermarksColumns[7], MeterUsageCheckpointWatermarksColumns[8]},
 			},
 		},
 	}
@@ -2409,6 +2558,8 @@ var (
 		{Name: "service_start", Type: field.TypeTime},
 		{Name: "service_end", Type: field.TypeTime, Nullable: true},
 		{Name: "pob_status", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "product_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "allocated_amount", Type: field.TypeOther, Default: "0", SchemaType: map[string]string{"postgres": "numeric(20,8)"}},
 	}
 	// PerformanceObligationsTable holds the schema information for the "performance_obligations" table.
 	PerformanceObligationsTable = &schema.Table{
@@ -2809,12 +2960,15 @@ var (
 		{Name: "created_by", Type: field.TypeString, Nullable: true},
 		{Name: "updated_by", Type: field.TypeString, Nullable: true},
 		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
-		{Name: "connection_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "connection_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "entity_type", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "interval", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(20)"}},
 		{Name: "enabled", Type: field.TypeBool, Default: true},
 		{Name: "job_config", Type: field.TypeJSON, Nullable: true},
 		{Name: "temporal_schedule_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(100)"}},
+		{Name: "name", Type: field.TypeString, Nullable: true},
+		{Name: "schedule", Type: field.TypeJSON, Nullable: true},
+		{Name: "source_config", Type: field.TypeJSON, Nullable: true},
 	}
 	// ScheduledTasksTable holds the schema information for the "scheduled_tasks" table.
 	ScheduledTasksTable = &schema.Table{
@@ -3852,6 +4006,8 @@ var (
 		CreditNotesTable,
 		CreditNoteLineItemsTable,
 		CustomersTable,
+		CustomerDeletionCategoriesTable,
+		CustomerDeletionRequestsTable,
 		EmailLogsTable,
 		EntitlementsTable,
 		EntitlementGrantsTable,
@@ -3871,6 +4027,7 @@ var (
 		JournalLinesTable,
 		MetersTable,
 		MeterUsageCheckpointsTable,
+		MeterUsageCheckpointWatermarksTable,
 		PaymentsTable,
 		PaymentAttemptsTable,
 		PaymentMethodsTable,

@@ -8,6 +8,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/clock"
 
+	"github.com/sourcegraph/conc/pool"
 	"go.temporal.io/api/serviceerror"
 
 	"github.com/flexprice/flexprice/internal/cache"
@@ -55,42 +56,43 @@ func (s *meterUsageTrackingService) runMeterUsagePostInsertSideEffects(ctx conte
 	}
 }
 
-// runBulkMeterUsagePostInsertSideEffects is the batch-mode sibling of runMeterUsagePostInsertSideEffects.
-// It fans out scheduleUsageAlertWorkflow once per unique external_customer_id in the successfully-inserted event set.
+// runBulkMeterUsagePostInsertSideEffects runs the single-event side effects once per
+// unique external_customer_id, from that customer's earliest event.
 func (s *meterUsageTrackingService) runBulkMeterUsagePostInsertSideEffects(ctx context.Context, insertedEvents []*events.Event) {
-	// NOTE: we're only running the usage alert workflow for now, so this check is for early return
-	if !s.Config.UsageAlerts.Enabled || len(insertedEvents) == 0 {
-		return
-	}
-
-	seen := make(map[string]struct{}, len(insertedEvents))
+	earliest := make(map[string]*events.Event, len(insertedEvents))
+	order := make([]string, 0, len(insertedEvents))
 	for _, evt := range insertedEvents {
 		if evt == nil || evt.ExternalCustomerID == "" {
 			continue
 		}
-		if _, ok := seen[evt.ExternalCustomerID]; ok {
-			continue
+		current, ok := earliest[evt.ExternalCustomerID]
+		if !ok {
+			order = append(order, evt.ExternalCustomerID)
 		}
-		seen[evt.ExternalCustomerID] = struct{}{}
-
-		cust, err := s.CustomerRepo.GetByLookupKey(ctx, evt.ExternalCustomerID)
-		if err != nil {
-			if ierr.IsNotFound(err) {
-				continue
-			}
-			s.Logger.Error(ctx, "failed to resolve customer after bulk meter usage insert",
-				"error", err,
-				"external_customer_id", evt.ExternalCustomerID,
-			)
-			continue
+		if !ok || evt.Timestamp.Before(current.Timestamp) {
+			earliest[evt.ExternalCustomerID] = evt
 		}
-		if cust == nil {
-			continue
-		}
-
-		s.scheduleUsageAlertWorkflow(ctx, cust)
 	}
+
+	// Own deadline each; batch ctx may expire.
+	detached := context.WithoutCancel(ctx)
+	p := pool.New().WithMaxGoroutines(bulkPostInsertConcurrency)
+	for _, externalCustomerID := range order {
+		event := earliest[externalCustomerID]
+		p.Go(func() {
+			customerCtx, cancel := context.WithTimeout(detached, bulkPostInsertCustomerTimeout)
+			defer cancel()
+			s.runMeterUsagePostInsertSideEffects(customerCtx, event, nil)
+		})
+	}
+	p.Wait()
 }
+
+const (
+	bulkPostInsertConcurrency = 10
+	// Covers the 30s onboarding wait.
+	bulkPostInsertCustomerTimeout = 45 * time.Second
+)
 
 // Throttle TTL when delay is non-positive.
 const defaultUsageAlertThrottleTTL = time.Minute

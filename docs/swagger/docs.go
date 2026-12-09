@@ -1596,13 +1596,15 @@ const docTemplate = `{
                         "enum": [
                             "published",
                             "deleted",
-                            "archived"
+                            "archived",
+                            "suppressed"
                         ],
                         "type": "string",
                         "x-enum-varnames": [
                             "StatusPublished",
                             "StatusDeleted",
-                            "StatusArchived"
+                            "StatusArchived",
+                            "StatusSuppressed"
                         ],
                         "name": "status",
                         "in": "query"
@@ -3348,6 +3350,63 @@ const docTemplate = `{
                 "x-scope": "read"
             }
         },
+        "/contracts/upload": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when you have a signed contract file to read. Stores the file, creates a draft contract with extraction_status pending and queues AI extraction. Poll GET /contracts/{id} until extraction_status is completed or failed.",
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Contracts"
+                ],
+                "summary": "Upload contract",
+                "operationId": "uploadContract",
+                "parameters": [
+                    {
+                        "type": "file",
+                        "description": "Contract file (PDF, PNG or JPG, up to 20 MB)",
+                        "name": "file",
+                        "in": "formData",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/ContractResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Contract processing unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
+            }
+        },
         "/contracts/{id}": {
             "get": {
                 "security": [
@@ -3400,6 +3459,272 @@ const docTemplate = `{
                     }
                 },
                 "x-scope": "read"
+            }
+        },
+        "/contracts/{id}/activate": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when a completed draft contract starts. Activates the contract and its draft subscriptions from term_start, which must not be before the term start it was completed with. With revenue recognition on, its performance obligations follow asynchronously: active, or satisfied once their service has ended.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Contracts"
+                ],
+                "summary": "Activate contract",
+                "operationId": "activateContract",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Contract ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Term start",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/ActivateContractRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ContractResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
+            }
+        },
+        "/contracts/{id}/complete-draft": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use after reviewing a draft contract. Creates its subscription from the charges, and the given performance obligations, as drafts. With activate true, then activates the contract and its subscription; if activation fails the contract stays a completed draft to activate again. With revenue recognition on, its performance obligations follow asynchronously: active, or satisfied once their service has ended.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Contracts"
+                ],
+                "summary": "Complete draft contract",
+                "operationId": "completeContractDraft",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Contract ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Customer, products, charges, performance obligations and activation",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/CompleteDraftRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ContractResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
+            }
+        },
+        "/contracts/{id}/review": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use to load the reviewer's working copy of an uploaded contract's terms, with derived values and what is left to check. Before the first save it is the extraction.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Contracts"
+                ],
+                "summary": "Get contract review",
+                "operationId": "getContractReview",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Contract ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ContractReviewResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
+        "/contracts/{id}/review/{step}": {
+            "put": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use to save one review step (overview, customer, charges, promises or terms) of an uploaded contract: edited term values, confirmed terms, on the customer step the customer decision, on the charges step added and removed charges, and on the promises step the performance obligations.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Contracts"
+                ],
+                "summary": "Save contract review step",
+                "operationId": "saveContractReviewStep",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Contract ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "overview",
+                            "customer",
+                            "charges",
+                            "promises",
+                            "terms"
+                        ],
+                        "type": "string",
+                        "description": "Review step",
+                        "name": "step",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Step edits",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/SaveContractReviewRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ContractReviewResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
             }
         },
         "/costs": {
@@ -4902,6 +5227,118 @@ const docTemplate = `{
                 "x-scope": "write"
             }
         },
+        "/customers/deletion-requests": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when reviewing deletion requests across customers, including suppressed customers. Requires Super Admin access; service-account credentials are rejected. Lists the current environment only.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Customers"
+                ],
+                "summary": "List customer deletion requests",
+                "operationId": "listCustomerDeletionRequests",
+                "parameters": [
+                    {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "collectionFormat": "multi",
+                        "description": "Filter by deletion state",
+                        "name": "states",
+                        "in": "query"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "collectionFormat": "multi",
+                        "description": "Filter by customer IDs",
+                        "name": "customer_ids",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by subject reference",
+                        "name": "subject_ref",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Requested at or after (RFC3339)",
+                        "name": "start_time",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Requested at or before (RFC3339)",
+                        "name": "end_time",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page offset",
+                        "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Sort field: created_at, updated_at, requested_at, state",
+                        "name": "sort",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Sort order: asc or desc",
+                        "name": "order",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ListCustomerDeletionRequestsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Super Admin access required",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
         "/customers/external/{external_id}": {
             "get": {
                 "security": [
@@ -4953,6 +5390,69 @@ const docTemplate = `{
                         }
                     }
                 }
+            }
+        },
+        "/customers/external/{external_id}/deletion-request": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when checking the open deletion request of a customer by your own customer id. Requires Super Admin access; service-account credentials are rejected.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Customers"
+                ],
+                "summary": "Get customer deletion request by external ID",
+                "operationId": "getCustomerDeletionRequestByExternalID",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Customer external ID",
+                        "name": "external_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/CustomerDeletionRequestResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Super Admin access required",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
             }
         },
         "/customers/external/{external_id}/entitlements": {
@@ -5443,6 +5943,147 @@ const docTemplate = `{
                         }
                     }
                 }
+            }
+        },
+        "/customers/{id}/deletion-request": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when checking the open deletion request of a customer. Requires Super Admin access; service-account credentials are rejected.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Customers"
+                ],
+                "summary": "Get customer deletion request",
+                "operationId": "getCustomerDeletionRequest",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Customer ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/CustomerDeletionRequestResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Super Admin access required",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            },
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when a customer asks to be deleted. Requires Super Admin access; service-account credentials are rejected. Records the request and suppresses the customer, which becomes unreadable; repeat calls return the existing open request.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Customers"
+                ],
+                "summary": "Create customer deletion request",
+                "operationId": "createCustomerDeletionRequest",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Customer ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Deletion request",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/CreateCustomerDeletionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/CustomerDeletionRequestResponse"
+                        }
+                    },
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/CustomerDeletionRequestResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Super Admin access required, or tenant suspended",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
             }
         },
         "/customers/{id}/entitlements": {
@@ -6374,7 +7015,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Hard-deletes ingested events and the meter usage they produced for the named customers and period, optionally narrowed by feature or by exact event id. Refused when anything in scope has already been invoiced. Irreversible.",
+                "description": "Hard-deletes ingested events and the meter usage they produced for the named customers and period, optionally narrowed by feature or by exact event id. Irreversible. The deletion is asynchronous: a 202 only means the request was accepted and queued, and a schedule that runs every 30 minutes picks it up; pickup can take longer behind other requests. Poll GET /events/delete/{request_id} for the outcome. Synchronous refusals are an invalid request, a marketplace customer, an already invoiced period, a manually edited draft invoice in the period, a deletion already in progress, and replicated ClickHouse. A request with more than 1,000,000 events (TOO_MANY_EVENTS) or an event shared with a meter outside the request (MULTIPLE_METERS_PER_EVENT) is accepted, then surfaces as FAILED with a failure_reason.",
                 "consumes": [
                     "application/json"
                 ],
@@ -6398,20 +7039,14 @@ const docTemplate = `{
                     }
                 ],
                 "responses": {
-                    "200": {
-                        "description": "OK",
+                    "202": {
+                        "description": "Accepted",
                         "schema": {
                             "$ref": "#/definitions/DeleteEventsResponse"
-                        },
-                        "headers": {
-                            "X-Request-ID": {
-                                "type": "string",
-                                "description": "Identifies this deletion in deleted_events_logs"
-                            }
                         }
                     },
                     "400": {
-                        "description": "Invalid request, or a guard refused the deletion",
+                        "description": "Invalid request, or a synchronous guard refused it (marketplace customer, invoiced period, manually edited draft, replicated ClickHouse)",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -6424,6 +7059,126 @@ const docTemplate = `{
                     },
                     "409": {
                         "description": "A deletion is already in progress for a customer in this request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "delete"
+            }
+        },
+        "/events/delete/{request_id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Returns the progress of an event deletion request. A new request stays DELETING at step WAITING until a scheduled run picks it up. Runs start every 30 minutes; pickup can take longer behind other requests. A FAILED request carries a failure_reason: TOO_MANY_EVENTS or MULTIPLE_METERS_PER_EVENT. A DELETING request with a last_error is skipped by the schedule until it is retried.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Events"
+                ],
+                "summary": "Get event deletion status",
+                "operationId": "getEventDeletion",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Deletion request id",
+                        "name": "request_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/EventDeletionStatusResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Caller lacks the capability, or is a service account",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No deletion request with this id",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
+        "/events/delete/{request_id}/retry": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Requeues a deletion request that is still deleting and recorded a failure (last_error). It clears the failure; a later scheduled run picks it up. A request without a recorded failure is already queued for the next scheduled run; poll GET /events/delete/{request_id} for status. A Phase 1 request that predates retry support is refused with 400; it is closed automatically after an hour, then resubmit the deletion.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Events"
+                ],
+                "summary": "Retry event deletion",
+                "operationId": "retryEventDeletion",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Deletion request id",
+                        "name": "request_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/DeleteEventsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "The request is completed or failed, or is a Phase 1 request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Caller lacks the capability, or is a service account",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No deletion request with this id",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "The request has no recorded failure and is already queued for the next scheduled run",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -8566,7 +9321,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when listing journal entries by period, event type, account, customer, contract, performance obligation or source. Returns a paginated list with lines.",
+                "description": "Use when listing journal entries by period, event type, entry status, account, customer, contract, performance obligation or source. Returns a paginated list with lines.",
                 "consumes": [
                     "application/json"
                 ],
@@ -8825,13 +9580,15 @@ const docTemplate = `{
                         "enum": [
                             "published",
                             "deleted",
-                            "archived"
+                            "archived",
+                            "suppressed"
                         ],
                         "type": "string",
                         "x-enum-varnames": [
                             "StatusPublished",
                             "StatusDeleted",
-                            "StatusArchived"
+                            "StatusArchived",
+                            "StatusSuppressed"
                         ],
                         "name": "status",
                         "in": "query"
@@ -11044,13 +11801,15 @@ const docTemplate = `{
                         "enum": [
                             "published",
                             "deleted",
-                            "archived"
+                            "archived",
+                            "suppressed"
                         ],
                         "type": "string",
                         "x-enum-varnames": [
                             "StatusPublished",
                             "StatusDeleted",
-                            "StatusArchived"
+                            "StatusArchived",
+                            "StatusSuppressed"
                         ],
                         "name": "status",
                         "in": "query"
@@ -11686,6 +12445,178 @@ const docTemplate = `{
                     }
                 },
                 "x-scope": "write"
+            }
+        },
+        "/revenue_recognition/recognize": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use to recognize revenue now instead of waiting for the daily run, for one contract, one customer or the whole environment. Posts billing the hooks missed, then recomputes the non-finalized (preview and draft) recognition entries; finalized entries are never changed. Runs in the background; poll GET /revenue_recognition/recognize/{workflow_id}.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Revenue Recognition"
+                ],
+                "summary": "Recognize revenue",
+                "operationId": "recognizeRevenue",
+                "parameters": [
+                    {
+                        "description": "Scope: contract_id, customer_id, or empty for the whole environment",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/RecognizeRevenueRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/RevenueRecognitionRunResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Contract or customer not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "A run for this scope is already running",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
+            }
+        },
+        "/revenue_recognition/recognize/{workflow_id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use to follow a run started from POST /revenue_recognition/recognize: queued, running, completed or failed.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Revenue Recognition"
+                ],
+                "summary": "Get revenue recognition run",
+                "operationId": "getRevenueRecognition",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workflow ID returned when the run started",
+                        "name": "workflow_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Run ID returned when the run started; omit for the workflow ID's latest run",
+                        "name": "run_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/RevenueRecognitionRunResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Run not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
+        "/revenue_reports/invoicing_schedule": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when showing what contracts or subscriptions invoiced, voided and will still invoice per month, as invoice totals. Invoiced and void come from finalized and voided invoices on their billing date; upcoming comes from draft invoices and the invoice preview of each period not invoiced yet. Covers at most 36 months.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Revenue Reports"
+                ],
+                "summary": "Get invoicing schedule",
+                "operationId": "getInvoicingSchedule",
+                "parameters": [
+                    {
+                        "description": "Invoicing schedule request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/InvoicingScheduleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/InvoicingScheduleResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
             }
         },
         "/revenue_reports/rollforward": {
@@ -13776,13 +14707,15 @@ const docTemplate = `{
                         "enum": [
                             "published",
                             "deleted",
-                            "archived"
+                            "archived",
+                            "suppressed"
                         ],
                         "type": "string",
                         "x-enum-varnames": [
                             "StatusPublished",
                             "StatusDeleted",
-                            "StatusArchived"
+                            "StatusArchived",
+                            "StatusSuppressed"
                         ],
                         "name": "status",
                         "in": "query"
@@ -13954,7 +14887,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when listing or managing scheduled tasks in an admin UI. Returns a list; supports filtering by status, type, and pagination.",
+                "description": "Use when listing or managing scheduled tasks in an admin UI. Returns all exports, including those without a connection; supports filtering and pagination.\nreport and analytics_view rows omit source_config when the caller lacks analytics read access.",
                 "consumes": [
                     "application/json"
                 ],
@@ -14031,7 +14964,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when setting up recurring data exports or other scheduled jobs. Ideal for report generation or syncing data on a schedule.",
+                "description": "Use when setting up recurring data exports or other scheduled jobs. Ideal for report generation or syncing data on a schedule.\nconnection_id is optional. Without it the export is written to a Flexprice-managed bucket (managed_copy=true) and downloaded from the console; job_config may then only set export_metadata_fields and compression. job_config is required when connection_id is set.\ninterval is hourly, daily, weekly, monthly or manual; 15MIN, 30MIN and custom are retired and rejected; a pre-existing export may still report one. Clients should tolerate new values. schedule ({hour, minute, day_of_week 0 (Sunday) to 6 (Saturday), day_of_month 1-28, timezone}) is required for weekly and monthly, optional for hourly and daily, and not allowed for manual; timezone is an IANA name and is required inside schedule. Weekly schedules require day_of_week and monthly schedules require day_of_month; each is rejected for other intervals. A schedule time that daylight saving skips or repeats in its timezone (for example 02:30 or 01:30 America/Los_Angeles) is rejected for daily, weekly and monthly exports.\nWindow = the previous full period before the scheduled time, in the schedule's timezone; weekly = the previous full ISO week (Monday 00:00 to the following Monday 00:00) whatever day_of_week is, so a Sunday run covers the week that ended six days earlier; monthly = previous calendar month; manual = previous UTC day unless a window is given.\nentity_type report or analytics_view exports a predefined report or a saved view and requires source_config ({report_key, report_params} for report, {view_id} for analytics_view); source_config is rejected for other entity types and cannot be changed later. Clients should tolerate new entity_type values.\nReport sources allow interval daily, weekly, monthly or manual; schedule is required unless manual. The window is the period before the scheduled time's date in the schedule's timezone, as whole UTC days (a Dec 1 00:30 Asia/Kolkata monthly run covers November UTC), and a custom run window must be whole UTC days and its end is exclusive (Nov 1 to Nov 10 excludes Nov 10). A timeseries report grain (or the report's default grain) may not be coarser than the interval: week or month on daily and month on weekly are rejected. export_metadata_fields is not allowed. These exports also need analytics read access.",
                 "consumes": [
                     "application/json"
                 ],
@@ -14083,7 +15016,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when you need to load a single scheduled task (e.g. to show details in a UI or check its configuration).",
+                "description": "Use when you need to load a single scheduled task (e.g. to show details in a UI or check its configuration).\nreport and analytics_view exports need analytics read access; without it this returns 403.",
                 "consumes": [
                     "application/json"
                 ],
@@ -14117,6 +15050,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
                     "404": {
                         "description": "Resource not found",
                         "schema": {
@@ -14137,7 +15076,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when pausing or resuming a scheduled task. Only the enabled field can be changed.",
+                "description": "Use when pausing, resuming, renaming or rescheduling a scheduled task. Send at least one of enabled, name or schedule.\nChanging schedule.timezone (an export without a schedule runs in UTC) is rejected once the export has a completed run; create a new export instead. A schedule time that daylight saving skips in its timezone is rejected for daily, weekly and monthly exports.",
                 "consumes": [
                     "application/json"
                 ],
@@ -14158,7 +15097,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Update request (enabled: true/false to pause/resume)",
+                        "description": "Update request (enabled, name, schedule)",
                         "name": "scheduled_task",
                         "in": "body",
                         "required": true,
@@ -14253,7 +15192,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when you need to run a scheduled export immediately (e.g. on-demand report or catch-up). Supports optional custom time range.",
+                "description": "Use when you need to run a scheduled export immediately (e.g. on-demand report or catch-up). Supports optional custom time range.\nWithout a requested time range, manual exports and exports with a schedule omit start_time and end_time from the response; other exports return the calculated range.\nReturns 400 when the export is paused (enabled is false); turn it on first.\nA custom window's end_time is exclusive: a window from Nov 1 to Nov 10 excludes Nov 10.",
                 "consumes": [
                     "application/json"
                 ],
@@ -14838,13 +15777,15 @@ const docTemplate = `{
                         "enum": [
                             "published",
                             "deleted",
-                            "archived"
+                            "archived",
+                            "suppressed"
                         ],
                         "type": "string",
                         "x-enum-varnames": [
                             "StatusPublished",
                             "StatusDeleted",
-                            "StatusArchived"
+                            "StatusArchived",
+                            "StatusSuppressed"
                         ],
                         "name": "status",
                         "in": "query"
@@ -16282,13 +17223,15 @@ const docTemplate = `{
                         "enum": [
                             "published",
                             "deleted",
-                            "archived"
+                            "archived",
+                            "suppressed"
                         ],
                         "type": "string",
                         "x-enum-varnames": [
                             "StatusPublished",
                             "StatusDeleted",
-                            "StatusArchived"
+                            "StatusArchived",
+                            "StatusSuppressed"
                         ],
                         "name": "status",
                         "in": "query"
@@ -18403,6 +19346,20 @@ const docTemplate = `{
                 }
             }
         },
+        "ListCustomerDeletionRequestsResponse": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/CustomerDeletionRequestResponse"
+                    }
+                },
+                "pagination": {
+                    "$ref": "#/definitions/types.PaginationResponse"
+                }
+            }
+        },
         "ListCustomersResponse": {
             "description": "Response object for listing customers with pagination",
             "type": "object",
@@ -19590,6 +20547,17 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.Status"
                 },
                 "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "ActivateContractRequest": {
+            "type": "object",
+            "required": [
+                "term_start"
+            ],
+            "properties": {
+                "term_start": {
                     "type": "string"
                 }
             }
@@ -21749,6 +22717,81 @@ const docTemplate = `{
                 }
             }
         },
+        "CompleteDraftRequest": {
+            "type": "object",
+            "required": [
+                "charges",
+                "currency",
+                "term_end",
+                "term_start"
+            ],
+            "properties": {
+                "activate": {
+                    "type": "boolean"
+                },
+                "charges": {
+                    "description": "Charges set the subscription's frequency: the shortest charge billing period, monthly when there is none.",
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "$ref": "#/definitions/CreateContractChargeRequest"
+                    }
+                },
+                "contract_value": {
+                    "description": "ContractValue is the agreed total; the performance obligations' allocations must add up to it. Omitted means 0.",
+                    "type": "string"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "customer": {
+                    "$ref": "#/definitions/CreateCustomerRequest"
+                },
+                "customer_id": {
+                    "type": "string"
+                },
+                "payment_terms_days": {
+                    "description": "PaymentTermsDays is the days after the issue date an invoice falls due; only with DAYS.",
+                    "type": "integer",
+                    "maximum": 365,
+                    "minimum": 1
+                },
+                "payment_terms_type": {
+                    "description": "PaymentTermsType sets when the subscription's invoices fall due. Omit to use the tenant's.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.PaymentTermsType"
+                        }
+                    ]
+                },
+                "performance_obligations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/CreatePOBRequest"
+                    }
+                },
+                "plan_id": {
+                    "description": "PlanID defaults to a shared plan with no prices.",
+                    "type": "string"
+                },
+                "products": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/CreateProductRequest"
+                    }
+                },
+                "term_end": {
+                    "type": "string"
+                },
+                "term_start": {
+                    "type": "string"
+                },
+                "timezone": {
+                    "description": "Timezone is the IANA timezone the contract, its customer and subscription bill in.\nOmit to use the customer's timezone, else UTC.",
+                    "type": "string"
+                }
+            }
+        },
         "ConfigurationDetails": {
             "type": "object",
             "properties": {
@@ -21774,6 +22817,45 @@ const docTemplate = `{
                 }
             }
         },
+        "ContractProductCandidate": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "lookup_key": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "product_id": {
+                    "type": "string"
+                },
+                "reason": {
+                    "description": "Reason is exact_name, lookup_key or similar_name.",
+                    "type": "string"
+                }
+            }
+        },
+        "ContractProductMatch": {
+            "type": "object",
+            "properties": {
+                "candidates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ContractProductCandidate"
+                    }
+                },
+                "product_id": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "Status is matched, possible, new or unavailable.",
+                    "type": "string"
+                }
+            }
+        },
         "ContractResponse": {
             "type": "object",
             "properties": {
@@ -21786,6 +22868,9 @@ const docTemplate = `{
                 "contract_status": {
                     "$ref": "#/definitions/types.ContractStatus"
                 },
+                "contract_value": {
+                    "type": "string"
+                },
                 "created_at": {
                     "type": "string"
                 },
@@ -21795,14 +22880,40 @@ const docTemplate = `{
                 "customer_id": {
                     "type": "string"
                 },
+                "document": {
+                    "$ref": "#/definitions/types.ContractDocument"
+                },
+                "document_title": {
+                    "description": "DocumentTitle is the title printed on the contract's main document, as read.",
+                    "type": "string"
+                },
                 "ended_at": {
                     "type": "string"
+                },
+                "environment_id": {
+                    "type": "string"
+                },
+                "extraction": {
+                    "type": "object"
+                },
+                "extraction_error": {
+                    "type": "string"
+                },
+                "extraction_status": {
+                    "$ref": "#/definitions/types.ContractExtractionStatus"
                 },
                 "id": {
                     "type": "string"
                 },
+                "name": {
+                    "description": "Name is the contract's name: the reviewer's, else \"Customer · Contract type · Start month\".",
+                    "type": "string"
+                },
                 "status": {
                     "$ref": "#/definitions/types.Status"
+                },
+                "tenant_id": {
+                    "type": "string"
                 },
                 "term_end": {
                     "type": "string"
@@ -21812,6 +22923,187 @@ const docTemplate = `{
                 },
                 "updated_at": {
                     "type": "string"
+                }
+            }
+        },
+        "ContractReviewCheck": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "step": {
+                    "type": "string"
+                }
+            }
+        },
+        "ContractReviewCustomer": {
+            "type": "object",
+            "required": [
+                "choice"
+            ],
+            "properties": {
+                "choice": {
+                    "type": "string",
+                    "enum": [
+                        "existing",
+                        "new"
+                    ]
+                },
+                "customer_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "ContractReviewProduct": {
+            "type": "object",
+            "required": [
+                "choice"
+            ],
+            "properties": {
+                "choice": {
+                    "type": "string",
+                    "enum": [
+                        "existing",
+                        "new"
+                    ]
+                },
+                "product_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "ContractReviewPromise": {
+            "type": "object",
+            "required": [
+                "kind",
+                "recognition",
+                "value"
+            ],
+            "properties": {
+                "delivery_date": {
+                    "description": "DeliveryDate is YYYY-MM-DD, point_in_time only.",
+                    "type": "string",
+                    "format": "date"
+                },
+                "kind": {
+                    "description": "Kind is fixed; only fixed promises count towards the contract value.",
+                    "type": "string",
+                    "enum": [
+                        "fixed"
+                    ]
+                },
+                "name": {
+                    "description": "Name is what the promise is called; Ferry AI names it after its product.",
+                    "type": "string"
+                },
+                "product_id": {
+                    "description": "ProductID is an existing product; leave it empty for a new product named ProductName.",
+                    "type": "string"
+                },
+                "product_name": {
+                    "type": "string"
+                },
+                "recognition": {
+                    "description": "Recognition is straight_line (over ServiceDuration, or from ServiceStart to ServiceEnd) or point_in_time\n(on DeliveryDate).",
+                    "type": "string",
+                    "enum": [
+                        "straight_line",
+                        "point_in_time"
+                    ]
+                },
+                "service_duration": {
+                    "description": "ServiceDuration is a straight_line duration in ServiceDurationUnit (day, month or year), counted from the\ncontract's effective date; set it or the period, never both.",
+                    "type": "integer"
+                },
+                "service_duration_unit": {
+                    "type": "string",
+                    "enum": [
+                        "day",
+                        "month",
+                        "year"
+                    ]
+                },
+                "service_end": {
+                    "type": "string",
+                    "format": "date"
+                },
+                "service_start": {
+                    "description": "ServiceStart and ServiceEnd are a straight_line period, YYYY-MM-DD.",
+                    "type": "string",
+                    "format": "date"
+                },
+                "source": {
+                    "description": "Source is the charge Ferry AI proposed the promise from, e.g. charges[0]; empty for one added by hand.",
+                    "type": "string"
+                },
+                "value": {
+                    "description": "Value is a plain decimal in the contract's currency.",
+                    "type": "string"
+                }
+            }
+        },
+        "ContractReviewResponse": {
+            "type": "object",
+            "properties": {
+                "checks": {
+                    "description": "Checks are what does not add up across the contract, each counted in to_check under its step.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ContractReviewCheck"
+                    }
+                },
+                "confirmed": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "contract_id": {
+                    "type": "string"
+                },
+                "customer": {
+                    "$ref": "#/definitions/ContractReviewCustomer"
+                },
+                "edited": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "product_matches": {
+                    "description": "ProductMatches suggests existing products for every charge, by charge path.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/ContractProductMatch"
+                    }
+                },
+                "products": {
+                    "description": "Products holds the saved product decisions by charge path.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/ContractReviewProduct"
+                    }
+                },
+                "promises": {
+                    "description": "Promises are the performance obligations: the saved ones, or one per charge until saved.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ContractReviewPromise"
+                    }
+                },
+                "result": {
+                    "$ref": "#/definitions/extraction.Result"
+                },
+                "suggested_promises": {
+                    "description": "SuggestedPromises are Ferry AI's promises, one per charge, whatever has been saved.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ContractReviewPromise"
+                    }
                 }
             }
         },
@@ -22547,6 +23839,55 @@ const docTemplate = `{
                 }
             }
         },
+        "CreateContractChargeRequest": {
+            "type": "object",
+            "required": [
+                "billing_terms"
+            ],
+            "properties": {
+                "billing_period": {
+                    "description": "BillingPeriod and BillingPeriodCount are how often its recurring terms bill.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.BillingPeriod"
+                        }
+                    ]
+                },
+                "billing_period_count": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "billing_terms": {
+                    "type": "array",
+                    "maxItems": 100,
+                    "minItems": 1,
+                    "items": {
+                        "$ref": "#/definitions/BillingTermInput"
+                    }
+                },
+                "description": {
+                    "type": "string"
+                },
+                "display_name": {
+                    "type": "string"
+                },
+                "metadata": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "product_id": {
+                    "type": "string"
+                },
+                "product_lookup_key": {
+                    "type": "string"
+                },
+                "total_amount": {
+                    "type": "string"
+                }
+            }
+        },
         "CreateCostsheetRequest": {
             "type": "object",
             "required": [
@@ -22814,6 +24155,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/types.RefundTarget"
                         }
                     ]
+                }
+            }
+        },
+        "CreateCustomerDeletionRequest": {
+            "type": "object",
+            "properties": {
+                "requested_via": {
+                    "$ref": "#/definitions/types.CustomerDeletionRequestedVia"
                 }
             }
         },
@@ -23288,7 +24637,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "billing_reason": {
-                    "description": "billing_reason indicates why this invoice was created (subscription_cycle, manual, etc.)",
+                    "description": "billing_reason indicates why this invoice was created. Required when invoice_type is SUBSCRIPTION: SUBSCRIPTION_CREATE bills the period in advance, SUBSCRIPTION_CYCLE closes it and bills the next period in advance.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/types.InvoiceBillingReason"
@@ -23467,6 +24816,38 @@ const docTemplate = `{
                 },
                 "reset_usage": {
                     "$ref": "#/definitions/types.ResetUsage"
+                }
+            }
+        },
+        "CreatePOBRequest": {
+            "type": "object",
+            "required": [
+                "name",
+                "recognition_method",
+                "service_start"
+            ],
+            "properties": {
+                "allocated_amount": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "product_id": {
+                    "type": "string"
+                },
+                "product_lookup_key": {
+                    "type": "string"
+                },
+                "recognition_method": {
+                    "$ref": "#/definitions/types.RecognitionMethod"
+                },
+                "service_end": {
+                    "description": "ServiceEnd is required except for point_in_time, which is delivered on its service_start when omitted.",
+                    "type": "string"
+                },
+                "service_start": {
+                    "type": "string"
                 }
             }
         },
@@ -23793,10 +25174,8 @@ const docTemplate = `{
         "CreateScheduledTaskRequest": {
             "type": "object",
             "required": [
-                "connection_id",
                 "entity_type",
-                "interval",
-                "job_config"
+                "interval"
             ],
             "properties": {
                 "connection_id": {
@@ -23809,10 +25188,12 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.ScheduledTaskEntityType"
                 },
                 "interval": {
-                    "description": "Note: \"custom\" is excluded from API (internal testing only)",
                     "enum": [
                         "hourly",
-                        "daily"
+                        "daily",
+                        "weekly",
+                        "monthly",
+                        "manual"
                     ],
                     "allOf": [
                         {
@@ -23822,6 +25203,20 @@ const docTemplate = `{
                 },
                 "job_config": {
                     "$ref": "#/definitions/types.S3JobConfig"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "schedule": {
+                    "$ref": "#/definitions/types.ExportSchedule"
+                },
+                "source_config": {
+                    "description": "Required for report and analytics_view exports.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.ExportSourceConfig"
+                        }
+                    ]
                 }
             }
         },
@@ -24819,6 +26214,58 @@ const docTemplate = `{
                 }
             }
         },
+        "CustomerDeletionCategoryResponse": {
+            "type": "object",
+            "properties": {
+                "category": {
+                    "$ref": "#/definitions/types.CustomerDeletionCategoryType"
+                },
+                "disposition": {
+                    "$ref": "#/definitions/types.CustomerDeletionDisposition"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "legal_basis": {
+                    "type": "string"
+                },
+                "verified_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "CustomerDeletionRequestResponse": {
+            "type": "object",
+            "properties": {
+                "categories": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/CustomerDeletionCategoryResponse"
+                    }
+                },
+                "customer_id": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "requested_at": {
+                    "type": "string"
+                },
+                "requested_via": {
+                    "$ref": "#/definitions/types.CustomerDeletionRequestedVia"
+                },
+                "state": {
+                    "$ref": "#/definitions/types.CustomerDeletionState"
+                },
+                "subject_ref": {
+                    "type": "string"
+                },
+                "suppressed_at": {
+                    "type": "string"
+                }
+            }
+        },
         "CustomerEntitlementsResponse": {
             "type": "object",
             "properties": {
@@ -25149,11 +26596,8 @@ const docTemplate = `{
         "DeleteEventsResponse": {
             "type": "object",
             "properties": {
-                "deleted_events": {
-                    "type": "integer"
-                },
-                "deleted_meter_usage_rows": {
-                    "type": "integer"
+                "request_id": {
+                    "type": "string"
                 }
             }
         },
@@ -25586,6 +27030,46 @@ const docTemplate = `{
                 },
                 "timestamp": {
                     "type": "string"
+                }
+            }
+        },
+        "EventDeletionStatusResponse": {
+            "type": "object",
+            "properties": {
+                "completed_at": {
+                    "type": "string"
+                },
+                "deleted_events": {
+                    "type": "integer",
+                    "x-nullable": true
+                },
+                "deleted_meter_usage_rows": {
+                    "type": "integer",
+                    "x-nullable": true
+                },
+                "failed_at": {
+                    "type": "string"
+                },
+                "failure_reason": {
+                    "type": "string"
+                },
+                "last_error": {
+                    "type": "string"
+                },
+                "recheck": {
+                    "$ref": "#/definitions/types.EventDeletionRecheck"
+                },
+                "request_id": {
+                    "type": "string"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/types.EventDeletionStatus"
+                },
+                "step": {
+                    "$ref": "#/definitions/types.EventDeletionStep"
                 }
             }
         },
@@ -27609,6 +29093,69 @@ const docTemplate = `{
                 }
             }
         },
+        "InvoicingScheduleMonth": {
+            "type": "object",
+            "properties": {
+                "invoiced": {
+                    "type": "string"
+                },
+                "period": {
+                    "description": "YYYY-MM",
+                    "type": "string"
+                },
+                "upcoming": {
+                    "type": "string"
+                },
+                "void": {
+                    "type": "string"
+                }
+            }
+        },
+        "InvoicingScheduleRequest": {
+            "type": "object",
+            "required": [
+                "currency",
+                "period_end",
+                "period_start"
+            ],
+            "properties": {
+                "contract_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "period_end": {
+                    "description": "YYYY-MM, at most 36 months from period_start",
+                    "type": "string"
+                },
+                "period_start": {
+                    "description": "YYYY-MM",
+                    "type": "string"
+                },
+                "subscription_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "InvoicingScheduleResponse": {
+            "type": "object",
+            "properties": {
+                "months": {
+                    "description": "one per requested period, in order",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/InvoicingScheduleMonth"
+                    }
+                }
+            }
+        },
         "JournalEntryResponse": {
             "type": "object",
             "properties": {
@@ -27629,6 +29176,9 @@ const docTemplate = `{
                 },
                 "customer_id": {
                     "type": "string"
+                },
+                "entry_status": {
+                    "$ref": "#/definitions/types.JournalEntryStatus"
                 },
                 "event_type": {
                     "$ref": "#/definitions/types.JournalEventType"
@@ -28594,39 +30144,23 @@ const docTemplate = `{
                 }
             }
         },
-        "PerformanceObligationAssociationResponse": {
-            "type": "object",
-            "properties": {
-                "created_at": {
-                    "type": "string"
-                },
-                "entity_id": {
-                    "type": "string"
-                },
-                "entity_type": {
-                    "$ref": "#/definitions/types.RevRecEntityType"
-                },
-                "id": {
-                    "type": "string"
-                }
-            }
-        },
         "PerformanceObligationResponse": {
             "type": "object",
             "properties": {
+                "allocated_amount": {
+                    "type": "string"
+                },
                 "amortization_method": {
                     "$ref": "#/definitions/types.AmortizationMethod"
-                },
-                "associations": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/PerformanceObligationAssociationResponse"
-                    }
                 },
                 "contract_id": {
                     "type": "string"
                 },
                 "created_at": {
+                    "type": "string"
+                },
+                "earned_to_date": {
+                    "description": "EarnedToDate is the revenue its posted (draft and finalized) journal entries recognized; previews are left out.",
                     "type": "string"
                 },
                 "id": {
@@ -28637,6 +30171,9 @@ const docTemplate = `{
                 },
                 "pob_status": {
                     "$ref": "#/definitions/types.PerformanceObligationStatus"
+                },
+                "product_id": {
+                    "type": "string"
                 },
                 "recognition_method": {
                     "$ref": "#/definitions/types.RecognitionMethod"
@@ -29260,6 +30797,20 @@ const docTemplate = `{
                 }
             }
         },
+        "RecognizeRevenueRequest": {
+            "type": "object",
+            "properties": {
+                "as_of": {
+                    "type": "string"
+                },
+                "contract_id": {
+                    "type": "string"
+                },
+                "customer_id": {
+                    "type": "string"
+                }
+            }
+        },
         "RefundResponse": {
             "type": "object",
             "properties": {
@@ -29531,7 +31082,8 @@ const docTemplate = `{
                         "receivables",
                         "customers",
                         "credits",
-                        "usage"
+                        "usage",
+                        "payments"
                     ],
                     "allOf": [
                         {
@@ -29614,10 +31166,12 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "value_type": {
+                    "description": "Percent values are fractions from 0 to 1.",
                     "enum": [
                         "money",
                         "count",
-                        "days"
+                        "days",
+                        "percent"
                     ],
                     "allOf": [
                         {
@@ -29957,10 +31511,47 @@ const docTemplate = `{
                 }
             }
         },
+        "RevenueRecognitionRunResponse": {
+            "type": "object",
+            "properties": {
+                "closed_at": {
+                    "type": "string"
+                },
+                "last_error": {
+                    "type": "string"
+                },
+                "run_id": {
+                    "type": "string"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/RevenueRecognitionRunStatus"
+                },
+                "workflow_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "RevenueRecognitionRunStatus": {
+            "type": "string",
+            "enum": [
+                "queued",
+                "running",
+                "completed",
+                "failed"
+            ],
+            "x-enum-varnames": [
+                "RevenueRecognitionRunStatusQueued",
+                "RevenueRecognitionRunStatusRunning",
+                "RevenueRecognitionRunStatusCompleted",
+                "RevenueRecognitionRunStatusFailed"
+            ]
+        },
         "RollforwardRequest": {
             "type": "object",
             "required": [
-                "currency",
                 "period_start"
             ],
             "properties": {
@@ -29978,6 +31569,7 @@ const docTemplate = `{
                     }
                 },
                 "currency": {
+                    "description": "defaults to the currency with the most entries",
                     "type": "string"
                 },
                 "customer_ids": {
@@ -30025,6 +31617,17 @@ const docTemplate = `{
         "RollforwardResponse": {
             "type": "object",
             "properties": {
+                "currencies": {
+                    "description": "every currency with entries, most entries first",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "currency": {
+                    "description": "the currency reported",
+                    "type": "string"
+                },
                 "items": {
                     "description": "per period, account and group; empty without group_by",
                     "type": "array",
@@ -30075,6 +31678,65 @@ const docTemplate = `{
                 },
                 "pob_id": {
                     "type": "string"
+                }
+            }
+        },
+        "SaveContractReviewRequest": {
+            "type": "object",
+            "properties": {
+                "add_charges": {
+                    "description": "AddCharges appends a blank charge of each kind after the existing ones; charges step only.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "recurring_fixed",
+                            "one_time"
+                        ]
+                    }
+                },
+                "confirmed": {
+                    "description": "Confirmed replaces the step's confirmed term paths; omit it to keep them.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "customer": {
+                    "description": "Customer is the customer decision, saved on the customer step only.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ContractReviewCustomer"
+                        }
+                    ]
+                },
+                "products": {
+                    "description": "Products replaces the product decisions by charge path, e.g. \"charges[0]\"; charges step only.\nOmit it to keep them.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/ContractReviewProduct"
+                    }
+                },
+                "promises": {
+                    "description": "Promises replaces the performance obligations; promises step only. Omit it to keep them.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ContractReviewPromise"
+                    }
+                },
+                "removed_charges": {
+                    "description": "RemovedCharges replaces the removed charge paths, e.g. \"charges[1]\"; charges step only. Omit it to keep them.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "values": {
+                    "description": "Values sets terms of this step by path, e.g. \"charges[0].amount\": \"184000\". \"\" clears a term.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -30165,10 +31827,12 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "interval": {
-                    "description": "Note: \"custom\" is excluded from API docs",
                     "enum": [
                         "hourly",
-                        "daily"
+                        "daily",
+                        "weekly",
+                        "monthly",
+                        "manual"
                     ],
                     "allOf": [
                         {
@@ -30178,6 +31842,18 @@ const docTemplate = `{
                 },
                 "job_config": {
                     "$ref": "#/definitions/types.S3JobConfig"
+                },
+                "managed_copy": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "schedule": {
+                    "$ref": "#/definitions/types.ExportSchedule"
+                },
+                "source_config": {
+                    "$ref": "#/definitions/types.ExportSourceConfig"
                 },
                 "status": {
                     "type": "string"
@@ -31763,6 +33439,9 @@ const docTemplate = `{
                 "price_unit_type": {
                     "$ref": "#/definitions/types.PriceUnitType"
                 },
+                "product_id": {
+                    "type": "string"
+                },
                 "start_date": {
                     "type": "string"
                 },
@@ -33153,6 +34832,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "start_time": {
+                    "description": "Omitted when the run computes its own window.",
                     "type": "string"
                 },
                 "workflow_id": {
@@ -33768,12 +35448,15 @@ const docTemplate = `{
         },
         "UpdateScheduledTaskRequest": {
             "type": "object",
-            "required": [
-                "enabled"
-            ],
             "properties": {
                 "enabled": {
                     "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "schedule": {
+                    "$ref": "#/definitions/types.ExportSchedule"
                 }
             }
         },
@@ -34991,7 +36674,6 @@ const docTemplate = `{
         "WaterfallRequest": {
             "type": "object",
             "required": [
-                "currency",
                 "period_end",
                 "period_start"
             ],
@@ -35007,6 +36689,7 @@ const docTemplate = `{
                     }
                 },
                 "currency": {
+                    "description": "defaults to the currency with the most entries",
                     "type": "string"
                 },
                 "customer_ids": {
@@ -35050,12 +36733,30 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "subscription_ids": {
+                    "description": "SubscriptionIDs keeps what the subscriptions' invoices and credit notes posted; contract revenue is not by subscription.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
         "WaterfallResponse": {
             "type": "object",
             "properties": {
+                "currencies": {
+                    "description": "every currency with entries, most entries first",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "currency": {
+                    "description": "the currency reported",
+                    "type": "string"
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -35170,6 +36871,458 @@ const docTemplate = `{
                 "ErrCodeTooManyRequests",
                 "ErrCodeNotImplemented"
             ]
+        },
+        "extraction.Billing": {
+            "type": "object",
+            "properties": {
+                "currency": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "invoice_day": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "late_fee": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "payment_terms": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "structure": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "tax": {
+                    "$ref": "#/definitions/extraction.Term"
+                }
+            }
+        },
+        "extraction.Box": {
+            "type": "object",
+            "properties": {
+                "height": {
+                    "type": "number"
+                },
+                "left": {
+                    "type": "number"
+                },
+                "page": {
+                    "type": "integer"
+                },
+                "top": {
+                    "type": "number"
+                },
+                "width": {
+                    "type": "number"
+                }
+            }
+        },
+        "extraction.Charge": {
+            "type": "object",
+            "properties": {
+                "added": {
+                    "description": "Added marks a charge the reviewer added; Removed one the reviewer took out. Set on the review only.",
+                    "type": "boolean"
+                },
+                "amount": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "amount_period": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "billing_period": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "billing_timing": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "delivery_date": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "included_quantity": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "name": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "promise_name": {
+                    "description": "PromiseName is what the customer is promised for the charge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/extraction.Term"
+                        }
+                    ]
+                },
+                "removed": {
+                    "type": "boolean"
+                },
+                "revenue_recognition": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "service_end": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "service_months": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "service_start": {
+                    "description": "ServiceStart, ServiceEnd and ServiceMonths bound a recurring charge's service; DeliveryDate is when a\none-time charge is delivered.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/extraction.Term"
+                        }
+                    ]
+                },
+                "tiers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/extraction.Tier"
+                    }
+                },
+                "trigger": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "unit": {
+                    "$ref": "#/definitions/extraction.Term"
+                }
+            }
+        },
+        "extraction.Commitment": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "covers": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "period": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "shortfall": {
+                    "$ref": "#/definitions/extraction.Term"
+                }
+            }
+        },
+        "extraction.ContractTerm": {
+            "type": "object",
+            "properties": {
+                "auto_renew": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "cancellation": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "effective_date": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "end_date": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "notice_days": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "renewal_price_change": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "renewal_term_months": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "signed_date": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "term_months": {
+                    "$ref": "#/definitions/extraction.Term"
+                }
+            }
+        },
+        "extraction.Credit": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "expiry": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "kind": {
+                    "$ref": "#/definitions/extraction.Term"
+                }
+            }
+        },
+        "extraction.Customer": {
+            "type": "object",
+            "properties": {
+                "billing_address": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "billing_email": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "legal_name": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "primary_contact": {
+                    "$ref": "#/definitions/extraction.Term"
+                }
+            }
+        },
+        "extraction.CustomerMatch": {
+            "type": "object",
+            "properties": {
+                "candidates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/extraction.MatchCandidate"
+                    }
+                },
+                "confidence": {
+                    "type": "integer"
+                },
+                "customer_id": {
+                    "type": "string"
+                },
+                "matched_on": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "model": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "steps": {
+                    "type": "integer"
+                }
+            }
+        },
+        "extraction.Derived": {
+            "type": "object",
+            "properties": {
+                "end_date": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "invoice_schedules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/extraction.InvoiceSchedule"
+                    }
+                },
+                "notice_deadline": {
+                    "$ref": "#/definitions/extraction.Term"
+                }
+            }
+        },
+        "extraction.Document": {
+            "type": "object",
+            "properties": {
+                "page_end": {
+                    "type": "integer"
+                },
+                "page_start": {
+                    "type": "integer"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "extraction.InvoiceSchedule": {
+            "type": "object",
+            "properties": {
+                "amount_per_invoice": {
+                    "type": "string"
+                },
+                "charge_index": {
+                    "type": "integer"
+                },
+                "charge_name": {
+                    "type": "string"
+                },
+                "dates": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "total_amount": {
+                    "description": "TotalAmount is what the charge bills over the whole term, rounded to the currency.",
+                    "type": "string"
+                }
+            }
+        },
+        "extraction.MatchCandidate": {
+            "type": "object",
+            "properties": {
+                "confidence": {
+                    "type": "integer"
+                },
+                "customer_id": {
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "matched_on": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                }
+            }
+        },
+        "extraction.Result": {
+            "type": "object",
+            "properties": {
+                "billing": {
+                    "$ref": "#/definitions/extraction.Billing"
+                },
+                "charges": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/extraction.Charge"
+                    }
+                },
+                "commitments": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/extraction.Commitment"
+                    }
+                },
+                "contract_name": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "contract_type": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "contract_value": {
+                    "$ref": "#/definitions/extraction.Term"
+                },
+                "credits": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/extraction.Credit"
+                    }
+                },
+                "customer": {
+                    "$ref": "#/definitions/extraction.Customer"
+                },
+                "customer_match": {
+                    "$ref": "#/definitions/extraction.CustomerMatch"
+                },
+                "derived": {
+                    "$ref": "#/definitions/extraction.Derived"
+                },
+                "documents": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/extraction.Document"
+                    }
+                },
+                "doubts": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "term": {
+                    "$ref": "#/definitions/extraction.ContractTerm"
+                },
+                "to_check": {
+                    "$ref": "#/definitions/extraction.ToCheck"
+                }
+            }
+        },
+        "extraction.Term": {
+            "type": "object",
+            "properties": {
+                "boxes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/extraction.Box"
+                    }
+                },
+                "confidence": {
+                    "type": "integer"
+                },
+                "derived": {
+                    "type": "boolean"
+                },
+                "note": {
+                    "type": "string"
+                },
+                "options": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "page": {
+                    "type": "integer"
+                },
+                "quote": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": "string"
+                }
+            }
+        },
+        "extraction.Tier": {
+            "type": "object",
+            "properties": {
+                "flat_amount": {
+                    "type": "string"
+                },
+                "unit_amount": {
+                    "type": "string"
+                },
+                "up_to": {
+                    "type": "string"
+                }
+            }
+        },
+        "extraction.ToCheck": {
+            "type": "object",
+            "properties": {
+                "charges": {
+                    "type": "integer"
+                },
+                "customer": {
+                    "type": "integer"
+                },
+                "overview": {
+                    "type": "integer"
+                },
+                "promises": {
+                    "type": "integer"
+                },
+                "terms": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
         },
         "Addon": {
             "type": "object",
@@ -38583,7 +40736,14 @@ const docTemplate = `{
                 "credit_consumption",
                 "credit_topups",
                 "net_billing",
-                "active_customers"
+                "active_customers",
+                "checkout_sessions",
+                "checkout_conversion_rate",
+                "payments",
+                "payment_volume",
+                "payments_collected",
+                "payment_failures",
+                "refunds"
             ],
             "x-enum-varnames": [
                 "MetricUsageQuantity",
@@ -38598,7 +40758,14 @@ const docTemplate = `{
                 "MetricCreditConsumption",
                 "MetricCreditTopups",
                 "MetricNetBilling",
-                "MetricActiveCustomers"
+                "MetricActiveCustomers",
+                "MetricCheckoutSessions",
+                "MetricCheckoutConversion",
+                "MetricPayments",
+                "MetricPaymentVolume",
+                "MetricPaymentsCollected",
+                "MetricPaymentFailures",
+                "MetricRefunds"
             ]
         },
         "types.ModifySubscriptionLineItem": {
@@ -39330,14 +41497,16 @@ const docTemplate = `{
                 "receivables",
                 "customers",
                 "credits",
-                "usage"
+                "usage",
+                "payments"
             ],
             "x-enum-varnames": [
                 "ReportCategoryBilling",
                 "ReportCategoryReceivables",
                 "ReportCategoryCustomers",
                 "ReportCategoryCredits",
-                "ReportCategoryUsage"
+                "ReportCategoryUsage",
+                "ReportCategoryPayments"
             ]
         },
         "types.ReportKind": {
@@ -39358,12 +41527,14 @@ const docTemplate = `{
             "enum": [
                 "money",
                 "count",
-                "days"
+                "days",
+                "percent"
             ],
             "x-enum-varnames": [
                 "ReportValueTypeMoney",
                 "ReportValueTypeCount",
-                "ReportValueTypeDays"
+                "ReportValueTypeDays",
+                "ReportValueTypePercent"
             ]
         },
         "types.ReportingUnit": {
@@ -39594,7 +41765,9 @@ const docTemplate = `{
                 "wallet_ledger",
                 "credit_usage",
                 "usage_analytics",
-                "revenue_facts"
+                "revenue_facts",
+                "report",
+                "analytics_view"
             ],
             "x-enum-varnames": [
                 "ScheduledTaskEntityTypeEvents",
@@ -39604,27 +41777,26 @@ const docTemplate = `{
                 "ScheduledTaskEntityTypeWalletLedger",
                 "ScheduledTaskEntityTypeCreditUsage",
                 "ScheduledTaskEntityTypeUsageAnalytics",
-                "ScheduledTaskEntityTypeRevenueFacts"
+                "ScheduledTaskEntityTypeRevenueFacts",
+                "ScheduledTaskEntityTypeReport",
+                "ScheduledTaskEntityTypeAnalyticsView"
             ]
         },
         "types.ScheduledTaskInterval": {
             "type": "string",
             "enum": [
-                "15MIN",
-                "30MIN",
-                "custom",
                 "hourly",
-                "daily"
+                "daily",
+                "weekly",
+                "monthly",
+                "manual"
             ],
-            "x-enum-comments": {
-                "ScheduledTaskIntervalCustom": "10 minutes for testing"
-            },
             "x-enum-varnames": [
-                "ScheduledTaskIntervalEvery15Minutes",
-                "ScheduledTaskIntervalEvery30Minutes",
-                "ScheduledTaskIntervalCustom",
                 "ScheduledTaskIntervalHourly",
-                "ScheduledTaskIntervalDaily"
+                "ScheduledTaskIntervalDaily",
+                "ScheduledTaskIntervalWeekly",
+                "ScheduledTaskIntervalMonthly",
+                "ScheduledTaskIntervalManual"
             ]
         },
         "types.SecretProvider": {
@@ -39749,12 +41921,14 @@ const docTemplate = `{
             "enum": [
                 "published",
                 "deleted",
-                "archived"
+                "archived",
+                "suppressed"
             ],
             "x-enum-varnames": [
                 "StatusPublished",
                 "StatusDeleted",
-                "StatusArchived"
+                "StatusArchived",
+                "StatusSuppressed"
             ]
         },
         "types.StorageExportConfig": {
@@ -41516,6 +43690,12 @@ const docTemplate = `{
                 "end_time": {
                     "type": "string"
                 },
+                "entry_statuses": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.JournalEntryStatus"
+                    }
+                },
                 "event_types": {
                     "type": "array",
                     "items": {
@@ -41579,6 +43759,12 @@ const docTemplate = `{
                 },
                 "status": {
                     "$ref": "#/definitions/types.Status"
+                },
+                "subscription_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -42461,6 +44647,95 @@ const docTemplate = `{
                 "CollectionsColumnPaidThisWeek"
             ]
         },
+        "types.ContractDocument": {
+            "type": "object",
+            "properties": {
+                "file_name": {
+                    "type": "string"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "media_type": {
+                    "type": "string"
+                },
+                "sha256": {
+                    "type": "string"
+                },
+                "size_bytes": {
+                    "type": "integer"
+                }
+            }
+        },
+        "types.ContractExtractionStatus": {
+            "type": "string",
+            "enum": [
+                "pending",
+                "processing",
+                "completed",
+                "failed"
+            ],
+            "x-enum-varnames": [
+                "ContractExtractionStatusPending",
+                "ContractExtractionStatusProcessing",
+                "ContractExtractionStatusCompleted",
+                "ContractExtractionStatusFailed"
+            ]
+        },
+        "types.CustomerDeletionCategoryType": {
+            "type": "string",
+            "enum": [
+                "customer_pg"
+            ],
+            "x-enum-varnames": [
+                "CustomerDeletionCategoryCustomerPG"
+            ]
+        },
+        "types.CustomerDeletionDisposition": {
+            "type": "string",
+            "enum": [
+                "pending",
+                "purged",
+                "redacted",
+                "retained"
+            ],
+            "x-enum-varnames": [
+                "CustomerDeletionDispositionPending",
+                "CustomerDeletionDispositionPurged",
+                "CustomerDeletionDispositionRedacted",
+                "CustomerDeletionDispositionRetained"
+            ]
+        },
+        "types.CustomerDeletionRequestedVia": {
+            "type": "string",
+            "enum": [
+                "api",
+                "written"
+            ],
+            "x-enum-varnames": [
+                "CustomerDeletionRequestedViaAPI",
+                "CustomerDeletionRequestedViaWritten"
+            ]
+        },
+        "types.CustomerDeletionState": {
+            "type": "string",
+            "enum": [
+                "pending_suppression",
+                "suppressed",
+                "redacting",
+                "completed",
+                "failed",
+                "cancelled"
+            ],
+            "x-enum-varnames": [
+                "CustomerDeletionStatePendingSuppression",
+                "CustomerDeletionStateSuppressed",
+                "CustomerDeletionStateRedacting",
+                "CustomerDeletionStateCompleted",
+                "CustomerDeletionStateFailed",
+                "CustomerDeletionStateCancelled"
+            ]
+        },
         "types.EmailType": {
             "type": "string",
             "enum": [
@@ -42481,6 +44756,105 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/types.SecretProvider"
                     }
+                }
+            }
+        },
+        "types.EventDeletionRecheck": {
+            "type": "object",
+            "properties": {
+                "checked_at": {
+                    "type": "string"
+                },
+                "reingested": {
+                    "type": "integer"
+                },
+                "survivors": {
+                    "type": "integer"
+                }
+            }
+        },
+        "types.EventDeletionStatus": {
+            "type": "string",
+            "enum": [
+                "DELETING",
+                "COMPLETED",
+                "FAILED"
+            ],
+            "x-enum-varnames": [
+                "EventDeletionStatusDeleting",
+                "EventDeletionStatusCompleted",
+                "EventDeletionStatusFailed"
+            ]
+        },
+        "types.EventDeletionStep": {
+            "type": "string",
+            "enum": [
+                "WAITING",
+                "RECORDING",
+                "DELETING_METER_USAGE",
+                "DELETING_EVENTS",
+                "VERIFYING",
+                "RECOMPUTING",
+                "COMPLETING",
+                "RECHECKING",
+                "DONE"
+            ],
+            "x-enum-varnames": [
+                "EventDeletionStepWaiting",
+                "EventDeletionStepRecording",
+                "EventDeletionStepDeletingMeterUsage",
+                "EventDeletionStepDeletingEvents",
+                "EventDeletionStepVerifying",
+                "EventDeletionStepRecomputing",
+                "EventDeletionStepCompleting",
+                "EventDeletionStepRechecking",
+                "EventDeletionStepDone"
+            ]
+        },
+        "types.ExportSchedule": {
+            "type": "object",
+            "required": [
+                "timezone"
+            ],
+            "properties": {
+                "day_of_month": {
+                    "description": "Required for monthly.",
+                    "type": "integer",
+                    "maximum": 28,
+                    "minimum": 1
+                },
+                "day_of_week": {
+                    "description": "Required for weekly; 0 is Sunday.",
+                    "type": "integer",
+                    "maximum": 6,
+                    "minimum": 0
+                },
+                "hour": {
+                    "type": "integer",
+                    "maximum": 23,
+                    "minimum": 0
+                },
+                "minute": {
+                    "type": "integer",
+                    "maximum": 59,
+                    "minimum": 0
+                },
+                "timezone": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.ExportSourceConfig": {
+            "type": "object",
+            "properties": {
+                "report_key": {
+                    "type": "string"
+                },
+                "report_params": {
+                    "$ref": "#/definitions/types.ReportParams"
+                },
+                "view_id": {
+                    "type": "string"
                 }
             }
         },
@@ -42508,6 +44882,19 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.EntitySyncOverride"
                 }
             }
+        },
+        "types.JournalEntryStatus": {
+            "type": "string",
+            "enum": [
+                "preview",
+                "draft",
+                "finalized"
+            ],
+            "x-enum-varnames": [
+                "JournalEntryStatusPreview",
+                "JournalEntryStatusDraft",
+                "JournalEntryStatusFinalized"
+            ]
         },
         "types.ListResponse-dto_WalletResponse": {
             "type": "object",
@@ -42614,6 +45001,66 @@ const docTemplate = `{
                 "ReminderToneFirm",
                 "ReminderToneFinal"
             ]
+        },
+        "types.ReportParamFilter": {
+            "type": "object",
+            "properties": {
+                "field": {
+                    "type": "string"
+                },
+                "op": {
+                    "type": "string",
+                    "enum": [
+                        "eq",
+                        "in"
+                    ]
+                },
+                "value": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "types.ReportParams": {
+            "type": "object",
+            "required": [
+                "shape"
+            ],
+            "properties": {
+                "currency": {
+                    "type": "string"
+                },
+                "dimensions": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "filters": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.ReportParamFilter"
+                    }
+                },
+                "grain": {
+                    "type": "string",
+                    "enum": [
+                        "day",
+                        "week",
+                        "month"
+                    ]
+                },
+                "shape": {
+                    "type": "string",
+                    "enum": [
+                        "timeseries",
+                        "breakdown",
+                        "scalar"
+                    ]
+                }
+            }
         },
         "types.UPIDetails": {
             "type": "object",

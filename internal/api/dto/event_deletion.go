@@ -8,6 +8,7 @@ import (
 	"github.com/samber/lo"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/validator"
 )
 
@@ -20,7 +21,7 @@ type DeleteEventsRequest struct {
 	FeatureIDs []string `json:"feature_ids,omitempty" validate:"omitempty,max=100"`
 	// EventIDs narrows the deletion to exact event ids. Requires exactly one
 	// customer and no feature_ids.
-	EventIDs    []string  `json:"event_ids,omitempty" validate:"omitempty,max=1000"`
+	EventIDs    []string  `json:"event_ids,omitempty" validate:"omitempty,max=1000,dive,max=255"`
 	PeriodStart time.Time `json:"period_start" validate:"required" example:"2026-03-01T00:00:00Z"`
 	PeriodEnd   time.Time `json:"period_end" validate:"required" example:"2026-03-28T00:00:00Z"`
 	// SkipPayload stores the audit row's properties as '' so the deletion leaves
@@ -43,6 +44,16 @@ func (r *DeleteEventsRequest) Validate() error {
 	if len(r.ExternalCustomerIDs) == 0 {
 		return ierr.NewError("external_customer_ids is required").
 			WithHint("Provide at least one external customer id").
+			Mark(ierr.ErrValidation)
+	}
+
+	if r.PeriodStart.Nanosecond() != 0 || r.PeriodEnd.Nanosecond() != 0 {
+		return ierr.NewError("period bounds must be whole seconds").
+			WithHint("period bounds must be whole seconds").
+			WithReportableDetails(map[string]interface{}{
+				"period_start": r.PeriodStart,
+				"period_end":   r.PeriodEnd,
+			}).
 			Mark(ierr.ErrValidation)
 	}
 
@@ -90,9 +101,21 @@ func (r *DeleteEventsRequest) Validate() error {
 	return nil
 }
 
-// DeleteEventsResponse reports the counts. The deleted set is never enumerated:
-// it lives in deleted_events_logs, read back by the X-Request-ID of this call.
+// DeleteEventsResponse acknowledges an accepted deletion.
 type DeleteEventsResponse struct {
-	DeletedEvents         int    `json:"deleted_events"`
-	DeletedMeterUsageRows uint64 `json:"deleted_meter_usage_rows"`
+	RequestID string `json:"request_id"`
+}
+
+type EventDeletionStatusResponse struct {
+	RequestID             string                      `json:"request_id"`
+	Status                types.EventDeletionStatus   `json:"status"`
+	Step                  types.EventDeletionStep     `json:"step,omitempty"`
+	FailureReason         *string                     `json:"failure_reason,omitempty"`
+	LastError             *string                     `json:"last_error,omitempty"`
+	DeletedEvents         *uint64                     `json:"deleted_events" extensions:"x-nullable"`
+	DeletedMeterUsageRows *uint64                     `json:"deleted_meter_usage_rows" extensions:"x-nullable"`
+	Recheck               *types.EventDeletionRecheck `json:"recheck,omitempty"`
+	StartedAt             time.Time                   `json:"started_at"`
+	CompletedAt           *time.Time                  `json:"completed_at,omitempty"`
+	FailedAt              *time.Time                  `json:"failed_at,omitempty"`
 }

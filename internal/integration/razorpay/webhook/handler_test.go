@@ -37,9 +37,10 @@ import (
 
 type webhookTestRazorpayClient struct {
 	razorpay.RazorpayClient
-	refundCalls  []string // razorpayPaymentID per call
-	refundErrors []error
-	refundStatus string
+	refundCalls   []string // razorpayPaymentID per call
+	refundAmounts []int64
+	refundErrors  []error
+	refundStatus  string
 }
 
 func (c *webhookTestRazorpayClient) GetConnection(_ context.Context) (*connection.Connection, error) {
@@ -54,8 +55,9 @@ func (c *webhookTestRazorpayClient) FetchPayment(_ context.Context, _ string) (m
 	return map[string]interface{}{"refund_status": refundStatus}, nil
 }
 
-func (c *webhookTestRazorpayClient) RefundPayment(_ context.Context, paymentID string, _ int64, _ string) (map[string]interface{}, error) {
+func (c *webhookTestRazorpayClient) RefundPayment(_ context.Context, paymentID string, amountPaise int64, _ string) (map[string]interface{}, error) {
 	c.refundCalls = append(c.refundCalls, paymentID)
+	c.refundAmounts = append(c.refundAmounts, amountPaise)
 	if len(c.refundErrors) > 0 {
 		err := c.refundErrors[0]
 		c.refundErrors = c.refundErrors[1:]
@@ -107,12 +109,14 @@ type webhookTestPaymentService struct {
 	interfaces.PaymentService
 	payment     *dto.PaymentResponse
 	getCalls    int
+	lastGet     dto.GetPaymentRequest
 	updateCalls []dto.UpdatePaymentRequest
 	attempts    []dto.RecordAttemptRequest
 }
 
-func (s *webhookTestPaymentService) GetPayment(_ context.Context, _ dto.GetPaymentRequest) (*dto.PaymentResponse, error) {
+func (s *webhookTestPaymentService) GetPayment(_ context.Context, req dto.GetPaymentRequest) (*dto.PaymentResponse, error) {
 	s.getCalls++
+	s.lastGet = req
 	return s.payment, nil
 }
 
@@ -246,6 +250,8 @@ func (s *WebhookCheckoutBranchingSuite) SetupTest() {
 	s.paymentSvc = &webhookTestPaymentService{
 		payment: &dto.PaymentResponse{
 			ID:                "pay_flex_001",
+			Amount:            decimal.NewFromInt(500),
+			Currency:          "INR",
 			PaymentStatus:     types.PaymentStatusInitiated,
 			PaymentMethodType: types.PaymentMethodTypePaymentLink,
 			GatewayTrackingID: lo.ToPtr("plink_test001"),
@@ -385,6 +391,7 @@ func (s *WebhookCheckoutBranchingSuite) TestPaymentCaptured_ExpiredSession_Refun
 	event := &RazorpayWebhookEvent{Event: string(EventPaymentCaptured)}
 	event.Payload.Payment.Entity.ID = "pay_rzp_001"
 	event.Payload.Payment.Entity.Amount = 50000
+	event.Payload.Payment.Entity.Currency = "INR"
 	event.Payload.Payment.Entity.Notes = map[string]interface{}{"flexprice_payment_id": "pay_flex_001"}
 
 	err := s.handler.handlePaymentCaptured(s.ctx, event, s.services)
@@ -401,6 +408,7 @@ func (s *WebhookCheckoutBranchingSuite) TestPaymentCaptured_FailedSession_Refund
 	event := &RazorpayWebhookEvent{Event: string(EventPaymentCaptured)}
 	event.Payload.Payment.Entity.ID = "pay_rzp_001"
 	event.Payload.Payment.Entity.Amount = 50000
+	event.Payload.Payment.Entity.Currency = "INR"
 	event.Payload.Payment.Entity.Notes = map[string]interface{}{"flexprice_payment_id": "pay_flex_001"}
 
 	err := s.handler.handlePaymentCaptured(s.ctx, event, s.services)
@@ -584,6 +592,7 @@ func (s *WebhookCheckoutBranchingSuite) TestPaymentCaptured_SyncedPaymentStillCo
 	event := &RazorpayWebhookEvent{Event: string(EventPaymentCaptured)}
 	event.Payload.Payment.Entity.ID = "pay_rzp_checkout"
 	event.Payload.Payment.Entity.Amount = 50000
+	event.Payload.Payment.Entity.Currency = "INR"
 	event.Payload.Payment.Entity.Notes = map[string]interface{}{"flexprice_payment_id": "pay_flex_001"}
 
 	s.Require().NoError(s.handler.handlePaymentCaptured(s.ctx, event, s.services))
@@ -647,6 +656,49 @@ func (s *WebhookCheckoutBranchingSuite) TestPaymentCaptured_NoSessionFound_Falls
 	s.Equal(types.PaymentStatusSucceeded, s.paymentSvc.payment.PaymentStatus)
 }
 
+func (s *WebhookCheckoutBranchingSuite) TestPaymentCaptured_MismatchedCharge_RefundedNotSettled() {
+	tests := []struct {
+		name      string
+		amount    int64
+		currency  string
+		session   bool
+		refundErr error
+	}{
+		{name: "short amount with pending checkout", amount: 100, currency: "INR", session: true},
+		{name: "short amount standalone", amount: 100, currency: "INR"},
+		{name: "wrong currency standalone", amount: 50000, currency: "USD"},
+		{name: "refund failure is retried", amount: 100, currency: "INR", refundErr: errors.New("razorpay unavailable")},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+			if tt.session {
+				s.pendingSession()
+			}
+			if tt.refundErr != nil {
+				s.client.refundErrors = []error{tt.refundErr}
+			}
+			event := &RazorpayWebhookEvent{Event: string(EventPaymentCaptured)}
+			event.Payload.Payment.Entity.ID = "pay_rzp_short"
+			event.Payload.Payment.Entity.Amount = tt.amount
+			event.Payload.Payment.Entity.Currency = tt.currency
+			event.Payload.Payment.Entity.Notes = map[string]interface{}{"flexprice_payment_id": "pay_flex_001"}
+
+			err := s.handler.handlePaymentCaptured(s.ctx, event, s.services)
+			s.Equal(tt.refundErr != nil, err != nil, "a failed refund is returned so the webhook is redelivered")
+
+			s.Empty(s.checkoutSvc.completeCalls)
+			s.Empty(s.paymentSvc.updateCalls)
+			s.Empty(s.paymentSvc.attempts)
+			s.Equal(types.PaymentStatusInitiated, s.paymentSvc.payment.PaymentStatus)
+			s.True(s.paymentSvc.lastGet.SkipGatewaySync)
+			s.Equal([]string{"pay_rzp_short"}, s.client.refundCalls)
+			s.Equal([]int64{tt.amount}, s.client.refundAmounts)
+		})
+	}
+}
+
 func TestHandleWebhookEvent_UnhandledTypeCountedAsOther(t *testing.T) {
 	r := metricstest.Install(t)
 	h := NewHandler(nil, nil, nil, nil, logger.NewNoopLogger())
@@ -672,6 +724,7 @@ func (s *WebhookCheckoutBranchingSuite) TestPaymentCaptured_FailedPaymentIsRefun
 	event := &RazorpayWebhookEvent{Event: string(EventPaymentCaptured)}
 	event.Payload.Payment.Entity.ID = "pay_rzp_late"
 	event.Payload.Payment.Entity.Amount = 50000
+	event.Payload.Payment.Entity.Currency = "INR"
 	event.Payload.Payment.Entity.Notes = map[string]interface{}{"flexprice_payment_id": "pay_flex_001"}
 
 	s.NoError(s.handler.handlePaymentCaptured(s.ctx, event, s.services))
@@ -688,6 +741,7 @@ func (s *WebhookCheckoutBranchingSuite) TestPaymentCaptured_FailedPaymentRefundR
 	event := &RazorpayWebhookEvent{Event: string(EventPaymentCaptured)}
 	event.Payload.Payment.Entity.ID = "pay_rzp_late"
 	event.Payload.Payment.Entity.Amount = 50000
+	event.Payload.Payment.Entity.Currency = "INR"
 	event.Payload.Payment.Entity.Notes = map[string]interface{}{"flexprice_payment_id": "pay_flex_001"}
 
 	err := s.handler.HandleWebhookEvent(s.ctx, event, "env_test", s.services)
