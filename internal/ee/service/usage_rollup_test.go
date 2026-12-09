@@ -177,10 +177,8 @@ func (s *UsageRollupSuite) TestUsageLineItemsIncludeAddons() {
 	s.Contains(lineItems.meters, "mtr_rt_storage")
 }
 
-// Redis stores the snapshot and the customer and addons as JSON, so what the read path uses must survive the round trip.
+// Redis stores the snapshot as JSON, so what the read path uses must survive the round trip.
 func (s *UsageRollupSuite) TestCachedEntriesJSONRoundTrip() {
-	ctx := s.GetContext()
-	sub := s.seed(nil)
 	segmentStart := s.periodStart.Add(36 * time.Hour).UTC()
 	snapshot := &usageSnapshot{AggregatedUntil: s.periodStart, Rows: []usageSnapshotRow{
 		{MeterID: "mtr_rt", SegmentStart: segmentStart, Total: decimal.RequireFromString("12.5")},
@@ -193,14 +191,6 @@ func (s *UsageRollupSuite) TestCachedEntriesJSONRoundTrip() {
 	s.Require().Len(decodedSnapshot.Rows, 1)
 	s.True(segmentStart.Equal(decodedSnapshot.Rows[0].SegmentStart), "segment starts survive the JSON round trip")
 	s.Equal("12.5", decodedSnapshot.Rows[0].Total.String())
-
-	fetched, err := s.svc.cachedCustomerAndAddons(ctx, sub)
-	s.Require().NoError(err)
-	raw, err = json.Marshal(fetched)
-	s.Require().NoError(err)
-	var decodedCustomerAndAddons customerAndAddons
-	s.Require().NoError(json.Unmarshal(raw, &decodedCustomerAndAddons))
-	s.Equal("ext_rt", decodedCustomerAndAddons.ExternalCustomerID)
 }
 
 func (s *UsageRollupSuite) TestIneligibleReasons() {
@@ -215,14 +205,14 @@ func (s *UsageRollupSuite) TestIneligibleReasons() {
 		{"subscription commitment", func(sub *subscription.Subscription, _ *meter.Meter, _ *price.Price, _ *subscription.SubscriptionLineItem) {
 			sub.CommitmentAmount, sub.OverageFactor = lo.ToPtr(decimal.NewFromInt(100)), lo.ToPtr(decimal.NewFromFloat(1.5))
 		}, usageRollupIneligibleCommitment},
-		// Price changes are priced line item by line item, so none of these makes a customer ineligible.
 		{"line item added to the subscription", func(_ *subscription.Subscription, _ *meter.Meter, _ *price.Price, li *subscription.SubscriptionLineItem) {
 			li.EntityType = types.SubscriptionLineItemEntityTypeSubscription
-		}, ""},
+		}, usageRollupIneligibleOverride},
 		{"override price", func(_ *subscription.Subscription, _ *meter.Meter, p *price.Price, li *subscription.SubscriptionLineItem) {
 			p.EntityType, p.EntityID, p.ParentPriceID = types.PRICE_ENTITY_TYPE_SUBSCRIPTION, "subs_rt", "price_plan"
 			li.EntityID = "subs_rt"
-		}, ""},
+		}, usageRollupIneligibleOverride},
+		// Plan price changes are priced line item by line item, so none of these makes a customer ineligible.
 		{"plan price edited this period", func(_ *subscription.Subscription, _ *meter.Meter, p *price.Price, _ *subscription.SubscriptionLineItem) {
 			p.UpdatedAt = time.Now().UTC()
 		}, ""},
@@ -695,9 +685,9 @@ func (s *UsageRollupSuite) TestCalculateMeterUsageChargesOnTheUsageRollupPath() 
 	s.True(total.IsZero(), "invoice pricing takes the full path")
 }
 
-// A price override effective behind the usage checkpoint splits the checkpointed usage at its start, and the wallet
+// A plan price change effective behind the usage checkpoint splits the checkpointed usage at its start, and the wallet
 // prices each line item over its own part of the period, as billing does.
-func (s *UsageRollupSuite) TestBackdatedOverridePricesEachLineItem() {
+func (s *UsageRollupSuite) TestBackdatedPriceChangePricesEachLineItem() {
 	ctx, st := s.GetContext(), s.GetStores()
 	sub := s.seed(nil)
 	change := s.periodStart.AddDate(0, 0, 2)
@@ -719,7 +709,7 @@ func (s *UsageRollupSuite) TestBackdatedOverridePricesEachLineItem() {
 	}})
 	s.Require().NoError(err)
 
-	// The override: the plan line item ends at the change, a subscription-scoped price at 3 takes over.
+	// The change: the plan line item ends at the change, a new plan price at 3 takes over.
 	li, err := st.SubscriptionLineItemRepo.Get(ctx, "subli_rt")
 	s.Require().NoError(err)
 	li.EndDate = change
@@ -727,10 +717,10 @@ func (s *UsageRollupSuite) TestBackdatedOverridePricesEachLineItem() {
 	base := types.GetDefaultBaseModel(ctx)
 	s.Require().NoError(st.PriceRepo.Create(ctx, &price.Price{ID: "price_rt_override", Amount: decimal.NewFromInt(3), Currency: "usd",
 		Type: types.PRICE_TYPE_USAGE, BillingModel: types.BILLING_MODEL_FLAT_FEE, BillingPeriod: types.BILLING_PERIOD_MONTHLY,
-		BillingPeriodCount: 1, MeterID: "mtr_rt", EntityType: types.PRICE_ENTITY_TYPE_SUBSCRIPTION, EntityID: sub.ID,
-		ParentPriceID: "price_rt", EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: base}))
+		BillingPeriodCount: 1, MeterID: "mtr_rt", EntityType: types.PRICE_ENTITY_TYPE_PLAN, EntityID: sub.PlanID,
+		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: base}))
 	s.Require().NoError(st.SubscriptionLineItemRepo.Create(ctx, &subscription.SubscriptionLineItem{ID: "subli_rt_override",
-		SubscriptionID: sub.ID, CustomerID: sub.CustomerID, EntityID: sub.ID, EntityType: types.SubscriptionLineItemEntityTypeSubscription,
+		SubscriptionID: sub.ID, CustomerID: sub.CustomerID, EntityID: sub.PlanID, EntityType: types.SubscriptionLineItemEntityTypePlan,
 		PriceID: "price_rt_override", PriceType: types.PRICE_TYPE_USAGE, MeterID: "mtr_rt", Currency: "usd",
 		BillingPeriod: types.BILLING_PERIOD_MONTHLY, StartDate: change, EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: base}))
 
@@ -742,9 +732,9 @@ func (s *UsageRollupSuite) TestBackdatedOverridePricesEachLineItem() {
 		split[row.SegmentStart.UTC().Format(time.RFC3339)] = row.Total.String()
 	}
 	s.Equal(map[string]string{s.periodStart.Format(time.RFC3339): "10", change.Format(time.RFC3339): "5"}, split,
-		"the checkpointed total is split at the override from ClickHouse")
+		"the checkpointed total is split at the price change from ClickHouse")
 
-	s.Require().True(s.eligible(sub), "an override no longer takes the customer off the usage rollup")
+	s.Require().True(s.eligible(sub), "a plan price change keeps the customer on the usage rollup")
 	usage, err := NewMeterUsageService(s.svc.ServiceParams).GetSubscriptionMeterUsageWithSub(ctx, sub, &GetSubscriptionMeterUsageRequest{
 		SubscriptionID: sub.ID, StartTime: sub.CurrentPeriodStart, EndTime: sub.CurrentPeriodEnd, IncludeChildren: true, Source: types.UsageSourceWallet,
 	})

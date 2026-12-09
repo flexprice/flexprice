@@ -63,11 +63,10 @@ const (
 	usageRollupIneligibleEntitlement   usageRollupIneligibleReason = "entitlement"
 	usageRollupIneligibleMeter         usageRollupIneligibleReason = "meter"
 	usageRollupIneligiblePriceUnit     usageRollupIneligibleReason = "price_unit"
+	usageRollupIneligibleOverride      usageRollupIneligibleReason = "override"
 )
 
 const (
-	// usageRollupCacheTTL bounds how long a change no refresh caught can leave stale cached prices or addons.
-	usageRollupCacheTTL = 10 * time.Minute
 	// usageRollupEligibilityTTL bounds how long a cached flag outlives a write that cleared it.
 	usageRollupEligibilityTTL = time.Hour
 	// usageSnapshotTTL backs up the checkpoint job, which drops a period's snapshot after updating it.
@@ -96,13 +95,6 @@ type usageRollupShadowReadKey struct{}
 
 func withUsageRollupShadowRead(ctx context.Context) context.Context {
 	return context.WithValue(ctx, usageRollupShadowReadKey{}, true)
-}
-
-// customerAndAddons is the subscription's external customer ID and the addons active in its current period,
-// cached per subscription and period. Exported fields: it is stored as JSON.
-type customerAndAddons struct {
-	ExternalCustomerID string   `json:"external_customer_id"`
-	AddonIDs           []string `json:"addon_ids"`
 }
 
 // usageRollupLineItems is a subscription's usage line items in its current period, with their prices and meters
@@ -276,10 +268,6 @@ func usageRollupEligibilityKey(ctx context.Context, customerID string) string {
 	return cache.GenerateKey(ctx, cache.PrefixUsageRollupEligibility, customerID)
 }
 
-func customerAndAddonsKey(ctx context.Context, sub *subscription.Subscription) string {
-	return cache.GenerateKey(ctx, cache.PrefixUsageRollupCustomerAddons, sub.ID, sub.CurrentPeriodStart.Unix())
-}
-
 // ineligibleReason evaluates the customer's active subscriptions and returns the first reason the
 // customer can't be on the usage rollup path, or "" when it can.
 func (s *usageRollupService) ineligibleReason(ctx context.Context, customerID string) (usageRollupIneligibleReason, error) {
@@ -354,7 +342,7 @@ func (s *usageRollupService) activeAddonIDs(ctx context.Context, sub *subscripti
 }
 
 // lineItemReason loads sub's usage line items in its current period and rejects one billing nets against a
-// commitment, prices in a price unit, or whose meter the usage rollup can't hold.
+// commitment, prices in a price unit, overrides for this subscription, or whose meter the usage rollup can't hold.
 func (s *usageRollupService) lineItemReason(ctx context.Context, sub *subscription.Subscription) (*usageRollupLineItems, usageRollupIneligibleReason, error) {
 	lineItems, err := s.loadUsageLineItems(ctx, sub)
 	if err != nil {
@@ -366,8 +354,13 @@ func (s *usageRollupService) lineItemReason(ctx context.Context, sub *subscripti
 			return nil, usageRollupIneligibleCommitment, nil
 		case li.PriceUnit != nil:
 			return nil, usageRollupIneligiblePriceUnit, nil
+		case li.EntityType == types.SubscriptionLineItemEntityTypeSubscription:
+			return nil, usageRollupIneligibleOverride, nil
 		}
 		p, m := lineItems.prices[li.PriceID], lineItems.meters[li.MeterID]
+		if p != nil && p.EntityType == types.PRICE_ENTITY_TYPE_SUBSCRIPTION {
+			return nil, usageRollupIneligibleOverride, nil
+		}
 		if p == nil || m == nil || !usagerollup.SupportsAggregation(m.Aggregation.Type) || price.IsBucketed(p, m) || keepsRunningAggregate(m) {
 			return nil, usageRollupIneligibleMeter, nil
 		}
@@ -544,29 +537,6 @@ func (s *usageRollupService) loadUsageLineItems(ctx context.Context, sub *subscr
 	return lineItems, nil
 }
 
-// cachedCustomerAndAddons reads the subscription's external customer ID and active addons through the cache.
-// The key holds the period, so a rollover reads them afresh; within a period an addon change makes the
-// customer ineligible.
-func (s *usageRollupService) cachedCustomerAndAddons(ctx context.Context, sub *subscription.Subscription) (*customerAndAddons, error) {
-	key := customerAndAddonsKey(ctx, sub)
-	if cached, found := s.RedisCache.Get(ctx, key); found {
-		if value, ok := cache.UnmarshalCacheValue[customerAndAddons](cached); ok {
-			return value, nil
-		}
-	}
-	cust, err := s.CustomerRepo.Get(ctx, sub.CustomerID)
-	if err != nil {
-		return nil, err
-	}
-	addonIDs, err := s.activeAddonIDs(ctx, sub)
-	if err != nil {
-		return nil, err
-	}
-	value := &customerAndAddons{ExternalCustomerID: cust.ExternalID, AddonIDs: addonIDs}
-	s.RedisCache.Set(ctx, key, value, usageRollupCacheTTL)
-	return value, nil
-}
-
 // PeriodQuantities reads the checkpoint rows, then ClickHouse for any range neither the checkpoint nor Redis holds,
 // then Redis, adding each total to the meter's segment that holds it.
 func (s *usageRollupService) PeriodQuantities(
@@ -575,7 +545,7 @@ func (s *usageRollupService) PeriodQuantities(
 	segments []meterSegment,
 	meters map[string]*meter.Meter,
 ) (map[meterSegment]decimal.Decimal, error) {
-	customerAndAddons, err := s.cachedCustomerAndAddons(ctx, sub)
+	cust, err := s.CustomerRepo.Get(ctx, sub.CustomerID)
 	if err != nil {
 		return nil, err
 	}
@@ -632,7 +602,7 @@ func (s *usageRollupService) PeriodQuantities(
 				totals, err := s.MeterUsageRepo.GetUsageByCustomerAndMeter(ctx, &events.MeterUsageQueryParams{
 					TenantID:            types.GetTenantID(ctx),
 					EnvironmentID:       types.GetEnvironmentID(ctx),
-					ExternalCustomerIDs: []string{customerAndAddons.ExternalCustomerID},
+					ExternalCustomerIDs: []string{cust.ExternalID},
 					MeterIDs:            meterIDs,
 					AggregationType:     aggregation,
 					UseFinal:            true,
@@ -648,7 +618,7 @@ func (s *usageRollupService) PeriodQuantities(
 			}
 		}
 	}
-	hourlyUsage, err := s.HourlyUsageRepo.ListCustomerHourlyUsage(ctx, customerAndAddons.ExternalCustomerID, hours)
+	hourlyUsage, err := s.HourlyUsageRepo.ListCustomerHourlyUsage(ctx, cust.ExternalID, hours)
 	if err != nil {
 		return nil, err
 	}

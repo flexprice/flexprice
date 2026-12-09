@@ -144,13 +144,12 @@ const (
 	PrefixCreditGrantApplyLock = "credit_grant:apply:"
 	// PrefixCheckoutPollLock debounces gateway reconciliation on the checkout read
 	// (used with the payment ID). Acquired and never released — TTL expiry is the window.
-	PrefixCheckoutPollLock          = "checkout:poll:"
-	PrefixPublishedConnections      = "published_connections:"
-	PrefixMeterFeature              = "meter:feature:v1:"
-	PrefixReportResult              = "report_result:v1:"
-	PrefixUsageSnapshot             = "usage_snapshot:v2:"
-	PrefixUsageRollupEligibility    = "usage_rollup_eligibility:v1:"
-	PrefixUsageRollupCustomerAddons = "usage_rollup_customer_addons:v1:"
+	PrefixCheckoutPollLock       = "checkout:poll:"
+	PrefixPublishedConnections   = "published_connections:"
+	PrefixMeterFeature           = "meter:feature:v1:"
+	PrefixReportResult           = "report_result:v1:"
+	PrefixUsageSnapshot          = "usage_snapshot:v2:"
+	PrefixUsageRollupEligibility = "usage_rollup_eligibility:v1:"
 	// Kept apart from PrefixEvent dedup keys.
 	PrefixRejectedWebhook = "rejected_webhook:v1:"
 	// Usage rollup: a customer's hourly SUM/COUNT hash and MAX sorted set.
