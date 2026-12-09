@@ -58,6 +58,8 @@ func NewWorkflowRunService(params ServiceParams) WorkflowRunService {
 }
 
 func (s *workflowRunService) CreateRun(ctx context.Context, req dto.CreateWorkflowRunRequest) (*dto.WorkflowRunResponse, bool, error) {
+	ctx = types.WithForceWriter(ctx)
+
 	if err := requireWorkflowsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, false, err
 	}
@@ -105,22 +107,38 @@ func (s *workflowRunService) CreateRun(ctx context.Context, req dto.CreateWorkfl
 	run := req.ToRun(ctx, f.ID, version.ID, hash, lo.EmptyableToPtr(concurrency))
 	run.TemporalWorkflowID = workflowdef.WorkflowID(f.ID, run.ID, concurrency)
 
-	if err := s.WorkflowRunRepo.Create(ctx, run); err != nil {
-		if !ierr.IsAlreadyExists(err) {
-			return nil, false, err
-		}
-
-		// Another request with the same key inserted first.
-		raced, findErr := s.findByIdempotencyKey(ctx, f.ID, req.IdempotencyKey)
-		if findErr != nil || raced == nil {
-			return nil, false, err
-		}
+	raced, err := s.insertRun(ctx, run, req.IdempotencyKey)
+	if err != nil {
+		return nil, false, err
+	}
+	if raced != nil {
 		return s.replay(ctx, f, raced, hash)
 	}
 
 	s.failClosedRuns(ctx, run)
 
 	return s.start(ctx, f, run, def)
+}
+
+// insertRun inserts the run, or returns the row another request with the same key inserted first.
+// When that row is already gone (refused for concurrency), the insert is tried once more.
+func (s *workflowRunService) insertRun(ctx context.Context, run *domainWorkflowDefinition.Run, key string) (*domainWorkflowDefinition.Run, error) {
+	var err error
+	for attempt := 0; attempt < 2; attempt++ {
+		err = s.WorkflowRunRepo.Create(ctx, run)
+		if err == nil || !ierr.IsAlreadyExists(err) {
+			return nil, err
+		}
+
+		raced, findErr := s.findByIdempotencyKey(ctx, run.WorkflowDefinitionID, key)
+		if findErr != nil {
+			return nil, findErr
+		}
+		if raced != nil {
+			return raced, nil
+		}
+	}
+	return nil, err
 }
 
 func (s *workflowRunService) resolveWorkflowDefinition(ctx context.Context, req dto.CreateWorkflowRunRequest) (*domainWorkflowDefinition.WorkflowDefinition, error) {
@@ -150,7 +168,10 @@ func (s *workflowRunService) replay(ctx context.Context, f *domainWorkflowDefini
 	if run.RequestHash != hash {
 		return nil, false, ierr.NewError("idempotency key reused with a different request").
 			WithHint("This idempotency_key was already used with a different request.").
-			WithReportableDetails(map[string]any{"workflow_run_id": run.ID}).
+			WithReportableDetails(map[string]any{
+				"reason":          types.WorkflowRunConflictReasonIdempotencyKeyReused,
+				"workflow_run_id": run.ID,
+			}).
 			Mark(ierr.ErrAlreadyExists)
 	}
 
@@ -196,7 +217,10 @@ func (s *workflowRunService) start(ctx context.Context, f *domainWorkflowDefinit
 		Memo:                                     map[string]interface{}{workflowRunMemoKey: run.ID},
 		WorkflowExecutionErrorWhenAlreadyStarted: true,
 	}
-	input := s.workflowInput(ctx, run, def)
+	input, err := s.workflowInput(ctx, run, def)
+	if err != nil {
+		return nil, false, err
+	}
 	deadline := clock.Now().Add(workflowRunStartWindow)
 
 	for {
@@ -225,7 +249,13 @@ func (s *workflowRunService) start(ctx context.Context, f *domainWorkflowDefinit
 		}
 
 		holder, err := s.WorkflowRunRepo.Get(ctx, holderID)
-		if err != nil || !holder.RunStatus.IsFinal() {
+		if err != nil {
+			s.Logger.Error(ctx, "failed to load the workflow run holding the concurrency value", "error", err, "workflow_run_id", run.ID, "holder_id", holderID)
+			return nil, false, ierr.WithError(err).
+				WithHint(workflowRunStartFailedHint).
+				Mark(ierr.ErrInternal)
+		}
+		if !holder.RunStatus.IsFinal() {
 			return nil, false, s.refuseConcurrent(ctx, f, run, holderID)
 		}
 
@@ -235,16 +265,22 @@ func (s *workflowRunService) start(ctx context.Context, f *domainWorkflowDefinit
 				WithHint(workflowRunStartFailedHint).
 				Mark(ierr.ErrInternal)
 		}
-		time.Sleep(workflowRunStartInterval)
+		select {
+		case <-ctx.Done():
+			return nil, false, ierr.WithError(ctx.Err()).
+				WithHint(workflowRunStartFailedHint).
+				Mark(ierr.ErrInternal)
+		case <-time.After(workflowRunStartInterval):
+		}
 	}
 }
 
-func (s *workflowRunService) workflowInput(ctx context.Context, run *domainWorkflowDefinition.Run, def *workflowdef.Definition) models.WorkflowRunWorkflowInput {
+func (s *workflowRunService) workflowInput(ctx context.Context, run *domainWorkflowDefinition.Run, def *workflowdef.Definition) (models.WorkflowRunWorkflowInput, error) {
 	actions := make(map[string]models.WorkflowActionOptions)
 	for _, step := range def.ActionSteps() {
 		a, err := s.catalog.Lookup(step.Action)
 		if err != nil {
-			continue
+			return models.WorkflowRunWorkflowInput{}, err
 		}
 		actions[step.ID] = models.WorkflowActionOptions{
 			ActivityName: a.ActivityName,
@@ -262,7 +298,7 @@ func (s *workflowRunService) workflowInput(ctx context.Context, run *domainWorkf
 		Steps:                def.Steps,
 		Input:                run.Input,
 		Actions:              actions,
-	}
+	}, nil
 }
 
 // recordStart stores the Temporal run id after a start; the run already started, so a failure is only logged.
@@ -281,7 +317,10 @@ func (s *workflowRunService) refuseConcurrent(ctx context.Context, f *domainWork
 
 	return ierr.NewErrorf("workflow run %s holds the concurrency value", holderID).
 		WithHintf("A run of %s is already in progress for %s.", f.LookupKey, lo.FromPtr(run.ConcurrencyValue)).
-		WithReportableDetails(map[string]any{"workflow_run_id": holderID}).
+		WithReportableDetails(map[string]any{
+			"reason":          types.WorkflowRunConflictReasonRunInProgress,
+			"workflow_run_id": holderID,
+		}).
 		Mark(ierr.ErrAlreadyExists)
 }
 
