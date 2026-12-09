@@ -140,7 +140,9 @@ func (v ViewDefinition) validateReport() error {
 		return ierr.NewError("custom reports take exactly one report").Mark(ierr.ErrValidation)
 	}
 	if _, ok := LookupReport(string(v.Metrics[0])); !ok {
-		return ierr.NewErrorf("unknown report %q", v.Metrics[0]).Mark(ierr.ErrValidation)
+		return ierr.NewErrorf("unknown report %q", v.Metrics[0]).
+			WithHint("This view uses a report that no longer exists; edit or recreate the view").
+			Mark(ierr.ErrValidation)
 	}
 	switch v.Display {
 	case "", "chart", "table":

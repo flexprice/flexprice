@@ -725,7 +725,9 @@ func (s *analyticsService) ValidateViewSource(ctx context.Context, viewID string
 		return "", err
 	}
 	if v.Definition == nil {
-		return "", ierr.NewError("view has no definition").Mark(ierr.ErrValidation)
+		return "", ierr.NewError("view has no definition").
+			WithHint("This view has no definition; edit or recreate the view").
+			Mark(ierr.ErrValidation)
 	}
 	return s.validateViewDefinition(v.Definition, windowDays)
 }
@@ -818,7 +820,9 @@ func (s *analyticsService) RunViewForExport(ctx context.Context, viewID, rng str
 		return nil, time.Time{}, err
 	}
 	if v.Definition == nil {
-		return nil, time.Time{}, ierr.NewError("view has no definition").Mark(ierr.ErrValidation)
+		return nil, time.Time{}, ierr.NewError("view has no definition").
+			WithHint("This view has no definition; edit or recreate the view").
+			Mark(ierr.ErrValidation)
 	}
 	def := exportDefinition(*v.Definition, rng)
 	if err := rejectUsageView(def); err != nil {
