@@ -128,14 +128,6 @@ func (_c *FlowCreate) SetCurrentVersionID(v string) *FlowCreate {
 	return _c
 }
 
-// SetNillableCurrentVersionID sets the "current_version_id" field if the given value is not nil.
-func (_c *FlowCreate) SetNillableCurrentVersionID(v *string) *FlowCreate {
-	if v != nil {
-		_c.SetCurrentVersionID(*v)
-	}
-	return _c
-}
-
 // SetID sets the "id" field.
 func (_c *FlowCreate) SetID(v string) *FlowCreate {
 	_c.mutation.SetID(v)
@@ -230,6 +222,14 @@ func (_c *FlowCreate) check() error {
 			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "Flow.name": %w`, err)}
 		}
 	}
+	if _, ok := _c.mutation.CurrentVersionID(); !ok {
+		return &ValidationError{Name: "current_version_id", err: errors.New(`ent: missing required field "Flow.current_version_id"`)}
+	}
+	if v, ok := _c.mutation.CurrentVersionID(); ok {
+		if err := flow.CurrentVersionIDValidator(v); err != nil {
+			return &ValidationError{Name: "current_version_id", err: fmt.Errorf(`ent: validator failed for field "Flow.current_version_id": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -303,7 +303,7 @@ func (_c *FlowCreate) createSpec() (*Flow, *sqlgraph.CreateSpec) {
 	}
 	if value, ok := _c.mutation.CurrentVersionID(); ok {
 		_spec.SetField(flow.FieldCurrentVersionID, field.TypeString, value)
-		_node.CurrentVersionID = &value
+		_node.CurrentVersionID = value
 	}
 	return _node, _spec
 }

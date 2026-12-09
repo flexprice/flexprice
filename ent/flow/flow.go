@@ -79,6 +79,8 @@ var (
 	LookupKeyValidator func(string) error
 	// NameValidator is a validator for the "name" field. It is called by the builders before save.
 	NameValidator func(string) error
+	// CurrentVersionIDValidator is a validator for the "current_version_id" field. It is called by the builders before save.
+	CurrentVersionIDValidator func(string) error
 )
 
 // OrderOption defines the ordering options for the Flow queries.

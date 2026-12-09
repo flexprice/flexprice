@@ -368,11 +368,11 @@ func NewGroupRepository(p RepositoryParams) group.Repository {
 }
 
 func NewFlowRepository(p RepositoryParams) flow.Repository {
-	return entRepo.NewFlowRepository(p.EntClient, p.Logger)
+	return entRepo.NewFlowRepository(p.EntClient)
 }
 
 func NewFlowVersionRepository(p RepositoryParams) flow.VersionRepository {
-	return entRepo.NewFlowVersionRepository(p.EntClient, p.Logger)
+	return entRepo.NewFlowVersionRepository(p.EntClient)
 }
 
 func NewScheduledTaskRepository(p RepositoryParams) scheduledtask.Repository {

@@ -11,7 +11,6 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	domainFlow "github.com/flexprice/flexprice/internal/domain/flow"
 	ierr "github.com/flexprice/flexprice/internal/errors"
-	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/lib/pq"
@@ -19,14 +18,12 @@ import (
 
 type flowRepository struct {
 	client    postgres.IClient
-	log       *logger.Logger
 	queryOpts FlowQueryOptions
 }
 
-func NewFlowRepository(client postgres.IClient, log *logger.Logger) domainFlow.Repository {
+func NewFlowRepository(client postgres.IClient) domainFlow.Repository {
 	return &flowRepository{
 		client:    client,
-		log:       log,
 		queryOpts: FlowQueryOptions{},
 	}
 }
@@ -51,7 +48,7 @@ func (r *flowRepository) Create(ctx context.Context, f *domainFlow.Flow) error {
 		SetStatus(string(f.Status)).
 		SetLookupKey(f.LookupKey).
 		SetName(f.Name).
-		SetNillableCurrentVersionID(types.ToNillableString(f.CurrentVersionID)).
+		SetCurrentVersionID(f.CurrentVersionID).
 		SetCreatedAt(f.CreatedAt).
 		SetUpdatedAt(f.UpdatedAt).
 		SetCreatedBy(f.CreatedBy).
@@ -192,7 +189,7 @@ func (r *flowRepository) Count(ctx context.Context, filter *types.FlowFilter) (i
 	return count, nil
 }
 
-func (r *flowRepository) SetCurrentVersion(ctx context.Context, id, name, versionID string) error {
+func (r *flowRepository) SetCurrentVersion(ctx context.Context, id, name, versionID string) (*domainFlow.Flow, error) {
 	client := r.client.Writer(ctx)
 
 	span := StartRepositorySpan(ctx, "flow", "set_current_version", map[string]interface{}{
@@ -201,10 +198,11 @@ func (r *flowRepository) SetCurrentVersion(ctx context.Context, id, name, versio
 	})
 	defer FinishSpan(span)
 
-	_, err := client.Flow.UpdateOneID(id).
+	f, err := client.Flow.UpdateOneID(id).
 		Where(
 			flow.TenantID(types.GetTenantID(ctx)),
 			flow.EnvironmentID(types.GetEnvironmentID(ctx)),
+			flow.Status(string(types.StatusPublished)),
 		).
 		SetName(name).
 		SetCurrentVersionID(versionID).
@@ -214,17 +212,17 @@ func (r *flowRepository) SetCurrentVersion(ctx context.Context, id, name, versio
 	if err != nil {
 		SetSpanError(span, err)
 		if ent.IsNotFound(err) {
-			return ierr.WithError(err).
+			return nil, ierr.WithError(err).
 				WithHintf("Flow %s was not found.", id).
 				Mark(ierr.ErrNotFound)
 		}
-		return ierr.WithError(err).
+		return nil, ierr.WithError(err).
 			WithHint("Failed to update flow").
 			Mark(ierr.ErrDatabase)
 	}
 
 	SetSpanSuccess(span)
-	return nil
+	return domainFlow.FromEnt(f), nil
 }
 
 func (r *flowRepository) Archive(ctx context.Context, id string) error {

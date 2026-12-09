@@ -70,7 +70,7 @@ func (FlowRun) Fields() []ent.Field {
 				"postgres": "varchar(255)",
 			}).
 			Optional().
-			Default(""),
+			Nillable(),
 
 		field.String("run_status").
 			SchemaType(map[string]string{
