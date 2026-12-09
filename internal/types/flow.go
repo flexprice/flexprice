@@ -38,6 +38,14 @@ func (s FlowRunStatus) IsFinal() bool {
 	return s == FlowRunStatusCompleted || s == FlowRunStatusFailed
 }
 
+// FlowRunConflictReason says why POST /flow-runs returned 409.
+type FlowRunConflictReason string
+
+const (
+	FlowRunConflictReasonRunInProgress        FlowRunConflictReason = "run_in_progress"
+	FlowRunConflictReasonIdempotencyKeyReused FlowRunConflictReason = "idempotency_key_reused"
+)
+
 // FlowStepStatus is the outcome of one step.
 type FlowStepStatus string
 

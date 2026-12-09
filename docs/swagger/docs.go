@@ -7932,7 +7932,7 @@ const docTemplate = `{
                         }
                     },
                     "409": {
-                        "description": "idempotency_key reused with a different request, or a run is already in progress for the concurrency value",
+                        "description": "details.reason is idempotency_key_reused (same idempotency_key, different request) or run_in_progress (a run already holds the concurrency value; details.flow_run_id names it)",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }

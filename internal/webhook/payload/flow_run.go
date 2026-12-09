@@ -35,7 +35,7 @@ func (b *FlowRunPayloadBuilder) BuildPayload(ctx context.Context, eventType type
 			Mark(ierr.ErrInvalidOperation)
 	}
 
-	run, f, err := b.services.FlowRunService.GetRunForDelivery(ctx, parsed.FlowRunID)
+	run, f, err := b.services.FlowRunService.GetRunForDelivery(types.WithForceWriter(ctx), parsed.FlowRunID)
 	if err != nil {
 		return nil, err
 	}

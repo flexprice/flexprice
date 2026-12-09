@@ -33,7 +33,7 @@ func NewFlowRunHandler(service service.FlowRunService, log *logger.Logger) *Flow
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request or input"
 // @Failure 403 {object} ierr.ErrorResponse "Flows are not enabled for this environment"
 // @Failure 404 {object} ierr.ErrorResponse "Flow not found"
-// @Failure 409 {object} ierr.ErrorResponse "idempotency_key reused with a different request, or a run is already in progress for the concurrency value"
+// @Failure 409 {object} ierr.ErrorResponse "details.reason is idempotency_key_reused (same idempotency_key, different request) or run_in_progress (a run already holds the concurrency value; details.flow_run_id names it)"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /flow-runs [post]
 func (h *FlowRunHandler) CreateFlowRun(c *gin.Context) {
