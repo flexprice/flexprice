@@ -2,6 +2,8 @@ package banktransaction
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"sync"
 	"testing"
 	"time"
@@ -296,4 +298,40 @@ func TestImportProgressETACountsOnlyTheRunsWork(t *testing.T) {
 	resp = s.progressResponse(counts, &importRun{startedAt: started, lines: 1})
 	require.NotNil(t, resp.ETASeconds)
 	require.InDelta(t, 10, *resp.ETASeconds, 1, "half of the run's work took 10s")
+}
+
+// A file another server is classifying holds its lease: this server neither starts a second run on commit nor on
+// Resume, and reports the run as in flight; once the lease is free, Resume runs it.
+func (s *PaymentMatchingSuite) TestAnImportLeasedByAnotherServerIsClassifiedOnce() {
+	ctx := s.GetContext()
+	params := s.params
+	params.PaymentReclassifier = NewPaymentReclassifier()
+	imports := NewPaymentImportService(params)
+	csv := []byte("Date,Narration,Payer,Credit,Currency\n2026-11-20,NEFT CR MOCK-ND-45,EMBER FOODS,9065.00,USD\n")
+	sum := sha256.Sum256(csv)
+	sha := hex.EncodeToString(sum[:])
+
+	lease, ok, err := s.GetDB().TryLockSession(ctx, importLeasePrefix+types.GetTenantID(ctx)+"|"+types.GetEnvironmentID(ctx)+"|"+sha)
+	s.Require().NoError(err)
+	s.Require().True(ok)
+	committed, err := imports.Commit(ctx, upload("leased.csv", csv, dto.PaymentImportRequest{BankAccountLabel: "Lease Bank"}))
+	s.Require().NoError(err)
+	s.Require().NoError(params.PaymentReclassifier.Wait(ctx))
+	s.Nil(s.line(ctx, committed.Rows[0].BankTransactionID).ClassifiedAt, "no run started here")
+
+	progress, err := imports.Resume(ctx, sha)
+	s.Require().NoError(err)
+	s.Equal(types.PaymentImportRunStateRunning, progress.State, "the other server's run is in flight")
+	s.Nil(progress.ETASeconds, "its pace is unknown here")
+	s.Require().NoError(params.PaymentReclassifier.Wait(ctx))
+	s.Nil(s.line(ctx, committed.Rows[0].BankTransactionID).ClassifiedAt, "Resume did not start a second run")
+
+	s.Require().NoError(lease.Release(ctx))
+	progress, err = imports.Progress(ctx, sha)
+	s.Require().NoError(err)
+	s.Equal(types.PaymentImportRunStateInterrupted, progress.State)
+	_, err = imports.Resume(ctx, sha)
+	s.Require().NoError(err)
+	s.readyProgress(params.PaymentReclassifier, imports, sha)
+	s.NotNil(s.line(ctx, committed.Rows[0].BankTransactionID).ClassifiedAt)
 }

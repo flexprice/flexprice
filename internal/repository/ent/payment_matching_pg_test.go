@@ -13,7 +13,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/flexprice/flexprice/internal/cache"
+	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/postgres"
 	entrepo "github.com/flexprice/flexprice/internal/repository/ent"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -194,4 +196,51 @@ func TestCustomerAliasFindBeyondTheBindParameterLimit(t *testing.T) {
 	found, err := repo.Find(f.ctx, types.CustomerAliasKindName, values)
 	require.NoError(t, err)
 	require.Empty(t, found)
+}
+
+// A session lock is held on its own connection: a second session cannot take it, and it is free again once released
+// or once the holding connection dies (a crashed pod).
+func TestSessionLockAcrossConnections(t *testing.T) {
+	f := newReminderFixture(t)
+	key := "bank_import:" + f.run
+	cfg, err := config.NewConfig()
+	require.NoError(t, err)
+	log := logger.NewNoopLogger()
+	otherClients, err := postgres.NewEntClients(cfg, log)
+	require.NoError(t, err)
+	other := postgres.NewClient(otherClients, log, nil)
+	t.Cleanup(func() { _ = other.Close() })
+
+	lock, ok, err := f.client.TryLockSession(f.ctx, key)
+	require.NoError(t, err)
+	require.True(t, ok)
+	_, ok, err = other.TryLockSession(f.ctx, key)
+	require.NoError(t, err)
+	require.False(t, ok, "another pod's pool cannot take it")
+	held, err := other.IsSessionLocked(f.ctx, key)
+	require.NoError(t, err)
+	require.True(t, held, "and sees it held")
+
+	require.NoError(t, lock.Release(f.ctx))
+	held, err = other.IsSessionLocked(f.ctx, key)
+	require.NoError(t, err)
+	require.False(t, held, "released")
+
+	// The holder crashes: its backend is terminated without an unlock.
+	lock, ok, err = other.TryLockSession(f.ctx, key)
+	require.NoError(t, err)
+	require.True(t, ok)
+	_, err = f.client.Writer(f.ctx).ExecContext(f.ctx, `SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory'
+		AND granted AND objsubid = 1 AND ((classid::bigint << 32) | objid::bigint) = hashtext($1)::bigint`, key)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		held, err := f.client.IsSessionLocked(f.ctx, key)
+		return err == nil && !held
+	}, 5*time.Second, 50*time.Millisecond, "a dead holder frees the lock")
+	_ = lock.Release(f.ctx)
+
+	again, ok, err := f.client.TryLockSession(f.ctx, key)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.NoError(t, again.Release(f.ctx))
 }

@@ -55,6 +55,14 @@ type IClient interface {
 	// LockSharedWithWait acquires a shared advisory lock on the same keys as LockWithWait.
 	LockSharedWithWait(ctx context.Context, req LockRequest) error
 
+	// TryLockSession takes a session advisory lock on its own pinned connection without waiting, for work that
+	// outlives a transaction; ok is false when another session holds it. It ends on Release or when the connection
+	// closes, so a crashed process frees it.
+	TryLockSession(ctx context.Context, key string) (lock SessionLock, ok bool, err error)
+
+	// IsSessionLocked reports whether any session, on any process, holds the session advisory lock on key.
+	IsSessionLocked(ctx context.Context, key string) (bool, error)
+
 	// Close closes the database connection
 	Close() error
 }
@@ -62,6 +70,7 @@ type IClient interface {
 // Client wraps ent.Client to provide transaction management and read/write routing
 type Client struct {
 	writerClient *ent.Client // Primary database connection for writes
+	writerDB     *sql.DB     // The writer's pool, for session locks on a pinned connection
 	readerClient *ent.Client // Read replica connection (may be same as writer)
 	logger       *logger.Logger
 	tracing      *tracing.Service
@@ -80,7 +89,9 @@ func Module() fx.Option {
 
 // EntClients holds both writer and reader ENT clients
 type EntClients struct {
-	Writer    *ent.Client
+	Writer *ent.Client
+	// WriterDB is the writer's connection pool, for session advisory locks.
+	WriterDB  *sql.DB
 	Reader    *ent.Client
 	HasReader bool
 }
@@ -172,6 +183,7 @@ func NewEntClients(config *config.Configuration, logger *logger.Logger) (*EntCli
 
 	return &EntClients{
 		Writer:    writerClient,
+		WriterDB:  writerDB,
 		Reader:    readerClient,
 		HasReader: hasReader,
 	}, nil
@@ -182,6 +194,7 @@ func NewEntClients(config *config.Configuration, logger *logger.Logger) (*EntCli
 func NewClient(clients *EntClients, logger *logger.Logger, tracingSvc *tracing.Service) IClient {
 	return &Client{
 		writerClient: clients.Writer,
+		writerDB:     clients.WriterDB,
 		readerClient: clients.Reader,
 		logger:       logger,
 		tracing:      tracingSvc,

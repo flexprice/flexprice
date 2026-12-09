@@ -15,7 +15,10 @@ import (
 
 func (s *paymentImportService) Progress(ctx context.Context, fileSHA256 string) (*dto.PaymentImportProgressResponse, error) {
 	// The run is read before the counts: a run that ends in between then still has its final counts read.
-	run := s.PaymentReclassifier.importRun(ctx, fileSHA256)
+	run, err := s.PaymentReclassifier.importRun(ctx, s.DB, fileSHA256)
+	if err != nil {
+		return nil, err
+	}
 	counts, err := s.TransactionRepo.ImportProgress(ctx, fileSHA256)
 	if err != nil {
 		return nil, err
@@ -129,7 +132,7 @@ func (s *paymentImportService) progressResponse(counts *paymentmatching.ImportPr
 			s.step(types.PaymentImportStepReadyForReview, lo.Ternary(state == types.PaymentImportRunStateReady, 1, 0), 1, false),
 		},
 	}
-	if run != nil {
+	if run != nil && !run.remote {
 		resp.StartedAt = lo.ToPtr(run.startedAt)
 		// The rate counts only this run's work: each of its lines is identified, then matched.
 		left := 2*classified - identified - matched

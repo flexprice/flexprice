@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 )
@@ -28,12 +29,14 @@ type PaymentReclassifier struct {
 	idle   chan struct{}
 }
 
-// importRun is one statement file's classification in flight on this server.
+// importRun is one statement file's classification in flight. A run on another server is known only by its lease:
+// remote is set and startedAt and lines are unknown.
 type importRun struct {
 	fileSHA256 string
 	startedAt  time.Time
 	// lines is how many lines the run classifies; the file's other lines were done before it started.
-	lines int
+	lines  int
+	remote bool
 }
 
 // reclassifyState is one environment's pending work: customers whose invoices changed, and bank lines whose payer
@@ -187,8 +190,13 @@ func (r *PaymentReclassifier) run(ctx context.Context, params Params, scope clas
 // importRunTimeout bounds one file's classification, the AI reading every line included.
 const importRunTimeout = 30 * time.Minute
 
+// importLeasePrefix starts the session-lock key a file's classification holds while it runs.
+const importLeasePrefix = "bank_import:"
+
 // StartImport classifies a statement file's lines in the background, the AI reading each first, unless the file is
-// already being classified; it returns the run either way. Progress is read from the stored rows (ImportProgress).
+// already being classified on any server: a run holds the file's lease, a session advisory lock, for as long as it
+// runs. It returns the run, or nil when another server's run holds the lease or the lease could not be taken.
+// Progress is read from the stored rows (ImportProgress).
 func (r *PaymentReclassifier) StartImport(ctx context.Context, params Params, fileSHA256 string, lineIDs []string) *importRun {
 	key := r.importKey(ctx, fileSHA256)
 	r.mu.Lock()
@@ -200,16 +208,31 @@ func (r *PaymentReclassifier) StartImport(ctx context.Context, params Params, fi
 	r.imports[key] = run
 	r.begin()
 	r.mu.Unlock()
+	forget := func() {
+		r.mu.Lock()
+		delete(r.imports, key)
+		r.mu.Unlock()
+		r.end()
+	}
 
 	detached := types.WithoutDBTransaction(context.WithoutCancel(ctx))
+	lease, ok, err := params.DB.TryLockSession(detached, importLeasePrefix+key)
+	if err != nil || !ok {
+		forget()
+		if err != nil {
+			params.Logger.Error(ctx, "failed to take a statement import's lease; not classifying it now", "error", err, "file_sha256", fileSHA256)
+		}
+		return nil
+	}
+
 	go func() {
 		runCtx, cancel := context.WithTimeout(detached, importRunTimeout)
 		defer cancel()
-		defer r.end()
+		defer forget()
 		defer func() {
-			r.mu.Lock()
-			delete(r.imports, key)
-			r.mu.Unlock()
+			if err := lease.Release(detached); err != nil {
+				params.Logger.Error(detached, "failed to release a statement import's lease", "error", err, "file_sha256", fileSHA256)
+			}
 		}()
 		defer func() {
 			if recovered := recover(); recovered != nil {
@@ -224,14 +247,24 @@ func (r *PaymentReclassifier) StartImport(ctx context.Context, params Params, fi
 	return run
 }
 
-// importRun is the file's classification in flight, or nil.
-func (r *PaymentReclassifier) importRun(ctx context.Context, fileSHA256 string) *importRun {
+// importRun is the file's classification in flight on this server, else a remote run when another server holds the
+// file's lease, else nil.
+func (r *PaymentReclassifier) importRun(ctx context.Context, db postgres.IClient, fileSHA256 string) (*importRun, error) {
 	if r == nil {
-		return nil
+		return nil, nil
 	}
+	key := r.importKey(ctx, fileSHA256)
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.imports[r.importKey(ctx, fileSHA256)]
+	run := r.imports[key]
+	r.mu.Unlock()
+	if run != nil {
+		return run, nil
+	}
+	leased, err := db.IsSessionLocked(ctx, importLeasePrefix+key)
+	if err != nil || !leased {
+		return nil, err
+	}
+	return &importRun{fileSHA256: fileSHA256, remote: true}, nil
 }
 
 // processingFiles are the environment's statement files being classified now.

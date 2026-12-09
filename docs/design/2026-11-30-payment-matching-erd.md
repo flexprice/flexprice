@@ -265,7 +265,12 @@ reserve nothing.
 while queued), `ai` counts, classification `counts` of the lines still pending, and `eta_seconds` while running.
 
 - Derived from rows by `file_sha256`: identified when `match_evidence.customer_signals` is an array, matched when
-  `classified_at` is set; a line a person decided counts as done. Only "a run is in flight" lives in memory.
+  `classified_at` is set; a line a person decided counts as done.
+- A file's classification run holds a lease while it runs: a Postgres session advisory lock on
+  `bank_import:<tenant>|<environment>|<file_sha256>`, taken with `pg_try_advisory_lock` on a connection pinned for the
+  run and released when it ends, or by Postgres when the connection dies (a crashed pod). A commit or Resume on any pod
+  starts a run only if it takes the lease, so a file is never classified (and its AI calls paid) twice. Progress on
+  the pod running it shows the run's start and ETA; on any other pod a held lease reads as `running` without an ETA.
 - `processing` is true on a pending, unclassified line whose file has a run in flight; such lines stay out of the
   Needs review tab until classified.
 - Resume (`POST …/classify`, 202) re-runs pending lines with no classification, and pending lines no person edited (no
