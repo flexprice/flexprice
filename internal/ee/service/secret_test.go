@@ -51,6 +51,7 @@ func (s *SecretServiceSuite) setupService() {
 		Secrets: config.SecretsConfig{
 			EncryptionKey: "test-encryption-key-for-unit-tests-only",
 		},
+		Server: config.ServerConfig{TrustedProxies: []string{"10.0.0.0/8"}},
 	}
 
 	var err error
@@ -861,4 +862,26 @@ func (s *SecretServiceSuite) TestCreateAPIKeyAllowedCIDRs() {
 		AllowedCIDRs: []string{"nope"},
 	})
 	s.True(ierr.IsValidation(err), "expected validation error, got: %v", err)
+}
+
+func (s *SecretServiceSuite) TestAllowedCIDRsRequireTrustedProxies() {
+	cfg := &config.Configuration{Secrets: config.SecretsConfig{EncryptionKey: "test-encryption-key-for-unit-tests-only"}}
+	svc := NewSecretService(s.secretRepo, s.GetStores().UserRepo, cfg, s.GetLogger())
+	ctx := s.GetContext()
+
+	_, _, err := svc.CreateAPIKey(ctx, &dto.CreateAPIKeyRequest{
+		Name:         "no-proxies",
+		Type:         types.SecretTypePrivateKey,
+		AllowedCIDRs: []string{"203.0.113.7"},
+	})
+	s.True(ierr.IsValidation(err), "expected validation error, got: %v", err)
+
+	open, _, err := s.service.CreateAPIKey(ctx, &dto.CreateAPIKeyRequest{Name: "open", Type: types.SecretTypePrivateKey})
+	s.Require().NoError(err)
+	_, err = svc.UpdateAPIKey(ctx, open.ID, &dto.UpdateAPIKeyRequest{AllowedCIDRs: []string{"203.0.113.7"}})
+	s.True(ierr.IsValidation(err), "expected validation error, got: %v", err)
+
+	cleared, err := svc.UpdateAPIKey(ctx, open.ID, &dto.UpdateAPIKeyRequest{AllowedCIDRs: []string{}})
+	s.Require().NoError(err)
+	s.Empty(cleared.AllowedCIDRs)
 }

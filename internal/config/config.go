@@ -425,7 +425,7 @@ type ServerConfig struct {
 	// Grace period for in-flight requests to finish after SIGTERM.
 	// Must stay below the ECS task stopTimeout.
 	ShutdownTimeout time.Duration `mapstructure:"shutdown_timeout"`
-	// Load balancer IPs/CIDRs; empty trusts none.
+	// Load balancer CIDRs; empty keeps gin trust-all.
 	TrustedProxies []string `mapstructure:"trusted_proxies"`
 }
 
@@ -1517,6 +1517,7 @@ func NewConfig() (*Configuration, error) {
 	if err := v.Unmarshal(&cfg); err != nil {
 		return nil, fmt.Errorf("unable to decode into config struct, %v", err)
 	}
+	cfg.Server.TrustedProxies = trimNonEmpty(cfg.Server.TrustedProxies)
 
 	// Step 6: Parse API keys from env var (JSON string override).
 	// We read the OS env var directly instead of via Viper because the value is a JSON
@@ -1907,4 +1908,15 @@ type OAuthConfig struct {
 	// Base redirect URI - provider-specific paths may be appended
 	// Example: "https://admin-dev.flexprice.io/tools/integrations/oauth/callback"
 	RedirectURI string `mapstructure:"redirect_uri" validate:"required,url"`
+}
+
+// Env lists may carry spaces or trailing commas.
+func trimNonEmpty(entries []string) []string {
+	out := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if e = strings.TrimSpace(e); e != "" {
+			out = append(out, e)
+		}
+	}
+	return out
 }

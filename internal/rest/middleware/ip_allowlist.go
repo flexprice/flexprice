@@ -62,7 +62,7 @@ func abortIfIPDenied(c *gin.Context, log *logger.Logger, cfg *config.Configurati
 		log.Error(ctx, "api key ip allowlist: trusted proxies not configured",
 			"error", "server.trusted_proxies is empty",
 			"secret_id", actor.ID, "tenant_id", tenantID)
-		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "IP allowlist cannot be enforced on this server; contact support"})
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "IP allowlist cannot be enforced: server.trusted_proxies is not configured"})
 		return true
 	}
 	clientIP := c.ClientIP()

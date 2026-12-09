@@ -114,6 +114,9 @@ func (s *secretService) CreateAPIKey(ctx context.Context, req *dto.CreateAPIKeyR
 	if err := req.Validate(); err != nil {
 		return nil, "", err
 	}
+	if err := s.requireAllowlistSupport(req.AllowedCIDRs); err != nil {
+		return nil, "", err
+	}
 
 	// Generate API key
 	prefix := generatePrefix(req.Type)
@@ -367,6 +370,9 @@ func (s *secretService) UpdateAPIKey(ctx context.Context, id string, req *dto.Up
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
+	if err := s.requireAllowlistSupport(req.AllowedCIDRs); err != nil {
+		return nil, err
+	}
 
 	existing, err := s.repo.Get(ctx, id)
 	if err != nil {
@@ -518,4 +524,14 @@ func (s *secretService) ListLinkedIntegrations(ctx context.Context) ([]string, e
 	}
 
 	return providers, nil
+}
+
+// Unenforceable allowlists would block every request.
+func (s *secretService) requireAllowlistSupport(cidrs []string) error {
+	if len(cidrs) == 0 || len(s.config.Server.TrustedProxies) > 0 {
+		return nil
+	}
+	return ierr.NewError("IP allowlists are not available on this deployment").
+		WithHint("Set server.trusted_proxies to the load balancer CIDRs to enable IP allowlists").
+		Mark(ierr.ErrValidation)
 }

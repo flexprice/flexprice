@@ -12932,7 +12932,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "API key owned by another principal",
+                        "description": "Key owned by another principal; IP denials use a plain error body",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }

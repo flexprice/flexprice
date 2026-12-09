@@ -112,7 +112,7 @@ func (h *SecretHandler) CreateAPIKey(c *gin.Context) {
 // @Param request body dto.UpdateAPIKeyRequest true "API key update request"
 // @Success 200 {object} dto.SecretResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request or not a private key"
-// @Failure 403 {object} ierr.ErrorResponse "API key owned by another principal"
+// @Failure 403 {object} ierr.ErrorResponse "Key owned by another principal; IP denials use a plain error body"
 // @Failure 404 {object} ierr.ErrorResponse "Resource not found"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /secrets/api/keys/{id} [patch]
