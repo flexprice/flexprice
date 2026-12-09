@@ -400,6 +400,8 @@ func (s *settingsService) GetSettingByKeyUnchecked(ctx context.Context, key type
 		return getSettingByKey[types.SAMLConfig](s, ctx, key)
 	case types.SettingKeyWalletTopupConfig:
 		return getSettingByKey[types.WalletTopupConfig](s, ctx, key)
+	case types.SettingKeyWalletBalanceConfig:
+		return getSettingByKey[types.WalletBalanceConfig](s, ctx, key)
 	case types.SettingKeyCustomCurrencyConfig:
 		return getSettingByKey[types.CustomCurrencyConfig](s, ctx, key)
 	case types.SettingKeyTaxConfig:
@@ -479,6 +481,8 @@ func (s *settingsService) UpdateSettingByKey(ctx context.Context, key types.Sett
 		return updateSettingByKey[types.SAMLConfig](s, ctx, key, req)
 	case types.SettingKeyWalletTopupConfig:
 		return updateSettingByKey[types.WalletTopupConfig](s, ctx, key, req)
+	case types.SettingKeyWalletBalanceConfig:
+		return updateSettingByKey[types.WalletBalanceConfig](s, ctx, key, req)
 	case types.SettingKeyCustomCurrencyConfig:
 		return updateSettingByKey[*types.CustomCurrencyConfig](s, ctx, key, req)
 	case types.SettingKeyTaxConfig:

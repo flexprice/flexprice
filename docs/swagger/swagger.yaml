@@ -887,6 +887,13 @@ definitions:
       updated_at:
         type: string
     type: object
+  ActivateContractRequest:
+    properties:
+      term_start:
+        type: string
+    required:
+    - term_start
+    type: object
   ActivateDraftSubscriptionRequest:
     properties:
       start_date:
@@ -2379,6 +2386,10 @@ definitions:
           $ref: '#/definitions/CreateContractChargeRequest'
         minItems: 1
         type: array
+      contract_value:
+        description: ContractValue is the agreed total; the performance obligations'
+          allocations must add up to it. Omitted means 0.
+        type: string
       currency:
         type: string
       customer:
@@ -2412,15 +2423,15 @@ definitions:
       term_start:
         type: string
       timezone:
-        description: Timezone is the IANA timezone the contract, its customer and
-          subscription bill in.
+        description: |-
+          Timezone is the IANA timezone the contract, its customer and subscription bill in.
+          Omit to use the customer's timezone, else UTC.
         type: string
     required:
     - charges
     - currency
     - term_end
     - term_start
-    - timezone
     type: object
   ConfigurationDetails:
     properties:
@@ -2472,6 +2483,8 @@ definitions:
         type: array
       contract_status:
         $ref: '#/definitions/types.ContractStatus'
+      contract_value:
+        type: string
       created_at:
         type: string
       currency:
@@ -2509,6 +2522,15 @@ definitions:
       term_start:
         type: string
       updated_at:
+        type: string
+    type: object
+  ContractReviewCheck:
+    properties:
+      message:
+        type: string
+      path:
+        type: string
+      step:
         type: string
     type: object
   ContractReviewCustomer:
@@ -2597,6 +2619,12 @@ definitions:
     type: object
   ContractReviewResponse:
     properties:
+      checks:
+        description: Checks are what does not add up across the contract, each counted
+          in to_check under its step.
+        items:
+          $ref: '#/definitions/ContractReviewCheck'
+        type: array
       confirmed:
         items:
           type: string
@@ -3922,6 +3950,8 @@ definitions:
       recognition_method:
         $ref: '#/definitions/types.RecognitionMethod'
       service_end:
+        description: ServiceEnd is required except for point_in_time, which is delivered
+          on its service_start when omitted.
         type: string
       service_start:
         type: string
@@ -7068,6 +7098,49 @@ definitions:
         description: voided_at is the timestamp when this invoice was voided or cancelled
         type: string
     type: object
+  InvoicingScheduleMonth:
+    properties:
+      invoiced:
+        type: string
+      period:
+        description: YYYY-MM
+        type: string
+      upcoming:
+        type: string
+      void:
+        type: string
+    type: object
+  InvoicingScheduleRequest:
+    properties:
+      contract_ids:
+        items:
+          type: string
+        type: array
+      currency:
+        type: string
+      period_end:
+        description: YYYY-MM, at most 36 months from period_start
+        type: string
+      period_start:
+        description: YYYY-MM
+        type: string
+      subscription_ids:
+        items:
+          type: string
+        type: array
+    required:
+    - currency
+    - period_end
+    - period_start
+    type: object
+  InvoicingScheduleResponse:
+    properties:
+      months:
+        description: one per requested period, in order
+        items:
+          $ref: '#/definitions/InvoicingScheduleMonth'
+        type: array
+    type: object
   JournalEntryResponse:
     properties:
       accounting_period_id:
@@ -7082,6 +7155,8 @@ definitions:
         type: string
       customer_id:
         type: string
+      entry_status:
+        $ref: '#/definitions/types.JournalEntryStatus'
       event_type:
         $ref: '#/definitions/types.JournalEventType'
       id:
@@ -7749,30 +7824,19 @@ definitions:
       voided_at:
         type: string
     type: object
-  PerformanceObligationAssociationResponse:
-    properties:
-      created_at:
-        type: string
-      entity_id:
-        type: string
-      entity_type:
-        $ref: '#/definitions/types.RevRecEntityType'
-      id:
-        type: string
-    type: object
   PerformanceObligationResponse:
     properties:
       allocated_amount:
         type: string
       amortization_method:
         $ref: '#/definitions/types.AmortizationMethod'
-      associations:
-        items:
-          $ref: '#/definitions/PerformanceObligationAssociationResponse'
-        type: array
       contract_id:
         type: string
       created_at:
+        type: string
+      earned_to_date:
+        description: EarnedToDate is the revenue its posted (draft and finalized)
+          journal entries recognized; previews are left out.
         type: string
       id:
         type: string
@@ -8226,6 +8290,15 @@ definitions:
         description: NotifyCustomer lets Razorpay SMS/email the payment link to the
           customer.
         type: boolean
+    type: object
+  RecognizeRevenueRequest:
+    properties:
+      as_of:
+        type: string
+      contract_id:
+        type: string
+      customer_id:
+        type: string
     type: object
   RefundResponse:
     properties:
@@ -8722,6 +8795,33 @@ definitions:
         description: actual + pending + scheduled
         type: string
     type: object
+  RevenueRecognitionRunResponse:
+    properties:
+      closed_at:
+        type: string
+      last_error:
+        type: string
+      run_id:
+        type: string
+      started_at:
+        type: string
+      status:
+        $ref: '#/definitions/RevenueRecognitionRunStatus'
+      workflow_id:
+        type: string
+    type: object
+  RevenueRecognitionRunStatus:
+    enum:
+    - queued
+    - running
+    - completed
+    - failed
+    type: string
+    x-enum-varnames:
+    - RevenueRecognitionRunStatusQueued
+    - RevenueRecognitionRunStatusRunning
+    - RevenueRecognitionRunStatusCompleted
+    - RevenueRecognitionRunStatusFailed
   RollforwardRequest:
     properties:
       accounts:
@@ -8734,6 +8834,7 @@ definitions:
           type: string
         type: array
       currency:
+        description: defaults to the currency with the most entries
         type: string
       customer_ids:
         items:
@@ -8766,11 +8867,18 @@ definitions:
           then'
         type: string
     required:
-    - currency
     - period_start
     type: object
   RollforwardResponse:
     properties:
+      currencies:
+        description: every currency with entries, most entries first
+        items:
+          type: string
+        type: array
+      currency:
+        description: the currency reported
+        type: string
       items:
         description: per period, account and group; empty without group_by
         items:
@@ -12418,6 +12526,7 @@ definitions:
           type: string
         type: array
       currency:
+        description: defaults to the currency with the most entries
         type: string
       customer_ids:
         items:
@@ -12448,13 +12557,26 @@ definitions:
         items:
           type: string
         type: array
+      subscription_ids:
+        description: SubscriptionIDs keeps what the subscriptions' invoices and credit
+          notes posted; contract revenue is not by subscription.
+        items:
+          type: string
+        type: array
     required:
-    - currency
     - period_end
     - period_start
     type: object
   WaterfallResponse:
     properties:
+      currencies:
+        description: every currency with entries, most entries first
+        items:
+          type: string
+        type: array
+      currency:
+        description: the currency reported
+        type: string
       items:
         items:
           $ref: '#/definitions/WaterfallRow'
@@ -12728,6 +12850,10 @@ definitions:
         items:
           type: string
         type: array
+      total_amount:
+        description: TotalAmount is what the charge bills over the whole term, rounded
+          to the currency.
+        type: string
     type: object
   extraction.MatchCandidate:
     properties:
@@ -17642,6 +17768,10 @@ definitions:
         type: array
       end_time:
         type: string
+      entry_statuses:
+        items:
+          $ref: '#/definitions/types.JournalEntryStatus'
+        type: array
       event_types:
         items:
           $ref: '#/definitions/types.JournalEventType'
@@ -17686,6 +17816,10 @@ definitions:
         type: string
       status:
         $ref: '#/definitions/types.Status'
+      subscription_ids:
+        items:
+          type: string
+        type: array
     type: object
   meter.Aggregation:
     properties:
@@ -18502,6 +18636,16 @@ definitions:
       wallet:
         $ref: '#/definitions/types.WalletDetails'
     type: object
+  types.JournalEntryStatus:
+    enum:
+    - preview
+    - draft
+    - finalized
+    type: string
+    x-enum-varnames:
+    - JournalEntryStatusPreview
+    - JournalEntryStatusDraft
+    - JournalEntryStatusFinalized
   types.ListResponse-dto_WalletResponse:
     properties:
       items:
@@ -21959,14 +22103,63 @@ paths:
       tags:
       - Contracts
       x-scope: read
+  /contracts/{id}/activate:
+    post:
+      consumes:
+      - application/json
+      description: 'Use when a completed draft contract starts. Activates the contract
+        and its draft subscriptions from term_start, which must not be before the
+        term start it was completed with. With revenue recognition on, its performance
+        obligations follow asynchronously: active, or satisfied once their service
+        has ended.'
+      operationId: activateContract
+      parameters:
+      - description: Contract ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Term start
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/ActivateContractRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ContractResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Activate contract
+      tags:
+      - Contracts
+      x-scope: write
   /contracts/{id}/complete-draft:
     post:
       consumes:
       - application/json
-      description: Use after reviewing a draft contract. Creates its subscription
+      description: 'Use after reviewing a draft contract. Creates its subscription
         from the charges, and the given performance obligations, as drafts. With activate
-        true, also activates the subscription; the contract and its performance obligations
-        follow it.
+        true, then activates the contract and its subscription; if activation fails
+        the contract stays a completed draft to activate again. With revenue recognition
+        on, its performance obligations follow asynchronously: active, or satisfied
+        once their service has ended.'
       operationId: completeContractDraft
       parameters:
       - description: Contract ID
@@ -25969,8 +26162,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: Use when listing journal entries by period, event type, account,
-        customer, contract, performance obligation or source. Returns a paginated
+      description: Use when listing journal entries by period, event type, entry status,
+        account, customer, contract, performance obligation or source. Returns a paginated
         list with lines.
       operationId: queryJournalEntry
       parameters:
@@ -28013,6 +28206,127 @@ paths:
       tags:
       - Refunds
       x-scope: write
+  /revenue_recognition/recognize:
+    post:
+      consumes:
+      - application/json
+      description: Use to recognize revenue now instead of waiting for the daily run,
+        for one contract, one customer or the whole environment. Posts billing the
+        hooks missed, then recomputes the non-finalized (preview and draft) recognition
+        entries; finalized entries are never changed. Runs in the background; poll
+        GET /revenue_recognition/recognize/{workflow_id}.
+      operationId: recognizeRevenue
+      parameters:
+      - description: 'Scope: contract_id, customer_id, or empty for the whole environment'
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/RecognizeRevenueRequest'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/RevenueRecognitionRunResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Contract or customer not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: A run for this scope is already running
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Recognize revenue
+      tags:
+      - Revenue Recognition
+      x-scope: write
+  /revenue_recognition/recognize/{workflow_id}:
+    get:
+      description: 'Use to follow a run started from POST /revenue_recognition/recognize:
+        queued, running, completed or failed.'
+      operationId: getRevenueRecognition
+      parameters:
+      - description: Workflow ID returned when the run started
+        in: path
+        name: workflow_id
+        required: true
+        type: string
+      - description: Run ID returned when the run started; omit for the workflow ID's
+          latest run
+        in: query
+        name: run_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/RevenueRecognitionRunResponse'
+        "404":
+          description: Run not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get revenue recognition run
+      tags:
+      - Revenue Recognition
+      x-scope: read
+  /revenue_reports/invoicing_schedule:
+    post:
+      consumes:
+      - application/json
+      description: Use when showing what contracts or subscriptions invoiced, voided
+        and will still invoice per month, as invoice totals. Invoiced and void come
+        from finalized and voided invoices on their billing date; upcoming comes from
+        draft invoices and the invoice preview of each period not invoiced yet. Covers
+        at most 36 months.
+      operationId: getInvoicingSchedule
+      parameters:
+      - description: Invoicing schedule request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/InvoicingScheduleRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/InvoicingScheduleResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get invoicing schedule
+      tags:
+      - Revenue Reports
+      x-scope: read
   /revenue_reports/rollforward:
     post:
       consumes:

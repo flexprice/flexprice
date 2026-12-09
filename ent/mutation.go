@@ -18194,6 +18194,7 @@ type ContractMutation struct {
 	name              *string
 	currency          *string
 	term_start        *time.Time
+	contract_value    *decimal.Decimal
 	term_end          *time.Time
 	ended_at          *time.Time
 	contract_status   *string
@@ -18786,6 +18787,55 @@ func (m *ContractMutation) ResetTermStart() {
 	delete(m.clearedFields, contract.FieldTermStart)
 }
 
+// SetContractValue sets the "contract_value" field.
+func (m *ContractMutation) SetContractValue(d decimal.Decimal) {
+	m.contract_value = &d
+}
+
+// ContractValue returns the value of the "contract_value" field in the mutation.
+func (m *ContractMutation) ContractValue() (r decimal.Decimal, exists bool) {
+	v := m.contract_value
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldContractValue returns the old "contract_value" field's value of the Contract entity.
+// If the Contract object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ContractMutation) OldContractValue(ctx context.Context) (v *decimal.Decimal, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldContractValue is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldContractValue requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldContractValue: %w", err)
+	}
+	return oldValue.ContractValue, nil
+}
+
+// ClearContractValue clears the value of the "contract_value" field.
+func (m *ContractMutation) ClearContractValue() {
+	m.contract_value = nil
+	m.clearedFields[contract.FieldContractValue] = struct{}{}
+}
+
+// ContractValueCleared returns if the "contract_value" field was cleared in this mutation.
+func (m *ContractMutation) ContractValueCleared() bool {
+	_, ok := m.clearedFields[contract.FieldContractValue]
+	return ok
+}
+
+// ResetContractValue resets all changes to the "contract_value" field.
+func (m *ContractMutation) ResetContractValue() {
+	m.contract_value = nil
+	delete(m.clearedFields, contract.FieldContractValue)
+}
+
 // SetTermEnd sets the "term_end" field.
 func (m *ContractMutation) SetTermEnd(t time.Time) {
 	m.term_end = &t
@@ -19199,7 +19249,7 @@ func (m *ContractMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *ContractMutation) Fields() []string {
-	fields := make([]string, 0, 19)
+	fields := make([]string, 0, 20)
 	if m.tenant_id != nil {
 		fields = append(fields, contract.FieldTenantID)
 	}
@@ -19232,6 +19282,9 @@ func (m *ContractMutation) Fields() []string {
 	}
 	if m.term_start != nil {
 		fields = append(fields, contract.FieldTermStart)
+	}
+	if m.contract_value != nil {
+		fields = append(fields, contract.FieldContractValue)
 	}
 	if m.term_end != nil {
 		fields = append(fields, contract.FieldTermEnd)
@@ -19287,6 +19340,8 @@ func (m *ContractMutation) Field(name string) (ent.Value, bool) {
 		return m.Currency()
 	case contract.FieldTermStart:
 		return m.TermStart()
+	case contract.FieldContractValue:
+		return m.ContractValue()
 	case contract.FieldTermEnd:
 		return m.TermEnd()
 	case contract.FieldEndedAt:
@@ -19334,6 +19389,8 @@ func (m *ContractMutation) OldField(ctx context.Context, name string) (ent.Value
 		return m.OldCurrency(ctx)
 	case contract.FieldTermStart:
 		return m.OldTermStart(ctx)
+	case contract.FieldContractValue:
+		return m.OldContractValue(ctx)
 	case contract.FieldTermEnd:
 		return m.OldTermEnd(ctx)
 	case contract.FieldEndedAt:
@@ -19435,6 +19492,13 @@ func (m *ContractMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetTermStart(v)
+		return nil
+	case contract.FieldContractValue:
+		v, ok := value.(decimal.Decimal)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetContractValue(v)
 		return nil
 	case contract.FieldTermEnd:
 		v, ok := value.(time.Time)
@@ -19540,6 +19604,9 @@ func (m *ContractMutation) ClearedFields() []string {
 	if m.FieldCleared(contract.FieldTermStart) {
 		fields = append(fields, contract.FieldTermStart)
 	}
+	if m.FieldCleared(contract.FieldContractValue) {
+		fields = append(fields, contract.FieldContractValue)
+	}
 	if m.FieldCleared(contract.FieldTermEnd) {
 		fields = append(fields, contract.FieldTermEnd)
 	}
@@ -19592,6 +19659,9 @@ func (m *ContractMutation) ClearField(name string) error {
 		return nil
 	case contract.FieldTermStart:
 		m.ClearTermStart()
+		return nil
+	case contract.FieldContractValue:
+		m.ClearContractValue()
 		return nil
 	case contract.FieldTermEnd:
 		m.ClearTermEnd()
@@ -19654,6 +19724,9 @@ func (m *ContractMutation) ResetField(name string) error {
 		return nil
 	case contract.FieldTermStart:
 		m.ResetTermStart()
+		return nil
+	case contract.FieldContractValue:
+		m.ResetContractValue()
 		return nil
 	case contract.FieldTermEnd:
 		m.ResetTermEnd()
@@ -62228,6 +62301,7 @@ type JournalEntryMutation struct {
 	contract_id          *string
 	currency             *string
 	reversal_of          *string
+	entry_status         *string
 	clearedFields        map[string]struct{}
 	done                 bool
 	oldValue             func(context.Context) (*JournalEntry, error)
@@ -63028,6 +63102,42 @@ func (m *JournalEntryMutation) ResetReversalOf() {
 	delete(m.clearedFields, journalentry.FieldReversalOf)
 }
 
+// SetEntryStatus sets the "entry_status" field.
+func (m *JournalEntryMutation) SetEntryStatus(s string) {
+	m.entry_status = &s
+}
+
+// EntryStatus returns the value of the "entry_status" field in the mutation.
+func (m *JournalEntryMutation) EntryStatus() (r string, exists bool) {
+	v := m.entry_status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEntryStatus returns the old "entry_status" field's value of the JournalEntry entity.
+// If the JournalEntry object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *JournalEntryMutation) OldEntryStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEntryStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEntryStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEntryStatus: %w", err)
+	}
+	return oldValue.EntryStatus, nil
+}
+
+// ResetEntryStatus resets all changes to the "entry_status" field.
+func (m *JournalEntryMutation) ResetEntryStatus() {
+	m.entry_status = nil
+}
+
 // Where appends a list predicates to the JournalEntryMutation builder.
 func (m *JournalEntryMutation) Where(ps ...predicate.JournalEntry) {
 	m.predicates = append(m.predicates, ps...)
@@ -63062,7 +63172,7 @@ func (m *JournalEntryMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *JournalEntryMutation) Fields() []string {
-	fields := make([]string, 0, 17)
+	fields := make([]string, 0, 18)
 	if m.tenant_id != nil {
 		fields = append(fields, journalentry.FieldTenantID)
 	}
@@ -63114,6 +63224,9 @@ func (m *JournalEntryMutation) Fields() []string {
 	if m.reversal_of != nil {
 		fields = append(fields, journalentry.FieldReversalOf)
 	}
+	if m.entry_status != nil {
+		fields = append(fields, journalentry.FieldEntryStatus)
+	}
 	return fields
 }
 
@@ -63156,6 +63269,8 @@ func (m *JournalEntryMutation) Field(name string) (ent.Value, bool) {
 		return m.Currency()
 	case journalentry.FieldReversalOf:
 		return m.ReversalOf()
+	case journalentry.FieldEntryStatus:
+		return m.EntryStatus()
 	}
 	return nil, false
 }
@@ -63199,6 +63314,8 @@ func (m *JournalEntryMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldCurrency(ctx)
 	case journalentry.FieldReversalOf:
 		return m.OldReversalOf(ctx)
+	case journalentry.FieldEntryStatus:
+		return m.OldEntryStatus(ctx)
 	}
 	return nil, fmt.Errorf("unknown JournalEntry field %s", name)
 }
@@ -63326,6 +63443,13 @@ func (m *JournalEntryMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetReversalOf(v)
+		return nil
+	case journalentry.FieldEntryStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEntryStatus(v)
 		return nil
 	}
 	return fmt.Errorf("unknown JournalEntry field %s", name)
@@ -63465,6 +63589,9 @@ func (m *JournalEntryMutation) ResetField(name string) error {
 		return nil
 	case journalentry.FieldReversalOf:
 		m.ResetReversalOf()
+		return nil
+	case journalentry.FieldEntryStatus:
+		m.ResetEntryStatus()
 		return nil
 	}
 	return fmt.Errorf("unknown JournalEntry field %s", name)

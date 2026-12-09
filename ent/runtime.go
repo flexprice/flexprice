@@ -759,7 +759,7 @@ func init() {
 	// contract.DefaultName holds the default value on creation for the name field.
 	contract.DefaultName = contractDescName.Default.(string)
 	// contractDescContractStatus is the schema descriptor for contract_status field.
-	contractDescContractStatus := contractFields[7].Descriptor()
+	contractDescContractStatus := contractFields[8].Descriptor()
 	// contract.ContractStatusValidator is a validator for the "contract_status" field. It is called by the builders before save.
 	contract.ContractStatusValidator = contractDescContractStatus.Validators[0].(func(string) error)
 	contractassociationMixin := schema.ContractAssociation{}.Mixin()
@@ -2135,6 +2135,12 @@ func init() {
 	journalentryDescCurrency := journalentryFields[9].Descriptor()
 	// journalentry.CurrencyValidator is a validator for the "currency" field. It is called by the builders before save.
 	journalentry.CurrencyValidator = journalentryDescCurrency.Validators[0].(func(string) error)
+	// journalentryDescEntryStatus is the schema descriptor for entry_status field.
+	journalentryDescEntryStatus := journalentryFields[11].Descriptor()
+	// journalentry.DefaultEntryStatus holds the default value on creation for the entry_status field.
+	journalentry.DefaultEntryStatus = journalentryDescEntryStatus.Default.(string)
+	// journalentry.EntryStatusValidator is a validator for the "entry_status" field. It is called by the builders before save.
+	journalentry.EntryStatusValidator = journalentryDescEntryStatus.Validators[0].(func(string) error)
 	journallineMixin := schema.JournalLine{}.Mixin()
 	journallineMixinFields0 := journallineMixin[0].Fields()
 	_ = journallineMixinFields0

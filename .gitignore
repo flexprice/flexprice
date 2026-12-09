@@ -145,3 +145,4 @@ shannon-setup/
 /migrate
 
 .context/
+.mcp.json

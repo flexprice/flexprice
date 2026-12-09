@@ -3461,6 +3461,72 @@ const docTemplate = `{
                 "x-scope": "read"
             }
         },
+        "/contracts/{id}/activate": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when a completed draft contract starts. Activates the contract and its draft subscriptions from term_start, which must not be before the term start it was completed with. With revenue recognition on, its performance obligations follow asynchronously: active, or satisfied once their service has ended.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Contracts"
+                ],
+                "summary": "Activate contract",
+                "operationId": "activateContract",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Contract ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Term start",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/ActivateContractRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ContractResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
+            }
+        },
         "/contracts/{id}/complete-draft": {
             "post": {
                 "security": [
@@ -3468,7 +3534,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use after reviewing a draft contract. Creates its subscription from the charges, and the given performance obligations, as drafts. With activate true, also activates the subscription; the contract and its performance obligations follow it.",
+                "description": "Use after reviewing a draft contract. Creates its subscription from the charges, and the given performance obligations, as drafts. With activate true, then activates the contract and its subscription; if activation fails the contract stays a completed draft to activate again. With revenue recognition on, its performance obligations follow asynchronously: active, or satisfied once their service has ended.",
                 "consumes": [
                     "application/json"
                 ],
@@ -9255,7 +9321,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when listing journal entries by period, event type, account, customer, contract, performance obligation or source. Returns a paginated list with lines.",
+                "description": "Use when listing journal entries by period, event type, entry status, account, customer, contract, performance obligation or source. Returns a paginated list with lines.",
                 "consumes": [
                     "application/json"
                 ],
@@ -12379,6 +12445,178 @@ const docTemplate = `{
                     }
                 },
                 "x-scope": "write"
+            }
+        },
+        "/revenue_recognition/recognize": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use to recognize revenue now instead of waiting for the daily run, for one contract, one customer or the whole environment. Posts billing the hooks missed, then recomputes the non-finalized (preview and draft) recognition entries; finalized entries are never changed. Runs in the background; poll GET /revenue_recognition/recognize/{workflow_id}.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Revenue Recognition"
+                ],
+                "summary": "Recognize revenue",
+                "operationId": "recognizeRevenue",
+                "parameters": [
+                    {
+                        "description": "Scope: contract_id, customer_id, or empty for the whole environment",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/RecognizeRevenueRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/RevenueRecognitionRunResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Contract or customer not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "A run for this scope is already running",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
+            }
+        },
+        "/revenue_recognition/recognize/{workflow_id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use to follow a run started from POST /revenue_recognition/recognize: queued, running, completed or failed.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Revenue Recognition"
+                ],
+                "summary": "Get revenue recognition run",
+                "operationId": "getRevenueRecognition",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Workflow ID returned when the run started",
+                        "name": "workflow_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Run ID returned when the run started; omit for the workflow ID's latest run",
+                        "name": "run_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/RevenueRecognitionRunResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Run not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
+        "/revenue_reports/invoicing_schedule": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when showing what contracts or subscriptions invoiced, voided and will still invoice per month, as invoice totals. Invoiced and void come from finalized and voided invoices on their billing date; upcoming comes from draft invoices and the invoice preview of each period not invoiced yet. Covers at most 36 months.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Revenue Reports"
+                ],
+                "summary": "Get invoicing schedule",
+                "operationId": "getInvoicingSchedule",
+                "parameters": [
+                    {
+                        "description": "Invoicing schedule request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/InvoicingScheduleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/InvoicingScheduleResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
             }
         },
         "/revenue_reports/rollforward": {
@@ -20382,6 +20620,17 @@ const docTemplate = `{
                 }
             }
         },
+        "ActivateContractRequest": {
+            "type": "object",
+            "required": [
+                "term_start"
+            ],
+            "properties": {
+                "term_start": {
+                    "type": "string"
+                }
+            }
+        },
         "ActivateDraftSubscriptionRequest": {
             "type": "object",
             "required": [
@@ -22543,8 +22792,7 @@ const docTemplate = `{
                 "charges",
                 "currency",
                 "term_end",
-                "term_start",
-                "timezone"
+                "term_start"
             ],
             "properties": {
                 "activate": {
@@ -22557,6 +22805,10 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/CreateContractChargeRequest"
                     }
+                },
+                "contract_value": {
+                    "description": "ContractValue is the agreed total; the performance obligations' allocations must add up to it. Omitted means 0.",
+                    "type": "string"
                 },
                 "currency": {
                     "type": "string"
@@ -22604,7 +22856,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "timezone": {
-                    "description": "Timezone is the IANA timezone the contract, its customer and subscription bill in.",
+                    "description": "Timezone is the IANA timezone the contract, its customer and subscription bill in.\nOmit to use the customer's timezone, else UTC.",
                     "type": "string"
                 }
             }
@@ -22685,6 +22937,9 @@ const docTemplate = `{
                 "contract_status": {
                     "$ref": "#/definitions/types.ContractStatus"
                 },
+                "contract_value": {
+                    "type": "string"
+                },
                 "created_at": {
                     "type": "string"
                 },
@@ -22736,6 +22991,20 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "ContractReviewCheck": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "step": {
                     "type": "string"
                 }
             }
@@ -22849,6 +23118,13 @@ const docTemplate = `{
         "ContractReviewResponse": {
             "type": "object",
             "properties": {
+                "checks": {
+                    "description": "Checks are what does not add up across the contract, each counted in to_check under its step.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ContractReviewCheck"
+                    }
+                },
                 "confirmed": {
                     "type": "array",
                     "items": {
@@ -24642,6 +24918,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.RecognitionMethod"
                 },
                 "service_end": {
+                    "description": "ServiceEnd is required except for point_in_time, which is delivered on its service_start when omitted.",
                     "type": "string"
                 },
                 "service_start": {
@@ -28891,6 +29168,69 @@ const docTemplate = `{
                 }
             }
         },
+        "InvoicingScheduleMonth": {
+            "type": "object",
+            "properties": {
+                "invoiced": {
+                    "type": "string"
+                },
+                "period": {
+                    "description": "YYYY-MM",
+                    "type": "string"
+                },
+                "upcoming": {
+                    "type": "string"
+                },
+                "void": {
+                    "type": "string"
+                }
+            }
+        },
+        "InvoicingScheduleRequest": {
+            "type": "object",
+            "required": [
+                "currency",
+                "period_end",
+                "period_start"
+            ],
+            "properties": {
+                "contract_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "period_end": {
+                    "description": "YYYY-MM, at most 36 months from period_start",
+                    "type": "string"
+                },
+                "period_start": {
+                    "description": "YYYY-MM",
+                    "type": "string"
+                },
+                "subscription_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "InvoicingScheduleResponse": {
+            "type": "object",
+            "properties": {
+                "months": {
+                    "description": "one per requested period, in order",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/InvoicingScheduleMonth"
+                    }
+                }
+            }
+        },
         "JournalEntryResponse": {
             "type": "object",
             "properties": {
@@ -28911,6 +29251,9 @@ const docTemplate = `{
                 },
                 "customer_id": {
                     "type": "string"
+                },
+                "entry_status": {
+                    "$ref": "#/definitions/types.JournalEntryStatus"
                 },
                 "event_type": {
                     "$ref": "#/definitions/types.JournalEventType"
@@ -29876,23 +30219,6 @@ const docTemplate = `{
                 }
             }
         },
-        "PerformanceObligationAssociationResponse": {
-            "type": "object",
-            "properties": {
-                "created_at": {
-                    "type": "string"
-                },
-                "entity_id": {
-                    "type": "string"
-                },
-                "entity_type": {
-                    "$ref": "#/definitions/types.RevRecEntityType"
-                },
-                "id": {
-                    "type": "string"
-                }
-            }
-        },
         "PerformanceObligationResponse": {
             "type": "object",
             "properties": {
@@ -29902,16 +30228,14 @@ const docTemplate = `{
                 "amortization_method": {
                     "$ref": "#/definitions/types.AmortizationMethod"
                 },
-                "associations": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/PerformanceObligationAssociationResponse"
-                    }
-                },
                 "contract_id": {
                     "type": "string"
                 },
                 "created_at": {
+                    "type": "string"
+                },
+                "earned_to_date": {
+                    "description": "EarnedToDate is the revenue its posted (draft and finalized) journal entries recognized; previews are left out.",
                     "type": "string"
                 },
                 "id": {
@@ -30545,6 +30869,20 @@ const docTemplate = `{
                 "notify_customer": {
                     "description": "NotifyCustomer lets Razorpay SMS/email the payment link to the customer.",
                     "type": "boolean"
+                }
+            }
+        },
+        "RecognizeRevenueRequest": {
+            "type": "object",
+            "properties": {
+                "as_of": {
+                    "type": "string"
+                },
+                "contract_id": {
+                    "type": "string"
+                },
+                "customer_id": {
+                    "type": "string"
                 }
             }
         },
@@ -31248,10 +31586,47 @@ const docTemplate = `{
                 }
             }
         },
+        "RevenueRecognitionRunResponse": {
+            "type": "object",
+            "properties": {
+                "closed_at": {
+                    "type": "string"
+                },
+                "last_error": {
+                    "type": "string"
+                },
+                "run_id": {
+                    "type": "string"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/RevenueRecognitionRunStatus"
+                },
+                "workflow_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "RevenueRecognitionRunStatus": {
+            "type": "string",
+            "enum": [
+                "queued",
+                "running",
+                "completed",
+                "failed"
+            ],
+            "x-enum-varnames": [
+                "RevenueRecognitionRunStatusQueued",
+                "RevenueRecognitionRunStatusRunning",
+                "RevenueRecognitionRunStatusCompleted",
+                "RevenueRecognitionRunStatusFailed"
+            ]
+        },
         "RollforwardRequest": {
             "type": "object",
             "required": [
-                "currency",
                 "period_start"
             ],
             "properties": {
@@ -31269,6 +31644,7 @@ const docTemplate = `{
                     }
                 },
                 "currency": {
+                    "description": "defaults to the currency with the most entries",
                     "type": "string"
                 },
                 "customer_ids": {
@@ -31316,6 +31692,17 @@ const docTemplate = `{
         "RollforwardResponse": {
             "type": "object",
             "properties": {
+                "currencies": {
+                    "description": "every currency with entries, most entries first",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "currency": {
+                    "description": "the currency reported",
+                    "type": "string"
+                },
                 "items": {
                     "description": "per period, account and group; empty without group_by",
                     "type": "array",
@@ -36382,7 +36769,6 @@ const docTemplate = `{
         "WaterfallRequest": {
             "type": "object",
             "required": [
-                "currency",
                 "period_end",
                 "period_start"
             ],
@@ -36398,6 +36784,7 @@ const docTemplate = `{
                     }
                 },
                 "currency": {
+                    "description": "defaults to the currency with the most entries",
                     "type": "string"
                 },
                 "customer_ids": {
@@ -36441,12 +36828,30 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "subscription_ids": {
+                    "description": "SubscriptionIDs keeps what the subscriptions' invoices and credit notes posted; contract revenue is not by subscription.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
         "WaterfallResponse": {
             "type": "object",
             "properties": {
+                "currencies": {
+                    "description": "every currency with entries, most entries first",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "currency": {
+                    "description": "the currency reported",
+                    "type": "string"
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -36847,6 +37252,10 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "total_amount": {
+                    "description": "TotalAmount is what the charge bills over the whole term, rounded to the currency.",
+                    "type": "string"
                 }
             }
         },
@@ -43373,6 +43782,12 @@ const docTemplate = `{
                 "end_time": {
                     "type": "string"
                 },
+                "entry_statuses": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.JournalEntryStatus"
+                    }
+                },
                 "event_types": {
                     "type": "array",
                     "items": {
@@ -43436,6 +43851,12 @@ const docTemplate = `{
                 },
                 "status": {
                     "$ref": "#/definitions/types.Status"
+                },
+                "subscription_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -44533,6 +44954,19 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.WalletDetails"
                 }
             }
+        },
+        "types.JournalEntryStatus": {
+            "type": "string",
+            "enum": [
+                "preview",
+                "draft",
+                "finalized"
+            ],
+            "x-enum-varnames": [
+                "JournalEntryStatusPreview",
+                "JournalEntryStatusDraft",
+                "JournalEntryStatusFinalized"
+            ]
         },
         "types.ListResponse-dto_WalletResponse": {
             "type": "object",
