@@ -145,7 +145,7 @@ func (r *contractRecognizer) Recognize(ctx context.Context, id string, asOf time
 	loc, err := r.timezones.of(ctx, c.CustomerID(), sub.EntityID())
 	// An archived subscription is not found; its contract is not recognized yet.
 	if ierr.IsNotFound(err) {
-		return nil, nil
+		return nil, errUnitSkipped
 	}
 	if err != nil {
 		return nil, err

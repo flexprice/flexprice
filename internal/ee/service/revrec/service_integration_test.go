@@ -372,6 +372,18 @@ func TestRunRecognition(t *testing.T) {
 		require.Empty(t, recognized(t, st.store))
 	})
 
+	t.Run("a skipped contract keeps the entries it has", func(t *testing.T) {
+		st := newRun(t, true)
+		require.NoError(t, st.svc.RunRecognition(ctx, RecognitionRunRequest{AsOf: feb1}))
+		before := recognized(t, st.store)
+		require.NotEmpty(t, before)
+
+		require.NoError(t, st.subs.InMemoryStore.Delete(ctx, testSubscriptionID))
+		require.NoError(t, st.svc.RunRecognition(ctx, RecognitionRunRequest{AsOf: mar1}))
+		require.NoError(t, st.svc.Recalculate(ctx, RecalculateRequest{AsOf: mar1}))
+		require.Equal(t, before, recognized(t, st.store))
+	})
+
 	t.Run("a disabled environment is skipped", func(t *testing.T) {
 		st := newRun(t, false)
 		require.NoError(t, st.svc.RunRecognition(ctx, RecognitionRunRequest{AsOf: feb1, OnProgress: func(RecognitionCursor) { t.Fatal("disabled") }}))

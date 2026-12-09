@@ -48,6 +48,9 @@ var errBillingPending = ierr.NewError("billing entries are not posted yet").
 	WithHint("Recognition retries once the invoice and credit note entries are posted").
 	Mark(ierr.ErrInvalidOperation)
 
+// errUnitSkipped leaves a unit's entries as they are; its contract's subscription is archived.
+var errUnitSkipped = errors.New("unit skipped")
+
 // UnitFilter selects a recognizer's units: with Since, those that may have changed since it, as of AsOf; else every
 // unit the other fields match. Empty fields match everything.
 type UnitFilter struct {
@@ -238,7 +241,7 @@ func (s *revenueRecognitionService) Forecast(ctx context.Context, req ForecastRe
 				OpenMonth:       true,
 				ExcludeStatuses: []types.JournalEntryStatus{types.JournalEntryStatusPreview},
 			})
-			if errors.Is(err, errBillingPending) {
+			if errors.Is(err, errBillingPending) || errors.Is(err, errUnitSkipped) {
 				continue
 			}
 			if err != nil {
@@ -260,7 +263,7 @@ func (s *revenueRecognitionService) Recalculate(ctx context.Context, req Recalcu
 	for _, rec := range s.recognizers {
 		ids, err := rec.Units(ctx, scopeFilter(req.Scope, time.Time{}, asOf))
 		if err != nil {
-			errs = append(errs, unitError(string(rec.Kind()), "units", err))
+			errs = append(errs, fmt.Errorf("%s units: %w", rec.Kind(), err))
 			continue
 		}
 		for _, id := range ids {
@@ -294,7 +297,9 @@ func (s *revenueRecognitionService) RunRecognition(ctx context.Context, req Reco
 		}
 
 		envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, env.TenantID), env.EnvironmentID)
-		errs = append(errs, unitError("environment", env.EnvironmentID, s.recognizeEnvironment(envCtx, req, envResume, progress)))
+		if err := s.recognizeEnvironment(envCtx, req, envResume, progress); err != nil {
+			errs = append(errs, fmt.Errorf("environment %s: %w", env.EnvironmentID, err))
+		}
 	}
 
 	return errors.Join(errs...)
@@ -346,7 +351,7 @@ func (s *revenueRecognitionService) recognizeEnvironment(ctx context.Context, re
 		rec := s.recognizers[i]
 		ids, err := rec.Units(ctx, scopeFilter(req.Scope, req.Since, req.AsOf))
 		if err != nil {
-			errs = append(errs, unitError(string(rec.Kind()), "units", err))
+			errs = append(errs, fmt.Errorf("%s units: %w", rec.Kind(), err))
 			progress.advance(unchanged, err)
 			continue
 		}
@@ -387,6 +392,9 @@ func (s *revenueRecognitionService) recognizeUnit(ctx context.Context, r Recogni
 			OpenMonth:       true,
 			ExcludeStatuses: previewStatuses,
 		})
+		if errors.Is(err, errUnitSkipped) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -422,6 +430,9 @@ func (s *revenueRecognitionService) recalculateUnit(ctx context.Context, r Recog
 			OpenMonth:       openMonth,
 			ExcludeStatuses: nonFinalized,
 		})
+		if errors.Is(err, errUnitSkipped) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}

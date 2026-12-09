@@ -3,6 +3,7 @@ package cron
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	domainJournal "github.com/flexprice/flexprice/internal/domain/journal"
@@ -105,13 +106,33 @@ func (a *RevenueRecognitionActivities) BackfillRevenueActivity(ctx context.Conte
 	return unitFailures(err)
 }
 
-// unitFailures stops Temporal retrying an activity whose units failed, since a retry redoes them all and fails the same
-// way; the next run retries them. Any other error is retried.
+// unitFailures stops Temporal retrying an activity whose failures are all unit failures, since a retry redoes them all
+// and fails the same way; the next run retries them. An error with any other failure in it is retried.
 func unitFailures(err error) error {
-	if !errors.Is(err, domainJournal.ErrUnitFailed) {
+	if err == nil || !onlyUnitFailures(err) {
 		return err
 	}
 	return temporal.NewNonRetryableApplicationError("revenue recognition units failed", "UnitFailures", err)
+}
+
+// onlyUnitFailures reports whether every failure joined in err is marked with ErrUnitFailed.
+func onlyUnitFailures(err error) bool {
+	switch e := err.(type) {
+	case interface{ Unwrap() []error }:
+		children := e.Unwrap()
+		if slices.Contains(children, domainJournal.ErrUnitFailed) {
+			return true
+		}
+		for _, child := range children {
+			if !onlyUnitFailures(child) {
+				return false
+			}
+		}
+		return len(children) > 0
+	case interface{ Unwrap() error }:
+		return onlyUnitFailures(e.Unwrap())
+	}
+	return false
 }
 
 func heartbeatCursor(ctx context.Context) *revrecsvc.RecognitionCursor {

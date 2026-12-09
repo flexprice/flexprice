@@ -136,6 +136,14 @@ func TestReconcileBillingActivity(t *testing.T) {
 			wantErr:   true,
 			wantRetry: true,
 		},
+		{
+			name:      "a failed source with a failure outside a source is retried",
+			in:        cronModels.RecognizeRevenueActivityInput{Since: since},
+			errs:      map[string]error{"env_1": unitFailed, "env_2": errors.New("listing invoices failed")},
+			want:      []reconcileCall{{"tenant_1", "env_1", since, domainJournal.Scope{}}, {"tenant_1", "env_2", since, domainJournal.Scope{}}},
+			wantErr:   true,
+			wantRetry: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -181,13 +189,23 @@ func TestRecognizeRevenueActivity(t *testing.T) {
 	})
 
 	t.Run("failed units are not retried", func(t *testing.T) {
-		rec := &recordingRecognition{err: unitFailed}
-		env := (&testsuite.WorkflowTestSuite{}).NewTestActivityEnvironment()
-		acts := NewRevenueRecognitionActivities(rec, nil, nil, logger.NewNoopLogger())
-		env.RegisterActivity(acts.RecognizeRevenueActivity)
+		tests := []struct {
+			name      string
+			err       error
+			wantRetry bool
+		}{
+			{"unit failures only", errors.Join(fmt.Errorf("environment env_1: %w", unitFailed), unitFailed), false},
+			{"a unit failure with a discovery failure", errors.Join(unitFailed, errors.New("contract units: list failed")), true},
+		}
+		for _, tt := range tests {
+			rec := &recordingRecognition{err: tt.err}
+			env := (&testsuite.WorkflowTestSuite{}).NewTestActivityEnvironment()
+			acts := NewRevenueRecognitionActivities(rec, nil, nil, logger.NewNoopLogger())
+			env.RegisterActivity(acts.RecognizeRevenueActivity)
 
-		_, err := env.ExecuteActivity(acts.RecognizeRevenueActivity, cronModels.RecognizeRevenueActivityInput{})
-		requireRetry(t, err, true, false)
+			_, err := env.ExecuteActivity(acts.RecognizeRevenueActivity, cronModels.RecognizeRevenueActivityInput{})
+			requireRetry(t, err, true, tt.wantRetry)
+		}
 	})
 
 	t.Run("a retry resumes from the heartbeat cursor", func(t *testing.T) {
