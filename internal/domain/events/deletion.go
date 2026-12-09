@@ -175,6 +175,16 @@ type DeletedEventsLogRepository interface {
 	OtherDeletionRunning(ctx context.Context, table DeletionTable, marker string) (bool, error)
 
 	CountSurvivors(ctx context.Context, scope *MeterUsageQueryParams, ref ManifestRef, ingestedAfter *time.Time) (*Survivors, error)
+
+	TableReplication(ctx context.Context, table string) (TableReplication, error)
+}
+
+const DeletedEventsLogsTable = "deleted_events_logs"
+
+// TableReplication: Replicas counts every replica of a Replicated table.
+type TableReplication struct {
+	Replicated bool
+	Replicas   uint64
 }
 
 type DeletionTable string

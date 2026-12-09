@@ -3,6 +3,8 @@ package clickhouse
 import (
 	"context"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	clickhouse_go "github.com/ClickHouse/clickhouse-go/v2"
@@ -15,6 +17,8 @@ const (
 	manifestSubquery = "SELECT event_id FROM deleted_events_logs WHERE tenant_id = ? AND environment_id = ? AND request_id = ?"
 
 	deletionMarkerPrefix = "evdrun_"
+
+	insertQuorumTimeoutMs = "60000"
 
 	cutoffExpr = "toDateTime64(?, 3, 'UTC')"
 
@@ -345,10 +349,20 @@ func (r *EventDeletionLogRepository) insertFoldInManifest(
 }
 
 func (r *EventDeletionLogRepository) execInsert(ctx context.Context, query string, args []interface{}, hint, requestID string) error {
-	// Replicas need the manifest before deleting.
-	execCtx := clickhouse_go.Context(ctx, clickhouse_go.WithSettings(clickhouse_go.Settings{
-		"insert_quorum": "auto",
-	}))
+	topology, err := r.TableReplication(ctx, events.DeletedEventsLogsTable)
+	if err != nil {
+		return err
+	}
+
+	execCtx := ctx
+	if topology.Replicated && topology.Replicas > 1 {
+		// Every replica must hold the manifest before deleting.
+		execCtx = clickhouse_go.Context(ctx, clickhouse_go.WithSettings(clickhouse_go.Settings{
+			"insert_quorum":          strconv.FormatUint(topology.Replicas, 10),
+			"insert_quorum_parallel": "0",
+			"insert_quorum_timeout":  insertQuorumTimeoutMs,
+		}))
+	}
 	if err := r.store.GetConn().Exec(execCtx, query, args...); err != nil {
 		return ierr.WithError(err).
 			WithHint(hint).
@@ -356,6 +370,28 @@ func (r *EventDeletionLogRepository) execInsert(ctx context.Context, query strin
 			Mark(ierr.ErrDatabase)
 	}
 	return nil
+}
+
+func (r *EventDeletionLogRepository) TableReplication(ctx context.Context, table string) (events.TableReplication, error) {
+	engineQuery := "SELECT engine FROM system.tables WHERE database = currentDatabase() AND name = ? SETTINGS " + maxMemoryUsageSetting
+
+	var engine string
+	if err := r.store.GetConn().QueryRow(ctx, engineQuery, table).Scan(&engine); err != nil {
+		return events.TableReplication{}, dbError(err, "Failed to read the table engine")
+	}
+
+	if !strings.HasPrefix(engine, "Replicated") {
+		return events.TableReplication{}, nil
+	}
+
+	replicasQuery := "SELECT total_replicas FROM system.replicas WHERE database = currentDatabase() AND table = ? SETTINGS " + maxMemoryUsageSetting
+
+	var replicas uint8
+	if err := r.store.GetConn().QueryRow(ctx, replicasQuery, table).Scan(&replicas); err != nil {
+		return events.TableReplication{}, dbError(err, "Failed to read the table replica count")
+	}
+
+	return events.TableReplication{Replicated: true, Replicas: uint64(replicas)}, nil
 }
 
 func (r *EventDeletionLogRepository) CountManifest(ctx context.Context, ref events.ManifestRef) (events.ManifestCounts, error) {

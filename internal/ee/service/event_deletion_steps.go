@@ -24,6 +24,8 @@ const (
 
 	mutationFailingCode = "MUTATION_FAILING"
 	strandedMeterCode   = "STRANDED_METER"
+
+	manifestNotReplicatedCode = "MANIFEST_NOT_REPLICATED"
 )
 
 // Named customers only, never fenced.
@@ -114,6 +116,10 @@ func (s *eventDeletionService) Record(ctx context.Context, requestID string) (bo
 		}
 	}
 
+	if err := s.requireReplicatedManifest(ctx, requestID); err != nil {
+		return false, err
+	}
+
 	now := clock.Now()
 	stamp := events.DeletionStamp{
 		RequestID:   requestID,
@@ -139,6 +145,41 @@ func (s *eventDeletionService) Record(ctx context.Context, requestID string) (bo
 	}
 
 	return false, s.EventDeletionRequestRepo.UpdateProgress(ctx, requestID, progress)
+}
+
+func (s *eventDeletionService) requireReplicatedManifest(ctx context.Context, requestID string) error {
+	repo := s.EventDeletionLogRepo
+
+	manifest, err := repo.TableReplication(ctx, events.DeletedEventsLogsTable)
+	if err != nil {
+		return err
+	}
+
+	if manifest.Replicated {
+		return nil
+	}
+
+	for _, table := range []events.DeletionTable{events.DeletionTableEvents, events.DeletionTableMeterUsage} {
+		data, err := repo.TableReplication(ctx, string(table))
+		if err != nil {
+			return err
+		}
+
+		if !data.Replicated {
+			continue
+		}
+
+		if err := s.NoteFailure(ctx, requestID, types.EventDeletionStepRecording, manifestNotReplicatedCode); err != nil {
+			return err
+		}
+
+		return ierr.WithError(types.ErrEventDeletionFailureNoted).
+			WithHint("The deletion manifest table must be replicated like the data tables").
+			WithReportableDetails(map[string]interface{}{"request_id": requestID, "table": string(table)}).
+			Mark(ierr.ErrInvalidOperation)
+	}
+
+	return nil
 }
 
 func (s *eventDeletionService) refuse(
