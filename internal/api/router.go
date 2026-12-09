@@ -77,6 +77,7 @@ type Handlers struct {
 	SetupIntent              *v1.SetupIntentHandler
 	Group                    *v1.GroupHandler
 	WorkflowDefinition       *v1.WorkflowDefinitionHandler
+	WorkflowRun              *v1.WorkflowRunHandler
 	ScheduledTask            *v1.ScheduledTaskHandler
 	AlertLogsHandler         *v1.AlertLogsHandler
 	AlertSettingsHandler     *v1.AlertSettingsHandler
@@ -488,6 +489,13 @@ func NewRouter(
 		{
 			workflowActions.GET("", read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.ListWorkflowActions)
 			workflowActions.GET("/:name", read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.GetWorkflowAction)
+		}
+
+		workflowRuns := v1Private.Group("/workflow-runs")
+		{
+			workflowRuns.POST("", write(types.EntityWorkflowRun, types.ActionWrite), handlers.WorkflowRun.CreateWorkflowRun)
+			workflowRuns.GET("", observe(types.EntityWorkflowRun), handlers.WorkflowRun.ListWorkflowRuns)
+			workflowRuns.GET("/:id", observe(types.EntityWorkflowRun), handlers.WorkflowRun.GetWorkflowRun)
 		}
 
 		subscription := v1Private.Group("/subscriptions")
