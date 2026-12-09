@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// fakeRedisCache mimics redisCacheImpl's storage contract: Set JSON-marshals
+// fakeRedisCache mimics cache.Redis's storage contract: Set JSON-marshals
 // non-string values and Get hands back the marshalled string. Reproducing that
 // here is the point of the test — an in-memory map holding the original pointers
 // would pass even if a field failed to survive JSON.

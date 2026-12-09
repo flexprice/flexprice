@@ -23,19 +23,19 @@ const (
 	ScanCount = 100
 )
 
-// redisCacheImpl implements the Cache interface using Redis.
-// The client is a UniversalClient so it works for both standalone and cluster deployments.
-type redisCacheImpl struct {
+// Redis is the Redis-backed RedisCache. Its methods accept a nil receiver, so a cache whose client failed
+// to start is safe to call. The client is a UniversalClient: standalone or cluster.
+type Redis struct {
 	client redis.UniversalClient
 	config *config.Configuration
 	log    *logger.Logger
 }
 
 // Redis cache instance
-var redisCache *redisCacheImpl
+var redisCache *Redis
 
 // NewRedisCache creates a new Redis cache
-func NewRedisCache() RedisCache {
+func NewRedisCache() *Redis {
 	if redisCache == nil {
 		cfg, err := config.NewConfig()
 		if err != nil {
@@ -51,7 +51,7 @@ func NewRedisCache() RedisCache {
 // InitializeRedisCache initializes the global Redis cache instance using the
 // provided configuration and logger. Dependencies are explicit; callers should
 // pass through the values wired by Initialize rather than relying on globals.
-func InitializeRedisCache(cfg *config.Configuration, log *logger.Logger) RedisCache {
+func InitializeRedisCache(cfg *config.Configuration, log *logger.Logger) *Redis {
 	if redisCache != nil {
 		return redisCache
 	}
@@ -61,7 +61,7 @@ func InitializeRedisCache(cfg *config.Configuration, log *logger.Logger) RedisCa
 		return nil
 	}
 	log.Info(context.Background(), "Redis cache initialized")
-	rc := &redisCacheImpl{
+	rc := &Redis{
 		client: client.GetClient(),
 		config: cfg,
 		log:    log,
@@ -71,7 +71,7 @@ func InitializeRedisCache(cfg *config.Configuration, log *logger.Logger) RedisCa
 }
 
 // GetRedisCache returns the global Redis cache instance
-func GetRedisCache() RedisCache {
+func GetRedisCache() *Redis {
 	if redisCache == nil {
 		cfg, err := config.NewConfig()
 		if err != nil {
@@ -85,25 +85,25 @@ func GetRedisCache() RedisCache {
 }
 
 // Helper function to add prefix to key
-func (c *redisCacheImpl) GetRedisKey(key string) string {
+func (c *Redis) GetRedisKey(key string) string {
 	if c.config.Redis.KeyPrefix == "" {
 		return key
 	}
 	return c.config.Redis.KeyPrefix + ":" + key
 }
 
-func (c *redisCacheImpl) IsEnabled() bool {
+func (c *Redis) IsEnabled() bool {
 	return c != nil && c.config.Cache.Enabled && c.config.Cache.Redis.Enabled
 }
 
-func (c *redisCacheImpl) IsRedisCache() bool {
+func (c *Redis) IsRedisCache() bool {
 	return true
 }
 
 // Get retrieves a value from the cache. Auto-tags cache.hit on the active
 // span (see StartRedisCacheSpan) so callers get the attribute without extra
 // bookkeeping. Safe when no span is active — SpanFromContext returns a no-op.
-func (c *redisCacheImpl) Get(ctx context.Context, key string) (_ interface{}, found bool) {
+func (c *Redis) Get(ctx context.Context, key string) (_ interface{}, found bool) {
 	defer func() {
 		trace.SpanFromContext(ctx).SetAttributes(attribute.Bool("cache.hit", found))
 	}()
@@ -128,7 +128,7 @@ func (c *redisCacheImpl) Get(ctx context.Context, key string) (_ interface{}, fo
 }
 
 // GetBulk retrieves many keys with one MGET; nil results are reported missing.
-func (c *redisCacheImpl) GetBulk(ctx context.Context, keys []string) (map[string]interface{}, []string) {
+func (c *Redis) GetBulk(ctx context.Context, keys []string) (map[string]interface{}, []string) {
 	if c == nil || !c.IsEnabled() || len(keys) == 0 {
 		return nil, keys
 	}
@@ -157,7 +157,7 @@ func (c *redisCacheImpl) GetBulk(ctx context.Context, keys []string) (map[string
 }
 
 // Set adds a value to the cache with the specified expiration
-func (c *redisCacheImpl) Set(ctx context.Context, key string, value interface{}, expiration time.Duration) {
+func (c *Redis) Set(ctx context.Context, key string, value interface{}, expiration time.Duration) {
 	if c == nil || !c.IsEnabled() {
 		return
 	}
@@ -190,7 +190,7 @@ func (c *redisCacheImpl) Set(ctx context.Context, key string, value interface{},
 }
 
 // Delete removes a key from the cache with retry
-func (c *redisCacheImpl) Delete(ctx context.Context, key string) {
+func (c *Redis) Delete(ctx context.Context, key string) {
 	if c == nil || !c.IsEnabled() {
 		return
 	}
@@ -214,13 +214,13 @@ func (c *redisCacheImpl) Delete(ctx context.Context, key string) {
 }
 
 // delete is a helper function to perform the actual deletion
-func (c *redisCacheImpl) delete(ctx context.Context, key string) error {
+func (c *Redis) delete(ctx context.Context, key string) error {
 	return c.client.Unlink(ctx, key).Err()
 }
 
 // TrySetNX sets key to value with expiration only if the key does not exist (lock acquire).
 // Returns true if the key was set, false if the key already existed. Returns error on Redis failure.
-func (c *redisCacheImpl) TrySetNX(ctx context.Context, key string, value interface{}, expiration time.Duration) (bool, error) {
+func (c *Redis) TrySetNX(ctx context.Context, key string, value interface{}, expiration time.Duration) (bool, error) {
 	if c == nil || !c.IsEnabled() {
 		return false, nil
 	}
@@ -245,7 +245,7 @@ func (c *redisCacheImpl) TrySetNX(ctx context.Context, key string, value interfa
 }
 
 // DeleteByPrefix removes all keys with the given prefix
-func (c *redisCacheImpl) DeleteByPrefix(ctx context.Context, prefix string) {
+func (c *Redis) DeleteByPrefix(ctx context.Context, prefix string) {
 	if c == nil || !c.IsEnabled() {
 		return
 	}
@@ -281,7 +281,7 @@ func (c *redisCacheImpl) DeleteByPrefix(ctx context.Context, prefix string) {
 }
 
 // Flush removes all items from the cache
-func (c *redisCacheImpl) Flush(ctx context.Context) {
+func (c *Redis) Flush(ctx context.Context) {
 	if c == nil || !c.IsEnabled() {
 		return
 	}
@@ -291,7 +291,7 @@ func (c *redisCacheImpl) Flush(ctx context.Context) {
 }
 
 // Get value from cache bypassing configuration checks
-func (c *redisCacheImpl) ForceCacheGet(ctx context.Context, key string) (interface{}, bool) {
+func (c *Redis) ForceCacheGet(ctx context.Context, key string) (interface{}, bool) {
 	if c == nil {
 		return nil, false
 	}
@@ -311,7 +311,7 @@ func (c *redisCacheImpl) ForceCacheGet(ctx context.Context, key string) (interfa
 }
 
 // ForceCacheGetWithTTL retrieves a value and its remaining TTL from the cache bypassing configuration checks
-func (c *redisCacheImpl) ForceCacheGetWithTTL(ctx context.Context, key string) (interface{}, time.Duration, bool) {
+func (c *Redis) ForceCacheGetWithTTL(ctx context.Context, key string) (interface{}, time.Duration, bool) {
 	if c == nil {
 		return nil, 0, false
 	}
@@ -337,7 +337,7 @@ func (c *redisCacheImpl) ForceCacheGetWithTTL(ctx context.Context, key string) (
 }
 
 // Set value from cache bypassing configuration checks
-func (c *redisCacheImpl) ForceCacheSet(ctx context.Context, key string, value interface{}, expiration time.Duration) {
+func (c *Redis) ForceCacheSet(ctx context.Context, key string, value interface{}, expiration time.Duration) {
 	if c == nil {
 		return
 	}
@@ -370,7 +370,7 @@ func (c *redisCacheImpl) ForceCacheSet(ctx context.Context, key string, value in
 	}
 }
 
-func (c *redisCacheImpl) ForceCacheDelete(ctx context.Context, key string) {
+func (c *Redis) ForceCacheDelete(ctx context.Context, key string) {
 	if c == nil {
 		return
 	}
@@ -380,7 +380,7 @@ func (c *redisCacheImpl) ForceCacheDelete(ctx context.Context, key string) {
 	}
 }
 
-func (c *redisCacheImpl) DeleteBulk(ctx context.Context, keys []string) {
+func (c *Redis) DeleteBulk(ctx context.Context, keys []string) {
 	if c == nil || !c.IsEnabled() || len(keys) == 0 {
 		return
 	}
@@ -395,7 +395,7 @@ func (c *redisCacheImpl) DeleteBulk(ctx context.Context, keys []string) {
 
 var errRedisUnavailable = errors.New("redis is not available")
 
-func (c *redisCacheImpl) HSetIncrementBulk(ctx context.Context, items []HashIncrement) error {
+func (c *Redis) HSetIncrementBulk(ctx context.Context, items []HashIncrement) error {
 	if c == nil || c.client == nil {
 		return errRedisUnavailable
 	}
@@ -414,7 +414,7 @@ func (c *redisCacheImpl) HSetIncrementBulk(ctx context.Context, items []HashIncr
 	return nil
 }
 
-func (c *redisCacheImpl) SetMaxBulk(ctx context.Context, items []MaxScore) error {
+func (c *Redis) SetMaxBulk(ctx context.Context, items []MaxScore) error {
 	if c == nil || c.client == nil {
 		return errRedisUnavailable
 	}
@@ -433,7 +433,7 @@ func (c *redisCacheImpl) SetMaxBulk(ctx context.Context, items []MaxScore) error
 	return nil
 }
 
-func (c *redisCacheImpl) GetHashBulk(ctx context.Context, keys []string) ([]map[string]string, error) {
+func (c *Redis) GetHashBulk(ctx context.Context, keys []string) ([]map[string]string, error) {
 	if c == nil || c.client == nil {
 		return nil, errRedisUnavailable
 	}
@@ -452,7 +452,7 @@ func (c *redisCacheImpl) GetHashBulk(ctx context.Context, keys []string) ([]map[
 	return hashes, nil
 }
 
-func (c *redisCacheImpl) GetMaxBulk(ctx context.Context, keys []string) ([]map[string]float64, error) {
+func (c *Redis) GetMaxBulk(ctx context.Context, keys []string) ([]map[string]float64, error) {
 	if c == nil || c.client == nil {
 		return nil, errRedisUnavailable
 	}
