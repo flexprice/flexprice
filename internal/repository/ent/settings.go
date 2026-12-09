@@ -81,8 +81,10 @@ func (r *settingsRepository) Create(ctx context.Context, s *domainSettings.Setti
 	*s = *domainSettings.FromEnt(setting)
 	// Bust any stale entries (including negative-hits from before this row
 	// existed) so the next read hits the DB and re-populates.
-	r.DeleteCache(ctx, s)
-	r.DeleteCacheByKey(ctx, s.Key, s.EnvironmentID)
+	afterCommit(ctx, func() {
+		r.DeleteCache(ctx, s)
+		r.DeleteCacheByKey(ctx, s.Key, s.EnvironmentID)
+	})
 	return nil
 }
 
@@ -122,8 +124,10 @@ func (r *settingsRepository) Update(ctx context.Context, s *domainSettings.Setti
 			Mark(ierr.ErrDatabase)
 	}
 
-	r.DeleteCache(ctx, s)
-	r.DeleteCacheByKey(ctx, s.Key, s.EnvironmentID)
+	afterCommit(ctx, func() {
+		r.DeleteCache(ctx, s)
+		r.DeleteCacheByKey(ctx, s.Key, s.EnvironmentID)
+	})
 	return nil
 }
 
@@ -166,7 +170,7 @@ func (r *settingsRepository) Delete(ctx context.Context, id string) error {
 	}
 
 	if getErr == nil {
-		r.DeleteCache(ctx, existing)
+		afterCommit(ctx, func() { r.DeleteCache(ctx, existing) })
 	}
 	return nil
 }
@@ -329,9 +333,10 @@ func (r *settingsRepository) DeleteByKey(ctx context.Context, key types.SettingK
 		return err
 	}
 
-	// Delete from cache
-	r.DeleteCache(ctx, setting)
-	r.DeleteCacheByKey(ctx, key, types.GetEnvironmentID(ctx))
+	afterCommit(ctx, func() {
+		r.DeleteCache(ctx, setting)
+		r.DeleteCacheByKey(ctx, key, types.GetEnvironmentID(ctx))
+	})
 	return nil
 }
 
@@ -393,9 +398,10 @@ func (r *settingsRepository) DeleteTenantLevelSettingByKey(ctx context.Context, 
 		return err
 	}
 
-	// Delete from cache
-	r.DeleteCache(ctx, setting)
-	r.DeleteCacheByKey(ctx, key, "")
+	afterCommit(ctx, func() {
+		r.DeleteCache(ctx, setting)
+		r.DeleteCacheByKey(ctx, key, "")
+	})
 	return nil
 }
 

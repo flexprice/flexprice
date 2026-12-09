@@ -26,6 +26,7 @@ func TestAutoBindEnvCategories(t *testing.T) {
 	t.Setenv("FLEXPRICE_KAFKA_COMPRESSION", "zstd")
 	t.Setenv("FLEXPRICE_MARKETPLACE_AWS_REGION", "us-east-1")
 	t.Setenv("FLEXPRICE_MARKETPLACE_AWS_CREDENTIAL_SOURCE", "ambient")
+	t.Setenv("FLEXPRICE_FEATURE_FLAGS_DEFAULTS_DUNNING", "true") // map key, bound by hand
 
 	cfg, err := NewConfig()
 	if err != nil {
@@ -55,6 +56,10 @@ func TestAutoBindEnvCategories(t *testing.T) {
 		if c.got != c.want {
 			t.Errorf("%s = %q, want %q (env override not honored)", c.name, c.got, c.want)
 		}
+	}
+
+	if !cfg.FeatureFlags.Defaults[types.FeatureFlagDunning] {
+		t.Errorf("feature_flags.defaults.dunning = false, want true (env override not honored)")
 	}
 
 	if !cfg.Redis.ClusterMode {
@@ -104,5 +109,26 @@ func TestAutoBindLeavesOptionalPointerNil(t *testing.T) {
 	}
 	if cfg.KafkaSecondary != nil {
 		t.Errorf("kafka_secondary = %#v, want nil (reflective bind must not allocate the optional pointer struct)", cfg.KafkaSecondary)
+	}
+}
+
+// TestFeatureFlagsConfigValidate rejects a default for a flag the code does not know, so a typo fails startup.
+func TestFeatureFlagsConfigValidate(t *testing.T) {
+	cases := []struct {
+		name     string
+		defaults map[types.FeatureFlag]bool
+		wantErr  bool
+	}{
+		{name: "no defaults", defaults: nil},
+		{name: "known flags", defaults: map[types.FeatureFlag]bool{types.FeatureFlagDunning: true, types.FeatureFlagTransactions: false}},
+		{name: "unknown flag", defaults: map[types.FeatureFlag]bool{"dunnning": true}, wantErr: true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			err := FeatureFlagsConfig{Defaults: c.defaults}.Validate()
+			if (err != nil) != c.wantErr {
+				t.Errorf("Validate() error = %v, wantErr %v", err, c.wantErr)
+			}
+		})
 	}
 }
