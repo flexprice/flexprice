@@ -424,11 +424,9 @@ func (o FlowRunQueryOptions) ApplyEnvironmentFilter(ctx context.Context, query F
 	return query
 }
 
-func (o FlowRunQueryOptions) ApplyStatusFilter(query FlowRunQuery, status string) FlowRunQuery {
-	if status == "" {
-		return query.Where(flowrun.Status(string(types.StatusPublished)))
-	}
-	return query.Where(flowrun.Status(status))
+// ApplyStatusFilter keeps published rows only; the status query parameter filters run_status instead.
+func (o FlowRunQueryOptions) ApplyStatusFilter(query FlowRunQuery, _ string) FlowRunQuery {
+	return query.Where(flowrun.Status(string(types.StatusPublished)))
 }
 
 func (o FlowRunQueryOptions) ApplySortFilter(query FlowRunQuery, field string, order string) FlowRunQuery {

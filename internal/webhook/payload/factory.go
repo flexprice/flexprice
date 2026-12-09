@@ -137,6 +137,15 @@ func NewPayloadBuilderFactory(services *Services) PayloadBuilderFactory {
 	}
 
 	for _, e := range []types.WebhookEventName{
+		types.WebhookEventFlowRunCompleted,
+		types.WebhookEventFlowRunFailed,
+	} {
+		f.builders[e] = func() PayloadBuilder {
+			return NewFlowRunPayloadBuilder(f.services)
+		}
+	}
+
+	for _, e := range []types.WebhookEventName{
 		types.WebhookEventBillingTermsCreated,
 		types.WebhookEventBillingTermsUpdated,
 	} {
