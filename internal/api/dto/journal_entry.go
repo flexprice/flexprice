@@ -10,18 +10,19 @@ import (
 )
 
 type JournalEntryResponse struct {
-	ID                 string                 `json:"id"`
-	EventType          types.JournalEventType `json:"event_type"`
-	SourceEntityType   types.RevRecEntityType `json:"source_entity_type"`
-	SourceEntityID     string                 `json:"source_entity_id"`
-	AccountingPeriodID string                 `json:"accounting_period_id"`
-	BusinessDate       time.Time              `json:"business_date"`
-	CustomerID         string                 `json:"customer_id"`
-	ContractID         string                 `json:"contract_id,omitempty"`
-	Currency           string                 `json:"currency"`
-	ReversalOf         string                 `json:"reversal_of,omitempty"`
-	Lines              []*JournalLineResponse `json:"lines"`
-	CreatedAt          time.Time              `json:"created_at"`
+	ID                 string                   `json:"id"`
+	EventType          types.JournalEventType   `json:"event_type"`
+	SourceEntityType   types.RevRecEntityType   `json:"source_entity_type"`
+	SourceEntityID     string                   `json:"source_entity_id"`
+	AccountingPeriodID string                   `json:"accounting_period_id"`
+	BusinessDate       time.Time                `json:"business_date"`
+	CustomerID         string                   `json:"customer_id"`
+	ContractID         string                   `json:"contract_id,omitempty"`
+	Currency           string                   `json:"currency"`
+	ReversalOf         string                   `json:"reversal_of,omitempty"`
+	EntryStatus        types.JournalEntryStatus `json:"entry_status"`
+	Lines              []*JournalLineResponse   `json:"lines"`
+	CreatedAt          time.Time                `json:"created_at"`
 }
 
 type JournalLineResponse struct {
@@ -47,6 +48,7 @@ func NewJournalEntryResponse(e *journal.Entry) *JournalEntryResponse {
 		ContractID:         e.ContractID(),
 		Currency:           e.Currency(),
 		ReversalOf:         e.ReversalOf(),
+		EntryStatus:        e.EntryStatus(),
 		Lines: lo.Map(e.Lines(), func(l *journal.Line, _ int) *JournalLineResponse {
 			return &JournalLineResponse{ID: l.ID(), Account: l.Account(), Direction: l.Direction(), Amount: l.Amount(), POBID: l.POBID()}
 		}),

@@ -1,6 +1,8 @@
 package api
 
 import (
+	"net/url"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/flexprice/flexprice/docs/swagger"
@@ -42,6 +44,8 @@ type Handlers struct {
 	Invoice                  *v1.InvoiceHandler
 	Feature                  *v1.FeatureHandler
 	Activity                 *v1.ActivityHandler
+	Collections              *v1.CollectionsHandler
+	Reminders                *v1.ReminderHandler
 	Entitlement              *v1.EntitlementHandler
 	CreditGrant              *v1.CreditGrantHandler
 	Payment                  *v1.PaymentHandler
@@ -64,6 +68,7 @@ type Handlers struct {
 	AccountingPeriod         *v1.AccountingPeriodHandler
 	JournalEntry             *v1.JournalEntryHandler
 	RevenueReport            *v1.RevenueReportHandler
+	RevenueRecognition       *v1.RevenueRecognitionHandler
 	Integration              *v1.IntegrationHandler
 	Paddle                   *v1.PaddleHandler
 	Settings                 *v1.SettingsHandler
@@ -113,8 +118,7 @@ func NewRouter(
 	// Process-global: also covers the admin engine and any future engine.
 	middleware.InstallMicrosecondBinding()
 
-	// Create a new gin engine without default middleware
-	router := gin.New()
+	router := newEngine()
 
 	// Add recovery middleware (panic recovery)
 	router.Use(gin.RecoveryWithWriter(logger.GetGinLogger()))
@@ -254,6 +258,8 @@ func NewRouter(
 			events.POST("/raw/reprocess/all", write(types.EntityEvent, types.ActionWrite), handlers.Events.ReprocessRawEvents)
 			events.POST("/raw/reprocess/pending", write(types.EntityEvent, types.ActionWrite), handlers.Events.ReprocessUnprocessedRawEvents)
 			events.POST("/delete", write(types.EntityEvent, types.ActionWrite, superAdminOnly), handlers.Events.DeleteEvents)
+			events.GET("/delete/:request_id", permissionMW.RequirePermission(types.EntityEvent, types.ActionRead, middleware.Shadow(), superAdminOnly), handlers.Events.GetEventDeletion)
+			events.POST("/delete/:request_id/retry", write(types.EntityEvent, types.ActionWrite, superAdminOnly), handlers.Events.RetryEventDeletion)
 		}
 
 		// Meter usage query endpoints (reads from meter_usage ClickHouse table)
@@ -334,6 +340,10 @@ func NewRouter(
 			// New endpoints for entitlements and usage
 			customer.GET("/:id/entitlements", observe(types.EntityCustomer), handlers.Customer.GetCustomerEntitlements)
 			customer.GET("/external/:external_id/entitlements", observe(types.EntityCustomer), handlers.Customer.GetCustomerEntitlementsByExternalID)
+			customer.POST("/:id/deletion-request", write(types.EntityCustomer, types.ActionWrite, superAdminOnly), handlers.Customer.CreateCustomerDeletionRequest)
+			customer.GET("/deletion-requests", read(types.EntityCustomer, types.ActionRead, superAdminOnly), handlers.Customer.ListCustomerDeletionRequests)
+			customer.GET("/:id/deletion-request", read(types.EntityCustomer, types.ActionRead, superAdminOnly), handlers.Customer.GetCustomerDeletionRequest)
+			customer.GET("/external/:external_id/deletion-request", read(types.EntityCustomer, types.ActionRead, superAdminOnly), handlers.Customer.GetCustomerDeletionRequestByExternalID)
 			customer.GET("/external/:external_id/subscriptions", observe(types.EntitySubscription), handlers.Subscription.GetSubscriptionsForCustomer)
 			customer.GET("/usage", observe(types.EntityCustomer), handlers.Customer.GetCustomerUsageSummary)
 			customer.GET("/:id/usage", observe(types.EntityCustomer), handlers.Customer.GetCustomerUsageSummary)
@@ -400,8 +410,13 @@ func NewRouter(
 
 		contract := v1Private.Group("/contracts")
 		{
+			contract.POST("/upload", write(types.EntityContract, types.ActionWrite), handlers.Contract.UploadContract)
 			contract.POST("/search", handlers.Contract.QueryContracts)
 			contract.GET("/:id", handlers.Contract.GetContract)
+			contract.GET("/:id/review", handlers.Contract.GetContractReview)
+			contract.PUT("/:id/review/:step", write(types.EntityContract, types.ActionWrite), handlers.Contract.SaveContractReviewStep)
+			contract.POST("/:id/complete-draft", write(types.EntitySubscription, types.ActionWrite), handlers.Contract.CompleteDraft)
+			contract.POST("/:id/activate", write(types.EntitySubscription, types.ActionWrite), handlers.Contract.Activate)
 		}
 
 		performanceObligation := v1Private.Group("/performance_obligations")
@@ -425,6 +440,13 @@ func NewRouter(
 		{
 			revenueReport.POST("/rollforward", handlers.RevenueReport.GetRollforward)
 			revenueReport.POST("/waterfall", handlers.RevenueReport.GetWaterfall)
+			revenueReport.POST("/invoicing_schedule", handlers.RevenueReport.GetInvoicingSchedule)
+		}
+
+		revenueRecognition := v1Private.Group("/revenue_recognition")
+		{
+			revenueRecognition.POST("/recognize", write(types.EntityInvoice, types.ActionWrite), handlers.RevenueRecognition.Recognize)
+			revenueRecognition.GET("/recognize/:workflow_id", read(types.EntityWorkflow, types.ActionRead), handlers.RevenueRecognition.GetRecognition)
 		}
 
 		group := v1Private.Group("/groups")
@@ -564,9 +586,20 @@ func NewRouter(
 			}
 		}
 
+		collectionsRoutes := v1Private.Group("/collections")
+		{
+			collectionsRoutes.GET("/board", read(types.EntityCollections, types.ActionRead), handlers.Collections.GetBoard)
+			collectionsRoutes.GET("/board/columns/:key", read(types.EntityCollections, types.ActionRead), handlers.Collections.GetBoardColumn)
+			collectionsRoutes.GET("/reminders", read(types.EntityCollections, types.ActionRead), handlers.Reminders.ListReminders)
+			collectionsRoutes.GET("/reminders/:id", read(types.EntityCollections, types.ActionRead), handlers.Reminders.GetReminder)
+			collectionsRoutes.PUT("/reminders/update/:id", write(types.EntityCollections, types.ActionWrite), handlers.Reminders.UpdateReminder)
+			collectionsRoutes.PUT("/reminders/bulk-update", write(types.EntityCollections, types.ActionWrite), handlers.Reminders.BulkUpdateReminders)
+		}
+
 		checkoutSessions := v1Private.Group("/checkout/sessions")
 		{
 			checkoutSessions.POST("", write(types.EntityCheckoutSession, types.ActionWrite), handlers.CheckoutSession.Create)
+			checkoutSessions.POST("/search", observe(types.EntityCheckoutSession), handlers.CheckoutSession.Query)
 			checkoutSessions.GET("/:id", observe(types.EntityCheckoutSession), handlers.CheckoutSession.Get)
 			checkoutSessions.POST("/:id/cancel", write(types.EntityCheckoutSession, types.ActionWrite), handlers.CheckoutSession.Cancel)
 			checkoutSessions.DELETE("/:id", write("checkout_session", types.ActionWrite), handlers.CheckoutSession.Delete)
@@ -1005,4 +1038,29 @@ func NewRouter(
 	}
 
 	return router
+}
+
+// newEngine routes on the escaped path so a percent-encoded slash in an ID
+// (e.g. an external_id) stays inside one path segment and is decoded into the param.
+// Gin's own unescaping uses query rules (turning "+" into a space), so params are
+// decoded with path rules instead.
+func newEngine() *gin.Engine {
+	engine := gin.New()
+	engine.UseRawPath = true
+	engine.UnescapePathValues = false
+	engine.Use(unescapeRawPathParams)
+	return engine
+}
+
+// unescapeRawPathParams decodes params only when gin routed on RawPath; otherwise
+// they come from the already-decoded URL.Path and must not be decoded twice.
+func unescapeRawPathParams(c *gin.Context) {
+	if c.Request.URL.RawPath != "" {
+		for i := range c.Params {
+			if v, err := url.PathUnescape(c.Params[i].Value); err == nil {
+				c.Params[i].Value = v
+			}
+		}
+	}
+	c.Next()
 }

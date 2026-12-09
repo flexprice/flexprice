@@ -134,7 +134,11 @@ func (r *customerRepository) Get(ctx context.Context, id string) (*domainCustome
 
 	// Try to get from cache first
 	if cachedCustomer := r.GetCache(ctx, id); cachedCustomer != nil {
-		return cachedCustomer, nil
+		// Stale cache must not outlive suppression
+		if types.IsCustomerStatusReadable(cachedCustomer.Status) {
+			return cachedCustomer, nil
+		}
+		r.DeleteCache(ctx, cachedCustomer)
 	}
 
 	client := r.client.Reader(ctx)
@@ -145,6 +149,7 @@ func (r *customerRepository) Get(ctx context.Context, id string) (*domainCustome
 			customer.ID(id),
 			customer.TenantID(types.GetTenantID(ctx)),
 			customer.EnvironmentID(types.GetEnvironmentID(ctx)),
+			customer.StatusIn(types.ReadableCustomerStatuses()...),
 		).
 		Only(ctx)
 
@@ -455,6 +460,45 @@ func (r *customerRepository) Delete(ctx context.Context, domainCustomer *domainC
 	return nil
 }
 
+func (r *customerRepository) UpdateStatus(ctx context.Context, customerID string, status types.Status) error {
+	span := StartRepositorySpan(ctx, "customer", "update_status", map[string]interface{}{
+		"customer_id": customerID,
+		"status":      string(status),
+	})
+	defer FinishSpan(span)
+
+	n, err := r.client.Writer(ctx).Customer.Update().
+		Where(
+			customer.ID(customerID),
+			customer.TenantID(types.GetTenantID(ctx)),
+			customer.EnvironmentID(types.GetEnvironmentID(ctx)),
+		).
+		SetStatus(string(status)).
+		SetUpdatedAt(clock.Now()).
+		SetUpdatedBy(types.GetUserID(ctx)).
+		Save(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return ierr.WithError(err).
+			WithHint("Failed to update customer status").
+			Mark(ierr.ErrDatabase)
+	}
+	if n == 0 {
+		notFound := ierr.NewError("customer not found").
+			WithHintf("Customer with ID %s was not found", customerID).
+			WithReportableDetails(map[string]any{
+				"customer_id": customerID,
+			}).
+			Mark(ierr.ErrNotFound)
+		SetSpanError(span, notFound)
+		return notFound
+	}
+
+	SetSpanSuccess(span)
+	r.DeleteCache(ctx, &domainCustomer.Customer{ID: customerID})
+	return nil
+}
+
 // CustomerQuery type alias for better readability
 type CustomerQuery = *ent.CustomerQuery
 
@@ -480,7 +524,10 @@ func (o CustomerQueryOptions) ApplyStatusFilter(query CustomerQuery, status stri
 			string(types.StatusArchived),
 		))
 	}
-	return query.Where(customer.Status(status))
+	return query.Where(
+		customer.Status(status),
+		customer.StatusIn(types.ReadableCustomerStatuses()...),
+	)
 }
 
 func (o CustomerQueryOptions) ApplySortFilter(query CustomerQuery, field string, order string) CustomerQuery {
@@ -566,6 +613,8 @@ func (o CustomerQueryOptions) applyEntityQueryOptions(_ context.Context, f *type
 		if err != nil {
 			return nil, err
 		}
+		// DSL must not reach suppressed rows
+		query = query.Where(customer.StatusIn(types.ReadableCustomerStatuses()...))
 	}
 
 	// Apply sorts using the generic function

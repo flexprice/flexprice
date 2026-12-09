@@ -17,11 +17,24 @@ type ScheduledTask struct {
 	Enabled            bool
 	JobConfig          *types.S3JobConfig
 	TemporalScheduleID string // Temporal schedule ID
+	Name               string
+	Schedule           *types.ExportSchedule
+	SourceConfig       *types.ExportSourceConfig
 	Status             types.Status
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
 	CreatedBy          string
 	UpdatedBy          string
+}
+
+// IsManagedCopy reports whether the export writes to the Flexprice-managed bucket.
+func (j *ScheduledTask) IsManagedCopy() bool {
+	return j != nil && j.ConnectionID == ""
+}
+
+// UsesTemporal reports whether runs come from a Temporal schedule; manual exports have none.
+func (j *ScheduledTask) UsesTemporal() bool {
+	return j.Interval != types.ScheduledTaskIntervalManual
 }
 
 // IsEnabled returns whether the task is enabled

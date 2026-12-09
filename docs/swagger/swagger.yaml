@@ -81,6 +81,15 @@ definitions:
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
     type: object
+  ListCustomerDeletionRequestsResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/CustomerDeletionRequestResponse'
+        type: array
+      pagination:
+        $ref: '#/definitions/types.PaginationResponse'
+    type: object
   ListCustomersResponse:
     description: Response object for listing customers with pagination
     properties:
@@ -811,6 +820,13 @@ definitions:
         type: string
       email:
         type: string
+      email_types:
+        description: email_types are the emails this person receives in place of the
+          customer email, e.g. ["invoice"]
+        items:
+          $ref: '#/definitions/types.EmailType'
+        maxItems: 10
+        type: array
       first_name:
         maxLength: 100
         type: string
@@ -870,6 +886,13 @@ definitions:
         $ref: '#/definitions/types.Status'
       updated_at:
         type: string
+    type: object
+  ActivateContractRequest:
+    properties:
+      term_start:
+        type: string
+    required:
+    - term_start
     type: object
   ActivateDraftSubscriptionRequest:
     properties:
@@ -1611,6 +1634,37 @@ definitions:
     required:
     - events
     type: object
+  BulkUpdateRemindersRequest:
+    properties:
+      body:
+        type: string
+      expected_body:
+        type: string
+      expected_subject:
+        description: |-
+          ExpectedSubject and ExpectedBody are the text the reviewer saw. On an approval, the request fails with a conflict
+          when the text that would be approved now differs (the invoice changed since the preview). Optional, approval only.
+        type: string
+      invoice_ids:
+        items:
+          type: string
+        type: array
+      status:
+        $ref: '#/definitions/types.ReminderStatus'
+      status_reason:
+        type: string
+      subject:
+        type: string
+      tone:
+        type: string
+    type: object
+  BulkUpdateRemindersResponse:
+    properties:
+      drafts:
+        items:
+          $ref: '#/definitions/InvoiceReminderResponse'
+        type: array
+    type: object
   CancelScheduleRequest:
     description: Request to cancel a subscription schedule (supports two modes)
     properties:
@@ -1909,6 +1963,8 @@ definitions:
         type: string
       checkout_invoice_id:
         type: string
+      checkout_payment:
+        $ref: '#/definitions/PaymentResponse'
       checkout_payment_id:
         type: string
       checkout_status:
@@ -1934,6 +1990,10 @@ definitions:
         type: string
       idempotency_key:
         type: string
+      invoice:
+        allOf:
+        - $ref: '#/definitions/InvoiceResponse'
+        description: CheckoutInvoice and CheckoutPayment are returned only when expanded.
       metadata:
         $ref: '#/definitions/types.Metadata'
       next_poll_after_ms:
@@ -2020,6 +2080,116 @@ definitions:
       name:
         description: Name is required and must be different from the source plan's
           name
+        type: string
+    type: object
+  CollectionsBoardColumn:
+    properties:
+      cards:
+        items:
+          $ref: '#/definitions/CollectionsItem'
+        type: array
+      count:
+        description: Count is the number of invoices in the whole column.
+        type: integer
+      has_more:
+        description: HasMore is true when the column has cards beyond the ones in
+          this response.
+        type: boolean
+      hint:
+        type: string
+      key:
+        $ref: '#/definitions/types.CollectionsColumnKey'
+      title:
+        type: string
+      totals:
+        items:
+          $ref: '#/definitions/CollectionsCurrencyTotal'
+        type: array
+    type: object
+  CollectionsBoardResponse:
+    properties:
+      as_of:
+        type: string
+      available_currencies:
+        description: AvailableCurrencies lists the currencies of all open and recently
+          paid receivables, before q and currency apply.
+        items:
+          type: string
+        type: array
+      columns:
+        items:
+          $ref: '#/definitions/CollectionsBoardColumn'
+        type: array
+      range:
+        allOf:
+        - $ref: '#/definitions/CollectionsRange'
+        description: |-
+          Range is the date range the board was read with (open columns by due date, paid by paid date); null when none
+          was given, then open columns are unbounded and paid is the last 7 days.
+        x-nullable: true
+    type: object
+  CollectionsColumnPageResponse:
+    properties:
+      as_of:
+        type: string
+      cards:
+        items:
+          $ref: '#/definitions/CollectionsItem'
+        type: array
+      has_more:
+        type: boolean
+      key:
+        $ref: '#/definitions/types.CollectionsColumnKey'
+      page:
+        type: integer
+      range:
+        allOf:
+        - $ref: '#/definitions/CollectionsRange'
+        x-nullable: true
+    type: object
+  CollectionsCurrencyTotal:
+    properties:
+      amount:
+        type: string
+      currency:
+        type: string
+    type: object
+  CollectionsItem:
+    properties:
+      amount:
+        description: Amount is the remaining balance (not_due, overdue, chasing, held)
+          or the invoice total (paid_this_week).
+        type: string
+      currency:
+        type: string
+      customer_id:
+        type: string
+      customer_name:
+        type: string
+      days_overdue:
+        type: integer
+      due_date:
+        type: string
+      due_in_days:
+        type: integer
+      invoice_id:
+        type: string
+      invoice_number:
+        type: string
+      paid_at:
+        type: string
+      reminder_status:
+        $ref: '#/definitions/types.ReminderStatus'
+      reminder_status_reason:
+        type: string
+      reminder_tone:
+        $ref: '#/definitions/types.ReminderTone'
+    type: object
+  CollectionsRange:
+    properties:
+      from:
+        type: string
+      to:
         type: string
     type: object
   CommitmentBucketRequest:
@@ -2205,6 +2375,64 @@ definitions:
       quantity:
         type: string
     type: object
+  CompleteDraftRequest:
+    properties:
+      activate:
+        type: boolean
+      charges:
+        description: 'Charges set the subscription''s frequency: the shortest charge
+          billing period, monthly when there is none.'
+        items:
+          $ref: '#/definitions/CreateContractChargeRequest'
+        minItems: 1
+        type: array
+      contract_value:
+        description: ContractValue is the agreed total; the performance obligations'
+          allocations must add up to it. Omitted means 0.
+        type: string
+      currency:
+        type: string
+      customer:
+        $ref: '#/definitions/CreateCustomerRequest'
+      customer_id:
+        type: string
+      payment_terms_days:
+        description: PaymentTermsDays is the days after the issue date an invoice
+          falls due; only with DAYS.
+        maximum: 365
+        minimum: 1
+        type: integer
+      payment_terms_type:
+        allOf:
+        - $ref: '#/definitions/types.PaymentTermsType'
+        description: PaymentTermsType sets when the subscription's invoices fall due.
+          Omit to use the tenant's.
+      performance_obligations:
+        items:
+          $ref: '#/definitions/CreatePOBRequest'
+        type: array
+      plan_id:
+        description: PlanID defaults to a shared plan with no prices.
+        type: string
+      products:
+        items:
+          $ref: '#/definitions/CreateProductRequest'
+        type: array
+      term_end:
+        type: string
+      term_start:
+        type: string
+      timezone:
+        description: |-
+          Timezone is the IANA timezone the contract, its customer and subscription bill in.
+          Omit to use the customer's timezone, else UTC.
+        type: string
+    required:
+    - charges
+    - currency
+    - term_end
+    - term_start
+    type: object
   ConfigurationDetails:
     properties:
       plan_change:
@@ -2221,6 +2449,32 @@ definitions:
       id:
         type: string
     type: object
+  ContractProductCandidate:
+    properties:
+      description:
+        type: string
+      lookup_key:
+        type: string
+      name:
+        type: string
+      product_id:
+        type: string
+      reason:
+        description: Reason is exact_name, lookup_key or similar_name.
+        type: string
+    type: object
+  ContractProductMatch:
+    properties:
+      candidates:
+        items:
+          $ref: '#/definitions/ContractProductCandidate'
+        type: array
+      product_id:
+        type: string
+      status:
+        description: Status is matched, possible, new or unavailable.
+        type: string
+    type: object
   ContractResponse:
     properties:
       associations:
@@ -2229,24 +2483,185 @@ definitions:
         type: array
       contract_status:
         $ref: '#/definitions/types.ContractStatus'
+      contract_value:
+        type: string
       created_at:
         type: string
       currency:
         type: string
       customer_id:
         type: string
+      document:
+        $ref: '#/definitions/types.ContractDocument'
+      document_title:
+        description: DocumentTitle is the title printed on the contract's main document,
+          as read.
+        type: string
       ended_at:
         type: string
+      environment_id:
+        type: string
+      extraction:
+        type: object
+      extraction_error:
+        type: string
+      extraction_status:
+        $ref: '#/definitions/types.ContractExtractionStatus'
       id:
+        type: string
+      name:
+        description: 'Name is the contract''s name: the reviewer''s, else "Customer
+          · Contract type · Start month".'
         type: string
       status:
         $ref: '#/definitions/types.Status'
+      tenant_id:
+        type: string
       term_end:
         type: string
       term_start:
         type: string
       updated_at:
         type: string
+    type: object
+  ContractReviewCheck:
+    properties:
+      message:
+        type: string
+      path:
+        type: string
+      step:
+        type: string
+    type: object
+  ContractReviewCustomer:
+    properties:
+      choice:
+        enum:
+        - existing
+        - new
+        type: string
+      customer_id:
+        type: string
+    required:
+    - choice
+    type: object
+  ContractReviewProduct:
+    properties:
+      choice:
+        enum:
+        - existing
+        - new
+        type: string
+      product_id:
+        type: string
+    required:
+    - choice
+    type: object
+  ContractReviewPromise:
+    properties:
+      delivery_date:
+        description: DeliveryDate is YYYY-MM-DD, point_in_time only.
+        format: date
+        type: string
+      kind:
+        description: Kind is fixed; only fixed promises count towards the contract
+          value.
+        enum:
+        - fixed
+        type: string
+      name:
+        description: Name is what the promise is called; Ferry AI names it after its
+          product.
+        type: string
+      product_id:
+        description: ProductID is an existing product; leave it empty for a new product
+          named ProductName.
+        type: string
+      product_name:
+        type: string
+      recognition:
+        description: |-
+          Recognition is straight_line (over ServiceDuration, or from ServiceStart to ServiceEnd) or point_in_time
+          (on DeliveryDate).
+        enum:
+        - straight_line
+        - point_in_time
+        type: string
+      service_duration:
+        description: |-
+          ServiceDuration is a straight_line duration in ServiceDurationUnit (day, month or year), counted from the
+          contract's effective date; set it or the period, never both.
+        type: integer
+      service_duration_unit:
+        enum:
+        - day
+        - month
+        - year
+        type: string
+      service_end:
+        format: date
+        type: string
+      service_start:
+        description: ServiceStart and ServiceEnd are a straight_line period, YYYY-MM-DD.
+        format: date
+        type: string
+      source:
+        description: Source is the charge Ferry AI proposed the promise from, e.g.
+          charges[0]; empty for one added by hand.
+        type: string
+      value:
+        description: Value is a plain decimal in the contract's currency.
+        type: string
+    required:
+    - kind
+    - recognition
+    - value
+    type: object
+  ContractReviewResponse:
+    properties:
+      checks:
+        description: Checks are what does not add up across the contract, each counted
+          in to_check under its step.
+        items:
+          $ref: '#/definitions/ContractReviewCheck'
+        type: array
+      confirmed:
+        items:
+          type: string
+        type: array
+      contract_id:
+        type: string
+      customer:
+        $ref: '#/definitions/ContractReviewCustomer'
+      edited:
+        items:
+          type: string
+        type: array
+      product_matches:
+        additionalProperties:
+          $ref: '#/definitions/ContractProductMatch'
+        description: ProductMatches suggests existing products for every charge, by
+          charge path.
+        type: object
+      products:
+        additionalProperties:
+          $ref: '#/definitions/ContractReviewProduct'
+        description: Products holds the saved product decisions by charge path.
+        type: object
+      promises:
+        description: 'Promises are the performance obligations: the saved ones, or
+          one per charge until saved.'
+        items:
+          $ref: '#/definitions/ContractReviewPromise'
+        type: array
+      result:
+        $ref: '#/definitions/extraction.Result'
+      suggested_promises:
+        description: SuggestedPromises are Ferry AI's promises, one per charge, whatever
+          has been saved.
+        items:
+          $ref: '#/definitions/ContractReviewPromise'
+        type: array
     type: object
   CostAnalyticItem:
     properties:
@@ -2753,6 +3168,39 @@ definitions:
     - start_date
     - type
     type: object
+  CreateContractChargeRequest:
+    properties:
+      billing_period:
+        allOf:
+        - $ref: '#/definitions/types.BillingPeriod'
+        description: BillingPeriod and BillingPeriodCount are how often its recurring
+          terms bill.
+      billing_period_count:
+        minimum: 1
+        type: integer
+      billing_terms:
+        items:
+          $ref: '#/definitions/BillingTermInput'
+        maxItems: 100
+        minItems: 1
+        type: array
+      description:
+        type: string
+      display_name:
+        type: string
+      metadata:
+        additionalProperties:
+          type: string
+        type: object
+      product_id:
+        type: string
+      product_lookup_key:
+        type: string
+      total_amount:
+        type: string
+    required:
+    - billing_terms
+    type: object
   CreateCostsheetRequest:
     properties:
       description:
@@ -2955,6 +3403,11 @@ definitions:
     required:
     - invoice_id
     - reason
+    type: object
+  CreateCustomerDeletionRequest:
+    properties:
+      requested_via:
+        $ref: '#/definitions/types.CustomerDeletionRequestedVia'
     type: object
   CreateCustomerRequest:
     description: Request object for creating a new customer in the system
@@ -3332,8 +3785,9 @@ definitions:
       billing_reason:
         allOf:
         - $ref: '#/definitions/types.InvoiceBillingReason'
-        description: billing_reason indicates why this invoice was created (subscription_cycle,
-          manual, etc.)
+        description: 'billing_reason indicates why this invoice was created. Required
+          when invoice_type is SUBSCRIPTION: SUBSCRIPTION_CREATE bills the period
+          in advance, SUBSCRIPTION_CYCLE closes it and bills the next period in advance.'
       checkout:
         allOf:
         - $ref: '#/definitions/CheckoutParams'
@@ -3479,9 +3933,34 @@ definitions:
     - name
     - reset_usage
     type: object
+  CreatePOBRequest:
+    properties:
+      allocated_amount:
+        type: string
+      name:
+        type: string
+      product_id:
+        type: string
+      product_lookup_key:
+        type: string
+      recognition_method:
+        $ref: '#/definitions/types.RecognitionMethod'
+      service_end:
+        description: ServiceEnd is required except for point_in_time, which is delivered
+          on its service_start when omitted.
+        type: string
+      service_start:
+        type: string
+    required:
+    - name
+    - recognition_method
+    - service_start
+    type: object
   CreatePaymentRequest:
     properties:
       amount:
+        description: Amount defaults to the invoice's amount remaining for invoice
+          payments when zero or omitted.
         type: string
       cancel_url:
         type: string
@@ -3512,7 +3991,6 @@ definitions:
       success_url:
         type: string
     required:
-    - amount
     - currency
     - destination_id
     - destination_type
@@ -3729,17 +4207,25 @@ definitions:
       interval:
         allOf:
         - $ref: '#/definitions/types.ScheduledTaskInterval'
-        description: 'Note: "custom" is excluded from API (internal testing only)'
         enum:
         - hourly
         - daily
+        - weekly
+        - monthly
+        - manual
       job_config:
         $ref: '#/definitions/types.S3JobConfig'
+      name:
+        type: string
+      schedule:
+        $ref: '#/definitions/types.ExportSchedule'
+      source_config:
+        allOf:
+        - $ref: '#/definitions/types.ExportSourceConfig'
+        description: Required for report and analytics_view exports.
     required:
-    - connection_id
     - entity_type
     - interval
-    - job_config
     type: object
   CreateSubscriptionEntitlementGrantRequest:
     properties:
@@ -3767,17 +4253,17 @@ definitions:
     properties:
       commitment_amount:
         description: 'Deprecated: use POST /commitments instead.'
-        type: number
+        type: string
       commitment_duration:
         allOf:
         - $ref: '#/definitions/types.BillingPeriod'
         description: 'Deprecated: use POST /commitments instead.'
       commitment_overage_factor:
         description: 'Deprecated: use POST /commitments instead.'
-        type: number
+        type: string
       commitment_quantity:
         description: 'Deprecated: use POST /commitments instead.'
-        type: number
+        type: string
       commitment_time_buckets:
         description: 'Deprecated: use POST /commitments instead.'
         items:
@@ -3817,7 +4303,7 @@ definitions:
         description: ProrationBehavior controls mid-period charge creation. Defaults
           to none.
       quantity:
-        type: number
+        type: string
       start_date:
         type: string
       subscription_phase_id:
@@ -3962,7 +4448,21 @@ definitions:
       payment_behavior:
         $ref: '#/definitions/types.PaymentBehavior'
       payment_terms:
-        $ref: '#/definitions/types.PaymentTerms'
+        allOf:
+        - $ref: '#/definitions/types.PaymentTerms'
+        description: 'Deprecated: use payment_terms_type and payment_terms_days, which
+          override it when sent.'
+      payment_terms_days:
+        description: PaymentTermsDays is the days after the issue date an invoice
+          falls due; only with DAYS.
+        maximum: 365
+        minimum: 1
+        type: integer
+      payment_terms_type:
+        allOf:
+        - $ref: '#/definitions/types.PaymentTermsType'
+        description: PaymentTermsType sets when invoices fall due. Omit to use the
+          tenant's.
       phases:
         items:
           $ref: '#/definitions/SubscriptionPhaseCreateRequest'
@@ -4468,6 +4968,40 @@ definitions:
       value:
         type: string
     type: object
+  CustomerDeletionCategoryResponse:
+    properties:
+      category:
+        $ref: '#/definitions/types.CustomerDeletionCategoryType'
+      disposition:
+        $ref: '#/definitions/types.CustomerDeletionDisposition'
+      id:
+        type: string
+      legal_basis:
+        type: string
+      verified_at:
+        type: string
+    type: object
+  CustomerDeletionRequestResponse:
+    properties:
+      categories:
+        items:
+          $ref: '#/definitions/CustomerDeletionCategoryResponse'
+        type: array
+      customer_id:
+        type: string
+      id:
+        type: string
+      requested_at:
+        type: string
+      requested_via:
+        $ref: '#/definitions/types.CustomerDeletionRequestedVia'
+      state:
+        $ref: '#/definitions/types.CustomerDeletionState'
+      subject_ref:
+        type: string
+      suppressed_at:
+        type: string
+    type: object
   CustomerEntitlementsResponse:
     properties:
       customer_id:
@@ -4719,10 +5253,8 @@ definitions:
     type: object
   DeleteEventsResponse:
     properties:
-      deleted_events:
-        type: integer
-      deleted_meter_usage_rows:
-        type: integer
+      request_id:
+        type: string
     type: object
   DeletePriceRequest:
     properties:
@@ -5014,6 +5546,33 @@ definitions:
       timestamp:
         type: string
     type: object
+  EventDeletionStatusResponse:
+    properties:
+      completed_at:
+        type: string
+      deleted_events:
+        type: integer
+        x-nullable: true
+      deleted_meter_usage_rows:
+        type: integer
+        x-nullable: true
+      failed_at:
+        type: string
+      failure_reason:
+        type: string
+      last_error:
+        type: string
+      recheck:
+        $ref: '#/definitions/types.EventDeletionRecheck'
+      request_id:
+        type: string
+      started_at:
+        type: string
+      status:
+        $ref: '#/definitions/types.EventDeletionStatus'
+      step:
+        $ref: '#/definitions/types.EventDeletionStep'
+    type: object
   ExecuteInvoiceModifyRequest:
     properties:
       line_item_params:
@@ -5288,6 +5847,10 @@ definitions:
         items:
           $ref: '#/definitions/CostAnalyticItem'
         type: array
+      cost_unavailable_reason:
+        description: CostUnavailableReason is set when cost could not be calculated;
+          cost, margin and ROI are then zero.
+        type: string
       currency:
         type: string
       end_time:
@@ -5497,9 +6060,8 @@ definitions:
         type: array
       instalments:
         description: |-
-          Instalments lists, with expand "instalments", the instalments of the v2 commitments covering a queried meter that
-          were invoiced in the range, or are still scheduled with a bill_on in it; it is empty with property or source
-          filters, or when no usage line runs in the range.
+          Instalments lists the commitment instalments in the range with expand "instalments": start <= bill_on < end,
+          or start < bill_on <= end for an ARREAR one.
         items:
           $ref: '#/definitions/UsageAnalyticInstalment'
         type: array
@@ -6220,6 +6782,67 @@ definitions:
         description: total is the total amount including taxes
         type: string
     type: object
+  InvoiceReminderResponse:
+    properties:
+      amount:
+        type: string
+      approved_at:
+        type: string
+      body:
+        type: string
+      created_at:
+        description: CreatedAt and UpdatedAt are omitted until a person acts on the
+          reminder.
+        type: string
+      currency:
+        type: string
+      customer_email:
+        type: string
+      customer_id:
+        type: string
+      customer_name:
+        type: string
+      days_overdue:
+        type: integer
+      due_date:
+        type: string
+      edited:
+        description: Edited is true when the mail differs from what the system wrote;
+          the Original fields then hold the system's version.
+        type: boolean
+      email:
+        allOf:
+        - $ref: '#/definitions/ReminderEmailStatus'
+        description: Email is where the email of an approved reminder stands; absent
+          until one was queued.
+      id:
+        type: string
+      invoice_id:
+        type: string
+      invoice_number:
+        type: string
+      original_body:
+        type: string
+      original_subject:
+        type: string
+      original_tone:
+        $ref: '#/definitions/types.ReminderTone'
+      status:
+        $ref: '#/definitions/types.ReminderStatus'
+      status_reason:
+        type: string
+      subject:
+        type: string
+      tone:
+        $ref: '#/definitions/types.ReminderTone'
+      tone_reason:
+        description: 'ToneReason explains the tone shown: the invoice''s age, "Tone
+          set to firm by you", or "Approved with a firm tone, kept as approved". It
+          says nothing about edits or status; use edited and status_reason.'
+        type: string
+      updated_at:
+        type: string
+    type: object
   InvoiceResponse:
     properties:
       adjustment_amount:
@@ -6364,6 +6987,12 @@ definitions:
         items:
           $ref: '#/definitions/InvoiceLineItemResponse'
         type: array
+      linked_wallet_transactions:
+        description: linked_wallet_transactions are the wallet credits this invoice
+          pays for; pending ones are released when it is paid
+        items:
+          $ref: '#/definitions/LinkedWalletTransaction'
+        type: array
       metadata:
         allOf:
         - $ref: '#/definitions/types.Metadata'
@@ -6465,6 +7094,49 @@ definitions:
         description: voided_at is the timestamp when this invoice was voided or cancelled
         type: string
     type: object
+  InvoicingScheduleMonth:
+    properties:
+      invoiced:
+        type: string
+      period:
+        description: YYYY-MM
+        type: string
+      upcoming:
+        type: string
+      void:
+        type: string
+    type: object
+  InvoicingScheduleRequest:
+    properties:
+      contract_ids:
+        items:
+          type: string
+        type: array
+      currency:
+        type: string
+      period_end:
+        description: YYYY-MM, at most 36 months from period_start
+        type: string
+      period_start:
+        description: YYYY-MM
+        type: string
+      subscription_ids:
+        items:
+          type: string
+        type: array
+    required:
+    - currency
+    - period_end
+    - period_start
+    type: object
+  InvoicingScheduleResponse:
+    properties:
+      months:
+        description: one per requested period, in order
+        items:
+          $ref: '#/definitions/InvoicingScheduleMonth'
+        type: array
+    type: object
   JournalEntryResponse:
     properties:
       accounting_period_id:
@@ -6479,6 +7151,8 @@ definitions:
         type: string
       customer_id:
         type: string
+      entry_status:
+        $ref: '#/definitions/types.JournalEntryStatus'
       event_type:
         $ref: '#/definitions/types.JournalEventType'
       id:
@@ -6529,14 +7203,14 @@ definitions:
   LineItemCommitmentConfig:
     properties:
       commitment_amount:
-        type: number
+        type: string
       commitment_duration:
         allOf:
         - $ref: '#/definitions/types.BillingPeriod'
         description: CommitmentDuration allows a different period than billing (e.g.
           ANNUAL commitment on MONTHLY billing).
       commitment_quantity:
-        type: number
+        type: string
       commitment_time_buckets:
         description: CommitmentTimeBuckets scopes commitment to specific UTC-hour
           windows; requires IsWindowCommitment=true.
@@ -6555,7 +7229,7 @@ definitions:
       overage_factor:
         description: OverageFactor is a multiplier on usage beyond commitment; 1.0
           = base rate.
-        type: number
+        type: string
     type: object
   LineItemQuantityChange:
     properties:
@@ -6597,6 +7271,19 @@ definitions:
     properties:
       mapping:
         $ref: '#/definitions/EntityIntegrationMappingResponse'
+    type: object
+  LinkedWalletTransaction:
+    properties:
+      credit_amount:
+        type: string
+      id:
+        type: string
+      transaction_reason:
+        $ref: '#/definitions/types.TransactionReason'
+      transaction_status:
+        $ref: '#/definitions/types.TransactionStatus'
+      wallet_id:
+        type: string
     type: object
   ListActivityRequest:
     properties:
@@ -6654,6 +7341,15 @@ definitions:
       items:
         items:
           $ref: '#/definitions/BillingEntityResponse'
+        type: array
+      pagination:
+        $ref: '#/definitions/types.PaginationResponse'
+    type: object
+  ListCheckoutSessionsResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/CheckoutSessionResponse'
         type: array
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
@@ -6727,6 +7423,33 @@ definitions:
         type: array
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
+    type: object
+  ListRemindersResponse:
+    properties:
+      as_of:
+        type: string
+      available_currencies:
+        description: AvailableCurrencies lists the currencies of all open and recently
+          paid invoices, before q, currency and range apply.
+        items:
+          type: string
+        type: array
+      drafts:
+        items:
+          $ref: '#/definitions/InvoiceReminderResponse'
+        type: array
+      has_more:
+        type: boolean
+      page:
+        type: integer
+      range:
+        allOf:
+        - $ref: '#/definitions/CollectionsRange'
+        description: Range is the due date range the list and summary were read with;
+          null when none was given.
+        x-nullable: true
+      summary:
+        $ref: '#/definitions/ReminderSummary'
     type: object
   ListSecretsResponse:
     properties:
@@ -6938,8 +7661,10 @@ definitions:
     - price_id
     type: object
   PauseSubscriptionRequest:
-    description: Pauses an active subscription now. Usage and arrear fixed charges
-      up to the pause are billed on a closing invoice.
+    description: 'Pauses an active subscription now. No invoice is raised: the period
+      keeps its one invoice, billed at the period end or at the cancellation. Usage
+      is billed for the time the subscription was active, and fixed charges for the
+      paused days follow proration_behavior.'
     properties:
       metadata:
         additionalProperties:
@@ -6948,12 +7673,19 @@ definitions:
           Metadata stored on the pause
           @Example {"requested_by": "customer", "channel": "support_ticket"}
         type: object
+      pause_grace_period_days:
+        description: |-
+          PauseGracePeriodDays cancels the subscription if it is not resumed within these days.
+          @Description Must not go past the current period end. When omitted, the pause_grace_period_days of the subscription_config setting is used, capped at the period end, and without it the subscription is cancelled at the current period end if it is still paused.
+          @Example 15
+        minimum: 1
+        type: integer
       proration_behavior:
         allOf:
         - $ref: '#/definitions/types.ProrationBehavior'
         description: |-
-          ProrationBehavior controls proration on the closing invoice. Defaults to none.
-          @Description none bills arrear fixed charges for the full period and gives no credit. create_prorations bills arrear fixed charges for the used part of the period and credits the unused part of advance fixed charges to the wallet.
+          ProrationBehavior decides whether this pause's days are taken off the fixed charges. Defaults to none.
+          @Description none bills fixed charges for the paused days. create_prorations takes the paused days off arrear fixed charges and credits them from advance fixed charges to the wallet once the period closes, when its invoice is finalized or, with nothing to bill, skipped. Fixed charges billed less often than the subscription, such as a quarterly fee on a monthly plan, are not fully prorated yet.
       reason:
         description: |-
           Reason for pausing the subscription
@@ -6978,16 +7710,20 @@ definitions:
         type: string
       created_by:
         type: string
+      error:
+        $ref: '#/definitions/types.PaymentAttemptError'
       error_message:
         type: string
       gateway_attempt_id:
         type: string
       id:
         type: string
-      metadata:
-        $ref: '#/definitions/types.Metadata'
       payment_id:
         type: string
+      payment_method:
+        $ref: '#/definitions/types.InstrumentDetails'
+      payment_status:
+        $ref: '#/definitions/types.PaymentStatus'
       tenant_id:
         type: string
       updated_at:
@@ -7084,28 +7820,19 @@ definitions:
       voided_at:
         type: string
     type: object
-  PerformanceObligationAssociationResponse:
-    properties:
-      created_at:
-        type: string
-      entity_id:
-        type: string
-      entity_type:
-        $ref: '#/definitions/types.RevRecEntityType'
-      id:
-        type: string
-    type: object
   PerformanceObligationResponse:
     properties:
+      allocated_amount:
+        type: string
       amortization_method:
         $ref: '#/definitions/types.AmortizationMethod'
-      associations:
-        items:
-          $ref: '#/definitions/PerformanceObligationAssociationResponse'
-        type: array
       contract_id:
         type: string
       created_at:
+        type: string
+      earned_to_date:
+        description: EarnedToDate is the revenue its posted (draft and finalized)
+          journal entries recognized; previews are left out.
         type: string
       id:
         type: string
@@ -7113,6 +7840,8 @@ definitions:
         type: string
       pob_status:
         $ref: '#/definitions/types.PerformanceObligationStatus'
+      product_id:
+        type: string
       recognition_method:
         $ref: '#/definitions/types.RecognitionMethod'
       service_end:
@@ -7558,6 +8287,15 @@ definitions:
           customer.
         type: boolean
     type: object
+  RecognizeRevenueRequest:
+    properties:
+      as_of:
+        type: string
+      contract_id:
+        type: string
+      customer_id:
+        type: string
+    type: object
   RefundResponse:
     properties:
       amount:
@@ -7665,6 +8403,38 @@ definitions:
       subscription_mapping_id:
         type: string
     type: object
+  ReminderEmailStatus:
+    properties:
+      sent_at:
+        type: string
+      status:
+        $ref: '#/definitions/types.EmailDeliveryStatus'
+      status_reason:
+        type: string
+      to:
+        items:
+          type: string
+        type: array
+    type: object
+  ReminderSummary:
+    properties:
+      approved:
+        type: integer
+      customer_count:
+        type: integer
+      held:
+        type: integer
+      invoice_count:
+        type: integer
+      overdue_totals:
+        items:
+          $ref: '#/definitions/CollectionsCurrencyTotal'
+        type: array
+      skipped:
+        type: integer
+      to_review:
+        type: integer
+    type: object
   RemoveAddonRequest:
     properties:
       addon_association_id:
@@ -7708,6 +8478,7 @@ definitions:
         - customers
         - credits
         - usage
+        - payments
       default_shape:
         enum:
         - timeseries
@@ -7760,10 +8531,12 @@ definitions:
       value_type:
         allOf:
         - $ref: '#/definitions/types.ReportValueType'
+        description: Percent values are fractions from 0 to 1.
         enum:
         - money
         - count
         - days
+        - percent
       variant_label:
         type: string
       variant_of:
@@ -7853,8 +8626,8 @@ definitions:
         type: string
     type: object
   ResumeSubscriptionRequest:
-    description: Resumes a paused subscription now. The billing anchor is kept, so
-      the first period runs from the resume time to the next billing date.
+    description: 'Resumes a paused subscription now. No invoice is raised: the period''s
+      invoice carries on and is billed at the period end.'
     properties:
       metadata:
         additionalProperties:
@@ -7863,12 +8636,6 @@ definitions:
           Metadata merged into the pause
           @Example {"resumed_by": "admin"}
         type: object
-      proration_behavior:
-        allOf:
-        - $ref: '#/definitions/types.ProrationBehavior'
-        description: |-
-          ProrationBehavior, when sent, is saved on the subscription and prices the period that starts at the resume.
-          @Description none bills fixed charges of the first period at the full price. create_prorations bills them for the remaining part of the period. When omitted, the subscription's current proration_behavior is used.
     type: object
   ResumeSubscriptionResponse:
     description: The resumed subscription and the pause it ended
@@ -7977,14 +8744,14 @@ definitions:
           "commitment_trueup", "overage" or "revert". Empty for plain rows.
         type: string
       billable_qty:
-        type: number
+        type: string
       day:
         description: Day is set for day granularity; PeriodStart/PeriodEnd for period.
         type: string
       entitlement_amount:
-        type: number
+        type: string
       entitlement_qty:
-        type: number
+        type: string
       group:
         additionalProperties:
           type: string
@@ -7992,11 +8759,11 @@ definitions:
           bucket.
         type: object
       invoice_discount:
-        type: number
+        type: string
       line_discount:
-        type: number
+        type: string
       net_amount:
-        type: number
+        type: string
       period_end:
         type: string
       period_start:
@@ -8008,9 +8775,9 @@ definitions:
           Status is the row's fact status. It is part of the row's identity, so a
           FINAL and a PROVISIONAL row for the same bucket stay separate.
       tier_delta:
-        type: number
+        type: string
       usage_at_list_rate:
-        type: number
+        type: string
     type: object
   RevenueBreakdown:
     properties:
@@ -8024,6 +8791,33 @@ definitions:
         description: actual + pending + scheduled
         type: string
     type: object
+  RevenueRecognitionRunResponse:
+    properties:
+      closed_at:
+        type: string
+      last_error:
+        type: string
+      run_id:
+        type: string
+      started_at:
+        type: string
+      status:
+        $ref: '#/definitions/RevenueRecognitionRunStatus'
+      workflow_id:
+        type: string
+    type: object
+  RevenueRecognitionRunStatus:
+    enum:
+    - queued
+    - running
+    - completed
+    - failed
+    type: string
+    x-enum-varnames:
+    - RevenueRecognitionRunStatusQueued
+    - RevenueRecognitionRunStatusRunning
+    - RevenueRecognitionRunStatusCompleted
+    - RevenueRecognitionRunStatusFailed
   RollforwardRequest:
     properties:
       accounts:
@@ -8036,6 +8830,7 @@ definitions:
           type: string
         type: array
       currency:
+        description: defaults to the currency with the most entries
         type: string
       customer_ids:
         items:
@@ -8068,11 +8863,18 @@ definitions:
           then'
         type: string
     required:
-    - currency
     - period_start
     type: object
   RollforwardResponse:
     properties:
+      currencies:
+        description: every currency with entries, most entries first
+        items:
+          type: string
+        type: array
+      currency:
+        description: the currency reported
+        type: string
       items:
         description: per period, account and group; empty without group_by
         items:
@@ -8109,34 +8911,58 @@ definitions:
       pob_id:
         type: string
     type: object
-  SavedBankAccountDetails:
+  SaveContractReviewRequest:
     properties:
-      account_type:
-        type: string
-      auth_type:
-        type: string
-      bank:
-        type: string
-      ifsc:
-        type: string
-      last4:
-        type: string
-    type: object
-  SavedCardDetails:
-    properties:
-      brand:
-        type: string
-      exp_month:
-        type: integer
-      exp_year:
-        type: integer
-      last4:
-        type: string
+      add_charges:
+        description: AddCharges appends a blank charge of each kind after the existing
+          ones; charges step only.
+        items:
+          enum:
+          - recurring_fixed
+          - one_time
+          type: string
+        type: array
+      confirmed:
+        description: Confirmed replaces the step's confirmed term paths; omit it to
+          keep them.
+        items:
+          type: string
+        type: array
+      customer:
+        allOf:
+        - $ref: '#/definitions/ContractReviewCustomer'
+        description: Customer is the customer decision, saved on the customer step
+          only.
+      products:
+        additionalProperties:
+          $ref: '#/definitions/ContractReviewProduct'
+        description: |-
+          Products replaces the product decisions by charge path, e.g. "charges[0]"; charges step only.
+          Omit it to keep them.
+        type: object
+      promises:
+        description: Promises replaces the performance obligations; promises step
+          only. Omit it to keep them.
+        items:
+          $ref: '#/definitions/ContractReviewPromise'
+        type: array
+      removed_charges:
+        description: RemovedCharges replaces the removed charge paths, e.g. "charges[1]";
+          charges step only. Omit it to keep them.
+        items:
+          type: string
+        type: array
+      values:
+        additionalProperties:
+          type: string
+        description: 'Values sets terms of this step by path, e.g. "charges[0].amount":
+          "184000". "" clears a term.'
+        type: object
     type: object
   SavedPaymentMethod:
     properties:
       bank_account:
-        $ref: '#/definitions/SavedBankAccountDetails'
+        $ref: '#/definitions/types.BankDetails'
       can_auto_charge:
         description: |-
           Capability, not permission: could this be charged with nobody present.
@@ -8144,7 +8970,7 @@ definitions:
           construction); false for a Razorpay token without a mandate.
         type: boolean
       card:
-        $ref: '#/definitions/SavedCardDetails'
+        $ref: '#/definitions/types.CardDetails'
       id:
         type: string
       instantly_chargeable:
@@ -8163,7 +8989,7 @@ definitions:
       type:
         $ref: '#/definitions/types.PaymentMethodType'
       upi:
-        $ref: '#/definitions/SavedUPIDetails'
+        $ref: '#/definitions/types.UPIDetails'
     type: object
   SavedPaymentMethodsResponse:
     properties:
@@ -8180,11 +9006,6 @@ definitions:
         type: string
       status:
         $ref: '#/definitions/types.RecurringPaymentStatus'
-    type: object
-  SavedUPIDetails:
-    properties:
-      vpa:
-        type: string
     type: object
   ScheduledTaskResponse:
     properties:
@@ -8203,12 +9024,22 @@ definitions:
       interval:
         allOf:
         - $ref: '#/definitions/types.ScheduledTaskInterval'
-        description: 'Note: "custom" is excluded from API docs'
         enum:
         - hourly
         - daily
+        - weekly
+        - monthly
+        - manual
       job_config:
         $ref: '#/definitions/types.S3JobConfig'
+      managed_copy:
+        type: boolean
+      name:
+        type: string
+      schedule:
+        $ref: '#/definitions/types.ExportSchedule'
+      source_config:
+        $ref: '#/definitions/types.ExportSourceConfig'
       status:
         type: string
       tenant_id:
@@ -8479,6 +9310,10 @@ definitions:
     type: object
   StripePaymentGatewayOptions:
     properties:
+      allow_promotion_codes:
+        description: AllowPromotionCodes lets the customer enter a promotion code;
+          nil keeps it on.
+        type: boolean
       tax_id_collection_enabled:
         description: TaxIDCollectionEnabled only applies to PAYMENT_LINK Checkout
           Sessions.
@@ -9152,6 +9987,15 @@ definitions:
         type: string
       pause_status:
         $ref: '#/definitions/types.PauseStatus'
+      proration_behavior:
+        allOf:
+        - $ref: '#/definitions/types.ProrationBehavior'
+        description: ProrationBehavior decides whether this pause's days are taken
+          off the fixed charges.
+      proration_credit_applied:
+        description: ProrationCreditApplied is set once this pause's paused share
+          of advance fixed charges is credited.
+        type: boolean
       reason:
         description: Reason is the reason for pausing
         type: string
@@ -9293,6 +10137,8 @@ definitions:
         $ref: '#/definitions/PriceUnitConfig'
       price_unit_type:
         $ref: '#/definitions/types.PriceUnitType'
+      product_id:
+        type: string
       start_date:
         type: string
       tier_mode:
@@ -9482,8 +10328,16 @@ definitions:
       payment_terms:
         allOf:
         - $ref: '#/definitions/types.PaymentTerms'
-        description: PaymentTerms (e.g. 15 NET, 30 NET) used to compute invoice due
-          date from period end
+        description: 'Deprecated: use PaymentTermsType and PaymentTermsDays; it is
+          derived from them.'
+      payment_terms_days:
+        description: PaymentTermsDays is the days after the issue date an invoice
+          falls due; only with DAYS.
+        type: integer
+      payment_terms_type:
+        allOf:
+        - $ref: '#/definitions/types.PaymentTermsType'
+        description: PaymentTermsType sets when invoices fall due; nil uses the tenant's.
       phases:
         description: Phases are the subscription phases for this subscription
         items:
@@ -9697,8 +10551,16 @@ definitions:
       payment_terms:
         allOf:
         - $ref: '#/definitions/types.PaymentTerms'
-        description: PaymentTerms (e.g. 15 NET, 30 NET) used to compute invoice due
-          date from period end
+        description: 'Deprecated: use PaymentTermsType and PaymentTermsDays; it is
+          derived from them.'
+      payment_terms_days:
+        description: PaymentTermsDays is the days after the issue date an invoice
+          falls due; only with DAYS.
+        type: integer
+      payment_terms_type:
+        allOf:
+        - $ref: '#/definitions/types.PaymentTermsType'
+        description: PaymentTermsType sets when invoices fall due; nil uses the tenant's.
       phases:
         description: Phases are included when "phases" is in expand parameter
         items:
@@ -10326,6 +11188,7 @@ definitions:
         description: '"custom" or "automatic"'
         type: string
       start_time:
+        description: Omitted when the run computes its own window.
         type: string
       workflow_id:
         type: string
@@ -10754,12 +11617,34 @@ definitions:
       name:
         type: string
     type: object
+  UpdateReminderRequest:
+    properties:
+      body:
+        type: string
+      expected_body:
+        type: string
+      expected_subject:
+        description: |-
+          ExpectedSubject and ExpectedBody are the text the reviewer saw. On an approval, the request fails with a conflict
+          when the text that would be approved now differs (the invoice changed since the preview). Optional, approval only.
+        type: string
+      status:
+        $ref: '#/definitions/types.ReminderStatus'
+      status_reason:
+        type: string
+      subject:
+        type: string
+      tone:
+        type: string
+    type: object
   UpdateScheduledTaskRequest:
     properties:
       enabled:
         type: boolean
-    required:
-    - enabled
+      name:
+        type: string
+      schedule:
+        $ref: '#/definitions/types.ExportSchedule'
     type: object
   UpdateServiceAccountRequest:
     properties:
@@ -10805,17 +11690,17 @@ definitions:
           billable units for this line item. See CreatePriceRequest.BucketSize.
       commitment_amount:
         description: 'Deprecated: use POST /commitments instead.'
-        type: number
+        type: string
       commitment_duration:
         allOf:
         - $ref: '#/definitions/types.BillingPeriod'
         description: 'Deprecated: use POST /commitments instead.'
       commitment_overage_factor:
         description: 'Deprecated: use POST /commitments instead.'
-        type: number
+        type: string
       commitment_quantity:
         description: 'Deprecated: use POST /commitments instead.'
-        type: number
+        type: string
       commitment_time_buckets:
         description: |-
           Pointer so an explicit empty array can clear existing buckets (omission keeps them).
@@ -10881,6 +11766,17 @@ definitions:
         description: ParentSubscriptionID sets or clears the parent subscription.
           Omit to leave unchanged; send "" to clear.
         type: string
+      payment_terms_days:
+        description: PaymentTermsDays is the days after the issue date an invoice
+          falls due; only with DAYS.
+        maximum: 365
+        minimum: 1
+        type: integer
+      payment_terms_type:
+        allOf:
+        - $ref: '#/definitions/types.PaymentTermsType'
+        description: PaymentTermsType sets when invoices fall due. Omit to leave unchanged;
+          send "" to use the tenant's.
       proration_behavior:
         allOf:
         - $ref: '#/definitions/types.ProrationBehavior'
@@ -11048,10 +11944,12 @@ definitions:
       id:
         type: string
       instalment_status:
+        $ref: '#/definitions/types.InstalmentStatus'
+      invoice_cadence:
         allOf:
-        - $ref: '#/definitions/types.InstalmentStatus'
-        description: InstalmentStatus is invoiced, or scheduled for an instalment
-          due in the range that no invoice has billed yet.
+        - $ref: '#/definitions/types.InvoiceCadence'
+        description: InvoiceCadence is the recurring term's cadence; empty for once
+          terms, settlements and fees.
       invoice_id:
         type: string
       invoice_label:
@@ -11256,7 +12154,7 @@ definitions:
   UsageRecordResponse:
     properties:
       amount:
-        type: number
+        type: string
       created_at:
         type: string
       created_by:
@@ -11278,7 +12176,7 @@ definitions:
       plan_id:
         type: string
       quantity:
-        type: number
+        type: string
       status:
         $ref: '#/definitions/types.Status'
       subscription_id:
@@ -11611,6 +12509,7 @@ definitions:
           type: string
         type: array
       currency:
+        description: defaults to the currency with the most entries
         type: string
       customer_ids:
         items:
@@ -11641,13 +12540,26 @@ definitions:
         items:
           type: string
         type: array
+      subscription_ids:
+        description: SubscriptionIDs keeps what the subscriptions' invoices and credit
+          notes posted; contract revenue is not by subscription.
+        items:
+          type: string
+        type: array
     required:
-    - currency
     - period_end
     - period_start
     type: object
   WaterfallResponse:
     properties:
+      currencies:
+        description: every currency with entries, most entries first
+        items:
+          type: string
+        type: array
+      currency:
+        description: the currency reported
+        type: string
       items:
         items:
           $ref: '#/definitions/WaterfallRow'
@@ -11733,6 +12645,304 @@ definitions:
     - ErrCodeServiceUnavailable
     - ErrCodeTooManyRequests
     - ErrCodeNotImplemented
+  extraction.Billing:
+    properties:
+      currency:
+        $ref: '#/definitions/extraction.Term'
+      invoice_day:
+        $ref: '#/definitions/extraction.Term'
+      late_fee:
+        $ref: '#/definitions/extraction.Term'
+      payment_terms:
+        $ref: '#/definitions/extraction.Term'
+      structure:
+        $ref: '#/definitions/extraction.Term'
+      tax:
+        $ref: '#/definitions/extraction.Term'
+    type: object
+  extraction.Box:
+    properties:
+      height:
+        type: number
+      left:
+        type: number
+      page:
+        type: integer
+      top:
+        type: number
+      width:
+        type: number
+    type: object
+  extraction.Charge:
+    properties:
+      added:
+        description: Added marks a charge the reviewer added; Removed one the reviewer
+          took out. Set on the review only.
+        type: boolean
+      amount:
+        $ref: '#/definitions/extraction.Term'
+      amount_period:
+        $ref: '#/definitions/extraction.Term'
+      billing_period:
+        $ref: '#/definitions/extraction.Term'
+      billing_timing:
+        $ref: '#/definitions/extraction.Term'
+      delivery_date:
+        $ref: '#/definitions/extraction.Term'
+      included_quantity:
+        $ref: '#/definitions/extraction.Term'
+      kind:
+        type: string
+      name:
+        $ref: '#/definitions/extraction.Term'
+      promise_name:
+        allOf:
+        - $ref: '#/definitions/extraction.Term'
+        description: PromiseName is what the customer is promised for the charge.
+      removed:
+        type: boolean
+      revenue_recognition:
+        $ref: '#/definitions/extraction.Term'
+      service_end:
+        $ref: '#/definitions/extraction.Term'
+      service_months:
+        $ref: '#/definitions/extraction.Term'
+      service_start:
+        allOf:
+        - $ref: '#/definitions/extraction.Term'
+        description: |-
+          ServiceStart, ServiceEnd and ServiceMonths bound a recurring charge's service; DeliveryDate is when a
+          one-time charge is delivered.
+      tiers:
+        items:
+          $ref: '#/definitions/extraction.Tier'
+        type: array
+      trigger:
+        $ref: '#/definitions/extraction.Term'
+      unit:
+        $ref: '#/definitions/extraction.Term'
+    type: object
+  extraction.Commitment:
+    properties:
+      amount:
+        $ref: '#/definitions/extraction.Term'
+      covers:
+        $ref: '#/definitions/extraction.Term'
+      period:
+        $ref: '#/definitions/extraction.Term'
+      shortfall:
+        $ref: '#/definitions/extraction.Term'
+    type: object
+  extraction.ContractTerm:
+    properties:
+      auto_renew:
+        $ref: '#/definitions/extraction.Term'
+      cancellation:
+        $ref: '#/definitions/extraction.Term'
+      effective_date:
+        $ref: '#/definitions/extraction.Term'
+      end_date:
+        $ref: '#/definitions/extraction.Term'
+      notice_days:
+        $ref: '#/definitions/extraction.Term'
+      renewal_price_change:
+        $ref: '#/definitions/extraction.Term'
+      renewal_term_months:
+        $ref: '#/definitions/extraction.Term'
+      signed_date:
+        $ref: '#/definitions/extraction.Term'
+      term_months:
+        $ref: '#/definitions/extraction.Term'
+    type: object
+  extraction.Credit:
+    properties:
+      amount:
+        $ref: '#/definitions/extraction.Term'
+      expiry:
+        $ref: '#/definitions/extraction.Term'
+      kind:
+        $ref: '#/definitions/extraction.Term'
+    type: object
+  extraction.Customer:
+    properties:
+      billing_address:
+        $ref: '#/definitions/extraction.Term'
+      billing_email:
+        $ref: '#/definitions/extraction.Term'
+      legal_name:
+        $ref: '#/definitions/extraction.Term'
+      primary_contact:
+        $ref: '#/definitions/extraction.Term'
+    type: object
+  extraction.CustomerMatch:
+    properties:
+      candidates:
+        items:
+          $ref: '#/definitions/extraction.MatchCandidate'
+        type: array
+      confidence:
+        type: integer
+      customer_id:
+        type: string
+      matched_on:
+        items:
+          type: string
+        type: array
+      model:
+        type: string
+      name:
+        type: string
+      reason:
+        type: string
+      status:
+        type: string
+      steps:
+        type: integer
+    type: object
+  extraction.Derived:
+    properties:
+      end_date:
+        $ref: '#/definitions/extraction.Term'
+      invoice_schedules:
+        items:
+          $ref: '#/definitions/extraction.InvoiceSchedule'
+        type: array
+      notice_deadline:
+        $ref: '#/definitions/extraction.Term'
+    type: object
+  extraction.Document:
+    properties:
+      page_end:
+        type: integer
+      page_start:
+        type: integer
+      title:
+        type: string
+      type:
+        type: string
+    type: object
+  extraction.InvoiceSchedule:
+    properties:
+      amount_per_invoice:
+        type: string
+      charge_index:
+        type: integer
+      charge_name:
+        type: string
+      dates:
+        items:
+          type: string
+        type: array
+      total_amount:
+        description: TotalAmount is what the charge bills over the whole term, rounded
+          to the currency.
+        type: string
+    type: object
+  extraction.MatchCandidate:
+    properties:
+      confidence:
+        type: integer
+      customer_id:
+        type: string
+      email:
+        type: string
+      matched_on:
+        items:
+          type: string
+        type: array
+      name:
+        type: string
+      reason:
+        type: string
+    type: object
+  extraction.Result:
+    properties:
+      billing:
+        $ref: '#/definitions/extraction.Billing'
+      charges:
+        items:
+          $ref: '#/definitions/extraction.Charge'
+        type: array
+      commitments:
+        items:
+          $ref: '#/definitions/extraction.Commitment'
+        type: array
+      contract_name:
+        $ref: '#/definitions/extraction.Term'
+      contract_type:
+        $ref: '#/definitions/extraction.Term'
+      contract_value:
+        $ref: '#/definitions/extraction.Term'
+      credits:
+        items:
+          $ref: '#/definitions/extraction.Credit'
+        type: array
+      customer:
+        $ref: '#/definitions/extraction.Customer'
+      customer_match:
+        $ref: '#/definitions/extraction.CustomerMatch'
+      derived:
+        $ref: '#/definitions/extraction.Derived'
+      documents:
+        items:
+          $ref: '#/definitions/extraction.Document'
+        type: array
+      doubts:
+        items:
+          type: string
+        type: array
+      term:
+        $ref: '#/definitions/extraction.ContractTerm'
+      to_check:
+        $ref: '#/definitions/extraction.ToCheck'
+    type: object
+  extraction.Term:
+    properties:
+      boxes:
+        items:
+          $ref: '#/definitions/extraction.Box'
+        type: array
+      confidence:
+        type: integer
+      derived:
+        type: boolean
+      note:
+        type: string
+      options:
+        items:
+          type: string
+        type: array
+      page:
+        type: integer
+      quote:
+        type: string
+      value:
+        type: string
+    type: object
+  extraction.Tier:
+    properties:
+      flat_amount:
+        type: string
+      unit_amount:
+        type: string
+      up_to:
+        type: string
+    type: object
+  extraction.ToCheck:
+    properties:
+      charges:
+        type: integer
+      customer:
+        type: integer
+      overview:
+        type: integer
+      promises:
+        type: integer
+      terms:
+        type: integer
+      total:
+        type: integer
+    type: object
   Addon:
     properties:
       created_at:
@@ -12035,6 +13245,23 @@ definitions:
       region:
         type: string
     type: object
+  types.AccountingPeriodStatus:
+    enum:
+    - open
+    - closed
+    type: string
+    x-enum-comments:
+      AccountingPeriodStatusClosed: reserved; close is deferred
+    x-enum-varnames:
+    - AccountingPeriodStatusOpen
+    - AccountingPeriodStatusClosed
+  types.ActiveWindow:
+    properties:
+      end:
+        $ref: '#/definitions/types.Bucket'
+      start:
+        $ref: '#/definitions/types.Bucket'
+    type: object
   types.AddAddonParams:
     properties:
       addons:
@@ -12072,6 +13299,19 @@ definitions:
         description: Needed to prorate the addon's first credit grant.
       start_date:
         type: string
+    type: object
+  types.AddPaymentMethodOptions:
+    properties:
+      payment_method_types:
+        description: PaymentMethodTypes are the methods it sets up, e.g. ["enach"]
+          for Razorpay.
+        items:
+          type: string
+        type: array
+      sets_default:
+        description: SetsDefault reports whether it can make the saved method the
+          default (Stripe only).
+        type: boolean
     type: object
   types.AddonAssociationEntityType:
     enum:
@@ -12130,6 +13370,15 @@ definitions:
         type: string
       status:
         $ref: '#/definitions/types.Status'
+    type: object
+  types.AddonPriceOverrideRef:
+    properties:
+      override_price_id:
+        type: string
+      price_id:
+        type: string
+      quantity:
+        type: string
     type: object
   types.AddonStatus:
     enum:
@@ -12348,6 +13597,16 @@ definitions:
     - AlertTypeSubscriptionGroupSpend
     - AlertTypeEntitlementGrantThreshold
     - AlertTypeEntitlementGrantExhausted
+  types.AmortizationMethod:
+    enum:
+    - daily
+    - period_even
+    - period_even_prorated
+    type: string
+    x-enum-varnames:
+    - AmortizationDaily
+    - AmortizationPeriodEven
+    - AmortizationPeriodEvenProrated
   types.ApplicationStatus:
     enum:
     - applied
@@ -12365,7 +13624,7 @@ definitions:
   types.AutoTopup:
     properties:
       amount:
-        type: number
+        type: string
       cooldown:
         allOf:
         - $ref: '#/definitions/types.Duration'
@@ -12376,7 +13635,22 @@ definitions:
       invoicing:
         type: boolean
       threshold:
-        type: number
+        type: string
+    type: object
+  types.BillingAddress:
+    properties:
+      address_city:
+        type: string
+      address_country:
+        type: string
+      address_line1:
+        type: string
+      address_line2:
+        type: string
+      address_postal_code:
+        type: string
+      address_state:
+        type: string
     type: object
   types.BillingCadence:
     enum:
@@ -12392,6 +13666,27 @@ definitions:
     x-enum-varnames:
     - BillingCycleAnniversary
     - BillingCycleCalendar
+  types.BillingDetails:
+    properties:
+      address:
+        $ref: '#/definitions/types.BillingAddress'
+      email:
+        type: string
+      help_email:
+        type: string
+      phone:
+        type: string
+    type: object
+  types.BillingEntityMode:
+    enum:
+    - "off"
+    - enabling
+    - enabled
+    type: string
+    x-enum-varnames:
+    - BillingEntityModeOff
+    - BillingEntityModeEnabling
+    - BillingEntityModeEnabled
   types.BillingModel:
     enum:
     - FLAT_FEE
@@ -12430,6 +13725,40 @@ definitions:
     - BillingPeriodBehaviourUnchanged
     - BillingPeriodBehaviourAnchorAtEffect
     - BillingPeriodBehaviourAnchorAtConfig
+  types.BillingTermKind:
+    enum:
+    - once
+    - recurring
+    type: string
+    x-enum-varnames:
+    - BillingTermKindOnce
+    - BillingTermKindRecurring
+  types.BillingTermOwnerType:
+    enum:
+    - commitment
+    type: string
+    x-enum-varnames:
+    - BillingTermOwnerCommitment
+  types.BillingTermSplit:
+    enum:
+    - even
+    - proportional
+    type: string
+    x-enum-varnames:
+    - BillingTermSplitEven
+    - BillingTermSplitProportional
+  types.BillingTermValueType:
+    description: fixed or remainder; percentage is reserved and rejected as not supported
+      yet
+    enum:
+    - fixed
+    - percentage
+    - remainder
+    type: string
+    x-enum-varnames:
+    - BillingTermValueFixed
+    - BillingTermValuePercentage
+    - BillingTermValueRemainder
   types.BillingTier:
     enum:
     - VOLUME
@@ -12457,6 +13786,15 @@ definitions:
     x-enum-varnames:
     - CancelImmediatelyInvoicePolicyGenerateInvoice
     - CancelImmediatelyInvoicePolicySkip
+  types.CancellationFeeType:
+    description: fixed; percentage is reserved and rejected as not supported yet
+    enum:
+    - fixed
+    - percentage
+    type: string
+    x-enum-varnames:
+    - CancellationFeeFixed
+    - CancellationFeePercentage
   types.CancellationType:
     enum:
     - immediate
@@ -12518,6 +13856,11 @@ definitions:
           the customer is present, so a missed auto-charge may fall back to a hosted
           authorization link. Set true only from merchant-initiated paths (auto top-up).
         type: boolean
+      link_expiry:
+        allOf:
+        - $ref: '#/definitions/types.Duration'
+        description: LinkExpiry overrides how long the hosted payment page stays payable;
+          nil keeps the provider default.
       max_mandate_limit:
         type: string
       notify_customer:
@@ -12567,6 +13910,24 @@ definitions:
     - ColumnTypeString
     - ColumnTypeDecimal
     - ColumnTypeDatetime
+  types.CommitmentCollectionMethod:
+    enum:
+    - per_period
+    - billing_terms
+    type: string
+    x-enum-varnames:
+    - CommitmentCollectionPerPeriod
+    - CommitmentCollectionBillingTerms
+  types.CommitmentEarlyTermination:
+    enum:
+    - forfeit
+    - credit_note
+    - bill_remaining
+    type: string
+    x-enum-varnames:
+    - CommitmentTerminationForfeit
+    - CommitmentTerminationCreditNote
+    - CommitmentTerminationBillRemaining
   types.CommitmentInfo:
     properties:
       amount:
@@ -12604,6 +13965,36 @@ definitions:
       type:
         $ref: '#/definitions/types.CommitmentType'
     type: object
+  types.CommitmentMeasurement:
+    enum:
+    - billing_period
+    - window
+    type: string
+    x-enum-varnames:
+    - CommitmentMeasurementBillingPeriod
+    - CommitmentMeasurementWindow
+  types.CommitmentScopeType:
+    enum:
+    - subscription
+    - group
+    - meter
+    - price
+    type: string
+    x-enum-varnames:
+    - CommitmentScopeSubscription
+    - CommitmentScopeGroup
+    - CommitmentScopeMeter
+    - CommitmentScopePrice
+  types.CommitmentStatus:
+    enum:
+    - active
+    - ended
+    - terminated
+    type: string
+    x-enum-varnames:
+    - CommitmentStatusActive
+    - CommitmentStatusEnded
+    - CommitmentStatusTerminated
   types.CommitmentType:
     enum:
     - amount
@@ -12612,6 +14003,18 @@ definitions:
     x-enum-varnames:
     - COMMITMENT_TYPE_AMOUNT
     - COMMITMENT_TYPE_QUANTITY
+  types.ContractStatus:
+    enum:
+    - draft
+    - active
+    - ended
+    - cancelled
+    type: string
+    x-enum-varnames:
+    - ContractStatusDraft
+    - ContractStatusActive
+    - ContractStatusEnded
+    - ContractStatusCancelled
   types.CouponCadence:
     enum:
     - once
@@ -12923,6 +14326,7 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
+    - 604800000000000
     - 3600000000000
     properties:
       unit:
@@ -12931,6 +14335,7 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
+    - CollectionsPaidWindow
     - EntitlementGrantMinDuration
   types.DurationUnit:
     enum:
@@ -12944,6 +14349,95 @@ definitions:
     - DurationUnitMinute
     - DurationUnitHour
     - DurationUnitDay
+  types.EmailDeliveryStatus:
+    enum:
+    - queued
+    - sent
+    - delivery_delayed
+    - delivered
+    - bounced
+    - complained
+    - failed
+    - suppressed
+    - skipped
+    type: string
+    x-enum-varnames:
+    - EmailDeliveryStatusQueued
+    - EmailDeliveryStatusSent
+    - EmailDeliveryStatusDeliveryDelayed
+    - EmailDeliveryStatusDelivered
+    - EmailDeliveryStatusBounced
+    - EmailDeliveryStatusComplained
+    - EmailDeliveryStatusFailed
+    - EmailDeliveryStatusSuppressed
+    - EmailDeliveryStatusSkipped
+  types.EmailLogFilter:
+    properties:
+      customer_ids:
+        items:
+          type: string
+        type: array
+      delivery_statuses:
+        items:
+          $ref: '#/definitions/types.EmailDeliveryStatus'
+        type: array
+      end_time:
+        type: string
+      entity_ids:
+        items:
+          type: string
+        type: array
+      entity_type:
+        $ref: '#/definitions/types.SystemEntityType'
+      expand:
+        type: string
+      limit:
+        maximum: 1000
+        minimum: 1
+        type: integer
+      offset:
+        minimum: 0
+        type: integer
+      order:
+        enum:
+        - asc
+        - desc
+        type: string
+      sort:
+        type: string
+      start_time:
+        type: string
+      status:
+        $ref: '#/definitions/types.Status'
+      triggers:
+        items:
+          $ref: '#/definitions/types.EmailTrigger'
+        type: array
+    type: object
+  types.EmailProvider:
+    enum:
+    - resend
+    - local
+    type: string
+    x-enum-varnames:
+    - EmailProviderResend
+    - EmailProviderLocal
+  types.EmailTemplateKey:
+    enum:
+    - invoice_finalized
+    - invoice_payment_reminder
+    type: string
+    x-enum-varnames:
+    - EmailTemplateInvoiceFinalized
+    - EmailTemplateInvoicePaymentReminder
+  types.EmailTrigger:
+    enum:
+    - auto
+    - manual
+    type: string
+    x-enum-varnames:
+    - EmailTriggerAuto
+    - EmailTriggerManual
   types.EntitlementAggregationMode:
     enum:
     - additive
@@ -13051,6 +14545,16 @@ definitions:
     x-enum-varnames:
     - EntitlementGrantMeasureQuantity
     - EntitlementGrantMeasureAmount
+  types.EntitlementGrantScopeEntityType:
+    enum:
+    - feature
+    - subscription
+    - group
+    type: string
+    x-enum-varnames:
+    - EntitlementGrantScopeFeature
+    - EntitlementGrantScopeSubscription
+    - EntitlementGrantScopeGroup
   types.EntitlementGrantStatus:
     enum:
     - active
@@ -13105,6 +14609,8 @@ definitions:
       outbound:
         description: Outbound from FlexPrice to external provider
         type: boolean
+      outbound_options:
+        $ref: '#/definitions/types.OutboundOptions'
     type: object
   types.EntityType:
     enum:
@@ -13524,6 +15030,72 @@ definitions:
       status:
         $ref: '#/definitions/types.Status'
     type: object
+  types.ImprovementDirection:
+    enum:
+    - higher
+    - lower
+    type: string
+    x-enum-varnames:
+    - ImprovementHigher
+    - ImprovementLower
+  types.InstalmentBillTrigger:
+    enum:
+    - date
+    - manual
+    type: string
+    x-enum-varnames:
+    - InstalmentBillTriggerDate
+    - InstalmentBillTriggerManual
+  types.InstalmentDelivery:
+    enum:
+    - subscription_invoice
+    - separate_invoice
+    type: string
+    x-enum-varnames:
+    - InstalmentDeliverySubscriptionInvoice
+    - InstalmentDeliverySeparateInvoice
+  types.InstalmentKind:
+    enum:
+    - instalment
+    - settlement
+    - cancellation_fee
+    type: string
+    x-enum-varnames:
+    - InstalmentKindInstalment
+    - InstalmentKindSettlement
+    - InstalmentKindCancellationFee
+  types.InstalmentStatus:
+    enum:
+    - scheduled
+    - invoiced
+    - cancelled
+    type: string
+    x-enum-varnames:
+    - InstalmentStatusScheduled
+    - InstalmentStatusInvoiced
+    - InstalmentStatusCancelled
+  types.IntegrationCapabilityType:
+    enum:
+    - checkout
+    - auto_charge
+    - set_default_method
+    - payment_link
+    - payment_method_management
+    - invoice_sync
+    - list_payment_methods
+    - add_payment_method
+    - delete_payment_method
+    type: string
+    x-enum-varnames:
+    - IntegrationCapabilityCheckout
+    - IntegrationCapabilityAutoCharge
+    - IntegrationCapabilitySetDefaultMethod
+    - IntegrationCapabilityPaymentLink
+    - IntegrationCapabilityPaymentMethodManagement
+    - IntegrationCapabilityInvoiceSync
+    - IntegrationCapabilityListPaymentMethods
+    - IntegrationCapabilityAddPaymentMethod
+    - IntegrationCapabilityDeletePaymentMethod
   types.IntegrationEntityType:
     enum:
     - customer
@@ -13554,6 +15126,15 @@ definitions:
     - IntegrationEntityTypeInvoiceLineItem
     - IntegrationEntityTypeSubscriptionLineItem
     - IntegrationEntityTypePaymentMethodSetup
+  types.InvoiceBillingEntity:
+    properties:
+      billing_details:
+        $ref: '#/definitions/types.BillingDetails'
+      billing_entity_id:
+        type: string
+      name:
+        type: string
+    type: object
   types.InvoiceBillingReason:
     enum:
     - SUBSCRIPTION_CREATE
@@ -13598,12 +15179,12 @@ definitions:
         description: |-
           amount_due_gt filters invoices with a total amount due greater than the specified value
           Useful for finding invoices above a certain threshold or identifying high-value invoices
-        type: number
+        type: string
       amount_remaining_gt:
         description: |-
           amount_remaining_gt filters invoices with an outstanding balance greater than the specified value
           Useful for finding invoices that still have significant unpaid amounts
-        type: number
+        type: string
       billing_entity_id:
         description: billing_entity_id filters by the customer's billing entity
         type: string
@@ -13696,7 +15277,9 @@ definitions:
         description: period_start_lte filters invoices with period_start <= value
         type: string
       skip_line_items:
-        description: SkipLineItems if true, will not include line items in the response
+        description: |-
+          SkipLineItems if true, will not include line items in the response.
+          Pages that include line items are limited to MaxInvoiceListLimitWithLineItems invoices.
         type: boolean
       sort:
         items:
@@ -13725,6 +15308,16 @@ definitions:
         description: voided_at_gte filters invoices voided at or after the given instant
         type: string
     type: object
+  types.InvoicePaymentFailureReason:
+    enum:
+    - payment_method_unavailable
+    - provider_error
+    - declined
+    type: string
+    x-enum-varnames:
+    - InvoicePaymentFailureReasonPaymentMethodUnavailable
+    - InvoicePaymentFailureReasonProviderError
+    - InvoicePaymentFailureReasonDeclined
   types.InvoiceSourceType:
     enum:
     - checkout
@@ -13745,6 +15338,10 @@ definitions:
     - InvoiceStatusSkipped
   types.InvoiceSyncSettings:
     properties:
+      auto_advance:
+        description: Nil lets the sync decide from the collection method and saved
+          payment method.
+        type: boolean
       deposit_to_account_id:
         description: |-
           Zoho chart-of-accounts id ("Deposit To"). Empty omits account_id, leaving Zoho's
@@ -13780,6 +15377,9 @@ definitions:
           Zoho payment modes are merchant-editable free strings with no id, so this is passed
           through verbatim. Empty means DefaultZohoPaymentMode.
         type: string
+      send_invoice_email:
+        description: Nil sends Stripe's invoice email for send_invoice invoices.
+        type: boolean
       service_period_custom_fields:
         allOf:
         - $ref: '#/definitions/types.ServicePeriodCustomFields'
@@ -13801,6 +15401,56 @@ definitions:
     - InvoiceTypeSubscription
     - InvoiceTypeOneOff
     - InvoiceTypeCredit
+  types.JournalDirection:
+    enum:
+    - debit
+    - credit
+    type: string
+    x-enum-varnames:
+    - JournalDirectionDebit
+    - JournalDirectionCredit
+  types.JournalEventType:
+    enum:
+    - invoice_finalized
+    - invoice_voided
+    - credit_note_finalized
+    - credit_note_voided
+    - payment_succeeded
+    - payment_reversed
+    - refund_succeeded
+    - revenue_earned
+    - revenue_offset
+    type: string
+    x-enum-varnames:
+    - JournalEventInvoiceFinalized
+    - JournalEventInvoiceVoided
+    - JournalEventCreditNoteFinalized
+    - JournalEventCreditNoteVoided
+    - JournalEventPaymentSucceeded
+    - JournalEventPaymentReversed
+    - JournalEventRefundSucceeded
+    - JournalEventRevenueEarned
+    - JournalEventRevenueOffset
+  types.LedgerAccountKey:
+    enum:
+    - cash
+    - accounts_receivable
+    - unbilled_receivable
+    - deferred_revenue
+    - customer_credit
+    - tax_payable
+    - revenue
+    - contra_revenue
+    type: string
+    x-enum-varnames:
+    - LedgerAccountCash
+    - LedgerAccountReceivable
+    - LedgerAccountUnbilledReceivable
+    - LedgerAccountDeferredRevenue
+    - LedgerAccountCustomerCredit
+    - LedgerAccountTaxPayable
+    - LedgerAccountRevenue
+    - LedgerAccountContraRevenue
   types.LineItemGrouping:
     enum:
     - per_charge_period
@@ -13809,6 +15459,10 @@ definitions:
     x-enum-varnames:
     - LineItemGroupingPerChargePeriod
     - LineItemGroupingPerBillingPeriod
+  types.Metadata:
+    additionalProperties:
+      type: string
+    type: object
   types.MetadataCustomField:
     properties:
       field:
@@ -13840,9 +15494,14 @@ definitions:
     - credit_consumption
     - credit_topups
     - net_billing
-    - invoice_total_issued
-    - net_billing_issued
     - active_customers
+    - checkout_sessions
+    - checkout_conversion_rate
+    - payments
+    - payment_volume
+    - payments_collected
+    - payment_failures
+    - refunds
     type: string
     x-enum-varnames:
     - MetricUsageQuantity
@@ -13857,9 +15516,14 @@ definitions:
     - MetricCreditConsumption
     - MetricCreditTopups
     - MetricNetBilling
-    - MetricInvoiceTotalIssued
-    - MetricNetBillingIssued
     - MetricActiveCustomers
+    - MetricCheckoutSessions
+    - MetricCheckoutConversion
+    - MetricPayments
+    - MetricPaymentVolume
+    - MetricPaymentsCollected
+    - MetricPaymentFailures
+    - MetricRefunds
   types.ModifySubscriptionLineItem:
     properties:
       amount:
@@ -14060,6 +15724,8 @@ definitions:
     - PaymentStatusPartiallyRefunded
     - PaymentStatusVoided
   types.PaymentTerms:
+    description: 'Deprecated: use payment_terms_type and payment_terms_days. "<days>
+      NET" (days 1–365), DUE_ON_RECEIPT, END_OF_MONTH or END_OF_NEXT_MONTH.'
     enum:
     - 15 NET
     - 30 NET
@@ -14067,6 +15733,7 @@ definitions:
     - 60 NET
     - 75 NET
     - 90 NET
+    - DUE_ON_RECEIPT
     - END_OF_MONTH
     - END_OF_NEXT_MONTH
     type: string
@@ -14077,8 +15744,21 @@ definitions:
     - PaymentTerms60Net
     - PaymentTerms75Net
     - PaymentTerms90Net
+    - PaymentTermsDueOnReceipt
     - PaymentTermsEndOfMonth
     - PaymentTermsEndOfNextMonth
+  types.PerformanceObligationStatus:
+    enum:
+    - draft
+    - active
+    - satisfied
+    - cancelled
+    type: string
+    x-enum-varnames:
+    - PerformanceObligationStatusDraft
+    - PerformanceObligationStatusActive
+    - PerformanceObligationStatusSatisfied
+    - PerformanceObligationStatusCancelled
   types.PlanFilter:
     properties:
       end_time:
@@ -14291,6 +15971,16 @@ definitions:
       status:
         $ref: '#/definitions/types.Status'
     type: object
+  types.RecognitionMethod:
+    enum:
+    - point_in_time
+    - straight_line
+    - as_consumed
+    type: string
+    x-enum-varnames:
+    - RecognitionMethodPointInTime
+    - RecognitionMethodStraightLine
+    - RecognitionMethodAsConsumed
   types.RecurringPaymentStatus:
     enum:
     - PENDING
@@ -14376,12 +16066,50 @@ definitions:
       reason:
         type: string
     type: object
+  types.ReportCategory:
+    enum:
+    - billing
+    - receivables
+    - customers
+    - credits
+    - usage
+    - payments
+    type: string
+    x-enum-varnames:
+    - ReportCategoryBilling
+    - ReportCategoryReceivables
+    - ReportCategoryCustomers
+    - ReportCategoryCredits
+    - ReportCategoryUsage
+    - ReportCategoryPayments
+  types.ReportKind:
+    enum:
+    - flow
+    - ratio
+    - snapshot
+    type: string
+    x-enum-varnames:
+    - ReportKindFlow
+    - ReportKindRatio
+    - ReportKindSnapshot
+  types.ReportValueType:
+    enum:
+    - money
+    - count
+    - days
+    - percent
+    type: string
+    x-enum-varnames:
+    - ReportValueTypeMoney
+    - ReportValueTypeCount
+    - ReportValueTypeDays
+    - ReportValueTypePercent
   types.ReportingUnit:
     properties:
       conversion_rate:
         description: 'Multiplier: reporting_unit_value = unit_value * conversion_rate;
           must be > 0'
-        type: number
+        type: string
       unit_plural:
         description: Display unit label, plural (e.g. "seconds")
         type: string
@@ -14407,6 +16135,24 @@ definitions:
     - ResumeModeImmediate
     - ResumeModeScheduled
     - ResumeModeAuto
+  types.RevRecEntityType:
+    enum:
+    - subscription
+    - subscription_line_item
+    - invoice
+    - credit_note
+    - payment
+    - refund
+    - pob
+    type: string
+    x-enum-varnames:
+    - RevRecEntityTypeSubscription
+    - RevRecEntityTypeSubscriptionLineItem
+    - RevRecEntityTypeInvoice
+    - RevRecEntityTypeCreditNote
+    - RevRecEntityTypePayment
+    - RevRecEntityTypeRefund
+    - RevRecEntityTypePOB
   types.RevenueAllocationPolicy:
     enum:
     - billed
@@ -14425,6 +16171,16 @@ definitions:
     - RevenueGranularityDay
     - RevenueGranularityPeriod
     - RevenueGranularityTotal
+  types.RevenueReportGroupBy:
+    enum:
+    - customer_id
+    - contract_id
+    - pob_id
+    type: string
+    x-enum-varnames:
+    - RevenueReportGroupByCustomer
+    - RevenueReportGroupByContract
+    - RevenueReportGroupByPOB
   types.RoundType:
     enum:
     - up
@@ -14520,6 +16276,8 @@ definitions:
     - credit_usage
     - usage_analytics
     - revenue_facts
+    - report
+    - analytics_view
     type: string
     x-enum-varnames:
     - ScheduledTaskEntityTypeEvents
@@ -14530,22 +16288,22 @@ definitions:
     - ScheduledTaskEntityTypeCreditUsage
     - ScheduledTaskEntityTypeUsageAnalytics
     - ScheduledTaskEntityTypeRevenueFacts
+    - ScheduledTaskEntityTypeReport
+    - ScheduledTaskEntityTypeAnalyticsView
   types.ScheduledTaskInterval:
     enum:
-    - 15MIN
-    - 30MIN
-    - custom
     - hourly
     - daily
+    - weekly
+    - monthly
+    - manual
     type: string
-    x-enum-comments:
-      ScheduledTaskIntervalCustom: 10 minutes for testing
     x-enum-varnames:
-    - ScheduledTaskIntervalEvery15Minutes
-    - ScheduledTaskIntervalEvery30Minutes
-    - ScheduledTaskIntervalCustom
     - ScheduledTaskIntervalHourly
     - ScheduledTaskIntervalDaily
+    - ScheduledTaskIntervalWeekly
+    - ScheduledTaskIntervalMonthly
+    - ScheduledTaskIntervalManual
   types.SecretProvider:
     enum:
     - flexprice
@@ -14607,6 +16365,11 @@ definitions:
       start_field_id:
         type: string
     type: object
+  types.SettingsOverride:
+    properties:
+      subscription_config:
+        $ref: '#/definitions/types.SubscriptionConfigOverride'
+    type: object
   types.Shape:
     enum:
     - timeseries
@@ -14637,11 +16400,13 @@ definitions:
     - published
     - deleted
     - archived
+    - suppressed
     type: string
     x-enum-varnames:
     - StatusPublished
     - StatusDeleted
     - StatusArchived
+    - StatusSuppressed
   types.StorageExportConfig:
     properties:
       bucket:
@@ -14691,6 +16456,14 @@ definitions:
     - SubscriptionChangeTypeUpgrade
     - SubscriptionChangeTypeDowngrade
     - SubscriptionChangeTypeLateral
+  types.SubscriptionConfigOverride:
+    properties:
+      auto_cancellation_enabled:
+        type: boolean
+      grace_period_days:
+        minimum: 0
+        type: integer
+    type: object
   types.SubscriptionFilter:
     properties:
       active_at:
@@ -14931,6 +16704,10 @@ definitions:
         allOf:
         - $ref: '#/definitions/types.AWSMarketplaceSyncConfig'
         description: AWSMarketplace connection metadata
+      credit_note:
+        allOf:
+        - $ref: '#/definitions/types.EntitySyncConfig'
+        description: Credit note sync (Zoho Books only), outbound only
       customer:
         $ref: '#/definitions/types.EntitySyncConfig'
       deal:
@@ -14965,6 +16742,44 @@ definitions:
       subscription:
         $ref: '#/definitions/types.EntitySyncConfig'
     type: object
+  types.SystemEntityType:
+    enum:
+    - feature
+    - customer
+    - plan
+    - subscription
+    - invoice
+    - payment
+    - credit_note
+    - refund
+    - wallet
+    - entitlement
+    - checkout_session
+    - payment_method
+    - price
+    - event
+    - commitment
+    - billing_term
+    - billing_instalment
+    type: string
+    x-enum-varnames:
+    - SystemEntityTypeFeature
+    - SystemEntityTypeCustomer
+    - SystemEntityTypePlan
+    - SystemEntityTypeSubscription
+    - SystemEntityTypeInvoice
+    - SystemEntityTypePayment
+    - SystemEntityTypeCreditNote
+    - SystemEntityTypeRefund
+    - SystemEntityTypeWallet
+    - SystemEntityTypeEntitlement
+    - SystemEntityTypeCheckoutSession
+    - SystemEntityTypePaymentMethod
+    - SystemEntityTypePrice
+    - SystemEntityTypeEvent
+    - SystemEntityTypeCommitment
+    - SystemEntityTypeBillingTerm
+    - SystemEntityTypeBillingInstalment
   types.TaskStatus:
     enum:
     - PENDING
@@ -15099,6 +16914,16 @@ definitions:
     x-enum-varnames:
     - TaxTreatmentTaxable
     - TaxTreatmentExempt
+  types.TenantInternalStatus:
+    enum:
+    - trialing
+    - active
+    - suspended
+    type: string
+    x-enum-varnames:
+    - TenantInternalStatusTrialing
+    - TenantInternalStatusActive
+    - TenantInternalStatusSuspended
   types.TimeOfDayBucket:
     properties:
       commitment_type:
@@ -15113,7 +16938,7 @@ definitions:
           invoice breakdown and analytics responses reference this ID.
         type: string
       overage_factor:
-        type: number
+        type: string
       price_id:
         description: |-
           PriceID is the SUBSCRIPTION-scoped price created at bucket-creation time.
@@ -15412,7 +17237,7 @@ definitions:
       created_by:
         type: string
       credits_available_gt:
-        type: number
+        type: string
       end_time:
         type: string
       expand:
@@ -15532,6 +17357,7 @@ definitions:
     - payment.updated
     - payment.failed
     - payment.attempt.failed
+    - payment.attempt.succeeded
     - payment.success
     - payment.pending
     - refund.created
@@ -15613,6 +17439,7 @@ definitions:
     - WebhookEventPaymentUpdated
     - WebhookEventPaymentFailed
     - WebhookEventPaymentAttemptFailed
+    - WebhookEventPaymentAttemptSucceeded
     - WebhookEventPaymentSuccess
     - WebhookEventPaymentPending
     - WebhookEventRefundCreated
@@ -15728,6 +17555,46 @@ definitions:
         type: string
       workflow_type:
         type: string
+    type: object
+  types.ZohoPayPalPaymentMethod:
+    enum:
+    - standard
+    - adaptive
+    type: string
+    x-enum-varnames:
+    - ZohoPayPalPaymentMethodStandard
+    - ZohoPayPalPaymentMethodAdaptive
+  types.ZohoPaymentGateway:
+    enum:
+    - paypal
+    - stripe
+    - authorize_net
+    - payflow_pro
+    - 2checkout
+    - braintree
+    - razorpay
+    type: string
+    x-enum-varnames:
+    - ZohoPaymentGatewayPayPal
+    - ZohoPaymentGatewayStripe
+    - ZohoPaymentGatewayAuthorizeNet
+    - ZohoPaymentGatewayPayflowPro
+    - ZohoPaymentGateway2Checkout
+    - ZohoPaymentGatewayBraintree
+    - ZohoPaymentGatewayRazorpay
+  types.ZohoPaymentGatewaySettings:
+    properties:
+      enabled:
+        type: boolean
+      gateways:
+        items:
+          $ref: '#/definitions/types.ZohoPaymentGateway'
+        type: array
+      paypal_payment_method:
+        allOf:
+        - $ref: '#/definitions/types.ZohoPayPalPaymentMethod'
+        description: Sent as additional_field1 on the PayPal gateway. Required when
+          PayPal is selected.
     type: object
   group.Group:
     properties:
@@ -15884,6 +17751,10 @@ definitions:
         type: array
       end_time:
         type: string
+      entry_statuses:
+        items:
+          $ref: '#/definitions/types.JournalEntryStatus'
+        type: array
       event_types:
         items:
           $ref: '#/definitions/types.JournalEventType'
@@ -15928,6 +17799,10 @@ definitions:
         type: string
       status:
         $ref: '#/definitions/types.Status'
+      subscription_ids:
+        items:
+          type: string
+        type: array
     type: object
   meter.Aggregation:
     properties:
@@ -16416,6 +18291,15 @@ definitions:
         type: string
       pause_status:
         $ref: '#/definitions/types.PauseStatus'
+      proration_behavior:
+        allOf:
+        - $ref: '#/definitions/types.ProrationBehavior'
+        description: ProrationBehavior decides whether this pause's days are taken
+          off the fixed charges.
+      proration_credit_applied:
+        description: ProrationCreditApplied is set once this pause's paused share
+          of advance fixed charges is credited.
+        type: boolean
       reason:
         description: Reason is the reason for pausing
         type: string
@@ -16471,235 +18355,73 @@ definitions:
       updated_by:
         type: string
     type: object
-  types.AccountingPeriodStatus:
-    enum:
-    - open
-    - closed
-    type: string
-    x-enum-comments:
-      AccountingPeriodStatusClosed: reserved; close is deferred
-    x-enum-varnames:
-    - AccountingPeriodStatusOpen
-    - AccountingPeriodStatusClosed
-  types.ActiveWindow:
+  types.BankDetails:
     properties:
-      end:
-        $ref: '#/definitions/types.Bucket'
-      start:
-        $ref: '#/definitions/types.Bucket'
+      account_type:
+        type: string
+      auth_type:
+        type: string
+      bank:
+        type: string
+      ifsc:
+        type: string
+      last4:
+        type: string
     type: object
-  types.AddPaymentMethodOptions:
+  types.CardDetails:
     properties:
-      payment_method_types:
-        description: PaymentMethodTypes are the methods it sets up, e.g. ["enach"]
-          for Razorpay.
+      brand:
+        type: string
+      exp_month:
+        type: integer
+      exp_year:
+        type: integer
+      fingerprint:
+        type: string
+      funding:
+        description: credit, debit or prepaid
+        type: string
+      issuer:
+        type: string
+      last4:
+        type: string
+    type: object
+  types.CheckoutConfigurationFilter:
+    properties:
+      subscription_id:
+        type: string
+      wallet_id:
+        type: string
+    type: object
+  types.CheckoutSessionFilter:
+    properties:
+      actions:
+        items:
+          $ref: '#/definitions/types.CheckoutAction'
+        type: array
+      checkout_invoice_ids:
         items:
           type: string
         type: array
-      sets_default:
-        description: SetsDefault reports whether it can make the saved method the
-          default (Stripe only).
-        type: boolean
-    type: object
-  types.AddonPriceOverrideRef:
-    properties:
-      override_price_id:
-        type: string
-      price_id:
-        type: string
-      quantity:
-        type: string
-    type: object
-  types.AmortizationMethod:
-    enum:
-    - daily
-    - period_even
-    - period_even_prorated
-    type: string
-    x-enum-varnames:
-    - AmortizationDaily
-    - AmortizationPeriodEven
-    - AmortizationPeriodEvenProrated
-  types.BillingAddress:
-    properties:
-      address_city:
-        type: string
-      address_country:
-        type: string
-      address_line1:
-        type: string
-      address_line2:
-        type: string
-      address_postal_code:
-        type: string
-      address_state:
-        type: string
-    type: object
-  types.BillingDetails:
-    properties:
-      address:
-        $ref: '#/definitions/types.BillingAddress'
-      email:
-        type: string
-      help_email:
-        type: string
-      phone:
-        type: string
-    type: object
-  types.BillingEntityMode:
-    enum:
-    - "off"
-    - enabling
-    - enabled
-    type: string
-    x-enum-varnames:
-    - BillingEntityModeOff
-    - BillingEntityModeEnabling
-    - BillingEntityModeEnabled
-  types.BillingTermKind:
-    enum:
-    - once
-    - recurring
-    type: string
-    x-enum-varnames:
-    - BillingTermKindOnce
-    - BillingTermKindRecurring
-  types.BillingTermOwnerType:
-    enum:
-    - commitment
-    type: string
-    x-enum-varnames:
-    - BillingTermOwnerCommitment
-  types.BillingTermSplit:
-    enum:
-    - even
-    - proportional
-    type: string
-    x-enum-varnames:
-    - BillingTermSplitEven
-    - BillingTermSplitProportional
-  types.BillingTermValueType:
-    description: fixed or remainder; percentage is reserved and rejected as not supported
-      yet
-    enum:
-    - fixed
-    - percentage
-    - remainder
-    type: string
-    x-enum-varnames:
-    - BillingTermValueFixed
-    - BillingTermValuePercentage
-    - BillingTermValueRemainder
-  types.CancellationFeeType:
-    description: fixed; percentage is reserved and rejected as not supported yet
-    enum:
-    - fixed
-    - percentage
-    type: string
-    x-enum-varnames:
-    - CancellationFeeFixed
-    - CancellationFeePercentage
-  types.CommitmentCollectionMethod:
-    enum:
-    - per_period
-    - billing_terms
-    type: string
-    x-enum-varnames:
-    - CommitmentCollectionPerPeriod
-    - CommitmentCollectionBillingTerms
-  types.CommitmentEarlyTermination:
-    enum:
-    - forfeit
-    - credit_note
-    - bill_remaining
-    type: string
-    x-enum-varnames:
-    - CommitmentTerminationForfeit
-    - CommitmentTerminationCreditNote
-    - CommitmentTerminationBillRemaining
-  types.CommitmentMeasurement:
-    enum:
-    - billing_period
-    - window
-    type: string
-    x-enum-varnames:
-    - CommitmentMeasurementBillingPeriod
-    - CommitmentMeasurementWindow
-  types.CommitmentScopeType:
-    enum:
-    - subscription
-    - group
-    - meter
-    - price
-    type: string
-    x-enum-varnames:
-    - CommitmentScopeSubscription
-    - CommitmentScopeGroup
-    - CommitmentScopeMeter
-    - CommitmentScopePrice
-  types.CommitmentStatus:
-    enum:
-    - active
-    - ended
-    - terminated
-    type: string
-    x-enum-varnames:
-    - CommitmentStatusActive
-    - CommitmentStatusEnded
-    - CommitmentStatusTerminated
-  types.ContractStatus:
-    enum:
-    - draft
-    - active
-    - ended
-    - cancelled
-    type: string
-    x-enum-varnames:
-    - ContractStatusDraft
-    - ContractStatusActive
-    - ContractStatusEnded
-    - ContractStatusCancelled
-  types.EmailDeliveryStatus:
-    enum:
-    - queued
-    - sent
-    - delivery_delayed
-    - delivered
-    - bounced
-    - complained
-    - failed
-    - suppressed
-    - skipped
-    type: string
-    x-enum-varnames:
-    - EmailDeliveryStatusQueued
-    - EmailDeliveryStatusSent
-    - EmailDeliveryStatusDeliveryDelayed
-    - EmailDeliveryStatusDelivered
-    - EmailDeliveryStatusBounced
-    - EmailDeliveryStatusComplained
-    - EmailDeliveryStatusFailed
-    - EmailDeliveryStatusSuppressed
-    - EmailDeliveryStatusSkipped
-  types.EmailLogFilter:
-    properties:
+      checkout_payment_ids:
+        items:
+          type: string
+        type: array
+      checkout_statuses:
+        items:
+          $ref: '#/definitions/types.CheckoutStatus'
+        type: array
+      configuration:
+        $ref: '#/definitions/types.CheckoutConfigurationFilter'
       customer_ids:
         items:
           type: string
         type: array
-      delivery_statuses:
-        items:
-          $ref: '#/definitions/types.EmailDeliveryStatus'
-        type: array
-      end_time:
-        type: string
-      entity_ids:
-        items:
-          type: string
-        type: array
-      entity_type:
-        $ref: '#/definitions/types.SystemEntityType'
       expand:
+        type: string
+      expires_at_gt:
+        type: string
+      expires_at_lt:
         type: string
       limit:
         maximum: 1000
@@ -16713,184 +18435,200 @@ definitions:
         - asc
         - desc
         type: string
+      payment_providers:
+        items:
+          $ref: '#/definitions/types.CheckoutPaymentProvider'
+        type: array
       sort:
-        type: string
-      start_time:
         type: string
       status:
         $ref: '#/definitions/types.Status'
-      triggers:
-        items:
-          $ref: '#/definitions/types.EmailTrigger'
-        type: array
     type: object
-  types.EmailProvider:
+  types.CollectionsColumnKey:
     enum:
-    - resend
-    - local
+    - not_due
+    - overdue
+    - chasing
+    - held
+    - paid_this_week
     type: string
     x-enum-varnames:
-    - EmailProviderResend
-    - EmailProviderLocal
-  types.EmailTemplateKey:
+    - CollectionsColumnNotDue
+    - CollectionsColumnOverdue
+    - CollectionsColumnChasing
+    - CollectionsColumnHeld
+    - CollectionsColumnPaidThisWeek
+  types.ContractDocument:
+    properties:
+      file_name:
+        type: string
+      key:
+        type: string
+      media_type:
+        type: string
+      sha256:
+        type: string
+      size_bytes:
+        type: integer
+    type: object
+  types.ContractExtractionStatus:
     enum:
-    - invoice_finalized
+    - pending
+    - processing
+    - completed
+    - failed
     type: string
     x-enum-varnames:
-    - EmailTemplateInvoiceFinalized
-  types.EmailTrigger:
+    - ContractExtractionStatusPending
+    - ContractExtractionStatusProcessing
+    - ContractExtractionStatusCompleted
+    - ContractExtractionStatusFailed
+  types.CustomerDeletionCategoryType:
     enum:
-    - auto
-    - manual
+    - customer_pg
     type: string
     x-enum-varnames:
-    - EmailTriggerAuto
-    - EmailTriggerManual
-  types.EntitlementGrantScopeEntityType:
+    - CustomerDeletionCategoryCustomerPG
+  types.CustomerDeletionDisposition:
     enum:
-    - feature
-    - subscription
-    - group
+    - pending
+    - purged
+    - redacted
+    - retained
     type: string
     x-enum-varnames:
-    - EntitlementGrantScopeFeature
-    - EntitlementGrantScopeSubscription
-    - EntitlementGrantScopeGroup
-  types.ImprovementDirection:
+    - CustomerDeletionDispositionPending
+    - CustomerDeletionDispositionPurged
+    - CustomerDeletionDispositionRedacted
+    - CustomerDeletionDispositionRetained
+  types.CustomerDeletionRequestedVia:
     enum:
-    - higher
-    - lower
+    - api
+    - written
     type: string
     x-enum-varnames:
-    - ImprovementHigher
-    - ImprovementLower
-  types.InstalmentBillTrigger:
+    - CustomerDeletionRequestedViaAPI
+    - CustomerDeletionRequestedViaWritten
+  types.CustomerDeletionState:
     enum:
-    - date
-    - manual
-    type: string
-    x-enum-varnames:
-    - InstalmentBillTriggerDate
-    - InstalmentBillTriggerManual
-  types.InstalmentDelivery:
-    enum:
-    - subscription_invoice
-    - separate_invoice
-    type: string
-    x-enum-varnames:
-    - InstalmentDeliverySubscriptionInvoice
-    - InstalmentDeliverySeparateInvoice
-  types.InstalmentKind:
-    enum:
-    - instalment
-    - settlement
-    - cancellation_fee
-    type: string
-    x-enum-varnames:
-    - InstalmentKindInstalment
-    - InstalmentKindSettlement
-    - InstalmentKindCancellationFee
-  types.InstalmentStatus:
-    enum:
-    - scheduled
-    - invoiced
+    - pending_suppression
+    - suppressed
+    - redacting
+    - completed
+    - failed
     - cancelled
     type: string
     x-enum-varnames:
-    - InstalmentStatusScheduled
-    - InstalmentStatusInvoiced
-    - InstalmentStatusCancelled
-  types.IntegrationCapabilityType:
+    - CustomerDeletionStatePendingSuppression
+    - CustomerDeletionStateSuppressed
+    - CustomerDeletionStateRedacting
+    - CustomerDeletionStateCompleted
+    - CustomerDeletionStateFailed
+    - CustomerDeletionStateCancelled
+  types.EmailType:
     enum:
-    - checkout
-    - auto_charge
-    - set_default_method
-    - payment_link
-    - payment_method_management
-    - invoice_sync
-    - list_payment_methods
-    - add_payment_method
-    - delete_payment_method
+    - invoice
+    - invoice_payment_reminder
     type: string
     x-enum-varnames:
-    - IntegrationCapabilityCheckout
-    - IntegrationCapabilityAutoCharge
-    - IntegrationCapabilitySetDefaultMethod
-    - IntegrationCapabilityPaymentLink
-    - IntegrationCapabilityPaymentMethodManagement
-    - IntegrationCapabilityInvoiceSync
-    - IntegrationCapabilityListPaymentMethods
-    - IntegrationCapabilityAddPaymentMethod
-    - IntegrationCapabilityDeletePaymentMethod
-  types.InvoiceBillingEntity:
+    - EmailTypeInvoice
+    - EmailTypeInvoicePaymentReminder
+  types.EventDeletionRecheck:
     properties:
-      billing_details:
-        $ref: '#/definitions/types.BillingDetails'
-      billing_entity_id:
+      checked_at:
         type: string
-      name:
+      reingested:
+        type: integer
+      survivors:
+        type: integer
+    type: object
+  types.EventDeletionStatus:
+    enum:
+    - DELETING
+    - COMPLETED
+    - FAILED
+    type: string
+    x-enum-varnames:
+    - EventDeletionStatusDeleting
+    - EventDeletionStatusCompleted
+    - EventDeletionStatusFailed
+  types.EventDeletionStep:
+    enum:
+    - WAITING
+    - RECORDING
+    - DELETING_METER_USAGE
+    - DELETING_EVENTS
+    - VERIFYING
+    - RECOMPUTING
+    - COMPLETING
+    - RECHECKING
+    - DONE
+    type: string
+    x-enum-varnames:
+    - EventDeletionStepWaiting
+    - EventDeletionStepRecording
+    - EventDeletionStepDeletingMeterUsage
+    - EventDeletionStepDeletingEvents
+    - EventDeletionStepVerifying
+    - EventDeletionStepRecomputing
+    - EventDeletionStepCompleting
+    - EventDeletionStepRechecking
+    - EventDeletionStepDone
+  types.ExportSchedule:
+    properties:
+      day_of_month:
+        description: Required for monthly.
+        maximum: 28
+        minimum: 1
+        type: integer
+      day_of_week:
+        description: Required for weekly; 0 is Sunday.
+        maximum: 6
+        minimum: 0
+        type: integer
+      hour:
+        maximum: 23
+        minimum: 0
+        type: integer
+      minute:
+        maximum: 59
+        minimum: 0
+        type: integer
+      timezone:
+        type: string
+    required:
+    - timezone
+    type: object
+  types.ExportSourceConfig:
+    properties:
+      report_key:
+        type: string
+      report_params:
+        $ref: '#/definitions/types.ReportParams'
+      view_id:
         type: string
     type: object
-  types.InvoicePaymentFailureReason:
+  types.InstrumentDetails:
+    properties:
+      bank:
+        $ref: '#/definitions/types.BankDetails'
+      card:
+        $ref: '#/definitions/types.CardDetails'
+      type:
+        $ref: '#/definitions/types.PaymentAttemptMethod'
+      wallet:
+        $ref: '#/definitions/types.WalletDetails'
+    type: object
+  types.JournalEntryStatus:
     enum:
-    - payment_method_unavailable
-    - provider_error
-    - declined
+    - preview
+    - draft
+    - finalized
     type: string
     x-enum-varnames:
-    - InvoicePaymentFailureReasonPaymentMethodUnavailable
-    - InvoicePaymentFailureReasonProviderError
-    - InvoicePaymentFailureReasonDeclined
-  types.JournalDirection:
-    enum:
-    - debit
-    - credit
-    type: string
-    x-enum-varnames:
-    - JournalDirectionDebit
-    - JournalDirectionCredit
-  types.JournalEventType:
-    enum:
-    - invoice_finalized
-    - invoice_voided
-    - credit_note_finalized
-    - credit_note_voided
-    - payment_succeeded
-    - payment_reversed
-    - refund_succeeded
-    - revenue_earned
-    - revenue_offset
-    type: string
-    x-enum-varnames:
-    - JournalEventInvoiceFinalized
-    - JournalEventInvoiceVoided
-    - JournalEventCreditNoteFinalized
-    - JournalEventCreditNoteVoided
-    - JournalEventPaymentSucceeded
-    - JournalEventPaymentReversed
-    - JournalEventRefundSucceeded
-    - JournalEventRevenueEarned
-    - JournalEventRevenueOffset
-  types.LedgerAccountKey:
-    enum:
-    - cash
-    - accounts_receivable
-    - unbilled_receivable
-    - deferred_revenue
-    - customer_credit
-    - tax_payable
-    - revenue
-    - contra_revenue
-    type: string
-    x-enum-varnames:
-    - LedgerAccountCash
-    - LedgerAccountReceivable
-    - LedgerAccountUnbilledReceivable
-    - LedgerAccountDeferredRevenue
-    - LedgerAccountCustomerCredit
-    - LedgerAccountTaxPayable
-    - LedgerAccountRevenue
-    - LedgerAccountContraRevenue
+    - JournalEntryStatusPreview
+    - JournalEntryStatusDraft
+    - JournalEntryStatusFinalized
   types.ListResponse-dto_WalletResponse:
     properties:
       items:
@@ -16900,194 +18638,128 @@ definitions:
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
     type: object
-  types.Metadata:
-    additionalProperties:
-      type: string
-    type: object
-  types.PerformanceObligationStatus:
-    enum:
-    - draft
-    - active
-    - satisfied
-    - cancelled
-    type: string
-    x-enum-varnames:
-    - PerformanceObligationStatusDraft
-    - PerformanceObligationStatusActive
-    - PerformanceObligationStatusSatisfied
-    - PerformanceObligationStatusCancelled
-  types.RecognitionMethod:
-    enum:
-    - point_in_time
-    - straight_line
-    - as_consumed
-    type: string
-    x-enum-varnames:
-    - RecognitionMethodPointInTime
-    - RecognitionMethodStraightLine
-    - RecognitionMethodAsConsumed
-  types.ReportCategory:
-    enum:
-    - billing
-    - receivables
-    - customers
-    - credits
-    - usage
-    type: string
-    x-enum-varnames:
-    - ReportCategoryBilling
-    - ReportCategoryReceivables
-    - ReportCategoryCustomers
-    - ReportCategoryCredits
-    - ReportCategoryUsage
-  types.ReportKind:
-    enum:
-    - flow
-    - ratio
-    - snapshot
-    type: string
-    x-enum-varnames:
-    - ReportKindFlow
-    - ReportKindRatio
-    - ReportKindSnapshot
-  types.ReportValueType:
-    enum:
-    - money
-    - count
-    - days
-    type: string
-    x-enum-varnames:
-    - ReportValueTypeMoney
-    - ReportValueTypeCount
-    - ReportValueTypeDays
-  types.RevRecEntityType:
-    enum:
-    - subscription
-    - subscription_line_item
-    - invoice
-    - credit_note
-    - payment
-    - refund
-    - pob
-    type: string
-    x-enum-varnames:
-    - RevRecEntityTypeSubscription
-    - RevRecEntityTypeSubscriptionLineItem
-    - RevRecEntityTypeInvoice
-    - RevRecEntityTypeCreditNote
-    - RevRecEntityTypePayment
-    - RevRecEntityTypeRefund
-    - RevRecEntityTypePOB
-  types.RevenueReportGroupBy:
-    enum:
-    - customer_id
-    - contract_id
-    - pob_id
-    type: string
-    x-enum-varnames:
-    - RevenueReportGroupByCustomer
-    - RevenueReportGroupByContract
-    - RevenueReportGroupByPOB
-  types.SettingsOverride:
+  types.OutboundOptions:
     properties:
-      subscription_config:
-        $ref: '#/definitions/types.SubscriptionConfigOverride'
-    type: object
-  types.SubscriptionConfigOverride:
-    properties:
-      auto_cancellation_enabled:
+      sync_automatically:
         type: boolean
-      grace_period_days:
-        minimum: 0
-        type: integer
     type: object
-  types.SystemEntityType:
-    enum:
-    - feature
-    - customer
-    - plan
-    - subscription
-    - invoice
-    - payment
-    - credit_note
-    - refund
-    - wallet
-    - entitlement
-    - checkout_session
-    - payment_method
-    - price
-    - event
-    - commitment
-    - billing_term
-    - billing_instalment
-    type: string
-    x-enum-varnames:
-    - SystemEntityTypeFeature
-    - SystemEntityTypeCustomer
-    - SystemEntityTypePlan
-    - SystemEntityTypeSubscription
-    - SystemEntityTypeInvoice
-    - SystemEntityTypePayment
-    - SystemEntityTypeCreditNote
-    - SystemEntityTypeRefund
-    - SystemEntityTypeWallet
-    - SystemEntityTypeEntitlement
-    - SystemEntityTypeCheckoutSession
-    - SystemEntityTypePaymentMethod
-    - SystemEntityTypePrice
-    - SystemEntityTypeEvent
-    - SystemEntityTypeCommitment
-    - SystemEntityTypeBillingTerm
-    - SystemEntityTypeBillingInstalment
-  types.TenantInternalStatus:
-    enum:
-    - trialing
-    - active
-    - suspended
-    type: string
-    x-enum-varnames:
-    - TenantInternalStatusTrialing
-    - TenantInternalStatusActive
-    - TenantInternalStatusSuspended
-  types.ZohoPayPalPaymentMethod:
-    enum:
-    - standard
-    - adaptive
-    type: string
-    x-enum-varnames:
-    - ZohoPayPalPaymentMethodStandard
-    - ZohoPayPalPaymentMethodAdaptive
-  types.ZohoPaymentGateway:
-    enum:
-    - paypal
-    - stripe
-    - authorize_net
-    - payflow_pro
-    - 2checkout
-    - braintree
-    - razorpay
-    type: string
-    x-enum-varnames:
-    - ZohoPaymentGatewayPayPal
-    - ZohoPaymentGatewayStripe
-    - ZohoPaymentGatewayAuthorizeNet
-    - ZohoPaymentGatewayPayflowPro
-    - ZohoPaymentGateway2Checkout
-    - ZohoPaymentGatewayBraintree
-    - ZohoPaymentGatewayRazorpay
-  types.ZohoPaymentGatewaySettings:
+  types.PaymentAttemptError:
     properties:
-      enabled:
-        type: boolean
-      gateways:
+      code:
+        type: string
+      reason:
+        type: string
+      source:
+        type: string
+      step:
+        type: string
+    type: object
+  types.PaymentAttemptMethod:
+    enum:
+    - CARD
+    - UPI
+    - NETBANKING
+    - WALLET
+    - EMI
+    - PAYLATER
+    - BANK_TRANSFER
+    - OTHER
+    type: string
+    x-enum-varnames:
+    - PaymentAttemptMethodCard
+    - PaymentAttemptMethodUPI
+    - PaymentAttemptMethodNetBanking
+    - PaymentAttemptMethodWallet
+    - PaymentAttemptMethodEMI
+    - PaymentAttemptMethodPayLater
+    - PaymentAttemptMethodBankTransfer
+    - PaymentAttemptMethodOther
+  types.PaymentTermsType:
+    description: DAYS (due payment_terms_days after the issue date), DUE_ON_RECEIPT,
+      END_OF_MONTH or END_OF_NEXT_MONTH.
+    enum:
+    - DAYS
+    - DUE_ON_RECEIPT
+    - END_OF_MONTH
+    - END_OF_NEXT_MONTH
+    type: string
+    x-enum-varnames:
+    - PaymentTermsTypeDays
+    - PaymentTermsTypeDueOnReceipt
+    - PaymentTermsTypeEndOfMonth
+    - PaymentTermsTypeEndOfNextMonth
+  types.ReminderStatus:
+    enum:
+    - pending
+    - approved
+    - held
+    - skipped
+    type: string
+    x-enum-varnames:
+    - ReminderStatusPending
+    - ReminderStatusApproved
+    - ReminderStatusHeld
+    - ReminderStatusSkipped
+  types.ReminderTone:
+    enum:
+    - friendly
+    - firm
+    - final
+    type: string
+    x-enum-varnames:
+    - ReminderToneFriendly
+    - ReminderToneFirm
+    - ReminderToneFinal
+  types.ReportParamFilter:
+    properties:
+      field:
+        type: string
+      op:
+        enum:
+        - eq
+        - in
+        type: string
+      value:
         items:
-          $ref: '#/definitions/types.ZohoPaymentGateway'
+          type: string
         type: array
-      paypal_payment_method:
-        allOf:
-        - $ref: '#/definitions/types.ZohoPayPalPaymentMethod'
-        description: Sent as additional_field1 on the PayPal gateway. Required when
-          PayPal is selected.
+    type: object
+  types.ReportParams:
+    properties:
+      currency:
+        type: string
+      dimensions:
+        items:
+          type: string
+        type: array
+      filters:
+        items:
+          $ref: '#/definitions/types.ReportParamFilter'
+        type: array
+      grain:
+        enum:
+        - day
+        - week
+        - month
+        type: string
+      shape:
+        enum:
+        - timeseries
+        - breakdown
+        - scalar
+        type: string
+    required:
+    - shape
+    type: object
+  types.UPIDetails:
+    properties:
+      vpa:
+        type: string
+    type: object
+  types.WalletDetails:
+    properties:
+      provider:
+        type: string
     type: object
   webhookDto.AlertWebhookPayload:
     properties:
@@ -17553,9 +19225,9 @@ definitions:
   webhookDto.Mandate:
     properties:
       bank_account:
-        $ref: '#/definitions/webhookDto.MandateBankAccount'
+        $ref: '#/definitions/types.BankDetails'
       card:
-        $ref: '#/definitions/webhookDto.MandateCard'
+        $ref: '#/definitions/types.CardDetails'
       currency:
         type: string
       customer_id:
@@ -17579,36 +19251,7 @@ definitions:
       type:
         $ref: '#/definitions/types.PaymentMethodType'
       upi:
-        $ref: '#/definitions/webhookDto.MandateUPI'
-    type: object
-  webhookDto.MandateBankAccount:
-    properties:
-      account_type:
-        type: string
-      auth_type:
-        type: string
-      bank:
-        type: string
-      ifsc:
-        type: string
-      last4:
-        type: string
-    type: object
-  webhookDto.MandateCard:
-    properties:
-      brand:
-        type: string
-      exp_month:
-        type: integer
-      exp_year:
-        type: integer
-      last4:
-        type: string
-    type: object
-  webhookDto.MandateUPI:
-    properties:
-      vpa:
-        type: string
+        $ref: '#/definitions/types.UPIDetails'
     type: object
   webhookDto.MandateWebhookPayload:
     properties:
@@ -17669,6 +19312,8 @@ definitions:
         type: integer
       created_at:
         type: string
+      error:
+        $ref: '#/definitions/types.PaymentAttemptError'
       error_message:
         type: string
       gateway_attempt_id:
@@ -17677,6 +19322,10 @@ definitions:
         type: string
       metadata:
         $ref: '#/definitions/types.Metadata'
+      payment_method:
+        $ref: '#/definitions/types.InstrumentDetails'
+      payment_status:
+        $ref: '#/definitions/types.PaymentStatus'
     type: object
   webhookDto.PaymentAttemptWebhookPayload:
     properties:
@@ -18099,9 +19748,9 @@ definitions:
       alert_type:
         type: string
       credit_balance:
-        type: number
+        type: string
       current_balance:
-        type: number
+        type: string
       state:
         type: string
     type: object
@@ -19202,6 +20851,7 @@ paths:
         - published
         - deleted
         - archived
+        - suppressed
         in: query
         name: status
         type: string
@@ -19209,6 +20859,7 @@ paths:
         - StatusPublished
         - StatusDeleted
         - StatusArchived
+        - StatusSuppressed
       produces:
       - application/json
       responses:
@@ -19476,6 +21127,10 @@ paths:
         name: id
         required: true
         type: string
+      - description: 'Comma-separated fields to expand: invoice, payment'
+        in: query
+        name: expand
+        type: string
       produces:
       - application/json
       responses:
@@ -19483,6 +21138,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/CheckoutSessionResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
         "404":
           description: Not Found
           schema:
@@ -19529,6 +21188,409 @@ paths:
       summary: Cancel checkout session
       tags:
       - Checkout
+  /checkout/sessions/search:
+    post:
+      consumes:
+      - application/json
+      description: Use when listing checkout sessions, e.g. a customer's sessions.
+        Expand is not supported here; read one session with GET /checkout/sessions/{id}?expand=invoice,payment
+        for its invoice, payment and attempts.
+      operationId: queryCheckoutSession
+      parameters:
+      - description: Filter
+        in: body
+        name: filter
+        required: true
+        schema:
+          $ref: '#/definitions/types.CheckoutSessionFilter'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ListCheckoutSessionsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Query checkout sessions
+      tags:
+      - Checkout
+      x-scope: read
+  /collections/board:
+    get:
+      description: 'Use when you need every open invoice by where it stands: sent
+        but not due, overdue (one card per invoice, split by reminder status), and
+        paid in the last 7 days. Counts and per-currency totals cover whole columns
+        and follow the q and currency filters; by default no cards are returned (limit
+        0): each column carries count and totals, and has_more is true when the column
+        has cards to fetch with GET /collections/board/columns/{key}. With limit above
+        0 the first page of cards is returned too, and has_more says more cards follow.
+        available_currencies lists the currencies of open invoices and of the invoices
+        the Paid column can show, before q and currency apply.'
+      operationId: getCollectionsBoard
+      parameters:
+      - description: Cards per column in this response (0-200, default 0 = counts
+          and totals only)
+        in: query
+        name: limit
+        type: integer
+      - description: 'Start of the date range, YYYY-MM-DD (UTC, inclusive): open columns
+          by due date, Paid by paid date. Without from and to, open columns are unbounded
+          and Paid is the last 7 days'
+        in: query
+        name: from
+        type: string
+      - description: End of the date range, YYYY-MM-DD (UTC, inclusive); at most 5
+          years after from
+        in: query
+        name: to
+        type: string
+      - description: Keep receivables whose customer name, customer email or invoice
+          number contains this text (case-insensitive, max 100 characters)
+        in: query
+        name: q
+        type: string
+      - description: Keep receivables in this currency (case-insensitive)
+        in: query
+        name: currency
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/CollectionsBoardResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Collections is not enabled for this environment
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get collections board
+      tags:
+      - Collections
+      x-scope: read
+  /collections/board/columns/{key}:
+    get:
+      description: Use when you need the cards of one board column, one page at a
+        time, after the board call. Pages are numbered from 1 and ordered stably (not
+        due by due date, overdue and held by remaining balance, chasing by newest
+        approval first, paid by newest payment first); send the as_of of the board
+        response, and the same from and to, with every page so the overdue boundary,
+        the date range and the 7-day window do not move while you scroll. A row that
+        changes between page requests can repeat or be skipped, so reset pages when
+        the board changes. Page times limit may not exceed 5000.
+      operationId: getCollectionsBoardColumn
+      parameters:
+      - description: 'Column key: not_due, overdue, chasing, held or paid_this_week'
+        in: path
+        name: key
+        required: true
+        type: string
+      - description: Page number, from 1 (default 1)
+        in: query
+        name: page
+        type: integer
+      - description: as_of (RFC3339) of the board response; within the last 24 hours
+          and not in the future
+        in: query
+        name: as_of
+        type: string
+      - description: Cards per page (1-200, default 15)
+        in: query
+        name: limit
+        type: integer
+      - description: 'Start of the date range, YYYY-MM-DD (UTC, inclusive): open columns
+          by due date, Paid by paid date. Without from and to, open columns are unbounded
+          and Paid is the last 7 days'
+        in: query
+        name: from
+        type: string
+      - description: End of the date range, YYYY-MM-DD (UTC, inclusive); at most 5
+          years after from
+        in: query
+        name: to
+        type: string
+      - description: Keep receivables whose customer name, customer email or invoice
+          number contains this text (case-insensitive, max 100 characters)
+        in: query
+        name: q
+        type: string
+      - description: Keep receivables in this currency (case-insensitive)
+        in: query
+        name: currency
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/CollectionsColumnPageResponse'
+        "400":
+          description: Invalid request, as_of or page too deep
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Collections is not enabled for this environment
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Unknown column
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get a page of a collections board column
+      tags:
+      - Collections
+      x-scope: read
+  /collections/reminders:
+    get:
+      description: 'Use when you need the payment reminder of each overdue invoice
+        with its tone, text and status. A reminder nobody acted on is rendered when
+        read and stored nowhere; only edits and decisions are stored. The id of a
+        reminder is its invoice id. The list is paged and nothing is sent. Order:
+        status=approved lists the newest approval first (ties by invoice id); every
+        other list puts the largest remaining balance first (ties by invoice id).
+        Approvals made after as_of are left out of the list and the summary. from
+        and to narrow the list and the summary by due date (invoices without a due
+        date are left out when either is given); The summary (counts per status, totals
+        per currency) follows from, to, currency and q like the board, and ignores
+        status and customer_id so the status tabs count every status; available_currencies
+        lists the currencies of open invoices and of invoices paid in the last 7 days,
+        regardless of filters.'
+      operationId: listReminderDrafts
+      parameters:
+      - description: pending, approved, held or skipped
+        in: query
+        name: status
+        type: string
+      - description: Match customer name, email or invoice number
+        in: query
+        name: q
+        type: string
+      - description: Customer ID
+        in: query
+        name: customer_id
+        type: string
+      - description: Currency code
+        in: query
+        name: currency
+        type: string
+      - description: Page size (1-100, default 15)
+        in: query
+        name: limit
+        type: integer
+      - description: Page number, from 1 (default 1); page times limit may not exceed
+          5000
+        in: query
+        name: page
+        type: integer
+      - description: Start of the due date range, YYYY-MM-DD (UTC, inclusive); applies
+          to the list and the summary
+        in: query
+        name: from
+        type: string
+      - description: End of the due date range, YYYY-MM-DD (UTC, inclusive); at most
+          5 years after from
+        in: query
+        name: to
+        type: string
+      - description: as_of (RFC3339) of an earlier response; within the last 24 hours
+          and not in the future
+        in: query
+        name: as_of
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ListRemindersResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Collections is not enabled for this environment
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List reminder drafts
+      tags:
+      - Collections
+      x-scope: read
+  /collections/reminders/{id}:
+    get:
+      description: Use when you need the reminder of one overdue invoice. The id is
+        the invoice id; 404 when the invoice is not open and overdue.
+      operationId: getReminderDraft
+      parameters:
+      - description: Invoice ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/InvoiceReminderResponse'
+        "403":
+          description: Collections is not enabled for this environment
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get reminder draft
+      tags:
+      - Collections
+      x-scope: read
+  /collections/reminders/bulk-update:
+    put:
+      consumes:
+      - application/json
+      description: 'Use when you want to apply one status (and optionally tone) change
+        to up to 200 invoices at once, with the same rules as updating one reminder.
+        Subject and body are not allowed. All or nothing: if any invoice cannot take
+        the change (unknown or not overdue, a change not legal for its status, someone
+        changed it meanwhile, or, where emails are on, an approval for a customer
+        without an email address), the request fails and no invoice changes. The error
+        details name the invoice. Approving queues each email for the dispatcher.'
+      operationId: bulkUpdateReminderDrafts
+      parameters:
+      - description: Invoice IDs and the change
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/BulkUpdateRemindersRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/BulkUpdateRemindersResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Collections is not enabled for this environment
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: An invoice was not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: An invoice cannot take the change or was changed meanwhile
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Update reminders in bulk
+      tags:
+      - Collections
+      x-scope: write
+  /collections/reminders/update/{id}:
+    put:
+      consumes:
+      - application/json
+      description: 'Use when you need to approve, hold, skip or reopen (status pending)
+        a reminder, edit its tone, subject or body, or both at once. The request decides:
+        status is pending, approved, held or skipped (omit it to keep the current
+        one); status_reason is required for held and optional for skipped. A tone
+        change rewrites subject and body from that tone''s template, then a subject
+        or body in the same request is applied on top. Allowed moves: pending to approved,
+        held or skipped; held to pending, approved or skipped; approved or skipped
+        to pending. Mail can only be edited while pending or held. Where emails are
+        on for the environment, approving queues the email and fails with 400 when
+        the customer has no email address (customer_email is empty and no contact
+        person lists invoice_payment_reminder in email_types) or the tenant has no
+        reply-to email; where emails are off, approving only records the decision.'
+      operationId: updateReminderDraft
+      parameters:
+      - description: Invoice ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Target status and/or mail changes
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/UpdateReminderRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/InvoiceReminderResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Collections is not enabled for this environment
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Invoice is not open and overdue
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: Not allowed in the reminder's status, or changed by someone
+            else
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Update reminder
+      tags:
+      - Collections
+      x-scope: write
   /commitments:
     post:
       consumes:
@@ -20024,6 +22086,195 @@ paths:
       tags:
       - Contracts
       x-scope: read
+  /contracts/{id}/activate:
+    post:
+      consumes:
+      - application/json
+      description: 'Use when a completed draft contract starts. Activates the contract
+        and its draft subscriptions from term_start, which must not be before the
+        term start it was completed with. With revenue recognition on, its performance
+        obligations follow asynchronously: active, or satisfied once their service
+        has ended.'
+      operationId: activateContract
+      parameters:
+      - description: Contract ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Term start
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/ActivateContractRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ContractResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Activate contract
+      tags:
+      - Contracts
+      x-scope: write
+  /contracts/{id}/complete-draft:
+    post:
+      consumes:
+      - application/json
+      description: 'Use after reviewing a draft contract. Creates its subscription
+        from the charges, and the given performance obligations, as drafts. With activate
+        true, then activates the contract and its subscription; if activation fails
+        the contract stays a completed draft to activate again. With revenue recognition
+        on, its performance obligations follow asynchronously: active, or satisfied
+        once their service has ended.'
+      operationId: completeContractDraft
+      parameters:
+      - description: Contract ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Customer, products, charges, performance obligations and activation
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/CompleteDraftRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ContractResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Complete draft contract
+      tags:
+      - Contracts
+      x-scope: write
+  /contracts/{id}/review:
+    get:
+      description: Use to load the reviewer's working copy of an uploaded contract's
+        terms, with derived values and what is left to check. Before the first save
+        it is the extraction.
+      operationId: getContractReview
+      parameters:
+      - description: Contract ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ContractReviewResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get contract review
+      tags:
+      - Contracts
+      x-scope: read
+  /contracts/{id}/review/{step}:
+    put:
+      consumes:
+      - application/json
+      description: 'Use to save one review step (overview, customer, charges, promises
+        or terms) of an uploaded contract: edited term values, confirmed terms, on
+        the customer step the customer decision, on the charges step added and removed
+        charges, and on the promises step the performance obligations.'
+      operationId: saveContractReviewStep
+      parameters:
+      - description: Contract ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Review step
+        enum:
+        - overview
+        - customer
+        - charges
+        - promises
+        - terms
+        in: path
+        name: step
+        required: true
+        type: string
+      - description: Step edits
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/SaveContractReviewRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ContractReviewResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Save contract review step
+      tags:
+      - Contracts
+      x-scope: write
   /contracts/search:
     post:
       consumes:
@@ -20059,6 +22310,45 @@ paths:
       tags:
       - Contracts
       x-scope: read
+  /contracts/upload:
+    post:
+      consumes:
+      - multipart/form-data
+      description: Use when you have a signed contract file to read. Stores the file,
+        creates a draft contract with extraction_status pending and queues AI extraction.
+        Poll GET /contracts/{id} until extraction_status is completed or failed.
+      operationId: uploadContract
+      parameters:
+      - description: Contract file (PDF, PNG or JPG, up to 20 MB)
+        in: formData
+        name: file
+        required: true
+        type: file
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/ContractResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "503":
+          description: Contract processing unavailable
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Upload contract
+      tags:
+      - Contracts
+      x-scope: write
   /costs:
     post:
       consumes:
@@ -21108,6 +23398,102 @@ paths:
       tags:
       - Customers
       x-scope: read
+  /customers/{id}/deletion-request:
+    get:
+      description: Use when checking the open deletion request of a customer. Requires
+        Super Admin access; service-account credentials are rejected.
+      operationId: getCustomerDeletionRequest
+      parameters:
+      - description: Customer ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/CustomerDeletionRequestResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Super Admin access required
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get customer deletion request
+      tags:
+      - Customers
+      x-scope: read
+    post:
+      consumes:
+      - application/json
+      description: Use when a customer asks to be deleted. Requires Super Admin access;
+        service-account credentials are rejected. Records the request and suppresses
+        the customer, which becomes unreadable; repeat calls return the existing open
+        request.
+      operationId: createCustomerDeletionRequest
+      parameters:
+      - description: Customer ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Deletion request
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/CreateCustomerDeletionRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/CustomerDeletionRequestResponse'
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/CustomerDeletionRequestResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Super Admin access required, or tenant suspended
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Create customer deletion request
+      tags:
+      - Customers
+      x-scope: write
   /customers/{id}/entitlements:
     get:
       description: Use when checking what a customer can access (e.g. feature gating
@@ -21323,6 +23709,82 @@ paths:
       summary: Get wallets by customer ID
       tags:
       - Wallets
+  /customers/deletion-requests:
+    get:
+      description: Use when reviewing deletion requests across customers, including
+        suppressed customers. Requires Super Admin access; service-account credentials
+        are rejected. Lists the current environment only.
+      operationId: listCustomerDeletionRequests
+      parameters:
+      - collectionFormat: multi
+        description: Filter by deletion state
+        in: query
+        items:
+          type: string
+        name: states
+        type: array
+      - collectionFormat: multi
+        description: Filter by customer IDs
+        in: query
+        items:
+          type: string
+        name: customer_ids
+        type: array
+      - description: Filter by subject reference
+        in: query
+        name: subject_ref
+        type: string
+      - description: Requested at or after (RFC3339)
+        in: query
+        name: start_time
+        type: string
+      - description: Requested at or before (RFC3339)
+        in: query
+        name: end_time
+        type: string
+      - description: Page size
+        in: query
+        name: limit
+        type: integer
+      - description: Page offset
+        in: query
+        name: offset
+        type: integer
+      - description: 'Sort field: created_at, updated_at, requested_at, state'
+        in: query
+        name: sort
+        type: string
+      - description: 'Sort order: asc or desc'
+        in: query
+        name: order
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ListCustomerDeletionRequestsResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Super Admin access required
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List customer deletion requests
+      tags:
+      - Customers
+      x-scope: read
   /customers/external/{external_id}:
     get:
       description: Use when resolving a customer by your app's id (e.g. from your
@@ -21358,6 +23820,49 @@ paths:
       summary: Get customer by external ID
       tags:
       - Customers
+  /customers/external/{external_id}/deletion-request:
+    get:
+      description: Use when checking the open deletion request of a customer by your
+        own customer id. Requires Super Admin access; service-account credentials
+        are rejected.
+      operationId: getCustomerDeletionRequestByExternalID
+      parameters:
+      - description: Customer external ID
+        in: path
+        name: external_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/CustomerDeletionRequestResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Super Admin access required
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get customer deletion request by external ID
+      tags:
+      - Customers
+      x-scope: read
   /customers/external/{external_id}/entitlements:
     get:
       description: Use when checking entitlements by your app's customer id (e.g.
@@ -21939,6 +24444,11 @@ paths:
           description: Server error
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
+        "503":
+          description: May be accepted; assign event_id before the first request and
+            reuse it on retry
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
       security:
       - ApiKeyAuth: []
       summary: Ingest event
@@ -22007,11 +24517,16 @@ paths:
               type: string
             type: object
         "400":
-          description: Invalid request
+          description: Invalid request or oversize event; others may be accepted
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "500":
           description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "503":
+          description: May be partly accepted; assign event_id to every event before
+            the first request and reuse those IDs on retry
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
       security:
@@ -22023,9 +24538,17 @@ paths:
     post:
       consumes:
       - application/json
-      description: Hard-deletes ingested events and the meter usage they produced
+      description: 'Hard-deletes ingested events and the meter usage they produced
         for the named customers and period, optionally narrowed by feature or by exact
-        event id. Refused when anything in scope has already been invoiced. Irreversible.
+        event id. Irreversible. The deletion is asynchronous: a 202 only means the
+        request was accepted and queued, and a schedule that runs every 30 minutes
+        picks it up; pickup can take longer behind other requests. Poll GET /events/delete/{request_id}
+        for the outcome. Synchronous refusals are an invalid request, a marketplace
+        customer, an already invoiced period, a manually edited draft invoice in the
+        period, a deletion already in progress, and replicated ClickHouse. A request
+        with more than 1,000,000 events (TOO_MANY_EVENTS) or an event shared with
+        a meter outside the request (MULTIPLE_METERS_PER_EVENT) is accepted, then
+        surfaces as FAILED with a failure_reason.'
       operationId: deleteEvents
       parameters:
       - description: Deletion scope
@@ -22037,16 +24560,13 @@ paths:
       produces:
       - application/json
       responses:
-        "200":
-          description: OK
-          headers:
-            X-Request-ID:
-              description: Identifies this deletion in deleted_events_logs
-              type: string
+        "202":
+          description: Accepted
           schema:
             $ref: '#/definitions/DeleteEventsResponse'
         "400":
-          description: Invalid request, or a guard refused the deletion
+          description: Invalid request, or a synchronous guard refused it (marketplace
+            customer, invoiced period, manually edited draft, replicated ClickHouse)
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "403":
@@ -22064,6 +24584,95 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Delete events
+      tags:
+      - Events
+      x-scope: delete
+  /events/delete/{request_id}:
+    get:
+      description: 'Returns the progress of an event deletion request. A new request
+        stays DELETING at step WAITING until a scheduled run picks it up. Runs start
+        every 30 minutes; pickup can take longer behind other requests. A FAILED request
+        carries a failure_reason: TOO_MANY_EVENTS or MULTIPLE_METERS_PER_EVENT. A
+        DELETING request with a last_error is skipped by the schedule until it is
+        retried.'
+      operationId: getEventDeletion
+      parameters:
+      - description: Deletion request id
+        in: path
+        name: request_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/EventDeletionStatusResponse'
+        "403":
+          description: Caller lacks the capability, or is a service account
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: No deletion request with this id
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get event deletion status
+      tags:
+      - Events
+      x-scope: read
+  /events/delete/{request_id}/retry:
+    post:
+      description: Requeues a deletion request that is still deleting and recorded
+        a failure (last_error). It clears the failure; a later scheduled run picks
+        it up. A request without a recorded failure is already queued for the next
+        scheduled run; poll GET /events/delete/{request_id} for status. A Phase 1
+        request that predates retry support is refused with 400; it is closed automatically
+        after an hour, then resubmit the deletion.
+      operationId: retryEventDeletion
+      parameters:
+      - description: Deletion request id
+        in: path
+        name: request_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/DeleteEventsResponse'
+        "400":
+          description: The request is completed or failed, or is a Phase 1 request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Caller lacks the capability, or is a service account
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: No deletion request with this id
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: The request has no recorded failure and is already queued for
+            the next scheduled run
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Retry event deletion
       tags:
       - Events
       x-scope: delete
@@ -23536,8 +26145,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: Use when listing journal entries by period, event type, account,
-        customer, contract, performance obligation or source. Returns a paginated
+      description: Use when listing journal entries by period, event type, entry status,
+        account, customer, contract, performance obligation or source. Returns a paginated
         list with lines.
       operationId: queryJournalEntry
       parameters:
@@ -23669,6 +26278,7 @@ paths:
         - published
         - deleted
         - archived
+        - suppressed
         in: query
         name: status
         type: string
@@ -23676,6 +26286,7 @@ paths:
         - StatusPublished
         - StatusDeleted
         - StatusArchived
+        - StatusSuppressed
       - description: UpdatedAtGTE bounds updated_at, which every lifecycle change
           bumps.
         in: query
@@ -25142,6 +27753,7 @@ paths:
         - published
         - deleted
         - archived
+        - suppressed
         in: query
         name: status
         type: string
@@ -25149,6 +27761,7 @@ paths:
         - StatusPublished
         - StatusDeleted
         - StatusArchived
+        - StatusSuppressed
       produces:
       - application/json
       responses:
@@ -25576,6 +28189,127 @@ paths:
       tags:
       - Refunds
       x-scope: write
+  /revenue_recognition/recognize:
+    post:
+      consumes:
+      - application/json
+      description: Use to recognize revenue now instead of waiting for the daily run,
+        for one contract, one customer or the whole environment. Posts billing the
+        hooks missed, then recomputes the non-finalized (preview and draft) recognition
+        entries; finalized entries are never changed. Runs in the background; poll
+        GET /revenue_recognition/recognize/{workflow_id}.
+      operationId: recognizeRevenue
+      parameters:
+      - description: 'Scope: contract_id, customer_id, or empty for the whole environment'
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/RecognizeRevenueRequest'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/RevenueRecognitionRunResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Contract or customer not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: A run for this scope is already running
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Recognize revenue
+      tags:
+      - Revenue Recognition
+      x-scope: write
+  /revenue_recognition/recognize/{workflow_id}:
+    get:
+      description: 'Use to follow a run started from POST /revenue_recognition/recognize:
+        queued, running, completed or failed.'
+      operationId: getRevenueRecognition
+      parameters:
+      - description: Workflow ID returned when the run started
+        in: path
+        name: workflow_id
+        required: true
+        type: string
+      - description: Run ID returned when the run started; omit for the workflow ID's
+          latest run
+        in: query
+        name: run_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/RevenueRecognitionRunResponse'
+        "404":
+          description: Run not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get revenue recognition run
+      tags:
+      - Revenue Recognition
+      x-scope: read
+  /revenue_reports/invoicing_schedule:
+    post:
+      consumes:
+      - application/json
+      description: Use when showing what contracts or subscriptions invoiced, voided
+        and will still invoice per month, as invoice totals. Invoiced and void come
+        from finalized and voided invoices on their billing date; upcoming comes from
+        draft invoices and the invoice preview of each period not invoiced yet. Covers
+        at most 36 months.
+      operationId: getInvoicingSchedule
+      parameters:
+      - description: Invoicing schedule request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/InvoicingScheduleRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/InvoicingScheduleResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get invoicing schedule
+      tags:
+      - Revenue Reports
+      x-scope: read
   /revenue_reports/rollforward:
     post:
       consumes:
@@ -26380,9 +29114,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: 'Use when a customer stops temporarily. Pauses an active subscription
-        now: usage and arrear fixed charges up to the pause are billed on a closing
-        invoice, and every paused period after it gets a $0 skipped invoice.'
+      description: Use when a customer stops temporarily. Pauses an active subscription
+        now without raising an invoice.
       operationId: pauseSubscription
       parameters:
       - description: Subscription ID
@@ -26425,8 +29158,8 @@ paths:
       consumes:
       - application/json
       description: 'Use when a paused customer comes back. Resumes a paused subscription
-        now on its existing billing anchor: the first period runs from the resume
-        to the next billing date and its advance charges are invoiced at once.'
+        now without raising an invoice: its scheduled cancellation is removed and
+        the period''s invoice is billed at the period end.'
       operationId: resumeSubscription
       parameters:
       - description: Subscription ID
@@ -26985,6 +29718,7 @@ paths:
         - published
         - deleted
         - archived
+        - suppressed
         in: query
         name: status
         type: string
@@ -26992,6 +29726,7 @@ paths:
         - StatusPublished
         - StatusDeleted
         - StatusArchived
+        - StatusSuppressed
       - enum:
         - PENDING
         - PROCESSING
@@ -27232,8 +29967,9 @@ paths:
     get:
       consumes:
       - application/json
-      description: Use when listing or managing scheduled tasks in an admin UI. Returns
-        a list; supports filtering by status, type, and pagination.
+      description: |-
+        Use when listing or managing scheduled tasks in an admin UI. Returns all exports, including those without a connection; supports filtering and pagination.
+        report and analytics_view rows omit source_config when the caller lacks analytics read access.
       operationId: listScheduledTasks
       parameters:
       - description: Limit
@@ -27283,8 +30019,13 @@ paths:
     post:
       consumes:
       - application/json
-      description: Use when setting up recurring data exports or other scheduled jobs.
-        Ideal for report generation or syncing data on a schedule.
+      description: |-
+        Use when setting up recurring data exports or other scheduled jobs. Ideal for report generation or syncing data on a schedule.
+        connection_id is optional. Without it the export is written to a Flexprice-managed bucket (managed_copy=true) and downloaded from the console; job_config may then only set export_metadata_fields and compression. job_config is required when connection_id is set.
+        interval is hourly, daily, weekly, monthly or manual; 15MIN, 30MIN and custom are retired and rejected; a pre-existing export may still report one. Clients should tolerate new values. schedule ({hour, minute, day_of_week 0 (Sunday) to 6 (Saturday), day_of_month 1-28, timezone}) is required for weekly and monthly, optional for hourly and daily, and not allowed for manual; timezone is an IANA name and is required inside schedule. Weekly schedules require day_of_week and monthly schedules require day_of_month; each is rejected for other intervals. A schedule time that daylight saving skips or repeats in its timezone (for example 02:30 or 01:30 America/Los_Angeles) is rejected for daily, weekly and monthly exports.
+        Window = the previous full period before the scheduled time, in the schedule's timezone; weekly = the previous full ISO week (Monday 00:00 to the following Monday 00:00) whatever day_of_week is, so a Sunday run covers the week that ended six days earlier; monthly = previous calendar month; manual = previous UTC day unless a window is given.
+        entity_type report or analytics_view exports a predefined report or a saved view and requires source_config ({report_key, report_params} for report, {view_id} for analytics_view); source_config is rejected for other entity types and cannot be changed later. Clients should tolerate new entity_type values.
+        Report sources allow interval daily, weekly, monthly or manual; schedule is required unless manual. The window is the period before the scheduled time's date in the schedule's timezone, as whole UTC days (a Dec 1 00:30 Asia/Kolkata monthly run covers November UTC), and a custom run window must be whole UTC days and its end is exclusive (Nov 1 to Nov 10 excludes Nov 10). A timeseries report grain (or the report's default grain) may not be coarser than the interval: week or month on daily and month on weekly are rejected. export_metadata_fields is not allowed. These exports also need analytics read access.
       operationId: createScheduledTask
       parameters:
       - description: Scheduled Task
@@ -27351,8 +30092,9 @@ paths:
     get:
       consumes:
       - application/json
-      description: Use when you need to load a single scheduled task (e.g. to show
-        details in a UI or check its configuration).
+      description: |-
+        Use when you need to load a single scheduled task (e.g. to show details in a UI or check its configuration).
+        report and analytics_view exports need analytics read access; without it this returns 403.
       operationId: getScheduledTask
       parameters:
       - description: Scheduled Task ID
@@ -27371,6 +30113,10 @@ paths:
           description: Invalid request
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
         "404":
           description: Resource not found
           schema:
@@ -27387,8 +30133,9 @@ paths:
     put:
       consumes:
       - application/json
-      description: Use when pausing or resuming a scheduled task. Only the enabled
-        field can be changed.
+      description: |-
+        Use when pausing, resuming, renaming or rescheduling a scheduled task. Send at least one of enabled, name or schedule.
+        Changing schedule.timezone (an export without a schedule runs in UTC) is rejected once the export has a completed run; create a new export instead. A schedule time that daylight saving skips in its timezone is rejected for daily, weekly and monthly exports.
       operationId: updateScheduledTask
       parameters:
       - description: Scheduled Task ID
@@ -27396,7 +30143,7 @@ paths:
         name: id
         required: true
         type: string
-      - description: 'Update request (enabled: true/false to pause/resume)'
+      - description: Update request (enabled, name, schedule)
         in: body
         name: scheduled_task
         required: true
@@ -27430,8 +30177,11 @@ paths:
     post:
       consumes:
       - application/json
-      description: Use when you need to run a scheduled export immediately (e.g. on-demand
-        report or catch-up). Supports optional custom time range.
+      description: |-
+        Use when you need to run a scheduled export immediately (e.g. on-demand report or catch-up). Supports optional custom time range.
+        Without a requested time range, manual exports and exports with a schedule omit start_time and end_time from the response; other exports return the calculated range.
+        Returns 400 when the export is paused (enabled is false); turn it on first.
+        A custom window's end_time is exclusive: a window from Nov 1 to Nov 10 excludes Nov 10.
       operationId: triggerScheduledTaskRun
       parameters:
       - description: Scheduled Task ID
@@ -27695,6 +30445,7 @@ paths:
         - published
         - deleted
         - archived
+        - suppressed
         in: query
         name: status
         type: string
@@ -27702,6 +30453,7 @@ paths:
         - StatusPublished
         - StatusDeleted
         - StatusArchived
+        - StatusSuppressed
       - collectionFormat: csv
         in: query
         items:
@@ -28536,7 +31288,7 @@ paths:
         type: string
       - in: query
         name: credits_available_gt
-        type: number
+        type: string
       - in: query
         name: end_time
         type: string
@@ -28583,6 +31335,7 @@ paths:
         - published
         - deleted
         - archived
+        - suppressed
         in: query
         name: status
         type: string
@@ -28590,6 +31343,7 @@ paths:
         - StatusPublished
         - StatusDeleted
         - StatusArchived
+        - StatusSuppressed
       - enum:
         - INVOICE_PAYMENT
         - FREE_CREDIT_GRANT
@@ -29428,6 +32182,21 @@ paths:
           schema:
             $ref: '#/definitions/webhookDto.PaymentAttemptWebhookPayload'
       summary: payment.attempt.failed
+      tags:
+      - Payment and refund
+  /webhook-events/payment.attempt.succeeded:
+    post:
+      consumes:
+      - application/json
+      description: Fired when one charge attempt succeeds. Doc-only for parsing.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Webhook payload
+          schema:
+            $ref: '#/definitions/webhookDto.PaymentAttemptWebhookPayload'
+      summary: payment.attempt.succeeded
       tags:
       - Payment and refund
   /webhook-events/payment.created:

@@ -38,8 +38,8 @@ type ZohoClient interface {
 	SubmitInvoiceForApproval(ctx context.Context, zohoInvoiceID string) error
 	CreateItem(ctx context.Context, req *ItemCreateRequest) (*ItemResponse, error)
 	SearchItemByName(ctx context.Context, name string) (*ItemResponse, error)
-	// ResolveInvoiceCurrency returns currency_code and exchange_rate for Zoho create-invoice (base-currency conversion per Zoho Books).
-	ResolveInvoiceCurrency(ctx context.Context, invoiceCurrency string) (currencyCode string, exchangeRate float64, err error)
+	// ResolveInvoiceCurrency returns the Zoho currency_id and exchange_rate (vs the org base currency) for a currency code.
+	ResolveInvoiceCurrency(ctx context.Context, invoiceCurrency string) (currencyID string, exchangeRate float64, err error)
 	// GetZohoBooksWebhookConfig loads the published connection and returns the decrypted webhook signing secret (empty if unset).
 	GetZohoBooksWebhookConfig(ctx context.Context) (*connection.Connection, string, error)
 	// ListTaxes returns a paginated list of taxes from Zoho Books settings.
@@ -50,6 +50,17 @@ type ZohoClient interface {
 	ListTaxExemptions(ctx context.Context) ([]TaxExemption, error)
 	// GetZohoBooksSyncConfig loads the published connection and returns the
 	GetZohoBooksSyncConfig(ctx context.Context) (*types.SyncConfig, error)
+	// CreateCreditNote creates a credit note against the given Zoho invoice.
+	CreateCreditNote(ctx context.Context, zohoInvoiceID string, req *CreditNoteCreateRequest) (*CreditNoteResponse, error)
+	// RefundCreditNote records a refund paid out of the credit note.
+	RefundCreditNote(ctx context.Context, zohoCreditNoteID string, req *CreditNoteRefundRequest) (*CreditNoteRefundResponse, error)
+	// ApplyCreditNoteToInvoices applies the credit note's credit to the given invoices.
+	ApplyCreditNoteToInvoices(ctx context.Context, zohoCreditNoteID string, req *CreditNoteApplyRequest) error
+	GetCreditNote(ctx context.Context, zohoCreditNoteID string) (*CreditNoteResponse, error)
+	VoidCreditNote(ctx context.Context, zohoCreditNoteID string) error
+	ListInvoiceCreditsApplied(ctx context.Context, zohoInvoiceID string) ([]InvoiceCreditApplied, error)
+	// DeleteInvoiceAppliedCredit removes one applied credit from the invoice, by its creditnotes_invoice_id.
+	DeleteInvoiceAppliedCredit(ctx context.Context, zohoInvoiceID, creditNotesInvoiceID string) error
 }
 
 type Client struct {
@@ -252,9 +263,8 @@ func (c *Client) ListTaxExemptions(ctx context.Context) ([]TaxExemption, error) 
 	return resp.TaxExemptions, nil
 }
 
-// ResolveInvoiceCurrency maps a FlexPrice invoice currency to Zoho Books invoice fields.
-// If the invoice currency matches the Zoho organization base currency, exchange_rate is 1.
-// Otherwise the rate comes from Zoho Settings → Currencies (invoice currency must be enabled there).
+// ResolveInvoiceCurrency maps a FlexPrice currency to its Zoho Books currency_id and exchange rate.
+// The org base currency has rate 1; any other must be enabled under Zoho Settings → Currencies.
 func (c *Client) ResolveInvoiceCurrency(ctx context.Context, invoiceCurrency string) (string, float64, error) {
 	code := strings.TrimSpace(strings.ToUpper(invoiceCurrency))
 	if code == "" {
@@ -263,89 +273,48 @@ func (c *Client) ResolveInvoiceCurrency(ctx context.Context, invoiceCurrency str
 			Mark(ierr.ErrValidation)
 	}
 
-	base, err := c.getOrganizationBaseCurrency(ctx)
+	cur, err := c.getBooksCurrency(ctx, code)
 	if err != nil {
 		return "", 0, err
 	}
-	base = strings.TrimSpace(strings.ToUpper(base))
-	if base == "" {
-		return "", 0, ierr.NewError("Zoho organization base currency is empty").
-			WithHint("Check Zoho Books organization settings").
-			Mark(ierr.ErrInternal)
+	if cur.IsBaseCurrency {
+		return cur.CurrencyID, 1, nil
 	}
 
-	if code == base {
-		return code, 1, nil
-	}
-
-	rate, err := c.getBooksExchangeRate(ctx, code)
-	if err != nil {
-		return "", 0, err
-	}
-	if rate <= 0 {
+	if cur.ExchangeRate <= 0 {
 		err := ierr.NewError("invalid Zoho exchange rate for invoice currency").
 			WithHintf("Set a positive exchange rate for %s under Zoho Books → Settings → Currencies", code).
 			Mark(ierr.ErrValidation)
 		c.logger.Error(ctx, "resolved non-positive Zoho exchange rate",
 			"error", err,
 			"invoice_currency", code,
-			"base_currency", base,
-			"resolved_rate", rate)
+			"resolved_rate", cur.ExchangeRate)
 		return "", 0, err
 	}
 	c.logger.Info(ctx, "resolved Zoho exchange rate for invoice currency",
 		"invoice_currency", code,
-		"base_currency", base,
-		"exchange_rate", rate)
-	return code, rate, nil
+		"zoho_currency_id", cur.CurrencyID,
+		"exchange_rate", cur.ExchangeRate)
+	return cur.CurrencyID, cur.ExchangeRate, nil
 }
 
-func (c *Client) getOrganizationBaseCurrency(ctx context.Context) (string, error) {
-	conn, err := c.connectionRepo.GetByProvider(ctx, types.SecretProviderZohoBooks)
-	if err != nil {
-		return "", err
-	}
-	if conn == nil || conn.EncryptedSecretData.ZohoBooks == nil {
-		return "", ierr.NewError("Zoho Books connection not configured").Mark(ierr.ErrNotFound)
-	}
-	orgID := strings.TrimSpace(conn.EncryptedSecretData.ZohoBooks.OrganizationID)
-	if orgID == "" {
-		return "", ierr.NewError("Zoho organization_id missing on connection").Mark(ierr.ErrValidation)
-	}
-
+func (c *Client) getBooksCurrency(ctx context.Context, code string) (*booksCurrency, error) {
 	var resp struct {
-		Organization struct {
-			CurrencyCode string `json:"currency_code"`
-		} `json:"organization"`
-	}
-	path := fmt.Sprintf("/books/v3/organizations/%s", url.PathEscape(orgID))
-	if err := c.doBooksRequest(ctx, http.MethodGet, path, nil, nil, &resp); err != nil {
-		return "", err
-	}
-	return resp.Organization.CurrencyCode, nil
-}
-
-func (c *Client) getBooksExchangeRate(ctx context.Context, invoiceCurrency string) (float64, error) {
-	var resp struct {
-		Currencies []struct {
-			CurrencyCode string  `json:"currency_code"`
-			ExchangeRate float64 `json:"exchange_rate"`
-		} `json:"currencies"`
+		Currencies []booksCurrency `json:"currencies"`
 	}
 	if err := c.doBooksRequest(ctx, http.MethodGet, "/books/v3/settings/currencies", nil, nil, &resp); err != nil {
-		return 0, err
+		return nil, err
 	}
-	want := strings.TrimSpace(strings.ToUpper(invoiceCurrency))
-	for _, cur := range resp.Currencies {
-		if strings.EqualFold(strings.TrimSpace(cur.CurrencyCode), want) {
-			return cur.ExchangeRate, nil
+	for i := range resp.Currencies {
+		if strings.EqualFold(strings.TrimSpace(resp.Currencies[i].CurrencyCode), code) {
+			return &resp.Currencies[i], nil
 		}
 	}
 	available := make([]string, 0, len(resp.Currencies))
 	for _, cur := range resp.Currencies {
 		available = append(available, cur.CurrencyCode)
 	}
-	return 0, ierr.NewError(fmt.Sprintf("currency %s is not enabled in Zoho Books, currencies available: %v", want, available)).
+	return nil, ierr.NewError(fmt.Sprintf("currency %s is not enabled in Zoho Books, currencies available: %v", code, available)).
 		WithHint("Add it under Zoho Books → Settings → Currencies with an exchange rate vs your base currency, then retry.").
 		Mark(ierr.ErrValidation)
 }
@@ -554,4 +523,63 @@ func (c *Client) GetZohoBooksSyncConfig(ctx context.Context) (*types.SyncConfig,
 			Mark(ierr.ErrNotFound)
 	}
 	return conn.GetSyncConfig(), nil
+}
+
+func (c *Client) CreateCreditNote(ctx context.Context, zohoInvoiceID string, req *CreditNoteCreateRequest) (*CreditNoteResponse, error) {
+	var resp struct {
+		CreditNote CreditNoteResponse `json:"creditnote"`
+	}
+	query := map[string]string{"invoice_id": zohoInvoiceID}
+	if err := c.doBooksRequest(ctx, http.MethodPost, "/books/v3/creditnotes", query, req, &resp); err != nil {
+		return nil, err
+	}
+	return &resp.CreditNote, nil
+}
+
+func (c *Client) RefundCreditNote(ctx context.Context, zohoCreditNoteID string, req *CreditNoteRefundRequest) (*CreditNoteRefundResponse, error) {
+	var resp struct {
+		CreditNoteRefund CreditNoteRefundResponse `json:"creditnote_refund"`
+	}
+	path := fmt.Sprintf("/books/v3/creditnotes/%s/refunds", url.PathEscape(zohoCreditNoteID))
+	if err := c.doBooksRequest(ctx, http.MethodPost, path, nil, req, &resp); err != nil {
+		return nil, err
+	}
+	return &resp.CreditNoteRefund, nil
+}
+
+func (c *Client) ApplyCreditNoteToInvoices(ctx context.Context, zohoCreditNoteID string, req *CreditNoteApplyRequest) error {
+	path := fmt.Sprintf("/books/v3/creditnotes/%s/invoices", url.PathEscape(zohoCreditNoteID))
+	return c.doBooksRequest(ctx, http.MethodPost, path, nil, req, nil)
+}
+
+func (c *Client) GetCreditNote(ctx context.Context, zohoCreditNoteID string) (*CreditNoteResponse, error) {
+	var resp struct {
+		CreditNote CreditNoteResponse `json:"creditnote"`
+	}
+	path := fmt.Sprintf("/books/v3/creditnotes/%s", url.PathEscape(zohoCreditNoteID))
+	if err := c.doBooksRequest(ctx, http.MethodGet, path, nil, nil, &resp); err != nil {
+		return nil, err
+	}
+	return &resp.CreditNote, nil
+}
+
+func (c *Client) VoidCreditNote(ctx context.Context, zohoCreditNoteID string) error {
+	path := fmt.Sprintf("/books/v3/creditnotes/%s/status/void", url.PathEscape(zohoCreditNoteID))
+	return c.doBooksRequest(ctx, http.MethodPost, path, nil, nil, nil)
+}
+
+func (c *Client) ListInvoiceCreditsApplied(ctx context.Context, zohoInvoiceID string) ([]InvoiceCreditApplied, error) {
+	var resp struct {
+		Credits []InvoiceCreditApplied `json:"credits"`
+	}
+	path := fmt.Sprintf("/books/v3/invoices/%s/creditsapplied", url.PathEscape(zohoInvoiceID))
+	if err := c.doBooksRequest(ctx, http.MethodGet, path, nil, nil, &resp); err != nil {
+		return nil, err
+	}
+	return resp.Credits, nil
+}
+
+func (c *Client) DeleteInvoiceAppliedCredit(ctx context.Context, zohoInvoiceID, creditNotesInvoiceID string) error {
+	path := fmt.Sprintf("/books/v3/invoices/%s/creditsapplied/%s", url.PathEscape(zohoInvoiceID), url.PathEscape(creditNotesInvoiceID))
+	return c.doBooksRequest(ctx, http.MethodDelete, path, nil, nil, nil)
 }
