@@ -246,10 +246,9 @@ func NewRouter(
 			// the query/analytics routes take small filter bodies and reprocess
 			// takes none.
 			ingestBodyLimit := middleware.BodyLimitMiddleware(middleware.MaxEventIngestionBodyBytes)
-			ipAllowlist := middleware.APIKeyIPAllowlist(logger)
 
-			events.POST("", ipAllowlist, ingestBodyLimit, write(types.EntityEvent, types.ActionWrite, allowSuspended), handlers.Events.IngestEvent)
-			events.POST("/bulk", ipAllowlist, ingestBodyLimit, write(types.EntityEvent, types.ActionWrite, allowSuspended), handlers.Events.BulkIngestEvent)
+			events.POST("", ingestBodyLimit, write(types.EntityEvent, types.ActionWrite, allowSuspended), handlers.Events.IngestEvent)
+			events.POST("/bulk", ingestBodyLimit, write(types.EntityEvent, types.ActionWrite, allowSuspended), handlers.Events.BulkIngestEvent)
 			events.GET("", observe(types.EntityEvent), handlers.Events.GetEvents)
 			events.GET("/lookup", observe(types.EntityEvent), handlers.Events.GetEventByID)
 			events.GET("/:id", observe(types.EntityEvent), handlers.Events.GetEventByID) // legacy alias, remove once no caller uses /events/:id
@@ -258,7 +257,7 @@ func NewRouter(
 			events.POST("/usage/meter", observe(types.EntityEvent), handlers.Events.GetUsageByMeter)
 			events.POST("/analytics", observe(types.EntityEvent), handlers.Events.GetUsageAnalytics)
 			events.GET("/monitoring", observe(types.EntityEvent), handlers.Events.GetMonitoringData)
-			events.POST("/raw/bulk", ipAllowlist, ingestBodyLimit, write(types.EntityEvent, types.ActionWrite, allowSuspended), handlers.Events.BulkIngestRawEvent)
+			events.POST("/raw/bulk", ingestBodyLimit, write(types.EntityEvent, types.ActionWrite, allowSuspended), handlers.Events.BulkIngestRawEvent)
 			events.POST("/raw/reprocess/all", write(types.EntityEvent, types.ActionWrite), handlers.Events.ReprocessRawEvents)
 			events.POST("/raw/reprocess/pending", write(types.EntityEvent, types.ActionWrite), handlers.Events.ReprocessUnprocessedRawEvents)
 			events.POST("/delete", write(types.EntityEvent, types.ActionWrite, superAdminOnly), handlers.Events.DeleteEvents)

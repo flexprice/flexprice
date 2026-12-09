@@ -9,39 +9,27 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const ginKeyAPIKeyAllowlist = "api_key_ip_allowlist"
-
-type apiKeyAllowlist struct {
-	secretID string
-	cidrs    []string
-}
-
-func setAPIKeyAllowedCIDRs(c *gin.Context, actor types.Actor, cidrs []string) {
-	if len(cidrs) == 0 {
-		return
+// abortIfIPDenied rejects keys used off-allowlist.
+func abortIfIPDenied(c *gin.Context, enforce bool, log *logger.Logger, tenantID string, actor types.Actor, cidrs []string) bool {
+	clientIP := c.ClientIP()
+	if secret.IPAllowed(cidrs, clientIP) {
+		return false
 	}
-	c.Set(ginKeyAPIKeyAllowlist, apiKeyAllowlist{secretID: actor.ID, cidrs: cidrs})
-}
-
-// APIKeyIPAllowlist blocks unlisted client IPs.
-func APIKeyIPAllowlist(log *logger.Logger) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		v, ok := c.Get(ginKeyAPIKeyAllowlist)
-		if !ok {
-			c.Next()
-			return
-		}
-		allow := v.(apiKeyAllowlist)
-		clientIP := c.ClientIP()
-		if secret.IPAllowed(allow.cidrs, clientIP) {
-			c.Next()
-			return
-		}
-		log.Warn(c.Request.Context(), "api key used from disallowed ip",
-			"secret_id", allow.secretID,
-			"tenant_id", types.GetTenantID(c.Request.Context()),
-			"client_ip", clientIP,
-		)
-		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "request IP not allowed for this API key"})
+	fields := []interface{}{
+		"secret_id", actor.ID,
+		"tenant_id", tenantID,
+		"client_ip", clientIP,
+		"enforced", enforce,
 	}
+	// Forwarded header ignored: trusted_proxies misconfigured.
+	if c.GetHeader("X-Forwarded-For") != "" && clientIP == c.RemoteIP() {
+		log.Error(c.Request.Context(), "api key ip allowlist: client ip unresolved", fields...)
+	} else {
+		log.Warn(c.Request.Context(), "api key used from disallowed ip", fields...)
+	}
+	if !enforce {
+		return false
+	}
+	c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "request IP not allowed for this API key"})
+	return true
 }
