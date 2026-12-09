@@ -1182,23 +1182,6 @@ func (c *Configuration) ValidateUsageRollup() error {
 	return nil
 }
 
-// UsageRollupConsumersWithoutDedup names the dedup flag of each enabled meter usage consumer that writes the usage
-// rollup without Redis dedup. A redelivered batch then counts twice in real time, until the checkpoint job
-// finalizes its hour from ClickHouse.
-func (c *Configuration) UsageRollupConsumersWithoutDedup() []string {
-	if !c.UsageRollup.IsEnabledForAnyTenant() {
-		return nil
-	}
-	var flags []string
-	if c.MeterUsageTracking.Enabled && !c.MeterUsageTracking.RedisDeduplicationEnabled {
-		flags = append(flags, "meter_usage_tracking.redis_deduplication_enabled")
-	}
-	if c.BulkMeterUsageTracking.Enabled && !c.BulkMeterUsageTracking.RedisDeduplicationEnabled {
-		flags = append(flags, "bulk_meter_usage_tracking.redis_deduplication_enabled")
-	}
-	return flags
-}
-
 // EntitlementGrantsConfig controls entitlement grant behaviour outside billing.
 type EntitlementGrantsConfig struct {
 	// RefreshOnRead lets entitlement reads with refresh_grants=true evaluate grants first.

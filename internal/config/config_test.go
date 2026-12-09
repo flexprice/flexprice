@@ -370,34 +370,6 @@ func TestValidateUsageRollupWindows(t *testing.T) {
 	assert.NoError(t, cfg.ValidateUsageRollup(), "dedup off is warned about, not refused")
 }
 
-func TestUsageRollupConsumersWithoutDedup(t *testing.T) {
-	const single, bulk = "meter_usage_tracking.redis_deduplication_enabled", "bulk_meter_usage_tracking.redis_deduplication_enabled"
-	tests := []struct {
-		name                       string
-		rollupOn                   bool
-		singleEnabled, singleDedup bool
-		bulkEnabled, bulkDedup     bool
-		want                       []string
-	}{
-		{name: "rollup off", singleEnabled: true, bulkEnabled: true},
-		{name: "both consumers dedup", rollupOn: true, singleEnabled: true, singleDedup: true, bulkEnabled: true, bulkDedup: true},
-		{name: "a disabled consumer without dedup is fine", rollupOn: true, bulkEnabled: true, bulkDedup: true},
-		{name: "enabled single consumer without dedup", rollupOn: true, singleEnabled: true, bulkEnabled: true, bulkDedup: true, want: []string{single}},
-		{name: "both enabled without dedup", rollupOn: true, singleEnabled: true, bulkEnabled: true, want: []string{single, bulk}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			cfg := &Configuration{}
-			if tt.rollupOn {
-				cfg.UsageRollup = UsageRollupConfig{Enabled: true, EnabledTenants: []string{"tenant_1"}}
-			}
-			cfg.MeterUsageTracking.Enabled, cfg.MeterUsageTracking.RedisDeduplicationEnabled = tt.singleEnabled, tt.singleDedup
-			cfg.BulkMeterUsageTracking.Enabled, cfg.BulkMeterUsageTracking.RedisDeduplicationEnabled = tt.bulkEnabled, tt.bulkDedup
-			assert.Equal(t, tt.want, cfg.UsageRollupConsumersWithoutDedup())
-		})
-	}
-}
-
 func TestDeduplicationTTLFromYAMLAndEnv(t *testing.T) {
 	cfg, err := NewConfig()
 	if err != nil {
