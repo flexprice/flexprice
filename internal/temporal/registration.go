@@ -40,6 +40,7 @@ import (
 	taskActivities "github.com/flexprice/flexprice/internal/temporal/activities/task"
 	whopActivities "github.com/flexprice/flexprice/internal/temporal/activities/whop"
 	workflowActivities "github.com/flexprice/flexprice/internal/temporal/activities/workflow"
+	workflowRunActivities "github.com/flexprice/flexprice/internal/temporal/activities/workflowrun"
 	zohoActivities "github.com/flexprice/flexprice/internal/temporal/activities/zoho"
 	temporalService "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/temporal/workflows"
@@ -334,6 +335,7 @@ func RegisterWorkflowsAndActivities(
 	envActivities := environmentActivities.NewEnvironmentActivities(params)
 
 	beActivities := billingEntityActivities.NewBillingEntityActivities(params)
+	workflowDefinitionActs := workflowRunActivities.NewWorkflowRunActivities(service.NewWorkflowRunService(params))
 
 	// Reprocess raw events activities
 	rawEventsReprocessingService := service.NewRawEventsReprocessingService(params)
@@ -435,6 +437,7 @@ func RegisterWorkflowsAndActivities(
 			replayDLQActivities,
 			envActivities,
 			beActivities,
+			workflowDefinitionActs,
 			cronBundle,
 			alertActs,
 			marketplaceFlushActivities,
@@ -492,6 +495,7 @@ func buildWorkerConfig(
 	replayDLQActivities *dlqActivities.ReplayDLQActivities,
 	envActivities *environmentActivities.EnvironmentActivities,
 	beActivities *billingEntityActivities.BillingEntityActivities,
+	workflowDefinitionActs *workflowRunActivities.WorkflowRunActivities,
 	cron *cronActivityBundle,
 	alertActs *alertActivities.AlertActivities,
 	marketplaceFlushActivities *marketplaceActivities.FlushActivities,
@@ -694,6 +698,16 @@ func buildWorkerConfig(
 		)
 		activitiesList = append(activitiesList,
 			eventDeletionActivities,
+		)
+
+	case types.TemporalTaskQueueWorkflowRuns:
+		workflowsList = append(workflowsList,
+			workflows.WorkflowRunWorkflow,
+		)
+		activitiesList = append(activitiesList,
+			workflowDefinitionActs.MarkWorkflowRunStartedActivity,
+			workflowDefinitionActs.FinishWorkflowRunActivity,
+			workflowDefinitionActs.EnsureCustomerActivity,
 		)
 
 	case types.TemporalTaskQueueCron:
