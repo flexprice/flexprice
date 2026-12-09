@@ -73,6 +73,7 @@ type Handlers struct {
 	Settings                 *v1.SettingsHandler
 	SetupIntent              *v1.SetupIntentHandler
 	Group                    *v1.GroupHandler
+	Flow                     *v1.FlowHandler
 	ScheduledTask            *v1.ScheduledTaskHandler
 	AlertLogsHandler         *v1.AlertLogsHandler
 	AlertSettingsHandler     *v1.AlertSettingsHandler
@@ -446,6 +447,23 @@ func NewRouter(
 			group.POST("/search", observe(types.EntityGroup), handlers.Group.QueryGroups)
 			group.GET("/:id", observe(types.EntityGroup), handlers.Group.GetGroup)
 			group.DELETE("/:id", write(types.EntityGroup, types.ActionWrite), handlers.Group.DeleteGroup)
+		}
+
+		flows := v1Private.Group("/flows")
+		{
+			flows.POST("", write(types.EntityFlow, types.ActionWrite), handlers.Flow.CreateFlow)
+			flows.GET("", observe(types.EntityFlow), handlers.Flow.ListFlows)
+			flows.GET("/lookup/:lookup_key", observe(types.EntityFlow), handlers.Flow.GetFlowByLookupKey)
+			flows.GET("/:id", observe(types.EntityFlow), handlers.Flow.GetFlow)
+			flows.PUT("/:id", write(types.EntityFlow, types.ActionWrite), handlers.Flow.UpdateFlow)
+			flows.DELETE("/:id", write(types.EntityFlow, types.ActionWrite), handlers.Flow.DeleteFlow)
+			flows.GET("/:id/versions/:version", observe(types.EntityFlow), handlers.Flow.GetFlowVersion)
+		}
+
+		flowActions := v1Private.Group("/flow-actions")
+		{
+			flowActions.GET("", observe(types.EntityFlow), handlers.Flow.ListFlowActions)
+			flowActions.GET("/:name", observe(types.EntityFlow), handlers.Flow.GetFlowAction)
 		}
 
 		subscription := v1Private.Group("/subscriptions")
