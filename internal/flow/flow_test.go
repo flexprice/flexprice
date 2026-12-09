@@ -263,6 +263,13 @@ func TestValidate(t *testing.T) {
 		{name: "or to the other branch", def: branchFlow(upgradeElse, `{"$ref": "steps.starter.output.subscription_id", "$or": {"$ref": "steps.upgrade.output.subscription_id"}}`)},
 		{name: "branch step without or", def: branchFlow(upgradeElse, `{"$ref": "steps.starter.output.subscription_id"}`), wantPaths: []string{"steps.next.inputs.customer_id"}},
 		{name: "or fixed", def: branchFlow(upgradeElse, `{"$ref": "steps.starter.output.subscription_id", "$or": "sub_fixed"}`)},
+		{name: "or null", def: branchFlow(upgradeElse, `{"$ref": "steps.starter.output.subscription_id", "$or": null}`), wantPaths: []string{"steps.next.inputs.customer_id"}},
+		{
+			name: "or to an optional input",
+			def: strings.Replace(branchFlow(upgradeElse, `{"$ref": "steps.starter.output.subscription_id", "$or": {"$ref": "input.fallback_id"}}`),
+				`"inputs": {"external_customer_id"`, `"inputs": {"fallback_id": {"type": "string"}, "external_customer_id"`, 1),
+			wantPaths: []string{"steps.next.inputs.customer_id"},
+		},
 		{name: "or to a step that doesn't exist", def: branchFlow(upgradeElse, `{"$ref": "steps.customer.output.customer_id", "$or": {"$ref": "steps.typo.output.x"}}`), wantPaths: []string{"steps.next.inputs.customer_id"}},
 		{name: "or to a step inside a nested if", def: branchFlow(nestedElse, `{"$ref": "steps.starter.output.subscription_id", "$or": {"$ref": "steps.deep.output.subscription_id"}}`), wantPaths: []string{"steps.next.inputs.customer_id"}},
 		{name: "or to a step that always runs", def: branchFlow(upgradeElse, `{"$ref": "steps.starter.output.subscription_id", "$or": {"$ref": "steps.customer.output.customer_id"}}`)},

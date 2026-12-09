@@ -392,11 +392,14 @@ func (v *validation) orIsTotal(or *Value, at branchRef, sc scope) bool {
 		return false
 	}
 	if !or.IsRef() {
-		return true
+		return or.Fixed != nil
 	}
 
 	ref, _ := ParseRef(or.Ref)
-	if ref.Input != "" || sc.available[ref.StepID] {
+	if ref.Input != "" {
+		return v.def.Inputs[ref.Input].Required
+	}
+	if sc.available[ref.StepID] {
 		return true
 	}
 
