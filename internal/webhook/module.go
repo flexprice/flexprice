@@ -69,6 +69,7 @@ func providePayloadBuilderFactory(
 	entitlementGrantService service.EntitlementGrantService,
 	entityIntegrationMappingService service.EntityIntegrationMappingService,
 	commitmentService service.CommitmentService,
+	flowRunService service.FlowRunService,
 ) payload.PayloadBuilderFactory {
 	services := payload.NewServices(
 		invoiceService,
@@ -89,6 +90,7 @@ func providePayloadBuilderFactory(
 		entitlementGrantService,
 		entityIntegrationMappingService,
 		commitmentService,
+		flowRunService,
 	)
 	return payload.NewPayloadBuilderFactory(services)
 }

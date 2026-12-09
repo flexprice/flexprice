@@ -33,10 +33,10 @@ var categoryOrder = []Category{CategoryLogic, CategoryCustomer, CategorySubscrip
 
 // RetryPolicy is the Temporal retry policy of an action's activity.
 type RetryPolicy struct {
-	InitialInterval    time.Duration
-	BackoffCoefficient float64
-	MaximumInterval    time.Duration
-	MaximumAttempts    int32
+	InitialInterval    time.Duration `json:"initial_interval"`
+	BackoffCoefficient float64       `json:"backoff_coefficient"`
+	MaximumInterval    time.Duration `json:"maximum_interval"`
+	MaximumAttempts    int32         `json:"maximum_attempts"`
 }
 
 var defaultRetry = RetryPolicy{
@@ -47,6 +47,12 @@ var defaultRetry = RetryPolicy{
 }
 
 const defaultStartToClose = 2 * time.Minute
+
+// Bookkeeping activities of the flow run workflow.
+const (
+	ActivityMarkRunStarted = "MarkFlowRunStartedActivity"
+	ActivityFinishRun      = "FinishFlowRunActivity"
+)
 
 // Input is an action input that validates itself.
 type Input interface {

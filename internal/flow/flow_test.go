@@ -432,3 +432,166 @@ func TestFixedEntityRefs(t *testing.T) {
 	refs := FixedEntityRefs(def, NewCatalog())
 	assert.Equal(t, []EntityRef{{Path: "steps.plan.inputs.plan_id", Entity: "plan", ID: "plan_pro"}}, refs)
 }
+
+func mustValue(t *testing.T, raw string) Value {
+	t.Helper()
+	var v Value
+	require.NoError(t, json.Unmarshal([]byte(raw), &v))
+	return v
+}
+
+func TestResolveInputs(t *testing.T) {
+	st := RunState{
+		Input: map[string]any{"x": "org_42"},
+		Outputs: map[string]map[string]any{
+			"a": {"decision": "changed"},
+			"b": {"id": "sub_b"},
+		},
+	}
+
+	tests := []struct {
+		name  string
+		value string
+		want  any
+		omit  bool
+	}{
+		{name: "fixed", value: `"plan_pro"`, want: "plan_pro"},
+		{name: "input present", value: `{"$ref":"input.x"}`, want: "org_42"},
+		{name: "input absent", value: `{"$ref":"input.y"}`, omit: true},
+		{name: "step not run uses or", value: `{"$ref":"steps.c.output.id","$or":{"$ref":"steps.b.output.id"}}`, want: "sub_b"},
+		{name: "key absent uses fixed or", value: `{"$ref":"steps.a.output.previous_plan_id","$or":"none"}`, want: "none"},
+		{name: "or also absent", value: `{"$ref":"steps.c.output.id","$or":{"$ref":"steps.d.output.id"}}`, omit: true},
+		{name: "group", value: `{"change_at":{"$ref":"input.x"},"proration_behavior":"none"}`, want: map[string]any{"change_at": "org_42", "proration_behavior": "none"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := ResolveInputs(map[string]Value{"k": mustValue(t, tt.value)}, st)
+			v, ok := got["k"]
+			if tt.omit {
+				assert.False(t, ok)
+				return
+			}
+			require.True(t, ok)
+			assert.Equal(t, tt.want, v)
+		})
+	}
+}
+
+func TestSelectBranch(t *testing.T) {
+	then := []Step{{ID: "then_step"}}
+	els := []Step{{ID: "else_step"}}
+	state := func(decision string) RunState {
+		return RunState{Outputs: map[string]map[string]any{"customer": {"decision": decision}}}
+	}
+
+	tests := []struct {
+		name      string
+		condition string
+		els       []Step
+		st        RunState
+		want      []Step
+		wantCode  ErrorCode
+	}{
+		{name: "true takes then", condition: "steps.customer.output.decision == 'created'", els: els, st: state("created"), want: then},
+		{name: "false takes else", condition: "steps.customer.output.decision == 'created'", els: els, st: state("existing"), want: els},
+		{name: "false without else", condition: "steps.customer.output.decision == 'created'", st: state("existing")},
+		{name: "eval error", condition: "steps.customer.output.decision + 1", els: els, st: state("created"), wantCode: ErrorCodeConditionError},
+		{name: "not a bool", condition: "'x'", els: els, st: state("created"), wantCode: ErrorCodeConditionError},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := SelectBranch(Step{ID: "route", Kind: StepKindIf, Condition: tt.condition, Then: then, Else: tt.els}, tt.st)
+			if tt.wantCode != "" {
+				var stepErr *StepError
+				require.True(t, ierr.As(err, &stepErr))
+				assert.Equal(t, tt.wantCode, stepErr.Code)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestCheckRunInput(t *testing.T) {
+	def := &Definition{
+		Inputs: map[string]InputSpec{
+			"name":   {Type: InputTypeString, Required: true},
+			"n":      {Type: InputTypeNumber},
+			"flag":   {Type: InputTypeBoolean},
+			"when":   {Type: InputTypeTimestamp},
+			"region": {Type: InputTypeString},
+		},
+		Concurrency: &Concurrency{Key: Value{Ref: "input.region"}},
+	}
+
+	tests := []struct {
+		name      string
+		input     map[string]any
+		wantPaths []string
+	}{
+		{name: "valid", input: map[string]any{"name": "a", "n": 1.5, "flag": true, "when": "2026-12-09T10:00:00Z"}},
+		{name: "required missing", input: map[string]any{}, wantPaths: []string{"input.name"}},
+		{name: "string wrong type", input: map[string]any{"name": 5.0}, wantPaths: []string{"input.name"}},
+		{name: "number wrong type", input: map[string]any{"name": "a", "n": "1"}, wantPaths: []string{"input.n"}},
+		{name: "boolean wrong type", input: map[string]any{"name": "a", "flag": "true"}, wantPaths: []string{"input.flag"}},
+		{name: "timestamp wrong type", input: map[string]any{"name": "a", "when": "yesterday"}, wantPaths: []string{"input.when"}},
+		{name: "unknown key", input: map[string]any{"name": "a", "extra": 1.0}, wantPaths: []string{"input.extra"}},
+		{name: "concurrency value too long", input: map[string]any{"name": "a", "region": strings.Repeat("x", 256)}, wantPaths: []string{"input.region"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := def.CheckRunInput(tt.input)
+			if len(tt.wantPaths) == 0 {
+				require.NoError(t, err)
+				return
+			}
+			assert.Equal(t, tt.wantPaths, problemPaths(t, err))
+		})
+	}
+}
+
+func TestConcurrencyValue(t *testing.T) {
+	keyed := &Definition{
+		Inputs:      map[string]InputSpec{"org": {Type: InputTypeString}, "n": {Type: InputTypeNumber}},
+		Concurrency: &Concurrency{Key: Value{Ref: "input.org"}},
+	}
+	numeric := &Definition{
+		Inputs:      map[string]InputSpec{"n": {Type: InputTypeNumber}},
+		Concurrency: &Concurrency{Key: Value{Ref: "input.n"}},
+	}
+
+	assert.Equal(t, "org_42", keyed.ConcurrencyValue(map[string]any{"org": "org_42"}))
+	assert.Equal(t, "", keyed.ConcurrencyValue(map[string]any{}))
+	assert.Equal(t, "", (&Definition{}).ConcurrencyValue(map[string]any{"org": "org_42"}))
+	assert.Equal(t, "12345678901", numeric.ConcurrencyValue(map[string]any{"n": 12345678901.0}))
+}
+
+func TestRequestHash(t *testing.T) {
+	hash := func(flowID, input string) string {
+		t.Helper()
+		var m map[string]any
+		require.NoError(t, json.Unmarshal([]byte(input), &m))
+		h, err := RequestHash(flowID, m)
+		require.NoError(t, err)
+		return h
+	}
+
+	base := hash("flow_a", `{"a":"x","b":2}`)
+	assert.Len(t, base, 64)
+	assert.Equal(t, base, hash("flow_a", `{"b":2,"a":"x"}`))
+	assert.Equal(t, hash("flow_a", `{"n":1}`), hash("flow_a", `{"n":1.0}`))
+	assert.NotEqual(t, base, hash("flow_b", `{"a":"x","b":2}`))
+	assert.NotEqual(t, base, hash("flow_a", `{"a":"y","b":2}`))
+}
+
+func TestWorkflowID(t *testing.T) {
+	a := WorkflowID("flow_1", "frun_1", "org_42")
+	assert.Equal(t, a, WorkflowID("flow_1", "frun_2", "org_42"))
+	assert.NotEqual(t, a, WorkflowID("flow_1", "frun_1", "org_43"))
+	assert.NotEqual(t, a, WorkflowID("flow_2", "frun_1", "org_42"))
+	assert.NotEqual(t, WorkflowID("flow_1", "frun_1", ""), WorkflowID("flow_1", "frun_2", ""))
+}

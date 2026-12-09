@@ -26,7 +26,7 @@ func ErrorHandler() gin.HandlerFunc {
 
 			response := ierr.ErrorResponse{
 				Code:           code,
-				Message:        getDisplayMessage(err),
+				Message:        ierr.DisplayMessage(err),
 				HTTPStatusCode: status,
 				Details:        getSafeDetails(err),
 			}
@@ -34,19 +34,6 @@ func ErrorHandler() gin.HandlerFunc {
 			c.JSON(status, response)
 		}
 	}
-}
-
-func getDisplayMessage(err error) string {
-	if hints := errors.GetAllHints(err); len(hints) > 0 {
-		// Get the first non-empty hint - GetAllHints is post-order traversal
-		for _, hint := range hints {
-			if hint = strings.TrimSpace(hint); hint != "" {
-				return hint
-			}
-		}
-	}
-	// fallback to the error message
-	return "An unexpected error occurred"
 }
 
 func getSafeDetails(err error) map[string]any {

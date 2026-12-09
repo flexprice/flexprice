@@ -38,16 +38,32 @@ func (s FlowRunStatus) IsFinal() bool {
 	return s == FlowRunStatusCompleted || s == FlowRunStatusFailed
 }
 
+// FlowRunConflictReason says why POST /flow-runs returned 409.
+type FlowRunConflictReason string
+
+const (
+	FlowRunConflictReasonRunInProgress        FlowRunConflictReason = "run_in_progress"
+	FlowRunConflictReasonIdempotencyKeyReused FlowRunConflictReason = "idempotency_key_reused"
+)
+
+// FlowStepStatus is the outcome of one step.
+type FlowStepStatus string
+
+const (
+	FlowStepStatusSucceeded FlowStepStatus = "succeeded"
+	FlowStepStatusFailed    FlowStepStatus = "failed"
+)
+
 // FlowRunError is the failure recorded on a step.
 type FlowRunError struct {
-	StepID  string `json:"step_id"`
+	StepID  string `json:"step_id,omitempty"`
 	Code    string `json:"code"`
 	Message string `json:"message"`
 }
 
 // FlowStepResult is the recorded outcome of one step.
 type FlowStepResult struct {
-	Status string         `json:"status"`
+	Status FlowStepStatus `json:"status"`
 	Output map[string]any `json:"output,omitempty"`
 	Error  *FlowRunError  `json:"error,omitempty"`
 }

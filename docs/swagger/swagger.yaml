@@ -118,6 +118,15 @@ definitions:
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
     type: object
+  ListFlowRunsResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/FlowRunResponse'
+        type: array
+      pagination:
+        $ref: '#/definitions/types.PaginationResponse'
+    type: object
   ListFlowsResponse:
     properties:
       items:
@@ -3652,6 +3661,21 @@ definitions:
     - lookup_key
     - name
     type: object
+  CreateFlowRunRequest:
+    properties:
+      flow_id:
+        type: string
+      flow_lookup_key:
+        type: string
+      idempotency_key:
+        maxLength: 255
+        type: string
+      input:
+        additionalProperties: {}
+        type: object
+    required:
+    - idempotency_key
+    type: object
   CreateGroupRequest:
     properties:
       entity_type:
@@ -5829,6 +5853,36 @@ definitions:
         type: string
       updated_by:
         type: string
+    type: object
+  FlowRunResponse:
+    properties:
+      completed_at:
+        type: string
+      concurrency_value:
+        type: string
+      created_at:
+        type: string
+      error:
+        $ref: '#/definitions/types.FlowRunError'
+      flow_id:
+        type: string
+      flow_lookup_key:
+        type: string
+      flow_version_id:
+        type: string
+      id:
+        type: string
+      idempotency_key:
+        type: string
+      input:
+        additionalProperties: {}
+        type: object
+      output:
+        $ref: '#/definitions/types.FlowRunOutput'
+      started_at:
+        type: string
+      status:
+        $ref: '#/definitions/types.FlowRunStatus'
     type: object
   FlowVersionResponse:
     properties:
@@ -17354,6 +17408,8 @@ definitions:
     - commitment.created
     - commitment.updated
     - commitment.terminated
+    - flow_run.completed
+    - flow_run.failed
     - billing_terms.created
     - billing_terms.updated
     - billing_instalment.created
@@ -17436,6 +17492,8 @@ definitions:
     - WebhookEventCommitmentCreated
     - WebhookEventCommitmentUpdated
     - WebhookEventCommitmentTerminated
+    - WebhookEventFlowRunCompleted
+    - WebhookEventFlowRunFailed
     - WebhookEventBillingTermsCreated
     - WebhookEventBillingTermsUpdated
     - WebhookEventBillingInstalmentCreated
@@ -18612,6 +18670,49 @@ definitions:
       view_id:
         type: string
     type: object
+  types.FlowRunError:
+    properties:
+      code:
+        type: string
+      message:
+        type: string
+      step_id:
+        type: string
+    type: object
+  types.FlowRunOutput:
+    additionalProperties:
+      $ref: '#/definitions/types.FlowStepResult'
+    type: object
+  types.FlowRunStatus:
+    enum:
+    - queued
+    - running
+    - completed
+    - failed
+    type: string
+    x-enum-varnames:
+    - FlowRunStatusQueued
+    - FlowRunStatusRunning
+    - FlowRunStatusCompleted
+    - FlowRunStatusFailed
+  types.FlowStepResult:
+    properties:
+      error:
+        $ref: '#/definitions/types.FlowRunError'
+      output:
+        additionalProperties: {}
+        type: object
+      status:
+        $ref: '#/definitions/types.FlowStepStatus'
+    type: object
+  types.FlowStepStatus:
+    enum:
+    - succeeded
+    - failed
+    type: string
+    x-enum-varnames:
+    - FlowStepStatusSucceeded
+    - FlowStepStatusFailed
   types.InstrumentDetails:
     properties:
       bank:
@@ -19032,6 +19133,34 @@ definitions:
         $ref: '#/definitions/types.WebhookEventName'
       feature:
         $ref: '#/definitions/webhookDto.Feature'
+    type: object
+  webhookDto.FlowRunSummary:
+    properties:
+      completed_at:
+        type: string
+      error:
+        $ref: '#/definitions/types.FlowRunError'
+      flow_id:
+        type: string
+      flow_lookup_key:
+        type: string
+      flow_version_id:
+        type: string
+      id:
+        type: string
+      idempotency_key:
+        type: string
+      started_at:
+        type: string
+      status:
+        $ref: '#/definitions/types.FlowRunStatus'
+    type: object
+  webhookDto.FlowRunWebhookPayload:
+    properties:
+      event_type:
+        $ref: '#/definitions/types.WebhookEventName'
+      flow_run:
+        $ref: '#/definitions/webhookDto.FlowRunSummary'
     type: object
   webhookDto.Invoice:
     properties:
@@ -25042,6 +25171,170 @@ paths:
       summary: Get flow action
       tags:
       - Flow Actions
+  /flow-runs:
+    get:
+      description: Use when listing runs, newest first, filtered by flow, status,
+        concurrency value or creation time.
+      operationId: listFlowRuns
+      parameters:
+      - in: query
+        name: concurrency_value
+        type: string
+      - in: query
+        name: end_time
+        type: string
+      - in: query
+        name: expand
+        type: string
+      - in: query
+        name: flow_id
+        type: string
+      - in: query
+        maximum: 1000
+        minimum: 1
+        name: limit
+        type: integer
+      - in: query
+        minimum: 0
+        name: offset
+        type: integer
+      - enum:
+        - asc
+        - desc
+        in: query
+        name: order
+        type: string
+      - in: query
+        name: sort
+        type: string
+      - in: query
+        name: start_time
+        type: string
+      - collectionFormat: csv
+        in: query
+        items:
+          enum:
+          - queued
+          - running
+          - completed
+          - failed
+          type: string
+        name: status
+        type: array
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ListFlowRunsResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Flows are not enabled for this environment
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List flow runs
+      tags:
+      - Flow Runs
+    post:
+      consumes:
+      - application/json
+      description: 'Use when starting a flow, by flow_lookup_key or flow_id, with
+        its input. The run executes the flow''s current version in the background:
+        202 returns it queued, and GET /flow-runs/{id} or the flow_run.completed and
+        flow_run.failed webhooks give the outcome. Sending the same idempotency_key
+        and request again returns the same run with 200.'
+      operationId: createFlowRun
+      parameters:
+      - description: Flow run
+        in: body
+        name: flow_run
+        required: true
+        schema:
+          $ref: '#/definitions/CreateFlowRunRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Run already created for this idempotency_key
+          schema:
+            $ref: '#/definitions/FlowRunResponse'
+        "202":
+          description: Run accepted
+          schema:
+            $ref: '#/definitions/FlowRunResponse'
+        "400":
+          description: Invalid request or input
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Flows are not enabled for this environment
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Flow not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: details.reason is idempotency_key_reused (same idempotency_key,
+            different request) or run_in_progress (a run already holds the concurrency
+            value; details.flow_run_id names it)
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Trigger flow run
+      tags:
+      - Flow Runs
+  /flow-runs/{id}:
+    get:
+      description: 'Use when checking a run''s outcome: its status, input, the version
+        it executed, each step''s result and, when it failed, the error with the failed
+        step, code and message.'
+      operationId: getFlowRun
+      parameters:
+      - description: Flow run ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/FlowRunResponse'
+        "403":
+          description: Flows are not enabled for this environment
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Flow run not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get flow run
+      tags:
+      - Flow Runs
   /flows:
     get:
       description: Use when listing the environment's flows, each with its current
@@ -32118,6 +32411,38 @@ paths:
       summary: feature.wallet_balance.alert
       tags:
       - Feature and entitlement
+  /webhook-events/flow_run.completed:
+    post:
+      consumes:
+      - application/json
+      description: Fired when a flow run completes; every step succeeded. Step results
+        come from GET /flow-runs/{id}. Doc-only for parsing.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Webhook payload
+          schema:
+            $ref: '#/definitions/webhookDto.FlowRunWebhookPayload'
+      summary: flow_run.completed
+      tags:
+      - Flow Runs
+  /webhook-events/flow_run.failed:
+    post:
+      consumes:
+      - application/json
+      description: Fired when a flow run fails. `flow_run.error` names the failed
+        step, its code and message. Doc-only for parsing.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Webhook payload
+          schema:
+            $ref: '#/definitions/webhookDto.FlowRunWebhookPayload'
+      summary: flow_run.failed
+      tags:
+      - Flow Runs
   /webhook-events/invoice.communication.triggered:
     post:
       consumes:

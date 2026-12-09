@@ -30,6 +30,7 @@ type Services struct {
 	EntitlementGrantSvc             service.EntitlementGrantService
 	EntityIntegrationMappingService service.EntityIntegrationMappingService
 	CommitmentService               service.CommitmentService
+	FlowRunService                  service.FlowRunService
 }
 
 // NewServices creates a new Services container
@@ -52,6 +53,7 @@ func NewServices(
 	entitlementGrantSvc service.EntitlementGrantService,
 	entityIntegrationMappingService service.EntityIntegrationMappingService,
 	commitmentService service.CommitmentService,
+	flowRunService service.FlowRunService,
 ) *Services {
 	return &Services{
 		InvoiceService:                  invoiceService,
@@ -72,5 +74,6 @@ func NewServices(
 		EntitlementGrantSvc:             entitlementGrantSvc,
 		EntityIntegrationMappingService: entityIntegrationMappingService,
 		CommitmentService:               commitmentService,
+		FlowRunService:                  flowRunService,
 	}
 }

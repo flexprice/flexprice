@@ -24,6 +24,7 @@ var _ = []any{
 	(*webhookDto.SpendAlertEvent)(nil),
 	(*webhookDto.EntitlementWebhookPayload)(nil),
 	(*webhookDto.CommitmentWebhookPayload)(nil),
+	(*webhookDto.FlowRunWebhookPayload)(nil),
 	(*webhookDto.WalletWebhookPayload)(nil),
 	(*webhookDto.TransactionWebhookPayload)(nil),
 	(*webhookDto.TransactionUpdatedWebhookPayload)(nil),
@@ -452,6 +453,26 @@ func WebhookEventFeatureDeleted() {}
 // @Success 200 {object} webhookDto.AlertWebhookPayload "Webhook payload"
 // @Router /webhook-events/feature.wallet_balance.alert [post]
 func WebhookEventFeatureWalletBalanceAlert() {}
+
+// WebhookEventFlowRunCompleted godoc
+// @Summary flow_run.completed
+// @Description Fired when a flow run completes; every step succeeded. Step results come from GET /flow-runs/{id}. Doc-only for parsing.
+// @Tags Flow Runs
+// @Accept json
+// @Produce json
+// @Success 200 {object} webhookDto.FlowRunWebhookPayload "Webhook payload"
+// @Router /webhook-events/flow_run.completed [post]
+func WebhookEventFlowRunCompleted() {}
+
+// WebhookEventFlowRunFailed godoc
+// @Summary flow_run.failed
+// @Description Fired when a flow run fails. `flow_run.error` names the failed step, its code and message. Doc-only for parsing.
+// @Tags Flow Runs
+// @Accept json
+// @Produce json
+// @Success 200 {object} webhookDto.FlowRunWebhookPayload "Webhook payload"
+// @Router /webhook-events/flow_run.failed [post]
+func WebhookEventFlowRunFailed() {}
 
 // WebhookEventEntitlementCreated godoc
 // @Summary entitlement.created

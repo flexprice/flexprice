@@ -22,6 +22,7 @@ import (
 	environmentActivities "github.com/flexprice/flexprice/internal/temporal/activities/environment"
 	eventsActivities "github.com/flexprice/flexprice/internal/temporal/activities/events"
 	exportActivities "github.com/flexprice/flexprice/internal/temporal/activities/export"
+	flowActivities "github.com/flexprice/flexprice/internal/temporal/activities/flow"
 	hubspotActivities "github.com/flexprice/flexprice/internal/temporal/activities/hubspot"
 	invoiceActivities "github.com/flexprice/flexprice/internal/temporal/activities/invoice"
 	marketplaceActivities "github.com/flexprice/flexprice/internal/temporal/activities/marketplace"
@@ -319,6 +320,7 @@ func RegisterWorkflowsAndActivities(
 	envActivities := environmentActivities.NewEnvironmentActivities(params)
 
 	beActivities := billingEntityActivities.NewBillingEntityActivities(params)
+	flowActs := flowActivities.NewFlowActivities(service.NewFlowRunService(params))
 
 	// Reprocess raw events activities
 	rawEventsReprocessingService := service.NewRawEventsReprocessingService(params)
@@ -417,6 +419,7 @@ func RegisterWorkflowsAndActivities(
 			replayDLQActivities,
 			envActivities,
 			beActivities,
+			flowActs,
 			cronBundle,
 			alertActs,
 			marketplaceFlushActivities,
@@ -472,6 +475,7 @@ func buildWorkerConfig(
 	replayDLQActivities *dlqActivities.ReplayDLQActivities,
 	envActivities *environmentActivities.EnvironmentActivities,
 	beActivities *billingEntityActivities.BillingEntityActivities,
+	flowActs *flowActivities.FlowActivities,
 	cron *cronActivityBundle,
 	alertActs *alertActivities.AlertActivities,
 	marketplaceFlushActivities *marketplaceActivities.FlushActivities,
@@ -668,6 +672,16 @@ func buildWorkerConfig(
 		)
 		activitiesList = append(activitiesList,
 			eventDeletionActivities,
+		)
+
+	case types.TemporalTaskQueueFlows:
+		workflowsList = append(workflowsList,
+			workflows.FlowRunWorkflow,
+		)
+		activitiesList = append(activitiesList,
+			flowActs.MarkFlowRunStartedActivity,
+			flowActs.FinishFlowRunActivity,
+			flowActs.EnsureCustomerActivity,
 		)
 
 	case types.TemporalTaskQueueCron:

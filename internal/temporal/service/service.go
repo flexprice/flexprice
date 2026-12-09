@@ -21,6 +21,7 @@ import (
 	"github.com/flexprice/flexprice/internal/tracing"
 	"github.com/flexprice/flexprice/internal/types"
 	"go.temporal.io/api/serviceerror"
+	"go.temporal.io/api/workflowservice/v1"
 	"go.temporal.io/sdk/interceptor"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -38,25 +39,27 @@ type temporalService struct {
 	logger        *logger.Logger
 	tracing       *tracing.Service
 	workerConfig  config.TemporalWorkerConfig
+	flows         config.FlowsConfig
 }
 
 const temporalStartTimeout = 2 * time.Minute
 
 // NewTemporalService creates a new temporal service instance
-func NewTemporalService(client client.TemporalClient, workerManager worker.TemporalWorkerManager, logger *logger.Logger, tracingSvc *tracing.Service, cfg *config.TemporalConfig) TemporalService {
+func NewTemporalService(client client.TemporalClient, workerManager worker.TemporalWorkerManager, logger *logger.Logger, tracingSvc *tracing.Service, cfg *config.TemporalConfig, flows config.FlowsConfig) TemporalService {
 	return &temporalService{
 		client:        client,
 		workerManager: workerManager,
 		logger:        logger,
 		tracing:       tracingSvc,
 		workerConfig:  cfg.Worker,
+		flows:         flows,
 	}
 }
 
 // InitializeGlobalTemporalService initializes the global Temporal service instance
-func InitializeGlobalTemporalService(client client.TemporalClient, workerManager worker.TemporalWorkerManager, logger *logger.Logger, tracingSvc *tracing.Service, cfg *config.TemporalConfig) {
+func InitializeGlobalTemporalService(client client.TemporalClient, workerManager worker.TemporalWorkerManager, logger *logger.Logger, tracingSvc *tracing.Service, cfg *config.TemporalConfig, flows config.FlowsConfig) {
 	globalTemporalOnce.Do(func() {
-		globalTemporalService = NewTemporalService(client, workerManager, logger, tracingSvc, cfg)
+		globalTemporalService = NewTemporalService(client, workerManager, logger, tracingSvc, cfg, flows)
 	})
 }
 
@@ -369,6 +372,10 @@ func (s *temporalService) buildWorkerOptions(taskQueue types.TemporalTaskQueue) 
 		temporalInterceptor.NewTimePrecisionInterceptor(),
 	}
 
+	if taskQueue == types.TemporalTaskQueueFlows {
+		options.Interceptors = append(options.Interceptors, temporalInterceptor.NewFlowActivityInterceptor(s.flows.Enabled))
+	}
+
 	// Tracing goes first so its span wraps every other interceptor.
 	if s.tracing != nil && s.tracing.IsEnabled() {
 		options.Interceptors = append(
@@ -401,7 +408,7 @@ func (s *temporalService) GetWorkflowHistory(ctx context.Context, workflowID, ru
 }
 
 // DescribeWorkflowExecution implements TemporalService
-func (s *temporalService) DescribeWorkflowExecution(ctx context.Context, workflowID, runID string) (interface{}, error) {
+func (s *temporalService) DescribeWorkflowExecution(ctx context.Context, workflowID, runID string) (*workflowservice.DescribeWorkflowExecutionResponse, error) {
 	// Validate context and inputs
 	if err := s.validateTenantContext(ctx); err != nil {
 		return nil, err
