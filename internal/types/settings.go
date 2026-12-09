@@ -36,6 +36,7 @@ const (
 	SettingKeyDraftInvoiceRecomputeConfig SettingKey = "draft_invoice_recompute_config"
 	SettingKeySAMLConfig                  SettingKey = "saml_config"
 	SettingKeyWalletTopupConfig           SettingKey = "wallet_topup_config"
+	SettingKeyWalletBalanceConfig         SettingKey = "wallet_balance_config"
 	SettingKeyCustomCurrencyConfig        SettingKey = "custom_currency_config"
 	SettingKeyRevenueAnalyticsConfig      SettingKey = "revenue_analytics_config"
 	SettingKeyUsageAlertConfig            SettingKey = "usage_alert_config"
@@ -66,6 +67,7 @@ func (s *SettingKey) Validate() error {
 		SettingKeyDraftInvoiceRecomputeConfig,
 		SettingKeySAMLConfig,
 		SettingKeyWalletTopupConfig,
+		SettingKeyWalletBalanceConfig,
 		SettingKeyCustomCurrencyConfig,
 		SettingKeyRevenueAnalyticsConfig,
 		SettingKeyUsageAlertConfig,
@@ -634,6 +636,19 @@ func (c WalletTopupConfig) Validate() error {
 	return nil
 }
 
+// WalletBalanceConfig governs how the real-time balance reads for every wallet
+// in the environment.
+type WalletBalanceConfig struct {
+	// ExcludeInvoicedOverdraftAmount drops unpaid invoice amounts from the
+	// real-time balance; live usage still counts and the amount stays in the response.
+	ExcludeInvoicedOverdraftAmount bool `json:"exclude_invoiced_overdraft_amount"`
+}
+
+// Validate implements SettingConfig.
+func (c WalletBalanceConfig) Validate() error {
+	return nil
+}
+
 // GetDefaultSettings returns the default settings configuration for all setting keys
 // Uses typed structs and converts them to maps using ToMap utility from conversion.go
 func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
@@ -859,6 +874,11 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 		return nil, err
 	}
 
+	defaultWalletBalanceConfigMap, err := utils.ToMap(WalletBalanceConfig{})
+	if err != nil {
+		return nil, err
+	}
+
 	return map[SettingKey]DefaultSettingValue{
 		SettingKeyInvoiceConfig: {
 			Key:          SettingKeyInvoiceConfig,
@@ -965,6 +985,11 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 			Key:          SettingKeyWalletTopupConfig,
 			DefaultValue: defaultWalletTopupConfigMap,
 			Description:  "Guard rails for wallet top-up operations (e.g. free credit limit per transaction)",
+		},
+		SettingKeyWalletBalanceConfig: {
+			Key:          SettingKeyWalletBalanceConfig,
+			DefaultValue: defaultWalletBalanceConfigMap,
+			Description:  "How the real-time balance computes for every wallet in the environment; today only whether unpaid invoice amounts count against it",
 		},
 		SettingKeyCustomCurrencyConfig: {
 			Key: SettingKeyCustomCurrencyConfig,
@@ -1161,6 +1186,13 @@ func ValidateSettingValue(key SettingKey, value map[string]interface{}) error {
 
 	case SettingKeyWalletTopupConfig:
 		config, err := utils.ToStruct[WalletTopupConfig](value)
+		if err != nil {
+			return err
+		}
+		return config.Validate()
+
+	case SettingKeyWalletBalanceConfig:
+		config, err := utils.ToStruct[WalletBalanceConfig](value)
 		if err != nil {
 			return err
 		}
