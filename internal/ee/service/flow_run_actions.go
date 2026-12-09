@@ -145,7 +145,12 @@ func (s *flowRunService) decideAfterRefusal(ctx context.Context, runID, stepID s
 	case flowdef.OutcomeFail:
 		return nil, outcome.Err
 	case flowdef.OutcomeUnchanged, flowdef.OutcomeScheduled:
-		return reportedSubscription(facts, outcome), nil
+		out := reportedSubscription(facts, outcome)
+		decision := types.FlowStepDecision{Decision: out.Decision, SubscriptionID: out.SubscriptionID}
+		if _, err := s.RecordStepDecision(ctx, runID, stepID, decision); err != nil {
+			return nil, err
+		}
+		return out, nil
 	default:
 		return nil, &flowdef.StepError{Code: flowdef.ErrorCodePlanChangeRejected, Message: ierr.DisplayMessage(refusal)}
 	}
@@ -195,9 +200,12 @@ func (s *flowRunService) subscriptionFact(ctx context.Context, sub *subscription
 		PauseStatus:         sub.PauseStatus,
 		PendingCancellation: sub.CancelAtPeriodEnd || sub.CancelAt != nil,
 		CurrentPeriodEnd:    sub.CurrentPeriodEnd,
-		HasPhases: lo.ContainsBy(sub.LineItems, func(item *subscription.SubscriptionLineItem) bool {
-			return item.SubscriptionPhaseID != nil
-		}),
+	}
+	for _, item := range sub.LineItems {
+		if item.SubscriptionPhaseID != nil {
+			fact.HasPhases = true
+			break
+		}
 	}
 
 	cancellation, err := s.SubScheduleRepo.GetPendingBySubscriptionAndType(ctx, sub.ID, types.SubscriptionScheduleChangeTypeCancellation)
@@ -223,10 +231,6 @@ func (s *flowRunService) subscriptionFact(ctx context.Context, sub *subscription
 }
 
 func (s *flowRunService) createFlowSubscription(ctx context.Context, runID, stepID string, in flowdef.EnsureSubscriptionInput) (*flowdef.EnsureSubscriptionOutput, error) {
-	if err := s.RecordStepDecision(ctx, runID, stepID, types.FlowStepDecision{Decision: flowdef.DecisionCreated}); err != nil {
-		return nil, err
-	}
-
 	create := lo.FromPtr(in.Create)
 	currency := create.Currency
 	if currency == "" {
@@ -234,6 +238,10 @@ func (s *flowRunService) createFlowSubscription(ctx context.Context, runID, step
 		if currency, err = s.planCurrency(ctx, in.PlanID); err != nil {
 			return nil, err
 		}
+	}
+
+	if _, err := s.RecordStepDecision(ctx, runID, stepID, types.FlowStepDecision{Decision: flowdef.DecisionCreated}); err != nil {
+		return nil, err
 	}
 
 	created, err := NewSubscriptionService(s.ServiceParams).CreateSubscription(ctx, dto.CreateSubscriptionRequest{
@@ -261,9 +269,14 @@ func (s *flowRunService) planCurrency(ctx context.Context, planID string) (strin
 		return "", err
 	}
 
-	currencies := lo.Uniq(lo.Map(prices.Items, func(p *dto.PriceResponse, _ int) string {
-		return strings.ToLower(p.Currency)
-	}))
+	currencies := make([]string, 0, 1)
+	for _, p := range prices.Items {
+		currency := strings.ToLower(p.Currency)
+		if !lo.Contains(currencies, currency) {
+			currencies = append(currencies, currency)
+		}
+	}
+
 	switch len(currencies) {
 	case 1:
 		return currencies[0], nil
@@ -280,7 +293,7 @@ func (s *flowRunService) changeFlowSubscription(ctx context.Context, runID, step
 		SubscriptionID: outcome.SubscriptionID,
 		PreviousPlanID: outcome.PreviousPlanID,
 	}
-	if err := s.RecordStepDecision(ctx, runID, stepID, decision); err != nil {
+	if _, err := s.RecordStepDecision(ctx, runID, stepID, decision); err != nil {
 		return nil, err
 	}
 
@@ -303,7 +316,7 @@ func (s *flowRunService) changeFlowSubscription(ctx context.Context, runID, step
 
 	if resp.IsScheduled {
 		scheduled := types.FlowStepDecision{Decision: flowdef.DecisionScheduled, SubscriptionID: outcome.SubscriptionID}
-		if err := s.RecordStepDecision(ctx, runID, stepID, scheduled); err != nil {
+		if _, err := s.RecordStepDecision(ctx, runID, stepID, scheduled); err != nil {
 			return nil, err
 		}
 	}
@@ -331,17 +344,10 @@ func (s *flowRunService) changeFlowSubscription(ctx context.Context, runID, step
 
 // reportedSubscription is the output of an outcome that writes nothing.
 func reportedSubscription(facts flowdef.SubscriptionFacts, outcome flowdef.SubscriptionOutcome) *flowdef.EnsureSubscriptionOutput {
-	decisions := map[flowdef.OutcomeKind]string{
-		flowdef.OutcomeCreated:   flowdef.DecisionCreated,
-		flowdef.OutcomeChanged:   flowdef.DecisionChanged,
-		flowdef.OutcomeUnchanged: flowdef.DecisionUnchanged,
-		flowdef.OutcomeScheduled: flowdef.DecisionScheduled,
-	}
-
 	out := &flowdef.EnsureSubscriptionOutput{
 		SubscriptionID: outcome.SubscriptionID,
 		PreviousPlanID: outcome.PreviousPlanID,
-		Decision:       decisions[outcome.Kind],
+		Decision:       string(outcome.Kind),
 	}
 	for _, sub := range facts.Subscriptions {
 		if sub.ID == outcome.SubscriptionID {
