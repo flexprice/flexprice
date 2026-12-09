@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/temporal/tracking"
 	"github.com/flexprice/flexprice/internal/workflowdef"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/interceptor"
@@ -16,10 +17,10 @@ const flowsDisabledMessage = "Workflows were turned off while this run was in pr
 
 // workflowDefinitionBookkeepingActivities run even with workflows off, so waiting runs still reach a final status.
 var workflowDefinitionBookkeepingActivities = []string{
-	"MarkWorkflowRunStartedActivity",
-	"FinishWorkflowRunActivity",
-	"TrackWorkflowStart",
-	"TrackWorkflowEnd",
+	workflowdef.ActivityMarkRunStarted,
+	workflowdef.ActivityFinishRun,
+	tracking.ActivityTrackWorkflowStart,
+	tracking.ActivityTrackWorkflowEnd,
 }
 
 // WorkflowRunActivityInterceptor applies the region kill switch to workflow actions and makes business refusals final.

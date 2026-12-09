@@ -55,6 +55,11 @@ type MarkWorkflowRunStartedInput struct {
 	TemporalRunID string `json:"temporal_run_id"`
 }
 
+// MarkWorkflowRunStartedOutput reports a run that was already final, so the workflow skips its steps.
+type MarkWorkflowRunStartedOutput struct {
+	Final bool `json:"final"`
+}
+
 // FinishWorkflowRunInput is the input of the finish activity.
 type FinishWorkflowRunInput struct {
 	TenantID      string                  `json:"tenant_id"`
