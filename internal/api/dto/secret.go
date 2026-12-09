@@ -16,6 +16,7 @@ type CreateAPIKeyRequest struct {
 	Type             types.SecretType `json:"type" binding:"required" validate:"required"`
 	ExpiresAt        *time.Time       `json:"expires_at,omitempty"`
 	ServiceAccountID string           `json:"service_account_id,omitempty"`
+	AllowedCIDRs     []string         `json:"allowed_cidrs,omitempty"`
 }
 
 func (r *CreateAPIKeyRequest) Validate() error {
@@ -34,6 +35,37 @@ func (r *CreateAPIKeyRequest) Validate() error {
 			WithHint("Invalid secret type").
 			Mark(ierr.ErrValidation)
 	}
+
+	if len(r.AllowedCIDRs) > 0 && r.Type != types.SecretTypePrivateKey {
+		return ierr.NewError("allowed_cidrs is only supported for private keys").
+			WithHint("Remove allowed_cidrs or create a private_key").
+			Mark(ierr.ErrValidation)
+	}
+
+	cidrs, err := secret.NormalizeAllowedCIDRs(r.AllowedCIDRs)
+	if err != nil {
+		return err
+	}
+	r.AllowedCIDRs = cidrs
+
+	return nil
+}
+
+// UpdateAPIKeyRequest: empty list allows all IPs
+type UpdateAPIKeyRequest struct {
+	AllowedCIDRs []string `json:"allowed_cidrs" binding:"required" validate:"required"`
+}
+
+func (r *UpdateAPIKeyRequest) Validate() error {
+	if err := validator.ValidateRequest(r); err != nil {
+		return err
+	}
+
+	cidrs, err := secret.NormalizeAllowedCIDRs(r.AllowedCIDRs)
+	if err != nil {
+		return err
+	}
+	r.AllowedCIDRs = cidrs
 
 	return nil
 }
@@ -73,6 +105,7 @@ type SecretResponse struct {
 	ServiceAccountName string               `json:"service_account_name,omitempty"` // name of the service account (populated for service_account user_type)
 	ExpiresAt          *time.Time           `json:"expires_at,omitempty"`
 	LastUsedAt         *time.Time           `json:"last_used_at,omitempty"`
+	AllowedCIDRs       []string             `json:"allowed_cidrs"`
 	Status             types.Status         `json:"status"`
 	CreatedAt          time.Time            `json:"created_at"`
 	UpdatedAt          time.Time            `json:"updated_at"`
@@ -95,19 +128,20 @@ func ToSecretResponse(s *secret.Secret) *SecretResponse {
 	}
 
 	return &SecretResponse{
-		ID:         s.ID,
-		Name:       s.Name,
-		Type:       s.Type,
-		Provider:   s.Provider,
-		DisplayID:  s.DisplayID,
-		Roles:      s.Roles,
-		UserType:   types.UserType(s.UserType),
-		UserID:     s.UserID,
-		ExpiresAt:  s.ExpiresAt,
-		LastUsedAt: s.LastUsedAt,
-		Status:     s.Status,
-		CreatedAt:  s.CreatedAt,
-		UpdatedAt:  s.UpdatedAt,
+		ID:           s.ID,
+		Name:         s.Name,
+		Type:         s.Type,
+		Provider:     s.Provider,
+		DisplayID:    s.DisplayID,
+		Roles:        s.Roles,
+		UserType:     types.UserType(s.UserType),
+		UserID:       s.UserID,
+		ExpiresAt:    s.ExpiresAt,
+		LastUsedAt:   s.LastUsedAt,
+		AllowedCIDRs: lo.Ternary(s.AllowedCIDRs == nil, []string{}, s.AllowedCIDRs),
+		Status:       s.Status,
+		CreatedAt:    s.CreatedAt,
+		UpdatedAt:    s.UpdatedAt,
 	}
 }
 

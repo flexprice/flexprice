@@ -2895,6 +2895,10 @@ definitions:
     type: object
   CreateAPIKeyRequest:
     properties:
+      allowed_cidrs:
+        items:
+          type: string
+        type: array
       expires_at:
         type: string
       name:
@@ -9105,6 +9109,10 @@ definitions:
     type: object
   SecretResponse:
     properties:
+      allowed_cidrs:
+        items:
+          type: string
+        type: array
       created_at:
         type: string
       display_id:
@@ -11255,6 +11263,15 @@ definitions:
         description: BillOn within a second after a billing period edge is taken as
           that edge.
         type: string
+    type: object
+  UpdateAPIKeyRequest:
+    properties:
+      allowed_cidrs:
+        items:
+          type: string
+        type: array
+    required:
+    - allowed_cidrs
     type: object
   UpdateAddonRequest:
     properties:
@@ -28569,6 +28586,54 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Delete an API key
+      tags:
+      - Secrets
+    patch:
+      consumes:
+      - application/json
+      description: Use when changing which source IPs may use a private API key. Replaces
+        the whole list; an empty list allows all IPs. Changes take up to 2 minutes
+        to apply.
+      operationId: updateApiKey
+      parameters:
+      - description: API key ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: API key update request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/UpdateAPIKeyRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/SecretResponse'
+        "400":
+          description: Invalid request or not a private key
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Key owned by another principal; IP denials use a plain error
+            body
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Update an API key's allowed IPs
       tags:
       - Secrets
   /subscriptions:

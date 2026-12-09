@@ -2977,6 +2977,10 @@ func init() {
 	secretDescUserType := secretFields[10].Descriptor()
 	// secret.DefaultUserType holds the default value on creation for the user_type field.
 	secret.DefaultUserType = secretDescUserType.Default.(string)
+	// secretDescAllowedCidrs is the schema descriptor for allowed_cidrs field.
+	secretDescAllowedCidrs := secretFields[12].Descriptor()
+	// secret.DefaultAllowedCidrs holds the default value on creation for the allowed_cidrs field.
+	secret.DefaultAllowedCidrs = secretDescAllowedCidrs.Default.([]string)
 	settingsMixin := schema.Settings{}.Mixin()
 	settingsMixinFields0 := settingsMixin[0].Fields()
 	_ = settingsMixinFields0

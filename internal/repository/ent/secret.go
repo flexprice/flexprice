@@ -75,6 +75,10 @@ func (r *secretRepository) Create(ctx context.Context, s *domainSecret.Secret) e
 		create.SetProviderData(s.ProviderData)
 	}
 
+	if s.AllowedCIDRs != nil {
+		create.SetAllowedCidrs(s.AllowedCIDRs)
+	}
+
 	if s.ExpiresAt != nil {
 		create.SetExpiresAt(*s.ExpiresAt)
 	}
@@ -221,6 +225,41 @@ func (r *secretRepository) UpdateLastUsed(ctx context.Context, id string) error 
 	// that left a stale entry until TTL.
 	r.DeleteCache(ctx, updated.Value)
 	return nil
+}
+
+func (r *secretRepository) UpdateAllowedCIDRs(ctx context.Context, id string, cidrs []string) (*domainSecret.Secret, error) {
+	r.log.Debug(ctx, "updating secret allowed cidrs", "secret_id", id)
+
+	updated, err := r.client.Writer(ctx).Secret.UpdateOneID(id).
+		Where(
+			secret.TenantID(types.GetTenantID(ctx)),
+			secret.EnvironmentID(types.GetEnvironmentID(ctx)),
+			secret.Type(string(types.SecretTypePrivateKey)),
+			secret.Status(string(types.StatusPublished)),
+		).
+		SetAllowedCidrs(cidrs).
+		SetUpdatedAt(clock.Now()).
+		SetUpdatedBy(types.GetUserID(ctx)).
+		Save(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return nil, ierr.WithError(err).
+				WithHint("API key not found").
+				WithReportableDetails(map[string]interface{}{
+					"secret_id": id,
+				}).
+				Mark(ierr.ErrNotFound)
+		}
+		return nil, ierr.WithError(err).
+			WithHint("Failed to update API key").
+			WithReportableDetails(map[string]interface{}{
+				"secret_id": id,
+			}).
+			Mark(ierr.ErrDatabase)
+	}
+
+	r.DeleteCache(ctx, updated.Value)
+	return domainSecret.FromEnt(updated), nil
 }
 
 func (r *secretRepository) List(ctx context.Context, filter *types.SecretFilter) ([]*domainSecret.Secret, error) {

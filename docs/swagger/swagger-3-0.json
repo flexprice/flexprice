@@ -15711,6 +15711,94 @@
             "ApiKeyAuth": []
           }
         ]
+      },
+      "patch": {
+        "tags": [
+          "Secrets"
+        ],
+        "summary": "Update an API key's allowed IPs",
+        "description": "Use when changing which source IPs may use a private API key. Replaces the whole list; an empty list allows all IPs. Changes take up to 2 minutes to apply.",
+        "operationId": "updateApiKey",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "API key ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "API key update request",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAPIKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or not a private key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Key owned by another principal; IP denials use a plain error body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-codegen-request-body-name": "request"
       }
     },
     "/portal/billing/checkout": {
@@ -25282,6 +25370,12 @@
         ],
         "type": "object",
         "properties": {
+          "allowed_cidrs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "expires_at": {
             "type": "string",
             "format": "date-time"
@@ -33351,6 +33445,12 @@
       "SecretResponse": {
         "type": "object",
         "properties": {
+          "allowed_cidrs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -36109,6 +36209,20 @@
           "bill_on": {
             "type": "string",
             "description": "BillOn within a second after a billing period edge is taken as that edge."
+          }
+        }
+      },
+      "UpdateAPIKeyRequest": {
+        "required": [
+          "allowed_cidrs"
+        ],
+        "type": "object",
+        "properties": {
+          "allowed_cidrs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },

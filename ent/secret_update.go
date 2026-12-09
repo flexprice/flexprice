@@ -261,6 +261,24 @@ func (_u *SecretUpdate) ClearUserID() *SecretUpdate {
 	return _u
 }
 
+// SetAllowedCidrs sets the "allowed_cidrs" field.
+func (_u *SecretUpdate) SetAllowedCidrs(v []string) *SecretUpdate {
+	_u.mutation.SetAllowedCidrs(v)
+	return _u
+}
+
+// AppendAllowedCidrs appends value to the "allowed_cidrs" field.
+func (_u *SecretUpdate) AppendAllowedCidrs(v []string) *SecretUpdate {
+	_u.mutation.AppendAllowedCidrs(v)
+	return _u
+}
+
+// ClearAllowedCidrs clears the value of the "allowed_cidrs" field.
+func (_u *SecretUpdate) ClearAllowedCidrs() *SecretUpdate {
+	_u.mutation.ClearAllowedCidrs()
+	return _u
+}
+
 // Mutation returns the SecretMutation object of the builder.
 func (_u *SecretUpdate) Mutation() *SecretMutation {
 	return _u.mutation
@@ -413,6 +431,17 @@ func (_u *SecretUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.UserIDCleared() {
 		_spec.ClearField(secret.FieldUserID, field.TypeString)
+	}
+	if value, ok := _u.mutation.AllowedCidrs(); ok {
+		_spec.SetField(secret.FieldAllowedCidrs, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedAllowedCidrs(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, secret.FieldAllowedCidrs, value)
+		})
+	}
+	if _u.mutation.AllowedCidrsCleared() {
+		_spec.ClearField(secret.FieldAllowedCidrs, field.TypeJSON)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -666,6 +695,24 @@ func (_u *SecretUpdateOne) ClearUserID() *SecretUpdateOne {
 	return _u
 }
 
+// SetAllowedCidrs sets the "allowed_cidrs" field.
+func (_u *SecretUpdateOne) SetAllowedCidrs(v []string) *SecretUpdateOne {
+	_u.mutation.SetAllowedCidrs(v)
+	return _u
+}
+
+// AppendAllowedCidrs appends value to the "allowed_cidrs" field.
+func (_u *SecretUpdateOne) AppendAllowedCidrs(v []string) *SecretUpdateOne {
+	_u.mutation.AppendAllowedCidrs(v)
+	return _u
+}
+
+// ClearAllowedCidrs clears the value of the "allowed_cidrs" field.
+func (_u *SecretUpdateOne) ClearAllowedCidrs() *SecretUpdateOne {
+	_u.mutation.ClearAllowedCidrs()
+	return _u
+}
+
 // Mutation returns the SecretMutation object of the builder.
 func (_u *SecretUpdateOne) Mutation() *SecretMutation {
 	return _u.mutation
@@ -848,6 +895,17 @@ func (_u *SecretUpdateOne) sqlSave(ctx context.Context) (_node *Secret, err erro
 	}
 	if _u.mutation.UserIDCleared() {
 		_spec.ClearField(secret.FieldUserID, field.TypeString)
+	}
+	if value, ok := _u.mutation.AllowedCidrs(); ok {
+		_spec.SetField(secret.FieldAllowedCidrs, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedAllowedCidrs(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, secret.FieldAllowedCidrs, value)
+		})
+	}
+	if _u.mutation.AllowedCidrsCleared() {
+		_spec.ClearField(secret.FieldAllowedCidrs, field.TypeJSON)
 	}
 	_node = &Secret{config: _u.config}
 	_spec.Assign = _node.assignValues

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/url"
 
 	"github.com/gin-gonic/gin"
@@ -119,6 +120,9 @@ func NewRouter(
 	middleware.InstallMicrosecondBinding()
 
 	router := newEngine()
+	if err := middleware.ConfigureClientIP(router, cfg.Server.TrustedProxies); err != nil {
+		logger.Fatal(context.Background(), "invalid server.trusted_proxies", "error", err)
+	}
 
 	// Add recovery middleware (panic recovery)
 	router.Use(gin.RecoveryWithWriter(logger.GetGinLogger()))
@@ -715,6 +719,7 @@ func NewRouter(
 				// super_admin sees the whole environment.
 				apiKeys.GET("", read(types.EntitySecret, types.ActionRead), handlers.Secret.ListAPIKeys)
 				apiKeys.POST("", write(types.EntitySecret, types.ActionWrite), handlers.Secret.CreateAPIKey)
+				apiKeys.PATCH("/:id", write(types.EntitySecret, types.ActionWrite), handlers.Secret.UpdateAPIKey)
 				apiKeys.DELETE("/:id", write(types.EntitySecret, types.ActionWrite), handlers.Secret.DeleteAPIKey)
 			}
 		}
