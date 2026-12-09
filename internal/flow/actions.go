@@ -16,11 +16,7 @@ const (
 	DecisionUnchanged = "unchanged"
 )
 
-const (
-	OnNoneCreate = "create"
-	OnNoneFail   = "fail"
-	ReplaceAny   = "any"
-)
+const ReplaceAny = "any"
 
 // EnsureCustomerInput is the input of ensure_customer.
 type EnsureCustomerInput struct {
@@ -45,8 +41,7 @@ type EnsureSubscriptionInput struct {
 	PlanID     string              `json:"plan_id" validate:"required" jsonschema:"title=Target plan" jsonschema_extras:"x-entity=plan"`
 	Replace    string              `json:"replace,omitempty" validate:"omitempty,oneof=any" jsonschema:"title=Subscription to replace,enum=any,default=any"`
 	Change     SubscriptionChange  `json:"change" jsonschema:"title=Change"`
-	OnNone     string              `json:"on_none" validate:"required,oneof=create fail" jsonschema:"title=When the customer has no subscription,enum=create,enum=fail"`
-	Create     *SubscriptionCreate `json:"create,omitempty" jsonschema:"title=New subscription"`
+	Create     *SubscriptionCreate `json:"create" validate:"required" jsonschema:"title=New subscription"`
 }
 
 // SubscriptionChange says how an existing subscription moves to the plan.
@@ -57,7 +52,7 @@ type SubscriptionChange struct {
 
 // SubscriptionCreate says how a new subscription is created.
 type SubscriptionCreate struct {
-	Currency      string              `json:"currency,omitempty" validate:"omitempty,len=3" jsonschema:"title=Currency,minLength=3,maxLength=3,description=Defaults to the currency of the plan's prices" jsonschema_extras:"x-format=currency"`
+	Currency      string              `json:"currency" validate:"required,len=3" jsonschema:"title=Currency,minLength=3,maxLength=3" jsonschema_extras:"x-format=currency"`
 	BillingCycle  types.BillingCycle  `json:"billing_cycle,omitempty" jsonschema:"title=Billing cycle,default=anniversary"`
 	BillingPeriod types.BillingPeriod `json:"billing_period" validate:"required" jsonschema:"title=Billing period"`
 }
@@ -80,10 +75,6 @@ func (in *EnsureSubscriptionInput) Validate() error {
 		problems = appendEnumProblem(problems, "create.billing_period", in.Create.BillingPeriod, subscriptionBillingPeriods)
 	}
 
-	if in.OnNone == OnNoneCreate && in.Create == nil {
-		problems = append(problems, NewProblem("create", "is required when on_none is create."))
-	}
-
 	return problems.Err()
 }
 
@@ -92,11 +83,6 @@ func (EnsureSubscriptionInput) JSONSchemaExtend(s *jsonschema.Schema) {
 	if !ok {
 		return
 	}
-
-	if create.Extras == nil {
-		create.Extras = map[string]any{}
-	}
-	create.Extras["x-show-when"] = map[string]any{"on_none": OnNoneCreate}
 
 	if period, ok := create.Properties.Get("billing_period"); ok {
 		period.Enum = lo.Map(subscriptionBillingPeriods, func(p types.BillingPeriod, _ int) any { return p })
