@@ -11,18 +11,9 @@ import (
 	"go.temporal.io/sdk/workflow"
 )
 
-const (
-	WorkflowWorkflowRun            = "WorkflowRunWorkflow"
-	ActivityMarkWorkflowRunStarted = "MarkWorkflowRunStartedActivity"
-	ActivityFinishWorkflowRun      = "FinishWorkflowRunActivity"
-)
+const WorkflowWorkflowRun = "WorkflowRunWorkflow"
 
 const workflowStepFailedMessage = "The step could not be completed. Run the workflow again."
-
-const (
-	workflowStepSucceeded = "succeeded"
-	workflowStepFailed    = "failed"
-)
 
 // WorkflowRunWorkflow walks a workflow definition version's steps, one activity per action, and records the outcome. It stops at the first failed step.
 func WorkflowRunWorkflow(ctx workflow.Context, in models.WorkflowRunWorkflowInput) error {
@@ -41,7 +32,8 @@ func WorkflowRunWorkflow(ctx workflow.Context, in models.WorkflowRunWorkflowInpu
 		WorkflowRunID: in.WorkflowRunID,
 		TemporalRunID: workflow.GetInfo(ctx).WorkflowExecution.RunID,
 	}
-	if err := workflow.ExecuteLocalActivity(markCtx, ActivityMarkWorkflowRunStarted, mark).Get(ctx, nil); err != nil {
+	var started models.MarkWorkflowRunStartedOutput
+	if err := workflow.ExecuteLocalActivity(markCtx, workflowdef.ActivityMarkRunStarted, mark).Get(ctx, &started); err != nil {
 		workflow.GetLogger(ctx).Error("failed to mark workflow run started", "error", err, "workflow_run_id", in.WorkflowRunID)
 	}
 
@@ -50,9 +42,17 @@ func WorkflowRunWorkflow(ctx workflow.Context, in models.WorkflowRunWorkflowInpu
 		state:  workflowdef.RunState{Input: in.Input, Outputs: map[string]map[string]any{}},
 		output: types.WorkflowRunOutput{},
 	}
-	runErr := run.walk(ctx, in.Steps)
 
-	finishCtx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
+	var runErr *types.WorkflowRunError
+	if started.Final {
+		workflow.GetLogger(ctx).Info("workflow run already final, steps skipped", "workflow_run_id", in.WorkflowRunID)
+	} else {
+		runErr = run.walk(ctx, in.Steps)
+	}
+
+	// The finish runs even when the workflow is cancelled, so the run always reaches a final status.
+	disconnected, _ := workflow.NewDisconnectedContext(ctx)
+	finishCtx := workflow.WithActivityOptions(disconnected, workflow.ActivityOptions{
 		StartToCloseTimeout: time.Minute,
 		RetryPolicy:         &temporal.RetryPolicy{MaximumAttempts: 0},
 	})
@@ -64,7 +64,7 @@ func WorkflowRunWorkflow(ctx workflow.Context, in models.WorkflowRunWorkflowInpu
 		Output:        run.output,
 		Error:         runErr,
 	}
-	return workflow.ExecuteActivity(finishCtx, ActivityFinishWorkflowRun, finish).Get(ctx, nil)
+	return workflow.ExecuteActivity(finishCtx, workflowdef.ActivityFinishRun, finish).Get(finishCtx, nil)
 }
 
 type workflowRunWalk struct {
@@ -127,7 +127,7 @@ func (r *workflowRunWalk) runAction(ctx workflow.Context, step workflowdef.Step)
 	}
 
 	r.state.Outputs[step.ID] = result
-	r.output[step.ID] = types.WorkflowStepResult{Status: workflowStepSucceeded, Output: result}
+	r.output[step.ID] = types.WorkflowStepResult{Status: types.WorkflowStepStatusSucceeded, Output: result}
 	return nil
 }
 
@@ -144,6 +144,6 @@ func (r *workflowRunWalk) fail(stepID string, err error) *types.WorkflowRunError
 		failure.Code, failure.Message = appErr.Type(), appErr.Message()
 	}
 
-	r.output[stepID] = types.WorkflowStepResult{Status: workflowStepFailed, Error: failure}
+	r.output[stepID] = types.WorkflowStepResult{Status: types.WorkflowStepStatusFailed, Error: failure}
 	return failure
 }

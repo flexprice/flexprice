@@ -28,9 +28,13 @@ func scopedCtx(ctx context.Context, tenantID, environmentID, userID string) cont
 	return types.WithForceWriter(ctx)
 }
 
-func (a *WorkflowRunActivities) MarkWorkflowRunStartedActivity(ctx context.Context, in models.MarkWorkflowRunStartedInput) error {
+func (a *WorkflowRunActivities) MarkWorkflowRunStartedActivity(ctx context.Context, in models.MarkWorkflowRunStartedInput) (*models.MarkWorkflowRunStartedOutput, error) {
 	ctx = scopedCtx(ctx, in.TenantID, in.EnvironmentID, in.UserID)
-	return a.runService.MarkStarted(ctx, in.WorkflowRunID, in.TemporalRunID)
+	final, err := a.runService.MarkStarted(ctx, in.WorkflowRunID, in.TemporalRunID)
+	if err != nil {
+		return nil, err
+	}
+	return &models.MarkWorkflowRunStartedOutput{Final: final}, nil
 }
 
 func (a *WorkflowRunActivities) FinishWorkflowRunActivity(ctx context.Context, in models.FinishWorkflowRunInput) error {

@@ -38,15 +38,23 @@ func (s WorkflowRunStatus) IsFinal() bool {
 	return s == WorkflowRunStatusCompleted || s == WorkflowRunStatusFailed
 }
 
+// WorkflowStepStatus is the outcome of one step.
+type WorkflowStepStatus string
+
+const (
+	WorkflowStepStatusSucceeded WorkflowStepStatus = "succeeded"
+	WorkflowStepStatusFailed    WorkflowStepStatus = "failed"
+)
+
 // WorkflowRunError is the failure recorded on a step.
 type WorkflowRunError struct {
-	StepID  string `json:"step_id"`
+	StepID  string `json:"step_id,omitempty"`
 	Message string `json:"message"`
 }
 
 // WorkflowStepResult is the recorded outcome of one step.
 type WorkflowStepResult struct {
-	Status string                 `json:"status"`
+	Status WorkflowStepStatus     `json:"status"`
 	Output map[string]interface{} `json:"output,omitempty"`
 	Error  *WorkflowRunError      `json:"error,omitempty"`
 }
