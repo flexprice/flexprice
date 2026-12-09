@@ -391,7 +391,7 @@ func TestExportEmailAvailable(t *testing.T) {
 		enabled  bool
 		provider string
 		from     string
-		domain   string
+		exports  string
 		baseURL  string
 		redis    bool
 		want     bool
@@ -402,16 +402,16 @@ func TestExportEmailAvailable(t *testing.T) {
 		{"disabled", false, "resend", "a@b.co", "", "https://app", true, false, "a@b.co"},
 		{"no provider", true, "", "a@b.co", "", "https://app", true, false, "a@b.co"},
 		{"no from", true, "resend", "", "", "https://app", true, false, ""},
-		{"sender domain wins", true, "resend", "a@b.co", "mail.b.co", "https://app", true, true, `"Flexprice" <exports@mail.b.co>`},
-		{"sender domain without from", true, "resend", "", "mail.b.co", "https://app", true, true, `"Flexprice" <exports@mail.b.co>`},
+		{"exports from wins", true, "resend", "a@b.co", "Flexprice <exports@mail.b.co>", "https://app", true, true, "Flexprice <exports@mail.b.co>"},
+		{"exports from without email from", true, "resend", "", "exports@mail.b.co", "https://app", true, true, "exports@mail.b.co"},
 		{"no base url", true, "resend", "a@b.co", "", "", true, false, "a@b.co"},
 		{"no redis cache", true, "resend", "a@b.co", "", "https://app", false, false, "a@b.co"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			c := &Configuration{
-				Email:   EmailConfig{Enabled: tt.enabled, Provider: tt.provider, FromAddress: tt.from, SenderDomain: tt.domain},
-				Exports: ExportsConfig{ConsoleBaseURL: tt.baseURL},
+				Email:   EmailConfig{Enabled: tt.enabled, Provider: tt.provider, FromAddress: tt.from},
+				Exports: ExportsConfig{ConsoleBaseURL: tt.baseURL, FromAddress: tt.exports},
 				Cache:   CacheConfig{Enabled: tt.redis, Redis: RedisCacheConfig{Enabled: tt.redis}},
 			}
 			if got := c.ExportEmailAvailable(); got != tt.want {

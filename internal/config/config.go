@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net/mail"
 	"net/url"
 	"os"
 	"reflect"
@@ -197,6 +196,8 @@ type BucketConfig struct {
 type ExportsConfig struct {
 	ConsoleBaseURL   string `mapstructure:"console_base_url" validate:"omitempty"`
 	MaxEmailsPerHour int    `mapstructure:"max_emails_per_hour" validate:"omitempty"`
+	// Overrides email.from_address for exports.
+	FromAddress string `mapstructure:"from_address" validate:"omitempty"`
 	// Enable after workers understand customer filters.
 	CustomerFilterEnabled bool `mapstructure:"customer_filter_enabled"`
 }
@@ -207,10 +208,10 @@ func (c *Configuration) ExportEmailAvailable() bool {
 		c.Cache.Enabled && c.Cache.Redis.Enabled
 }
 
-// ExportEmailSender prefers the verified customer-email sender domain.
+// ExportEmailSender is the From address for export emails.
 func (c *Configuration) ExportEmailSender() string {
-	if domain := strings.TrimSpace(c.Email.SenderDomain); domain != "" {
-		return (&mail.Address{Name: "Flexprice", Address: "exports@" + domain}).String()
+	if from := strings.TrimSpace(c.Exports.FromAddress); from != "" {
+		return from
 	}
 	return c.Email.FromAddress
 }
