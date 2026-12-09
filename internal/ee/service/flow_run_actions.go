@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -161,7 +160,6 @@ func (s *flowRunService) subscriptionFacts(ctx context.Context, runID, stepID st
 		CustomerID: in.CustomerID,
 		PlanID:     in.PlanID,
 		ChangeAt:   in.Change.ChangeAt,
-		OnNone:     in.OnNone,
 	}
 
 	run, err := s.FlowRunRepo.Get(ctx, runID)
@@ -232,13 +230,6 @@ func (s *flowRunService) subscriptionFact(ctx context.Context, sub *subscription
 
 func (s *flowRunService) createFlowSubscription(ctx context.Context, runID, stepID string, in flowdef.EnsureSubscriptionInput) (*flowdef.EnsureSubscriptionOutput, error) {
 	create := lo.FromPtr(in.Create)
-	currency := create.Currency
-	if currency == "" {
-		var err error
-		if currency, err = s.planCurrency(ctx, in.PlanID); err != nil {
-			return nil, err
-		}
-	}
 
 	if _, err := s.RecordStepDecision(ctx, runID, stepID, types.FlowStepDecision{Decision: flowdef.DecisionCreated}); err != nil {
 		return nil, err
@@ -247,7 +238,7 @@ func (s *flowRunService) createFlowSubscription(ctx context.Context, runID, step
 	created, err := NewSubscriptionService(s.ServiceParams).CreateSubscription(ctx, dto.CreateSubscriptionRequest{
 		CustomerID:    in.CustomerID,
 		PlanID:        in.PlanID,
-		Currency:      currency,
+		Currency:      create.Currency,
 		BillingCycle:  lo.CoalesceOrEmpty(create.BillingCycle, types.BillingCycleAnniversary),
 		BillingPeriod: create.BillingPeriod,
 	})
@@ -260,31 +251,6 @@ func (s *flowRunService) createFlowSubscription(ctx context.Context, runID, step
 		Decision:         flowdef.DecisionCreated,
 		CurrentPeriodEnd: lo.ToPtr(created.CurrentPeriodEnd),
 	}, nil
-}
-
-// planCurrency is the one currency of the plan's prices.
-func (s *flowRunService) planCurrency(ctx context.Context, planID string) (string, error) {
-	prices, err := NewPriceService(s.ServiceParams).GetPricesByPlanID(ctx, dto.GetPricesByPlanRequest{PlanID: planID})
-	if err != nil {
-		return "", err
-	}
-
-	currencies := make([]string, 0, 1)
-	for _, p := range prices.Items {
-		currency := strings.ToLower(p.Currency)
-		if !lo.Contains(currencies, currency) {
-			currencies = append(currencies, currency)
-		}
-	}
-
-	switch len(currencies) {
-	case 1:
-		return currencies[0], nil
-	case 0:
-		return "", &flowdef.StepError{Code: flowdef.ErrorCodeInvalidInput, Message: fmt.Sprintf("Plan %s has no prices.", planID)}
-	default:
-		return "", &flowdef.StepError{Code: flowdef.ErrorCodeInvalidInput, Message: fmt.Sprintf("Plan %s has prices in several currencies. Set create.currency in the flow.", planID)}
-	}
 }
 
 func (s *flowRunService) changeFlowSubscription(ctx context.Context, runID, stepID string, in flowdef.EnsureSubscriptionInput, outcome flowdef.SubscriptionOutcome) (*flowdef.EnsureSubscriptionOutput, error) {

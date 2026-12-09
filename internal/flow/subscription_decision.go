@@ -37,7 +37,6 @@ type SubscriptionFacts struct {
 	Recorded      *types.FlowStepDecision
 	PlanID        string
 	ChangeAt      types.ScheduleType
-	OnNone        string
 }
 
 // SubscriptionFact is one subscription of the customer.
@@ -78,10 +77,7 @@ func DecideSubscription(f SubscriptionFacts) SubscriptionOutcome {
 	}
 
 	if len(subs) == 0 {
-		if f.OnNone == OnNoneCreate {
-			return SubscriptionOutcome{Kind: OutcomeCreate}
-		}
-		return failOutcome(ErrorCodeNoSubscription, fmt.Sprintf("Customer %s has no active subscription.", f.CustomerID))
+		return SubscriptionOutcome{Kind: OutcomeCreate}
 	}
 
 	if len(subs) > 1 {

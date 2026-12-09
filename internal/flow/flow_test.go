@@ -611,16 +611,14 @@ func TestDecideSubscription(t *testing.T) {
 		subs          []SubscriptionFact
 		recorded      *types.FlowStepDecision
 		changeAt      types.ScheduleType
-		onNone        string
 		wantKind      OutcomeKind
 		wantCode      ErrorCode
 		wantSub       string
 		wantPrevious  string
 		wantSupersede bool
 	}{
-		{name: "none creates", onNone: OnNoneCreate, wantKind: OutcomeCreate},
-		{name: "none with on_none fail", onNone: OnNoneFail, wantKind: OutcomeFail, wantCode: ErrorCodeNoSubscription},
-		{name: "cancelled and draft are ignored", onNone: OnNoneCreate, subs: []SubscriptionFact{
+		{name: "none creates", wantKind: OutcomeCreate},
+		{name: "cancelled and draft are ignored", subs: []SubscriptionFact{
 			with(active("sub_1", "plan_basic"), func(s *SubscriptionFact) { s.Status = types.SubscriptionStatusCancelled }),
 			with(active("sub_2", "plan_basic"), func(s *SubscriptionFact) { s.Status = types.SubscriptionStatusDraft }),
 		}, wantKind: OutcomeCreate},
@@ -674,10 +672,10 @@ func TestDecideSubscription(t *testing.T) {
 		{name: "recorded changed but not applied yet", subs: []SubscriptionFact{active("sub_1", "plan_basic")},
 			recorded: &types.FlowStepDecision{Decision: DecisionChanged, SubscriptionID: "sub_1", PreviousPlanID: "plan_basic"},
 			wantKind: OutcomeChange, wantSub: "sub_1", wantPrevious: "plan_basic"},
-		{name: "recorded created and one subscription on the plan", onNone: OnNoneCreate, subs: []SubscriptionFact{active("sub_9", "plan_pro")},
+		{name: "recorded created and one subscription on the plan", subs: []SubscriptionFact{active("sub_9", "plan_pro")},
 			recorded: &types.FlowStepDecision{Decision: DecisionCreated},
 			wantKind: OutcomeCreated, wantSub: "sub_9"},
-		{name: "recorded created but not created yet", onNone: OnNoneCreate,
+		{name: "recorded created but not created yet",
 			recorded: &types.FlowStepDecision{Decision: DecisionCreated},
 			wantKind: OutcomeCreate},
 		{name: "recorded scheduled and the change still pending", subs: []SubscriptionFact{
@@ -694,7 +692,6 @@ func TestDecideSubscription(t *testing.T) {
 				Recorded:      tt.recorded,
 				PlanID:        "plan_pro",
 				ChangeAt:      tt.changeAt,
-				OnNone:        tt.onNone,
 			})
 
 			assert.Equal(t, tt.wantKind, got.Kind)
