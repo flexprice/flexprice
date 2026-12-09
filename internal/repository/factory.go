@@ -375,6 +375,10 @@ func NewFlowVersionRepository(p RepositoryParams) flow.VersionRepository {
 	return entRepo.NewFlowVersionRepository(p.EntClient)
 }
 
+func NewFlowRunRepository(p RepositoryParams) flow.RunRepository {
+	return entRepo.NewFlowRunRepository(p.EntClient)
+}
+
 func NewScheduledTaskRepository(p RepositoryParams) scheduledtask.Repository {
 	return entRepo.NewScheduledTaskRepository(p.EntClient, p.Logger)
 }

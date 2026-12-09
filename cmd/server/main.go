@@ -232,6 +232,7 @@ func main() {
 			repository.NewGroupRepository,
 			repository.NewFlowRepository,
 			repository.NewFlowVersionRepository,
+			repository.NewFlowRunRepository,
 			repository.NewScheduledTaskRepository,
 			repository.NewCustomerDeletionRepository,
 			repository.NewPriceUnitRepository,
