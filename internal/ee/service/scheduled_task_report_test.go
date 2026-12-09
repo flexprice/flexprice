@@ -21,10 +21,16 @@ const (
 
 func testRBAC(t *testing.T) *rbac.RBACService {
 	t.Helper()
+	return mustRBAC()
+}
+
+func mustRBAC() *rbac.RBACService {
 	svc, err := rbac.NewRBACService(&config.Configuration{
 		RBAC: config.RBACConfig{RolesConfigPath: "../../config/rbac/roles.json"},
 	})
-	require.NoError(t, err)
+	if err != nil {
+		panic(err)
+	}
 	return svc
 }
 
@@ -89,6 +95,8 @@ func TestRequireExportSource(t *testing.T) {
 		{"report no roles denied", r, base, types.ScheduledTaskEntityTypeReport, true},
 		{"report without analytics denied", r, withRoles(base, roleWithoutAnalytics), types.ScheduledTaskEntityTypeReport, true},
 		{"view without analytics denied", r, withRoles(base, roleWithoutAnalytics), types.ScheduledTaskEntityTypeAnalyticsView, true},
+		{"customers without customer read denied", r, withRoles(base, roleWithoutAnalytics), types.ScheduledTaskEntityTypeCustomers, true},
+		{"customers with customer read allowed", r, withRoles(base, roleWithAnalytics), types.ScheduledTaskEntityTypeCustomers, false},
 		{"report with analytics allowed", r, withRoles(base, roleWithAnalytics), types.ScheduledTaskEntityTypeReport, false},
 		{"non-report without analytics allowed", r, withRoles(base, roleWithoutAnalytics), types.ScheduledTaskEntityTypeEvents, false},
 	}

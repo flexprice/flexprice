@@ -98,7 +98,7 @@ func TestCreate_CustomerFilterCountCap(t *testing.T) {
 			s := customerExportService(repo, &customerCountFake{count: tt.count})
 			s.rbac = testRBAC(t)
 			s.analytics = &sourceValidatorFake{}
-			_, err := s.CreateScheduledTask(withRoles(exportCtx(), roleWithAnalytics), tt.req)
+			_, err := s.CreateScheduledTask(customerCtx(), tt.req)
 			if tt.hint == "" {
 				require.NoError(t, err)
 				return
@@ -115,7 +115,12 @@ func customerExportService(repo *originRepoFake, cust *customerCountFake) *sched
 	s.repo = repo
 	s.customerRepo = cust
 	s.config.Exports.CustomerFilterEnabled = true
+	s.rbac = mustRBAC()
 	return s
+}
+
+func customerCtx() context.Context {
+	return withRoles(exportCtx(), roleWithAnalytics)
 }
 
 func TestCreate_CustomerFilterFlag(t *testing.T) {
@@ -135,7 +140,7 @@ func TestCreate_CustomerFilterFlag(t *testing.T) {
 				repo := &originRepoFake{}
 				s := customerExportService(repo, &customerCountFake{})
 				s.config.Exports.CustomerFilterEnabled = enabled
-				_, err := s.CreateScheduledTask(exportCtx(), req)
+				_, err := s.CreateScheduledTask(customerCtx(), req)
 				if enabled || name == "plain" {
 					require.NoError(t, err)
 					return
@@ -162,7 +167,7 @@ func TestCreate_DefaultOriginIsConsole(t *testing.T) {
 	repo := &originRepoFake{}
 	s := customerExportService(repo, &customerCountFake{})
 
-	resp, err := s.CreateScheduledTask(exportCtx(), dto.CreateScheduledTaskRequest{
+	resp, err := s.CreateScheduledTask(customerCtx(), dto.CreateScheduledTaskRequest{
 		EntityType: types.ScheduledTaskEntityTypeInvoice,
 		Interval:   types.ScheduledTaskIntervalManual,
 		Enabled:    true,
@@ -176,22 +181,22 @@ func TestCreate_CustomersWithoutFilterObjectIsRejected(t *testing.T) {
 	s := customerExportService(&originRepoFake{}, &customerCountFake{})
 	req := customersReq()
 	req.SourceConfig = nil
-	_, err := s.CreateScheduledTask(exportCtx(), req)
+	_, err := s.CreateScheduledTask(customerCtx(), req)
 	require.True(t, ierr.IsValidation(err), "got %v", err)
 
 	req.SourceConfig = &types.ExportSourceConfig{CustomerFilter: &types.CustomerFilter{}, ViewID: "v"}
-	_, err = s.CreateScheduledTask(exportCtx(), req)
+	_, err = s.CreateScheduledTask(customerCtx(), req)
 	require.True(t, ierr.IsValidation(err), "got %v", err)
 
 	req.SourceConfig = &types.ExportSourceConfig{ReportKey: "k", CustomerFilter: &types.CustomerFilter{}}
-	_, err = s.CreateScheduledTask(exportCtx(), req)
+	_, err = s.CreateScheduledTask(customerCtx(), req)
 	require.True(t, ierr.IsValidation(err), "got %v", err)
 }
 
 func TestCreate_CustomersEmptyFilterMeansAll(t *testing.T) {
 	repo := &originRepoFake{}
 	s := customerExportService(repo, &customerCountFake{})
-	resp, err := s.CreateScheduledTask(exportCtx(), customersReq())
+	resp, err := s.CreateScheduledTask(customerCtx(), customersReq())
 	require.NoError(t, err)
 	require.NotNil(t, repo.created.SourceConfig.CustomerFilter)
 	require.Equal(t, types.ExportOriginCustomersPage, resp.Origin)
@@ -205,7 +210,7 @@ func TestCreate_CustomerFilterSanitizedAndDryRun(t *testing.T) {
 	req.SourceConfig.CustomerFilter = types.NewCustomerFilter()
 	req.SourceConfig.CustomerFilter.Email = "a@b.co"
 
-	_, err := s.CreateScheduledTask(exportCtx(), req)
+	_, err := s.CreateScheduledTask(customerCtx(), req)
 	require.NoError(t, err)
 	stored := repo.created.SourceConfig.CustomerFilter
 	require.Equal(t, "a@b.co", stored.Email)
@@ -224,7 +229,7 @@ func TestCreate_CustomerFilterIDListsRejected(t *testing.T) {
 			s := customerExportService(repo, &customerCountFake{})
 			req := customersReq()
 			mutate(req.SourceConfig.CustomerFilter)
-			_, err := s.CreateScheduledTask(exportCtx(), req)
+			_, err := s.CreateScheduledTask(customerCtx(), req)
 			require.True(t, ierr.IsValidation(err), "got %v", err)
 			require.Contains(t, errText(err), "Filter by fields instead of customer ids.")
 			require.Nil(t, repo.created)
@@ -237,7 +242,7 @@ func TestCreate_EmptyFiltersKeepStatusSemantics(t *testing.T) {
 	s := customerExportService(repo, &customerCountFake{})
 	req := customersReq()
 	req.SourceConfig.CustomerFilter = &types.CustomerFilter{Filters: []*types.FilterCondition{}}
-	_, err := s.CreateScheduledTask(exportCtx(), req)
+	_, err := s.CreateScheduledTask(customerCtx(), req)
 	require.NoError(t, err)
 	require.Equal(t, "", repo.created.SourceConfig.CustomerFilter.GetStatus())
 }
@@ -245,7 +250,7 @@ func TestCreate_EmptyFiltersKeepStatusSemantics(t *testing.T) {
 func TestCreate_CustomerFilterBadFieldIs400(t *testing.T) {
 	bad := ierr.NewError("unknown field").Mark(ierr.ErrValidation)
 	s := customerExportService(&originRepoFake{}, &customerCountFake{err: bad})
-	_, err := s.CreateScheduledTask(exportCtx(), customersReq())
+	_, err := s.CreateScheduledTask(customerCtx(), customersReq())
 	require.True(t, ierr.IsValidation(err), "got %v", err)
 }
 
@@ -267,7 +272,7 @@ func TestCreate_CustomerFilterEntityAllowlist(t *testing.T) {
 	for _, e := range allowed {
 		t.Run("allow "+string(e), func(t *testing.T) {
 			s := customerExportService(&originRepoFake{}, &customerCountFake{})
-			_, err := s.CreateScheduledTask(exportCtx(), dto.CreateScheduledTaskRequest{
+			_, err := s.CreateScheduledTask(customerCtx(), dto.CreateScheduledTaskRequest{
 				EntityType: e, Interval: types.ScheduledTaskIntervalManual, Enabled: true,
 				Origin: types.ExportOriginCustomersPage, SourceConfig: filter,
 			})
@@ -281,7 +286,7 @@ func TestCreate_CustomerFilterEntityAllowlist(t *testing.T) {
 			if e == types.ScheduledTaskEntityTypeAnalyticsView {
 				sc = &types.ExportSourceConfig{ViewID: "v", CustomerFilter: &types.CustomerFilter{}}
 			}
-			_, err := s.CreateScheduledTask(exportCtx(), dto.CreateScheduledTaskRequest{
+			_, err := s.CreateScheduledTask(customerCtx(), dto.CreateScheduledTaskRequest{
 				EntityType: e, Interval: types.ScheduledTaskIntervalManual, Enabled: true,
 				Origin: types.ExportOriginCustomersPage, SourceConfig: sc,
 			})
@@ -294,14 +299,14 @@ func TestCreate_CustomerFilterNeedsCustomersPageOrigin(t *testing.T) {
 	s := customerExportService(&originRepoFake{}, &customerCountFake{})
 	req := customersReq()
 	req.Origin = ""
-	_, err := s.CreateScheduledTask(exportCtx(), req)
+	_, err := s.CreateScheduledTask(customerCtx(), req)
 	require.True(t, ierr.IsValidation(err), "got %v", err)
 }
 
 func TestCreate_CustomersPageOriginNeedsFilter(t *testing.T) {
 	repo := &originRepoFake{}
 	s := customerExportService(repo, &customerCountFake{})
-	_, err := s.CreateScheduledTask(exportCtx(), dto.CreateScheduledTaskRequest{
+	_, err := s.CreateScheduledTask(customerCtx(), dto.CreateScheduledTaskRequest{
 		EntityType: types.ScheduledTaskEntityTypeInvoice, Interval: types.ScheduledTaskIntervalManual, Enabled: true,
 		Origin: types.ExportOriginCustomersPage,
 	})
@@ -326,7 +331,7 @@ func TestCreate_ReportCustomerFilterNeedsCustomerDimension(t *testing.T) {
 			s := customerExportService(&originRepoFake{}, &customerCountFake{})
 			s.rbac = testRBAC(t)
 			s.analytics = &sourceValidatorFake{}
-			_, err := s.CreateScheduledTask(withRoles(exportCtx(), roleWithAnalytics), dto.CreateScheduledTaskRequest{
+			_, err := s.CreateScheduledTask(customerCtx(), dto.CreateScheduledTaskRequest{
 				EntityType: types.ScheduledTaskEntityTypeReport,
 				Interval:   types.ScheduledTaskIntervalManual,
 				Enabled:    true,
@@ -352,7 +357,7 @@ func TestCreate_RunNow(t *testing.T) {
 		req := customersReq()
 		req.Interval = types.ScheduledTaskIntervalDaily
 		req.RunNow = true
-		_, err := s.CreateScheduledTask(exportCtx(), req)
+		_, err := s.CreateScheduledTask(customerCtx(), req)
 		require.True(t, ierr.IsValidation(err), "got %v", err)
 	})
 	t.Run("rejected when disabled", func(t *testing.T) {
@@ -361,7 +366,7 @@ func TestCreate_RunNow(t *testing.T) {
 		req := customersReq()
 		req.RunNow = true
 		req.Enabled = false
-		_, err := s.CreateScheduledTask(exportCtx(), req)
+		_, err := s.CreateScheduledTask(customerCtx(), req)
 		require.True(t, ierr.IsValidation(err), "got %v", err)
 		require.Contains(t, errText(err), "Turn the export on to run it now.")
 		require.Nil(t, repo.created)
@@ -371,7 +376,7 @@ func TestCreate_RunNow(t *testing.T) {
 		s := customerExportService(repo, &customerCountFake{})
 		req := customersReq()
 		req.RunNow = true
-		resp, err := s.CreateScheduledTask(exportCtx(), req)
+		resp, err := s.CreateScheduledTask(customerCtx(), req)
 		require.NoError(t, err)
 		require.NotNil(t, resp.Run)
 		require.Equal(t, "wf_1", resp.Run.WorkflowID)
@@ -382,7 +387,7 @@ func TestCreate_RunNow(t *testing.T) {
 		s.scheduler = nil
 		req := customersReq()
 		req.RunNow = true
-		resp, err := s.CreateScheduledTask(exportCtx(), req)
+		resp, err := s.CreateScheduledTask(customerCtx(), req)
 		require.Error(t, err)
 		require.Nil(t, resp)
 		require.Equal(t, repo.created.ID, repo.deleted)
@@ -393,7 +398,7 @@ func TestCreate_RunNow(t *testing.T) {
 		s.scheduler = exportschedule.NewScheduler(&exportTemporalFake{runErr: errors.New("unavailable")}, logger.NewNoopLogger())
 		req := customersReq()
 		req.RunNow = true
-		resp, err := s.CreateScheduledTask(exportCtx(), req)
+		resp, err := s.CreateScheduledTask(customerCtx(), req)
 		require.Error(t, err)
 		require.Nil(t, resp)
 		require.Equal(t, repo.created.ID, repo.deleted)
@@ -402,7 +407,7 @@ func TestCreate_RunNow(t *testing.T) {
 		repo := &originRepoFake{}
 		s := customerExportService(repo, &customerCountFake{})
 		s.scheduler = exportschedule.NewScheduler(&exportTemporalFake{runErr: errors.New("unavailable")}, logger.NewNoopLogger())
-		ctx, cancel := context.WithCancel(exportCtx())
+		ctx, cancel := context.WithCancel(customerCtx())
 		cancel()
 		req := customersReq()
 		req.RunNow = true
@@ -417,7 +422,7 @@ func TestCreate_RunNow(t *testing.T) {
 		s.scheduler = exportschedule.NewScheduler(&exportTemporalFake{runErr: errors.New("unavailable")}, logger.NewNoopLogger())
 		req := customersReq()
 		req.RunNow = true
-		resp, err := s.CreateScheduledTask(exportCtx(), req)
+		resp, err := s.CreateScheduledTask(customerCtx(), req)
 		require.Nil(t, resp)
 		require.True(t, ierr.IsInternal(err), "got %v", err)
 		require.Contains(t, errText(err), repo.created.ID)
@@ -429,12 +434,12 @@ func TestList_OriginFilters(t *testing.T) {
 	repo := &originRepoFake{}
 	s := customerExportService(repo, &customerCountFake{})
 
-	_, err := s.ListScheduledTasks(exportCtx(), nil, "", "", "", "", types.ExportOriginCustomersPage, "")
+	_, err := s.ListScheduledTasks(customerCtx(), nil, "", "", "", "", types.ExportOriginCustomersPage, "")
 	require.NoError(t, err)
 	require.Equal(t, types.ExportOriginCustomersPage, repo.listed.Origin)
 	require.Empty(t, repo.listed.ExcludeOrigin)
 
-	_, err = s.ListScheduledTasks(exportCtx(), nil, "", "", "", "", "", types.ExportOriginCustomersPage)
+	_, err = s.ListScheduledTasks(customerCtx(), nil, "", "", "", "", "", types.ExportOriginCustomersPage)
 	require.NoError(t, err)
 	require.Empty(t, repo.listed.Origin)
 	require.Equal(t, types.ExportOriginCustomersPage, repo.listed.ExcludeOrigin)
@@ -451,7 +456,7 @@ func TestCreate_CustomersIntervalAllowlist(t *testing.T) {
 			req.Interval = interval
 			req.ConnectionID = "conn_1"
 			req.JobConfig = &types.S3JobConfig{Bucket: "b", Region: "us-east-1"}
-			_, err := s.CreateScheduledTask(exportCtx(), req)
+			_, err := s.CreateScheduledTask(customerCtx(), req)
 			require.True(t, ierr.IsValidation(err), "got %v", err)
 			require.Contains(t, errText(err), "Customer list exports run daily, weekly, monthly or manually.")
 			require.Nil(t, repo.created)
@@ -488,7 +493,7 @@ func TestCreate_BadRunWindowRejectedBeforeCreate(t *testing.T) {
 		StartTime: time.Date(2020, 1, 1, 10, 0, 0, 0, time.UTC),
 		EndTime:   time.Date(2020, 1, 2, 10, 0, 0, 0, time.UTC),
 	}
-	_, err := s.CreateScheduledTask(withRoles(exportCtx(), roleWithAnalytics), req)
+	_, err := s.CreateScheduledTask(customerCtx(), req)
 	require.True(t, ierr.IsValidation(err), "got %v", err)
 	require.Nil(t, repo.created)
 
@@ -496,7 +501,7 @@ func TestCreate_BadRunWindowRejectedBeforeCreate(t *testing.T) {
 		StartTime: time.Date(2020, 1, 2, 0, 0, 0, 0, time.UTC),
 		EndTime:   time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC),
 	}
-	_, err = s.CreateScheduledTask(withRoles(exportCtx(), roleWithAnalytics), req)
+	_, err = s.CreateScheduledTask(customerCtx(), req)
 	require.True(t, ierr.IsValidation(err), "got %v", err)
 	require.Nil(t, repo.created)
 }
@@ -508,7 +513,7 @@ func TestCreate_PagingInFilterNeverRejects(t *testing.T) {
 	req.SourceConfig.CustomerFilter = &types.CustomerFilter{
 		QueryFilter: &types.QueryFilter{Limit: lo.ToPtr(5000), Offset: lo.ToPtr(-1)},
 	}
-	_, err := s.CreateScheduledTask(exportCtx(), req)
+	_, err := s.CreateScheduledTask(customerCtx(), req)
 	require.NoError(t, err)
 	require.Nil(t, repo.created.SourceConfig.CustomerFilter.QueryFilter)
 }
@@ -519,7 +524,7 @@ func TestCreate_BadCustomerFilterIsHTTP400(t *testing.T) {
 		Mark(ierr.ErrDatabase)
 	s := customerExportService(&originRepoFake{}, &customerCountFake{err: repoErr})
 
-	_, err := s.CreateScheduledTask(exportCtx(), customersReq())
+	_, err := s.CreateScheduledTask(customerCtx(), customersReq())
 	require.Error(t, err)
 	// Status resolution iterates a map; repeat to catch ambiguity.
 	for i := 0; i < 100; i++ {
