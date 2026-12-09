@@ -6,6 +6,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/creditnote"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/feature"
+	"github.com/flexprice/flexprice/internal/domain/flow"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/payment"
 	"github.com/flexprice/flexprice/internal/domain/paymentmethod"
@@ -95,6 +96,17 @@ func Registrations() *Registry {
 			EntityType: types.SystemEntityTypeBillingInstalment, EntName: "BillingInstalment",
 			Snapshot: snapshotOf(billingterm.InstalmentFromEnt),
 			Label:    []string{"invoice_label"},
+		},
+		Registration{
+			EntityType: types.SystemEntityTypeFlow, EntName: "Flow",
+			Snapshot: snapshotOf(flow.FromEnt),
+			Label:    []string{"name", "lookup_key"},
+			Actions:  []Action{FlowArchived},
+		},
+		Registration{
+			EntityType: types.SystemEntityTypeFlowVersion, EntName: "FlowVersion",
+			Snapshot: snapshotOf(flow.VersionFromEnt),
+			Label:    []string{"flow_id"},
 		},
 	)
 	if err != nil {

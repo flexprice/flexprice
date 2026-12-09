@@ -34,6 +34,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/environment"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/domain/feature"
+	"github.com/flexprice/flexprice/internal/domain/flow"
 	fxrate "github.com/flexprice/flexprice/internal/domain/fxrate"
 	"github.com/flexprice/flexprice/internal/domain/group"
 	"github.com/flexprice/flexprice/internal/domain/hostedinvoicetoken"
@@ -364,6 +365,14 @@ func NewSystemEventDomainRepository(repo *entRepo.SystemEventRepository) domains
 
 func NewGroupRepository(p RepositoryParams) group.Repository {
 	return entRepo.NewGroupRepository(p.EntClient, p.Logger, p.InMemoryCache)
+}
+
+func NewFlowRepository(p RepositoryParams) flow.Repository {
+	return entRepo.NewFlowRepository(p.EntClient, p.Logger)
+}
+
+func NewFlowVersionRepository(p RepositoryParams) flow.VersionRepository {
+	return entRepo.NewFlowVersionRepository(p.EntClient, p.Logger)
 }
 
 func NewScheduledTaskRepository(p RepositoryParams) scheduledtask.Repository {
