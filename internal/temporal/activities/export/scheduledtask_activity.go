@@ -59,6 +59,9 @@ type ScheduledTaskDetails struct {
 	ManagedCopy     bool
 	HasSchedule     bool
 	SourceConfig    *types.ExportSourceConfig
+	Name            string
+	Interval        types.ScheduledTaskInterval
+	EmailRecipients []string
 }
 
 // GetScheduledTaskDetails fetches scheduled task and calculates time range
@@ -72,8 +75,8 @@ func (a *ScheduledTaskActivity) GetScheduledTaskDetails(ctx context.Context, inp
 	ctx = types.SetTenantID(ctx, input.TenantID)
 	ctx = types.SetEnvironmentID(ctx, input.EnvID)
 
-	// Get scheduled task
-	task, err := a.scheduledTaskRepo.Get(ctx, input.ScheduledTaskID)
+	// Writer sees a just-created task.
+	task, err := a.scheduledTaskRepo.Get(types.WithForceWriter(ctx), input.ScheduledTaskID)
 	if err != nil {
 		a.logger.Error(ctx, "failed to get scheduled task", "error", err)
 		return nil, ierr.WithError(err).
@@ -141,7 +144,15 @@ func (a *ScheduledTaskActivity) GetScheduledTaskDetails(ctx context.Context, inp
 		"start_time", startTime,
 		"end_time", endTime)
 
+	var recipients []string
+	if task.EmailConfig != nil {
+		recipients = task.EmailConfig.Recipients
+	}
+
 	return &ScheduledTaskDetails{
+		Name:            task.Name,
+		Interval:        task.Interval,
+		EmailRecipients: recipients,
 		ScheduledTaskID: task.ID,
 		TenantID:        task.TenantID,
 		EnvID:           task.EnvironmentID,

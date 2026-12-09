@@ -384,3 +384,35 @@ func TestDeduplicationTTLFromYAMLAndEnv(t *testing.T) {
 	assert.Equal(t, 15*time.Minute, cfg.BulkMeterUsageTracking.DeduplicationTTL())
 	assert.Equal(t, 2*time.Hour, cfg.MeterUsageTracking.DeduplicationTTL())
 }
+
+func TestExportEmailAvailable(t *testing.T) {
+	tests := []struct {
+		name     string
+		enabled  bool
+		provider string
+		from     string
+		baseURL  string
+		redis    bool
+		want     bool
+	}{
+		{"all set", true, "resend", "a@b.co", "https://app", true, true},
+		{"local provider", true, "local", "a@b.co", "https://app", true, true},
+		{"disabled", false, "resend", "a@b.co", "https://app", true, false},
+		{"no provider", true, "", "a@b.co", "https://app", true, false},
+		{"no from", true, "resend", "", "https://app", true, false},
+		{"no base url", true, "resend", "a@b.co", "", true, false},
+		{"no redis cache", true, "resend", "a@b.co", "https://app", false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := &Configuration{
+				Email:   EmailConfig{Enabled: tt.enabled, Provider: tt.provider, FromAddress: tt.from},
+				Exports: ExportsConfig{ConsoleBaseURL: tt.baseURL},
+				Cache:   CacheConfig{Enabled: tt.redis, Redis: RedisCacheConfig{Enabled: tt.redis}},
+			}
+			if got := c.ExportEmailAvailable(); got != tt.want {
+				t.Errorf("got %v want %v", got, tt.want)
+			}
+		})
+	}
+}

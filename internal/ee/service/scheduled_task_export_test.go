@@ -234,6 +234,7 @@ type exportTemporalFake struct {
 	created *models.CreateScheduleOptions
 	handle  *exportHandleFake
 	args    []interface{}
+	runErr  error
 }
 
 func (c *exportTemporalFake) CreateSchedule(_ context.Context, o models.CreateScheduleOptions) (models.ScheduleHandle, error) {
@@ -247,6 +248,9 @@ func (c *exportTemporalFake) GetScheduleHandle(context.Context, string) models.S
 
 func (c *exportTemporalFake) StartWorkflow(_ context.Context, _ models.StartWorkflowOptions, _ interface{}, args ...interface{}) (models.WorkflowRun, error) {
 	c.args = args
+	if c.runErr != nil {
+		return nil, c.runErr
+	}
 	return startedRun{}, nil
 }
 
@@ -1216,7 +1220,7 @@ func TestGetAndListScheduledTasks(t *testing.T) {
 
 	t.Run("list repo failure", func(t *testing.T) {
 		s := newExportService(&exportRepoFake{listErr: errBoom}, &exportTemporalFake{})
-		_, err := s.ListScheduledTasks(exportCtx(), nil, "", "", "", "")
+		_, err := s.ListScheduledTasks(exportCtx(), nil, "", "", "", "", "", "")
 		require.True(t, ierr.IsDatabase(err), "got %v", err)
 	})
 
@@ -1236,7 +1240,7 @@ func TestGetAndListScheduledTasks(t *testing.T) {
 			repo := &exportRepoFake{}
 			s := newExportService(repo, &exportTemporalFake{})
 
-			resp, err := s.ListScheduledTasks(exportCtx(), nil, "conn_1", types.ScheduledTaskEntityTypeInvoice, types.ScheduledTaskIntervalDaily, tt.enabled)
+			resp, err := s.ListScheduledTasks(exportCtx(), nil, "conn_1", types.ScheduledTaskEntityTypeInvoice, types.ScheduledTaskIntervalDaily, tt.enabled, "", "")
 			require.NoError(t, err)
 			require.Len(t, resp.Items, 1)
 			require.Equal(t, 1, resp.Pagination.Total)

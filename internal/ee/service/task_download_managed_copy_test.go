@@ -21,6 +21,8 @@ type downloadStore struct {
 	fakeImportStorage
 	bucket     string
 	presignErr error
+	missing    bool
+	existsErr  error
 }
 
 func (d *downloadStore) PresignGet(ctx context.Context, key string, ttl time.Duration) (string, error) {
@@ -28,6 +30,10 @@ func (d *downloadStore) PresignGet(ctx context.Context, key string, ttl time.Dur
 		return "", d.presignErr
 	}
 	return d.fakeImportStorage.PresignGet(ctx, key, ttl)
+}
+
+func (d *downloadStore) Exists(context.Context, string) (bool, error) {
+	return !d.missing && d.existsErr == nil, d.existsErr
 }
 
 func (d *downloadStore) FileURL(key string) string { return "s3://" + d.bucket + "/" + key }
@@ -277,4 +283,51 @@ func (s *TaskServiceSuite) TestDownload_ReportAllowedWithAnalyticsRead() {
 func (s *TaskServiceSuite) TestDownload_EventsExportUnaffectedByAnalyticsRead() {
 	_, err, _ := s.downloadAs(types.ScheduledTaskEntityTypeEvents, roleWithoutAnalytics)
 	s.Require().NoError(err)
+}
+
+func (s *TaskServiceSuite) requireExpired(f *downloadFixture) {
+	_, err := f.svc.GenerateDownloadURL(f.ctx, "t1")
+	s.Require().Error(err)
+	s.Require().True(ierr.IsNotFound(err), "got %v", err)
+	s.Require().Contains(err.Error(), "expired or was removed")
+}
+
+func (s *TaskServiceSuite) TestDownload_ManagedCopyMissingObjectExpired() {
+	f := s.newDownloadFixture(managedScheduledTask("platform-bkt"), exportTask("t1", ""))
+	s.setFileURL(f, "t1", "s3://platform-bkt/"+f.prefix+"sched_1/run.csv")
+	f.resolver.platform.(*downloadStore).missing = true
+	s.requireExpired(f)
+}
+
+func (s *TaskServiceSuite) TestDownload_ConnectionMissingObjectExpired() {
+	st := &scheduledtask.ScheduledTask{
+		ID:           "sched_1",
+		ConnectionID: "conn_1",
+		JobConfig:    &types.S3JobConfig{Bucket: "cust-bkt", Region: "us-east-1"},
+	}
+	f := s.newDownloadFixture(st, exportTask("t1", "s3://cust-bkt/some/run.csv"))
+	f.resolver.conn.(*downloadStore).missing = true
+	s.requireExpired(f)
+}
+
+func (s *TaskServiceSuite) TestDownload_ConnectionExistsErrorPresigns() {
+	st := &scheduledtask.ScheduledTask{
+		ID:           "sched_1",
+		ConnectionID: "conn_1",
+		JobConfig:    &types.S3JobConfig{Bucket: "cust-bkt", Region: "us-east-1"},
+	}
+	f := s.newDownloadFixture(st, exportTask("t1", "s3://cust-bkt/some/run.csv"))
+	f.resolver.conn.(*downloadStore).existsErr = errors.New("403")
+	url, err := f.svc.GenerateDownloadURL(f.ctx, "t1")
+	s.Require().NoError(err)
+	s.Require().Equal("https://fake/some/run.csv", url)
+}
+
+func (s *TaskServiceSuite) TestDownload_ExistsErrorPropagates() {
+	f := s.newDownloadFixture(managedScheduledTask("platform-bkt"), exportTask("t1", ""))
+	s.setFileURL(f, "t1", "s3://platform-bkt/"+f.prefix+"sched_1/run.csv")
+	f.resolver.platform.(*downloadStore).existsErr = errors.New("boom")
+	_, err := f.svc.GenerateDownloadURL(f.ctx, "t1")
+	s.Require().Error(err)
+	s.Require().False(ierr.IsNotFound(err))
 }

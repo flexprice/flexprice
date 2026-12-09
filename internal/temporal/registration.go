@@ -150,6 +150,15 @@ func RegisterWorkflowsAndActivities(
 		service.NewAnalyticsService(params),
 	)
 
+	deliveryActivity := exportActivities.NewDeliveryActivity(
+		params.EmailProvider,
+		params.UserRepo,
+		params.RedisCache,
+		params.TaskRepo,
+		params.Config,
+		params.Logger,
+	)
+
 	entityScope := service.NewBillingEntityService(params)
 
 	// HubSpot activities - clean and simple, delegates to existing services
@@ -386,6 +395,7 @@ func RegisterWorkflowsAndActivities(
 			taskActivity,
 			scheduledTaskActivity,
 			exportActivity,
+			deliveryActivity,
 			hubspotDealSyncActivities,
 			hubspotInvoiceSyncActivities,
 			hubspotQuoteSyncActivities,
@@ -441,6 +451,7 @@ func buildWorkerConfig(
 	taskActivity *exportActivities.TaskActivity,
 	scheduledTaskActivity *exportActivities.ScheduledTaskActivity,
 	exportActivity *exportActivities.ExportActivity,
+	deliveryActivity *exportActivities.DeliveryActivity,
 	hubspotDealSyncActivities *hubspotActivities.DealSyncActivities,
 	hubspotInvoiceSyncActivities *hubspotActivities.InvoiceSyncActivities,
 	hubspotQuoteSyncActivities *hubspotActivities.QuoteSyncActivities,
@@ -579,6 +590,8 @@ func buildWorkerConfig(
 			taskActivity.CompleteTask,
 			scheduledTaskActivity.GetScheduledTaskDetails,
 			exportActivity.ExportData,
+			deliveryActivity.SendExportEmails,
+			deliveryActivity.RecordDeliveries,
 		)
 	case types.TemporalTaskQueueSubscription:
 		workflowsList = append(

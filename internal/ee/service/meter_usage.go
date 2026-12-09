@@ -306,6 +306,9 @@ type GetSubscriptionMeterUsageRequest struct {
 	// every user-facing caller uses.
 	ForceApplyCommitment bool
 
+	// IncludeArchivedCustomers resolves archived customers too. Internal-only.
+	IncludeArchivedCustomers bool
+
 	// LineItems are the active line items at StartTime; empty loads them.
 	LineItems []*subscription.SubscriptionLineItem
 }
@@ -344,6 +347,7 @@ func (s *meterUsageService) GetDetailedUsageAnalytics(ctx context.Context, req *
 		Expand:               req.Expand,
 		IncludeChildren:      req.IncludeChildren,
 		ForceApplyCommitment: req.ForceApplyCommitment,
+		CustomerID:           req.CustomerID,
 	})
 }
 
@@ -578,7 +582,7 @@ func (s *meterUsageService) GetSubscriptionMeterUsageWithSub(
 	// Parent subscriptions fan out to inherited children only when the caller
 	// asks for it via req.IncludeChildren (billing path passes true; analytics
 	// passes params.IncludeChildren).
-	externalCustomerIDs, err := s.resolveExternalCustomerIDs(ctx, sub, req.IncludeChildren)
+	externalCustomerIDs, err := s.resolveExternalCustomerIDs(ctx, sub, req.IncludeChildren, req.IncludeArchivedCustomers)
 	if err != nil {
 		return nil, err
 	}
@@ -1331,7 +1335,7 @@ func (s *meterUsageService) GetDetailedAnalytics(ctx context.Context, params *ev
 	// empty, which the query builder treats as UTC (today's behaviour) — a tz
 	// lookup must never fail the analytics query.
 	if params.ExternalCustomerID != "" {
-		if cust, err := s.CustomerRepo.GetByLookupKey(ctx, params.ExternalCustomerID); err != nil {
+		if cust, err := s.lookupCustomer(ctx, params.ExternalCustomerID, params.CustomerID); err != nil {
 			s.logger.Debug(ctx, "could not resolve customer timezone for detailed analytics; defaulting to UTC",
 				"external_customer_id", params.ExternalCustomerID, "error", err)
 		} else if cust != nil {
@@ -1356,7 +1360,7 @@ func (s *meterUsageService) GetDetailedAnalytics(ctx context.Context, params *ev
 		}
 	}
 
-	cust, subscriptions, err := s.resolveCustomerAndSubscriptions(ctx, params.ExternalCustomerID)
+	cust, subscriptions, err := s.resolveCustomerAndSubscriptions(ctx, params.ExternalCustomerID, params.CustomerID)
 	if err != nil && !ierr.IsNotFound(err) {
 		return nil, err
 	}
@@ -1475,6 +1479,8 @@ func (s *meterUsageService) GetDetailedAnalytics(ctx context.Context, params *ev
 			CollectSources:       lo.Contains(params.Expand, "source"),
 			IncludeChildren:      params.IncludeChildren,
 			ForceApplyCommitment: params.ForceApplyCommitment,
+
+			IncludeArchivedCustomers: params.CustomerID != "",
 		})
 		if err != nil {
 			return nil, err
@@ -1957,7 +1963,7 @@ func (s *meterUsageService) GetUnpricedMeterAnalytics(
 
 	if !params.IncludeChildren {
 		// Only the timezone is needed; skip loading subscriptions and line items.
-		cust, err := s.CustomerRepo.GetByLookupKey(ctx, params.ExternalCustomerID)
+		cust, err := s.lookupCustomer(ctx, params.ExternalCustomerID, params.CustomerID)
 		if err != nil {
 			return nil, err
 		}
@@ -1965,7 +1971,7 @@ func (s *meterUsageService) GetUnpricedMeterAnalytics(
 		return s.getDetailedAnalyticsWithoutSubscriptionContext(ctx, params)
 	}
 
-	cust, subs, err := s.resolveCustomerAndSubscriptions(ctx, params.ExternalCustomerID)
+	cust, subs, err := s.resolveCustomerAndSubscriptions(ctx, params.ExternalCustomerID, params.CustomerID)
 	if err != nil {
 		return nil, err
 	}
@@ -1978,7 +1984,7 @@ func (s *meterUsageService) GetUnpricedMeterAnalytics(
 		if sub.CustomerID != cust.ID {
 			continue
 		}
-		ids, err := s.resolveExternalCustomerIDs(ctx, sub, true)
+		ids, err := s.resolveExternalCustomerIDs(ctx, sub, true, params.CustomerID != "")
 		if err != nil {
 			return nil, err
 		}
@@ -2564,13 +2570,21 @@ func (s *meterUsageService) getBucketedMeterAnalytics(
 	return []*events.MeterUsageDetailedResult{result}, nil
 }
 
+// lookupCustomer prefers the id, which also reaches archived customers.
+func (s *meterUsageService) lookupCustomer(ctx context.Context, externalCustomerID, customerID string) (*customer.Customer, error) {
+	if customerID != "" {
+		return s.CustomerRepo.Get(ctx, customerID)
+	}
+	return s.CustomerRepo.GetByLookupKey(ctx, externalCustomerID)
+}
+
 // resolveCustomerAndSubscriptions fetches the internal customer and their subscriptions.
-func (s *meterUsageService) resolveCustomerAndSubscriptions(ctx context.Context, externalCustomerID string) (*customer.Customer, []*subscription.Subscription, error) {
+func (s *meterUsageService) resolveCustomerAndSubscriptions(ctx context.Context, externalCustomerID, customerID string) (*customer.Customer, []*subscription.Subscription, error) {
 	if externalCustomerID == "" {
 		return nil, nil, nil
 	}
 
-	cust, err := s.CustomerRepo.GetByLookupKey(ctx, externalCustomerID)
+	cust, err := s.lookupCustomer(ctx, externalCustomerID, customerID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -2696,7 +2710,7 @@ func (s *meterUsageService) ConvertToBillingCharges(
 // external_customer_id predicate when that slice is empty. An empty return
 // would therefore widen every downstream meter_usage query to the entire
 // tenant instead of narrowing it. Unresolvable customers are an error.
-func (s *meterUsageService) resolveExternalCustomerIDs(ctx context.Context, sub *subscription.Subscription, includeChildren bool) ([]string, error) {
+func (s *meterUsageService) resolveExternalCustomerIDs(ctx context.Context, sub *subscription.Subscription, includeChildren, includeArchived bool) ([]string, error) {
 	internalIDs := []string{sub.CustomerID}
 	if includeChildren && sub.SubscriptionType == types.SubscriptionTypeParent {
 		childFilter := types.NewNoLimitSubscriptionFilter()
@@ -2720,6 +2734,10 @@ func (s *meterUsageService) resolveExternalCustomerIDs(ctx context.Context, sub 
 
 	custFilter := types.NewNoLimitCustomerFilter()
 	custFilter.CustomerIDs = internalIDs
+	if includeArchived {
+		// Non-nil empty filters select published and archived.
+		custFilter.Filters = []*types.FilterCondition{}
+	}
 	customers, err := s.CustomerRepo.List(ctx, custFilter)
 	if err != nil {
 		return nil, err
