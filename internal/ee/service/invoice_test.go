@@ -953,6 +953,7 @@ func (s *InvoiceServiceSuite) TestIsInvoiceSyncDisabled() {
 		separatePayer bool
 		missingSub    bool
 		oneOff        bool
+		marketplace   bool
 		want          bool
 	}{
 		{name: "no_overrides"},
@@ -968,6 +969,7 @@ func (s *InvoiceServiceSuite) TestIsInvoiceSyncDisabled() {
 		{name: "only_subscription_owner_turns_provider_off", owner: invoiceSyncOff(types.SecretProviderStripe), separatePayer: true},
 		// Deleted subscriptions are archived, which the repository reads as not found.
 		{name: "missing_subscription_has_no_override", subscription: invoiceSyncOff(types.SecretProviderStripe), missingSub: true},
+		{name: "marketplace_subscription_skips_stripe", marketplace: true, want: true},
 	}
 
 	for i, tc := range tests {
@@ -1006,6 +1008,17 @@ func (s *InvoiceServiceSuite) TestIsInvoiceSyncDisabled() {
 					s.Require().NoError(s.GetStores().SubscriptionRepo.Create(ctx, sub))
 				}
 				inv.SubscriptionID = &sub.ID
+			}
+			if tc.marketplace {
+				s.Require().NoError(s.GetStores().EntityIntegrationMappingRepo.Create(ctx, &entityintegrationmapping.EntityIntegrationMapping{
+					ID:               "eim_" + id,
+					EntityID:         *inv.SubscriptionID,
+					EntityType:       types.IntegrationEntityTypeSubscription,
+					ProviderType:     string(types.SecretProviderAWSMarketplace),
+					ProviderEntityID: "ext_" + id,
+					EnvironmentID:    types.GetEnvironmentID(ctx),
+					BaseModel:        types.GetDefaultBaseModel(ctx),
+				}))
 			}
 			s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, inv))
 

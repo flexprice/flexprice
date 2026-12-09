@@ -241,7 +241,12 @@ func (s *customerService) UpdateCustomer(ctx context.Context, id string, req dto
 		return nil, err
 	}
 
-	cust, err := s.CustomerRepo.Get(ctx, id)
+	// Settings merge into the stored value, so read it from the writer, not a lagging replica.
+	readCtx := ctx
+	if req.Settings != nil {
+		readCtx = types.WithForceWriter(ctx)
+	}
+	cust, err := s.CustomerRepo.Get(readCtx, id)
 	if err != nil {
 		return nil, err
 	}

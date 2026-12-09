@@ -135,7 +135,7 @@ func (s *integrationSyncService) syncInvoice(ctx context.Context, invoiceID stri
 		}
 		if disabled {
 			return ierr.NewErrorf("invoice sync to %s is turned off for invoice %s", only.ProviderType, inv.ID).
-				WithHintf("Invoice sync to %s is turned off for this invoice's customer or subscription", only.ProviderType).
+				WithHintf("Invoice sync to %s is turned off for this invoice's customer or subscription, or the subscription is billed through a marketplace", only.ProviderType).
 				Mark(ierr.ErrValidation)
 		}
 	}

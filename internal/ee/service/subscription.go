@@ -2067,7 +2067,12 @@ func (s *subscriptionService) UpdateSubscription(ctx context.Context, subscripti
 	}
 
 	// Get the current subscription
-	subscription, err := s.SubRepo.Get(ctx, subscriptionID)
+	// Settings merge into the stored value, so read it from the writer, not a lagging replica.
+	readCtx := ctx
+	if req.Settings != nil {
+		readCtx = types.WithForceWriter(ctx)
+	}
+	subscription, err := s.SubRepo.Get(readCtx, subscriptionID)
 	if err != nil {
 		return nil, ierr.WithError(err).
 			WithHint("Failed to retrieve subscription").

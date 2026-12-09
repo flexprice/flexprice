@@ -143,7 +143,8 @@ func (a *SubscriptionSyncActivities) SyncSubscriptionToPaddle(
 
 // CheckSubscriptionSyncStatus checks whether the subscription linked to the given invoice
 // has an activated Paddle mapping.
-// It returns a SubscriptionSyncStatusResult with Status "activated" or "not_synced",
+// It returns a SubscriptionSyncStatusResult with Status "activated", "not_synced", or
+// SubscriptionSyncStatusInvoiceSyncDisabled when the invoice's customer or subscription turned Paddle off,
 // plus the resolved SubscriptionID and CustomerID so the parent workflow can pass them
 // directly to the child PaddleSubscriptionSyncWorkflow.
 func (a *SubscriptionSyncActivities) CheckSubscriptionSyncStatus(
@@ -169,7 +170,7 @@ func (a *SubscriptionSyncActivities) CheckSubscriptionSyncStatus(
 		return nil, err
 	}
 	if disabled {
-		return &models.SubscriptionSyncStatusResult{Status: "invoice_sync_disabled"}, nil
+		return &models.SubscriptionSyncStatusResult{Status: models.SubscriptionSyncStatusInvoiceSyncDisabled}, nil
 	}
 
 	paddleIntegration, err := a.integrationFactory.GetPaddleIntegration(ctx)
