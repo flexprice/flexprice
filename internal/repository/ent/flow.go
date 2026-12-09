@@ -51,6 +51,7 @@ func (r *flowRepository) Create(ctx context.Context, f *domainFlow.Flow) error {
 		SetStatus(string(f.Status)).
 		SetLookupKey(f.LookupKey).
 		SetName(f.Name).
+		SetNillableCurrentVersionID(types.ToNillableString(f.CurrentVersionID)).
 		SetCreatedAt(f.CreatedAt).
 		SetUpdatedAt(f.UpdatedAt).
 		SetCreatedBy(f.CreatedBy).

@@ -61,8 +61,8 @@ func (p Problems) Error() string {
 	return p[0].Message
 }
 
-// asError returns nil or an ErrValidation hinted with the first problem and listing all of them.
-func (p Problems) asError() error {
+// Err returns nil or an ErrValidation hinted with the first problem and listing all of them.
+func (p Problems) Err() error {
 	if len(p) == 0 {
 		return nil
 	}
