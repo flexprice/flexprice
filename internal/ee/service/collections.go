@@ -59,12 +59,12 @@ func boardQuery(asOf time.Time, req *dto.CollectionsBoardRequest) collections.Qu
 
 // requireCollectionsEnabled refuses Collections requests in an environment where it is not turned on.
 func requireCollectionsEnabled(ctx context.Context, params ServiceParams) error {
-	cfg, err := GetSetting[types.CollectionsConfig](NewSettingsService(params).(*settingsService), ctx, types.SettingKeyCollectionsConfig)
+	enabled, err := NewSettingsService(params).IsFeatureEnabled(ctx, types.FeatureFlagDunning)
 	if err != nil {
 		return err
 	}
 
-	if !cfg.Enabled {
+	if !enabled {
 		return ierr.NewError("collections is not enabled").
 			WithHint("Collections is not enabled for this environment. Ask an administrator to turn it on in Settings.").
 			Mark(ierr.ErrPermissionDenied)

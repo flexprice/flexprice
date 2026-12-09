@@ -5,10 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
 )
 
@@ -195,16 +193,5 @@ func revRecEnabled(ctx context.Context, params ServiceParams) (bool, error) {
 		return false, nil
 	}
 
-	setting, err := params.SettingsRepo.GetByKey(ctx, types.SettingKeyRevenueRecognitionConfig)
-	if err != nil {
-		if ierr.IsNotFound(err) {
-			return false, nil
-		}
-		return false, err
-	}
-	cfg, err := utils.ToStruct[types.RevenueRecognitionConfig](setting.Value)
-	if err != nil {
-		return false, err
-	}
-	return cfg.Enabled, nil
+	return NewSettingsService(params).IsFeatureEnabled(ctx, types.FeatureFlagRevRec)
 }

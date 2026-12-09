@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/config"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -98,6 +99,15 @@ func TestCollections_EveryRouteIsForbiddenWhileDisabled(t *testing.T) {
 	for name, call := range calls {
 		require.True(t, ierr.IsPermissionDenied(call()), name+" with no setting at all")
 	}
+
+	onByDefault := f.params(f.reminders)
+	onByDefault.Config.FeatureFlags = config.FeatureFlagsConfig{types.FeatureFlagDunning: {Enabled: true}}
+	_, err := NewCollectionsService(onByDefault).GetBoard(ctx, &dto.CollectionsBoardRequest{})
+	require.False(t, ierr.IsPermissionDenied(err), "with no setting, a global dunning default turns Collections on")
+
+	f.setCollections(t, ctx, false)
+	_, err = NewCollectionsService(onByDefault).GetBoard(ctx, &dto.CollectionsBoardRequest{})
+	require.True(t, ierr.IsPermissionDenied(err), "an explicit enabled false wins over the global default")
 
 	f.setCollections(t, ctx, true)
 	f.withEmail(t, ctx, emailsOn)

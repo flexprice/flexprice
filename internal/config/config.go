@@ -1391,18 +1391,27 @@ type BillingEntitiesConfig struct {
 	Enabled bool `mapstructure:"enabled" default:"false"`
 }
 
-// FeatureFlagsConfig holds the deployment's feature flag defaults; an environment's override in settings wins.
-type FeatureFlagsConfig struct {
-	Defaults map[types.FeatureFlag]bool `mapstructure:"defaults"`
+// FeatureFlagsConfig holds each feature flag's global default; an environment's setting overrides it.
+type FeatureFlagsConfig map[types.FeatureFlag]FeatureFlagConfig
+
+// FeatureFlagConfig is one flag's global default.
+type FeatureFlagConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+}
+
+// IsEnabled reports the flag's global default; a flag missing from config is off.
+func (c FeatureFlagsConfig) IsEnabled(flag types.FeatureFlag) bool {
+	return c[flag].Enabled
 }
 
 // Validate rejects a default for a flag the code does not know.
 func (c FeatureFlagsConfig) Validate() error {
-	keys := make([]types.FeatureFlag, 0, len(c.Defaults))
-	for key := range c.Defaults {
-		keys = append(keys, key)
+	for flag := range c {
+		if err := flag.Validate(); err != nil {
+			return err
+		}
 	}
-	return types.ValidateFeatureFlagKeys(keys)
+	return nil
 }
 
 // HostedInvoiceConfig holds the hosted invoice page base; empty returns no Flexprice hosted links.
@@ -1490,7 +1499,7 @@ func NewConfig() (*Configuration, error) {
 	bindEnvs(v, reflect.TypeOf(Configuration{}))
 	// bindEnvs skips maps, so bind each known flag's default to its env var here.
 	for _, flag := range types.AllFeatureFlags() {
-		_ = v.BindEnv("feature_flags.defaults." + string(flag))
+		_ = v.BindEnv("feature_flags." + string(flag) + ".enabled")
 	}
 
 	// Exception capture is on by default. Struct `default:` tags aren't applied at runtime

@@ -10,7 +10,6 @@ import (
 	temporalclient "github.com/flexprice/flexprice/internal/temporal/client"
 	tmodels "github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/flexprice/flexprice/internal/utils"
 	"go.temporal.io/api/serviceerror"
 )
 
@@ -49,14 +48,9 @@ func (s *revenueRecognitionService) StartBackfill(ctx context.Context, req admin
 		return nil, err
 	}
 
-	setting, err := s.SettingsRepo.GetByKey(ctx, types.SettingKeyRevenueRecognitionConfig)
-	if err != nil && !ierr.IsNotFound(err) {
+	enabled, err := s.settings.IsFeatureEnabled(ctx, types.FeatureFlagRevRec)
+	if err != nil {
 		return nil, err
-	}
-	enabled := false
-	if setting != nil {
-		cfg, err := utils.ToStruct[types.RevenueRecognitionConfig](setting.Value)
-		enabled = err == nil && cfg.Enabled
 	}
 	if !enabled {
 		return nil, ierr.NewError("revenue recognition is disabled for this environment").

@@ -737,11 +737,13 @@ hosted_invoice:
 billing_entities:
   enabled: false
 
-# Feature flag defaults for every environment; an environment's ui_feature_flags setting overrides them.
+# Global feature flag defaults. An environment's own setting (dunning: collections_config,
+# revrec: revenue_recognition_config) overrides them with an explicit enabled value.
 feature_flags:
-  defaults:
-    dunning: false
-    transactions: false
+  dunning:
+    enabled: false
+  revrec:
+    enabled: false
 
 onboarding:
   default_tenant_name: "Flexprice"
