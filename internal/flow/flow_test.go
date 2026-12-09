@@ -134,6 +134,9 @@ func TestCatalogSchemas(t *testing.T) {
 					BillingPeriod struct {
 						Enum []string `json:"enum"`
 					} `json:"billing_period"`
+					CollectionMethod struct {
+						Enum []string `json:"enum"`
+					} `json:"collection_method"`
 					Currency struct {
 						Format string `json:"x-format"`
 					} `json:"currency"`
@@ -144,6 +147,7 @@ func TestCatalogSchemas(t *testing.T) {
 	require.NoError(t, json.Unmarshal(raw, &schema))
 
 	assert.Equal(t, []string{"MONTHLY", "ANNUAL", "WEEKLY", "DAILY", "QUARTERLY", "HALF_YEARLY"}, schema.Properties.Create.Properties.BillingPeriod.Enum)
+	assert.Equal(t, []string{"charge_automatically", "send_invoice"}, schema.Properties.Create.Properties.CollectionMethod.Enum)
 	assert.Equal(t, "plan", schema.Properties.PlanID.Entity)
 	assert.Equal(t, "currency", schema.Properties.Create.Properties.Currency.Format)
 	assert.ElementsMatch(t, []string{"customer_id", "plan_id", "change", "create"}, schema.Required)
@@ -228,6 +232,10 @@ func manyCustomers(n int) string {
 	return `{"schema_version": 1, "trigger": {"type": "api"}, "steps": [` + strings.Join(steps, ",") + `]}`
 }
 
+func withCreate(fields string) string {
+	return strings.Replace(example(immediateChange, `"MONTHLY"`), `"currency": "usd", `, `"currency": "usd", `+fields+`, `, 1)
+}
+
 func withCondition(condition string) string {
 	return strings.Replace(branchFlow(upgradeElse, `{"$ref": "steps.customer.output.customer_id"}`),
 		`"steps.customer.output.decision == 'created'"`, condition, 1)
@@ -301,6 +309,12 @@ func TestValidate(t *testing.T) {
 			def:       strings.Replace(example(immediateChange, `"MONTHLY"`), `"currency": "usd", `, "", 1),
 			wantPaths: []string{"steps.plan.inputs.create.currency"},
 		},
+		{name: "collection method and payment terms", def: withCreate(`"collection_method": "send_invoice", "payment_terms_type": "DAYS", "payment_terms_days": 30`)},
+		{name: "unknown collection method", def: withCreate(`"collection_method": "manual"`), wantPaths: []string{"steps.plan.inputs.create.collection_method"}},
+		{name: "unknown payment terms type", def: withCreate(`"payment_terms_type": "NET"`), wantPaths: []string{"steps.plan.inputs.create.payment_terms_type"}},
+		{name: "DAYS without days", def: withCreate(`"payment_terms_type": "DAYS"`), wantPaths: []string{"steps.plan.inputs.create.payment_terms_days"}},
+		{name: "days with DUE_ON_RECEIPT", def: withCreate(`"payment_terms_type": "DUE_ON_RECEIPT", "payment_terms_days": 30`), wantPaths: []string{"steps.plan.inputs.create.payment_terms_days"}},
+		{name: "days without a type", def: withCreate(`"payment_terms_days": 30`), wantPaths: []string{"steps.plan.inputs.create.payment_terms_type"}},
 		{
 			name:      "fixed value of the wrong type",
 			def:       strings.Replace(example(immediateChange, `"MONTHLY"`), `"plan_id": "plan_pro"`, `"plan_id": 5`, 1),
@@ -364,9 +378,9 @@ func TestParseDefinition(t *testing.T) {
 			wantSteps: []string{"b"},
 		},
 		{name: "wrong type", def: `{"schema_version": "1"}`, wantPaths: []string{"schema_version"}},
-		{name: "wrong type inside a branch", def: `{"steps": [{"id": "a"}, {"id": "b", "then": [{"id": 5}]}]}`, wantPaths: []string{"steps[1].then[0].id"}},
+		{name: "wrong type inside a branch", def: `{"steps": [{"id": "a"}, {"id": "b", "then": [{"id": 5}]}]}`, wantPaths: []string{"steps.b.then[0].id"}},
 		{name: "unknown field", def: `{"schema_version": 1, "bogus": true}`, wantPaths: []string{"bogus"}},
-		{name: "unknown field inside a branch", def: `{"steps": [{"id": "a"}, {"id": "b", "then": [{"id": "c", "bogus": 1}]}]}`, wantPaths: []string{"steps[1].then[0].bogus"}},
+		{name: "unknown field inside a branch", def: `{"steps": [{"id": "a"}, {"id": "b", "then": [{"id": "c", "bogus": 1}]}]}`, wantPaths: []string{"steps.c.bogus"}},
 		{name: "not an object", def: `"flow"`, wantPaths: []string{"definition"}},
 		{
 			name:      "over the size limit",
