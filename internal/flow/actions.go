@@ -1,8 +1,10 @@
 package flow
 
 import (
+	"slices"
 	"time"
 
+	"github.com/cockroachdb/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/invopop/jsonschema"
 	"github.com/samber/lo"
@@ -55,6 +57,10 @@ type SubscriptionCreate struct {
 	Currency      string              `json:"currency" validate:"required,len=3" jsonschema:"title=Currency,minLength=3,maxLength=3" jsonschema_extras:"x-format=currency"`
 	BillingCycle  types.BillingCycle  `json:"billing_cycle,omitempty" jsonschema:"title=Billing cycle,default=anniversary"`
 	BillingPeriod types.BillingPeriod `json:"billing_period" validate:"required" jsonschema:"title=Billing period"`
+
+	CollectionMethod types.CollectionMethod  `json:"collection_method,omitempty" jsonschema:"title=Collection method,default=charge_automatically"`
+	PaymentTermsType *types.PaymentTermsType `json:"payment_terms_type,omitempty" jsonschema:"title=Payment terms,description=Omit to use the tenant's"`
+	PaymentTermsDays *int                    `json:"payment_terms_days,omitempty" jsonschema:"title=Payment terms days,description=Only with DAYS,minimum=1,maximum=365"`
 }
 
 // subscriptionBillingPeriods leaves out ONETIME, which a subscription can't use.
@@ -73,9 +79,28 @@ func (in *EnsureSubscriptionInput) Validate() error {
 	if in.Create != nil {
 		problems = appendEnumProblem(problems, "create.billing_cycle", in.Create.BillingCycle, types.BillingCycleValues)
 		problems = appendEnumProblem(problems, "create.billing_period", in.Create.BillingPeriod, subscriptionBillingPeriods)
+		problems = appendEnumProblem(problems, "create.collection_method", in.Create.CollectionMethod, types.CollectionMethodValues)
+		problems = appendPaymentTermsProblem(problems, in.Create)
 	}
 
 	return problems.Err()
+}
+
+// appendPaymentTermsProblem checks the payment terms the way subscription create does.
+func appendPaymentTermsProblem(problems Problems, c *SubscriptionCreate) Problems {
+	termsType := lo.FromPtr(c.PaymentTermsType)
+	if termsType != "" && !slices.Contains(types.PaymentTermsTypeValues, termsType) {
+		return appendEnumProblem(problems, "create.payment_terms_type", termsType, types.PaymentTermsTypeValues)
+	}
+
+	if _, err := types.ResolvePaymentTerms(nil, c.PaymentTermsType, c.PaymentTermsDays); err != nil {
+		path := "create.payment_terms_days"
+		if termsType == "" {
+			path = "create.payment_terms_type"
+		}
+		return append(problems, NewProblem(path, "is invalid: "+errors.FlattenHints(err)+"."))
+	}
+	return problems
 }
 
 func (EnsureSubscriptionInput) JSONSchemaExtend(s *jsonschema.Schema) {

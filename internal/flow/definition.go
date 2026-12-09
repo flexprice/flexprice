@@ -103,7 +103,7 @@ func ParseDefinition(raw json.RawMessage) (*Definition, error) {
 func decodeProblem(err error, raw json.RawMessage) Problem {
 	var typeErr *json.UnmarshalTypeError
 	if ierr.As(err, &typeErr) {
-		path := problemPath(typeErr.Field)
+		path := stepsPath(raw, typeErr.Field)
 		if path == "" {
 			path = "definition"
 		}
@@ -114,9 +114,9 @@ func decodeProblem(err error, raw json.RawMessage) Problem {
 		if unquoted, err := strconv.Unquote(name); err == nil {
 			name = unquoted
 		}
-		path, found := unknownFieldPath(raw, reflect.TypeOf(Definition{}), "", name)
-		if !found {
-			path = name
+		path := name
+		if field, found := unknownFieldPath(raw, reflect.TypeOf(Definition{}), "", name); found {
+			path = stepsPath(raw, field)
 		}
 		return NewProblem(path, "is not a field of a flow definition.")
 	}
@@ -138,6 +138,67 @@ func problemPath(field string) string {
 		}
 	}
 	return b.String()
+}
+
+// stepsPath turns a decoder field path such as steps.1.then.0.id into a problem path that names each step by its id,
+// as Validate does: steps.c.id, or steps.b.then[0].id when the step at then[0] has no valid id.
+func stepsPath(raw json.RawMessage, field string) string {
+	if field == "" {
+		return ""
+	}
+
+	parts := strings.Split(field, ".")
+	path, node := "", raw
+	for i := 0; i < len(parts); i++ {
+		if node != nil && i+1 < len(parts) {
+			if step, ok := stepAt(node, parts[i], parts[i+1]); ok {
+				if id := validStepID(step); id != "" {
+					path = "steps." + id
+				} else {
+					path = joinPath(path, parts[i]) + "[" + parts[i+1] + "]"
+				}
+				node = step
+				i++
+				continue
+			}
+		}
+
+		node = nil
+		if i > 0 && isIndex(parts[i]) {
+			path += "[" + parts[i] + "]"
+		} else {
+			path = joinPath(path, parts[i])
+		}
+	}
+	return path
+}
+
+// stepAt returns item index of the step list called list in the object node.
+func stepAt(node json.RawMessage, list, index string) (json.RawMessage, bool) {
+	if list != "steps" && list != "then" && list != "else" {
+		return nil, false
+	}
+	i, err := strconv.Atoi(index)
+	if err != nil {
+		return nil, false
+	}
+
+	var obj map[string]json.RawMessage
+	var items []json.RawMessage
+	if json.Unmarshal(node, &obj) != nil || json.Unmarshal(obj[list], &items) != nil || i < 0 || i >= len(items) {
+		return nil, false
+	}
+	return items[i], true
+}
+
+func validStepID(step json.RawMessage) string {
+	var s struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal(step, &s) != nil || !stepIDPattern.MatchString(s.ID) {
+		return ""
+	}
+	return s.ID
 }
 
 func isIndex(s string) bool {
@@ -186,7 +247,7 @@ func unknownFieldPath(raw json.RawMessage, t reflect.Type, prefix, name string) 
 			return "", false
 		}
 		for i, item := range items {
-			if found, ok := unknownFieldPath(item, t.Elem(), fmt.Sprintf("%s[%d]", prefix, i), name); ok {
+			if found, ok := unknownFieldPath(item, t.Elem(), joinPath(prefix, strconv.Itoa(i)), name); ok {
 				return found, true
 			}
 		}
