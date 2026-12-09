@@ -3420,21 +3420,25 @@ type currentPeriodUsage struct {
 // pendingCharges returns what will still consume w's balance: live usage net of credits already
 // applied to the period's draft, plus unpaid invoices.
 func (s *walletService) pendingCharges(ctx context.Context, w *wallet.Wallet, usage map[string]currentPeriodUsage) (decimal.Decimal, *dto.GetUnpaidInvoicesToBePaidResponse, error) {
+	wbCfg, err := GetSetting[types.WalletBalanceConfig](
+		NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyWalletBalanceConfig)
+	if err != nil {
+		return decimal.Zero, nil, err
+	}
+
 	resp, err := NewInvoiceService(s.ServiceParams).GetUnpaidInvoicesToBePaid(ctx, dto.GetUnpaidInvoicesToBePaidRequest{
 		CustomerID:          w.CustomerID,
 		Currency:            w.Currency,
 		CurrentPeriodStarts: lo.MapValues(usage, func(u currentPeriodUsage, _ string) time.Time { return u.periodStart }),
+		// With the env flag on, finalized unpaid invoices never reach the balance —
+		// only current-period draft credits are fetched for usage netting.
+		ExcludeUnpaidAmounts: wbCfg.ExcludeInvoicedOverdraftAmount,
 	})
 	if err != nil {
 		return decimal.Zero, nil, err
 	}
 
 	pending := usageNetOfDraftCredits(usage, resp.CurrentPeriodCreditsApplied)
-	wbCfg, err := GetSetting[types.WalletBalanceConfig](
-		NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyWalletBalanceConfig)
-	if err != nil {
-		return decimal.Zero, nil, err
-	}
 	if wbCfg.ExcludeInvoicedOverdraftAmount {
 		return pending, resp, nil
 	}

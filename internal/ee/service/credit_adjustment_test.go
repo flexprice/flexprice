@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
@@ -395,6 +397,109 @@ func (s *CreditAdjustmentServiceSuite) TestCalculateCreditAdjustments_FiatInvoic
 	s.True(decimal.NewFromInt(30).Equal(debits["wallet_usd"]))
 	s.True(decimal.NewFromInt(30).Equal(inv.LineItems[0].PrepaidCreditsApplied))
 	s.Nil(inv.LineItems[0].CustomCurrency, "no denomination is created for a fiat invoice")
+}
+
+// seedSettleWallet persists a prepaid wallet whose grant carries `balance` in
+// available credits, eligible for the invoice periods used in settlement tests.
+func (s *CreditAdjustmentServiceSuite) seedSettleWallet(id, customerID string, balance decimal.Decimal, createdAt, expiry time.Time) *wallet.Wallet {
+	w := s.createWalletForCalculation(id, "usd", balance)
+	w.CustomerID = customerID
+	w.CreditBalance = balance
+	s.NoError(s.GetStores().WalletRepo.CreateWallet(s.GetContext(), w))
+
+	base := types.GetDefaultBaseModel(s.GetContext())
+	base.CreatedAt = createdAt
+	base.UpdatedAt = createdAt
+	tx := &wallet.Transaction{
+		ID:                  id + "_grant",
+		WalletID:            w.ID,
+		CustomerID:          customerID,
+		Currency:            w.Currency,
+		Type:                types.TransactionTypeCredit,
+		Amount:              balance,
+		CreditAmount:        balance,
+		CreditsAvailable:    balance,
+		CreditBalanceBefore: decimal.Zero,
+		CreditBalanceAfter:  balance,
+		TxStatus:            types.TransactionStatusCompleted,
+		TransactionReason:   types.TransactionReasonSubscriptionCredit,
+		ReferenceType:       types.WalletTxReferenceTypeRequest,
+		ReferenceID:         id + "_grant",
+		IdempotencyKey:      id + "_grant",
+		ExpiryDate:          lo.ToPtr(expiry),
+		EnvironmentID:       types.GetEnvironmentID(s.GetContext()),
+		BaseModel:           base,
+	}
+	s.NoError(s.GetStores().WalletRepo.CreateTransaction(s.GetContext(), tx))
+	return w
+}
+
+// settleInvoice persists a draft subscription invoice with a single usage line item.
+func (s *CreditAdjustmentServiceSuite) settleInvoice(id, customerID string, amount decimal.Decimal, periodStart, periodEnd time.Time) *invoice.Invoice {
+	inv := s.createInvoiceForCalculation(id, "usd", []*invoice.InvoiceLineItem{
+		s.createLineItemForCalculation(amount, lo.ToPtr(string(types.PRICE_TYPE_USAGE)), decimal.Zero),
+	})
+	inv.CustomerID = customerID
+	inv.InvoiceType = types.InvoiceTypeSubscription
+	inv.PaymentStatus = types.PaymentStatusPending
+	inv.Subtotal, inv.Total, inv.AmountDue, inv.AmountRemaining = amount, amount, amount, amount
+	inv.PeriodStart, inv.PeriodEnd = lo.ToPtr(periodStart), lo.ToPtr(periodEnd)
+	// Mark computed so balance readers (DebitWallet → alert → pendingCharges) don't
+	// try to recompute this synthetic draft and dereference its missing subscription.
+	inv.LastComputedAt = lo.ToPtr(periodEnd)
+	inv.LineItems[0].InvoiceID, inv.LineItems[0].CustomerID = id, customerID
+	inv.LineItems[0].PeriodStart, inv.LineItems[0].PeriodEnd = lo.ToPtr(periodStart), lo.ToPtr(periodEnd)
+	s.NoError(s.GetStores().InvoiceRepo.CreateWithLineItems(s.GetContext(), inv))
+	return inv
+}
+
+// Wallet credits settle usage invoices up to the stored balance: equal amounts settle
+// fully, surplus balance stays on the wallet, and shortfall stays as unpaid remainder.
+func (s *CreditAdjustmentServiceSuite) TestApplyCreditsToInvoice_SettlesAgainstWalletBalance() {
+	now := time.Now().UTC()
+	periodStart := now.Add(-30 * 24 * time.Hour)
+	periodEnd := now.Add(-3 * time.Hour)
+
+	cases := []struct {
+		name           string
+		invoiceAmount  decimal.Decimal
+		balance        decimal.Decimal
+		wantApplied    decimal.Decimal
+		wantBalanceLeft decimal.Decimal
+	}{
+		{"invoice equals balance settles", decimal.NewFromInt(5000), decimal.NewFromInt(5000), decimal.NewFromInt(5000), decimal.Zero},
+		{"balance above invoice keeps remainder", decimal.NewFromInt(5000), decimal.NewFromInt(6000), decimal.NewFromInt(5000), decimal.NewFromInt(1000)},
+		{"invoice above balance pays partially", decimal.NewFromInt(6000), decimal.NewFromInt(5000), decimal.NewFromInt(5000), decimal.Zero},
+	}
+	for i, tc := range cases {
+		s.Run(tc.name, func() {
+			// Fresh customer per case so prior cases' leftover credits don't pool in.
+			custID := fmt.Sprintf("cust_settle_%d", i)
+			s.NoError(s.GetStores().CustomerRepo.Create(s.GetContext(), &customer.Customer{
+				ID:         custID,
+				ExternalID: "ext_" + custID,
+				Name:       "Settle Customer " + custID,
+				BaseModel:  types.GetDefaultBaseModel(s.GetContext()),
+			}))
+
+			w := s.seedSettleWallet(fmt.Sprintf("wallet_settle_%d", i), custID, tc.balance, periodStart, periodEnd.Add(30*24*time.Hour))
+			inv := s.settleInvoice(fmt.Sprintf("inv_settle_%d", i), custID, tc.invoiceAmount, periodStart, periodEnd)
+
+			result, err := s.service.ApplyCreditsToInvoice(s.GetContext(), inv)
+			s.Require().NoError(err)
+			s.True(tc.wantApplied.Equal(result.TotalPrepaidCreditsApplied),
+				"expected %s applied, got %s", tc.wantApplied, result.TotalPrepaidCreditsApplied)
+
+			wAfter, err := s.GetStores().WalletRepo.GetWalletByID(s.GetContext(), w.ID)
+			s.Require().NoError(err)
+			s.True(tc.wantBalanceLeft.Equal(wAfter.Balance),
+				"expected balance %s, got %s", tc.wantBalanceLeft, wAfter.Balance)
+
+			unpaidLeft := tc.invoiceAmount.Sub(result.TotalPrepaidCreditsApplied)
+			s.True(inv.AmountDue.Sub(result.TotalPrepaidCreditsApplied).Equal(unpaidLeft),
+				"unpaid remainder should be %s", unpaidLeft)
+		})
+	}
 }
 
 func TestUsageNet(t *testing.T) {

@@ -3443,6 +3443,9 @@ func (s *invoiceService) GetUnpaidInvoicesToBePaid(ctx context.Context, req dto.
 	filter.QueryFilter.Status = lo.ToPtr(types.StatusPublished)
 	filter.CustomerID = req.CustomerID
 	filter.InvoiceStatus = []types.InvoiceStatus{types.InvoiceStatusDraft, types.InvoiceStatusFinalized}
+	if req.ExcludeUnpaidAmounts {
+		filter.InvoiceStatus = []types.InvoiceStatus{types.InvoiceStatusDraft}
+	}
 	// Same newest-page limit as ListInvoices.
 	filter.Limit = lo.ToPtr(types.GetDefaultFilter().Limit)
 
@@ -3453,6 +3456,11 @@ func (s *invoiceService) GetUnpaidInvoicesToBePaid(ctx context.Context, req dto.
 
 	for _, record := range invoices {
 		inv := dto.NewInvoiceResponse(record)
+		// Only current-period drafts matter for the caller — skip the rest before
+		// they can trigger an inline compute.
+		if req.ExcludeUnpaidAmounts && !isCurrentPeriodDraft(inv, req.CurrentPeriodStarts) {
+			continue
+		}
 		// For uncomputed subscription drafts, compute inline to get accurate amounts.
 		// Without this, uncomputed drafts have zero AmountRemaining and would be skipped,
 		// understating pending charges and overstating available wallet balance.

@@ -1761,6 +1761,10 @@ type GetUnpaidInvoicesToBePaidRequest struct {
 	// CurrentPeriodStarts maps subscription ID to the period start whose usage the caller counts
 	// live; that period's draft is skipped and its applied credits reported instead.
 	CurrentPeriodStarts map[string]time.Time `json:"-"`
+
+	// ExcludeUnpaidAmounts restricts the query to drafts so only CurrentPeriodCreditsApplied
+	// is populated; unpaid invoice totals are neither fetched nor computed.
+	ExcludeUnpaidAmounts bool `json:"-"`
 }
 
 func (r *GetUnpaidInvoicesToBePaidRequest) Validate() error {
