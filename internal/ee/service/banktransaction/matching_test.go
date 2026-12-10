@@ -61,7 +61,7 @@ func (s *PaymentMatchingSuite) SetupTest() {
 		HostedInvoiceTokenRepo: st.HostedInvoiceTokenRepo, BillingInstalmentRepo: st.BillingInstalmentRepo, CreditNoteRepo: st.CreditNoteRepo,
 		EventPublisher: s.GetPublisher(), WebhookPublisher: s.GetWebhookPublisher(), AlertLogsRepo: st.AlertLogsRepo,
 	}
-	s.params = NewParams(s.serviceParams, nil, nil)
+	s.params = NewParams(s.serviceParams, nil, nil, NewLegacyXLSReader(s.GetConfig()))
 	s.matching = NewPaymentMatchingService(s.params)
 	s.imports = NewPaymentImportService(s.params)
 	s.seedInvoices()
@@ -115,7 +115,7 @@ func (s *PaymentMatchingSuite) seedInvoices() {
 func (s *PaymentMatchingSuite) paramsWith(change func(params *service.ServiceParams)) Params {
 	params := s.serviceParams
 	change(&params)
-	return NewParams(params, s.params.PaymentReclassifier, s.params.PaymentPayerMatcher)
+	return NewParams(params, s.params.PaymentReclassifier, s.params.PaymentPayerMatcher, s.params.XLSReader)
 }
 
 func (s *PaymentMatchingSuite) importStatement(ctx context.Context, name string) *dto.PaymentImportResponse {
@@ -1157,8 +1157,14 @@ func (s *PaymentMatchingSuite) TestImportReadsTheAccountAndCurrencyFromTheStatem
 }
 
 func (s *PaymentMatchingSuite) TestImportOfALegacyXLS() {
-	_, err := s.imports.Preview(s.GetContext(), upload("hdfc.xls", readStatementFixture(s.T(), "hdfc-statement.xls"), dto.PaymentImportRequest{}))
-	s.True(ierr.IsValidation(err), "a legacy .xls is refused: %v", err)
+	ctx := s.GetContext()
+	preview, err := s.imports.Preview(ctx, upload("hdfc.xls", readStatementFixture(s.T(), "hdfc-statement.xls"), dto.PaymentImportRequest{}))
+	s.Require().NoError(err)
+	s.Equal("Statement", lo.FromPtr(preview.Sheet))
+	s.Equal([]string{"Statement"}, preview.SheetNames)
+	s.Equal("XXXX6789", preview.DetectedBankAccount.AccountNumberMasked)
+	s.Equal("inr", preview.DetectedCurrency.Value)
+	s.Equal(map[string]int{"NEW": 2, "DEBIT_IGNORED": 1}, preview.Summary)
 }
 
 // fakePayerMatcher answers the AI customer matcher's questions from a table, counting the calls.
@@ -1612,7 +1618,7 @@ func (s *PaymentMatchingSuite) TestPaymentRowsAreMatchedBySystemAndNeverMatched(
 
 // NewParams fills every dependency the package declares from the service params, and nothing else is reachable.
 func (s *PaymentMatchingSuite) TestNewParamsFillsEveryDependency() {
-	params := NewParams(s.serviceParams, NewPaymentReclassifier(), NewPaymentPayerMatcher(&fakePayerMatcher{}, s.GetConfig()))
+	params := NewParams(s.serviceParams, NewPaymentReclassifier(), NewPaymentPayerMatcher(&fakePayerMatcher{}, s.GetConfig()), NewLegacyXLSReader(s.GetConfig()))
 	value := reflect.ValueOf(params)
 	for i := range value.NumField() {
 		field := value.Type().Field(i)

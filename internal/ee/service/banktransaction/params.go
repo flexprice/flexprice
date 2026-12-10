@@ -41,12 +41,14 @@ type Params struct {
 
 	PaymentReclassifier *PaymentReclassifier
 	PaymentPayerMatcher *PaymentPayerMatcher
+	// XLSReader reads legacy .xls statements; nil where no statement is imported.
+	XLSReader *LegacyXLSReader
 
 	hooks serviceHooks
 }
 
 // NewParams takes from the service params only what the bank-transaction services use.
-func NewParams(params service.ServiceParams, reclassifier *PaymentReclassifier, matcher *PaymentPayerMatcher) Params {
+func NewParams(params service.ServiceParams, reclassifier *PaymentReclassifier, matcher *PaymentPayerMatcher, xlsReader *LegacyXLSReader) Params {
 	return Params{
 		Logger:                       params.Logger,
 		DB:                           params.DB,
@@ -64,6 +66,7 @@ func NewParams(params service.ServiceParams, reclassifier *PaymentReclassifier, 
 		Customers:                    service.NewCustomerService(params),
 		PaymentReclassifier:          reclassifier,
 		PaymentPayerMatcher:          matcher,
+		XLSReader:                    xlsReader,
 		hooks:                        serviceHooks{params: params},
 	}
 }
@@ -106,5 +109,5 @@ func NewBankTransactionReclassifier(reclassifier *PaymentReclassifier, matcher *
 }
 
 func (l *reclassifyListener) Reclassify(ctx context.Context, params service.ServiceParams, customerID string) {
-	l.reclassifier.Enqueue(ctx, NewParams(params, l.reclassifier, l.matcher), customerID)
+	l.reclassifier.Enqueue(ctx, NewParams(params, l.reclassifier, l.matcher, nil), customerID)
 }

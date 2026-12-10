@@ -3,6 +3,7 @@ package banktransaction
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"strconv"
@@ -95,7 +96,7 @@ func zipParts(t *testing.T, parts map[string]string) []byte {
 // statementRows parses a file with its detected mapping and date order.
 func statementRows(t *testing.T, p *statementParser, name string, data []byte, account string) []types.StatementRow {
 	t.Helper()
-	table, err := p.read(name, data)
+	table, err := p.read(context.Background(), name, data)
 	require.NoError(t, err)
 	mapping := p.detectColumns(table)
 	require.NoError(t, p.validate(table.headers, mapping))
@@ -105,7 +106,7 @@ func statementRows(t *testing.T, p *statementParser, name string, data []byte, a
 
 func TestStatementParser_DetectsColumnsAndClassifiesRows(t *testing.T) {
 	p := &statementParser{}
-	table, err := p.read("nov-1.csv", readStatementFixture(t, "acme-sandbox-statement-nov-1.csv"))
+	table, err := p.read(context.Background(), "nov-1.csv", readStatementFixture(t, "acme-sandbox-statement-nov-1.csv"))
 	require.NoError(t, err)
 
 	mapping := p.detect(table.headers)
@@ -194,7 +195,7 @@ func TestStatementParser_XLSXOfTheSameStatementFingerprintsTheSame(t *testing.T)
 func TestStatementParser_IdenticalRowsSameDayAreKeptApart(t *testing.T) {
 	p := &statementParser{}
 	csv := "Date,Narration,Amount\n2026-11-20,UPI CR ACME,100.00\n2026-11-20,UPI CR ACME,100.00\n2026-11-21,UPI DR RENT,-50.00\n"
-	table, err := p.read("s.csv", []byte(csv))
+	table, err := p.read(context.Background(), "s.csv", []byte(csv))
 	require.NoError(t, err)
 	rows := p.rows(statementRowsInput{table: table, mapping: p.detect(table.headers), account: "acct", defaultCurrency: "INR"})
 
@@ -260,7 +261,7 @@ func TestStatementParser_Amounts(t *testing.T) {
 
 func TestStatementParser_EuropeanFormatAfterATitleBlock(t *testing.T) {
 	p := &statementParser{}
-	table, err := p.read("eu.csv", readStatementFixture(t, "eu-format.csv"))
+	table, err := p.read(context.Background(), "eu.csv", readStatementFixture(t, "eu-format.csv"))
 	require.NoError(t, err)
 	require.Equal(t, []string{"Date", "Description", "Amount", "Balance", "Currency"}, table.headers, "the bank's title lines above the header are skipped")
 
@@ -310,7 +311,7 @@ func TestStatementParser_AmbiguousAmountsAreUnparseable(t *testing.T) {
 func TestStatementParser_DateOrder(t *testing.T) {
 	p := &statementParser{}
 	order := func(csv string) (types.StatementDateOrder, bool) {
-		table, err := p.read("d.csv", []byte(csv))
+		table, err := p.read(context.Background(), "d.csv", []byte(csv))
 		require.NoError(t, err)
 		return p.detectDateOrder(table, p.detect(table.headers))
 	}
@@ -339,7 +340,7 @@ func TestStatementParser_DateOrder(t *testing.T) {
 	require.False(t, ambiguous)
 
 	// A saved order is never flipped by the data: a date that does not fit it is unreadable.
-	table, err := p.read("d.csv", []byte("Date,Narration,Amount,Currency\n25/11/2026,A,1.00,USD\n03/11/2026,B,1.00,USD\n"))
+	table, err := p.read(context.Background(), "d.csv", []byte("Date,Narration,Amount,Currency\n25/11/2026,A,1.00,USD\n03/11/2026,B,1.00,USD\n"))
 	require.NoError(t, err)
 	rows := p.rows(statementRowsInput{table: table, mapping: p.detect(table.headers), account: "a", dateOrder: types.StatementDateOrderMonthFirst})
 	require.Equal(t, types.StatementRowStatusUnparseable, rows[0].Status)
@@ -364,7 +365,7 @@ func TestStatementParser_ReadsXLSX(t *testing.T) {
 		// Cells without a reference follow the previous one, as the format allows.
 		{{"", "", "46347"}, {"", "s", "WIRE IN GLOBEX CORP"}, {"", "", "1500.5"}},
 	})
-	table, err := p.read("statement.xlsx", data)
+	table, err := p.read(context.Background(), "statement.xlsx", data)
 	require.NoError(t, err)
 	require.Equal(t, []string{"Date", "Description", "Credit"}, table.headers)
 
@@ -395,7 +396,7 @@ func TestStatementParser_RejectsForgedXLSX(t *testing.T) {
 	for _, tt := range forged {
 		t.Run(tt.name, func(t *testing.T) {
 			data := buildXLSX(t, [][]xlsxCell{header, {tt.cell}})
-			_, err := p.read("forged.xlsx", data)
+			_, err := p.read(context.Background(), "forged.xlsx", data)
 			require.Error(t, err)
 		})
 	}
@@ -410,14 +411,14 @@ func TestStatementParser_RejectsForgedXLSX(t *testing.T) {
 		{"missing shared string", xlsxCell{"C2", "sindex", "99"}, ""},
 		{"negative shared string", xlsxCell{"C2", "sindex", "-1"}, ""},
 	} {
-		book, err := p.workbook(buildXLSX(t, [][]xlsxCell{header, {{"A2", "", "46346"}, tt.cell}}))
+		book, err := p.workbook(context.Background(), buildXLSX(t, [][]xlsxCell{header, {{"A2", "", "46346"}, tt.cell}}))
 		require.NoError(t, err, tt.name)
 		require.Equal(t, tt.want, lo.NthOr(book.sheets[0].Records[1], 2, ""), tt.name)
 	}
 
 	// Large but legal references inside the cap are fine.
 	data := buildXLSX(t, [][]xlsxCell{header, {{"A2", "", "46346"}, {"B2", "s", "X"}, {"IV2", "", "5"}}})
-	_, err := p.read("ok.xlsx", data)
+	_, err := p.read(context.Background(), "ok.xlsx", data)
 	require.NoError(t, err)
 
 	// Parts that unpack past the budget together are refused, however small the upload.
@@ -427,7 +428,7 @@ func TestStatementParser_RejectsForgedXLSX(t *testing.T) {
 		"xl/worksheets/sheet1.xml": `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c></row></sheetData></worksheet>`,
 	})
 	require.Less(t, len(data), types.MaxBankStatementBytes)
-	_, err = p.read("bomb.xlsx", data)
+	_, err = p.read(context.Background(), "bomb.xlsx", data)
 	require.Error(t, err)
 	require.True(t, ierr.IsValidation(err), "%v", err)
 
@@ -450,7 +451,7 @@ func TestStatementParser_XLSXWorkbookNamesOrderAndDates(t *testing.T) {
 			`<row r="3"><c r="A3" s="2"><v>44885</v></c><c r="B3" t="inlineStr"><is><t>WIRE IN GLOBEX</t></is></c><c r="C3"><v>2</v></c></row>` +
 			`</sheetData></worksheet>`,
 	}
-	book, err := p.workbook(zipParts(t, lo.Assign(xlsxPackageParts, parts)))
+	book, err := p.workbook(context.Background(), zipParts(t, lo.Assign(xlsxPackageParts, parts)))
 	require.NoError(t, err)
 	require.Equal(t, []string{"Summary", "November USD"}, lo.Map(book.sheets, func(s types.StatementSheet, _ int) string { return s.Name }), "tab names in tab order")
 
@@ -479,11 +480,11 @@ func TestStatementParser_BoundsRows(t *testing.T) {
 	for i := 0; i <= statementMaxRows; i++ {
 		csv.WriteString("2026-11-20,A,1.00\n")
 	}
-	_, err := p.read("big.csv", []byte(csv.String()))
+	_, err := p.read(context.Background(), "big.csv", []byte(csv.String()))
 	require.Error(t, err)
 
 	wide := strings.Repeat("x,", statementMaxColumns+1) + "x\n"
-	_, err = p.read("wide.csv", []byte(wide))
+	_, err = p.read(context.Background(), "wide.csv", []byte(wide))
 	require.Error(t, err)
 
 	// A worksheet whose only row sits far past the cap is refused, not walked to the end.
@@ -492,7 +493,7 @@ func TestStatementParser_BoundsRows(t *testing.T) {
 		"xl/_rels/workbook.xml.rels": `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
 		"xl/worksheets/sheet1.xml":   `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1000000"><c r="A1000000"><v>1</v></c></row></sheetData></worksheet>`,
 	}))
-	_, err = p.read("far.xlsx", far)
+	_, err = p.read(context.Background(), "far.xlsx", far)
 	require.True(t, ierr.IsValidation(err), "%v", err)
 }
 
@@ -592,7 +593,7 @@ func TestStatementParser_TopRows(t *testing.T) {
 	long := strings.Repeat("x", statementTopCellChars+50)
 	// A CSV reader drops empty lines; a row of empty cells is a blank row the indexes still count.
 	csv := "Bank of QA\n,,\n  Account No: 1234  ,\n , ,\nDate,Narration,Credit\n2026-11-20,  WIRE IN HOOLI INC  ," + long + "\n"
-	table, err := p.read("meta.csv", []byte(csv))
+	table, err := p.read(context.Background(), "meta.csv", []byte(csv))
 	require.NoError(t, err)
 	require.Equal(t, 4, table.headerRow)
 	require.Equal(t, []paymentmatching.RawRow{
@@ -615,7 +616,7 @@ func TestStatementParser_FindsTheHeaderAfterALongPreamble(t *testing.T) {
 		csv.WriteString(fmt.Sprintf("Statement line %d of the bank's title block\n", i))
 	}
 	csv.WriteString("Txn Date,Description,Credit\n2026-11-20,WIRE IN HOOLI INC,2000.00\n")
-	table, err := p.read("long.csv", []byte(csv.String()))
+	table, err := p.read(context.Background(), "long.csv", []byte(csv.String()))
 	require.NoError(t, err)
 	require.Equal(t, []string{"Txn Date", "Description", "Credit"}, table.headers)
 	require.Equal(t, 45, table.headerRow)
@@ -754,20 +755,41 @@ func TestStatementParser_DetectsTheCurrency(t *testing.T) {
 }
 
 func TestStatementParser_LegacyAndDisguisedFormats(t *testing.T) {
-	p := &statementParser{}
+	p := &statementParser{xls: NewLegacyXLSReader(nil)}
 	read := func(name string, data []byte) (*statementTable, statementFormat) {
-		book, err := p.workbook(data)
+		book, err := p.workbook(context.Background(), data)
 		require.NoError(t, err, name)
 		table, err := p.table(book.sheets, book.format, statementTableChoice{})
 		require.NoError(t, err, name)
 		return table, book.format
 	}
 
-	t.Run("a legacy binary .xls is refused with a hint to save it as .xlsx or .csv", func(t *testing.T) {
-		for _, data := range [][]byte{readStatementFixture(t, "hdfc-statement.xls"), append(append([]byte{}, ole2Magic...), bytes.Repeat([]byte{0xFF}, 2048)...)} {
-			_, err := p.workbook(data)
+	for _, fixture := range []string{"hdfc-statement.xls", "hdfc-statement-1904.xls"} {
+		t.Run("BIFF "+fixture, func(t *testing.T) {
+			table, format := read(fixture, readStatementFixture(t, fixture))
+			require.Equal(t, statementFormatXLS, format)
+			require.Equal(t, "Statement", table.sheet)
+			require.Equal(t, 4, table.headerRow, "after the bank's title rows")
+			mapping := p.detect(table.headers)
+			require.Equal(t, "Value Dt", mapping[types.StatementColumnDate])
+			rows := p.rows(statementRowsInput{table: table, mapping: mapping, account: "acct", defaultCurrency: "inr"})
+			require.Equal(t, []string{"NEW 9065 2026-11-20", "DEBIT_IGNORED -2500 2026-11-21", "NEW 7035.5 2026-11-22"},
+				lo.Map(rows, func(r types.StatementRow, _ int) string {
+					return string(r.Status) + " " + r.Amount + " " + r.ValueDate.Format("2006-01-02")
+				}), "the 1904 date base gives the same dates")
+			require.Equal(t, "XXXX6789", p.detectBankAccount(table, mapping, fixture).AccountNumberMasked)
+			require.Equal(t, "HDFC Bank", p.detectBankAccount(table, mapping, fixture).BankName)
+			require.Equal(t, types.DetectedCurrency{Value: "inr", Source: types.CurrencySourceHeader}, p.detectCurrency(table, mapping))
+		})
+	}
+
+	t.Run("a corrupt or truncated .xls is a 400 saying to save it as .xlsx or .csv", func(t *testing.T) {
+		corrupt := append(append([]byte{}, ole2Magic...), bytes.Repeat([]byte{0xFF}, 2048)...)
+		truncated := readStatementFixture(t, "hdfc-statement.xls")[:1100]
+		for _, data := range [][]byte{corrupt, truncated} {
+			_, err := p.workbook(context.Background(), data)
 			require.True(t, ierr.IsValidation(err), "%v", err)
-			require.Contains(t, cerrors.FlattenHints(err), "save it as .xlsx or .csv")
+			require.Contains(t, cerrors.FlattenHints(err), "Save it as .xlsx or .csv")
 		}
 	})
 

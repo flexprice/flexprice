@@ -53,7 +53,7 @@ type paymentImportService struct {
 }
 
 func NewPaymentImportService(params Params) PaymentImportService {
-	return &paymentImportService{Params: params, parser: &statementParser{}}
+	return &paymentImportService{Params: params, parser: &statementParser{xls: params.XLSReader}}
 }
 
 // invoiceNumberRuns finds each letter run of an invoice number and whether digits follow it.
@@ -172,7 +172,7 @@ func (s *paymentImportService) load(ctx context.Context, upload PaymentImportUpl
 			WithHint("Use a file name up to 255 characters").
 			Mark(ierr.ErrValidation)
 	}
-	book, err := s.parser.workbook(upload.Data)
+	book, err := s.parser.workbook(ctx, upload.Data)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -86,6 +86,7 @@ type Configuration struct {
 	OpenRouter             OpenRouterConfig             `mapstructure:"openrouter" validate:"omitempty"`
 	Reducto                ReductoConfig                `mapstructure:"reducto" validate:"omitempty"`
 	CustomerMatch          CustomerMatchConfig          `mapstructure:"customer_match" validate:"omitempty"`
+	BankStatement          BankStatementConfig          `mapstructure:"bank_statement" validate:"omitempty"`
 	Whop                   WhopConfig                   `mapstructure:"whop" validate:"omitempty"`
 	Onboarding             OnboardingConfig             `mapstructure:"onboarding" validate:"omitempty"`
 	ChatSupport            ChatSupportConfig            `mapstructure:"chat_support" validate:"omitempty"`
@@ -154,6 +155,13 @@ type ReductoConfig struct {
 	APIKey         string `mapstructure:"api_key" validate:"omitempty"`
 	BaseURL        string `mapstructure:"base_url" validate:"omitempty"`
 	TimeoutSeconds int    `mapstructure:"timeout_seconds" validate:"omitempty"`
+}
+
+// BankStatementConfig bounds reading uploaded bank statements. A legacy .xls is read in a child process; at most
+// XLSMaxConcurrent run at once per process, each with a live heap of at most XLSMaxHeapMB.
+type BankStatementConfig struct {
+	XLSMaxConcurrent int `mapstructure:"xls_max_concurrent" validate:"omitempty,min=1"`
+	XLSMaxHeapMB     int `mapstructure:"xls_max_heap_mb" validate:"omitempty,min=16"`
 }
 
 type CustomerMatchConfig struct {

@@ -281,7 +281,7 @@ func (h *PaymentMatchingHandler) InvoiceCandidates(c *gin.Context) {
 
 // @Summary Preview a bank statement
 // @ID previewPaymentImport
-// @Description Reads a statement (CSV, XLSX, or an HTML table or XML spreadsheet saved as .xls; a legacy binary .xls is a 400 asking for .xlsx or .csv) and says what importing it would do: the format is read from the content, the header row is found after any title block, columns are mapped, and the bank account and currency are read from the statement or remembered from the account's last import. Columns it cannot map are listed in missing_columns and every row stays unparseable until they are mapped. Nothing is stored: to change a choice, send the file again with it. new_lines is how many rows a commit would write; already_imported_file is set when this same file (by content) was imported before. Only an unreadable or oversized file, or an invalid choice, is a 400.
+// @Description Reads a statement (CSV, XLSX, legacy XLS, or an HTML table or XML spreadsheet saved as .xls) and says what importing it would do: the format is read from the content, the header row is found after any title block, columns are mapped, and the bank account and currency are read from the statement or remembered from the account's last import. Columns it cannot map are listed in missing_columns and every row stays unparseable until they are mapped. Nothing is stored: to change a choice, send the file again with it. new_lines is how many rows a commit would write; already_imported_file is set when this same file (by content) was imported before. Only an unreadable or oversized file, or an invalid choice, is a 400.
 // @Tags Transactions
 // @Accept multipart/form-data
 // @Produce json
@@ -289,7 +289,7 @@ func (h *PaymentMatchingHandler) InvoiceCandidates(c *gin.Context) {
 // @Param file formData file true "Statement (CSV, XLS or XLSX), up to 10 MB and 50,000 rows"
 // @Param mapping formData string false "Column per field, as a JSON object of field to header name (fields: date, narration, credit, debit, amount, dr_cr, balance, reference, payer, payer_account, account, currency, transaction_id)"
 // @Param date_order formData string false "DAY_FIRST or MONTH_FIRST"
-// @Param sheet formData string false "Worksheet to read (XLSX, XML spreadsheet)"
+// @Param sheet formData string false "Worksheet to read (XLS, XLSX, XML spreadsheet)"
 // @Param header_row_index formData int false "Zero-based row holding the column names"
 // @Param bank_account_label formData string false "Bank account, when the statement does not state it or to override it"
 // @Param currency formData string false "Currency, when the statement does not state it"
@@ -321,7 +321,7 @@ func (h *PaymentMatchingHandler) PreviewImport(c *gin.Context) {
 // @Param file formData file true "Statement (CSV, XLS or XLSX), up to 10 MB and 50,000 rows"
 // @Param mapping formData string false "Column per field, as a JSON object of field to header name (fields: date, narration, credit, debit, amount, dr_cr, balance, reference, payer, payer_account, account, currency, transaction_id)"
 // @Param date_order formData string false "DAY_FIRST or MONTH_FIRST"
-// @Param sheet formData string false "Worksheet to read (XLSX, XML spreadsheet)"
+// @Param sheet formData string false "Worksheet to read (XLS, XLSX, XML spreadsheet)"
 // @Param header_row_index formData int false "Zero-based row holding the column names"
 // @Param bank_account_label formData string false "Bank account, when the statement does not state it or to override it"
 // @Param currency formData string false "Currency, when the statement does not state it"

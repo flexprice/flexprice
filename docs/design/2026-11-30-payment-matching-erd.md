@@ -19,7 +19,7 @@ where each line's money goes, and only that decision writes.
 
 Goals:
 
-- Import CSV, XLSX and HTML/XML statement exports (legacy binary XLS is refused: save it as XLSX or CSV); detect columns, account, currency and date order.
+- Import CSV, XLSX, legacy XLS and HTML/XML statement exports; detect columns, account, currency and date order.
 - Stage every credit as a bank line; suggest a customer and a split; never move money before a person confirms.
 - Confirm writes payments, invoice balances and wallet credit in one transaction; undo reverses it while every effect
   is still internal.
@@ -172,9 +172,18 @@ flowchart LR
   already imported or conflict, 400 when the file has no readable credit. Lines written before a failed insert are still
   classified. A row in a currency Flexprice does not know is `UNPARSEABLE`.
 - Readers: XLSX with excelize (`xuri/excelize/v2`), CSV, HTML tables and XML Spreadsheet 2003 files (both often saved
-  as .xls by Indian banks) with our own readers. A legacy binary .xls (Excel 97-2003, OLE2) is a 400 with a hint to save
-  it as .xlsx or .csv: the available parser (`pbnjay/grate`) follows the file's sector chains without loop checks and
-  sizes allocations from the file's own counts, so a small malformed file can hang or exhaust an API pod.
+  as .xls by Indian banks) with our own readers. A legacy binary .xls (Excel 97-2003, OLE2) is read with
+  `pbnjay/grate` in a child process, because that parser follows the file's sector chains without loop checks and sizes
+  allocations from the file's own counts. The child is the server binary re-executed (`/proc/self/exe` on Linux) with
+  `FLEXPRICE_XLS_CHILD=1` and none of the server's environment, in its own process group; it reads the upload from a
+  private temp file and writes the worksheets as JSON, which the server decodes as it streams, stopping at the first
+  worksheet, row or column past the caps. Limits: at most `bank_statement.xls_max_concurrent` children per pod
+  (default 8); a request waits at most 5 s for a slot, then gets 429; once it has one the child gets 10 s wall clock
+  (then its group is killed) and as much CPU time; its live heap is capped at `bank_statement.xls_max_heap_mb`
+  (default 192 MB) by a watchdog, plus an address-space limit on Linux; 40 MB of output. A cancelled request kills the
+  child. Any failure is a 400 "We couldn't read this .xls file. Save it as .xlsx or .csv and upload that."; only the
+  child's crash or last stderr line, cut to 160 characters, reaches the logs. A process that did not call
+  `RunXLSChildIfRequested` first in main refuses .xls files instead of re-running itself.
 - Parsing limits: an XLSX's parts may unpack to 64 MB together (excelize's unzip limit) and a worksheet may have 50,000
   rows and 256 columns; worksheets are read in tab order with their tab names;
   date-formatted cells become ISO dates (1900 or 1904 base); a number cell is written plainly, a three-digit fraction
