@@ -22,7 +22,7 @@ Name the commit and the proof, so the reviewer can check without re-reading the 
 - `Fixed in 3afe93e: reused afterCommit instead of the ent-level hook; it runs after commit and is dropped on rollback.`
 - `Not changing: every persisted invoice goes through ToDraftInvoice, which always sets issue_date, so the nil branch cannot happen.`
 - `Follow-up FLE-2470: the same gap exists on develop for Stripe payments; fixing both paths together.`
-- `Not applicable: the hosted invoice page is used only while Stripe invoice sync is on; with sync off the payment goes through a Checkout link, so invoice.paid being ignored cannot strand it.`
+- `Not applicable: <the invariant that makes the finding unreachable, and the code that enforces it>.` Check the invariant in code before you write it; a wrong one dismisses a real bug.
 
 Do not thank the bot, restate the finding, or promise work without a ticket.
 

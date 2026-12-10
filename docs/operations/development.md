@@ -43,7 +43,7 @@ Auth for `/v1/*` locally: `-H "x-api-key: sk_local_flexprice_test_key" -H "x-env
 - `make init-kafka` does not create the webhook topic `flexprice_system_events`; without it the server logs a harmless reconnect loop. Create it once:
   `docker compose exec -T kafka kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists --topic flexprice_system_events --partitions 1 --replication-factor 1`.
 - Tests need no infrastructure: `internal/testutil` provides in-memory stores.
-- Fresh Postgres volume trap: Compose mounts `migrations/postgres/` as the container init directory, and `V5__settings_unique_published_only.up.sql` indexes `settings` before Ent has created it, so initialisation fails on an empty volume. Until that file is moved out of the init mount, reuse an existing volume or start the container with that file temporarily removed, then run the sequence above.
+- Fresh Postgres volume trap: Compose mounts `migrations/postgres/` as the container init directory, and `V5__settings_unique_published_only.up.sql` indexes `settings` before Ent has created it, so initialisation fails on an empty volume. Until that file is moved out of the init mount, reuse an existing volume or start the container with that file temporarily removed, then run the sequence above. A volume that predates V5 still has the old `settings_tenant_id_environment_id_status_key` index, which Ent never drops; apply that file by hand after `make migrate-local`.
 
 ## Deployment modes
 
@@ -51,7 +51,7 @@ Auth for `/v1/*` locally: `-H "x-api-key: sk_local_flexprice_test_key" -H "x-env
 
 ## Configuration
 
-Viper reads `internal/config/config.yaml`, then the environment: `FLEXPRICE_POSTGRES_HOST` sets `postgres.host`. `godotenv.Load()` fills the environment from `.env` without overwriting variables that are already exported, so an exported `FLEXPRICE_*` beats `.env`, and `.env` beats `config.yaml`. To know which database a command will use, check the exported variables first.
+Viper reads `internal/config/config.yaml`, then the environment: `FLEXPRICE_POSTGRES_HOST` sets `postgres.host`. `godotenv.Load()` fills the environment from `.env` without overwriting variables that are already exported, so an exported `FLEXPRICE_*` beats `.env`, and `.env` beats `config.yaml`. To know which database a command will use, check the exported variables first. The exception is the `*-local` targets: `make run-local` and `make migrate-local` source `.env` and then `.env.local` into the environment before starting Go, so `.env.local` wins there even over an exported variable.
 
 ## Everyday commands
 

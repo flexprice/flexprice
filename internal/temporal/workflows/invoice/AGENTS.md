@@ -45,4 +45,3 @@ Wraps invoice operations that must be durable, retryable, and observable: comput
 ## Related layers
 - `internal/temporal/activities/` — activity implementations called by these workflows
 - `internal/temporal/registration.go` — registration of all workflows/activities
-- `internal/api/v1/invoice.go`, `internal/temporal/activities/invoice/invoice_activities.go` and `internal/ee/service/subscription.go` (`DraftAndComputeSubscriptionInvoiceWorkflow`) — `ExecuteWorkflow` calls originate here

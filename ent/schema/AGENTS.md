@@ -10,7 +10,7 @@ Copy the shape of a neighbour. The conventions, with `ent/schema/wallet.go` as t
 - **Strings** always carry a `SchemaType` with a `varchar(n)` sized for the value. Identity fields such as `customer_id` are `NotEmpty()` and `Immutable()`.
 - **Money and quantities** are `field.Other("amount", decimal.Decimal{})` with `"postgres": "numeric(20,9)"`. Never float.
 - **Structured data** is `field.JSON("...", &types.SomeStruct{})` or `map[string]string{}` with `"postgres": "jsonb"`. `Optional()` when the row can lack it.
-- **Mixins** give a table its base columns: `baseMixin.BaseMixin{}` (`tenant_id`, `status`, `created_at`, `updated_at`, `created_by`, `updated_by`) and `baseMixin.EnvironmentMixin{}` (`environment_id`). `MetadataMixin` adds `metadata`. A new entity takes both base mixins unless it has a reason to declare the fields itself (`RevenueFact` does, for its own column order); what matters is that every tenant-scoped table has `tenant_id` and `environment_id` and its repository filters on both.
+- **Mixins** give a table its base columns: `baseMixin.BaseMixin{}` (`tenant_id`, `status`, `created_at`, `updated_at`, `created_by`, `updated_by`) and `baseMixin.EnvironmentMixin{}` (`environment_id`). `MetadataMixin` adds `metadata`. A new entity takes both base mixins unless it has a reason to declare the fields itself (`RevenueFact` does: its audit columns are `computed_at` and `version`, so `BaseMixin`'s would be dead weight); what matters is that every tenant-scoped table has `tenant_id` and `environment_id` and its repository filters on both.
 
 ## Enums
 
@@ -59,7 +59,7 @@ make migrate-check
 
 The draft under `migrations/versioned/postgres/` is not the answer. Edit it, one logical change per file, every file with a real `-- migrate:down` even if it is a comment saying why reversal is unsafe:
 
-- **Tables and columns**: the draft already carries `IF NOT EXISTS`; keep a re-run a no-op and guard anything else with `to_regclass(...)`, because deployments hold different schemas.
+- **Tables and columns**: the draft already carries `IF NOT EXISTS`, but `ADD COLUMN IF NOT EXISTS` still fails when the table is missing, so wrap column changes in a `to_regclass('<table>') IS NOT NULL` guard, and keep every re-run a no-op; deployments hold different schemas.
 - **Indexes** are the exception. `CREATE INDEX CONCURRENTLY` goes alone in its own `transaction:false` file, as the only statement, and without `IF NOT EXISTS`: that would silently skip an INVALID index left by an earlier failed build. If a concurrent build fails, drop the INVALID index, then retry.
 
 Hand-written SQL (backfills, functions) starts from `make migrate-new name=...`. The full rules, including how deploys apply migrations before the new code rolls and the timeouts the apply wrapper sets, are in `migrations/versioned/README.md`.

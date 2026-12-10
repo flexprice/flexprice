@@ -11,7 +11,8 @@ cd "$(git rev-parse --show-toplevel)"
 top_dirs='cmd|internal|ent|docs|tools|scripts|api|migrations|\.github|\.agents|\.claude|\.cursor|integration-testing-suite'
 file_exts='go|md|mdc|sql|yaml|yml|json|sh|toml|mod|sum|local|example'
 
-# expand_braces prints each alternative of one {a,b} group, or the path itself.
+# expand_braces prints every combination of the {a,b} groups in a path, or the
+# path itself when it has none.
 expand_braces() {
   local path=$1
   if [[ $path != *\{*\}* ]]; then
@@ -21,7 +22,7 @@ expand_braces() {
   local prefix=${path%%\{*} rest=${path#*\{}
   local inner=${rest%%\}*} suffix=${rest#*\}}
   printf '%s\n' "$inner" | tr ',' '\n' | while IFS= read -r alt; do
-    printf '%s%s%s\n' "$prefix" "$alt" "$suffix"
+    expand_braces "$prefix$alt$suffix"
   done
 }
 
@@ -31,7 +32,8 @@ candidates() {
   local doc=$1
   { grep -oE '`('"$top_dirs"')/[A-Za-z0-9_.{},/*-]*`' "$doc" || true; } | tr -d '`' | sed 's/^/path\t/'
   { grep -oE '`\.?[A-Za-z0-9_-]+\.('"$file_exts"')`' "$doc" || true; } | tr -d '`' | sed 's/^/path\t/'
-  { grep -oE '\]\([A-Za-z0-9_./#-]+\)' "$doc" || true; } | sed -E 's/^\]\(//; s/\)$//; s/#.*$//' | grep -v '^http' | grep -v '^$' | sed 's/^/link\t/' || true
+  # The character class has no colon, so http:// and https:// links never match.
+  { grep -oE '\]\([A-Za-z0-9_./#-]+\)' "$doc" || true; } | sed -E 's/^\]\(//; s/\)$//; s/#.*$//' | grep -v '^$' | sed 's/^/link\t/' || true
 }
 
 # resolves is true when the reference names something in the tree. A link is

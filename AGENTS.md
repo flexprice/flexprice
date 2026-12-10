@@ -9,7 +9,7 @@ Flexprice is monetization infrastructure for AI-native and SaaS companies: usage
 1. **Money is right.** An invoice, wallet balance or payment is either exactly right or clearly failed. Every write path that touches them is idempotent and safe to retry, because Kafka redelivers and Temporal replays.
 2. **Tenants never see each other.** Every row carries `tenant_id` and `environment_id` and every query filters on both. The only cross-tenant reads are listed under [Multi-tenancy](#multi-tenancy).
 3. **The API is a contract.** SDKs and the MCP server are generated from `docs/swagger`. A DTO change ships with the regenerated spec, and existing fields keep their meaning.
-4. **Open at the core.** Users run forks of this repo. `internal/ee/` is the commercial boundary: nothing outside it may depend on a paid service, a hosted endpoint or a Flexprice-only secret, and nothing inside it may be the only way to run the server. Today `cmd/server/main.go` still imports `internal/ee` directly; that is the gap to close, not a licence to widen.
+4. **Open at the core.** Users run forks of this repo. `internal/ee/` is the commercial boundary: nothing outside it may depend on a paid service, a hosted endpoint or a Flexprice-only secret, and nothing inside it may be the only way to run the server. Today the server still reaches into `internal/ee` directly, from `cmd/server/main.go` and from `internal/api/router.go`; that is the gap to close, not a licence to widen.
 
 ## A note from the maintainers
 
