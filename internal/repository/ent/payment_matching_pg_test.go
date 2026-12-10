@@ -161,10 +161,11 @@ func TestTransactionSearch(t *testing.T) {
 	_, err = f.client.Writer(f.ctx).ExecContext(f.ctx, `INSERT INTO bank_transactions (id, tenant_id, environment_id, status, created_at, updated_at,
 		fingerprint, amount, currency, value_date, reconciliation_status, narration, transaction_key, suggested_customer_id, suggested_split)
 		VALUES ($1,$2,$3,'published',now(),now(),$4,5000000,'inr',now(),'PENDING','NEFT CR',$5,$6,$7::jsonb),
-		       ($8,$2,$3,'published',now(),now(),$9,123,'inr',now(),'PENDING','NEFT CR',NULL,$10,NULL)`,
+		       ($8,$2,$3,'published',now(),now(),$9,123,'inr',now(),'PENDING','NEFT CR',NULL,$10,NULL),
+		       ($11,$2,$3,'published',now(),now(),$12,50685.60,'inr',now(),'PENDING','IMPS CR',NULL,NULL,NULL)`,
 		lineID, types.GetTenantID(f.ctx), types.GetEnvironmentID(f.ctx), "fp_"+lineID, "txn:key_"+f.run, customerID,
 		`{"lines":[{"invoice_id":"inv_srch_`+f.run+`","amount":"5000000"}],"credit_amount":"0","written_off_amount":"0"}`,
-		hiddenLine, "fp_"+hiddenLine, hiddenID)
+		hiddenLine, "fp_"+hiddenLine, hiddenID, "btxn_srch_paise_"+f.run, "fp_btxn_srch_paise_"+f.run)
 	require.NoError(t, err)
 
 	for name, tc := range map[string]struct {
@@ -177,6 +178,14 @@ func TestTransactionSearch(t *testing.T) {
 		"transaction id":           {q: "anything", keys: []string{"txn:key_" + f.run}, want: 1},
 		"amount, Indian grouping":  {q: "₹50,00,000", want: 1},
 		"amount with a code":       {q: "INR 5000000.00", want: 1},
+		"amount, no grouping":      {q: "50,00,000", want: 1},
+		"whole rupees find paise":  {q: "50685", want: 1},
+		"whole rupees with symbol": {q: "₹50,685", want: 1},
+		"whole rupees with a code": {q: "INR 50685", want: 1},
+		"exact paise":              {q: "50685.60", want: 1},
+		"exact paise, one digit":   {q: "50685.6", want: 1},
+		"other paise":              {q: "50685.61", want: 0},
+		"next whole rupee":         {q: "50686", want: 0},
 		"suppressed customer name": {q: "Hidden Works", want: 0},
 	} {
 		page, err := repo.List(f.ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), Q: tc.q, SearchTransactionKeys: tc.keys})

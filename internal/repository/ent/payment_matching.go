@@ -5,10 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/ent/customeralias"
@@ -315,31 +313,19 @@ func (q *txQuery) searchCondition(search string, transactionKeys []string) strin
 		conditions = append(conditions, `t.id IN (SELECT b.id FROM bank_transactions b WHERE b.tenant_id = $1 AND b.environment_id = $2
 			AND b.transaction_key = ANY(`+q.arg(pq.Array(transactionKeys))+`))`)
 	}
-	if amount, ok := searchAmount(search); ok {
-		conditions = append(conditions, "t.amount = "+q.arg(amount))
+	if amount, ok := types.ParseSearchAmount(search); ok {
+		conditions = append(conditions, q.amountCondition(amount))
 	}
 	return "(" + strings.Join(conditions, " OR ") + ")"
 }
 
-// searchAmount reads q as an amount written with a currency symbol or code, spaces and grouping commas (western or
-// Indian): "₹50,685.60", "50,00,000", "INR 1 200".
-func searchAmount(search string) (decimal.Decimal, bool) {
-	cleaned := currencyCode.ReplaceAllString(strings.TrimSpace(search), "")
-	cleaned = strings.Map(func(r rune) rune {
-		if r == ',' || unicode.IsSpace(r) || unicode.Is(unicode.Sc, r) {
-			return -1
-		}
-		return r
-	}, cleaned)
-	if cleaned == "" {
-		return decimal.Zero, false
+// amountCondition is the SQL for a searched amount: exact, or the whole number's range.
+func (q *txQuery) amountCondition(amount types.SearchAmount) string {
+	if amount.To == nil {
+		return "t.amount = " + q.arg(amount.From)
 	}
-	amount, err := decimal.NewFromString(cleaned)
-	return amount, err == nil
+	return "(t.amount >= " + q.arg(amount.From) + " AND t.amount < " + q.arg(*amount.To) + ")"
 }
-
-// currencyCode is a three-letter currency code written before or after an amount.
-var currencyCode = regexp.MustCompile(`(?i)^[a-z]{3}\s*|\s*[a-z]{3}$`)
 
 func (q *txQuery) arg(v interface{}) string {
 	q.args = append(q.args, v)

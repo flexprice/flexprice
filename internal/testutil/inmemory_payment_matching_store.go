@@ -2,12 +2,10 @@ package testutil
 
 import (
 	"context"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
 	"github.com/flexprice/flexprice/internal/domain/paymentmatching"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -347,7 +345,7 @@ func (s *InMemoryTransactionStore) matches(r txRow, filter *types.TransactionFil
 		if r.id == q || (r.transactionKey != "" && lo.Contains(filter.SearchTransactionKeys, r.transactionKey)) {
 			return true
 		}
-		if amount, ok := searchAmount(q); ok && r.amount.Equal(amount) {
+		if amount, ok := types.ParseSearchAmount(q); ok && amount.Matches(r.amount) {
 			return true
 		}
 		return lo.SomeBy(r.text, func(t string) bool { return t != "" && strings.Contains(strings.ToLower(t), lower) })
@@ -374,24 +372,6 @@ func (s *InMemoryTransactionStore) invoiceNumber(ctx context.Context, id string)
 	}
 	return lo.FromPtr(inv.InvoiceNumber)
 }
-
-// searchAmount reads q as an amount with a currency symbol or code, spaces and grouping commas, as the SQL does.
-func searchAmount(search string) (decimal.Decimal, bool) {
-	cleaned := searchCurrencyCode.ReplaceAllString(strings.TrimSpace(search), "")
-	cleaned = strings.Map(func(r rune) rune {
-		if r == ',' || unicode.IsSpace(r) || unicode.Is(unicode.Sc, r) {
-			return -1
-		}
-		return r
-	}, cleaned)
-	if cleaned == "" {
-		return decimal.Zero, false
-	}
-	amount, err := decimal.NewFromString(cleaned)
-	return amount, err == nil
-}
-
-var searchCurrencyCode = regexp.MustCompile(`(?i)^[a-z]{3}\s*|\s*[a-z]{3}$`)
 
 // ListImports groups the visible bank lines by statement file, newest first import first, as the SQL does.
 func (s *InMemoryTransactionStore) ListImports(ctx context.Context, filter *types.QueryFilter) ([]*paymentmatching.StatementFile, int, error) {
