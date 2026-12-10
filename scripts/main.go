@@ -141,7 +141,7 @@ var commands = []Command{
 	},
 	{
 		Name:        "moyasar-backfill-card-setup",
-		Description: "Save the card and void the 1 SAR charge for Moyasar card setups paid after a decline marked the payment FAILED (dry run unless -dry-run=false)",
+		Description: "Void or refund the 1 SAR charge for Moyasar card setups paid after a decline marked the payment FAILED (dry run unless -dry-run=false)",
 		Run:         internal.MoyasarBackfillCardSetup,
 	},
 }

@@ -2,6 +2,7 @@ package internal
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -14,7 +15,6 @@ import (
 	"github.com/flexprice/flexprice/internal/httpclient"
 	"github.com/flexprice/flexprice/internal/integration"
 	"github.com/flexprice/flexprice/internal/integration/moyasar"
-	moyasarwebhook "github.com/flexprice/flexprice/internal/integration/moyasar/webhook"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
@@ -22,53 +22,43 @@ import (
 	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/tracing"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/google/uuid"
 	"github.com/samber/lo"
 )
 
 const (
-	moyasarBackfillActionSettle = "settle"
+	moyasarBackfillActionReturn = "return"
 	moyasarBackfillActionSkip   = "skip"
 )
 
-// moyasarCardSetupBackfill settles Moyasar charges that landed on a FAILED card-setup payment
-// before the webhook learned to recover them: the card was never saved and the 1 SAR never returned.
+// moyasarCardSetupBackfill returns the 1 SAR Moyasar kept for card setups paid after a decline
+// marked the Flexprice payment FAILED. Flexprice never recorded those charges, so it only gives
+// the money back; it does not save the card or create a payment.
 type moyasarCardSetupBackfill struct {
 	paymentRepo payment.Repository
-	paymentSvc  interfaces.PaymentService
 	scope       interfaces.BillingEntityScope
 	moyasar     func(ctx context.Context) (*integration.MoyasarIntegration, error)
 	dryRun      bool
 }
 
 type moyasarCardSetupBackfillSummary struct {
-	scanned          int
-	settled          int
-	skippedByStatus  map[string]int
-	errors           int
-	wouldSettleCount int
+	scanned         int
+	returned        int
+	wouldReturn     int
+	skippedByStatus map[string]int
+	errors          int
 }
 
 func (s moyasarCardSetupBackfillSummary) String() string {
 	statuses := lo.Keys(s.skippedByStatus)
 	sort.Strings(statuses)
-	out := fmt.Sprintf("scanned=%d paid_and_settled=%d", s.scanned, s.settled)
-	if s.wouldSettleCount > 0 {
-		out += fmt.Sprintf(" would_settle=%d", s.wouldSettleCount)
+	out := fmt.Sprintf("scanned=%d paid_and_returned=%d", s.scanned, s.returned)
+	if s.wouldReturn > 0 {
+		out += fmt.Sprintf(" would_return=%d", s.wouldReturn)
 	}
 	for _, status := range statuses {
 		out += fmt.Sprintf(" skipped_%s=%d", status, s.skippedByStatus[status])
 	}
 	return out + fmt.Sprintf(" errors=%d", s.errors)
-}
-
-// moyasarChargeID is the Moyasar charge the decline webhook stored on the payment; payments the
-// webhook never reached fall back to the given_id the setup intent derived from the payment ID.
-func moyasarChargeID(p *payment.Payment) string {
-	if id := lo.FromPtr(p.GatewayPaymentID); id != "" {
-		return id
-	}
-	return uuid.NewSHA1(uuid.NameSpaceOID, []byte(p.ID)).String()
 }
 
 func (b *moyasarCardSetupBackfill) run(ctx context.Context) (moyasarCardSetupBackfillSummary, error) {
@@ -95,9 +85,9 @@ func (b *moyasarCardSetupBackfill) run(ctx context.Context) (moyasarCardSetupBac
 	return summary, nil
 }
 
+// process looks up every Moyasar charge made for the payment: the checkout form creates a new
+// charge ID per card entered, so the declined charge stored on the payment is not the paid one.
 func (b *moyasarCardSetupBackfill) process(ctx context.Context, p *payment.Payment, summary *moyasarCardSetupBackfillSummary) error {
-	chargeID := moyasarChargeID(p)
-
 	scopedCtx, err := b.scope.ScopeToPayment(ctx, p)
 	if err != nil {
 		return fmt.Errorf("scope to payment: %w", err)
@@ -106,58 +96,40 @@ func (b *moyasarCardSetupBackfill) process(ctx context.Context, p *payment.Payme
 	if err != nil {
 		return fmt.Errorf("get moyasar integration: %w", err)
 	}
-	charge, err := moyasarIntegration.Client.GetPayment(scopedCtx, chargeID)
+	charges, err := moyasarIntegration.Client.ListPaymentsByMetadata(scopedCtx, "flexprice_payment_id", p.ID)
 	if err != nil {
-		return fmt.Errorf("get moyasar charge %s: %w", chargeID, err)
+		return fmt.Errorf("list moyasar charges: %w", err)
 	}
 
-	action := moyasarBackfillActionSkip
-	if charge.Status == string(moyasar.MoyasarPaymentStatusPaid) || charge.Status == string(moyasar.MoyasarPaymentStatusCaptured) {
-		action = moyasarBackfillActionSettle
-	}
-	log.Printf("payment_id=%s customer_id=%s moyasar_charge_id=%s moyasar_status=%s action=%s dry_run=%t",
-		p.ID, p.DestinationID, chargeID, charge.Status, action, b.dryRun)
+	var errs []error
+	for _, charge := range charges {
+		action := moyasarBackfillActionSkip
+		if charge.Status == string(moyasar.MoyasarPaymentStatusPaid) || charge.Status == string(moyasar.MoyasarPaymentStatusCaptured) {
+			action = moyasarBackfillActionReturn
+		}
+		log.Printf("payment_id=%s customer_id=%s moyasar_charge_id=%s moyasar_status=%s action=%s dry_run=%t",
+			p.ID, p.DestinationID, charge.ID, charge.Status, action, b.dryRun)
 
-	if action == moyasarBackfillActionSkip {
-		summary.skippedByStatus[charge.Status]++
-		return nil
+		switch {
+		case action == moyasarBackfillActionSkip:
+			summary.skippedByStatus[charge.Status]++
+		case b.dryRun:
+			summary.wouldReturn++
+		default:
+			voided, err := moyasarIntegration.WebhookHandler.VoidOrRefund(scopedCtx, charge.ID)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("return charge %s: %w", charge.ID, err))
+				continue
+			}
+			log.Printf("returned payment_id=%s moyasar_charge_id=%s voided=%t", p.ID, charge.ID, voided)
+			summary.returned++
+		}
 	}
-	if b.dryRun {
-		summary.wouldSettleCount++
-		return nil
-	}
-
-	// Replay the paid webhook: the handler records the charge on a payment keyed by the
-	// charge ID, saves the card and voids or refunds the charge.
-	event := &moyasarwebhook.MoyasarWebhookEvent{
-		ID:   "backfill_" + chargeID,
-		Type: moyasarwebhook.EventPaymentPaid,
-		Data: moyasarwebhook.PaymentEventData{ID: chargeID},
-	}
-	if err := moyasarIntegration.WebhookHandler.HandleWebhookEvent(scopedCtx, event, p.EnvironmentID, &interfaces.ServiceDependencies{PaymentService: b.paymentSvc}); err != nil {
-		return fmt.Errorf("settle charge %s: %w", chargeID, err)
-	}
-
-	// The handler logs rather than returns its later steps, so confirm the charge was returned.
-	keyed, err := b.paymentRepo.GetByIdempotencyKey(scopedCtx, charge.ID)
-	if err != nil {
-		return fmt.Errorf("find replacement payment for charge %s: %w", charge.ID, err)
-	}
-	replacement, err := b.paymentRepo.Get(scopedCtx, keyed.ID)
-	if err != nil {
-		return fmt.Errorf("get replacement payment %s: %w", keyed.ID, err)
-	}
-	if replacement.PaymentStatus != types.PaymentStatusVoided && replacement.PaymentStatus != types.PaymentStatusRefunded {
-		return fmt.Errorf("charge %s recorded on payment %s but not returned (status %s)", charge.ID, replacement.ID, replacement.PaymentStatus)
-	}
-	log.Printf("settled payment_id=%s replacement_payment_id=%s moyasar_charge_id=%s status=%s",
-		p.ID, replacement.ID, charge.ID, replacement.PaymentStatus)
-	summary.settled++
-	return nil
+	return errors.Join(errs...)
 }
 
-// MoyasarBackfillCardSetup settles Moyasar card-setup charges that were paid on a payment an earlier
-// decline marked FAILED. Dry run unless -dry-run=false.
+// MoyasarBackfillCardSetup voids or refunds Moyasar card-setup charges that were paid on a payment an
+// earlier decline marked FAILED. Dry run unless -dry-run=false.
 func MoyasarBackfillCardSetup() error {
 	tenantID := os.Getenv("TENANT_ID")
 	environmentID := os.Getenv("ENVIRONMENT_ID")
@@ -245,8 +217,7 @@ func MoyasarBackfillCardSetup() error {
 		Client:                       httpclient.NewDefaultClient(),
 		IntegrationFactory:           integrationFactory,
 	}
-	paymentSvc := service.NewPaymentService(params)
-	integrationFactory.SetServices(paymentSvc, service.NewInvoiceService(params))
+	integrationFactory.SetServices(service.NewPaymentService(params), service.NewInvoiceService(params))
 
 	ctx := context.Background()
 	ctx = types.SetTenantID(ctx, tenantID)
@@ -255,7 +226,6 @@ func MoyasarBackfillCardSetup() error {
 
 	backfill := &moyasarCardSetupBackfill{
 		paymentRepo: paymentRepo,
-		paymentSvc:  paymentSvc,
 		scope:       service.NewBillingEntityService(params),
 		moyasar:     integrationFactory.GetMoyasarIntegration,
 		dryRun:      dryRun,

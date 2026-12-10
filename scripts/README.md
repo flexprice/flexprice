@@ -164,14 +164,14 @@ Optional: `-api-base-url "http://localhost:8080/v1"` for local API. If `-worker-
 
 ### moyasar-backfill-card-setup
 
-One-time backfill for Moyasar card setups paid before the FLE-1909 fix. A declined card-setup attempt used to mark the Flexprice payment FAILED; when the customer then paid on the same link, Moyasar took 1 SAR but Flexprice ignored the success, so the card was never saved and the charge never returned. Moyasar will not redeliver those webhooks.
+One-time backfill for Moyasar card setups paid before the FLE-1909 fix. A declined card-setup attempt used to mark the Flexprice payment FAILED; when the customer then paid on the same link, Moyasar took 1 SAR but Flexprice ignored the success, so the 1 SAR was never returned. Moyasar will not redeliver those webhooks. Flexprice never recorded those charges, so the script only returns the money: it does not save a card or create a payment.
 
-For each CUSTOMER / `moyasar` / CARD payment in `FAILED` status, the script reads the Moyasar charge ID from `gateway_payment_id` (falling back to the setup intent's `given_id`, `uuid.NewSHA1(uuid.NameSpaceOID, payment_id)`), scopes to the payment's billing entity, and fetches the charge:
+For each CUSTOMER / `moyasar` / CARD payment in `FAILED` status, the script scopes to the payment's billing entity and lists every Moyasar charge whose `metadata.flexprice_payment_id` is that payment. The checkout form creates a new charge ID for every card entered, so the declined charge stored in `gateway_payment_id` is not the paid one. For each charge:
 
-- `paid` / `captured`: settles the charge the same way the webhook does. It creates a replacement payment for the customer keyed by the Moyasar charge ID, marks it SUCCEEDED with a succeeded attempt, saves the card from `source.token`, then voids or refunds the charge. The FAILED payment is left as is.
+- `paid` / `captured`: voids it, falling back to a full refund.
 - `failed` / `initiated` (no money taken) and `voided` / `refunded` (already returned): skipped.
 
-Runs as a dry run unless `-dry-run=false`; a dry run only logs each payment ID, customer ID, Moyasar charge ID, Moyasar status and action. Safe to re-run: a returned charge reads `voided` / `refunded` and is skipped, and a charge whose earlier void failed resolves to the same replacement payment and card. Prints a summary of scanned, settled, skipped per Moyasar status, and errors. Outbound payment webhooks are not sent for the replacement payments.
+The FAILED payment is left as is. Runs as a dry run unless `-dry-run=false`; a dry run only logs each payment ID, customer ID, Moyasar charge ID, Moyasar status and action. Safe to re-run: a returned charge reads `voided` / `refunded` and is skipped. Prints a summary of scanned payments, charges returned, charges skipped per Moyasar status, and errors.
 
 ```bash
 # Dry run
@@ -181,9 +181,7 @@ go run scripts/main.go -cmd moyasar-backfill-card-setup -tenant-id <tenant_id> -
 go run scripts/main.go -cmd moyasar-backfill-card-setup -tenant-id <tenant_id> -environment-id <environment_id> -dry-run=false
 ```
 
-Only the charge ID stored on the FAILED payment is checked. If a paid retry got a different Moyasar charge ID than the decline, it reads `failed` and the customer is skipped.
-
-Run order: deploy the fix, run the dry run, check that a known affected customer is listed as `settle`, then apply.
+Run order: deploy the fix, run the dry run, check that a known affected customer is listed as `return`, then apply.
 
 ## Development
 

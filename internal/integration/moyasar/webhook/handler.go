@@ -399,8 +399,8 @@ func (h *Handler) activatePaymentMethod(ctx context.Context, payment *moyasar.Mo
 	)
 }
 
-// voidOrRefund voids a Moyasar payment, falling back to a full refund.
-func (h *Handler) voidOrRefund(ctx context.Context, gatewayPaymentID string) (voided bool, err error) {
+// VoidOrRefund voids a Moyasar payment, falling back to a full refund.
+func (h *Handler) VoidOrRefund(ctx context.Context, gatewayPaymentID string) (voided bool, err error) {
 	_, voidErr := h.client.VoidPayment(ctx, gatewayPaymentID)
 	if voidErr == nil {
 		return true, nil
@@ -418,7 +418,7 @@ func (h *Handler) voidOrRefund(ctx context.Context, gatewayPaymentID string) (vo
 
 // returnMismatchedPayment gives back a payment Flexprice did not accept, leaving the Flexprice payment untouched.
 func (h *Handler) returnMismatchedPayment(ctx context.Context, flexpricePaymentID string, gatewayPaymentID string) {
-	voided, err := h.voidOrRefund(ctx, gatewayPaymentID)
+	voided, err := h.VoidOrRefund(ctx, gatewayPaymentID)
 	if err != nil {
 		h.logger.Error(ctx, "void and refund both failed for mismatched moyasar payment",
 			"flexprice_payment_id", flexpricePaymentID,
@@ -442,7 +442,7 @@ func (h *Handler) voidOrRefundAuthPayment(ctx context.Context, flexpricePaymentI
 		"gateway_payment_id", gatewayPaymentID,
 	)
 
-	voided, err := h.voidOrRefund(ctx, gatewayPaymentID)
+	voided, err := h.VoidOrRefund(ctx, gatewayPaymentID)
 	if err != nil {
 		h.logger.Error(ctx, "void and refund both failed for AUTH payment",
 			"flexprice_payment_id", flexpricePaymentID,
