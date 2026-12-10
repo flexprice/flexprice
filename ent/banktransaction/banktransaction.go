@@ -48,6 +48,8 @@ const (
 	FieldPayerName = "payer_name"
 	// FieldPayerAccount holds the string denoting the payer_account field in the database.
 	FieldPayerAccount = "payer_account"
+	// FieldSource holds the string denoting the source field in the database.
+	FieldSource = "source"
 	// FieldReconciliationStatus holds the string denoting the reconciliation_status field in the database.
 	FieldReconciliationStatus = "reconciliation_status"
 	// FieldIgnoreReason holds the string denoting the ignore_reason field in the database.
@@ -98,6 +100,7 @@ var Columns = []string{
 	FieldNarration,
 	FieldPayerName,
 	FieldPayerAccount,
+	FieldSource,
 	FieldReconciliationStatus,
 	FieldIgnoreReason,
 	FieldDuplicateOfID,
@@ -136,6 +139,8 @@ var (
 	UpdateDefaultUpdatedAt func() time.Time
 	// DefaultEnvironmentID holds the default value on creation for the "environment_id" field.
 	DefaultEnvironmentID string
+	// DefaultSource holds the default value on creation for the "source" field.
+	DefaultSource types.BankTransactionSource
 	// DefaultReconciliationStatus holds the default value on creation for the "reconciliation_status" field.
 	DefaultReconciliationStatus types.BankTransactionStatus
 )
@@ -231,6 +236,11 @@ func ByPayerName(opts ...sql.OrderTermOption) OrderOption {
 // ByPayerAccount orders the results by the payer_account field.
 func ByPayerAccount(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldPayerAccount, opts...).ToFunc()
+}
+
+// BySource orders the results by the source field.
+func BySource(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSource, opts...).ToFunc()
 }
 
 // ByReconciliationStatus orders the results by the reconciliation_status field.

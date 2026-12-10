@@ -220,6 +220,20 @@ func (_c *BankTransactionCreate) SetNillablePayerAccount(v *string) *BankTransac
 	return _c
 }
 
+// SetSource sets the "source" field.
+func (_c *BankTransactionCreate) SetSource(v types.BankTransactionSource) *BankTransactionCreate {
+	_c.mutation.SetSource(v)
+	return _c
+}
+
+// SetNillableSource sets the "source" field if the given value is not nil.
+func (_c *BankTransactionCreate) SetNillableSource(v *types.BankTransactionSource) *BankTransactionCreate {
+	if v != nil {
+		_c.SetSource(*v)
+	}
+	return _c
+}
+
 // SetReconciliationStatus sets the "reconciliation_status" field.
 func (_c *BankTransactionCreate) SetReconciliationStatus(v types.BankTransactionStatus) *BankTransactionCreate {
 	_c.mutation.SetReconciliationStatus(v)
@@ -435,6 +449,10 @@ func (_c *BankTransactionCreate) defaults() {
 		v := banktransaction.DefaultEnvironmentID
 		_c.mutation.SetEnvironmentID(v)
 	}
+	if _, ok := _c.mutation.Source(); !ok {
+		v := banktransaction.DefaultSource
+		_c.mutation.SetSource(v)
+	}
 	if _, ok := _c.mutation.ReconciliationStatus(); !ok {
 		v := banktransaction.DefaultReconciliationStatus
 		_c.mutation.SetReconciliationStatus(v)
@@ -471,6 +489,9 @@ func (_c *BankTransactionCreate) check() error {
 	}
 	if _, ok := _c.mutation.ValueDate(); !ok {
 		return &ValidationError{Name: "value_date", err: errors.New(`ent: missing required field "BankTransaction.value_date"`)}
+	}
+	if _, ok := _c.mutation.Source(); !ok {
+		return &ValidationError{Name: "source", err: errors.New(`ent: missing required field "BankTransaction.source"`)}
 	}
 	if _, ok := _c.mutation.ReconciliationStatus(); !ok {
 		return &ValidationError{Name: "reconciliation_status", err: errors.New(`ent: missing required field "BankTransaction.reconciliation_status"`)}
@@ -582,6 +603,10 @@ func (_c *BankTransactionCreate) createSpec() (*BankTransaction, *sqlgraph.Creat
 	if value, ok := _c.mutation.PayerAccount(); ok {
 		_spec.SetField(banktransaction.FieldPayerAccount, field.TypeString, value)
 		_node.PayerAccount = &value
+	}
+	if value, ok := _c.mutation.Source(); ok {
+		_spec.SetField(banktransaction.FieldSource, field.TypeString, value)
+		_node.Source = value
 	}
 	if value, ok := _c.mutation.ReconciliationStatus(); ok {
 		_spec.SetField(banktransaction.FieldReconciliationStatus, field.TypeString, value)

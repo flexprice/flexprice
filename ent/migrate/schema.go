@@ -284,6 +284,7 @@ var (
 		{Name: "narration", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "payer_name", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(255)"}},
 		{Name: "payer_account", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(100)"}},
+		{Name: "source", Type: field.TypeString, Default: "statement_upload", SchemaType: map[string]string{"postgres": "varchar(30)"}},
 		{Name: "reconciliation_status", Type: field.TypeString, Default: "PENDING", SchemaType: map[string]string{"postgres": "varchar(20)"}},
 		{Name: "ignore_reason", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "duplicate_of_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
@@ -328,7 +329,7 @@ var (
 			{
 				Name:    "idx_bank_transaction_tenant_env_status_value_date",
 				Unique:  false,
-				Columns: []*schema.Column{BankTransactionsColumns[1], BankTransactionsColumns[7], BankTransactionsColumns[18], BankTransactionsColumns[14]},
+				Columns: []*schema.Column{BankTransactionsColumns[1], BankTransactionsColumns[7], BankTransactionsColumns[19], BankTransactionsColumns[14]},
 			},
 		},
 	}

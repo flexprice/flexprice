@@ -49,6 +49,7 @@ func (r *bankTransactionRepository) CreateBulk(ctx context.Context, lines []*dom
 			SetNillableNarration(b.Narration).
 			SetNillablePayerName(b.PayerName).
 			SetNillablePayerAccount(b.PayerAccount).
+			SetSource(b.Source).
 			SetReconciliationStatus(b.ReconciliationStatus).
 			SetNillableIgnoreReason(b.IgnoreReason).
 			SetMatchEvidence(b.Evidence()))

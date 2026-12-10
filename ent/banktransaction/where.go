@@ -151,6 +151,12 @@ func PayerAccount(v string) predicate.BankTransaction {
 	return predicate.BankTransaction(sql.FieldEQ(FieldPayerAccount, v))
 }
 
+// Source applies equality check predicate on the "source" field. It's identical to SourceEQ.
+func Source(v types.BankTransactionSource) predicate.BankTransaction {
+	vc := string(v)
+	return predicate.BankTransaction(sql.FieldEQ(FieldSource, vc))
+}
+
 // ReconciliationStatus applies equality check predicate on the "reconciliation_status" field. It's identical to ReconciliationStatusEQ.
 func ReconciliationStatus(v types.BankTransactionStatus) predicate.BankTransaction {
 	vc := string(v)
@@ -1296,6 +1302,90 @@ func PayerAccountEqualFold(v string) predicate.BankTransaction {
 // PayerAccountContainsFold applies the ContainsFold predicate on the "payer_account" field.
 func PayerAccountContainsFold(v string) predicate.BankTransaction {
 	return predicate.BankTransaction(sql.FieldContainsFold(FieldPayerAccount, v))
+}
+
+// SourceEQ applies the EQ predicate on the "source" field.
+func SourceEQ(v types.BankTransactionSource) predicate.BankTransaction {
+	vc := string(v)
+	return predicate.BankTransaction(sql.FieldEQ(FieldSource, vc))
+}
+
+// SourceNEQ applies the NEQ predicate on the "source" field.
+func SourceNEQ(v types.BankTransactionSource) predicate.BankTransaction {
+	vc := string(v)
+	return predicate.BankTransaction(sql.FieldNEQ(FieldSource, vc))
+}
+
+// SourceIn applies the In predicate on the "source" field.
+func SourceIn(vs ...types.BankTransactionSource) predicate.BankTransaction {
+	v := make([]any, len(vs))
+	for i := range v {
+		v[i] = string(vs[i])
+	}
+	return predicate.BankTransaction(sql.FieldIn(FieldSource, v...))
+}
+
+// SourceNotIn applies the NotIn predicate on the "source" field.
+func SourceNotIn(vs ...types.BankTransactionSource) predicate.BankTransaction {
+	v := make([]any, len(vs))
+	for i := range v {
+		v[i] = string(vs[i])
+	}
+	return predicate.BankTransaction(sql.FieldNotIn(FieldSource, v...))
+}
+
+// SourceGT applies the GT predicate on the "source" field.
+func SourceGT(v types.BankTransactionSource) predicate.BankTransaction {
+	vc := string(v)
+	return predicate.BankTransaction(sql.FieldGT(FieldSource, vc))
+}
+
+// SourceGTE applies the GTE predicate on the "source" field.
+func SourceGTE(v types.BankTransactionSource) predicate.BankTransaction {
+	vc := string(v)
+	return predicate.BankTransaction(sql.FieldGTE(FieldSource, vc))
+}
+
+// SourceLT applies the LT predicate on the "source" field.
+func SourceLT(v types.BankTransactionSource) predicate.BankTransaction {
+	vc := string(v)
+	return predicate.BankTransaction(sql.FieldLT(FieldSource, vc))
+}
+
+// SourceLTE applies the LTE predicate on the "source" field.
+func SourceLTE(v types.BankTransactionSource) predicate.BankTransaction {
+	vc := string(v)
+	return predicate.BankTransaction(sql.FieldLTE(FieldSource, vc))
+}
+
+// SourceContains applies the Contains predicate on the "source" field.
+func SourceContains(v types.BankTransactionSource) predicate.BankTransaction {
+	vc := string(v)
+	return predicate.BankTransaction(sql.FieldContains(FieldSource, vc))
+}
+
+// SourceHasPrefix applies the HasPrefix predicate on the "source" field.
+func SourceHasPrefix(v types.BankTransactionSource) predicate.BankTransaction {
+	vc := string(v)
+	return predicate.BankTransaction(sql.FieldHasPrefix(FieldSource, vc))
+}
+
+// SourceHasSuffix applies the HasSuffix predicate on the "source" field.
+func SourceHasSuffix(v types.BankTransactionSource) predicate.BankTransaction {
+	vc := string(v)
+	return predicate.BankTransaction(sql.FieldHasSuffix(FieldSource, vc))
+}
+
+// SourceEqualFold applies the EqualFold predicate on the "source" field.
+func SourceEqualFold(v types.BankTransactionSource) predicate.BankTransaction {
+	vc := string(v)
+	return predicate.BankTransaction(sql.FieldEqualFold(FieldSource, vc))
+}
+
+// SourceContainsFold applies the ContainsFold predicate on the "source" field.
+func SourceContainsFold(v types.BankTransactionSource) predicate.BankTransaction {
+	vc := string(v)
+	return predicate.BankTransaction(sql.FieldContainsFold(FieldSource, vc))
 }
 
 // ReconciliationStatusEQ applies the EQ predicate on the "reconciliation_status" field.

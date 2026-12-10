@@ -125,6 +125,8 @@ type BankTransactionResponse struct {
 	Narration    *string         `json:"narration,omitempty"`
 	PayerName    *string         `json:"payer_name,omitempty"`
 	PayerAccount *string         `json:"payer_account,omitempty"`
+	// Source is how the line reached flexprice: statement_upload (an uploaded statement or a line typed in the upload).
+	Source types.BankTransactionSource `json:"source"`
 	// ReconciliationStatus is PENDING, CONFIRMED, IGNORED or DUPLICATE.
 	ReconciliationStatus types.BankTransactionStatus `json:"reconciliation_status"`
 	// Processing is true while the line's statement file is being classified and its match is not stored yet.

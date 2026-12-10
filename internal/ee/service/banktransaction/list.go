@@ -229,7 +229,7 @@ func (s *paymentMatchingService) bankResponses(ctx context.Context, lines []*ban
 		resp := &dto.BankTransactionResponse{
 			ID: line.ID, FileName: line.FileName, FileSHA256: line.FileSHA256,
 			Amount: line.Amount, Currency: line.Currency, ValueDate: line.ValueDate,
-			Narration: line.Narration, PayerName: line.PayerName, PayerAccount: line.PayerAccount,
+			Narration: line.Narration, PayerName: line.PayerName, PayerAccount: line.PayerAccount, Source: line.Source,
 			ReconciliationStatus: line.ReconciliationStatus,
 			Processing:           line.IsPending() && line.Classification == nil && processingFiles[lo.FromPtr(line.FileSHA256)],
 			Match:                s.matchResponse(line, names, numbers),

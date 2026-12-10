@@ -59,6 +59,7 @@ Payment rows never go through matching: classify, the AI, the reclassify on invo
 | | `narration` | the narration, then ` · ` and the reference column when the statement has one |
 | | `payer_name` | from a payer column, else read out of the narration; a row whose payer is longer than 255 characters is `UNPARSEABLE` |
 | | `payer_account` | from a payer/remitter account column, when present; longer than 100 characters is `UNPARSEABLE` |
+| | `source` | how the line reached flexprice, set on every write and immutable: `statement_upload` (an uploaded statement or a line typed in the upload); bank feeds and gateway payouts would be later values. Shown on the bank line in the transactions list and detail; not a filter |
 | State | `reconciliation_status` | `PENDING`, `CONFIRMED`, `IGNORED`, `DUPLICATE` |
 | | `ignore_reason` | the reason a person gave for the last ignore or undo |
 | | `duplicate_of_id` | the line this one repeats |
@@ -121,6 +122,7 @@ erDiagram
     text narration
     string payer_name
     string payer_account
+    string source
     string reconciliation_status
     string classification
     jsonb suggested_split
@@ -455,6 +457,8 @@ the package calls the service layer's exported `CheckInvoiceCheckoutGate`, `Post
   unique, file, status and date); adds `payments.bank_transaction_id`.
 - `20261210100100_bank_transactions_indexes.sql`: `CREATE INDEX CONCURRENTLY idx_payment_tenant_env_bank_transaction`
   (`transaction:false`, statement_timeout 0).
+- `20261210100200_bank_transactions_source.sql`: adds `source varchar(30) NOT NULL DEFAULT 'statement_upload'`, so
+  existing lines need no backfill.
 
 ## 13. Testing and rollout
 

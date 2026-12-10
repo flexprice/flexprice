@@ -43,6 +43,8 @@ func (BankTransaction) Fields() []ent.Field {
 		field.String("narration").SchemaType(text).Optional().Nillable(),
 		field.String("payer_name").SchemaType(varchar("255")).Optional().Nillable(),
 		field.String("payer_account").SchemaType(varchar("100")).Optional().Nillable(),
+		field.String("source").GoType(types.BankTransactionSource("")).SchemaType(varchar("30")).
+			Default(string(types.BankTransactionSourceStatementUpload)).Immutable(),
 
 		// Where it stands.
 		field.String("reconciliation_status").GoType(types.BankTransactionStatus("")).SchemaType(varchar("20")).

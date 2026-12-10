@@ -23,6 +23,8 @@ type BankTransaction struct {
 	Narration      *string         `json:"narration,omitempty" activity:"drop"`
 	PayerName      *string         `json:"payer_name,omitempty" activity:"drop"`
 	PayerAccount   *string         `json:"payer_account,omitempty" activity:"drop"`
+	// Source is how the line reached flexprice.
+	Source types.BankTransactionSource `json:"source"`
 
 	ReconciliationStatus types.BankTransactionStatus `json:"reconciliation_status"`
 	// IgnoreReason is the reason a person gave for the last ignore or undo; the audit log keeps every one.
@@ -122,6 +124,7 @@ func FromEnt(e *ent.BankTransaction) *BankTransaction {
 		Narration:             e.Narration,
 		PayerName:             e.PayerName,
 		PayerAccount:          e.PayerAccount,
+		Source:                e.Source,
 		ReconciliationStatus:  e.ReconciliationStatus,
 		IgnoreReason:          e.IgnoreReason,
 		DuplicateOfID:         e.DuplicateOfID,

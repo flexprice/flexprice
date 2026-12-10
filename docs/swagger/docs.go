@@ -22771,6 +22771,14 @@ const docTemplate = `{
                         }
                     ]
                 },
+                "source": {
+                    "description": "Source is how the line reached flexprice: statement_upload (an uploaded statement or a line typed in the upload).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.BankTransactionSource"
+                        }
+                    ]
+                },
                 "split": {
                     "$ref": "#/definitions/BankTransactionSplitResponse"
                 },
@@ -47009,6 +47017,15 @@ const docTemplate = `{
                     "type": "string"
                 }
             }
+        },
+        "types.BankTransactionSource": {
+            "type": "string",
+            "enum": [
+                "statement_upload"
+            ],
+            "x-enum-varnames": [
+                "BankTransactionSourceStatementUpload"
+            ]
         },
         "types.BankTransactionSplit": {
             "type": "object",

@@ -24861,6 +24861,9 @@
           "reconciliation_status": {
             "$ref": "#/components/schemas/types.BankTransactionStatus"
           },
+          "source": {
+            "$ref": "#/components/schemas/types.BankTransactionSource"
+          },
           "split": {
             "$ref": "#/components/schemas/BankTransactionSplitResponse"
           },
@@ -48353,6 +48356,16 @@
           }
         },
         "x-speakeasy-name-override": "BankDetails"
+      },
+      "types.BankTransactionSource": {
+        "type": "string",
+        "enum": [
+          "statement_upload"
+        ],
+        "x-enum-varnames": [
+          "BankTransactionSourceStatementUpload"
+        ],
+        "x-speakeasy-name-override": "BankTransactionSource"
       },
       "types.BankTransactionSplit": {
         "type": "object",

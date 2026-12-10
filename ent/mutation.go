@@ -7414,6 +7414,7 @@ type BankTransactionMutation struct {
 	narration              *string
 	payer_name             *string
 	payer_account          *string
+	source                 *types.BankTransactionSource
 	reconciliation_status  *types.BankTransactionStatus
 	ignore_reason          *string
 	duplicate_of_id        *string
@@ -8266,6 +8267,42 @@ func (m *BankTransactionMutation) ResetPayerAccount() {
 	delete(m.clearedFields, banktransaction.FieldPayerAccount)
 }
 
+// SetSource sets the "source" field.
+func (m *BankTransactionMutation) SetSource(tts types.BankTransactionSource) {
+	m.source = &tts
+}
+
+// Source returns the value of the "source" field in the mutation.
+func (m *BankTransactionMutation) Source() (r types.BankTransactionSource, exists bool) {
+	v := m.source
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSource returns the old "source" field's value of the BankTransaction entity.
+// If the BankTransaction object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *BankTransactionMutation) OldSource(ctx context.Context) (v types.BankTransactionSource, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSource is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSource requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSource: %w", err)
+	}
+	return oldValue.Source, nil
+}
+
+// ResetSource resets all changes to the "source" field.
+func (m *BankTransactionMutation) ResetSource() {
+	m.source = nil
+}
+
 // SetReconciliationStatus sets the "reconciliation_status" field.
 func (m *BankTransactionMutation) SetReconciliationStatus(tts types.BankTransactionStatus) {
 	m.reconciliation_status = &tts
@@ -8924,7 +8961,7 @@ func (m *BankTransactionMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *BankTransactionMutation) Fields() []string {
-	fields := make([]string, 0, 30)
+	fields := make([]string, 0, 31)
 	if m.tenant_id != nil {
 		fields = append(fields, banktransaction.FieldTenantID)
 	}
@@ -8975,6 +9012,9 @@ func (m *BankTransactionMutation) Fields() []string {
 	}
 	if m.payer_account != nil {
 		fields = append(fields, banktransaction.FieldPayerAccount)
+	}
+	if m.source != nil {
+		fields = append(fields, banktransaction.FieldSource)
 	}
 	if m.reconciliation_status != nil {
 		fields = append(fields, banktransaction.FieldReconciliationStatus)
@@ -9057,6 +9097,8 @@ func (m *BankTransactionMutation) Field(name string) (ent.Value, bool) {
 		return m.PayerName()
 	case banktransaction.FieldPayerAccount:
 		return m.PayerAccount()
+	case banktransaction.FieldSource:
+		return m.Source()
 	case banktransaction.FieldReconciliationStatus:
 		return m.ReconciliationStatus()
 	case banktransaction.FieldIgnoreReason:
@@ -9126,6 +9168,8 @@ func (m *BankTransactionMutation) OldField(ctx context.Context, name string) (en
 		return m.OldPayerName(ctx)
 	case banktransaction.FieldPayerAccount:
 		return m.OldPayerAccount(ctx)
+	case banktransaction.FieldSource:
+		return m.OldSource(ctx)
 	case banktransaction.FieldReconciliationStatus:
 		return m.OldReconciliationStatus(ctx)
 	case banktransaction.FieldIgnoreReason:
@@ -9279,6 +9323,13 @@ func (m *BankTransactionMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetPayerAccount(v)
+		return nil
+	case banktransaction.FieldSource:
+		v, ok := value.(types.BankTransactionSource)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSource(v)
 		return nil
 	case banktransaction.FieldReconciliationStatus:
 		v, ok := value.(types.BankTransactionStatus)
@@ -9599,6 +9650,9 @@ func (m *BankTransactionMutation) ResetField(name string) error {
 		return nil
 	case banktransaction.FieldPayerAccount:
 		m.ResetPayerAccount()
+		return nil
+	case banktransaction.FieldSource:
+		m.ResetSource()
 		return nil
 	case banktransaction.FieldReconciliationStatus:
 		m.ResetReconciliationStatus()

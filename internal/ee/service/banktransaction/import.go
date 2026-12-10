@@ -740,6 +740,7 @@ func (s *paymentImportService) newLine(ctx context.Context, imp *paymentmatching
 		Narration:            lo.EmptyableToPtr(s.narration(row)),
 		PayerName:            lo.EmptyableToPtr(row.Payer),
 		PayerAccount:         lo.EmptyableToPtr(strings.TrimSpace(row.PayerAccount)),
+		Source:               types.BankTransactionSourceStatementUpload,
 		MatchEvidence:        &types.MatchEvidence{PayerGuessed: row.PayerGuessed},
 		ReconciliationStatus: types.BankTransactionStatusPending,
 		EnvironmentID:        types.GetEnvironmentID(ctx),

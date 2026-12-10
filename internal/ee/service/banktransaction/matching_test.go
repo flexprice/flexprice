@@ -1711,6 +1711,19 @@ func (s *PaymentMatchingSuite) TestImportOfEnteredLines() {
 		s.Equal("UTR-77", lo.FromPtr(line.Narration))
 		s.Equal("Juniper Energy", lo.FromPtr(line.PayerName))
 		s.Equal(types.BankTransactionStatusPending, line.ReconciliationStatus)
+
+		for _, row := range committed.Rows {
+			s.Equal(types.BankTransactionSourceStatementUpload, s.line(ctx, row.BankTransactionID).Source, "file rows and typed lines alike")
+		}
+		detail, err := s.matching.GetBankTransaction(ctx, committed.Rows[2].BankTransactionID)
+		s.Require().NoError(err)
+		s.Equal(types.BankTransactionSourceStatementUpload, detail.Source)
+		list, err := s.matching.ListTransactions(ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), Kind: types.TransactionKindBankTransaction})
+		s.Require().NoError(err)
+		s.Require().NotEmpty(list.Items)
+		for _, item := range list.Items {
+			s.Equal(types.BankTransactionSourceStatementUpload, item.BankTransaction.Source)
+		}
 	})
 
 	s.Run("the same typed lines again are already imported", func() {

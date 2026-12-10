@@ -1541,6 +1541,11 @@ definitions:
         allOf:
         - $ref: '#/definitions/types.BankTransactionStatus'
         description: ReconciliationStatus is PENDING, CONFIRMED, IGNORED or DUPLICATE.
+      source:
+        allOf:
+        - $ref: '#/definitions/types.BankTransactionSource'
+        description: 'Source is how the line reached flexprice: statement_upload (an
+          uploaded statement or a line typed in the upload).'
       split:
         $ref: '#/definitions/BankTransactionSplitResponse'
       undo_blocked_reason:
@@ -19235,6 +19240,12 @@ definitions:
       last4:
         type: string
     type: object
+  types.BankTransactionSource:
+    enum:
+    - statement_upload
+    type: string
+    x-enum-varnames:
+    - BankTransactionSourceStatementUpload
   types.BankTransactionSplit:
     properties:
       credit_amount:

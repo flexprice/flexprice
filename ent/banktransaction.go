@@ -54,6 +54,8 @@ type BankTransaction struct {
 	PayerName *string `json:"payer_name,omitempty"`
 	// PayerAccount holds the value of the "payer_account" field.
 	PayerAccount *string `json:"payer_account,omitempty"`
+	// Source holds the value of the "source" field.
+	Source types.BankTransactionSource `json:"source,omitempty"`
 	// ReconciliationStatus holds the value of the "reconciliation_status" field.
 	ReconciliationStatus types.BankTransactionStatus `json:"reconciliation_status,omitempty"`
 	// IgnoreReason holds the value of the "ignore_reason" field.
@@ -92,7 +94,7 @@ func (*BankTransaction) scanValues(columns []string) ([]any, error) {
 			values[i] = new([]byte)
 		case banktransaction.FieldAmount:
 			values[i] = new(decimal.Decimal)
-		case banktransaction.FieldID, banktransaction.FieldTenantID, banktransaction.FieldStatus, banktransaction.FieldCreatedBy, banktransaction.FieldUpdatedBy, banktransaction.FieldEnvironmentID, banktransaction.FieldFingerprint, banktransaction.FieldTransactionKey, banktransaction.FieldFileSha256, banktransaction.FieldFileName, banktransaction.FieldCurrency, banktransaction.FieldNarration, banktransaction.FieldPayerName, banktransaction.FieldPayerAccount, banktransaction.FieldReconciliationStatus, banktransaction.FieldIgnoreReason, banktransaction.FieldDuplicateOfID, banktransaction.FieldClassification, banktransaction.FieldClassificationVersion, banktransaction.FieldSuggestedCustomerID, banktransaction.FieldCustomerID, banktransaction.FieldConfirmedBy:
+		case banktransaction.FieldID, banktransaction.FieldTenantID, banktransaction.FieldStatus, banktransaction.FieldCreatedBy, banktransaction.FieldUpdatedBy, banktransaction.FieldEnvironmentID, banktransaction.FieldFingerprint, banktransaction.FieldTransactionKey, banktransaction.FieldFileSha256, banktransaction.FieldFileName, banktransaction.FieldCurrency, banktransaction.FieldNarration, banktransaction.FieldPayerName, banktransaction.FieldPayerAccount, banktransaction.FieldSource, banktransaction.FieldReconciliationStatus, banktransaction.FieldIgnoreReason, banktransaction.FieldDuplicateOfID, banktransaction.FieldClassification, banktransaction.FieldClassificationVersion, banktransaction.FieldSuggestedCustomerID, banktransaction.FieldCustomerID, banktransaction.FieldConfirmedBy:
 			values[i] = new(sql.NullString)
 		case banktransaction.FieldCreatedAt, banktransaction.FieldUpdatedAt, banktransaction.FieldValueDate, banktransaction.FieldClassifiedAt, banktransaction.FieldConfirmedAt:
 			values[i] = new(sql.NullTime)
@@ -224,6 +226,12 @@ func (_m *BankTransaction) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.PayerAccount = new(string)
 				*_m.PayerAccount = value.String
+			}
+		case banktransaction.FieldSource:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field source", values[i])
+			} else if value.Valid {
+				_m.Source = types.BankTransactionSource(value.String)
 			}
 		case banktransaction.FieldReconciliationStatus:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -416,6 +424,9 @@ func (_m *BankTransaction) String() string {
 		builder.WriteString("payer_account=")
 		builder.WriteString(*v)
 	}
+	builder.WriteString(", ")
+	builder.WriteString("source=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Source))
 	builder.WriteString(", ")
 	builder.WriteString("reconciliation_status=")
 	builder.WriteString(fmt.Sprintf("%v", _m.ReconciliationStatus))

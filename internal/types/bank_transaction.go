@@ -17,6 +17,12 @@ const (
 	TransactionMatchedByUser   TransactionMatchedBy = "USER"
 )
 
+// BankTransactionSource is how a bank line reached flexprice. statement_upload covers uploaded statements and lines
+// typed in the upload; bank feeds (plaid) and gateway payouts (stripe, razorpay) would be later values.
+type BankTransactionSource string
+
+const BankTransactionSourceStatementUpload BankTransactionSource = "statement_upload"
+
 // BankTransactionStatus is where a bank statement line stands: waiting for a person (PENDING), placed into payments,
 // invoices and wallets (CONFIRMED), set aside (IGNORED) or the same money as another line (DUPLICATE).
 type BankTransactionStatus string

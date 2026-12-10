@@ -388,8 +388,12 @@ func init() {
 	banktransactionDescEnvironmentID := banktransactionMixinFields1[0].Descriptor()
 	// banktransaction.DefaultEnvironmentID holds the default value on creation for the environment_id field.
 	banktransaction.DefaultEnvironmentID = banktransactionDescEnvironmentID.Default.(string)
+	// banktransactionDescSource is the schema descriptor for source field.
+	banktransactionDescSource := banktransactionFields[11].Descriptor()
+	// banktransaction.DefaultSource holds the default value on creation for the source field.
+	banktransaction.DefaultSource = types.BankTransactionSource(banktransactionDescSource.Default.(string))
 	// banktransactionDescReconciliationStatus is the schema descriptor for reconciliation_status field.
-	banktransactionDescReconciliationStatus := banktransactionFields[11].Descriptor()
+	banktransactionDescReconciliationStatus := banktransactionFields[12].Descriptor()
 	// banktransaction.DefaultReconciliationStatus holds the default value on creation for the reconciliation_status field.
 	banktransaction.DefaultReconciliationStatus = types.BankTransactionStatus(banktransactionDescReconciliationStatus.Default.(string))
 	billingentityMixin := schema.BillingEntity{}.Mixin()
