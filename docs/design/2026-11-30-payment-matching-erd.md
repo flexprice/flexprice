@@ -416,10 +416,10 @@ the package calls the service layer's exported `CheckInvoiceCheckoutGate`, `Post
 
 ## 12. Migrations
 
-- `20261208100000_customer_aliases.sql`: creates `customer_aliases` and its unique index.
-- `20261208100010_bank_transactions.sql`: creates `bank_transactions` and its indexes (fingerprint and transaction-key
+- `20261210100000_customer_aliases.sql`: creates `customer_aliases` and its unique index.
+- `20261210100010_bank_transactions.sql`: creates `bank_transactions` and its indexes (fingerprint and transaction-key
   unique, file, status and date); adds `payments.bank_transaction_id`.
-- `20261208100100_bank_transactions_indexes.sql`: `CREATE INDEX CONCURRENTLY idx_payment_tenant_env_bank_transaction`
+- `20261210100100_bank_transactions_indexes.sql`: `CREATE INDEX CONCURRENTLY idx_payment_tenant_env_bank_transaction`
   (`transaction:false`, statement_timeout 0).
 
 ## 13. Testing and rollout
