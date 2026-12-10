@@ -108,6 +108,8 @@ type classifierResult struct {
 	// reasons explain a result that has no candidate to carry them.
 	reasons  []string
 	customer customerDecision
+	// splitLeftToPerson: a person chose a customer the matcher did not find; nothing is applied for them.
+	splitLeftToPerson bool
 }
 
 // classify runs the customer stage, then the invoice stage for the customer it found.
@@ -135,7 +137,59 @@ func (c *paymentClassifier) classifyFor(in classifierInput, decision customerDec
 		return classifierResult{classification: types.MatchClassificationUnknownCustomer, rule: types.MatchRuleNone,
 			reasons: append([]string{"no customer recognised from the payer, its account or the narration"}, decision.reasons...)}
 	}
-	return c.capExactness(c.matchInvoices(in, decision), decision)
+	result := c.capExactness(c.matchInvoices(in, decision), decision)
+	if decision.source == customerSourcePayment && !decision.matcherAgrees() && result.classification != types.MatchClassificationCurrencyMismatch {
+		return c.leaveSplitToPerson(in, decision, result)
+	}
+	return result
+}
+
+// matcherAgrees reports a person's customer that one of the matcher's own signals (an alias, the payer name, an
+// invoice number, the AI) also names.
+func (d customerDecision) matcherAgrees() bool {
+	for _, signal := range d.signals {
+		if signal.source != customerSourcePayment && signal.customerID == d.customerID {
+			return true
+		}
+	}
+	return false
+}
+
+// leaveSplitToPerson lists every open invoice of the customer a person chose, in the line's currency and oldest first,
+// with nothing to apply: the matcher did not find this customer, so it does not decide which invoices are paid. The
+// invoices the match proposed keep its reasons.
+func (c *paymentClassifier) leaveSplitToPerson(in classifierInput, decision customerDecision, matched classifierResult) classifierResult {
+	reasons := map[string][]string{}
+	for _, candidate := range matched.candidates {
+		reasons[candidate.InvoiceID] = candidate.Reasons
+	}
+	open := lo.Filter(in.open, func(inv *invoice.Invoice, _ int) bool {
+		return inv.CustomerID == decision.customerID && types.IsMatchingCurrency(inv.Currency, in.line.Currency)
+	})
+
+	result := matched
+	result.candidates = nil
+	result.splitLeftToPerson = true
+	result.reasons = append(result.reasons, "the customer was chosen by a person; enter the amount for each invoice")
+	for _, inv := range c.oldestFirst(open) {
+		candidate := c.candidate(inv, decimal.Zero, reasons[inv.ID])
+		result.candidates = append(result.candidates, candidate)
+	}
+	return result
+}
+
+// candidate is one invoice a result proposes and the amount it would apply.
+func (c *paymentClassifier) candidate(inv *invoice.Invoice, apply decimal.Decimal, reasons []string) types.MatchCandidate {
+	return types.MatchCandidate{
+		InvoiceID:            inv.ID,
+		InvoiceNumber:        lo.FromPtr(inv.InvoiceNumber),
+		CustomerID:           inv.CustomerID,
+		AmountToApply:        decimal.Max(apply, decimal.Zero).String(),
+		RemainingSeen:        inv.AmountRemaining.String(),
+		DueDate:              inv.DueDate,
+		InvoiceUpdatedAtSeen: inv.UpdatedAt,
+		Reasons:              reasons,
+	}
 }
 
 // identifyCustomer decides whose money a line is from its signals and the invoice numbers in its narration. A
@@ -556,15 +610,7 @@ func (c *paymentClassifier) result(classification types.MatchClassification, rul
 		} else {
 			left = left.Sub(apply)
 		}
-		result.candidates = append(result.candidates, types.MatchCandidate{
-			InvoiceID:            inv.ID,
-			InvoiceNumber:        lo.FromPtr(inv.InvoiceNumber),
-			CustomerID:           inv.CustomerID,
-			AmountToApply:        decimal.Max(apply, decimal.Zero).String(),
-			RemainingSeen:        inv.AmountRemaining.String(),
-			InvoiceUpdatedAtSeen: inv.UpdatedAt,
-			Reasons:              reasons,
-		})
+		result.candidates = append(result.candidates, c.candidate(inv, apply, reasons))
 	}
 	return result
 }

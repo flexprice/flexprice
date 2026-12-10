@@ -252,6 +252,15 @@ Within one run, lines are classified oldest first, and a result that pays invoic
 naming one is a `DOUBLE_PAYMENT`, and the amount rules no longer offer it. `AMBIGUOUS_MATCH` and `PARTIAL_PAYMENT`
 reserve nothing.
 
+**A customer a person chose that the matcher did not find.** When the customer comes from `payment` and none of the
+matcher's own signals (alias, payer name, invoice number, AI) names the same customer, the matcher does not decide
+which invoices are paid: the candidates are every open invoice of that customer in the line's currency, oldest first,
+each with `amount_to_apply` 0, its `remaining_seen` and `due_date`, the match's reasons kept on the invoices it
+proposed; there is no `suggested_split` and the evidence says `split_left_to_person`. The person enters the amounts.
+The classification is kept (it still says, for example, that the amount equals an invoice); confirm-batch skips such
+a line because it has no split. A currency mismatch keeps its other-currency invoices. When a matcher signal agrees,
+the split is suggested as usual.
+
 ### 6.3 Confidence and the suggested split
 
 - `EXACT_MATCH` and `MULTIPLE_INVOICES` need a customer from `payment` or a written `reference`; otherwise they cap at

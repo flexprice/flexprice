@@ -315,13 +315,15 @@ func (f *TransactionFilter) WithoutCurrency() *TransactionFilter {
 
 // MatchCandidate is one invoice the classifier proposes for a bank line, with what it saw when it proposed it.
 type MatchCandidate struct {
-	InvoiceID            string    `json:"invoice_id"`
-	InvoiceNumber        string    `json:"invoice_number,omitempty"`
-	CustomerID           string    `json:"customer_id"`
-	AmountToApply        string    `json:"amount_to_apply"`
-	RemainingSeen        string    `json:"remaining_seen"`
-	InvoiceUpdatedAtSeen time.Time `json:"invoice_updated_at_seen"`
-	Reasons              []string  `json:"reasons"`
+	InvoiceID     string `json:"invoice_id"`
+	InvoiceNumber string `json:"invoice_number,omitempty"`
+	CustomerID    string `json:"customer_id"`
+	AmountToApply string `json:"amount_to_apply"`
+	RemainingSeen string `json:"remaining_seen"`
+	// DueDate is the invoice's due date, when it has one.
+	DueDate              *time.Time `json:"due_date,omitempty"`
+	InvoiceUpdatedAtSeen time.Time  `json:"invoice_updated_at_seen"`
+	Reasons              []string   `json:"reasons"`
 }
 
 // MissingColumns lists what a mapping still needs before a statement can be imported: a date, a narration, and a
@@ -359,6 +361,9 @@ type MatchEvidence struct {
 	PayerGuessed bool `json:"payer_guessed,omitempty"`
 	// DisplacedBy is the confirmed bank line that paid the invoices this line was suggested, when no other invoice is open.
 	DisplacedBy *DisplacedBy `json:"displaced_by,omitempty"`
+	// SplitLeftToPerson is set when a person chose a customer the matcher did not find itself: the candidates are that
+	// customer's open invoices with nothing to apply and there is no suggested split; the person enters the amounts.
+	SplitLeftToPerson bool `json:"split_left_to_person,omitempty"`
 	// AutoApplied is set when the line was confirmed without a person, by auto-apply.
 	AutoApplied bool `json:"auto_applied,omitempty"`
 	// AutoApplyError is why auto-apply could not confirm a line that qualified; the line stays PENDING.

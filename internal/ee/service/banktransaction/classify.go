@@ -401,6 +401,7 @@ func (s *paymentMatchingService) claim(claimed map[string]string, line *bankline
 func (s *paymentMatchingService) saveSuggestion(ctx context.Context, line *bankline.BankTransaction, result classifierResult, evidence *types.MatchEvidence, now time.Time) error {
 	evidence.Confidence, evidence.RuleFired = lo.ToPtr(ruleConfidence[result.rule]), result.rule
 	evidence.Candidates = result.candidates
+	evidence.SplitLeftToPerson = result.splitLeftToPerson
 	suggestion := &bankline.BankTransaction{
 		ID:                    line.ID,
 		Classification:        &result.classification,
@@ -584,14 +585,14 @@ func (r *customerResolver) addName(c *customer.Customer) {
 	r.byName[name] = c.ID
 }
 
-// signals are the customers the line's own details name: the customer a person chose, a learned alias (account, then
-// email, then name) and a customer whose name the payer's name equals.
+// signals are the customers the line's own details name: the customer a person chose first, then a learned alias
+// (account, then email, then name) and a customer whose name the payer's name equals, so a person's choice can be
+// told apart from one the matcher also made.
 func (r *customerResolver) signals(line *bankline.BankTransaction) []customerSignal {
-	if line.CustomerID != nil && *line.CustomerID != "" {
-		return []customerSignal{{source: customerSourcePayment, customerID: *line.CustomerID, detail: "chosen by a person"}}
-	}
-
 	var signals []customerSignal
+	if line.CustomerID != nil && *line.CustomerID != "" {
+		signals = append(signals, customerSignal{source: customerSourcePayment, customerID: *line.CustomerID, detail: "chosen by a person"})
+	}
 	name := customerdirectory.NormalizeName(lo.FromPtr(line.PayerName))
 	lookups := []struct {
 		kind  types.CustomerAliasKind

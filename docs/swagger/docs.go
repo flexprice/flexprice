@@ -47581,6 +47581,10 @@ const docTemplate = `{
                 "customer_id": {
                     "type": "string"
                 },
+                "due_date": {
+                    "description": "DueDate is the invoice's due date, when it has one.",
+                    "type": "string"
+                },
                 "invoice_id": {
                     "type": "string"
                 },
@@ -47697,6 +47701,10 @@ const docTemplate = `{
                 },
                 "rule_fired": {
                     "$ref": "#/definitions/types.MatchRule"
+                },
+                "split_left_to_person": {
+                    "description": "SplitLeftToPerson is set when a person chose a customer the matcher did not find itself: the candidates are that\ncustomer's open invoices with nothing to apply and there is no suggested split; the person enters the amounts.",
+                    "type": "boolean"
                 }
             }
         },

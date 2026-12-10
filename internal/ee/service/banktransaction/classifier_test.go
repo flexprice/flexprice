@@ -58,20 +58,21 @@ func TestPaymentClassifier(t *testing.T) {
 	}
 
 	tests := []struct {
-		name           string
-		payment        *bankline.BankTransaction
-		customerID     string
-		source         customerSource
-		signals        []customerSignal
-		aiReferences   []string
-		claimed        map[string]string
-		duplicateOf    string
-		want           types.MatchClassification
-		wantRule       types.MatchRule
-		wantInvoices   []string
-		wantApply      []string
-		wantCustomerID string
-		wantSource     customerSource
+		name             string
+		payment          *bankline.BankTransaction
+		customerID       string
+		source           customerSource
+		signals          []customerSignal
+		aiReferences     []string
+		claimed          map[string]string
+		duplicateOf      string
+		want             types.MatchClassification
+		wantRule         types.MatchRule
+		wantInvoices     []string
+		wantApply        []string
+		wantCustomerID   string
+		wantSource       customerSource
+		wantLeftToPerson bool
 	}{
 		{
 			name: "invoice number in the narration, exact amount", payment: pay(9065, "NEFT CR-HDFC0001234-EMBER FOODS-INV MOCK-ND-45"),
@@ -123,7 +124,7 @@ func TestPaymentClassifier(t *testing.T) {
 		},
 		{
 			name: "customer recorded on the payment and exact amount", payment: pay(7035, "IMPS CR"), customerID: "cust_juniper", source: customerSourcePayment,
-			want: types.MatchClassificationExactMatch, wantRule: types.MatchRuleAmount, wantInvoices: []string{"inv_juniper"},
+			want: types.MatchClassificationExactMatch, wantRule: types.MatchRuleAmount, wantInvoices: []string{"inv_juniper"}, wantLeftToPerson: true,
 		},
 		{
 			name: "invoice number matched only by its digits is only likely", payment: pay(4321, "NEFT CR 20261187"),
@@ -155,19 +156,19 @@ func TestPaymentClassifier(t *testing.T) {
 		},
 		{
 			name: "two sets of the same size adding up is ambiguous", payment: pay(1000, "PAIR"), customerID: "cust_pair", source: customerSourcePayment,
-			want: types.MatchClassificationAmbiguousMatch, wantRule: types.MatchRuleSubset,
+			want: types.MatchClassificationAmbiguousMatch, wantRule: types.MatchRuleSubset, wantLeftToPerson: true,
 		},
 		{
 			name: "more than the customer owes", payment: pay(50000, "X"), customerID: "cust_nimbus", source: customerSourcePayment,
-			want: types.MatchClassificationOverpayment, wantRule: types.MatchRuleAmount, wantInvoices: []string{"inv_nimbus_1", "inv_nimbus_2", "inv_nimbus_3"},
+			want: types.MatchClassificationOverpayment, wantRule: types.MatchRuleAmount, wantInvoices: []string{"inv_nimbus_1", "inv_nimbus_2", "inv_nimbus_3"}, wantLeftToPerson: true,
 		},
 		{
-			name: "less than the oldest open invoice", payment: pay(1000, "X"), customerID: "cust_nimbus", source: customerSourcePayment,
+			name: "less than the oldest open invoice", payment: pay(1000, "X"), customerID: "cust_nimbus", source: customerSourceName,
 			want: types.MatchClassificationPartialPayment, wantRule: types.MatchRuleAmount, wantInvoices: []string{"inv_nimbus_1"}, wantApply: []string{"1000"},
 		},
 		{
 			name: "known customer with nothing open", payment: pay(1000, "X"), customerID: "cust_nobody", source: customerSourcePayment,
-			want: types.MatchClassificationNoMatchingInvoice, wantRule: types.MatchRuleNone,
+			want: types.MatchClassificationNoMatchingInvoice, wantRule: types.MatchRuleNone, wantLeftToPerson: true,
 		},
 		{
 			name: "nothing to go on", payment: pay(2000, "WIRE IN HOOLI INC"),
@@ -208,7 +209,7 @@ func TestPaymentClassifier(t *testing.T) {
 		},
 		{
 			name: "the customer recorded on the payment wins over another customer's invoice number", payment: pay(7035, "NEFT CR MOCK-ND-45"), customerID: "cust_juniper", source: customerSourcePayment,
-			want: types.MatchClassificationExactMatch, wantRule: types.MatchRuleAmount, wantInvoices: []string{"inv_juniper"}, wantCustomerID: "cust_juniper", wantSource: customerSourcePayment,
+			want: types.MatchClassificationExactMatch, wantRule: types.MatchRuleAmount, wantInvoices: []string{"inv_juniper"}, wantCustomerID: "cust_juniper", wantSource: customerSourcePayment, wantLeftToPerson: true,
 		},
 		{
 			name: "an invoice number only the AI read names the customer and the invoice, but only as likely", payment: pay(9065, "IMPS CR 88213"),
@@ -225,14 +226,14 @@ func TestPaymentClassifier(t *testing.T) {
 		},
 		{
 			name: "the customer a person chose wins over invoice numbers of two customers", payment: pay(9065, "NEFT CR MOCK-ND-45 MOCK-ND-22"), customerID: "cust_ember", source: customerSourcePayment,
-			want: types.MatchClassificationExactMatch, wantRule: types.MatchRuleReference, wantInvoices: []string{"inv_ember"},
+			want: types.MatchClassificationExactMatch, wantRule: types.MatchRuleReference, wantInvoices: []string{"inv_ember"}, wantLeftToPerson: true,
 		},
 		{
 			name: "invoices matched only by their digits that add up are only likely", payment: pay(5321, "NEFT CR 20261187 20261188"),
 			want: types.MatchClassificationLikelyMatch, wantRule: types.MatchRuleReference, wantInvoices: []string{"inv_digits", "inv_digits_2"},
 		},
 		{
-			name: "an invoice an earlier line pays in full is not offered again by amount", payment: pay(7035, "IMPS CR"), customerID: "cust_juniper", source: customerSourcePayment,
+			name: "an invoice an earlier line pays in full is not offered again by amount", payment: pay(7035, "IMPS CR"), customerID: "cust_juniper", source: customerSourceName,
 			claimed: map[string]string{"inv_juniper": "btxn_earlier"},
 			want:    types.MatchClassificationNoMatchingInvoice, wantRule: types.MatchRuleNone, wantInvoices: []string{},
 		},
@@ -240,6 +241,25 @@ func TestPaymentClassifier(t *testing.T) {
 			name: "a learned alias and the payer name agreeing take the alias", payment: pay(7035, "IMPS CR JUNIPER ENERGY"),
 			signals: []customerSignal{{source: customerSourceName, customerID: "cust_juniper"}, {source: customerSourceAlias, customerID: "cust_juniper"}},
 			want:    types.MatchClassificationLikelyMatch, wantRule: types.MatchRuleAlias, wantInvoices: []string{"inv_juniper"}, wantSource: customerSourceAlias,
+		},
+		{
+			name: "a customer a person chose that the matcher did not find gets its open invoices with nothing applied", payment: pay(1000, "X"), customerID: "cust_nimbus", source: customerSourcePayment,
+			want: types.MatchClassificationPartialPayment, wantRule: types.MatchRuleAmount,
+			wantInvoices: []string{"inv_nimbus_1", "inv_nimbus_2", "inv_nimbus_3"}, wantApply: []string{"0", "0", "0"}, wantLeftToPerson: true,
+		},
+		{
+			name: "a person's customer whose earlier line already pays an invoice still lists it, with nothing applied", payment: pay(7035, "IMPS CR"), customerID: "cust_juniper", source: customerSourcePayment,
+			claimed: map[string]string{"inv_juniper": "btxn_earlier"},
+			want:    types.MatchClassificationNoMatchingInvoice, wantRule: types.MatchRuleNone, wantInvoices: []string{"inv_juniper"}, wantApply: []string{"0"}, wantLeftToPerson: true,
+		},
+		{
+			name: "a person's customer the payer name also names keeps the suggested amounts", payment: pay(1000, "X"), customerID: "cust_nimbus", source: customerSourcePayment,
+			signals: []customerSignal{{source: customerSourceName, customerID: "cust_nimbus"}},
+			want:    types.MatchClassificationPartialPayment, wantRule: types.MatchRuleAmount, wantInvoices: []string{"inv_nimbus_1"}, wantApply: []string{"1000"},
+		},
+		{
+			name: "a person's customer the narration's invoice number also names keeps the suggested amounts", payment: pay(9065, "NEFT CR MOCK-ND-45"), customerID: "cust_ember", source: customerSourcePayment,
+			want: types.MatchClassificationExactMatch, wantRule: types.MatchRuleReference, wantInvoices: []string{"inv_ember"}, wantApply: []string{"9065"},
 		},
 	}
 
@@ -268,6 +288,7 @@ func TestPaymentClassifier(t *testing.T) {
 			if tt.wantSource != "" {
 				require.Equal(t, tt.wantSource, got.customer.source)
 			}
+			require.Equal(t, tt.wantLeftToPerson, got.splitLeftToPerson)
 		})
 	}
 }
