@@ -147,6 +147,9 @@ type MeterUsageCheckpoint func(*sql.Selector)
 // MeterUsageCheckpointWatermark is the predicate function for meterusagecheckpointwatermark builders.
 type MeterUsageCheckpointWatermark func(*sql.Selector)
 
+// MeterUsageDailyRollup is the predicate function for meterusagedailyrollup builders.
+type MeterUsageDailyRollup func(*sql.Selector)
+
 // Payment is the predicate function for payment builders.
 type Payment func(*sql.Selector)
 

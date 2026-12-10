@@ -58,6 +58,7 @@ import (
 	"github.com/flexprice/flexprice/ent/meter"
 	"github.com/flexprice/flexprice/ent/meterusagecheckpoint"
 	"github.com/flexprice/flexprice/ent/meterusagecheckpointwatermark"
+	"github.com/flexprice/flexprice/ent/meterusagedailyrollup"
 	"github.com/flexprice/flexprice/ent/payment"
 	"github.com/flexprice/flexprice/ent/paymentattempt"
 	"github.com/flexprice/flexprice/ent/paymentmethod"
@@ -151,6 +152,7 @@ const (
 	TypeMeter                            = "Meter"
 	TypeMeterUsageCheckpoint             = "MeterUsageCheckpoint"
 	TypeMeterUsageCheckpointWatermark    = "MeterUsageCheckpointWatermark"
+	TypeMeterUsageDailyRollup            = "MeterUsageDailyRollup"
 	TypePayment                          = "Payment"
 	TypePaymentAttempt                   = "PaymentAttempt"
 	TypePaymentMethod                    = "PaymentMethod"
@@ -65671,8 +65673,6 @@ type MeterUsageCheckpointMutation struct {
 	total            *decimal.Decimal
 	aggregated_until *time.Time
 	period_start     *time.Time
-	segment_start    *time.Time
-	segment_end      *time.Time
 	invoice_id       *string
 	clearedFields    map[string]struct{}
 	done             bool
@@ -66304,104 +66304,6 @@ func (m *MeterUsageCheckpointMutation) ResetPeriodStart() {
 	delete(m.clearedFields, meterusagecheckpoint.FieldPeriodStart)
 }
 
-// SetSegmentStart sets the "segment_start" field.
-func (m *MeterUsageCheckpointMutation) SetSegmentStart(t time.Time) {
-	m.segment_start = &t
-}
-
-// SegmentStart returns the value of the "segment_start" field in the mutation.
-func (m *MeterUsageCheckpointMutation) SegmentStart() (r time.Time, exists bool) {
-	v := m.segment_start
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldSegmentStart returns the old "segment_start" field's value of the MeterUsageCheckpoint entity.
-// If the MeterUsageCheckpoint object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *MeterUsageCheckpointMutation) OldSegmentStart(ctx context.Context) (v *time.Time, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldSegmentStart is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldSegmentStart requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldSegmentStart: %w", err)
-	}
-	return oldValue.SegmentStart, nil
-}
-
-// ClearSegmentStart clears the value of the "segment_start" field.
-func (m *MeterUsageCheckpointMutation) ClearSegmentStart() {
-	m.segment_start = nil
-	m.clearedFields[meterusagecheckpoint.FieldSegmentStart] = struct{}{}
-}
-
-// SegmentStartCleared returns if the "segment_start" field was cleared in this mutation.
-func (m *MeterUsageCheckpointMutation) SegmentStartCleared() bool {
-	_, ok := m.clearedFields[meterusagecheckpoint.FieldSegmentStart]
-	return ok
-}
-
-// ResetSegmentStart resets all changes to the "segment_start" field.
-func (m *MeterUsageCheckpointMutation) ResetSegmentStart() {
-	m.segment_start = nil
-	delete(m.clearedFields, meterusagecheckpoint.FieldSegmentStart)
-}
-
-// SetSegmentEnd sets the "segment_end" field.
-func (m *MeterUsageCheckpointMutation) SetSegmentEnd(t time.Time) {
-	m.segment_end = &t
-}
-
-// SegmentEnd returns the value of the "segment_end" field in the mutation.
-func (m *MeterUsageCheckpointMutation) SegmentEnd() (r time.Time, exists bool) {
-	v := m.segment_end
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldSegmentEnd returns the old "segment_end" field's value of the MeterUsageCheckpoint entity.
-// If the MeterUsageCheckpoint object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *MeterUsageCheckpointMutation) OldSegmentEnd(ctx context.Context) (v *time.Time, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldSegmentEnd is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldSegmentEnd requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldSegmentEnd: %w", err)
-	}
-	return oldValue.SegmentEnd, nil
-}
-
-// ClearSegmentEnd clears the value of the "segment_end" field.
-func (m *MeterUsageCheckpointMutation) ClearSegmentEnd() {
-	m.segment_end = nil
-	m.clearedFields[meterusagecheckpoint.FieldSegmentEnd] = struct{}{}
-}
-
-// SegmentEndCleared returns if the "segment_end" field was cleared in this mutation.
-func (m *MeterUsageCheckpointMutation) SegmentEndCleared() bool {
-	_, ok := m.clearedFields[meterusagecheckpoint.FieldSegmentEnd]
-	return ok
-}
-
-// ResetSegmentEnd resets all changes to the "segment_end" field.
-func (m *MeterUsageCheckpointMutation) ResetSegmentEnd() {
-	m.segment_end = nil
-	delete(m.clearedFields, meterusagecheckpoint.FieldSegmentEnd)
-}
-
 // SetInvoiceID sets the "invoice_id" field.
 func (m *MeterUsageCheckpointMutation) SetInvoiceID(s string) {
 	m.invoice_id = &s
@@ -66485,7 +66387,7 @@ func (m *MeterUsageCheckpointMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *MeterUsageCheckpointMutation) Fields() []string {
-	fields := make([]string, 0, 16)
+	fields := make([]string, 0, 14)
 	if m.tenant_id != nil {
 		fields = append(fields, meterusagecheckpoint.FieldTenantID)
 	}
@@ -66525,12 +66427,6 @@ func (m *MeterUsageCheckpointMutation) Fields() []string {
 	if m.period_start != nil {
 		fields = append(fields, meterusagecheckpoint.FieldPeriodStart)
 	}
-	if m.segment_start != nil {
-		fields = append(fields, meterusagecheckpoint.FieldSegmentStart)
-	}
-	if m.segment_end != nil {
-		fields = append(fields, meterusagecheckpoint.FieldSegmentEnd)
-	}
 	if m.invoice_id != nil {
 		fields = append(fields, meterusagecheckpoint.FieldInvoiceID)
 	}
@@ -66568,10 +66464,6 @@ func (m *MeterUsageCheckpointMutation) Field(name string) (ent.Value, bool) {
 		return m.AggregatedUntil()
 	case meterusagecheckpoint.FieldPeriodStart:
 		return m.PeriodStart()
-	case meterusagecheckpoint.FieldSegmentStart:
-		return m.SegmentStart()
-	case meterusagecheckpoint.FieldSegmentEnd:
-		return m.SegmentEnd()
 	case meterusagecheckpoint.FieldInvoiceID:
 		return m.InvoiceID()
 	}
@@ -66609,10 +66501,6 @@ func (m *MeterUsageCheckpointMutation) OldField(ctx context.Context, name string
 		return m.OldAggregatedUntil(ctx)
 	case meterusagecheckpoint.FieldPeriodStart:
 		return m.OldPeriodStart(ctx)
-	case meterusagecheckpoint.FieldSegmentStart:
-		return m.OldSegmentStart(ctx)
-	case meterusagecheckpoint.FieldSegmentEnd:
-		return m.OldSegmentEnd(ctx)
 	case meterusagecheckpoint.FieldInvoiceID:
 		return m.OldInvoiceID(ctx)
 	}
@@ -66715,20 +66603,6 @@ func (m *MeterUsageCheckpointMutation) SetField(name string, value ent.Value) er
 		}
 		m.SetPeriodStart(v)
 		return nil
-	case meterusagecheckpoint.FieldSegmentStart:
-		v, ok := value.(time.Time)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetSegmentStart(v)
-		return nil
-	case meterusagecheckpoint.FieldSegmentEnd:
-		v, ok := value.(time.Time)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetSegmentEnd(v)
-		return nil
 	case meterusagecheckpoint.FieldInvoiceID:
 		v, ok := value.(string)
 		if !ok {
@@ -66778,12 +66652,6 @@ func (m *MeterUsageCheckpointMutation) ClearedFields() []string {
 	if m.FieldCleared(meterusagecheckpoint.FieldPeriodStart) {
 		fields = append(fields, meterusagecheckpoint.FieldPeriodStart)
 	}
-	if m.FieldCleared(meterusagecheckpoint.FieldSegmentStart) {
-		fields = append(fields, meterusagecheckpoint.FieldSegmentStart)
-	}
-	if m.FieldCleared(meterusagecheckpoint.FieldSegmentEnd) {
-		fields = append(fields, meterusagecheckpoint.FieldSegmentEnd)
-	}
 	if m.FieldCleared(meterusagecheckpoint.FieldInvoiceID) {
 		fields = append(fields, meterusagecheckpoint.FieldInvoiceID)
 	}
@@ -66812,12 +66680,6 @@ func (m *MeterUsageCheckpointMutation) ClearField(name string) error {
 		return nil
 	case meterusagecheckpoint.FieldPeriodStart:
 		m.ClearPeriodStart()
-		return nil
-	case meterusagecheckpoint.FieldSegmentStart:
-		m.ClearSegmentStart()
-		return nil
-	case meterusagecheckpoint.FieldSegmentEnd:
-		m.ClearSegmentEnd()
 		return nil
 	case meterusagecheckpoint.FieldInvoiceID:
 		m.ClearInvoiceID()
@@ -66868,12 +66730,6 @@ func (m *MeterUsageCheckpointMutation) ResetField(name string) error {
 		return nil
 	case meterusagecheckpoint.FieldPeriodStart:
 		m.ResetPeriodStart()
-		return nil
-	case meterusagecheckpoint.FieldSegmentStart:
-		m.ResetSegmentStart()
-		return nil
-	case meterusagecheckpoint.FieldSegmentEnd:
-		m.ResetSegmentEnd()
 		return nil
 	case meterusagecheckpoint.FieldInvoiceID:
 		m.ResetInvoiceID()
@@ -67752,6 +67608,1046 @@ func (m *MeterUsageCheckpointWatermarkMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *MeterUsageCheckpointWatermarkMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown MeterUsageCheckpointWatermark edge %s", name)
+}
+
+// MeterUsageDailyRollupMutation represents an operation that mutates the MeterUsageDailyRollup nodes in the graph.
+type MeterUsageDailyRollupMutation struct {
+	config
+	op               Op
+	typ              string
+	id               *string
+	tenant_id        *string
+	status           *string
+	created_at       *time.Time
+	updated_at       *time.Time
+	created_by       *string
+	updated_by       *string
+	environment_id   *string
+	customer_id      *string
+	meter_id         *string
+	aggregation_type *types.AggregationType
+	start_time       *time.Time
+	end_time         *time.Time
+	total            *decimal.Decimal
+	clearedFields    map[string]struct{}
+	done             bool
+	oldValue         func(context.Context) (*MeterUsageDailyRollup, error)
+	predicates       []predicate.MeterUsageDailyRollup
+}
+
+var _ ent.Mutation = (*MeterUsageDailyRollupMutation)(nil)
+
+// meterusagedailyrollupOption allows management of the mutation configuration using functional options.
+type meterusagedailyrollupOption func(*MeterUsageDailyRollupMutation)
+
+// newMeterUsageDailyRollupMutation creates new mutation for the MeterUsageDailyRollup entity.
+func newMeterUsageDailyRollupMutation(c config, op Op, opts ...meterusagedailyrollupOption) *MeterUsageDailyRollupMutation {
+	m := &MeterUsageDailyRollupMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeMeterUsageDailyRollup,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withMeterUsageDailyRollupID sets the ID field of the mutation.
+func withMeterUsageDailyRollupID(id string) meterusagedailyrollupOption {
+	return func(m *MeterUsageDailyRollupMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *MeterUsageDailyRollup
+		)
+		m.oldValue = func(ctx context.Context) (*MeterUsageDailyRollup, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().MeterUsageDailyRollup.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withMeterUsageDailyRollup sets the old MeterUsageDailyRollup of the mutation.
+func withMeterUsageDailyRollup(node *MeterUsageDailyRollup) meterusagedailyrollupOption {
+	return func(m *MeterUsageDailyRollupMutation) {
+		m.oldValue = func(context.Context) (*MeterUsageDailyRollup, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m MeterUsageDailyRollupMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m MeterUsageDailyRollupMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of MeterUsageDailyRollup entities.
+func (m *MeterUsageDailyRollupMutation) SetID(id string) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *MeterUsageDailyRollupMutation) ID() (id string, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *MeterUsageDailyRollupMutation) IDs(ctx context.Context) ([]string, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []string{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().MeterUsageDailyRollup.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetTenantID sets the "tenant_id" field.
+func (m *MeterUsageDailyRollupMutation) SetTenantID(s string) {
+	m.tenant_id = &s
+}
+
+// TenantID returns the value of the "tenant_id" field in the mutation.
+func (m *MeterUsageDailyRollupMutation) TenantID() (r string, exists bool) {
+	v := m.tenant_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantID returns the old "tenant_id" field's value of the MeterUsageDailyRollup entity.
+// If the MeterUsageDailyRollup object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MeterUsageDailyRollupMutation) OldTenantID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantID: %w", err)
+	}
+	return oldValue.TenantID, nil
+}
+
+// ResetTenantID resets all changes to the "tenant_id" field.
+func (m *MeterUsageDailyRollupMutation) ResetTenantID() {
+	m.tenant_id = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *MeterUsageDailyRollupMutation) SetStatus(s string) {
+	m.status = &s
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *MeterUsageDailyRollupMutation) Status() (r string, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the MeterUsageDailyRollup entity.
+// If the MeterUsageDailyRollup object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MeterUsageDailyRollupMutation) OldStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *MeterUsageDailyRollupMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *MeterUsageDailyRollupMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *MeterUsageDailyRollupMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the MeterUsageDailyRollup entity.
+// If the MeterUsageDailyRollup object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MeterUsageDailyRollupMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *MeterUsageDailyRollupMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *MeterUsageDailyRollupMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *MeterUsageDailyRollupMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the MeterUsageDailyRollup entity.
+// If the MeterUsageDailyRollup object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MeterUsageDailyRollupMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *MeterUsageDailyRollupMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetCreatedBy sets the "created_by" field.
+func (m *MeterUsageDailyRollupMutation) SetCreatedBy(s string) {
+	m.created_by = &s
+}
+
+// CreatedBy returns the value of the "created_by" field in the mutation.
+func (m *MeterUsageDailyRollupMutation) CreatedBy() (r string, exists bool) {
+	v := m.created_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedBy returns the old "created_by" field's value of the MeterUsageDailyRollup entity.
+// If the MeterUsageDailyRollup object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MeterUsageDailyRollupMutation) OldCreatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedBy: %w", err)
+	}
+	return oldValue.CreatedBy, nil
+}
+
+// ClearCreatedBy clears the value of the "created_by" field.
+func (m *MeterUsageDailyRollupMutation) ClearCreatedBy() {
+	m.created_by = nil
+	m.clearedFields[meterusagedailyrollup.FieldCreatedBy] = struct{}{}
+}
+
+// CreatedByCleared returns if the "created_by" field was cleared in this mutation.
+func (m *MeterUsageDailyRollupMutation) CreatedByCleared() bool {
+	_, ok := m.clearedFields[meterusagedailyrollup.FieldCreatedBy]
+	return ok
+}
+
+// ResetCreatedBy resets all changes to the "created_by" field.
+func (m *MeterUsageDailyRollupMutation) ResetCreatedBy() {
+	m.created_by = nil
+	delete(m.clearedFields, meterusagedailyrollup.FieldCreatedBy)
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (m *MeterUsageDailyRollupMutation) SetUpdatedBy(s string) {
+	m.updated_by = &s
+}
+
+// UpdatedBy returns the value of the "updated_by" field in the mutation.
+func (m *MeterUsageDailyRollupMutation) UpdatedBy() (r string, exists bool) {
+	v := m.updated_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedBy returns the old "updated_by" field's value of the MeterUsageDailyRollup entity.
+// If the MeterUsageDailyRollup object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MeterUsageDailyRollupMutation) OldUpdatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedBy: %w", err)
+	}
+	return oldValue.UpdatedBy, nil
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (m *MeterUsageDailyRollupMutation) ClearUpdatedBy() {
+	m.updated_by = nil
+	m.clearedFields[meterusagedailyrollup.FieldUpdatedBy] = struct{}{}
+}
+
+// UpdatedByCleared returns if the "updated_by" field was cleared in this mutation.
+func (m *MeterUsageDailyRollupMutation) UpdatedByCleared() bool {
+	_, ok := m.clearedFields[meterusagedailyrollup.FieldUpdatedBy]
+	return ok
+}
+
+// ResetUpdatedBy resets all changes to the "updated_by" field.
+func (m *MeterUsageDailyRollupMutation) ResetUpdatedBy() {
+	m.updated_by = nil
+	delete(m.clearedFields, meterusagedailyrollup.FieldUpdatedBy)
+}
+
+// SetEnvironmentID sets the "environment_id" field.
+func (m *MeterUsageDailyRollupMutation) SetEnvironmentID(s string) {
+	m.environment_id = &s
+}
+
+// EnvironmentID returns the value of the "environment_id" field in the mutation.
+func (m *MeterUsageDailyRollupMutation) EnvironmentID() (r string, exists bool) {
+	v := m.environment_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEnvironmentID returns the old "environment_id" field's value of the MeterUsageDailyRollup entity.
+// If the MeterUsageDailyRollup object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MeterUsageDailyRollupMutation) OldEnvironmentID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEnvironmentID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEnvironmentID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEnvironmentID: %w", err)
+	}
+	return oldValue.EnvironmentID, nil
+}
+
+// ClearEnvironmentID clears the value of the "environment_id" field.
+func (m *MeterUsageDailyRollupMutation) ClearEnvironmentID() {
+	m.environment_id = nil
+	m.clearedFields[meterusagedailyrollup.FieldEnvironmentID] = struct{}{}
+}
+
+// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
+func (m *MeterUsageDailyRollupMutation) EnvironmentIDCleared() bool {
+	_, ok := m.clearedFields[meterusagedailyrollup.FieldEnvironmentID]
+	return ok
+}
+
+// ResetEnvironmentID resets all changes to the "environment_id" field.
+func (m *MeterUsageDailyRollupMutation) ResetEnvironmentID() {
+	m.environment_id = nil
+	delete(m.clearedFields, meterusagedailyrollup.FieldEnvironmentID)
+}
+
+// SetCustomerID sets the "customer_id" field.
+func (m *MeterUsageDailyRollupMutation) SetCustomerID(s string) {
+	m.customer_id = &s
+}
+
+// CustomerID returns the value of the "customer_id" field in the mutation.
+func (m *MeterUsageDailyRollupMutation) CustomerID() (r string, exists bool) {
+	v := m.customer_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCustomerID returns the old "customer_id" field's value of the MeterUsageDailyRollup entity.
+// If the MeterUsageDailyRollup object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MeterUsageDailyRollupMutation) OldCustomerID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCustomerID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCustomerID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCustomerID: %w", err)
+	}
+	return oldValue.CustomerID, nil
+}
+
+// ResetCustomerID resets all changes to the "customer_id" field.
+func (m *MeterUsageDailyRollupMutation) ResetCustomerID() {
+	m.customer_id = nil
+}
+
+// SetMeterID sets the "meter_id" field.
+func (m *MeterUsageDailyRollupMutation) SetMeterID(s string) {
+	m.meter_id = &s
+}
+
+// MeterID returns the value of the "meter_id" field in the mutation.
+func (m *MeterUsageDailyRollupMutation) MeterID() (r string, exists bool) {
+	v := m.meter_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMeterID returns the old "meter_id" field's value of the MeterUsageDailyRollup entity.
+// If the MeterUsageDailyRollup object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MeterUsageDailyRollupMutation) OldMeterID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMeterID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMeterID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMeterID: %w", err)
+	}
+	return oldValue.MeterID, nil
+}
+
+// ResetMeterID resets all changes to the "meter_id" field.
+func (m *MeterUsageDailyRollupMutation) ResetMeterID() {
+	m.meter_id = nil
+}
+
+// SetAggregationType sets the "aggregation_type" field.
+func (m *MeterUsageDailyRollupMutation) SetAggregationType(tt types.AggregationType) {
+	m.aggregation_type = &tt
+}
+
+// AggregationType returns the value of the "aggregation_type" field in the mutation.
+func (m *MeterUsageDailyRollupMutation) AggregationType() (r types.AggregationType, exists bool) {
+	v := m.aggregation_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAggregationType returns the old "aggregation_type" field's value of the MeterUsageDailyRollup entity.
+// If the MeterUsageDailyRollup object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MeterUsageDailyRollupMutation) OldAggregationType(ctx context.Context) (v types.AggregationType, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAggregationType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAggregationType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAggregationType: %w", err)
+	}
+	return oldValue.AggregationType, nil
+}
+
+// ResetAggregationType resets all changes to the "aggregation_type" field.
+func (m *MeterUsageDailyRollupMutation) ResetAggregationType() {
+	m.aggregation_type = nil
+}
+
+// SetStartTime sets the "start_time" field.
+func (m *MeterUsageDailyRollupMutation) SetStartTime(t time.Time) {
+	m.start_time = &t
+}
+
+// StartTime returns the value of the "start_time" field in the mutation.
+func (m *MeterUsageDailyRollupMutation) StartTime() (r time.Time, exists bool) {
+	v := m.start_time
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStartTime returns the old "start_time" field's value of the MeterUsageDailyRollup entity.
+// If the MeterUsageDailyRollup object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MeterUsageDailyRollupMutation) OldStartTime(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStartTime is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStartTime requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStartTime: %w", err)
+	}
+	return oldValue.StartTime, nil
+}
+
+// ResetStartTime resets all changes to the "start_time" field.
+func (m *MeterUsageDailyRollupMutation) ResetStartTime() {
+	m.start_time = nil
+}
+
+// SetEndTime sets the "end_time" field.
+func (m *MeterUsageDailyRollupMutation) SetEndTime(t time.Time) {
+	m.end_time = &t
+}
+
+// EndTime returns the value of the "end_time" field in the mutation.
+func (m *MeterUsageDailyRollupMutation) EndTime() (r time.Time, exists bool) {
+	v := m.end_time
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEndTime returns the old "end_time" field's value of the MeterUsageDailyRollup entity.
+// If the MeterUsageDailyRollup object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MeterUsageDailyRollupMutation) OldEndTime(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEndTime is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEndTime requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEndTime: %w", err)
+	}
+	return oldValue.EndTime, nil
+}
+
+// ResetEndTime resets all changes to the "end_time" field.
+func (m *MeterUsageDailyRollupMutation) ResetEndTime() {
+	m.end_time = nil
+}
+
+// SetTotal sets the "total" field.
+func (m *MeterUsageDailyRollupMutation) SetTotal(d decimal.Decimal) {
+	m.total = &d
+}
+
+// Total returns the value of the "total" field in the mutation.
+func (m *MeterUsageDailyRollupMutation) Total() (r decimal.Decimal, exists bool) {
+	v := m.total
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTotal returns the old "total" field's value of the MeterUsageDailyRollup entity.
+// If the MeterUsageDailyRollup object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MeterUsageDailyRollupMutation) OldTotal(ctx context.Context) (v decimal.Decimal, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTotal is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTotal requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTotal: %w", err)
+	}
+	return oldValue.Total, nil
+}
+
+// ResetTotal resets all changes to the "total" field.
+func (m *MeterUsageDailyRollupMutation) ResetTotal() {
+	m.total = nil
+}
+
+// Where appends a list predicates to the MeterUsageDailyRollupMutation builder.
+func (m *MeterUsageDailyRollupMutation) Where(ps ...predicate.MeterUsageDailyRollup) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the MeterUsageDailyRollupMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *MeterUsageDailyRollupMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.MeterUsageDailyRollup, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *MeterUsageDailyRollupMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *MeterUsageDailyRollupMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (MeterUsageDailyRollup).
+func (m *MeterUsageDailyRollupMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *MeterUsageDailyRollupMutation) Fields() []string {
+	fields := make([]string, 0, 13)
+	if m.tenant_id != nil {
+		fields = append(fields, meterusagedailyrollup.FieldTenantID)
+	}
+	if m.status != nil {
+		fields = append(fields, meterusagedailyrollup.FieldStatus)
+	}
+	if m.created_at != nil {
+		fields = append(fields, meterusagedailyrollup.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, meterusagedailyrollup.FieldUpdatedAt)
+	}
+	if m.created_by != nil {
+		fields = append(fields, meterusagedailyrollup.FieldCreatedBy)
+	}
+	if m.updated_by != nil {
+		fields = append(fields, meterusagedailyrollup.FieldUpdatedBy)
+	}
+	if m.environment_id != nil {
+		fields = append(fields, meterusagedailyrollup.FieldEnvironmentID)
+	}
+	if m.customer_id != nil {
+		fields = append(fields, meterusagedailyrollup.FieldCustomerID)
+	}
+	if m.meter_id != nil {
+		fields = append(fields, meterusagedailyrollup.FieldMeterID)
+	}
+	if m.aggregation_type != nil {
+		fields = append(fields, meterusagedailyrollup.FieldAggregationType)
+	}
+	if m.start_time != nil {
+		fields = append(fields, meterusagedailyrollup.FieldStartTime)
+	}
+	if m.end_time != nil {
+		fields = append(fields, meterusagedailyrollup.FieldEndTime)
+	}
+	if m.total != nil {
+		fields = append(fields, meterusagedailyrollup.FieldTotal)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *MeterUsageDailyRollupMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case meterusagedailyrollup.FieldTenantID:
+		return m.TenantID()
+	case meterusagedailyrollup.FieldStatus:
+		return m.Status()
+	case meterusagedailyrollup.FieldCreatedAt:
+		return m.CreatedAt()
+	case meterusagedailyrollup.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case meterusagedailyrollup.FieldCreatedBy:
+		return m.CreatedBy()
+	case meterusagedailyrollup.FieldUpdatedBy:
+		return m.UpdatedBy()
+	case meterusagedailyrollup.FieldEnvironmentID:
+		return m.EnvironmentID()
+	case meterusagedailyrollup.FieldCustomerID:
+		return m.CustomerID()
+	case meterusagedailyrollup.FieldMeterID:
+		return m.MeterID()
+	case meterusagedailyrollup.FieldAggregationType:
+		return m.AggregationType()
+	case meterusagedailyrollup.FieldStartTime:
+		return m.StartTime()
+	case meterusagedailyrollup.FieldEndTime:
+		return m.EndTime()
+	case meterusagedailyrollup.FieldTotal:
+		return m.Total()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *MeterUsageDailyRollupMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case meterusagedailyrollup.FieldTenantID:
+		return m.OldTenantID(ctx)
+	case meterusagedailyrollup.FieldStatus:
+		return m.OldStatus(ctx)
+	case meterusagedailyrollup.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case meterusagedailyrollup.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case meterusagedailyrollup.FieldCreatedBy:
+		return m.OldCreatedBy(ctx)
+	case meterusagedailyrollup.FieldUpdatedBy:
+		return m.OldUpdatedBy(ctx)
+	case meterusagedailyrollup.FieldEnvironmentID:
+		return m.OldEnvironmentID(ctx)
+	case meterusagedailyrollup.FieldCustomerID:
+		return m.OldCustomerID(ctx)
+	case meterusagedailyrollup.FieldMeterID:
+		return m.OldMeterID(ctx)
+	case meterusagedailyrollup.FieldAggregationType:
+		return m.OldAggregationType(ctx)
+	case meterusagedailyrollup.FieldStartTime:
+		return m.OldStartTime(ctx)
+	case meterusagedailyrollup.FieldEndTime:
+		return m.OldEndTime(ctx)
+	case meterusagedailyrollup.FieldTotal:
+		return m.OldTotal(ctx)
+	}
+	return nil, fmt.Errorf("unknown MeterUsageDailyRollup field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *MeterUsageDailyRollupMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case meterusagedailyrollup.FieldTenantID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantID(v)
+		return nil
+	case meterusagedailyrollup.FieldStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case meterusagedailyrollup.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case meterusagedailyrollup.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case meterusagedailyrollup.FieldCreatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedBy(v)
+		return nil
+	case meterusagedailyrollup.FieldUpdatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedBy(v)
+		return nil
+	case meterusagedailyrollup.FieldEnvironmentID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEnvironmentID(v)
+		return nil
+	case meterusagedailyrollup.FieldCustomerID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCustomerID(v)
+		return nil
+	case meterusagedailyrollup.FieldMeterID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMeterID(v)
+		return nil
+	case meterusagedailyrollup.FieldAggregationType:
+		v, ok := value.(types.AggregationType)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAggregationType(v)
+		return nil
+	case meterusagedailyrollup.FieldStartTime:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStartTime(v)
+		return nil
+	case meterusagedailyrollup.FieldEndTime:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEndTime(v)
+		return nil
+	case meterusagedailyrollup.FieldTotal:
+		v, ok := value.(decimal.Decimal)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTotal(v)
+		return nil
+	}
+	return fmt.Errorf("unknown MeterUsageDailyRollup field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *MeterUsageDailyRollupMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *MeterUsageDailyRollupMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *MeterUsageDailyRollupMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown MeterUsageDailyRollup numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *MeterUsageDailyRollupMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(meterusagedailyrollup.FieldCreatedBy) {
+		fields = append(fields, meterusagedailyrollup.FieldCreatedBy)
+	}
+	if m.FieldCleared(meterusagedailyrollup.FieldUpdatedBy) {
+		fields = append(fields, meterusagedailyrollup.FieldUpdatedBy)
+	}
+	if m.FieldCleared(meterusagedailyrollup.FieldEnvironmentID) {
+		fields = append(fields, meterusagedailyrollup.FieldEnvironmentID)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *MeterUsageDailyRollupMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *MeterUsageDailyRollupMutation) ClearField(name string) error {
+	switch name {
+	case meterusagedailyrollup.FieldCreatedBy:
+		m.ClearCreatedBy()
+		return nil
+	case meterusagedailyrollup.FieldUpdatedBy:
+		m.ClearUpdatedBy()
+		return nil
+	case meterusagedailyrollup.FieldEnvironmentID:
+		m.ClearEnvironmentID()
+		return nil
+	}
+	return fmt.Errorf("unknown MeterUsageDailyRollup nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *MeterUsageDailyRollupMutation) ResetField(name string) error {
+	switch name {
+	case meterusagedailyrollup.FieldTenantID:
+		m.ResetTenantID()
+		return nil
+	case meterusagedailyrollup.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case meterusagedailyrollup.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case meterusagedailyrollup.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case meterusagedailyrollup.FieldCreatedBy:
+		m.ResetCreatedBy()
+		return nil
+	case meterusagedailyrollup.FieldUpdatedBy:
+		m.ResetUpdatedBy()
+		return nil
+	case meterusagedailyrollup.FieldEnvironmentID:
+		m.ResetEnvironmentID()
+		return nil
+	case meterusagedailyrollup.FieldCustomerID:
+		m.ResetCustomerID()
+		return nil
+	case meterusagedailyrollup.FieldMeterID:
+		m.ResetMeterID()
+		return nil
+	case meterusagedailyrollup.FieldAggregationType:
+		m.ResetAggregationType()
+		return nil
+	case meterusagedailyrollup.FieldStartTime:
+		m.ResetStartTime()
+		return nil
+	case meterusagedailyrollup.FieldEndTime:
+		m.ResetEndTime()
+		return nil
+	case meterusagedailyrollup.FieldTotal:
+		m.ResetTotal()
+		return nil
+	}
+	return fmt.Errorf("unknown MeterUsageDailyRollup field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *MeterUsageDailyRollupMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *MeterUsageDailyRollupMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *MeterUsageDailyRollupMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *MeterUsageDailyRollupMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *MeterUsageDailyRollupMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *MeterUsageDailyRollupMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *MeterUsageDailyRollupMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown MeterUsageDailyRollup unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *MeterUsageDailyRollupMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown MeterUsageDailyRollup edge %s", name)
 }
 
 // PaymentMutation represents an operation that mutates the Payment nodes in the graph.

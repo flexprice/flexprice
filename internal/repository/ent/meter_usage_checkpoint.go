@@ -10,6 +10,7 @@ import (
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/ent/meterusagecheckpoint"
 	"github.com/flexprice/flexprice/ent/meterusagecheckpointwatermark"
+	"github.com/flexprice/flexprice/ent/meterusagedailyrollup"
 	domainCheckpoint "github.com/flexprice/flexprice/internal/domain/meterusagecheckpoint"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -199,61 +200,35 @@ func (r *meterUsageCheckpointRepository) updateExisting(
 	return domainCheckpoint.FromEnt(updated), nil
 }
 
-func (r *meterUsageCheckpointRepository) ListPeriodTotals(
+func (r *meterUsageCheckpointRepository) ListDailyTotals(
 	ctx context.Context,
 	customerID string,
-	periodStart time.Time,
-) ([]*domainCheckpoint.MeterUsageCheckpoint, error) {
-	span := StartRepositorySpan(ctx, "meter_usage_checkpoint", "list_period_totals", map[string]interface{}{
-		"customer_id": customerID, "period_start": periodStart,
+	from, to time.Time,
+) ([]domainCheckpoint.DailyTotal, error) {
+	span := StartRepositorySpan(ctx, "meter_usage_checkpoint", "list_daily_totals", map[string]interface{}{
+		"customer_id": customerID, "from": from, "to": to,
 	})
 	defer FinishSpan(span)
 
-	rows, err := r.client.Writer(ctx).MeterUsageCheckpoint.Query().
+	rows, err := r.client.Writer(ctx).MeterUsageDailyRollup.Query().
 		Where(
-			meterusagecheckpoint.TenantID(types.GetTenantID(ctx)),
-			meterusagecheckpoint.EnvironmentID(types.GetEnvironmentID(ctx)),
-			meterusagecheckpoint.CustomerID(customerID),
-			meterusagecheckpoint.PeriodStart(periodStart),
-			meterusagecheckpoint.Status(string(types.StatusPublished)),
+			meterusagedailyrollup.TenantID(types.GetTenantID(ctx)),
+			meterusagedailyrollup.EnvironmentID(types.GetEnvironmentID(ctx)),
+			meterusagedailyrollup.CustomerID(customerID),
+			meterusagedailyrollup.StartTimeLT(to),
+			meterusagedailyrollup.EndTimeGT(from),
+			meterusagedailyrollup.Status(string(types.StatusPublished)),
 		).
 		All(ctx)
 	if err != nil {
 		SetSpanError(span, err)
-		return nil, ierr.WithError(err).WithHint("Failed to list per-period meter usage totals").Mark(ierr.ErrDatabase)
+		return nil, ierr.WithError(err).WithHint("Failed to list daily usage totals").Mark(ierr.ErrDatabase)
 	}
-	return lo.Map(rows, func(row *ent.MeterUsageCheckpoint, _ int) *domainCheckpoint.MeterUsageCheckpoint {
-		return domainCheckpoint.FromEnt(row)
-	}), nil
-}
-
-func (r *meterUsageCheckpointRepository) ListCustomerPeriodTotals(
-	ctx context.Context,
-	customerIDs []string,
-) ([]*domainCheckpoint.MeterUsageCheckpoint, error) {
-	if len(customerIDs) == 0 {
-		return nil, nil
-	}
-	span := StartRepositorySpan(ctx, "meter_usage_checkpoint", "list_customer_period_totals", map[string]interface{}{
-		"customers": len(customerIDs),
-	})
-	defer FinishSpan(span)
-
-	rows, err := r.client.Writer(ctx).MeterUsageCheckpoint.Query().
-		Where(
-			meterusagecheckpoint.TenantID(types.GetTenantID(ctx)),
-			meterusagecheckpoint.EnvironmentID(types.GetEnvironmentID(ctx)),
-			meterusagecheckpoint.CustomerIDIn(customerIDs...),
-			meterusagecheckpoint.PeriodStartNotNil(),
-			meterusagecheckpoint.Status(string(types.StatusPublished)),
-		).
-		All(ctx)
-	if err != nil {
-		SetSpanError(span, err)
-		return nil, ierr.WithError(err).WithHint("Failed to list per-period meter usage totals").Mark(ierr.ErrDatabase)
-	}
-	return lo.Map(rows, func(row *ent.MeterUsageCheckpoint, _ int) *domainCheckpoint.MeterUsageCheckpoint {
-		return domainCheckpoint.FromEnt(row)
+	return lo.Map(rows, func(row *ent.MeterUsageDailyRollup, _ int) domainCheckpoint.DailyTotal {
+		return domainCheckpoint.DailyTotal{
+			MeterID: row.MeterID, AggregationType: row.AggregationType,
+			StartTime: row.StartTime.UTC(), EndTime: row.EndTime.UTC(), Quantity: row.Total,
+		}
 	}), nil
 }
 
@@ -300,29 +275,22 @@ SET aggregated_until = EXCLUDED.aggregated_until, updated_at = EXCLUDED.updated_
 WHERE w.aggregated_until = (SELECT NULLIF(v.from_ts, '')::timestamptz FROM v WHERE v.customer_id = EXCLUDED.customer_id)
 RETURNING w.customer_id`
 
-// Adds each meter's window quantity to its segment total: MAX keeps the higher value, SUM and COUNT add.
-const addPeriodTotalsSQL = `
-INSERT INTO meter_usage_checkpoints
+// Adds each meter's quantity to its daily total: MAX keeps the higher value, SUM and COUNT add.
+const addDailyTotalsSQL = `
+INSERT INTO meter_usage_daily_rollup
 	(id, tenant_id, environment_id, status, created_at, updated_at, created_by, updated_by,
-	 customer_id, meter_id, aggregation_type, total, aggregated_until, period_start, segment_start, segment_end)
+	 customer_id, meter_id, aggregation_type, start_time, end_time, total)
 SELECT v.id, $1, $2, $3, $4, $4, NULLIF($5, ''), NULLIF($5, ''),
-	v.customer_id, v.meter_id, v.aggregation_type, v.quantity, v.to_ts, v.period_start, v.segment_start, v.segment_end
-FROM unnest($6::text[], $7::text[], $8::text[], $9::text[], $10::numeric[], $11::timestamptz[], $12::timestamptz[],
-	$14::timestamptz[], $15::timestamptz[])
-	AS v(id, customer_id, meter_id, aggregation_type, quantity, period_start, to_ts, segment_start, segment_end)
-ON CONFLICT (tenant_id, environment_id, customer_id, meter_id, period_start, segment_start) WHERE period_start IS NOT NULL
+	v.customer_id, v.meter_id, v.aggregation_type, v.start_time, v.end_time, v.quantity
+FROM unnest($6::text[], $7::text[], $8::text[], $9::text[], $10::timestamptz[], $11::timestamptz[], $12::numeric[])
+	AS v(id, customer_id, meter_id, aggregation_type, start_time, end_time, quantity)
+ON CONFLICT (tenant_id, environment_id, customer_id, meter_id, start_time)
 DO UPDATE SET
-	total = CASE WHEN meter_usage_checkpoints.aggregation_type = $13
-		THEN GREATEST(meter_usage_checkpoints.total, EXCLUDED.total)
-		ELSE meter_usage_checkpoints.total + EXCLUDED.total END,
-	aggregated_until = EXCLUDED.aggregated_until,
+	total = CASE WHEN meter_usage_daily_rollup.aggregation_type = $13
+		THEN GREATEST(meter_usage_daily_rollup.total, EXCLUDED.total)
+		ELSE meter_usage_daily_rollup.total + EXCLUDED.total END,
 	updated_at = EXCLUDED.updated_at,
 	updated_by = EXCLUDED.updated_by`
-
-// Deletes per-period rows a recompute replaces.
-const deletePeriodTotalsSQL = `
-DELETE FROM meter_usage_checkpoints
-WHERE tenant_id = $1 AND environment_id = $2 AND period_start IS NOT NULL AND id = ANY($3::text[])`
 
 func (r *meterUsageCheckpointRepository) UpdateCustomerCheckpoints(
 	ctx context.Context,
@@ -370,41 +338,27 @@ func (r *meterUsageCheckpointRepository) UpdateCustomerCheckpoints(
 		}
 
 		// The watermark rows stay locked until commit, so the job cannot add to these rows in between.
-		var deleteIDs []string
-		for _, u := range updates {
-			if applied[u.CustomerID] {
-				deleteIDs = append(deleteIDs, u.DeleteTotalIDs...)
-			}
-		}
-		if len(deleteIDs) > 0 {
-			if _, err := db.ExecContext(txCtx, deletePeriodTotalsSQL, tenantID, environmentID, pq.Array(deleteIDs)); err != nil {
-				return err
-			}
-		}
-
-		var totalIDs, totalCustomers, meters, aggregations, quantities, periodStarts, segmentStarts, segmentEnds, totalTos []string
+		var totalIDs, totalCustomers, meters, aggregations, startTimes, endTimes, quantities []string
 		for _, u := range updates {
 			if !applied[u.CustomerID] {
 				continue
 			}
 			for _, t := range u.Totals {
-				totalIDs = append(totalIDs, types.GenerateUUIDWithPrefix(types.UUID_PREFIX_METER_USAGE_CHECKPOINT))
+				totalIDs = append(totalIDs, types.GenerateUUIDWithPrefix(types.UUID_PREFIX_METER_USAGE_DAILY_ROLLUP))
 				totalCustomers = append(totalCustomers, u.CustomerID)
 				meters = append(meters, t.MeterID)
 				aggregations = append(aggregations, string(t.AggregationType))
+				startTimes = append(startTimes, formatTimestamp(t.StartTime))
+				endTimes = append(endTimes, formatTimestamp(t.EndTime))
 				quantities = append(quantities, t.Quantity.String())
-				periodStarts = append(periodStarts, formatTimestamp(t.PeriodStart))
-				segmentStarts = append(segmentStarts, formatTimestamp(t.SegmentStart))
-				segmentEnds = append(segmentEnds, formatTimestamp(t.SegmentEnd))
-				totalTos = append(totalTos, formatTimestamp(u.To))
 			}
 		}
 		if len(totalIDs) == 0 {
 			return nil
 		}
-		_, err = db.ExecContext(txCtx, addPeriodTotalsSQL, tenantID, environmentID, published, now, userID,
+		_, err = db.ExecContext(txCtx, addDailyTotalsSQL, tenantID, environmentID, published, now, userID,
 			pq.Array(totalIDs), pq.Array(totalCustomers), pq.Array(meters), pq.Array(aggregations),
-			pq.Array(quantities), pq.Array(periodStarts), pq.Array(totalTos), string(types.AggregationMax), pq.Array(segmentStarts), pq.Array(segmentEnds))
+			pq.Array(startTimes), pq.Array(endTimes), pq.Array(quantities), string(types.AggregationMax))
 		return err
 	})
 	if err != nil {

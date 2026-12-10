@@ -242,24 +242,52 @@ func (h *checkpointHarness) ingest(t *testing.T, externalCustomerID, id string, 
 	require.NoError(t, h.usage.BulkInsertMeterUsage(usageRollupCtx(), records))
 }
 
-// totals returns a customer's totals for the November period by meter and requires their watermark is at wantUntil.
+// totals returns a customer's November usage by meter, folded across their daily rows (MAX keeps the highest),
+// and requires their watermark is at wantUntil.
 func (h *checkpointHarness) totals(t *testing.T, customerID string, wantUntil time.Time) map[string]string {
 	t.Helper()
-	return h.periodTotals(t, customerID, checkpointPeriodStart, wantUntil)
+	got := make(map[string]string)
+	for meterID, quantity := range h.foldDays(t, customerID, wantUntil) {
+		got[meterID] = quantity.String()
+	}
+	return got
 }
 
-func (h *checkpointHarness) periodTotals(t *testing.T, customerID string, periodStart, wantUntil time.Time) map[string]string {
+func (h *checkpointHarness) foldDays(t *testing.T, customerID string, wantUntil time.Time) map[string]decimal.Decimal {
 	t.Helper()
 	ctx := usageRollupCtx()
 	watermarks, err := h.checkpoints.ListMeterUsageCheckpointWatermarks(ctx, []string{customerID})
 	require.NoError(t, err)
 	require.Len(t, watermarks, 1)
 	require.True(t, watermarks[0].AggregatedUntil.Equal(wantUntil), "watermark at %s, want %s", watermarks[0].AggregatedUntil, wantUntil)
-	rows, err := h.checkpoints.ListPeriodTotals(ctx, customerID, periodStart)
+	rows, err := h.checkpoints.ListDailyTotals(ctx, customerID, checkpointPeriodStart, checkpointPeriodStart.AddDate(0, 1, 0))
 	require.NoError(t, err)
-	got := make(map[string]string, len(rows))
+	got := make(map[string]decimal.Decimal)
 	for _, r := range rows {
-		got[r.MeterID] = r.Total.String()
+		require.True(t, r.EndTime.Equal(r.StartTime.AddDate(0, 0, 1)), "a row covers one UTC day")
+		stored, ok := got[r.MeterID]
+		switch {
+		case !ok:
+			got[r.MeterID] = r.Quantity
+		case r.AggregationType == types.AggregationMax:
+			got[r.MeterID] = decimal.Max(stored, r.Quantity)
+		default:
+			got[r.MeterID] = stored.Add(r.Quantity)
+		}
+	}
+	return got
+}
+
+// days returns a customer's m_sum daily rows by day of month.
+func (h *checkpointHarness) days(t *testing.T, customerID string) map[int]string {
+	t.Helper()
+	rows, err := h.checkpoints.ListDailyTotals(usageRollupCtx(), customerID, checkpointPeriodStart.AddDate(0, -1, 0), checkpointPeriodStart.AddDate(0, 1, 0))
+	require.NoError(t, err)
+	got := make(map[int]string)
+	for _, r := range rows {
+		if r.MeterID == "m_sum" {
+			got[r.StartTime.Day()] = r.Quantity.String()
+		}
 	}
 	return got
 }
@@ -318,7 +346,9 @@ func TestUsageCheckpointGroupsCustomersByWindow(t *testing.T) {
 	require.Equal(t, map[string]string{"m_sum": "3", "m_count": "1", "m_max": "3"}, h.totals(t, "cus_2", checkpointHour(8)))
 }
 
-func TestUsageCheckpointClampsToPeriodEnd(t *testing.T) {
+// Daily rows know nothing of billing periods: usage after a period end is stored too, and the wallet read leaves
+// it out because no line item of the period covers it.
+func TestUsageCheckpointStoresUsageAfterPeriodEnd(t *testing.T) {
 	periodEnd := checkpointHour(6)
 	h := newCheckpointHarness(t, periodEnd)
 	h.ingest(t, "cust_1", "e1", checkpointHour(5), 4)
@@ -326,7 +356,7 @@ func TestUsageCheckpointClampsToPeriodEnd(t *testing.T) {
 
 	_, err := h.svc.UpdateCustomerCheckpoints(usageRollupCtx(), checkpointHour(8))
 	require.NoError(t, err)
-	require.Equal(t, map[string]string{"m_sum": "4", "m_count": "1", "m_max": "4"}, h.totals(t, "cus_1", periodEnd))
+	require.Equal(t, map[string]string{"m_sum": "104", "m_count": "2", "m_max": "100"}, h.totals(t, "cus_1", checkpointHour(8)))
 }
 
 func TestUsageCheckpointReadsOnlyTheFinalizedHour(t *testing.T) {
@@ -344,7 +374,7 @@ func TestUsageCheckpointReadsOnlyTheFinalizedHour(t *testing.T) {
 		"the next active hour catches up from the period start")
 }
 
-func TestUsageCheckpointAddsUsageToEveryCurrentPeriod(t *testing.T) {
+func TestUsageCheckpointStoresOneSetOfRowsForEveryPeriod(t *testing.T) {
 	h := newCheckpointHarness(t, checkpointPeriodStart.AddDate(0, 1, 0))
 	require.NoError(t, h.svc.SubRepo.Create(usageRollupCtx(), &subscription.Subscription{
 		ID: "sub_1b", CustomerID: "cus_1", EnvironmentID: "env_1", SubscriptionStatus: types.SubscriptionStatusActive,
@@ -358,9 +388,8 @@ func TestUsageCheckpointAddsUsageToEveryCurrentPeriod(t *testing.T) {
 	result, err := h.svc.UpdateCustomerCheckpoints(usageRollupCtx(), checkpointHour(7))
 	require.NoError(t, err)
 	require.Equal(t, 1, result.Outcomes["updated"])
-	require.Equal(t, map[string]string{"m_sum": "9", "m_count": "2", "m_max": "5"}, h.periodTotals(t, "cus_1", checkpointPeriodStart, checkpointHour(7)))
-	require.Equal(t, map[string]string{"m_sum": "5", "m_count": "1", "m_max": "5"}, h.periodTotals(t, "cus_1", checkpointHour(3), checkpointHour(7)),
-		"the second subscription's period counts only from its own start")
+	require.Equal(t, map[string]string{"m_sum": "9", "m_count": "2", "m_max": "5"}, h.totals(t, "cus_1", checkpointHour(7)),
+		"one set of daily rows from the earliest period's day, which both subscriptions read")
 }
 
 func TestUsageCheckpointCustomerWithoutSubscription(t *testing.T) {
@@ -409,135 +438,27 @@ func TestUsageCheckpointActiveEnvironments(t *testing.T) {
 	require.Empty(t, got, "the master switch off lists nothing")
 }
 
-// lineItem gives sub_1 a usage line item on m_sum over [start, end); a zero end is open.
-func (h *checkpointHarness) lineItem(t *testing.T, id string, start, end time.Time) {
-	t.Helper()
-	require.NoError(t, h.lineItems.Create(usageRollupCtx(), &subscription.SubscriptionLineItem{
-		ID: id, SubscriptionID: "sub_1", CustomerID: "cus_1", MeterID: "m_sum", PriceType: types.PRICE_TYPE_USAGE,
-		StartDate: start, EndDate: end, EnvironmentID: "env_1",
-		BaseModel: types.BaseModel{TenantID: "tenant_on", Status: types.StatusPublished},
-	}))
-}
-
-// endLineItem ends a line item at end.
-func (h *checkpointHarness) endLineItem(t *testing.T, id string, end time.Time) {
-	t.Helper()
-	li, err := h.lineItems.Get(usageRollupCtx(), id)
-	require.NoError(t, err)
-	li.EndDate = end
-	require.NoError(t, h.lineItems.Update(usageRollupCtx(), li))
-}
-
-// segmentTotals returns cus_1's November m_sum totals by segment start, in minutes after the period start.
-func (h *checkpointHarness) segmentTotals(t *testing.T) map[int]string {
-	t.Helper()
-	rows, err := h.checkpoints.ListPeriodTotals(usageRollupCtx(), "cus_1", checkpointPeriodStart)
-	require.NoError(t, err)
-	got := make(map[int]string)
-	for _, r := range rows {
-		if r.MeterID == "m_sum" {
-			got[int(r.SegmentStart.Sub(checkpointPeriodStart).Minutes())] = r.Total.String()
-		}
-	}
-	return got
-}
-
-func TestUsageCheckpointSplitsAtLineItemBoundary(t *testing.T) {
-	h := newCheckpointHarness(t, checkpointPeriodStart.AddDate(0, 1, 0))
-	change := checkpointHour(6).Add(30 * time.Minute)
-	h.endLineItem(t, "li_sub_1_m_sum", change)
-	h.lineItem(t, "li_new", change, time.Time{})
-	h.ingest(t, "cust_1", "e1", checkpointHour(5), 4)
-	h.ingest(t, "cust_1", "e2", checkpointHour(6).Add(10*time.Minute), 2)
-	h.ingest(t, "cust_1", "e3", checkpointHour(6).Add(40*time.Minute), 9)
-
-	_, err := h.svc.UpdateCustomerCheckpoints(usageRollupCtx(), checkpointHour(7))
-	require.NoError(t, err)
-	require.Equal(t, map[int]string{0: "6", 390: "9"}, h.segmentTotals(t), "the window is split exactly at 06:30")
-	totals := h.totals(t, "cus_1", checkpointHour(7))
-	require.Equal(t, "3", totals["m_count"], "meters with no line item change stay one segment")
-	require.Equal(t, "9", totals["m_max"])
-
-	h.ingest(t, "cust_1", "e4", checkpointHour(7).Add(5*time.Minute), 1)
-	_, err = h.svc.UpdateCustomerCheckpoints(usageRollupCtx(), checkpointHour(8))
-	require.NoError(t, err)
-	require.Equal(t, map[int]string{0: "6", 390: "10"}, h.segmentTotals(t), "later usage adds to the segment it falls in")
-}
-
-func TestRecomputeCustomerSegments(t *testing.T) {
-	h := newCheckpointHarness(t, checkpointPeriodStart.AddDate(0, 1, 0))
-	h.ingest(t, "cust_1", "e1", checkpointHour(2), 4)
-	h.ingest(t, "cust_1", "e2", checkpointHour(6), 9) // in the hour the run finalizes, so the job picks cust_1
-	_, err := h.svc.UpdateCustomerCheckpoints(usageRollupCtx(), checkpointHour(7))
-	require.NoError(t, err)
-	require.Equal(t, map[int]string{0: "13"}, h.segmentTotals(t))
-
-	// A backdated price change at 03:00, behind the 07:00 watermark.
-	h.endLineItem(t, "li_sub_1_m_sum", checkpointHour(3))
-	h.lineItem(t, "li_new", checkpointHour(3), time.Time{})
-	h.usage.totalsCalls = 0
-	require.NoError(t, h.svc.RecomputeCustomerSegments(usageRollupCtx(), []string{"cus_1"}))
-	require.Equal(t, map[int]string{0: "4", 180: "9"}, h.segmentTotals(t), "the segment is split at 03:00 from ClickHouse")
-	require.Equal(t, 2, h.usage.totalsCalls, "only m_sum's two new segments are read; unchanged meters are not")
-	totals := h.totals(t, "cus_1", checkpointHour(7))
-	require.Equal(t, "2", totals["m_count"], "the watermark stays at 07:00 and unchanged meters keep their rows")
-	require.Equal(t, "9", totals["m_max"])
-
-	h.usage.totalsCalls = 0
-	require.NoError(t, h.svc.RecomputeCustomerSegments(usageRollupCtx(), []string{"cus_1"}))
-	require.Equal(t, map[int]string{0: "4", 180: "9"}, h.segmentTotals(t), "a rerun gives the same rows")
-	require.Zero(t, h.usage.totalsCalls, "and reads nothing")
-
-	h.ingest(t, "cust_1", "e3", checkpointHour(7).Add(time.Minute), 1)
-	_, err = h.svc.UpdateCustomerCheckpoints(usageRollupCtx(), checkpointHour(8))
-	require.NoError(t, err)
-	require.Equal(t, map[int]string{0: "4", 180: "10"}, h.segmentTotals(t), "the job keeps adding to the new segment")
-
-	// The change is reverted: the old line item runs the whole period again.
-	require.NoError(t, h.lineItems.Delete(usageRollupCtx(), "li_new"))
-	h.endLineItem(t, "li_sub_1_m_sum", time.Time{})
-	require.NoError(t, h.svc.RecomputeCustomerSegments(usageRollupCtx(), []string{"cus_1"}))
-	require.Equal(t, map[int]string{0: "14"}, h.segmentTotals(t), "both rows are replaced by one segment over the period")
-}
-
-func TestRecomputeCustomerSegmentsSkipsUncheckpointed(t *testing.T) {
-	h := newCheckpointHarness(t, checkpointPeriodStart.AddDate(0, 1, 0))
-	h.ingest(t, "cust_1", "e1", checkpointHour(6), 4)
-	require.NoError(t, h.svc.RecomputeCustomerSegments(usageRollupCtx(), []string{"cus_1"}))
-	require.Zero(t, h.usage.totalsCalls, "a customer with no watermark is left to the job")
-
-	_, err := h.svc.UpdateCustomerCheckpoints(usageRollupCtx(), checkpointHour(7))
-	require.NoError(t, err)
-	h.lineItem(t, "li_future", checkpointHour(9), time.Time{})
-	require.NoError(t, h.svc.RecomputeCustomerSegments(usageRollupCtx(), []string{"cus_1"}))
-	require.Equal(t, map[int]string{0: "4"}, h.segmentTotals(t), "a change ahead of the watermark leaves the total as it was")
-}
-
-func TestRecomputeCustomerSegmentsFillsBackdatedSubscription(t *testing.T) {
+// A customer never checkpointed is read from the UTC day of their earliest period start: the whole of that day,
+// and each later day in its own row.
+func TestUsageCheckpointFirstCheckpointStartsAtPeriodStartDay(t *testing.T) {
 	h := newCheckpointHarness(t, checkpointPeriodStart.AddDate(0, 1, 0))
 	ctx := usageRollupCtx()
-	h.ingest(t, "cust_1", "e1", checkpointHour(1), 4)
-	h.ingest(t, "cust_1", "e2", checkpointHour(3), 9)
-	h.ingest(t, "cust_1", "e3", checkpointHour(6), 2)
-	_, err := h.svc.UpdateCustomerCheckpoints(ctx, checkpointHour(7))
+	sub, err := h.svc.SubRepo.Get(ctx, "sub_1")
 	require.NoError(t, err)
+	sub.CurrentPeriodStart = checkpointPeriodStart.AddDate(0, 0, 1).Add(9*time.Hour + 30*time.Minute) // Nov 2 09:30
+	require.NoError(t, h.svc.SubRepo.Update(ctx, sub))
+	h.ingest(t, "cust_1", "e1", checkpointPeriodStart.Add(12*time.Hour), 100)                         // Nov 1, before the period's day
+	h.ingest(t, "cust_1", "e2", checkpointPeriodStart.AddDate(0, 0, 1).Add(8*time.Hour), 4)           // Nov 2 08:00
+	h.ingest(t, "cust_1", "e3", checkpointPeriodStart.AddDate(0, 0, 1).Add(20*time.Hour), 5)          // Nov 2 20:00
+	h.ingest(t, "cust_1", "e4", checkpointPeriodStart.AddDate(0, 0, 2).Add(time.Hour+time.Minute), 7) // Nov 3 01:01
+	cutoff := checkpointPeriodStart.AddDate(0, 0, 2).Add(2 * time.Hour)
 
-	// A second subscription created now with its period starting at 02:00, behind the 07:00 watermark.
-	backdatedStart := checkpointHour(2)
-	require.NoError(t, h.svc.SubRepo.Create(ctx, &subscription.Subscription{
-		ID: "sub_backdated", CustomerID: "cus_1", EnvironmentID: "env_1", SubscriptionStatus: types.SubscriptionStatusActive,
-		CurrentPeriodStart: backdatedStart, CurrentPeriodEnd: backdatedStart.AddDate(0, 1, 0),
-		BaseModel: types.BaseModel{TenantID: "tenant_on", Status: types.StatusPublished},
-	}))
-	require.NoError(t, h.lineItems.Create(ctx, &subscription.SubscriptionLineItem{
-		ID: "li_backdated", SubscriptionID: "sub_backdated", CustomerID: "cus_1", MeterID: "m_sum", PriceType: types.PRICE_TYPE_USAGE,
-		StartDate: backdatedStart, EnvironmentID: "env_1", BaseModel: types.BaseModel{TenantID: "tenant_on", Status: types.StatusPublished},
-	}))
-
-	require.NoError(t, h.svc.RecomputeCustomerSegments(ctx, []string{"cus_1"}))
-	require.Equal(t, map[string]string{"m_sum": "11"}, h.periodTotals(t, "cus_1", backdatedStart, checkpointHour(7)),
-		"the new period's only line item is filled from 02:00 to the watermark (9 + 2); the 01:00 usage is before it")
-	require.Equal(t, "15", h.totals(t, "cus_1", checkpointHour(7))["m_sum"], "the existing period is untouched")
+	result, err := h.svc.UpdateCustomerCheckpoints(ctx, cutoff)
+	require.NoError(t, err)
+	require.Equal(t, 1, result.Outcomes["updated"])
+	require.Equal(t, map[int]string{2: "9", 3: "7"}, h.days(t, "cus_1"),
+		"Nov 2 from midnight, before the 09:30 period start too; Nov 1 is left out")
+	require.Equal(t, map[string]string{"m_sum": "16", "m_count": "3", "m_max": "7"}, h.totals(t, "cus_1", cutoff))
 }
 
 func TestMeterSegments(t *testing.T) {

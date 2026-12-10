@@ -108,6 +108,8 @@ type Tx struct {
 	MeterUsageCheckpoint *MeterUsageCheckpointClient
 	// MeterUsageCheckpointWatermark is the client for interacting with the MeterUsageCheckpointWatermark builders.
 	MeterUsageCheckpointWatermark *MeterUsageCheckpointWatermarkClient
+	// MeterUsageDailyRollup is the client for interacting with the MeterUsageDailyRollup builders.
+	MeterUsageDailyRollup *MeterUsageDailyRollupClient
 	// Payment is the client for interacting with the Payment builders.
 	Payment *PaymentClient
 	// PaymentAttempt is the client for interacting with the PaymentAttempt builders.
@@ -346,6 +348,7 @@ func (tx *Tx) init() {
 	tx.Meter = NewMeterClient(tx.config)
 	tx.MeterUsageCheckpoint = NewMeterUsageCheckpointClient(tx.config)
 	tx.MeterUsageCheckpointWatermark = NewMeterUsageCheckpointWatermarkClient(tx.config)
+	tx.MeterUsageDailyRollup = NewMeterUsageDailyRollupClient(tx.config)
 	tx.Payment = NewPaymentClient(tx.config)
 	tx.PaymentAttempt = NewPaymentAttemptClient(tx.config)
 	tx.PaymentMethod = NewPaymentMethodClient(tx.config)

@@ -69,17 +69,6 @@ func (MeterUsageCheckpoint) Fields() []ent.Field {
 			Nillable().
 			Immutable(),
 
-		// Set on per-period rows: the span the total covers, the meter's usage line item dates clipped to the
-		// billing period. The total holds usage in it up to the customer's watermark.
-		field.Time("segment_start").
-			Optional().
-			Nillable().
-			Immutable(),
-		field.Time("segment_end").
-			Optional().
-			Nillable().
-			Immutable(),
-
 		// The invoice whose period end this checkpoint records, when it came from one.
 		field.String("invoice_id").
 			SchemaType(map[string]string{
@@ -99,10 +88,10 @@ func (MeterUsageCheckpoint) Indexes() []ent.Index {
 			Annotations(entsql.IndexWhere("(period_start IS NULL)")).
 			StorageKey("meterusagecheckpoint_customer_meter_aggregated_until"),
 
-		// One per-period row per customer, meter, billing period and segment.
-		index.Fields("tenant_id", "environment_id", "customer_id", "meter_id", "period_start", "segment_start").
+		// One per-period row per customer, meter and billing period.
+		index.Fields("tenant_id", "environment_id", "customer_id", "meter_id", "period_start").
 			Unique().
 			Annotations(entsql.IndexWhere("(period_start IS NOT NULL)")).
-			StorageKey("meterusagecheckpoint_period_segment_total"),
+			StorageKey("meterusagecheckpoint_period_total"),
 	}
 }

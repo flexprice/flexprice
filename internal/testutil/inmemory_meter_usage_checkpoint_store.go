@@ -19,12 +19,15 @@ type InMemoryMeterUsageCheckpointStore struct {
 	*InMemoryStore[*meterusagecheckpoint.MeterUsageCheckpoint]
 	// watermarks holds usage watermarks by tenant|environment|customer.
 	watermarks map[string]time.Time
+	// dailyTotals holds daily totals by tenant|environment|customer.
+	dailyTotals map[string][]meterusagecheckpoint.DailyTotal
 }
 
 func NewInMemoryMeterUsageCheckpointStore() *InMemoryMeterUsageCheckpointStore {
 	return &InMemoryMeterUsageCheckpointStore{
 		InMemoryStore: NewInMemoryStore[*meterusagecheckpoint.MeterUsageCheckpoint](),
 		watermarks:    make(map[string]time.Time),
+		dailyTotals:   make(map[string][]meterusagecheckpoint.DailyTotal),
 	}
 }
 
@@ -132,28 +135,16 @@ func (s *InMemoryMeterUsageCheckpointStore) matching(
 	}, nil)
 }
 
-func (s *InMemoryMeterUsageCheckpointStore) ListPeriodTotals(
+func (s *InMemoryMeterUsageCheckpointStore) ListDailyTotals(
 	ctx context.Context,
 	customerID string,
-	periodStart time.Time,
-) ([]*meterusagecheckpoint.MeterUsageCheckpoint, error) {
-	return s.List(ctx, nil, func(ctx context.Context, c *meterusagecheckpoint.MeterUsageCheckpoint, _ interface{}) bool {
-		return c.TenantID == types.GetTenantID(ctx) &&
-			c.EnvironmentID == types.GetEnvironmentID(ctx) && c.Status == types.StatusPublished &&
-			c.CustomerID == customerID &&
-			c.PeriodStart != nil && c.PeriodStart.Equal(periodStart)
-	}, nil)
-}
-
-func (s *InMemoryMeterUsageCheckpointStore) ListCustomerPeriodTotals(
-	ctx context.Context,
-	customerIDs []string,
-) ([]*meterusagecheckpoint.MeterUsageCheckpoint, error) {
-	return s.List(ctx, nil, func(ctx context.Context, c *meterusagecheckpoint.MeterUsageCheckpoint, _ interface{}) bool {
-		return c.TenantID == types.GetTenantID(ctx) &&
-			c.EnvironmentID == types.GetEnvironmentID(ctx) && c.Status == types.StatusPublished &&
-			lo.Contains(customerIDs, c.CustomerID) && c.PeriodStart != nil
-	}, nil)
+	from, to time.Time,
+) ([]meterusagecheckpoint.DailyTotal, error) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	return lo.Filter(s.dailyTotals[watermarkKey(ctx, customerID)], func(t meterusagecheckpoint.DailyTotal, _ int) bool {
+		return t.StartTime.Before(to) && t.EndTime.After(from)
+	}), nil
 }
 
 func watermarkKey(ctx context.Context, customerID string) string {
@@ -190,51 +181,25 @@ func (s *InMemoryMeterUsageCheckpointStore) UpdateCustomerCheckpoints(
 		}
 		s.watermarks[key] = u.To
 		applied++
-		for _, id := range u.DeleteTotalIDs {
-			if err := s.Delete(ctx, id); err != nil {
-				return applied, err
-			}
-		}
-		if err := s.addPeriodTotals(ctx, u); err != nil {
-			return applied, err
-		}
+		s.addDailyTotals(key, u.Totals)
 	}
 	return applied, nil
 }
 
-func (s *InMemoryMeterUsageCheckpointStore) addPeriodTotals(ctx context.Context, u *meterusagecheckpoint.CustomerCheckpointUpdate) error {
-	for _, t := range u.Totals {
-		existing, err := s.ListPeriodTotals(ctx, u.CustomerID, t.PeriodStart)
-		if err != nil {
-			return err
-		}
-		segmentStart, segmentEnd := t.SegmentStart, t.SegmentEnd
-		current, found := lo.Find(existing, func(c *meterusagecheckpoint.MeterUsageCheckpoint) bool {
-			return c.MeterID == t.MeterID && c.SegmentStart != nil && c.SegmentStart.Equal(segmentStart)
+func (s *InMemoryMeterUsageCheckpointStore) addDailyTotals(key string, totals []meterusagecheckpoint.DailyTotal) {
+	for _, t := range totals {
+		rows := s.dailyTotals[key]
+		_, index, found := lo.FindIndexOf(rows, func(row meterusagecheckpoint.DailyTotal) bool {
+			return row.MeterID == t.MeterID && row.StartTime.Equal(t.StartTime)
 		})
-		if found {
-			next := *current
-			next.AggregatedUntil = u.To
-			if current.AggregationType == types.AggregationMax {
-				next.Total = decimal.Max(current.Total, t.Quantity)
-			} else {
-				next.Total = current.Total.Add(t.Quantity)
-			}
-			if err := s.Update(ctx, next.ID, &next); err != nil {
-				return err
-			}
+		if !found {
+			s.dailyTotals[key] = append(rows, t)
 			continue
 		}
-		periodStart := t.PeriodStart
-		row := &meterusagecheckpoint.MeterUsageCheckpoint{
-			ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_METER_USAGE_CHECKPOINT), CustomerID: u.CustomerID,
-			MeterID: t.MeterID, AggregationType: t.AggregationType, Total: t.Quantity, AggregatedUntil: u.To,
-			PeriodStart: &periodStart, SegmentStart: &segmentStart, SegmentEnd: &segmentEnd,
-			EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
-		}
-		if err := s.Create(ctx, row.ID, row); err != nil {
-			return err
+		if rows[index].AggregationType == types.AggregationMax {
+			rows[index].Quantity = decimal.Max(rows[index].Quantity, t.Quantity)
+		} else {
+			rows[index].Quantity = rows[index].Quantity.Add(t.Quantity)
 		}
 	}
-	return nil
 }

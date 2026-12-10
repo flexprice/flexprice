@@ -148,7 +148,7 @@ const (
 	PrefixPublishedConnections   = "published_connections:"
 	PrefixMeterFeature           = "meter:feature:v1:"
 	PrefixReportResult           = "report_result:v1:"
-	PrefixUsageSnapshot          = "usage_snapshot:v2:"
+	PrefixUsageSnapshot          = "usage_snapshot:v1:"
 	PrefixUsageRollupEligibility = "usage_rollup_eligibility:v1:"
 	// Kept apart from PrefixEvent dedup keys.
 	PrefixRejectedWebhook = "rejected_webhook:v1:"

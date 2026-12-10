@@ -163,7 +163,7 @@ type UsageCheckpointEnvironment struct {
 	EnvironmentID string `json:"environment_id"`
 }
 
-// UsageCheckpointEnvironmentInput asks to bring one environment's per-period totals up to Cutoff.
+// UsageCheckpointEnvironmentInput asks to bring one environment's daily totals up to Cutoff.
 type UsageCheckpointEnvironmentInput struct {
 	TenantID      string    `json:"tenant_id"`
 	EnvironmentID string    `json:"environment_id"`

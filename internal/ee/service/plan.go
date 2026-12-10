@@ -583,21 +583,6 @@ func (s *planService) SyncPlanPrices(ctx context.Context, planID string) (*dto.S
 	}
 	creationTotalDuration := time.Since(creationStartTime)
 
-	// This sync does not track which subscriptions it changed, so every subscription of the plan is recomputed;
-	// the recompute reads only segments that changed or have no row yet.
-	if lineItemsCreated+lineItemsTerminated > 0 && s.Config != nil && s.Config.UsageRollup.IsEnabledForTenant(types.GetTenantID(ctx)) {
-		subs, err := s.SubRepo.List(ctx, &types.SubscriptionFilter{
-			QueryFilter:        types.NewNoLimitQueryFilter(),
-			PlanID:             planID,
-			SubscriptionStatus: []types.SubscriptionStatus{types.SubscriptionStatusActive, types.SubscriptionStatusTrialing},
-		})
-		if err != nil {
-			s.Logger.Error(ctx, "failed to list plan subscriptions to recompute usage segments", "plan_id", planID, "error", err)
-		} else {
-			NewUsageRollupService(s.ServiceParams).LineItemsChanged(ctx, lo.Map(subs, func(sub *subscription.Subscription, _ int) string { return sub.ID }))
-		}
-	}
-
 	response := &dto.SyncPlanPricesResponse{
 		PlanID:  planID,
 		Message: "Plan prices synchronized to subscription line items successfully",
@@ -813,9 +798,6 @@ func (s *planService) SyncPlanPricesV2(ctx context.Context, planID string) (*dto
 		subsStamped += stamped
 		pageStampDuration := time.Since(stampStart)
 		stampTotalDuration += pageStampDuration
-
-		// Line items started or ended behind a customer's usage checkpoint split its checkpointed segments.
-		NewUsageRollupService(s.ServiceParams).LineItemsChanged(ctx, subIDsInPage)
 
 		s.Logger.Info(ctx, "plan_price_sync.page_completed",
 			"plan_id", planID,

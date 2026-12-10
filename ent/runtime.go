@@ -52,6 +52,7 @@ import (
 	"github.com/flexprice/flexprice/ent/meter"
 	"github.com/flexprice/flexprice/ent/meterusagecheckpoint"
 	"github.com/flexprice/flexprice/ent/meterusagecheckpointwatermark"
+	"github.com/flexprice/flexprice/ent/meterusagedailyrollup"
 	"github.com/flexprice/flexprice/ent/payment"
 	"github.com/flexprice/flexprice/ent/paymentattempt"
 	"github.com/flexprice/flexprice/ent/paymentmethod"
@@ -2305,6 +2306,47 @@ func init() {
 	meterusagecheckpointwatermarkDescCustomerID := meterusagecheckpointwatermarkFields[1].Descriptor()
 	// meterusagecheckpointwatermark.CustomerIDValidator is a validator for the "customer_id" field. It is called by the builders before save.
 	meterusagecheckpointwatermark.CustomerIDValidator = meterusagecheckpointwatermarkDescCustomerID.Validators[0].(func(string) error)
+	meterusagedailyrollupMixin := schema.MeterUsageDailyRollup{}.Mixin()
+	meterusagedailyrollupMixinFields0 := meterusagedailyrollupMixin[0].Fields()
+	_ = meterusagedailyrollupMixinFields0
+	meterusagedailyrollupMixinFields1 := meterusagedailyrollupMixin[1].Fields()
+	_ = meterusagedailyrollupMixinFields1
+	meterusagedailyrollupFields := schema.MeterUsageDailyRollup{}.Fields()
+	_ = meterusagedailyrollupFields
+	// meterusagedailyrollupDescTenantID is the schema descriptor for tenant_id field.
+	meterusagedailyrollupDescTenantID := meterusagedailyrollupMixinFields0[0].Descriptor()
+	// meterusagedailyrollup.TenantIDValidator is a validator for the "tenant_id" field. It is called by the builders before save.
+	meterusagedailyrollup.TenantIDValidator = meterusagedailyrollupDescTenantID.Validators[0].(func(string) error)
+	// meterusagedailyrollupDescStatus is the schema descriptor for status field.
+	meterusagedailyrollupDescStatus := meterusagedailyrollupMixinFields0[1].Descriptor()
+	// meterusagedailyrollup.DefaultStatus holds the default value on creation for the status field.
+	meterusagedailyrollup.DefaultStatus = meterusagedailyrollupDescStatus.Default.(string)
+	// meterusagedailyrollupDescCreatedAt is the schema descriptor for created_at field.
+	meterusagedailyrollupDescCreatedAt := meterusagedailyrollupMixinFields0[2].Descriptor()
+	// meterusagedailyrollup.DefaultCreatedAt holds the default value on creation for the created_at field.
+	meterusagedailyrollup.DefaultCreatedAt = meterusagedailyrollupDescCreatedAt.Default.(func() time.Time)
+	// meterusagedailyrollupDescUpdatedAt is the schema descriptor for updated_at field.
+	meterusagedailyrollupDescUpdatedAt := meterusagedailyrollupMixinFields0[3].Descriptor()
+	// meterusagedailyrollup.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	meterusagedailyrollup.DefaultUpdatedAt = meterusagedailyrollupDescUpdatedAt.Default.(func() time.Time)
+	// meterusagedailyrollup.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	meterusagedailyrollup.UpdateDefaultUpdatedAt = meterusagedailyrollupDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// meterusagedailyrollupDescEnvironmentID is the schema descriptor for environment_id field.
+	meterusagedailyrollupDescEnvironmentID := meterusagedailyrollupMixinFields1[0].Descriptor()
+	// meterusagedailyrollup.DefaultEnvironmentID holds the default value on creation for the environment_id field.
+	meterusagedailyrollup.DefaultEnvironmentID = meterusagedailyrollupDescEnvironmentID.Default.(string)
+	// meterusagedailyrollupDescCustomerID is the schema descriptor for customer_id field.
+	meterusagedailyrollupDescCustomerID := meterusagedailyrollupFields[1].Descriptor()
+	// meterusagedailyrollup.CustomerIDValidator is a validator for the "customer_id" field. It is called by the builders before save.
+	meterusagedailyrollup.CustomerIDValidator = meterusagedailyrollupDescCustomerID.Validators[0].(func(string) error)
+	// meterusagedailyrollupDescMeterID is the schema descriptor for meter_id field.
+	meterusagedailyrollupDescMeterID := meterusagedailyrollupFields[2].Descriptor()
+	// meterusagedailyrollup.MeterIDValidator is a validator for the "meter_id" field. It is called by the builders before save.
+	meterusagedailyrollup.MeterIDValidator = meterusagedailyrollupDescMeterID.Validators[0].(func(string) error)
+	// meterusagedailyrollupDescAggregationType is the schema descriptor for aggregation_type field.
+	meterusagedailyrollupDescAggregationType := meterusagedailyrollupFields[3].Descriptor()
+	// meterusagedailyrollup.AggregationTypeValidator is a validator for the "aggregation_type" field. It is called by the builders before save.
+	meterusagedailyrollup.AggregationTypeValidator = meterusagedailyrollupDescAggregationType.Validators[0].(func(string) error)
 	paymentMixin := schema.Payment{}.Mixin()
 	paymentMixinFields0 := paymentMixin[0].Fields()
 	_ = paymentMixinFields0

@@ -31,9 +31,6 @@ type UsageRollupService interface {
 	// can change, so their next wallet read evaluates it again. Failures are logged, never returned: callers are
 	// writes that must not fail on this.
 	ClearEligibility(ctx context.Context, entity UsageRollupEntity, entityID string)
-	// LineItemsChanged recomputes the checkpointed segments of the subscriptions' customers after their line items
-	// changed. Failures are logged, never returned.
-	LineItemsChanged(ctx context.Context, subscriptionIDs []string)
 	// IsUsageRollupEligible reports whether this read of sub is on the usage rollup path: a wallet read, for a tenant
 	// with the usage rollup enabled, and a customer whose flag is set.
 	IsUsageRollupEligible(ctx context.Context, sub *subscription.Subscription, source types.UsageSource) bool
@@ -100,18 +97,19 @@ type usageRollupLineItems struct {
 	meters    map[string]*meter.Meter
 }
 
-// usageSnapshot is a period's checkpoint: the time its totals run to and its segment rows. Exported fields: it is
+// usageSnapshot is a period's checkpoint: the time its totals run to and its daily rows. Exported fields: it is
 // stored as JSON.
 type usageSnapshot struct {
 	AggregatedUntil time.Time          `json:"aggregated_until"`
 	Rows            []usageSnapshotRow `json:"rows"`
 }
 
-// usageSnapshotRow is one meter's checkpointed total of the segment starting at SegmentStart.
+// usageSnapshotRow is one meter's checkpointed total over [StartTime, EndTime), up to AggregatedUntil.
 type usageSnapshotRow struct {
-	MeterID      string          `json:"meter_id"`
-	SegmentStart time.Time       `json:"segment_start"`
-	Total        decimal.Decimal `json:"total"`
+	MeterID   string          `json:"meter_id"`
+	StartTime time.Time       `json:"start_time"`
+	EndTime   time.Time       `json:"end_time"`
+	Total     decimal.Decimal `json:"total"`
 }
 
 type usageRollupService struct {
@@ -152,33 +150,6 @@ func (s *usageRollupService) ClearEligibility(ctx context.Context, entity UsageR
 	if !types.RegisterPostCommit(ctx, clearEligibility) {
 		clearEligibility()
 	}
-}
-
-func (s *usageRollupService) LineItemsChanged(ctx context.Context, subscriptionIDs []string) {
-	if !s.usageRollupEnabled(ctx) || len(subscriptionIDs) == 0 {
-		return
-	}
-	if err := s.recomputeSubscriptionSegments(ctx, subscriptionIDs); err != nil {
-		// The customers stay on the old line items' prices for the checkpointed part of the period until the next
-		// change or the period ends.
-		metrics.RecordCounter(ctx, metrics.UsageSegmentRecomputes, int64(len(subscriptionIDs)), metrics.L(metrics.KeyOutcome, "error"))
-		s.Logger.Error(ctx, "usage rollup: failed to recompute segments after a line item change", "error", err,
-			"subscription_ids", subscriptionIDs)
-	}
-}
-
-// recomputeSubscriptionSegments recomputes the segments of the customers of the active subscriptions.
-func (s *usageRollupService) recomputeSubscriptionSegments(ctx context.Context, subscriptionIDs []string) error {
-	filter := types.NewNoLimitSubscriptionFilter()
-	filter.SubscriptionIDs = subscriptionIDs
-	filter.SubscriptionStatus = []types.SubscriptionStatus{types.SubscriptionStatusActive, types.SubscriptionStatusTrialing}
-	subs, err := s.SubRepo.List(ctx, filter)
-	if err != nil {
-		return err
-	}
-
-	customerIDs := lo.Uniq(lo.Map(subs, func(sub *subscription.Subscription, _ int) string { return sub.CustomerID }))
-	return NewUsageCheckpointService(s.ServiceParams).RecomputeCustomerSegments(ctx, customerIDs)
 }
 
 // eligibilityPageSize bounds the customers cleared per Postgres write and Redis round trip.
@@ -537,41 +508,67 @@ func (s *usageRollupService) PeriodQuantities(
 		quantities[segment] = stored.Add(quantity)
 	}
 
-	// A row the recompute has not yet split after a line item change counts toward the segment it starts in.
-	for _, row := range snapshot.Rows {
-		add(row.MeterID, row.SegmentStart, row.Total)
-	}
-	// Usage before the cutoff that the checkpoint does not hold yet (the job is behind) is read from ClickHouse.
-	clickhouseWindows, hours := planUsageReads(from, end, s.Config.UsageRollup.Cutoff(now), ongoing)
-	metersByAggregation := make(map[types.AggregationType][]string)
-	for meterID, m := range meters {
-		metersByAggregation[m.Aggregation.Type] = append(metersByAggregation[m.Aggregation.Type], meterID)
-	}
 	var boundaries []time.Time
 	for _, seg := range segments {
 		boundaries = append(boundaries, seg.start, seg.end)
 	}
-	for _, window := range clickhouseWindows {
+	// readClickHouse reads the meters' usage in window, cut at segment edges, without FINAL: it is read again on
+	// every request, so a duplicate not merged yet is a short overcount.
+	readClickHouse := func(window usageWindow, meterIDs []string) error {
+		meterIDsByAggregation := lo.GroupBy(meterIDs, func(meterID string) types.AggregationType {
+			return meters[meterID].Aggregation.Type
+		})
 		for _, piece := range splitWindow(window, boundaries) {
-			for aggregation, meterIDs := range metersByAggregation {
+			for aggregation, ids := range meterIDsByAggregation {
 				metrics.RecordCounter(ctx, metrics.UsageRollupGapQueries, 1)
 				totals, err := s.MeterUsageRepo.GetUsageByCustomerAndMeter(ctx, &events.MeterUsageQueryParams{
 					TenantID:            types.GetTenantID(ctx),
 					EnvironmentID:       types.GetEnvironmentID(ctx),
 					ExternalCustomerIDs: []string{cust.ExternalID},
-					MeterIDs:            meterIDs,
+					MeterIDs:            ids,
 					AggregationType:     aggregation,
-					UseFinal:            true,
 					StartTime:           piece.start,
 					EndTime:             piece.end,
 				})
 				if err != nil {
-					return nil, err
+					return err
 				}
 				for _, total := range totals {
 					add(total.MeterID, piece.start, total.Quantity)
 				}
 			}
+		}
+		return nil
+	}
+
+	// A daily row inside one segment counts whole. A row the period start or a segment edge cuts is read from
+	// ClickHouse instead, for the meters it holds.
+	partialMeters := make(map[usageWindow][]string)
+	for _, row := range snapshot.Rows {
+		if _, charged := meters[row.MeterID]; !charged {
+			continue
+		}
+		window := usageWindow{
+			start: types.LatestOf(row.StartTime, sub.CurrentPeriodStart.UTC()),
+			end:   types.EarliestOf(row.EndTime, snapshot.AggregatedUntil),
+		}
+		if window.start.Equal(row.StartTime) && !window.cutBy(boundariesOf(segments, row.MeterID)) {
+			add(row.MeterID, row.StartTime, row.Total)
+			continue
+		}
+		partialMeters[window] = append(partialMeters[window], row.MeterID)
+	}
+	for window, meterIDs := range partialMeters {
+		if err := readClickHouse(window, meterIDs); err != nil {
+			return nil, err
+		}
+	}
+
+	// Usage after the checkpoint and before the cutoff (the job is behind) is read from ClickHouse.
+	clickhouseWindows, hours := planUsageReads(from, end, s.Config.UsageRollup.Cutoff(now), ongoing)
+	for _, window := range clickhouseWindows {
+		if err := readClickHouse(window, lo.Keys(meters)); err != nil {
+			return nil, err
 		}
 	}
 	hourlyUsage, err := s.HourlyUsageRepo.ListCustomerHourlyUsage(ctx, cust.ExternalID, hours)
@@ -586,6 +583,22 @@ func (s *usageRollupService) PeriodQuantities(
 }
 
 // splitWindow cuts w at every boundary strictly inside it, so no piece crosses a segment edge.
+// cutBy reports whether any of the times falls strictly inside the window.
+func (w usageWindow) cutBy(times []time.Time) bool {
+	return lo.ContainsBy(times, func(t time.Time) bool { return t.After(w.start) && t.Before(w.end) })
+}
+
+// boundariesOf returns the starts and ends of the meter's segments.
+func boundariesOf(segments []meterSegment, meterID string) []time.Time {
+	var boundaries []time.Time
+	for _, seg := range segments {
+		if seg.meterID == meterID {
+			boundaries = append(boundaries, seg.start, seg.end)
+		}
+	}
+	return boundaries
+}
+
 func splitWindow(w usageWindow, boundaries []time.Time) []usageWindow {
 	sorted := lo.Uniq(boundaries)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Before(sorted[j]) })
@@ -664,13 +677,15 @@ func (s *usageRollupService) periodSnapshot(ctx context.Context, customerID stri
 	if len(watermarks) > 0 {
 		snapshot.AggregatedUntil = types.LatestOf(watermarks[0].AggregatedUntil, periodStart)
 	}
-	rows, err := s.MeterUsageCheckpointRepo.ListPeriodTotals(ctx, customerID, periodStart)
-	if err != nil {
-		return nil, err
+	if snapshot.AggregatedUntil.After(periodStart) {
+		rows, err := s.MeterUsageCheckpointRepo.ListDailyTotals(ctx, customerID, periodStart, snapshot.AggregatedUntil)
+		if err != nil {
+			return nil, err
+		}
+		snapshot.Rows = lo.Map(rows, func(row meterusagecheckpoint.DailyTotal, _ int) usageSnapshotRow {
+			return usageSnapshotRow{MeterID: row.MeterID, StartTime: row.StartTime, EndTime: row.EndTime, Total: row.Quantity}
+		})
 	}
-	snapshot.Rows = lo.Map(rows, func(row *meterusagecheckpoint.MeterUsageCheckpoint, _ int) usageSnapshotRow {
-		return usageSnapshotRow{MeterID: row.MeterID, SegmentStart: lo.FromPtr(row.SegmentStart).UTC(), Total: row.Total}
-	})
 	s.RedisCache.Set(ctx, key, snapshot, usageSnapshotTTL)
 	return snapshot, nil
 }

@@ -156,34 +156,6 @@ func (_c *MeterUsageCheckpointCreate) SetNillablePeriodStart(v *time.Time) *Mete
 	return _c
 }
 
-// SetSegmentStart sets the "segment_start" field.
-func (_c *MeterUsageCheckpointCreate) SetSegmentStart(v time.Time) *MeterUsageCheckpointCreate {
-	_c.mutation.SetSegmentStart(v)
-	return _c
-}
-
-// SetNillableSegmentStart sets the "segment_start" field if the given value is not nil.
-func (_c *MeterUsageCheckpointCreate) SetNillableSegmentStart(v *time.Time) *MeterUsageCheckpointCreate {
-	if v != nil {
-		_c.SetSegmentStart(*v)
-	}
-	return _c
-}
-
-// SetSegmentEnd sets the "segment_end" field.
-func (_c *MeterUsageCheckpointCreate) SetSegmentEnd(v time.Time) *MeterUsageCheckpointCreate {
-	_c.mutation.SetSegmentEnd(v)
-	return _c
-}
-
-// SetNillableSegmentEnd sets the "segment_end" field if the given value is not nil.
-func (_c *MeterUsageCheckpointCreate) SetNillableSegmentEnd(v *time.Time) *MeterUsageCheckpointCreate {
-	if v != nil {
-		_c.SetSegmentEnd(*v)
-	}
-	return _c
-}
-
 // SetInvoiceID sets the "invoice_id" field.
 func (_c *MeterUsageCheckpointCreate) SetInvoiceID(v string) *MeterUsageCheckpointCreate {
 	_c.mutation.SetInvoiceID(v)
@@ -392,14 +364,6 @@ func (_c *MeterUsageCheckpointCreate) createSpec() (*MeterUsageCheckpoint, *sqlg
 	if value, ok := _c.mutation.PeriodStart(); ok {
 		_spec.SetField(meterusagecheckpoint.FieldPeriodStart, field.TypeTime, value)
 		_node.PeriodStart = &value
-	}
-	if value, ok := _c.mutation.SegmentStart(); ok {
-		_spec.SetField(meterusagecheckpoint.FieldSegmentStart, field.TypeTime, value)
-		_node.SegmentStart = &value
-	}
-	if value, ok := _c.mutation.SegmentEnd(); ok {
-		_spec.SetField(meterusagecheckpoint.FieldSegmentEnd, field.TypeTime, value)
-		_node.SegmentEnd = &value
 	}
 	if value, ok := _c.mutation.InvoiceID(); ok {
 		_spec.SetField(meterusagecheckpoint.FieldInvoiceID, field.TypeString, value)
