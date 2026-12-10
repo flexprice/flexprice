@@ -927,3 +927,13 @@ func TestStatementParser_DrCrIndicatorColumns(t *testing.T) {
 	rows := statementRows(t, p, "type.csv", []byte(csv), "acct")
 	require.Equal(t, []string{"2000", "-500"}, lo.Map(rows, func(r types.StatementRow, _ int) string { return r.Amount }))
 }
+
+func TestStatementParser_CurrencyCode(t *testing.T) {
+	p := &statementParser{}
+	tests := []struct{ cell, want string }{
+		{"USD", "usd"}, {" inr ", "inr"}, {"₹", "inr"}, {"Rs.", "inr"}, {"US$", "usd"}, {"€", "eur"}, {"Dollars", "dollars"},
+	}
+	for _, tt := range tests {
+		require.Equal(t, tt.want, p.currencyCode(tt.cell), tt.cell)
+	}
+}

@@ -291,6 +291,7 @@ func (h *PaymentMatchingHandler) InvoiceCandidates(c *gin.Context) {
 // @Param date_order formData string false "DAY_FIRST or MONTH_FIRST"
 // @Param sheet formData string false "Worksheet to read (XLS, XLSX, XML spreadsheet)"
 // @Param header_row_index formData int false "Zero-based row holding the column names"
+// @Param entered_lines formData string false "Credits typed on the import screen, as a JSON array of {source_row_index?, date (YYYY-MM-DD), amount, currency?, payer?, reference?, narration?}; source_row_index replaces that UNPARSEABLE row"
 // @Param bank_account_label formData string false "Bank account, when the statement does not state it or to override it"
 // @Param currency formData string false "Currency, when the statement does not state it"
 // @Success 200 {object} dto.PaymentImportResponse
@@ -323,6 +324,7 @@ func (h *PaymentMatchingHandler) PreviewImport(c *gin.Context) {
 // @Param date_order formData string false "DAY_FIRST or MONTH_FIRST"
 // @Param sheet formData string false "Worksheet to read (XLS, XLSX, XML spreadsheet)"
 // @Param header_row_index formData int false "Zero-based row holding the column names"
+// @Param entered_lines formData string false "Credits typed on the import screen, as a JSON array of {source_row_index?, date (YYYY-MM-DD), amount, currency?, payer?, reference?, narration?}; source_row_index replaces that UNPARSEABLE row"
 // @Param bank_account_label formData string false "Bank account, when the statement does not state it or to override it"
 // @Param currency formData string false "Currency, when the statement does not state it"
 // @Success 200 {object} dto.PaymentImportResponse
@@ -437,6 +439,11 @@ func paymentImportUpload(c *gin.Context) (banktransaction.PaymentImportUpload, e
 	if raw := c.PostForm("mapping"); raw != "" {
 		if err := json.Unmarshal([]byte(raw), &req.Mapping); err != nil {
 			return banktransaction.PaymentImportUpload{}, ierr.WithError(err).WithHint("mapping must be a JSON object of field to column name").Mark(ierr.ErrValidation)
+		}
+	}
+	if raw := c.PostForm("entered_lines"); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &req.EnteredLines); err != nil {
+			return banktransaction.PaymentImportUpload{}, ierr.WithError(err).WithHint("entered_lines must be a JSON array of typed credits").Mark(ierr.ErrValidation)
 		}
 	}
 	return banktransaction.PaymentImportUpload{FileName: header.Filename, Data: data, Request: req}, nil

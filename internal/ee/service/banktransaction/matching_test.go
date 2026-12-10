@@ -1629,3 +1629,118 @@ func (s *PaymentMatchingSuite) TestNewParamsFillsEveryDependency() {
 		s.NotEqual("ServiceParams", field.Name, "the whole service params are never embedded")
 	}
 }
+
+// A currency column gives each row its own currency; preview totals are per currency, never summed across them.
+func (s *PaymentMatchingSuite) TestImportOfAMultiCurrencyStatement() {
+	ctx := s.GetContext()
+	csv := "Date,Narration,Txn ID,Credit,Debit,Currency\n" +
+		"2026-11-20,WIRE IN HOOLI INC,MC-1,2000.00,,USD\n" +
+		"2026-11-21,NEFT CR JUNIPER ENERGY,MC-2,150000.00,,INR\n" +
+		"2026-11-22,WIRE IN ACME GMBH,MC-3,500.50,,eur\n" +
+		"2026-11-23,WIRE IN HOOLI INC,MC-4,1000.00,,USD\n" +
+		"2026-11-24,BANK FEES,MC-5,,25.00,USD\n" +
+		"2026-11-25,NEFT CR NO CURRENCY,MC-6,700.00,,\n"
+	req := dto.PaymentImportRequest{BankAccountLabel: "Multi Bank", Currency: "GBP"}
+
+	preview, err := s.imports.Preview(ctx, upload("multi.csv", []byte(csv), req))
+	s.Require().NoError(err)
+	s.Equal([]string{"usd", "inr", "eur", "usd", "usd", "gbp"}, lo.Map(preview.Rows, func(r types.StatementRow, _ int) string { return r.Currency }),
+		"each row's own currency; the request currency only fills a blank cell")
+	s.Equal(map[string]int{"NEW": 5, "DEBIT_IGNORED": 1}, preview.Summary)
+	s.Equal([]dto.PaymentImportCurrencyTotal{
+		{Currency: "eur", CreditCount: 1, CreditAmount: decimal.RequireFromString("500.5"), NewCount: 1, NewAmount: decimal.RequireFromString("500.5")},
+		{Currency: "gbp", CreditCount: 1, CreditAmount: decimal.RequireFromString("700"), NewCount: 1, NewAmount: decimal.RequireFromString("700")},
+		{Currency: "inr", CreditCount: 1, CreditAmount: decimal.RequireFromString("150000"), NewCount: 1, NewAmount: decimal.RequireFromString("150000")},
+		{Currency: "usd", CreditCount: 2, CreditAmount: decimal.RequireFromString("3000"), NewCount: 2, NewAmount: decimal.RequireFromString("3000")},
+	}, preview.CurrencyTotals)
+
+	committed, err := s.imports.Commit(ctx, upload("multi.csv", []byte(csv), req))
+	s.Require().NoError(err)
+	s.Equal(5, committed.Summary["created"])
+	s.Equal("inr", s.line(ctx, committed.Rows[1].BankTransactionID).Currency)
+
+	again, err := s.imports.Preview(ctx, upload("multi.csv", []byte(csv), req))
+	s.Require().NoError(err)
+	usd, ok := lo.Find(again.CurrencyTotals, func(t dto.PaymentImportCurrencyTotal) bool { return t.Currency == "usd" })
+	s.Require().True(ok)
+	s.Equal(2, usd.CreditCount, "already imported credits still count as the statement's credits")
+	s.Equal(0, usd.NewCount)
+	s.True(usd.NewAmount.IsZero())
+}
+
+// Typed credits go through the same dedupe, write and classify path as the file's rows.
+func (s *PaymentMatchingSuite) TestImportOfEnteredLines() {
+	ctx := s.GetContext()
+	csv := "Date,Narration,Txn ID,Credit,Currency\n" +
+		"2026-11-20,NEFT CR EMBER FOODS MOCK-ND-45,EN-1,9065.00,USD\n" +
+		"20th Nov,ACH CREDIT COBALT ANALYTICS,EN-2,6551.00,USD\n"
+	entered := []dto.EnteredStatementLine{
+		{SourceRowIndex: lo.ToPtr(2), Date: "2026-11-20", Amount: decimal.RequireFromString("6551"), Narration: "ACH CREDIT COBALT ANALYTICS"},
+		{Date: "2026-11-22", Amount: decimal.RequireFromString("1200.456"), Currency: "INR", Payer: "Juniper Energy", Reference: "UTR-77"},
+	}
+	req := dto.PaymentImportRequest{BankAccountLabel: "Typed Bank", EnteredLines: entered}
+
+	s.Run("preview shows the typed lines as NEW rows", func() {
+		preview, err := s.imports.Preview(ctx, upload("typed.csv", []byte(csv), req))
+		s.Require().NoError(err)
+		s.Equal(map[string]int{"NEW": 3}, preview.Summary)
+		s.Require().Len(preview.Rows, 3)
+
+		replaced := preview.Rows[1]
+		s.Equal(2, replaced.Index, "keeps the unreadable row's index")
+		s.True(replaced.Entered)
+		s.Equal("usd", replaced.Currency, "defaults to the statement's currency")
+		s.Equal("COBALT ANALYTICS", replaced.Payer)
+		s.True(replaced.PayerGuessed)
+
+		added := preview.Rows[2]
+		s.Equal(3, added.Index)
+		s.True(added.Entered)
+		s.Equal("inr", added.Currency)
+		s.Equal("1200.46", added.Amount, "rounded to the currency")
+		s.Equal("Juniper Energy", added.Payer)
+		s.NotEmpty(added.ExternalID)
+	})
+
+	s.Run("commit writes them as PENDING lines", func() {
+		committed, err := s.imports.Commit(ctx, upload("typed.csv", []byte(csv), req))
+		s.Require().NoError(err)
+		s.Equal(3, committed.Summary["created"])
+		line := s.line(ctx, committed.Rows[2].BankTransactionID)
+		s.Equal("inr", line.Currency)
+		s.Equal("UTR-77", lo.FromPtr(line.Narration))
+		s.Equal("Juniper Energy", lo.FromPtr(line.PayerName))
+		s.Equal(types.BankTransactionStatusPending, line.ReconciliationStatus)
+	})
+
+	s.Run("the same typed lines again are already imported", func() {
+		again, err := s.imports.Preview(ctx, upload("typed.csv", []byte(csv), req))
+		s.Require().NoError(err)
+		s.Equal(map[string]int{"ALREADY_IMPORTED": 3}, again.Summary)
+	})
+
+	s.Run("a line that cannot be a credit is refused", func() {
+		tests := []struct {
+			name string
+			line dto.EnteredStatementLine
+		}{
+			{"zero amount", dto.EnteredStatementLine{Date: "2026-11-22", Amount: decimal.Zero}},
+			{"negative amount", dto.EnteredStatementLine{Date: "2026-11-22", Amount: decimal.RequireFromString("-5")}},
+			{"bad date", dto.EnteredStatementLine{Date: "22/11/2026", Amount: decimal.RequireFromString("5")}},
+			{"unknown currency", dto.EnteredStatementLine{Date: "2026-11-22", Amount: decimal.RequireFromString("5"), Currency: "ZZZ"}},
+			{"replaces a readable row", dto.EnteredStatementLine{SourceRowIndex: lo.ToPtr(1), Date: "2026-11-22", Amount: decimal.RequireFromString("5")}},
+			{"replaces a row past the end", dto.EnteredStatementLine{SourceRowIndex: lo.ToPtr(9), Date: "2026-11-22", Amount: decimal.RequireFromString("5")}},
+		}
+		for _, tt := range tests {
+			_, err := s.imports.Preview(ctx, upload("typed.csv", []byte(csv), dto.PaymentImportRequest{
+				BankAccountLabel: "Typed Bank", EnteredLines: []dto.EnteredStatementLine{tt.line}}))
+			s.Require().Error(err, tt.name)
+			s.True(ierr.IsValidation(err), tt.name)
+		}
+
+		twice := dto.EnteredStatementLine{SourceRowIndex: lo.ToPtr(2), Date: "2026-11-22", Amount: decimal.RequireFromString("5")}
+		_, err := s.imports.Preview(ctx, upload("typed.csv", []byte(csv), dto.PaymentImportRequest{
+			BankAccountLabel: "Typed Bank", EnteredLines: []dto.EnteredStatementLine{twice, twice}}))
+		s.True(ierr.IsValidation(err), "one unreadable row is replaced once")
+	})
+}

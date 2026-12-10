@@ -793,8 +793,9 @@ func (p *statementParser) rows(in statementRowsInput) []types.StatementRow {
 			TransactionID: cols.cell(raw, types.StatementColumnTxnID),
 			Currency:      strings.ToLower(strings.TrimSpace(in.defaultCurrency)),
 		}
+		// A currency column states each row's own currency; the statement's currency only fills rows it leaves blank.
 		if c := cols.cell(raw, types.StatementColumnCurrency); c != "" {
-			row.Currency = strings.ToLower(c)
+			row.Currency = p.currencyCode(c)
 		}
 		if row.Payer == "" {
 			row.Payer = p.payerFromNarration(row.Narration)
@@ -839,14 +840,26 @@ func (p *statementParser) rows(in statementRowsInput) []types.StatementRow {
 			row.Status = types.StatementRowStatusNew
 		}
 
-		base := strings.Join([]string{account, date.Format("2006-01-02"), row.Amount, row.Currency, p.rowIdentity(row),
-			p.normalizeText(row.Narration), row.Balance}, "|")
+		base := p.fingerprintBase(account, row)
 		occurrences[base]++
-		sum := sha256.Sum256([]byte(base + "|" + strconv.Itoa(occurrences[base])))
-		row.ExternalID = "fp:" + hex.EncodeToString(sum[:])[:40]
+		row.ExternalID = p.fingerprint(base, occurrences[base])
 		result = append(result, row)
 	}
 	return result
+}
+
+// fingerprintBase is what makes a row the same transaction when a statement is read again: account, date, amount,
+// currency, the bank's identity for it, narration and balance. account is already an account key.
+func (p *statementParser) fingerprintBase(account string, row types.StatementRow) string {
+	return strings.Join([]string{account, row.ValueDate.Format("2006-01-02"), row.Amount, row.Currency, p.rowIdentity(row),
+		p.normalizeText(row.Narration), row.Balance}, "|")
+}
+
+// fingerprint is the row's external id: its base and which occurrence of that base in the file it is, so two equal
+// rows of one statement stay two lines.
+func (p *statementParser) fingerprint(base string, occurrence int) string {
+	sum := sha256.Sum256([]byte(base + "|" + strconv.Itoa(occurrence)))
+	return "fp:" + hex.EncodeToString(sum[:])[:40]
 }
 
 // rowIdentity is what the bank says identifies a row: its transaction id, else its reference (a UTR).

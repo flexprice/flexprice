@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
@@ -249,7 +250,7 @@ func (s *paymentImportService) load(ctx context.Context, upload PaymentImportUpl
 		savedOrder = lo.EmptyableToPtr(saved.DateOrder)
 	}
 	s.chooseDateOrder(imp, savedOrder, req.DateOrder)
-	if err := s.plan(ctx, imp, hints); err != nil {
+	if err := s.plan(ctx, imp, hints, req.EnteredLines); err != nil {
 		return nil, nil, err
 	}
 	imp.NewLines = imp.Summary[string(types.StatementRowStatusNew)]
@@ -394,7 +395,7 @@ func (s *paymentImportService) chooseDateOrder(imp *paymentmatching.Import, save
 // plan re-parses the rows with the import's mapping and marks each new, already imported, conflicting (the bank
 // re-sent a transaction id with other details), a debit, or unreadable; then counts them. While required
 // columns are unmapped every row is unreadable.
-func (s *paymentImportService) plan(ctx context.Context, imp *paymentmatching.Import, hints invoiceHints) error {
+func (s *paymentImportService) plan(ctx context.Context, imp *paymentmatching.Import, hints invoiceHints, entered []dto.EnteredStatementLine) error {
 	table := &statementTable{headers: imp.Headers, rows: imp.RawRows}
 	account := imp.DetectedBankAccount.AccountKey(lo.FromPtr(imp.BankAccountLabel))
 	rows := s.parser.withInvoicePrefixes(hints.prefixes, hints.fragments).rows(statementRowsInput{
@@ -412,6 +413,10 @@ func (s *paymentImportService) plan(ctx context.Context, imp *paymentmatching.Im
 		}
 		imp.Rows, imp.Summary = rows, s.summarize(rows)
 		return nil
+	}
+	rows, err := s.enterLines(rows, entered, account, lo.FromPtr(imp.Currency))
+	if err != nil {
+		return err
 	}
 
 	byExternalID, byTransaction, err := s.existingLines(ctx, account, rows)
@@ -442,6 +447,84 @@ func (s *paymentImportService) plan(ctx context.Context, imp *paymentmatching.Im
 	}
 	imp.Rows, imp.Summary = rows, s.summarize(rows)
 	return nil
+}
+
+// enterLines adds the credits a person typed to the file's rows: one with source_row_index replaces that UNPARSEABLE
+// row and keeps its index, any other is appended after the file's rows. Each is fingerprinted like a parsed row, so a
+// later upload holding the same credit dedupes against it. A line that cannot be a credit is a 400.
+func (s *paymentImportService) enterLines(rows []types.StatementRow, entered []dto.EnteredStatementLine, account, defaultCurrency string) ([]types.StatementRow, error) {
+	if len(entered) == 0 {
+		return rows, nil
+	}
+	occurrences := map[string]int{}
+	for _, row := range rows {
+		if row.ExternalID != "" && row.ValueDate != nil && row.Status != types.StatementRowStatusUnparseable {
+			occurrences[s.parser.fingerprintBase(account, row)]++
+		}
+	}
+
+	replaced := map[int]bool{}
+	for i, line := range entered {
+		row, err := s.enteredRow(i+1, line, defaultCurrency)
+		if err != nil {
+			return nil, err
+		}
+		base := s.parser.fingerprintBase(account, row)
+		occurrences[base]++
+		row.ExternalID = s.parser.fingerprint(base, occurrences[base])
+
+		if line.SourceRowIndex == nil {
+			row.Index = len(rows) + 1
+			rows = append(rows, row)
+			continue
+		}
+		index := *line.SourceRowIndex
+		if index > len(rows) || rows[index-1].Entered || rows[index-1].Status != types.StatementRowStatusUnparseable || replaced[index] {
+			return nil, ierr.NewErrorf("row %d is not an unreadable row of the statement", index).
+				WithHintf("Entered line %d can only replace an unreadable row, once", i+1).
+				Mark(ierr.ErrValidation)
+		}
+		replaced[index] = true
+		row.Index = index
+		rows[index-1] = row
+	}
+	return rows, nil
+}
+
+// enteredRow is a typed credit as a NEW statement row, its currency defaulting to the statement's.
+func (s *paymentImportService) enteredRow(number int, line dto.EnteredStatementLine, defaultCurrency string) (types.StatementRow, error) {
+	date, err := time.Parse("2006-01-02", line.Date)
+	if err != nil {
+		return types.StatementRow{}, ierr.WithError(err).WithHintf("Entered line %d: enter the date as YYYY-MM-DD", number).Mark(ierr.ErrValidation)
+	}
+	currency := strings.ToLower(lo.CoalesceOrEmpty(strings.TrimSpace(line.Currency), defaultCurrency))
+	if !s.parser.knownCurrency(currency) {
+		return types.StatementRow{}, ierr.NewErrorf("unknown currency %q", currency).WithHintf("Entered line %d: enter its currency", number).Mark(ierr.ErrValidation)
+	}
+	if !line.Amount.IsPositive() {
+		return types.StatementRow{}, ierr.NewError("amount is not a credit").WithHintf("Entered line %d: enter an amount greater than zero", number).Mark(ierr.ErrValidation)
+	}
+
+	payer := strings.TrimSpace(line.Payer)
+	guessed := false
+	if payer == "" {
+		payer = s.parser.payerFromNarration(line.Narration)
+		guessed = payer != "" && utf8.RuneCountInString(payer) <= bankLinePayerNameMax
+		if !guessed {
+			payer = ""
+		}
+	}
+	return types.StatementRow{
+		Status:       types.StatementRowStatusNew,
+		ValueDate:    &date,
+		Amount:       types.RoundToCurrencyPrecision(line.Amount, currency).String(),
+		Currency:     currency,
+		Narration:    strings.TrimSpace(line.Narration),
+		Reference:    strings.TrimSpace(line.Reference),
+		Payer:        payer,
+		PayerGuessed: guessed,
+		Entered:      true,
+	}, nil
 }
 
 func (s *paymentImportService) summarize(rows []types.StatementRow) map[string]int {

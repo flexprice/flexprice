@@ -199,8 +199,8 @@ func (p *statementParser) detectCurrency(table *statementTable, mapping types.St
 	if mapping[types.StatementColumnCurrency] != "" {
 		counts := map[string]int{}
 		for _, raw := range table.rows {
-			if c := strings.ToUpper(cols.cell(raw, types.StatementColumnCurrency)); p.knownCurrency(c) {
-				counts[c]++
+			if c := p.currencyCode(cols.cell(raw, types.StatementColumnCurrency)); p.knownCurrency(c) {
+				counts[strings.ToUpper(c)]++
 			}
 		}
 		if len(counts) > 0 {
@@ -247,6 +247,22 @@ func (p *statementParser) mostCommon(counts map[string]int) string {
 		}
 	}
 	return best
+}
+
+// currencyAliases are how statements write a currency other than its ISO code or symbol.
+var currencyAliases = map[string]string{"RS": "inr", "RS.": "inr", "RUPEES": "inr", "US$": "usd"}
+
+// currencyCode reads a currency cell as a lower-case code: an ISO code, a symbol or an alias. Anything else is
+// returned lower-cased, for the row to report as unknown.
+func (p *statementParser) currencyCode(cell string) string {
+	text := strings.ToUpper(strings.TrimSpace(cell))
+	if code, ok := currencyAliases[text]; ok {
+		return code
+	}
+	if code, ok := currencySymbols[text]; ok {
+		return strings.ToLower(code)
+	}
+	return strings.ToLower(text)
 }
 
 // knownCurrency is a currency code Flexprice has a configuration for.

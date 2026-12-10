@@ -8110,6 +8110,19 @@ definitions:
       skipped:
         type: integer
     type: object
+  PaymentImportCurrencyTotal:
+    properties:
+      credit_amount:
+        type: string
+      credit_count:
+        type: integer
+      currency:
+        type: string
+      new_amount:
+        type: string
+      new_count:
+        type: integer
+    type: object
   PaymentImportFileResponse:
     properties:
       content_sha256:
@@ -8212,6 +8225,13 @@ definitions:
         type: string
       currency:
         type: string
+      currency_totals:
+        description: |-
+          CurrencyTotals are the readable credits and the NEW ones per currency, by currency code; never summed across
+          currencies.
+        items:
+          $ref: '#/definitions/PaymentImportCurrencyTotal'
+        type: array
       date_order:
         allOf:
         - $ref: '#/definitions/types.StatementDateOrder'
@@ -19922,6 +19942,10 @@ definitions:
         type: string
       currency:
         type: string
+      entered:
+        description: 'Entered is set on a row a person typed: a new credit, or an
+          unreadable row of the file rewritten.'
+        type: boolean
       error:
         type: string
       existing_bank_transaction_id:
@@ -22486,6 +22510,12 @@ paths:
         in: formData
         name: header_row_index
         type: integer
+      - description: Credits typed on the import screen, as a JSON array of {source_row_index?,
+          date (YYYY-MM-DD), amount, currency?, payer?, reference?, narration?}; source_row_index
+          replaces that UNPARSEABLE row
+        in: formData
+        name: entered_lines
+        type: string
       - description: Bank account, when the statement does not state it or to override
           it
         in: formData
@@ -22554,6 +22584,12 @@ paths:
         in: formData
         name: header_row_index
         type: integer
+      - description: Credits typed on the import screen, as a JSON array of {source_row_index?,
+          date (YYYY-MM-DD), amount, currency?, payer?, reference?, narration?}; source_row_index
+          replaces that UNPARSEABLE row
+        in: formData
+        name: entered_lines
+        type: string
       - description: Bank account, when the statement does not state it or to override
           it
         in: formData

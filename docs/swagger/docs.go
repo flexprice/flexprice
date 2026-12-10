@@ -1711,6 +1711,12 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
+                        "description": "Credits typed on the import screen, as a JSON array of {source_row_index?, date (YYYY-MM-DD), amount, currency?, payer?, reference?, narration?}; source_row_index replaces that UNPARSEABLE row",
+                        "name": "entered_lines",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "string",
                         "description": "Bank account, when the statement does not state it or to override it",
                         "name": "bank_account_label",
                         "in": "formData"
@@ -1793,6 +1799,12 @@ const docTemplate = `{
                         "type": "integer",
                         "description": "Zero-based row holding the column names",
                         "name": "header_row_index",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Credits typed on the import screen, as a JSON array of {source_row_index?, date (YYYY-MM-DD), amount, currency?, payer?, reference?, narration?}; source_row_index replaces that UNPARSEABLE row",
+                        "name": "entered_lines",
                         "in": "formData"
                     },
                     {
@@ -31814,6 +31826,26 @@ const docTemplate = `{
                 }
             }
         },
+        "PaymentImportCurrencyTotal": {
+            "type": "object",
+            "properties": {
+                "credit_amount": {
+                    "type": "string"
+                },
+                "credit_count": {
+                    "type": "integer"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "new_amount": {
+                    "type": "string"
+                },
+                "new_count": {
+                    "type": "integer"
+                }
+            }
+        },
         "PaymentImportFileResponse": {
             "type": "object",
             "properties": {
@@ -31951,6 +31983,13 @@ const docTemplate = `{
                 },
                 "currency": {
                     "type": "string"
+                },
+                "currency_totals": {
+                    "description": "CurrencyTotals are the readable credits and the NEW ones per currency, by currency code; never summed across\ncurrencies.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PaymentImportCurrencyTotal"
+                    }
                 },
                 "date_order": {
                     "description": "DateOrder is how numeric dates were read; when DateOrderSource is GUESSED, commit must send date_order.",
@@ -47914,6 +47953,10 @@ const docTemplate = `{
                 },
                 "currency": {
                     "type": "string"
+                },
+                "entered": {
+                    "description": "Entered is set on a row a person typed: a new credit, or an unreadable row of the file rewritten.",
+                    "type": "boolean"
                 },
                 "error": {
                     "type": "string"

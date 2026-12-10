@@ -1,6 +1,7 @@
 package dto
 
 import (
+	"sort"
 	"strings"
 	"time"
 
@@ -299,6 +300,25 @@ type PaymentImportRequest struct {
 	HeaderRowIndex *int `json:"header_row_index,omitempty" validate:"omitempty,min=0"`
 	// Sheet is the worksheet to read (XLS and XLSX).
 	Sheet *string `json:"sheet,omitempty" validate:"omitempty,max=100"`
+	// EnteredLines are credits a person typed on the import screen (form field: a JSON array): new ones, or an
+	// unreadable row of the file rewritten (source_row_index). They are deduplicated, written and classified like the
+	// file's rows.
+	EnteredLines []EnteredStatementLine `json:"entered_lines,omitempty" validate:"omitempty,max=500,dive"`
+}
+
+// EnteredStatementLine is one credit a person typed.
+type EnteredStatementLine struct {
+	// SourceRowIndex is the rows[].index of the UNPARSEABLE row this line stands for; omit it for a new line.
+	SourceRowIndex *int `json:"source_row_index,omitempty" validate:"omitempty,min=1"`
+	// Date is the value date, YYYY-MM-DD.
+	Date string `json:"date" validate:"required,datetime=2006-01-02"`
+	// Amount is the credit, greater than zero.
+	Amount decimal.Decimal `json:"amount" swaggertype:"string"`
+	// Currency defaults to the statement's currency.
+	Currency  string `json:"currency,omitempty" validate:"omitempty,len=3"`
+	Payer     string `json:"payer,omitempty" validate:"omitempty,max=255"`
+	Reference string `json:"reference,omitempty" validate:"omitempty,max=255"`
+	Narration string `json:"narration,omitempty" validate:"omitempty,max=1000"`
 }
 
 func (r *PaymentImportRequest) Validate() error {
@@ -347,6 +367,52 @@ type PaymentImportResponse struct {
 	ClassificationPending bool `json:"classification_pending,omitempty"`
 	// Progress is the file's classification progress when the commit answered; commit only.
 	Progress *PaymentImportProgressResponse `json:"progress,omitempty"`
+	// CurrencyTotals are the readable credits and the NEW ones per currency, by currency code; never summed across
+	// currencies.
+	CurrencyTotals []PaymentImportCurrencyTotal `json:"currency_totals"`
+}
+
+// PaymentImportCurrencyTotal counts and sums one currency's credits in a statement: the readable ones (new, already
+// imported or conflicting) and the new ones a commit writes.
+type PaymentImportCurrencyTotal struct {
+	Currency     string          `json:"currency"`
+	CreditCount  int             `json:"credit_count"`
+	CreditAmount decimal.Decimal `json:"credit_amount" swaggertype:"string"`
+	NewCount     int             `json:"new_count"`
+	NewAmount    decimal.Decimal `json:"new_amount" swaggertype:"string"`
+}
+
+// newPaymentImportCurrencyTotals totals the credit rows per currency, ordered by currency code.
+func newPaymentImportCurrencyTotals(rows []types.StatementRow) []PaymentImportCurrencyTotal {
+	byCurrency := map[string]*PaymentImportCurrencyTotal{}
+	for _, row := range rows {
+		if row.Status != types.StatementRowStatusNew && row.Status != types.StatementRowStatusAlreadyImported &&
+			row.Status != types.StatementRowStatusConflict {
+			continue
+		}
+		amount, err := decimal.NewFromString(row.Amount)
+		if err != nil || row.Currency == "" {
+			continue
+		}
+		total, ok := byCurrency[row.Currency]
+		if !ok {
+			total = &PaymentImportCurrencyTotal{Currency: row.Currency}
+			byCurrency[row.Currency] = total
+		}
+		total.CreditCount++
+		total.CreditAmount = total.CreditAmount.Add(amount)
+		if row.Status == types.StatementRowStatusNew {
+			total.NewCount++
+			total.NewAmount = total.NewAmount.Add(amount)
+		}
+	}
+
+	totals := make([]PaymentImportCurrencyTotal, 0, len(byCurrency))
+	for _, total := range byCurrency {
+		totals = append(totals, *total)
+	}
+	sort.Slice(totals, func(i, j int) bool { return totals[i].Currency < totals[j].Currency })
+	return totals
 }
 
 // PaymentImportProgressResponse is how far a statement file's bank transactions got through classification.
@@ -445,6 +511,7 @@ func NewPaymentImportResponse(i *paymentmatching.Import) *PaymentImportResponse 
 		Rows:                i.Rows,
 		NewLines:            i.NewLines,
 		AlreadyImportedFile: i.AlreadyImportedFile,
+		CurrencyTotals:      newPaymentImportCurrencyTotals(i.Rows),
 	}
 }
 

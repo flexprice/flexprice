@@ -491,6 +491,8 @@ type StatementRow struct {
 	// commit created.
 	ExistingBankTransactionID string `json:"existing_bank_transaction_id,omitempty"`
 	BankTransactionID         string `json:"bank_transaction_id,omitempty"`
+	// Entered is set on a row a person typed: a new credit, or an unreadable row of the file rewritten.
+	Entered bool `json:"entered,omitempty"`
 }
 
 // PaymentImportRunState is where a statement file's classification stands.

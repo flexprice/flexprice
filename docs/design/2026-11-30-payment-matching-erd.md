@@ -171,6 +171,15 @@ flowchart LR
   (`first_imported_at`, `lines`, `file_name` at first import). A commit with no `NEW` row writes nothing: 409 when its credits are
   already imported or conflict, 400 when the file has no readable credit. Lines written before a failed insert are still
   classified. A row in a currency Flexprice does not know is `UNPARSEABLE`.
+- Currency: a mapped currency column gives each row its own currency (ISO code, symbol, `Rs.`); the statement's
+  currency (request, title block, symbols, saved account, most used invoice currency) only fills blank cells. Preview
+  and commit report `currency_totals`: per currency, the readable credits (`NEW`, `ALREADY_IMPORTED`, `CONFLICT`) and
+  the `NEW` ones, count and amount, never summed across currencies.
+- Typed lines: preview and commit take `entered_lines` (JSON form field, at most 500): `date` (YYYY-MM-DD), `amount`
+  (> 0), optional `currency` (default the statement's), `payer`, `reference`, `narration`, and `source_row_index` to
+  stand for an `UNPARSEABLE` row of the file (keeping its index, once). Any other is appended after the file's rows.
+  Each is a `NEW` row with `entered: true`, fingerprinted like a parsed row, so it dedupes and is written and classified
+  the same way; a line that cannot be a credit is a 400.
 - Header row: among the first 60 rows, the one naming a date and an amount column that maps the most columns, with a
   narration column counting extra; the first wins a tie, so a summary row ("Statement Date | Total Amount") loses. A
   plain "Name" header is the payer only when no payer header (payer, counterparty, remitter, beneficiary) matched,

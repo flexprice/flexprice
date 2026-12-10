@@ -20066,6 +20066,10 @@
                     "description": "Zero-based row holding the column names",
                     "format": "int32"
                   },
+                  "entered_lines": {
+                    "type": "string",
+                    "description": "Credits typed on the import screen, as a JSON array of {source_row_index?, date (YYYY-MM-DD), amount, currency?, payer?, reference?, narration?}; source_row_index replaces that UNPARSEABLE row"
+                  },
                   "bank_account_label": {
                     "type": "string",
                     "description": "Bank account, when the statement does not state it or to override it"
@@ -20157,6 +20161,10 @@
                     "type": "integer",
                     "description": "Zero-based row holding the column names",
                     "format": "int32"
+                  },
+                  "entered_lines": {
+                    "type": "string",
+                    "description": "Credits typed on the import screen, as a JSON array of {source_row_index?, date (YYYY-MM-DD), amount, currency?, payer?, reference?, narration?}; source_row_index replaces that UNPARSEABLE row"
                   },
                   "bank_account_label": {
                     "type": "string",
@@ -33450,6 +33458,26 @@
           }
         }
       },
+      "PaymentImportCurrencyTotal": {
+        "type": "object",
+        "properties": {
+          "credit_amount": {
+            "type": "string"
+          },
+          "credit_count": {
+            "type": "integer"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "new_amount": {
+            "type": "string"
+          },
+          "new_count": {
+            "type": "integer"
+          }
+        }
+      },
       "PaymentImportFileResponse": {
         "type": "object",
         "properties": {
@@ -33579,6 +33607,13 @@
           },
           "currency": {
             "type": "string"
+          },
+          "currency_totals": {
+            "type": "array",
+            "description": "CurrencyTotals are the readable credits and the NEW ones per currency, by currency code; never summed across\ncurrencies.",
+            "items": {
+              "$ref": "#/components/schemas/PaymentImportCurrencyTotal"
+            }
           },
           "date_order": {
             "$ref": "#/components/schemas/types.StatementDateOrder"
@@ -49316,6 +49351,10 @@
           },
           "currency": {
             "type": "string"
+          },
+          "entered": {
+            "type": "boolean",
+            "description": "Entered is set on a row a person typed: a new credit, or an unreadable row of the file rewritten."
           },
           "error": {
             "type": "string"
