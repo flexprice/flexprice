@@ -46,8 +46,8 @@ if err != nil {
 
 - `ent.IsNotFound` → `ierr.ErrNotFound`. `ent.IsConstraintError` → `ierr.ErrAlreadyExists` with a hint naming the identifier. Anything else → `ierr.ErrDatabase`.
 - `WithHint` is customer-facing text; `WithReportableDetails` carries the ids. Internals, SQL and provider payloads go in neither.
-- A bulk `Update()` or `Delete()` uses `SaveReturning(ctx)` / `ExecReturning(ctx)`, and zero rows back is `ierr.ErrNotFound` ("not found or already updated"), not success. Count-only `Save`/`Exec` also hides the rows from the activity log.
-- A method that is allowed to find nothing (an optional lookup) says so on the interface: `// returns ent.IsNotFound if none`.
+- A bulk `Update()` or `Delete()` uses `SaveReturning(ctx)` / `ExecReturning(ctx)`; count-only `Save`/`Exec` hides the rows from the activity log. When the method targets one row by id, zero rows back is `ierr.ErrNotFound` ("not found or already updated"), not success. A method that legitimately matches nothing (a delete by id set, a sweep) says so on its interface and returns nil; keep whichever contract the interface states.
+- A method that is allowed to find nothing (an optional lookup) says so on the interface, and callers test it with `ierr.IsNotFound(err)`, never `ent.IsNotFound`: the in-memory store returns the `ierr` sentinel without an ent error underneath.
 
 ## Caching
 

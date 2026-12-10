@@ -9,7 +9,7 @@ Flexprice is monetization infrastructure for AI-native and SaaS companies: usage
 1. **Money is right.** An invoice, wallet balance or payment is either exactly right or clearly failed. Every write path that touches them is idempotent and safe to retry, because Kafka redelivers and Temporal replays.
 2. **Tenants never see each other.** Every row carries `tenant_id` and `environment_id` and every query filters on both. The only cross-tenant reads are listed under [Multi-tenancy](#multi-tenancy).
 3. **The API is a contract.** SDKs and the MCP server are generated from `docs/swagger`. A DTO change ships with the regenerated spec, and existing fields keep their meaning.
-4. **Open at the core.** Users run forks of this repo. Keep the core buildable and useful without `internal/ee/`.
+4. **Open at the core.** Users run forks of this repo. `internal/ee/` is the commercial boundary: nothing outside it may depend on a paid service, a hosted endpoint or a Flexprice-only secret, and nothing inside it may be the only way to run the server. Today `cmd/server/main.go` still imports `internal/ee` directly; that is the gap to close, not a licence to widen.
 
 ## A note from the maintainers
 
@@ -160,7 +160,7 @@ Severity as reviewers use it: `critical` is data loss, a cross-tenant leak, wron
 - Most changes need no documentation; agents and people can read the code.
 - `docs/FLOWS/` explains how a flow works across layers. Update it when the flow changes; do not append a second account.
 - `docs/design/` holds dated design docs. Decisions and their reasons go there, not in code comments.
-- An `AGENTS.md` carries constraints, invariants and traps for its directory, with a one-line `CLAUDE.md` beside it containing `@AGENTS.md`. Never a feature list, a file catalog or a command dump. Every path it names must exist (`make check-agent-docs`).
+- An `AGENTS.md` carries constraints, invariants and traps for its directory, with a one-line `CLAUDE.md` beside it containing `@AGENTS.md`. Never a feature list, a file catalog or a command dump. Every path it names in backticks or a relative link must exist (`make check-agent-docs`); a bare filename may live anywhere in the tree.
 - Do not commit plans, research notes or agent scratch files. The merged PR is the record.
 
 ## Enforcement
@@ -170,7 +170,7 @@ Prose above says what a rule is for; these make it stick.
 | Gate | Checks | Scope |
 |---|---|---|
 | `make lint-ci` (loglint LL001–LL010) | ctx-first logging, `"error"` field, `Warn` only in bootstrap, no `fmt.Print*`, `clock.Now()` | whole repo, CI |
-| `make check-agent-docs` | every path an `AGENTS.md` names exists | all `AGENTS.md`, CI |
+| `make check-agent-docs` | every backticked path, brace group, bare filename and relative link in an `AGENTS.md` resolves | all `AGENTS.md`, CI |
 | `make migrate-check` | migration order, checksums, Ent/SQL sync, ClickHouse parity | `migrations/`, CI |
 | CodeRabbit (`.coderabbit.yaml`) | the review themes above, on changed lines only | pull requests |
 | Harness reviewer (`flexprice/harness`) | the five angles under [What review will check](#what-review-will-check) | pull requests |

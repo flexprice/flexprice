@@ -13,7 +13,7 @@ One problem per PR. Read AGENTS.md "Pull requests" before opening.
 
 ## Verification
 
-<!-- What you ran and what you saw for the changed behaviour: the focused tests, `make check-changed`,
+<!-- What you ran and what you saw for the changed behaviour: the focused tests, `make lint-ci`,
 a local-stack walk-through, a staging run. "Tests pass" alone is not verification. State what you could not check. -->
 
 ## Follow-ups

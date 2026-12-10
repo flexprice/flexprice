@@ -35,7 +35,7 @@ curl http://localhost:8080/health   # {"status":"ok"}
 
 Auth for `/v1/*` locally: `-H "x-api-key: sk_local_flexprice_test_key" -H "x-environment-id: 00000000-0000-0000-0000-000000000000"`.
 
-`make dev-setup` does the Docker-based setup end to end; `make up` / `make down` start and stop everything through Compose, and `make restart-flexprice` restarts only the Flexprice services.
+`make up` / `make down` start and stop everything through Compose, and `make restart-flexprice` restarts only the Flexprice services. Avoid `make dev-setup` while a `.env` with remote credentials exists: it runs `migrate-ent`, which reads `.env`, as part of the local setup.
 
 ### Caveats
 
@@ -43,6 +43,7 @@ Auth for `/v1/*` locally: `-H "x-api-key: sk_local_flexprice_test_key" -H "x-env
 - `make init-kafka` does not create the webhook topic `flexprice_system_events`; without it the server logs a harmless reconnect loop. Create it once:
   `docker compose exec -T kafka kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists --topic flexprice_system_events --partitions 1 --replication-factor 1`.
 - Tests need no infrastructure: `internal/testutil` provides in-memory stores.
+- Fresh Postgres volume trap: Compose mounts `migrations/postgres/` as the container init directory, and `V5__settings_unique_published_only.up.sql` indexes `settings` before Ent has created it, so initialisation fails on an empty volume. Until that file is moved out of the init mount, reuse an existing volume or start the container with that file temporarily removed, then run the sequence above.
 
 ## Deployment modes
 
@@ -50,7 +51,7 @@ Auth for `/v1/*` locally: `-H "x-api-key: sk_local_flexprice_test_key" -H "x-env
 
 ## Configuration
 
-Viper, later sources win: `internal/config/config.yaml`, then `FLEXPRICE_*` environment variables (`FLEXPRICE_POSTGRES_HOST` sets `postgres.host`), then `.env` via godotenv.
+Viper reads `internal/config/config.yaml`, then the environment: `FLEXPRICE_POSTGRES_HOST` sets `postgres.host`. `godotenv.Load()` fills the environment from `.env` without overwriting variables that are already exported, so an exported `FLEXPRICE_*` beats `.env`, and `.env` beats `config.yaml`. To know which database a command will use, check the exported variables first.
 
 ## Everyday commands
 
