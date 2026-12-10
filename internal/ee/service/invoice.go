@@ -368,6 +368,13 @@ func (s *invoiceService) CreateEmptyDraftInvoice(ctx context.Context, req dto.Cr
 	})
 
 	if err != nil {
+		if ierr.IsAlreadyExists(err) {
+			s.Logger.Info(ctx, "invoice already exists, skipping create",
+				"error", err,
+				"customer_id", req.CustomerID,
+				"subscription_id", req.SubscriptionID)
+			return nil, err
+		}
 		s.Logger.Error(ctx, "failed to create invoice",
 			"error", err,
 			"customer_id", req.CustomerID,
@@ -2386,7 +2393,13 @@ func (s *invoiceService) autoChargeRazorpayInvoice(ctx context.Context, inv *inv
 
 	razorpayCustomerID, token, err := razorpaySvc.SelectSavedToken(ctx, inv.CustomerID, inv.AmountRemaining, "", "")
 	if err != nil {
-		s.Logger.Info(ctx, "list Razorpay tokens failed, sending the invoice instead",
+		// A customer without a Razorpay customer has no token; anything else is Razorpay failing us.
+		if ierr.IsNotFound(err) {
+			s.Logger.Info(ctx, "customer has no Razorpay customer, sending the invoice instead",
+				"invoice_id", inv.ID, "customer_id", inv.CustomerID, "error", err)
+			return false, nil
+		}
+		s.Logger.Error(ctx, "list Razorpay tokens failed, sending the invoice instead",
 			"invoice_id", inv.ID, "customer_id", inv.CustomerID, "error", err)
 		return false, nil
 	}

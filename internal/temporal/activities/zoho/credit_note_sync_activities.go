@@ -82,15 +82,20 @@ func (a *CreditNoteSyncActivities) SyncCreditNoteToZoho(ctx context.Context, inp
 		Refunds:    refunds,
 	})
 	if err != nil {
+		// Zoho Books rejected the credit note itself: a retry cannot succeed, and the workflow reports it.
+		if zoho.IsZohoRequestRejected(err) || ierr.IsValidation(err) {
+			a.logger.Info(ctx, "Zoho Books rejected the credit note, not retrying",
+				"error", err,
+				"credit_note_id", input.CreditNoteID,
+				"invoice_id", cn.InvoiceID)
+			return temporal.NewNonRetryableApplicationError("Zoho Books rejected the credit note sync", "ZohoRequestRejected", err)
+		}
 		a.logger.Error(ctx, "Zoho Books credit note sync activity failed",
 			"error", err,
 			"credit_note_id", input.CreditNoteID,
 			"invoice_id", cn.InvoiceID,
 			"tenant_id", input.TenantID,
 			"environment_id", input.EnvironmentID)
-		if zoho.IsZohoRequestRejected(err) {
-			return temporal.NewNonRetryableApplicationError("Zoho Books rejected the credit note sync", "ZohoRequestRejected", err)
-		}
 	}
 	return err
 }

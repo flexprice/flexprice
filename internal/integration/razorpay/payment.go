@@ -829,7 +829,13 @@ func (s *PaymentService) ChargeSavedToken(
 
 	razorpayCustomerID, token, err := s.SelectSavedToken(ctx, req.Customer.ID, req.Amount, req.PreferredMethod, req.TokenID)
 	if err != nil {
-		s.logger.Info(ctx, "list Razorpay tokens failed, no saved token to charge",
+		// A customer without a Razorpay customer has no token; anything else is Razorpay failing us.
+		if ierr.IsNotFound(err) {
+			s.logger.Info(ctx, "customer has no Razorpay customer, no saved token to charge",
+				"customer_id", req.Customer.ID, "error", err)
+			return nil, false, nil
+		}
+		s.logger.Error(ctx, "list Razorpay tokens failed, no saved token to charge",
 			"customer_id", req.Customer.ID, "error", err)
 		return nil, false, nil
 	}
@@ -1136,9 +1142,6 @@ func (s *PaymentService) GetPaymentStatus(ctx context.Context, razorpayPaymentID
 	}
 	result, err := s.client.FetchPayment(ctx, razorpayPaymentID)
 	if err != nil {
-		s.logger.Error(ctx, "failed to fetch Razorpay payment status",
-			"razorpay_payment_id", razorpayPaymentID,
-			"error", err)
 		return "", "", err
 	}
 	status, ok := result["status"].(string)

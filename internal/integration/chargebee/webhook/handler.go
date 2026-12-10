@@ -100,14 +100,21 @@ func (h *Handler) handlePaymentSucceeded(ctx context.Context, event *ChargebeeWe
 	// mapping — the invoice note carries the Flexprice payment id for those.
 	flexpricePaymentID := invoice.ResolvePaymentID()
 	flexpriceInvoiceID, err := h.invoiceSvc.GetFlexPriceInvoiceIDByChargebeeInvoiceID(ctx, invoice.ID)
-	if err != nil {
-		if flexpricePaymentID == "" {
-			h.logger.Error(ctx, "failed to get FlexPrice invoice ID for Chargebee invoice and neither payment ID",
+	if err != nil && flexpricePaymentID == "" {
+		if ierr.IsNotFound(err) {
+			h.logger.Info(ctx, "Chargebee invoice has no FlexPrice invoice or payment, skipping event",
 				"error", err,
 				"chargebee_invoice_id", invoice.ID,
 				"event_id", event.ID)
-			return nil // Don't fail webhook processing
+			return nil
 		}
+		h.logger.Error(ctx, "failed to resolve the FlexPrice invoice for a Chargebee invoice, skipping event",
+			"error", err,
+			"chargebee_invoice_id", invoice.ID,
+			"event_id", event.ID)
+		return nil
+	}
+	if err != nil {
 		flexpriceInvoiceID = ""
 	}
 

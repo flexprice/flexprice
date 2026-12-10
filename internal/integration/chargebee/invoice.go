@@ -138,16 +138,7 @@ func (s *InvoiceService) CreateInvoice(ctx context.Context, req *InvoiceCreateRe
 	// Create invoice using client wrapper
 	result, err := s.Client.CreateInvoice(ctx, createParams)
 	if err != nil {
-		s.Logger.Error(ctx, "failed to create invoice in Chargebee",
-			"customer_id", req.CustomerID,
-			"error", err)
-		return nil, ierr.NewError("failed to create invoice in Chargebee").
-			WithReportableDetails(map[string]interface{}{
-				"error":       err.Error(),
-				"customer_id": req.CustomerID,
-			}).
-			WithHint("Check Chargebee API credentials and invoice data").
-			Mark(ierr.ErrValidation)
+		return nil, err
 	}
 
 	invoiceData := result.Invoice

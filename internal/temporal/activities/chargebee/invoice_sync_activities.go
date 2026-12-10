@@ -4,11 +4,13 @@ import (
 	"context"
 
 	"github.com/flexprice/flexprice/internal/ee/service"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/temporal/activities/billingentity"
 	"github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
+	"go.temporal.io/sdk/temporal"
 )
 
 // InvoiceSyncActivities handles Chargebee invoice sync activities.
@@ -44,6 +46,14 @@ func (a *InvoiceSyncActivities) SyncInvoiceToChargebee(ctx context.Context, inpu
 	}
 
 	if err := a.invoiceService.SyncInvoiceToChargebeeIfEnabled(ctx, input.InvoiceID); err != nil {
+		// Chargebee rejected the invoice itself: a retry cannot succeed, and the workflow reports it to the tenant.
+		if ierr.IsValidation(err) {
+			a.logger.Info(ctx, "Chargebee rejected the invoice, not retrying",
+				"error", err,
+				"invoice_id", input.InvoiceID,
+				"customer_id", input.CustomerID)
+			return temporal.NewNonRetryableApplicationError(err.Error(), "InvoiceSyncRejected", err)
+		}
 		a.logger.Error(ctx, "failed to sync invoice to Chargebee",
 			"error", err,
 			"invoice_id", input.InvoiceID,

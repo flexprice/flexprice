@@ -469,11 +469,16 @@ func (s *paymentService) GetPayment(ctx context.Context, req dto.GetPaymentReque
 	}
 
 	if !req.SkipGatewaySync {
-		// Best-effort gateway sync for in-flight payments; errors are logged inside and suppressed here
+		// Best-effort gateway sync for in-flight payments; a gateway failure is logged here and the stored status returned.
 		// Not a loop var; synchronous reassignment, no closure/goroutine.
 		p, err = s.syncPaymentStatusFromGateway(ctx, p) // nosemgrep: trailofbits.go.invalid-usage-of-modified-variable.invalid-usage-of-modified-variable
 		if err != nil {
-			s.Logger.Error(ctx, "failed to sync payment status from gateway", "payment_id", p.ID, "error", err)
+			s.Logger.Error(ctx, "failed to sync payment status from gateway",
+				"payment_id", p.ID,
+				"gateway", lo.FromPtr(p.PaymentGateway),
+				"gateway_payment_id", lo.FromPtr(p.GatewayPaymentID),
+				"gateway_tracking_id", lo.FromPtr(p.GatewayTrackingID),
+				"error", err)
 		}
 	}
 
@@ -1112,14 +1117,6 @@ func (s *paymentService) syncPaymentStatusFromGateway(ctx context.Context, p *pa
 	}
 
 	if err != nil {
-		s.Logger.Error(ctx,
-			"failed to fetch payment status from gateway",
-			"payment_id", p.ID,
-			"gateway", gateway,
-			"gateway_payment_id", gatewayPaymentID,
-			"gateway_tracking_id", gatewayTrackingID,
-			"error", err,
-		)
 		return p, err
 	}
 
@@ -1405,8 +1402,11 @@ func (s *paymentService) readSavedMethods(
 
 	methods, err := provider.ListSavedMethods(ctx, customerID)
 	if err != nil {
-		s.Logger.Error(ctx, "failed to list saved payment methods",
-			"error", err, "customer_id", customerID, "provider", gw)
+		// A caller that hung up is not a provider failure.
+		if ctx.Err() == nil {
+			s.Logger.Error(ctx, "failed to list saved payment methods",
+				"error", err, "customer_id", customerID, "provider", gw)
+		}
 		group.Error = &dto.ProviderError{Message: "Could not read saved payment methods from this provider"}
 		return group
 	}

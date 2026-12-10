@@ -440,24 +440,20 @@ func (s *ItemPriceService) CreateItemPrice(ctx context.Context, req *ItemPriceCr
 
 	// Create item price using client wrapper
 	result, err := s.Client.CreateItemPrice(ctx, createParams)
-	if err != nil {
-		s.Logger.Error(ctx, "failed to create item price in Chargebee",
+	if err != nil && ierr.IsAlreadyExists(err) {
+		// A concurrent sync created it first; adopt it rather than fail every invoice that uses the price.
+		s.Logger.Info(ctx, "item price already exists in Chargebee, reusing it",
 			"item_price_id", req.ID,
-			"item_id", req.ItemID,
-			"error", err)
-		return nil, ierr.NewError("failed to create item price in Chargebee").
-			WithReportableDetails(map[string]interface{}{
-				"error":         err.Error(),
-				"item_price_id": req.ID,
-				"item_id":       req.ItemID,
-			}).
-			WithHint("Check Chargebee API credentials and item price data").
-			Mark(ierr.ErrValidation)
+			"item_id", req.ItemID)
+		result, err = s.Client.RetrieveItemPrice(ctx, req.ID)
+	}
+	if err != nil {
+		return nil, err
 	}
 
 	itemPrice := result.ItemPrice
 
-	s.Logger.Info(ctx, "successfully created item price in Chargebee",
+	s.Logger.Info(ctx, "item price available in Chargebee",
 		"item_price_id", itemPrice.Id,
 		"item_id", itemPrice.ItemId,
 		"pricing_model", string(itemPrice.PricingModel),
@@ -490,16 +486,7 @@ func (s *ItemPriceService) RetrieveItemPrice(ctx context.Context, itemPriceID st
 	// Retrieve item price using client wrapper
 	result, err := s.Client.RetrieveItemPrice(ctx, itemPriceID)
 	if err != nil {
-		s.Logger.Error(ctx, "failed to retrieve item price from Chargebee",
-			"item_price_id", itemPriceID,
-			"error", err)
-		return nil, ierr.NewError("failed to retrieve item price from Chargebee").
-			WithReportableDetails(map[string]interface{}{
-				"error":         err.Error(),
-				"item_price_id": itemPriceID,
-			}).
-			WithHint("Check if item price exists in Chargebee").
-			Mark(ierr.ErrNotFound)
+		return nil, err
 	}
 
 	itemPrice := result.ItemPrice
@@ -712,123 +699,26 @@ func (s *PlanSyncService) SyncPlanToChargebee(ctx context.Context, plan *plan.Pl
 	// This is required because Chargebee only allows one item price per currency per item
 	successCount := 0
 	for _, p := range prices {
-		// Create unique item for this price
-		// Format: charge_{uuid}
-		uniqueUUID := types.GenerateUUID()
-		itemID := fmt.Sprintf("charge_%s", uniqueUUID)
-
-		// Get display name (feature name if price has meter, otherwise plan name)
-		displayName := s.getDisplayNameForPrice(ctx, p, plan.Name)
-
-		// Use display name as external name for better invoice display
-		// Format: {display_name} - {currency} (e.g., "API Calls - USD" or "Pro Plan - USD")
-		// This makes invoices more readable than showing price_id
-		externalName := fmt.Sprintf("%s - %s", displayName, p.Currency)
-
-		itemReq := &ItemCreateRequest{
-			ID:              itemID,
-			Name:            itemID,   // Name matches ID format (must be unique)
-			Type:            "charge", // Charge type for one-time/recurring charges
-			ItemFamilyID:    itemFamily.ID,
-			Description:     plan.Description,
-			ExternalName:    externalName, // Customer-facing name on invoices
-			EnabledInPortal: true,
-		}
-
-		item, err := s.itemService.CreateItem(ctx, itemReq)
-		if err != nil {
-			s.Logger.Error(ctx, "failed to create item in Chargebee",
+		// A reconnected site already holds the item price; reuse it rather than add a second item for it.
+		itemPrice, err := s.itemPriceService.RetrieveItemPrice(ctx, p.ID)
+		if err != nil && !ierr.IsNotFound(err) {
+			s.Logger.Error(ctx, "failed to look up item price in Chargebee",
 				"plan_id", plan.ID,
 				"price_id", p.ID,
-				"item_id", itemID,
 				"error", err)
-			// Continue with other prices even if one fails
 			continue
 		}
-
-		s.Logger.Info(ctx, "successfully created item in Chargebee",
-			"plan_id", plan.ID,
-			"price_id", p.ID,
-			"item_id", item.ID)
-
-		// Create item price for this price
-		// Item price ID should just be the FlexPrice price ID
-		itemPriceID := p.ID
-
-		// Map FlexPrice pricing model to Chargebee pricing model
-		pricingModel := mapPricingModel(p)
-
-		// Use display name as external name for better invoice display
-		// Same format as item external_name: {display_name} - {currency}
-		itemPriceExternalName := fmt.Sprintf("%s - %s", displayName, p.Currency)
-
-		// Build item price request
-		itemPriceReq := &ItemPriceCreateRequest{
-			ID:           itemPriceID,
-			ItemID:       item.ID,
-			Name:         itemPriceID,
-			ExternalName: itemPriceExternalName, // Customer-facing name on invoices
-			PricingModel: pricingModel,
-			CurrencyCode: p.Currency,
-			Description:  plan.Description,
-		}
-
-		// Set price or tiers based on billing model
-		switch p.BillingModel {
-		case types.BILLING_MODEL_TIERED:
-			// For tiered/volume pricing, send tiers array
-			// Convert domain tiers to types.PriceTier slice
-			tiers := make([]*types.PriceTier, len(p.Tiers))
-			for i := range p.Tiers {
-				tiers[i] = &types.PriceTier{
-					UpTo:              p.Tiers[i].UpTo,
-					UnitAmount:        p.Tiers[i].UnitAmount,
-					FlatAmount:        p.Tiers[i].FlatAmount,
-					TransformQuantity: (*types.TransformQuantity)(p.Tiers[i].TransformQuantity),
-				}
-			}
-			itemPriceReq.Tiers = convertTiersForChargebee(tiers, p.Currency)
-			s.Logger.Info(ctx, "syncing tiered pricing to Chargebee",
-				"price_id", p.ID,
-				"tier_mode", p.TierMode,
-				"tier_count", len(p.Tiers))
-
-		case types.BILLING_MODEL_PACKAGE:
-			// For package pricing, set price and optionally period
-			itemPriceReq.Price = convertAmountToSmallestUnit(p.Amount.InexactFloat64(), p.Currency)
-			if p.TransformQuantity.DivideBy > 0 {
-				divideBy := p.TransformQuantity.DivideBy
-				itemPriceReq.Period = &divideBy
-			}
-
-		case types.BILLING_MODEL_FLAT_FEE:
-			// For flat fee, just set the price
-			itemPriceReq.Price = convertAmountToSmallestUnit(p.Amount.InexactFloat64(), p.Currency)
-
-		default:
-			// Default to flat fee
-			itemPriceReq.Price = convertAmountToSmallestUnit(p.Amount.InexactFloat64(), p.Currency)
-		}
-
-		itemPrice, err := s.itemPriceService.CreateItemPrice(ctx, itemPriceReq)
 		if err != nil {
-			s.Logger.Error(ctx, "failed to create item price in Chargebee",
-				"plan_id", plan.ID,
-				"price_id", p.ID,
-				"item_price_id", itemPriceID,
-				"item_id", item.ID,
-				"error", err)
-			// Continue with other prices even if one fails
-			continue
+			itemPrice, err = s.createItemPrice(ctx, plan, p, itemFamily.ID)
+			if err != nil {
+				s.Logger.Error(ctx, "failed to create item price in Chargebee",
+					"plan_id", plan.ID,
+					"price_id", p.ID,
+					"error", err)
+				// Continue with other prices even if one fails
+				continue
+			}
 		}
-
-		s.Logger.Info(ctx, "successfully created item price in Chargebee",
-			"plan_id", plan.ID,
-			"price_id", p.ID,
-			"item_price_id", itemPrice.ID,
-			"item_id", item.ID,
-			"amount", itemPrice.Price,
-			"currency", itemPrice.CurrencyCode)
 
 		// Save entity mapping for price -> item_price
 		// Only one entry per price: FlexPrice price ID -> Chargebee item price ID
@@ -841,7 +731,7 @@ func (s *PlanSyncService) SyncPlanToChargebee(ctx context.Context, plan *plan.Pl
 			EnvironmentID:    p.EnvironmentID,
 			BaseModel:        types.GetDefaultBaseModel(ctx),
 			Metadata: map[string]interface{}{
-				"chargebee_charge_item_id": item.ID,
+				"chargebee_charge_item_id": itemPrice.ItemID,
 			},
 			ConnectionID: lo.ToPtr(conn.ID),
 		}
@@ -853,7 +743,7 @@ func (s *PlanSyncService) SyncPlanToChargebee(ctx context.Context, plan *plan.Pl
 			s.Logger.Error(ctx, "failed to save price entity mapping",
 				"price_id", p.ID,
 				"chargebee_item_price_id", itemPrice.ID,
-				"chargebee_item_id", item.ID,
+				"chargebee_item_id", itemPrice.ItemID,
 				"error", err)
 			// Don't fail the entire operation, just log the error
 		}
@@ -867,4 +757,111 @@ func (s *PlanSyncService) SyncPlanToChargebee(ctx context.Context, plan *plan.Pl
 		"successfully_synced", successCount)
 
 	return nil
+}
+
+// createItemPrice creates the charge item and the item price for one price; the item price id is the
+// FlexPrice price id.
+func (s *PlanSyncService) createItemPrice(ctx context.Context, plan *plan.Plan, p *price.Price, itemFamilyID string) (*ItemPriceResponse, error) {
+	// Create unique item for this price
+	// Format: charge_{uuid}
+	uniqueUUID := types.GenerateUUID()
+	itemID := fmt.Sprintf("charge_%s", uniqueUUID)
+
+	// Get display name (feature name if price has meter, otherwise plan name)
+	displayName := s.getDisplayNameForPrice(ctx, p, plan.Name)
+
+	// Use display name as external name for better invoice display
+	// Format: {display_name} - {currency} (e.g., "API Calls - USD" or "Pro Plan - USD")
+	// This makes invoices more readable than showing price_id
+	externalName := fmt.Sprintf("%s - %s", displayName, p.Currency)
+
+	itemReq := &ItemCreateRequest{
+		ID:              itemID,
+		Name:            itemID,   // Name matches ID format (must be unique)
+		Type:            "charge", // Charge type for one-time/recurring charges
+		ItemFamilyID:    itemFamilyID,
+		Description:     plan.Description,
+		ExternalName:    externalName, // Customer-facing name on invoices
+		EnabledInPortal: true,
+	}
+
+	item, err := s.itemService.CreateItem(ctx, itemReq)
+	if err != nil {
+		return nil, err
+	}
+
+	s.Logger.Info(ctx, "successfully created item in Chargebee",
+		"plan_id", plan.ID,
+		"price_id", p.ID,
+		"item_id", item.ID)
+
+	// Create item price for this price
+	// Item price ID should just be the FlexPrice price ID
+	itemPriceID := p.ID
+
+	// Map FlexPrice pricing model to Chargebee pricing model
+	pricingModel := mapPricingModel(p)
+
+	// Build item price request
+	itemPriceReq := &ItemPriceCreateRequest{
+		ID:           itemPriceID,
+		ItemID:       item.ID,
+		Name:         itemPriceID,
+		ExternalName: externalName, // Customer-facing name on invoices
+		PricingModel: pricingModel,
+		CurrencyCode: p.Currency,
+		Description:  plan.Description,
+	}
+
+	// Set price or tiers based on billing model
+	switch p.BillingModel {
+	case types.BILLING_MODEL_TIERED:
+		// For tiered/volume pricing, send tiers array
+		// Convert domain tiers to types.PriceTier slice
+		tiers := make([]*types.PriceTier, len(p.Tiers))
+		for i := range p.Tiers {
+			tiers[i] = &types.PriceTier{
+				UpTo:              p.Tiers[i].UpTo,
+				UnitAmount:        p.Tiers[i].UnitAmount,
+				FlatAmount:        p.Tiers[i].FlatAmount,
+				TransformQuantity: (*types.TransformQuantity)(p.Tiers[i].TransformQuantity),
+			}
+		}
+		itemPriceReq.Tiers = convertTiersForChargebee(tiers, p.Currency)
+		s.Logger.Info(ctx, "syncing tiered pricing to Chargebee",
+			"price_id", p.ID,
+			"tier_mode", p.TierMode,
+			"tier_count", len(p.Tiers))
+
+	case types.BILLING_MODEL_PACKAGE:
+		// For package pricing, set price and optionally period
+		itemPriceReq.Price = convertAmountToSmallestUnit(p.Amount.InexactFloat64(), p.Currency)
+		if p.TransformQuantity.DivideBy > 0 {
+			divideBy := p.TransformQuantity.DivideBy
+			itemPriceReq.Period = &divideBy
+		}
+
+	case types.BILLING_MODEL_FLAT_FEE:
+		// For flat fee, just set the price
+		itemPriceReq.Price = convertAmountToSmallestUnit(p.Amount.InexactFloat64(), p.Currency)
+
+	default:
+		// Default to flat fee
+		itemPriceReq.Price = convertAmountToSmallestUnit(p.Amount.InexactFloat64(), p.Currency)
+	}
+
+	itemPrice, err := s.itemPriceService.CreateItemPrice(ctx, itemPriceReq)
+	if err != nil {
+		return nil, err
+	}
+
+	s.Logger.Info(ctx, "successfully created item price in Chargebee",
+		"plan_id", plan.ID,
+		"price_id", p.ID,
+		"item_price_id", itemPrice.ID,
+		"item_id", item.ID,
+		"amount", itemPrice.Price,
+		"currency", itemPrice.CurrencyCode)
+
+	return itemPrice, nil
 }

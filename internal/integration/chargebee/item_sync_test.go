@@ -4,11 +4,14 @@ import (
 	"context"
 	"testing"
 
+	"github.com/chargebee/chargebee-go/v3"
+	"github.com/chargebee/chargebee-go/v3/models/itemprice"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/entityintegrationmapping"
 	"github.com/flexprice/flexprice/internal/domain/plan"
 	"github.com/flexprice/flexprice/internal/domain/price"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
@@ -50,7 +53,8 @@ func (f *fakeItemService) RetrieveItem(_ context.Context, itemID string) (*ItemR
 }
 
 type fakeItemPriceService struct {
-	created []*ItemPriceCreateRequest
+	created  []*ItemPriceCreateRequest
+	existing map[string]*ItemPriceResponse
 }
 
 func (f *fakeItemPriceService) CreateItemPrice(_ context.Context, req *ItemPriceCreateRequest) (*ItemPriceResponse, error) {
@@ -65,7 +69,10 @@ func (f *fakeItemPriceService) CreateItemPrice(_ context.Context, req *ItemPrice
 }
 
 func (f *fakeItemPriceService) RetrieveItemPrice(_ context.Context, itemPriceID string) (*ItemPriceResponse, error) {
-	return &ItemPriceResponse{ID: itemPriceID}, nil
+	if itemPrice, ok := f.existing[itemPriceID]; ok {
+		return itemPrice, nil
+	}
+	return nil, ierr.NewError("item price not found").Mark(ierr.ErrNotFound)
 }
 
 func TestSyncPlanToChargebee_SyncsThreePricesAndCreatesMappings(t *testing.T) {
@@ -228,6 +235,54 @@ func TestSyncPlanToChargebee_ContinuesWhenOneItemPriceFails(t *testing.T) {
 	require.False(t, seen["price_fail"])
 }
 
+func TestSyncPlanToChargebee_ReusesExistingItemPrice(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	ctx = context.WithValue(ctx, types.CtxTenantID, "tenant_test")
+	ctx = context.WithValue(ctx, types.CtxEnvironmentID, "env_test")
+	ctx = context.WithValue(ctx, types.CtxUserID, "user_test")
+
+	mappingRepo := newMemMappingRepo()
+	itemSvc := &fakeItemService{}
+	itemPriceSvc := &fakeItemPriceService{existing: map[string]*ItemPriceResponse{
+		"price_existing": {ID: "price_existing", ItemID: "charge_existing", CurrencyCode: "USD"},
+	}}
+
+	svc := &PlanSyncService{
+		PlanSyncServiceParams: PlanSyncServiceParams{
+			Client:                       connClient{},
+			EntityIntegrationMappingRepo: mappingRepo,
+			Logger:                       mustTestLogger(t),
+		},
+		itemFamilyService: &fakeItemFamilyService{},
+		itemService:       itemSvc,
+		itemPriceService:  itemPriceSvc,
+	}
+
+	p := &plan.Plan{ID: "plan_pro", Name: "Pro"}
+	prices := []*price.Price{
+		{ID: "price_existing", Currency: "USD", BillingModel: types.BILLING_MODEL_FLAT_FEE, Amount: decimal.NewFromInt(10), EnvironmentID: "env_test", BaseModel: types.GetDefaultBaseModel(ctx)},
+		{ID: "price_new", Currency: "USD", BillingModel: types.BILLING_MODEL_FLAT_FEE, Amount: decimal.NewFromInt(20), EnvironmentID: "env_test", BaseModel: types.GetDefaultBaseModel(ctx)},
+	}
+
+	require.NoError(t, svc.SyncPlanToChargebee(ctx, p, prices))
+
+	// Only the new price gets an item and an item price; the existing one is mapped as it is.
+	require.Len(t, itemSvc.created, 1)
+	require.Len(t, itemPriceSvc.created, 1)
+	require.Equal(t, "price_new", itemPriceSvc.created[0].ID)
+
+	byPrice := map[string]*entityintegrationmapping.EntityIntegrationMapping{}
+	for _, m := range mappingRepo.listByProvider(string(types.SecretProviderChargebee)) {
+		byPrice[m.EntityID] = m
+	}
+	require.Len(t, byPrice, 2)
+	require.Equal(t, "price_existing", byPrice["price_existing"].ProviderEntityID)
+	require.Equal(t, "charge_existing", byPrice["price_existing"].Metadata["chargebee_charge_item_id"])
+	require.Equal(t, itemSvc.created[0].ID, byPrice["price_new"].Metadata["chargebee_charge_item_id"])
+}
+
 type fakeItemPriceServiceWithFailure struct {
 	created     []*ItemPriceCreateRequest
 	failPriceID string
@@ -241,8 +296,8 @@ func (f *fakeItemPriceServiceWithFailure) CreateItemPrice(_ context.Context, req
 	return &ItemPriceResponse{ID: req.ID, ItemID: req.ItemID, CurrencyCode: req.CurrencyCode}, nil
 }
 
-func (f *fakeItemPriceServiceWithFailure) RetrieveItemPrice(_ context.Context, itemPriceID string) (*ItemPriceResponse, error) {
-	return &ItemPriceResponse{ID: itemPriceID}, nil
+func (f *fakeItemPriceServiceWithFailure) RetrieveItemPrice(_ context.Context, _ string) (*ItemPriceResponse, error) {
+	return nil, ierr.NewError("item price not found").Mark(ierr.ErrNotFound)
 }
 
 var _ ChargebeeItemFamilyService = (*fakeItemFamilyService)(nil)
@@ -308,4 +363,48 @@ func mustTestLogger(t *testing.T) *logger.Logger {
 	log, err := logger.NewLogger(cfg)
 	require.NoError(t, err)
 	return log
+}
+
+// duplicateItemPriceClient refuses every create as a duplicate and serves the existing item price on retrieve.
+type duplicateItemPriceClient struct {
+	ChargebeeClient
+	retrieved []string
+}
+
+func (c *duplicateItemPriceClient) CreateItemPrice(_ context.Context, params *itemprice.CreateRequestParams) (*chargebee.Result, error) {
+	return nil, requestError(&chargebee.Error{
+		HTTPStatusCode: 400,
+		APIErrorCode:   "duplicate_entry",
+		Msg:            "name resource with identifier " + params.Id + " already exists.",
+	}, "failed to create item price in Chargebee", "Failed to create item price in Chargebee")
+}
+
+func (c *duplicateItemPriceClient) RetrieveItemPrice(_ context.Context, itemPriceID string) (*chargebee.Result, error) {
+	c.retrieved = append(c.retrieved, itemPriceID)
+	return &chargebee.Result{ItemPrice: &itemprice.ItemPrice{
+		Id:           itemPriceID,
+		ItemId:       "item_existing",
+		PricingModel: "flat_fee",
+		Price:        1999,
+		CurrencyCode: "USD",
+	}}, nil
+}
+
+func TestCreateItemPrice_AdoptsExistingItemPrice(t *testing.T) {
+	t.Parallel()
+
+	client := &duplicateItemPriceClient{}
+	svc := &ItemPriceService{ItemPriceServiceParams: ItemPriceServiceParams{Client: client, Logger: mustTestLogger(t)}}
+
+	got, err := svc.CreateItemPrice(context.Background(), &ItemPriceCreateRequest{
+		ID:           "price_existing",
+		ItemID:       "item_existing",
+		PricingModel: "flat_fee",
+		Price:        1999,
+		CurrencyCode: "USD",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "price_existing", got.ID)
+	require.Equal(t, "item_existing", got.ItemID)
+	require.Equal(t, []string{"price_existing"}, client.retrieved)
 }

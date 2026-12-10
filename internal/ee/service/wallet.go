@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -168,6 +169,25 @@ type WalletService interface {
 // falls back to the last cached balance (if any), otherwise surfaces the
 // timeout as the original error.
 const walletBalanceComputeTimeout = 8 * time.Second
+
+// recordBalanceFallback logs and counts a cached balance served because the realtime computation failed.
+// A caller that gave up or a computation past its deadline is a slow path; anything else is a store failure.
+func (s *walletService) recordBalanceFallback(ctx context.Context, walletID string, err error) {
+	reason := "failed"
+	switch {
+	case ctx.Err() != nil:
+		reason = "caller_gone"
+	case errors.Is(err, context.DeadlineExceeded):
+		reason = "timeout"
+	}
+	metrics.RecordCounter(ctx, metrics.WalletBalanceFallbacks, 1, metrics.L(metrics.KeyReason, reason))
+
+	if reason != "failed" {
+		s.Logger.Info(ctx, "wallet balance fallback to cache", "wallet_id", walletID, "reason", reason, "error", err.Error())
+		return
+	}
+	s.Logger.Error(ctx, "wallet balance fallback to cache", "wallet_id", walletID, "reason", reason, "error", err.Error())
+}
 
 type walletService struct {
 	ServiceParams
@@ -3358,22 +3378,7 @@ func (s *walletService) GetWalletBalanceV2(ctx context.Context, walletID string)
 
 		resp, err := s.computeRealtimeBalance(computeCtx, w)
 		if err != nil {
-			// Parent context was canceled or its deadline exceeded, the caller has given up
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				message := "wallet balance computation canceled"
-				if ctxErr == context.DeadlineExceeded {
-					message = "wallet balance computation timed out"
-				}
-				s.Logger.Error(ctx, message, "wallet_id", walletID, "error", err.Error())
-				return s.buildResponseFromCachedBalance(w, *cached), nil
-			}
-			s.Logger.Error(ctx, "wallet balance fallback to cache",
-				"wallet_id", walletID,
-				"tenant_id", types.GetTenantID(ctx),
-				"environment_id", types.GetEnvironmentID(ctx),
-				"endpoint", "real_time",
-				"error", err.Error(),
-			)
+			s.recordBalanceFallback(ctx, walletID, err)
 			return s.buildResponseFromCachedBalance(w, *cached), nil
 		}
 
@@ -3764,22 +3769,7 @@ func (s *walletService) GetWalletBalanceFromCache(ctx context.Context, walletID 
 
 		resp, err := s.computeRealtimeBalance(computeCtx, w)
 		if err != nil {
-			// Parent context was canceled or its deadline exceeded, the caller has given up
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				message := "wallet balance computation canceled"
-				if ctxErr == context.DeadlineExceeded {
-					message = "wallet balance computation timed out"
-				}
-				s.Logger.Error(ctx, message, "wallet_id", walletID, "error", err.Error())
-				return s.buildResponseFromCachedBalance(w, *cached), nil
-			}
-			s.Logger.Error(ctx, "wallet balance fallback to cache",
-				"wallet_id", walletID,
-				"tenant_id", types.GetTenantID(ctx),
-				"environment_id", types.GetEnvironmentID(ctx),
-				"endpoint", "real_time",
-				"error", err.Error(),
-			)
+			s.recordBalanceFallback(ctx, walletID, err)
 			return s.buildResponseFromCachedBalance(w, *cached), nil
 		}
 

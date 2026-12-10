@@ -121,7 +121,15 @@ func (s *InMemoryCreditGrantApplicationStore) FindAllScheduledApplications(ctx c
 		ApplicationStatuses: []types.ApplicationStatus{types.ApplicationStatusPending, types.ApplicationStatusFailed},
 	}
 
-	return s.List(ctx, filter)
+	applications, err := s.List(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+
+	// A failed application is retried only up to the cap, as the Postgres repository does.
+	return lo.Filter(applications, func(cga *creditgrantapplication.CreditGrantApplication, _ int) bool {
+		return cga.ApplicationStatus == types.ApplicationStatusPending || cga.RetryCount < types.CreditGrantMaxFailedRetries
+	}), nil
 }
 
 // FindByIdempotencyKey finds a credit grant application by idempotency key
