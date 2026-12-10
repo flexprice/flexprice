@@ -11,13 +11,16 @@ reviews:
   poem: false
   auto_review:
     enabled: true
-    # Review PRs into main and develop. The develop->main promotion PR
-    # is also a PR into main, which base_branches cannot exclude on its
-    # own; the skip-coderabbit workflow posts `@coderabbitai ignore` on
-    # those (head=develop, base=main) to suppress the review.
+    drafts: false
+    # The default branch (main) is always reviewed; base_branches only adds
+    # to it. The skip-coderabbit workflow posts `@coderabbitai ignore` on the
+    # develop->main promotion PRs, which is the only way to skip a PR into main.
     base_branches:
-      - ^main$
       - ^develop$
+    # Bot authors get no review; a person reviews what they open.
+    ignore_usernames:
+      - "devin-ai-integration[bot]"
+      - "dependabot[bot]"
   # Generated SDKs, specs and the generated ent root files. ent/schema is
   # hand-written and stays in scope; an include pattern would turn this list
   # into an allowlist, so the generated ent/<entity>/ directories stay reviewable.

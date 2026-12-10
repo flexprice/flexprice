@@ -2,7 +2,7 @@
 
 Flexprice is monetization infrastructure for AI-native and SaaS companies: usage metering, credits, pricing, invoicing and payments. It is one Go service (Gin, Uber FX, Ent, Temporal, Kafka) over PostgreSQL and ClickHouse that `FLEXPRICE_DEPLOYMENT_MODE` splits into `api`, `consumer`, `temporal_worker` and `admin` processes. The core is AGPLv3; `internal/ee/` is commercial.
 
-`CLAUDE.md` includes this file. A directory's own `AGENTS.md` adds what is specific to that directory and is loaded when you work there; `ent/schema/AGENTS.md` and `internal/repository/ent/AGENTS.md` carry the schema and repository conventions. Commands, local stack and environment setup: [docs/operations/development.md](docs/operations/development.md).
+`CLAUDE.md` includes this file. A directory's own `AGENTS.md` adds what is specific to that directory and is loaded when you work there; `ent/schema/AGENTS.md`, `internal/repository/ent/AGENTS.md` and `internal/activity/AGENTS.md` carry the schema, repository and activity-log conventions. Commands, local stack and environment setup: [docs/operations/development.md](docs/operations/development.md).
 
 ## What we never compromise on
 
@@ -77,7 +77,7 @@ The commonest defect is a change that works on the path you tested and is missin
 - **Preview and real.** Invoice preview, subscription change preview and usage analytics must agree with what finalize and billing actually produce.
 - **The way back out.** Create needs cancel or void, pause needs resume, a schedule needs delete. A one-way door that is not meant to be one is a bug.
 - **Billing entities on and off.** `ScopeTo*` is a no-op when billing entities are off, so a missing scope only shows up on. Test the provider path with billing entities enabled and an owned connection.
-- **Activity log.** A new entity that users act on is registered in `internal/activity/entities.go`; a new state change declares its action. Use the `activity-log-entity` skill.
+- **Activity log.** A new entity that users act on is registered in `internal/activity/entities.go`; a new state change declares its action. Procedure: `internal/activity/AGENTS.md`.
 - **Webhooks and events.** A new provider webhook event is listed in `cmd/migrate/data.json`. A new system event has a consumer that tolerates duplicates and arrival out of order.
 - **Backfill.** A new aggregation handles the events that already exist.
 - **The in-memory store.** A new or changed domain repository method is mirrored in `internal/testutil/inmemory_<entity>_store.go`, or the service tests cannot run.
@@ -98,7 +98,7 @@ Handlers are idempotent. Order is by event timestamp, not arrival. Every Kafka c
 Every stored instant is whole microseconds, because lib/pq rounds nanoseconds half-up. Four boundaries hold the contract, and business code never calls `.Truncate(time.Microsecond)`: `clock.Now()`; the Gin bindings in `internal/rest/middleware/binding.go`; the Temporal interceptor in `internal/temporal/interceptor/time_precision_interceptor.go`; the ent hook in `internal/postgres/ent_hooks.go`. Billing period edges are whole seconds (`CreateSubscriptionRequest.ApplyDefaults` drops the fraction). A commitment date within a second after an edge is that edge (`atPeriodEdge`). ClickHouse keeps its own precision (`DateTime64(3)`) and event timestamps are never exact-compared against stored rows. Lint LL010.
 
 ### Activity log
-Writes to registered entities return their rows. New fields on a registered domain struct are stored in the snapshot unless tagged `activity:"redact"` (secrets, provider payloads) or `activity:"drop"` (bookkeeping, personal data). Actors are ids only. The full procedure is the `activity-log-entity` skill.
+Writes to registered entities return their rows. New fields on a registered domain struct are stored in the snapshot unless tagged `activity:"redact"` (secrets, provider payloads) or `activity:"drop"` (bookkeeping, personal data). Actors are ids only. The full procedure is `internal/activity/AGENTS.md`.
 
 ### Billing entity scope
 Each connection belongs to one billing entity. Lookups return only the connection of the entity in ctx and return none when ctx has no entity but owned connections exist. Scope once at the service entry point with `ScopeToCustomer`, `ScopeToInvoice`, `ScopeToSubscription`, `ScopeToPayment` or `ScopeToConnection` and pass that ctx down.
