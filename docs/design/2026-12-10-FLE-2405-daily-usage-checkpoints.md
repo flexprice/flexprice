@@ -66,7 +66,7 @@ Then price each line item on its own quantity, as today.
 
 The partial-day and gap reads run **without `FINAL`**, like today's wallet read. They are read again on every request, so a duplicate that is not merged yet is a short overcount that goes away after the merge. Effects:
 
-- **Split day:** the second price's quantity is the day row minus the first price's partial. A duplicate in the partial moves a few units between the two prices, but the day total stays exact.
+- **Split day:** both parts of the day are read from ClickHouse. A duplicate not merged yet overcounts that day for a short time: a stored 10 can read as 6 + 6 = 12.
 - **First day:** a short overcount until the merge, the same as today's wallet.
 - These days are at least 3 hours old, so most of their duplicates are already merged.
 
@@ -79,16 +79,16 @@ Period starts Nov 29 09:30 UTC. Plan price changes from A to B on Dec 1 at 15:22
 | Line item | Dates | Quantity comes from |
 |---|---|---|
 | A | Nov 29 09:30 to Dec 1 15:22 | ClickHouse for Nov 29 09:30-24:00, Nov 30 row, ClickHouse for Dec 1 00:00-15:22 |
-| B | Dec 1 15:22 to now | Dec 1 row minus the 00:00-15:22 part, Dec 2 to Dec 9 rows, Dec 10 row (up to 08:00), then ClickHouse gap and Redis after 08:00 |
+| B | Dec 1 15:22 to now | ClickHouse for Dec 1 15:22-24:00, Dec 2 to Dec 9 rows, Dec 10 row (up to 08:00), then ClickHouse gap and Redis after 08:00 |
 
-For SUM and COUNT, the other side of a split day is a subtraction, so a split day costs one ClickHouse query. MAX needs a query for each side. Sarvam has no MAX meters.
+A split day is read from ClickHouse in two parts, one query per part and aggregation. The stored Dec 1 row is not used.
 
 ### Price changes
 
 Nothing runs when a price changes. The next wallet read uses the new line items:
 
 - If the change is on a day boundary, there is no extra query.
-- If it is mid-day, each read of that customer makes one small ClickHouse query for that day, until the period ends.
+- If it is mid-day, each read of that customer makes two small ClickHouse queries for that day (one per side of the change), until the period ends.
 
 Sarvam's Dec-1 change happened at 10:11, 10:12 and 15:22 UTC, when plan sync ran. So mid-day is the normal case.
 
@@ -97,7 +97,7 @@ Sarvam's Dec-1 change happened at 10:11, 10:12 and 15:22 UTC, when plan sync ran
 Each partial day is one single-customer ClickHouse query over less than 24 hours, without `FINAL`, on every wallet read:
 
 - About half of Sarvam's subscriptions (1.4M) start mid-day, so their reads always make this query for the first day.
-- After a mid-day price change, every read makes one more for that day.
+- After a mid-day price change, every read makes two more for that day.
 
 This is far cheaper than today's month-long read, but a fast read is no longer free of ClickHouse for those customers. If it shows up in latency or ClickHouse load, split rows at those instants (the timestamp columns allow it) rather than adding a cache.
 
@@ -110,7 +110,7 @@ From the last 30 days: about 20k to 34k active customers a day, about 4.7 meters
 | New rows per day | 96k to 159k |
 | Rows after two months | about 8 to 9M, 2 to 3 GB with the index (no cleanup yet, see section 8) |
 | Hourly writes | same as today: one upsert per active customer and meter |
-| Wallet read | about 150 rows summed (5 meters × 30 days), one index scan, plus one small ClickHouse query per partial day |
+| Wallet read | about 150 rows summed (5 meters × 30 days), one index scan, plus one small ClickHouse query per partial-day piece |
 | First checkpoint | about 4M rows written once, in batches, off-peak |
 | ClickHouse, first checkpoint | one query per 500 customers instead of one per customer |
 
@@ -146,7 +146,7 @@ The old period rows in `meter_usage_checkpoints` (`period_start IS NOT NULL`) ar
 
 ## 7. Rollout
 
-1. Ship with usage rollup off. Check migrations ran.
+1. Turn usage rollup off (`usage_rollup.enabled: false`) before the deploy, and deploy outside :10-:20. The migration deletes the watermarks; a checkpoint run of the old version committing after that would write a watermark with no daily rows behind it. Check migrations ran, then turn usage rollup back on.
 2. Shadow on the e2e tenants. Compare shadow reads for a few days.
 3. Sarvam shadow. Enable at night IST, because the first checkpoint lands in the first runs.
 4. Sarvam served. Roll back by removing the tenant from the list: reads go back to ClickHouse at once, invoices are never affected.
@@ -157,4 +157,4 @@ The old period rows in `meter_usage_checkpoints` (`period_start IS NOT NULL`) ar
 - **Missed eligibility hook:** if a write path forgets `ClearEligibility`, the customer stays eligible. Fix later with an expiry on the eligibility flag.
 - **India consumer metrics are off:** ingestion cannot be seen or alerted on in India.
 - **Retention:** day rows are never deleted yet, about 150k a day for Sarvam. Add a daily cleanup of rows older than about two periods before the table gets large.
-- **Partial-day reads are one ClickHouse query per window per aggregation:** usually 1 to 2 per read for Sarvam. If that shows up in latency, read all of a customer's partial windows (and the gap after the watermark) in one query, grouped by meter and window.
+- **Partial-day reads are one ClickHouse query per window per aggregation:** usually 1 to 3 per read for Sarvam. If that shows up in latency, read all of a customer's partial windows (and the gap after the watermark) in one query, grouped by meter and window.

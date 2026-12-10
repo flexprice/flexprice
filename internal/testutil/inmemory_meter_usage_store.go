@@ -805,15 +805,16 @@ func (s *InMemoryMeterUsageStore) GetUsageByCustomerAndMeter(_ context.Context, 
 		if !matchRecord(r, params) {
 			continue
 		}
-		key := r.MeterID + "|" + r.ID
-		if _, dup := seen[key]; dup {
-			continue
-		}
-		seen[key] = struct{}{}
 		var day time.Time
 		if params.WindowSize == types.WindowSizeDay {
 			day = r.Timestamp.UTC().Truncate(24 * time.Hour)
 		}
+		// An id is counted once per group: per day when grouping by day, as ClickHouse does.
+		key := r.MeterID + "|" + r.ID + "|" + day.String()
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
 		customerMeter := r.ExternalCustomerID + "|" + r.MeterID + "|" + day.String()
 		t, ok := byCustomerMeter[customerMeter]
 		switch {
