@@ -253,7 +253,25 @@ func DispatchInvoiceVendorSync(
 		"environment_id", in.EnvironmentID,
 	)
 
-	dispatchErrs := runTriggers([]providerTrigger{
+	dispatchErrs := runTriggers(invoiceVendorTriggers(ctx, connRepo, eimRepo, temporalSvc, log, in), dispatchOpts)
+
+	if len(dispatchErrs) > 0 {
+		return fmt.Errorf("integration_events: one or more provider dispatches failed for invoice %s: %w", in.InvoiceID, errors.Join(dispatchErrs...))
+	}
+
+	return nil
+}
+
+// invoiceVendorTriggers lists one invoice sync start per provider in types.InvoiceSyncProviders.
+func invoiceVendorTriggers(
+	ctx context.Context,
+	connRepo connection.Repository,
+	eimRepo entityintegrationmapping.Repository,
+	temporalSvc temporalservice.TemporalService,
+	log *logger.Logger,
+	in invoiceVendorSyncInput,
+) []providerTrigger {
+	return []providerTrigger{
 		{types.SecretProviderStripe, func() error { return triggerStripeIfEnabled(ctx, connRepo, eimRepo, temporalSvc, log, in) }},
 		{types.SecretProviderRazorpay, func() error { return triggerRazorpayIfEnabled(ctx, connRepo, eimRepo, temporalSvc, log, in) }},
 		{types.SecretProviderChargebee, func() error { return triggerChargebeeIfEnabled(ctx, connRepo, eimRepo, temporalSvc, log, in) }},
@@ -265,13 +283,7 @@ func DispatchInvoiceVendorSync(
 		{types.SecretProviderZohoBooks, func() error { return triggerZohoBooksIfEnabled(ctx, connRepo, eimRepo, temporalSvc, log, in) }},
 		{types.SecretProviderWhop, func() error { return triggerWhopIfEnabled(ctx, connRepo, eimRepo, temporalSvc, log, in) }},
 		{types.SecretProviderTabs, func() error { return triggerTabsIfEnabled(ctx, connRepo, eimRepo, temporalSvc, log, in) }},
-	}, dispatchOpts)
-
-	if len(dispatchErrs) > 0 {
-		return fmt.Errorf("integration_events: one or more provider dispatches failed for invoice %s: %w", in.InvoiceID, errors.Join(dispatchErrs...))
 	}
-
-	return nil
 }
 
 // DispatchCustomerVendorSync starts Temporal customer-sync workflows for each enabled provider.

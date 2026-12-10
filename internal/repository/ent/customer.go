@@ -133,8 +133,8 @@ func (r *customerRepository) Get(ctx context.Context, id string) (*domainCustome
 	})
 	defer FinishSpan(span)
 
-	// Try to get from cache first
-	if cachedCustomer := r.GetCache(ctx, id); cachedCustomer != nil {
+	// Try to get from cache first; a forced-writer read skips it, since a replica read can have cached an old row.
+	if cachedCustomer := r.getCacheUnlessForceWriter(ctx, id); cachedCustomer != nil {
 		// Stale cache must not outlive suppression
 		if types.IsCustomerStatusReadable(cachedCustomer.Status) {
 			return cachedCustomer, nil
@@ -768,6 +768,13 @@ func (r *customerRepository) SetCache(ctx context.Context, customer *domainCusto
 
 	cacheKey := cache.GenerateKey(ctx, cache.PrefixCustomer, customer.ID)
 	r.redisCache.Set(ctx, cacheKey, customer, cache.ExpiryDefaultRedis)
+}
+
+func (r *customerRepository) getCacheUnlessForceWriter(ctx context.Context, id string) *domainCustomer.Customer {
+	if types.ShouldForceWriter(ctx) {
+		return nil
+	}
+	return r.GetCache(ctx, id)
 }
 
 func (r *customerRepository) GetCache(ctx context.Context, id string) *domainCustomer.Customer {

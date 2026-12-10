@@ -43,6 +43,11 @@ func (a *InvoiceSyncActivities) SyncInvoiceToRazorpay(ctx context.Context, input
 		return err
 	}
 
+	disabled, err := a.invoiceService.IsInvoiceSyncDisabled(ctx, input.InvoiceID, types.SecretProviderRazorpay)
+	if err != nil || disabled {
+		return err
+	}
+
 	if err := a.invoiceService.SyncInvoiceToRazorpayIfEnabled(ctx, input.InvoiceID); err != nil {
 		a.logger.Error(ctx, "failed to sync invoice to Razorpay",
 			"error", err,

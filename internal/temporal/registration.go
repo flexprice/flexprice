@@ -161,6 +161,7 @@ func RegisterWorkflowsAndActivities(
 	)
 
 	entityScope := service.NewBillingEntityService(params)
+	invoiceService := service.NewInvoiceService(params)
 
 	// HubSpot activities - clean and simple, delegates to existing services
 	hubspotDealSyncActivities := hubspotActivities.NewDealSyncActivities(
@@ -171,6 +172,7 @@ func RegisterWorkflowsAndActivities(
 
 	hubspotInvoiceSyncActivities := hubspotActivities.NewInvoiceSyncActivities(
 		params.IntegrationFactory,
+		invoiceService,
 		entityScope,
 		params.Logger,
 	)
@@ -200,6 +202,7 @@ func RegisterWorkflowsAndActivities(
 	nomodInvoiceSyncActivities := nomodActivities.NewInvoiceSyncActivities(
 		params.IntegrationFactory,
 		customerService,
+		invoiceService,
 		entityScope,
 		params.Logger,
 	)
@@ -214,16 +217,16 @@ func RegisterWorkflowsAndActivities(
 	whopInvoiceSyncActivities := whopActivities.NewInvoiceSyncActivities(
 		params.IntegrationFactory,
 		customerService,
+		invoiceService,
 		entityScope,
 		params.Logger,
 	)
 
 	// Moyasar activities
-	moyasarInvoiceService := service.NewInvoiceService(params)
 	moyasarInvoiceSyncActivities := moyasarActivities.NewInvoiceSyncActivities(
 		params.IntegrationFactory,
 		customerService,
-		moyasarInvoiceService,
+		invoiceService,
 		entityScope,
 		params.Logger,
 	)
@@ -232,6 +235,7 @@ func RegisterWorkflowsAndActivities(
 	paddleInvoiceSyncActivities := paddleActivities.NewInvoiceSyncActivities(
 		params.IntegrationFactory,
 		customerService,
+		invoiceService,
 		entityScope,
 		params.Logger,
 	)
@@ -244,6 +248,7 @@ func RegisterWorkflowsAndActivities(
 	)
 	paddleSubscriptionSyncActivities := paddleActivities.NewSubscriptionSyncActivities(
 		params.IntegrationFactory,
+		invoiceService,
 		entityScope,
 		params.Logger,
 	)
@@ -294,6 +299,7 @@ func RegisterWorkflowsAndActivities(
 	)
 	zohoInvoiceSyncActivities := zohoActivities.NewInvoiceSyncActivities(
 		params.IntegrationFactory,
+		invoiceService,
 		entityScope,
 		params.Logger,
 	)
@@ -306,6 +312,7 @@ func RegisterWorkflowsAndActivities(
 	)
 	tabsInvoiceSyncActivities := tabsActivities.NewInvoiceSyncActivities(
 		params.IntegrationFactory,
+		invoiceService,
 		entityScope,
 		params.Logger,
 	)
@@ -562,6 +569,7 @@ func buildWorkerConfig(
 			paddleCustomerSyncActivities.EnsureCustomerSyncedToPaddle,
 			paddleSubscriptionSyncActivities.SyncSubscriptionToPaddle,
 			paddleSubscriptionSyncActivities.CheckSubscriptionSyncStatus,
+			paddleSubscriptionSyncActivities.IsSubscriptionSyncDisabled,
 			prepareEventsActivities.CreateFeatureAndPriceActivity,
 			prepareEventsActivities.RolloutToSubscriptionsActivity,
 		)

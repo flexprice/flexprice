@@ -11444,8 +11444,9 @@ definitions:
       settings:
         allOf:
         - $ref: '#/definitions/types.SettingsOverride'
-        description: settings merges into the customer's setting overrides when provided;
-          send {} to inherit the environment settings
+        description: 'settings merges into the customer''s setting overrides when
+          provided; send {} to inherit the environment''s subscription_config, and
+          integration_sync: {} to clear the provider lists'
       tax_treatment:
         allOf:
         - $ref: '#/definitions/types.TaxTreatment'
@@ -11862,8 +11863,9 @@ definitions:
       settings:
         allOf:
         - $ref: '#/definitions/types.SettingsOverride'
-        description: Settings merges into the subscription's setting overrides when
-          provided; send {} to inherit.
+        description: 'Settings merges into the subscription''s setting overrides when
+          provided; send {} to inherit subscription_config, and integration_sync:
+          {} to clear the provider lists.'
       status:
         $ref: '#/definitions/types.SubscriptionStatus'
     type: object
@@ -16448,6 +16450,8 @@ definitions:
     type: object
   types.SettingsOverride:
     properties:
+      integration_sync:
+        $ref: '#/definitions/types.IntegrationSyncOverride'
       subscription_config:
         $ref: '#/definitions/types.SubscriptionConfigOverride'
     type: object
@@ -18614,6 +18618,15 @@ definitions:
     x-enum-varnames:
     - EmailTypeInvoice
     - EmailTypeInvoicePaymentReminder
+  types.EntitySyncOverride:
+    properties:
+      disabled_providers:
+        description: Providers that do not receive these invoices; send an empty list
+          to clear it.
+        items:
+          $ref: '#/definitions/types.SecretProvider'
+        type: array
+    type: object
   types.EventDeletionRecheck:
     properties:
       checked_at:
@@ -18718,6 +18731,11 @@ definitions:
         $ref: '#/definitions/types.PaymentAttemptMethod'
       wallet:
         $ref: '#/definitions/types.WalletDetails'
+    type: object
+  types.IntegrationSyncOverride:
+    properties:
+      invoice:
+        $ref: '#/definitions/types.EntitySyncOverride'
     type: object
   types.JournalEntryStatus:
     enum:

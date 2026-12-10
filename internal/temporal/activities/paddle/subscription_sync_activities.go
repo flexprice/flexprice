@@ -18,6 +18,7 @@ import (
 // SubscriptionSyncActivities handles Paddle subscription sync activities.
 type SubscriptionSyncActivities struct {
 	integrationFactory *integration.Factory
+	invoiceService     interfaces.InvoiceService
 	entityScope        interfaces.BillingEntityScope
 	logger             *logger.Logger
 }
@@ -25,14 +26,37 @@ type SubscriptionSyncActivities struct {
 // NewSubscriptionSyncActivities creates a new SubscriptionSyncActivities.
 func NewSubscriptionSyncActivities(
 	integrationFactory *integration.Factory,
+	invoiceService interfaces.InvoiceService,
 	entityScope interfaces.BillingEntityScope,
 	log *logger.Logger,
 ) *SubscriptionSyncActivities {
 	return &SubscriptionSyncActivities{
 		integrationFactory: integrationFactory,
+		invoiceService:     invoiceService,
 		entityScope:        entityScope,
 		logger:             log,
 	}
+}
+
+// IsSubscriptionSyncDisabled reports whether the subscription or its billed customer turned Paddle off.
+// Checked before any Paddle setup, so a turned-off subscription gets no Paddle customer or checkout.
+func (a *SubscriptionSyncActivities) IsSubscriptionSyncDisabled(
+	ctx context.Context,
+	input models.PaddleSubscriptionSyncWorkflowInput,
+) (bool, error) {
+	if err := input.Validate(); err != nil {
+		return false, temporal.NewNonRetryableApplicationError(err.Error(), "ValidationError", err)
+	}
+
+	ctx = types.SetTenantID(ctx, input.TenantID)
+	ctx = types.SetEnvironmentID(ctx, input.EnvironmentID)
+
+	ctx, err := billingentity.ScopeActivity(ctx, a.entityScope, input.CustomerID, "", input.SubscriptionID)
+	if err != nil {
+		return false, err
+	}
+
+	return a.invoiceService.IsSubscriptionInvoiceSyncDisabled(ctx, input.SubscriptionID, types.SecretProviderPaddle)
 }
 
 // SyncSubscriptionToPaddle creates the $0 bootstrap Paddle transaction for a subscription.
@@ -140,7 +164,8 @@ func (a *SubscriptionSyncActivities) SyncSubscriptionToPaddle(
 
 // CheckSubscriptionSyncStatus checks whether the subscription linked to the given invoice
 // has an activated Paddle mapping.
-// It returns a SubscriptionSyncStatusResult with Status "activated" or "not_synced",
+// It returns a SubscriptionSyncStatusResult with Status "activated", "not_synced", or
+// SubscriptionSyncStatusInvoiceSyncDisabled when the invoice's customer or subscription turned Paddle off,
 // plus the resolved SubscriptionID and CustomerID so the parent workflow can pass them
 // directly to the child PaddleSubscriptionSyncWorkflow.
 func (a *SubscriptionSyncActivities) CheckSubscriptionSyncStatus(
@@ -158,6 +183,15 @@ func (a *SubscriptionSyncActivities) CheckSubscriptionSyncStatus(
 	ctx, err := billingentity.ScopeActivity(ctx, a.entityScope, input.CustomerID, input.InvoiceID, input.SubscriptionID)
 	if err != nil {
 		return nil, err
+	}
+
+	// Checked before any Paddle setup, so a turned-off invoice does not start subscription sync.
+	disabled, err := a.invoiceService.IsInvoiceSyncDisabled(ctx, input.InvoiceID, types.SecretProviderPaddle)
+	if err != nil {
+		return nil, err
+	}
+	if disabled {
+		return &models.SubscriptionSyncStatusResult{Status: models.SubscriptionSyncStatusInvoiceSyncDisabled}, nil
 	}
 
 	paddleIntegration, err := a.integrationFactory.GetPaddleIntegration(ctx)

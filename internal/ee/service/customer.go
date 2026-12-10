@@ -35,7 +35,10 @@ func (s *customerService) CreateCustomer(ctx context.Context, req dto.CreateCust
 		return nil, err
 	}
 
-	cust := req.ToCustomer(ctx)
+	cust, err := req.ToCustomer(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	// Validate address fields
 	if err := customer.ValidateAddress(cust); err != nil {
@@ -238,7 +241,12 @@ func (s *customerService) UpdateCustomer(ctx context.Context, id string, req dto
 		return nil, err
 	}
 
-	cust, err := s.CustomerRepo.Get(ctx, id)
+	// Settings merge into the stored value, so read it from the writer, not a lagging replica.
+	readCtx := ctx
+	if req.Settings != nil {
+		readCtx = types.WithForceWriter(ctx)
+	}
+	cust, err := s.CustomerRepo.Get(readCtx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -281,7 +289,11 @@ func (s *customerService) UpdateCustomer(ctx context.Context, id string, req dto
 		cust.ContactPersons = req.ContactPersons
 	}
 	if req.Settings != nil {
-		cust.Settings = dto.MergeSettingsOverride(cust.Settings, req.Settings)
+		settings, err := dto.MergeSettingsOverride(cust.Settings, req.Settings)
+		if err != nil {
+			return nil, err
+		}
+		cust.Settings = settings
 	}
 
 	// Update address fields

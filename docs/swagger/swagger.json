@@ -34419,7 +34419,7 @@
                     "type": "string"
                 },
                 "settings": {
-                    "description": "settings merges into the customer's setting overrides when provided; send {} to inherit the environment settings",
+                    "description": "settings merges into the customer's setting overrides when provided; send {} to inherit the environment's subscription_config, and integration_sync: {} to clear the provider lists",
                     "$ref": "#/definitions/types.SettingsOverride"
                 },
                 "tax_treatment": {
@@ -34949,7 +34949,7 @@
                     "$ref": "#/definitions/types.ProrationBehavior"
                 },
                 "settings": {
-                    "description": "Settings merges into the subscription's setting overrides when provided; send {} to inherit.",
+                    "description": "Settings merges into the subscription's setting overrides when provided; send {} to inherit subscription_config, and integration_sync: {} to clear the provider lists.",
                     "$ref": "#/definitions/types.SettingsOverride"
                 },
                 "status": {
@@ -41025,6 +41025,9 @@
         "types.SettingsOverride": {
             "type": "object",
             "properties": {
+                "integration_sync": {
+                    "$ref": "#/definitions/types.IntegrationSyncOverride"
+                },
                 "subscription_config": {
                     "$ref": "#/definitions/types.SubscriptionConfigOverride"
                 }
@@ -43800,6 +43803,18 @@
                 "EmailTypeInvoicePaymentReminder"
             ]
         },
+        "types.EntitySyncOverride": {
+            "type": "object",
+            "properties": {
+                "disabled_providers": {
+                    "description": "Providers that do not receive these invoices; send an empty list to clear it.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.SecretProvider"
+                    }
+                }
+            }
+        },
         "types.EventDeletionRecheck": {
             "type": "object",
             "properties": {
@@ -43939,6 +43954,14 @@
                 },
                 "wallet": {
                     "$ref": "#/definitions/types.WalletDetails"
+                }
+            }
+        },
+        "types.IntegrationSyncOverride": {
+            "type": "object",
+            "properties": {
+                "invoice": {
+                    "$ref": "#/definitions/types.EntitySyncOverride"
                 }
             }
         },

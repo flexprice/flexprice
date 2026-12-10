@@ -942,6 +942,93 @@ func (s *InvoiceServiceSuite) TestInvoiceUnskipCounted() {
 	s.Equal(before+1, r.Sum("invoice.transitions", match))
 }
 
+func (s *InvoiceServiceSuite) TestIsInvoiceSyncDisabled() {
+	ctx := s.GetContext()
+
+	tests := []struct {
+		name          string
+		customer      *types.SettingsOverride // the billed customer
+		owner         *types.SettingsOverride // set with separatePayer: the subscription's own customer
+		subscription  *types.SettingsOverride
+		separatePayer bool
+		missingSub    bool
+		oneOff        bool
+		marketplace   bool
+		want          bool
+	}{
+		{name: "no_overrides"},
+		{name: "customer_turns_provider_off", customer: invoiceSyncOff(types.SecretProviderStripe), want: true},
+		{name: "subscription_turns_provider_off", subscription: invoiceSyncOff(types.SecretProviderStripe), want: true},
+		{
+			name:         "other_providers_turned_off",
+			customer:     invoiceSyncOff(types.SecretProviderRazorpay),
+			subscription: invoiceSyncOff(types.SecretProviderZohoBooks),
+		},
+		{name: "one_off_invoice_customer_turns_provider_off", customer: invoiceSyncOff(types.SecretProviderStripe), oneOff: true, want: true},
+		{name: "payer_turns_provider_off", customer: invoiceSyncOff(types.SecretProviderStripe), separatePayer: true, want: true},
+		{name: "only_subscription_owner_turns_provider_off", owner: invoiceSyncOff(types.SecretProviderStripe), separatePayer: true},
+		// Deleted subscriptions are archived, which the repository reads as not found.
+		{name: "missing_subscription_has_no_override", subscription: invoiceSyncOff(types.SecretProviderStripe), missingSub: true},
+		{name: "marketplace_subscription_skips_stripe", marketplace: true, want: true},
+	}
+
+	for i, tc := range tests {
+		s.Run(tc.name, func() {
+			id := fmt.Sprintf("sync_off_%d", i)
+			newCustomer := func(suffix string, settings *types.SettingsOverride) *customer.Customer {
+				cust := &customer.Customer{
+					ID:         "cust_" + id + suffix,
+					ExternalID: "ext_" + id + suffix,
+					Name:       id + suffix,
+					Settings:   settings,
+					BaseModel:  types.GetDefaultBaseModel(ctx),
+				}
+				s.Require().NoError(s.GetStores().CustomerRepo.Create(ctx, cust))
+				return cust
+			}
+			payer := newCustomer("", tc.customer)
+
+			inv := &invoice.Invoice{
+				ID:         "inv_" + id,
+				CustomerID: payer.ID,
+				BaseModel:  types.GetDefaultBaseModel(ctx),
+			}
+			if !tc.oneOff {
+				sub := &subscription.Subscription{
+					ID:         "sub_" + id,
+					CustomerID: payer.ID,
+					Settings:   tc.subscription,
+					BaseModel:  types.GetDefaultBaseModel(ctx),
+				}
+				if tc.separatePayer {
+					sub.CustomerID = newCustomer("_owner", tc.owner).ID
+					sub.InvoicingCustomerID = lo.ToPtr(payer.ID)
+				}
+				if !tc.missingSub {
+					s.Require().NoError(s.GetStores().SubscriptionRepo.Create(ctx, sub))
+				}
+				inv.SubscriptionID = &sub.ID
+			}
+			if tc.marketplace {
+				s.Require().NoError(s.GetStores().EntityIntegrationMappingRepo.Create(ctx, &entityintegrationmapping.EntityIntegrationMapping{
+					ID:               "eim_" + id,
+					EntityID:         *inv.SubscriptionID,
+					EntityType:       types.IntegrationEntityTypeSubscription,
+					ProviderType:     string(types.SecretProviderAWSMarketplace),
+					ProviderEntityID: "ext_" + id,
+					EnvironmentID:    types.GetEnvironmentID(ctx),
+					BaseModel:        types.GetDefaultBaseModel(ctx),
+				}))
+			}
+			s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, inv))
+
+			got, err := s.service.IsInvoiceSyncDisabled(ctx, inv.ID, types.SecretProviderStripe)
+			s.Require().NoError(err)
+			s.Equal(tc.want, got)
+		})
+	}
+}
+
 func (s *InvoiceServiceSuite) TestSyncInvoiceToMoyasarIfEnabled_NoConnection_NoOp() {
 	ctx := s.GetContext()
 
@@ -3821,10 +3908,14 @@ func (s *InvoiceServiceSuite) TestPublishInvoiceSyncWebhook() {
 		invoiceID   string
 		withMapping bool
 		syncErr     string
+		syncOff     bool // the customer turns Stripe off after the invoice was synced
+		noInvoice   bool // the opt-out check cannot read the invoice
 		wantEvent   types.WebhookEventName
 		wantError   string
 	}{
 		{name: "success with mapping", invoiceID: "inv_sync_ok", withMapping: true, wantEvent: types.WebhookEventInvoiceSyncSuccess},
+		{name: "success with mapping but provider turned off", invoiceID: "inv_sync_turned_off", withMapping: true, syncOff: true},
+		{name: "success with mapping but opt-out check fails", invoiceID: "inv_sync_check_fails", withMapping: true, noInvoice: true},
 		{name: "success without mapping is a skip", invoiceID: "inv_sync_skip"},
 		{name: "failure without mapping", invoiceID: "inv_sync_fail", syncErr: "stripe down", wantEvent: types.WebhookEventInvoiceSyncFailed, wantError: "stripe down"},
 		{name: "failure after mapping was created", invoiceID: "inv_sync_fail_mapped", withMapping: true, syncErr: "finalize failed", wantEvent: types.WebhookEventInvoiceSyncFailed, wantError: "finalize failed"},
@@ -3833,6 +3924,23 @@ func (s *InvoiceServiceSuite) TestPublishInvoiceSyncWebhook() {
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			ctx := s.GetContext()
+			if !tt.noInvoice {
+				cust := &customer.Customer{
+					ID:         "cust_" + tt.invoiceID,
+					ExternalID: "ext_" + tt.invoiceID,
+					Name:       tt.invoiceID,
+					BaseModel:  types.GetDefaultBaseModel(ctx),
+				}
+				if tt.syncOff {
+					cust.Settings = invoiceSyncOff(types.SecretProviderStripe)
+				}
+				s.Require().NoError(s.GetStores().CustomerRepo.Create(ctx, cust))
+				s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, &invoice.Invoice{
+					ID:         tt.invoiceID,
+					CustomerID: cust.ID,
+					BaseModel:  types.GetDefaultBaseModel(ctx),
+				}))
+			}
 			if tt.withMapping {
 				s.NoError(s.GetStores().EntityIntegrationMappingRepo.Create(ctx, &entityintegrationmapping.EntityIntegrationMapping{
 					ID:               "eim_" + tt.invoiceID,

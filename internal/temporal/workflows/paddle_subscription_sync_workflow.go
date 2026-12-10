@@ -12,13 +12,14 @@ const (
 	WorkflowPaddleSubscriptionSync      = "PaddleSubscriptionSyncWorkflow"
 	ActivitySyncSubscriptionToPaddle    = "SyncSubscriptionToPaddle"
 	ActivityCheckSubscriptionSyncStatus = "CheckSubscriptionSyncStatus"
+	ActivityIsSubscriptionSyncDisabled  = "IsSubscriptionSyncDisabled"
 )
 
 // PaddleSubscriptionSyncWorkflow orchestrates the $0 Paddle bootstrap transaction for a
 // FlexPrice subscription, enabling card capture via the checkout URL.
 //
 // Steps:
-//  1. Sleep 2s — let subscription commit to DB.
+//  1. Sleep 2s — let subscription commit to DB; stop if the subscription or its customer turned Paddle off.
 //  2. EnsureCustomerSyncedToPaddle — create Paddle customer + address if absent.
 //  3. SyncSubscriptionToPaddle — create $0 bootstrap transaction, store checkout URL in sub metadata.
 func PaddleSubscriptionSyncWorkflow(ctx workflow.Context, input models.PaddleSubscriptionSyncWorkflowInput) error {
@@ -40,6 +41,16 @@ func PaddleSubscriptionSyncWorkflow(ctx workflow.Context, input models.PaddleSub
 		"subscription_id", input.SubscriptionID)
 	if err := workflow.Sleep(ctx, 2*time.Second); err != nil {
 		return err
+	}
+
+	var disabled bool
+	if err := workflow.ExecuteActivity(ctx, ActivityIsSubscriptionSyncDisabled, input).Get(ctx, &disabled); err != nil {
+		return err
+	}
+	if disabled {
+		logger.Info("PaddleSubscriptionSyncWorkflow: Paddle turned off for this subscription, skipping",
+			"subscription_id", input.SubscriptionID)
+		return nil
 	}
 
 	logger.Info("PaddleSubscriptionSyncWorkflow: step 2 — ensuring customer synced",

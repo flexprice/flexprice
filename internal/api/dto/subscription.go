@@ -782,7 +782,7 @@ type UpdateSubscriptionRequest struct {
 	// ProrationBehavior updates the stored behavior. Omit to leave it unchanged.
 	ProrationBehavior *types.ProrationBehavior `json:"proration_behavior,omitempty"`
 
-	// Settings merges into the subscription's setting overrides when provided; send {} to inherit.
+	// Settings merges into the subscription's setting overrides when provided; send {} to inherit subscription_config, and integration_sync: {} to clear the provider lists.
 	Settings *types.SettingsOverride `json:"settings,omitempty"`
 
 	// PaymentTermsType sets when invoices fall due. Omit to leave unchanged; send "" to use the tenant's.
@@ -808,7 +808,7 @@ func (r *UpdateSubscriptionRequest) Validate() error {
 		return err
 	}
 
-	return nil
+	return r.Settings.Validate()
 }
 
 // CancelSubscriptionRequest represents the enhanced cancellation request
@@ -1263,6 +1263,10 @@ func (r *CreateSubscriptionRequest) Validate() error {
 		return err
 	}
 
+	if err := r.Settings.Validate(); err != nil {
+		return err
+	}
+
 	// Set default value to Billing Period Count if not provided
 	if r.BillingPeriodCount == 0 {
 		r.BillingPeriodCount = 1
@@ -1549,7 +1553,12 @@ func (r *CreateSubscriptionRequest) validateShouldAllowProrationOnStartDate(requ
 	return nil
 }
 
-func (r *CreateSubscriptionRequest) ToSubscription(ctx context.Context) *subscription.Subscription {
+func (r *CreateSubscriptionRequest) ToSubscription(ctx context.Context) (*subscription.Subscription, error) {
+	settings, err := NormalizeSettingsOverride(r.Settings)
+	if err != nil {
+		return nil, err
+	}
+
 	// Validate has checked the payment terms.
 	paymentTerms, _ := types.ResolvePaymentTerms(r.PaymentTerms, r.PaymentTermsType, r.PaymentTermsDays)
 	paymentTermsType, paymentTermsDays := lo.FromPtr(paymentTerms).Parts()
@@ -1674,7 +1683,7 @@ func (r *CreateSubscriptionRequest) ToSubscription(ctx context.Context) *subscri
 		ParentSubscriptionID:   parentSubscriptionID,
 		PaymentTermsType:       paymentTermsType,
 		PaymentTermsDays:       paymentTermsDays,
-		Settings:               NormalizeSettingsOverride(r.Settings),
+		Settings:               settings,
 		SubscriptionType:       subscriptionType,
 	}
 
@@ -1697,7 +1706,7 @@ func (r *CreateSubscriptionRequest) ToSubscription(ctx context.Context) *subscri
 		sub.AutoInvoiceThreshold = r.AutoInvoiceThreshold
 	}
 
-	return sub
+	return sub, nil
 }
 
 // SubscriptionLineItemRequest represents the request to create a subscription line item

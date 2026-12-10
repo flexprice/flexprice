@@ -9,6 +9,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/flexprice/flexprice/internal/validator"
 	"github.com/samber/lo"
 )
@@ -139,7 +140,7 @@ type UpdateCustomerRequest struct {
 	// contact_persons replaces the customer's contact persons when provided; at most one may be primary
 	ContactPersons []*customer.ContactPerson `json:"contact_persons,omitempty" validate:"omitempty,max=5,dive"`
 
-	// settings merges into the customer's setting overrides when provided; send {} to inherit the environment settings
+	// settings merges into the customer's setting overrides when provided; send {} to inherit the environment's subscription_config, and integration_sync: {} to clear the provider lists
 	Settings *types.SettingsOverride `json:"settings,omitempty"`
 
 	// metadata contains updated key-value pairs that will replace existing metadata
@@ -225,6 +226,10 @@ func (r *CreateCustomerRequest) Validate() error {
 		}
 	}
 
+	if err := r.Settings.Validate(); err != nil {
+		return err
+	}
+
 	return customer.ValidatePersons(r.ContactPersons)
 }
 
@@ -241,31 +246,117 @@ func NormalizeBillingCurrency(code *string) *string {
 	return &trimmed
 }
 
-// NormalizeSettingsOverride returns nil when no override is set, so cleared overrides store as NULL.
-func NormalizeSettingsOverride(s *types.SettingsOverride) *types.SettingsOverride {
-	if s == nil || s.SubscriptionConfig == nil || lo.IsEmpty(*s.SubscriptionConfig) {
-		return nil
+// NormalizeSettingsOverride drops empty values and returns nil when none are left, so cleared overrides store as NULL.
+func NormalizeSettingsOverride(s *types.SettingsOverride) (*types.SettingsOverride, error) {
+	if s == nil {
+		return nil, nil
 	}
-	return s
+
+	values, err := utils.ToMap(s)
+	if err != nil {
+		return nil, err
+	}
+	return settingsOverrideFromMap(values)
 }
 
-func MergeSettingsOverride(existing, update *types.SettingsOverride) *types.SettingsOverride {
-	update = NormalizeSettingsOverride(update)
-	existing = NormalizeSettingsOverride(existing)
-	if update == nil || existing == nil {
-		return update
+// MergeSettingsOverride lays update over existing field by field. An object sent with nothing set
+// clears that object. An update with no keys clears only subscription_config: clients send {} to
+// reset the grace period, and that must not turn invoice sync back on.
+func MergeSettingsOverride(existing, update *types.SettingsOverride) (*types.SettingsOverride, error) {
+	patch, err := utils.ToMap(update)
+	if err != nil {
+		return nil, err
 	}
-	merged := *existing.SubscriptionConfig
-	if update.SubscriptionConfig.GracePeriodDays != nil {
-		merged.GracePeriodDays = update.SubscriptionConfig.GracePeriodDays
+
+	merged, err := utils.ToMap(existing)
+	if err != nil {
+		return nil, err
 	}
-	if update.SubscriptionConfig.AutoCancellationEnabled != nil {
-		merged.AutoCancellationEnabled = update.SubscriptionConfig.AutoCancellationEnabled
+	if merged == nil {
+		merged = map[string]interface{}{}
 	}
-	return &types.SettingsOverride{SubscriptionConfig: &merged}
+	if len(patch) == 0 {
+		delete(merged, settingsKeySubscriptionConfig)
+	}
+	overlaySettings(merged, patch)
+
+	return settingsOverrideFromMap(merged)
 }
 
-func (r *CreateCustomerRequest) ToCustomer(ctx context.Context) *customer.Customer {
+const settingsKeySubscriptionConfig = "subscription_config"
+
+// overlaySettings copies src onto dst, recursing into objects. A null keeps dst's value and an
+// object with nothing set clears dst's.
+func overlaySettings(dst, src map[string]interface{}) {
+	for key, value := range src {
+		fields, isObject := value.(map[string]interface{})
+		switch {
+		case value == nil:
+			continue
+		case !isObject:
+			dst[key] = value
+		case !hasSettings(fields):
+			delete(dst, key)
+		default:
+			stored, _ := dst[key].(map[string]interface{})
+			if stored == nil {
+				stored = map[string]interface{}{}
+			}
+			overlaySettings(stored, fields)
+			dst[key] = stored
+		}
+	}
+}
+
+// hasSettings reports whether an object sets anything: a value that is not null, including an empty list.
+func hasSettings(values map[string]interface{}) bool {
+	for _, value := range values {
+		fields, isObject := value.(map[string]interface{})
+		if value != nil && (!isObject || hasSettings(fields)) {
+			return true
+		}
+	}
+	return false
+}
+
+func settingsOverrideFromMap(values map[string]interface{}) (*types.SettingsOverride, error) {
+	pruneEmptySettings(values)
+	if len(values) == 0 {
+		return nil, nil
+	}
+
+	override, err := utils.ToStruct[types.SettingsOverride](values)
+	if err != nil {
+		return nil, err
+	}
+	return &override, nil
+}
+
+// pruneEmptySettings removes nulls, empty lists and empty objects at any depth.
+func pruneEmptySettings(values map[string]interface{}) {
+	for key, value := range values {
+		switch v := value.(type) {
+		case nil:
+			delete(values, key)
+		case []interface{}:
+			if len(v) == 0 {
+				delete(values, key)
+			}
+		case map[string]interface{}:
+			pruneEmptySettings(v)
+			if len(v) == 0 {
+				delete(values, key)
+			}
+		}
+	}
+}
+
+func (r *CreateCustomerRequest) ToCustomer(ctx context.Context) (*customer.Customer, error) {
+	settings, err := NormalizeSettingsOverride(r.Settings)
+	if err != nil {
+		return nil, err
+	}
+
 	tz := r.Timezone
 	if tz == "" {
 		tz = types.DefaultTimezone
@@ -282,7 +373,7 @@ func (r *CreateCustomerRequest) ToCustomer(ctx context.Context) *customer.Custom
 		Contact:           r.Contact,
 		BillingCurrency:   NormalizeBillingCurrency(r.BillingCurrency),
 		ContactPersons:    r.ContactPersons,
-		Settings:          NormalizeSettingsOverride(r.Settings),
+		Settings:          settings,
 		AddressLine1:      r.AddressLine1,
 		AddressLine2:      r.AddressLine2,
 		AddressCity:       r.AddressCity,
@@ -294,7 +385,7 @@ func (r *CreateCustomerRequest) ToCustomer(ctx context.Context) *customer.Custom
 		Metadata:          r.Metadata,
 		EnvironmentID:     types.GetEnvironmentID(ctx),
 		BaseModel:         types.GetDefaultBaseModel(ctx),
-	}
+	}, nil
 }
 
 func (r *UpdateCustomerRequest) Validate() error {
@@ -325,6 +416,10 @@ func (r *UpdateCustomerRequest) Validate() error {
 		if err := r.TaxTreatment.Validate(); err != nil {
 			return err
 		}
+	}
+
+	if err := r.Settings.Validate(); err != nil {
+		return err
 	}
 
 	return customer.ValidatePersons(r.ContactPersons)

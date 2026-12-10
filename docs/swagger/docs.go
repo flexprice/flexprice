@@ -35307,7 +35307,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "settings": {
-                    "description": "settings merges into the customer's setting overrides when provided; send {} to inherit the environment settings",
+                    "description": "settings merges into the customer's setting overrides when provided; send {} to inherit the environment's subscription_config, and integration_sync: {} to clear the provider lists",
                     "allOf": [
                         {
                             "$ref": "#/definitions/types.SettingsOverride"
@@ -35897,7 +35897,7 @@ const docTemplate = `{
                     ]
                 },
                 "settings": {
-                    "description": "Settings merges into the subscription's setting overrides when provided; send {} to inherit.",
+                    "description": "Settings merges into the subscription's setting overrides when provided; send {} to inherit subscription_config, and integration_sync: {} to clear the provider lists.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/types.SettingsOverride"
@@ -42125,6 +42125,9 @@ const docTemplate = `{
         "types.SettingsOverride": {
             "type": "object",
             "properties": {
+                "integration_sync": {
+                    "$ref": "#/definitions/types.IntegrationSyncOverride"
+                },
                 "subscription_config": {
                     "$ref": "#/definitions/types.SubscriptionConfigOverride"
                 }
@@ -44996,6 +44999,18 @@ const docTemplate = `{
                 "EmailTypeInvoicePaymentReminder"
             ]
         },
+        "types.EntitySyncOverride": {
+            "type": "object",
+            "properties": {
+                "disabled_providers": {
+                    "description": "Providers that do not receive these invoices; send an empty list to clear it.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.SecretProvider"
+                    }
+                }
+            }
+        },
         "types.EventDeletionRecheck": {
             "type": "object",
             "properties": {
@@ -45139,6 +45154,14 @@ const docTemplate = `{
                 },
                 "wallet": {
                     "$ref": "#/definitions/types.WalletDetails"
+                }
+            }
+        },
+        "types.IntegrationSyncOverride": {
+            "type": "object",
+            "properties": {
+                "invoice": {
+                    "$ref": "#/definitions/types.EntitySyncOverride"
                 }
             }
         },

@@ -43,6 +43,11 @@ func (a *InvoiceSyncActivities) SyncInvoiceToStripe(ctx context.Context, input m
 		return err
 	}
 
+	disabled, err := a.invoiceService.IsInvoiceSyncDisabled(ctx, input.InvoiceID, types.SecretProviderStripe)
+	if err != nil || disabled {
+		return err
+	}
+
 	if err := a.invoiceService.SyncInvoiceToStripeIfEnabled(ctx, input.InvoiceID, input.CollectionMethod); err != nil {
 		a.logger.Error(ctx, "failed to sync invoice to Stripe",
 			"error", err,

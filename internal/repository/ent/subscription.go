@@ -132,8 +132,11 @@ func (r *subscriptionRepository) Get(ctx context.Context, id string) (*domainSub
 	})
 	defer FinishSpan(span)
 
-	if cachedSub := r.GetCache(ctx, id); cachedSub != nil {
-		return cachedSub, nil
+	// A forced-writer read skips the cache, since a replica read can have cached an old row.
+	if !types.ShouldForceWriter(ctx) {
+		if cachedSub := r.GetCache(ctx, id); cachedSub != nil {
+			return cachedSub, nil
+		}
 	}
 
 	client := r.client.Reader(ctx)

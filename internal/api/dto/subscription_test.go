@@ -480,7 +480,10 @@ func TestCreateSubscriptionRequestToSubscription_CarriesLineItemGrouping(t *test
 	req := baseCreateSubscriptionRequest()
 	req.LineItemGrouping = types.LineItemGroupingPerBillingPeriod
 
-	sub := req.ToSubscription(context.Background())
+	sub, err := req.ToSubscription(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if sub.LineItemGrouping != types.LineItemGroupingPerBillingPeriod {
 		t.Errorf("LineItemGrouping = %q, want %q", sub.LineItemGrouping, types.LineItemGroupingPerBillingPeriod)
@@ -490,7 +493,10 @@ func TestCreateSubscriptionRequestToSubscription_CarriesLineItemGrouping(t *test
 func TestCreateSubscriptionRequestToSubscription_DefaultsLineItemGrouping(t *testing.T) {
 	req := baseCreateSubscriptionRequest()
 
-	sub := req.ToSubscription(context.Background())
+	sub, err := req.ToSubscription(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if sub.LineItemGrouping != types.LineItemGroupingPerChargePeriod {
 		t.Errorf("LineItemGrouping = %q, want %q when omitted", sub.LineItemGrouping, types.LineItemGroupingPerChargePeriod)

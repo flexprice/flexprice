@@ -43,6 +43,11 @@ func (a *QuickBooksInvoiceSyncActivities) SyncInvoiceToQuickBooks(ctx context.Co
 		return err
 	}
 
+	disabled, err := a.invoiceService.IsInvoiceSyncDisabled(ctx, input.InvoiceID, types.SecretProviderQuickBooks)
+	if err != nil || disabled {
+		return err
+	}
+
 	if err := a.invoiceService.SyncInvoiceToQuickBooksIfEnabled(ctx, input.InvoiceID); err != nil {
 		a.logger.Error(ctx, "failed to sync invoice to QuickBooks",
 			"error", err,

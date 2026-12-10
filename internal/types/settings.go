@@ -1,6 +1,10 @@
 package types
 
 import (
+	"bytes"
+	"encoding/json"
+	"reflect"
+	"sort"
 	"strings"
 	"time"
 
@@ -107,6 +111,171 @@ type SubscriptionConfig struct {
 // SettingsOverride holds the environment settings a customer or subscription overrides; unset fields inherit.
 type SettingsOverride struct {
 	SubscriptionConfig *SubscriptionConfigOverride `json:"subscription_config,omitempty"`
+	IntegrationSync    *IntegrationSyncOverride    `json:"integration_sync,omitempty"`
+
+	unknownKeys []string
+}
+
+// settingsOverridePaths lists every key path SettingsOverride accepts, for the unknown key hint.
+var settingsOverridePaths = jsonPaths(reflect.TypeOf(SettingsOverride{}), "")
+
+// UnmarshalJSON records unknown keys at any depth for Validate to reject, so a misspelt key is not
+// read as an empty update that clears the stored overrides. A key sent as null clears only that key.
+func (s *SettingsOverride) UnmarshalJSON(data []byte) error {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	for key, value := range raw {
+		if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+			raw[key] = json.RawMessage("{}")
+		}
+	}
+
+	known, err := json.Marshal(raw)
+	if err != nil {
+		return err
+	}
+	type plain SettingsOverride
+	if err := json.Unmarshal(known, (*plain)(s)); err != nil {
+		return err
+	}
+	s.unknownKeys = unknownJSONKeys(raw, reflect.TypeOf(SettingsOverride{}), "")
+	return nil
+}
+
+// unknownJSONKeys lists, as sorted dotted paths, the keys of raw that typ does not declare, recursing
+// into fields that are structs.
+func unknownJSONKeys(raw map[string]json.RawMessage, typ reflect.Type, prefix string) []string {
+	fields := jsonFields(typ)
+	var unknown []string
+	for key, value := range raw {
+		field, ok := fields[key]
+		if !ok {
+			unknown = append(unknown, prefix+key)
+			continue
+		}
+		nested := structType(field)
+		if nested == nil {
+			continue
+		}
+		var object map[string]json.RawMessage
+		if json.Unmarshal(value, &object) == nil {
+			unknown = append(unknown, unknownJSONKeys(object, nested, prefix+key+".")...)
+		}
+	}
+	sort.Strings(unknown)
+	return unknown
+}
+
+// jsonPaths lists the dotted paths of typ's JSON leaf fields.
+func jsonPaths(typ reflect.Type, prefix string) []string {
+	fields := jsonFields(typ)
+	paths := make([]string, 0, len(fields))
+	for key, field := range fields {
+		if nested := structType(field); nested != nil {
+			paths = append(paths, jsonPaths(nested, prefix+key+".")...)
+			continue
+		}
+		paths = append(paths, prefix+key)
+	}
+	sort.Strings(paths)
+	return paths
+}
+
+// jsonFields maps the JSON key of each exported field of a struct type to the field's type.
+func jsonFields(typ reflect.Type) map[string]reflect.Type {
+	fields := make(map[string]reflect.Type, typ.NumField())
+	for i := 0; i < typ.NumField(); i++ {
+		field := typ.Field(i)
+		if !field.IsExported() {
+			continue
+		}
+		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+		if name == "-" {
+			continue
+		}
+		if name == "" {
+			name = field.Name
+		}
+		fields[name] = field.Type
+	}
+	return fields
+}
+
+// structType returns the struct a field holds directly or through a pointer, or nil.
+func structType(t reflect.Type) reflect.Type {
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t.Kind() != reflect.Struct {
+		return nil
+	}
+	return t
+}
+
+// IntegrationSyncOverride turns off syncing to chosen providers.
+type IntegrationSyncOverride struct {
+	Invoice *EntitySyncOverride `json:"invoice,omitempty"`
+}
+
+// EntitySyncOverride lists the providers an entity is not pushed to.
+// No omitempty: an empty list must reach the update merge to clear the stored one.
+type EntitySyncOverride struct {
+	// Providers that do not receive these invoices; send an empty list to clear it.
+	DisabledProviders []SecretProvider `json:"disabled_providers"`
+}
+
+// InvoiceSyncProviders are the providers a finalized invoice is pushed to; the invoice sync dispatch starts one sync per provider here.
+var InvoiceSyncProviders = []SecretProvider{
+	SecretProviderStripe,
+	SecretProviderRazorpay,
+	SecretProviderChargebee,
+	SecretProviderQuickBooks,
+	SecretProviderHubSpot,
+	SecretProviderMoyasar,
+	SecretProviderNomod,
+	SecretProviderPaddle,
+	SecretProviderZohoBooks,
+	SecretProviderWhop,
+	SecretProviderTabs,
+}
+
+// Validate checks the override values that struct tags cannot.
+func (s *SettingsOverride) Validate() error {
+	if s == nil {
+		return nil
+	}
+	if len(s.unknownKeys) > 0 {
+		return ierr.NewErrorf("unknown settings key: %s", strings.Join(s.unknownKeys, ", ")).
+			WithHintf("Settings accept only %s", strings.Join(settingsOverridePaths, ", ")).
+			Mark(ierr.ErrValidation)
+	}
+	if s.IntegrationSync == nil || s.IntegrationSync.Invoice == nil {
+		return nil
+	}
+	for _, provider := range s.IntegrationSync.Invoice.DisabledProviders {
+		if lo.Contains(InvoiceSyncProviders, provider) {
+			continue
+		}
+
+		allowed := make([]string, 0, len(InvoiceSyncProviders))
+		for _, p := range InvoiceSyncProviders {
+			allowed = append(allowed, string(p))
+		}
+		return ierr.NewErrorf("invalid invoice sync provider: %s", provider).
+			WithHintf("Invoice sync can be turned off only for %s", strings.Join(allowed, ", ")).
+			Mark(ierr.ErrValidation)
+	}
+	return nil
+}
+
+// DisablesInvoiceSync reports whether the override turns off invoice sync to provider.
+func (s *SettingsOverride) DisablesInvoiceSync(provider SecretProvider) bool {
+	if s == nil || s.IntegrationSync == nil || s.IntegrationSync.Invoice == nil {
+		return false
+	}
+	return lo.Contains(s.IntegrationSync.Invoice.DisabledProviders, provider)
 }
 
 // SubscriptionConfigOverride is the overridable subset of SubscriptionConfig.

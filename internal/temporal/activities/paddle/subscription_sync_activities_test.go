@@ -11,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/integration"
+	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/security"
 	paddleactivities "github.com/flexprice/flexprice/internal/temporal/activities/paddle"
@@ -128,7 +129,7 @@ func TestSyncSubscriptionToPaddle_NoPaddleConnection(t *testing.T) {
 	subStore := testutil.NewInMemorySubscriptionStore()
 
 	factory := buildActivityFactory(connectionStore, mappingStore, invoiceStore, subStore)
-	act := paddleactivities.NewSubscriptionSyncActivities(factory, nil, buildTestActivityLogger())
+	act := paddleactivities.NewSubscriptionSyncActivities(factory, invoiceSyncOn{}, nil, buildTestActivityLogger())
 
 	input := models.PaddleSubscriptionSyncWorkflowInput{
 		SubscriptionID: "sub_no_conn",
@@ -158,7 +159,7 @@ func TestSyncSubscriptionToPaddle_ValidationError(t *testing.T) {
 		testutil.NewInMemoryInvoiceStore(),
 		testutil.NewInMemorySubscriptionStore(),
 	)
-	act := paddleactivities.NewSubscriptionSyncActivities(factory, nil, buildTestActivityLogger())
+	act := paddleactivities.NewSubscriptionSyncActivities(factory, invoiceSyncOn{}, nil, buildTestActivityLogger())
 
 	// Missing subscription_id.
 	input := models.PaddleSubscriptionSyncWorkflowInput{
@@ -189,7 +190,7 @@ func TestCheckSubscriptionSyncStatus_NoPaddleConnection(t *testing.T) {
 	subStore := testutil.NewInMemorySubscriptionStore()
 
 	factory := buildActivityFactory(connectionStore, mappingStore, invoiceStore, subStore)
-	act := paddleactivities.NewSubscriptionSyncActivities(factory, nil, buildTestActivityLogger())
+	act := paddleactivities.NewSubscriptionSyncActivities(factory, invoiceSyncOn{}, nil, buildTestActivityLogger())
 
 	input := models.PaddleInvoiceSyncWorkflowInput{
 		InvoiceID:     "inv_no_conn",
@@ -234,7 +235,7 @@ func TestCheckSubscriptionSyncStatus_NoMapping(t *testing.T) {
 	seedTestInvoice(ctx, t, invoiceStore, inv)
 
 	factory := buildActivityFactory(connectionStore, mappingStore, invoiceStore, subStore)
-	act := paddleactivities.NewSubscriptionSyncActivities(factory, nil, buildTestActivityLogger())
+	act := paddleactivities.NewSubscriptionSyncActivities(factory, invoiceSyncOn{}, nil, buildTestActivityLogger())
 
 	// Provide subscriptionID directly to skip invoice lookup.
 	input := models.PaddleInvoiceSyncWorkflowInput{
@@ -273,7 +274,7 @@ func TestCheckSubscriptionSyncStatus_MappingExists(t *testing.T) {
 	subStore := testutil.NewInMemorySubscriptionStore()
 
 	factory := buildActivityFactory(connectionStore, mappingStore, invoiceStore, subStore)
-	act := paddleactivities.NewSubscriptionSyncActivities(factory, nil, buildTestActivityLogger())
+	act := paddleactivities.NewSubscriptionSyncActivities(factory, invoiceSyncOn{}, nil, buildTestActivityLogger())
 
 	input := models.PaddleInvoiceSyncWorkflowInput{
 		InvoiceID:      "inv_mapping_exists",
@@ -321,7 +322,7 @@ func TestCheckSubscriptionSyncStatus_NoSubscriptionID_FallbackToInvoice(t *testi
 	subStore := testutil.NewInMemorySubscriptionStore()
 
 	factory := buildActivityFactory(connectionStore, mappingStore, invoiceStore, subStore)
-	act := paddleactivities.NewSubscriptionSyncActivities(factory, nil, buildTestActivityLogger())
+	act := paddleactivities.NewSubscriptionSyncActivities(factory, invoiceSyncOn{}, nil, buildTestActivityLogger())
 
 	// No SubscriptionID in input — activity must fall back to invoice lookup.
 	input := models.PaddleInvoiceSyncWorkflowInput{
@@ -365,7 +366,7 @@ func TestCheckSubscriptionSyncStatus_InvoiceWithNoSubscription(t *testing.T) {
 	subStore := testutil.NewInMemorySubscriptionStore()
 
 	factory := buildActivityFactory(connectionStore, mappingStore, invoiceStore, subStore)
-	act := paddleactivities.NewSubscriptionSyncActivities(factory, nil, buildTestActivityLogger())
+	act := paddleactivities.NewSubscriptionSyncActivities(factory, invoiceSyncOn{}, nil, buildTestActivityLogger())
 
 	// No SubscriptionID in input — activity will look up invoice and find no subscription_id.
 	input := models.PaddleInvoiceSyncWorkflowInput{
@@ -380,4 +381,11 @@ func TestCheckSubscriptionSyncStatus_InvoiceWithNoSubscription(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, result)
 	assert.Equal(t, "activated", result.Status, "invoice with no subscription_id should return activated")
+}
+
+// invoiceSyncOn reports invoice sync as turned on for every invoice.
+type invoiceSyncOn struct{ interfaces.InvoiceService }
+
+func (invoiceSyncOn) IsInvoiceSyncDisabled(context.Context, string, types.SecretProvider) (bool, error) {
+	return false, nil
 }
