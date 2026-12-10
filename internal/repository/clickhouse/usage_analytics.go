@@ -19,6 +19,11 @@ import (
 // name as an unknown setting, so it is sent only when system.settings lists it.
 const joinSwapTableSetting = "query_plan_join_swap_table"
 
+// breakdownMaxQuerySize raises ClickHouse's 256 KiB default: the line windows are bound into the
+// query text, about 190 bytes per slice. The parser applies it before reading the query's own
+// SETTINGS clause, so it is sent with the query context.
+const breakdownMaxQuerySize = 4 << 20
+
 // usageAnalyticsRepository implements usageanalytics.Repository on meter_usage.
 type usageAnalyticsRepository struct {
 	store  *clickhouse.ClickHouseStore
@@ -57,9 +62,12 @@ func (r *usageAnalyticsRepository) GetBreakdown(ctx context.Context, params *usa
 		SetSpanError(span, err)
 		return nil, err
 	}
+	// WithSettings replaces any settings already on ctx, so every query setting goes in this one map.
+	settings := clickhouse_go.Settings{"max_query_size": breakdownMaxQuerySize}
 	if hasJoinSwap {
-		ctx = clickhouse_go.Context(ctx, clickhouse_go.WithSettings(clickhouse_go.Settings{joinSwapTableSetting: "false"}))
+		settings[joinSwapTableSetting] = "false"
 	}
+	ctx = clickhouse_go.Context(ctx, clickhouse_go.WithSettings(settings))
 
 	result, err := r.run(ctx, params)
 	if err != nil {

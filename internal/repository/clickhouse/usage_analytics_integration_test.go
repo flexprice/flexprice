@@ -262,6 +262,26 @@ func TestUsageBreakdown_MatchesReference_Integration(t *testing.T) {
 		}
 	})
 
+	t.Run("line table past the default max_query_size", func(t *testing.T) {
+		// 4000 extra lines bind roughly 700 KB of line windows into the query, past the 256 KiB default.
+		lines := append([]usageanalytics.LineWindow{}, clean.lines...)
+		for i := 0; i < 4000; i++ {
+			lines = append(lines, usageanalytics.LineWindow{
+				LineItemID: fmt.Sprintf("li_zz_%04d", i), MeterID: "m_minutes", FeatureID: "f_minutes",
+				ExternalCustomerIDs: []string{"parent", "child"}, Start: oct1, End: nov1,
+				UnitPrice: decimal.RequireFromString("1.25"), ListUnitPrice: decimal.RequireFromString("1.25"),
+			})
+		}
+		q := randomUsageAnalyticsQuery(rng, false)
+		params := &usageanalytics.QueryParams{TenantID: clean.tenantID, EnvironmentID: clean.envID, Query: q, Lines: lines}
+
+		got, err := queryRepo.GetBreakdown(context.Background(), params)
+		require.NoError(t, err)
+		want, err := ref.GetBreakdown(context.Background(), params)
+		require.NoError(t, err)
+		requireSameUsageResult(t, want, got)
+	})
+
 	t.Run("worked example: price change and numeric property", func(t *testing.T) {
 		q := &usageanalytics.Query{
 			Start: oct1, End: nov1, Timezone: time.UTC,
