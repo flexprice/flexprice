@@ -101,6 +101,37 @@ func TestValidateSettingValue_SubscriptionConfigPauseGracePeriod(t *testing.T) {
 	}
 }
 
+func TestValidateSettingValue_InvoiceConfigFinalizationDelay(t *testing.T) {
+	tests := []struct {
+		name    string
+		delay   interface{}
+		wantErr bool
+	}{
+		{name: "zero", delay: float64(0)},
+		{name: "two hours", delay: float64(7200)},
+		{name: "null", delay: nil, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			value := map[string]interface{}{
+				"prefix":                     "INV",
+				"format":                     string(InvoiceNumberFormatYYYYMM),
+				"start_sequence":             float64(1),
+				"timezone":                   DefaultTimezone,
+				"suffix_length":              float64(5),
+				"finalization_delay_seconds": tt.delay,
+			}
+			err := ValidateSettingValue(SettingKeyInvoiceConfig, value)
+			if tt.wantErr {
+				assert.Error(t, err)
+				return
+			}
+			assert.NoError(t, err)
+		})
+	}
+}
+
 func TestToStruct_InvoicePDFConfig(t *testing.T) {
 	tests := []struct {
 		name     string

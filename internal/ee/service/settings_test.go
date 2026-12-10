@@ -64,8 +64,10 @@ func partialUpdateCases() []partialUpdateCase {
 				{"include_zero_value_line_items": true},
 				{"auto_finalize": false},
 				{"auto_process": false},
+				{"finalization_delay_seconds": 0},
 			},
 			want: map[string]string{
+				"finalization_delay_seconds":    "0",
 				"auto_finalize":                 "false",
 				"auto_process":                  "false",
 				"prefix":                        "BILL",
