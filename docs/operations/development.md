@@ -51,7 +51,7 @@ Auth for `/v1/*` locally: `-H "x-api-key: sk_local_flexprice_test_key" -H "x-env
 
 ## Configuration
 
-Viper reads `internal/config/config.yaml`, then the environment: `FLEXPRICE_POSTGRES_HOST` sets `postgres.host`. `godotenv.Load()` fills the environment from `.env` without overwriting variables that are already exported, so an exported `FLEXPRICE_*` beats `.env`, and `.env` beats `config.yaml`. To know which database a command will use, check the exported variables first. The exception is the `*-local` targets, which source env files into the shell before starting Go, so their values win even over an exported variable: `make run-local` sources `.env` then `.env.local`; `make migrate-local` sources only `.env.local`, and Go still reads `.env` for anything it leaves unset.
+Viper reads `internal/config/config.yaml`, then the environment: `FLEXPRICE_POSTGRES_HOST` sets `postgres.host`. `godotenv.Load()` fills the environment from `.env` without overwriting variables that are already exported, so an exported `FLEXPRICE_*` beats `.env`, and `.env` beats `config.yaml`. To know which database a command will use, check the exported variables first. Two targets are the exception because they source env files into the shell before starting Go, so those values win even over an exported variable: `make run-local` sources `.env` then `.env.local`; `make migrate-local` sources only `.env.local`, and Go still reads `.env` for anything it leaves unset.
 
 ## Everyday commands
 
