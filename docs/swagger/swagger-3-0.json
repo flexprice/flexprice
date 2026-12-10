@@ -20066,6 +20066,10 @@
                     "description": "Zero-based row holding the column names",
                     "format": "int32"
                   },
+                  "confirm_date_order": {
+                    "type": "boolean",
+                    "description": "Commit although date_order_warning says the other date order reads more credits; those credits are left out"
+                  },
                   "entered_lines": {
                     "type": "string",
                     "description": "Credits typed on the import screen, as a JSON array of {source_row_index?, date (YYYY-MM-DD), amount, currency?, payer?, reference?, narration?}; source_row_index replaces that UNPARSEABLE row"
@@ -20161,6 +20165,10 @@
                     "type": "integer",
                     "description": "Zero-based row holding the column names",
                     "format": "int32"
+                  },
+                  "confirm_date_order": {
+                    "type": "boolean",
+                    "description": "Commit although date_order_warning says the other date order reads more credits; those credits are left out"
                   },
                   "entered_lines": {
                     "type": "string",
@@ -33475,6 +33483,13 @@
           },
           "new_count": {
             "type": "integer"
+          },
+          "unreadable_amount": {
+            "type": "string"
+          },
+          "unreadable_count": {
+            "type": "integer",
+            "description": "UnreadableCount and UnreadableAmount are the UNPARSEABLE rows of this currency whose amount is a credit."
           }
         }
       },
@@ -33621,6 +33636,9 @@
           "date_order_source": {
             "$ref": "#/components/schemas/types.StatementDateOrderSource"
           },
+          "date_order_warning": {
+            "$ref": "#/components/schemas/types.DateOrderWarning"
+          },
           "detected_bank_account": {
             "$ref": "#/components/schemas/types.DetectedBankAccount"
           },
@@ -33685,6 +33703,9 @@
           "status": {
             "$ref": "#/components/schemas/types.PaymentImportStatus"
           },
+          "suggested_date_order": {
+            "$ref": "#/components/schemas/types.StatementDateOrder"
+          },
           "summary": {
             "type": "object",
             "additionalProperties": {
@@ -33698,6 +33719,10 @@
             "items": {
               "$ref": "#/components/schemas/PaymentImportRawRow"
             }
+          },
+          "unreadable_credits": {
+            "type": "integer",
+            "description": "UnreadableCredits counts the UNPARSEABLE rows whose amount is a credit, apart from other unreadable rows."
           }
         }
       },
@@ -48636,6 +48661,39 @@
           }
         },
         "x-speakeasy-name-override": "CustomerSignal"
+      },
+      "types.DateOrderWarning": {
+        "type": "object",
+        "properties": {
+          "by_currency": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/types.DateOrderWarningCurrency"
+            }
+          },
+          "readable_with": {
+            "$ref": "#/components/schemas/types.StatementDateOrder"
+          },
+          "unreadable_credits": {
+            "type": "integer"
+          }
+        },
+        "x-speakeasy-name-override": "DateOrderWarning"
+      },
+      "types.DateOrderWarningCurrency": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "currency": {
+            "type": "string"
+          }
+        },
+        "x-speakeasy-name-override": "DateOrderWarningCurrency"
       },
       "types.DetectedBankAccount": {
         "type": "object",

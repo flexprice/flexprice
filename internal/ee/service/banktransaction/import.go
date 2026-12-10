@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -98,6 +99,13 @@ func (s *paymentImportService) Commit(ctx context.Context, upload PaymentImportU
 	}
 	if imp.NewLines == 0 {
 		return nil, s.errNothingToImport(imp)
+	}
+	if warning := imp.DateOrderWarning; warning != nil && !upload.Request.ConfirmDateOrder {
+		return nil, ierr.NewErrorf("%d credits do not read as %s dates", warning.UnreadableCredits, lo.FromPtr(imp.DateOrder)).
+			WithHintf("%d credits have dates that only read as %s; choose that date order, or send confirm_date_order to import without them",
+				warning.UnreadableCredits, warning.ReadableWith).
+			WithReportableDetails(map[string]any{"readable_with": warning.ReadableWith, "unreadable_credits": warning.UnreadableCredits}).
+			Mark(ierr.ErrValidation)
 	}
 	if lo.FromPtr(imp.DateOrderSource) == types.StatementDateOrderSourceGuessed {
 		return nil, ierr.NewError("date order is ambiguous").
@@ -390,6 +398,46 @@ func (s *paymentImportService) chooseDateOrder(imp *paymentmatching.Import, save
 		source = types.StatementDateOrderSourceGuessed
 	}
 	imp.DateOrder, imp.DateOrderSource = lo.EmptyableToPtr(order), lo.EmptyableToPtr(source)
+	// A file whose dates prove their order never overrides the person's or the saved choice; it is offered instead.
+	if detected != "" && !ambiguous && detected != order {
+		imp.SuggestedDateOrder = &detected
+	}
+}
+
+// dateOrderWarning counts the file's credits the chosen date order cannot read but the other order can. rows are the
+// file's rows under the chosen order, other the same rows under the other order; a row a typed line replaced is
+// readable and not counted.
+func (s *paymentImportService) dateOrderWarning(rows, other []types.StatementRow, otherOrder types.StatementDateOrder) *types.DateOrderWarning {
+	warning := &types.DateOrderWarning{ReadableWith: otherOrder, ByCurrency: []types.DateOrderWarningCurrency{}}
+	byCurrency := map[string]int{}
+	for i, alt := range other {
+		row := rows[i]
+		if row.Status != types.StatementRowStatusUnparseable || row.Error != statementErrUnreadableDate {
+			continue
+		}
+		if alt.Status == types.StatementRowStatusUnparseable || alt.Status == types.StatementRowStatusDebitIgnored {
+			continue
+		}
+		amount, err := decimal.NewFromString(alt.Amount)
+		if err != nil || !amount.IsPositive() {
+			continue
+		}
+
+		warning.UnreadableCredits++
+		index, ok := byCurrency[alt.Currency]
+		if !ok {
+			index = len(warning.ByCurrency)
+			byCurrency[alt.Currency] = index
+			warning.ByCurrency = append(warning.ByCurrency, types.DateOrderWarningCurrency{Currency: alt.Currency})
+		}
+		warning.ByCurrency[index].Count++
+		warning.ByCurrency[index].Amount = warning.ByCurrency[index].Amount.Add(amount)
+	}
+	if warning.UnreadableCredits == 0 {
+		return nil
+	}
+	sort.Slice(warning.ByCurrency, func(i, j int) bool { return warning.ByCurrency[i].Currency < warning.ByCurrency[j].Currency })
+	return warning
 }
 
 // plan re-parses the rows with the import's mapping and marks each new, already imported, conflicting (the bank
@@ -417,6 +465,17 @@ func (s *paymentImportService) plan(ctx context.Context, imp *paymentmatching.Im
 	rows, err := s.enterLines(rows, entered, account, lo.FromPtr(imp.Currency))
 	if err != nil {
 		return err
+	}
+	if order := lo.FromPtr(imp.DateOrder); order != "" {
+		otherOrder := lo.Ternary(order == types.StatementDateOrderDayFirst, types.StatementDateOrderMonthFirst, types.StatementDateOrderDayFirst)
+		other := s.parser.rows(statementRowsInput{
+			table:           table,
+			mapping:         imp.Mapping,
+			account:         account,
+			defaultCurrency: lo.FromPtr(imp.Currency),
+			dateOrder:       otherOrder,
+		})
+		imp.DateOrderWarning = s.dateOrderWarning(rows, other, otherOrder)
 	}
 
 	byExternalID, byTransaction, err := s.existingLines(ctx, account, rows)

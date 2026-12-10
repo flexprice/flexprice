@@ -180,6 +180,13 @@ flowchart LR
   stand for an `UNPARSEABLE` row of the file (keeping its index, once). Any other is appended after the file's rows.
   Each is a `NEW` row with `entered: true`, fingerprinted like a parsed row, so it dedupes and is written and classified
   the same way; a line that cannot be a credit is a 400.
+- Date order: the person picks it (DAY_FIRST or MONTH_FIRST); requested beats saved beats detected, and a guess must be
+  confirmed. A row whose date does not read in the chosen order is `UNPARSEABLE` ("unreadable date") but keeps its
+  amount, so `unreadable_credits` (and `unreadable_count`/`unreadable_amount` per currency) counts unreadable credits
+  apart from other unreadable rows. When the other order reads credits the chosen one cannot, preview returns
+  `date_order_warning` (`readable_with`, `unreadable_credits`, `by_currency`) and commit is a 400 until the order changes
+  or `confirm_date_order` is sent (those credits are left out). A file whose dates prove their order (a day above 12)
+  never overrides the person's or the saved order; it comes back as `suggested_date_order` for the picker.
 - Header row: among the first 60 rows, the one naming a date and an amount column that maps the most columns, with a
   narration column counting extra; the first wins a tie, so a summary row ("Statement Date | Total Amount") loses. A
   plain "Name" header is the payer only when no payer header (payer, counterparty, remitter, beneficiary) matched,

@@ -1710,6 +1710,12 @@ const docTemplate = `{
                         "in": "formData"
                     },
                     {
+                        "type": "boolean",
+                        "description": "Commit although date_order_warning says the other date order reads more credits; those credits are left out",
+                        "name": "confirm_date_order",
+                        "in": "formData"
+                    },
+                    {
                         "type": "string",
                         "description": "Credits typed on the import screen, as a JSON array of {source_row_index?, date (YYYY-MM-DD), amount, currency?, payer?, reference?, narration?}; source_row_index replaces that UNPARSEABLE row",
                         "name": "entered_lines",
@@ -1799,6 +1805,12 @@ const docTemplate = `{
                         "type": "integer",
                         "description": "Zero-based row holding the column names",
                         "name": "header_row_index",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Commit although date_order_warning says the other date order reads more credits; those credits are left out",
+                        "name": "confirm_date_order",
                         "in": "formData"
                     },
                     {
@@ -31843,6 +31855,13 @@ const docTemplate = `{
                 },
                 "new_count": {
                     "type": "integer"
+                },
+                "unreadable_amount": {
+                    "type": "string"
+                },
+                "unreadable_count": {
+                    "description": "UnreadableCount and UnreadableAmount are the UNPARSEABLE rows of this currency whose amount is a credit.",
+                    "type": "integer"
                 }
             }
         },
@@ -32002,6 +32021,14 @@ const docTemplate = `{
                 "date_order_source": {
                     "$ref": "#/definitions/types.StatementDateOrderSource"
                 },
+                "date_order_warning": {
+                    "description": "DateOrderWarning is set when the other date order reads credits the chosen one leaves unreadable; commit\nrefuses until date_order changes or confirm_date_order is sent.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.DateOrderWarning"
+                        }
+                    ]
+                },
                 "detected_bank_account": {
                     "$ref": "#/definitions/types.DetectedBankAccount"
                 },
@@ -32071,6 +32098,14 @@ const docTemplate = `{
                 "status": {
                     "$ref": "#/definitions/types.PaymentImportStatus"
                 },
+                "suggested_date_order": {
+                    "description": "SuggestedDateOrder is the order the file proves (a day above 12) when the chosen one differs; preselect it.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.StatementDateOrder"
+                        }
+                    ]
+                },
                 "summary": {
                     "description": "Summary counts rows per status (NEW, ALREADY_IMPORTED, CONFLICT, DEBIT_IGNORED, UNPARSEABLE) and, after commit,\ncreated.",
                     "type": "object",
@@ -32084,6 +32119,10 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/PaymentImportRawRow"
                     }
+                },
+                "unreadable_credits": {
+                    "description": "UnreadableCredits counts the UNPARSEABLE rows whose amount is a credit, apart from other unreadable rows.",
+                    "type": "integer"
                 }
             }
         },
@@ -47258,6 +47297,37 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "source": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.DateOrderWarning": {
+            "type": "object",
+            "properties": {
+                "by_currency": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.DateOrderWarningCurrency"
+                    }
+                },
+                "readable_with": {
+                    "$ref": "#/definitions/types.StatementDateOrder"
+                },
+                "unreadable_credits": {
+                    "type": "integer"
+                }
+            }
+        },
+        "types.DateOrderWarningCurrency": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "string"
+                },
+                "count": {
+                    "type": "integer"
+                },
+                "currency": {
                     "type": "string"
                 }
             }

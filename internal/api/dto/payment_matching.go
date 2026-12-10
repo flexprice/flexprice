@@ -300,6 +300,9 @@ type PaymentImportRequest struct {
 	HeaderRowIndex *int `json:"header_row_index,omitempty" validate:"omitempty,min=0"`
 	// Sheet is the worksheet to read (XLS and XLSX).
 	Sheet *string `json:"sheet,omitempty" validate:"omitempty,max=100"`
+	// ConfirmDateOrder imports the file although the response's date_order_warning says the other order reads more
+	// credits; those credits are left out.
+	ConfirmDateOrder bool `json:"confirm_date_order,omitempty"`
 	// EnteredLines are credits a person typed on the import screen (form field: a JSON array): new ones, or an
 	// unreadable row of the file rewritten (source_row_index). They are deduplicated, written and classified like the
 	// file's rows.
@@ -354,6 +357,13 @@ type PaymentImportResponse struct {
 	// DateOrder is how numeric dates were read; when DateOrderSource is GUESSED, commit must send date_order.
 	DateOrder       *types.StatementDateOrder       `json:"date_order,omitempty"`
 	DateOrderSource *types.StatementDateOrderSource `json:"date_order_source,omitempty"`
+	// SuggestedDateOrder is the order the file proves (a day above 12) when the chosen one differs; preselect it.
+	SuggestedDateOrder *types.StatementDateOrder `json:"suggested_date_order,omitempty"`
+	// DateOrderWarning is set when the other date order reads credits the chosen one leaves unreadable; commit
+	// refuses until date_order changes or confirm_date_order is sent.
+	DateOrderWarning *types.DateOrderWarning `json:"date_order_warning,omitempty"`
+	// UnreadableCredits counts the UNPARSEABLE rows whose amount is a credit, apart from other unreadable rows.
+	UnreadableCredits int `json:"unreadable_credits"`
 	// Summary counts rows per status (NEW, ALREADY_IMPORTED, CONFLICT, DEBIT_IGNORED, UNPARSEABLE) and, after commit,
 	// created.
 	Summary map[string]int       `json:"summary"`
@@ -380,24 +390,42 @@ type PaymentImportCurrencyTotal struct {
 	CreditAmount decimal.Decimal `json:"credit_amount" swaggertype:"string"`
 	NewCount     int             `json:"new_count"`
 	NewAmount    decimal.Decimal `json:"new_amount" swaggertype:"string"`
+	// UnreadableCount and UnreadableAmount are the UNPARSEABLE rows of this currency whose amount is a credit.
+	UnreadableCount  int             `json:"unreadable_count"`
+	UnreadableAmount decimal.Decimal `json:"unreadable_amount" swaggertype:"string"`
+}
+
+// countUnreadableCredits counts the UNPARSEABLE rows whose amount reads as a credit.
+func countUnreadableCredits(rows []types.StatementRow) int {
+	count := 0
+	for _, row := range rows {
+		if row.Status != types.StatementRowStatusUnparseable {
+			continue
+		}
+		if amount, err := decimal.NewFromString(row.Amount); err == nil && amount.IsPositive() {
+			count++
+		}
+	}
+	return count
 }
 
 // newPaymentImportCurrencyTotals totals the credit rows per currency, ordered by currency code.
 func newPaymentImportCurrencyTotals(rows []types.StatementRow) []PaymentImportCurrencyTotal {
 	byCurrency := map[string]*PaymentImportCurrencyTotal{}
 	for _, row := range rows {
-		if row.Status != types.StatementRowStatusNew && row.Status != types.StatementRowStatusAlreadyImported &&
-			row.Status != types.StatementRowStatusConflict {
-			continue
-		}
 		amount, err := decimal.NewFromString(row.Amount)
-		if err != nil || row.Currency == "" {
+		if err != nil || row.Currency == "" || !amount.IsPositive() {
 			continue
 		}
 		total, ok := byCurrency[row.Currency]
 		if !ok {
 			total = &PaymentImportCurrencyTotal{Currency: row.Currency}
 			byCurrency[row.Currency] = total
+		}
+		if row.Status == types.StatementRowStatusUnparseable {
+			total.UnreadableCount++
+			total.UnreadableAmount = total.UnreadableAmount.Add(amount)
+			continue
 		}
 		total.CreditCount++
 		total.CreditAmount = total.CreditAmount.Add(amount)
@@ -512,6 +540,9 @@ func NewPaymentImportResponse(i *paymentmatching.Import) *PaymentImportResponse 
 		NewLines:            i.NewLines,
 		AlreadyImportedFile: i.AlreadyImportedFile,
 		CurrencyTotals:      newPaymentImportCurrencyTotals(i.Rows),
+		SuggestedDateOrder:  i.SuggestedDateOrder,
+		DateOrderWarning:    i.DateOrderWarning,
+		UnreadableCredits:   countUnreadableCredits(i.Rows),
 	}
 }
 

@@ -86,6 +86,8 @@ const (
 	statementTopCellChars = 200
 	// statementHeaderScanRows is how many leading rows are searched for the header row.
 	statementHeaderScanRows = 60
+	// statementErrUnreadableDate is the error of a row whose date does not read in the chosen order.
+	statementErrUnreadableDate = "unreadable date"
 	// statementNarrationHeaderWeight favours a candidate header row with a narration column over a summary row.
 	statementNarrationHeaderWeight = 3
 	// statementMaxSheets bounds how many sheets of a workbook are read.
@@ -807,7 +809,11 @@ func (p *statementParser) rows(in statementRowsInput) []types.StatementRow {
 
 		date, err := p.parseDate(cols.cell(raw, types.StatementColumnDate), in.dateOrder)
 		if err != nil {
-			row.Status, row.Error = types.StatementRowStatusUnparseable, "unreadable date"
+			// The amount is kept so an unreadable credit can be told from an unreadable debit.
+			row.Status, row.Error = types.StatementRowStatusUnparseable, statementErrUnreadableDate
+			if amount, err := p.amount(cols, raw, format); err == nil {
+				row.Amount = amount.String()
+			}
 			result = append(result, row)
 			continue
 		}

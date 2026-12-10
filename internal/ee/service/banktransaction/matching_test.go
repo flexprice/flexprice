@@ -1744,3 +1744,75 @@ func (s *PaymentMatchingSuite) TestImportOfEnteredLines() {
 		s.True(ierr.IsValidation(err), "one unreadable row is replaced once")
 	})
 }
+
+// A date order that leaves credits unreadable which the other order reads is reported, and commit refuses it until
+// the person changes the order or confirms; a file that proves its order only suggests it.
+func (s *PaymentMatchingSuite) TestImportDateOrderWarning() {
+	ctx := s.GetContext()
+	// Day-first dates: 20/11 and 25/11 prove it; 07/11 reads both ways; the debit never counts.
+	csv := "Date,Narration,Txn ID,Credit,Debit,Currency\n" +
+		"07/11/2026,NEFT CR EMBER FOODS,DO-1,100.00,,USD\n" +
+		"20/11/2026,NEFT CR COBALT ANALYTICS,DO-2,200.00,,USD\n" +
+		"25/11/2026,NEFT CR JUNIPER ENERGY,DO-3,300.00,,INR\n" +
+		"26/11/2026,BANK FEES,DO-4,,5.00,USD\n"
+	base := dto.PaymentImportRequest{BankAccountLabel: "Order Bank"}
+	withOrder := func(order types.StatementDateOrder) dto.PaymentImportRequest {
+		req := base
+		req.DateOrder = order
+		return req
+	}
+
+	tests := []struct {
+		name          string
+		req           dto.PaymentImportRequest
+		wantWarning   *types.DateOrderWarning
+		wantSuggested *types.StatementDateOrder
+		wantUnread    int
+	}{
+		{name: "detected order reads every credit", req: base},
+		{name: "the proven order reads every credit", req: withOrder(types.StatementDateOrderDayFirst)},
+		{
+			name: "the wrong order is warned about and the proven one suggested",
+			req:  withOrder(types.StatementDateOrderMonthFirst),
+			wantWarning: &types.DateOrderWarning{ReadableWith: types.StatementDateOrderDayFirst, UnreadableCredits: 2, ByCurrency: []types.DateOrderWarningCurrency{
+				{Currency: "inr", Count: 1, Amount: decimal.RequireFromString("300")},
+				{Currency: "usd", Count: 1, Amount: decimal.RequireFromString("200")},
+			}},
+			wantSuggested: lo.ToPtr(types.StatementDateOrderDayFirst),
+			wantUnread:    2,
+		},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			preview, err := s.imports.Preview(ctx, upload("order.csv", []byte(csv), tt.req))
+			s.Require().NoError(err)
+			s.Equal(tt.wantWarning, preview.DateOrderWarning)
+			s.Equal(tt.wantSuggested, preview.SuggestedDateOrder)
+			s.Equal(tt.wantUnread, preview.UnreadableCredits, "unreadable credits, apart from the unreadable debit")
+		})
+	}
+
+	s.Run("commit refuses the warned order until confirmed", func() {
+		_, err := s.imports.Commit(ctx, upload("order.csv", []byte(csv), withOrder(types.StatementDateOrderMonthFirst)))
+		s.Require().Error(err)
+		s.True(ierr.IsValidation(err))
+
+		confirmed := withOrder(types.StatementDateOrderMonthFirst)
+		confirmed.ConfirmDateOrder = true
+		committed, err := s.imports.Commit(ctx, upload("order.csv", []byte(csv), confirmed))
+		s.Require().NoError(err)
+		s.Equal(1, committed.Summary["created"], "only the credit both orders read")
+	})
+
+	s.Run("a typed line for an unreadable credit clears the warning", func() {
+		req := withOrder(types.StatementDateOrderMonthFirst)
+		req.EnteredLines = []dto.EnteredStatementLine{
+			{SourceRowIndex: lo.ToPtr(2), Date: "2026-11-20", Amount: decimal.RequireFromString("200"), Narration: "NEFT CR COBALT ANALYTICS"},
+			{SourceRowIndex: lo.ToPtr(3), Date: "2026-11-25", Amount: decimal.RequireFromString("300"), Currency: "INR", Narration: "NEFT CR JUNIPER ENERGY"},
+		}
+		preview, err := s.imports.Preview(ctx, upload("order.csv", []byte(csv), req))
+		s.Require().NoError(err)
+		s.Nil(preview.DateOrderWarning)
+		s.Equal(0, preview.UnreadableCredits)
+	})
+}

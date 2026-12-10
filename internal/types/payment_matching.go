@@ -201,6 +201,21 @@ const (
 	CurrencySourceNone    CurrencySource = "NONE"
 )
 
+// DateOrderWarning reports credits the chosen date order cannot read but the other order can; commit refuses the file
+// until the person picks ReadableWith or confirms importing without them.
+type DateOrderWarning struct {
+	ReadableWith      StatementDateOrder         `json:"readable_with"`
+	UnreadableCredits int                        `json:"unreadable_credits"`
+	ByCurrency        []DateOrderWarningCurrency `json:"by_currency"`
+}
+
+// DateOrderWarningCurrency is one currency's credits in a DateOrderWarning.
+type DateOrderWarningCurrency struct {
+	Currency string          `json:"currency"`
+	Count    int             `json:"count"`
+	Amount   decimal.Decimal `json:"amount" swaggertype:"string"`
+}
+
 // DetectedCurrency is the currency of a statement's amounts and where it came from.
 type DetectedCurrency struct {
 	Value  string         `json:"value,omitempty"`

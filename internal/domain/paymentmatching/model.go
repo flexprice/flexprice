@@ -53,6 +53,10 @@ type Import struct {
 	Rows             []types.StatementRow
 	DateOrder        *types.StatementDateOrder
 	DateOrderSource  *types.StatementDateOrderSource
+	// SuggestedDateOrder is the order the file proves (a day above 12) when it differs from the chosen one.
+	SuggestedDateOrder *types.StatementDateOrder
+	// DateOrderWarning is set when the other date order reads credits the chosen one cannot.
+	DateOrderWarning *types.DateOrderWarning
 	// DetectedBankAccount and DetectedCurrency are what the statement itself said.
 	DetectedBankAccount *types.DetectedBankAccount
 	DetectedCurrency    *types.DetectedCurrency
