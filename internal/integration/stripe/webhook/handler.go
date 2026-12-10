@@ -140,11 +140,11 @@ func (h *Handler) handleCustomerCreated(ctx context.Context, event *stripeapi.Ev
 	// Create customer in our system from Stripe data
 	err = h.customerSvc.CreateCustomerFromStripe(ctx, &stripeCustomer, environmentID, services.CustomerService)
 	if err != nil {
-		h.logger.Error(ctx, "failed to create customer from Stripe webhook",
+		h.logger.Error(ctx, "failed to create customer from Stripe webhook, skipping event",
 			"error", err,
 			"stripe_customer_id", stripeCustomer.ID,
 			"event_id", event.ID)
-		return err
+		return nil
 	}
 
 	h.logger.Info(ctx, "successfully created customer from Stripe webhook",

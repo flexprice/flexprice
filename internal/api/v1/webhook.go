@@ -321,11 +321,7 @@ func (h *WebhookHandler) HandleStripeWebhook(c *gin.Context) {
 	err = stripeIntegration.WebhookHandler.HandleWebhookEvent(ctx, event, environmentID, serviceDeps)
 	if err != nil {
 		h.logger.Error(c.Request.Context(), "failed to handle webhook event", "error", err)
-		status := http.StatusInternalServerError
-		if allValidationErrors(err) {
-			status = http.StatusBadRequest
-		}
-		c.JSON(status, gin.H{
+		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "Failed to process webhook event",
 		})
 		return
