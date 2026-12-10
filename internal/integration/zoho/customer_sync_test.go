@@ -8,6 +8,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	customerDomain "github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/entityintegrationmapping"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/assert"
@@ -71,17 +72,25 @@ func (f *fakeContactClient) UpdateContact(_ context.Context, contactID string, r
 	return &ContactResponse{ContactID: contactID}, nil
 }
 
-// writableMappingRepo records Create/Update so fingerprint persistence can be asserted.
+// writableMappingRepo records Create/Update so fingerprint persistence can be asserted. Rows in writerOnly
+// are visible to a force-writer read only, like a row a replica has not received yet.
 type writableMappingRepo struct {
 	entityintegrationmapping.Repository
 	mappings    []*entityintegrationmapping.EntityIntegrationMapping
+	writerOnly  []*entityintegrationmapping.EntityIntegrationMapping
+	createErr   error
 	updateCalls int
 	createCalls int
 }
 
-func (f *writableMappingRepo) List(_ context.Context, filter *types.EntityIntegrationMappingFilter) ([]*entityintegrationmapping.EntityIntegrationMapping, error) {
+func (f *writableMappingRepo) List(ctx context.Context, filter *types.EntityIntegrationMappingFilter) ([]*entityintegrationmapping.EntityIntegrationMapping, error) {
+	rows := append([]*entityintegrationmapping.EntityIntegrationMapping{}, f.mappings...)
+	if types.ShouldForceWriter(ctx) {
+		rows = append(rows, f.writerOnly...)
+	}
+
 	var out []*entityintegrationmapping.EntityIntegrationMapping
-	for _, m := range f.mappings {
+	for _, m := range rows {
 		if filter.EntityID != "" && m.EntityID != filter.EntityID {
 			continue
 		}
@@ -92,6 +101,9 @@ func (f *writableMappingRepo) List(_ context.Context, filter *types.EntityIntegr
 
 func (f *writableMappingRepo) Create(_ context.Context, m *entityintegrationmapping.EntityIntegrationMapping) error {
 	f.createCalls++
+	if f.createErr != nil {
+		return f.createErr
+	}
 	f.mappings = append(f.mappings, m)
 	return nil
 }
@@ -197,6 +209,23 @@ func TestCreateFlowNeverUpdates(t *testing.T) {
 		assert.Equal(t, "zoho_contact_1", id)
 		assert.Equal(t, 0, client.createCalls)
 		assert.Equal(t, 0, client.updateCalls, "the create path must never push updates")
+	})
+
+	t.Run("a mapping created concurrently wins over the contact created here", func(t *testing.T) {
+		client := &fakeContactClient{}
+		repo := &writableMappingRepo{
+			createErr: ierr.NewError("mapping exists").Mark(ierr.ErrAlreadyExists),
+			writerOnly: []*entityintegrationmapping.EntityIntegrationMapping{{
+				EntityID:         "cust_1",
+				ProviderEntityID: "zoho_contact_first",
+			}},
+		}
+		svc := newTestCustomerService(client, repo)
+
+		id, err := svc.GetOrCreateZohoCustomer(context.Background(), indianCustomer())
+		require.NoError(t, err)
+		assert.Equal(t, "zoho_contact_first", id)
+		assert.Equal(t, 1, client.createCalls)
 	})
 
 	t.Run("contact adopted by email is mapped, not updated", func(t *testing.T) {

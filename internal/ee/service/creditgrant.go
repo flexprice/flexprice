@@ -814,12 +814,13 @@ func (s *creditGrantService) applyCreditGrantToWallet(ctx context.Context, grant
 			// UTC instant falls on the 28th.
 			expiry, ok := types.AddExpiryDuration(effectiveDate, duration, lo.FromPtr(grant.ExpirationDurationUnit), subscription.Timezone)
 			if !ok {
-				return nil, ierr.NewError("invalid expiration duration unit").
+				err := ierr.NewError("invalid expiration duration unit").
 					WithHint("Please provide a valid expiration duration unit").
 					WithReportableDetails(map[string]interface{}{
 						"expiration_duration_unit": grant.ExpirationDurationUnit,
 					}).
 					Mark(ierr.ErrValidation)
+				return nil, s.handleCreditGrantFailure(ctx, cga, err, "Invalid credit grant expiration duration unit")
 			}
 			expiryDate = lo.ToPtr(expiry)
 		}
@@ -843,7 +844,7 @@ func (s *creditGrantService) applyCreditGrantToWallet(ctx context.Context, grant
 				Timezone:           subscription.Timezone,
 			})
 			if err != nil {
-				return nil, err
+				return nil, s.handleCreditGrantFailure(ctx, cga, err, "Failed to calculate billing periods for credit expiry")
 			}
 
 			// Find the period where CGA period start falls (start inclusive, end exclusive)
@@ -975,6 +976,8 @@ func (s *creditGrantService) handleCreditGrantFailure(
 		"grant_id", cga.CreditGrantID,
 		"subscription_id", cga.SubscriptionID,
 		"hint", hint,
+		"retry_count", cga.RetryCount,
+		"retries_exhausted", cga.RetryCount >= types.CreditGrantMaxFailedRetries,
 		"error", err)
 
 	// Record the exception (SigNoz Exceptions tab) early. Deduped against the

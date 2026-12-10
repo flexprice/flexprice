@@ -46,14 +46,18 @@ func (a *InvoiceSyncActivities) SyncInvoiceToStripe(ctx context.Context, input m
 	}
 
 	if err := a.invoiceService.SyncInvoiceToStripeIfEnabled(ctx, input.InvoiceID, input.CollectionMethod); err != nil {
+		// Stripe rejected the invoice itself: a retry cannot succeed, and the workflow reports it to the tenant.
+		if ierr.IsValidation(err) {
+			a.logger.Info(ctx, "Stripe rejected the invoice, not retrying",
+				"error", err,
+				"invoice_id", input.InvoiceID,
+				"customer_id", input.CustomerID)
+			return temporal.NewNonRetryableApplicationError(err.Error(), "InvoiceSyncRejected", err)
+		}
 		a.logger.Error(ctx, "failed to sync invoice to Stripe",
 			"error", err,
 			"invoice_id", input.InvoiceID,
 			"customer_id", input.CustomerID)
-		// The provider rejected the invoice itself; retrying the same request cannot succeed.
-		if ierr.IsValidation(err) {
-			return temporal.NewNonRetryableApplicationError(err.Error(), "InvoiceSyncRejected", err)
-		}
 		return err
 	}
 

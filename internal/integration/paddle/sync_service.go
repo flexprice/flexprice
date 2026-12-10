@@ -1078,10 +1078,11 @@ func (s *PaddleSyncService) ProcessTransactionCompletedWebhook(
 ) error {
 	flexpriceInvoiceID, err := s.GetFlexPriceInvoiceIDByTransaction(ctx, txnID)
 	if err != nil {
+		// Not a transaction FlexPrice created, or one of another environment sharing the Paddle account.
 		if ierr.IsNotFound(err) {
-			// No mapping — this transaction may not be one we created, skip.
-			s.logger.Info(context.Background(), "no FlexPrice invoice found for Paddle transaction, skipping",
+			s.logger.Info(ctx, "no FlexPrice invoice found for Paddle transaction, skipping",
 				"paddle_transaction_id", txnID)
+			return nil
 		}
 		return err
 	}

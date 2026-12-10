@@ -53,7 +53,8 @@ func (f *fakeItemService) RetrieveItem(_ context.Context, itemID string) (*ItemR
 }
 
 type fakeItemPriceService struct {
-	created []*ItemPriceCreateRequest
+	created  []*ItemPriceCreateRequest
+	existing map[string]*ItemPriceResponse
 }
 
 func (f *fakeItemPriceService) CreateItemPrice(_ context.Context, req *ItemPriceCreateRequest) (*ItemPriceResponse, error) {
@@ -68,7 +69,10 @@ func (f *fakeItemPriceService) CreateItemPrice(_ context.Context, req *ItemPrice
 }
 
 func (f *fakeItemPriceService) RetrieveItemPrice(_ context.Context, itemPriceID string) (*ItemPriceResponse, error) {
-	return &ItemPriceResponse{ID: itemPriceID}, nil
+	if itemPrice, ok := f.existing[itemPriceID]; ok {
+		return itemPrice, nil
+	}
+	return nil, ierr.NewError("item price not found").Mark(ierr.ErrNotFound)
 }
 
 func TestSyncPlanToChargebee_SyncsThreePricesAndCreatesMappings(t *testing.T) {
@@ -231,6 +235,54 @@ func TestSyncPlanToChargebee_ContinuesWhenOneItemPriceFails(t *testing.T) {
 	require.False(t, seen["price_fail"])
 }
 
+func TestSyncPlanToChargebee_ReusesExistingItemPrice(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	ctx = context.WithValue(ctx, types.CtxTenantID, "tenant_test")
+	ctx = context.WithValue(ctx, types.CtxEnvironmentID, "env_test")
+	ctx = context.WithValue(ctx, types.CtxUserID, "user_test")
+
+	mappingRepo := newMemMappingRepo()
+	itemSvc := &fakeItemService{}
+	itemPriceSvc := &fakeItemPriceService{existing: map[string]*ItemPriceResponse{
+		"price_existing": {ID: "price_existing", ItemID: "charge_existing", CurrencyCode: "USD"},
+	}}
+
+	svc := &PlanSyncService{
+		PlanSyncServiceParams: PlanSyncServiceParams{
+			Client:                       connClient{},
+			EntityIntegrationMappingRepo: mappingRepo,
+			Logger:                       mustTestLogger(t),
+		},
+		itemFamilyService: &fakeItemFamilyService{},
+		itemService:       itemSvc,
+		itemPriceService:  itemPriceSvc,
+	}
+
+	p := &plan.Plan{ID: "plan_pro", Name: "Pro"}
+	prices := []*price.Price{
+		{ID: "price_existing", Currency: "USD", BillingModel: types.BILLING_MODEL_FLAT_FEE, Amount: decimal.NewFromInt(10), EnvironmentID: "env_test", BaseModel: types.GetDefaultBaseModel(ctx)},
+		{ID: "price_new", Currency: "USD", BillingModel: types.BILLING_MODEL_FLAT_FEE, Amount: decimal.NewFromInt(20), EnvironmentID: "env_test", BaseModel: types.GetDefaultBaseModel(ctx)},
+	}
+
+	require.NoError(t, svc.SyncPlanToChargebee(ctx, p, prices))
+
+	// Only the new price gets an item and an item price; the existing one is mapped as it is.
+	require.Len(t, itemSvc.created, 1)
+	require.Len(t, itemPriceSvc.created, 1)
+	require.Equal(t, "price_new", itemPriceSvc.created[0].ID)
+
+	byPrice := map[string]*entityintegrationmapping.EntityIntegrationMapping{}
+	for _, m := range mappingRepo.listByProvider(string(types.SecretProviderChargebee)) {
+		byPrice[m.EntityID] = m
+	}
+	require.Len(t, byPrice, 2)
+	require.Equal(t, "price_existing", byPrice["price_existing"].ProviderEntityID)
+	require.Equal(t, "charge_existing", byPrice["price_existing"].Metadata["chargebee_charge_item_id"])
+	require.Equal(t, itemSvc.created[0].ID, byPrice["price_new"].Metadata["chargebee_charge_item_id"])
+}
+
 type fakeItemPriceServiceWithFailure struct {
 	created     []*ItemPriceCreateRequest
 	failPriceID string
@@ -244,8 +296,8 @@ func (f *fakeItemPriceServiceWithFailure) CreateItemPrice(_ context.Context, req
 	return &ItemPriceResponse{ID: req.ID, ItemID: req.ItemID, CurrencyCode: req.CurrencyCode}, nil
 }
 
-func (f *fakeItemPriceServiceWithFailure) RetrieveItemPrice(_ context.Context, itemPriceID string) (*ItemPriceResponse, error) {
-	return &ItemPriceResponse{ID: itemPriceID}, nil
+func (f *fakeItemPriceServiceWithFailure) RetrieveItemPrice(_ context.Context, _ string) (*ItemPriceResponse, error) {
+	return nil, ierr.NewError("item price not found").Mark(ierr.ErrNotFound)
 }
 
 var _ ChargebeeItemFamilyService = (*fakeItemFamilyService)(nil)
@@ -320,11 +372,11 @@ type duplicateItemPriceClient struct {
 }
 
 func (c *duplicateItemPriceClient) CreateItemPrice(_ context.Context, params *itemprice.CreateRequestParams) (*chargebee.Result, error) {
-	return nil, ierr.WithError(&chargebee.Error{
+	return nil, requestError(&chargebee.Error{
 		HTTPStatusCode: 400,
 		APIErrorCode:   "duplicate_entry",
 		Msg:            "name resource with identifier " + params.Id + " already exists.",
-	}).Mark(ierr.ErrValidation)
+	}, "failed to create item price in Chargebee", "Failed to create item price in Chargebee")
 }
 
 func (c *duplicateItemPriceClient) RetrieveItemPrice(_ context.Context, itemPriceID string) (*chargebee.Result, error) {
@@ -355,25 +407,4 @@ func TestCreateItemPrice_AdoptsExistingItemPrice(t *testing.T) {
 	require.Equal(t, "price_existing", got.ID)
 	require.Equal(t, "item_existing", got.ItemID)
 	require.Equal(t, []string{"price_existing"}, client.retrieved)
-}
-
-func TestIsDuplicateEntry(t *testing.T) {
-	t.Parallel()
-
-	duplicate := &chargebee.Error{APIErrorCode: "duplicate_entry"}
-	tests := []struct {
-		name string
-		err  error
-		want bool
-	}{
-		{name: "raw duplicate", err: duplicate, want: true},
-		{name: "wrapped duplicate", err: ierr.WithError(duplicate).Mark(ierr.ErrValidation), want: true},
-		{name: "other chargebee error", err: &chargebee.Error{APIErrorCode: "resource_not_found"}, want: false},
-		{name: "not a chargebee error", err: ierr.NewError("boom").Mark(ierr.ErrInternal), want: false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			require.Equal(t, tt.want, isDuplicateEntry(tt.err))
-		})
-	}
 }

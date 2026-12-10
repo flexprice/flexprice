@@ -425,9 +425,9 @@ func (c *Client) ListTransactions(ctx context.Context, req *paddle.ListTransacti
 	}
 	result, err := client.ListTransactions(ctx, req)
 	if err != nil {
-		return nil, ierr.NewError("failed to list transactions in Paddle").
+		return nil, ierr.WithError(err).
+			WithMessage("failed to list transactions in Paddle").
 			WithHint("Unable to list transactions in Paddle").
-			WithReportableDetails(map[string]interface{}{"error": err.Error()}).
 			Mark(ierr.ErrInternal)
 	}
 	c.logger.Info(ctx, "successfully listed transactions in Paddle", "count", result.EstimatedTotal())

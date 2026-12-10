@@ -3,6 +3,8 @@ package chargebee
 import (
 	"context"
 	"crypto/subtle"
+	"errors"
+	"net/http"
 	"sync"
 
 	"github.com/chargebee/chargebee-go/v3"
@@ -348,6 +350,27 @@ func (c *Client) VerifyWebhookBasicAuth(ctx context.Context, username, password 
 	return nil
 }
 
+// requestError classifies a Chargebee API failure: a duplicate id already exists, a 404 is a missing resource,
+// a 429 is worth retrying, any other 4xx is Chargebee rejecting the request itself and keeps its message, and
+// everything else, transport failures included, is internal.
+func requestError(err error, msg, hint string) error {
+	var cbErr *chargebee.Error
+	if !errors.As(err, &cbErr) || cbErr.HTTPStatusCode < 400 || cbErr.HTTPStatusCode >= 500 {
+		return ierr.WithError(err).WithMessage(msg).WithHint(hint).Mark(ierr.ErrInternal)
+	}
+
+	mark := ierr.ErrValidation
+	switch {
+	case cbErr.APIErrorCode == "duplicate_entry":
+		mark = ierr.ErrAlreadyExists
+	case cbErr.HTTPStatusCode == http.StatusNotFound:
+		mark = ierr.ErrNotFound
+	case cbErr.HTTPStatusCode == http.StatusTooManyRequests:
+		mark = ierr.ErrTooManyRequests
+	}
+	return ierr.NewError(msg + ": " + cbErr.Msg).WithHint(hint).Mark(mark)
+}
+
 // Item Family API Wrappers
 // CreateItemFamily creates an item family in Chargebee
 func (c *Client) CreateItemFamily(ctx context.Context, params *itemfamily.CreateRequestParams) (*chargebee.Result, error) {
@@ -361,9 +384,7 @@ func (c *Client) CreateItemFamily(ctx context.Context, params *itemfamily.Create
 		c.logger.Error(ctx, "failed to create item family in Chargebee API",
 			"family_id", params.Id,
 			"error", err)
-		return nil, ierr.WithError(err).
-			WithHint("Failed to create item family in Chargebee").
-			Mark(ierr.ErrValidation)
+		return nil, requestError(err, "failed to create item family in Chargebee", "Failed to create item family in Chargebee")
 	}
 
 	return result, nil
@@ -379,9 +400,7 @@ func (c *Client) ListItemFamilies(ctx context.Context, params *itemfamily.ListRe
 	result, err := itemFamilyAction.List(params).Contexts(ctx).ListRequestWithEnv(env)
 	if err != nil {
 		c.logger.Error(ctx, "failed to list item families from Chargebee API", "error", err)
-		return nil, ierr.WithError(err).
-			WithHint("Failed to list item families from Chargebee").
-			Mark(ierr.ErrValidation)
+		return nil, requestError(err, "failed to list item families from Chargebee", "Failed to list item families from Chargebee")
 	}
 
 	return result, nil
@@ -400,9 +419,7 @@ func (c *Client) CreateItem(ctx context.Context, params *item.CreateRequestParam
 		c.logger.Error(ctx, "failed to create item in Chargebee API",
 			"item_id", params.Id,
 			"error", err)
-		return nil, ierr.WithError(err).
-			WithHint("Failed to create item in Chargebee").
-			Mark(ierr.ErrValidation)
+		return nil, requestError(err, "failed to create item in Chargebee", "Failed to create item in Chargebee")
 	}
 
 	return result, nil
@@ -438,9 +455,7 @@ func (c *Client) CreateItemPrice(ctx context.Context, params *itemprice.CreateRe
 
 	result, err := itemPriceAction.Create(params).Contexts(ctx).RequestWithEnv(env)
 	if err != nil {
-		return nil, ierr.WithError(err).
-			WithHint("Failed to create item price in Chargebee").
-			Mark(ierr.ErrValidation)
+		return nil, requestError(err, "failed to create item price in Chargebee", "Failed to create item price in Chargebee")
 	}
 
 	return result, nil
@@ -455,12 +470,7 @@ func (c *Client) RetrieveItemPrice(ctx context.Context, itemPriceID string) (*ch
 
 	result, err := itemPriceAction.Retrieve(itemPriceID).Contexts(ctx).RequestWithEnv(env)
 	if err != nil {
-		c.logger.Error(ctx, "failed to retrieve item price from Chargebee API",
-			"item_price_id", itemPriceID,
-			"error", err)
-		return nil, ierr.WithError(err).
-			WithHint("Failed to retrieve item price from Chargebee").
-			Mark(ierr.ErrNotFound)
+		return nil, requestError(err, "failed to retrieve item price from Chargebee", "Failed to retrieve item price from Chargebee")
 	}
 
 	return result, nil
@@ -479,9 +489,7 @@ func (c *Client) CreateCustomer(ctx context.Context, params *customer.CreateRequ
 		c.logger.Error(ctx, "failed to create customer in Chargebee API",
 			"customer_id", params.Id,
 			"error", err)
-		return nil, ierr.WithError(err).
-			WithHint("Failed to create customer in Chargebee").
-			Mark(ierr.ErrValidation)
+		return nil, requestError(err, "failed to create customer in Chargebee", "Failed to create customer in Chargebee")
 	}
 
 	return result, nil
@@ -500,9 +508,7 @@ func (c *Client) CreateInvoice(ctx context.Context, params *chargebeeInvoice.Cre
 		c.logger.Error(ctx, "failed to create invoice in Chargebee API",
 			"customer_id", params.CustomerId,
 			"error", err)
-		return nil, ierr.WithError(err).
-			WithHint("Failed to create invoice in Chargebee").
-			Mark(ierr.ErrValidation)
+		return nil, requestError(err, "failed to create invoice in Chargebee", "Failed to create invoice in Chargebee")
 	}
 
 	return result, nil

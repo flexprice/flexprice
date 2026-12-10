@@ -178,3 +178,21 @@ func TestHandleWebhookEvent_UnhandledTypeCountedAsOther(t *testing.T) {
 
 	assert.Equal(t, int64(1), r.Sum("gateway.webhooks", map[string]string{"tenant_id": "ten_gw_stripe", "provider": "stripe", "event_type": "other", "outcome": "ignored"}))
 }
+
+func TestStampedForEnvironment(t *testing.T) {
+	tests := []struct {
+		name     string
+		metadata map[string]string
+		want     bool
+	}{
+		{name: "stamped with this environment", metadata: map[string]string{"environment_id": "env_1"}, want: true},
+		{name: "stamped with another environment", metadata: map[string]string{"environment_id": "env_2"}, want: false},
+		{name: "not stamped", metadata: map[string]string{"flexprice_payment_id": "pay_1"}, want: false},
+		{name: "nil metadata", metadata: nil, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, stampedForEnvironment(tt.metadata, "env_1"))
+		})
+	}
+}

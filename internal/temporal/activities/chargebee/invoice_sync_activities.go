@@ -46,14 +46,18 @@ func (a *InvoiceSyncActivities) SyncInvoiceToChargebee(ctx context.Context, inpu
 	}
 
 	if err := a.invoiceService.SyncInvoiceToChargebeeIfEnabled(ctx, input.InvoiceID); err != nil {
+		// Chargebee rejected the invoice itself: a retry cannot succeed, and the workflow reports it to the tenant.
+		if ierr.IsValidation(err) {
+			a.logger.Info(ctx, "Chargebee rejected the invoice, not retrying",
+				"error", err,
+				"invoice_id", input.InvoiceID,
+				"customer_id", input.CustomerID)
+			return temporal.NewNonRetryableApplicationError(err.Error(), "InvoiceSyncRejected", err)
+		}
 		a.logger.Error(ctx, "failed to sync invoice to Chargebee",
 			"error", err,
 			"invoice_id", input.InvoiceID,
 			"customer_id", input.CustomerID)
-		// The provider rejected the invoice itself; retrying the same request cannot succeed.
-		if ierr.IsValidation(err) {
-			return temporal.NewNonRetryableApplicationError(err.Error(), "InvoiceSyncRejected", err)
-		}
 		return err
 	}
 

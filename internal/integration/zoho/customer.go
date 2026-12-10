@@ -61,8 +61,7 @@ func (s *CustomerService) GetOrCreateZohoCustomer(ctx context.Context, flexprice
 	if flexpriceCustomer.Email != "" {
 		existing, err := s.client.QueryContactByEmail(ctx, flexpriceCustomer.Email)
 		if err == nil && existing != nil && existing.ContactID != "" {
-			_ = s.createCustomerMapping(ctx, flexpriceCustomer, existing)
-			return existing.ContactID, nil
+			return s.createCustomerMapping(ctx, flexpriceCustomer, existing), nil
 		}
 	}
 
@@ -75,8 +74,7 @@ func (s *CustomerService) GetOrCreateZohoCustomer(ctx context.Context, flexprice
 		return "", ierr.NewError("invalid Zoho contact response").Mark(ierr.ErrInternal)
 	}
 
-	_ = s.createCustomerMapping(ctx, flexpriceCustomer, contact)
-	return contact.ContactID, nil
+	return s.createCustomerMapping(ctx, flexpriceCustomer, contact), nil
 }
 
 func (s *CustomerService) SyncCustomerUpdate(ctx context.Context, flexpriceCustomer *customerDomain.Customer) error {
@@ -308,10 +306,12 @@ func contactPersonIDs(c *customerDomain.Customer, contact *ContactResponse) map[
 	return ids
 }
 
-func (s *CustomerService) createCustomerMapping(ctx context.Context, customer *customerDomain.Customer, contact *ContactResponse) error {
+// createCustomerMapping records contact as the customer's Zoho contact and returns the contact the mapping
+// holds: a concurrent sync may have mapped another contact first, and that one wins.
+func (s *CustomerService) createCustomerMapping(ctx context.Context, customer *customerDomain.Customer, contact *ContactResponse) string {
 	conn, err := s.client.GetConnection(ctx)
 	if err != nil {
-		return err
+		return contact.ContactID
 	}
 
 	mapping := &entityintegrationmapping.EntityIntegrationMapping{
@@ -332,17 +332,29 @@ func (s *CustomerService) createCustomerMapping(ctx context.Context, customer *c
 		ConnectionID: lo.ToPtr(conn.ID),
 	}
 	mapping.TenantID = customer.TenantID
-	if err := s.mappingRepo.Create(ctx, mapping); err != nil {
-		if ierr.IsAlreadyExists(err) {
-			s.logger.Info(ctx, "Zoho customer mapping already exists",
-				"customer_id", customer.ID,
-				"zoho_contact_id", contact.ContactID)
-			return nil
-		}
+	err = s.mappingRepo.Create(ctx, mapping)
+	if err == nil {
+		return contact.ContactID
+	}
+	if !ierr.IsAlreadyExists(err) {
 		s.logger.Error(ctx, "failed to create Zoho customer mapping",
 			"customer_id", customer.ID,
 			"zoho_contact_id", contact.ContactID,
 			"error", err)
+		return contact.ContactID
 	}
-	return nil
+
+	// The conflicting row is on the writer even when a replica has not seen it yet.
+	existing, err := s.findMapping(types.WithForceWriter(ctx), customer.ID)
+	if err != nil || existing == nil {
+		return contact.ContactID
+	}
+	if existing.ProviderEntityID != contact.ContactID {
+		s.logger.Error(ctx, "duplicate Zoho contact created for customer, keeping the mapped one",
+			"customer_id", customer.ID,
+			"zoho_contact_id", contact.ContactID,
+			"mapped_zoho_contact_id", existing.ProviderEntityID,
+			"error", "duplicate Zoho contact")
+	}
+	return existing.ProviderEntityID
 }

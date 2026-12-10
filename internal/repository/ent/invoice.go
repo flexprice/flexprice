@@ -137,14 +137,8 @@ func (r *invoiceRepository) Create(ctx context.Context, inv *domainInvoice.Invoi
 						Mark(ierr.ErrAlreadyExists)
 				}
 			}
-
-			return ierr.WithError(err).
-				WithHint("invoice creation failed").
-				WithReportableDetails(map[string]any{
-					"invoice_id": inv.ID,
-				}).
-				Mark(ierr.ErrAlreadyExists)
 		}
+		// Any other failure, including an unexpected constraint, is a database error.
 		r.logger.Error(ctx, "failed to create invoice", "error", err)
 		return ierr.WithError(err).WithHint("invoice creation failed").Mark(ierr.ErrDatabase)
 	}

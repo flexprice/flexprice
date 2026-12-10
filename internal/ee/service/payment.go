@@ -469,11 +469,16 @@ func (s *paymentService) GetPayment(ctx context.Context, req dto.GetPaymentReque
 	}
 
 	if !req.SkipGatewaySync {
-		// Best-effort gateway sync for in-flight payments; errors are logged inside and suppressed here
+		// Best-effort gateway sync for in-flight payments; a gateway failure is logged here and the stored status returned.
 		// Not a loop var; synchronous reassignment, no closure/goroutine.
 		p, err = s.syncPaymentStatusFromGateway(ctx, p) // nosemgrep: trailofbits.go.invalid-usage-of-modified-variable.invalid-usage-of-modified-variable
 		if err != nil {
-			s.Logger.Error(ctx, "failed to sync payment status from gateway", "payment_id", p.ID, "error", err)
+			s.Logger.Error(ctx, "failed to sync payment status from gateway",
+				"payment_id", p.ID,
+				"gateway", lo.FromPtr(p.PaymentGateway),
+				"gateway_payment_id", lo.FromPtr(p.GatewayPaymentID),
+				"gateway_tracking_id", lo.FromPtr(p.GatewayTrackingID),
+				"error", err)
 		}
 	}
 

@@ -32,6 +32,8 @@ const (
 	EmailDeliveries    Name = "email.deliveries"
 	EventsScopeDropped Name = "events.scope_dropped"
 
+	WalletBalanceFallbacks Name = "wallet.balance_fallbacks"
+
 	ActivityDropped            Name = "activity.dropped"
 	ActivityUncaptured         Name = "activity.uncaptured"
 	ActivityCaptureFailed      Name = "activity.capture_failed"
@@ -56,6 +58,8 @@ var catalog = map[Name]definition{
 	RawEvents:          {"Raw events handled per attempt by outcome (success, skipped, error); retried batches are counted again", "{event}"},
 	EmailDeliveries:    {"Customer email send attempts by the dispatcher, by outcome; a deferred email is counted again on each retry", "{email}"},
 	EventsScopeDropped: {"Events dropped by consumers because message and event scope differ, by consumer", "{event}"},
+
+	WalletBalanceFallbacks: {"Wallet balance reads served from the cached balance because the realtime computation failed, by reason", "{read}"},
 
 	ActivityDropped:            {"Activity entries dropped before reaching Kafka, by reason", "{entry}"},
 	ActivityUncaptured:         {"Bulk writes on a logged entity that returned only a row count, by entity", "{write}"},

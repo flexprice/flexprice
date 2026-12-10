@@ -260,6 +260,7 @@ func (c *Client) withTx(ctx context.Context, fn func(ctx context.Context) error)
 
 	if err := fn(txCtx); err != nil {
 		if rerr := tx.Rollback(); rerr != nil {
+			c.logger.Error(ctx, "failed to roll back transaction", "error", rerr, "cause", err)
 			err = fmt.Errorf("rolling back transaction: %v (original error: %w)", rerr, err)
 		}
 		types.DiscardPostCommitHooks(txCtx)

@@ -156,6 +156,13 @@ func (h *Handler) handleCustomerCreated(ctx context.Context, event *stripeapi.Ev
 }
 
 // handlePaymentIntentSucceeded handles payment_intent.succeeded webhook
+// stampedForEnvironment reports whether FlexPrice created the payment intent in this environment. A Stripe
+// account shared by several environments delivers every event to each of them, so a payment missing here is
+// only anomalous when the intent was stamped with this environment.
+func stampedForEnvironment(metadata map[string]string, environmentID string) bool {
+	return environmentID != "" && metadata["environment_id"] == environmentID
+}
+
 func (h *Handler) handlePaymentIntentSucceeded(ctx context.Context, event *stripeapi.Event, environmentID string, services *ServiceDependencies) error {
 	// Parse webhook to get payment intent ID
 	var webhookPaymentIntent stripeapi.PaymentIntent
@@ -209,8 +216,7 @@ func (h *Handler) handlePaymentIntentSucceeded(ctx context.Context, event *strip
 
 		payment, err := services.PaymentService.GetPayment(ctx, dto.GetPaymentRequest{ID: flexpricePaymentID})
 		if err != nil {
-			// A Stripe account shared by several environments delivers every event to each of them.
-			if ierr.IsNotFound(err) {
+			if ierr.IsNotFound(err) && !stampedForEnvironment(paymentIntent.Metadata, environmentID) {
 				h.logger.Info(ctx, "FlexPrice payment not in this environment, skipping event",
 					"flexprice_payment_id", flexpricePaymentID,
 					"payment_intent_id", paymentIntent.ID,
@@ -252,7 +258,8 @@ func (h *Handler) handlePaymentIntentSucceeded(ctx context.Context, event *strip
 	// No flexprice_payment_id - this is an external Stripe payment
 	err = h.paymentSvc.HandleExternalStripePaymentFromWebhook(ctx, paymentIntent, event.Data.Raw, services.PaymentService, services.InvoiceService)
 	if err != nil {
-		if ierr.IsNotFound(err) || ierr.IsInvalidOperation(err) {
+		// A Stripe-native invoice, or an invoice of another environment sharing this Stripe account.
+		if ierr.IsNotFound(err) {
 			h.logger.Info(ctx, "external Stripe payment is not for an invoice of this environment, skipping event",
 				"error", err,
 				"payment_intent_id", paymentIntent.ID,
@@ -303,7 +310,7 @@ func (h *Handler) handlePaymentIntentPaymentFailed(ctx context.Context, event *s
 	// Get payment record by flexprice_payment_id
 	payment, err := services.PaymentService.GetPayment(ctx, dto.GetPaymentRequest{ID: flexpricePaymentID})
 	if err != nil {
-		if ierr.IsNotFound(err) {
+		if ierr.IsNotFound(err) && !stampedForEnvironment(paymentIntent.Metadata, environmentID) {
 			h.logger.Info(ctx, "FlexPrice payment not in this environment, skipping event",
 				"flexprice_payment_id", flexpricePaymentID,
 				"payment_intent_id", paymentIntentID,
@@ -612,7 +619,7 @@ func (h *Handler) handleInvoicePaymentPaid(ctx context.Context, event *stripeapi
 		"stripe_invoice_id", stripeInvoiceID)
 
 	if err := h.paymentSvc.ProcessExternalStripePayment(ctx, paymentIntent, stripeInvoiceID, services.PaymentService, services.InvoiceService); err != nil {
-		if ierr.IsInvalidOperation(err) || ierr.IsNotFound(err) {
+		if ierr.IsNotFound(err) {
 			h.logger.Info(ctx, "external Stripe payment is not for an invoice of this environment, skipping event",
 				"error", err,
 				"payment_intent_id", paymentIntentID,
@@ -625,6 +632,10 @@ func (h *Handler) handleInvoicePaymentPaid(ctx context.Context, event *stripeapi
 			"payment_intent_id", paymentIntentID,
 			"stripe_invoice_id", stripeInvoiceID,
 			"event_id", event.ID)
+		// Stripe collected on an invoice FlexPrice already settled; a redelivery cannot change that.
+		if ierr.IsInvalidOperation(err) {
+			return nil
+		}
 		return err
 	}
 

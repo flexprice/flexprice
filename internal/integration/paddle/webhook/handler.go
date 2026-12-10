@@ -81,12 +81,6 @@ func (h *Handler) handleTransactionCompleted(ctx context.Context, payload []byte
 	}
 	err := h.syncSvc.ProcessTransactionCompletedWebhook(ctx, event.Data.ID, services.PaymentService, services.InvoiceService)
 	if err != nil {
-		// A Paddle account shared by several environments delivers every transaction to each of them.
-		if ierr.IsNotFound(err) {
-			h.logger.Info(ctx, "transaction.completed is not for an invoice of this environment, skipping",
-				"error", err, "paddle_transaction_id", event.Data.ID)
-			return nil
-		}
 		h.logger.Error(ctx, "failed to process transaction.completed webhook",
 			"error", err, "paddle_transaction_id", event.Data.ID)
 		return err

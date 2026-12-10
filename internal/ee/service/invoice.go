@@ -2385,7 +2385,13 @@ func (s *invoiceService) autoChargeRazorpayInvoice(ctx context.Context, inv *inv
 
 	razorpayCustomerID, token, err := razorpaySvc.SelectSavedToken(ctx, inv.CustomerID, inv.AmountRemaining, "", "")
 	if err != nil {
-		s.Logger.Info(ctx, "list Razorpay tokens failed, sending the invoice instead",
+		// A customer without a Razorpay customer has no token; anything else is Razorpay failing us.
+		if ierr.IsNotFound(err) {
+			s.Logger.Info(ctx, "customer has no Razorpay customer, sending the invoice instead",
+				"invoice_id", inv.ID, "customer_id", inv.CustomerID, "error", err)
+			return false, nil
+		}
+		s.Logger.Error(ctx, "list Razorpay tokens failed, sending the invoice instead",
 			"invoice_id", inv.ID, "customer_id", inv.CustomerID, "error", err)
 		return false, nil
 	}

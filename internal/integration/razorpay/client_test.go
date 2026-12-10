@@ -31,6 +31,11 @@ func TestRequestError(t *testing.T) {
 			want: ierr.IsTooManyRequests,
 		},
 		{
+			name: "a rate limit described at length is retryable",
+			err:  &rzperrors.BadRequestError{Message: "Too many requests. Please try again later."},
+			want: ierr.IsTooManyRequests,
+		},
+		{
 			name: "an undescribed 4xx is internal",
 			err:  &rzperrors.BadRequestError{},
 			want: ierr.IsInternal,

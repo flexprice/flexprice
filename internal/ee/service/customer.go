@@ -358,7 +358,7 @@ func (s *customerService) syncCustomerUpdateToRazorpay(ctx context.Context, befo
 		return
 	}
 	if err := razorpayIntegration.CustomerSvc.UpdateCustomerInRazorpay(ctx, after); err != nil {
-		s.Logger.Info(ctx, "failed to push customer update to Razorpay", "error", err, "customer_id", after.ID)
+		s.Logger.Error(ctx, "failed to push customer update to Razorpay", "error", err, "customer_id", after.ID)
 	}
 }
 

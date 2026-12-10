@@ -629,6 +629,50 @@ func (s *CreditGrantServiceTestSuite) TestFailedCreditGrantApplicationRetry() {
 	// Note: Failure reason is NOT cleared on success - it's preserved for audit/history purposes
 }
 
+// A failed application that reached the retry cap is left failed and no longer picked up.
+func (s *CreditGrantServiceTestSuite) TestFailedCreditGrantApplicationStopsAtRetryCap() {
+	creditGrantReq := dto.CreateCreditGrantRequest{
+		Name:           "Capped Credit Grant",
+		Scope:          types.CreditGrantScopeSubscription,
+		SubscriptionID: &s.testData.subscription.ID,
+		Credits:        decimal.NewFromInt(30),
+		Cadence:        types.CreditGrantCadenceOneTime,
+		ExpirationType: types.CreditGrantExpiryTypeNever,
+		Priority:       lo.ToPtr(1),
+		PlanID:         &s.testData.plan.ID,
+		StartDate:      &s.testData.now,
+	}
+	creditGrantResp, err := s.creditGrantService.CreateCreditGrant(s.GetContext(), creditGrantReq)
+	s.NoError(err)
+
+	cappedCGA := &creditgrantapplication.CreditGrantApplication{
+		ID:                              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CREDIT_GRANT_APPLICATION),
+		CreditGrantID:                   creditGrantResp.CreditGrant.ID,
+		SubscriptionID:                  s.testData.subscription.ID,
+		ScheduledFor:                    s.testData.now.Add(-5 * time.Minute),
+		ApplicationStatus:               types.ApplicationStatusFailed,
+		ApplicationReason:               types.ApplicationReasonOnetimeCreditGrant,
+		SubscriptionStatusAtApplication: s.testData.subscription.SubscriptionStatus,
+		RetryCount:                      types.CreditGrantMaxFailedRetries,
+		Credits:                         decimal.NewFromInt(30),
+		FailureReason:                   lo.ToPtr("Previous failure reason"),
+		Metadata:                        types.Metadata{},
+		IdempotencyKey:                  "capped_idempotency_key",
+		EnvironmentID:                   types.GetEnvironmentID(s.GetContext()),
+		BaseModel:                       types.GetDefaultBaseModel(s.GetContext()),
+	}
+	s.NoError(s.GetStores().CreditGrantApplicationRepo.Create(s.GetContext(), cappedCGA))
+
+	response, err := s.creditGrantService.ProcessScheduledCreditGrantApplications(s.GetContext())
+	s.NoError(err)
+	s.Equal(0, response.TotalApplicationsCount)
+
+	untouched, err := s.GetStores().CreditGrantApplicationRepo.Get(s.GetContext(), cappedCGA.ID)
+	s.NoError(err)
+	s.Equal(types.ApplicationStatusFailed, untouched.ApplicationStatus)
+	s.Equal(types.CreditGrantMaxFailedRetries, untouched.RetryCount)
+}
+
 // Test Case 9: Test subscription end prevents next period CGA creation
 func (s *CreditGrantServiceTestSuite) TestSubscriptionEndPreventsNextPeriodCGA() {
 	// Create subscription with end date soon
