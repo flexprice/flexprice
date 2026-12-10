@@ -68,6 +68,8 @@ const (
 	UsageAnalyticsCSVHeadersTotalUsage         UsageAnalyticsCSVHeaders = "total_usage"
 	UsageAnalyticsCSVHeadersTotalCost          UsageAnalyticsCSVHeaders = "total_cost"
 	UsageAnalyticsCSVHeadersCurrency           UsageAnalyticsCSVHeaders = "currency"
+	UsageAnalyticsCSVHeadersPriceUnit          UsageAnalyticsCSVHeaders = "price_unit"
+	UsageAnalyticsCSVHeadersPriceUnitCost      UsageAnalyticsCSVHeaders = "price_unit_cost"
 	UsageAnalyticsCSVHeadersSource             UsageAnalyticsCSVHeaders = "source"
 	UsageAnalyticsCSVHeadersFeatureGroupName   UsageAnalyticsCSVHeaders = "feature_group_name"
 	UsageAnalyticsCSVHeadersAggregationField   UsageAnalyticsCSVHeaders = "aggregation_field"
@@ -90,6 +92,8 @@ var usageAnalyticsStaticHeaders = []string{
 	string(UsageAnalyticsCSVHeadersTotalCost),
 	string(UsageAnalyticsCSVHeadersCurrency),
 	string(UsageAnalyticsCSVHeadersSource),
+	string(UsageAnalyticsCSVHeadersPriceUnit),
+	string(UsageAnalyticsCSVHeadersPriceUnitCost),
 }
 
 // usageAnalyticsRecord is one row per (customer × feature × source) before CSV serialisation.
@@ -107,6 +111,8 @@ type usageAnalyticsRecord struct {
 	TotalCost          decimal.Decimal
 	Currency           string
 	Source             string
+	PriceUnit          string
+	PriceUnitCost      string
 	FeatureGroupName   string
 	AggregationField   string
 	// CustomerMetadata holds the customer's raw metadata for dynamic column lookup.
@@ -191,6 +197,7 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 			// No "source": fanning by source applied the line item's
 			// commitment once per row, multi-counting the true-up.
 			GroupBy: []string{"feature_id"}, // TODO: remove feature_id from group by, we groupBy meter_id by default
+			Expand:  []string{"price"},
 			// ForceApplyCommitment: true,
 		})
 		if err != nil {
@@ -231,6 +238,11 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 			}
 			if item.Group != nil {
 				record.FeatureGroupName = item.Group.Name
+			}
+			if p := item.Price; p != nil && p.Price != nil && p.PriceUnitType == types.PRICE_UNIT_TYPE_CUSTOM &&
+				p.PriceUnit != nil && p.ConversionRate != nil && p.ConversionRate.IsPositive() {
+				record.PriceUnit = *p.PriceUnit
+				record.PriceUnitCost = item.TotalCost.Div(*p.ConversionRate).String()
 			}
 
 			if err := csvWriter.Write(e.buildRow(record, metadataFields)); err != nil {
@@ -361,6 +373,8 @@ func (e *UsageAnalyticsExporter) buildRow(record *usageAnalyticsRecord, metadata
 		record.TotalCost.String(),
 		record.Currency,
 		record.Source,
+		record.PriceUnit,
+		record.PriceUnitCost,
 	)
 	for _, f := range metadataFields {
 		var val string

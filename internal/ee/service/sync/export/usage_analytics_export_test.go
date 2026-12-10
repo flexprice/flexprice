@@ -12,10 +12,12 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/domain/group"
+	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 )
 
@@ -176,6 +178,8 @@ func TestUsageAnalyticsExporter_PrepareData(t *testing.T) {
 		string(UsageAnalyticsCSVHeadersTotalCost),
 		string(UsageAnalyticsCSVHeadersCurrency),
 		string(UsageAnalyticsCSVHeadersSource),
+		string(UsageAnalyticsCSVHeadersPriceUnit),
+		string(UsageAnalyticsCSVHeadersPriceUnitCost),
 	}
 
 	tests := []struct {
@@ -234,6 +238,35 @@ func TestUsageAnalyticsExporter_PrepareData(t *testing.T) {
 			},
 			wantCount: 0,
 			wantRows:  0,
+		},
+		{
+			name: "custom price unit row carries price unit cost",
+			setup: func(t *testing.T, env *usageAnalyticsTestEnv) {
+				c := env.addCustomer(t, "cust-pu", "ext-pu", "Credits Corp", nil)
+				env.addEvent(t, c.ExternalID, env.req.StartTime.Add(1*time.Minute))
+				env.setAnalytics(c.ExternalID, []dto.UsageAnalyticItem{
+					{FeatureID: "feat-1", FeatureName: "API Calls", EventName: "api_call", EventCount: 150, TotalUsage: decimal.NewFromInt(150), TotalCost: decimal.NewFromInt(3), Currency: "usd",
+						Price: &dto.PriceResponse{Price: &price.Price{PriceUnitType: types.PRICE_UNIT_TYPE_CUSTOM, PriceUnit: lo.ToPtr("CRD"), ConversionRate: lo.ToPtr(decimal.RequireFromString("0.01"))}}},
+					{FeatureID: "feat-2", FeatureName: "Seats", EventName: "seat", EventCount: 1, TotalUsage: decimal.NewFromInt(1), TotalCost: decimal.NewFromInt(5), Currency: "usd",
+						Price: &dto.PriceResponse{Price: &price.Price{PriceUnitType: types.PRICE_UNIT_TYPE_FIAT}}},
+				})
+			},
+			wantCount: 2,
+			wantRows:  2,
+			assertRow: func(t *testing.T, headers []string, rows [][]string, env *usageAnalyticsTestEnv) {
+				if got := colVal(t, headers, rows[0], "price_unit"); got != "CRD" {
+					t.Errorf("price_unit = %q, want CRD", got)
+				}
+				if got := colVal(t, headers, rows[0], "price_unit_cost"); got != "300" {
+					t.Errorf("price_unit_cost = %q, want 300", got)
+				}
+				if got := colVal(t, headers, rows[1], "price_unit") + colVal(t, headers, rows[1], "price_unit_cost"); got != "" {
+					t.Errorf("fiat row price unit columns = %q, want empty", got)
+				}
+				if !slices.Contains(env.analyticsGetter.requests[0].Expand, "price") {
+					t.Errorf("export must expand price, got %v", env.analyticsGetter.requests[0].Expand)
+				}
+			},
 		},
 		{
 			name: "single customer single feature row",
