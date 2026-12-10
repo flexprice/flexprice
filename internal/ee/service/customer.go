@@ -1046,7 +1046,7 @@ func (s *customerService) moveDraftInvoices(ctx context.Context, customerID, tar
 		if err != nil {
 			return 0, err
 		}
-		if inv.InvoiceStatus != types.InvoiceStatusDraft || inv.BillingEntity != nil || inv.InvoiceNumber != nil {
+		if inv.InvoiceStatus != types.InvoiceStatusDraft || inv.BillingEntity != nil || lo.FromPtr(inv.InvoiceNumber) != "" {
 			continue
 		}
 		if lo.FromPtr(inv.BillingEntityID) == targetEntityID {

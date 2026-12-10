@@ -1100,7 +1100,7 @@ func (s *CustomerBillingEntitySuite) TestMovesCustomerAndDraftsOnly() {
 	s.Require().NoError(err)
 	cust.Metadata = map[string]string{"stripe_customer_id": "cus_old", "crm": "keep"}
 	s.Require().NoError(s.GetStores().CustomerRepo.Update(ctx, cust))
-	s.addInvoice("inv_draft", "c1", types.InvoiceStatusDraft, nil)
+	s.addInvoice("inv_draft", "c1", types.InvoiceStatusDraft, lo.ToPtr(""))
 	s.addInvoice("inv_final", "c1", types.InvoiceStatusFinalized, lo.ToPtr("US-1"))
 	s.addInvoice("inv_void", "c1", types.InvoiceStatusVoided, lo.ToPtr("US-2"))
 
@@ -1126,7 +1126,7 @@ func (s *CustomerBillingEntitySuite) TestMovesCustomerAndDraftsOnly() {
 func (s *CustomerBillingEntitySuite) TestSameEntityIsNoOp() {
 	s.setup(types.BillingEntityModeEnabled)
 	s.addCustomer("c1", "be_us")
-	s.addInvoice("inv_draft", "c1", types.InvoiceStatusDraft, nil)
+	s.addInvoice("inv_draft", "c1", types.InvoiceStatusDraft, lo.ToPtr(""))
 	before := len(s.GetPublishedWebhooks())
 
 	resp, err := s.change("c1", "be_us")
@@ -1144,8 +1144,8 @@ func (s *CustomerBillingEntitySuite) TestMovesChildrenWithParent() {
 	s.addSub("sub_parent", "c1", nil, nil)
 	s.addSub("sub_grouped", "c_grouped", lo.ToPtr("sub_parent"), nil)
 	s.addSub("sub_invoiced", "c_invoiced", nil, lo.ToPtr("c1"))
-	s.addInvoice("inv_parent", "c1", types.InvoiceStatusDraft, nil)
-	s.addInvoice("inv_child", "c_grouped", types.InvoiceStatusDraft, nil)
+	s.addInvoice("inv_parent", "c1", types.InvoiceStatusDraft, lo.ToPtr(""))
+	s.addInvoice("inv_child", "c_grouped", types.InvoiceStatusDraft, lo.ToPtr(""))
 	s.addCustomer("c_inheriting", "be_us")
 	s.Require().NoError(s.GetStores().SubscriptionRepo.Create(s.GetContext(), &subscription.Subscription{
 		ID: "sub_inherited", CustomerID: "c_inheriting", ParentSubscriptionID: lo.ToPtr("sub_parent"),
@@ -1211,7 +1211,7 @@ func (s *CustomerBillingEntitySuite) TestRejections() {
 		s.Run(tc.name, func() {
 			s.setup(tc.mode)
 			s.addCustomer("c1", "be_us")
-			s.addInvoice("inv_draft", "c1", types.InvoiceStatusDraft, nil)
+			s.addInvoice("inv_draft", "c1", types.InvoiceStatusDraft, lo.ToPtr(""))
 			if tc.arrange != nil {
 				tc.arrange()
 			}
