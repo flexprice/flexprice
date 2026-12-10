@@ -201,18 +201,20 @@ func (c *contactSyncClient) UpdateCustomer(_ context.Context, _ string, data map
 }
 
 func TestVerifyLinkCustomer(t *testing.T) {
-	c := &domainCustomer.Customer{ID: "cust_1", Email: "a@example.com", Contact: lo.ToPtr("9000090000")}
 	tests := []struct {
 		name    string
 		current map[string]interface{}
+		email   string
 		wantErr bool
 	}{
 		{name: "matching details pass", current: map[string]interface{}{"email": "a@example.com", "contact": "9000090000"}},
+		{name: "email differing only in case passes", current: map[string]interface{}{"email": "a@example.com", "contact": "9000090000"}, email: "A@Example.com"},
 		{name: "missing phone is refused", current: map[string]interface{}{"email": "a@example.com", "contact": nil}, wantErr: true},
 		{name: "different email is refused", current: map[string]interface{}{"email": "b@example.com", "contact": "9000090000"}, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			c := &domainCustomer.Customer{ID: "cust_1", Email: lo.CoalesceOrEmpty(tt.email, "a@example.com"), Contact: lo.ToPtr("9000090000")}
 			client := &contactSyncClient{current: tt.current}
 			svc := newSyncService(client, mappedToRazorpay())
 
