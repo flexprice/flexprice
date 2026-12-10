@@ -894,3 +894,9 @@ lint: build-loglint
 ## lint-ci: run loglint on internal/ (errors only — LL008 warnings ignored)
 lint-ci: build-loglint
 	@out=$$(go vet -vettool=./tools/bin/loglint ./internal/... 2>&1 | grep -v "^#" | grep -v "warning:"); if [ -n "$$out" ]; then echo "$$out"; exit 1; fi
+
+.PHONY: check-agent-docs
+
+## check-agent-docs: every path an AGENTS.md names must exist
+check-agent-docs:
+	@scripts/bash/check_agent_docs.sh
