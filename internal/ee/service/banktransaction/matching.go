@@ -68,6 +68,8 @@ const (
 	batchAlreadyConfirmed = "already_confirmed"
 	batchSkipped          = "skipped"
 	batchFailed           = "failed"
+	// batchWouldConfirm is a dry run's result for a line that qualifies.
+	batchWouldConfirm = "would_confirm"
 )
 
 // genericPayerWords never name a payer on their own, so a name made only of them is never learned; they are compared

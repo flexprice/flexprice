@@ -2624,6 +2624,15 @@ definitions:
       split:
         $ref: '#/definitions/types.BankTransactionSplit'
     type: object
+  ConfirmBatchCurrencyTotal:
+    properties:
+      amount:
+        type: string
+      count:
+        type: integer
+      currency:
+        type: string
+    type: object
   ConfirmBatchItem:
     properties:
       error:
@@ -2635,11 +2644,21 @@ definitions:
     type: object
   ConfirmBatchRequest:
     properties:
+      auto_apply:
+        description: |-
+          AutoApply selects the PENDING lines the auto-apply rule would confirm, at the setting's min_confidence, instead
+          of the exact suggestions; it needs no ids or date range. The lines are confirmed by the person who sends it.
+        type: boolean
       currency:
         description: Currency keeps only lines in this currency, so a batch never
           confirms money the person is not looking at.
         maxLength: 10
         type: string
+      dry_run:
+        description: |-
+          DryRun confirms nothing: the response counts the lines that qualify (would_confirm) and lists them as skipped
+          items with result would_confirm.
+        type: boolean
       ids:
         items:
           type: string
@@ -2654,6 +2673,10 @@ definitions:
     properties:
       already_confirmed:
         type: integer
+      by_currency:
+        items:
+          $ref: '#/definitions/ConfirmBatchCurrencyTotal'
+        type: array
       confirmed:
         type: integer
       failed:
@@ -2663,6 +2686,10 @@ definitions:
           $ref: '#/definitions/ConfirmBatchItem'
         type: array
       skipped:
+        type: integer
+      would_confirm:
+        description: WouldConfirm counts the qualifying lines of a dry run, and ByCurrency
+          their count and amount per currency.
         type: integer
     type: object
   ContractAssociationResponse:
@@ -22366,9 +22393,10 @@ paths:
       consumes:
       - application/json
       description: 'Runs the matching rules over the pending lines and stores a suggestion
-        for each; never moves money. Without ids it classifies every pending line,
-        and is a 400 when there are more than 1,000: send their ids, up to 1,000 per
-        request.'
+        for each. When auto-apply is on, the lines it classifies that qualify are
+        confirmed by the system, as after an import. Without ids it classifies every
+        pending line, and is a 400 when there are more than 1,000: send their ids,
+        up to 1,000 per request.'
       operationId: classifyBankTransactions
       parameters:
       - description: Lines to classify; every pending line when empty
@@ -22394,10 +22422,13 @@ paths:
       - application/json
       description: 'Confirms PENDING lines whose suggestion is EXACT_MATCH, each in
         its own transaction: the listed ids, or every one received in the range when
-        ids is empty; a request with neither ids nor received_from/received_to is
-        a 400. currency keeps only lines in that currency. Each line is checked under
-        its lock: lines that are no longer exact suggestions (or in another currency)
-        are skipped; one failing never stops the rest.'
+        ids is empty; a request with neither ids nor received_from/received_to nor
+        auto_apply is a 400. currency keeps only lines in that currency. Each line
+        is checked under its lock: lines that are no longer exact suggestions (or
+        in another currency) are skipped; one failing never stops the rest. With auto_apply
+        the lines are those the auto-apply rule qualifies at the setting''s min_confidence
+        (the ids, else every pending line in the range and currency); with dry_run
+        nothing is confirmed and would_confirm and by_currency count them.'
       operationId: confirmBankTransactionsBatch
       parameters:
       - description: Lines or range

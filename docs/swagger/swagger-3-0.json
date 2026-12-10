@@ -19889,7 +19889,7 @@
           "Transactions"
         ],
         "summary": "Classify bank transactions",
-        "description": "Runs the matching rules over the pending lines and stores a suggestion for each; never moves money. Without ids it classifies every pending line, and is a 400 when there are more than 1,000: send their ids, up to 1,000 per request.",
+        "description": "Runs the matching rules over the pending lines and stores a suggestion for each. When auto-apply is on, the lines it classifies that qualify are confirmed by the system, as after an import. Without ids it classifies every pending line, and is a 400 when there are more than 1,000: send their ids, up to 1,000 per request.",
         "operationId": "classifyBankTransactions",
         "requestBody": {
           "description": "Lines to classify; every pending line when empty",
@@ -19928,7 +19928,7 @@
           "Transactions"
         ],
         "summary": "Confirm exact suggestions",
-        "description": "Confirms PENDING lines whose suggestion is EXACT_MATCH, each in its own transaction: the listed ids, or every one received in the range when ids is empty; a request with neither ids nor received_from/received_to is a 400. currency keeps only lines in that currency. Each line is checked under its lock: lines that are no longer exact suggestions (or in another currency) are skipped; one failing never stops the rest.",
+        "description": "Confirms PENDING lines whose suggestion is EXACT_MATCH, each in its own transaction: the listed ids, or every one received in the range when ids is empty; a request with neither ids nor received_from/received_to nor auto_apply is a 400. currency keeps only lines in that currency. Each line is checked under its lock: lines that are no longer exact suggestions (or in another currency) are skipped; one failing never stops the rest. With auto_apply the lines are those the auto-apply rule qualifies at the setting's min_confidence (the ids, else every pending line in the range and currency); with dry_run nothing is confirmed and would_confirm and by_currency count them.",
         "operationId": "confirmBankTransactionsBatch",
         "requestBody": {
           "description": "Lines or range",
@@ -26288,6 +26288,20 @@
           }
         }
       },
+      "ConfirmBatchCurrencyTotal": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "currency": {
+            "type": "string"
+          }
+        }
+      },
       "ConfirmBatchItem": {
         "type": "object",
         "properties": {
@@ -26305,10 +26319,18 @@
       "ConfirmBatchRequest": {
         "type": "object",
         "properties": {
+          "auto_apply": {
+            "type": "boolean",
+            "description": "AutoApply selects the PENDING lines the auto-apply rule would confirm, at the setting's min_confidence, instead\nof the exact suggestions; it needs no ids or date range. The lines are confirmed by the person who sends it."
+          },
           "currency": {
             "maxLength": 10,
             "type": "string",
             "description": "Currency keeps only lines in this currency, so a batch never confirms money the person is not looking at."
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "DryRun confirms nothing: the response counts the lines that qualify (would_confirm) and lists them as skipped\nitems with result would_confirm."
           },
           "ids": {
             "maxItems": 500,
@@ -26331,6 +26353,12 @@
           "already_confirmed": {
             "type": "integer"
           },
+          "by_currency": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConfirmBatchCurrencyTotal"
+            }
+          },
           "confirmed": {
             "type": "integer"
           },
@@ -26345,6 +26373,10 @@
           },
           "skipped": {
             "type": "integer"
+          },
+          "would_confirm": {
+            "type": "integer",
+            "description": "WouldConfirm counts the qualifying lines of a dry run, and ByCurrency their count and amount per currency."
           }
         }
       },

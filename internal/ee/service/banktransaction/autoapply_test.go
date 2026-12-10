@@ -266,3 +266,64 @@ type failingPayments struct{ payment.Repository }
 func (failingPayments) Create(context.Context, *payment.Payment) error {
 	return errors.New("payments are down")
 }
+
+// Switching auto-apply on is forward-only; the lines already waiting are offered through confirm-batch with
+// auto_apply (dry_run first to count them), and the synchronous classify auto-applies like its background pass.
+func (s *PaymentMatchingSuite) TestAutoApplyExistingLines() {
+	ctx := s.GetContext()
+	s.importStatement(ctx, "acme-sandbox-statement-nov-1.csv")
+	got := s.classifications(ctx)
+	s.Empty(s.payments(ctx), "auto-apply is off at import")
+	qualifying := []string{"EMBER FOODS", "IRIS ENERGY LLC", "COBALT ANALYTICS", "DELTA FREIGHT"}
+
+	s.Run("a dry run counts the lines auto-apply would confirm and confirms nothing", func() {
+		resp, err := s.matching.ConfirmBatch(ctx, dto.ConfirmBatchRequest{AutoApply: true, DryRun: true})
+		s.Require().NoError(err)
+		s.Equal(4, resp.WouldConfirm)
+		s.Equal(0, resp.Confirmed)
+		s.Require().Len(resp.ByCurrency, 1)
+		s.Equal("usd", resp.ByCurrency[0].Currency)
+		s.Equal(4, resp.ByCurrency[0].Count)
+		s.True(decimal.NewFromInt(9065+13657+6551+30000).Equal(resp.ByCurrency[0].Amount), "amount %s", resp.ByCurrency[0].Amount)
+		s.ElementsMatch(lo.Map(qualifying, func(p string, _ int) string { return got[p].ID }),
+			lo.Map(resp.Items, func(i *dto.ConfirmBatchItem, _ int) string { return i.ID }))
+		s.Empty(s.payments(ctx))
+	})
+
+	s.Run("auto_apply with ids confirms only the qualifying ones, as the person", func() {
+		resp, err := s.matching.ConfirmBatch(ctx, dto.ConfirmBatchRequest{AutoApply: true, IDs: []string{got["EMBER FOODS"].ID, got["JUNIPER ENERGY PVT LTD"].ID}})
+		s.Require().NoError(err)
+		s.Equal(1, resp.Confirmed)
+		s.Equal(1, resp.Skipped)
+		ember := s.line(ctx, got["EMBER FOODS"].ID)
+		s.Equal(types.BankTransactionStatusConfirmed, ember.ReconciliationStatus)
+		s.Equal(types.GetUserID(ctx), lo.FromPtr(ember.ConfirmedBy))
+		s.Equal(types.BankTransactionStatusPending, s.line(ctx, got["JUNIPER ENERGY PVT LTD"].ID).ReconciliationStatus)
+	})
+
+	s.enableAutoApply(ctx, map[string]interface{}{"enabled": true})
+
+	s.Run("switching the setting on confirms nothing by itself", func() {
+		s.Equal(types.BankTransactionStatusPending, s.line(ctx, got["IRIS ENERGY LLC"].ID).ReconciliationStatus)
+	})
+
+	s.Run("the synchronous classify auto-applies the lines it classifies", func() {
+		_, err := s.matching.Classify(ctx, dto.ClassifyBankTransactionsRequest{IDs: []string{got["IRIS ENERGY LLC"].ID}})
+		s.Require().NoError(err)
+		iris := s.line(ctx, got["IRIS ENERGY LLC"].ID)
+		s.Equal(types.BankTransactionStatusConfirmed, iris.ReconciliationStatus)
+		s.Equal(types.ActorIDBankAutoApply, lo.FromPtr(iris.ConfirmedBy))
+	})
+
+	s.Run("auto_apply without ids confirms the rest that qualify", func() {
+		resp, err := s.matching.ConfirmBatch(ctx, dto.ConfirmBatchRequest{AutoApply: true})
+		s.Require().NoError(err)
+		s.Equal(2, resp.Confirmed)
+		for _, payer := range []string{"COBALT ANALYTICS", "DELTA FREIGHT"} {
+			s.Equal(types.BankTransactionStatusConfirmed, s.line(ctx, got[payer].ID).ReconciliationStatus, payer)
+		}
+		again, err := s.matching.ConfirmBatch(ctx, dto.ConfirmBatchRequest{AutoApply: true, DryRun: true})
+		s.Require().NoError(err)
+		s.Equal(0, again.WouldConfirm)
+	})
+}

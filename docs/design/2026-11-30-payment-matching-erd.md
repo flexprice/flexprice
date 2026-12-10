@@ -364,8 +364,13 @@ becoming paid triggered is not reversed.
 
 **Auto-apply** (setting `bank_transaction_auto_apply`, per tenant and environment, `{enabled: false, min_confidence:
 "0.90"}` by default; `min_confidence` is 0.90 to 1, anything else is a 400). When it is on, the lines a classification run just suggested are
-confirmed without a person, after an import's classification, a resume and a background reclassify (not a request-time
-classify, and never inside another confirmation's or undo's transaction). A line qualifies only when all hold:
+confirmed without a person, after an import's classification, a resume, a background reclassify and a request-time
+`POST /bank-transactions/classify` (never inside another confirmation's or undo's transaction). The setting is
+forward-only: switching it on confirms nothing by itself. For the lines already waiting, `confirm-batch` with
+`auto_apply: true` (no ids or range needed; optional ids, range and currency narrow it) takes the PENDING lines this
+rule qualifies at the setting's `min_confidence`, oldest value date first, each re-checked under its lock and
+confirmed as the person who sent it; with `dry_run: true` it confirms nothing and returns `would_confirm`, `by_currency`
+(count and amount) and the lines as `would_confirm` items, for a "Confirm N exact matches now" prompt. A line qualifies only when all hold:
 - PENDING, with no customer or split a person chose;
 - classification `EXACT_MATCH` or `MULTIPLE_INVOICES`, or a `LIKELY_MATCH` whose customer is a learned alias
   (`customer_source` `alias`) with rule `ALIAS`, or with rule `REFERENCE` when every split invoice is written, with its
@@ -410,7 +415,7 @@ unaffected.
 | GET | `/transactions` | bank lines and system-matched payments; `view`, `kind`, `reconciliation_status`, `customer_id`, `currency`, `q` (payer, narration, customer name, invoice number suggested/applied/paid, statement transaction id, gateway reference, id, or amount written with a symbol, code or grouping commas), `received_from`, `received_to`, `file_sha256` (repeated or comma-separated; payments have no file and drop out), `classification`, `include=summary` |
 | GET, PUT | `/bank-transactions/{id}` | read; save customer and split |
 | POST | `/bank-transactions/{id}/confirm`, `/reopen`, `/ignore`, `/duplicate` | §9 |
-| POST | `/bank-transactions/confirm-batch` (`ids`, `received_from`, `received_to`, `currency`), `/classify` | bulk; `classify` without ids is a 400 above 1,000 pending lines |
+| POST | `/bank-transactions/confirm-batch` (`ids`, `received_from`, `received_to`, `currency`, `auto_apply`, `dry_run`), `/classify` | bulk; `classify` without ids is a 400 above 1,000 pending lines |
 | POST, GET | `/bank-transactions/imports/preview`, `/commit`, `/{sha}/progress`, `/{sha}/classify` | import |
 | GET | `/bank-transactions/imports` | statement files, newest first, grouped from bank lines: `content_sha256`, `file_name` (the name at first import), `first_imported_at`, `lines`, `pending`, `currencies`; paginated |
 | GET | `/invoices/{id}/payment-candidates` | pending lines in the invoice's currency that could pay it, at most 50 |

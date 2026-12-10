@@ -40,7 +40,7 @@ func (s *paymentMatchingService) Classify(ctx context.Context, req dto.ClassifyB
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
-	resp, err := s.classify(ctx, classifyScope{lineIDs: req.IDs, maxLines: classifyMaxLines})
+	resp, err := s.classify(ctx, classifyScope{lineIDs: req.IDs, maxLines: classifyMaxLines, autoApply: true})
 	if err != nil {
 		return nil, err
 	}

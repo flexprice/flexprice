@@ -132,7 +132,7 @@ func (h *PaymentMatchingHandler) ConfirmBankTransaction(c *gin.Context) {
 
 // @Summary Confirm exact suggestions
 // @ID confirmBankTransactionsBatch
-// @Description Confirms PENDING lines whose suggestion is EXACT_MATCH, each in its own transaction: the listed ids, or every one received in the range when ids is empty; a request with neither ids nor received_from/received_to is a 400. currency keeps only lines in that currency. Each line is checked under its lock: lines that are no longer exact suggestions (or in another currency) are skipped; one failing never stops the rest.
+// @Description Confirms PENDING lines whose suggestion is EXACT_MATCH, each in its own transaction: the listed ids, or every one received in the range when ids is empty; a request with neither ids nor received_from/received_to nor auto_apply is a 400. currency keeps only lines in that currency. Each line is checked under its lock: lines that are no longer exact suggestions (or in another currency) are skipped; one failing never stops the rest. With auto_apply the lines are those the auto-apply rule qualifies at the setting's min_confidence (the ids, else every pending line in the range and currency); with dry_run nothing is confirmed and would_confirm and by_currency count them.
 // @Tags Transactions
 // @Accept json
 // @Produce json
@@ -238,7 +238,7 @@ func (h *PaymentMatchingHandler) MarkBankTransactionDuplicate(c *gin.Context) {
 
 // @Summary Classify bank transactions
 // @ID classifyBankTransactions
-// @Description Runs the matching rules over the pending lines and stores a suggestion for each; never moves money. Without ids it classifies every pending line, and is a 400 when there are more than 1,000: send their ids, up to 1,000 per request.
+// @Description Runs the matching rules over the pending lines and stores a suggestion for each. When auto-apply is on, the lines it classifies that qualify are confirmed by the system, as after an import. Without ids it classifies every pending line, and is a 400 when there are more than 1,000: send their ids, up to 1,000 per request.
 // @Tags Transactions
 // @Accept json
 // @Produce json

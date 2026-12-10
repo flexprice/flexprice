@@ -203,14 +203,21 @@ type ConfirmBatchRequest struct {
 	ReceivedTo   *time.Time `json:"received_to,omitempty"`
 	// Currency keeps only lines in this currency, so a batch never confirms money the person is not looking at.
 	Currency string `json:"currency,omitempty" validate:"omitempty,max=10"`
+	// AutoApply selects the PENDING lines the auto-apply rule would confirm, at the setting's min_confidence, instead
+	// of the exact suggestions; it needs no ids or date range. The lines are confirmed by the person who sends it.
+	AutoApply bool `json:"auto_apply,omitempty"`
+	// DryRun confirms nothing: the response counts the lines that qualify (would_confirm) and lists them as skipped
+	// items with result would_confirm.
+	DryRun bool `json:"dry_run,omitempty"`
 }
 
-// Validate requires ids or a date range, so a batch never confirms every exact suggestion of the environment at once.
+// Validate requires ids, a date range or auto_apply, so a batch never confirms every exact suggestion of the
+// environment at once.
 func (r *ConfirmBatchRequest) Validate() error {
 	if err := validator.ValidateRequest(r); err != nil {
 		return err
 	}
-	if len(r.IDs) == 0 && r.ReceivedFrom == nil && r.ReceivedTo == nil {
+	if len(r.IDs) == 0 && r.ReceivedFrom == nil && r.ReceivedTo == nil && !r.AutoApply {
 		return ierr.NewError("ids or a date range is required").
 			WithHint("Send the lines' ids, or received_from and/or received_to to confirm the exact suggestions in that range").
 			Mark(ierr.ErrValidation)
@@ -230,11 +237,21 @@ type ConfirmBatchItem struct {
 
 // ConfirmBatchResponse counts the outcomes.
 type ConfirmBatchResponse struct {
-	Confirmed        int                 `json:"confirmed"`
-	AlreadyConfirmed int                 `json:"already_confirmed"`
-	Skipped          int                 `json:"skipped"`
-	Failed           int                 `json:"failed"`
-	Items            []*ConfirmBatchItem `json:"items"`
+	Confirmed        int `json:"confirmed"`
+	AlreadyConfirmed int `json:"already_confirmed"`
+	Skipped          int `json:"skipped"`
+	Failed           int `json:"failed"`
+	// WouldConfirm counts the qualifying lines of a dry run, and ByCurrency their count and amount per currency.
+	WouldConfirm int                         `json:"would_confirm"`
+	ByCurrency   []ConfirmBatchCurrencyTotal `json:"by_currency,omitempty"`
+	Items        []*ConfirmBatchItem         `json:"items"`
+}
+
+// ConfirmBatchCurrencyTotal is one currency's qualifying lines in a dry run.
+type ConfirmBatchCurrencyTotal struct {
+	Currency string          `json:"currency"`
+	Count    int             `json:"count"`
+	Amount   decimal.Decimal `json:"amount" swaggertype:"string"`
 }
 
 // BankTransactionReasonRequest carries the reason for ignoring or reopening a line.
