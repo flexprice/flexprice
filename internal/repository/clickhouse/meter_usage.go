@@ -493,6 +493,71 @@ func (r *MeterUsageRepository) GetSourcesForBucketedMeter(ctx context.Context, p
 	return sources, nil
 }
 
+func (r *MeterUsageRepository) GetBucketedUsageMultiMeter(ctx context.Context, params *events.MeterUsageQueryParams) (map[string]*events.AggregationResult, error) {
+	if params == nil || len(params.MeterIDs) == 0 {
+		return nil, ierr.NewError("params with meter_ids are required").Mark(ierr.ErrValidation)
+	}
+
+	span := StartRepositorySpan(ctx, "meter_usage", "get_bucketed_usage_multi_meter", map[string]interface{}{
+		"meter_ids_count": len(params.MeterIDs),
+		"window_size":     params.WindowSize,
+		"group_by":        params.GroupBy,
+	})
+	defer FinishSpan(span)
+
+	query, args := r.qb.BuildBucketedMultiMeterQuery(params)
+
+	rows, err := r.store.GetConn().Query(ctx, query, args...)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to execute bucketed meter usage query").
+			WithReportableDetails(map[string]interface{}{
+				"meter_ids_count": len(params.MeterIDs),
+				"window_size":     params.WindowSize,
+			}).
+			Mark(ierr.ErrDatabase)
+	}
+	defer rows.Close()
+
+	resultByMeter := make(map[string]*events.AggregationResult)
+	for rows.Next() {
+		var meterID string
+		var windowStart time.Time
+		var value decimal.Decimal
+		var eventCount uint64
+
+		if err := rows.Scan(&meterID, &windowStart, &value, &eventCount); err != nil {
+			SetSpanError(span, err)
+			return nil, ierr.WithError(err).
+				WithHint("Failed to scan bucketed meter usage row").
+				Mark(ierr.ErrDatabase)
+		}
+
+		result, ok := resultByMeter[meterID]
+		if !ok {
+			result = &events.AggregationResult{Type: params.AggregationType, MeterID: meterID}
+			resultByMeter[meterID] = result
+		}
+		result.Value = result.Value.Add(value)
+		result.EventCount += eventCount
+		result.Results = append(result.Results, events.UsageResult{
+			WindowSize: windowStart,
+			Value:      value,
+			EventCount: eventCount,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Error iterating bucketed meter usage rows").
+			Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	return resultByMeter, nil
+}
+
 // GetUsageForBucketedMetersDetailed runs the analytics-side bucketed query:
 // 1) the aggregate query returns one row per (source, properties) combo with
 // per-combo TotalUsage / EventCount; 2) for each combo, a follow-up query
