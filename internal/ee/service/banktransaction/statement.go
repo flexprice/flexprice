@@ -86,6 +86,8 @@ const (
 	statementTopCellChars = 200
 	// statementHeaderScanRows is how many leading rows are searched for the header row.
 	statementHeaderScanRows = 60
+	// statementNarrationHeaderWeight favours a candidate header row with a narration column over a summary row.
+	statementNarrationHeaderWeight = 3
 	// statementMaxSheets bounds how many sheets of a workbook are read.
 	statementMaxSheets = 10
 	// bankLinePayerNameMax and bankLinePayerAccountMax are the payer columns' sizes on bank_transactions.
@@ -110,7 +112,7 @@ var (
 		{types.StatementColumnNarration, []string{"narration", "particulars", "transaction remarks", "transaction details", "description", "remarks", "details", "memo"}},
 		{types.StatementColumnPayerAccount, []string{"payer account", "remitter account", "sender account", "counterparty account", "beneficiary account", "from account"}},
 		{types.StatementColumnAccount, []string{"account number", "account no", "a c no", "acct no"}},
-		{types.StatementColumnPayer, []string{"payer", "counterparty", "remitter", "beneficiary", "name"}},
+		{types.StatementColumnPayer, []string{"payer", "counterparty", "remitter", "beneficiary"}},
 		{types.StatementColumnCurrency, []string{"currency", "ccy"}},
 		{types.StatementColumnAmount, []string{"transaction amount", "txn amount", "amount"}},
 	}
@@ -279,24 +281,37 @@ func (p *statementParser) read(ctx context.Context, _ string, data []byte) (*sta
 	return p.table(book.sheets, book.format, statementTableChoice{})
 }
 
-// headerRow is the first leading row whose cells name a date and an amount column.
+// headerRow is the leading row that names a date and an amount column and maps the most columns; the first such
+// row wins a tie. A summary row above the table ("Statement Date | Total Amount") names fewer columns and loses.
 func (p *statementParser) headerRow(records [][]string) (int, bool) {
-	scanned := 0
+	best, bestScore, scanned := -1, 0, 0
 	for i, record := range records {
 		if p.isBlank(record) {
 			continue
 		}
-		mapping := p.detect(p.trimAll(record))
-		hasAmount := mapping[types.StatementColumnCredit] != "" || mapping[types.StatementColumnAmount] != ""
-		if mapping[types.StatementColumnDate] != "" && hasAmount {
-			return i, true
+		if score := p.headerScore(p.trimAll(record)); score > bestScore {
+			best, bestScore = i, score
 		}
 		scanned++
 		if scanned >= statementHeaderScanRows {
 			break
 		}
 	}
-	return -1, false
+	return best, best >= 0
+}
+
+// headerScore is how many columns a candidate header row maps, or 0 when it names no date or no amount column.
+func (p *statementParser) headerScore(headers []string) int {
+	mapping := p.detect(headers)
+	hasAmount := mapping[types.StatementColumnCredit] != "" || mapping[types.StatementColumnAmount] != ""
+	if mapping[types.StatementColumnDate] == "" || !hasAmount {
+		return 0
+	}
+	// A transaction table describes each row; a summary row does not.
+	if mapping[types.StatementColumnNarration] != "" {
+		return len(mapping) + statementNarrationHeaderWeight
+	}
+	return len(mapping)
 }
 
 func (p *statementParser) firstNonBlank(records [][]string) int {
@@ -550,11 +565,32 @@ func (p *statementParser) detect(headers []string) types.StatementMapping {
 			}
 		}
 	}
+	if mapping[types.StatementColumnPayer] == "" {
+		if idx := p.plainNameHeader(headers, used); idx >= 0 {
+			mapping[types.StatementColumnPayer] = headers[idx]
+		}
+	}
 	// A signed amount column is only needed without credit and debit columns.
 	if mapping[types.StatementColumnCredit] != "" {
 		delete(mapping, types.StatementColumnAmount)
 	}
 	return mapping
+}
+
+// notPayerNameWords mark a "... Name" header that names the statement's own account or bank, never the payer.
+var notPayerNameWords = map[string]bool{"account": true, "acct": true, "a": true, "c": true, "bank": true, "branch": true, "holder": true, "customer": true, "file": true}
+
+// plainNameHeader is a free header saying "name" (as in "Name" or "Party Name"), the payer's column only when no payer
+// hint matched; "Account Name" and "Bank Name" are the statement's own.
+func (p *statementParser) plainNameHeader(headers []string, used map[int]bool) int {
+	for i, header := range headers {
+		words := strings.Fields(p.headerWords(header))
+		if used[i] || !lo.Contains(words, "name") || lo.SomeBy(words, func(w string) bool { return notPayerNameWords[w] }) {
+			continue
+		}
+		return i
+	}
+	return -1
 }
 
 // drCrTypeHeaders are "type" columns that are a Dr/Cr indicator only when their values say so.

@@ -171,6 +171,10 @@ flowchart LR
   (`first_imported_at`, `lines`, `file_name` at first import). A commit with no `NEW` row writes nothing: 409 when its credits are
   already imported or conflict, 400 when the file has no readable credit. Lines written before a failed insert are still
   classified. A row in a currency Flexprice does not know is `UNPARSEABLE`.
+- Header row: among the first 60 rows, the one naming a date and an amount column that maps the most columns, with a
+  narration column counting extra; the first wins a tie, so a summary row ("Statement Date | Total Amount") loses. A
+  plain "Name" header is the payer only when no payer header (payer, counterparty, remitter, beneficiary) matched,
+  never "Account Name", "Bank Name" or "Branch Name".
 - Readers: XLSX with excelize (`xuri/excelize/v2`), CSV, HTML tables and XML Spreadsheet 2003 files (both often saved
   as .xls by Indian banks) with our own readers. A legacy binary .xls (Excel 97-2003, OLE2) is read with
   `pbnjay/grate` in a child process, because that parser follows the file's sector chains without loop checks and sizes

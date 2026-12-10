@@ -574,6 +574,31 @@ func TestStatementParser_HeaderVariants(t *testing.T) {
 			headers: []string{"date of transaction", "remarks", "withdrawal (dr)", "deposit (cr)", "utr"},
 			want:    types.StatementMapping{"date": "date of transaction", "narration": "remarks", "debit": "withdrawal (dr)", "credit": "deposit (cr)", "reference": "utr"},
 		},
+		{
+			name:    "plain name is the payer when nothing better fits",
+			headers: []string{"Date", "Name", "Description", "Credit"},
+			want:    types.StatementMapping{"date": "Date", "payer": "Name", "narration": "Description", "credit": "Credit"},
+		},
+		{
+			name:    "party name is the payer",
+			headers: []string{"Date", "Party Name", "Description", "Credit"},
+			want:    types.StatementMapping{"date": "Date", "payer": "Party Name", "narration": "Description", "credit": "Credit"},
+		},
+		{
+			name:    "a payer column beats a name column",
+			headers: []string{"Date", "Name", "Remitter", "Description", "Credit"},
+			want:    types.StatementMapping{"date": "Date", "payer": "Remitter", "narration": "Description", "credit": "Credit"},
+		},
+		{
+			name:    "account name is the statement's own, never the payer",
+			headers: []string{"Date", "Account Name", "Description", "Credit"},
+			want:    types.StatementMapping{"date": "Date", "narration": "Description", "credit": "Credit"},
+		},
+		{
+			name:    "bank and branch names are never the payer",
+			headers: []string{"Date", "Bank Name", "Branch Name", "Description", "Credit"},
+			want:    types.StatementMapping{"date": "Date", "narration": "Description", "credit": "Credit"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -607,6 +632,45 @@ func TestStatementParser_TopRows(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, empty.topRows)
 	require.Equal(t, []paymentmatching.RawRow{{Index: 0, Cells: []string{"Date", "Credit"}}}, empty.topRows)
+}
+
+// The header row is the candidate that maps the most columns, so a summary row above the table loses.
+func TestStatementParser_HeaderRowScoring(t *testing.T) {
+	p := &statementParser{}
+	tests := []struct {
+		name string
+		csv  string
+		want int
+	}{
+		{
+			name: "summary row above the real header",
+			csv: "Statement Date,Opening Balance,Total Amount\n2026-11-30,1000.00,5000.00\n" +
+				"Txn Date,Value Date,Description,Ref No.,Debit,Credit,Balance\n2026-11-20,2026-11-20,WIRE IN HOOLI INC,UTR1,,2000.00,3000.00\n",
+			want: 2,
+		},
+		{
+			name: "a date and amount summary row loses to a header with a narration",
+			csv:  "Date,Amount\n2026-11-30,5000.00\nDate,Particulars,Amount\n2026-11-20,WIRE IN HOOLI INC,2000.00\n",
+			want: 2,
+		},
+		{
+			name: "the first of two equal candidates wins",
+			csv:  "Date,Narration,Credit\n2026-11-20,WIRE IN HOOLI INC,2000.00\nDate,Narration,Credit\n",
+			want: 0,
+		},
+		{
+			name: "a single header after a title",
+			csv:  "Bank of QA\nDate,Narration,Credit\n2026-11-20,WIRE IN HOOLI INC,2000.00\n",
+			want: 1,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			table, err := p.read(context.Background(), "s.csv", []byte(tt.csv))
+			require.NoError(t, err)
+			require.Equal(t, tt.want, table.headerRow)
+		})
+	}
 }
 
 func TestStatementParser_FindsTheHeaderAfterALongPreamble(t *testing.T) {
