@@ -2,13 +2,14 @@
 # Every path an AGENTS.md names must exist, so the map agents navigate by
 # cannot drift from the tree. Covered forms: backticked repo paths, brace
 # groups such as `internal/ee/service/{admin,revenue}/`, bare filenames
-# (resolved against the document's directory, then the repo root), and
-# relative Markdown link targets.
+# (resolved against the document's directory, then anywhere in the tree),
+# and relative Markdown links (resolved against the document's directory only).
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 
 top_dirs='cmd|internal|ent|docs|tools|scripts|api|migrations|\.github|\.agents|\.claude|\.cursor|integration-testing-suite'
+file_exts='go|md|mdc|sql|yaml|yml|json|sh|toml|mod|sum|local|example'
 
 # expand_braces prints each alternative of one {a,b} group, or the path itself.
 expand_braces() {
@@ -17,43 +18,47 @@ expand_braces() {
     printf '%s\n' "$path"
     return
   fi
-  local prefix=${path%%\{*} rest=${path#*\{} suffix
-  local inner=${rest%%\}*}
-  suffix=${rest#*\}}
-  local IFS=','
-  for alt in $inner; do
+  local prefix=${path%%\{*} rest=${path#*\{}
+  local inner=${rest%%\}*} suffix=${rest#*\}}
+  printf '%s\n' "$inner" | tr ',' '\n' | while IFS= read -r alt; do
     printf '%s%s%s\n' "$prefix" "$alt" "$suffix"
   done
 }
 
-# candidates prints every path-like reference in a document, one per line.
+# candidates prints every path-like reference in a document as "<kind>\t<path>",
+# where kind is "path" for a backticked reference and "link" for a Markdown link.
 candidates() {
   local doc=$1
-  grep -oE '`('"$top_dirs"')/[A-Za-z0-9_.{},/*-]*`' "$doc" | tr -d '`' || true
-  grep -oE '`\.?[A-Za-z0-9_-]+\.(go|md|mdc|sql|yaml|yml|json|sh|local|example)`' "$doc" | tr -d '`' || true
-  grep -oE '\]\([A-Za-z0-9_./-]+\)' "$doc" | sed -E 's/^\]\(//; s/\)$//; s/#.*$//' | grep -v '^http' || true
+  { grep -oE '`('"$top_dirs"')/[A-Za-z0-9_.{},/*-]*`' "$doc" || true; } | tr -d '`' | sed 's/^/path\t/'
+  { grep -oE '`\.?[A-Za-z0-9_-]+\.('"$file_exts"')`' "$doc" || true; } | tr -d '`' | sed 's/^/path\t/'
+  { grep -oE '\]\([A-Za-z0-9_./#-]+\)' "$doc" || true; } | sed -E 's/^\]\(//; s/\)$//; s/#.*$//' | grep -v '^http' | grep -v '^$' | sed 's/^/link\t/' || true
 }
 
-# resolves is true when the reference names something in the tree. A bare
-# filename is shorthand for a file the surrounding text locates, so it may
-# live anywhere in the tree; a typo still fails.
+# resolves is true when the reference names something in the tree. A link is
+# what a reader clicks, so it resolves only from the document's directory. A
+# bare filename is shorthand for a file the surrounding text locates, so it
+# may live anywhere in the tree; a typo still fails.
 resolves() {
-  local doc_dir=$1 path=$2 base
+  local kind=$1 doc_dir=$2 path=$3 base
   # A glob or "..." names a directory; check the part before the first one.
   base=${path%%\**}; base=${base%%...*}; base=${base%/}
   [ -z "$base" ] && return 0
+  if [ "$kind" = link ]; then
+    [ -e "$doc_dir/$base" ]
+    return
+  fi
   [ -e "$base" ] && return 0
   [ -e "$doc_dir/$base" ] && return 0
   [[ $base != */* ]] && git ls-files -- "*/$base" | grep -q .
 }
 
 missing_paths() {
-  local doc doc_dir path expanded
+  local doc doc_dir kind path expanded
   while IFS= read -r doc; do
     doc_dir=$(dirname "$doc")
-    candidates "$doc" | sort -u | while IFS= read -r path; do
+    candidates "$doc" | sort -u | while IFS=$'\t' read -r kind path; do
       expand_braces "$path" | while IFS= read -r expanded; do
-        resolves "$doc_dir" "$expanded" || echo "$doc: \`$path\` does not exist"
+        resolves "$kind" "$doc_dir" "$expanded" || echo "$doc: \`$path\` does not exist"
       done
     done
   done < <(git ls-files '*AGENTS.md' 'AGENTS.md')
