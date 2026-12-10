@@ -153,6 +153,8 @@ func (s *MoyasarCardSetupSuite) decline(flexpricePaymentID, moyasarPaymentID str
 	s.client.charges[moyasarPaymentID] = &moyasar.MoyasarPayment{
 		ID:       moyasarPaymentID,
 		Status:   string(moyasar.MoyasarPaymentStatusFailed),
+		Amount:   100,
+		Currency: "SAR",
 		Metadata: map[string]string{"flexprice_payment_id": flexpricePaymentID},
 		Source:   &moyasar.PaymentSource{Type: "creditcard", Message: "card declined"},
 	}
@@ -163,6 +165,8 @@ func (s *MoyasarCardSetupSuite) approve(flexpricePaymentID, moyasarPaymentID str
 	s.client.charges[moyasarPaymentID] = &moyasar.MoyasarPayment{
 		ID:       moyasarPaymentID,
 		Status:   string(moyasar.MoyasarPaymentStatusPaid),
+		Amount:   100,
+		Currency: "SAR",
 		Metadata: map[string]string{"flexprice_payment_id": flexpricePaymentID},
 		Source:   &moyasar.PaymentSource{Type: "creditcard", Token: "token_" + moyasarPaymentID},
 	}

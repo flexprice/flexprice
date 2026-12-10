@@ -149,6 +149,8 @@ func (s *MoyasarBackfillCardSetupSuite) failedSetupPayment(chargeID string, stat
 	s.client.charges[chargeID] = &moyasar.MoyasarPayment{
 		ID:       chargeID,
 		Status:   string(status),
+		Amount:   100,
+		Currency: "SAR",
 		Metadata: map[string]string{"flexprice_payment_id": id},
 		Source:   &moyasar.PaymentSource{Type: "creditcard", Token: "token_" + chargeID},
 	}

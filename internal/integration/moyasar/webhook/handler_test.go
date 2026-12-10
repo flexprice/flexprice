@@ -109,6 +109,10 @@ func (s *fakePaymentService) GetPayment(_ context.Context, _ dto.GetPaymentReque
 	return s.payment, nil
 }
 
+func (s *fakePaymentService) RecordAttempt(_ context.Context, _ string, _ dto.RecordAttemptRequest) error {
+	return nil
+}
+
 func (s *fakePaymentService) UpdatePayment(_ context.Context, _ string, req dto.UpdatePaymentRequest) (*dto.PaymentResponse, error) {
 	s.updateCalls = append(s.updateCalls, req)
 	return s.payment, nil
