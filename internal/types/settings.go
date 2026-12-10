@@ -1059,6 +1059,11 @@ func ValidateSettingValue(key SettingKey, value map[string]interface{}) error {
 	// Use ToStruct from conversion.go (same package, no import cycle)
 	switch key {
 	case SettingKeyInvoiceConfig:
+		if delay, ok := value["finalization_delay_seconds"]; ok && delay == nil {
+			return ierr.NewError("finalization_delay_seconds cannot be null").
+				WithHint("Send a number of seconds; 0 finalizes invoices immediately").
+				Mark(ierr.ErrValidation)
+		}
 		config, err := utils.ToStruct[InvoiceConfig](value)
 		if err != nil {
 			return err
