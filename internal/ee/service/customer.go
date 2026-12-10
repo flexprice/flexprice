@@ -933,10 +933,6 @@ func (s *customerService) billingGroupToMove(ctx context.Context, beService Bill
 	return group, nil
 }
 
-func liveSubscriptionStatuses() []types.SubscriptionStatus {
-	return lo.Without(types.AllSubscriptionStatuses(), types.SubscriptionStatusCancelled)
-}
-
 // billingParents returns the other customers that bill this customer's live subscriptions,
 // through invoicing_customer_id or a grouped-invoicing parent subscription. Inherited
 // subscriptions are not invoiced to the child, so they do not tie the two entities together.
@@ -944,7 +940,7 @@ func (s *customerService) billingParents(ctx context.Context, customerID string)
 	owned, err := s.SubRepo.ListAll(ctx, &types.SubscriptionFilter{
 		QueryFilter:        types.NewNoLimitQueryFilter(),
 		CustomerID:         customerID,
-		SubscriptionStatus: liveSubscriptionStatuses(),
+		SubscriptionStatus: lo.Without(types.AllSubscriptionStatuses(), types.SubscriptionStatusCancelled),
 	})
 	if err != nil {
 		return nil, err
@@ -967,7 +963,7 @@ func (s *customerService) billingParents(ctx context.Context, customerID string)
 		parents, err := s.SubRepo.ListAll(ctx, &types.SubscriptionFilter{
 			QueryFilter:        types.NewNoLimitQueryFilter(),
 			SubscriptionIDs:    lo.Uniq(parentSubIDs),
-			SubscriptionStatus: liveSubscriptionStatuses(),
+			SubscriptionStatus: lo.Without(types.AllSubscriptionStatuses(), types.SubscriptionStatusCancelled),
 		})
 		if err != nil {
 			return nil, err
@@ -983,7 +979,7 @@ func (s *customerService) billingChildren(ctx context.Context, customerID string
 	invoiced, err := s.SubRepo.ListAll(ctx, &types.SubscriptionFilter{
 		QueryFilter:          types.NewNoLimitQueryFilter(),
 		InvoicingCustomerIDs: []string{customerID},
-		SubscriptionStatus:   liveSubscriptionStatuses(),
+		SubscriptionStatus:   lo.Without(types.AllSubscriptionStatuses(), types.SubscriptionStatusCancelled),
 	})
 	if err != nil {
 		return nil, err
@@ -991,7 +987,7 @@ func (s *customerService) billingChildren(ctx context.Context, customerID string
 	owned, err := s.SubRepo.ListAll(ctx, &types.SubscriptionFilter{
 		QueryFilter:        types.NewNoLimitQueryFilter(),
 		CustomerID:         customerID,
-		SubscriptionStatus: liveSubscriptionStatuses(),
+		SubscriptionStatus: lo.Without(types.AllSubscriptionStatuses(), types.SubscriptionStatusCancelled),
 	})
 	if err != nil {
 		return nil, err
@@ -1001,7 +997,7 @@ func (s *customerService) billingChildren(ctx context.Context, customerID string
 		grouped, err = s.SubRepo.ListAll(ctx, &types.SubscriptionFilter{
 			QueryFilter:           types.NewNoLimitQueryFilter(),
 			ParentSubscriptionIDs: lo.Map(owned, func(sub *subscription.Subscription, _ int) string { return sub.ID }),
-			SubscriptionStatus:    liveSubscriptionStatuses(),
+			SubscriptionStatus:    lo.Without(types.AllSubscriptionStatuses(), types.SubscriptionStatusCancelled),
 		})
 		if err != nil {
 			return nil, err
