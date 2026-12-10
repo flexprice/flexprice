@@ -2966,6 +2966,10 @@ func init() {
 	scheduledtaskDescEnabled := scheduledtaskFields[4].Descriptor()
 	// scheduledtask.DefaultEnabled holds the default value on creation for the enabled field.
 	scheduledtask.DefaultEnabled = scheduledtaskDescEnabled.Default.(bool)
+	// scheduledtaskDescOrigin is the schema descriptor for origin field.
+	scheduledtaskDescOrigin := scheduledtaskFields[11].Descriptor()
+	// scheduledtask.DefaultOrigin holds the default value on creation for the origin field.
+	scheduledtask.DefaultOrigin = types.ExportOrigin(scheduledtaskDescOrigin.Default.(string))
 	secretMixin := schema.Secret{}.Mixin()
 	secretMixinFields0 := secretMixin[0].Fields()
 	_ = secretMixinFields0
@@ -3015,6 +3019,10 @@ func init() {
 	secretDescUserType := secretFields[10].Descriptor()
 	// secret.DefaultUserType holds the default value on creation for the user_type field.
 	secret.DefaultUserType = secretDescUserType.Default.(string)
+	// secretDescAllowedCidrs is the schema descriptor for allowed_cidrs field.
+	secretDescAllowedCidrs := secretFields[12].Descriptor()
+	// secret.DefaultAllowedCidrs holds the default value on creation for the allowed_cidrs field.
+	secret.DefaultAllowedCidrs = secretDescAllowedCidrs.Default.([]string)
 	settingsMixin := schema.Settings{}.Mixin()
 	settingsMixinFields0 := settingsMixin[0].Fields()
 	_ = settingsMixinFields0

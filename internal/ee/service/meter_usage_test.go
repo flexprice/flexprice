@@ -621,6 +621,41 @@ func (s *MeterUsageServiceSuite) TestSourcesFilter() {
 		"only stripe-sourced events should be counted, got %s", result.LineItemUsages[0].Usage)
 }
 
+// TestDetailedAnalytics_ArchivedCustomerByID verifies an archived customer's
+// usage is returned when the request carries the customer id.
+func (s *MeterUsageServiceSuite) TestDetailedAnalytics_ArchivedCustomerByID() {
+	ctx := s.GetContext()
+	s.createLineItem(ctx, "li_archived", s.periodStart, s.periodEnd)
+	s.insertMeterUsage(ctx, s.meterAPI.ID, s.customer.ExternalID,
+		time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC), 10)
+	s.NoError(s.GetStores().CustomerRepo.UpdateStatus(ctx, s.customer.ID, types.StatusArchived))
+
+	tests := []struct {
+		name       string
+		customerID string
+		wantUsage  int64
+	}{
+		{name: "lookup by external id misses archived customer", wantUsage: 0},
+		{name: "lookup by id reaches archived customer", customerID: s.customer.ID, wantUsage: 10},
+	}
+	for _, tt := range tests {
+		resp, err := s.svc.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
+			TenantID:           types.GetTenantID(ctx),
+			EnvironmentID:      types.GetEnvironmentID(ctx),
+			ExternalCustomerID: s.customer.ExternalID,
+			CustomerID:         tt.customerID,
+			StartTime:          s.periodStart,
+			EndTime:            s.periodEnd,
+		})
+		s.NoError(err, tt.name)
+		total := decimal.Zero
+		for _, item := range resp.Items {
+			total = total.Add(item.TotalUsage)
+		}
+		s.Truef(total.Equal(decimal.NewFromInt(tt.wantUsage)), "%s: got %s", tt.name, total)
+	}
+}
+
 // TestPropertyFiltersSkipCommitment verifies that when property_filters are set,
 // commitment is NOT applied during analytics cost calculation — because the
 // filter restricts the SQL result to a subset of actual usage, and applying

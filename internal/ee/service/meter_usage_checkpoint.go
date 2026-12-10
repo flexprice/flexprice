@@ -153,7 +153,7 @@ func (s *meterUsageService) SaveUsageCheckpointsForSubscription(
 		return nil
 	}
 
-	externalCustomerIDs, err := s.resolveExternalCustomerIDs(ctx, sub, true)
+	externalCustomerIDs, err := s.resolveExternalCustomerIDs(ctx, sub, true, false)
 	if err != nil {
 		return err
 	}

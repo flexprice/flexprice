@@ -50,11 +50,17 @@ func (r *ScheduledTaskRepository) Create(ctx context.Context, task *domainst.Sch
 	if task.Name != "" {
 		create = create.SetName(task.Name)
 	}
+	if task.Origin != "" {
+		create = create.SetOrigin(task.Origin)
+	}
 	if task.Schedule != nil {
 		create = create.SetSchedule(task.Schedule)
 	}
 	if task.SourceConfig != nil {
 		create = create.SetSourceConfig(task.SourceConfig)
+	}
+	if task.EmailConfig != nil {
+		create = create.SetEmailConfig(task.EmailConfig)
 	}
 	if task.JobConfig != nil {
 		create = create.SetJobConfig(task.JobConfig)
@@ -155,7 +161,7 @@ func (r *ScheduledTaskRepository) Update(ctx context.Context, task *domainst.Sch
 	return nil
 }
 
-// UpdateSettings writes settings if updated_at unchanged.
+// UpdateSettings compare-and-sets name, schedule and email config.
 func (r *ScheduledTaskRepository) UpdateSettings(ctx context.Context, task *domainst.ScheduledTask) error {
 	scope := []predicate.ScheduledTask{
 		scheduledtask.TenantID(types.GetTenantID(ctx)),
@@ -176,6 +182,11 @@ func (r *ScheduledTaskRepository) UpdateSettings(ctx context.Context, task *doma
 		update = update.SetSchedule(task.Schedule)
 	} else {
 		update = update.ClearSchedule()
+	}
+	if task.EmailConfig != nil {
+		update = update.SetEmailConfig(task.EmailConfig)
+	} else {
+		update = update.ClearEmailConfig()
 	}
 
 	saved, err := update.Save(ctx)
@@ -268,6 +279,19 @@ func (r *ScheduledTaskRepository) List(ctx context.Context, filters *domainst.Li
 	if filters.Enabled != nil {
 		query = query.Where(scheduledtask.Enabled(*filters.Enabled))
 	}
+	if filters.Origin != "" {
+		query = query.Where(scheduledtask.Origin(filters.Origin))
+	}
+	if filters.ExcludeOrigin != "" {
+		query = query.Where(scheduledtask.OriginNEQ(filters.ExcludeOrigin))
+	}
+
+	if filters.KeysetByID {
+		query = query.Order(ent.Asc(scheduledtask.FieldID))
+		if filters.AfterID != "" {
+			query = query.Where(scheduledtask.IDGT(filters.AfterID))
+		}
+	}
 
 	// Apply pagination
 	if filters.Limit > 0 {
@@ -329,6 +353,8 @@ func (r *ScheduledTaskRepository) entToModel(entTask *ent.ScheduledTask) *domain
 		Name:               lo.FromPtr(entTask.Name),
 		Schedule:           entTask.Schedule,
 		SourceConfig:       entTask.SourceConfig,
+		EmailConfig:        entTask.EmailConfig,
+		Origin:             entTask.Origin,
 		Status:             types.Status(entTask.Status),
 		CreatedAt:          entTask.CreatedAt,
 		UpdatedAt:          entTask.UpdatedAt,

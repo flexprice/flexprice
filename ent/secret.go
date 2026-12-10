@@ -53,7 +53,9 @@ type Secret struct {
 	// User type copied from user at API key creation time
 	UserType string `json:"user_type,omitempty"`
 	// ID of the user or service account this key belongs to
-	UserID       string `json:"user_id,omitempty"`
+	UserID string `json:"user_id,omitempty"`
+	// Source CIDRs allowed to use this API key; empty allows all
+	AllowedCidrs []string `json:"allowed_cidrs,omitempty"`
 	selectValues sql.SelectValues
 }
 
@@ -62,7 +64,7 @@ func (*Secret) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case secret.FieldProviderData, secret.FieldRoles:
+		case secret.FieldProviderData, secret.FieldRoles, secret.FieldAllowedCidrs:
 			values[i] = new([]byte)
 		case secret.FieldID, secret.FieldTenantID, secret.FieldStatus, secret.FieldCreatedBy, secret.FieldUpdatedBy, secret.FieldEnvironmentID, secret.FieldName, secret.FieldType, secret.FieldProvider, secret.FieldValue, secret.FieldDisplayID, secret.FieldUserType, secret.FieldUserID:
 			values[i] = new(sql.NullString)
@@ -203,6 +205,14 @@ func (_m *Secret) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.UserID = value.String
 			}
+		case secret.FieldAllowedCidrs:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field allowed_cidrs", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.AllowedCidrs); err != nil {
+					return fmt.Errorf("unmarshal field allowed_cidrs: %w", err)
+				}
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -296,6 +306,9 @@ func (_m *Secret) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("user_id=")
 	builder.WriteString(_m.UserID)
+	builder.WriteString(", ")
+	builder.WriteString("allowed_cidrs=")
+	builder.WriteString(fmt.Sprintf("%v", _m.AllowedCidrs))
 	builder.WriteByte(')')
 	return builder.String()
 }

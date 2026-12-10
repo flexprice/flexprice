@@ -193,6 +193,7 @@ func (s *RBACService) GetRole(roleID string) (*Role, bool) {
 var exportSourceEntity = map[types.ScheduledTaskEntityType]types.Entity{
 	types.ScheduledTaskEntityTypeReport:        types.EntityAnalytics,
 	types.ScheduledTaskEntityTypeAnalyticsView: types.EntityAnalytics,
+	types.ScheduledTaskEntityTypeCustomers:     types.EntityCustomer,
 }
 
 // RequireExportSource denies exports whose source roles cannot read.

@@ -21,10 +21,16 @@ const (
 
 func testRBAC(t *testing.T) *rbac.RBACService {
 	t.Helper()
+	return mustRBAC()
+}
+
+func mustRBAC() *rbac.RBACService {
 	svc, err := rbac.NewRBACService(&config.Configuration{
 		RBAC: config.RBACConfig{RolesConfigPath: "../../config/rbac/roles.json"},
 	})
-	require.NoError(t, err)
+	if err != nil {
+		panic(err)
+	}
 	return svc
 }
 
@@ -89,6 +95,8 @@ func TestRequireExportSource(t *testing.T) {
 		{"report no roles denied", r, base, types.ScheduledTaskEntityTypeReport, true},
 		{"report without analytics denied", r, withRoles(base, roleWithoutAnalytics), types.ScheduledTaskEntityTypeReport, true},
 		{"view without analytics denied", r, withRoles(base, roleWithoutAnalytics), types.ScheduledTaskEntityTypeAnalyticsView, true},
+		{"customers without customer read denied", r, withRoles(base, roleWithoutAnalytics), types.ScheduledTaskEntityTypeCustomers, true},
+		{"customers with customer read allowed", r, withRoles(base, roleWithAnalytics), types.ScheduledTaskEntityTypeCustomers, false},
 		{"report with analytics allowed", r, withRoles(base, roleWithAnalytics), types.ScheduledTaskEntityTypeReport, false},
 		{"non-report without analytics allowed", r, withRoles(base, roleWithoutAnalytics), types.ScheduledTaskEntityTypeEvents, false},
 	}
@@ -334,13 +342,13 @@ func TestListScheduledTasks_HidesReportSourceWithoutAnalyticsRead(t *testing.T) 
 	s.repo = repo
 	s.rbac = testRBAC(t)
 
-	resp, err := s.ListScheduledTasks(withRoles(exportCtx(), roleWithoutAnalytics), nil, "", "", "", "")
+	resp, err := s.ListScheduledTasks(withRoles(exportCtx(), roleWithoutAnalytics), nil, "", "", "", "", "", "")
 	require.NoError(t, err)
 	require.Len(t, resp.Items, 2)
 	require.Nil(t, resp.Items[0].SourceConfig)
 	require.Equal(t, types.ScheduledTaskEntityTypeReport, resp.Items[0].EntityType)
 
-	resp, err = s.ListScheduledTasks(withRoles(exportCtx(), roleWithAnalytics), nil, "", "", "", "")
+	resp, err = s.ListScheduledTasks(withRoles(exportCtx(), roleWithAnalytics), nil, "", "", "", "", "", "")
 	require.NoError(t, err)
 	require.NotNil(t, resp.Items[0].SourceConfig)
 	require.NotNil(t, repo.tasks[0].SourceConfig)

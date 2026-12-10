@@ -3,6 +3,7 @@ package types
 import (
 	"strings"
 	"testing"
+	"time"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
 )
@@ -36,6 +37,33 @@ func TestScheduledTaskIntervalValidate(t *testing.T) {
 			}
 			if err != nil && !ierr.IsValidation(err) {
 				t.Fatalf("want validation error, got %v", err)
+			}
+		})
+	}
+}
+
+func TestNewFileDelivery(t *testing.T) {
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	tests := []struct {
+		name         string
+		connectionID string
+		cfg          *S3JobConfig
+		wantType     string
+		wantTarget   string
+	}{
+		{"no connection", "", nil, ExportDeliveryTypeFlexprice, "Flexprice"},
+		{"connection without config", "conn_1", nil, ExportDeliveryTypeS3, "s3"},
+		{"s3 config", "conn_1", &S3JobConfig{Bucket: "b", KeyPrefix: "p/", Provider: SecretProviderS3}, ExportDeliveryTypeS3, "b/p/"},
+		{"gcs config", "conn_1", &S3JobConfig{Bucket: "g", KeyPrefix: "x/", Provider: SecretProviderGCS}, ExportDeliveryTypeGCS, "g/x/"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := NewFileDelivery(tc.connectionID, tc.cfg, at)
+			if got.Type != tc.wantType || got.Target != tc.wantTarget {
+				t.Fatalf("got type=%q target=%q, want type=%q target=%q", got.Type, got.Target, tc.wantType, tc.wantTarget)
+			}
+			if got.Status != ExportDeliveryStatusDelivered || !got.At.Equal(at) {
+				t.Fatalf("got status=%q at=%v", got.Status, got.At)
 			}
 		})
 	}

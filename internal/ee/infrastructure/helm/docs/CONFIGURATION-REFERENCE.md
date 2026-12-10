@@ -270,6 +270,25 @@ serviceAccount:
 
 See [AWS-IAM.md](AWS-IAM.md) for the IAM policies each workload needs.
 
+### Client IP behind a load balancer
+
+```yaml
+api:
+  extraEnv:
+    - name: FLEXPRICE_SERVER_TRUSTED_PROXIES
+      value: "10.0.0.0/16"
+```
+
+Set this to the CIDRs or IPs (comma-separated) your load balancer connects from. The API then reads the
+client IP from `X-Forwarded-For` (rightmost untrusted hop); `X-Real-IP` is
+ignored. Spaces and empty entries are dropped; an unparseable or catch-all
+entry (`/0`, `::/0`, `::ffff:0.0.0.0/96`) stops the API at startup.
+
+When unset, client IP resolution is unchanged (any forwarding header is
+trusted), but that address can be spoofed, so IP allowlists are disabled:
+creating or updating a key with `allowed_cidrs` returns `400`, and any key that
+already has one is denied with `403`. Set this before using IP allowlists.
+
 ## NetworkPolicy
 
 ```yaml

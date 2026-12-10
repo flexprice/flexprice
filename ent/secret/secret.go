@@ -49,6 +49,8 @@ const (
 	FieldUserType = "user_type"
 	// FieldUserID holds the string denoting the user_id field in the database.
 	FieldUserID = "user_id"
+	// FieldAllowedCidrs holds the string denoting the allowed_cidrs field in the database.
+	FieldAllowedCidrs = "allowed_cidrs"
 	// Table holds the table name of the secret in the database.
 	Table = "secrets"
 )
@@ -74,6 +76,7 @@ var Columns = []string{
 	FieldRoles,
 	FieldUserType,
 	FieldUserID,
+	FieldAllowedCidrs,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -109,6 +112,8 @@ var (
 	DefaultRoles []string
 	// DefaultUserType holds the default value on creation for the "user_type" field.
 	DefaultUserType string
+	// DefaultAllowedCidrs holds the default value on creation for the "allowed_cidrs" field.
+	DefaultAllowedCidrs []string
 )
 
 // OrderOption defines the ordering options for the Secret queries.

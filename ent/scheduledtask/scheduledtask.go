@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"entgo.io/ent/dialect/sql"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 const (
@@ -45,6 +46,10 @@ const (
 	FieldSchedule = "schedule"
 	// FieldSourceConfig holds the string denoting the source_config field in the database.
 	FieldSourceConfig = "source_config"
+	// FieldEmailConfig holds the string denoting the email_config field in the database.
+	FieldEmailConfig = "email_config"
+	// FieldOrigin holds the string denoting the origin field in the database.
+	FieldOrigin = "origin"
 	// Table holds the table name of the scheduledtask in the database.
 	Table = "scheduled_tasks"
 )
@@ -68,6 +73,8 @@ var Columns = []string{
 	FieldName,
 	FieldSchedule,
 	FieldSourceConfig,
+	FieldEmailConfig,
+	FieldOrigin,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -101,6 +108,8 @@ var (
 	IntervalValidator func(string) error
 	// DefaultEnabled holds the default value on creation for the "enabled" field.
 	DefaultEnabled bool
+	// DefaultOrigin holds the default value on creation for the "origin" field.
+	DefaultOrigin types.ExportOrigin
 )
 
 // OrderOption defines the ordering options for the ScheduledTask queries.
@@ -174,4 +183,9 @@ func ByTemporalScheduleID(opts ...sql.OrderTermOption) OrderOption {
 // ByName orders the results by the name field.
 func ByName(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldName, opts...).ToFunc()
+}
+
+// ByOrigin orders the results by the origin field.
+func ByOrigin(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldOrigin, opts...).ToFunc()
 }
