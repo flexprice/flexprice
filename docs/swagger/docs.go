@@ -32254,6 +32254,13 @@ const docTemplate = `{
                 "currency": {
                     "type": "string"
                 },
+                "customer_id": {
+                    "description": "CustomerID and CustomerName are the paying customer: the invoice's or wallet's customer, or the customer paid.",
+                    "type": "string"
+                },
+                "customer_name": {
+                    "type": "string"
+                },
                 "destination_id": {
                     "type": "string"
                 },

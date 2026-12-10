@@ -33841,6 +33841,13 @@
           "currency": {
             "type": "string"
           },
+          "customer_id": {
+            "type": "string",
+            "description": "CustomerID and CustomerName are the paying customer: the invoice's or wallet's customer, or the customer paid."
+          },
+          "customer_name": {
+            "type": "string"
+          },
           "destination_id": {
             "type": "string"
           },

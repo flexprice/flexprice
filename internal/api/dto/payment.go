@@ -151,13 +151,16 @@ type PaymentResponse struct {
 	ErrorMessage           *string                   `json:"error_message,omitempty"`
 	Attempts               []*PaymentAttemptResponse `json:"attempts,omitempty"`
 	InvoiceNumber          *string                   `json:"invoice_number,omitempty"`
-	TenantID               string                    `json:"tenant_id"`
-	SaveCardAndMakeDefault bool                      `json:"save_card_and_make_default"`
-	CreatedAt              time.Time                 `json:"created_at"`
-	UpdatedAt              time.Time                 `json:"updated_at"`
-	CreatedBy              string                    `json:"created_by"`
-	UpdatedBy              string                    `json:"updated_by"`
-	EnvironmentID          string                    `json:"environment_id"`
+	// CustomerID and CustomerName are the paying customer: the invoice's or wallet's customer, or the customer paid.
+	CustomerID             *string   `json:"customer_id,omitempty"`
+	CustomerName           *string   `json:"customer_name,omitempty"`
+	TenantID               string    `json:"tenant_id"`
+	SaveCardAndMakeDefault bool      `json:"save_card_and_make_default"`
+	CreatedAt              time.Time `json:"created_at"`
+	UpdatedAt              time.Time `json:"updated_at"`
+	CreatedBy              string    `json:"created_by"`
+	UpdatedBy              string    `json:"updated_by"`
+	EnvironmentID          string    `json:"environment_id"`
 }
 
 func (p *PaymentResponse) ToPayment() *payment.Payment {

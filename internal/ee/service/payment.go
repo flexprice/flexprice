@@ -483,19 +483,82 @@ func (s *paymentService) GetPayment(ctx context.Context, req dto.GetPaymentReque
 	return s.paymentResponse(ctx, p)
 }
 
-// paymentResponse converts p and adds its invoice number.
+// paymentResponse converts p and adds its invoice number and customer.
 func (s *paymentService) paymentResponse(ctx context.Context, p *payment.Payment) (*dto.PaymentResponse, error) {
-	response := dto.NewPaymentResponse(p)
-	if p.DestinationType == types.PaymentDestinationTypeInvoice {
-		invoice, err := s.InvoiceRepo.Get(ctx, p.DestinationID)
+	responses, err := s.paymentResponses(ctx, []*payment.Payment{p})
+	if err != nil {
+		return nil, err
+	}
+	return responses[0], nil
+}
+
+// paymentResponses converts the payments and adds each one's invoice number and customer (the invoice's or wallet's
+// customer, or the customer it pays), with one read per kind for the whole page.
+func (s *paymentService) paymentResponses(ctx context.Context, payments []*payment.Payment) ([]*dto.PaymentResponse, error) {
+	var invoiceIDs, walletIDs []string
+	for _, p := range payments {
+		switch p.DestinationType {
+		case types.PaymentDestinationTypeInvoice:
+			invoiceIDs = append(invoiceIDs, p.DestinationID)
+		case types.PaymentDestinationTypeWallet:
+			walletIDs = append(walletIDs, p.DestinationID)
+		}
+	}
+
+	invoiceNumbers := map[string]*string{}
+	customerByDestination := map[string]string{}
+	if len(invoiceIDs) > 0 {
+		invoices, err := s.InvoiceRepo.List(ctx, &types.InvoiceFilter{QueryFilter: types.NewNoLimitQueryFilter(), InvoiceIDs: lo.Uniq(invoiceIDs)})
 		if err != nil {
 			return nil, err
 		}
-		if invoice.InvoiceNumber != nil {
-			response.InvoiceNumber = invoice.InvoiceNumber
+		for _, inv := range invoices {
+			invoiceNumbers[inv.ID] = inv.InvoiceNumber
+			customerByDestination[inv.ID] = inv.CustomerID
 		}
 	}
-	return response, nil
+	if len(walletIDs) > 0 {
+		wallets, err := s.WalletRepo.GetWalletsByFilter(ctx, &types.WalletFilter{QueryFilter: types.NewNoLimitQueryFilter(), WalletIDs: lo.Uniq(walletIDs)})
+		if err != nil {
+			return nil, err
+		}
+		for _, w := range wallets {
+			customerByDestination[w.ID] = w.CustomerID
+		}
+	}
+
+	customerIDs := make([]string, len(payments))
+	for i, p := range payments {
+		if p.DestinationType == types.PaymentDestinationTypeCustomer {
+			customerIDs[i] = p.DestinationID
+			continue
+		}
+		customerIDs[i] = customerByDestination[p.DestinationID]
+	}
+	customerNames := map[string]string{}
+	if ids := lo.Uniq(lo.Compact(customerIDs)); len(ids) > 0 {
+		filter := types.NewNoLimitCustomerFilter()
+		filter.CustomerIDs = ids
+		customers, err := s.CustomerRepo.ListAll(ctx, filter)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range customers {
+			customerNames[c.ID] = c.Name
+		}
+	}
+
+	responses := make([]*dto.PaymentResponse, len(payments))
+	for i, p := range payments {
+		response := dto.NewPaymentResponse(p)
+		if p.DestinationType == types.PaymentDestinationTypeInvoice {
+			response.InvoiceNumber = invoiceNumbers[p.DestinationID]
+		}
+		response.CustomerID = lo.EmptyableToPtr(customerIDs[i])
+		response.CustomerName = lo.EmptyableToPtr(customerNames[customerIDs[i]])
+		responses[i] = response
+	}
+	return responses, nil
 }
 
 // recordPaymentTransition runs after every saved payment create (from "") or status change:
@@ -907,41 +970,9 @@ func (s *paymentService) ListPayments(ctx context.Context, filter *types.Payment
 		return nil, err // Repository already using ierr
 	}
 
-	// Collect all invoice IDs from payments
-	invoiceIDs := make([]string, 0)
-	for _, p := range payments {
-		if p.DestinationType == types.PaymentDestinationTypeInvoice {
-			invoiceIDs = append(invoiceIDs, p.DestinationID)
-		}
-	}
-	invoiceIDs = lo.Uniq(invoiceIDs)
-
-	// Create a map of invoice ID to invoice number
-	invoiceNumberMap := make(map[string]*string)
-	if len(invoiceIDs) > 0 {
-		// Fetch all invoices in a single query
-		invoiceFilter := &types.InvoiceFilter{
-			QueryFilter: types.NewDefaultQueryFilter(),
-			InvoiceIDs:  invoiceIDs,
-		}
-		invoices, err := s.InvoiceRepo.List(ctx, invoiceFilter)
-		if err != nil {
-			return nil, err
-		}
-		for _, inv := range invoices {
-			invoiceNumberMap[inv.ID] = inv.InvoiceNumber
-		}
-	}
-
-	items := make([]*dto.PaymentResponse, len(payments))
-	for i, p := range payments {
-		response := dto.NewPaymentResponse(p)
-		if p.DestinationType == types.PaymentDestinationTypeInvoice {
-			if invoiceNumber, exists := invoiceNumberMap[p.DestinationID]; exists {
-				response.InvoiceNumber = invoiceNumber
-			}
-		}
-		items[i] = response
+	items, err := s.paymentResponses(ctx, payments)
+	if err != nil {
+		return nil, err
 	}
 
 	return &dto.ListPaymentsResponse{
