@@ -38,6 +38,27 @@ func NewSubscriptionSyncActivities(
 	}
 }
 
+// IsSubscriptionSyncDisabled reports whether the subscription or its billed customer turned Paddle off.
+// Checked before any Paddle setup, so a turned-off subscription gets no Paddle customer or checkout.
+func (a *SubscriptionSyncActivities) IsSubscriptionSyncDisabled(
+	ctx context.Context,
+	input models.PaddleSubscriptionSyncWorkflowInput,
+) (bool, error) {
+	if err := input.Validate(); err != nil {
+		return false, temporal.NewNonRetryableApplicationError(err.Error(), "ValidationError", err)
+	}
+
+	ctx = types.SetTenantID(ctx, input.TenantID)
+	ctx = types.SetEnvironmentID(ctx, input.EnvironmentID)
+
+	ctx, err := billingentity.ScopeActivity(ctx, a.entityScope, input.CustomerID, "", input.SubscriptionID)
+	if err != nil {
+		return false, err
+	}
+
+	return a.invoiceService.IsSubscriptionInvoiceSyncDisabled(ctx, input.SubscriptionID, types.SecretProviderPaddle)
+}
+
 // SyncSubscriptionToPaddle creates the $0 bootstrap Paddle transaction for a subscription.
 // Non-retryable on validation errors (missing address, no line items, no Paddle connection).
 func (a *SubscriptionSyncActivities) SyncSubscriptionToPaddle(

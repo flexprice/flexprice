@@ -556,6 +556,7 @@ func buildWorkerConfig(
 			paddleCustomerSyncActivities.EnsureCustomerSyncedToPaddle,
 			paddleSubscriptionSyncActivities.SyncSubscriptionToPaddle,
 			paddleSubscriptionSyncActivities.CheckSubscriptionSyncStatus,
+			paddleSubscriptionSyncActivities.IsSubscriptionSyncDisabled,
 			prepareEventsActivities.CreateFeatureAndPriceActivity,
 			prepareEventsActivities.RolloutToSubscriptionsActivity,
 		)

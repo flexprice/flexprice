@@ -2152,35 +2152,19 @@ func (s *invoiceService) IsInvoiceSyncDisabled(ctx context.Context, invoiceID st
 		return false, err
 	}
 
-	disabled := false
+	var sub *subscription.Subscription
 	if inv.SubscriptionID != nil {
 		// A deleted subscription is archived and not found; it has no override to apply.
-		sub, err := s.SubRepo.Get(ctx, *inv.SubscriptionID)
+		sub, err = s.SubRepo.Get(ctx, *inv.SubscriptionID)
 		if err != nil && !ierr.IsNotFound(err) {
 			return false, err
 		}
-		disabled = sub != nil && sub.Settings.DisablesInvoiceSync(provider)
-	}
-
-	// The marketplace collects for its subscriptions, so pushing to Stripe would charge the buyer twice.
-	if !disabled && provider == types.SecretProviderStripe && inv.SubscriptionID != nil {
-		mapped, err := NewSubscriptionService(s.ServiceParams).HasMarketplaceMapping(ctx, *inv.SubscriptionID)
-		if err != nil {
-			return false, err
-		}
-		disabled = mapped
 	}
 
 	// The invoice's customer is the one billed, which is who the provider receives the invoice for.
-	if !disabled {
-		cust, err := s.CustomerRepo.Get(ctx, inv.CustomerID)
-		if err != nil {
-			return false, err
-		}
-		disabled = cust.Settings.DisablesInvoiceSync(provider)
-	}
-	if !disabled {
-		return false, nil
+	disabled, err := s.isSyncDisabled(ctx, sub, lo.FromPtr(inv.SubscriptionID), inv.CustomerID, provider)
+	if err != nil || !disabled {
+		return false, err
 	}
 
 	s.Logger.Info(ctx, "invoice sync to the provider is turned off for this invoice",
@@ -2189,6 +2173,45 @@ func (s *invoiceService) IsInvoiceSyncDisabled(ctx context.Context, invoiceID st
 		"subscription_id", lo.FromPtr(inv.SubscriptionID),
 		"provider", provider)
 	return true, nil
+}
+
+func (s *invoiceService) IsSubscriptionInvoiceSyncDisabled(ctx context.Context, subscriptionID string, provider types.SecretProvider) (bool, error) {
+	sub, err := s.SubRepo.Get(ctx, subscriptionID)
+	if err != nil {
+		return false, err
+	}
+
+	disabled, err := s.isSyncDisabled(ctx, sub, sub.ID, sub.GetInvoicingCustomerID(), provider)
+	if err != nil || !disabled {
+		return false, err
+	}
+
+	s.Logger.Info(ctx, "invoice sync to the provider is turned off for this subscription",
+		"subscription_id", sub.ID,
+		"customer_id", sub.GetInvoicingCustomerID(),
+		"provider", provider)
+	return true, nil
+}
+
+// isSyncDisabled checks the subscription's list, the Stripe marketplace skip, then the billed customer's list.
+func (s *invoiceService) isSyncDisabled(ctx context.Context, sub *subscription.Subscription, subscriptionID, customerID string, provider types.SecretProvider) (bool, error) {
+	if sub != nil && sub.Settings.DisablesInvoiceSync(provider) {
+		return true, nil
+	}
+
+	// The marketplace collects for its subscriptions, so pushing to Stripe would charge the buyer twice.
+	if provider == types.SecretProviderStripe && subscriptionID != "" {
+		mapped, err := NewSubscriptionService(s.ServiceParams).HasMarketplaceMapping(ctx, subscriptionID)
+		if err != nil || mapped {
+			return mapped, err
+		}
+	}
+
+	cust, err := s.CustomerRepo.Get(ctx, customerID)
+	if err != nil {
+		return false, err
+	}
+	return cust.Settings.DisablesInvoiceSync(provider), nil
 }
 
 // SyncInvoiceToStripeIfEnabled syncs the invoice to Stripe if Stripe connection is enabled.
