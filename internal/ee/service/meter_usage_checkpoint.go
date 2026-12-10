@@ -207,7 +207,6 @@ type usageCheckpointOutcome string
 
 const (
 	usageCheckpointUpdated        usageCheckpointOutcome = "updated"
-	usageCheckpointCurrent        usageCheckpointOutcome = "current"
 	usageCheckpointConflict       usageCheckpointOutcome = "conflict"
 	usageCheckpointNoSubscription usageCheckpointOutcome = "no_subscription"
 )
@@ -300,38 +299,38 @@ func (s *usageCheckpointService) checkpointMeters(ctx context.Context) (map[stri
 	return aggregations, nil
 }
 
-// meterSegment is the span of a usage line item within its subscription's current billing period.
-type meterSegment struct {
+// lineItemWindow is a usage line item's dates within its subscription's current billing period.
+type lineItemWindow struct {
 	meterID     string
 	periodStart time.Time
 	start, end  time.Time
 }
 
-// meterSegments returns each usage line item's segment in its subscription's current period.
-func meterSegments(subs []*subscription.Subscription, lineItemsBySub map[string][]*subscription.SubscriptionLineItem) []meterSegment {
-	var segments []meterSegment
+// lineItemWindows returns each usage line item's window in its subscription's current period.
+func lineItemWindows(subs []*subscription.Subscription, lineItemsBySub map[string][]*subscription.SubscriptionLineItem) []lineItemWindow {
+	var windows []lineItemWindow
 	for _, sub := range subs {
 		for _, li := range lineItemsBySub[sub.ID] {
-			if segment, ok := lineItemSegment(li, sub.CurrentPeriodStart, sub.CurrentPeriodEnd); ok {
-				segments = append(segments, segment)
+			if liWindow, ok := newLineItemWindow(li, sub.CurrentPeriodStart, sub.CurrentPeriodEnd); ok {
+				windows = append(windows, liWindow)
 			}
 		}
 	}
-	// Two subscriptions in one period can carry the same meter over the same span.
-	return lo.Uniq(segments)
+	// Two subscriptions in one period can carry the same meter over the same dates.
+	return lo.Uniq(windows)
 }
 
-// lineItemSegment is a usage line item's span within the billing period, if it has one.
-func lineItemSegment(li *subscription.SubscriptionLineItem, periodStart, periodEnd time.Time) (meterSegment, bool) {
+// newLineItemWindow is a usage line item's window within the billing period, if it has one.
+func newLineItemWindow(li *subscription.SubscriptionLineItem, periodStart, periodEnd time.Time) (lineItemWindow, bool) {
 	if li.PriceType != types.PRICE_TYPE_USAGE || li.MeterID == "" {
-		return meterSegment{}, false
+		return lineItemWindow{}, false
 	}
 	periodStart, periodEnd = periodStart.UTC(), periodEnd.UTC()
 	start, end := types.LatestOf(periodStart, li.StartDate.UTC()), periodEnd
 	if !li.EndDate.IsZero() {
 		end = types.EarliestOf(periodEnd, li.EndDate.UTC())
 	}
-	return meterSegment{meterID: li.MeterID, periodStart: periodStart, start: start, end: end}, end.After(start)
+	return lineItemWindow{meterID: li.MeterID, periodStart: periodStart, start: start, end: end}, end.After(start)
 }
 
 // checkpointCustomers is a batch's customers with their active subscriptions and watermarks.
@@ -406,7 +405,7 @@ func (s *usageCheckpointService) updateCustomerCheckpoints(
 		case !checkpointed:
 			firstStarts[cust.ExternalID] = firstCheckpointStart(customerSubs)
 		case !watermark.Before(cutoff):
-			result.record(ctx, usageCheckpointCurrent, 1)
+			// Already checkpointed up to this cutoff: a re-run of the hour.
 			continue
 		default:
 			if reads[watermark] == nil {
@@ -459,12 +458,7 @@ func firstCheckpointStart(subs []*subscription.Subscription) time.Time {
 	for _, sub := range subs {
 		earliest = types.EarliestOf(earliest, sub.CurrentPeriodStart)
 	}
-	return utcDay(earliest)
-}
-
-// utcDay is the start of t's UTC day.
-func utcDay(t time.Time) time.Time {
-	return t.UTC().Truncate(24 * time.Hour)
+	return earliest.UTC().Truncate(24 * time.Hour)
 }
 
 // readDailyTotals reads [start, cutoff) from ClickHouse for the customers, one query per aggregation, and adds
@@ -500,7 +494,7 @@ func (s *usageCheckpointService) readDailyTotals(
 		}
 
 		for _, total := range totals {
-			if total.Day.Before(utcDay(customerStarts[total.ExternalCustomerID])) {
+			if total.Day.Before(customerStarts[total.ExternalCustomerID].UTC().Truncate(24 * time.Hour)) {
 				continue
 			}
 			update := updates[total.ExternalCustomerID]

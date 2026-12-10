@@ -311,9 +311,11 @@ func TestUpdateCustomerCheckpoints(t *testing.T) {
 	require.Equal(t, map[string]string{"m_sum": "15", "m_count": "3", "m_max": "9"}, h.totals(t, "cus_1", checkpointHour(8)),
 		"second run adds only [07:00, 08:00); MAX keeps the higher stored value")
 
+	h.usage.totalsCalls = 0
 	result, err = h.svc.UpdateCustomerCheckpoints(usageRollupCtx(), checkpointHour(8))
 	require.NoError(t, err)
-	require.Equal(t, 1, result.Outcomes["current"], "a re-run at the same cutoff changes nothing")
+	require.Empty(t, result.Outcomes, "a re-run at the same cutoff skips the customer")
+	require.Zero(t, h.usage.totalsCalls, "and reads nothing")
 	require.Equal(t, map[string]string{"m_sum": "15", "m_count": "3", "m_max": "9"}, h.totals(t, "cus_1", checkpointHour(8)))
 }
 
@@ -461,7 +463,7 @@ func TestUsageCheckpointFirstCheckpointStartsAtPeriodStartDay(t *testing.T) {
 	require.Equal(t, map[string]string{"m_sum": "16", "m_count": "3", "m_max": "7"}, h.totals(t, "cus_1", cutoff))
 }
 
-func TestMeterSegments(t *testing.T) {
+func TestLineItemWindows(t *testing.T) {
 	periodStart := checkpointPeriodStart
 	periodEnd := periodStart.AddDate(0, 1, 0)
 	day := func(d int) time.Time { return periodStart.AddDate(0, 0, d-1) }
@@ -476,10 +478,10 @@ func TestMeterSegments(t *testing.T) {
 		{MeterID: "m_c", PriceType: types.PRICE_TYPE_FIXED, StartDate: day(1)},
 	}}
 
-	got := meterSegments(subs, lineItems)
-	require.ElementsMatch(t, []meterSegment{
+	got := lineItemWindows(subs, lineItems)
+	require.ElementsMatch(t, []lineItemWindow{
 		{meterID: "m_a", periodStart: periodStart, start: periodStart, end: day(15)},
 		{meterID: "m_a", periodStart: periodStart, start: day(15), end: periodEnd},
 		{meterID: "m_b", periodStart: periodStart, start: day(5), end: day(10)},
-	}, got, "one segment per usage line item, clipped to the period; fixed line items get none")
+	}, got, "one window per usage line item, clipped to the period; fixed line items get none")
 }

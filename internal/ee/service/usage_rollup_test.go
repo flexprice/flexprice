@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"testing"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/feature"
 	"github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/domain/meterusagecheckpoint"
+	"github.com/flexprice/flexprice/internal/domain/plan"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/usagerollup"
@@ -179,7 +181,7 @@ func (s *UsageRollupSuite) TestUsageLineItemsIncludeAddons() {
 
 // Redis stores the snapshot as JSON, so what the read path uses must survive the round trip.
 func (s *UsageRollupSuite) TestCachedEntriesJSONRoundTrip() {
-	day := utcDay(s.periodStart).AddDate(0, 0, 1)
+	day := s.periodStart.UTC().Truncate(24*time.Hour).AddDate(0, 0, 1)
 	snapshot := &usageSnapshot{AggregatedUntil: s.periodStart, Rows: []usageSnapshotRow{
 		{MeterID: "mtr_rt", StartTime: day, EndTime: day.AddDate(0, 0, 1), Total: decimal.RequireFromString("12.5")},
 	}}
@@ -576,7 +578,7 @@ func (s *UsageRollupSuite) periodQuantitiesWithCheckpointAt(aggregatedUntil func
 
 	now := time.Now().UTC()
 	cutoff := config.UsageRollupConfig{}.Cutoff(now)
-	s.saveDailyTotals(sub.CustomerID, aggregatedUntil(cutoff), map[time.Time]int64{utcDay(s.periodStart).AddDate(0, 0, 1): 10})
+	s.saveDailyTotals(sub.CustomerID, aggregatedUntil(cutoff), map[time.Time]int64{s.periodStart.UTC().Truncate(24*time.Hour).AddDate(0, 0, 1): 10})
 	s.Require().NoError(s.svc.MeterUsageRepo.BulkInsertMeterUsage(ctx, []*events.MeterUsage{{
 		Event: events.Event{ID: "evt_gap", TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx),
 			ExternalCustomerID: "ext_rt", Timestamp: cutoff.Add(-30 * time.Minute)},
@@ -590,13 +592,13 @@ func (s *UsageRollupSuite) periodQuantitiesWithCheckpointAt(aggregatedUntil func
 	s.Require().True(s.eligible(sub))
 	lineItems, err := s.svc.loadUsageLineItems(ctx, sub)
 	s.Require().NoError(err)
-	segments := meterSegments([]*subscription.Subscription{sub}, map[string][]*subscription.SubscriptionLineItem{sub.ID: lineItems.lineItems})
-	s.Require().Len(segments, 1, "one line item over the whole period")
-	quantities, err := s.svc.PeriodQuantities(ctx, sub, segments, lineItems.meters)
+	windows := lineItemWindows([]*subscription.Subscription{sub}, map[string][]*subscription.SubscriptionLineItem{sub.ID: lineItems.lineItems})
+	s.Require().Len(windows, 1, "one line item over the whole period")
+	quantities, err := s.svc.PeriodQuantities(ctx, sub, windows, lineItems.meters)
 	s.Require().NoError(err)
-	cachedQuantities, err := s.svc.PeriodQuantities(ctx, sub, segments, lineItems.meters)
+	cachedQuantities, err := s.svc.PeriodQuantities(ctx, sub, windows, lineItems.meters)
 	s.Require().NoError(err)
-	return quantities[segments[0]], cachedQuantities[segments[0]]
+	return quantities[windows[0]], cachedQuantities[windows[0]]
 }
 
 // The checkpoint is an hour behind the cutoff, so that hour comes from ClickHouse and the hours from the cutoff from Redis.
@@ -606,17 +608,17 @@ func (s *UsageRollupSuite) TestPeriodQuantitiesReadsClickHouseUpToTheCutoff() {
 	s.Equal("18", cached.String(), "the second read takes the checkpoint from the snapshot cache")
 }
 
-func (s *UsageRollupSuite) TestPeriodQuantitiesSplitsAtSegments() {
+func (s *UsageRollupSuite) TestPeriodQuantitiesSplitsAtLineItemWindows() {
 	ctx := s.GetContext()
 	sub := s.seed(nil)
 	now := time.Now().UTC()
 	cutoff := config.UsageRollupConfig{}.Cutoff(now)
 	inClickHouse, inRedis := cutoff.Add(-2*time.Hour), cutoff.Add(time.Hour+20*time.Minute)
-	segment := func(start, end time.Time) meterSegment {
-		return meterSegment{meterID: "mtr_rt", periodStart: s.periodStart.UTC(), start: start, end: end}
+	window := func(start, end time.Time) lineItemWindow {
+		return lineItemWindow{meterID: "mtr_rt", periodStart: s.periodStart.UTC(), start: start, end: end}
 	}
-	segments := []meterSegment{
-		segment(s.periodStart.UTC(), inClickHouse), segment(inClickHouse, inRedis), segment(inRedis, sub.CurrentPeriodEnd.UTC()),
+	windows := []lineItemWindow{
+		window(s.periodStart.UTC(), inClickHouse), window(inClickHouse, inRedis), window(inRedis, sub.CurrentPeriodEnd.UTC()),
 	}
 
 	for id, at := range map[string]time.Time{"evt_before": inClickHouse.Add(-30 * time.Minute), "evt_after": inClickHouse.Add(10 * time.Minute)} {
@@ -638,11 +640,69 @@ func (s *UsageRollupSuite) TestPeriodQuantitiesSplitsAtSegments() {
 
 	lineItems, err := s.svc.loadUsageLineItems(ctx, sub)
 	s.Require().NoError(err)
-	quantities, err := s.svc.PeriodQuantities(ctx, sub, segments, lineItems.meters)
+	quantities, err := s.svc.PeriodQuantities(ctx, sub, windows, lineItems.meters)
 	s.Require().NoError(err)
-	s.Equal("3", quantities[segments[0]].String())
-	s.Equal("16", quantities[segments[1]].String(), "ClickHouse splits exactly (7); the Redis hour holding the boundary (4) counts toward the segment it starts in, with the hour before (5)")
-	s.Equal("1", quantities[segments[2]].String())
+	s.Equal("3", quantities[windows[0]].String())
+	s.Equal("16", quantities[windows[1]].String(), "ClickHouse splits exactly (7); the Redis hour holding the boundary (4) counts toward the window it starts in, with the hour before (5)")
+	s.Equal("1", quantities[windows[2]].String())
+}
+
+// A plan and an addon line item on one meter both bill the usage they overlap on.
+func (s *UsageRollupSuite) TestPeriodQuantitiesCountsOverlappingLineItemWindows() {
+	ctx := s.GetContext()
+	sub := s.seed(nil)
+	cutoff := config.UsageRollupConfig{}.Cutoff(time.Now().UTC())
+	addonStart := cutoff.Add(-2 * time.Hour)
+	plan := lineItemWindow{meterID: "mtr_rt", periodStart: s.periodStart.UTC(), start: s.periodStart.UTC(), end: sub.CurrentPeriodEnd.UTC()}
+	addon := lineItemWindow{meterID: "mtr_rt", periodStart: s.periodStart.UTC(), start: addonStart, end: sub.CurrentPeriodEnd.UTC()}
+
+	for id, u := range map[string]struct {
+		at  time.Time
+		qty int64
+	}{"evt_before_addon": {addonStart.Add(-30 * time.Minute), 3}, "evt_after_addon": {addonStart.Add(10 * time.Minute), 7}} {
+		s.Require().NoError(s.svc.MeterUsageRepo.BulkInsertMeterUsage(ctx, []*events.MeterUsage{{
+			Event: events.Event{ID: id, TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx),
+				ExternalCustomerID: "ext_rt", Timestamp: u.at},
+			MeterID: "mtr_rt", QtyTotal: decimal.NewFromInt(u.qty),
+		}}))
+	}
+	s.svc.HourlyUsageRepo.(*fakeHourlyUsageRepository).hourly[cutoff] = []usagerollup.HourlyUsage{
+		{Hour: cutoff, MeterID: "mtr_rt", Aggregation: types.AggregationSum, Quantity: decimal.NewFromInt(5)},
+	}
+
+	lineItems, err := s.svc.loadUsageLineItems(ctx, sub)
+	s.Require().NoError(err)
+	quantities, err := s.svc.PeriodQuantities(ctx, sub, []lineItemWindow{plan, addon}, lineItems.meters)
+	s.Require().NoError(err)
+	s.Equal("15", quantities[plan].String(), "the plan line item bills everything: 3 + 7 + 5")
+	s.Equal("12", quantities[addon].String(), "the addon line item bills what came after it started: 7 + 5")
+}
+
+// A plan price sync can add a meter the usage rollup cannot hold, so it clears the eligibility of the plan's customers.
+func (s *UsageRollupSuite) TestPlanPriceSyncClearsEligibility() {
+	ctx, st := s.GetContext(), s.GetStores()
+	sub := s.seed(nil)
+	s.Require().NoError(st.PlanRepo.Create(ctx, &plan.Plan{ID: "plan_rt", Name: "Plan", EnvironmentID: types.GetEnvironmentID(ctx),
+		BaseModel: types.GetDefaultBaseModel(ctx)}))
+	s.clearEligibility(UsageRollupSubscription, sub.ID)
+	s.Require().True(s.eligible(sub))
+
+	s.Require().NoError(st.MeterRepo.CreateMeter(ctx, &meter.Meter{ID: "mtr_rt_unique", EventName: "api_call",
+		Aggregation:   meter.Aggregation{Type: types.AggregationCountUnique, Field: "user"},
+		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)}))
+	s.Require().NoError(st.PriceRepo.Create(ctx, &price.Price{ID: "price_rt_unique", Amount: decimal.NewFromInt(1), Currency: "usd",
+		Type: types.PRICE_TYPE_USAGE, BillingModel: types.BILLING_MODEL_FLAT_FEE, BillingPeriod: types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 1, MeterID: "mtr_rt_unique", EntityType: types.PRICE_ENTITY_TYPE_PLAN, EntityID: "plan_rt", Sequence: 1,
+		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)}))
+	s.Require().True(s.eligible(sub), "the cached flag predates the sync")
+
+	params := s.svc.ServiceParams
+	params.PlanPriceSyncRepo = st.PlanPriceSyncRepo
+	resp, err := NewPlanService(params).SyncPlanPricesV2(ctx, "plan_rt")
+	s.Require().NoError(err)
+	s.Require().Equal(1, resp.Summary.LineItemsCreated)
+	s.Equal(usageRollupIneligibleMeter, s.reason(sub))
+	s.False(s.eligible(sub), "the sync cleared the flag, and the new COUNT_UNIQUE line item makes the customer ineligible")
 }
 
 func (s *UsageRollupSuite) TestIsUsageRollupEligible() {
@@ -698,7 +758,7 @@ func (s *UsageRollupSuite) TestCalculateMeterUsageChargesOnTheUsageRollupPath() 
 // ClickHouse and split there, so each line item is priced on its own part of the day.
 func (s *UsageRollupSuite) TestPriceChangeAndPeriodStartSplitDays() {
 	ctx, st := s.GetContext(), s.GetStores()
-	day := func(d int) time.Time { return utcDay(time.Now()).AddDate(0, 0, d-10) }
+	day := func(d int) time.Time { return time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, d-10) }
 	s.periodStart = day(0).Add(9*time.Hour + 30*time.Minute)
 	s.periodEnd = s.periodStart.AddDate(0, 1, 0)
 	sub := s.seed(nil)
@@ -751,6 +811,47 @@ func (s *UsageRollupSuite) TestPriceChangeAndPeriodStartSplitDays() {
 	_, total, err := NewMeterUsageService(s.svc.ServiceParams).ConvertToBillingCharges(ctx, result)
 	s.Require().NoError(err)
 	s.Equal("60", total.String(), "12 at 2 + 12 at 3")
+}
+
+func TestCheckpointedUsage(t *testing.T) {
+	day := func(d int) time.Time { return time.Date(2026, 11, d, 0, 0, 0, 0, time.UTC) }
+	periodStart := day(2).Add(9*time.Hour + 30*time.Minute)
+	change := day(4).Add(12 * time.Hour)
+	meters := map[string]*meter.Meter{"m_a": {ID: "m_a"}, "m_b": {ID: "m_b"}}
+	lineItemWindows := []lineItemWindow{
+		{meterID: "m_a", periodStart: periodStart, start: periodStart, end: change},
+		{meterID: "m_a", periodStart: periodStart, start: change, end: day(30)},
+		{meterID: "m_b", periodStart: periodStart, start: periodStart, end: day(30)},
+	}
+	row := func(meterID string, d int, qty int64) usageSnapshotRow {
+		return usageSnapshotRow{MeterID: meterID, StartTime: day(d), EndTime: day(d + 1), Total: decimal.NewFromInt(qty)}
+	}
+	snapshot := &usageSnapshot{AggregatedUntil: day(5).Add(8 * time.Hour), Rows: []usageSnapshotRow{
+		row("m_a", 2, 1), row("m_b", 2, 2), // the period starts mid-day
+		row("m_a", 3, 3),                   // a whole day inside one line item
+		row("m_a", 4, 4), row("m_b", 4, 5), // m_a's price changes at noon; m_b has no change
+		row("m_a", 5, 6),       // the watermark day: counts up to 08:00
+		row("m_unknown", 3, 7), // no line item charges this meter
+	}}
+
+	usage, clickHouseWindows := checkpointedUsage(snapshot, periodStart, lineItemWindows, meters)
+
+	whole := map[string]string{}
+	for _, u := range usage {
+		whole[u.meterID+"@"+u.at.Format("02")] = u.quantity.String()
+	}
+	require.Equal(t, map[string]string{"m_a@03": "3", "m_b@04": "5", "m_a@05": "6"}, whole)
+
+	partial := map[string][]string{}
+	for _, w := range clickHouseWindows {
+		key := w.window.start.Format("02 15:04") + "-" + w.window.end.Format("02 15:04")
+		partial[key] = append(partial[key], w.meterIDs...)
+		sort.Strings(partial[key])
+	}
+	require.Equal(t, map[string][]string{
+		"02 09:30-03 00:00": {"m_a", "m_b"}, // both meters' first day, from the period start
+		"04 00:00-05 00:00": {"m_a"},        // only the meter whose price changed
+	}, partial)
 }
 
 func TestPlanUsageReads(t *testing.T) {

@@ -34,9 +34,9 @@ type UsageRollupService interface {
 	// IsUsageRollupEligible reports whether this read of sub is on the usage rollup path: a wallet read, for a tenant
 	// with the usage rollup enabled, and a customer whose flag is set.
 	IsUsageRollupEligible(ctx context.Context, sub *subscription.Subscription, source types.UsageSource) bool
-	// PeriodQuantities returns sub's current-period usage of each segment with usage. Call it only for a
+	// PeriodQuantities returns sub's current-period usage of each line item window with usage. Call it only for a
 	// subscription on the usage rollup path.
-	PeriodQuantities(ctx context.Context, sub *subscription.Subscription, segments []meterSegment, meters map[string]*meter.Meter) (map[meterSegment]decimal.Decimal, error)
+	PeriodQuantities(ctx context.Context, sub *subscription.Subscription, lineItemWindows []lineItemWindow, meters map[string]*meter.Meter) (map[lineItemWindow]decimal.Decimal, error)
 }
 
 // UsageRollupEntity is the kind of entity whose write changes which customers are on the usage rollup path.
@@ -464,14 +464,14 @@ func (s *usageRollupService) loadUsageLineItems(ctx context.Context, sub *subscr
 	return &usageRollupLineItems{lineItems: usageLineItems, prices: prices, meters: meters}, nil
 }
 
-// PeriodQuantities reads the checkpoint rows, then ClickHouse for any range neither the checkpoint nor Redis holds,
-// then Redis, adding each total to the meter's segment that holds it.
+// PeriodQuantities plans what to read (checkpoint rows that count whole, windows from ClickHouse, hours from Redis),
+// reads it, and folds it into the line item windows.
 func (s *usageRollupService) PeriodQuantities(
 	ctx context.Context,
 	sub *subscription.Subscription,
-	segments []meterSegment,
+	lineItemWindows []lineItemWindow,
 	meters map[string]*meter.Meter,
-) (map[meterSegment]decimal.Decimal, error) {
+) (map[lineItemWindow]decimal.Decimal, error) {
 	cust, err := s.CustomerRepo.Get(ctx, sub.CustomerID)
 	if err != nil {
 		return nil, err
@@ -480,6 +480,9 @@ func (s *usageRollupService) PeriodQuantities(
 	if err != nil {
 		return nil, err
 	}
+
+	// Plan.
+	usage, clickHouseWindows := checkpointedUsage(snapshot, sub.CurrentPeriodStart.UTC(), lineItemWindows, meters)
 	from := sub.CurrentPeriodStart
 	if !snapshot.AggregatedUntil.IsZero() {
 		from = snapshot.AggregatedUntil
@@ -489,111 +492,168 @@ func (s *usageRollupService) PeriodQuantities(
 	if !ongoing {
 		end = sub.CurrentPeriodEnd
 	}
-
-	quantities := make(map[meterSegment]decimal.Decimal)
-	// add folds usage at t into the meter's segment holding t: MAX keeps the higher value, SUM and COUNT add.
-	add := func(meterID string, t time.Time, quantity decimal.Decimal) {
-		m, charged := meters[meterID]
-		segment, found := lo.Find(segments, func(seg meterSegment) bool {
-			return seg.meterID == meterID && !t.Before(seg.start) && t.Before(seg.end)
-		})
-		if !charged || !found {
-			return
-		}
-		stored, hasStored := quantities[segment]
-		if hasStored && m.Aggregation.Type == types.AggregationMax {
-			quantities[segment] = decimal.Max(stored, quantity)
-			return
-		}
-		quantities[segment] = stored.Add(quantity)
+	// Usage after the checkpoint and before the cutoff (the job is behind) is read from ClickHouse.
+	gapWindows, hours := planUsageReads(from, end, s.Config.UsageRollup.Cutoff(now), ongoing)
+	for _, window := range gapWindows {
+		clickHouseWindows = append(clickHouseWindows, clickHouseWindow{window: window, meterIDs: lo.Keys(meters)})
 	}
 
-	var boundaries []time.Time
-	for _, seg := range segments {
-		boundaries = append(boundaries, seg.start, seg.end)
+	// Read.
+	fromClickHouse, err := s.readClickHouse(ctx, cust.ExternalID, clickHouseWindows, lineItemWindows, meters)
+	if err != nil {
+		return nil, err
 	}
-	// readClickHouse reads the meters' usage in window, cut at segment edges, without FINAL: it is read again on
-	// every request, so a duplicate not merged yet is a short overcount.
-	readClickHouse := func(window usageWindow, meterIDs []string) error {
-		meterIDsByAggregation := lo.GroupBy(meterIDs, func(meterID string) types.AggregationType {
-			return meters[meterID].Aggregation.Type
-		})
-		for _, piece := range splitWindow(window, boundaries) {
-			for aggregation, ids := range meterIDsByAggregation {
-				metrics.RecordCounter(ctx, metrics.UsageRollupGapQueries, 1)
-				totals, err := s.MeterUsageRepo.GetUsageByCustomerAndMeter(ctx, &events.MeterUsageQueryParams{
-					TenantID:            types.GetTenantID(ctx),
-					EnvironmentID:       types.GetEnvironmentID(ctx),
-					ExternalCustomerIDs: []string{cust.ExternalID},
-					MeterIDs:            ids,
-					AggregationType:     aggregation,
-					StartTime:           piece.start,
-					EndTime:             piece.end,
-				})
-				if err != nil {
-					return err
-				}
-				for _, total := range totals {
-					add(total.MeterID, piece.start, total.Quantity)
-				}
-			}
-		}
-		return nil
+	fromRedis, err := s.readRedis(ctx, cust.ExternalID, hours)
+	if err != nil {
+		return nil, err
 	}
 
-	// A daily row inside one segment counts whole. A row the period start or a segment edge cuts is read from
-	// ClickHouse instead, for the meters it holds.
+	// Fold.
+	usage = append(usage, fromClickHouse...)
+	usage = append(usage, fromRedis...)
+	return foldUsage(lineItemWindows, meters, usage), nil
+}
+
+// usageAt is one meter's usage, counted toward the line item windows holding at.
+type usageAt struct {
+	meterID  string
+	at       time.Time
+	quantity decimal.Decimal
+}
+
+// clickHouseWindow is a window of usage to read from ClickHouse for these meters: part of a checkpointed day the
+// period start or a line item edge cuts, or the gap after the watermark.
+type clickHouseWindow struct {
+	window   usageWindow
+	meterIDs []string
+}
+
+// checkpointedUsage splits the snapshot's daily rows: a row inside one line item window counts whole, and a row the
+// period start or a line item edge cuts is returned as a ClickHouse window of its part in the period.
+func checkpointedUsage(
+	snapshot *usageSnapshot,
+	periodStart time.Time,
+	lineItemWindows []lineItemWindow,
+	meters map[string]*meter.Meter,
+) ([]usageAt, []clickHouseWindow) {
+	var usage []usageAt
 	partialMeters := make(map[usageWindow][]string)
 	for _, row := range snapshot.Rows {
 		if _, charged := meters[row.MeterID]; !charged {
 			continue
 		}
 		window := usageWindow{
-			start: types.LatestOf(row.StartTime, sub.CurrentPeriodStart.UTC()),
+			start: types.LatestOf(row.StartTime, periodStart),
 			end:   types.EarliestOf(row.EndTime, snapshot.AggregatedUntil),
 		}
-		if window.start.Equal(row.StartTime) && !window.cutBy(boundariesOf(segments, row.MeterID)) {
-			add(row.MeterID, row.StartTime, row.Total)
+		if window.start.Equal(row.StartTime) && !window.cutBy(boundariesOf(lineItemWindows, row.MeterID)) {
+			usage = append(usage, usageAt{meterID: row.MeterID, at: row.StartTime, quantity: row.Total})
 			continue
 		}
 		partialMeters[window] = append(partialMeters[window], row.MeterID)
 	}
+
+	clickHouseWindows := make([]clickHouseWindow, 0, len(partialMeters))
 	for window, meterIDs := range partialMeters {
-		if err := readClickHouse(window, meterIDs); err != nil {
-			return nil, err
-		}
+		clickHouseWindows = append(clickHouseWindows, clickHouseWindow{window: window, meterIDs: meterIDs})
+	}
+	return usage, clickHouseWindows
+}
+
+// readClickHouse reads the customer's usage in each window, cut at line item edges, one query per piece and
+// aggregation. It reads without FINAL: the result is read again on every request, so a duplicate not merged yet is
+// a short overcount.
+func (s *usageRollupService) readClickHouse(
+	ctx context.Context,
+	externalCustomerID string,
+	clickHouseWindows []clickHouseWindow,
+	lineItemWindows []lineItemWindow,
+	meters map[string]*meter.Meter,
+) ([]usageAt, error) {
+	var boundaries []time.Time
+	for _, liWindow := range lineItemWindows {
+		boundaries = append(boundaries, liWindow.start, liWindow.end)
 	}
 
-	// Usage after the checkpoint and before the cutoff (the job is behind) is read from ClickHouse.
-	clickhouseWindows, hours := planUsageReads(from, end, s.Config.UsageRollup.Cutoff(now), ongoing)
-	for _, window := range clickhouseWindows {
-		if err := readClickHouse(window, lo.Keys(meters)); err != nil {
-			return nil, err
+	var usage []usageAt
+	for _, w := range clickHouseWindows {
+		meterIDsByAggregation := lo.GroupBy(w.meterIDs, func(meterID string) types.AggregationType {
+			return meters[meterID].Aggregation.Type
+		})
+		for _, piece := range splitWindow(w.window, boundaries) {
+			for aggregation, meterIDs := range meterIDsByAggregation {
+				metrics.RecordCounter(ctx, metrics.UsageRollupGapQueries, 1)
+				totals, err := s.MeterUsageRepo.GetUsageByCustomerAndMeter(ctx, &events.MeterUsageQueryParams{
+					TenantID:            types.GetTenantID(ctx),
+					EnvironmentID:       types.GetEnvironmentID(ctx),
+					ExternalCustomerIDs: []string{externalCustomerID},
+					MeterIDs:            meterIDs,
+					AggregationType:     aggregation,
+					StartTime:           piece.start,
+					EndTime:             piece.end,
+				})
+				if err != nil {
+					return nil, err
+				}
+				for _, total := range totals {
+					usage = append(usage, usageAt{meterID: total.MeterID, at: piece.start, quantity: total.Quantity})
+				}
+			}
 		}
 	}
-	hourlyUsage, err := s.HourlyUsageRepo.ListCustomerHourlyUsage(ctx, cust.ExternalID, hours)
+	return usage, nil
+}
+
+// readRedis returns the customer's usage in the Redis hours. Redis cannot split an hour, so an hour holding a line
+// item edge counts toward the window it starts in.
+func (s *usageRollupService) readRedis(ctx context.Context, externalCustomerID string, hours []time.Time) ([]usageAt, error) {
+	hourlyUsage, err := s.HourlyUsageRepo.ListCustomerHourlyUsage(ctx, externalCustomerID, hours)
 	if err != nil {
 		return nil, err
 	}
-	// Redis cannot split an hour, so the hour holding a boundary counts toward the segment it starts in.
-	for _, b := range hourlyUsage {
-		add(b.MeterID, b.Hour, b.Quantity)
+	usage := make([]usageAt, 0, len(hourlyUsage))
+	for _, hour := range hourlyUsage {
+		usage = append(usage, usageAt{meterID: hour.MeterID, at: hour.Hour, quantity: hour.Quantity})
 	}
-	return quantities, nil
+	return usage, nil
 }
 
-// splitWindow cuts w at every boundary strictly inside it, so no piece crosses a segment edge.
+// foldUsage adds each usage into every window of its meter holding it: a plan and an addon line item on one meter
+// each bill it. MAX keeps the higher value, SUM and COUNT add.
+func foldUsage(lineItemWindows []lineItemWindow, meters map[string]*meter.Meter, usage []usageAt) map[lineItemWindow]decimal.Decimal {
+	quantities := make(map[lineItemWindow]decimal.Decimal)
+	for _, u := range usage {
+		m, charged := meters[u.meterID]
+		if !charged {
+			continue
+		}
+		for _, liWindow := range lineItemWindows {
+			if liWindow.meterID != u.meterID || u.at.Before(liWindow.start) || !u.at.Before(liWindow.end) {
+				continue
+			}
+			stored, hasStored := quantities[liWindow]
+			if hasStored && m.Aggregation.Type == types.AggregationMax {
+				quantities[liWindow] = decimal.Max(stored, u.quantity)
+				continue
+			}
+			quantities[liWindow] = stored.Add(u.quantity)
+		}
+	}
+	return quantities
+}
+
+// splitWindow cuts w at every boundary strictly inside it, so no piece crosses a line item edge.
 // cutBy reports whether any of the times falls strictly inside the window.
 func (w usageWindow) cutBy(times []time.Time) bool {
 	return lo.ContainsBy(times, func(t time.Time) bool { return t.After(w.start) && t.Before(w.end) })
 }
 
-// boundariesOf returns the starts and ends of the meter's segments.
-func boundariesOf(segments []meterSegment, meterID string) []time.Time {
+// boundariesOf returns the starts and ends of the meter's line item windows.
+func boundariesOf(lineItemWindows []lineItemWindow, meterID string) []time.Time {
 	var boundaries []time.Time
-	for _, seg := range segments {
-		if seg.meterID == meterID {
-			boundaries = append(boundaries, seg.start, seg.end)
+	for _, liWindow := range lineItemWindows {
+		if liWindow.meterID == meterID {
+			boundaries = append(boundaries, liWindow.start, liWindow.end)
 		}
 	}
 	return boundaries

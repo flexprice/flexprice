@@ -499,7 +499,7 @@ func (s *meterUsageService) GetSubscriptionMeterUsage(
 }
 
 // lineItemUsagesFromRollup serves a wallet read of a customer on the usage rollup path: the usage of each usage line
-// item, priced by its own price over its segment of the current period. served is false off that path; a usage
+// item, priced by its own price over its window of the current period. served is false off that path; a usage
 // rollup failure is logged and the caller reads ClickHouse instead.
 func (s *meterUsageService) lineItemUsagesFromRollup(
 	ctx context.Context,
@@ -516,8 +516,8 @@ func (s *meterUsageService) lineItemUsagesFromRollup(
 		metrics.RecordCounter(ctx, metrics.UsageRollupReads, 1, metrics.L(metrics.KeyOutcome, usageRollupReadIneligible))
 		return nil, false
 	}
-	segments := meterSegments([]*subscription.Subscription{sub}, map[string][]*subscription.SubscriptionLineItem{sub.ID: lineItems})
-	quantities, err := usageRollup.PeriodQuantities(ctx, sub, segments, meters)
+	windows := lineItemWindows([]*subscription.Subscription{sub}, map[string][]*subscription.SubscriptionLineItem{sub.ID: lineItems})
+	quantities, err := usageRollup.PeriodQuantities(ctx, sub, windows, meters)
 	if err != nil {
 		metrics.RecordCounter(ctx, metrics.UsageRollupReads, 1, metrics.L(metrics.KeyOutcome, usageRollupReadError))
 		s.logger.Error(ctx, "usage rollup read failed, reading usage from ClickHouse", "error", err, "subscription_id", sub.ID)
@@ -528,8 +528,8 @@ func (s *meterUsageService) lineItemUsagesFromRollup(
 	usages := make([]*LineItemMeterUsage, 0, len(lineItems))
 	for _, li := range lineItems {
 		p, m := prices[li.PriceID], meters[li.MeterID]
-		segment, ok := lineItemSegment(li, sub.CurrentPeriodStart, sub.CurrentPeriodEnd)
-		quantity, hasUsage := quantities[segment]
+		liWindow, ok := newLineItemWindow(li, sub.CurrentPeriodStart, sub.CurrentPeriodEnd)
+		quantity, hasUsage := quantities[liWindow]
 		if p == nil || m == nil || !ok || !hasUsage {
 			continue
 		}
@@ -538,8 +538,8 @@ func (s *meterUsageService) lineItemUsagesFromRollup(
 			MeterID:     li.MeterID,
 			Meter:       m,
 			Price:       p,
-			PeriodStart: segment.start,
-			PeriodEnd:   segment.end,
+			PeriodStart: liWindow.start,
+			PeriodEnd:   liWindow.end,
 			Usage:       quantity,
 		})
 	}
