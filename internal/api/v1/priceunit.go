@@ -303,6 +303,7 @@ func (h *PriceUnitHandler) GetPriceUnitByCode(c *gin.Context) {
 // @ID queryPriceUnit
 // @Description Use when searching or listing price units (e.g. admin catalog). Returns a paginated list; supports filtering and sorting.
 // @Tags Price Units
+// @x-scope "read"
 // @Accept json
 // @Produce json
 // @Security ApiKeyAuth

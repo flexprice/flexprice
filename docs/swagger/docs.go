@@ -329,7 +329,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/addons/{id}": {
@@ -6613,7 +6614,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/entitlements/{id}": {
@@ -6944,7 +6946,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/events/bulk": {
@@ -7314,7 +7317,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/events/usage": {
@@ -7366,7 +7370,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/events/usage/meter": {
@@ -7424,7 +7429,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/features": {
@@ -7528,7 +7534,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/features/{id}": {
@@ -8492,7 +8499,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/invoices/search": {
@@ -8544,7 +8552,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/invoices/{id}": {
@@ -8736,6 +8745,72 @@ const docTemplate = `{
                         }
                     }
                 }
+            }
+        },
+        "/invoices/{id}/compute": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when a draft or skipped invoice needs its line items, discounts and totals brought up to date (e.g. after usage or subscription changes, before finalizing). Only draft or skipped invoices can be computed; any other status returns a validation error. The invoice is not finalized and no payment is attempted. A renewal invoice that ends up skipped releases the new period's held credit grants.\nBy default the compute runs asynchronously: the response is 202 with workflow_id, run_id and message, and it confirms only that the workflow started, so fetch the invoice afterwards to see the result. Pass sync=true to compute within the request and get 200 with the invoice and a skipped flag.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Invoices"
+                ],
+                "summary": "Compute invoice",
+                "operationId": "computeInvoice",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Invoice ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Compute within the request and return the invoice (default: false, runs asynchronously)",
+                        "name": "sync",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Computed within the request (sync=true)",
+                        "schema": {
+                            "$ref": "#/definitions/ComputeInvoiceResponse"
+                        }
+                    },
+                    "202": {
+                        "description": "Compute workflow started",
+                        "schema": {
+                            "$ref": "#/definitions/models.TemporalWorkflowResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request or invoice not in draft or skipped status",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
             }
         },
         "/invoices/{id}/email": {
@@ -10218,7 +10293,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/plans/{id}": {
@@ -11106,7 +11182,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/prices/units": {
@@ -11346,7 +11423,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/prices/units/{id}": {
@@ -13547,7 +13625,56 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
+            }
+        },
+        "/subscriptions/temporal/{subscription_id}/draft-and-compute": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when a subscription's invoice for its current billing period should be created and computed now, without waiting for the period-end run. Starts an asynchronous workflow that creates the draft invoice for the current period (idempotent: calling it again does not create a second draft for the same period) and then computes it. The invoice is not finalized and no payment is attempted.\nThe response is 202 with workflow_id, run_id and message, not the invoice: it confirms only that the workflow started. Look the invoice up afterwards by subscription to see the result.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Subscriptions"
+                ],
+                "summary": "Draft and compute subscription invoice",
+                "operationId": "draftAndComputeSubscription",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Subscription ID",
+                        "name": "subscription_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Draft-and-compute workflow started",
+                        "schema": {
+                            "$ref": "#/definitions/TriggerSubscriptionWorkflowResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
             }
         },
         "/subscriptions/usage": {
@@ -13599,7 +13726,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/subscriptions/{id}": {
@@ -14010,7 +14138,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/subscriptions/{id}/change/v2/execute": {
@@ -16880,7 +17009,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/wallets/transactions/search": {
@@ -16932,7 +17062,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/wallets/{id}": {
@@ -17097,6 +17228,71 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/wallets/{id}/debit": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when taking credits out of a customer's wallet for something they did (e.g. a credit-based product charging credits per export or search). Debits the given number of credits from an active wallet; a wallet that is not active returns an error. transaction_reason must be MANUAL_BALANCE_DEBIT. idempotency_key is required and unique per environment, so reusing a key does not debit twice.\nThe debit is not refused when the balance is too low. Read the balance first (GET /wallets/{id}/balance/real-time) and block the action when it does not cover the debit.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Wallets"
+                ],
+                "summary": "Debit wallet",
+                "operationId": "debitWallet",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Wallet ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Debit request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/ManualBalanceDebitRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/WalletResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request or wallet not active",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -22911,6 +23107,17 @@ const docTemplate = `{
                 "timezone": {
                     "description": "Timezone is the IANA timezone the contract, its customer and subscription bill in.\nOmit to use the customer's timezone, else UTC.",
                     "type": "string"
+                }
+            }
+        },
+        "ComputeInvoiceResponse": {
+            "type": "object",
+            "properties": {
+                "invoice": {
+                    "$ref": "#/definitions/InvoiceResponse"
+                },
+                "skipped": {
+                    "type": "boolean"
                 }
             }
         },
@@ -29861,6 +30068,43 @@ const docTemplate = `{
                 }
             }
         },
+        "ManualBalanceDebitRequest": {
+            "type": "object",
+            "required": [
+                "idempotency_key",
+                "transaction_reason"
+            ],
+            "properties": {
+                "credits": {
+                    "description": "credits is the number of credits to debit from the wallet",
+                    "type": "string"
+                },
+                "description": {
+                    "description": "description to add any specific details about the transaction",
+                    "type": "string"
+                },
+                "idempotency_key": {
+                    "description": "idempotency_key is a unique key for the transaction",
+                    "type": "string"
+                },
+                "metadata": {
+                    "description": "metadata is a map of key-value pairs to store any additional information about the transaction",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.Metadata"
+                        }
+                    ]
+                },
+                "transaction_reason": {
+                    "description": "transaction_reason is the reason for the transaction",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.TransactionReason"
+                        }
+                    ]
+                }
+            }
+        },
         "MatchedMeter": {
             "type": "object",
             "properties": {
@@ -35075,6 +35319,20 @@ const docTemplate = `{
                 }
             }
         },
+        "TriggerSubscriptionWorkflowResponse": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                },
+                "run_id": {
+                    "type": "string"
+                },
+                "workflow_id": {
+                    "type": "string"
+                }
+            }
+        },
         "UpdateAPIKeyRequest": {
             "type": "object",
             "required": [
@@ -39475,9 +39733,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                604800000000000,
                 7200000000000,
-                3600000000000
+                3600000000000,
+                604800000000000
             ],
             "properties": {
                 "unit": {
@@ -39488,9 +39746,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "CollectionsPaidWindow",
                 "ExportWorkflowTimeout",
-                "EntitlementGrantMinDuration"
+                "EntitlementGrantMinDuration",
+                "CollectionsPaidWindow"
             ]
         },
         "types.DurationUnit": {

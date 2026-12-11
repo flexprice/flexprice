@@ -526,6 +526,22 @@ func (h *WalletHandler) ModifyWallet(c *gin.Context) {
 	c.JSON(http.StatusOK, modified)
 }
 
+// ManualBalanceDebit godoc
+// @Summary Debit wallet
+// @ID debitWallet
+// @Description Use when taking credits out of a customer's wallet for something they did (e.g. a credit-based product charging credits per export or search). Debits the given number of credits from an active wallet; a wallet that is not active returns an error. transaction_reason must be MANUAL_BALANCE_DEBIT. idempotency_key is required and unique per environment, so reusing a key does not debit twice.
+// @Description The debit is not refused when the balance is too low. Read the balance first (GET /wallets/{id}/balance/real-time) and block the action when it does not cover the debit.
+// @Tags Wallets
+// @Accept json
+// @Produce json
+// @Security ApiKeyAuth
+// @Param id path string true "Wallet ID"
+// @Param request body dto.ManualBalanceDebitRequest true "Debit request"
+// @Success 200 {object} dto.WalletResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request or wallet not active"
+// @Failure 404 {object} ierr.ErrorResponse "Resource not found"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /wallets/{id}/debit [post]
 func (h *WalletHandler) ManualBalanceDebit(c *gin.Context) {
 	walletID := c.Param("id")
 	if walletID == "" {
@@ -558,6 +574,7 @@ func (h *WalletHandler) ManualBalanceDebit(c *gin.Context) {
 // @ID queryWalletTransaction
 // @Description Use when searching or reporting on wallet transactions (e.g. cross-wallet history or reconciliation). Returns a paginated list; supports filtering by wallet, customer, type, date range.
 // @Tags Wallets
+// @x-scope "read"
 // @Accept json
 // @Produce json
 // @Security ApiKeyAuth
@@ -667,6 +684,7 @@ func (h *WalletHandler) ListWallets(c *gin.Context) {
 // @ID queryWallet
 // @Description Use when listing or searching wallets (e.g. admin view or reporting). Returns a paginated list; supports filtering by customer and status.
 // @Tags Wallets
+// @x-scope "read"
 // @Accept json
 // @Produce json
 // @Security ApiKeyAuth

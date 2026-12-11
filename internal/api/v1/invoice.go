@@ -175,6 +175,23 @@ func (h *InvoiceHandler) FinalizeInvoice(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "invoice finalized successfully"})
 }
 
+// ComputeInvoice godoc
+// @Summary Compute invoice
+// @ID computeInvoice
+// @Description Use when a draft or skipped invoice needs its line items, discounts and totals brought up to date (e.g. after usage or subscription changes, before finalizing). Only draft or skipped invoices can be computed; any other status returns a validation error. The invoice is not finalized and no payment is attempted. A renewal invoice that ends up skipped releases the new period's held credit grants.
+// @Description By default the compute runs asynchronously: the response is 202 with workflow_id, run_id and message, and it confirms only that the workflow started, so fetch the invoice afterwards to see the result. Pass sync=true to compute within the request and get 200 with the invoice and a skipped flag.
+// @Tags Invoices
+// @Produce json
+// @Security ApiKeyAuth
+// @x-scope "write"
+// @Param id path string true "Invoice ID"
+// @Param sync query bool false "Compute within the request and return the invoice (default: false, runs asynchronously)"
+// @Success 200 {object} dto.ComputeInvoiceResponse "Computed within the request (sync=true)"
+// @Success 202 {object} models.TemporalWorkflowResult "Compute workflow started"
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request or invoice not in draft or skipped status"
+// @Failure 404 {object} ierr.ErrorResponse "Resource not found"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /invoices/{id}/compute [post]
 func (h *InvoiceHandler) ComputeInvoice(c *gin.Context) {
 	id := c.Param("id")
 	if id == "" {
@@ -493,6 +510,7 @@ func (h *InvoiceHandler) UpdatePaymentStatus(c *gin.Context) {
 // @ID getInvoicePreview
 // @Description Use when showing a customer what they will be charged (e.g. preview before checkout or plan change). No invoice is created.
 // @Tags Invoices
+// @x-scope "read"
 // @Accept json
 // @Produce json
 // @Security ApiKeyAuth
@@ -722,6 +740,7 @@ func (h *InvoiceHandler) UpdateInvoice(c *gin.Context) {
 // @ID queryInvoice
 // @Description Use when listing or searching invoices (e.g. admin view or customer history). Returns a paginated list; supports filtering by customer, status, date range.
 // @Tags Invoices
+// @x-scope "read"
 // @Accept json
 // @Produce json
 // @Security ApiKeyAuth

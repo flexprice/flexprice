@@ -2433,6 +2433,13 @@ definitions:
     - term_end
     - term_start
     type: object
+  ComputeInvoiceResponse:
+    properties:
+      invoice:
+        $ref: '#/definitions/InvoiceResponse'
+      skipped:
+        type: boolean
+    type: object
   ConfigurationDetails:
     properties:
       plan_change:
@@ -7525,6 +7532,30 @@ definitions:
           $ref: '#/definitions/ViewResponse'
         type: array
     type: object
+  ManualBalanceDebitRequest:
+    properties:
+      credits:
+        description: credits is the number of credits to debit from the wallet
+        type: string
+      description:
+        description: description to add any specific details about the transaction
+        type: string
+      idempotency_key:
+        description: idempotency_key is a unique key for the transaction
+        type: string
+      metadata:
+        allOf:
+        - $ref: '#/definitions/types.Metadata'
+        description: metadata is a map of key-value pairs to store any additional
+          information about the transaction
+      transaction_reason:
+        allOf:
+        - $ref: '#/definitions/types.TransactionReason'
+        description: transaction_reason is the reason for the transaction
+    required:
+    - idempotency_key
+    - transaction_reason
+    type: object
   MatchedMeter:
     properties:
       event_name:
@@ -11264,6 +11295,15 @@ definitions:
           that edge.
         type: string
     type: object
+  TriggerSubscriptionWorkflowResponse:
+    properties:
+      message:
+        type: string
+      run_id:
+        type: string
+      workflow_id:
+        type: string
+    type: object
   UpdateAPIKeyRequest:
     properties:
       allowed_cidrs:
@@ -14403,9 +14443,9 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 604800000000000
     - 7200000000000
     - 3600000000000
+    - 604800000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -14413,9 +14453,9 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - CollectionsPaidWindow
     - ExportWorkflowTimeout
     - EntitlementGrantMinDuration
+    - CollectionsPaidWindow
   types.DurationUnit:
     enum:
     - second
@@ -20333,6 +20373,7 @@ paths:
       summary: Query addons
       tags:
       - Addons
+      x-scope: read
   /alerts/search:
     post:
       consumes:
@@ -24466,6 +24507,7 @@ paths:
       summary: Query entitlements
       tags:
       - Entitlements
+      x-scope: read
   /environments/{id}/clone:
     post:
       consumes:
@@ -24593,6 +24635,7 @@ paths:
       summary: Get usage analytics
       tags:
       - Events
+      x-scope: read
   /events/bulk:
     post:
       consumes:
@@ -24861,6 +24904,7 @@ paths:
       summary: List raw events
       tags:
       - Events
+      x-scope: read
   /events/usage:
     post:
       consumes:
@@ -24895,6 +24939,7 @@ paths:
       summary: Get usage statistics
       tags:
       - Events
+      x-scope: read
   /events/usage/meter:
     post:
       consumes:
@@ -24934,6 +24979,7 @@ paths:
       summary: Get usage by meter
       tags:
       - Events
+      x-scope: read
   /features:
     post:
       consumes:
@@ -25128,6 +25174,7 @@ paths:
       summary: Query features
       tags:
       - Features
+      x-scope: read
   /forex:
     post:
       consumes:
@@ -25736,6 +25783,52 @@ paths:
       summary: Trigger invoice communication webhook
       tags:
       - Invoices
+  /invoices/{id}/compute:
+    post:
+      description: |-
+        Use when a draft or skipped invoice needs its line items, discounts and totals brought up to date (e.g. after usage or subscription changes, before finalizing). Only draft or skipped invoices can be computed; any other status returns a validation error. The invoice is not finalized and no payment is attempted. A renewal invoice that ends up skipped releases the new period's held credit grants.
+        By default the compute runs asynchronously: the response is 202 with workflow_id, run_id and message, and it confirms only that the workflow started, so fetch the invoice afterwards to see the result. Pass sync=true to compute within the request and get 200 with the invoice and a skipped flag.
+      operationId: computeInvoice
+      parameters:
+      - description: Invoice ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 'Compute within the request and return the invoice (default:
+          false, runs asynchronously)'
+        in: query
+        name: sync
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Computed within the request (sync=true)
+          schema:
+            $ref: '#/definitions/ComputeInvoiceResponse'
+        "202":
+          description: Compute workflow started
+          schema:
+            $ref: '#/definitions/models.TemporalWorkflowResult'
+        "400":
+          description: Invalid request or invoice not in draft or skipped status
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Compute invoice
+      tags:
+      - Invoices
+      x-scope: write
   /invoices/{id}/email:
     post:
       consumes:
@@ -26169,6 +26262,7 @@ paths:
       summary: Get invoice preview
       tags:
       - Invoices
+      x-scope: read
   /invoices/search:
     post:
       consumes:
@@ -26204,6 +26298,7 @@ paths:
       summary: Query invoices
       tags:
       - Invoices
+      x-scope: read
   /journal_entries/{id}:
     get:
       description: Use when you need one revenue recognition journal entry with its
@@ -27082,6 +27177,7 @@ paths:
       summary: Query plans
       tags:
       - Plans
+      x-scope: read
   /portal/billing/checkout:
     post:
       consumes:
@@ -27545,6 +27641,7 @@ paths:
       summary: Query prices
       tags:
       - Prices
+      x-scope: read
   /prices/units:
     get:
       consumes:
@@ -27808,6 +27905,7 @@ paths:
       summary: Query price units
       tags:
       - Price Units
+      x-scope: read
   /products:
     get:
       description: Use when listing products. Returns a paginated list.
@@ -28943,6 +29041,7 @@ paths:
       summary: Preview subscription plan change
       tags:
       - Subscriptions
+      x-scope: read
   /subscriptions/{id}/change/v2/execute:
     post:
       consumes:
@@ -29774,6 +29873,40 @@ paths:
       summary: Query subscriptions
       tags:
       - Subscriptions
+      x-scope: read
+  /subscriptions/temporal/{subscription_id}/draft-and-compute:
+    post:
+      description: |-
+        Use when a subscription's invoice for its current billing period should be created and computed now, without waiting for the period-end run. Starts an asynchronous workflow that creates the draft invoice for the current period (idempotent: calling it again does not create a second draft for the same period) and then computes it. The invoice is not finalized and no payment is attempted.
+        The response is 202 with workflow_id, run_id and message, not the invoice: it confirms only that the workflow started. Look the invoice up afterwards by subscription to see the result.
+      operationId: draftAndComputeSubscription
+      parameters:
+      - description: Subscription ID
+        in: path
+        name: subscription_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Draft-and-compute workflow started
+          schema:
+            $ref: '#/definitions/TriggerSubscriptionWorkflowResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Draft and compute subscription invoice
+      tags:
+      - Subscriptions
+      x-scope: write
   /subscriptions/usage:
     post:
       consumes:
@@ -29808,6 +29941,7 @@ paths:
       summary: Get usage by subscription
       tags:
       - Subscriptions
+      x-scope: read
   /tasks:
     get:
       consumes:
@@ -31380,6 +31514,50 @@ paths:
       summary: Get wallet balance
       tags:
       - Wallets
+  /wallets/{id}/debit:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Use when taking credits out of a customer's wallet for something they did (e.g. a credit-based product charging credits per export or search). Debits the given number of credits from an active wallet; a wallet that is not active returns an error. transaction_reason must be MANUAL_BALANCE_DEBIT. idempotency_key is required and unique per environment, so reusing a key does not debit twice.
+        The debit is not refused when the balance is too low. Read the balance first (GET /wallets/{id}/balance/real-time) and block the action when it does not cover the debit.
+      operationId: debitWallet
+      parameters:
+      - description: Wallet ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Debit request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/ManualBalanceDebitRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/WalletResponse'
+        "400":
+          description: Invalid request or wallet not active
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Debit wallet
+      tags:
+      - Wallets
   /wallets/{id}/terminate:
     post:
       consumes:
@@ -31641,6 +31819,7 @@ paths:
       summary: Query wallets
       tags:
       - Wallets
+      x-scope: read
   /wallets/transactions/search:
     post:
       consumes:
@@ -31676,6 +31855,7 @@ paths:
       summary: Query wallet transactions
       tags:
       - Wallets
+      x-scope: read
   /webhook-events/billing_instalment.cancelled:
     post:
       consumes:
