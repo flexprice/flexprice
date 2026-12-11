@@ -4,7 +4,9 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/addon"
 	"github.com/flexprice/flexprice/internal/domain/feature"
+	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -866,4 +868,79 @@ func (s *SubscriptionServiceSuite) TestAddonChange_RemovalJustPastThePeriodEndIs
 	})
 	s.Require().Error(err)
 	s.Contains(err.Error(), "outside the current billing period")
+}
+
+// -----------------------------------------------------------------------------
+// markup
+// -----------------------------------------------------------------------------
+
+func (s *SubscriptionServiceSuite) seedUsageAddon(addonID string, amount decimal.Decimal) {
+	ctx := s.GetContext()
+	s.NoError(s.GetStores().AddonRepo.Create(ctx, &addon.Addon{
+		ID:        addonID,
+		LookupKey: addonID,
+		Name:      "Usage Addon",
+		BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+	s.NoError(s.GetStores().PriceRepo.Create(ctx, &price.Price{
+		ID:                 "price_" + addonID,
+		Amount:             amount,
+		Currency:           "usd",
+		EntityType:         types.PRICE_ENTITY_TYPE_ADDON,
+		EntityID:           addonID,
+		Type:               types.PRICE_TYPE_USAGE,
+		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 1,
+		BillingModel:       types.BILLING_MODEL_FLAT_FEE,
+		InvoiceCadence:     types.InvoiceCadenceArrear,
+		MeterID:            s.testData.meters.apiCalls.ID,
+		BaseModel:          types.GetDefaultBaseModel(ctx),
+	}))
+}
+
+func (s *SubscriptionServiceSuite) TestAddonAttach_Markup() {
+	tests := []struct {
+		name       string
+		override   *decimal.Decimal
+		wantAmount string
+		wantMarkup bool
+	}{
+		{name: "usage charge is marked up", wantAmount: "0.0125", wantMarkup: true},
+		{name: "an override wins over the markup", override: lo.ToPtr(decimal.RequireFromString("0.05")), wantAmount: "0.05"},
+	}
+
+	for i, tt := range tests {
+		s.Run(tt.name, func() {
+			ctx := s.GetContext()
+			sub := s.monthlyPeriodSubscription()
+			sub.MarkupPercent = lo.ToPtr(decimal.NewFromInt(25))
+			s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+
+			addonID := []string{"addon_markup", "addon_markup_override"}[i]
+			s.seedUsageAddon(addonID, decimal.RequireFromString("0.01"))
+
+			req := &dto.AddAddonToSubscriptionRequest{
+				AddonID:           addonID,
+				Cadence:           types.AddonCadenceRecurring,
+				StartDate:         lo.ToPtr(sub.CurrentPeriodStart.Add(24 * time.Hour)),
+				ProrationBehavior: types.ProrationBehaviorCreateProrations,
+			}
+			if tt.override != nil {
+				req.OverrideLineItems = []dto.OverrideLineItemRequest{{PriceID: "price_" + addonID, Amount: tt.override}}
+			}
+			_, err := s.attachOne(sub, req, nil)
+			s.Require().NoError(err)
+
+			lines := s.addonLineItemsFor(sub.ID, addonID)
+			s.Require().Len(lines, 1)
+			billed, err := s.GetStores().PriceRepo.Get(ctx, lines[0].PriceID)
+			s.Require().NoError(err)
+			s.Equal(types.PRICE_ENTITY_TYPE_SUBSCRIPTION, billed.EntityType)
+			s.Equal(tt.wantAmount, billed.Amount.String())
+			s.Equal(tt.wantMarkup, billed.IsMarkedUp())
+			if tt.wantMarkup {
+				s.Equal("price_"+addonID, billed.MarkupSourcePriceID)
+			}
+		})
+	}
 }
