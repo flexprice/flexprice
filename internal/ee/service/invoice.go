@@ -3529,7 +3529,6 @@ func (s *invoiceService) GetUnpaidInvoicesToBePaid(ctx context.Context, req dto.
 	unpaidUsageCharges := decimal.Zero
 	unpaidFixedCharges := decimal.Zero
 	totalInvoiceAmountPaid := decimal.Zero
-	unpaidUsageAfterPayments := decimal.Zero
 
 	// Include both Draft and Finalized invoices. With the draft-first flow and
 	// finalization delay, computed drafts already have committed charges (credits applied,
@@ -3632,10 +3631,7 @@ func (s *invoiceService) GetUnpaidInvoicesToBePaid(ctx context.Context, req dto.
 			invUsageCharges = invUsageCharges.Sub(notOnLines)
 		}
 		// Net-negative usage on one invoice is not wallet credit.
-		invUsageCharges = decimal.Max(invUsageCharges, decimal.Zero)
-		unpaidUsageCharges = unpaidUsageCharges.Add(invUsageCharges)
-		// What was paid on an invoice settles its own usage only, never another invoice's.
-		unpaidUsageAfterPayments = unpaidUsageAfterPayments.Add(decimal.Max(invUsageCharges.Sub(paid), decimal.Zero))
+		unpaidUsageCharges = unpaidUsageCharges.Add(decimal.Max(invUsageCharges, decimal.Zero))
 	}
 
 	return &dto.GetUnpaidInvoicesToBePaidResponse{
@@ -3644,7 +3640,6 @@ func (s *invoiceService) GetUnpaidInvoicesToBePaid(ctx context.Context, req dto.
 		TotalUnpaidUsageCharges:     unpaidUsageCharges,
 		TotalUnpaidFixedCharges:     unpaidFixedCharges,
 		TotalPaidInvoiceAmount:      totalInvoiceAmountPaid,
-		UnpaidUsageAfterPayments:    unpaidUsageAfterPayments,
 		CurrentPeriodCreditsApplied: currentPeriodCredits,
 	}, nil
 }

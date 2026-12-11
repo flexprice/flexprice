@@ -1786,10 +1786,6 @@ type GetUnpaidInvoicesToBePaidResponse struct {
 	// total paid invoice amount
 	TotalPaidInvoiceAmount decimal.Decimal `json:"total_paid_invoice_amount" swaggertype:"string"`
 
-	// UnpaidUsageAfterPayments is each invoice's usage charges less what was already paid on it, never below zero
-	// per invoice: what a usage-only wallet still has to cover.
-	UnpaidUsageAfterPayments decimal.Decimal `json:"-"`
-
 	// CurrentPeriodCreditsApplied maps subscription ID to credits already applied to its
 	// current-period draft (credits settled at expiry), in the wallet's currency.
 	CurrentPeriodCreditsApplied map[string]decimal.Decimal `json:"-"`

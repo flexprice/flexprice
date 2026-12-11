@@ -3523,7 +3523,7 @@ func (s *walletService) pendingCharges(ctx context.Context, w *wallet.Wallet, us
 	if lo.Contains(w.Config.AllowedPriceTypes, types.WalletConfigPriceTypeAll) || lo.Contains(w.Config.AllowedPriceTypes, types.WalletConfigPriceTypeFixed) {
 		return pending.Add(resp.TotalUnpaidAmount), resp, nil
 	}
-	return pending.Add(resp.UnpaidUsageAfterPayments), resp, nil
+	return pending.Add(resp.TotalUnpaidUsageCharges).Sub(resp.TotalPaidInvoiceAmount), resp, nil
 }
 
 // usageNetOfDraftCredits sums live usage minus credits already applied to each period's draft.
