@@ -1,6 +1,8 @@
 package types
 
 import (
+	"strings"
+
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 
@@ -57,12 +59,16 @@ func (s BankTransactionSplit) Total() decimal.Decimal {
 	return total
 }
 
-// Validate checks the split's shape: every amount at least zero, each invoice once, and the whole adding up to amount.
-// Whether the invoices can take the money is checked against them.
-func (s BankTransactionSplit) Validate(amount decimal.Decimal) error {
+// Validate checks the split's shape: every amount at least zero and in currency's precision, each invoice once, and the
+// whole adding up to amount. Whether the invoices can take the money is checked against them.
+func (s BankTransactionSplit) Validate(amount decimal.Decimal, currency string) error {
 	seen := map[string]bool{}
 	for _, line := range s.Lines {
 		switch {
+		case !line.Amount.Equal(RoundToCurrencyPrecision(line.Amount, currency)):
+			return ierr.NewErrorf("split amount %s for invoice %s has more decimals than %s allows", line.Amount, line.InvoiceID, strings.ToUpper(currency)).
+				WithHintf("Round each amount to %d decimal places", GetCurrencyPrecision(currency)).
+				Mark(ierr.ErrValidation)
 		case line.InvoiceID == "":
 			return ierr.NewError("split line has no invoice").WithHint("Every split line names an invoice").Mark(ierr.ErrValidation)
 		case seen[line.InvoiceID]:
@@ -74,6 +80,13 @@ func (s BankTransactionSplit) Validate(amount decimal.Decimal) error {
 	}
 	if s.CreditAmount.IsNegative() || s.WrittenOffAmount.IsNegative() {
 		return ierr.NewError("credit and write-off amounts cannot be negative").WithHint("Use zero for none").Mark(ierr.ErrValidation)
+	}
+	for _, part := range []decimal.Decimal{s.CreditAmount, s.WrittenOffAmount} {
+		if !part.Equal(RoundToCurrencyPrecision(part, currency)) {
+			return ierr.NewErrorf("credit or write-off amount %s has more decimals than %s allows", part, strings.ToUpper(currency)).
+				WithHintf("Round each amount to %d decimal places", GetCurrencyPrecision(currency)).
+				Mark(ierr.ErrValidation)
+		}
 	}
 	if !s.Total().Equal(amount) {
 		return ierr.NewErrorf("the split adds up to %s, the transaction is %s", s.Total(), amount).

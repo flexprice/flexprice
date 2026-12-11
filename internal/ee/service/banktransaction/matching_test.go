@@ -563,6 +563,13 @@ func (s *PaymentMatchingSuite) TestConfirmValidatesTheSplit() {
 		"a purchased-credit invoice":           {ember.ID, dto.ConfirmBankTransactionRequest{Split: split(2030, 0, pays("inv_MOCK-OD-46-1", 7035)), CustomerID: lo.ToPtr("cust_maple")}, ierr.IsValidation},
 		"a customer that does not exist":       {hooli.ID, dto.ConfirmBankTransactionRequest{Split: split(0, 2000), CustomerID: lo.ToPtr("cust_missing")}, ierr.IsNotFound},
 		"an invoice in another currency":       {ember.ID, dto.ConfirmBankTransactionRequest{Split: split(4445, 0, pays("inv_MOCK-FX-Z-INR_OD", 4620)), CustomerID: lo.ToPtr("cust_summit")}, ierr.IsValidation},
+		"an invoice amount finer than the currency": {ember.ID, dto.ConfirmBankTransactionRequest{Split: &types.BankTransactionSplit{
+			Lines:            []types.BankTransactionSplitLine{{InvoiceID: "inv_MOCK-ND-45", Amount: decimal.RequireFromString("9064.995")}},
+			WrittenOffAmount: decimal.RequireFromString("0.005"),
+		}, CustomerID: lo.ToPtr("cust_ember")}, ierr.IsValidation},
+		"a credit finer than the currency": {ember.ID, dto.ConfirmBankTransactionRequest{Split: &types.BankTransactionSplit{
+			CreditAmount: decimal.RequireFromString("9064.999"), WrittenOffAmount: decimal.RequireFromString("0.001"),
+		}, CustomerID: lo.ToPtr("cust_ember")}, ierr.IsValidation},
 	}
 	for name, tc := range cases {
 		_, err := s.matching.Confirm(ctx, tc.id, tc.req)

@@ -194,7 +194,7 @@ func (s *paymentMatchingService) notPending(line *bankline.BankTransaction, acti
 // finalized, in the line's currency and owes at least its amount. A credit needs a customer. It returns the invoices
 // by id.
 func (s *paymentMatchingService) checkSplit(ctx context.Context, line *bankline.BankTransaction, customerID string, split *types.BankTransactionSplit) (map[string]*invoice.Invoice, error) {
-	if err := split.Validate(line.Amount); err != nil {
+	if err := split.Validate(line.Amount, line.Currency); err != nil {
 		return nil, err
 	}
 	if customerID == "" && (len(split.Lines) > 0 || split.CreditAmount.IsPositive()) {
