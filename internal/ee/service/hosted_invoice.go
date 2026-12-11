@@ -103,6 +103,11 @@ func (s *hostedInvoiceService) GetInvoice(ctx context.Context) (*dto.HostedInvoi
 	if billingEntity != nil {
 		t = billingEntityAsTenant(t, billingEntity)
 	}
+	brand, err := NewInvoiceService(s.ServiceParams).GetInvoiceIssuerBranding(ctx, &inv.Invoice)
+	if err != nil {
+		s.Logger.Error(ctx, "branding lookup failed, rendering hosted invoice without it", "error", err, "invoice_id", inv.ID)
+		brand = nil
+	}
 
 	filter := types.NewNoLimitPaymentFilter()
 	filter.DestinationType = lo.ToPtr(string(types.PaymentDestinationTypeInvoice))
@@ -118,7 +123,12 @@ func (s *hostedInvoiceService) GetInvoice(ctx context.Context) (*dto.HostedInvoi
 	}
 
 	return &dto.HostedInvoiceResponse{
-		Tenant:  dto.HostedInvoiceTenant{Name: t.Name, BillingDetails: t.BillingDetails},
+		Tenant: dto.HostedInvoiceTenant{
+			Name:           t.Name,
+			BillingDetails: t.BillingDetails,
+			LogoURL:        publicAssetURL(s.Config, brand.LogoKey()),
+			IconURL:        publicAssetURL(s.Config, brand.IconKey()),
+		},
 		Invoice: dto.NewHostedInvoice(inv),
 		Payments: lo.Map(payments.Items, func(p *dto.PaymentResponse, _ int) *dto.HostedInvoicePayment {
 			return &dto.HostedInvoicePayment{

@@ -249,6 +249,7 @@ func (s *SettingsServiceSuite) TestUpdateSettingByKey_PartialUpdateCoversEveryKe
 		types.SettingKeySAMLConfig:          true, // TestUpdateSettingByKey_SAMLPartialUpdate
 		types.SettingKeyBillingEntityConfig: true, // TestUpdateSettingByKey_BillingEntityConfigRejected
 		types.SettingKeyCollectionsConfig:   true, // TestCollectionsConfig_IsKeptInStepWithEmails
+		types.SettingKeyBrandingConfig:      true, // rejected by rejectAPIReadOnlySetting, as billing_entity_config is
 	}
 	for _, tc := range partialUpdateCases() {
 		covered[tc.key] = true

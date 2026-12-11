@@ -436,6 +436,9 @@ s3:
     bucket: "flexprice-invoices"
     presign_expiry_duration: "1h"
     key_prefix: ""
+  # Logos and icons, served publicly (FLEXPRICE_S3_PUBLIC_ASSET_BUCKET).
+  public_asset:
+    bucket: ""
 
 storage:
   # provider: "" auto-detects via CloudDetector (GCP metadata -> gcs, AWS metadata -> s3).
@@ -448,6 +451,9 @@ gcs:
     bucket: "" # Set via FLEXPRICE_GCS_INVOICE_BUCKET env var
     presign_expiry_duration: "1h"
     key_prefix: ""
+  # Logos and icons, served publicly (FLEXPRICE_GCS_PUBLIC_ASSET_BUCKET).
+  public_asset:
+    bucket: ""
   # Identity used to sign presigned invoice PDF links. Ambient Workload Identity
   # credentials cannot self-sign, so this must name a service account the workload
   # may impersonate (roles/iam.serviceAccountTokenCreator). Required when the
@@ -740,6 +746,10 @@ checkout:
 
 # Hosted invoice page base; links are this value, a slash and the token. Empty returns no Flexprice link.
 hosted_invoice:
+  base_url: ""
+
+# Public address asset URLs (logos, icons) are built on: https://assets.flexprice.io/<region> on Flexprice cloud, https://<api host>/v1/assets when self-hosted. Empty returns no asset URLs.
+assets:
   base_url: ""
 
 # Off rejects enabling billing entities for any environment (FLEXPRICE_BILLING_ENTITIES_ENABLED).

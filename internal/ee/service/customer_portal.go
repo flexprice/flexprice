@@ -13,6 +13,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/auth"
+	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -55,6 +56,8 @@ type CustomerPortalService interface {
 	// GetPortalConfig returns the customer portal configuration for the current tenant/environment
 	GetPortalConfig(ctx context.Context) (*dto.SettingResponse, error)
 	GetIntegrations(ctx context.Context) (*dto.IntegrationsResponse, error)
+	// GetBranding returns the portal customer's issuer name, logo and icon
+	GetBranding(ctx context.Context) (*dto.PortalBrandingResponse, error)
 
 	// Wallet
 	TopUpWallet(ctx context.Context, walletID string, req *dto.PortalTopUpWalletRequest) (*dto.PortalTopUpWalletResponse, error)
@@ -626,4 +629,42 @@ func visiblePropertyKey(key string, cfg *types.CustomerPortalUsageProperties, ag
 	}
 
 	return !slices.Contains(cfg.HiddenKeys, key)
+}
+
+func (s *customerPortalService) GetBranding(ctx context.Context) (*dto.PortalBrandingResponse, error) {
+	customerID, err := s.portalCustomerID(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	cust, err := s.CustomerRepo.Get(ctx, customerID)
+	if err != nil {
+		return nil, err
+	}
+
+	brand, err := s.customerIssuerBranding(ctx, cust)
+	if err != nil {
+		s.Logger.Error(ctx, "branding lookup failed, rendering portal without it", "error", err, "customer_id", cust.ID)
+		return &dto.PortalBrandingResponse{}, nil
+	}
+
+	return &dto.PortalBrandingResponse{
+		Name:    brand.Name(),
+		LogoURL: publicAssetURL(s.Config, brand.LogoKey()),
+		IconURL: publicAssetURL(s.Config, brand.IconKey()),
+	}, nil
+}
+
+// customerIssuerBranding is the name and image keys of the issuer that bills the customer.
+func (s *customerPortalService) customerIssuerBranding(ctx context.Context, cust *customer.Customer) (*issuerBrand, error) {
+	ctx = types.SetEnvironmentID(ctx, cust.EnvironmentID)
+
+	entity, err := NewBillingEntityService(s.ServiceParams).EffectiveEntity(ctx, cust)
+	if err != nil && !ierr.IsNotFound(err) {
+		return nil, err
+	}
+	if entity == nil {
+		return tenantIssuerBranding(ctx, s.ServiceParams, cust.EnvironmentID)
+	}
+	return issuerBranding(ctx, s.ServiceParams, entity.Name, entity, cust.EnvironmentID)
 }
