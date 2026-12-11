@@ -166,7 +166,7 @@ Optional: `-api-base-url "http://localhost:8080/v1"` for local API. If `-worker-
 
 One-time backfill for Moyasar card setups paid before the FLE-1909 fix. A declined card-setup attempt used to mark the Flexprice payment FAILED; when the customer then paid on the same link, Moyasar took 1 SAR but Flexprice ignored the success, so the 1 SAR was never returned. Moyasar will not redeliver those webhooks. Flexprice never recorded those charges, so the script only returns the money: it does not save a card or create a payment.
 
-For each CUSTOMER / `moyasar` / CARD payment in `FAILED` status, the script scopes to the payment's billing entity and lists every Moyasar charge whose `metadata.flexprice_payment_id` is that payment. The checkout form creates a new charge ID for every card entered, so the declined charge stored in `gateway_payment_id` is not the paid one. For each charge:
+If the tenant and environment have no published Moyasar connection, the script exits without doing anything. Otherwise, for each CUSTOMER / `moyasar` / CARD payment in `FAILED` status, the script scopes to the payment's billing entity and lists every Moyasar charge whose `metadata.flexprice_payment_id` is that payment. The checkout form creates a new charge ID for every card entered, so the declined charge stored in `gateway_payment_id` is not the paid one. For each charge:
 
 - `paid` / `captured`: voids it, falling back to a full refund.
 - `failed` / `initiated` (no money taken) and `voided` / `refunded` (already returned): skipped.
