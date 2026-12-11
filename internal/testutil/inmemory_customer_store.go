@@ -184,8 +184,24 @@ func (s *InMemoryCustomerStore) ListAll(ctx context.Context, filter *types.Custo
 	return s.List(ctx, &f)
 }
 
+// Update leaves billing_entity_id as stored, like the ent repository: only UpdateBillingEntity moves it.
 func (s *InMemoryCustomerStore) Update(ctx context.Context, c *customer.Customer) error {
-	return s.InMemoryStore.Update(ctx, c.ID, copyCustomer(c))
+	updated := copyCustomer(c)
+	if stored, err := s.InMemoryStore.Get(ctx, c.ID); err == nil && stored.BillingEntityID != nil {
+		updated.BillingEntityID = stored.BillingEntityID
+	}
+	return s.InMemoryStore.Update(ctx, c.ID, updated)
+}
+
+func (s *InMemoryCustomerStore) UpdateBillingEntity(ctx context.Context, c *customer.Customer) error {
+	stored, err := s.InMemoryStore.Get(ctx, c.ID)
+	if err != nil {
+		return err
+	}
+	updated := copyCustomer(stored)
+	updated.BillingEntityID = c.BillingEntityID
+	updated.Metadata = c.Metadata
+	return s.InMemoryStore.Update(ctx, c.ID, updated)
 }
 
 func (s *InMemoryCustomerStore) UpdateStatus(ctx context.Context, customerID string, status types.Status) error {

@@ -83,7 +83,7 @@ release on, the new prefix starts its own series instead of continuing the old p
 - One default entity per enabled environment, created at enablement (UC1).
 - Entity create, read and edit; billing details and invoice prefix per entity (UC2).
 - Entity-level default tax rates (UC2, UC3).
-- Customer assigned to one entity at creation, immutable (UC3).
+- Customer assigned to one entity at creation; only `POST /customers/{id}/billing-entity` changes it (UC3).
 - Per-prefix invoice numbering for all tenants, in two releases ahead of any enablement (§9.1 migration notes) (UC4, UC6).
 - Billing entity snapshot on finalized invoices; entity biller on PDF and hosted invoice page (UC4).
 - Entity filter on lists and entity on responses and outbound webhooks (UC5).
@@ -123,7 +123,7 @@ release on, the new prefix starts its own series instead of continuing the old p
 | FR-10 | Entity edits apply to drafts and future finalizations only. | UC2 | Edit billing details → finalized invoice PDF unchanged; draft PDF shows new details. |
 | FR-11 | From `enabling` on, the environment invoice prefix and tenant-level tax associations cannot be changed. | UC2 | Change `invoice_config` prefix, or create, update or delete a tenant-level tax association, in an enabling or enabled environment → 400 naming the entity setting; other `invoice_config` fields still save. |
 | FR-12 | Customer create accepts an optional `billing_entity_id`; absent means the default entity. | UC3 | Enabled environment: create with an entity → customer shows it; without → shows the default's ID. |
-| FR-13 | A customer's entity never changes. | UC3 | Update a customer with another `billing_entity_id` → rejected. |
+| FR-13 | A customer's entity changes only through `POST /customers/{id}/billing-entity`, which moves its draft invoices along and leaves finalized, voided and skipped invoices on the entity that issued them. A parent's grouped-invoicing and invoiced children move with it; a customer billed through a parent in another entity is rejected, as is a move that would split a child from another parent. | UC3 | Update a customer with another `billing_entity_id` → rejected; change it through the endpoint → drafts and children move, issued invoices keep their entity; change a child → rejected. |
 | FR-14 | A new customer gets its entity's auto-apply tax rates; a customer in an off environment gets the tenant-level rates as today. | UC3 | Create a customer of an entity linked to rate R → customer has R. |
 | FR-15 | `billing_entity_id` in a request body or filter is rejected unless the environment is `enabled`, and must name an entity of the request's environment. | UC3, UC5 | Off or enabling environment → 400 "not enabled"; other environment's entity → 400. |
 | FR-16 | An invoice's number comes from the counter of its prefix and period: the invoice's entity's prefix, or the environment prefix for an invoice without one. | UC4, UC6 | Two entities with prefixes INV and EU finalize in one period → `INV-…` continues the existing series, `EU-…-00001` starts its own; no two invoices share a number. |
@@ -337,6 +337,7 @@ and `entity_id` set to the entity.
 |---|---|
 | Create customer | Optional `billing_entity_id` (FR-12, FR-15) |
 | Update customer | `billing_entity_id` not accepted (FR-13) |
+| Change customer billing entity | `POST /customers/{id}/billing-entity` (FR-13) |
 | List / search customers and invoices | Optional `billing_entity_id` filter (FR-22) |
 | Customers and invoices: Get, List, outbound webhooks | `billing_entity_id` field (FR-23) |
 | Update `invoice_config` setting | Prefix change rejected from `enabling` on (FR-11) |

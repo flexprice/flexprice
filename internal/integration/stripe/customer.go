@@ -161,6 +161,11 @@ func (s *CustomerService) HasDefaultPaymentMethod(ctx context.Context, customerI
 // existingStripeLink returns the customer when it is already linked to a Stripe customer,
 // either through metadata or through the integration mapping (which is backfilled into
 // metadata), and nil when the customer still needs to be created in Stripe.
+//
+// The connection's mapping wins over metadata only when the metadata ID is mapped to
+// another connection: after a billing-entity move the metadata caches the new entity's
+// Stripe customer, while an old invoice is still paid in the issuing entity's account.
+// An unmapped metadata ID is an operator override and is kept.
 func (s *CustomerService) existingStripeLink(
 	ctx context.Context,
 	ourCustomerResp *dto.CustomerResponse,
@@ -170,49 +175,42 @@ func (s *CustomerService) existingStripeLink(
 		return nil
 	}
 	ourCustomer := ourCustomerResp.Customer
+	metadataID := ourCustomer.Metadata[stripeCustomerIDMetadataKey]
 
-	if stripeID, exists := ourCustomer.Metadata[stripeCustomerIDMetadataKey]; exists && stripeID != "" {
+	mappedID, connectionID := s.connectionStripeCustomerID(ctx, ourCustomer.ID)
+	switch {
+	case mappedID == "" && metadataID == "":
+		return nil
+	case mappedID == "" || mappedID == metadataID:
 		s.logger.Info(ctx, "customer already synced to Stripe",
 			"customer_id", ourCustomer.ID,
-			"stripe_customer_id", stripeID,
+			"stripe_customer_id", metadataID,
 		)
+		return ourCustomerResp
+	case metadataID != "" && !s.mappedToOtherConnection(ctx, ourCustomer.ID, metadataID, connectionID):
+		s.logger.Info(ctx, "customer already synced to Stripe",
+			"customer_id", ourCustomer.ID,
+			"stripe_customer_id", metadataID,
+		)
+		return ourCustomerResp
+	case metadataID != "":
+		s.logger.Info(ctx, "using this connection's Stripe customer instead of the one cached in metadata",
+			"customer_id", ourCustomer.ID,
+			"stripe_customer_id", mappedID)
+		ourCustomer.Metadata = s.mergeCustomerMetadata(ourCustomer.Metadata, map[string]string{
+			stripeCustomerIDMetadataKey: mappedID,
+		})
 		return ourCustomerResp
 	}
 
-	if s.entityIntegrationMappingRepo == nil {
-		return nil
-	}
-
-	conn, err := s.client.GetConnection(ctx)
-	if err != nil {
-		return nil
-	}
-
-	queryFilter := types.NewNoLimitPublishedQueryFilter()
-	queryFilter.Limit = lo.ToPtr(1)
-
-	filter := &types.EntityIntegrationMappingFilter{
-		QueryFilter:   queryFilter,
-		EntityID:      ourCustomer.ID,
-		EntityType:    types.IntegrationEntityTypeCustomer,
-		ProviderTypes: []string{string(types.SecretProviderStripe)},
-		ConnectionID:  conn.ID,
-	}
-
-	existingMappings, err := s.entityIntegrationMappingRepo.List(ctx, filter)
-	if err != nil || len(existingMappings) == 0 {
-		return nil
-	}
-
-	existingMapping := existingMappings[0]
 	s.logger.Info(ctx, "customer already mapped to Stripe via integration mapping",
 		"customer_id", ourCustomer.ID,
-		"stripe_customer_id", existingMapping.ProviderEntityID)
+		"stripe_customer_id", mappedID)
 
 	// Update customer metadata with Stripe ID for faster future lookups
 	updateReq := dto.UpdateCustomerRequest{
 		Metadata: s.mergeCustomerMetadata(ourCustomer.Metadata, map[string]string{
-			stripeCustomerIDMetadataKey: existingMapping.ProviderEntityID,
+			stripeCustomerIDMetadataKey: mappedID,
 		}),
 	}
 	updatedCustomerResp, err := customerService.UpdateCustomer(ctx, ourCustomer.ID, updateReq)
@@ -226,6 +224,56 @@ func (s *CustomerService) existingStripeLink(
 	}
 
 	return updatedCustomerResp
+}
+
+// connectionStripeCustomerID returns the Stripe customer mapped to the customer on the
+// connection in ctx and that connection's ID, or "" when there is none.
+func (s *CustomerService) connectionStripeCustomerID(ctx context.Context, customerID string) (string, string) {
+	if s.entityIntegrationMappingRepo == nil {
+		return "", ""
+	}
+
+	conn, err := s.client.GetConnection(ctx)
+	if err != nil {
+		return "", ""
+	}
+
+	mappings := s.stripeCustomerMappings(ctx, &types.EntityIntegrationMappingFilter{
+		EntityID:     customerID,
+		ConnectionID: conn.ID,
+	}, 1)
+	if len(mappings) == 0 {
+		return "", conn.ID
+	}
+	return mappings[0].ProviderEntityID, conn.ID
+}
+
+// mappedToOtherConnection reports whether stripeCustomerID is mapped to the customer on a
+// connection other than connectionID.
+func (s *CustomerService) mappedToOtherConnection(ctx context.Context, customerID, stripeCustomerID, connectionID string) bool {
+	mappings := s.stripeCustomerMappings(ctx, &types.EntityIntegrationMappingFilter{
+		EntityID:          customerID,
+		ProviderEntityIDs: []string{stripeCustomerID},
+	}, 0)
+	return lo.SomeBy(mappings, func(m *entityintegrationmapping.EntityIntegrationMapping) bool {
+		other := lo.FromPtr(m.ConnectionID)
+		return other != "" && other != connectionID
+	})
+}
+
+func (s *CustomerService) stripeCustomerMappings(ctx context.Context, filter *types.EntityIntegrationMappingFilter, limit int) []*entityintegrationmapping.EntityIntegrationMapping {
+	filter.QueryFilter = types.NewNoLimitPublishedQueryFilter()
+	if limit > 0 {
+		filter.QueryFilter.Limit = lo.ToPtr(limit)
+	}
+	filter.EntityType = types.IntegrationEntityTypeCustomer
+	filter.ProviderTypes = []string{string(types.SecretProviderStripe)}
+
+	mappings, err := s.entityIntegrationMappingRepo.List(ctx, filter)
+	if err != nil {
+		return nil
+	}
+	return mappings
 }
 
 func (s *CustomerService) acquireCustomerSyncLock(ctx context.Context, customerID string) cache.Lock {

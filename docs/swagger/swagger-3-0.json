@@ -7215,6 +7215,86 @@
         ]
       }
     },
+    "/customers/{id}/billing-entity": {
+      "post": {
+        "tags": [
+          "Customers"
+        ],
+        "summary": "Change customer billing entity",
+        "description": "Use when a customer was created under the wrong billing entity. Moves the customer, its grouped-invoicing children and their draft invoices to the given entity; finalized, voided and skipped invoices keep their entity. A customer billed through a parent is rejected; move the parent instead. Requires billing entities to be enabled.",
+        "operationId": "changeCustomerBillingEntity",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Customer ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Target billing entity",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeCustomerBillingEntityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeCustomerBillingEntityResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Customer not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-codegen-request-body-name": "request"
+      }
+    },
     "/customers/{id}/deletion-request": {
       "get": {
         "tags": [
@@ -23819,6 +23899,57 @@
           }
         }
       },
+      "ChangeCustomerBillingEntityRequest": {
+        "required": [
+          "billing_entity_id"
+        ],
+        "type": "object",
+        "properties": {
+          "billing_entity_id": {
+            "type": "string",
+            "description": "billing_entity_id is the billing entity that bills the customer from now on"
+          },
+          "reassign_tax_rates": {
+            "type": "boolean",
+            "description": "reassign_tax_rates replaces the customer's tax rates with the new entity's auto-apply default rates; existing rates are kept when false"
+          }
+        }
+      },
+      "ChangeCustomerBillingEntityResponse": {
+        "type": "object",
+        "properties": {
+          "changed": {
+            "type": "boolean",
+            "description": "changed is false when the customer already belongs to the target entity"
+          },
+          "child_customer_ids": {
+            "type": "array",
+            "description": "child_customer_ids are the customers billed through this one (grouped or invoicing children) that move with it",
+            "items": {
+              "type": "string"
+            }
+          },
+          "customer": {
+            "$ref": "#/components/schemas/CustomerResponse"
+          },
+          "from_billing_entity_id": {
+            "type": "string"
+          },
+          "moved_draft_invoice_count": {
+            "type": "integer",
+            "description": "moved_draft_invoice_count counts the drafts, across the customer and its children, that move to the target entity"
+          },
+          "to_billing_entity_id": {
+            "type": "string"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "ChangedAddonAssociation": {
         "type": "object",
         "properties": {
@@ -36403,7 +36534,7 @@
           },
           "billing_entity_id": {
             "type": "string",
-            "description": "billing_entity_id cannot be changed; sending it is rejected"
+            "description": "billing_entity_id cannot be changed here; sending it is rejected. Use POST /customers/{id}/billing-entity"
           },
           "contact": {
             "maxLength": 20,

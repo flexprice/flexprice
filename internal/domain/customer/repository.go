@@ -26,6 +26,8 @@ type Repository interface {
 	// ListRefsByFilter returns id and external id of matches; errors when more than max (no cap when max <= 0).
 	ListRefsByFilter(ctx context.Context, filter *types.CustomerFilter, max int) ([]Ref, error)
 	Update(ctx context.Context, customer *Customer) error
+	// UpdateBillingEntity writes only billing_entity_id and metadata.
+	UpdateBillingEntity(ctx context.Context, customer *Customer) error
 	Delete(ctx context.Context, customer *Customer) error
 	// Reaches non-readable statuses
 	UpdateStatus(ctx context.Context, customerID string, status types.Status) error

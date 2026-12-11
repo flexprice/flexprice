@@ -1763,6 +1763,46 @@ definitions:
     - type
     - value
     type: object
+  ChangeCustomerBillingEntityRequest:
+    properties:
+      billing_entity_id:
+        description: billing_entity_id is the billing entity that bills the customer
+          from now on
+        type: string
+      reassign_tax_rates:
+        description: reassign_tax_rates replaces the customer's tax rates with the
+          new entity's auto-apply default rates; existing rates are kept when false
+        type: boolean
+    required:
+    - billing_entity_id
+    type: object
+  ChangeCustomerBillingEntityResponse:
+    properties:
+      changed:
+        description: changed is false when the customer already belongs to the target
+          entity
+        type: boolean
+      child_customer_ids:
+        description: child_customer_ids are the customers billed through this one
+          (grouped or invoicing children) that move with it
+        items:
+          type: string
+        type: array
+      customer:
+        $ref: '#/definitions/CustomerResponse'
+      from_billing_entity_id:
+        type: string
+      moved_draft_invoice_count:
+        description: moved_draft_invoice_count counts the drafts, across the customer
+          and its children, that move to the target entity
+        type: integer
+      to_billing_entity_id:
+        type: string
+      warnings:
+        items:
+          type: string
+        type: array
+    type: object
   ChangedAddonAssociation:
     properties:
       addon_id:
@@ -11405,7 +11445,8 @@ definitions:
         maxLength: 10
         type: string
       billing_entity_id:
-        description: billing_entity_id cannot be changed; sending it is rejected
+        description: billing_entity_id cannot be changed here; sending it is rejected.
+          Use POST /customers/{id}/billing-entity
         type: string
       contact:
         description: contact is the updated contact number for the customer (e.g.
@@ -23498,6 +23539,52 @@ paths:
       tags:
       - Customers
       x-scope: read
+  /customers/{id}/billing-entity:
+    post:
+      consumes:
+      - application/json
+      description: Use when a customer was created under the wrong billing entity.
+        Moves the customer, its grouped-invoicing children and their draft invoices
+        to the given entity; finalized, voided and skipped invoices keep their entity.
+        A customer billed through a parent is rejected; move the parent instead. Requires
+        billing entities to be enabled.
+      operationId: changeCustomerBillingEntity
+      parameters:
+      - description: Customer ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Target billing entity
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/ChangeCustomerBillingEntityRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ChangeCustomerBillingEntityResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Customer not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Change customer billing entity
+      tags:
+      - Customers
   /customers/{id}/deletion-request:
     get:
       description: Use when checking the open deletion request of a customer. Requires

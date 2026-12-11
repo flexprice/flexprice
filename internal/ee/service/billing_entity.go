@@ -31,6 +31,10 @@ type BillingEntityService interface {
 	// EffectiveEntity is the customer's entity; a customer the enable backfill has not reached belongs to the default.
 	EffectiveEntity(ctx context.Context, cust *customer.Customer) (*billingentity.BillingEntity, error)
 	ValidateFilter(ctx context.Context, billingEntityID string) error
+	// RequireEnabled fails unless billing entities are enabled in the environment.
+	RequireEnabled(ctx context.Context) error
+	// EntityInEnvironment returns the billing entity, as a validation error when it is not in the environment.
+	EntityInEnvironment(ctx context.Context, id string) (*billingentity.BillingEntity, error)
 
 	Create(ctx context.Context, req dto.CreateBillingEntityRequest) (*dto.BillingEntityResponse, error)
 	Get(ctx context.Context, id string) (*dto.BillingEntityResponse, error)
@@ -97,7 +101,7 @@ func (s *billingEntityService) setMode(ctx context.Context, mode types.BillingEn
 	return s.SettingsRepo.Update(ctx, stored)
 }
 
-func (s *billingEntityService) requireEnabled(ctx context.Context) error {
+func (s *billingEntityService) RequireEnabled(ctx context.Context) error {
 	mode, err := s.mode(ctx)
 	if err != nil {
 		return err
@@ -191,7 +195,7 @@ func (s *billingEntityService) ResolveBillingEntityID(ctx context.Context, mode 
 		return nil, nil
 	}
 	if requestedID != "" {
-		entity, err := s.entityInEnvironment(ctx, requestedID)
+		entity, err := s.EntityInEnvironment(ctx, requestedID)
 		if err != nil {
 			return nil, err
 		}
@@ -205,8 +209,8 @@ func (s *billingEntityService) ResolveBillingEntityID(ctx context.Context, mode 
 	return lo.ToPtr(def.ID), nil
 }
 
-// entityInEnvironment returns the entity, or a validation error when it is not in this environment.
-func (s *billingEntityService) entityInEnvironment(ctx context.Context, id string) (*billingentity.BillingEntity, error) {
+// EntityInEnvironment returns the entity, or a validation error when it is not in this environment.
+func (s *billingEntityService) EntityInEnvironment(ctx context.Context, id string) (*billingentity.BillingEntity, error) {
 	entity, err := s.BillingEntityRepo.Get(ctx, id)
 	if ierr.IsNotFound(err) {
 		return nil, ierr.NewErrorf("billing entity %s not found", id).
@@ -372,10 +376,10 @@ func (s *billingEntityService) ValidateFilter(ctx context.Context, billingEntity
 	if billingEntityID == "" {
 		return nil
 	}
-	if err := s.requireEnabled(ctx); err != nil {
+	if err := s.RequireEnabled(ctx); err != nil {
 		return err
 	}
-	_, err := s.entityInEnvironment(ctx, billingEntityID)
+	_, err := s.EntityInEnvironment(ctx, billingEntityID)
 	return err
 }
 
@@ -383,7 +387,7 @@ func (s *billingEntityService) Create(ctx context.Context, req dto.CreateBilling
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
-	if err := s.requireEnabled(ctx); err != nil {
+	if err := s.RequireEnabled(ctx); err != nil {
 		return nil, err
 	}
 
@@ -395,7 +399,7 @@ func (s *billingEntityService) Create(ctx context.Context, req dto.CreateBilling
 }
 
 func (s *billingEntityService) Get(ctx context.Context, id string) (*dto.BillingEntityResponse, error) {
-	if err := s.requireEnabled(ctx); err != nil {
+	if err := s.RequireEnabled(ctx); err != nil {
 		return nil, err
 	}
 	entity, err := s.BillingEntityRepo.Get(ctx, id)
@@ -412,7 +416,7 @@ func (s *billingEntityService) List(ctx context.Context, filter *types.BillingEn
 	if err := filter.Validate(); err != nil {
 		return nil, err
 	}
-	if err := s.requireEnabled(ctx); err != nil {
+	if err := s.RequireEnabled(ctx); err != nil {
 		return nil, err
 	}
 
@@ -436,7 +440,7 @@ func (s *billingEntityService) Update(ctx context.Context, id string, req dto.Up
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
-	if err := s.requireEnabled(ctx); err != nil {
+	if err := s.RequireEnabled(ctx); err != nil {
 		return nil, err
 	}
 
