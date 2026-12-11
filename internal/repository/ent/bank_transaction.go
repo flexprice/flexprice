@@ -32,7 +32,9 @@ func NewBankTransactionRepository(client postgres.IClient, log *logger.Logger) d
 	return &bankTransactionRepository{client: client, log: log}
 }
 
-func (r *bankTransactionRepository) CreateBulk(ctx context.Context, lines []*domainBankTransaction.BankTransaction) error {
+func (r *bankTransactionRepository) CreateBulk(ctx context.Context, lines []*domainBankTransaction.BankTransaction) (err error) {
+	span := StartRepositorySpan(ctx, "bank_transaction", "create_bank_transactions", map[string]interface{}{"count": len(lines)})
+	defer func() { endRepositorySpan(span, err) }()
 	if len(lines) == 0 {
 		return nil
 	}
@@ -72,7 +74,9 @@ func (r *bankTransactionRepository) CreateBulk(ctx context.Context, lines []*dom
 	return nil
 }
 
-func (r *bankTransactionRepository) Get(ctx context.Context, id string) (*domainBankTransaction.BankTransaction, error) {
+func (r *bankTransactionRepository) Get(ctx context.Context, id string) (_ *domainBankTransaction.BankTransaction, err error) {
+	span := StartRepositorySpan(ctx, "bank_transaction", "get_bank_transaction", map[string]interface{}{"bank_transaction_id": id})
+	defer func() { endRepositorySpan(span, err) }()
 	row, err := r.client.Reader(ctx).BankTransaction.Query().
 		Where(
 			banktransaction.ID(id),
@@ -87,7 +91,9 @@ func (r *bankTransactionRepository) Get(ctx context.Context, id string) (*domain
 	return domainBankTransaction.FromEnt(row), nil
 }
 
-func (r *bankTransactionRepository) GetForUpdate(ctx context.Context, id string) (*domainBankTransaction.BankTransaction, error) {
+func (r *bankTransactionRepository) GetForUpdate(ctx context.Context, id string) (_ *domainBankTransaction.BankTransaction, err error) {
+	span := StartRepositorySpan(ctx, "bank_transaction", "get_bank_transaction_for_update", map[string]interface{}{"bank_transaction_id": id})
+	defer func() { endRepositorySpan(span, err) }()
 	client := r.client.Writer(ctx)
 	rows, err := client.QueryContext(ctx, `SELECT id FROM bank_transactions WHERE id = $1 AND tenant_id = $2 AND environment_id = $3 AND status = 'published' FOR UPDATE`,
 		id, types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
@@ -104,14 +110,23 @@ func (r *bankTransactionRepository) GetForUpdate(ctx context.Context, id string)
 	if !found {
 		return nil, r.notFoundOr(&ent.NotFoundError{}, id)
 	}
-	row, err := client.BankTransaction.Query().Where(banktransaction.ID(id)).Only(ctx)
+	row, err := client.BankTransaction.Query().
+		Where(
+			banktransaction.ID(id),
+			banktransaction.TenantID(types.GetTenantID(ctx)),
+			banktransaction.EnvironmentID(types.GetEnvironmentID(ctx)),
+			banktransaction.Status(string(types.StatusPublished)),
+		).
+		Only(ctx)
 	if err != nil {
 		return nil, r.notFoundOr(err, id)
 	}
 	return domainBankTransaction.FromEnt(row), nil
 }
 
-func (r *bankTransactionRepository) List(ctx context.Context, filter *types.BankTransactionFilter) ([]*domainBankTransaction.BankTransaction, error) {
+func (r *bankTransactionRepository) List(ctx context.Context, filter *types.BankTransactionFilter) (_ []*domainBankTransaction.BankTransaction, err error) {
+	span := StartRepositorySpan(ctx, "bank_transaction", "list_bank_transactions", map[string]interface{}{})
+	defer func() { endRepositorySpan(span, err) }()
 	query := r.client.Reader(ctx).BankTransaction.Query().
 		Where(
 			banktransaction.TenantID(types.GetTenantID(ctx)),
@@ -152,7 +167,9 @@ func (r *bankTransactionRepository) List(ctx context.Context, filter *types.Bank
 	}), nil
 }
 
-func (r *bankTransactionRepository) Update(ctx context.Context, b *domainBankTransaction.BankTransaction) error {
+func (r *bankTransactionRepository) Update(ctx context.Context, b *domainBankTransaction.BankTransaction) (err error) {
+	span := StartRepositorySpan(ctx, "bank_transaction", "update_bank_transaction", map[string]interface{}{"bank_transaction_id": b.ID})
+	defer func() { endRepositorySpan(span, err) }()
 	update := r.updateOne(ctx, b).
 		SetReconciliationStatus(b.ReconciliationStatus).
 		SetSplit(b.Split)
@@ -167,7 +184,9 @@ func (r *bankTransactionRepository) Update(ctx context.Context, b *domainBankTra
 	return r.save(ctx, update, b.ID)
 }
 
-func (r *bankTransactionRepository) SaveSuggestion(ctx context.Context, b *domainBankTransaction.BankTransaction) error {
+func (r *bankTransactionRepository) SaveSuggestion(ctx context.Context, b *domainBankTransaction.BankTransaction) (err error) {
+	span := StartRepositorySpan(ctx, "bank_transaction", "save_bank_transaction_suggestion", map[string]interface{}{"bank_transaction_id": b.ID})
+	defer func() { endRepositorySpan(span, err) }()
 	update := r.updateOne(ctx, b).
 		Where(banktransaction.ReconciliationStatusEQ(types.BankTransactionStatusPending))
 	setOrClear(b.Classification, func(v types.MatchClassification) { update.SetClassification(v) }, func() { update.ClearClassification() })
@@ -184,7 +203,7 @@ func (r *bankTransactionRepository) SaveSuggestion(ctx context.Context, b *domai
 	} else {
 		update.ClearMatchEvidence()
 	}
-	_, err := update.Save(ctx)
+	_, err = update.Save(ctx)
 	if ent.IsNotFound(err) {
 		// The line was decided meanwhile; its suggestion no longer matters.
 		return nil
@@ -195,8 +214,10 @@ func (r *bankTransactionRepository) SaveSuggestion(ctx context.Context, b *domai
 	return nil
 }
 
-func (r *bankTransactionRepository) ResetSuggestion(ctx context.Context, b *domainBankTransaction.BankTransaction, version string) (bool, error) {
-	_, err := r.updateOne(ctx, b).
+func (r *bankTransactionRepository) ResetSuggestion(ctx context.Context, b *domainBankTransaction.BankTransaction, version string) (_ bool, err error) {
+	span := StartRepositorySpan(ctx, "bank_transaction", "reset_bank_transaction_suggestion", map[string]interface{}{"bank_transaction_id": b.ID})
+	defer func() { endRepositorySpan(span, err) }()
+	_, err = r.updateOne(ctx, b).
 		Where(
 			banktransaction.ReconciliationStatusEQ(types.BankTransactionStatusPending),
 			banktransaction.ClassificationVersion(version),
@@ -244,7 +265,9 @@ func (r *bankTransactionRepository) notFoundOr(err error, id string) error {
 }
 
 // ListPage reads the grid's page with Ent: the shared filters, the view, the sort, then the page.
-func (r *bankTransactionRepository) ListPage(ctx context.Context, filter *types.TransactionFilter) ([]*domainBankTransaction.BankTransaction, int, error) {
+func (r *bankTransactionRepository) ListPage(ctx context.Context, filter *types.TransactionFilter) (_ []*domainBankTransaction.BankTransaction, _ int, err error) {
+	span := StartRepositorySpan(ctx, "bank_transaction", "list_transactions_page", map[string]interface{}{})
+	defer func() { endRepositorySpan(span, err) }()
 	query := r.client.Reader(ctx).BankTransaction.Query().Where(r.gridPredicates(ctx, filter)...)
 	if view := viewPredicate(filter.View, filter.ProcessingFiles); view != nil {
 		query = query.Where(view)
@@ -270,7 +293,9 @@ func (r *bankTransactionRepository) ListPage(ctx context.Context, filter *types.
 
 // Summary groups the filtered lines by currency; each tab and tally is a FILTER over the same Ent predicates the
 // list uses, so the counts always agree with the list.
-func (r *bankTransactionRepository) Summary(ctx context.Context, filter *types.TransactionFilter) (*domainBankTransaction.Summary, error) {
+func (r *bankTransactionRepository) Summary(ctx context.Context, filter *types.TransactionFilter) (_ *domainBankTransaction.Summary, err error) {
+	span := StartRepositorySpan(ctx, "bank_transaction", "summarize_transactions", map[string]interface{}{})
+	defer func() { endRepositorySpan(span, err) }()
 	pending := banktransaction.ReconciliationStatusEQ(types.BankTransactionStatusPending)
 	confirmed := banktransaction.ReconciliationStatusEQ(types.BankTransactionStatusConfirmed)
 	needsReview := viewPredicate(types.PaymentViewNeedsReview, filter.ProcessingFiles)
@@ -371,7 +396,9 @@ func (r *bankTransactionRepository) currencies(ctx context.Context, filter *type
 }
 
 // UnclassifiedFiles lists the statement files with PENDING lines not classified yet.
-func (r *bankTransactionRepository) UnclassifiedFiles(ctx context.Context) ([]string, error) {
+func (r *bankTransactionRepository) UnclassifiedFiles(ctx context.Context) (_ []string, err error) {
+	span := StartRepositorySpan(ctx, "bank_transaction", "list_unclassified_statement_files", map[string]interface{}{})
+	defer func() { endRepositorySpan(span, err) }()
 	files, err := r.client.Reader(ctx).BankTransaction.Query().
 		Where(
 			banktransaction.TenantID(types.GetTenantID(ctx)),
@@ -423,23 +450,29 @@ func (r *bankTransactionRepository) gridPredicates(ctx context.Context, filter *
 		predicates = append(predicates, banktransaction.ValueDateLT(*filter.ReceivedTo))
 	}
 	if search := strings.TrimSpace(filter.Q); search != "" {
-		predicates = append(predicates, searchPredicate(ctx, search, filter.SearchTransactionKeys))
+		predicates = append(predicates, searchPredicate(search, filter))
 	}
 	return predicates
 }
 
-// searchPredicate matches a line by its payer or narration, its id, its amount however written, its customer's name,
-// the invoice numbers it is suggested for, applied to or has as candidates, or its statement transaction id.
-func searchPredicate(ctx context.Context, search string, transactionKeys []string) predicate.BankTransaction {
+// searchPredicate matches a line by its payer or narration, its id, its amount however written, its customer, the
+// invoices it is suggested for or applied to, the invoice numbers among its candidates, or its statement transaction
+// id. The service resolves the customers and invoices named like the search through their own repositories.
+func searchPredicate(search string, filter *types.TransactionFilter) predicate.BankTransaction {
 	conditions := []predicate.BankTransaction{
 		banktransaction.PayerNameContainsFold(search),
 		banktransaction.NarrationContainsFold(search),
 		banktransaction.ID(search),
-		customerNamed(ctx, search),
-		invoiceNumbered(ctx, search),
+		candidateNumbered(search),
 	}
-	if len(transactionKeys) > 0 {
-		conditions = append(conditions, banktransaction.TransactionKeyIn(transactionKeys...))
+	if len(filter.SearchCustomerIDs) > 0 {
+		conditions = append(conditions, customerIn(filter.SearchCustomerIDs))
+	}
+	if len(filter.SearchInvoiceIDs) > 0 {
+		conditions = append(conditions, paysInvoiceIn(filter.SearchInvoiceIDs))
+	}
+	if len(filter.SearchTransactionKeys) > 0 {
+		conditions = append(conditions, banktransaction.TransactionKeyIn(filter.SearchTransactionKeys...))
 	}
 	if amount, ok := types.ParseSearchAmount(search); ok {
 		conditions = append(conditions, amountPredicate(amount))
@@ -455,35 +488,34 @@ func amountPredicate(amount types.SearchAmount) predicate.BankTransaction {
 	return banktransaction.And(banktransaction.AmountGTE(amount.From), banktransaction.AmountLT(*amount.To))
 }
 
-// customerNamed matches a line whose customer (chosen, else suggested) is a readable customer named like search.
-func customerNamed(ctx context.Context, search string) predicate.BankTransaction {
+// customerIn matches a line whose customer (chosen, else suggested) is one of customerIDs.
+func customerIn(customerIDs []string) predicate.BankTransaction {
 	return func(s *entsql.Selector) {
 		s.Where(entsql.P(func(b *entsql.Builder) {
 			b.WriteString("COALESCE(" + s.C(banktransaction.FieldCustomerID) + ", " + s.C(banktransaction.FieldSuggestedCustomerID) + ")").
-				WriteString(" IN (SELECT c.id FROM customers c WHERE c.tenant_id = ").Arg(types.GetTenantID(ctx)).
-				WriteString(" AND c.environment_id = ").Arg(types.GetEnvironmentID(ctx)).
-				WriteString(" AND c.status = ANY(").Arg(pq.Array(types.ReadableCustomerStatuses())).
-				WriteString(") AND c.name ILIKE ").Arg("%" + escapeLike(search) + "%").
-				WriteString(")")
+				WriteString(" = ANY(").Arg(pq.Array(customerIDs)).WriteString(")")
 		}))
 	}
 }
 
-// invoiceNumbered matches a line whose split or suggested split pays an invoice numbered like search, or whose
-// candidates name one.
-func invoiceNumbered(ctx context.Context, search string) predicate.BankTransaction {
-	like := "%" + escapeLike(search) + "%"
+// paysInvoiceIn matches a line whose split or suggested split pays one of invoiceIDs.
+func paysInvoiceIn(invoiceIDs []string) predicate.BankTransaction {
 	return func(s *entsql.Selector) {
 		s.Where(entsql.P(func(b *entsql.Builder) {
-			b.WriteString("(EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(" + s.C(banktransaction.FieldSplit) + " -> 'lines', '[]'::jsonb)").
+			b.WriteString("EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(" + s.C(banktransaction.FieldSplit) + " -> 'lines', '[]'::jsonb)").
 				WriteString(" || COALESCE(" + s.C(banktransaction.FieldSuggestedSplit) + " -> 'lines', '[]'::jsonb)) l").
-				WriteString(" WHERE l ->> 'invoice_id' IN (SELECT i.id FROM invoices i WHERE i.tenant_id = ").Arg(types.GetTenantID(ctx)).
-				WriteString(" AND i.environment_id = ").Arg(types.GetEnvironmentID(ctx)).
-				WriteString(" AND i.status = 'published' AND i.invoice_number ILIKE ").Arg(like).
-				WriteString("))").
-				WriteString(" OR EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(" + s.C(banktransaction.FieldMatchEvidence) + " -> 'candidates', '[]'::jsonb)) c").
-				WriteString(" WHERE c ->> 'invoice_number' ILIKE ").Arg(like).
-				WriteString("))")
+				WriteString(" WHERE l ->> 'invoice_id' = ANY(").Arg(pq.Array(invoiceIDs)).WriteString("))")
+		}))
+	}
+}
+
+// candidateNumbered matches a line whose candidates name an invoice numbered like search.
+func candidateNumbered(search string) predicate.BankTransaction {
+	return func(s *entsql.Selector) {
+		s.Where(entsql.P(func(b *entsql.Builder) {
+			b.WriteString("EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(" + s.C(banktransaction.FieldMatchEvidence) + " -> 'candidates', '[]'::jsonb)) c").
+				WriteString(" WHERE c ->> 'invoice_number' ILIKE ").Arg("%" + escapeLike(search) + "%").
+				WriteString(")")
 		}))
 	}
 }
@@ -560,7 +592,9 @@ func whereOf(p predicate.BankTransaction) *entsql.Predicate {
 // ImportProgress counts how far the classification of one statement file's lines got. A line a person already
 // decided counts as done for both stages; the customer stage is done once the evidence carries customer_signals, the
 // invoice stage once the line is classified.
-func (r *bankTransactionRepository) ImportProgress(ctx context.Context, fileSHA256 string) (*domainBankTransaction.ImportProgress, error) {
+func (r *bankTransactionRepository) ImportProgress(ctx context.Context, fileSHA256 string) (_ *domainBankTransaction.ImportProgress, err error) {
+	span := StartRepositorySpan(ctx, "bank_transaction", "get_import_progress", map[string]interface{}{"file_sha256": fileSHA256})
+	defer func() { endRepositorySpan(span, err) }()
 	const from = ` FROM bank_transactions b WHERE b.tenant_id = $1 AND b.environment_id = $2 AND b.status = 'published' AND b.file_sha256 = $3`
 	const decided = `b.reconciliation_status <> 'PENDING'`
 	// aiRetryable is a line Resume asks the AI about again: classified, pending, no person's choice, a retryable AI status.
@@ -614,7 +648,9 @@ func (r *bankTransactionRepository) ImportProgress(ctx context.Context, fileSHA2
 }
 
 // ListImports groups the environment's bank lines by statement file, newest first import first.
-func (r *bankTransactionRepository) ListImports(ctx context.Context, filter *types.QueryFilter) ([]*domainBankTransaction.StatementFile, int, error) {
+func (r *bankTransactionRepository) ListImports(ctx context.Context, filter *types.QueryFilter) (_ []*domainBankTransaction.StatementFile, _ int, err error) {
+	span := StartRepositorySpan(ctx, "bank_transaction", "list_statement_files", map[string]interface{}{})
+	defer func() { endRepositorySpan(span, err) }()
 	const from = ` FROM bank_transactions b WHERE b.tenant_id = $1 AND b.environment_id = $2 AND b.status = 'published' AND b.file_sha256 IS NOT NULL`
 	args := []interface{}{types.GetTenantID(ctx), types.GetEnvironmentID(ctx)}
 	client := r.client.Reader(ctx)

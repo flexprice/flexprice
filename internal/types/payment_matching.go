@@ -276,6 +276,12 @@ type TransactionFilter struct {
 	// SearchTransactionKeys are the stored transaction keys a q equal to a statement's transaction id would have, one
 	// per remembered bank account. Internal only.
 	SearchTransactionKeys []string `form:"-" json:"-"`
+	// SearchCustomerIDs are the readable customers named like q; a line whose customer (chosen, else suggested) is one
+	// matches. Internal only.
+	SearchCustomerIDs []string `form:"-" json:"-"`
+	// SearchInvoiceIDs are the invoices numbered like q; a line whose split or suggested split pays one matches.
+	// Internal only.
+	SearchInvoiceIDs []string `form:"-" json:"-"`
 }
 
 // SplitLists splits comma-separated classification and file_sha256 values, so both query encodings filter the same.

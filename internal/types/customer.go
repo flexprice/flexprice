@@ -23,6 +23,8 @@ type CustomerFilter struct {
 	Q string `json:"q,omitempty" form:"q" validate:"omitempty,max=200"`
 	// NamePrefixes keeps customers whose name starts with any of these, ignoring case. Internal only.
 	NamePrefixes []string `json:"-" form:"-"`
+	// NameContains keeps customers whose name contains it, ignoring case. Internal only.
+	NameContains string `json:"-" form:"-"`
 
 	// billing_entity_id filters by the customer's billing entity
 	BillingEntityID string `json:"billing_entity_id,omitempty" form:"billing_entity_id"`

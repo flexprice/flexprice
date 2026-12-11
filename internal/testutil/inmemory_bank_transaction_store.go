@@ -18,14 +18,12 @@ import (
 // InMemoryBankTransactionStore implements banktransaction.Repository, scoped by tenant and environment like the SQL.
 // The grid's search reads customer names and invoice numbers from the given stores.
 type InMemoryBankTransactionStore struct {
-	mu        sync.Mutex
-	rows      map[string]*banktransaction.BankTransaction
-	invoices  *InMemoryInvoiceStore
-	customers *InMemoryCustomerStore
+	mu   sync.Mutex
+	rows map[string]*banktransaction.BankTransaction
 }
 
-func NewInMemoryBankTransactionStore(invoices *InMemoryInvoiceStore, customers *InMemoryCustomerStore) *InMemoryBankTransactionStore {
-	return &InMemoryBankTransactionStore{rows: map[string]*banktransaction.BankTransaction{}, invoices: invoices, customers: customers}
+func NewInMemoryBankTransactionStore() *InMemoryBankTransactionStore {
+	return &InMemoryBankTransactionStore{rows: map[string]*banktransaction.BankTransaction{}}
 }
 
 func (s *InMemoryBankTransactionStore) Clear() {
@@ -179,6 +177,7 @@ type gridRow struct {
 	classification types.MatchClassification
 	fileSHA256     string
 	customerID     string
+	invoiceIDs     []string
 	text           []string
 	transactionKey string
 	views          map[types.PaymentView]bool
@@ -296,7 +295,7 @@ func (s *InMemoryBankTransactionStore) gridRows(ctx context.Context, filter *typ
 	}
 	var rows []gridRow
 	for _, l := range lines {
-		r := s.gridRow(ctx, l)
+		r := s.gridRow(l)
 		if !gridMatches(r, filter) {
 			continue
 		}
@@ -312,14 +311,15 @@ func (s *InMemoryBankTransactionStore) gridRows(ctx context.Context, filter *typ
 	return rows, nil
 }
 
-func (s *InMemoryBankTransactionStore) gridRow(ctx context.Context, l *banktransaction.BankTransaction) gridRow {
-	text := []string{lo.FromPtr(l.PayerName), lo.FromPtr(l.Narration), s.customerName(ctx, l.ChosenCustomerID())}
+func (s *InMemoryBankTransactionStore) gridRow(l *banktransaction.BankTransaction) gridRow {
+	text := []string{lo.FromPtr(l.PayerName), lo.FromPtr(l.Narration)}
+	var invoiceIDs []string
 	for _, split := range []*types.BankTransactionSplit{l.Split, l.SuggestedSplit} {
 		if split == nil {
 			continue
 		}
 		for _, line := range split.Lines {
-			text = append(text, s.invoiceNumber(ctx, line.InvoiceID))
+			invoiceIDs = append(invoiceIDs, line.InvoiceID)
 		}
 	}
 	for _, c := range l.Evidence().Candidates {
@@ -328,7 +328,7 @@ func (s *InMemoryBankTransactionStore) gridRow(ctx context.Context, l *banktrans
 	return gridRow{
 		id: l.ID, amount: l.Amount, currency: strings.ToLower(l.Currency), receivedAt: l.ValueDate,
 		state: l.ReconciliationStatus, classification: lo.FromPtr(l.Classification), fileSHA256: lo.FromPtr(l.FileSHA256),
-		customerID: l.ChosenCustomerID(), text: text, transactionKey: lo.FromPtr(l.TransactionKey), autoApplied: l.Evidence().AutoApplied,
+		customerID: l.ChosenCustomerID(), invoiceIDs: invoiceIDs, text: text, transactionKey: lo.FromPtr(l.TransactionKey), autoApplied: l.Evidence().AutoApplied,
 	}
 }
 
@@ -350,31 +350,14 @@ func gridMatches(r gridRow, filter *types.TransactionFilter) bool {
 	if r.id == q || (r.transactionKey != "" && lo.Contains(filter.SearchTransactionKeys, r.transactionKey)) {
 		return true
 	}
+	if (r.customerID != "" && lo.Contains(filter.SearchCustomerIDs, r.customerID)) || lo.Some(filter.SearchInvoiceIDs, r.invoiceIDs) {
+		return true
+	}
 	if amount, ok := types.ParseSearchAmount(q); ok && amount.Matches(r.amount) {
 		return true
 	}
 	lower := strings.ToLower(q)
 	return lo.SomeBy(r.text, func(t string) bool { return t != "" && strings.Contains(strings.ToLower(t), lower) })
-}
-
-// customerName is a readable customer's name, as the SQL's customer search reads it; empty otherwise.
-func (s *InMemoryBankTransactionStore) customerName(ctx context.Context, id string) string {
-	if id == "" {
-		return ""
-	}
-	c, err := s.customers.Get(ctx, id)
-	if err != nil {
-		return ""
-	}
-	return c.Name
-}
-
-func (s *InMemoryBankTransactionStore) invoiceNumber(ctx context.Context, id string) string {
-	inv, err := s.invoices.Get(ctx, id)
-	if err != nil {
-		return ""
-	}
-	return lo.FromPtr(inv.InvoiceNumber)
 }
 
 // UnclassifiedFiles lists the statement files with PENDING lines not classified yet.

@@ -578,6 +578,9 @@ func invoiceFilterFn(ctx context.Context, inv *invoice.Invoice, filter interface
 	if len(f.InvoiceIDs) > 0 && !lo.Contains(f.InvoiceIDs, inv.ID) {
 		return false
 	}
+	if f.InvoiceNumberContains != "" && !strings.Contains(strings.ToLower(lo.FromPtr(inv.InvoiceNumber)), strings.ToLower(f.InvoiceNumberContains)) {
+		return false
+	}
 
 	// Filter by customer ID
 	if f.CustomerID != "" && inv.CustomerID != f.CustomerID {

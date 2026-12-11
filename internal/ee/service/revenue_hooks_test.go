@@ -275,7 +275,7 @@ func (r *signalRecorder) SignalWithStartWorkflow(_ context.Context, signalName s
 func TestSignalBankTransactionRematch(t *testing.T) {
 	ctx := types.SetTenantID(context.Background(), "tenant_hook")
 	ctx = types.SetEnvironmentID(ctx, "env_hook")
-	store := testutil.NewInMemoryBankTransactionStore(testutil.NewInMemoryInvoiceStore(), testutil.NewInMemoryCustomerStore())
+	store := testutil.NewInMemoryBankTransactionStore()
 	params := ServiceParams{Logger: logger.NewNoopLogger(), BankTransactionRepo: store}
 
 	require.NoError(t, signalBankTransactionRematch(ctx, params, nil, "cust_1"), "Temporal off: nothing to do")

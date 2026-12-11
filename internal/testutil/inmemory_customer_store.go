@@ -262,6 +262,9 @@ func customerFilterFn(ctx context.Context, c *customer.Customer, filter interfac
 	}) {
 		return false
 	}
+	if f.NameContains != "" && !strings.Contains(strings.ToLower(c.Name), strings.ToLower(f.NameContains)) {
+		return false
+	}
 	if q := strings.ToLower(strings.TrimSpace(f.Q)); q != "" &&
 		!strings.Contains(strings.ToLower(c.Name), q) && !strings.Contains(strings.ToLower(c.Email), q) && !strings.Contains(strings.ToLower(c.ExternalID), q) {
 		return false

@@ -35,6 +35,9 @@ func (s *paymentMatchingService) ListTransactions(ctx context.Context, filter *t
 	if err := s.addSearchTransactionKeys(ctx, filter); err != nil {
 		return nil, err
 	}
+	if err := s.addSearchMatches(ctx, filter); err != nil {
+		return nil, err
+	}
 
 	lines, total, err := s.BankTransactionRepo.ListPage(ctx, filter)
 	if err != nil {
@@ -72,6 +75,39 @@ func (s *paymentMatchingService) addSearchTransactionKeys(ctx context.Context, f
 	parser := &statementParser{}
 	for account := range accounts.Accounts {
 		filter.SearchTransactionKeys = append(filter.SearchTransactionKeys, parser.transactionKey(account, search))
+	}
+	return nil
+}
+
+// searchMatchLimit caps the customers and invoices one search resolves; a search that names more is too broad to
+// narrow the grid by them.
+const searchMatchLimit = 1000
+
+// addSearchMatches resolves q into the readable customers named like it and the invoices numbered like it, through
+// their own repositories, so the grid matches lines by them.
+func (s *paymentMatchingService) addSearchMatches(ctx context.Context, filter *types.TransactionFilter) error {
+	search := strings.TrimSpace(filter.Q)
+	if search == "" {
+		return nil
+	}
+	customerFilter := &types.CustomerFilter{QueryFilter: types.NewDefaultQueryFilter(), NameContains: search}
+	customerFilter.Limit = lo.ToPtr(searchMatchLimit)
+	customers, err := s.CustomerRepo.List(ctx, customerFilter)
+	if err != nil {
+		return err
+	}
+	for _, c := range customers {
+		filter.SearchCustomerIDs = append(filter.SearchCustomerIDs, c.ID)
+	}
+
+	invoiceFilter := &types.InvoiceFilter{QueryFilter: types.NewDefaultQueryFilter(), InvoiceNumberContains: search, SkipLineItems: true}
+	invoiceFilter.Limit = lo.ToPtr(searchMatchLimit)
+	invoices, err := s.InvoiceRepo.List(ctx, invoiceFilter)
+	if err != nil {
+		return err
+	}
+	for _, inv := range invoices {
+		filter.SearchInvoiceIDs = append(filter.SearchInvoiceIDs, inv.ID)
 	}
 	return nil
 }

@@ -39,7 +39,9 @@ func NewCustomerAliasRepository(client postgres.IClient, log *logger.Logger) pay
 	return &customerAliasRepository{client: client, log: log}
 }
 
-func (r *customerAliasRepository) Create(ctx context.Context, a *paymentmatching.CustomerAlias) error {
+func (r *customerAliasRepository) Create(ctx context.Context, a *paymentmatching.CustomerAlias) (err error) {
+	span := StartRepositorySpan(ctx, "customer_alias", "create_customer_alias", map[string]interface{}{"customer_id": a.CustomerID})
+	defer func() { endRepositorySpan(span, err) }()
 	client := r.client.Writer(ctx)
 	same := []predicate.CustomerAlias{
 		customeralias.TenantID(types.GetTenantID(ctx)),
@@ -48,12 +50,13 @@ func (r *customerAliasRepository) Create(ctx context.Context, a *paymentmatching
 		customeralias.Kind(a.Kind),
 		customeralias.ValueNormalized(a.ValueNormalized),
 	}
+	// Returning the replaced rows records each in the activity log.
 	if _, err := client.CustomerAlias.Update().
 		Where(append(same, customeralias.CustomerIDNEQ(a.CustomerID))...).
 		SetStatus(string(types.StatusDeleted)).
 		SetUpdatedAt(a.UpdatedAt).
 		SetUpdatedBy(a.UpdatedBy).
-		Save(ctx); err != nil {
+		SaveReturning(ctx); err != nil {
 		return ierr.WithError(err).WithHint("Failed to replace the customer alias").Mark(ierr.ErrDatabase)
 	}
 	exists, err := client.CustomerAlias.Query().Where(same...).Exist(ctx)
@@ -89,7 +92,9 @@ func (r *customerAliasRepository) Create(ctx context.Context, a *paymentmatching
 	return nil
 }
 
-func (r *customerAliasRepository) Find(ctx context.Context, kind types.CustomerAliasKind, values []string) (map[string]string, error) {
+func (r *customerAliasRepository) Find(ctx context.Context, kind types.CustomerAliasKind, values []string) (_ map[string]string, err error) {
+	span := StartRepositorySpan(ctx, "customer_alias", "find_customer_aliases", map[string]interface{}{"count": len(values)})
+	defer func() { endRepositorySpan(span, err) }()
 	result := map[string]string{}
 	// Chunked: one IN per query stays far below Postgres's 65,535 bind parameters however many payers a run has.
 	for _, chunk := range lo.Chunk(values, aliasLookupChunk) {
@@ -112,7 +117,9 @@ func (r *customerAliasRepository) Find(ctx context.Context, kind types.CustomerA
 	return result, nil
 }
 
-func (r *customerAliasRepository) Get(ctx context.Context, id string) (*paymentmatching.CustomerAlias, error) {
+func (r *customerAliasRepository) Get(ctx context.Context, id string) (_ *paymentmatching.CustomerAlias, err error) {
+	span := StartRepositorySpan(ctx, "customer_alias", "get_customer_alias", map[string]interface{}{"customer_alias_id": id})
+	defer func() { endRepositorySpan(span, err) }()
 	row, err := r.client.Reader(ctx).CustomerAlias.Query().
 		Where(
 			customeralias.ID(id),
@@ -130,7 +137,9 @@ func (r *customerAliasRepository) Get(ctx context.Context, id string) (*paymentm
 	return paymentmatching.CustomerAliasFromEnt(row), nil
 }
 
-func (r *customerAliasRepository) List(ctx context.Context, customerID string, limit, offset int) ([]*paymentmatching.CustomerAlias, int, error) {
+func (r *customerAliasRepository) List(ctx context.Context, customerID string, limit, offset int) (_ []*paymentmatching.CustomerAlias, _ int, err error) {
+	span := StartRepositorySpan(ctx, "customer_alias", "list_customer_aliases", map[string]interface{}{"customer_id": customerID})
+	defer func() { endRepositorySpan(span, err) }()
 	query := r.client.Reader(ctx).CustomerAlias.Query().
 		Where(
 			customeralias.TenantID(types.GetTenantID(ctx)),
@@ -155,8 +164,10 @@ func (r *customerAliasRepository) List(ctx context.Context, customerID string, l
 	return result, total, nil
 }
 
-func (r *customerAliasRepository) Delete(ctx context.Context, id string) error {
-	_, err := r.client.Writer(ctx).CustomerAlias.UpdateOneID(id).
+func (r *customerAliasRepository) Delete(ctx context.Context, id string) (err error) {
+	span := StartRepositorySpan(ctx, "customer_alias", "delete_customer_alias", map[string]interface{}{"customer_alias_id": id})
+	defer func() { endRepositorySpan(span, err) }()
+	_, err = r.client.Writer(ctx).CustomerAlias.UpdateOneID(id).
 		Where(
 			customeralias.TenantID(types.GetTenantID(ctx)),
 			customeralias.EnvironmentID(types.GetEnvironmentID(ctx)),
@@ -175,7 +186,9 @@ func (r *customerAliasRepository) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
-func (r *customerAliasRepository) DeactivateLearned(ctx context.Context, bankTransactionID, customerID string) error {
+func (r *customerAliasRepository) DeactivateLearned(ctx context.Context, bankTransactionID, customerID string) (err error) {
+	span := StartRepositorySpan(ctx, "customer_alias", "deactivate_learned_customer_aliases", map[string]interface{}{"bank_transaction_id": bankTransactionID})
+	defer func() { endRepositorySpan(span, err) }()
 	ids, err := r.client.Writer(ctx).CustomerAlias.Query().
 		Where(
 			customeralias.TenantID(types.GetTenantID(ctx)),

@@ -764,6 +764,10 @@ func (o CustomerQueryOptions) applyEntityQueryOptions(_ context.Context, f *type
 		query = query.Where(customer.IDIn(f.CustomerIDs...))
 	}
 
+	if f.NameContains != "" {
+		query = query.Where(customer.NameContainsFold(f.NameContains))
+	}
+
 	if len(f.NamePrefixes) > 0 {
 		query = query.Where(customerNameHasPrefixFold(f.NamePrefixes))
 	}

@@ -5,6 +5,7 @@ package ent_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -173,6 +174,8 @@ func TestTransactionSearch(t *testing.T) {
 		require.NoError(t, err)
 	})
 	repo := entrepo.NewBankTransactionRepository(f.client, logger.NewNoopLogger())
+	customerRepo := entrepo.NewCustomerRepository(f.client, logger.NewNoopLogger(), cache.NewRedisCache())
+	invoiceRepo := entrepo.NewInvoiceRepository(f.client, logger.NewNoopLogger())
 	customerID, hiddenID := "cust_srch_"+f.run, "cust_srch_hidden_"+f.run
 	f.insertCustomer(t, f.ctx, customerSpec{id: customerID, name: "Squirrelly Tech", email: "s@example.com"})
 	f.insertCustomer(t, f.ctx, customerSpec{id: hiddenID, name: "Hidden Works", email: "h@example.com"})
@@ -180,6 +183,19 @@ func TestTransactionSearch(t *testing.T) {
 	require.NoError(t, err)
 	f.insertInvoice(t, f.ctx, invSpec{id: "inv_srch_" + f.run, customer: customerID, currency: "inr", invoiceStatus: "FINALIZED",
 		paymentStatus: string(types.PaymentStatusPending), number: "TEST-SQ-" + f.run, total: 5000000, remaining: 5000000})
+	// The fixture leaves the invoice's other amounts NULL; the invoice repository reads them as numbers.
+	var numeric []string
+	rows, err := f.client.Writer(f.ctx).QueryContext(f.ctx, `SELECT column_name FROM information_schema.columns
+		WHERE table_name = 'invoices' AND data_type = 'numeric' AND is_nullable = 'YES'`)
+	require.NoError(t, err)
+	for rows.Next() {
+		var column string
+		require.NoError(t, rows.Scan(&column))
+		numeric = append(numeric, column+" = COALESCE("+column+", 0)")
+	}
+	require.NoError(t, rows.Close())
+	_, err = f.client.Writer(f.ctx).ExecContext(f.ctx, "UPDATE invoices SET "+strings.Join(numeric, ", ")+" WHERE id = $1", "inv_srch_"+f.run)
+	require.NoError(t, err)
 
 	lineID, hiddenLine := "btxn_srch_"+f.run, "btxn_srch_hidden_"+f.run
 	_, err = f.client.Writer(f.ctx).ExecContext(f.ctx, `INSERT INTO bank_transactions (id, tenant_id, environment_id, status, created_at, updated_at,
@@ -215,7 +231,19 @@ func TestTransactionSearch(t *testing.T) {
 		"line id":                    {q: lineID, want: 1},
 		"like wildcards are literal": {q: "NEFT%", want: 0},
 	} {
-		_, total, err := repo.ListPage(f.ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), Q: tc.q, SearchTransactionKeys: tc.keys})
+		// The service resolves the customers and invoices named like q through their own repositories.
+		customers, err := customerRepo.List(f.ctx, &types.CustomerFilter{QueryFilter: types.NewDefaultQueryFilter(), NameContains: tc.q})
+		require.NoError(t, err, name)
+		invoices, err := invoiceRepo.List(f.ctx, &types.InvoiceFilter{QueryFilter: types.NewDefaultQueryFilter(), InvoiceNumberContains: tc.q, SkipLineItems: true})
+		require.NoError(t, err, name)
+		filter := &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), Q: tc.q, SearchTransactionKeys: tc.keys}
+		for _, c := range customers {
+			filter.SearchCustomerIDs = append(filter.SearchCustomerIDs, c.ID)
+		}
+		for _, inv := range invoices {
+			filter.SearchInvoiceIDs = append(filter.SearchInvoiceIDs, inv.ID)
+		}
+		_, total, err := repo.ListPage(f.ctx, filter)
 		require.NoError(t, err, name)
 		require.Equal(t, tc.want, total, name)
 	}
