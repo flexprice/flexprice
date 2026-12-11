@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/customer"
@@ -15,7 +14,6 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/agents/services/customermatch"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/ee/service/customerdirectory"
-	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -29,56 +27,29 @@ type classifyScope struct {
 	useAI bool
 	// storeCustomerStage stores each line's customer stage as soon as it is known, for an import's progress.
 	storeCustomerStage bool
-	// maxLines, when set, refuses an unscoped run over more pending lines than this.
-	maxLines int
 	// displaced are lines whose suggested invoices a confirmation just paid, by line.
 	displaced map[string]*types.DisplacedBy
 	// autoApply confirms the lines just classified whose match is certain, when the environment turned it on.
 	autoApply bool
 }
 
-func (s *paymentMatchingService) Classify(ctx context.Context, req dto.ClassifyBankTransactionsRequest) (*dto.ClassifyBankTransactionsResponse, error) {
-	if err := req.Validate(); err != nil {
-		return nil, err
-	}
-	resp, err := s.classify(ctx, classifyScope{lineIDs: req.IDs, maxLines: classifyMaxLines, autoApply: true})
-	if err != nil {
-		return nil, err
-	}
-	// Lines the AI never read and the rules could not place are read in the background, never in the request.
-	s.reclassifier.EnqueueLines(ctx, s, resp.unresolved)
-	return resp.ClassifyBankTransactionsResponse, nil
-}
-
-// classifyResult is a classification run's answer and the lines whose customer stayed unknown.
-type classifyResult struct {
-	*dto.ClassifyBankTransactionsResponse
-	unresolved []string
-}
-
 // classify matches the PENDING lines and stores a suggestion for each line in scope: first whose money it is, then
 // which of that customer's open invoices it pays. Every PENDING line is walked in value-date order, so one invoice is
 // never proposed to two lines; a customer-scoped run reads only those customers' invoices. It writes only the
 // suggestion fields. With useAI, the AI reads every line in scope first; without it, an answer stored earlier is reused.
-func (s *paymentMatchingService) classify(ctx context.Context, scope classifyScope) (*classifyResult, error) {
+func (s *paymentMatchingService) classify(ctx context.Context, scope classifyScope) error {
 	ctx = types.WithForceWriter(ctx)
 	open, err := s.pendingLines(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if len(open) == 0 {
-		// Nothing to match: no customers or invoices are read (invoice finalize and void ask for every customer).
-		return &classifyResult{ClassifyBankTransactionsResponse: &dto.ClassifyBankTransactionsResponse{Counts: map[types.MatchClassification]int{}, Version: paymentClassifierVersion}}, nil
-	}
-	if scope.maxLines > 0 && len(scope.lineIDs) == 0 && len(scope.customerIDs) == 0 && len(open) > scope.maxLines {
-		return nil, ierr.NewErrorf("%d pending lines is more than one request classifies", len(open)).
-			WithHintf("Classify at most %d lines per request, passing their ids", scope.maxLines).
-			WithReportableDetails(map[string]any{"pending_lines": len(open), "max_lines": scope.maxLines}).
-			Mark(ierr.ErrValidation)
+		// Nothing to match: no customers or invoices are read.
+		return nil
 	}
 	run, err := s.newClassifyRun(ctx, open, scope.customerIDs)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	wantedLines := lo.SliceToMap(scope.lineIDs, func(id string) (string, bool) { return id, true })
@@ -86,11 +57,10 @@ func (s *paymentMatchingService) classify(ctx context.Context, scope classifySco
 	inScope := func(line *bankline.BankTransaction) bool { return len(wantedLines) == 0 || wantedLines[line.ID] }
 	if scope.useAI {
 		if err := s.identifyWithAI(ctx, run, lo.Filter(open, func(l *bankline.BankTransaction, _ int) bool { return inScope(l) }), scope.storeCustomerStage); err != nil {
-			return nil, err
+			return err
 		}
 	}
 
-	resp := &classifyResult{ClassifyBankTransactionsResponse: &dto.ClassifyBankTransactionsResponse{Counts: map[types.MatchClassification]int{}, Version: paymentClassifierVersion}}
 	var classified []string
 	for _, line := range open {
 		answer := run.answer(line.ID)
@@ -109,19 +79,14 @@ func (s *paymentMatchingService) classify(ctx context.Context, scope classifySco
 			evidence.Reasons = suggested.reasons
 		}
 		if err := s.saveSuggestion(ctx, line, suggested, evidence, run.now); err != nil {
-			return nil, err
+			return err
 		}
-		resp.Classified++
-		resp.Counts[suggested.classification]++
 		classified = append(classified, line.ID)
-		if answer.evidence == nil && answer.status == "" && s.needsAI(suggested) {
-			resp.unresolved = append(resp.unresolved, line.ID)
-		}
 	}
 	if scope.autoApply {
 		s.autoApply(ctx, classified)
 	}
-	return resp, nil
+	return nil
 }
 
 // newClassifyRun reads what a run over the PENDING lines shares: the invoices (only those customers' when listed) and
@@ -323,11 +288,6 @@ func (s *paymentMatchingService) displacedResult(run *classifyRun, line *banklin
 	result.reasons = append([]string{fmt.Sprintf("%s already paid by the bank line of %s; check whether this is a second payment",
 		strings.Join(displaced.InvoiceNumbers, ", "), displaced.ValueDate.Format("2 Jan 2006"))}, result.reasons...)
 	return result, displaced
-}
-
-// needsAI reports a result whose customer the rules could not settle, which an AI reading may help with.
-func (s *paymentMatchingService) needsAI(result classifierResult) bool {
-	return result.classification == types.MatchClassificationUnknownCustomer || result.classification == types.MatchClassificationCustomerUnclear
 }
 
 func (s *paymentMatchingService) classifierInvoices(ctx context.Context, customerIDs []string) ([]*invoice.Invoice, []*invoice.Invoice, error) {

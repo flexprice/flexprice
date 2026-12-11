@@ -278,22 +278,6 @@ func (r *MarkDuplicateRequest) Validate() error {
 	return validator.ValidateRequest(r)
 }
 
-// ClassifyBankTransactionsRequest classifies the named PENDING lines again, or every PENDING line when none is named.
-type ClassifyBankTransactionsRequest struct {
-	IDs []string `json:"ids,omitempty" validate:"omitempty,max=1000,dive,max=50"`
-}
-
-func (r *ClassifyBankTransactionsRequest) Validate() error {
-	return validator.ValidateRequest(r)
-}
-
-// ClassifyBankTransactionsResponse counts the classifications written.
-type ClassifyBankTransactionsResponse struct {
-	Classified int                               `json:"classified"`
-	Counts     map[types.MatchClassification]int `json:"counts"`
-	Version    string                            `json:"version"`
-}
-
 // InvoicePaymentCandidate is a PENDING bank line that could pay an invoice.
 type InvoicePaymentCandidate struct {
 	BankTransaction *BankTransactionResponse `json:"bank_transaction"`

@@ -241,11 +241,8 @@ func (s *PaymentMatchingSuite) TestAutoApplyAfterReclassifyAndResume() {
 	s.Require().Equal(types.BankTransactionStatusPending, s.line(ctx, ember).ReconciliationStatus, "auto-apply is off at import")
 	s.enableAutoApply(ctx, map[string]interface{}{"enabled": true})
 
-	s.Run("a reclassify of the customer confirms its certain line", func() {
-		params := s.serviceParams
-		reclassifier := NewPaymentReclassifier()
-		reclassifier.Enqueue(ctx, NewPaymentMatchingService(params, reclassifier, nil).(*paymentMatchingService), "cust_ember")
-		s.Require().NoError(reclassifier.Wait(ctx))
+	s.Run("a rematch of the customer confirms its certain line", func() {
+		s.Require().NoError(s.matching.RematchCustomers(ctx, []string{"cust_ember"}))
 		line := s.line(ctx, ember)
 		s.Equal(types.BankTransactionStatusConfirmed, line.ReconciliationStatus)
 		s.Equal(types.ActorIDBankAutoApply, lo.FromPtr(line.ConfirmedBy))
@@ -269,7 +266,7 @@ func (s *PaymentMatchingSuite) TestAutoApplyFailureLeavesTheLineForAPerson() {
 	s.enableAutoApply(ctx, map[string]interface{}{"enabled": true})
 	params := s.serviceParams
 	params.PaymentRepo = failingPayments{s.GetStores().PaymentRepo}
-	imports := NewPaymentImportService(params, nil, nil)
+	imports := NewPaymentImportService(params, nil)
 	csv := "Date,Narration,Txn ID,Credit,Currency\n2026-11-20,NEFT CR EMBER FOODS MOCK-ND-45,TXN-F-1,9065.00,USD\n"
 	done, err := imports.Commit(ctx, upload("fail.csv", []byte(csv), dto.PaymentImportRequest{BankAccountLabel: "Fail Bank"}))
 	s.Require().NoError(err, "auto-apply never fails the import")
@@ -343,8 +340,8 @@ func (s *PaymentMatchingSuite) TestAutoApplyExistingLines() {
 		s.Equal(types.BankTransactionStatusPending, s.line(ctx, got["IRIS ENERGY LLC"].ID).ReconciliationStatus)
 	})
 
-	s.Run("the synchronous classify auto-applies the lines it classifies", func() {
-		_, err := s.matching.Classify(ctx, dto.ClassifyBankTransactionsRequest{IDs: []string{got["IRIS ENERGY LLC"].ID}})
+	s.Run("a classification auto-applies the lines it classifies", func() {
+		err := s.matching.(*paymentMatchingService).classify(ctx, classifyScope{lineIDs: []string{got["IRIS ENERGY LLC"].ID}, autoApply: true})
 		s.Require().NoError(err)
 		iris := s.line(ctx, got["IRIS ENERGY LLC"].ID)
 		s.Equal(types.BankTransactionStatusConfirmed, iris.ReconciliationStatus)

@@ -171,7 +171,7 @@ func (s *PaymentMatchingSuite) TestConfirmAndUndoLockInvoicesInIDOrder() {
 	recorder := &lockOrderInvoices{Repository: s.GetStores().InvoiceRepo}
 	params := s.serviceParams
 	params.InvoiceRepo = recorder
-	matching := NewPaymentMatchingService(params, nil, nil)
+	matching := NewPaymentMatchingService(params, nil)
 
 	reversed := split(0, 0, pays("inv_MOCK-OD-44-3", 6964), pays("inv_MOCK-OD-44-2", 6693))
 	_, err := matching.Confirm(ctx, iris.ID, dto.ConfirmBankTransactionRequest{CustomerID: lo.ToPtr("cust_iris"), Split: reversed})
@@ -280,7 +280,7 @@ func (s *PaymentMatchingSuite) TestARolledBackConfirmEmitsNoWalletOrInvoiceEvent
 	before := s.webhooks(types.WebhookEventWalletTransactionCreated)
 	beforeInvoice := s.webhooks(types.WebhookEventInvoiceUpdatePayment)
 
-	_, err := NewPaymentMatchingService(params, nil, nil).Confirm(ctx, delta.ID, dto.ConfirmBankTransactionRequest{})
+	_, err := NewPaymentMatchingService(params, nil).Confirm(ctx, delta.ID, dto.ConfirmBankTransactionRequest{})
 	s.Require().ErrorContains(err, "forced failure", "the confirmation got as far as its last write")
 	s.Len(lo.Filter(s.payments(ctx), func(p *payment.Payment, _ int) bool { return lo.FromPtr(p.BankTransactionID) == delta.ID }), 2,
 		"its payments were written before the failure (the in-memory store keeps them)")
@@ -291,7 +291,7 @@ func (s *PaymentMatchingSuite) TestARolledBackConfirmEmitsNoWalletOrInvoiceEvent
 	// another line: Granite's money kept whole as credit.
 	params.BankTransactionRepo = s.GetStores().BankTransactionRepo
 	granite := s.classifications(ctx)["GRANITE SYSTEMS INC"]
-	_, err = NewPaymentMatchingService(params, nil, nil).Confirm(ctx, granite.ID, dto.ConfirmBankTransactionRequest{CustomerID: lo.ToPtr("cust_granite"), Split: split(4000, 0, pays("inv_MOCK-ND-22", 1000))})
+	_, err = NewPaymentMatchingService(params, nil).Confirm(ctx, granite.ID, dto.ConfirmBankTransactionRequest{CustomerID: lo.ToPtr("cust_granite"), Split: split(4000, 0, pays("inv_MOCK-ND-22", 1000))})
 	s.Require().NoError(err)
 	s.Equal(before+1, s.webhooks(types.WebhookEventWalletTransactionCreated), "the committed confirm emits its wallet event")
 	s.Greater(s.webhooks(types.WebhookEventInvoiceUpdatePayment), beforeInvoice)
@@ -338,7 +338,7 @@ func (s *PaymentMatchingSuite) TestConfirmBatchKeepsToTheCurrency() {
 
 	params := s.serviceParams
 	params.BankTransactionRepo = reclassifiedLines{s.GetStores().BankTransactionRepo}
-	moved, err := NewPaymentMatchingService(params, nil, nil).ConfirmBatch(ctx, dto.ConfirmBatchRequest{IDs: []string{ember.ID}})
+	moved, err := NewPaymentMatchingService(params, nil).ConfirmBatch(ctx, dto.ConfirmBatchRequest{IDs: []string{ember.ID}})
 	s.Require().NoError(err)
 	s.Equal(1, moved.Skipped, "a line no longer an exact suggestion under its lock is skipped")
 	s.Empty(s.payments(ctx))
@@ -465,9 +465,7 @@ func (s *PaymentMatchingSuite) TestReclassifyWithNothingPendingReadsNoInvoices()
 	counted := &countedInvoiceLists{Repository: s.GetStores().InvoiceRepo}
 	params := s.serviceParams
 	params.InvoiceRepo = counted
-	reclassifier := NewPaymentReclassifier()
-	reclassifier.Enqueue(ctx, NewPaymentMatchingService(params, reclassifier, nil).(*paymentMatchingService), "cust_ember")
-	s.Require().NoError(reclassifier.Wait(ctx))
+	s.Require().NoError(NewPaymentMatchingService(params, nil).RematchCustomers(ctx, []string{"cust_ember"}))
 	s.Zero(counted.lists)
 }
 

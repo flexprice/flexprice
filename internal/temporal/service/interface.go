@@ -17,6 +17,8 @@ type TemporalService interface {
 	// Workflow operations
 	StartWorkflow(ctx context.Context, options models.StartWorkflowOptions, workflow types.TemporalWorkflowType, args ...interface{}) (models.WorkflowRun, error)
 	SignalWorkflow(ctx context.Context, workflowID, runID, signalName string, arg interface{}) error
+	// SignalWithStartWorkflow signals the open workflow with options.ID, starting it first when none is open.
+	SignalWithStartWorkflow(ctx context.Context, signalName string, signalArg interface{}, options models.StartWorkflowOptions, workflow types.TemporalWorkflowType, args ...interface{}) (models.WorkflowRun, error)
 	QueryWorkflow(ctx context.Context, workflowID, runID, queryType string, args ...interface{}) (interface{}, error)
 	CancelWorkflow(ctx context.Context, workflowID, runID string) error
 	TerminateWorkflow(ctx context.Context, workflowID, runID, reason string, details ...interface{}) error

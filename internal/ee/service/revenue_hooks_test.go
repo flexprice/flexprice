@@ -7,6 +7,7 @@ import (
 
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/banktransaction"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
@@ -14,6 +15,8 @@ import (
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/temporal/models"
+	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/assert"
@@ -248,4 +251,48 @@ func TestNotifySubscriptionChanged_SyncsOnlyWhenRevRecEnabled(t *testing.T) {
 			require.Equal(t, 0, countContracts(), "a subscription with no contract gets none")
 		})
 	}
+}
+
+// signalRecorder records the signal-with-starts a hook sends.
+type signalRecorder struct {
+	temporalservice.TemporalService
+	options  []models.StartWorkflowOptions
+	signals  []string
+	args     []interface{}
+	workflow []types.TemporalWorkflowType
+}
+
+func (r *signalRecorder) SignalWithStartWorkflow(_ context.Context, signalName string, signalArg interface{}, options models.StartWorkflowOptions, workflow types.TemporalWorkflowType, _ ...interface{}) (models.WorkflowRun, error) {
+	r.signals = append(r.signals, signalName)
+	r.args = append(r.args, signalArg)
+	r.options = append(r.options, options)
+	r.workflow = append(r.workflow, workflow)
+	return nil, nil
+}
+
+// An invoice change signals its customer to the environment's rematch workflow, only while the environment has
+// pending bank lines and Temporal is on.
+func TestSignalBankTransactionRematch(t *testing.T) {
+	ctx := types.SetTenantID(context.Background(), "tenant_hook")
+	ctx = types.SetEnvironmentID(ctx, "env_hook")
+	store := testutil.NewInMemoryBankTransactionStore(testutil.NewInMemoryInvoiceStore(), testutil.NewInMemoryCustomerStore())
+	params := ServiceParams{Logger: logger.NewNoopLogger(), BankTransactionRepo: store}
+
+	require.NoError(t, signalBankTransactionRematch(ctx, params, nil, "cust_1"), "Temporal off: nothing to do")
+
+	recorder := &signalRecorder{}
+	require.NoError(t, signalBankTransactionRematch(ctx, params, recorder, "cust_1"))
+	assert.Empty(t, recorder.signals, "no pending bank line: no workflow")
+
+	require.NoError(t, store.CreateBulk(ctx, []*banktransaction.BankTransaction{{
+		ID: "btxn_1", ReconciliationStatus: types.BankTransactionStatusPending, Currency: "USD",
+		BaseModel: types.GetDefaultBaseModel(ctx), EnvironmentID: "env_hook",
+	}}))
+	require.NoError(t, signalBankTransactionRematch(ctx, params, recorder, "cust_1"))
+	require.Len(t, recorder.signals, 1)
+	assert.Equal(t, models.BankTransactionRematchSignal, recorder.signals[0])
+	assert.Equal(t, "cust_1", recorder.args[0])
+	assert.Equal(t, "bank-transaction-rematch-tenant_hook-env_hook", recorder.options[0].ID)
+	assert.Equal(t, types.TemporalBankTransactionRematchWorkflow, recorder.workflow[0])
+	assert.Equal(t, types.TemporalBankTransactionRematchWorkflow.TaskQueueName(), recorder.options[0].TaskQueue)
 }

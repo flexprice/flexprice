@@ -54,3 +54,27 @@ func (in BankStatementClassificationWorkflowInput) Validate() error {
 type IdentifyBankStatementCustomersResult struct {
 	Identified int `json:"identified"`
 }
+
+// BankTransactionRematchSignal carries the id of a customer whose invoices changed to the environment's rematch run.
+const BankTransactionRematchSignal = "customer_invoices_changed"
+
+// BankTransactionRematchWorkflowInput matches the PENDING bank lines of customers whose invoices changed again. The
+// signal-with-start that opens a run leaves CustomerIDs empty; a run that continues as new carries the ids not yet run.
+type BankTransactionRematchWorkflowInput struct {
+	TenantID      string   `json:"tenant_id"`
+	EnvironmentID string   `json:"environment_id"`
+	CustomerIDs   []string `json:"customer_ids,omitempty"`
+}
+
+// WorkflowID is one run per environment, so a burst of invoice changes gathers into it.
+// e.g. bank-transaction-rematch-tenant_1-env_1
+func (in BankTransactionRematchWorkflowInput) WorkflowID() string {
+	return "bank-transaction-rematch-" + in.TenantID + "-" + in.EnvironmentID
+}
+
+func (in BankTransactionRematchWorkflowInput) Validate() error {
+	if in.TenantID == "" || in.EnvironmentID == "" {
+		return ierr.NewError("tenant_id and environment_id are required").Mark(ierr.ErrValidation)
+	}
+	return nil
+}

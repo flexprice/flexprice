@@ -40,7 +40,7 @@ confirmed by a person (`matched_by: USER`) or by auto-apply (`matched_by: SYSTEM
 API payments live in `payments` and are listed on the Payments tab (`GET /payments`), never here.
 
 A confirmed line writes payments with `bank_transaction_id` set; they are not rows of their own, the line shows them.
-Payments never go through matching: classify, the AI, the reclassify on invoice change and Resume read only
+Payments never go through matching: classify, the AI, the rematch on invoice change and Resume read only
 `bank_transactions`, and confirm, edit, ignore, duplicate and reopen take a bank line id (a payment id is 404).
 
 ## 4. Data model
@@ -292,9 +292,14 @@ the split is suggested as usual.
 - Every attempt, retries included, takes one call from the hourly allowance; with none left a retry stops.
   `payment_ai_retries: 0` turns retries off. A deadline that passes while waiting to retry is `TIMED_OUT`.
 - Answers are cached for 24 h by the full question (at most 10,000; expired answers are swept when full) and stored in
-  `match_evidence.ai`, so request-time classify and reclassify reuse them. A cached customer no longer in the
-  directory is dropped from the answer. `POST /bank-transactions/classify` never calls the AI in the request; lines it cannot place
-  are queued for the background AI.
+  `match_evidence.ai`, so a rematch after an invoice change and a confirmation's rematch reuse them without asking
+  again. A cached customer no longer in the directory is dropped from the answer.
+- When an invoice is finalized or voided, after the commit, its customer is signalled to the environment's
+  `BankTransactionRematchWorkflow` (ID `bank-transaction-rematch-<tenant>-<environment>`, started by the signal when
+  none is open, and only while the environment has pending lines). It gathers customers for 2 s, matches their
+  pending lines again in one `RematchBankTransactions` activity (rules and stored AI answers, then auto-apply), repeats
+  while more arrive, ends after a quiet gather and continues as new after 100 rematches. A failed rematch is logged and
+  left; the next change or a Resume puts it right. With Temporal off, nothing is rematched.
 
 ## 8. Import progress
 
@@ -368,8 +373,8 @@ becoming paid triggered is not reversed.
 
 **Auto-apply** (setting `bank_transaction_auto_apply`, per tenant and environment, `{enabled: false, min_confidence:
 "0.90"}` by default; `min_confidence` is 0.90 to 1, anything else is a 400). When it is on, the lines a classification run just suggested are
-confirmed without a person, after an import's classification, a resume, a background reclassify and a request-time
-`POST /bank-transactions/classify` (never inside another confirmation's or undo's transaction). The setting is
+confirmed without a person, after an import's classification, a resume and a rematch after an invoice change (never
+inside another confirmation's or undo's transaction). The setting is
 forward-only: switching it on confirms nothing by itself. For the lines already waiting, `confirm-batch` with
 `auto_apply: true` (no ids or range needed; optional ids, range and currency narrow it) takes the PENDING lines this
 rule qualifies at the setting's `min_confidence`, oldest value date first, each re-checked under its lock and
@@ -419,7 +424,7 @@ unaffected.
 | GET | `/transactions` | bank lines only; `view`, `kind` (`bank_transaction` or left out; `payment` is a 400), `reconciliation_status`, `customer_id`, `currency`, `q` (payer, narration, customer name, invoice number suggested, applied or among the candidates, statement transaction id, line id, or amount written with a symbol, code or grouping commas), `received_from`, `received_to`, `file_sha256` (repeated or comma-separated), `classification`, `include=summary` |
 | GET, PUT | `/bank-transactions/{id}` | read; save customer and split |
 | POST | `/bank-transactions/{id}/confirm`, `/reopen`, `/ignore`, `/duplicate` | §9 |
-| POST | `/bank-transactions/confirm-batch` (`ids`, `received_from`, `received_to`, `currency`, `auto_apply`, `dry_run`), `/classify` | bulk; `classify` without ids is a 400 above 1,000 pending lines |
+| POST | `/bank-transactions/confirm-batch` (`ids`, `received_from`, `received_to`, `currency`, `auto_apply`, `dry_run`) | bulk |
 | POST, GET | `/bank-transactions/imports/preview`, `/commit`, `/{sha}/progress`, `/{sha}/classify` | import |
 | GET | `/bank-transactions/imports` | statement files, newest first, grouped from bank lines: `content_sha256`, `file_name` (the name at first import), `first_imported_at`, `lines`, `pending`, `currencies`; paginated |
 | GET | `/invoices/{id}/payment-candidates` | pending lines in the invoice's currency that could pay it, at most 50 |
@@ -435,13 +440,13 @@ not ignored, not duplicates and not `NOT_CUSTOMER_PAYMENT`) by how they were mat
 of an auto-match rate; raw numbers, no percentages. Full fields and errors are in the Transactions API contract.
 
 Code: `internal/ee/service/banktransaction` holds the services (confirm and undo, list, batch, candidates, classify,
-classifier, payer AI, reclassifier, import and progress, the statement readers). Like the other `ee/service`
-subpackages, its constructors take `service.ServiceParams` plus the package's own parts:
-`NewPaymentMatchingService(params, reclassifier, matcher)` and `NewPaymentImportService(params, reclassifier,
+classifier, payer AI, import and progress, the statement readers); the workflows and their activities are in
+`internal/temporal` (`bank_statement_classification_workflow.go`, `bank_transaction_rematch_workflow.go`,
+`activities/banktransaction`). Like the other `ee/service` subpackages, its constructors take `service.ServiceParams`
+plus the package's own parts: `NewPaymentMatchingService(params, matcher)` and `NewPaymentImportService(params,
 matcher)`. The services embed the params, read repositories from them, and build the invoice, wallet and customer services
 from them where they are used, as the rest of `ee/service` does. The service layer never imports the package: invoice
-finalize and void reach the reclassifier through `service.BankTransactionReclassifier`, wired in `cmd/server/main.go`;
-the package calls the service layer's exported `CheckInvoiceCheckoutGate`, `PostPaymentJournal`,
+finalize and void signal the rematch workflow by its ID from `revenue_hooks.go`; the package calls the service layer's exported `CheckInvoiceCheckoutGate`, `PostPaymentJournal`,
 `BankTransactionAutoApply`, `BankStatementAccounts` and `MergeBankStatementAccounts` with its params. Payments mark an undone confirmation with
 `types.PaymentMetadataBankTransactionUndone`.
 
@@ -486,7 +491,7 @@ Service tests on in-memory stores, `-race` clean:
 - aliases: account, name, latest wins, forgotten on undo;
 - after-commit side effects and rollback;
 - auto-apply: every condition of the rule (table-driven), the 0.90 boundary and floor, off by default, two
-  `EXACT_MATCH` lines for one invoice, after import, reclassify and Resume, the system actor on lines and payments, a
+  `EXACT_MATCH` lines for one invoice, after import, rematch and Resume, the system actor on lines and payments, a
   failure left for a person, undo, and the `auto_match` numbers;
 - Postgres (`-tags pgintegration`): the statement-file list, the `file_sha256` and customer filters, the processing
   file left out of needs review in the list and the summary alike, sort, the summary's per-currency amounts and
@@ -498,7 +503,7 @@ off until an environment turns `bank_transaction_auto_apply` on.
 
 ## 14. Open questions and follow-ups
 
-- Rate limits on `classify` and `confirm-batch`, and a cap on concurrent import runs per environment.
+- A rate limit on `confirm-batch`, and a cap on concurrent import runs per environment.
 - Stop an import run from overwriting a newer invoice refresh (review item on stale suggestions).
 - SQL debug logging binds bank values (payer names, narrations); redact bound values for every entity.
 - A journal entry for `WALLET` payments (money kept as credit).

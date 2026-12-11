@@ -236,30 +236,6 @@ func (h *PaymentMatchingHandler) MarkBankTransactionDuplicate(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
-// @Summary Classify bank transactions
-// @ID classifyBankTransactions
-// @Description Runs the matching rules over the pending lines and stores a suggestion for each. When auto-apply is on, the lines it classifies that qualify are confirmed by the system, as after an import. Without ids it classifies every pending line, and is a 400 when there are more than 1,000: send their ids, up to 1,000 per request.
-// @Tags Transactions
-// @Accept json
-// @Produce json
-// @Security ApiKeyAuth
-// @Param request body dto.ClassifyBankTransactionsRequest false "Lines to classify; every pending line when empty"
-// @Success 200 {object} dto.ClassifyBankTransactionsResponse
-// @Router /bank-transactions/classify [post]
-func (h *PaymentMatchingHandler) Classify(c *gin.Context) {
-	var req dto.ClassifyBankTransactionsRequest
-	if err := bindOptionalJSON(c, &req); err != nil {
-		c.Error(err)
-		return
-	}
-	resp, err := h.matching.Classify(c.Request.Context(), req)
-	if err != nil {
-		c.Error(err)
-		return
-	}
-	c.JSON(http.StatusOK, resp)
-}
-
 // @Summary Bank transactions that could pay an invoice
 // @ID getInvoicePaymentCandidates
 // @Description Pending bank lines in the invoice's currency that could pay it, best first, with why; at most 50.

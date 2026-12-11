@@ -339,8 +339,6 @@ func main() {
 			service.NewPaymentService,
 			service.NewPaymentProcessorService,
 			banktransaction.NewPaymentMatchingService,
-			banktransaction.NewPaymentReclassifier,
-			banktransaction.NewBankTransactionReclassifier,
 			banktransaction.NewPaymentPayerMatcher,
 			banktransaction.NewPaymentImportService,
 			service.NewTaskService,
@@ -425,7 +423,6 @@ func main() {
 			telemetry.RegisterHooks,
 			activity.Install,
 			initIntegrationFactory,
-			waitForPaymentReclassifier,
 			startServer,
 		),
 	)
@@ -1003,18 +1000,16 @@ func serviceParamsProviders() fx.Option {
 	return fx.Provide(
 		fx.Annotate(revenue.New, fx.ParamTags(`name:"base"`)),
 		fx.Annotate(selfbilling.New, fx.ParamTags(`name:"base"`)),
-		fx.Annotate(enrichServiceParams, fx.ParamTags(`name:"base"`, ``, ``, ``)),
+		fx.Annotate(enrichServiceParams, fx.ParamTags(`name:"base"`, ``, ``)),
 	)
 }
 
 // enrichServiceParams returns the ServiceParams the rest of the app consumes: the base params plus
-// the revenue-facts service the invoice hooks call, the self-billing hook, the RBAC service and the bank-line
-// reclassify hook.
-func enrichServiceParams(base service.ServiceParams, revenueFacts interfaces.RevenueService, selfBilling selfbilling.Service, rbacService *rbac.RBACService, bankTransactions service.BankTransactionReclassifier) service.ServiceParams {
+// the revenue-facts service the invoice hooks call, the self-billing hook and the RBAC service.
+func enrichServiceParams(base service.ServiceParams, revenueFacts interfaces.RevenueService, selfBilling selfbilling.Service, rbacService *rbac.RBACService) service.ServiceParams {
 	base.RevenueFacts = revenueFacts
 	base.SelfBilling = selfBilling
 	base.RBAC = rbacService
-	base.BankTransactions = bankTransactions
 	return base
 }
 
@@ -1024,10 +1019,4 @@ func provideBillingEntityScope(s service.BillingEntityService) interfaces.Billin
 
 func provideContractExtractionService(client reducto.ReductoClient, log *logger.Logger) extraction.ExtractionServiceInterface {
 	return contractagent.NewContractExtractionService(client, log)
-}
-
-// waitForPaymentReclassifier lets background payment classification (reclassify drains, statement import runs)
-// finish on shutdown, within the stop timeout.
-func waitForPaymentReclassifier(lc fx.Lifecycle, reclassifier *banktransaction.PaymentReclassifier) {
-	lc.Append(fx.Hook{OnStop: reclassifier.Wait})
 }

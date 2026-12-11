@@ -2217,25 +2217,6 @@ definitions:
       updated_at:
         type: string
     type: object
-  ClassifyBankTransactionsRequest:
-    properties:
-      ids:
-        items:
-          type: string
-        maxItems: 1000
-        type: array
-    type: object
-  ClassifyBankTransactionsResponse:
-    properties:
-      classified:
-        type: integer
-      counts:
-        additionalProperties:
-          type: integer
-        type: object
-      version:
-        type: string
-    type: object
   CloneEnvironmentRequest:
     properties:
       name:
@@ -22430,34 +22411,6 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Reopen a bank transaction
-      tags:
-      - Transactions
-  /bank-transactions/classify:
-    post:
-      consumes:
-      - application/json
-      description: 'Runs the matching rules over the pending lines and stores a suggestion
-        for each. When auto-apply is on, the lines it classifies that qualify are
-        confirmed by the system, as after an import. Without ids it classifies every
-        pending line, and is a 400 when there are more than 1,000: send their ids,
-        up to 1,000 per request.'
-      operationId: classifyBankTransactions
-      parameters:
-      - description: Lines to classify; every pending line when empty
-        in: body
-        name: request
-        schema:
-          $ref: '#/definitions/ClassifyBankTransactionsRequest'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/ClassifyBankTransactionsResponse'
-      security:
-      - ApiKeyAuth: []
-      summary: Classify bank transactions
       tags:
       - Transactions
   /bank-transactions/confirm-batch:

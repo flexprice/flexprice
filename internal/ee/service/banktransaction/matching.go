@@ -32,7 +32,6 @@ type PaymentMatchingService interface {
 	Reopen(ctx context.Context, id string, req dto.BankTransactionReasonRequest) (*dto.BankTransactionResponse, error)
 	Ignore(ctx context.Context, id string, req dto.BankTransactionReasonRequest) (*dto.BankTransactionResponse, error)
 	MarkDuplicate(ctx context.Context, id string, req dto.MarkDuplicateRequest) (*dto.BankTransactionResponse, error)
-	Classify(ctx context.Context, req dto.ClassifyBankTransactionsRequest) (*dto.ClassifyBankTransactionsResponse, error)
 	InvoiceCandidates(ctx context.Context, invoiceID string) (*dto.InvoicePaymentCandidatesResponse, error)
 	ListCustomerAliases(ctx context.Context, customerID string, filter *types.QueryFilter) (*dto.ListCustomerAliasesResponse, error)
 	DeleteCustomerAlias(ctx context.Context, aliasID string) error
@@ -41,17 +40,19 @@ type PaymentMatchingService interface {
 	// workflow.
 	IdentifyStatementLines(ctx context.Context, fileSHA256 string) (int, error)
 	ClassifyStatement(ctx context.Context, fileSHA256 string, since time.Time) error
+	// RematchCustomers matches the customers' PENDING lines again after their invoices changed, run by the
+	// environment's rematch workflow.
+	RematchCustomers(ctx context.Context, customerIDs []string) error
 }
 
 type paymentMatchingService struct {
 	service.ServiceParams
-	reclassifier *PaymentReclassifier
-	matcher      *PaymentPayerMatcher
-	classifier   *paymentClassifier
+	matcher    *PaymentPayerMatcher
+	classifier *paymentClassifier
 }
 
-func NewPaymentMatchingService(params service.ServiceParams, reclassifier *PaymentReclassifier, matcher *PaymentPayerMatcher) PaymentMatchingService {
-	return &paymentMatchingService{ServiceParams: params, reclassifier: reclassifier, matcher: matcher, classifier: &paymentClassifier{}}
+func NewPaymentMatchingService(params service.ServiceParams, matcher *PaymentPayerMatcher) PaymentMatchingService {
+	return &paymentMatchingService{ServiceParams: params, matcher: matcher, classifier: &paymentClassifier{}}
 }
 
 const (
@@ -61,8 +62,6 @@ const (
 	confirmBatchPageSize = 200
 	// invoiceCandidatesMax caps the bank lines one invoice's payment candidates list.
 	invoiceCandidatesMax = 50
-	// classifyMaxLines caps the lines one classify request handles; more must be sent by id, a page at a time.
-	classifyMaxLines = 1000
 	// resolverNamesakeLookups bounds the customers a narrowed run checks for namesakes, and the namesakes read per name.
 	resolverNamesakeLookups = 50
 	// resolverPayerNamesakes bounds the customers read for the payers' names in one run; resolverMinPrefix is the

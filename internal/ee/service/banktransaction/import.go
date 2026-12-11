@@ -52,13 +52,12 @@ type PaymentImportUpload struct {
 
 type paymentImportService struct {
 	service.ServiceParams
-	reclassifier *PaymentReclassifier
-	matcher      *PaymentPayerMatcher
-	parser       *statementParser
+	matcher *PaymentPayerMatcher
+	parser  *statementParser
 }
 
-func NewPaymentImportService(params service.ServiceParams, reclassifier *PaymentReclassifier, matcher *PaymentPayerMatcher) PaymentImportService {
-	return &paymentImportService{ServiceParams: params, reclassifier: reclassifier, matcher: matcher, parser: &statementParser{}}
+func NewPaymentImportService(params service.ServiceParams, matcher *PaymentPayerMatcher) PaymentImportService {
+	return &paymentImportService{ServiceParams: params, matcher: matcher, parser: &statementParser{}}
 }
 
 // invoiceNumberRuns finds each letter run of an invoice number and whether digits follow it.

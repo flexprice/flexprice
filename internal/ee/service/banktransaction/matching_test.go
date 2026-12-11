@@ -59,8 +59,8 @@ func (s *PaymentMatchingSuite) SetupTest() {
 		HostedInvoiceTokenRepo: st.HostedInvoiceTokenRepo, BillingInstalmentRepo: st.BillingInstalmentRepo, CreditNoteRepo: st.CreditNoteRepo,
 		EventPublisher: s.GetPublisher(), WebhookPublisher: s.GetWebhookPublisher(), AlertLogsRepo: st.AlertLogsRepo, UserRepo: st.UserRepo,
 	}
-	s.matching = NewPaymentMatchingService(s.serviceParams, nil, nil)
-	s.imports = NewPaymentImportService(s.serviceParams, nil, nil)
+	s.matching = NewPaymentMatchingService(s.serviceParams, nil)
+	s.imports = NewPaymentImportService(s.serviceParams, nil)
 	s.seedInvoices()
 }
 
@@ -359,9 +359,6 @@ func (s *PaymentMatchingSuite) TestImportLifecycle() {
 		s.Equal(2*paymentImportBatch+37, done.Summary["created"])
 		s.True(lo.EveryBy(done.Rows, func(r types.StatementRow) bool { return r.BankTransactionID != "" }))
 		s.True(lo.EveryBy(done.Rows, func(r types.StatementRow) bool { return s.line(ctx, r.BankTransactionID).Classification != nil }))
-
-		_, err = s.matching.Classify(ctx, dto.ClassifyBankTransactionsRequest{})
-		s.True(ierr.IsValidation(err), "more than %d pending lines are classified by id, a page at a time: %v", classifyMaxLines, err)
 	})
 
 	s.Run("lines written before a failed insert are still classified", func() {
@@ -372,7 +369,7 @@ func (s *PaymentMatchingSuite) TestImportLifecycle() {
 		}
 		params := s.serviceParams
 		params.BankTransactionRepo = &secondInsertFails{Repository: s.GetStores().BankTransactionRepo}
-		_, err := NewPaymentImportService(params, nil, nil).Commit(ctx, upload("partial.csv", []byte(b.String()), dto.PaymentImportRequest{BankAccountLabel: "Partial Bank"}))
+		_, err := NewPaymentImportService(params, nil).Commit(ctx, upload("partial.csv", []byte(b.String()), dto.PaymentImportRequest{BankAccountLabel: "Partial Bank"}))
 		s.Require().Error(err)
 
 		filter := types.NewNoLimitBankTransactionFilter()
@@ -831,8 +828,7 @@ func (s *PaymentMatchingSuite) TestClassifyLeavesPeoplesDecisionsAlone() {
 	_, err = s.matching.UpdateBankTransaction(ctx, ember.ID, dto.UpdateBankTransactionRequest{CustomerID: lo.ToPtr("cust_granite")})
 	s.Require().NoError(err)
 
-	_, err = s.matching.Classify(ctx, dto.ClassifyBankTransactionsRequest{})
-	s.Require().NoError(err)
+	s.Require().NoError(s.matching.(*paymentMatchingService).classify(ctx, classifyScope{}))
 	after := s.line(ctx, hooli.ID)
 	s.Equal(before.ClassifiedAt, after.ClassifiedAt, "an ignored line is not classified again")
 	s.Equal(types.BankTransactionStatusIgnored, after.ReconciliationStatus)
@@ -1043,16 +1039,13 @@ func (s *PaymentMatchingSuite) TestRequestValidation() {
 	s.True(ierr.IsValidation(err), "%v", err)
 }
 
-func (s *PaymentMatchingSuite) TestReclassifyAfterAnInvoiceChangeIsScopedToItsCustomer() {
+func (s *PaymentMatchingSuite) TestRematchAfterAnInvoiceChangeIsScopedToItsCustomer() {
 	ctx := s.GetContext()
 	s.importStatement(ctx, "acme-sandbox-statement-nov-1.csv")
 	got := s.classifications(ctx)
 	ember, hooli := got["EMBER FOODS"].Match.ClassifiedAt, got["HOOLI INC"].Match.ClassifiedAt
 
-	reclassifier := NewPaymentReclassifier()
-	reclassifier.Enqueue(ctx, s.matching.(*paymentMatchingService), "cust_ember")
-	reclassifier.Enqueue(ctx, s.matching.(*paymentMatchingService), "cust_ember")
-	s.Require().NoError(reclassifier.Wait(ctx), "the run finishes before the test reads, and before the suite resets its stores")
+	s.Require().NoError(s.matching.RematchCustomers(ctx, []string{"cust_ember"}))
 
 	s.True(s.line(ctx, got["EMBER FOODS"].ID).ClassifiedAt.After(*ember), "the customer's lines are classified again")
 	line := s.line(ctx, got["HOOLI INC"].ID)
@@ -1066,7 +1059,7 @@ func (s *PaymentMatchingSuite) TestReclassifyAfterAnInvoiceChangeIsScopedToItsCu
 		ID: "cust_juniper_twin", ExternalID: "ext_cust_juniper_twin", Name: "Juniper Energy Pvt Ltd", BaseModel: types.GetDefaultBaseModel(ctx),
 	}))
 	matching := s.matching.(*paymentMatchingService)
-	_, err := matching.classify(ctx, classifyScope{customerIDs: []string{"cust_juniper"}})
+	err := matching.classify(ctx, classifyScope{customerIDs: []string{"cust_juniper"}})
 	s.Require().NoError(err)
 	s.Equal(*juniper.ClassifiedAt, *s.line(ctx, juniper.ID).ClassifiedAt, "no fresh suggestion for Juniper from a name two customers share")
 }
@@ -1267,10 +1260,10 @@ func (s *PaymentMatchingSuite) TestAIReadsEveryRowAndOnlySuggestsTheCustomer() {
 	cfg.CustomerMatch = config.CustomerMatchConfig{Enabled: true, PaymentCallsPerHour: 10, PaymentCostUSDPerDay: 1}
 	params := s.serviceParams
 	matcher := NewPaymentPayerMatcher(fake, &cfg)
-	matching := NewPaymentMatchingService(params, nil, matcher).(*paymentMatchingService)
+	matching := NewPaymentMatchingService(params, matcher).(*paymentMatchingService)
 	all := []string{orchid1, orchid2, madeUp, ember, orchidExact}
 
-	_, err := matching.classify(ctx, classifyScope{lineIDs: all, useAI: true})
+	err := matching.classify(ctx, classifyScope{lineIDs: all, useAI: true})
 	s.Require().NoError(err)
 	s.Equal(5, fake.calls, "the AI reads every row, one call each")
 
@@ -1303,7 +1296,7 @@ func (s *PaymentMatchingSuite) TestAIReadsEveryRowAndOnlySuggestsTheCustomer() {
 
 	s.Run("a later run without the AI reuses its stored answer", func() {
 		fake.calls = 0
-		_, err := NewPaymentMatchingService(params, nil, matcher).(*paymentMatchingService).classify(ctx, classifyScope{lineIDs: []string{orchid1}})
+		err := NewPaymentMatchingService(params, matcher).(*paymentMatchingService).classify(ctx, classifyScope{lineIDs: []string{orchid1}})
 		s.Require().NoError(err)
 		s.Equal(0, fake.calls)
 		rec, err := s.GetStores().BankTransactionRepo.Get(ctx, orchid1)
@@ -1315,7 +1308,7 @@ func (s *PaymentMatchingSuite) TestAIReadsEveryRowAndOnlySuggestsTheCustomer() {
 	s.Run("rows over the hourly allowance are classified by rules only, which ai_status says", func() {
 		cfg.CustomerMatch.PaymentCallsPerHour = 1
 		matcher = NewPaymentPayerMatcher(&fakePayerMatcher{configured: true}, &cfg)
-		_, err := NewPaymentMatchingService(params, nil, matcher).(*paymentMatchingService).classify(ctx, classifyScope{lineIDs: []string{madeUp, ember}, useAI: true})
+		err := NewPaymentMatchingService(params, matcher).(*paymentMatchingService).classify(ctx, classifyScope{lineIDs: []string{madeUp, ember}, useAI: true})
 		s.Require().NoError(err)
 		statuses := []types.AIStatus{}
 		for _, id := range []string{madeUp, ember} {
@@ -1331,9 +1324,8 @@ func (s *PaymentMatchingSuite) TestAIReadsEveryRowAndOnlySuggestsTheCustomer() {
 		cfg.CustomerMatch = config.CustomerMatchConfig{Enabled: true, PaymentAIRetries: 1}
 		failing := &failingMatcher{err: ierr.NewError("provider down").Mark(ierr.ErrHTTPClient)}
 		matcher = NewPaymentPayerMatcher(failing, &cfg)
-		resp, err := NewPaymentMatchingService(params, nil, matcher).(*paymentMatchingService).classify(ctx, classifyScope{lineIDs: []string{orchid2}, useAI: true})
+		err := NewPaymentMatchingService(params, matcher).(*paymentMatchingService).classify(ctx, classifyScope{lineIDs: []string{orchid2}, useAI: true})
 		s.Require().NoError(err, "a failed AI call never fails the run")
-		s.Equal(1, resp.Classified)
 		s.Equal(2, failing.calls, "one try and one retry")
 		rec, err := s.GetStores().BankTransactionRepo.Get(ctx, orchid2)
 		s.Require().NoError(err)
@@ -1343,7 +1335,7 @@ func (s *PaymentMatchingSuite) TestAIReadsEveryRowAndOnlySuggestsTheCustomer() {
 
 		failing = &failingMatcher{err: context.DeadlineExceeded}
 		matcher = NewPaymentPayerMatcher(failing, &cfg)
-		_, err = NewPaymentMatchingService(params, nil, matcher).(*paymentMatchingService).classify(ctx, classifyScope{lineIDs: []string{orchid2}, useAI: true})
+		err = NewPaymentMatchingService(params, matcher).(*paymentMatchingService).classify(ctx, classifyScope{lineIDs: []string{orchid2}, useAI: true})
 		s.Require().NoError(err)
 		rec, err = s.GetStores().BankTransactionRepo.Get(ctx, orchid2)
 		s.Require().NoError(err)
@@ -1352,30 +1344,11 @@ func (s *PaymentMatchingSuite) TestAIReadsEveryRowAndOnlySuggestsTheCustomer() {
 
 	s.Run("without a configured model classification still runs", func() {
 		matcher = NewPaymentPayerMatcher(&fakePayerMatcher{configured: false}, &cfg)
-		resp, err := NewPaymentMatchingService(params, nil, matcher).(*paymentMatchingService).classify(ctx, classifyScope{lineIDs: []string{madeUp}, useAI: true})
+		err := NewPaymentMatchingService(params, matcher).(*paymentMatchingService).classify(ctx, classifyScope{lineIDs: []string{madeUp}, useAI: true})
 		s.Require().NoError(err)
-		s.Equal(1, resp.Classified)
 		rec, err := s.GetStores().BankTransactionRepo.Get(ctx, madeUp)
 		s.Require().NoError(err)
 		s.Equal(types.AIStatusNotConfigured, rec.MatchEvidence.AIStatus)
-	})
-
-	s.Run("a request-time classify never waits for the AI; the background reads the row", func() {
-		// A row with no AI answer stored yet, so it is eligible.
-		s.Require().NoError(s.GetStores().BankTransactionRepo.SaveSuggestion(ctx, &bankline.BankTransaction{
-			ID: madeUp, BaseModel: types.BaseModel{UpdatedAt: time.Now()},
-		}))
-		gate := &gatedMatcher{release: make(chan struct{})}
-		matcher = NewPaymentPayerMatcher(gate, &cfg)
-		reclassifier := NewPaymentReclassifier()
-		_, err := NewPaymentMatchingService(params, reclassifier, matcher).Classify(ctx, dto.ClassifyBankTransactionsRequest{IDs: []string{madeUp}})
-		s.Require().NoError(err, "the request answered while the AI call is still held")
-
-		close(gate.release)
-		s.Require().NoError(reclassifier.Wait(ctx))
-		gate.mu.Lock()
-		defer gate.mu.Unlock()
-		s.Equal(1, gate.calls, "the background worker asked about the row")
 	})
 }
 
@@ -1437,7 +1410,7 @@ func (s *PaymentMatchingSuite) TestAIReferencesFeedTheInvoiceStage() {
 		cfg.CustomerMatch = config.CustomerMatchConfig{Enabled: true}
 		params := s.serviceParams
 		matcher := NewPaymentPayerMatcher(fake, &cfg)
-		_, err := NewPaymentMatchingService(params, nil, matcher).(*paymentMatchingService).classify(ctx, classifyScope{lineIDs: []string{lineID}, useAI: true})
+		err := NewPaymentMatchingService(params, matcher).(*paymentMatchingService).classify(ctx, classifyScope{lineIDs: []string{lineID}, useAI: true})
 		s.Require().NoError(err)
 		rec, err := s.GetStores().BankTransactionRepo.Get(ctx, lineID)
 		s.Require().NoError(err)
@@ -1597,23 +1570,20 @@ func (s *PaymentMatchingSuite) TestPaymentRowsAreMatchedBySystemAndNeverMatched(
 	cfg.CustomerMatch = config.CustomerMatchConfig{Enabled: true}
 	params := s.serviceParams
 	matcher := NewPaymentPayerMatcher(fake, &cfg)
-	reclassifier := NewPaymentReclassifier()
-	imports, matching := NewPaymentImportService(params, reclassifier, matcher), NewPaymentMatchingService(params, reclassifier, matcher)
+	imports, matching := NewPaymentImportService(params, matcher), NewPaymentMatchingService(params, matcher)
 
 	csv := "Date,Narration,Payer,Credit,Currency\n2026-11-25,NEFT CR MOCK-ND-45,EMBER FOODS,9065.00,USD\n"
 	done, err := imports.Commit(ctx, upload("sys.csv", []byte(csv), dto.PaymentImportRequest{BankAccountLabel: "Sys Bank"}))
 	s.Require().NoError(err)
 	line := done.Rows[0].BankTransactionID
 
-	// Every way into matching: a background classify of everything with the AI, a request-time classify naming the
-	// payments, and the invoice-change reclassify for the payments' customer.
-	_, err = matching.(*paymentMatchingService).classify(ctx, classifyScope{useAI: true})
+	// Every way into matching: a classify of everything with the AI, one naming the payments, and the invoice-change
+	// rematch for the payments' customer.
+	err = matching.(*paymentMatchingService).classify(ctx, classifyScope{useAI: true})
 	s.Require().NoError(err)
-	resp, err := matching.Classify(ctx, dto.ClassifyBankTransactionsRequest{IDs: []string{"pay_recorded", "pay_link"}})
-	s.Require().NoError(err)
-	s.Zero(resp.Classified, "a payment id names no bank line")
-	reclassifier.Enqueue(ctx, NewPaymentMatchingService(params, reclassifier, matcher).(*paymentMatchingService), "cust_ember")
-	s.Require().NoError(reclassifier.Wait(ctx))
+	err = matching.(*paymentMatchingService).classify(ctx, classifyScope{lineIDs: []string{"pay_recorded", "pay_link"}, autoApply: true})
+	s.Require().NoError(err, "a payment id names no bank line")
+	s.Require().NoError(matching.RematchCustomers(ctx, []string{"cust_ember"}))
 
 	s.NotEmpty(fake.asked)
 	for _, q := range fake.asked {

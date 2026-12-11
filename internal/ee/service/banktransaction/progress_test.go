@@ -83,8 +83,8 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 	cfg.CustomerMatch = config.CustomerMatchConfig{Enabled: true, PaymentAIConcurrency: 2}
 	params := s.serviceParams
 	matcher := NewPaymentPayerMatcher(gate, &cfg)
-	imports := NewPaymentImportService(params, nil, matcher)
-	matching := NewPaymentMatchingService(params, nil, matcher)
+	imports := NewPaymentImportService(params, matcher)
+	matching := NewPaymentMatchingService(params, matcher)
 	var once sync.Once
 	release := func() { once.Do(func() { close(gate.release) }) }
 	s.T().Cleanup(release)
@@ -197,7 +197,7 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 		s.Require().NoError(err)
 		staleParams := params
 		staleParams.BankTransactionRepo = staleVersionLines{s.GetStores().BankTransactionRepo}
-		_, err = NewPaymentImportService(staleParams, nil, matcher).Resume(ctx, sha)
+		_, err = NewPaymentImportService(staleParams, matcher).Resume(ctx, sha)
 		s.Require().NoError(err)
 		s.Require().NoError(temporal.finish(ctx, matching))
 
@@ -222,10 +222,10 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 		s.Equal(1, progress.AI.Retryable, "the failed line; NOT_CONFIGURED is never retried")
 
 		offMatcher := NewPaymentPayerMatcher(gate, &config.Configuration{})
-		offProgress, err := NewPaymentImportService(params, nil, offMatcher).Progress(ctx, sha)
+		offProgress, err := NewPaymentImportService(params, offMatcher).Progress(ctx, sha)
 		s.Require().NoError(err)
 		s.Zero(offProgress.AI.Retryable, "nothing is retryable while the AI is not configured")
-		off, err := NewPaymentImportService(params, nil, offMatcher).Resume(ctx, sha)
+		off, err := NewPaymentImportService(params, offMatcher).Resume(ctx, sha)
 		s.Require().NoError(err)
 		s.Zero(off.AIRetried, "nothing is retried while the AI is not configured")
 
@@ -297,7 +297,7 @@ func TestImportProgressETACountsOnlyTheRunsWork(t *testing.T) {
 func (s *PaymentMatchingSuite) TestADuplicateImportStartJoinsTheRunningWorkflow() {
 	ctx := s.GetContext()
 	temporal := newFakeTemporal().use(s)
-	imports := NewPaymentImportService(s.serviceParams, nil, nil)
+	imports := NewPaymentImportService(s.serviceParams, nil)
 	csv := []byte("Date,Narration,Payer,Credit,Currency\n2026-11-20,NEFT CR MOCK-ND-45,EMBER FOODS,9065.00,USD\n")
 	sum := sha256.Sum256(csv)
 	sha := hex.EncodeToString(sum[:])
@@ -321,7 +321,7 @@ func (s *PaymentMatchingSuite) TestADuplicateImportStartJoinsTheRunningWorkflow(
 	s.Equal(1, progress.Total)
 	s.Len(temporal.starts, 2, "Resume starts nothing while the run is open")
 
-	s.readyProgress(temporal, NewPaymentMatchingService(s.serviceParams, nil, nil), imports, sha)
+	s.readyProgress(temporal, NewPaymentMatchingService(s.serviceParams, nil), imports, sha)
 	s.NotNil(s.line(ctx, committed.Rows[0].BankTransactionID).ClassifiedAt)
 }
 

@@ -24,7 +24,7 @@ func notifyInvoiceFinalized(ctx context.Context, params ServiceParams, invoiceID
 			return rs.FinalizeSubscriptionPeriod(ctx, invoiceID)
 		})
 	postInvoiceJournal(ctx, params, invoiceID)
-	reclassifyBankTransactions(ctx, params, customerID)
+	rematchBankTransactions(ctx, params, customerID)
 }
 
 // notifyInvoiceVoided is the void-side twin of notifyInvoiceFinalized.
@@ -35,16 +35,68 @@ func notifyInvoiceVoided(ctx context.Context, params ServiceParams, invoiceID, c
 			return rs.RevertInvoiceFacts(ctx, invoiceID)
 		})
 	postInvoiceJournal(ctx, params, invoiceID)
-	reclassifyBankTransactions(ctx, params, customerID)
+	rematchBankTransactions(ctx, params, customerID)
 }
 
-// reclassifyBankTransactions queues the invoice customer's pending bank lines for a fresh match suggestion; best effort,
-// after the commit and off the request path.
-func reclassifyBankTransactions(ctx context.Context, params ServiceParams, customerID string) {
-	if params.BankTransactions == nil || customerID == "" {
+// rematchBankTransactions asks the environment's rematch workflow to match the customer's pending bank lines again,
+// after the commit and off the request path; best effort.
+func rematchBankTransactions(ctx context.Context, params ServiceParams, customerID string) {
+	if customerID == "" || params.BankTransactionRepo == nil {
 		return
 	}
-	params.BankTransactions.Reclassify(ctx, params, customerID)
+	detached := types.WithoutDBTransaction(context.WithoutCancel(ctx))
+
+	start := func() {
+		asyncCtx, cancel := context.WithTimeout(detached, 30*time.Second)
+		go func() {
+			defer cancel()
+			defer func() {
+				if r := recover(); r != nil {
+					params.Logger.Error(asyncCtx, "panic while requesting a bank transaction rematch",
+						"error", fmt.Sprintf("%v", r),
+						"customer_id", customerID)
+				}
+			}()
+
+			if err := signalBankTransactionRematch(asyncCtx, params, temporalservice.GetGlobalTemporalService(), customerID); err != nil {
+				params.Logger.Error(asyncCtx, "failed to request a bank transaction rematch",
+					"error", err,
+					"customer_id", customerID)
+			}
+		}()
+	}
+
+	if !types.RegisterPostCommit(ctx, start) {
+		start()
+	}
+}
+
+// signalBankTransactionRematch signals the customer to the environment's rematch workflow, starting it when none is
+// open; it does nothing while Temporal is off (temporalSvc nil) or the environment has no pending bank lines.
+func signalBankTransactionRematch(ctx context.Context, params ServiceParams, temporalSvc temporalservice.TemporalService, customerID string) error {
+	if temporalSvc == nil {
+		return nil
+	}
+
+	filter := &types.BankTransactionFilter{
+		QueryFilter:            types.NewDefaultQueryFilter(),
+		ReconciliationStatuses: []types.BankTransactionStatus{types.BankTransactionStatusPending},
+	}
+	filter.Limit = lo.ToPtr(1)
+	pending, err := params.BankTransactionRepo.List(ctx, filter)
+	if err != nil {
+		return err
+	}
+	if len(pending) == 0 {
+		return nil
+	}
+
+	in := models.BankTransactionRematchWorkflowInput{TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx)}
+	_, err = temporalSvc.SignalWithStartWorkflow(ctx, models.BankTransactionRematchSignal, customerID, models.StartWorkflowOptions{
+		ID:        in.WorkflowID(),
+		TaskQueue: types.TemporalBankTransactionRematchWorkflow.TaskQueueName(),
+	}, types.TemporalBankTransactionRematchWorkflow, in)
+	return err
 }
 
 // postInvoiceJournal posts the invoice's journal entries after commit.

@@ -1,8 +1,6 @@
 package service
 
 import (
-	"context"
-
 	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/flexprice/flexprice/internal/config"
 	domainActivity "github.com/flexprice/flexprice/internal/domain/activity"
@@ -226,14 +224,6 @@ type ServiceParams struct {
 
 	// Gates analytics exports; nil denies.
 	RBAC *rbac.RBACService
-	// BankTransactions matches a customer's pending bank lines again when its invoices change. Implemented by
-	// internal/ee/service/banktransaction and injected in main; nil skips it.
-	BankTransactions BankTransactionReclassifier
-}
-
-// BankTransactionReclassifier is told that a customer's invoices changed, so its pending bank lines are matched again.
-type BankTransactionReclassifier interface {
-	Reclassify(ctx context.Context, params ServiceParams, customerID string)
 }
 
 // Common service params

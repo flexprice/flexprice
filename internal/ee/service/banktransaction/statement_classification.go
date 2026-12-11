@@ -80,7 +80,7 @@ func (s *paymentMatchingService) ClassifyStatement(ctx context.Context, fileSHA2
 	if len(lineIDs) == 0 {
 		return nil
 	}
-	_, err = s.classify(ctx, classifyScope{lineIDs: lineIDs, autoApply: true})
+	err = s.classify(ctx, classifyScope{lineIDs: lineIDs, autoApply: true})
 	return err
 }
 
@@ -94,8 +94,8 @@ func (s *paymentMatchingService) identified(line *bankline.BankTransaction) bool
 func (s *paymentImportService) classifyImported(ctx context.Context, fileSHA256 string, lineIDs []string) {
 	temporal := bankTransactionTemporal()
 	if temporal == nil {
-		matching := NewPaymentMatchingService(s.ServiceParams, s.reclassifier, s.matcher).(*paymentMatchingService)
-		if _, err := matching.classify(ctx, classifyScope{lineIDs: lineIDs, useAI: true, storeCustomerStage: true, autoApply: true}); err != nil {
+		matching := NewPaymentMatchingService(s.ServiceParams, s.matcher).(*paymentMatchingService)
+		if err := matching.classify(ctx, classifyScope{lineIDs: lineIDs, useAI: true, storeCustomerStage: true, autoApply: true}); err != nil {
 			s.Logger.Error(ctx, "failed to classify bank transactions after a statement import", "error", err, "file_sha256", fileSHA256)
 		}
 		return
@@ -169,4 +169,8 @@ func (s *paymentMatchingService) processingFiles(ctx context.Context) ([]string,
 		}
 	}
 	return processing, nil
+}
+
+func (s *paymentMatchingService) RematchCustomers(ctx context.Context, customerIDs []string) error {
+	return s.classify(ctx, classifyScope{customerIDs: customerIDs, autoApply: true})
 }

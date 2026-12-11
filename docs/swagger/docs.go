@@ -1526,45 +1526,6 @@ const docTemplate = `{
                 "x-scope": "read"
             }
         },
-        "/bank-transactions/classify": {
-            "post": {
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ],
-                "description": "Runs the matching rules over the pending lines and stores a suggestion for each. When auto-apply is on, the lines it classifies that qualify are confirmed by the system, as after an import. Without ids it classifies every pending line, and is a 400 when there are more than 1,000: send their ids, up to 1,000 per request.",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Transactions"
-                ],
-                "summary": "Classify bank transactions",
-                "operationId": "classifyBankTransactions",
-                "parameters": [
-                    {
-                        "description": "Lines to classify; every pending line when empty",
-                        "name": "request",
-                        "in": "body",
-                        "schema": {
-                            "$ref": "#/definitions/ClassifyBankTransactionsRequest"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/ClassifyBankTransactionsResponse"
-                        }
-                    }
-                }
-            }
-        },
         "/bank-transactions/confirm-batch": {
             "post": {
                 "security": [
@@ -23741,35 +23702,6 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "updated_at": {
-                    "type": "string"
-                }
-            }
-        },
-        "ClassifyBankTransactionsRequest": {
-            "type": "object",
-            "properties": {
-                "ids": {
-                    "type": "array",
-                    "maxItems": 1000,
-                    "items": {
-                        "type": "string"
-                    }
-                }
-            }
-        },
-        "ClassifyBankTransactionsResponse": {
-            "type": "object",
-            "properties": {
-                "classified": {
-                    "type": "integer"
-                },
-                "counts": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "integer"
-                    }
-                },
-                "version": {
                     "type": "string"
                 }
             }

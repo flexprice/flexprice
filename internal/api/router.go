@@ -646,7 +646,6 @@ func NewRouter(
 			bankTransactions.GET("/imports", observe(types.EntityPayment), handlers.PaymentMatching.ListImports)
 			bankTransactions.GET("/imports/:content_sha256/progress", observe(types.EntityPayment), handlers.PaymentMatching.GetImportProgress)
 			bankTransactions.POST("/imports/:content_sha256/classify", write(types.EntityPayment, types.ActionWrite), handlers.PaymentMatching.ResumeImportClassification)
-			bankTransactions.POST("/classify", write(types.EntityPayment, types.ActionWrite), handlers.PaymentMatching.Classify)
 			bankTransactions.POST("/confirm-batch", write(types.EntityPayment, types.ActionWrite), handlers.PaymentMatching.ConfirmBatch)
 			bankTransactions.GET("/:id", observe(types.EntityPayment), handlers.PaymentMatching.GetBankTransaction)
 			bankTransactions.PUT("/:id", write(types.EntityPayment, types.ActionWrite), handlers.PaymentMatching.UpdateBankTransaction)

@@ -185,7 +185,7 @@ func (s *paymentMatchingService) refreshDisplaced(ctx context.Context, line *ban
 	if len(displaced) == 0 {
 		return nil
 	}
-	_, err = s.classify(ctx, classifyScope{lineIDs: lo.Keys(displaced), customerIDs: []string{customerID}, displaced: displaced})
+	err = s.classify(ctx, classifyScope{lineIDs: lo.Keys(displaced), customerIDs: []string{customerID}, displaced: displaced})
 	return err
 }
 
@@ -310,7 +310,7 @@ func (s *paymentMatchingService) Reopen(ctx context.Context, id string, req dto.
 	if undone != nil {
 		// The customer's invoices are open again: their pending lines, this one included, are suggested afresh, after
 		// the commit so the re-match holds none of the undo's locks.
-		if _, err := s.classify(ctx, classifyScope{customerIDs: []string{lo.FromPtr(undone.CustomerID)}}); err != nil {
+		if err := s.classify(ctx, classifyScope{customerIDs: []string{lo.FromPtr(undone.CustomerID)}}); err != nil {
 			s.Logger.Error(ctx, "failed to suggest again after undoing a bank transaction confirmation", "error", err, "bank_transaction_id", undone.ID)
 		}
 	}
