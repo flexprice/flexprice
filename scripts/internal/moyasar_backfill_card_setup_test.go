@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/payment"
 	"github.com/flexprice/flexprice/internal/ee/service"
@@ -92,12 +93,20 @@ func (s *MoyasarBackfillCardSetupSuite) SetupTest() {
 		WebhookHandler: moyasarwebhook.NewHandler(s.client, nil, nil, nil, s.lifecycle, s.GetLogger()),
 	}
 	s.backfill = &moyasarCardSetupBackfill{
-		paymentRepo: stores.PaymentRepo,
-		scope:       s.scope,
+		connectionRepo: stores.ConnectionRepo,
+		paymentRepo:    stores.PaymentRepo,
+		scope:          s.scope,
 		moyasar: func(context.Context) (*integration.MoyasarIntegration, error) {
 			return moyasarIntegration, nil
 		},
 	}
+	s.Require().NoError(stores.ConnectionRepo.Create(s.GetContext(), &connection.Connection{
+		ID:            "conn_moyasar_backfill",
+		Name:          "Moyasar",
+		ProviderType:  types.SecretProviderMoyasar,
+		EnvironmentID: types.GetEnvironmentID(s.GetContext()),
+		BaseModel:     types.GetDefaultBaseModel(s.GetContext()),
+	}))
 
 	s.customer = &customer.Customer{
 		ID:         "cust_moyasar_backfill",
@@ -243,4 +252,17 @@ func (s *MoyasarBackfillCardSetupSuite) TestScopeError_CountedAndSkipped() {
 	s.Equal(1, summary.errors)
 	s.Zero(summary.returned)
 	s.Empty(s.client.voided)
+}
+
+func (s *MoyasarBackfillCardSetupSuite) TestNoMoyasarConnection_NothingScanned() {
+	failedID := s.failedSetupPayment("mp_declined")
+	s.charge(failedID, "mp_paid", moyasar.MoyasarPaymentStatusPaid)
+	s.GetStores().ConnectionRepo.(*testutil.InMemoryConnectionStore).Clear()
+
+	summary := s.run()
+
+	s.Zero(summary.scanned)
+	s.Zero(summary.returned)
+	s.Empty(s.client.voided)
+	s.Empty(s.scope.scoped)
 }

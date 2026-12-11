@@ -10,6 +10,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/payment"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/httpclient"
@@ -34,10 +35,11 @@ const (
 // marked the Flexprice payment FAILED. Flexprice never recorded those charges, so it only gives
 // the money back; it does not save the card or create a payment.
 type moyasarCardSetupBackfill struct {
-	paymentRepo payment.Repository
-	scope       interfaces.BillingEntityScope
-	moyasar     func(ctx context.Context) (*integration.MoyasarIntegration, error)
-	dryRun      bool
+	connectionRepo connection.Repository
+	paymentRepo    payment.Repository
+	scope          interfaces.BillingEntityScope
+	moyasar        func(ctx context.Context) (*integration.MoyasarIntegration, error)
+	dryRun         bool
 }
 
 type moyasarCardSetupBackfillSummary struct {
@@ -63,6 +65,15 @@ func (s moyasarCardSetupBackfillSummary) String() string {
 
 func (b *moyasarCardSetupBackfill) run(ctx context.Context) (moyasarCardSetupBackfillSummary, error) {
 	summary := moyasarCardSetupBackfillSummary{skippedByStatus: map[string]int{}}
+
+	connections, err := b.connectionRepo.ListAllPublished(ctx)
+	if err != nil {
+		return summary, fmt.Errorf("list connections: %w", err)
+	}
+	if !lo.ContainsBy(connections, func(c *connection.Connection) bool { return c.ProviderType == types.SecretProviderMoyasar }) {
+		log.Printf("no published Moyasar connection in this tenant and environment, nothing to do")
+		return summary, nil
+	}
 
 	filter := types.NewNoLimitPaymentFilter()
 	filter.DestinationType = lo.ToPtr(string(types.PaymentDestinationTypeCustomer))
@@ -225,10 +236,11 @@ func MoyasarBackfillCardSetup() error {
 	ctx = types.SetUserID(ctx, "system")
 
 	backfill := &moyasarCardSetupBackfill{
-		paymentRepo: paymentRepo,
-		scope:       service.NewBillingEntityService(params),
-		moyasar:     integrationFactory.GetMoyasarIntegration,
-		dryRun:      dryRun,
+		connectionRepo: connectionRepo,
+		paymentRepo:    paymentRepo,
+		scope:          service.NewBillingEntityService(params),
+		moyasar:        integrationFactory.GetMoyasarIntegration,
+		dryRun:         dryRun,
 	}
 	summary, err := backfill.run(ctx)
 	log.Printf("summary dry_run=%t %s", dryRun, summary)
