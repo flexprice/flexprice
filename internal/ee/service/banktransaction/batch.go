@@ -3,6 +3,9 @@ package banktransaction
 import (
 	"context"
 	"sort"
+	"strings"
+
+	cerrors "github.com/cockroachdb/errors"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
@@ -19,13 +22,17 @@ func (s *paymentMatchingService) ConfirmBatch(ctx context.Context, req dto.Confi
 		return s.confirmAutoApplicable(ctx, req)
 	}
 	ids := lo.Uniq(req.IDs)
+	hasMore := false
 	if len(ids) == 0 {
 		var err error
 		if ids, err = s.exactSuggestions(ctx, req); err != nil {
 			return nil, err
 		}
+		if len(ids) > confirmBatchMax {
+			ids, hasMore = ids[:confirmBatchMax], true
+		}
 	}
-	resp := &dto.ConfirmBatchResponse{Items: make([]*dto.ConfirmBatchItem, 0, len(ids))}
+	resp := &dto.ConfirmBatchResponse{Items: make([]*dto.ConfirmBatchItem, 0, len(ids)), HasMore: hasMore}
 	for _, id := range ids {
 		item := s.confirmSuggestion(ctx, id, req.Currency)
 		switch item.Result {
@@ -43,7 +50,8 @@ func (s *paymentMatchingService) ConfirmBatch(ctx context.Context, req dto.Confi
 	return resp, nil
 }
 
-// exactSuggestions are the PENDING EXACT_MATCH lines received in the request's range.
+// exactSuggestions are the PENDING EXACT_MATCH lines received in the request's range, one more than a batch confirms at
+// most.
 func (s *paymentMatchingService) exactSuggestions(ctx context.Context, req dto.ConfirmBatchRequest) ([]string, error) {
 	var ids []string
 	for offset := 0; ; offset += confirmBatchPageSize {
@@ -63,7 +71,7 @@ func (s *paymentMatchingService) exactSuggestions(ctx context.Context, req dto.C
 		for _, line := range lines {
 			ids = append(ids, line.ID)
 		}
-		if len(lines) < confirmBatchPageSize {
+		if len(lines) < confirmBatchPageSize || len(ids) > confirmBatchMax {
 			return ids, nil
 		}
 	}
@@ -74,11 +82,23 @@ func (s *paymentMatchingService) confirmSuggestion(ctx context.Context, id, curr
 	item := &dto.ConfirmBatchItem{ID: id}
 	result, err := s.confirm(ctx, id, dto.ConfirmBankTransactionRequest{}, s.exactGuard(currency))
 	if err != nil {
-		item.Result, item.Error = batchFailed, err.Error()
+		item.Result, item.Error = batchFailed, s.batchError(ctx, id, err)
 		return item
 	}
 	item.Result = result
 	return item
+}
+
+// batchError is what a batch item says about its failed line: the error's customer-facing hint, as the API answers a
+// single confirm, never its internal text, which is logged.
+func (s *paymentMatchingService) batchError(ctx context.Context, id string, err error) string {
+	s.Logger.Info(ctx, "a batch could not confirm a bank transaction", "error", err, "bank_transaction_id", id)
+	for _, hint := range cerrors.GetAllHints(err) {
+		if hint = strings.TrimSpace(hint); hint != "" {
+			return hint
+		}
+	}
+	return "Could not confirm this line"
 }
 
 // confirmAutoApplicable confirms, as the person asking, the PENDING lines the auto-apply rule would confirm at the
@@ -127,12 +147,31 @@ func (s *paymentMatchingService) confirmAutoApplicable(ctx context.Context, req 
 		return resp, nil
 	}
 
-	for _, line := range lines {
+	// Without ids the batch confirms at most confirmBatchMax qualifying lines; the guard runs again under each lock.
+	qualifying := lines
+	if len(req.IDs) == 0 {
+		qualifying = nil
+		for _, line := range lines {
+			ok, err := guard(ctx, line)
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				continue
+			}
+			if len(qualifying) == confirmBatchMax {
+				resp.HasMore = true
+				break
+			}
+			qualifying = append(qualifying, line)
+		}
+	}
+	for _, line := range qualifying {
 		item := &dto.ConfirmBatchItem{ID: line.ID}
 		result, err := s.confirm(ctx, line.ID, dto.ConfirmBankTransactionRequest{}, guard)
 		switch {
 		case err != nil:
-			item.Result, item.Error = batchFailed, err.Error()
+			item.Result, item.Error = batchFailed, s.batchError(ctx, line.ID, err)
 			resp.Failed++
 		case result == batchConfirmed:
 			item.Result = result

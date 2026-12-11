@@ -24369,6 +24369,10 @@ const docTemplate = `{
                 "failed": {
                     "type": "integer"
                 },
+                "has_more": {
+                    "description": "HasMore reports qualifying lines left over: a batch that names no ids confirms at most 500 lines per request.",
+                    "type": "boolean"
+                },
                 "items": {
                     "type": "array",
                     "items": {

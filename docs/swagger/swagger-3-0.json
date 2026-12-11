@@ -26316,6 +26316,10 @@
           "failed": {
             "type": "integer"
           },
+          "has_more": {
+            "type": "boolean",
+            "description": "HasMore reports qualifying lines left over: a batch that names no ids confirms at most 500 lines per request."
+          },
           "items": {
             "type": "array",
             "items": {

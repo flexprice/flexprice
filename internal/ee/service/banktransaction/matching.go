@@ -61,6 +61,9 @@ const (
 	classifierPaidLookback = 180 * 24 * time.Hour
 	// confirmBatchPageSize is how many exact suggestions one batch page reads.
 	confirmBatchPageSize = 200
+	// confirmBatchMax caps the lines one batch request confirms when it names none, as many as it may name; the
+	// response's has_more asks for another request.
+	confirmBatchMax = 500
 	// invoiceCandidatesMax caps the bank lines one invoice's payment candidates list.
 	invoiceCandidatesMax = 50
 	// resolverNamesakeLookups bounds the customers a narrowed run checks for namesakes, and the namesakes read per name.

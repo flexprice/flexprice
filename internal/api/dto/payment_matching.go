@@ -240,6 +240,8 @@ type ConfirmBatchResponse struct {
 	WouldConfirm int                         `json:"would_confirm"`
 	ByCurrency   []ConfirmBatchCurrencyTotal `json:"by_currency,omitempty"`
 	Items        []*ConfirmBatchItem         `json:"items"`
+	// HasMore reports qualifying lines left over: a batch that names no ids confirms at most 500 lines per request.
+	HasMore bool `json:"has_more"`
 }
 
 // ConfirmBatchCurrencyTotal is one currency's qualifying lines in a dry run.

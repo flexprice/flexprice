@@ -847,6 +847,34 @@ func (s *PaymentMatchingSuite) TestClassifyLeavesPeoplesDecisionsAlone() {
 	s.Equal("cust_granite", lo.FromPtr(line.SuggestedCustomerID), "a customer a person chose steers the suggestion")
 }
 
+// A batch that names no lines confirms at most confirmBatchMax per request and says more are left.
+func (s *PaymentMatchingSuite) TestBatchWithoutIDsConfirmsAPageAtATime() {
+	ctx := s.GetContext()
+	day := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
+	lines := make([]*bankline.BankTransaction, 0, confirmBatchMax+1)
+	for i := 0; i <= confirmBatchMax; i++ {
+		lines = append(lines, &bankline.BankTransaction{
+			ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_BANK_TRANSACTION), Fingerprint: fmt.Sprintf("fp_page_%d", i),
+			Amount: decimal.NewFromInt(10), Currency: "usd", ValueDate: day, Source: types.BankTransactionSourceStatementUpload,
+			ReconciliationStatus: types.BankTransactionStatusPending,
+			Classification:       lo.ToPtr(types.MatchClassificationExactMatch),
+			SuggestedSplit:       split(0, 10),
+			EnvironmentID:        types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+		})
+	}
+	s.Require().NoError(s.GetStores().BankTransactionRepo.CreateBulk(ctx, lines))
+
+	first, err := s.matching.ConfirmBatch(ctx, dto.ConfirmBatchRequest{ReceivedFrom: lo.ToPtr(day)})
+	s.Require().NoError(err)
+	s.Equal(confirmBatchMax, first.Confirmed)
+	s.True(first.HasMore)
+
+	second, err := s.matching.ConfirmBatch(ctx, dto.ConfirmBatchRequest{ReceivedFrom: lo.ToPtr(day)})
+	s.Require().NoError(err)
+	s.Equal(1, second.Confirmed)
+	s.False(second.HasMore)
+}
+
 func (s *PaymentMatchingSuite) TestBatchConfirmsExactSuggestionsAndSkipsWhatMoved() {
 	ctx := s.GetContext()
 	s.importStatement(ctx, "acme-sandbox-statement-nov-1.csv")
@@ -868,6 +896,9 @@ func (s *PaymentMatchingSuite) TestBatchConfirmsExactSuggestionsAndSkipsWhatMove
 	s.Equal(batchConfirmed, results[got["EMBER FOODS"].ID])
 	s.Equal(batchConfirmed, results[got["COBALT ANALYTICS"].ID])
 	s.Equal(batchFailed, results[got["DELTA FREIGHT"].ID], "a voided invoice cannot be paid")
+	failed, _ := lo.Find(batch.Items, func(i *dto.ConfirmBatchItem) bool { return i.ID == got["DELTA FREIGHT"].ID })
+	s.Require().NotNil(failed)
+	s.Equal("Only a finalized invoice can be paid", failed.Error, "the customer-facing hint, not the error's own text")
 	s.Equal(2, batch.Confirmed)
 	s.NotContains(results, got["DELTA FOODS"].ID, "only exact suggestions are confirmed in a batch")
 	s.NotContains(results, got["HOOLI INC"].ID, "an unknown payer in needs review is never confirmed in a batch")
