@@ -29,7 +29,8 @@ module_of() {
 # run, so a broken file is never mistaken for an excluded one.
 has_buildable_go() {
 	local module=$1 pkg=$2 result
-	result=$(cd "$module" && go list -e -f '{{if .Error}}error: {{.Error.Err}}{{else if or .GoFiles .CgoFiles .TestGoFiles .XTestGoFiles}}yes{{end}}' "$pkg" 2>&1)
+	# -e puts loading errors in .Error, so stderr carries only download notices.
+	result=$(cd "$module" && go list -e -f '{{if .Error}}error: {{.Error.Err}}{{else if or .GoFiles .CgoFiles .TestGoFiles .XTestGoFiles}}yes{{end}}' "$pkg" 2>/dev/null)
 	case "$result" in
 	yes) return 0 ;;
 	"" | *"no Go files in"* | *"build constraints exclude all Go files"*) return 1 ;;
