@@ -30,11 +30,20 @@ has_buildable_go() {
 	[ -n "$(cd "$module" && go list -e -f '{{if or .GoFiles .TestGoFiles .XTestGoFiles}}yes{{end}}' "$pkg" 2>/dev/null)" ]
 }
 
-# One "module package" pair per changed package; fixtures under testdata are
-# not packages.
+# package_dir_of maps a changed file to the package whose tests cover it: its
+# own directory, or for a fixture under testdata the analyzer that owns it.
+package_dir_of() {
+	local file=$1
+	case "$file" in
+	*/testdata/*) echo "${file%%/testdata/*}" ;;
+	*) dirname "$file" ;;
+	esac
+}
+
+# One "module package" pair per changed package.
 packages=$(
-	changed_go_files | { grep -v '/testdata/' || true; } | while read -r file; do
-		dirname "$file"
+	changed_go_files | while read -r file; do
+		package_dir_of "$file"
 	done | sort -u | while read -r dir; do
 		[ -d "$dir" ] || continue
 		module=$(module_of "$dir")
