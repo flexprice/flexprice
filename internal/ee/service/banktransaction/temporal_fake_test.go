@@ -24,17 +24,29 @@ type fakeTemporal struct {
 	starts  []models.StartWorkflowOptions
 	running map[string]models.StartWorkflowOptions
 	inputs  map[string]models.BankStatementClassificationWorkflowInput
+	// describeErr, when set, is what every Describe answers.
+	describeErr error
 }
 
 func newFakeTemporal() *fakeTemporal {
 	return &fakeTemporal{running: map[string]models.StartWorkflowOptions{}, inputs: map[string]models.BankStatementClassificationWorkflowInput{}}
 }
 
-// use makes the bank-transaction services start their workflows on t until the test ends.
+// use makes the suite's bank-transaction services start their workflows on t.
 func (t *fakeTemporal) use(s *PaymentMatchingSuite) *fakeTemporal {
-	previous := bankTransactionTemporal
-	bankTransactionTemporal = func() temporalservice.TemporalService { return t }
-	s.T().Cleanup(func() { bankTransactionTemporal = previous })
+	return t.on(s.matching, s.imports)
+}
+
+// on makes the given bank-transaction services start their workflows on t.
+func (t *fakeTemporal) on(services ...interface{}) *fakeTemporal {
+	for _, svc := range services {
+		switch svc := svc.(type) {
+		case *paymentMatchingService:
+			svc.workflows = t
+		case *paymentImportService:
+			svc.workflows = t
+		}
+	}
 	return t
 }
 
@@ -61,6 +73,9 @@ func (t *fakeTemporal) StartWorkflow(_ context.Context, options models.StartWork
 func (t *fakeTemporal) DescribeWorkflowExecution(_ context.Context, workflowID, _ string) (interface{}, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.describeErr != nil {
+		return nil, t.describeErr
+	}
 	options, open := t.running[workflowID]
 	if !open {
 		return nil, serviceerror.NewNotFound("workflow not found")

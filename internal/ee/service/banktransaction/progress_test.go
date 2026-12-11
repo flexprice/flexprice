@@ -16,6 +16,7 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
+	"go.temporal.io/api/serviceerror"
 )
 
 // gatedMatcher holds every AI call until released, then answers with no customer.
@@ -85,6 +86,7 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 	matcher := NewPaymentPayerMatcher(gate, &cfg)
 	imports := NewPaymentImportService(params, matcher)
 	matching := NewPaymentMatchingService(params, matcher)
+	temporal.on(imports, matching)
 	var once sync.Once
 	release := func() { once.Do(func() { close(gate.release) }) }
 	s.T().Cleanup(release)
@@ -116,6 +118,18 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 		s.Len(processingLines(list), 3)
 		s.Equal(3, list.Summary.Counts[types.PaymentViewAll], "processing lines still count in all")
 		s.Equal(0, list.Summary.Counts[types.PaymentViewNeedsReview], "lines still being classified join the queue once classified")
+	})
+
+	s.Run("a run Temporal cannot describe is shown as not running, and every answer still comes back", func() {
+		temporal.describeErr = serviceerror.NewUnavailable("temporal is down")
+		s.T().Cleanup(func() { temporal.describeErr = nil })
+		list, err := matching.ListTransactions(ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter()})
+		s.Require().NoError(err)
+		s.Empty(processingLines(list))
+		progress, err := imports.Progress(ctx, sha)
+		s.Require().NoError(err)
+		s.NotEqual(types.PaymentImportRunStateRunning, progress.State)
+		temporal.describeErr = nil
 	})
 
 	release()
@@ -197,7 +211,9 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 		s.Require().NoError(err)
 		staleParams := params
 		staleParams.BankTransactionRepo = staleVersionLines{s.GetStores().BankTransactionRepo}
-		_, err = NewPaymentImportService(staleParams, matcher).Resume(ctx, sha)
+		stale := NewPaymentImportService(staleParams, matcher)
+		temporal.on(stale)
+		_, err = stale.Resume(ctx, sha)
 		s.Require().NoError(err)
 		s.Require().NoError(temporal.finish(ctx, matching))
 
@@ -222,10 +238,12 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 		s.Equal(1, progress.AI.Retryable, "the failed line; NOT_CONFIGURED is never retried")
 
 		offMatcher := NewPaymentPayerMatcher(gate, &config.Configuration{})
-		offProgress, err := NewPaymentImportService(params, offMatcher).Progress(ctx, sha)
+		offImports := NewPaymentImportService(params, offMatcher)
+		temporal.on(offImports)
+		offProgress, err := offImports.Progress(ctx, sha)
 		s.Require().NoError(err)
 		s.Zero(offProgress.AI.Retryable, "nothing is retryable while the AI is not configured")
-		off, err := NewPaymentImportService(params, offMatcher).Resume(ctx, sha)
+		off, err := offImports.Resume(ctx, sha)
 		s.Require().NoError(err)
 		s.Zero(off.AIRetried, "nothing is retried while the AI is not configured")
 
@@ -298,6 +316,7 @@ func (s *PaymentMatchingSuite) TestADuplicateImportStartJoinsTheRunningWorkflow(
 	ctx := s.GetContext()
 	temporal := newFakeTemporal().use(s)
 	imports := NewPaymentImportService(s.serviceParams, nil)
+	temporal.on(imports)
 	csv := []byte("Date,Narration,Payer,Credit,Currency\n2026-11-20,NEFT CR MOCK-ND-45,EMBER FOODS,9065.00,USD\n")
 	sum := sha256.Sum256(csv)
 	sha := hex.EncodeToString(sum[:])
@@ -328,7 +347,7 @@ func (s *PaymentMatchingSuite) TestADuplicateImportStartJoinsTheRunningWorkflow(
 // While Temporal is off, an import is classified before the commit answers.
 func (s *PaymentMatchingSuite) TestImportWithTemporalOffClassifiesBeforeAnswering() {
 	ctx := s.GetContext()
-	s.Require().Nil(bankTransactionTemporal())
+	s.Require().Nil(s.imports.(*paymentImportService).temporal())
 	csv := "Date,Narration,Payer,Credit,Currency\n2026-11-20,NEFT CR MOCK-ND-45,EMBER FOODS,9065.00,USD\n"
 	committed, err := s.imports.Commit(ctx, upload("off.csv", []byte(csv), dto.PaymentImportRequest{BankAccountLabel: "Off Bank"}))
 	s.Require().NoError(err)

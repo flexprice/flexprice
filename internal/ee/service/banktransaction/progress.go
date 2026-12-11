@@ -14,10 +14,7 @@ import (
 
 func (s *paymentImportService) Progress(ctx context.Context, fileSHA256 string) (*dto.PaymentImportProgressResponse, error) {
 	// The run is read before the counts: a run that ends in between then still has its final counts read.
-	run, err := runningImport(ctx, fileSHA256)
-	if err != nil {
-		return nil, err
-	}
+	run := s.runningImport(ctx, s.Logger, fileSHA256)
 	counts, err := s.BankTransactionRepo.ImportProgress(ctx, fileSHA256)
 	if err != nil {
 		return nil, err

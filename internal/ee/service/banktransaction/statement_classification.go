@@ -7,7 +7,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/clock"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
-	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/temporal/models"
 	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/types"
@@ -21,8 +21,31 @@ import (
 // statementIdentifyBatch is how many lines one IdentifyStatementLines call asks the AI about.
 const statementIdentifyBatch = 200
 
-// bankTransactionTemporal is the Temporal service the bank-transaction workflows start on; nil while Temporal is off.
-var bankTransactionTemporal = temporalservice.GetGlobalTemporalService
+// describeTimeout bounds the Temporal read behind a list, drawer or progress answer: the run state is display-only.
+const describeTimeout = 2 * time.Second
+
+// StatementWorkflows starts and reads the statement classification workflows.
+type StatementWorkflows interface {
+	StartWorkflow(ctx context.Context, options models.StartWorkflowOptions, workflow types.TemporalWorkflowType, args ...interface{}) (models.WorkflowRun, error)
+	DescribeWorkflowExecution(ctx context.Context, workflowID, runID string) (interface{}, error)
+}
+
+// statementRuns is how a bank-transaction service reaches the statement classification workflows.
+type statementRuns struct {
+	// workflows is set by tests; nil uses the global Temporal service.
+	workflows StatementWorkflows
+}
+
+// temporal is the workflow client to use, nil while Temporal is off.
+func (r *statementRuns) temporal() StatementWorkflows {
+	if r.workflows != nil {
+		return r.workflows
+	}
+	if global := temporalservice.GetGlobalTemporalService(); global != nil {
+		return global
+	}
+	return nil
+}
 
 // importRun is a statement file's classification workflow while it runs; startedAt and lines are zero when its memo
 // could not be read.
@@ -92,7 +115,7 @@ func (s *paymentMatchingService) identified(line *bankline.BankTransaction) bool
 // classifyImported classifies the lines an import created or Resume reset: in a Temporal workflow, one per file, that a
 // second start joins; while Temporal is off, before answering. A failure is logged; Resume picks it up.
 func (s *paymentImportService) classifyImported(ctx context.Context, fileSHA256 string, lineIDs []string) {
-	temporal := bankTransactionTemporal()
+	temporal := s.temporal()
 	if temporal == nil {
 		matching := NewPaymentMatchingService(s.ServiceParams, s.matcher).(*paymentMatchingService)
 		if err := matching.classify(ctx, classifyScope{lineIDs: lineIDs, useAI: true, storeCustomerStage: true, autoApply: true}); err != nil {
@@ -119,23 +142,27 @@ func (s *paymentImportService) classifyImported(ctx context.Context, fileSHA256 
 	}
 }
 
-// runningImport is the file's classification workflow while it runs, else nil.
-func runningImport(ctx context.Context, fileSHA256 string) (*importRun, error) {
-	temporal := bankTransactionTemporal()
+// runningImport is the file's classification workflow while it runs, else nil. The run state is display-only, so a
+// Temporal read that fails or times out is logged and the file shown as not running.
+func (r *statementRuns) runningImport(ctx context.Context, log *logger.Logger, fileSHA256 string) *importRun {
+	temporal := r.temporal()
 	if temporal == nil {
-		return nil, nil
+		return nil
 	}
 	workflowID := models.BankStatementClassificationWorkflowID(types.GetTenantID(ctx), types.GetEnvironmentID(ctx), fileSHA256)
-	resp, err := temporal.DescribeWorkflowExecution(ctx, workflowID, "")
+	describeCtx, cancel := context.WithTimeout(ctx, describeTimeout)
+	defer cancel()
+	resp, err := temporal.DescribeWorkflowExecution(describeCtx, workflowID, "")
 	if _, ok := errors.AsType[*serviceerror.NotFound](err); ok {
-		return nil, nil
+		return nil
 	}
 	if err != nil {
-		return nil, ierr.WithError(err).WithHint("Could not read the import's classification run").Mark(ierr.ErrInternal)
+		log.Error(ctx, "failed to read a statement import's classification run", "error", err, "file_sha256", fileSHA256)
+		return nil
 	}
 	desc, ok := resp.(*workflowservice.DescribeWorkflowExecutionResponse)
 	if !ok || desc.GetWorkflowExecutionInfo().GetStatus() != enumspb.WORKFLOW_EXECUTION_STATUS_RUNNING {
-		return nil, nil
+		return nil
 	}
 	run := &importRun{}
 	fields := desc.GetWorkflowExecutionInfo().GetMemo().GetFields()
@@ -146,12 +173,12 @@ func runningImport(ctx context.Context, fileSHA256 string) (*importRun, error) {
 	if payload, ok := fields[models.BankStatementMemoLines]; ok {
 		_ = dataConverter.FromPayload(payload, &run.lines)
 	}
-	return run, nil
+	return run
 }
 
 // processingFiles are the environment's statement files with unclassified lines whose classification workflow runs.
 func (s *paymentMatchingService) processingFiles(ctx context.Context) ([]string, error) {
-	if bankTransactionTemporal() == nil {
+	if s.temporal() == nil {
 		return nil, nil
 	}
 	files, err := s.BankTransactionRepo.UnclassifiedFiles(ctx)
@@ -160,11 +187,7 @@ func (s *paymentMatchingService) processingFiles(ctx context.Context) ([]string,
 	}
 	var processing []string
 	for _, fileSHA256 := range files {
-		run, err := runningImport(ctx, fileSHA256)
-		if err != nil {
-			return nil, err
-		}
-		if run != nil {
+		if s.runningImport(ctx, s.Logger, fileSHA256) != nil {
 			processing = append(processing, fileSHA256)
 		}
 	}

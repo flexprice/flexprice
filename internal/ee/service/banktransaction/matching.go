@@ -49,6 +49,7 @@ type paymentMatchingService struct {
 	service.ServiceParams
 	matcher    *PaymentPayerMatcher
 	classifier *paymentClassifier
+	statementRuns
 }
 
 func NewPaymentMatchingService(params service.ServiceParams, matcher *PaymentPayerMatcher) PaymentMatchingService {

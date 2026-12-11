@@ -54,6 +54,7 @@ type paymentImportService struct {
 	service.ServiceParams
 	matcher *PaymentPayerMatcher
 	parser  *statementParser
+	statementRuns
 }
 
 func NewPaymentImportService(params service.ServiceParams, matcher *PaymentPayerMatcher) PaymentImportService {
