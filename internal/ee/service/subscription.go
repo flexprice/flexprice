@@ -37,7 +37,6 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/flexprice/flexprice/internal/utils"
 	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
 )
 
@@ -3769,6 +3768,9 @@ func (s *subscriptionService) processSubscriptionPeriod(ctx context.Context, sub
 	err := s.DB.WithTx(ctx, func(ctx context.Context) error {
 		if sub.SubscriptionStatus == types.SubscriptionStatusActive {
 			if err := s.processPendingPlanChangeV2(ctx, sub); err != nil {
+				if !IsTerminalPlanChangeError(err) {
+					return err
+				}
 				s.Logger.Error(ctx, "failed to process pending v2 plan change",
 					"error", err,
 					"subscription_id", sub.ID)
@@ -5858,8 +5860,11 @@ func (s *subscriptionService) HandleSubscriptionActivatingInvoicePaid(ctx contex
 	if reason == types.InvoiceBillingReasonSubscriptionCycle && !types.PaymentBehavior(sub.PaymentBehavior).IsIncompleteType() {
 		return nil
 	}
-	if reason == types.InvoiceBillingReasonSubscriptionRenewal && !types.PaymentBehavior(sub.PaymentBehavior).IsIncompleteType() {
-		return nil
+	if reason == types.InvoiceBillingReasonSubscriptionRenewal {
+		if !types.PaymentBehavior(sub.PaymentBehavior).IsIncompleteType() ||
+			inv.PeriodStart == nil || inv.PeriodStart.After(sub.CurrentPeriodStart) {
+			return nil
+		}
 	}
 
 	// A renewal invoice raised ahead of the next period confirms it, so its cycle invoice decides nothing.
@@ -5868,7 +5873,7 @@ func (s *subscriptionService) HandleSubscriptionActivatingInvoicePaid(ctx contex
 		if err != nil {
 			return err
 		}
-		if renewalInvoice != nil && renewalInvoice.InvoiceStatus != types.InvoiceStatusVoided {
+		if renewalInvoice != nil && renewalInvoice.InvoiceStatus != types.InvoiceStatusVoided && !renewalInvoiceNeedsCompute(renewalInvoice) {
 			return nil
 		}
 	}
@@ -9081,6 +9086,9 @@ func renewalInvoiceIneligibility(
 	periodEnd time.Time,
 	leadDays int,
 ) string {
+	if sub.SubscriptionType != types.SubscriptionTypeStandalone && sub.SubscriptionType != types.SubscriptionTypeParent {
+		return "subscription does not invoice separately"
+	}
 	if sub.SubscriptionStatus != types.SubscriptionStatusActive {
 		return "subscription is not active"
 	}
@@ -9105,19 +9113,21 @@ func renewalInvoiceIneligibility(
 }
 
 func (s *subscriptionService) ListRenewalInvoiceDueSubscriptions(ctx context.Context) ([]*subscription.Subscription, error) {
-	configs, err := s.SettingsRepo.ListAllTenantEnvSettingsByKey(ctx, types.SettingKeySubscriptionConfig)
+	envs, err := s.SettingsRepo.ListEnvironmentsWithSetting(ctx, types.SettingKeySubscriptionConfig)
 	if err != nil {
 		return nil, err
 	}
 
 	now := clock.Now()
+	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
 	var due []*subscription.Subscription
-	for _, config := range configs {
-		envConfig, err := utils.ToStruct[types.SubscriptionConfig](config.Config)
+	for _, env := range envs {
+		tenantCtx := types.SetEnvironmentID(types.SetTenantID(ctx, env.TenantID), env.EnvironmentID)
+		envConfig, err := GetSetting[types.SubscriptionConfig](settingsSvc, tenantCtx, types.SettingKeySubscriptionConfig)
 		if err != nil {
-			s.Logger.Info(ctx, "skipping environment with malformed subscription_config",
-				"tenant_id", config.TenantID,
-				"environment_id", config.EnvironmentID,
+			s.Logger.Error(tenantCtx, "failed to read subscription config for renewal invoices",
+				"tenant_id", env.TenantID,
+				"environment_id", env.EnvironmentID,
 				"error", err)
 			continue
 		}
@@ -9125,14 +9135,12 @@ func (s *subscriptionService) ListRenewalInvoiceDueSubscriptions(ctx context.Con
 			continue
 		}
 
-		tenantCtx := types.SetTenantID(ctx, config.TenantID)
-		tenantCtx = types.SetEnvironmentID(tenantCtx, config.EnvironmentID)
-
 		queryFilter := types.NewNoLimitQueryFilter()
 		queryFilter.Status = lo.ToPtr(types.StatusPublished)
 		subs, err := s.SubRepo.ListAll(tenantCtx, &types.SubscriptionFilter{
 			QueryFilter:        queryFilter,
 			SubscriptionStatus: []types.SubscriptionStatus{types.SubscriptionStatusActive},
+			SubscriptionTypes:  []types.SubscriptionType{types.SubscriptionTypeStandalone, types.SubscriptionTypeParent},
 			TimeRangeFilter: &types.TimeRangeFilter{
 				EndTime: lo.ToPtr(now.AddDate(0, 0, envConfig.RenewalInvoiceLeadDays)),
 			},
@@ -9151,7 +9159,7 @@ func (s *subscriptionService) ListRenewalInvoiceDueSubscriptions(ctx context.Con
 			if err != nil {
 				return nil, err
 			}
-			if existing == nil {
+			if existing == nil || renewalInvoiceNeedsCompute(existing) {
 				due = append(due, sub)
 			}
 		}
@@ -9179,11 +9187,16 @@ func (s *subscriptionService) RaiseRenewalInvoice(ctx context.Context, subscript
 		return err
 	}
 
+	now := clock.Now()
+	if !periodStart.After(now) || periodStart.After(now.AddDate(0, 0, envConfig.RenewalInvoiceLeadDays)) {
+		return nil
+	}
+
 	existing, err := findRenewalInvoice(ctx, s.InvoiceRepo, sub.ID, periodStart)
 	if err != nil {
 		return err
 	}
-	if existing != nil {
+	if existing != nil && !renewalInvoiceNeedsCompute(existing) {
 		return nil
 	}
 
@@ -9201,6 +9214,14 @@ func (s *subscriptionService) RaiseRenewalInvoice(ctx context.Context, subscript
 	).NormalizePaymentParameters()
 
 	invoiceService := NewInvoiceService(s.ServiceParams)
+	if existing != nil {
+		_, skipped, err := invoiceService.ComputeInvoice(ctx, existing.ID, nil)
+		if err != nil || skipped {
+			return err
+		}
+		return invoiceService.ProcessDraftInvoice(ctx, existing.ID, paymentParams, sub, types.InvoiceFlowRenewal)
+	}
+
 	inv, _, err := invoiceService.CreateSubscriptionInvoice(ctx, &dto.CreateSubscriptionInvoiceRequest{
 		SubscriptionID: sub.ID,
 		PeriodStart:    periodStart,
@@ -9211,10 +9232,13 @@ func (s *subscriptionService) RaiseRenewalInvoice(ctx context.Context, subscript
 	if err != nil {
 		return err
 	}
+	if inv == nil {
+		return nil
+	}
 
 	s.Logger.Info(ctx, "raised renewal invoice",
 		"subscription_id", sub.ID,
-		"invoice_id", lo.FromPtr(inv).ID,
+		"invoice_id", inv.ID,
 		"period_start", periodStart,
 		"period_end", periodEnd)
 	return nil

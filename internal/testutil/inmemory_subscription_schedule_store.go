@@ -226,6 +226,12 @@ func subscriptionScheduleFilterFn(ctx context.Context, schedule *subscription.Su
 	if f.PendingOnly && schedule.Status != types.ScheduleStatusPending {
 		return false
 	}
+	if f.ScheduledAtStart != nil && schedule.ScheduledAt.Before(*f.ScheduledAtStart) {
+		return false
+	}
+	if f.ScheduledAtEnd != nil && schedule.ScheduledAt.After(*f.ScheduledAtEnd) {
+		return false
+	}
 
 	return true
 }

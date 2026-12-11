@@ -110,12 +110,12 @@ The invoice is built from the subscription's current line items, so every invoic
 
 ## 6. Cycle invoice at `X`
 
-In `PrepareSubscriptionInvoiceRequest`, case `ReferencePointPeriodEnd`: when there are next-period advance charges and a renewal invoice exists for the next period in any status, voided included, they are dropped. The cycle invoice bills only `CurrentPeriodArrear`. This applies to the daily draft recompute and the final compute in step 7.
+In `PrepareSubscriptionInvoiceRequest`, case `ReferencePointPeriodEnd`, the cycle invoice excludes next-period advance lines covered by the renewal invoice or a scheduled plan change settlement. Grouped child lines use the parent renewal invoice. The cycle invoice bills `CurrentPeriodArrear` and any uncovered advance charges. This applies to daily draft recomputes and final computation at rollover.
 
-This decides by the invoice existing, not by the setting. If the billing run missed a subscription, the cycle invoice still bills the advance charges, so nothing is left unbilled.
+Coverage is based on the invoice and its computed lines. If renewal computation never finishes before rollover, the cycle invoice bills the advance charges.
 
 **Voided renewal invoice.** Per the PRD, "a void is final. No new invoice is created for that period."
-- The cycle invoice doesn't pick up the advance charges, and the billing run doesn't raise another renewal invoice.
+- The cycle invoice excludes the advance charges covered by the voided renewal, and the billing run doesn't raise another renewal invoice.
 - Voiding already refunds `AmountPaid + TotalPrepaidCreditsApplied`, less anything already refunded, to the customer's wallet. No credit note is issued on top of that.
 - Recalculate is unchanged and isn't used to replace a renewal invoice.
 
@@ -130,7 +130,7 @@ The change itself runs as before, with `ProrationBehaviorNone`. After it commits
 1. **What was charged.** The renewal invoice's line items, at the old plan's prices.
 2. **What the new plan costs.** `PrepareSubscriptionInvoiceRequest` on the updated subscription for `[X, Y)` with `ReferencePointPeriodStart` and `ExcludeInvoiceID` set to the renewal invoice, so the duplicate filter doesn't drop charges the renewal invoice already holds.
 3. **Unchanged charges cancel.** A charge with the same price and amount on both sides (an add-on the change didn't touch, for example) is left out. Only replaced lines are compared.
-4. **Settle the difference** (new subtotal minus the replaced lines' subtotal, before discounts and tax):
+4. **Settle the difference** (new charges minus the replaced charges, after discounts and before tax, in the renewal invoice's currency):
    - **New plan costs more.** `raiseRenewalDifferenceInvoice` creates a one-off invoice (`SUBSCRIPTION_UPDATE`) for `[X, Y)`, shaped like today's proration invoice: charge lines for the new plan and credit lines for what the renewal invoice charged, netting to the difference. It is added to the plan change's changed invoices, so `attemptPlanChangePayment` charges it. Tax and discounts are computed as on any invoice.
    - **New plan costs less.** `creditRenewalInvoice` issues an `ORDER_CHANGE` credit note on the renewal invoice for the overcharge, spread over the replaced lines and capped at each line's amount. The credit note service picks the type from the payment status. A paid invoice gets a refund credit note (to the wallet by default), an unpaid one an adjustment that lowers the amount due. It runs `ValidateCreditNoteCreation` first. If the invoice can't take the credit (partly paid, or still a draft), it logs an Error with the IDs and leaves it to the tenant instead of failing the plan change.
    - **Same price.** Nothing.
@@ -167,7 +167,7 @@ Rule for every check: **use the `SUBSCRIPTION_RENEWAL` invoice for the period if
 - **Payment terms counted from the issue date.** A renewal invoice's due date always counts from the renewal date.
 - **Draft due date.** While a renewal invoice is still a draft, its provisional due date counts from `Y`. Finalize sets the correct one, and renewal invoices are finalized at once, so this only shows when `auto_finalize` is off.
 - **Cancellation after the renewal invoice exists.** Nothing voids or credits an invoice for a future period automatically. `CalculateSubscriptionCancellationProration` runs only for immediate cancellations inside the current period. So cancelling during `[X - lead days, X)` leaves the renewal invoice as is, and the tenant voids it (which refunds to the wallet) or issues a credit note. After `X`, an immediate cancellation credits unused time from what each line item was billed, which includes the renewal invoice's lines.
-- **Other changes after the renewal invoice exists**, such as a price increase scheduled at `X` but added later. They aren't collected. Plan changes are the exception (section 7). This matches the PRD's future item on automatic recreation.
+- **New advance charges after the renewal invoice exists.** Advance line items added after renewal are collected on the cycle invoice if the renewal or a scheduled plan change did not cover them.
 - **Credit notes in later prorations.** `GetBilledAmountsBySubscriptionLineItem` doesn't subtract credit notes. A second plan change inside `[X, Y)` after a downgrade credit note credits the full amount the renewal invoice billed. The same gap exists today for any credit note.
 - **Swagger.** `make swagger` hasn't been run for the new billing reason and setting field.
 
