@@ -1,0 +1,75 @@
+# Readability gates for new code. `make lint-go` and CI run this with
+# --new-from-merge-base, so only lines a branch changes are judged; the code
+# that predates these rules is never the reason a PR fails.
+# Flexprice-specific rules (logging, layering, comments, tests) live in
+# tools/lint and run through `make lint-changed`.
+version: "2"
+
+run:
+  timeout: 10m
+  tests: true
+
+linters:
+  default: none
+  enable:
+    - funlen
+    - gocognit
+    - nestif
+    - nolintlint
+    - revive
+  settings:
+    # AGENTS.md "Functions": over about 80 lines or three levels of nesting,
+    # extract a function named for what it does.
+    funlen:
+      lines: 80
+      statements: 50
+      ignore-comments: true
+    gocognit:
+      min-complexity: 30
+    nestif:
+      min-complexity: 6
+    # AGENTS.md "Lint suppressions": a suppression always carries its reason.
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    # AGENTS.md "Names" and the guard-clause shape under "Functions".
+    revive:
+      rules:
+        - name: var-naming
+        - name: receiver-naming
+        - name: error-naming
+        - name: error-strings
+        - name: context-as-argument
+        - name: early-return
+        - name: indent-error-flow
+        - name: superfluous-else
+        - name: identical-branches
+        - name: redundant-import-alias
+  exclusions:
+    generated: lax
+    # Entries are regular expressions matched anywhere in the path; anchor them.
+    paths:
+      - ^ent/
+      - ^api/
+      - ^docs/
+      - ^integration-testing-suite/
+    rules:
+      # A table-driven test is long by design; codelint CL003 covers tests.
+      - path: _test\.go
+        linters:
+          - funlen
+          - gocognit
+          - nestif
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/flexprice/flexprice
+  exclusions:
+    paths:
+      - ^ent/
+      - ^api/

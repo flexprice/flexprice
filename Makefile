@@ -878,13 +878,16 @@ test-suite:
 .PHONY: sdk-all test-sdk test-sdks test-suite
 
 # -----------------------------------------------------------------------
-# Lint — loglint runs on the whole repo; codelint judges only the lines
-# changed since LINT_BASE. See tools/lint/README.md.
+# Lint — loglint runs on the whole repo; codelint and golangci-lint judge
+# only the lines changed since LINT_BASE. See tools/lint/README.md and
+# .golangci.yml.
 # -----------------------------------------------------------------------
 
 LINT_BASE ?= origin/develop
+GOLANGCI_LINT_VERSION ?= v2.15.0
+GOLANGCI_LINT = go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 
-.PHONY: build-loglint build-flexlint lint lint-ci lint-changed fmt-changed test-changed check-agent-docs check-changed
+.PHONY: build-loglint build-flexlint lint lint-ci lint-changed lint-go fmt-changed test-changed check-agent-docs check-changed
 
 ## build-loglint: compile the logging-only vettool into tools/bin/
 build-loglint:
@@ -906,6 +909,10 @@ lint-ci: build-loglint
 lint-changed: build-flexlint
 	@go vet -vettool=./tools/bin/flexlint ./internal/... ./cmd/... 2>&1 | ./tools/bin/changedlines -base $(LINT_BASE)
 
+## lint-go: golangci-lint (.golangci.yml) on code changed since LINT_BASE; api/custom is an overlay that only compiles once merged
+lint-go:
+	$(GOLANGCI_LINT) run --new-from-merge-base=$(LINT_BASE) ./internal/... ./cmd/...
+
 ## fmt-changed: gofmt check on Go files changed since LINT_BASE
 fmt-changed:
 	@base=$$(git merge-base $(LINT_BASE) HEAD) || { echo "fmt-changed: cannot resolve LINT_BASE=$(LINT_BASE)"; exit 1; }; \
@@ -923,5 +930,5 @@ check-agent-docs:
 	@scripts/bash/check_agent_docs.sh
 
 ## check-changed: what CI runs on a pull request, scoped to this branch's changes
-check-changed: fmt-changed lint-ci lint-changed check-agent-docs test-changed
+check-changed: fmt-changed lint-ci lint-changed lint-go check-agent-docs test-changed
 	@echo "check-changed passed"
