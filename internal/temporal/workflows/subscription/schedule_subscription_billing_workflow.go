@@ -51,8 +51,10 @@ func ScheduleSubscriptionBillingWorkflow(ctx workflow.Context, input subscriptio
 	}
 
 	// Renewal invoices are raised after the rollovers are dispatched. A failure here never undoes the rollovers.
-	if err := workflow.ExecuteActivity(ctx, ActivityRaiseRenewalInvoices).Get(ctx, nil); err != nil {
-		logger.Error("Raise renewal invoices failed", "error", err)
+	if workflow.GetVersion(ctx, "raise-early-renewal-invoices", workflow.DefaultVersion, 1) == 1 {
+		if err := workflow.ExecuteActivity(ctx, ActivityRaiseRenewalInvoices).Get(ctx, nil); err != nil {
+			logger.Error("Raise renewal invoices failed", "error", err)
+		}
 	}
 
 	return &result, nil

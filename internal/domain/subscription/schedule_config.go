@@ -173,11 +173,12 @@ type EntityChangePolicyConfig struct {
 }
 
 type PlanChangeV2Result struct {
-	SubscriptionID string    `json:"subscription_id"`
-	FromPlanID     string    `json:"from_plan_id"`
-	ToPlanID       string    `json:"to_plan_id"`
-	ChangeType     string    `json:"change_type"`
-	EffectiveDate  time.Time `json:"effective_date"`
+	SubscriptionID            string    `json:"subscription_id"`
+	FromPlanID                string    `json:"from_plan_id"`
+	ToPlanID                  string    `json:"to_plan_id"`
+	ChangeType                string    `json:"change_type"`
+	EffectiveDate             time.Time `json:"effective_date"`
+	RenewalCoveredLineItemIDs []string  `json:"renewal_covered_line_item_ids,omitempty"`
 }
 
 func (s *SubscriptionSchedule) IsStaleFor(sub *Subscription) bool {

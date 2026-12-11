@@ -20,6 +20,12 @@ Billing threads multiple engines:
 
 Temporal workflows encapsulate risky multi-step arcs (billing runs, integrations sync) invoked from deeper service methods (`GetGlobalTemporalService` hotspots remain).
 
+### Advance renewal invoices
+
+After dispatching billing for due periods, the subscription billing scheduler discovers tenant and environment IDs with the subscription setting. It reads `renewal_invoice_lead_days` and subscriptions within each scope. Eligible standalone and parent subscriptions can receive a renewal invoice for the next period. A parent's renewal includes its grouped children's applicable advance charges. Payment terms start at the next period boundary.
+
+At rollover, the cycle invoice bills arrears, usage, and advance charges that the renewal did not cover. It takes over the advance charges if renewal computation never finished before the boundary. Scheduled plan changes settle their difference against the renewal and record the replacement lines they covered. Renewal payments affect subscription status only for the applicable period.
+
 ## Modules touched
 
 - Core: `internal/ee/service/billing*.go`, `subscription.go`, `invoice.go`, `payment*.go`

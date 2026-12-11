@@ -2711,6 +2711,7 @@ func (s *CreditGrantServiceTestSuite) TestShouldGateApplicationOnPayment() {
 		invoiceStatus types.InvoiceStatus
 		paymentStatus types.PaymentStatus
 		billingReason types.InvoiceBillingReason
+		fullySettled  bool
 	}
 	cycle := func(start, end time.Time, is types.InvoiceStatus, ps types.PaymentStatus) inv {
 		return inv{start: start, end: end, invoiceStatus: is, paymentStatus: ps, billingReason: types.InvoiceBillingReasonSubscriptionCycle}
@@ -2864,6 +2865,35 @@ func (s *CreditGrantServiceTestSuite) TestShouldGateApplicationOnPayment() {
 			want: false,
 		},
 		{
+			name:            "unpaid monthly renewal covers a grant starting a week later",
+			paymentBehavior: types.PaymentBehaviorAllowIncomplete,
+			reason:          types.ApplicationReasonRecurringCreditGrant,
+			cgaPeriodStart:  periodStart.AddDate(0, 0, 7),
+			invoices: []inv{
+				cycle(prevStart, periodStart, types.InvoiceStatusSkipped, types.PaymentStatusPending),
+				renewal(periodStart, periodEnd, types.InvoiceStatusFinalized, types.PaymentStatusPending),
+			},
+			want: true,
+		},
+		{
+			name:            "a partially refunded but fully settled renewal grants credits",
+			paymentBehavior: types.PaymentBehaviorAllowIncomplete,
+			reason:          types.ApplicationReasonRecurringCreditGrant,
+			cgaPeriodStart:  periodStart.AddDate(0, 0, 7),
+			invoices: []inv{{
+				start: periodStart, end: periodEnd, invoiceStatus: types.InvoiceStatusFinalized,
+				paymentStatus: types.PaymentStatusPartiallyRefunded, billingReason: types.InvoiceBillingReasonSubscriptionRenewal, fullySettled: true,
+			}},
+		},
+		{
+			name:            "a partially refunded renewal still owing money holds credits",
+			paymentBehavior: types.PaymentBehaviorAllowIncomplete,
+			reason:          types.ApplicationReasonRecurringCreditGrant,
+			cgaPeriodStart:  periodStart,
+			invoices:        []inv{renewal(periodStart, periodEnd, types.InvoiceStatusFinalized, types.PaymentStatusPartiallyRefunded)},
+			want:            true,
+		},
+		{
 			name:            "paid advance renewal invoice decides over an unpaid cycle invoice",
 			paymentBehavior: types.PaymentBehaviorAllowIncomplete,
 			reason:          types.ApplicationReasonRecurringCreditGrant,
@@ -2919,6 +2949,10 @@ func (s *CreditGrantServiceTestSuite) TestShouldGateApplicationOnPayment() {
 				BaseModel:          types.GetDefaultBaseModel(ctx),
 			}
 			for j, in := range tt.invoices {
+				remaining := decimal.NewFromInt(10)
+				if in.fullySettled {
+					remaining = decimal.Zero
+				}
 				s.NoError(s.GetStores().InvoiceRepo.Create(ctx, &invoice.Invoice{
 					ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
 					CustomerID:      s.testData.customer.ID,
@@ -2929,7 +2963,7 @@ func (s *CreditGrantServiceTestSuite) TestShouldGateApplicationOnPayment() {
 					PaymentStatus:   in.paymentStatus,
 					Currency:        "usd",
 					AmountDue:       decimal.NewFromInt(10),
-					AmountRemaining: decimal.NewFromInt(10),
+					AmountRemaining: remaining,
 					PeriodStart:     lo.ToPtr(in.start),
 					PeriodEnd:       lo.ToPtr(in.end),
 					BaseModel:       types.GetDefaultBaseModel(ctx),
