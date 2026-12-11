@@ -22647,6 +22647,10 @@ const docTemplate = `{
                 "by": {
                     "type": "string"
                 },
+                "by_name": {
+                    "description": "ByName names who ignored the line: the user's name, else email.",
+                    "type": "string"
+                },
                 "reason": {
                     "type": "string"
                 }
@@ -22704,6 +22708,10 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "confirmed_by": {
+                    "type": "string"
+                },
+                "confirmed_by_name": {
+                    "description": "ConfirmedByName names who confirmed: the user's name, else email; \"Bank auto-apply\" for the system.",
                     "type": "string"
                 },
                 "created_at": {

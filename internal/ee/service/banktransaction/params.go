@@ -10,6 +10,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/payment"
 	"github.com/flexprice/flexprice/internal/domain/paymentmatching"
 	"github.com/flexprice/flexprice/internal/domain/refund"
+	"github.com/flexprice/flexprice/internal/domain/user"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -34,6 +35,8 @@ type Params struct {
 	RefundRepo                   refund.Repository
 	WalletRepo                   wallet.Repository
 	EntityIntegrationMappingRepo entityintegrationmapping.Repository
+	// UserRepo names the people who confirmed or ignored a line.
+	UserRepo user.Repository
 
 	Invoices  service.InvoiceService
 	Wallets   service.WalletService
@@ -61,6 +64,7 @@ func NewParams(params service.ServiceParams, reclassifier *PaymentReclassifier, 
 		RefundRepo:                   params.RefundRepo,
 		WalletRepo:                   params.WalletRepo,
 		EntityIntegrationMappingRepo: params.EntityIntegrationMappingRepo,
+		UserRepo:                     params.UserRepo,
 		Invoices:                     service.NewInvoiceService(params),
 		Wallets:                      service.NewWalletService(params),
 		Customers:                    service.NewCustomerService(params),

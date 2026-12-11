@@ -24750,6 +24750,10 @@
           "by": {
             "type": "string"
           },
+          "by_name": {
+            "type": "string",
+            "description": "ByName names who ignored the line: the user's name, else email."
+          },
           "reason": {
             "type": "string"
           }
@@ -24809,6 +24813,10 @@
           },
           "confirmed_by": {
             "type": "string"
+          },
+          "confirmed_by_name": {
+            "type": "string",
+            "description": "ConfirmedByName names who confirmed: the user's name, else email; \"Bank auto-apply\" for the system."
           },
           "created_at": {
             "type": "string",

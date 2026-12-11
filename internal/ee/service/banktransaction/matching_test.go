@@ -59,7 +59,7 @@ func (s *PaymentMatchingSuite) SetupTest() {
 		SubRepo:                      st.SubscriptionRepo, SettingsRepo: st.SettingsRepo, WalletRepo: st.WalletRepo, TenantRepo: st.TenantRepo,
 		EnvironmentRepo: st.EnvironmentRepo, ConnectionRepo: st.ConnectionRepo, CheckoutSessionRepo: st.CheckoutSessionRepo,
 		HostedInvoiceTokenRepo: st.HostedInvoiceTokenRepo, BillingInstalmentRepo: st.BillingInstalmentRepo, CreditNoteRepo: st.CreditNoteRepo,
-		EventPublisher: s.GetPublisher(), WebhookPublisher: s.GetWebhookPublisher(), AlertLogsRepo: st.AlertLogsRepo,
+		EventPublisher: s.GetPublisher(), WebhookPublisher: s.GetWebhookPublisher(), AlertLogsRepo: st.AlertLogsRepo, UserRepo: st.UserRepo,
 	}
 	s.params = NewParams(s.serviceParams, nil, nil, NewLegacyXLSReader(s.GetConfig()))
 	s.matching = NewPaymentMatchingService(s.params)

@@ -1457,6 +1457,9 @@ definitions:
         type: string
       by:
         type: string
+      by_name:
+        description: 'ByName names who ignored the line: the user''s name, else email.'
+        type: string
       reason:
         type: string
     type: object
@@ -1496,6 +1499,10 @@ definitions:
       confirmed_at:
         type: string
       confirmed_by:
+        type: string
+      confirmed_by_name:
+        description: 'ConfirmedByName names who confirmed: the user''s name, else
+          email; "Bank auto-apply" for the system.'
         type: string
       created_at:
         type: string

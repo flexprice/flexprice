@@ -7,6 +7,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/payment"
+	"github.com/flexprice/flexprice/internal/domain/user"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -301,6 +302,22 @@ func (s *PaymentMatchingSuite) TestAutoApplyExistingLines() {
 		s.Equal(types.BankTransactionStatusPending, s.line(ctx, got["JUNIPER ENERGY PVT LTD"].ID).ReconciliationStatus)
 	})
 
+	s.Run("the line names who confirmed or ignored it", func() {
+		s.Require().NoError(s.GetStores().UserRepo.Create(ctx, &user.User{
+			ID: types.GetUserID(ctx), Email: "dana@example.com", Type: types.UserTypeUser, BaseModel: types.GetDefaultBaseModel(ctx),
+		}))
+		detail, err := s.matching.GetBankTransaction(ctx, got["EMBER FOODS"].ID)
+		s.Require().NoError(err)
+		s.Equal("dana@example.com", lo.FromPtr(detail.ConfirmedByName), "the email when the user has no name")
+
+		_, err = s.matching.Ignore(ctx, got["HOOLI INC"].ID, dto.BankTransactionReasonRequest{Reason: "payout"})
+		s.Require().NoError(err)
+		ignored, err := s.matching.GetBankTransaction(ctx, got["HOOLI INC"].ID)
+		s.Require().NoError(err)
+		s.Require().NotNil(ignored.Ignore)
+		s.Equal("dana@example.com", ignored.Ignore.ByName)
+	})
+
 	s.enableAutoApply(ctx, map[string]interface{}{"enabled": true})
 
 	s.Run("switching the setting on confirms nothing by itself", func() {
@@ -313,6 +330,9 @@ func (s *PaymentMatchingSuite) TestAutoApplyExistingLines() {
 		iris := s.line(ctx, got["IRIS ENERGY LLC"].ID)
 		s.Equal(types.BankTransactionStatusConfirmed, iris.ReconciliationStatus)
 		s.Equal(types.ActorIDBankAutoApply, lo.FromPtr(iris.ConfirmedBy))
+		detail, err := s.matching.GetBankTransaction(ctx, got["IRIS ENERGY LLC"].ID)
+		s.Require().NoError(err)
+		s.Equal("Bank auto-apply", lo.FromPtr(detail.ConfirmedByName))
 	})
 
 	s.Run("auto_apply without ids confirms the rest that qualify", func() {

@@ -1,6 +1,7 @@
 package banktransaction
 
 import (
+	"cmp"
 	"context"
 	"strings"
 
@@ -222,6 +223,17 @@ func (s *paymentMatchingService) bankResponses(ctx context.Context, lines []*ban
 	if err != nil {
 		return nil, err
 	}
+	var actorIDs []string
+	for _, line := range lines {
+		actorIDs = append(actorIDs, lo.FromPtr(line.ConfirmedBy))
+		if line.ReconciliationStatus == types.BankTransactionStatusIgnored {
+			actorIDs = append(actorIDs, line.UpdatedBy)
+		}
+	}
+	actors, err := s.actorNames(ctx, lo.Uniq(lo.Compact(actorIDs)))
+	if err != nil {
+		return nil, err
+	}
 	processingFiles := lo.SliceToMap(s.PaymentReclassifier.processingFiles(ctx), func(sha string) (string, bool) { return sha, true })
 
 	responses := make([]*dto.BankTransactionResponse, 0, len(lines))
@@ -237,12 +249,15 @@ func (s *paymentMatchingService) bankResponses(ctx context.Context, lines []*ban
 			Split:                s.splitResponse(line.Split, numbers),
 			Payments:             make([]*dto.BankTransactionPaymentResponse, 0),
 			ConfirmedBy:          line.ConfirmedBy, ConfirmedAt: line.ConfirmedAt,
-			DuplicateOf: line.DuplicateOfID,
-			CreatedAt:   line.CreatedAt, UpdatedAt: line.UpdatedAt,
+			ConfirmedByName: lo.EmptyableToPtr(actors[lo.FromPtr(line.ConfirmedBy)]),
+			DuplicateOf:     line.DuplicateOfID,
+			CreatedAt:       line.CreatedAt, UpdatedAt: line.UpdatedAt,
 		}
 		if line.ReconciliationStatus == types.BankTransactionStatusIgnored {
 			// An ignored line changes only when reopened, so its last update is the ignore (the audit log has every one).
-			resp.Ignore = &dto.BankTransactionIgnoreResponse{Reason: lo.FromPtr(line.IgnoreReason), By: line.UpdatedBy, At: lo.ToPtr(line.UpdatedAt)}
+			resp.Ignore = &dto.BankTransactionIgnoreResponse{
+				Reason: lo.FromPtr(line.IgnoreReason), By: line.UpdatedBy, ByName: actors[line.UpdatedBy], At: lo.ToPtr(line.UpdatedAt),
+			}
 		}
 		for _, p := range paymentsByLine[line.ID] {
 			resp.Payments = append(resp.Payments, &dto.BankTransactionPaymentResponse{
@@ -311,6 +326,31 @@ func (s *paymentMatchingService) invoiceNumbers(ctx context.Context, ids []strin
 	}
 	for _, inv := range invoices {
 		result[inv.ID] = lo.FromPtr(inv.InvoiceNumber)
+	}
+	return result, nil
+}
+
+// actorNames names who acted on lines: a user by name, else email (one read, scoped to the tenant); the auto-apply
+// system actor by its label. Other ids get no name.
+func (s *paymentMatchingService) actorNames(ctx context.Context, ids []string) (map[string]string, error) {
+	result := map[string]string{}
+	var userIDs []string
+	for _, id := range ids {
+		if id == types.ActorIDBankAutoApply {
+			result[id] = "Bank auto-apply"
+			continue
+		}
+		userIDs = append(userIDs, id)
+	}
+	if len(userIDs) == 0 {
+		return result, nil
+	}
+	users, _, err := s.UserRepo.ListByFilter(ctx, &types.UserFilter{QueryFilter: types.NewNoLimitPublishedQueryFilter(), UserIDs: userIDs})
+	if err != nil {
+		return nil, err
+	}
+	for _, u := range users {
+		result[u.ID] = cmp.Or(u.Name, u.Email)
 	}
 	return result, nil
 }

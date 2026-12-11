@@ -97,8 +97,10 @@ type BankTransactionSplitLineResponse struct {
 
 // BankTransactionIgnoreResponse says who set a line aside and why.
 type BankTransactionIgnoreResponse struct {
-	Reason string     `json:"reason"`
-	By     string     `json:"by,omitempty"`
+	Reason string `json:"reason"`
+	By     string `json:"by,omitempty"`
+	// ByName names who ignored the line: the user's name, else email.
+	ByName string     `json:"by_name,omitempty"`
 	At     *time.Time `json:"at,omitempty"`
 }
 
@@ -139,9 +141,11 @@ type BankTransactionResponse struct {
 	// Payments are what the current confirmation wrote, in any status: one per invoice, and one to the wallet for credit.
 	Payments    []*BankTransactionPaymentResponse `json:"payments"`
 	ConfirmedBy *string                           `json:"confirmed_by,omitempty"`
-	ConfirmedAt *time.Time                        `json:"confirmed_at,omitempty"`
-	Ignore      *BankTransactionIgnoreResponse    `json:"ignore,omitempty"`
-	DuplicateOf *string                           `json:"duplicate_of_id,omitempty"`
+	// ConfirmedByName names who confirmed: the user's name, else email; "Bank auto-apply" for the system.
+	ConfirmedByName *string                        `json:"confirmed_by_name,omitempty"`
+	ConfirmedAt     *time.Time                     `json:"confirmed_at,omitempty"`
+	Ignore          *BankTransactionIgnoreResponse `json:"ignore,omitempty"`
+	DuplicateOf     *string                        `json:"duplicate_of_id,omitempty"`
 	// CanUndo says whether a confirmed line can be reopened; UndoBlockedReason says why not.
 	CanUndo           bool      `json:"can_undo"`
 	UndoBlockedReason *string   `json:"undo_blocked_reason,omitempty"`

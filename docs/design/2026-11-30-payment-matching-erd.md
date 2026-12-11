@@ -67,7 +67,7 @@ Payment rows never go through matching: classify, the AI, the reclassify on invo
 | | `suggested_customer_id`, `suggested_split` | where matching would put the money |
 | | `match_evidence` | JSON: `customer_source`, `customer_signals`, `reasons`, `ai_status`, `ai`, `confidence`, `rule_fired`, `candidates`, `payer_guessed`, `displaced_by`, `auto_applied`, `auto_apply_error` |
 | Person's choice (frozen once CONFIRMED) | `customer_id`, `split` | the customer and split to confirm |
-| | `confirmed_by`, `confirmed_at` | set on confirm, cleared on undo |
+| | `confirmed_by`, `confirmed_at` | set on confirm, cleared on undo; responses add `confirmed_by_name` (the user's name, else email; "Bank auto-apply" for the system) and `ignore.by_name`, read once per page |
 
 A split is `{lines: [{invoice_id, amount}], credit_amount, written_off_amount}`; the parts add up to the line's amount.
 
