@@ -23,11 +23,21 @@ module_of() {
 }
 
 # has_buildable_go asks Go, from the owning module, whether the package still
-# has files under the active build tags; a deleted package or one whose only
-# files carry a tag such as //go:build published is skipped, not failed.
+# has files under the active build tags. A package with no Go files left, or
+# whose only files carry a tag such as //go:build published, is skipped. Any
+# other loading error (a malformed constraint, a bad package clause) stops the
+# run, so a broken file is never mistaken for an excluded one.
 has_buildable_go() {
-	local module=$1 pkg=$2
-	[ -n "$(cd "$module" && go list -e -f '{{if or .GoFiles .CgoFiles .TestGoFiles .XTestGoFiles}}yes{{end}}' "$pkg" 2>/dev/null)" ]
+	local module=$1 pkg=$2 result
+	result=$(cd "$module" && go list -e -f '{{if .Error}}error: {{.Error.Err}}{{else if or .GoFiles .CgoFiles .TestGoFiles .XTestGoFiles}}yes{{end}}' "$pkg" 2>&1)
+	case "$result" in
+	yes) return 0 ;;
+	"" | *"no Go files in"* | *"build constraints exclude all Go files"*) return 1 ;;
+	*)
+		echo "test_changed: cannot load $pkg in $module: $result" >&2
+		exit 1
+		;;
+	esac
 }
 
 # package_dir_of maps a changed file to the package whose tests cover it: its

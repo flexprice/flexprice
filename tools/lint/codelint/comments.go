@@ -69,18 +69,15 @@ func (c *checker) checkCommentGroup(group *ast.CommentGroup, declaredAt map[int]
 	text := joinLines(lines)
 	isTask := taskMarkerPattern.MatchString(text)
 
-	// Line-level problems are reported on every line that has one, and one kind
-	// does not pre-empt another, so a new offending line is never hidden behind
-	// an older one in the same group.
-	lineLevel := c.reportEachMatch(lines, dividerPattern, "drop the section divider; split the file or let the structure show the grouping")
+	// Line-level problems are reported on every line that has one, and do not
+	// pre-empt each other or the group-level checks below, so a new offence is
+	// never hidden behind an older one in the same group.
+	c.reportEachMatch(lines, dividerPattern, "drop the section divider; split the file or let the structure show the grouping")
 	switch {
 	case isTask && !taskLinkPattern.MatchString(text):
-		lineLevel = c.reportEachMatch(lines, taskMarkerPattern, "link the FLE ticket or issue that tracks this, or do it now") || lineLevel
+		c.reportEachMatch(lines, taskMarkerPattern, "link the FLE ticket or issue that tracks this, or do it now")
 	case !isTask && !quarantinePattern.MatchString(lines[0].text):
-		lineLevel = c.reportEachMatch(lines, ticketPattern, "drop the ticket reference; a comment is self-sufficient, say why here") || lineLevel
-	}
-	if lineLevel {
-		return
+		c.reportEachMatch(lines, ticketPattern, "drop the ticket reference; a comment is self-sufficient, say why here")
 	}
 
 	start, end := group.Pos(), group.End()-1
@@ -128,17 +125,13 @@ func joinLines(lines []commentLine) string {
 	return strings.Join(texts, "\n")
 }
 
-// reportEachMatch reports the problem on every line the pattern matches and
-// says whether it matched any.
-func (c *checker) reportEachMatch(lines []commentLine, pattern *regexp.Regexp, problem string) bool {
-	matched := false
+// reportEachMatch reports the problem on every line the pattern matches.
+func (c *checker) reportEachMatch(lines []commentLine, pattern *regexp.Regexp, problem string) {
 	for _, line := range lines {
 		if pattern.MatchString(line.text) {
 			c.report(line.pos, codeComment, "%s", problem)
-			matched = true
 		}
 	}
-	return matched
 }
 
 func allMatch(lines []commentLine, pattern *regexp.Regexp) bool {

@@ -113,3 +113,11 @@ type ledger struct {
 // Refunds
 // TODO wire the refund path // want `CL001: link the FLE ticket or issue that tracks this`
 func dividerAndTodoInOneGroup() {}
+
+// ============================================================ // want `CL001: drop the section divider` `CL001: cut this comment to 4 lines or fewer: keep the constraint, drop the background \(lines 117-122\)`
+// one
+// two
+// three
+// four
+// five
+func dividerAndLongGroup() {}
