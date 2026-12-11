@@ -101,12 +101,12 @@ func paddleWebhookRequest(t *testing.T, handler *WebhookHandler) *httptest.Respo
 	return w
 }
 
-func TestHandlePaddleWebhook_NoConnection_ReturnsOK(t *testing.T) {
+func TestHandlePaddleWebhook_NoConnection_Returns404(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	w := paddleWebhookRequest(t, setupPaddleWebhookHandler(t, nil))
 
-	require.Equal(t, http.StatusOK, w.Code)
+	require.Equal(t, http.StatusNotFound, w.Code)
 }
 
 func TestHandlePaddleWebhook_ConnectionLookupFailure_Returns500(t *testing.T) {

@@ -146,6 +146,50 @@ func (h *WebhookHandler) rejectWebhookContext(c *gin.Context, err error) {
 	c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "Failed to process webhook"})
 }
 
+// rejectWebhookConnection answers 404 when the provider has no published connection in scope and 500 otherwise.
+func (h *WebhookHandler) rejectWebhookConnection(c *gin.Context, provider types.SecretProvider, err error) {
+	ctx := c.Request.Context()
+	if ierr.IsNotFound(err) {
+		h.logger.Info(ctx, "webhook connection not found",
+			"provider", provider,
+			"tenant_id", c.Param("tenant_id"),
+			"environment_id", c.Param("environment_id"))
+		c.AbortWithStatusJSON(http.StatusNotFound, gin.H{"error": "Webhook connection not found"})
+		return
+	}
+	h.logger.Error(ctx, "failed to resolve webhook connection",
+		"error", err,
+		"provider", provider,
+		"tenant_id", c.Param("tenant_id"),
+		"environment_id", c.Param("environment_id"))
+	c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "Failed to process webhook"})
+}
+
+// finishWebhook answers the processing result: 200 on success, 500 when a redelivery could succeed,
+// 200 with an Error log when it could not.
+func (h *WebhookHandler) finishWebhook(c *gin.Context, provider types.SecretProvider, err error, fields ...any) {
+	if err == nil {
+		c.JSON(http.StatusOK, gin.H{"message": "Webhook processed successfully"})
+		return
+	}
+
+	retryable := webhookRetryable(err)
+	logFields := append([]any{
+		"error", err,
+		"provider", provider,
+		"retryable", retryable,
+		"tenant_id", c.Param("tenant_id"),
+		"environment_id", c.Param("environment_id"),
+	}, fields...)
+	h.logger.Error(c.Request.Context(), "webhook processing failed", logFields...)
+
+	if retryable {
+		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "Webhook processing failed"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "Webhook received"})
+}
+
 // GetDashboardURL handles the GET /webhooks/dashboard endpoint
 func (h *WebhookHandler) GetDashboardURL(c *gin.Context) {
 	if !h.config.Webhook.Svix.Enabled {
@@ -344,31 +388,22 @@ func hubspotTimestampFresh(timestampMs, nowMs int64) bool {
 }
 
 func (h *WebhookHandler) HandleHubSpotWebhook(c *gin.Context) {
-	// Always return 200 OK to HubSpot to prevent retries
-	// We log errors internally but don't expose them to HubSpot
-	defer func() {
-		if c.IsAborted() {
-			return
-		}
-		c.JSON(http.StatusOK, gin.H{
-			"message": "Webhook received",
-		})
-	}()
-
 	tenantID := c.Param("tenant_id")
 	environmentID := c.Param("environment_id")
 
 	if tenantID == "" || environmentID == "" {
-		h.logger.Info(context.Background(), "missing tenant_id or environment_id in webhook URL",
+		h.logger.Info(c.Request.Context(), "missing tenant_id or environment_id in webhook URL",
 			"tenant_id", tenantID,
 			"environment_id", environmentID)
+		c.JSON(http.StatusBadRequest, gin.H{"error": "tenant_id and environment_id are required"})
 		return
 	}
 
 	// Read the raw request body
 	body, err := io.ReadAll(c.Request.Body)
 	if err != nil {
-		h.logger.Error(context.Background(), "failed to read request body", "error", err)
+		h.logger.Error(c.Request.Context(), "failed to read request body", "error", err)
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Failed to read request body"})
 		return
 	}
 
@@ -377,12 +412,14 @@ func (h *WebhookHandler) HandleHubSpotWebhook(c *gin.Context) {
 	timestamp := c.GetHeader("X-HubSpot-Request-Timestamp")
 
 	if signature == "" {
-		h.logger.Error(context.Background(), "missing X-HubSpot-Signature-v3 header", "error", err)
+		h.logger.Error(c.Request.Context(), "missing X-HubSpot-Signature-v3 header", "error", "signature_header_missing")
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Missing X-HubSpot-Signature-v3 header"})
 		return
 	}
 
 	if timestamp == "" {
-		h.logger.Error(context.Background(), "missing X-HubSpot-Request-Timestamp header", "error", err)
+		h.logger.Error(c.Request.Context(), "missing X-HubSpot-Request-Timestamp header", "error", "timestamp_header_missing")
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Missing X-HubSpot-Request-Timestamp header"})
 		return
 	}
 
@@ -401,30 +438,32 @@ func (h *WebhookHandler) HandleHubSpotWebhook(c *gin.Context) {
 	// Get HubSpot integration
 	hubspotIntegration, err := h.integrationFactory.GetHubSpotIntegration(ctx)
 	if err != nil {
-		h.logger.Error(context.Background(), "failed to get HubSpot integration", "error", err)
+		h.rejectWebhookConnection(c, types.SecretProviderHubSpot, err)
 		return
 	}
 
 	// Get HubSpot configuration
 	hubspotConfig, err := hubspotIntegration.Client.GetHubSpotConfig(ctx)
 	if err != nil {
-		h.logger.Error(context.Background(), "failed to get HubSpot configuration",
-			"error", err,
-			"environment_id", environmentID)
+		h.rejectWebhookConnection(c, types.SecretProviderHubSpot, err)
 		return
 	}
 
 	// Verify webhook secret is configured
 	if hubspotConfig.ClientSecret == "" {
-		h.logger.Info(context.Background(), "client secret not configured for HubSpot connection",
+		h.logger.Error(ctx, "HubSpot webhook rejected: client secret is not configured on the connection",
+			"error", "client_secret_not_configured",
+			"tenant_id", tenantID,
 			"environment_id", environmentID)
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Webhook authentication is not configured for this connection"})
 		return
 	}
 
 	// Validate timestamp (reject if older than 5 minutes)
 	timestampInt, err := strconv.ParseInt(timestamp, 10, 64)
 	if err != nil {
-		h.logger.Error(context.Background(), "invalid timestamp format", "timestamp", timestamp, "error", err)
+		h.logger.Error(ctx, "invalid timestamp format", "timestamp", timestamp, "error", err)
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Invalid X-HubSpot-Request-Timestamp header"})
 		return
 	}
 
@@ -434,6 +473,7 @@ func (h *WebhookHandler) HandleHubSpotWebhook(c *gin.Context) {
 			"timestamp", timestampInt,
 			"current_time", currentTime,
 			"age_ms", currentTime-timestampInt)
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Webhook timestamp outside tolerance"})
 		return
 	}
 
@@ -465,7 +505,11 @@ func (h *WebhookHandler) HandleHubSpotWebhook(c *gin.Context) {
 	)
 
 	if !signatureValid {
-		h.logger.Info(context.Background(), "invalid webhook signature - rejecting")
+		h.logger.Error(ctx, "HubSpot webhook signature verification failed",
+			"error", "invalid_signature",
+			"tenant_id", tenantID,
+			"environment_id", environmentID)
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Invalid webhook signature"})
 		return
 	}
 
@@ -478,7 +522,7 @@ func (h *WebhookHandler) HandleHubSpotWebhook(c *gin.Context) {
 	// Parse webhook payload
 	events, err := hubspotIntegration.WebhookHandler.ParseWebhookPayload(body)
 	if err != nil {
-		h.logger.Error(context.Background(), "failed to parse HubSpot webhook payload", "error", err)
+		h.finishWebhook(c, types.SecretProviderHubSpot, ierr.WithError(err).WithHint("Invalid webhook payload").Mark(ierr.ErrValidation))
 		return
 	}
 
@@ -496,41 +540,31 @@ func (h *WebhookHandler) HandleHubSpotWebhook(c *gin.Context) {
 
 	// Handle the webhook events
 	err = hubspotIntegration.WebhookHandler.HandleWebhookEvent(ctx, events, environmentID, serviceDeps)
-	if err != nil {
-		h.logger.Error(context.Background(), "failed to handle HubSpot webhook event", "error", err)
-		return
+	if err == nil {
+		h.logger.Info(ctx, "successfully processed HubSpot webhook",
+			"environment_id", environmentID,
+			"event_count", len(events))
 	}
-
-	h.logger.Info(context.Background(), "successfully processed HubSpot webhook",
-		"environment_id", environmentID,
-		"event_count", len(events))
+	h.finishWebhook(c, types.SecretProviderHubSpot, err, "event_count", len(events))
 }
 
 func (h *WebhookHandler) HandleRazorpayWebhook(c *gin.Context) {
-	// 200 unless event processing fails; a retry cannot fix a bad URL, signature or payload.
-	defer func() {
-		if c.IsAborted() {
-			return
-		}
-		c.JSON(http.StatusOK, gin.H{
-			"message": "Webhook received",
-		})
-	}()
-
 	tenantID := c.Param("tenant_id")
 	environmentID := c.Param("environment_id")
 
 	if tenantID == "" || environmentID == "" {
-		h.logger.Info(context.Background(), "missing tenant_id or environment_id in webhook URL",
+		h.logger.Info(c.Request.Context(), "missing tenant_id or environment_id in webhook URL",
 			"tenant_id", tenantID,
 			"environment_id", environmentID)
+		c.JSON(http.StatusBadRequest, gin.H{"error": "tenant_id and environment_id are required"})
 		return
 	}
 
 	// Read the raw request body
 	body, err := io.ReadAll(c.Request.Body)
 	if err != nil {
-		h.logger.Error(context.Background(), "failed to read request body", "error", err)
+		h.logger.Error(c.Request.Context(), "failed to read request body", "error", err)
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Failed to read request body"})
 		return
 	}
 
@@ -544,6 +578,8 @@ func (h *WebhookHandler) HandleRazorpayWebhook(c *gin.Context) {
 			"environment_id", environmentID,
 			"has_body", len(body) > 0,
 			"content_type", c.GetHeader("Content-Type"))
+		// Unsigned requests are Razorpay test pings, so they are acknowledged.
+		c.JSON(http.StatusOK, gin.H{"message": "Webhook received"})
 		return
 	}
 
@@ -553,7 +589,7 @@ func (h *WebhookHandler) HandleRazorpayWebhook(c *gin.Context) {
 
 	var event razorpaywebhook.RazorpayWebhookEvent
 	if err := json.Unmarshal(body, &event); err != nil {
-		h.logger.Error(context.Background(), "failed to parse Razorpay webhook payload", "error", err)
+		h.finishWebhook(c, types.SecretProviderRazorpay, ierr.WithError(err).WithHint("Invalid webhook payload").Mark(ierr.ErrValidation))
 		return
 	}
 
@@ -562,6 +598,7 @@ func (h *WebhookHandler) HandleRazorpayWebhook(c *gin.Context) {
 			"tenant_id", tenantID,
 			"environment_id", environmentID,
 			"event_type", event.Event)
+		h.finishWebhook(c, types.SecretProviderRazorpay, nil)
 		return
 	}
 
@@ -574,14 +611,23 @@ func (h *WebhookHandler) HandleRazorpayWebhook(c *gin.Context) {
 	// Get Razorpay integration
 	razorpayIntegration, err := h.integrationFactory.GetRazorpayIntegration(ctx)
 	if err != nil {
-		h.logger.Error(context.Background(), "failed to get Razorpay integration", "error", err)
+		h.rejectWebhookConnection(c, types.SecretProviderRazorpay, err)
 		return
 	}
 
-	// Verify webhook signature
+	// The verifier reports a missing connection as an internal error, so check it first.
+	if _, err := razorpayIntegration.Client.GetConnection(ctx); err != nil {
+		h.rejectWebhookConnection(c, types.SecretProviderRazorpay, err)
+		return
+	}
+
 	err = razorpayIntegration.Client.VerifyWebhookSignature(ctx, body, signature)
 	if err != nil {
-		h.logger.Error(context.Background(), "failed to verify Razorpay webhook signature", "error", err)
+		h.logger.Error(ctx, "failed to verify Razorpay webhook signature",
+			"error", err,
+			"tenant_id", tenantID,
+			"environment_id", environmentID)
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Invalid webhook signature"})
 		return
 	}
 
@@ -608,48 +654,32 @@ func (h *WebhookHandler) HandleRazorpayWebhook(c *gin.Context) {
 
 	// Handle the webhook event
 	err = razorpayIntegration.WebhookHandler.HandleWebhookEvent(ctx, &event, environmentID, serviceDeps)
-	if err != nil {
-		h.logger.Error(context.Background(), "failed to handle Razorpay webhook event", "error", err)
-		// Razorpay redelivers only on non-2xx.
-		c.AbortWithStatus(http.StatusInternalServerError)
-		return
+	if err == nil {
+		h.logger.Info(ctx, "successfully processed Razorpay webhook",
+			"environment_id", environmentID,
+			"event_id", eventID,
+			"event_type", event.Event)
 	}
-
-	h.logger.Info(context.Background(), "successfully processed Razorpay webhook",
-		"environment_id", environmentID,
-		"event_id", eventID,
-		"event_type", event.Event)
+	h.finishWebhook(c, types.SecretProviderRazorpay, err, "event_id", eventID, "event_type", event.Event)
 }
 
 func (h *WebhookHandler) HandleChargebeeWebhook(c *gin.Context) {
-	// Return 200 OK to Chargebee to prevent retries when we successfully accept
-	// the request. Skip the success body if an earlier branch already aborted
-	// (e.g. 401 for missing/invalid Basic Auth) — AbortWithStatus commits the
-	// status, but writing a "Webhook received" body over a rejection would still
-	// mislead operators reading the response.
-	defer func() {
-		if c.IsAborted() {
-			return
-		}
-		c.JSON(http.StatusOK, gin.H{
-			"message": "Webhook received",
-		})
-	}()
-
 	tenantID := c.Param("tenant_id")
 	environmentID := c.Param("environment_id")
 
 	if tenantID == "" || environmentID == "" {
-		h.logger.Info(context.Background(), "missing tenant_id or environment_id in webhook URL",
+		h.logger.Info(c.Request.Context(), "missing tenant_id or environment_id in webhook URL",
 			"tenant_id", tenantID,
 			"environment_id", environmentID)
+		c.JSON(http.StatusBadRequest, gin.H{"error": "tenant_id and environment_id are required"})
 		return
 	}
 
 	// Read the raw request body
 	body, err := io.ReadAll(c.Request.Body)
 	if err != nil {
-		h.logger.Error(context.Background(), "failed to read request body", "error", err)
+		h.logger.Error(c.Request.Context(), "failed to read request body", "error", err)
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Failed to read request body"})
 		return
 	}
 
@@ -662,7 +692,7 @@ func (h *WebhookHandler) HandleChargebeeWebhook(c *gin.Context) {
 	// Get Chargebee integration
 	chargebeeIntegration, err := h.integrationFactory.GetChargebeeIntegration(ctx)
 	if err != nil {
-		h.logger.Error(context.Background(), "failed to get Chargebee integration", "error", err)
+		h.rejectWebhookConnection(c, types.SecretProviderChargebee, err)
 		return
 	}
 
@@ -673,7 +703,7 @@ func (h *WebhookHandler) HandleChargebeeWebhook(c *gin.Context) {
 	// Get connection to check if webhook auth is configured
 	conn, err := chargebeeIntegration.Client.GetConnection(ctx)
 	if err != nil {
-		h.logger.Error(context.Background(), "failed to get Chargebee connection", "error", err)
+		h.rejectWebhookConnection(c, types.SecretProviderChargebee, err)
 		return
 	}
 
@@ -682,11 +712,6 @@ func (h *WebhookHandler) HandleChargebeeWebhook(c *gin.Context) {
 		conn.EncryptedSecretData.Chargebee.WebhookUsername != "" &&
 		conn.EncryptedSecretData.Chargebee.WebhookPassword != ""
 
-	// Every rejection below writes a JSON body rather than using a bare
-	// AbortWithStatus, so the response matches the API error contract used by the
-	// other webhook handlers in this file. AbortWithStatusJSON also marks the
-	// context aborted, which is what stops the deferred success body at the top
-	// of this handler from overwriting the rejection.
 	rejectUnauthorized := func(message string) {
 		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
 			"error": message,
@@ -745,9 +770,7 @@ func (h *WebhookHandler) HandleChargebeeWebhook(c *gin.Context) {
 	// Parse webhook event
 	var event chargebeewebhook.ChargebeeWebhookEvent
 	if err := json.Unmarshal(body, &event); err != nil {
-		h.logger.Error(context.Background(), "failed to parse Chargebee webhook event",
-			"error", err,
-			"environment_id", environmentID)
+		h.finishWebhook(c, types.SecretProviderChargebee, ierr.WithError(err).WithHint("Invalid webhook payload").Mark(ierr.ErrValidation))
 		return
 	}
 
@@ -773,45 +796,32 @@ func (h *WebhookHandler) HandleChargebeeWebhook(c *gin.Context) {
 
 	// Handle the event
 	err = chargebeeIntegration.WebhookHandler.HandleWebhookEvent(ctx, &event, environmentID, serviceDeps)
-	if err != nil {
-		h.logger.Error(context.Background(), "error processing Chargebee webhook event",
-			"error", err,
+	if err == nil {
+		h.logger.Info(ctx, "successfully processed Chargebee webhook",
+			"environment_id", environmentID,
 			"event_id", event.ID,
 			"event_type", event.EventType)
-		return
 	}
-
-	h.logger.Info(context.Background(), "successfully processed Chargebee webhook",
-		"environment_id", environmentID,
-		"event_id", event.ID,
-		"event_type", event.EventType)
+	h.finishWebhook(c, types.SecretProviderChargebee, err, "event_id", event.ID, "event_type", event.EventType)
 }
 
 func (h *WebhookHandler) HandleQuickBooksWebhook(c *gin.Context) {
-	// Aborted rejections keep their own status.
-	defer func() {
-		if c.IsAborted() {
-			return
-		}
-		c.JSON(http.StatusOK, gin.H{
-			"message": "Webhook received",
-		})
-	}()
-
 	tenantID := c.Param("tenant_id")
 	environmentID := c.Param("environment_id")
 
 	if tenantID == "" || environmentID == "" {
-		h.logger.Info(context.Background(), "missing tenant_id or environment_id in webhook URL",
+		h.logger.Info(c.Request.Context(), "missing tenant_id or environment_id in webhook URL",
 			"tenant_id", tenantID,
 			"environment_id", environmentID)
+		c.JSON(http.StatusBadRequest, gin.H{"error": "tenant_id and environment_id are required"})
 		return
 	}
 
 	// Read the raw request body
 	body, err := io.ReadAll(c.Request.Body)
 	if err != nil {
-		h.logger.Error(context.Background(), "failed to read request body", "error", err)
+		h.logger.Error(c.Request.Context(), "failed to read request body", "error", err)
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Failed to read request body"})
 		return
 	}
 
@@ -840,7 +850,7 @@ func (h *WebhookHandler) HandleQuickBooksWebhook(c *gin.Context) {
 	// Get QuickBooks integration
 	qbIntegration, err := h.integrationFactory.GetQuickBooksIntegration(ctx)
 	if err != nil {
-		h.logger.Error(context.Background(), "failed to get QuickBooks integration", "error", err)
+		h.rejectWebhookConnection(c, types.SecretProviderQuickBooks, err)
 		return
 	}
 
@@ -863,22 +873,12 @@ func (h *WebhookHandler) HandleQuickBooksWebhook(c *gin.Context) {
 
 	// Handle the webhook event
 	err = qbIntegration.WebhookHandler.HandleWebhook(ctx, body, serviceDeps)
-	if err != nil {
-		h.logger.Error(ctx, "failed to handle QuickBooks webhook event",
-			"error", err,
+	if err == nil {
+		h.logger.Info(ctx, "successfully processed QuickBooks webhook",
 			"tenant_id", tenantID,
 			"environment_id", environmentID)
-		status := http.StatusInternalServerError
-		if allValidationErrors(err) {
-			status = http.StatusBadRequest
-		}
-		c.AbortWithStatusJSON(status, gin.H{"error": "Webhook processing failed"})
-		return
 	}
-
-	h.logger.Info(context.Background(), "successfully processed QuickBooks webhook",
-		"tenant_id", tenantID,
-		"environment_id", environmentID)
+	h.finishWebhook(c, types.SecretProviderQuickBooks, err)
 }
 
 // allValidationErrors reports whether every joined leaf is a validation error.
@@ -892,6 +892,23 @@ func allValidationErrors(err error) bool {
 		return true
 	}
 	return ierr.IsValidation(err)
+}
+
+// webhookRetryable reports whether a redelivery could succeed: false only when every joined leaf
+// is a validation, invalid-operation, already-exists or permission error. Not found counts as
+// retryable because a webhook can outrun the commit that creates the row it names.
+func webhookRetryable(err error) bool {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, e := range joined.Unwrap() {
+			if webhookRetryable(e) {
+				return true
+			}
+		}
+		return false
+	}
+	terminal := ierr.IsValidation(err) || ierr.IsInvalidOperation(err) ||
+		ierr.IsAlreadyExists(err) || ierr.IsPermissionDenied(err)
+	return !terminal
 }
 
 func (h *WebhookHandler) HandleNomodWebhook(c *gin.Context) {
@@ -1045,34 +1062,22 @@ func (h *WebhookHandler) HandleNomodWebhook(c *gin.Context) {
 }
 
 func (h *WebhookHandler) HandleMoyasarWebhook(c *gin.Context) {
-	// Always return 200 OK to Moyasar to prevent retries
-	// We log errors internally but don't expose them to Moyasar
-	//
-	// Skipped when the request was aborted: a rejected webhook must keep its own
-	// status rather than be overwritten with a success body.
-	defer func() {
-		if c.IsAborted() {
-			return
-		}
-		c.JSON(http.StatusOK, gin.H{
-			"message": "Webhook received",
-		})
-	}()
-
 	tenantID := c.Param("tenant_id")
 	environmentID := c.Param("environment_id")
 
 	if tenantID == "" || environmentID == "" {
-		h.logger.Info(context.Background(), "missing tenant_id or environment_id in webhook URL",
+		h.logger.Info(c.Request.Context(), "missing tenant_id or environment_id in webhook URL",
 			"tenant_id", tenantID,
 			"environment_id", environmentID)
+		c.JSON(http.StatusBadRequest, gin.H{"error": "tenant_id and environment_id are required"})
 		return
 	}
 
 	// Read the raw request body
 	body, err := io.ReadAll(c.Request.Body)
 	if err != nil {
-		h.logger.Error(context.Background(), "failed to read request body", "error", err)
+		h.logger.Error(c.Request.Context(), "failed to read request body", "error", err)
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Failed to read request body"})
 		return
 	}
 
@@ -1086,21 +1091,21 @@ func (h *WebhookHandler) HandleMoyasarWebhook(c *gin.Context) {
 	var event moyasarwebhook.MoyasarWebhookEvent
 	err = json.Unmarshal(body, &event)
 	if err != nil {
-		h.logger.Error(context.Background(), "failed to parse Moyasar webhook payload", "error", err)
+		h.finishWebhook(c, types.SecretProviderMoyasar, ierr.WithError(err).WithHint("Invalid webhook payload").Mark(ierr.ErrValidation))
 		return
 	}
 
 	// Get Moyasar integration
 	moyasarIntegration, err := h.integrationFactory.GetMoyasarIntegration(ctx)
 	if err != nil {
-		h.logger.Error(context.Background(), "failed to get Moyasar integration", "error", err)
+		h.rejectWebhookConnection(c, types.SecretProviderMoyasar, err)
 		return
 	}
 
 	// Get connection to check if webhook secret is configured
 	conn, err := moyasarIntegration.Client.GetConnection(ctx)
 	if err != nil {
-		h.logger.Error(context.Background(), "failed to get Moyasar connection", "error", err)
+		h.rejectWebhookConnection(c, types.SecretProviderMoyasar, err)
 		return
 	}
 
@@ -1118,16 +1123,14 @@ func (h *WebhookHandler) HandleMoyasarWebhook(c *gin.Context) {
 				"environment_id", environmentID,
 				"event_id", event.ID,
 				"note", "Moyasar must send shared_secret as secret_token in webhook payload when configured")
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Missing secret_token in webhook payload"})
 			return
 		}
 
 		// Get the decrypted Moyasar config to access the webhook secret
 		moyasarConfig, err := moyasarIntegration.Client.GetDecryptedMoyasarConfig(conn)
 		if err != nil {
-			h.logger.Error(context.Background(), "failed to get decrypted Moyasar config",
-				"tenant_id", tenantID,
-				"error", err,
-				"environment_id", environmentID)
+			h.rejectWebhookConnection(c, types.SecretProviderMoyasar, err)
 			return
 		}
 
@@ -1139,6 +1142,7 @@ func (h *WebhookHandler) HandleMoyasarWebhook(c *gin.Context) {
 				"environment_id", environmentID,
 				"event_id", event.ID,
 				"note", "secret_token in payload does not match configured webhook_secret")
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Invalid webhook secret_token"})
 			return
 		}
 
@@ -1151,11 +1155,6 @@ func (h *WebhookHandler) HandleMoyasarWebhook(c *gin.Context) {
 		// design and takes the tenant and environment from the URL, so a request
 		// that cannot be verified against a configured secret must not be treated
 		// as coming from the provider, since it drives invoice payment state.
-		//
-		// AbortWithStatusJSON rather than a bare return: the deferred success
-		// body at the top of this handler would otherwise answer 200 to a
-		// request that was refused. Aborting marks the context so the deferred
-		// write is skipped.
 		h.logger.Error(c.Request.Context(), "Moyasar webhook rejected: webhook secret is not configured on the connection",
 			"error", "webhook_secret_not_configured",
 			"tenant_id", tenantID,
@@ -1190,17 +1189,12 @@ func (h *WebhookHandler) HandleMoyasarWebhook(c *gin.Context) {
 
 	// Handle the webhook event
 	err = moyasarIntegration.WebhookHandler.HandleWebhookEvent(ctx, &event, environmentID, serviceDeps)
-	if err != nil {
-		h.logger.Error(context.Background(), "failed to handle Moyasar webhook event",
-			"error", err,
-			"event_type", event.Type,
-			"environment_id", environmentID)
-		return
+	if err == nil {
+		h.logger.Info(ctx, "successfully processed Moyasar webhook",
+			"environment_id", environmentID,
+			"event_type", event.Type)
 	}
-
-	h.logger.Info(context.Background(), "successfully processed Moyasar webhook",
-		"environment_id", environmentID,
-		"event_type", event.Type)
+	h.finishWebhook(c, types.SecretProviderMoyasar, err, "event_id", event.ID, "event_type", event.Type)
 }
 
 // HandleZohoBooksWebhook handles POST /v1/webhooks/zoho_books/:tenant_id/:environment_id
@@ -1296,70 +1290,50 @@ type paddleWebhookPayload struct {
 }
 
 func (h *WebhookHandler) HandlePaddleWebhook(c *gin.Context) {
-	handled := false
-	defer func() {
-		if !handled {
-			c.JSON(http.StatusOK, gin.H{
-				"message": "Webhook received",
-			})
-		}
-	}()
-
 	tenantID := c.Param("tenant_id")
 	environmentID := c.Param("environment_id")
 
 	if tenantID == "" || environmentID == "" {
-		h.logger.Info(context.Background(), "missing tenant_id or environment_id in webhook URL",
+		h.logger.Info(c.Request.Context(), "missing tenant_id or environment_id in webhook URL",
 			"tenant_id", tenantID,
 			"environment_id", environmentID)
+		c.JSON(http.StatusBadRequest, gin.H{"error": "tenant_id and environment_id are required"})
 		return
 	}
 
-	// Read the raw request body (must be preserved for signature verification)
 	body, err := io.ReadAll(c.Request.Body)
 	if err != nil {
-		h.logger.Error(context.Background(), "failed to read request body", "error", err)
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request"})
-		handled = true
+		h.logger.Error(c.Request.Context(), "failed to read request body", "error", err)
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Failed to read request body"})
 		return
 	}
 
 	ctx, err := h.webhookContext(c, types.SecretProviderPaddle)
 	if err != nil {
 		h.rejectWebhookContext(c, err)
-		handled = true
 		return
 	}
 
 	paddleIntegration, err := h.integrationFactory.GetPaddleIntegration(ctx)
 	if err != nil {
-		if ierr.IsNotFound(err) {
-			h.logger.Info(ctx, "Paddle connection not configured, ignoring webhook",
-				"tenant_id", tenantID,
-				"environment_id", environmentID)
-			return
-		}
-		h.logger.Error(ctx, "failed to get Paddle integration", "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Invalid configuration"})
-		handled = true
+		h.rejectWebhookConnection(c, types.SecretProviderPaddle, err)
 		return
 	}
 
 	signature := c.GetHeader("Paddle-Signature")
 	if err := paddleIntegration.Client.VerifyWebhookSignature(ctx, body, signature); err != nil {
-		h.logger.Error(context.Background(), "Paddle webhook signature verification failed",
+		h.logger.Error(ctx, "Paddle webhook signature verification failed",
 			"error", err,
 			"tenant_id", tenantID,
 			"environment_id", environmentID)
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid signature"})
-		handled = true
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Invalid webhook signature"})
 		return
 	}
 
 	// Parse event_type from payload
 	var payload paddleWebhookPayload
 	if err := json.Unmarshal(body, &payload); err != nil {
-		h.logger.Error(context.Background(), "failed to parse Paddle webhook payload", "error", err)
+		h.finishWebhook(c, types.SecretProviderPaddle, ierr.WithError(err).WithHint("Invalid webhook payload").Mark(ierr.ErrValidation))
 		return
 	}
 
@@ -1376,40 +1350,23 @@ func (h *WebhookHandler) HandlePaddleWebhook(c *gin.Context) {
 	}
 
 	err = paddleIntegration.WebhookHandler.HandleWebhookEvent(ctx, payload.EventType, body, environmentID, serviceDeps)
-	if err != nil {
-		h.logger.Error(context.Background(), "failed to handle Paddle webhook event",
-			"error", err,
-			"event_type", payload.EventType)
-		c.JSON(http.StatusInternalServerError, gin.H{})
-		handled = true
-	}
+	h.finishWebhook(c, types.SecretProviderPaddle, err, "event_type", payload.EventType)
 }
 func (h *WebhookHandler) HandleWhopWebhook(c *gin.Context) {
-	// Return 200 OK to Whop to prevent retries once the request is accepted.
-	// We log errors internally but don't expose them to Whop. If the handler
-	// aborted (e.g. rejected an unauthenticated request with 401), skip this
-	// write so the rejection is not overwritten by a success body.
-	defer func() {
-		if c.IsAborted() {
-			return
-		}
-		c.JSON(http.StatusOK, gin.H{
-			"message": "Webhook received",
-		})
-	}()
-
 	tenantID := c.Param("tenant_id")
 	environmentID := c.Param("environment_id")
 	if tenantID == "" || environmentID == "" {
-		h.logger.Info(c.Request.Context(), "missing tenant_id or environment_id in Whop webhook URL",
+		h.logger.Info(c.Request.Context(), "missing tenant_id or environment_id in webhook URL",
 			"tenant_id", tenantID,
 			"environment_id", environmentID)
+		c.JSON(http.StatusBadRequest, gin.H{"error": "tenant_id and environment_id are required"})
 		return
 	}
 
 	body, err := io.ReadAll(c.Request.Body)
 	if err != nil {
-		h.logger.Error(c.Request.Context(), "failed to read Whop webhook body", "error", err)
+		h.logger.Error(c.Request.Context(), "failed to read request body", "error", err)
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Failed to read request body"})
 		return
 	}
 
@@ -1421,14 +1378,14 @@ func (h *WebhookHandler) HandleWhopWebhook(c *gin.Context) {
 
 	whopIntegration, err := h.integrationFactory.GetWhopIntegration(ctx)
 	if err != nil {
-		h.logger.Error(ctx, "failed to get Whop integration", "error", err)
+		h.rejectWebhookConnection(c, types.SecretProviderWhop, err)
 		return
 	}
 
 	// Get connection to check if webhook secret is configured
 	conn, err := whopIntegration.Client.GetConnection(ctx)
 	if err != nil {
-		h.logger.Error(ctx, "failed to get Whop connection", "error", err)
+		h.rejectWebhookConnection(c, types.SecretProviderWhop, err)
 		return
 	}
 
@@ -1474,11 +1431,6 @@ func (h *WebhookHandler) HandleWhopWebhook(c *gin.Context) {
 		// design and takes the tenant and environment from the URL, so a request
 		// that cannot be verified against a configured secret must not be treated
 		// as coming from the provider, since it drives invoice payment state.
-		//
-		// AbortWithStatusJSON rather than a bare return: the deferred success
-		// body at the top of this handler would otherwise answer 200 to a
-		// request that was refused. Aborting marks the context so the deferred
-		// write is skipped.
 		h.logger.Error(ctx, "Whop webhook rejected: webhook secret is not configured on the connection",
 			"error", "webhook_secret_not_configured",
 			"tenant_id", tenantID,
@@ -1492,7 +1444,7 @@ func (h *WebhookHandler) HandleWhopWebhook(c *gin.Context) {
 
 	var event whopwebhook.WhopWebhookEvent
 	if err := json.Unmarshal(body, &event); err != nil {
-		h.logger.Error(ctx, "failed to parse Whop webhook payload", "error", err)
+		h.finishWebhook(c, types.SecretProviderWhop, ierr.WithError(err).WithHint("Invalid webhook payload").Mark(ierr.ErrValidation))
 		return
 	}
 
@@ -1511,11 +1463,8 @@ func (h *WebhookHandler) HandleWhopWebhook(c *gin.Context) {
 		DB:                              h.db,
 	}
 
-	if err := whopIntegration.WebhookHandler.HandleWebhookEvent(ctx, &event, serviceDeps); err != nil {
-		h.logger.Error(ctx, "failed to handle Whop webhook event",
-			"error", err,
-			"type", event.Type)
-	}
+	err = whopIntegration.WebhookHandler.HandleWebhookEvent(ctx, &event, serviceDeps)
+	h.finishWebhook(c, types.SecretProviderWhop, err, "event_type", event.Type)
 }
 
 // HandleEmailWebhook receives delivery events from the email provider. One URL serves every
