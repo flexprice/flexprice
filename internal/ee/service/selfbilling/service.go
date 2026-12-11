@@ -23,6 +23,10 @@ var errDisabled = ierr.NewError("self-billing is not enabled").
 	WithHint("Self-billing is not enabled for this deployment").
 	Mark(ierr.ErrNotFound)
 
+var errMisconfigured = ierr.NewError("self-billing is enabled but not fully configured").
+	WithHint("Set billing region, api_host, api_key, default_plan_id and dashboard_url on this service, or turn billing.enabled off").
+	Mark(ierr.ErrInvalidOperation)
+
 // Service bills this region's tenants through Flexprice Cloud.
 type Service interface {
 	interfaces.SelfBillingHook

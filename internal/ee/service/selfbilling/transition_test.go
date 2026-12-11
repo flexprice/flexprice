@@ -552,6 +552,20 @@ func TestSetTenantStatus(t *testing.T) {
 		assert.Empty(t, fc.cancelledSubs)
 	})
 
+	t.Run("self-billing enabled but incomplete refuses the change", func(t *testing.T) {
+		s, d := newTestService(nil)
+		s.Config.Billing.APIKey = ""
+		seedTenant(t, d, "t1", suspended)
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: trialing})
+		require.ErrorIs(t, err, errMisconfigured)
+		assert.Nil(t, got)
+
+		stored, err := d.tenants.GetByID(context.Background(), "t1")
+		require.NoError(t, err)
+		assert.Equal(t, suspended, stored.InternalStatus)
+	})
+
 	t.Run("self-billing disabled updates local status only", func(t *testing.T) {
 		s, d := newTestService(nil)
 		seedTenant(t, d, "t1", trialing)

@@ -45,6 +45,9 @@ func (s *selfBillingService) SetTenantStatus(ctx context.Context, tenantID strin
 	if err := target.Validate(); err != nil {
 		return nil, err
 	}
+	if s.Config.Billing.Enabled && !s.Config.Billing.IsSelfBillingEnabled() {
+		return nil, errMisconfigured
+	}
 
 	if types.GetTenantID(ctx) == "" {
 		ctx = types.SetTenantID(ctx, tenantID)

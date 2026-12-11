@@ -212,5 +212,16 @@ func (s *tenantService) UpdateTenantStatus(ctx context.Context, tenantID string,
 	if err != nil {
 		return nil, err
 	}
-	return admindto.NewTenantDetailResponse(t), nil
+
+	resp := admindto.NewTenantDetailResponse(t)
+	resp.CloudSynced = lo.ToPtr(s.syncsToCloud(tenantID))
+	return resp, nil
+}
+
+func (s *tenantService) syncsToCloud(tenantID string) bool {
+	if s.Config == nil {
+		return false
+	}
+	billing := s.Config.Billing
+	return billing.IsSelfBillingEnabled() && !billing.IsBillingTenant(tenantID)
 }

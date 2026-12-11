@@ -715,6 +715,30 @@ func TestUpdateTenantStatus(t *testing.T) {
 		assert.Empty(t, types.GetEnvironmentID(stub.ctx))
 		assert.Equal(t, types.TenantInternalStatusActive, stub.target)
 		assert.Equal(t, types.TenantInternalStatusActive, resp.InternalStatus)
+		assert.Equal(t, lo.ToPtr(false), resp.CloudSynced)
+	})
+
+	t.Run("reports cloud_synced when self-billing is configured", func(t *testing.T) {
+		d := newTenantTestDeps(t)
+		d.params.Config.Billing = config.BillingConfig{
+			Enabled:       true,
+			Region:        "us",
+			APIHost:       "https://cloud.test/v1",
+			APIKey:        "sk",
+			DefaultPlanID: "plan_1",
+			DashboardURL:  "https://us.app.test",
+		}
+		stub := &stubSelfBillingService{
+			resp: &tenant.Tenant{ID: "tenant_acme", InternalStatus: types.TenantInternalStatusSuspended},
+		}
+		svc := NewTenantService(d.params, stub, service.NewSettingsService(d.params))
+
+		resp, err := svc.UpdateTenantStatus(context.Background(), "tenant_acme", admindto.UpdateTenantStatusRequest{
+			InternalStatus: types.TenantInternalStatusSuspended,
+		})
+
+		require.NoError(t, err)
+		assert.Equal(t, lo.ToPtr(true), resp.CloudSynced)
 	})
 
 	t.Run("passes the chosen trial length and plan to self-billing", func(t *testing.T) {

@@ -167,6 +167,7 @@ type TenantDetailResponse struct {
 	BillingDetails *dto.TenantBillingDetails `json:"billing_details,omitempty"`
 	Metadata       types.Metadata            `json:"metadata,omitempty"`
 	UpdatedAt      string                    `json:"updated_at"`
+	CloudSynced    *bool                     `json:"cloud_synced,omitempty"`
 }
 
 func NewTenantDetailResponse(t *tenant.Tenant) *TenantDetailResponse {
