@@ -263,7 +263,7 @@ func (s *paymentService) CreatePayment(ctx context.Context, req *dto.CreatePayme
 		return nil, err
 	}
 
-	s.recordPaymentTransition(ctx, p, "")
+	s.RecordPaymentSaved(ctx, p, "")
 
 	if req.ProcessPayment {
 		paymentProcessor := NewPaymentProcessorService(s.ServiceParams)
@@ -561,6 +561,13 @@ func (s *paymentService) paymentResponses(ctx context.Context, payments []*payme
 	return responses, nil
 }
 
+func (s *paymentService) RecordPaymentSaved(ctx context.Context, p *payment.Payment, from types.PaymentStatus) {
+	s.recordPaymentTransition(ctx, p, from)
+	if from != "" {
+		s.publishSystemEvent(ctx, types.WebhookEventPaymentUpdated, p.ID)
+	}
+}
+
 // recordPaymentTransition runs after every saved payment create (from "") or status change:
 // it records the metric and publishes payment.created, payment.success or payment.failed (plus invoice.payment.failed).
 func (s *paymentService) recordPaymentTransition(ctx context.Context, p *payment.Payment, from types.PaymentStatus) {
@@ -766,12 +773,10 @@ func (s *paymentService) UpdatePayment(ctx context.Context, id string, req dto.U
 	if err := s.PaymentRepo.UpdateWithExpectedStatus(ctx, p, observedStatus); err != nil {
 		return nil, err // Repository already using ierr
 	}
-	s.recordPaymentTransition(ctx, p, observedStatus)
+	s.RecordPaymentSaved(ctx, p, observedStatus)
 	if p.PaymentStatus != observedStatus {
 		PostPaymentJournal(ctx, s.ServiceParams, p.ID)
 	}
-
-	s.publishSystemEvent(ctx, types.WebhookEventPaymentUpdated, p.ID)
 
 	return dto.NewPaymentResponse(p), nil
 }

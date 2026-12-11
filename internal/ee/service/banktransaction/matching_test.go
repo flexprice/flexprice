@@ -627,8 +627,10 @@ func (s *PaymentMatchingSuite) TestUndoReversesAConfirmation() {
 	_, err = s.matching.Reopen(ctx, delta.ID, dto.BankTransactionReasonRequest{})
 	s.True(ierr.IsValidation(err), "an undo needs a reason: %v", err)
 
+	updatedBefore := s.webhooks(types.WebhookEventPaymentUpdated)
 	reopened, err := s.matching.Reopen(ctx, delta.ID, dto.BankTransactionReasonRequest{Reason: "wrong customer"})
 	s.Require().NoError(err)
+	s.Equal(updatedBefore+2, s.webhooks(types.WebhookEventPaymentUpdated), "payment.updated for each voided payment")
 	s.Equal(types.BankTransactionStatusPending, reopened.ReconciliationStatus)
 	s.Empty(reopened.Payments)
 	s.Equal("wrong customer", lo.FromPtr(s.line(ctx, delta.ID).IgnoreReason), "the undo reason is stored for the audit log snapshot")

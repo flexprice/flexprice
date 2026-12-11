@@ -81,6 +81,9 @@ type PaymentService interface {
 	ListPaymentIntegrations(ctx context.Context, customerID string) (*dto.IntegrationsResponse, error)
 	// VoidOpenPaymentLinks closes an invoice's unpaid payment links once the caller's transaction commits.
 	VoidOpenPaymentLinks(ctx context.Context, invoiceID, reason string)
+	// RecordPaymentSaved is what follows a committed payment create (from "") or update made outside this service:
+	// the transition metric and the payment webhooks the payments API publishes for the same write.
+	RecordPaymentSaved(ctx context.Context, p *payment.Payment, from types.PaymentStatus)
 }
 
 // InvoiceService defines the interface for invoice operations

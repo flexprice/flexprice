@@ -51,7 +51,7 @@ func (s *paymentMatchingService) exactGuard(currency string) confirmGuard {
 func (s *paymentMatchingService) confirm(ctx context.Context, id string, req dto.ConfirmBankTransactionRequest, guard confirmGuard) (string, error) {
 	result := batchConfirmed
 	var confirmed *bankline.BankTransaction
-	var paymentIDs []string
+	var created []*payment.Payment
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		line, err := s.BankTransactionRepo.GetForUpdate(txCtx, id)
 		if err != nil {
@@ -101,14 +101,14 @@ func (s *paymentMatchingService) confirm(ctx context.Context, id string, req dto
 			if err != nil {
 				return err
 			}
-			paymentIDs = append(paymentIDs, p.ID)
+			created = append(created, p)
 		}
 		if split.CreditAmount.IsPositive() {
 			p, err := s.payWallet(txCtx, line, customerID, split.CreditAmount, token)
 			if err != nil {
 				return err
 			}
-			paymentIDs = append(paymentIDs, p.ID)
+			created = append(created, p)
 		}
 
 		now := clock.Now()
@@ -128,8 +128,10 @@ func (s *paymentMatchingService) confirm(ctx context.Context, id string, req dto
 	if err != nil {
 		return "", err
 	}
-	for _, paymentID := range paymentIDs {
-		service.PostPaymentJournal(ctx, s.ServiceParams, paymentID)
+	payments := service.NewPaymentService(s.ServiceParams)
+	for _, p := range created {
+		payments.RecordPaymentSaved(ctx, p, "")
+		service.PostPaymentJournal(ctx, s.ServiceParams, p.ID)
 	}
 	if confirmed != nil {
 		// After the commit: re-matching other lines holds none of this confirmation's locks and cannot undo it.
@@ -282,7 +284,7 @@ func (s *paymentMatchingService) Reopen(ctx context.Context, id string, req dto.
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
-	var voided []*payment.Payment
+	var voided []voidedPayment
 	var undone *bankline.BankTransaction
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		line, err := s.BankTransactionRepo.GetForUpdate(txCtx, id)
@@ -314,8 +316,10 @@ func (s *paymentMatchingService) Reopen(ctx context.Context, id string, req dto.
 			s.Logger.Error(ctx, "failed to suggest again after undoing a bank transaction confirmation", "error", err, "bank_transaction_id", undone.ID)
 		}
 	}
-	for _, p := range voided {
-		service.PostPaymentJournal(ctx, s.ServiceParams, p.ID)
+	payments := service.NewPaymentService(s.ServiceParams)
+	for _, v := range voided {
+		payments.RecordPaymentSaved(ctx, v.payment, v.from)
+		service.PostPaymentJournal(ctx, s.ServiceParams, v.payment.ID)
 	}
 	if undone != nil {
 		s.forgetPayer(ctx, undone.ID, lo.FromPtr(undone.CustomerID))
@@ -328,7 +332,7 @@ func (s *paymentMatchingService) Reopen(ctx context.Context, id string, req dto.
 // undoConfirmation voids the line's payments and reverses what each did: the invoice amount, or the wallet credit.
 // Invoices are locked first, by id, then the wallet, the same order as Confirm; what blocks an undo is read from the
 // locked invoices, so a void or refund committing meanwhile is seen.
-func (s *paymentMatchingService) undoConfirmation(ctx context.Context, line *bankline.BankTransaction) ([]*payment.Payment, error) {
+func (s *paymentMatchingService) undoConfirmation(ctx context.Context, line *bankline.BankTransaction) ([]voidedPayment, error) {
 	byLine, err := s.linePayments(ctx, []string{line.ID})
 	if err != nil {
 		return nil, err
@@ -372,17 +376,38 @@ func (s *paymentMatchingService) undoConfirmation(ctx context.Context, line *ban
 		}
 	}
 	now := clock.Now()
+	voided := make([]voidedPayment, 0, len(payments))
 	for _, p := range payments {
+		read := p.PaymentStatus
 		p.PaymentStatus, p.VoidedAt = types.PaymentStatusVoided, &now
 		if p.Metadata == nil {
 			p.Metadata = types.Metadata{}
 		}
 		p.Metadata[types.PaymentMetadataBankTransactionUndone] = "true"
-		if err := s.PaymentRepo.Update(ctx, p); err != nil {
-			return nil, err
+		// The payments were read without a lock: a refund or delete since then refuses the undo.
+		if err := s.PaymentRepo.UpdateWithExpectedStatus(ctx, p, read); err != nil {
+			return nil, s.paymentChanged(err, line, p)
 		}
+		voided = append(voided, voidedPayment{payment: p, from: read})
 	}
-	return payments, nil
+	return voided, nil
+}
+
+// voidedPayment is a payment undo voided and the status it had.
+type voidedPayment struct {
+	payment *payment.Payment
+	from    types.PaymentStatus
+}
+
+// paymentChanged is the 409 for a line payment that was refunded or removed after undo read it.
+func (s *paymentMatchingService) paymentChanged(err error, line *bankline.BankTransaction, p *payment.Payment) error {
+	if !ierr.IsVersionConflict(err) && !ierr.IsNotFound(err) {
+		return err
+	}
+	return ierr.WithError(err).
+		WithHint("A payment of this confirmation changed meanwhile; reload the line and try again").
+		WithReportableDetails(map[string]any{"bank_transaction_id": line.ID, "payment_id": p.ID}).
+		Mark(ierr.ErrVersionConflict)
 }
 
 // byInvoiceID orders split lines by invoice id, the order invoices are locked in.

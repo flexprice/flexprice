@@ -47,6 +47,24 @@ func (r *lockOrderInvoices) GetForUpdate(ctx context.Context, id string) (*invoi
 	return r.Repository.GetForUpdate(ctx, id)
 }
 
+// refundedAfterRead is a payment store where a refund lands right after undo reads the line's payments.
+type refundedAfterRead struct{ payment.Repository }
+
+func (r refundedAfterRead) List(ctx context.Context, filter *types.PaymentFilter) ([]*payment.Payment, error) {
+	payments, err := r.Repository.List(ctx, filter)
+	if err != nil || len(filter.BankTransactionIDs) == 0 {
+		return payments, err
+	}
+	for _, p := range payments {
+		refunded := *p
+		refunded.PaymentStatus = types.PaymentStatusPartiallyRefunded
+		if err := r.Repository.Update(ctx, &refunded); err != nil {
+			return nil, err
+		}
+	}
+	return payments, nil
+}
+
 // reclassifiedLines is a line store where a classification run changes the line between a batch's read and its lock.
 type reclassifiedLines struct{ bankline.Repository }
 
@@ -127,6 +145,25 @@ func (s *PaymentMatchingSuite) TestUndoIsBlockedWhenALinePaymentChanged() {
 			s.Equal(types.BankTransactionStatusConfirmed, s.line(ctx, id).ReconciliationStatus)
 		})
 	}
+}
+
+// A refund that lands between undo's read of the line's payments and its void makes undo a 409 that writes nothing.
+func (s *PaymentMatchingSuite) TestUndoRacingARefundIsAConflict() {
+	ctx := s.GetContext()
+	s.importStatement(ctx, "acme-sandbox-statement-nov-1.csv")
+	ember := s.classifications(ctx)["EMBER FOODS"]
+	confirmed, err := s.matching.Confirm(ctx, ember.ID, dto.ConfirmBankTransactionRequest{})
+	s.Require().NoError(err)
+	params := s.serviceParams
+	params.PaymentRepo = refundedAfterRead{Repository: s.GetStores().PaymentRepo}
+
+	_, err = NewPaymentMatchingService(params, nil).Reopen(ctx, ember.ID, dto.BankTransactionReasonRequest{Reason: "undo"})
+	s.True(ierr.IsVersionConflict(err), "%v", err)
+
+	p, err := s.GetStores().PaymentRepo.Get(ctx, confirmed.Payments[0].ID)
+	s.Require().NoError(err)
+	s.Equal(types.PaymentStatusPartiallyRefunded, p.PaymentStatus, "the refund stands")
+	s.Equal(types.BankTransactionStatusConfirmed, s.line(ctx, ember.ID).ReconciliationStatus)
 }
 
 // A payment a bank line wrote changes only through the line: no status change or delete from the payments API.
@@ -279,6 +316,7 @@ func (s *PaymentMatchingSuite) TestARolledBackConfirmEmitsNoWalletOrInvoiceEvent
 	params.BankTransactionRepo = failingLines{s.GetStores().BankTransactionRepo}
 	before := s.webhooks(types.WebhookEventWalletTransactionCreated)
 	beforeInvoice := s.webhooks(types.WebhookEventInvoiceUpdatePayment)
+	beforePayments := s.webhooks(types.WebhookEventPaymentCreated)
 
 	_, err := NewPaymentMatchingService(params, nil).Confirm(ctx, delta.ID, dto.ConfirmBankTransactionRequest{})
 	s.Require().ErrorContains(err, "forced failure", "the confirmation got as far as its last write")
@@ -286,6 +324,7 @@ func (s *PaymentMatchingSuite) TestARolledBackConfirmEmitsNoWalletOrInvoiceEvent
 		"its payments were written before the failure (the in-memory store keeps them)")
 	s.Equal(before, s.webhooks(types.WebhookEventWalletTransactionCreated), "no wallet event from a rolled-back confirm")
 	s.Equal(beforeInvoice, s.webhooks(types.WebhookEventInvoiceUpdatePayment), "no invoice payment event either")
+	s.Equal(beforePayments, s.webhooks(types.WebhookEventPaymentCreated), "nor payment.created")
 
 	// The in-memory stores keep the failed attempt's writes (they do not roll back), so the committed run confirms
 	// another line: Granite's money kept whole as credit.
@@ -295,6 +334,7 @@ func (s *PaymentMatchingSuite) TestARolledBackConfirmEmitsNoWalletOrInvoiceEvent
 	s.Require().NoError(err)
 	s.Equal(before+1, s.webhooks(types.WebhookEventWalletTransactionCreated), "the committed confirm emits its wallet event")
 	s.Greater(s.webhooks(types.WebhookEventInvoiceUpdatePayment), beforeInvoice)
+	s.Equal(beforePayments+2, s.webhooks(types.WebhookEventPaymentCreated), "payment.created for the invoice payment and the credit")
 }
 
 // ReconcilePaymentStatus inside a caller's transaction (QuickBooks, bank confirms) runs its effects after the commit.
