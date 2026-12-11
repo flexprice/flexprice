@@ -75,7 +75,7 @@ internal/
 │   ├── postgres/
 │   │   └── meter.go
 |   └── factory.go          # Factory for creating repositories
-├── service/
+├── ee/service/
 │   ├── event.go            # Event service implementation
 │   └── meter.go            # Meter service implementation
 ├── api/
