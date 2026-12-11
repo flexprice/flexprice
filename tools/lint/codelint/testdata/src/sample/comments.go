@@ -108,3 +108,8 @@ type ledger struct {
 	// amountStr: the amount.
 	amountStr string // want "CL007: `amountStr` is named after its type; name it for what it holds, such as `amount`"
 }
+
+// ============================================================ // want `CL001: drop the section divider`
+// Refunds
+// TODO wire the refund path // want `CL001: link the FLE ticket or issue that tracks this`
+func dividerAndTodoInOneGroup() {}

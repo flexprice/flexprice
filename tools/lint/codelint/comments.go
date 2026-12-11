@@ -69,19 +69,18 @@ func (c *checker) checkCommentGroup(group *ast.CommentGroup, declaredAt map[int]
 	text := joinLines(lines)
 	isTask := taskMarkerPattern.MatchString(text)
 
-	// Line-level problems are reported on every line that has one, so a new
-	// offending line is not hidden behind an older one in the same group.
-	if c.reportEachMatch(lines, dividerPattern, "drop the section divider; split the file or let the structure show the grouping") {
-		return
+	// Line-level problems are reported on every line that has one, and one kind
+	// does not pre-empt another, so a new offending line is never hidden behind
+	// an older one in the same group.
+	lineLevel := c.reportEachMatch(lines, dividerPattern, "drop the section divider; split the file or let the structure show the grouping")
+	switch {
+	case isTask && !taskLinkPattern.MatchString(text):
+		lineLevel = c.reportEachMatch(lines, taskMarkerPattern, "link the FLE ticket or issue that tracks this, or do it now") || lineLevel
+	case !isTask && !quarantinePattern.MatchString(lines[0].text):
+		lineLevel = c.reportEachMatch(lines, ticketPattern, "drop the ticket reference; a comment is self-sufficient, say why here") || lineLevel
 	}
-	if isTask && !taskLinkPattern.MatchString(text) {
-		c.reportEachMatch(lines, taskMarkerPattern, "link the FLE ticket or issue that tracks this, or do it now")
+	if lineLevel {
 		return
-	}
-	if !isTask && !quarantinePattern.MatchString(lines[0].text) {
-		if c.reportEachMatch(lines, ticketPattern, "drop the ticket reference; a comment is self-sufficient, say why here") {
-			return
-		}
 	}
 
 	start, end := group.Pos(), group.End()-1

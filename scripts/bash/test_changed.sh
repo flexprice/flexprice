@@ -27,7 +27,7 @@ module_of() {
 # files carry a tag such as //go:build published is skipped, not failed.
 has_buildable_go() {
 	local module=$1 pkg=$2
-	[ -n "$(cd "$module" && go list -e -f '{{if or .GoFiles .TestGoFiles .XTestGoFiles}}yes{{end}}' "$pkg" 2>/dev/null)" ]
+	[ -n "$(cd "$module" && go list -e -f '{{if or .GoFiles .CgoFiles .TestGoFiles .XTestGoFiles}}yes{{end}}' "$pkg" 2>/dev/null)" ]
 }
 
 # package_dir_of maps a changed file to the package whose tests cover it: its
