@@ -173,6 +173,26 @@ func (_u *PriceUpdate) ClearParentPriceID() *PriceUpdate {
 	return _u
 }
 
+// SetMarkupSourcePriceID sets the "markup_source_price_id" field.
+func (_u *PriceUpdate) SetMarkupSourcePriceID(v string) *PriceUpdate {
+	_u.mutation.SetMarkupSourcePriceID(v)
+	return _u
+}
+
+// SetNillableMarkupSourcePriceID sets the "markup_source_price_id" field if the given value is not nil.
+func (_u *PriceUpdate) SetNillableMarkupSourcePriceID(v *string) *PriceUpdate {
+	if v != nil {
+		_u.SetMarkupSourcePriceID(*v)
+	}
+	return _u
+}
+
+// ClearMarkupSourcePriceID clears the value of the "markup_source_price_id" field.
+func (_u *PriceUpdate) ClearMarkupSourcePriceID() *PriceUpdate {
+	_u.mutation.ClearMarkupSourcePriceID()
+	return _u
+}
+
 // SetEndDate sets the "end_date" field.
 func (_u *PriceUpdate) SetEndDate(v time.Time) *PriceUpdate {
 	_u.mutation.SetEndDate(v)
@@ -433,6 +453,12 @@ func (_u *PriceUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.ParentPriceIDCleared() {
 		_spec.ClearField(price.FieldParentPriceID, field.TypeString)
 	}
+	if value, ok := _u.mutation.MarkupSourcePriceID(); ok {
+		_spec.SetField(price.FieldMarkupSourcePriceID, field.TypeString, value)
+	}
+	if _u.mutation.MarkupSourcePriceIDCleared() {
+		_spec.ClearField(price.FieldMarkupSourcePriceID, field.TypeString)
+	}
 	if _u.mutation.StartDateCleared() {
 		_spec.ClearField(price.FieldStartDate, field.TypeTime)
 	}
@@ -666,6 +692,26 @@ func (_u *PriceUpdateOne) SetNillableParentPriceID(v *string) *PriceUpdateOne {
 // ClearParentPriceID clears the value of the "parent_price_id" field.
 func (_u *PriceUpdateOne) ClearParentPriceID() *PriceUpdateOne {
 	_u.mutation.ClearParentPriceID()
+	return _u
+}
+
+// SetMarkupSourcePriceID sets the "markup_source_price_id" field.
+func (_u *PriceUpdateOne) SetMarkupSourcePriceID(v string) *PriceUpdateOne {
+	_u.mutation.SetMarkupSourcePriceID(v)
+	return _u
+}
+
+// SetNillableMarkupSourcePriceID sets the "markup_source_price_id" field if the given value is not nil.
+func (_u *PriceUpdateOne) SetNillableMarkupSourcePriceID(v *string) *PriceUpdateOne {
+	if v != nil {
+		_u.SetMarkupSourcePriceID(*v)
+	}
+	return _u
+}
+
+// ClearMarkupSourcePriceID clears the value of the "markup_source_price_id" field.
+func (_u *PriceUpdateOne) ClearMarkupSourcePriceID() *PriceUpdateOne {
+	_u.mutation.ClearMarkupSourcePriceID()
 	return _u
 }
 
@@ -958,6 +1004,12 @@ func (_u *PriceUpdateOne) sqlSave(ctx context.Context) (_node *Price, err error)
 	}
 	if _u.mutation.ParentPriceIDCleared() {
 		_spec.ClearField(price.FieldParentPriceID, field.TypeString)
+	}
+	if value, ok := _u.mutation.MarkupSourcePriceID(); ok {
+		_spec.SetField(price.FieldMarkupSourcePriceID, field.TypeString, value)
+	}
+	if _u.mutation.MarkupSourcePriceIDCleared() {
+		_spec.ClearField(price.FieldMarkupSourcePriceID, field.TypeString)
 	}
 	if _u.mutation.StartDateCleared() {
 		_spec.ClearField(price.FieldStartDate, field.TypeTime)

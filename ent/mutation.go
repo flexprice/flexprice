@@ -75581,6 +75581,7 @@ type PriceMutation struct {
 	entity_type               *types.PriceEntityType
 	entity_id                 *string
 	parent_price_id           *string
+	markup_source_price_id    *string
 	start_date                *time.Time
 	end_date                  *time.Time
 	group_id                  *string
@@ -77441,6 +77442,55 @@ func (m *PriceMutation) ResetParentPriceID() {
 	delete(m.clearedFields, price.FieldParentPriceID)
 }
 
+// SetMarkupSourcePriceID sets the "markup_source_price_id" field.
+func (m *PriceMutation) SetMarkupSourcePriceID(s string) {
+	m.markup_source_price_id = &s
+}
+
+// MarkupSourcePriceID returns the value of the "markup_source_price_id" field in the mutation.
+func (m *PriceMutation) MarkupSourcePriceID() (r string, exists bool) {
+	v := m.markup_source_price_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMarkupSourcePriceID returns the old "markup_source_price_id" field's value of the Price entity.
+// If the Price object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PriceMutation) OldMarkupSourcePriceID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMarkupSourcePriceID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMarkupSourcePriceID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMarkupSourcePriceID: %w", err)
+	}
+	return oldValue.MarkupSourcePriceID, nil
+}
+
+// ClearMarkupSourcePriceID clears the value of the "markup_source_price_id" field.
+func (m *PriceMutation) ClearMarkupSourcePriceID() {
+	m.markup_source_price_id = nil
+	m.clearedFields[price.FieldMarkupSourcePriceID] = struct{}{}
+}
+
+// MarkupSourcePriceIDCleared returns if the "markup_source_price_id" field was cleared in this mutation.
+func (m *PriceMutation) MarkupSourcePriceIDCleared() bool {
+	_, ok := m.clearedFields[price.FieldMarkupSourcePriceID]
+	return ok
+}
+
+// ResetMarkupSourcePriceID resets all changes to the "markup_source_price_id" field.
+func (m *PriceMutation) ResetMarkupSourcePriceID() {
+	m.markup_source_price_id = nil
+	delete(m.clearedFields, price.FieldMarkupSourcePriceID)
+}
+
 // SetStartDate sets the "start_date" field.
 func (m *PriceMutation) SetStartDate(t time.Time) {
 	m.start_date = &t
@@ -77821,7 +77871,7 @@ func (m *PriceMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *PriceMutation) Fields() []string {
-	fields := make([]string, 0, 43)
+	fields := make([]string, 0, 44)
 	if m.tenant_id != nil {
 		fields = append(fields, price.FieldTenantID)
 	}
@@ -77936,6 +77986,9 @@ func (m *PriceMutation) Fields() []string {
 	if m.parent_price_id != nil {
 		fields = append(fields, price.FieldParentPriceID)
 	}
+	if m.markup_source_price_id != nil {
+		fields = append(fields, price.FieldMarkupSourcePriceID)
+	}
 	if m.start_date != nil {
 		fields = append(fields, price.FieldStartDate)
 	}
@@ -78035,6 +78088,8 @@ func (m *PriceMutation) Field(name string) (ent.Value, bool) {
 		return m.EntityID()
 	case price.FieldParentPriceID:
 		return m.ParentPriceID()
+	case price.FieldMarkupSourcePriceID:
+		return m.MarkupSourcePriceID()
 	case price.FieldStartDate:
 		return m.StartDate()
 	case price.FieldEndDate:
@@ -78130,6 +78185,8 @@ func (m *PriceMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldEntityID(ctx)
 	case price.FieldParentPriceID:
 		return m.OldParentPriceID(ctx)
+	case price.FieldMarkupSourcePriceID:
+		return m.OldMarkupSourcePriceID(ctx)
 	case price.FieldStartDate:
 		return m.OldStartDate(ctx)
 	case price.FieldEndDate:
@@ -78415,6 +78472,13 @@ func (m *PriceMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetParentPriceID(v)
 		return nil
+	case price.FieldMarkupSourcePriceID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMarkupSourcePriceID(v)
+		return nil
 	case price.FieldStartDate:
 		v, ok := value.(time.Time)
 		if !ok {
@@ -78588,6 +78652,9 @@ func (m *PriceMutation) ClearedFields() []string {
 	if m.FieldCleared(price.FieldParentPriceID) {
 		fields = append(fields, price.FieldParentPriceID)
 	}
+	if m.FieldCleared(price.FieldMarkupSourcePriceID) {
+		fields = append(fields, price.FieldMarkupSourcePriceID)
+	}
 	if m.FieldCleared(price.FieldStartDate) {
 		fields = append(fields, price.FieldStartDate)
 	}
@@ -78682,6 +78749,9 @@ func (m *PriceMutation) ClearField(name string) error {
 		return nil
 	case price.FieldParentPriceID:
 		m.ClearParentPriceID()
+		return nil
+	case price.FieldMarkupSourcePriceID:
+		m.ClearMarkupSourcePriceID()
 		return nil
 	case price.FieldStartDate:
 		m.ClearStartDate()
@@ -78816,6 +78886,9 @@ func (m *PriceMutation) ResetField(name string) error {
 		return nil
 	case price.FieldParentPriceID:
 		m.ResetParentPriceID()
+		return nil
+	case price.FieldMarkupSourcePriceID:
+		m.ResetMarkupSourcePriceID()
 		return nil
 	case price.FieldStartDate:
 		m.ResetStartDate()
@@ -89389,6 +89462,7 @@ type SubscriptionMutation struct {
 	payment_terms              *types.PaymentTerms
 	subscription_type          *types.SubscriptionType
 	auto_invoice_threshold     *decimal.Decimal
+	markup_percent             *decimal.Decimal
 	synced_price_sequence      *int64
 	addsynced_price_sequence   *int64
 	settings                   **types.SettingsOverride
@@ -91432,6 +91506,55 @@ func (m *SubscriptionMutation) ResetAutoInvoiceThreshold() {
 	delete(m.clearedFields, subscription.FieldAutoInvoiceThreshold)
 }
 
+// SetMarkupPercent sets the "markup_percent" field.
+func (m *SubscriptionMutation) SetMarkupPercent(d decimal.Decimal) {
+	m.markup_percent = &d
+}
+
+// MarkupPercent returns the value of the "markup_percent" field in the mutation.
+func (m *SubscriptionMutation) MarkupPercent() (r decimal.Decimal, exists bool) {
+	v := m.markup_percent
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMarkupPercent returns the old "markup_percent" field's value of the Subscription entity.
+// If the Subscription object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SubscriptionMutation) OldMarkupPercent(ctx context.Context) (v *decimal.Decimal, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMarkupPercent is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMarkupPercent requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMarkupPercent: %w", err)
+	}
+	return oldValue.MarkupPercent, nil
+}
+
+// ClearMarkupPercent clears the value of the "markup_percent" field.
+func (m *SubscriptionMutation) ClearMarkupPercent() {
+	m.markup_percent = nil
+	m.clearedFields[subscription.FieldMarkupPercent] = struct{}{}
+}
+
+// MarkupPercentCleared returns if the "markup_percent" field was cleared in this mutation.
+func (m *SubscriptionMutation) MarkupPercentCleared() bool {
+	_, ok := m.clearedFields[subscription.FieldMarkupPercent]
+	return ok
+}
+
+// ResetMarkupPercent resets all changes to the "markup_percent" field.
+func (m *SubscriptionMutation) ResetMarkupPercent() {
+	m.markup_percent = nil
+	delete(m.clearedFields, subscription.FieldMarkupPercent)
+}
+
 // SetSyncedPriceSequence sets the "synced_price_sequence" field.
 func (m *SubscriptionMutation) SetSyncedPriceSequence(i int64) {
 	m.synced_price_sequence = &i
@@ -91976,7 +92099,7 @@ func (m *SubscriptionMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SubscriptionMutation) Fields() []string {
-	fields := make([]string, 0, 47)
+	fields := make([]string, 0, 48)
 	if m.tenant_id != nil {
 		fields = append(fields, subscription.FieldTenantID)
 	}
@@ -92112,6 +92235,9 @@ func (m *SubscriptionMutation) Fields() []string {
 	if m.auto_invoice_threshold != nil {
 		fields = append(fields, subscription.FieldAutoInvoiceThreshold)
 	}
+	if m.markup_percent != nil {
+		fields = append(fields, subscription.FieldMarkupPercent)
+	}
 	if m.synced_price_sequence != nil {
 		fields = append(fields, subscription.FieldSyncedPriceSequence)
 	}
@@ -92216,6 +92342,8 @@ func (m *SubscriptionMutation) Field(name string) (ent.Value, bool) {
 		return m.SubscriptionType()
 	case subscription.FieldAutoInvoiceThreshold:
 		return m.AutoInvoiceThreshold()
+	case subscription.FieldMarkupPercent:
+		return m.MarkupPercent()
 	case subscription.FieldSyncedPriceSequence:
 		return m.SyncedPriceSequence()
 	case subscription.FieldSettings:
@@ -92319,6 +92447,8 @@ func (m *SubscriptionMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldSubscriptionType(ctx)
 	case subscription.FieldAutoInvoiceThreshold:
 		return m.OldAutoInvoiceThreshold(ctx)
+	case subscription.FieldMarkupPercent:
+		return m.OldMarkupPercent(ctx)
 	case subscription.FieldSyncedPriceSequence:
 		return m.OldSyncedPriceSequence(ctx)
 	case subscription.FieldSettings:
@@ -92647,6 +92777,13 @@ func (m *SubscriptionMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetAutoInvoiceThreshold(v)
 		return nil
+	case subscription.FieldMarkupPercent:
+		v, ok := value.(decimal.Decimal)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMarkupPercent(v)
+		return nil
 	case subscription.FieldSyncedPriceSequence:
 		v, ok := value.(int64)
 		if !ok {
@@ -92787,6 +92924,9 @@ func (m *SubscriptionMutation) ClearedFields() []string {
 	if m.FieldCleared(subscription.FieldAutoInvoiceThreshold) {
 		fields = append(fields, subscription.FieldAutoInvoiceThreshold)
 	}
+	if m.FieldCleared(subscription.FieldMarkupPercent) {
+		fields = append(fields, subscription.FieldMarkupPercent)
+	}
 	if m.FieldCleared(subscription.FieldSettings) {
 		fields = append(fields, subscription.FieldSettings)
 	}
@@ -92860,6 +93000,9 @@ func (m *SubscriptionMutation) ClearField(name string) error {
 		return nil
 	case subscription.FieldAutoInvoiceThreshold:
 		m.ClearAutoInvoiceThreshold()
+		return nil
+	case subscription.FieldMarkupPercent:
+		m.ClearMarkupPercent()
 		return nil
 	case subscription.FieldSettings:
 		m.ClearSettings()
@@ -93006,6 +93149,9 @@ func (m *SubscriptionMutation) ResetField(name string) error {
 		return nil
 	case subscription.FieldAutoInvoiceThreshold:
 		m.ResetAutoInvoiceThreshold()
+		return nil
+	case subscription.FieldMarkupPercent:
+		m.ResetMarkupPercent()
 		return nil
 	case subscription.FieldSyncedPriceSequence:
 		m.ResetSyncedPriceSequence()

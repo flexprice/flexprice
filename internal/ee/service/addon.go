@@ -868,7 +868,7 @@ func (s *addonService) createAddonSyncLineItems(
 			// it is checked and inserted under the commitments lock, and a violating price is logged and skipped.
 			if price.Type == types.PRICE_TYPE_USAGE {
 				found++
-				ok, err := createPriceSyncLine(ctx, s.ServiceParams, sub, price, lineItem)
+				ok, err := createPriceSyncLine(ctx, s.ServiceParams, sub, price, lineItem, nil)
 				if err != nil {
 					return found, created, err
 				}

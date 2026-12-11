@@ -154,6 +154,9 @@ type Subscription struct {
 	// Nil means: inherit from the plan's threshold (which may also be nil = disabled).
 	AutoInvoiceThreshold *decimal.Decimal `db:"auto_invoice_threshold" json:"auto_invoice_threshold,omitempty" swaggertype:"string"`
 
+	// MarkupPercent is the percentage added to the plan's usage prices. Nil means no markup.
+	MarkupPercent *decimal.Decimal `db:"markup_percent" json:"markup_percent,omitempty" swaggertype:"string"`
+
 	// SyncedPriceSequence is the plan-price sequence up to which this
 	// subscription's line items have been reconciled. Bumped by the
 	// plan-price sync after a successful pass.
@@ -295,6 +298,7 @@ func GetSubscriptionFromEnt(sub *ent.Subscription) *Subscription {
 		Settings:             sub.Settings,
 		SubscriptionType:     types.SubscriptionType(sub.SubscriptionType),
 		AutoInvoiceThreshold: sub.AutoInvoiceThreshold,
+		MarkupPercent:        sub.MarkupPercent,
 		SyncedPriceSequence:  sub.SyncedPriceSequence,
 		BaseModel: types.BaseModel{
 			TenantID:  sub.TenantID,

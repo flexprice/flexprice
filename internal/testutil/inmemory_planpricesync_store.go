@@ -237,7 +237,10 @@ func (r *InMemoryPlanPriceSyncStore) ListPlanLineItemsToCreateV2(
 			if pp.EndDate != nil && sub.StartDate.After(*pp.EndDate) {
 				continue
 			}
-			if hasSubscriptionPriceFor(subPricesBySub[sub.ID], pp) {
+			if hasSubscriptionPriceFor(withoutMarkupCopies(subPricesBySub[sub.ID]), pp) {
+				continue
+			}
+			if hasMarkupCopyOf(subPricesBySub[sub.ID], pp.ID) {
 				continue
 			}
 			if hasPlanLineItemFor(lineItemsBySub[sub.ID], pp.ID) {
@@ -276,12 +279,13 @@ func (r *InMemoryPlanPriceSyncStore) TerminatePlanPricesLineItemsV2(
 		}
 		r.subStore.mu.RUnlock()
 	}
-	return r.terminateEndedLineItems(ctx, p.PlanID, syncedSeqs), nil
+	return r.terminateEndedLineItems(ctx, p.PlanID, syncedSeqs, r.markupCopies(ctx)), nil
 }
 
 // terminateEndedLineItems ends live plan line items of the subs in syncedSeqs whose
-// price ended with a sequence above that sub's synced sequence.
-func (r *InMemoryPlanPriceSyncStore) terminateEndedLineItems(ctx context.Context, planID string, syncedSeqs map[string]int64) int {
+// price ended with a sequence above that sub's synced sequence. A line item on one of
+// markupCopies ends with the plan price that copy was made from.
+func (r *InMemoryPlanPriceSyncStore) terminateEndedLineItems(ctx context.Context, planID string, syncedSeqs map[string]int64, markupCopies map[string]*price.Price) int {
 	if r.lineItemStore == nil {
 		return 0
 	}
@@ -313,7 +317,11 @@ func (r *InMemoryPlanPriceSyncStore) terminateEndedLineItems(ctx context.Context
 		if !ok {
 			continue
 		}
-		pp, ok := priceByID[li.PriceID]
+		planPriceID := li.PriceID
+		if copied, isCopy := markupCopies[li.PriceID]; isCopy && copied.EntityID == li.SubscriptionID {
+			planPriceID = copied.MarkupSourcePriceID
+		}
+		pp, ok := priceByID[planPriceID]
 		if !ok || pp.EndDate == nil || pp.Sequence <= syncedSeq {
 			continue
 		}
@@ -345,7 +353,7 @@ func (r *InMemoryPlanPriceSyncStore) TerminateExpiredPlanPricesLineItems(
 	}
 	// V1 ignores synced sequences: every ended price applies.
 	syncedSeqs := lo.SliceToMap(r.allSubscriptions(), func(s *subscription.Subscription) (string, int64) { return s.ID, math.MinInt64 })
-	return r.terminateEndedLineItems(ctx, p.PlanID, syncedSeqs), nil
+	return r.terminateEndedLineItems(ctx, p.PlanID, syncedSeqs, nil), nil
 }
 
 // ListPlanLineItemsToTerminate returns the (line item, price.end_date) pairs
@@ -613,6 +621,40 @@ func hasSubscriptionPriceFor(subPrices []*price.Price, planPrice *price.Price) b
 		}
 	}
 	return false
+}
+
+// withoutMarkupCopies drops a sub's marked-up copies: the sync replaces them, it does not treat them as overrides.
+func withoutMarkupCopies(subPrices []*price.Price) []*price.Price {
+	overrides := make([]*price.Price, 0, len(subPrices))
+	for _, sp := range subPrices {
+		if !sp.IsMarkedUp() {
+			overrides = append(overrides, sp)
+		}
+	}
+	return overrides
+}
+
+// hasMarkupCopyOf reports whether the sub already has a marked-up copy made from the plan price.
+func hasMarkupCopyOf(subPrices []*price.Price, planPriceID string) bool {
+	for _, sp := range subPrices {
+		if sp.MarkupSourcePriceID == planPriceID {
+			return true
+		}
+	}
+	return false
+}
+
+// markupCopies returns the published marked-up copies in scope, keyed by price ID.
+func (r *InMemoryPlanPriceSyncStore) markupCopies(ctx context.Context) map[string]*price.Price {
+	copies := make(map[string]*price.Price)
+	for _, subPrices := range r.subscriptionPricesBySub(ctx) {
+		for _, sp := range subPrices {
+			if sp.IsMarkedUp() {
+				copies[sp.ID] = sp
+			}
+		}
+	}
+	return copies
 }
 
 func hasPlanLineItemFor(items []*subscription.SubscriptionLineItem, planPriceID string) bool {
