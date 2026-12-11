@@ -167,7 +167,7 @@ func (h *WebhookHandler) rejectWebhookConnection(c *gin.Context, provider types.
 
 // finishWebhook answers the processing result: 200 on success, 500 when a redelivery could succeed,
 // 200 with an Error log when it could not.
-func (h *WebhookHandler) finishWebhook(c *gin.Context, provider types.SecretProvider, err error, fields ...any) {
+func (h *WebhookHandler) finishWebhook(c *gin.Context, provider types.SecretProvider, err error, eventID, eventType string) {
 	if err == nil {
 		c.JSON(http.StatusOK, gin.H{"message": "Webhook processed successfully"})
 		return
@@ -180,7 +180,8 @@ func (h *WebhookHandler) finishWebhook(c *gin.Context, provider types.SecretProv
 		"retryable", retryable,
 		"tenant_id", c.Param("tenant_id"),
 		"environment_id", c.Param("environment_id"),
-		"event", fields)
+		"event_id", eventID,
+		"event_type", eventType)
 
 	if retryable {
 		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "Webhook processing failed"})
@@ -348,7 +349,7 @@ func (h *WebhookHandler) HandleStripeWebhook(c *gin.Context) {
 
 	// Handle the webhook event using new integration
 	err = stripeIntegration.WebhookHandler.HandleWebhookEvent(ctx, event, environmentID, serviceDeps)
-	h.finishWebhook(c, types.SecretProviderStripe, err, "event_id", event.ID, "event_type", string(event.Type))
+	h.finishWebhook(c, types.SecretProviderStripe, err, event.ID, string(event.Type))
 }
 
 const hubspotTimestampToleranceMs = int64(300000)
@@ -440,9 +441,10 @@ func (h *WebhookHandler) HandleHubSpotWebhook(c *gin.Context) {
 
 	currentTime := clock.Now().UnixMilli()
 	if !hubspotTimestampFresh(timestampInt, currentTime) {
-		h.logger.Debug(c.Request.Context(), "timestamp outside tolerance, rejecting webhook",
-			"timestamp", timestampInt,
-			"current_time", currentTime,
+		h.logger.Error(ctx, "HubSpot webhook rejected: timestamp outside tolerance",
+			"error", "timestamp_outside_tolerance",
+			"tenant_id", tenantID,
+			"environment_id", environmentID,
 			"age_ms", currentTime-timestampInt)
 		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Webhook timestamp outside tolerance"})
 		return
@@ -493,7 +495,7 @@ func (h *WebhookHandler) HandleHubSpotWebhook(c *gin.Context) {
 	// Parse webhook payload
 	events, err := hubspotIntegration.WebhookHandler.ParseWebhookPayload(body)
 	if err != nil {
-		h.finishWebhook(c, types.SecretProviderHubSpot, ierr.WithError(err).WithHint("Invalid webhook payload").Mark(ierr.ErrValidation))
+		h.finishWebhook(c, types.SecretProviderHubSpot, invalidWebhookPayload(err), "", "")
 		return
 	}
 
@@ -516,7 +518,7 @@ func (h *WebhookHandler) HandleHubSpotWebhook(c *gin.Context) {
 			"environment_id", environmentID,
 			"event_count", len(events))
 	}
-	h.finishWebhook(c, types.SecretProviderHubSpot, err, "event_count", len(events))
+	h.finishWebhook(c, types.SecretProviderHubSpot, err, "", "")
 }
 
 func (h *WebhookHandler) HandleRazorpayWebhook(c *gin.Context) {
@@ -560,7 +562,7 @@ func (h *WebhookHandler) HandleRazorpayWebhook(c *gin.Context) {
 
 	var event razorpaywebhook.RazorpayWebhookEvent
 	if err := json.Unmarshal(body, &event); err != nil {
-		h.finishWebhook(c, types.SecretProviderRazorpay, ierr.WithError(err).WithHint("Invalid webhook payload").Mark(ierr.ErrValidation))
+		h.finishWebhook(c, types.SecretProviderRazorpay, invalidWebhookPayload(err), "", "")
 		return
 	}
 
@@ -569,7 +571,7 @@ func (h *WebhookHandler) HandleRazorpayWebhook(c *gin.Context) {
 			"tenant_id", tenantID,
 			"environment_id", environmentID,
 			"event_type", event.Event)
-		h.finishWebhook(c, types.SecretProviderRazorpay, nil)
+		h.finishWebhook(c, types.SecretProviderRazorpay, nil, eventID, event.Event)
 		return
 	}
 
@@ -593,6 +595,10 @@ func (h *WebhookHandler) HandleRazorpayWebhook(c *gin.Context) {
 	}
 
 	err = razorpayIntegration.Client.VerifyWebhookSignature(ctx, body, signature)
+	if err != nil && !ierr.IsValidation(err) {
+		h.rejectWebhookConnection(c, types.SecretProviderRazorpay, err)
+		return
+	}
 	if err != nil {
 		h.logger.Error(ctx, "failed to verify Razorpay webhook signature",
 			"error", err,
@@ -631,7 +637,7 @@ func (h *WebhookHandler) HandleRazorpayWebhook(c *gin.Context) {
 			"event_id", eventID,
 			"event_type", event.Event)
 	}
-	h.finishWebhook(c, types.SecretProviderRazorpay, err, "event_id", eventID, "event_type", event.Event)
+	h.finishWebhook(c, types.SecretProviderRazorpay, err, eventID, event.Event)
 }
 
 func (h *WebhookHandler) HandleChargebeeWebhook(c *gin.Context) {
@@ -741,7 +747,7 @@ func (h *WebhookHandler) HandleChargebeeWebhook(c *gin.Context) {
 	// Parse webhook event
 	var event chargebeewebhook.ChargebeeWebhookEvent
 	if err := json.Unmarshal(body, &event); err != nil {
-		h.finishWebhook(c, types.SecretProviderChargebee, ierr.WithError(err).WithHint("Invalid webhook payload").Mark(ierr.ErrValidation))
+		h.finishWebhook(c, types.SecretProviderChargebee, invalidWebhookPayload(err), "", "")
 		return
 	}
 
@@ -773,7 +779,7 @@ func (h *WebhookHandler) HandleChargebeeWebhook(c *gin.Context) {
 			"event_id", event.ID,
 			"event_type", event.EventType)
 	}
-	h.finishWebhook(c, types.SecretProviderChargebee, err, "event_id", event.ID, "event_type", event.EventType)
+	h.finishWebhook(c, types.SecretProviderChargebee, err, event.ID, event.EventType)
 }
 
 func (h *WebhookHandler) HandleQuickBooksWebhook(c *gin.Context) {
@@ -849,12 +855,13 @@ func (h *WebhookHandler) HandleQuickBooksWebhook(c *gin.Context) {
 			"tenant_id", tenantID,
 			"environment_id", environmentID)
 	}
-	h.finishWebhook(c, types.SecretProviderQuickBooks, err)
+	h.finishWebhook(c, types.SecretProviderQuickBooks, err, "", "")
 }
 
 // webhookRetryable reports whether a redelivery could succeed: false only when every joined leaf
-// is a validation, invalid-operation, already-exists or permission error. Not found counts as
-// retryable because a webhook can outrun the commit that creates the row it names.
+// is a validation, invalid-operation or permission error. Not found and already-exists count as
+// retryable: a webhook can outrun the commit that creates the row it names, and an in-flight
+// charge is reported as already-exists.
 func webhookRetryable(err error) bool {
 	if joined, ok := err.(interface{ Unwrap() []error }); ok {
 		for _, e := range joined.Unwrap() {
@@ -864,9 +871,13 @@ func webhookRetryable(err error) bool {
 		}
 		return false
 	}
-	terminal := ierr.IsValidation(err) || ierr.IsInvalidOperation(err) ||
-		ierr.IsAlreadyExists(err) || ierr.IsPermissionDenied(err)
+	terminal := ierr.IsValidation(err) || ierr.IsInvalidOperation(err) || ierr.IsPermissionDenied(err)
 	return !terminal
+}
+
+// invalidWebhookPayload marks a payload that failed to parse, which no redelivery can fix.
+func invalidWebhookPayload(err error) error {
+	return ierr.WithError(err).WithHint("Invalid webhook payload").Mark(ierr.ErrValidation)
 }
 
 func (h *WebhookHandler) HandleNomodWebhook(c *gin.Context) {
@@ -969,7 +980,7 @@ func (h *WebhookHandler) HandleNomodWebhook(c *gin.Context) {
 	// Parse webhook payload
 	var payload nomodwebhook.NomodWebhookPayload
 	if err := json.Unmarshal(body, &payload); err != nil {
-		h.finishWebhook(c, types.SecretProviderNomod, ierr.WithError(err).WithHint("Invalid webhook payload").Mark(ierr.ErrValidation))
+		h.finishWebhook(c, types.SecretProviderNomod, invalidWebhookPayload(err), "", "")
 		return
 	}
 
@@ -994,7 +1005,7 @@ func (h *WebhookHandler) HandleNomodWebhook(c *gin.Context) {
 			"charge_id", payload.ID,
 			"environment_id", environmentID)
 	}
-	h.finishWebhook(c, types.SecretProviderNomod, err, "charge_id", payload.ID)
+	h.finishWebhook(c, types.SecretProviderNomod, err, payload.ID, "")
 }
 
 func (h *WebhookHandler) HandleMoyasarWebhook(c *gin.Context) {
@@ -1027,7 +1038,7 @@ func (h *WebhookHandler) HandleMoyasarWebhook(c *gin.Context) {
 	var event moyasarwebhook.MoyasarWebhookEvent
 	err = json.Unmarshal(body, &event)
 	if err != nil {
-		h.finishWebhook(c, types.SecretProviderMoyasar, ierr.WithError(err).WithHint("Invalid webhook payload").Mark(ierr.ErrValidation))
+		h.finishWebhook(c, types.SecretProviderMoyasar, invalidWebhookPayload(err), "", "")
 		return
 	}
 
@@ -1066,7 +1077,11 @@ func (h *WebhookHandler) HandleMoyasarWebhook(c *gin.Context) {
 		// Get the decrypted Moyasar config to access the webhook secret
 		moyasarConfig, err := moyasarIntegration.Client.GetDecryptedMoyasarConfig(conn)
 		if err != nil {
-			h.rejectWebhookConnection(c, types.SecretProviderMoyasar, err)
+			h.logger.Error(ctx, "Moyasar webhook rejected: webhook secret could not be decrypted",
+				"error", err,
+				"tenant_id", tenantID,
+				"environment_id", environmentID)
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Webhook authentication could not be verified"})
 			return
 		}
 
@@ -1130,7 +1145,7 @@ func (h *WebhookHandler) HandleMoyasarWebhook(c *gin.Context) {
 			"environment_id", environmentID,
 			"event_type", event.Type)
 	}
-	h.finishWebhook(c, types.SecretProviderMoyasar, err, "event_id", event.ID, "event_type", event.Type)
+	h.finishWebhook(c, types.SecretProviderMoyasar, err, event.ID, string(event.Type))
 }
 
 // HandleZohoBooksWebhook handles POST /v1/webhooks/zoho_books/:tenant_id/:environment_id
@@ -1201,7 +1216,7 @@ func (h *WebhookHandler) HandleZohoBooksWebhook(c *gin.Context) {
 			return
 		}
 	}
-	h.finishWebhook(c, types.SecretProviderZohoBooks, err)
+	h.finishWebhook(c, types.SecretProviderZohoBooks, err, "", "")
 }
 
 // paddleWebhookPayload is a minimal struct to extract the event type from a Paddle webhook.
@@ -1254,7 +1269,7 @@ func (h *WebhookHandler) HandlePaddleWebhook(c *gin.Context) {
 	// Parse event_type from payload
 	var payload paddleWebhookPayload
 	if err := json.Unmarshal(body, &payload); err != nil {
-		h.finishWebhook(c, types.SecretProviderPaddle, ierr.WithError(err).WithHint("Invalid webhook payload").Mark(ierr.ErrValidation))
+		h.finishWebhook(c, types.SecretProviderPaddle, invalidWebhookPayload(err), "", "")
 		return
 	}
 
@@ -1271,7 +1286,7 @@ func (h *WebhookHandler) HandlePaddleWebhook(c *gin.Context) {
 	}
 
 	err = paddleIntegration.WebhookHandler.HandleWebhookEvent(ctx, payload.EventType, body, environmentID, serviceDeps)
-	h.finishWebhook(c, types.SecretProviderPaddle, err, "event_type", payload.EventType)
+	h.finishWebhook(c, types.SecretProviderPaddle, err, "", payload.EventType)
 }
 func (h *WebhookHandler) HandleWhopWebhook(c *gin.Context) {
 	tenantID := c.Param("tenant_id")
@@ -1365,7 +1380,7 @@ func (h *WebhookHandler) HandleWhopWebhook(c *gin.Context) {
 
 	var event whopwebhook.WhopWebhookEvent
 	if err := json.Unmarshal(body, &event); err != nil {
-		h.finishWebhook(c, types.SecretProviderWhop, ierr.WithError(err).WithHint("Invalid webhook payload").Mark(ierr.ErrValidation))
+		h.finishWebhook(c, types.SecretProviderWhop, invalidWebhookPayload(err), "", "")
 		return
 	}
 
@@ -1385,7 +1400,7 @@ func (h *WebhookHandler) HandleWhopWebhook(c *gin.Context) {
 	}
 
 	err = whopIntegration.WebhookHandler.HandleWebhookEvent(ctx, &event, serviceDeps)
-	h.finishWebhook(c, types.SecretProviderWhop, err, "event_type", event.Type)
+	h.finishWebhook(c, types.SecretProviderWhop, err, "", event.Type)
 }
 
 // HandleEmailWebhook receives delivery events from the email provider. One URL serves every

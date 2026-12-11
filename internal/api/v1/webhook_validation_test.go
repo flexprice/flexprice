@@ -1,12 +1,16 @@
 package v1
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/flexprice/flexprice/internal/domain/connection"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -28,7 +32,7 @@ func TestWebhookRetryable(t *testing.T) {
 	}{
 		{"validation", validation, false},
 		{"invalid operation", invalidOp, false},
-		{"already exists", exists, false},
+		{"already exists", exists, true},
 		{"permission denied", denied, false},
 		{"not found", notFound, true},
 		{"database", db, true},
@@ -64,9 +68,36 @@ func TestFinishWebhook(t *testing.T) {
 			c, _ := gin.CreateTestContext(w)
 			c.Request = httptest.NewRequest(http.MethodPost, "/v1/webhooks/paddle/tenant_test/env_test", nil)
 
-			handler.finishWebhook(c, types.SecretProviderPaddle, tt.err)
+			handler.finishWebhook(c, types.SecretProviderPaddle, tt.err, "", "")
 
 			require.Equal(t, tt.want, w.Code)
 		})
 	}
+}
+
+func TestHandleMoyasarWebhook_RejectsWhenSecretCannotBeDecrypted(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_test"), "env_test")
+	connRepo := testutil.NewInMemoryConnectionStore()
+	require.NoError(t, connRepo.Create(ctx, &connection.Connection{
+		ID:           types.GenerateUUIDWithPrefix("conn"),
+		Name:         "test-moyasar-connection",
+		ProviderType: types.SecretProviderMoyasar,
+		EncryptedSecretData: types.ConnectionMetadata{
+			Moyasar: &types.MoyasarConnectionMetadata{SecretKey: "not-valid-ciphertext", WebhookSecret: "not-valid-ciphertext"},
+		},
+		EnvironmentID: "env_test",
+		BaseModel:     types.BaseModel{TenantID: "tenant_test", Status: types.StatusPublished},
+	}))
+	handler := setupPaddleWebhookHandler(t, connRepo)
+
+	router := gin.New()
+	router.POST("/v1/webhooks/moyasar/:tenant_id/:environment_id", handler.HandleMoyasarWebhook)
+	req := httptest.NewRequest(http.MethodPost, "/v1/webhooks/moyasar/tenant_test/env_test",
+		strings.NewReader(`{"id":"ev_1","type":"payment_paid","secret_token":"x","data":{}}`))
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusUnauthorized, w.Code)
 }
