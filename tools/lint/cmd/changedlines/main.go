@@ -17,6 +17,9 @@ import (
 
 var (
 	diagnosticPattern = regexp.MustCompile(`^([^:\s]+):(\d+):\d+: (.*)$`)
+	// Only our analyzers' findings are filtered; anything else in diagnostic
+	// form is a compiler error and is always shown.
+	findingPattern = regexp.MustCompile(`^(?:warning: )?(?:LL|CL)\d{3}:`)
 	// codelint appends "(lines N-M)" to a finding about a span, such as a
 	// whole comment group; the finding is kept when any line of the span changed.
 	spanPattern       = regexp.MustCompile(`\(lines (\d+)-(\d+)\)$`)
@@ -59,18 +62,32 @@ func main() {
 
 	cwd, _ := os.Getwd()
 	kept := 0
+	packageHeader := ""
 	scanner := bufio.NewScanner(os.Stdin)
 	scanner.Buffer(make([]byte, 1024*1024), 1024*1024)
 	for scanner.Scan() {
 		line := scanner.Text()
-		if strings.HasPrefix(line, "#") || strings.HasPrefix(line, "warning:") || strings.TrimSpace(line) == "" {
+		if strings.HasPrefix(line, "#") {
+			packageHeader = line
+			continue
+		}
+		if strings.TrimSpace(line) == "" {
 			continue
 		}
 		match := diagnosticPattern.FindStringSubmatch(line)
-		if match == nil {
-			// Build failures and tool errors are not diagnostics; never hide them.
+		if match == nil || !findingPattern.MatchString(match[3]) {
+			// A compiler error or tool failure, whatever line it names: never hide it,
+			// and keep the package header that says where it came from.
+			if packageHeader != "" {
+				fmt.Println(packageHeader)
+				packageHeader = ""
+			}
 			fmt.Println(line)
 			kept++
+			continue
+		}
+		if strings.HasPrefix(match[3], "warning:") {
+			// loglint's LL008 is advisory; lint-ci drops it too.
 			continue
 		}
 		first, _ := strconv.Atoi(match[2])

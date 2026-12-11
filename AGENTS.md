@@ -143,9 +143,9 @@ Severity as reviewers use it: `critical` is data loss, a cross-tenant leak, wron
 ## Verifying
 
 - While iterating: `go test ./internal/<pkg> -run <Suite or Test>`.
-- Before you push: `make check-changed` (gofmt, loglint, codelint on changed lines, the agent-docs check, and `go test -race` on the packages you touched; on a fork add `LINT_BASE=flexprice/develop`), plus `make migrate-check` when you added a migration and `make swagger` when you changed a DTO or handler.
+- Before you push: `make check-changed` (on a fork, `LINT_BASE=flexprice/develop`; what it runs is in the operations doc), plus `make migrate-check` when you added a migration and `make swagger` when you changed a DTO or handler.
 - Behaviour that spans services, Kafka or Temporal gets one pass on the local stack (`make run-local`, see the operations doc) or on staging. Say what you ran and what you saw.
-- CI runs the full suite, loglint, codelint on changed lines and the agent-docs check on pull requests.
+- CI runs the full suite, loglint and the agent-docs check on every pull request, and codelint on changed lines on pull requests into `develop`.
 
 ## Pull requests
 

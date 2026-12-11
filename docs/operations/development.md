@@ -60,7 +60,7 @@ Viper reads `internal/config/config.yaml`, then the environment: `FLEXPRICE_POST
 | Run one suite | `go test -race ./internal/ee/service -run TestWalletServiceSuite` |
 | Agent docs name real paths | `make check-agent-docs` |
 | Full test suite | `make test`, `make test-coverage` |
-| Everything CI gates a PR on, scoped to your branch | `make check-changed` (on a fork: `LINT_BASE=flexprice/develop`) |
+| Branch-scoped pre-push checks: gofmt and codelint on changed lines, loglint, agent docs, `go test -race` on changed packages | `make check-changed` (on a fork: `LINT_BASE=flexprice/develop`); migrations also need `make migrate-check` |
 | Logging lint, whole repo | `make lint-ci` |
 | Codelint on changed lines only | `make lint-changed` ([tools/lint/README.md](../../tools/lint/README.md)) |
 | Ent code from schema | `make generate-ent` |

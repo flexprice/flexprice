@@ -908,7 +908,8 @@ lint-changed: build-flexlint
 
 ## fmt-changed: gofmt check on Go files changed since LINT_BASE
 fmt-changed:
-	@files=$$(git diff --name-only --diff-filter=AMR $$(git merge-base $(LINT_BASE) HEAD) -- '*.go'; git ls-files --others --exclude-standard -- '*.go'); \
+	@base=$$(git merge-base $(LINT_BASE) HEAD) || { echo "fmt-changed: cannot resolve LINT_BASE=$(LINT_BASE)"; exit 1; }; \
+	files=$$(git diff --name-only --diff-filter=AMR $$base -- '*.go'; git ls-files --others --exclude-standard -- '*.go'); \
 	if [ -z "$$files" ]; then echo "no Go files changed"; exit 0; fi; \
 	unformatted=$$(gofmt -l $$files) || exit 1; \
 	if [ -n "$$unformatted" ]; then echo "gofmt -w these files:"; echo "$$unformatted"; exit 1; fi
