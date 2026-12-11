@@ -60,6 +60,33 @@ jobs:
       - name: Run loglint
         run: make lint-ci
 
+  lint-changed:
+    name: Lint changed lines
+    # Feature PRs only. A release PR into main would re-judge every line
+    # merged into develop before this gate existed.
+    if: github.event_name == 'pull_request' && github.base_ref == 'develop'
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: '1.27.2'
+          cache: true
+
+      - name: Install dependencies
+        run: go mod download
+
+      - name: gofmt and codelint on changed lines
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: make fmt-changed lint-changed LINT_BASE="origin/$BASE_REF"
+
   e2eprobe:
     name: e2eprobe module tests
     runs-on: ubuntu-latest
