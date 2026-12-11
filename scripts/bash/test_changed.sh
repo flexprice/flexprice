@@ -28,9 +28,17 @@ module_of() {
 # other loading error (a malformed constraint, a bad package clause) stops the
 # run, so a broken file is never mistaken for an excluded one.
 has_buildable_go() {
-	local module=$1 pkg=$2 result
-	# -e puts loading errors in .Error, so stderr carries only download notices.
-	result=$(cd "$module" && go list -e -f '{{if .Error}}error: {{.Error.Err}}{{else if or .GoFiles .CgoFiles .TestGoFiles .XTestGoFiles}}yes{{end}}' "$pkg" 2>/dev/null)
+	local module=$1 pkg=$2 result stderr_file
+	stderr_file=$(mktemp)
+	# -e puts loading errors in .Error, so stderr carries download notices, or
+	# the diagnostic when go itself cannot run (a malformed go.mod, no toolchain).
+	result=$(cd "$module" && go list -e -f '{{if .Error}}error: {{.Error.Err}}{{else if or .GoFiles .CgoFiles .TestGoFiles .XTestGoFiles}}yes{{end}}' "$pkg" 2>"$stderr_file") || {
+		echo "test_changed: go list failed for $pkg in $module:" >&2
+		cat "$stderr_file" >&2
+		rm -f "$stderr_file"
+		exit 1
+	}
+	rm -f "$stderr_file"
 	case "$result" in
 	yes) return 0 ;;
 	"" | *"no Go files in"* | *"build constraints exclude all Go files"*) return 1 ;;
