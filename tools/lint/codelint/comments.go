@@ -69,17 +69,19 @@ func (c *checker) checkCommentGroup(group *ast.CommentGroup, declaredAt map[int]
 	text := joinLines(lines)
 	isTask := taskMarkerPattern.MatchString(text)
 
-	if divider := firstMatch(lines, dividerPattern); divider != nil {
-		c.report(divider.pos, codeComment, "drop the section divider; split the file or let the structure show the grouping")
+	// Line-level problems are reported on every line that has one, so a new
+	// offending line is not hidden behind an older one in the same group.
+	if c.reportEachMatch(lines, dividerPattern, "drop the section divider; split the file or let the structure show the grouping") {
 		return
 	}
 	if isTask && !taskLinkPattern.MatchString(text) {
-		c.report(firstMatch(lines, taskMarkerPattern).pos, codeComment, "link the FLE ticket or issue that tracks this, or do it now")
+		c.reportEachMatch(lines, taskMarkerPattern, "link the FLE ticket or issue that tracks this, or do it now")
 		return
 	}
-	if !isTask && !quarantinePattern.MatchString(lines[0].text) && ticketPattern.MatchString(text) {
-		c.report(firstMatch(lines, ticketPattern).pos, codeComment, "drop the ticket reference; a comment is self-sufficient, say why here")
-		return
+	if !isTask && !quarantinePattern.MatchString(lines[0].text) {
+		if c.reportEachMatch(lines, ticketPattern, "drop the ticket reference; a comment is self-sufficient, say why here") {
+			return
+		}
 	}
 
 	start, end := group.Pos(), group.End()-1
@@ -127,13 +129,17 @@ func joinLines(lines []commentLine) string {
 	return strings.Join(texts, "\n")
 }
 
-func firstMatch(lines []commentLine, pattern *regexp.Regexp) *commentLine {
-	for i := range lines {
-		if pattern.MatchString(lines[i].text) {
-			return &lines[i]
+// reportEachMatch reports the problem on every line the pattern matches and
+// says whether it matched any.
+func (c *checker) reportEachMatch(lines []commentLine, pattern *regexp.Regexp, problem string) bool {
+	matched := false
+	for _, line := range lines {
+		if pattern.MatchString(line.text) {
+			c.report(line.pos, codeComment, "%s", problem)
+			matched = true
 		}
 	}
-	return nil
+	return matched
 }
 
 func allMatch(lines []commentLine, pattern *regexp.Regexp) bool {

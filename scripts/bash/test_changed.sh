@@ -22,16 +22,26 @@ module_of() {
 	echo "$dir"
 }
 
+# has_buildable_go asks Go, from the owning module, whether the package still
+# has files under the active build tags; a deleted package or one whose only
+# files carry a tag such as //go:build published is skipped, not failed.
+has_buildable_go() {
+	local module=$1 pkg=$2
+	[ -n "$(cd "$module" && go list -e -f '{{if or .GoFiles .TestGoFiles .XTestGoFiles}}yes{{end}}' "$pkg" 2>/dev/null)" ]
+}
+
 # One "module package" pair per changed package; fixtures under testdata are
-# not packages, and a directory left with no Go files is not one either.
+# not packages.
 packages=$(
 	changed_go_files | { grep -v '/testdata/' || true; } | while read -r file; do
 		dirname "$file"
 	done | sort -u | while read -r dir; do
-		ls "$dir"/*.go >/dev/null 2>&1 || continue
+		[ -d "$dir" ] || continue
 		module=$(module_of "$dir")
 		relative=${dir#"$module"}
-		echo "$module ./${relative#/}"
+		pkg=./${relative#/}
+		has_buildable_go "$module" "$pkg" || continue
+		echo "$module $pkg"
 	done
 )
 

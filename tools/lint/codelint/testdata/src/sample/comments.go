@@ -14,6 +14,7 @@ func divider() {}
 // Refund handling.
 // TODO handle refunds here // want `CL001: link the FLE ticket or issue that tracks this`
 // Partial refunds come later.
+// TODO and chargebacks after that // want `CL001: link the FLE ticket or issue that tracks this`
 func todoWithoutLink() {}
 
 // TODO(FLE-1234): handle refunds here
@@ -26,7 +27,7 @@ func ticketReference() {}
 // quarantine: FLE-1234 flaky until the clock is injected
 func quarantineIsFine() {}
 
-// want `CL001: delete commented-out code; git keeps the history \(lines 29-34\)`
+// want `CL001: delete commented-out code; git keeps the history \(lines 30-35\)`
 // result := compute(x)
 //
 //	if result > 3 {
@@ -43,15 +44,15 @@ func returnProse() {}
 // net == list_rate + tier_delta - entitlement_amount
 func formulaProse() {}
 
-// want `CL001: delete commented-out code; git keeps the history \(lines 46-47\)`
+// want `CL001: delete commented-out code; git keeps the history \(lines 47-48\)`
 // return nil
 func commentedReturn() {}
 
-// want `CL001: delete commented-out code; git keeps the history \(lines 50-51\)`
+// want `CL001: delete commented-out code; git keeps the history \(lines 51-52\)`
 // count = 0
 func commentedAssignment() {}
 
-// want `CL001: drop the comment; it only repeats the name below it. Say why, or say nothing \(lines 54-55\)`
+// want `CL001: drop the comment; it only repeats the name below it. Say why, or say nothing \(lines 55-56\)`
 // NewLedger creates a new ledger.
 func NewLedger() {}
 
@@ -79,7 +80,7 @@ func directiveIsFine() {}
 // @Router /users/me [get]
 func swaggerAnnotationsAreFine() {}
 
-// want `CL001: cut this comment to 4 lines or fewer: keep the constraint, drop the background \(lines 82-91\)`
+// want `CL001: cut this comment to 4 lines or fewer: keep the constraint, drop the background \(lines 83-92\)`
 // The handler exists because the console polls it every second.
 // It used to be slower.
 // Then we added a cache.
@@ -103,7 +104,7 @@ func suppressedLongComment() {}
 type ledger struct {
 	// balance is signed; a refund makes it negative until the wallet settles.
 	balance int
-	// want `CL001: drop the comment; it only repeats the name below it. Say why, or say nothing \(lines 106-107\)`
+	// want `CL001: drop the comment; it only repeats the name below it. Say why, or say nothing \(lines 107-108\)`
 	// amountStr: the amount.
 	amountStr string // want "CL007: `amountStr` is named after its type; name it for what it holds, such as `amount`"
 }

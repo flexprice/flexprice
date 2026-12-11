@@ -92,12 +92,12 @@ func (c *checker) checkTestLength(fn *ast.FuncDecl) {
 
 // isTableDriven looks for a range over the cases: one that iterates an
 // anonymous struct slice or map, the shape every case table here has, or one
-// that runs each case through Run. A loop over results or fixtures is neither.
+// that runs each case as a subtest. A loop over results or fixtures is neither.
 func (c *checker) isTableDriven(body *ast.BlockStmt) bool {
 	found := false
 	ast.Inspect(body, func(n ast.Node) bool {
 		loop, ok := n.(*ast.RangeStmt)
-		if ok && (c.rangesOverCaseTable(loop) || callsRun(loop.Body)) {
+		if ok && (c.rangesOverCaseTable(loop) || c.runsSubtests(loop.Body)) {
 			found = true
 		}
 		return !found
@@ -131,17 +131,29 @@ func (c *checker) rangesOverCaseTable(loop *ast.RangeStmt) bool {
 	return isStruct
 }
 
-func callsRun(body *ast.BlockStmt) bool {
+// runsSubtests is true when the body calls Run on a *testing.T, a *testing.B
+// or a testify suite; a worker's or a command's Run is not a subtest.
+func (c *checker) runsSubtests(body *ast.BlockStmt) bool {
 	found := false
 	ast.Inspect(body, func(n ast.Node) bool {
-		if call, ok := n.(*ast.CallExpr); ok {
-			if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Run" {
-				found = true
-			}
+		if call, ok := n.(*ast.CallExpr); ok && c.isSubtestRun(call) {
+			found = true
 		}
 		return !found
 	})
 	return found
+}
+
+func (c *checker) isSubtestRun(call *ast.CallExpr) bool {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "Run" {
+		return false
+	}
+	if c.isTestingT(sel.X) {
+		return true
+	}
+	method, ok := c.pass.TypesInfo.ObjectOf(sel.Sel).(*types.Func)
+	return ok && method.Pkg() != nil && method.Pkg().Path() == "github.com/stretchr/testify/suite"
 }
 
 func isSkipCall(name string) bool {
