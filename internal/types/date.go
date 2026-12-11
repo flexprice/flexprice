@@ -650,9 +650,10 @@ type GetNextUsageResetAtParams struct {
 // The logic handles three main scenarios:
 // 1. If entitlement usage reset period is NEVER, returns zero time
 // 2. If entitlement usage reset period is DAILY, returns start of tomorrow (00:00:00)
-// 3. If entitlement usage reset period is MONTHLY, calculates monthly periods based on subscription start and billing anchor
+// 3. If entitlement usage reset period is MONTHLY, returns the start of the next monthly usage bucket
 //
-// For monthly reset, it returns the first period end, floored to 00:00:00 local, that is after currentTime.
+// For monthly reset, it returns the first 00:00:00 local on the billing anchor's day number that is after currentTime,
+// clamped to the last day of shorter months.
 // All calculations respect the customer's timezone and handle subscription end cliffing.
 func GetNextUsageResetAt(p *GetNextUsageResetAtParams) (time.Time, error) {
 	currentTime := p.CurrentTime
@@ -688,65 +689,34 @@ func GetNextUsageResetAt(p *GetNextUsageResetAtParams) (time.Time, error) {
 		return resetTime, nil
 
 	case ENTITLEMENT_USAGE_RESET_PERIOD_MONTHLY:
-		// Calculate monthly periods starting from subscription start
-		// Find the period containing currentTime and return its end at 00:00:00
-
-		// Start from subscription start
-		periodStart := subscriptionStart
-
-		// Safeguard against infinite loops - allow up to 1000 periods (83+ years of monthly periods)
-		for i := 0; i < 1000; i++ {
-			// Calculate next monthly boundary using billing anchor
-			periodEnd, err := NextBillingDate(&NextBillingDateParams{
-				CurrentPeriodStart: periodStart,
-				BillingAnchor:      billingAnchor,
-				Unit:               1,
-				Period:             BILLING_PERIOD_MONTHLY,
-				Timezone:           timezone,
-			})
-			if err != nil {
-				return time.Time{}, ierr.NewError("failed to calculate monthly period").
-					WithHint("Failed to calculate monthly period for usage reset").
-					WithReportableDetails(map[string]any{
-						"period_start":   periodStart,
-						"billing_anchor": billingAnchor,
-						"current_time":   currentTime,
-						"original_error": err.Error(),
-					}).
-					Mark(ierr.ErrValidation)
-			}
-
-			// Usage resets at 00:00:00 local on the period end's day, which is before periodEnd when the
-			// anchor has a time of day, so the reset is the first such midnight after currentTime.
-			periodEndLocal := periodEnd.In(resetLoc)
-			resetTime := time.Date(periodEndLocal.Year(), periodEndLocal.Month(), periodEndLocal.Day(), 0, 0, 0, 0, resetLoc)
-
-			if !currentTime.Before(subscriptionStart) && resetTime.After(currentTime) {
-				// Cliff to subscription end if provided
-				if subscriptionEnd != nil && resetTime.After(*subscriptionEnd) {
-					return *subscriptionEnd, nil
-				}
-
-				return resetTime, nil
-			}
-
-			// Move to next period
-			periodStart = periodEnd
-
-			// Safety check: if we've gone way beyond current time, something is wrong
-			if periodStart.After(currentTime.AddDate(1, 0, 0)) {
-				break
-			}
+		if currentTime.Before(subscriptionStart) {
+			return time.Time{}, ierr.NewError("failed to find monthly reset period").
+				WithHint("Failed to find appropriate monthly period for usage reset").
+				WithReportableDetails(map[string]any{
+					"current_time":       currentTime,
+					"subscription_start": subscriptionStart,
+					"billing_anchor":     billingAnchor,
+				}).
+				Mark(ierr.ErrValidation)
 		}
 
-		return time.Time{}, ierr.NewError("failed to find monthly reset period").
-			WithHint("Failed to find appropriate monthly period for usage reset").
-			WithReportableDetails(map[string]any{
-				"current_time":       currentTime,
-				"subscription_start": subscriptionStart,
-				"billing_anchor":     billingAnchor,
-			}).
-			Mark(ierr.ErrValidation)
+		// Monthly usage buckets (formatWindowSizeWithBillingAnchor) start at local midnight on the
+		// billing anchor's day number as passed in, not converted to the customer's timezone. Use the
+		// same day number so the reset is the start of the next bucket.
+		anchorDay := billingAnchor.Day()
+		currentLocal := currentTime.In(resetLoc)
+
+		resetTime := monthlyUsageResetOn(currentLocal.Year(), currentLocal.Month(), anchorDay, resetLoc)
+		if !resetTime.After(currentTime) {
+			resetTime = monthlyUsageResetOn(currentLocal.Year(), currentLocal.Month()+1, anchorDay, resetLoc)
+		}
+
+		// Cliff to subscription end if provided
+		if subscriptionEnd != nil && resetTime.After(*subscriptionEnd) {
+			return *subscriptionEnd, nil
+		}
+
+		return resetTime, nil
 
 	default:
 		return time.Time{}, ierr.NewError("unsupported entitlement usage reset period").
@@ -756,6 +726,13 @@ func GetNextUsageResetAt(p *GetNextUsageResetAtParams) (time.Time, error) {
 			}).
 			Mark(ierr.ErrValidation)
 	}
+}
+
+// monthlyUsageResetOn returns 00:00:00 in loc on day anchorDay of the given month, or on the
+// month's last day when it is shorter. A month past December rolls into the next year.
+func monthlyUsageResetOn(year int, month time.Month, anchorDay int, loc *time.Location) time.Time {
+	lastDay := time.Date(year, month+1, 0, 0, 0, 0, 0, loc).Day()
+	return time.Date(year, month, min(anchorDay, lastDay), 0, 0, 0, 0, loc)
 }
 
 // FindPeriodForDateParams holds the inputs for FindPeriodForDate.
