@@ -261,3 +261,35 @@ func TestCustomerAliasFindBeyondTheBindParameterLimit(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, found)
 }
+
+// CustomerOrUnresolved keeps the lines chosen or suggested for the customer and those with no customer yet.
+func TestBankTransactionCustomerOrUnresolvedFilter(t *testing.T) {
+	f := newReminderFixture(t)
+	t.Cleanup(func() {
+		_, err := f.client.Writer(context.Background()).ExecContext(context.Background(),
+			"DELETE FROM bank_transactions WHERE tenant_id = $1", types.GetTenantID(f.ctx))
+		require.NoError(t, err)
+	})
+	repo := entrepo.NewBankTransactionRepository(f.client, logger.NewNoopLogger())
+	mine, other := "cust_mine_"+f.run, "cust_other_"+f.run
+	at := f.asOf.Add(-time.Hour)
+	for _, l := range []bankLineSpec{
+		{id: "btxn_chosen_" + f.run, currency: "usd", state: "PENDING", customerID: lo.ToPtr(mine), createdAt: at},
+		{id: "btxn_suggested_" + f.run, currency: "usd", state: "PENDING", createdAt: at},
+		{id: "btxn_unknown_" + f.run, currency: "usd", state: "PENDING", createdAt: at},
+		{id: "btxn_theirs_" + f.run, currency: "usd", state: "PENDING", customerID: lo.ToPtr(other), createdAt: at},
+		{id: "btxn_theirs_suggested_" + f.run, currency: "usd", state: "PENDING", createdAt: at},
+	} {
+		insertBankLine(t, f, f.ctx, l)
+	}
+	for id, customerID := range map[string]string{"btxn_suggested_" + f.run: mine, "btxn_theirs_suggested_" + f.run: other} {
+		_, err := f.client.Writer(f.ctx).ExecContext(f.ctx, "UPDATE bank_transactions SET suggested_customer_id = $1 WHERE id = $2", customerID, id)
+		require.NoError(t, err)
+	}
+
+	filter := &types.BankTransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), CustomerOrUnresolved: mine}
+	lines, err := repo.List(f.ctx, filter)
+	require.NoError(t, err)
+	ids := lo.Map(lines, func(l *domainBankTransaction.BankTransaction, _ int) string { return l.ID })
+	require.ElementsMatch(t, []string{"btxn_chosen_" + f.run, "btxn_suggested_" + f.run, "btxn_unknown_" + f.run}, ids)
+}

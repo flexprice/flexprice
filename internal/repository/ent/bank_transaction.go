@@ -154,6 +154,13 @@ func (r *bankTransactionRepository) List(ctx context.Context, filter *types.Bank
 	if filter.Currency != "" {
 		query = query.Where(banktransaction.CurrencyEqualFold(filter.Currency))
 	}
+	if filter.CustomerOrUnresolved != "" {
+		query = query.Where(banktransaction.Or(
+			banktransaction.CustomerID(filter.CustomerOrUnresolved),
+			banktransaction.SuggestedCustomerID(filter.CustomerOrUnresolved),
+			banktransaction.And(banktransaction.CustomerIDIsNil(), banktransaction.SuggestedCustomerIDIsNil()),
+		))
+	}
 	query = query.Order(ent.Asc(banktransaction.FieldValueDate), ent.Asc(banktransaction.FieldID))
 	if filter.QueryFilter != nil && !filter.IsUnlimited() {
 		query = query.Limit(filter.GetLimit()).Offset(filter.GetOffset())

@@ -19,6 +19,7 @@ import (
 	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -272,23 +273,43 @@ func (r *signalRecorder) SignalWithStartWorkflow(_ context.Context, signalName s
 
 // An invoice change signals its customer to the environment's rematch workflow, only while the environment has
 // pending bank lines and Temporal is on.
+func TestRematchNeeded(t *testing.T) {
+	ctx := types.SetTenantID(context.Background(), "tenant_hook")
+	ctx = types.SetEnvironmentID(ctx, "env_hook")
+	line := func(id string, status types.BankTransactionStatus, customerID, suggestedID string) *banktransaction.BankTransaction {
+		return &banktransaction.BankTransaction{
+			ID: id, ReconciliationStatus: status, Currency: "USD", CustomerID: lo.EmptyableToPtr(customerID),
+			SuggestedCustomerID: lo.EmptyableToPtr(suggestedID), BaseModel: types.GetDefaultBaseModel(ctx), EnvironmentID: "env_hook",
+		}
+	}
+	tests := []struct {
+		name  string
+		lines []*banktransaction.BankTransaction
+		want  bool
+	}{
+		{"no bank lines", nil, false},
+		{"only another customer's pending lines", []*banktransaction.BankTransaction{line("btxn_other", types.BankTransactionStatusPending, "", "cust_2")}, false},
+		{"the customer's line is already confirmed", []*banktransaction.BankTransaction{line("btxn_done", types.BankTransactionStatusConfirmed, "cust_1", "cust_1")}, false},
+		{"a pending line suggested for the customer", []*banktransaction.BankTransaction{line("btxn_suggested", types.BankTransactionStatusPending, "", "cust_1")}, true},
+		{"a pending line the customer was chosen for", []*banktransaction.BankTransaction{line("btxn_chosen", types.BankTransactionStatusPending, "cust_1", "cust_2")}, true},
+		{"a pending line with no customer yet", []*banktransaction.BankTransaction{line("btxn_unknown", types.BankTransactionStatusPending, "", "")}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := testutil.NewInMemoryBankTransactionStore()
+			require.NoError(t, store.CreateBulk(ctx, tt.lines))
+			needed, err := rematchNeeded(ctx, ServiceParams{BankTransactionRepo: store}, "cust_1")
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, needed)
+		})
+	}
+}
+
 func TestSignalBankTransactionRematch(t *testing.T) {
 	ctx := types.SetTenantID(context.Background(), "tenant_hook")
 	ctx = types.SetEnvironmentID(ctx, "env_hook")
-	store := testutil.NewInMemoryBankTransactionStore()
-	params := ServiceParams{Logger: logger.NewNoopLogger(), BankTransactionRepo: store}
-
-	require.NoError(t, signalBankTransactionRematch(ctx, params, nil, "cust_1"), "Temporal off: nothing to do")
-
 	recorder := &signalRecorder{}
-	require.NoError(t, signalBankTransactionRematch(ctx, params, recorder, "cust_1"))
-	assert.Empty(t, recorder.signals, "no pending bank line: no workflow")
-
-	require.NoError(t, store.CreateBulk(ctx, []*banktransaction.BankTransaction{{
-		ID: "btxn_1", ReconciliationStatus: types.BankTransactionStatusPending, Currency: "USD",
-		BaseModel: types.GetDefaultBaseModel(ctx), EnvironmentID: "env_hook",
-	}}))
-	require.NoError(t, signalBankTransactionRematch(ctx, params, recorder, "cust_1"))
+	require.NoError(t, signalBankTransactionRematch(ctx, recorder, "cust_1"))
 	require.Len(t, recorder.signals, 1)
 	assert.Equal(t, models.BankTransactionRematchSignal, recorder.signals[0])
 	assert.Equal(t, "cust_1", recorder.args[0])

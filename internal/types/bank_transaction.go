@@ -105,6 +105,8 @@ type BankTransactionFilter struct {
 	Fingerprints           []string                `form:"-" json:"-"`
 	TransactionKeys        []string                `form:"-" json:"-"`
 	Currency               string                  `form:"-" json:"-"`
+	// CustomerOrUnresolved keeps lines whose customer (chosen or suggested) is this one, or that have none yet.
+	CustomerOrUnresolved string `form:"-" json:"-"`
 }
 
 func NewNoLimitBankTransactionFilter() *BankTransactionFilter {

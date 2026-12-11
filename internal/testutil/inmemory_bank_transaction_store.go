@@ -102,7 +102,8 @@ func (s *InMemoryBankTransactionStore) List(ctx context.Context, filter *types.B
 			filter.FileSHA256 != nil && lo.FromPtr(b.FileSHA256) != *filter.FileSHA256,
 			len(filter.Fingerprints) > 0 && !lo.Contains(filter.Fingerprints, b.Fingerprint),
 			len(filter.TransactionKeys) > 0 && !lo.Contains(filter.TransactionKeys, lo.FromPtr(b.TransactionKey)),
-			filter.Currency != "" && !strings.EqualFold(filter.Currency, b.Currency):
+			filter.Currency != "" && !strings.EqualFold(filter.Currency, b.Currency),
+			filter.CustomerOrUnresolved != "" && !customerOrUnresolved(b, filter.CustomerOrUnresolved):
 			continue
 		}
 		result = append(result, copyOf(b))
@@ -118,6 +119,12 @@ func (s *InMemoryBankTransactionStore) List(ctx context.Context, filter *types.B
 		result = result[start:min(start+filter.GetLimit(), len(result))]
 	}
 	return result, nil
+}
+
+// customerOrUnresolved reports a line whose customer (chosen or suggested) is customerID, or that has none yet.
+func customerOrUnresolved(b *banktransaction.BankTransaction, customerID string) bool {
+	chosen, suggested := lo.FromPtr(b.CustomerID), lo.FromPtr(b.SuggestedCustomerID)
+	return chosen == customerID || suggested == customerID || (chosen == "" && suggested == "")
 }
 
 func (s *InMemoryBankTransactionStore) Update(ctx context.Context, line *banktransaction.BankTransaction) error {

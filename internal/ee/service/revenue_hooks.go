@@ -39,7 +39,8 @@ func notifyInvoiceVoided(ctx context.Context, params ServiceParams, invoiceID, c
 }
 
 // rematchBankTransactions asks the environment's rematch workflow to match the customer's pending bank lines again,
-// after the commit and off the request path; best effort.
+// after the commit and off the request path; best effort. A finalize or void with no line the rematch could change
+// starts nothing.
 func rematchBankTransactions(ctx context.Context, params ServiceParams, customerID string) {
 	if customerID == "" || params.BankTransactionRepo == nil {
 		return
@@ -47,6 +48,19 @@ func rematchBankTransactions(ctx context.Context, params ServiceParams, customer
 	detached := types.WithoutDBTransaction(context.WithoutCancel(ctx))
 
 	start := func() {
+		temporalSvc := temporalservice.GetGlobalTemporalService()
+		if temporalSvc == nil {
+			return
+		}
+		needed, err := rematchNeeded(detached, params, customerID)
+		if err != nil {
+			params.Logger.Error(detached, "failed to check for bank transactions to rematch", "error", err, "customer_id", customerID)
+			return
+		}
+		if !needed {
+			return
+		}
+
 		asyncCtx, cancel := context.WithTimeout(detached, 30*time.Second)
 		go func() {
 			defer cancel()
@@ -58,7 +72,7 @@ func rematchBankTransactions(ctx context.Context, params ServiceParams, customer
 				}
 			}()
 
-			if err := signalBankTransactionRematch(asyncCtx, params, temporalservice.GetGlobalTemporalService(), customerID); err != nil {
+			if err := signalBankTransactionRematch(asyncCtx, temporalSvc, customerID); err != nil {
 				params.Logger.Error(asyncCtx, "failed to request a bank transaction rematch",
 					"error", err,
 					"customer_id", customerID)
@@ -71,28 +85,27 @@ func rematchBankTransactions(ctx context.Context, params ServiceParams, customer
 	}
 }
 
-// signalBankTransactionRematch signals the customer to the environment's rematch workflow, starting it when none is
-// open; it does nothing while Temporal is off (temporalSvc nil) or the environment has no pending bank lines.
-func signalBankTransactionRematch(ctx context.Context, params ServiceParams, temporalSvc temporalservice.TemporalService, customerID string) error {
-	if temporalSvc == nil {
-		return nil
-	}
-
+// rematchNeeded reports a PENDING bank line a rematch for the customer could change: one whose customer (chosen or
+// suggested) is this customer, or that has none yet. One indexed row at most is read.
+func rematchNeeded(ctx context.Context, params ServiceParams, customerID string) (bool, error) {
 	filter := &types.BankTransactionFilter{
 		QueryFilter:            types.NewDefaultQueryFilter(),
 		ReconciliationStatuses: []types.BankTransactionStatus{types.BankTransactionStatusPending},
+		CustomerOrUnresolved:   customerID,
 	}
 	filter.Limit = lo.ToPtr(1)
 	pending, err := params.BankTransactionRepo.List(ctx, filter)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if len(pending) == 0 {
-		return nil
-	}
+	return len(pending) > 0, nil
+}
 
+// signalBankTransactionRematch signals the customer to the environment's rematch workflow, starting it when none is
+// open.
+func signalBankTransactionRematch(ctx context.Context, temporalSvc temporalservice.TemporalService, customerID string) error {
 	in := models.BankTransactionRematchWorkflowInput{TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx)}
-	_, err = temporalSvc.SignalWithStartWorkflow(ctx, models.BankTransactionRematchSignal, customerID, models.StartWorkflowOptions{
+	_, err := temporalSvc.SignalWithStartWorkflow(ctx, models.BankTransactionRematchSignal, customerID, models.StartWorkflowOptions{
 		ID:        in.WorkflowID(),
 		TaskQueue: types.TemporalBankTransactionRematchWorkflow.TaskQueueName(),
 	}, types.TemporalBankTransactionRematchWorkflow, in)
