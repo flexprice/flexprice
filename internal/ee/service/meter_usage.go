@@ -2876,13 +2876,19 @@ func (s *meterUsageService) calculateCosts(ctx context.Context, data *AnalyticsD
 		if !hasPricing {
 			continue
 		}
-		if line, sub := data.SubscriptionLineItems[item.SubLineItemID], data.SubscriptionsMap[item.SubscriptionID]; line != nil && sub != nil {
+		line, sub := data.SubscriptionLineItems[item.SubLineItemID], data.SubscriptionsMap[item.SubscriptionID]
+		if line != nil && sub != nil {
 			var err error
 			p, err = prorateUsageFlatFees(sub, line, p, m,
 				types.Period{Start: line.GetPeriodStart(data.Params.StartTime), End: line.GetPeriodEnd(data.Params.EndTime)})
 			if err != nil {
 				return err
 			}
+		} else if p.HasTierFlatAmount() {
+			s.Logger.Info(ctx, "pricing analytics flat fees without proration: line item or subscription not loaded",
+				"sub_line_item_id", item.SubLineItemID,
+				"subscription_id", item.SubscriptionID,
+				"price_id", item.PriceID)
 		}
 
 		if price.IsBucketedMax(p, m) || price.IsBucketedSum(p, m) {

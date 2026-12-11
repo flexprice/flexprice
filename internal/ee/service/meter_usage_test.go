@@ -5775,7 +5775,7 @@ func (s *MeterUsageServiceSuite) TestConvertToBillingCharges_NilMeter() {
 func (s *MeterUsageServiceSuite) TestConvertToBillingCharges_ProratesTierFlatFees() {
 	ctx := s.GetContext()
 	jan1, jan16 := s.periodStart, time.Date(2026, 1, 16, 0, 0, 0, 0, time.UTC)
-	feb1, feb20 := s.periodEnd, time.Date(2026, 2, 20, 0, 0, 0, 0, time.UTC)
+	feb1, feb10, feb20 := s.periodEnd, time.Date(2026, 2, 10, 0, 0, 0, 0, time.UTC), time.Date(2026, 2, 20, 0, 0, 0, 0, time.UTC)
 
 	tieredPrice := func(mode types.BillingTier, period types.BillingPeriod) *price.Price {
 		return &price.Price{
@@ -5819,11 +5819,13 @@ func (s *MeterUsageServiceSuite) TestConvertToBillingCharges_ProratesTierFlatFee
 		{name: "window ending mid-period with the item still open (cancellation invoice)", price: slab, start: jan1, window: types.Period{Start: jan1, End: jan16}, usage: 500, want: "53.39"},
 		{name: "none: item from the period start keeps the whole flat fee when it ends mid-period", price: slab, behavior: types.ProrationBehaviorNone, start: jan1, end: jan16, window: types.Period{Start: jan1, End: jan16}, usage: 500, want: "105"},
 		{name: "none: item starting mid-period pays no flat fee until its next period", price: slab, behavior: types.ProrationBehaviorNone, start: jan16, window: types.Period{Start: jan16, End: feb1}, usage: 500, want: "5"},
-		{name: "none: window starting mid-period leaves the flat fee to the window at the period start", price: slab, behavior: types.ProrationBehaviorNone, start: jan1, window: types.Period{Start: jan16, End: feb1}, usage: 500, want: "5"},
+		{name: "none: report window starting mid-period keeps an active item's flat fee", price: slab, behavior: types.ProrationBehaviorNone, start: jan1, window: types.Period{Start: jan16, End: feb1}, usage: 500, want: "105"},
 		{name: "none: first calendar period starting mid-month keeps the whole flat fee", price: slab, behavior: types.ProrationBehaviorNone, subStart: jan16, start: jan16, window: types.Period{Start: jan16, End: feb1}, usage: 500, want: "105"},
 		{name: "drifted multi-day period cancelled mid-period", price: everyTwoDays, subStart: mon12, anchor: tue, start: mon12, window: types.Period{Start: mon12, End: tue12}, usage: 500, want: "55"}, // 5 + 100×24h/48h
 		{name: "none: drifted multi-day period starting with the item keeps the whole flat fee", price: everyTwoDays, behavior: types.ProrationBehaviorNone, subStart: mon12, anchor: tue, start: wed, window: types.Period{Start: wed, End: fri}, usage: 500, want: "105"},
 		{name: "window spanning periods is not prorated", price: slab, start: jan16, window: types.Period{Start: jan16, End: feb20}, usage: 500, want: "105"},
+		{name: "window shorter than a period crossing its edge is not prorated", price: slab, start: jan1, window: types.Period{Start: jan16, End: feb10}, usage: 500, want: "105"},
+		{name: "none: item starting mid-period with a window crossing into its next period keeps the flat fee", price: slab, behavior: types.ProrationBehaviorNone, start: jan16, window: types.Period{Start: jan16, End: feb10}, usage: 500, want: "105"},
 		{name: "bucketed meter keeps per-bucket flat fees", price: bucketed, start: jan16, window: types.Period{Start: jan16, End: feb1}, usage: 500, bucketed: true, want: "105"},
 		{name: "longer-cadence item is not prorated", price: tieredPrice(types.BILLING_TIER_SLAB, types.BILLING_PERIOD_ANNUAL), start: jan16, window: types.Period{Start: jan16, End: feb1}, usage: 500, want: "105"},
 	}

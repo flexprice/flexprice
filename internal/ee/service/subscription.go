@@ -3260,6 +3260,8 @@ func (s *subscriptionService) GetUsageBySubscription(ctx context.Context, req *d
 		if charge == nil {
 			continue
 		}
+		// Lines sharing a price can carry different prorated prices, so commitments match by line.
+		charge.SubscriptionLineItemID = lo.FromPtr(request.LineItem).ID
 
 		usageCharges = append(usageCharges, charge)
 		totalCost = totalCost.Add(cost)

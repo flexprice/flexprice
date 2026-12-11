@@ -622,7 +622,8 @@ func prorationFraction(
 }
 
 // prorateUsageFlatFees scales a tiered usage price's flat fees by prorationFraction of window, the priced usage
-// bounded by the item's dates; a skipped window pays no flat fee. Bucketed meters keep their per-bucket fees.
+// bounded by the item's dates. Under none an item starting mid-period pays no flat fee in that period. Windows
+// crossing a period edge and bucketed meters keep the full fees.
 func prorateUsageFlatFees(
 	sub *subscription.Subscription,
 	item *subscription.SubscriptionLineItem,
@@ -639,26 +640,36 @@ func prorateUsageFlatFees(
 		return p, nil
 	}
 
-	// The period start the invoice window would begin at: the subscription's, or the item's own window inside it.
+	// The invoice period containing the window start: the subscription's, or the item's own period inside it.
 	period, err := periodAt(sub, window.Start)
 	if err != nil {
 		return nil, err
 	}
-	periodStart := period.Start
 	if types.IsLongerCadence(sub.BillingPeriod, sub.BillingPeriodCount, item.BillingPeriod, item.BillingPeriodCount) {
 		grid, err := types.NewBillingPeriodGrid(sub.BillingAnchor, item.BillingPeriod, max(item.BillingPeriodCount, 1), sub.Timezone)
 		if err != nil {
 			return nil, err
 		}
-		periodStart = types.LatestOf(periodStart, types.FullBillingPeriod(window.Start, grid).Start)
+		itemPeriod := types.FullBillingPeriod(window.Start, grid)
+		period = types.Period{Start: types.LatestOf(period.Start, itemPeriod.Start), End: types.EarliestOf(period.End, itemPeriod.End)}
 	}
 
-	fraction, skip, err := prorationFraction(sub, item, sub.BillingAnchor, window, periodStart)
+	// A report window across a period edge owes a flat fee in each period it touches.
+	if window.End.After(period.End) {
+		return p, nil
+	}
+
+	// Under none the item's own start decides, so a report window starting mid-period still shows an active item's fee.
+	if sub.ProrationBehavior == types.ProrationBehaviorNone {
+		if item.StartDate.Sub(period.Start).Round(time.Second) > 0 {
+			return p.WithTierFlatAmountsScaled(decimal.Zero), nil
+		}
+		return p, nil
+	}
+
+	fraction, _, err := prorationFraction(sub, item, sub.BillingAnchor, window, period.Start)
 	if err != nil {
 		return nil, err
-	}
-	if skip {
-		fraction = decimal.Zero
 	}
 	if !fraction.LessThan(decimal.NewFromInt(1)) {
 		return p, nil
