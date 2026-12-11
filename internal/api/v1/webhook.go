@@ -1162,22 +1162,14 @@ func (h *WebhookHandler) HandleZohoBooksWebhook(c *gin.Context) {
 	}
 
 	zohoIntegration, err := h.integrationFactory.GetZohoBooksIntegration(ctx)
-	if err != nil || zohoIntegration == nil {
-		h.logger.Error(c.Request.Context(), "Zoho Books integration not available for webhook",
-			"error", err,
-			"tenant_id", tenantID,
-			"environment_id", environmentID)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Zoho Books is not configured for this environment"})
+	if err != nil {
+		h.rejectWebhookConnection(c, types.SecretProviderZohoBooks, err)
 		return
 	}
 
 	conn, webhookSecretPlain, err := zohoIntegration.Client.GetZohoBooksWebhookConfig(ctx)
-	if err != nil || conn == nil {
-		h.logger.Error(c.Request.Context(), "Zoho Books webhook config unavailable",
-			"error", err,
-			"tenant_id", tenantID,
-			"environment_id", environmentID)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Zoho Books is not configured for this environment"})
+	if err != nil {
+		h.rejectWebhookConnection(c, types.SecretProviderZohoBooks, err)
 		return
 	}
 
@@ -1209,15 +1201,8 @@ func (h *WebhookHandler) HandleZohoBooksWebhook(c *gin.Context) {
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid webhook signature"})
 			return
 		}
-		h.logger.Error(c.Request.Context(), "Zoho webhook processing failed",
-			"error", err,
-			"tenant_id", tenantID,
-			"environment_id", environmentID)
-		c.JSON(http.StatusOK, gin.H{"message": "Webhook received"})
-		return
 	}
-
-	c.JSON(http.StatusOK, gin.H{"message": "Webhook processed successfully"})
+	h.finishWebhook(c, types.SecretProviderZohoBooks, err)
 }
 
 // paddleWebhookPayload is a minimal struct to extract the event type from a Paddle webhook.
