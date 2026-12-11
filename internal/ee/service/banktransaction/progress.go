@@ -14,7 +14,7 @@ import (
 
 func (s *paymentImportService) Progress(ctx context.Context, fileSHA256 string) (*dto.PaymentImportProgressResponse, error) {
 	// The run is read before the counts: a run that ends in between then still has its final counts read.
-	run, err := s.PaymentReclassifier.importRun(ctx, s.DB, fileSHA256)
+	run, err := s.reclassifier.importRun(ctx, s.DB, fileSHA256)
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +82,7 @@ func (s *paymentImportService) Resume(ctx context.Context, fileSHA256 string) (*
 
 // aiRetryable reports a classified line no person chose for whose AI call is retryable, while the AI is configured.
 func (s *paymentImportService) aiRetryable(line *bankline.BankTransaction) bool {
-	if line.ClassifiedAt == nil || line.HasPersonChoice() || !s.PaymentPayerMatcher.available() {
+	if line.ClassifiedAt == nil || line.HasPersonChoice() || !s.matcher.available() {
 		return false
 	}
 	return line.Evidence().AIStatus.Retryable()
@@ -121,7 +121,7 @@ func (s *paymentImportService) progressResponse(counts *bankline.ImportProgress,
 			OK:        counts.AIStatuses[types.AIStatusOK],
 			Failed:    counts.AIStatuses[types.AIStatusFailed] + counts.AIStatuses[types.AIStatusTimedOut],
 			Skipped:   counts.AIStatuses[types.AIStatusSkippedBudget] + counts.AIStatuses[types.AIStatusNotConfigured],
-			Retryable: lo.Ternary(s.PaymentPayerMatcher.available(), counts.AIRetryable, 0),
+			Retryable: lo.Ternary(s.matcher.available(), counts.AIRetryable, 0),
 		},
 		Steps: []dto.PaymentImportProgressStep{
 			s.step(types.PaymentImportStepReadingFile, counts.Total, counts.Total, false),

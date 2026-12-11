@@ -6,6 +6,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 )
@@ -84,7 +85,7 @@ func (s *paymentMatchingService) confirmSuggestion(ctx context.Context, id, curr
 // setting's min_confidence (the given ids, else every pending line in the range and currency), oldest first; each is
 // checked again under its lock. A dry run only counts them.
 func (s *paymentMatchingService) confirmAutoApplicable(ctx context.Context, req dto.ConfirmBatchRequest) (*dto.ConfirmBatchResponse, error) {
-	cfg, err := s.hooks.autoApplySetting(ctx)
+	cfg, err := service.BankTransactionAutoApply(ctx, s.ServiceParams)
 	if err != nil {
 		return nil, err
 	}

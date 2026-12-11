@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -46,7 +47,7 @@ type reclassifyState struct {
 	customers map[string]bool
 	lines     map[string]bool
 	ctx       context.Context
-	params    Params
+	matching  *paymentMatchingService
 }
 
 func NewPaymentReclassifier() *PaymentReclassifier {
@@ -54,12 +55,12 @@ func NewPaymentReclassifier() *PaymentReclassifier {
 }
 
 // Enqueue asks for the customer's pending bank lines to be classified again after the caller's transaction commits.
-func (r *PaymentReclassifier) Enqueue(ctx context.Context, params Params, customerID string) {
+func (r *PaymentReclassifier) Enqueue(ctx context.Context, matching *paymentMatchingService, customerID string) {
 	if r == nil || customerID == "" {
 		return
 	}
 	detached := types.WithoutDBTransaction(context.WithoutCancel(ctx))
-	start := func() { r.add(detached, params, customerID) }
+	start := func() { r.add(detached, matching, customerID) }
 	if !types.RegisterPostCommit(ctx, start) {
 		start()
 	}
@@ -67,13 +68,13 @@ func (r *PaymentReclassifier) Enqueue(ctx context.Context, params Params, custom
 
 // EnqueueLines asks for these bank lines to be classified again with the AI payer matcher, after the caller's
 // transaction commits.
-func (r *PaymentReclassifier) EnqueueLines(ctx context.Context, params Params, lineIDs []string) {
-	if r == nil || len(lineIDs) == 0 || !params.PaymentPayerMatcher.available() {
+func (r *PaymentReclassifier) EnqueueLines(ctx context.Context, matching *paymentMatchingService, lineIDs []string) {
+	if r == nil || len(lineIDs) == 0 || !matching.matcher.available() {
 		return
 	}
 	detached := types.WithoutDBTransaction(context.WithoutCancel(ctx))
 	start := func() {
-		r.queue(detached, params, func(state *reclassifyState) {
+		r.queue(detached, matching, func(state *reclassifyState) {
 			for _, id := range lineIDs {
 				state.lines[id] = true
 			}
@@ -84,12 +85,12 @@ func (r *PaymentReclassifier) EnqueueLines(ctx context.Context, params Params, l
 	}
 }
 
-func (r *PaymentReclassifier) add(ctx context.Context, params Params, customerID string) {
-	r.queue(ctx, params, func(state *reclassifyState) { state.customers[customerID] = true })
+func (r *PaymentReclassifier) add(ctx context.Context, matching *paymentMatchingService, customerID string) {
+	r.queue(ctx, matching, func(state *reclassifyState) { state.customers[customerID] = true })
 }
 
 // queue records work for the environment and starts a drain unless one is running.
-func (r *PaymentReclassifier) queue(ctx context.Context, params Params, record func(*reclassifyState)) {
+func (r *PaymentReclassifier) queue(ctx context.Context, matching *paymentMatchingService, record func(*reclassifyState)) {
 	key := types.GetTenantID(ctx) + "|" + types.GetEnvironmentID(ctx)
 
 	r.mu.Lock()
@@ -100,7 +101,7 @@ func (r *PaymentReclassifier) queue(ctx context.Context, params Params, record f
 		r.envs[key] = state
 	}
 	record(state)
-	state.ctx, state.params = ctx, params
+	state.ctx, state.matching = ctx, matching
 	if state.running {
 		return
 	}
@@ -160,30 +161,29 @@ func (r *PaymentReclassifier) drain(key string) {
 		}
 		customers, lines := lo.Keys(state.customers), lo.Keys(state.lines)
 		state.customers, state.lines = map[string]bool{}, map[string]bool{}
-		ctx, params := state.ctx, state.params
+		ctx, matching := state.ctx, state.matching
 		r.mu.Unlock()
 
 		if len(customers) > 0 {
-			r.run(ctx, params, classifyScope{customerIDs: customers, autoApply: true})
+			r.run(ctx, matching, classifyScope{customerIDs: customers, autoApply: true})
 		}
 		if len(lines) > 0 {
-			r.run(ctx, params, classifyScope{lineIDs: lines, useAI: true, autoApply: true})
+			r.run(ctx, matching, classifyScope{lineIDs: lines, useAI: true, autoApply: true})
 		}
 	}
 }
 
-func (r *PaymentReclassifier) run(ctx context.Context, params Params, scope classifyScope) {
+func (r *PaymentReclassifier) run(ctx context.Context, matching *paymentMatchingService, scope classifyScope) {
 	runCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			params.Logger.Error(runCtx, "panic while reclassifying bank transactions", "error", fmt.Sprintf("%v", recovered))
+			matching.Logger.Error(runCtx, "panic while reclassifying bank transactions", "error", fmt.Sprintf("%v", recovered))
 		}
 	}()
 
-	matching := &paymentMatchingService{Params: params, classifier: &paymentClassifier{}}
 	if _, err := matching.classify(runCtx, scope); err != nil {
-		params.Logger.Error(runCtx, "failed to reclassify bank transactions", "error", err, "customers", len(scope.customerIDs), "lines", len(scope.lineIDs))
+		matching.Logger.Error(runCtx, "failed to reclassify bank transactions", "error", err, "customers", len(scope.customerIDs), "lines", len(scope.lineIDs))
 	}
 }
 
@@ -197,7 +197,7 @@ const importLeasePrefix = "bank_import:"
 // already being classified on any server: a run holds the file's lease, a session advisory lock, for as long as it
 // runs. It returns the run, or nil when another server's run holds the lease or the lease could not be taken.
 // Progress is read from the stored rows (ImportProgress).
-func (r *PaymentReclassifier) StartImport(ctx context.Context, params Params, fileSHA256 string, lineIDs []string) *importRun {
+func (r *PaymentReclassifier) StartImport(ctx context.Context, matching *paymentMatchingService, fileSHA256 string, lineIDs []string) *importRun {
 	key := r.importKey(ctx, fileSHA256)
 	r.mu.Lock()
 	if run, ok := r.imports[key]; ok {
@@ -216,11 +216,11 @@ func (r *PaymentReclassifier) StartImport(ctx context.Context, params Params, fi
 	}
 
 	detached := types.WithoutDBTransaction(context.WithoutCancel(ctx))
-	lease, ok, err := params.DB.TryLockSession(detached, importLeasePrefix+key)
+	lease, ok, err := matching.DB.TryLockSession(detached, importLeasePrefix+key)
 	if err != nil || !ok {
 		forget()
 		if err != nil {
-			params.Logger.Error(ctx, "failed to take a statement import's lease; not classifying it now", "error", err, "file_sha256", fileSHA256)
+			matching.Logger.Error(ctx, "failed to take a statement import's lease; not classifying it now", "error", err, "file_sha256", fileSHA256)
 		}
 		return nil
 	}
@@ -231,17 +231,16 @@ func (r *PaymentReclassifier) StartImport(ctx context.Context, params Params, fi
 		defer forget()
 		defer func() {
 			if err := lease.Release(detached); err != nil {
-				params.Logger.Error(detached, "failed to release a statement import's lease", "error", err, "file_sha256", fileSHA256)
+				matching.Logger.Error(detached, "failed to release a statement import's lease", "error", err, "file_sha256", fileSHA256)
 			}
 		}()
 		defer func() {
 			if recovered := recover(); recovered != nil {
-				params.Logger.Error(runCtx, "panic classifying a statement import", "error", fmt.Sprintf("%v", recovered), "file_sha256", fileSHA256)
+				matching.Logger.Error(runCtx, "panic classifying a statement import", "error", fmt.Sprintf("%v", recovered), "file_sha256", fileSHA256)
 			}
 		}()
-		matching := &paymentMatchingService{Params: params, classifier: &paymentClassifier{}}
 		if _, err := matching.classify(runCtx, classifyScope{lineIDs: lineIDs, useAI: true, storeCustomerStage: true, autoApply: true}); err != nil {
-			params.Logger.Error(runCtx, "failed to classify a statement import", "error", err, "file_sha256", fileSHA256, "lines", len(lineIDs))
+			matching.Logger.Error(runCtx, "failed to classify a statement import", "error", err, "file_sha256", fileSHA256, "lines", len(lineIDs))
 		}
 	}()
 	return run
@@ -286,4 +285,20 @@ func (r *PaymentReclassifier) processingFiles(ctx context.Context) []string {
 
 func (r *PaymentReclassifier) importKey(ctx context.Context, fileSHA256 string) string {
 	return types.GetTenantID(ctx) + "|" + types.GetEnvironmentID(ctx) + "|" + fileSHA256
+}
+
+// reclassifyListener matches a customer's pending bank lines again when the service layer reports its invoices changed.
+type reclassifyListener struct {
+	reclassifier *PaymentReclassifier
+	matcher      *PaymentPayerMatcher
+}
+
+// NewBankTransactionReclassifier is the service layer's hook into the background reclassifier.
+func NewBankTransactionReclassifier(reclassifier *PaymentReclassifier, matcher *PaymentPayerMatcher) service.BankTransactionReclassifier {
+	return &reclassifyListener{reclassifier: reclassifier, matcher: matcher}
+}
+
+func (l *reclassifyListener) Reclassify(ctx context.Context, params service.ServiceParams, customerID string) {
+	matching := NewPaymentMatchingService(params, l.reclassifier, l.matcher).(*paymentMatchingService)
+	l.reclassifier.Enqueue(ctx, matching, customerID)
 }

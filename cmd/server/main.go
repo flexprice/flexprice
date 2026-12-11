@@ -341,7 +341,6 @@ func main() {
 			service.NewEntitlementGrantService,
 			service.NewPaymentService,
 			service.NewPaymentProcessorService,
-			banktransaction.NewParams,
 			banktransaction.NewLegacyXLSReader,
 			banktransaction.NewPaymentMatchingService,
 			banktransaction.NewPaymentReclassifier,

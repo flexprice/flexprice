@@ -13,6 +13,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/customermatch"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/ee/service/customerdirectory"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -45,7 +46,7 @@ func (s *paymentMatchingService) Classify(ctx context.Context, req dto.ClassifyB
 		return nil, err
 	}
 	// Lines the AI never read and the rules could not place are read in the background, never in the request.
-	s.PaymentReclassifier.EnqueueLines(ctx, s.Params, resp.unresolved)
+	s.reclassifier.EnqueueLines(ctx, s, resp.unresolved)
 	return resp.ClassifyBankTransactionsResponse, nil
 }
 
@@ -176,8 +177,8 @@ func (r *classifyRun) setAnswer(lineID string, answer aiAnswer) {
 // identifyWithAI asks the AI about each line, in parallel up to the matcher's cap. With storeCustomerStage, each line's
 // customer stage is stored as soon as its answer is in, so an import's progress can count it.
 func (s *paymentMatchingService) identifyWithAI(ctx context.Context, run *classifyRun, lines []*bankline.BankTransaction, storeCustomerStage bool) error {
-	directory := customerdirectory.New(s.Customers)
-	slots := make(chan struct{}, s.PaymentPayerMatcher.parallelism())
+	directory := customerdirectory.New(service.NewCustomerService(s.ServiceParams))
+	slots := make(chan struct{}, s.matcher.parallelism())
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	var firstErr error
@@ -218,7 +219,7 @@ func (s *paymentMatchingService) askAI(ctx context.Context, directory customerma
 		currency:        line.Currency,
 		knownCustomerID: lo.FromPtr(line.CustomerID),
 	}
-	evidence, status := s.PaymentPayerMatcher.Assist(ctx, directory, req)
+	evidence, status := s.matcher.Assist(ctx, directory, req)
 	if status == types.AIStatusFailed || status == types.AIStatusTimedOut {
 		s.Logger.Error(ctx, "AI reading of a bank transaction failed; classifying by rules only", "error", string(status), "bank_transaction_id", line.ID)
 	}

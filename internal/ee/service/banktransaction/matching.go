@@ -10,6 +10,7 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -38,12 +39,14 @@ type PaymentMatchingService interface {
 }
 
 type paymentMatchingService struct {
-	Params
-	classifier *paymentClassifier
+	service.ServiceParams
+	reclassifier *PaymentReclassifier
+	matcher      *PaymentPayerMatcher
+	classifier   *paymentClassifier
 }
 
-func NewPaymentMatchingService(params Params) PaymentMatchingService {
-	return &paymentMatchingService{Params: params, classifier: &paymentClassifier{}}
+func NewPaymentMatchingService(params service.ServiceParams, reclassifier *PaymentReclassifier, matcher *PaymentPayerMatcher) PaymentMatchingService {
+	return &paymentMatchingService{ServiceParams: params, reclassifier: reclassifier, matcher: matcher, classifier: &paymentClassifier{}}
 }
 
 const (

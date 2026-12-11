@@ -223,10 +223,10 @@ func (s *PaymentMatchingSuite) TestAutoApplyAfterReclassifyAndResume() {
 	s.enableAutoApply(ctx, map[string]interface{}{"enabled": true})
 
 	s.Run("a reclassify of the customer confirms its certain line", func() {
-		params := s.params
-		params.PaymentReclassifier = NewPaymentReclassifier()
-		params.PaymentReclassifier.Enqueue(ctx, params, "cust_ember")
-		s.Require().NoError(params.PaymentReclassifier.Wait(ctx))
+		params := s.serviceParams
+		reclassifier := NewPaymentReclassifier()
+		reclassifier.Enqueue(ctx, NewPaymentMatchingService(params, reclassifier, nil).(*paymentMatchingService), "cust_ember")
+		s.Require().NoError(reclassifier.Wait(ctx))
 		line := s.line(ctx, ember)
 		s.Equal(types.BankTransactionStatusConfirmed, line.ReconciliationStatus)
 		s.Equal(types.ActorIDBankAutoApply, lo.FromPtr(line.ConfirmedBy))
@@ -248,9 +248,9 @@ func (s *PaymentMatchingSuite) TestAutoApplyAfterReclassifyAndResume() {
 func (s *PaymentMatchingSuite) TestAutoApplyFailureLeavesTheLineForAPerson() {
 	ctx := s.GetContext()
 	s.enableAutoApply(ctx, map[string]interface{}{"enabled": true})
-	params := s.params
+	params := s.serviceParams
 	params.PaymentRepo = failingPayments{s.GetStores().PaymentRepo}
-	imports := NewPaymentImportService(params)
+	imports := NewPaymentImportService(params, nil, nil, s.xls)
 	csv := "Date,Narration,Txn ID,Credit,Currency\n2026-11-20,NEFT CR EMBER FOODS MOCK-ND-45,TXN-F-1,9065.00,USD\n"
 	done, err := imports.Commit(ctx, upload("fail.csv", []byte(csv), dto.PaymentImportRequest{BankAccountLabel: "Fail Bank"}))
 	s.Require().NoError(err, "auto-apply never fails the import")

@@ -79,11 +79,11 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 	gate := &gatedMatcher{release: make(chan struct{})}
 	cfg := *s.GetConfig()
 	cfg.CustomerMatch = config.CustomerMatchConfig{Enabled: true, PaymentAIConcurrency: 2}
-	params := s.params
-	params.PaymentPayerMatcher = NewPaymentPayerMatcher(gate, &cfg)
-	params.PaymentReclassifier = NewPaymentReclassifier()
-	imports := NewPaymentImportService(params)
-	matching := NewPaymentMatchingService(params)
+	params := s.serviceParams
+	matcher := NewPaymentPayerMatcher(gate, &cfg)
+	reclassifier := NewPaymentReclassifier()
+	imports := NewPaymentImportService(params, reclassifier, matcher, s.xls)
+	matching := NewPaymentMatchingService(params, reclassifier, matcher)
 
 	// The worker is released and joined even when an assertion stops the test early.
 	var once sync.Once
@@ -92,7 +92,7 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 		release()
 		waitCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_ = params.PaymentReclassifier.Wait(waitCtx)
+		_ = reclassifier.Wait(waitCtx)
 	})
 
 	csv := "Date,Narration,Payer,Credit,Currency\n" +
@@ -125,7 +125,7 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 	})
 
 	release()
-	ready := s.readyProgress(params.PaymentReclassifier, imports, sha)
+	ready := s.readyProgress(reclassifier, imports, sha)
 
 	s.Run("once the run finishes every step is done and the rows are classified", func() {
 		for key, state := range stepStates(ready) {
@@ -159,7 +159,7 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 
 		_, err = imports.Resume(ctx, sha)
 		s.Require().NoError(err)
-		s.readyProgress(params.PaymentReclassifier, imports, sha)
+		s.readyProgress(reclassifier, imports, sha)
 		rec, err := s.GetStores().BankTransactionRepo.Get(ctx, unknown)
 		s.Require().NoError(err)
 		s.Equal(types.MatchClassificationUnknownCustomer, *rec.Classification)
@@ -182,7 +182,7 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 
 		_, err = imports.Resume(ctx, sha)
 		s.Require().NoError(err)
-		s.readyProgress(params.PaymentReclassifier, imports, sha)
+		s.readyProgress(reclassifier, imports, sha)
 
 		rec, err := s.GetStores().BankTransactionRepo.Get(ctx, unknown)
 		s.Require().NoError(err)
@@ -203,9 +203,9 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 		s.Require().NoError(err)
 		staleParams := params
 		staleParams.BankTransactionRepo = staleVersionLines{s.GetStores().BankTransactionRepo}
-		_, err = NewPaymentImportService(staleParams).Resume(ctx, sha)
+		_, err = NewPaymentImportService(staleParams, reclassifier, matcher, s.xls).Resume(ctx, sha)
 		s.Require().NoError(err)
-		s.Require().NoError(params.PaymentReclassifier.Wait(ctx))
+		s.Require().NoError(reclassifier.Wait(ctx))
 
 		after, err := s.GetStores().BankTransactionRepo.Get(ctx, unknown)
 		s.Require().NoError(err)
@@ -227,19 +227,18 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 		s.Require().NoError(err)
 		s.Equal(1, progress.AI.Retryable, "the failed line; NOT_CONFIGURED is never retried")
 
-		offParams := params
-		offParams.PaymentPayerMatcher = NewPaymentPayerMatcher(gate, &config.Configuration{})
-		offProgress, err := NewPaymentImportService(offParams).Progress(ctx, sha)
+		offMatcher := NewPaymentPayerMatcher(gate, &config.Configuration{})
+		offProgress, err := NewPaymentImportService(params, reclassifier, offMatcher, s.xls).Progress(ctx, sha)
 		s.Require().NoError(err)
 		s.Zero(offProgress.AI.Retryable, "nothing is retryable while the AI is not configured")
-		off, err := NewPaymentImportService(offParams).Resume(ctx, sha)
+		off, err := NewPaymentImportService(params, reclassifier, offMatcher, s.xls).Resume(ctx, sha)
 		s.Require().NoError(err)
 		s.Zero(off.AIRetried, "nothing is retried while the AI is not configured")
 
 		resumed, err := imports.Resume(ctx, sha)
 		s.Require().NoError(err)
 		s.Equal(1, resumed.AIRetried)
-		s.readyProgress(params.PaymentReclassifier, imports, sha)
+		s.readyProgress(reclassifier, imports, sha)
 		rec, err := s.GetStores().BankTransactionRepo.Get(ctx, unknown)
 		s.Require().NoError(err)
 		s.Equal(types.AIStatusOK, rec.MatchEvidence.AIStatus, "asked again, answered from the cache")
@@ -252,7 +251,7 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 		exact := committed.Rows[0].BankTransactionID
 		_, err := matching.Confirm(ctx, exact, dto.ConfirmBankTransactionRequest{CustomerID: lo.ToPtr("cust_ember"), Split: split(0, 0, pays("inv_MOCK-ND-45", 9065))})
 		s.Require().NoError(err)
-		progress := s.readyProgress(params.PaymentReclassifier, imports, sha)
+		progress := s.readyProgress(reclassifier, imports, sha)
 		s.Equal(3, progress.Steps[3].Done)
 		s.Equal(0, progress.Counts[types.MatchClassificationExactMatch], "counts are of the lines still pending")
 	})
@@ -303,9 +302,9 @@ func TestImportProgressETACountsOnlyTheRunsWork(t *testing.T) {
 // Resume, and reports the run as in flight; once the lease is free, Resume runs it.
 func (s *PaymentMatchingSuite) TestAnImportLeasedByAnotherServerIsClassifiedOnce() {
 	ctx := s.GetContext()
-	params := s.params
-	params.PaymentReclassifier = NewPaymentReclassifier()
-	imports := NewPaymentImportService(params)
+	params := s.serviceParams
+	reclassifier := NewPaymentReclassifier()
+	imports := NewPaymentImportService(params, reclassifier, nil, s.xls)
 	csv := []byte("Date,Narration,Payer,Credit,Currency\n2026-11-20,NEFT CR MOCK-ND-45,EMBER FOODS,9065.00,USD\n")
 	sum := sha256.Sum256(csv)
 	sha := hex.EncodeToString(sum[:])
@@ -315,14 +314,14 @@ func (s *PaymentMatchingSuite) TestAnImportLeasedByAnotherServerIsClassifiedOnce
 	s.Require().True(ok)
 	committed, err := imports.Commit(ctx, upload("leased.csv", csv, dto.PaymentImportRequest{BankAccountLabel: "Lease Bank"}))
 	s.Require().NoError(err)
-	s.Require().NoError(params.PaymentReclassifier.Wait(ctx))
+	s.Require().NoError(reclassifier.Wait(ctx))
 	s.Nil(s.line(ctx, committed.Rows[0].BankTransactionID).ClassifiedAt, "no run started here")
 
 	progress, err := imports.Resume(ctx, sha)
 	s.Require().NoError(err)
 	s.Equal(types.PaymentImportRunStateRunning, progress.State, "the other server's run is in flight")
 	s.Nil(progress.ETASeconds, "its pace is unknown here")
-	s.Require().NoError(params.PaymentReclassifier.Wait(ctx))
+	s.Require().NoError(reclassifier.Wait(ctx))
 	s.Nil(s.line(ctx, committed.Rows[0].BankTransactionID).ClassifiedAt, "Resume did not start a second run")
 
 	s.Require().NoError(lease.Release(ctx))
@@ -331,6 +330,6 @@ func (s *PaymentMatchingSuite) TestAnImportLeasedByAnotherServerIsClassifiedOnce
 	s.Equal(types.PaymentImportRunStateInterrupted, progress.State)
 	_, err = imports.Resume(ctx, sha)
 	s.Require().NoError(err)
-	s.readyProgress(params.PaymentReclassifier, imports, sha)
+	s.readyProgress(reclassifier, imports, sha)
 	s.NotNil(s.line(ctx, committed.Rows[0].BankTransactionID).ClassifiedAt)
 }

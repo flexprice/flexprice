@@ -15,6 +15,7 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/paymentmatching"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/validator"
@@ -50,12 +51,14 @@ type PaymentImportUpload struct {
 }
 
 type paymentImportService struct {
-	Params
-	parser *statementParser
+	service.ServiceParams
+	reclassifier *PaymentReclassifier
+	matcher      *PaymentPayerMatcher
+	parser       *statementParser
 }
 
-func NewPaymentImportService(params Params) PaymentImportService {
-	return &paymentImportService{Params: params, parser: &statementParser{xls: params.XLSReader}}
+func NewPaymentImportService(params service.ServiceParams, reclassifier *PaymentReclassifier, matcher *PaymentPayerMatcher, xls *LegacyXLSReader) PaymentImportService {
+	return &paymentImportService{ServiceParams: params, reclassifier: reclassifier, matcher: matcher, parser: &statementParser{xls: xls}}
 }
 
 // invoiceNumberRuns finds each letter run of an invoice number and whether digits follow it.
@@ -149,11 +152,11 @@ func (s *paymentImportService) Commit(ctx context.Context, upload PaymentImportU
 // classifyImported classifies the lines an import created, the AI reading each first: in the background on a server
 // that runs the background classifier, else before answering. A failure is logged; Resume picks it up.
 func (s *paymentImportService) classifyImported(ctx context.Context, fileSHA256 string, lineIDs []string) {
-	if s.PaymentReclassifier != nil {
-		s.PaymentReclassifier.StartImport(ctx, s.Params, fileSHA256, lineIDs)
+	matching := NewPaymentMatchingService(s.ServiceParams, s.reclassifier, s.matcher).(*paymentMatchingService)
+	if s.reclassifier != nil {
+		s.reclassifier.StartImport(ctx, matching, fileSHA256, lineIDs)
 		return
 	}
-	matching := NewPaymentMatchingService(s.Params).(*paymentMatchingService)
 	if _, err := matching.classify(ctx, classifyScope{lineIDs: lineIDs, useAI: true, storeCustomerStage: true, autoApply: true}); err != nil {
 		s.Logger.Error(ctx, "failed to classify bank transactions after a statement import", "error", err, "file_sha256", fileSHA256)
 	}
@@ -303,7 +306,7 @@ func (s *paymentImportService) errNothingToImport(imp *paymentmatching.Import) e
 
 // bankStatementAccounts reads the environment's remembered bank accounts.
 func (s *paymentImportService) bankStatementAccounts(ctx context.Context) (types.BankStatementAccountsConfig, error) {
-	return s.hooks.bankStatementAccounts(ctx)
+	return service.BankStatementAccounts(ctx, s.ServiceParams)
 }
 
 // chooseAccount settles the account the statement's lines belong to and returns its remembered settings. A label
@@ -401,7 +404,7 @@ func (s *paymentImportService) rememberAccount(ctx context.Context, imp *payment
 		}
 	}
 	next.UpdatedAt = clock.Now().UTC().Truncate(time.Second)
-	return s.hooks.mergeBankStatementAccounts(ctx, map[string]*types.BankStatementAccount{imp.AccountKey: &next})
+	return service.MergeBankStatementAccounts(ctx, s.ServiceParams, map[string]*types.BankStatementAccount{imp.AccountKey: &next})
 }
 
 func sameAccountSettings(a, b types.BankStatementAccount) bool {

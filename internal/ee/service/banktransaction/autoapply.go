@@ -6,6 +6,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -20,7 +21,7 @@ func (s *paymentMatchingService) autoApply(ctx context.Context, lineIDs []string
 	if len(lineIDs) == 0 {
 		return
 	}
-	cfg, err := s.hooks.autoApplySetting(ctx)
+	cfg, err := service.BankTransactionAutoApply(ctx, s.ServiceParams)
 	if err != nil {
 		s.Logger.Error(ctx, "failed to read the bank transaction auto-apply setting", "error", err)
 		return

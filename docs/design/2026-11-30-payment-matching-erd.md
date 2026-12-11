@@ -441,11 +441,14 @@ not ignored, not duplicates and not `NOT_CUSTOMER_PAYMENT`) by how they were mat
 of an auto-match rate; raw numbers, no percentages. Full fields and errors are in the Transactions API contract.
 
 Code: `internal/ee/service/banktransaction` holds the services (confirm and undo, list, batch, candidates, classify,
-classifier, payer AI, reclassifier, import and progress, the statement readers). It takes `banktransaction.Params`
-(`service.ServiceParams` plus the reclassifier and the payer matcher). The service layer never imports it: invoice
+classifier, payer AI, reclassifier, import and progress, the statement readers). Like the other `ee/service`
+subpackages, its constructors take `service.ServiceParams` plus the package's own parts:
+`NewPaymentMatchingService(params, reclassifier, matcher)` and `NewPaymentImportService(params, reclassifier, matcher,
+xls)`. The services embed the params, read repositories from them, and build the invoice, wallet and customer services
+from them where they are used, as the rest of `ee/service` does. The service layer never imports the package: invoice
 finalize and void reach the reclassifier through `service.BankTransactionReclassifier`, wired in `cmd/server/main.go`;
 the package calls the service layer's exported `CheckInvoiceCheckoutGate`, `PostPaymentJournal`,
-`BankStatementAccounts` and `MergeBankStatementAccounts`. Payments mark an undone confirmation with
+`BankTransactionAutoApply`, `BankStatementAccounts` and `MergeBankStatementAccounts` with its params. Payments mark an undone confirmation with
 `types.PaymentMetadataBankTransactionUndone`.
 
 One repository, `banktransaction.Repository` (`internal/repository/ent/bank_transaction.go`), runs every query on

@@ -7,6 +7,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/validator"
@@ -31,7 +32,7 @@ func (s *paymentMatchingService) ListTransactions(ctx context.Context, filter *t
 	if err := validator.ValidateRequest(filter); err != nil {
 		return nil, err
 	}
-	filter.ProcessingFiles = s.PaymentReclassifier.processingFiles(ctx)
+	filter.ProcessingFiles = s.reclassifier.processingFiles(ctx)
 	if err := s.addSearchTransactionKeys(ctx, filter); err != nil {
 		return nil, err
 	}
@@ -65,7 +66,7 @@ func (s *paymentMatchingService) addSearchTransactionKeys(ctx context.Context, f
 	if search == "" {
 		return nil
 	}
-	accounts, err := s.hooks.bankStatementAccounts(ctx)
+	accounts, err := service.BankStatementAccounts(ctx, s.ServiceParams)
 	if err != nil {
 		return err
 	}
@@ -169,7 +170,7 @@ func (s *paymentMatchingService) bankResponses(ctx context.Context, lines []*ban
 	if err != nil {
 		return nil, err
 	}
-	processingFiles := lo.SliceToMap(s.PaymentReclassifier.processingFiles(ctx), func(sha string) (string, bool) { return sha, true })
+	processingFiles := lo.SliceToMap(s.reclassifier.processingFiles(ctx), func(sha string) (string, bool) { return sha, true })
 
 	responses := make([]*dto.BankTransactionResponse, 0, len(lines))
 	for _, line := range lines {
