@@ -8754,7 +8754,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when a draft or skipped invoice needs its line items, discounts and totals brought up to date (e.g. after usage or subscription changes, before finalizing). Only draft or skipped invoices can be computed; any other status returns a validation error. The invoice is not finalized and no payment is attempted. When a renewal invoice ends up skipped, the compute also tries to release the new period's held credit grants. This is best effort: if the release fails, the error is logged, the compute still succeeds and the grants can stay pending, so a successful compute does not confirm that they were applied.\nBy default the compute runs asynchronously: the response is 202 with workflow_id, run_id and message, and it confirms only that the workflow started, so fetch the invoice afterwards to see the result. Pass sync=true to compute within the request and get 200 with the invoice and a skipped flag.",
+                "description": "Use when a draft or skipped invoice needs its line items, discounts and totals brought up to date (e.g. after usage or subscription changes, before finalizing). Only draft or skipped invoices can be computed; any other status returns a validation error. Only subscription invoices are recomputed from current usage and prices: a one-off or credit invoice keeps its existing line items and amounts, and the compute still reports success. The invoice is not finalized and no payment is attempted. When a renewal invoice ends up skipped, the compute also tries to release the new period's held credit grants. This is best effort: if the release fails, the error is logged, the compute still succeeds and the grants can stay pending, so a successful compute does not confirm that they were applied.\nBy default the compute runs asynchronously: the response is 202 with workflow_id, run_id and message, and it confirms only that the workflow started, so fetch the invoice afterwards to see the result. Pass sync=true to compute within the request and get 200 with the invoice and a skipped flag.",
                 "produces": [
                     "application/json"
                 ],
@@ -17254,7 +17254,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when taking credits out of a customer's wallet for something they did (e.g. a credit-based product charging credits per export or search). Debits the given number of credits from an active wallet; a wallet that is not active returns an error. transaction_reason must be MANUAL_BALANCE_DEBIT. idempotency_key is required and unique per environment, so reusing a key does not debit twice.\nThe debit is not refused when the balance is too low. Read the balance first (GET /wallets/{id}/balance/real-time) and block the action when it does not cover the debit.",
+                "description": "Use when taking credits out of a customer's wallet for something they did (e.g. a credit-based product charging credits per export or search). Debits the given number of credits from an active wallet; a wallet that is not active returns an error. transaction_reason must be MANUAL_BALANCE_DEBIT. Send a non-empty idempotency_key that is unique per debit: reusing a non-empty key does not debit twice. An empty key is accepted but gives no protection, so a retry with it debits again.\nThe debit is not refused when the balance is too low. Read the balance first (GET /wallets/{id}/balance/real-time) and block the action when it does not cover the debit.",
                 "consumes": [
                     "application/json"
                 ],
@@ -39733,8 +39733,8 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                7200000000000,
                 3600000000000,
+                7200000000000,
                 604800000000000
             ],
             "properties": {
@@ -39746,8 +39746,8 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "ExportWorkflowTimeout",
                 "EntitlementGrantMinDuration",
+                "ExportWorkflowTimeout",
                 "CollectionsPaidWindow"
             ]
         },
