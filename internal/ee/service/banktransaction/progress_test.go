@@ -12,6 +12,7 @@ import (
 	"github.com/flexprice/flexprice/internal/config"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/customermatch"
+	"github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
@@ -51,9 +52,9 @@ func (r staleVersionLines) List(ctx context.Context, filter *types.BankTransacti
 	return lines, err
 }
 
-// readyProgress waits for the background runs to finish, then reads the file's progress, which must be ready.
-func (s *PaymentMatchingSuite) readyProgress(reclassifier *PaymentReclassifier, imports PaymentImportService, sha string) *dto.PaymentImportProgressResponse {
-	s.Require().NoError(reclassifier.Wait(s.GetContext()))
+// readyProgress runs the open classification workflows to the end, then reads the file's progress, which must be ready.
+func (s *PaymentMatchingSuite) readyProgress(temporal *fakeTemporal, matching PaymentMatchingService, imports PaymentImportService, sha string) *dto.PaymentImportProgressResponse {
+	s.Require().NoError(temporal.finish(s.GetContext(), matching))
 	progress, err := imports.Progress(s.GetContext(), sha)
 	s.Require().NoError(err)
 	s.Require().Equal(types.PaymentImportRunStateReady, progress.State, "%+v", progress.Steps)
@@ -72,28 +73,21 @@ func stepStates(progress *dto.PaymentImportProgressResponse) map[types.PaymentIm
 	})
 }
 
-// A commit classifies in the background; progress, the processing flag and the tab counts follow the run, and an
+// A commit classifies in a workflow; progress, the processing flag and the tab counts follow the run, and an
 // interrupted file resumes.
 func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress() {
 	ctx := s.GetContext()
+	temporal := newFakeTemporal().use(s)
 	gate := &gatedMatcher{release: make(chan struct{})}
 	cfg := *s.GetConfig()
 	cfg.CustomerMatch = config.CustomerMatchConfig{Enabled: true, PaymentAIConcurrency: 2}
 	params := s.serviceParams
 	matcher := NewPaymentPayerMatcher(gate, &cfg)
-	reclassifier := NewPaymentReclassifier()
-	imports := NewPaymentImportService(params, reclassifier, matcher)
-	matching := NewPaymentMatchingService(params, reclassifier, matcher)
-
-	// The worker is released and joined even when an assertion stops the test early.
+	imports := NewPaymentImportService(params, nil, matcher)
+	matching := NewPaymentMatchingService(params, nil, matcher)
 	var once sync.Once
 	release := func() { once.Do(func() { close(gate.release) }) }
-	s.T().Cleanup(func() {
-		release()
-		waitCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_ = reclassifier.Wait(waitCtx)
-	})
+	s.T().Cleanup(release)
 
 	csv := "Date,Narration,Payer,Credit,Currency\n" +
 		"2026-11-20,NEFT CR MOCK-ND-45,EMBER FOODS,9065.00,USD\n" +
@@ -125,7 +119,7 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 	})
 
 	release()
-	ready := s.readyProgress(reclassifier, imports, sha)
+	ready := s.readyProgress(temporal, matching, imports, sha)
 
 	s.Run("once the run finishes every step is done and the rows are classified", func() {
 		for key, state := range stepStates(ready) {
@@ -159,7 +153,7 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 
 		_, err = imports.Resume(ctx, sha)
 		s.Require().NoError(err)
-		s.readyProgress(reclassifier, imports, sha)
+		s.readyProgress(temporal, matching, imports, sha)
 		rec, err := s.GetStores().BankTransactionRepo.Get(ctx, unknown)
 		s.Require().NoError(err)
 		s.Equal(types.MatchClassificationUnknownCustomer, *rec.Classification)
@@ -182,7 +176,7 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 
 		_, err = imports.Resume(ctx, sha)
 		s.Require().NoError(err)
-		s.readyProgress(reclassifier, imports, sha)
+		s.readyProgress(temporal, matching, imports, sha)
 
 		rec, err := s.GetStores().BankTransactionRepo.Get(ctx, unknown)
 		s.Require().NoError(err)
@@ -203,9 +197,9 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 		s.Require().NoError(err)
 		staleParams := params
 		staleParams.BankTransactionRepo = staleVersionLines{s.GetStores().BankTransactionRepo}
-		_, err = NewPaymentImportService(staleParams, reclassifier, matcher).Resume(ctx, sha)
+		_, err = NewPaymentImportService(staleParams, nil, matcher).Resume(ctx, sha)
 		s.Require().NoError(err)
-		s.Require().NoError(reclassifier.Wait(ctx))
+		s.Require().NoError(temporal.finish(ctx, matching))
 
 		after, err := s.GetStores().BankTransactionRepo.Get(ctx, unknown)
 		s.Require().NoError(err)
@@ -228,17 +222,17 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 		s.Equal(1, progress.AI.Retryable, "the failed line; NOT_CONFIGURED is never retried")
 
 		offMatcher := NewPaymentPayerMatcher(gate, &config.Configuration{})
-		offProgress, err := NewPaymentImportService(params, reclassifier, offMatcher).Progress(ctx, sha)
+		offProgress, err := NewPaymentImportService(params, nil, offMatcher).Progress(ctx, sha)
 		s.Require().NoError(err)
 		s.Zero(offProgress.AI.Retryable, "nothing is retryable while the AI is not configured")
-		off, err := NewPaymentImportService(params, reclassifier, offMatcher).Resume(ctx, sha)
+		off, err := NewPaymentImportService(params, nil, offMatcher).Resume(ctx, sha)
 		s.Require().NoError(err)
 		s.Zero(off.AIRetried, "nothing is retried while the AI is not configured")
 
 		resumed, err := imports.Resume(ctx, sha)
 		s.Require().NoError(err)
 		s.Equal(1, resumed.AIRetried)
-		s.readyProgress(reclassifier, imports, sha)
+		s.readyProgress(temporal, matching, imports, sha)
 		rec, err := s.GetStores().BankTransactionRepo.Get(ctx, unknown)
 		s.Require().NoError(err)
 		s.Equal(types.AIStatusOK, rec.MatchEvidence.AIStatus, "asked again, answered from the cache")
@@ -251,7 +245,7 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 		exact := committed.Rows[0].BankTransactionID
 		_, err := matching.Confirm(ctx, exact, dto.ConfirmBankTransactionRequest{CustomerID: lo.ToPtr("cust_ember"), Split: split(0, 0, pays("inv_MOCK-ND-45", 9065))})
 		s.Require().NoError(err)
-		progress := s.readyProgress(reclassifier, imports, sha)
+		progress := s.readyProgress(temporal, matching, imports, sha)
 		s.Equal(3, progress.Steps[3].Done)
 		s.Equal(0, progress.Counts[types.MatchClassificationExactMatch], "counts are of the lines still pending")
 	})
@@ -298,38 +292,47 @@ func TestImportProgressETACountsOnlyTheRunsWork(t *testing.T) {
 	require.InDelta(t, 10, *resp.ETASeconds, 1, "half of the run's work took 10s")
 }
 
-// A file another server is classifying holds its lease: this server neither starts a second run on commit nor on
-// Resume, and reports the run as in flight; once the lease is free, Resume runs it.
-func (s *PaymentMatchingSuite) TestAnImportLeasedByAnotherServerIsClassifiedOnce() {
+// A second start of a file's classification, from a double click, Resume or another server, joins the running
+// workflow: one workflow ID per tenant, environment and file, and Resume starts nothing while it runs.
+func (s *PaymentMatchingSuite) TestADuplicateImportStartJoinsTheRunningWorkflow() {
 	ctx := s.GetContext()
-	params := s.serviceParams
-	reclassifier := NewPaymentReclassifier()
-	imports := NewPaymentImportService(params, reclassifier, nil)
+	temporal := newFakeTemporal().use(s)
+	imports := NewPaymentImportService(s.serviceParams, nil, nil)
 	csv := []byte("Date,Narration,Payer,Credit,Currency\n2026-11-20,NEFT CR MOCK-ND-45,EMBER FOODS,9065.00,USD\n")
 	sum := sha256.Sum256(csv)
 	sha := hex.EncodeToString(sum[:])
 
-	lease, ok, err := s.GetDB().TryLockSession(ctx, importLeasePrefix+types.GetTenantID(ctx)+"|"+types.GetEnvironmentID(ctx)+"|"+sha)
+	committed, err := imports.Commit(ctx, upload("twice.csv", csv, dto.PaymentImportRequest{BankAccountLabel: "Twice Bank"}))
 	s.Require().NoError(err)
-	s.Require().True(ok)
-	committed, err := imports.Commit(ctx, upload("leased.csv", csv, dto.PaymentImportRequest{BankAccountLabel: "Lease Bank"}))
-	s.Require().NoError(err)
-	s.Require().NoError(reclassifier.Wait(ctx))
-	s.Nil(s.line(ctx, committed.Rows[0].BankTransactionID).ClassifiedAt, "no run started here")
+	s.Nil(s.line(ctx, committed.Rows[0].BankTransactionID).ClassifiedAt, "classified by the workflow, not the request")
+	s.Require().Len(temporal.starts, 1)
+	start := temporal.starts[0]
+	s.Equal(models.BankStatementClassificationWorkflowID(types.GetTenantID(ctx), types.GetEnvironmentID(ctx), sha), start.ID)
+	s.False(start.WorkflowExecutionErrorWhenAlreadyStarted, "a start while it runs is handed the running workflow")
+	s.Equal(types.TemporalBankStatementClassificationWorkflow.TaskQueueName(), start.TaskQueue)
+
+	imports.(*paymentImportService).classifyImported(ctx, sha, []string{committed.Rows[0].BankTransactionID})
+	s.Len(temporal.running, 1, "the second start joined the first run")
+	s.Equal(start.ID, temporal.starts[1].ID)
 
 	progress, err := imports.Resume(ctx, sha)
 	s.Require().NoError(err)
-	s.Equal(types.PaymentImportRunStateRunning, progress.State, "the other server's run is in flight")
-	s.Nil(progress.ETASeconds, "its pace is unknown here")
-	s.Require().NoError(reclassifier.Wait(ctx))
-	s.Nil(s.line(ctx, committed.Rows[0].BankTransactionID).ClassifiedAt, "Resume did not start a second run")
+	s.Equal(types.PaymentImportRunStateRunning, progress.State)
+	s.Equal(1, progress.Total)
+	s.Len(temporal.starts, 2, "Resume starts nothing while the run is open")
 
-	s.Require().NoError(lease.Release(ctx))
-	progress, err = imports.Progress(ctx, sha)
-	s.Require().NoError(err)
-	s.Equal(types.PaymentImportRunStateInterrupted, progress.State)
-	_, err = imports.Resume(ctx, sha)
-	s.Require().NoError(err)
-	s.readyProgress(reclassifier, imports, sha)
+	s.readyProgress(temporal, NewPaymentMatchingService(s.serviceParams, nil, nil), imports, sha)
 	s.NotNil(s.line(ctx, committed.Rows[0].BankTransactionID).ClassifiedAt)
+}
+
+// While Temporal is off, an import is classified before the commit answers.
+func (s *PaymentMatchingSuite) TestImportWithTemporalOffClassifiesBeforeAnswering() {
+	ctx := s.GetContext()
+	s.Require().Nil(bankTransactionTemporal())
+	csv := "Date,Narration,Payer,Credit,Currency\n2026-11-20,NEFT CR MOCK-ND-45,EMBER FOODS,9065.00,USD\n"
+	committed, err := s.imports.Commit(ctx, upload("off.csv", []byte(csv), dto.PaymentImportRequest{BankAccountLabel: "Off Bank"}))
+	s.Require().NoError(err)
+	s.False(committed.ClassificationPending)
+	s.Equal(types.PaymentImportRunStateReady, committed.Progress.State)
+	s.Equal(types.MatchClassificationExactMatch, lo.FromPtr(s.line(ctx, committed.Rows[0].BankTransactionID).Classification))
 }

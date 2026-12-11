@@ -32,7 +32,11 @@ func (s *paymentMatchingService) ListTransactions(ctx context.Context, filter *t
 	if err := validator.ValidateRequest(filter); err != nil {
 		return nil, err
 	}
-	filter.ProcessingFiles = s.reclassifier.processingFiles(ctx)
+	processing, err := s.processingFiles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	filter.ProcessingFiles = processing
 	if err := s.addSearchTransactionKeys(ctx, filter); err != nil {
 		return nil, err
 	}
@@ -170,7 +174,11 @@ func (s *paymentMatchingService) bankResponses(ctx context.Context, lines []*ban
 	if err != nil {
 		return nil, err
 	}
-	processingFiles := lo.SliceToMap(s.reclassifier.processingFiles(ctx), func(sha string) (string, bool) { return sha, true })
+	processing, err := s.processingFiles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	processingFiles := lo.SliceToMap(processing, func(sha string) (string, bool) { return sha, true })
 
 	responses := make([]*dto.BankTransactionResponse, 0, len(lines))
 	for _, line := range lines {

@@ -370,6 +370,26 @@ func (r *bankTransactionRepository) currencies(ctx context.Context, filter *type
 	return currencies, nil
 }
 
+// UnclassifiedFiles lists the statement files with PENDING lines not classified yet.
+func (r *bankTransactionRepository) UnclassifiedFiles(ctx context.Context) ([]string, error) {
+	files, err := r.client.Reader(ctx).BankTransaction.Query().
+		Where(
+			banktransaction.TenantID(types.GetTenantID(ctx)),
+			banktransaction.EnvironmentID(types.GetEnvironmentID(ctx)),
+			banktransaction.Status(string(types.StatusPublished)),
+			banktransaction.ReconciliationStatusEQ(types.BankTransactionStatusPending),
+			banktransaction.ClassificationIsNil(),
+			banktransaction.FileSha256NotNil(),
+		).
+		Unique(true).
+		Select(banktransaction.FieldFileSha256).
+		Strings(ctx)
+	if err != nil {
+		return nil, ierr.WithError(err).WithHint("Failed to list unclassified statement files").Mark(ierr.ErrDatabase)
+	}
+	return files, nil
+}
+
 // gridPredicates are the grid's filters, shared by the list and the summary; the view is left out.
 func (r *bankTransactionRepository) gridPredicates(ctx context.Context, filter *types.TransactionFilter) []predicate.BankTransaction {
 	predicates := []predicate.BankTransaction{

@@ -211,6 +211,25 @@ func (s *PaymentMatchingSuite) TestAutoApplyNeverPaysAnInvoiceTwice() {
 	s.Len(paid, 1, "one payment for the invoice")
 }
 
+// A retried ClassifyBankStatement activity classifies the file's lines again; auto-apply confirms a line only once.
+func (s *PaymentMatchingSuite) TestARetriedStatementClassificationConfirmsOnce() {
+	ctx := s.GetContext()
+	temporal := newFakeTemporal().use(s)
+	s.enableAutoApply(ctx, map[string]interface{}{"enabled": true})
+	csv := "Date,Narration,Txn ID,Credit,Currency\n2026-11-20,NEFT CR EMBER FOODS MOCK-ND-45,TXN-Y-1,9065.00,USD\n"
+	done := s.importData(ctx, "retry.csv", []byte(csv), dto.PaymentImportRequest{BankAccountLabel: "Retry Bank"})
+	id := done.Rows[0].BankTransactionID
+	s.Require().NoError(temporal.finish(ctx, s.matching))
+	confirmed := s.line(ctx, id)
+	s.Require().Equal(types.BankTransactionStatusConfirmed, confirmed.ReconciliationStatus)
+	payments := len(s.payments(ctx))
+
+	// Temporal retries the activity after it confirmed the line, e.g. when its completion was lost.
+	s.Require().NoError(s.matching.ClassifyStatement(ctx, done.ContentSHA256, temporal.input(ctx, done.ContentSHA256).StartedAt))
+	s.Len(s.payments(ctx), payments, "no second payment")
+	s.True(confirmed.ConfirmedAt.Equal(*s.line(ctx, id).ConfirmedAt), "confirmed once")
+}
+
 // Auto-apply also runs after a reclassify and after Resume, not only after an import.
 func (s *PaymentMatchingSuite) TestAutoApplyAfterReclassifyAndResume() {
 	ctx := s.GetContext()

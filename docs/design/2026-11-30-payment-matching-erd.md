@@ -211,8 +211,8 @@ flowchart LR
   with a fourth zero so it never reads as a thousands group, and a number with an exponent beyond ±30 or more than 40
   digits is `#NUM!`. Amounts accept thousands and Indian
   lakh grouping. The CSV delimiter is counted outside quoted fields. A `Debit/Credit` header is the Dr/Cr indicator.
-- Classification runs in the background after commit (§7, §8). A server without the background runner classifies
-  before answering.
+- Classification runs in a Temporal workflow after commit (§7, §8). With Temporal off, the commit classifies before
+  answering.
 
 ## 6. Matching
 
@@ -305,11 +305,14 @@ while queued), `ai` counts, classification `counts` of the lines still pending, 
 
 - Derived from rows by `file_sha256`: identified when `match_evidence.customer_signals` is an array, matched when
   `classified_at` is set; a line a person decided counts as done.
-- A file's classification run holds a lease while it runs: a Postgres session advisory lock on
-  `bank_import:<tenant>|<environment>|<file_sha256>`, taken with `pg_try_advisory_lock` on a connection pinned for the
-  run and released when it ends, or by Postgres when the connection dies (a crashed pod). A commit or Resume on any pod
-  starts a run only if it takes the lease, so a file is never classified (and its AI calls paid) twice. Progress on
-  the pod running it shows the run's start and ETA; on any other pod a held lease reads as `running` without an ETA.
+- A file's classification is one Temporal workflow, `BankStatementClassificationWorkflow`, with the ID
+  `bank-statement-classification-<tenant>-<environment>-<file_sha256>` on the workflows task queue. A commit or Resume
+  on any pod while it runs joins it, so a file is never classified (and its AI calls paid) twice. The workflow runs
+  `IdentifyBankStatementLines` (the AI for the next 200 lines with no customer answer) until none are left, then
+  `ClassifyBankStatement` (rules, then auto-apply), each with a heartbeat and retries; both change only pending lines,
+  and auto-apply confirms only a line still pending, so a retried activity never confirms twice. The workflow's memo
+  holds the run's start and line count, so progress on every pod shows the same state and ETA; a running file is
+  one whose workflow is open.
 - `processing` is true on a pending, unclassified line whose file has a run in flight; such lines stay out of the
   Needs review tab until classified.
 - Resume (`POST …/classify`, 202) re-runs pending lines with no classification, and pending lines no person edited (no
@@ -495,7 +498,6 @@ off until an environment turns `bank_transaction_auto_apply` on.
 
 ## 14. Open questions and follow-ups
 
-- Run statement imports and the reclassifier on Temporal, so runs survive restarts and work across pods.
 - Rate limits on `classify` and `confirm-batch`, and a cap on concurrent import runs per environment.
 - Stop an import run from overwriting a newer invoice refresh (review item on stale suggestions).
 - SQL debug logging binds bank values (payer names, narrations); redact bound values for every entity.

@@ -149,19 +149,6 @@ func (s *paymentImportService) Commit(ctx context.Context, upload PaymentImportU
 	return resp, nil
 }
 
-// classifyImported classifies the lines an import created, the AI reading each first: in the background on a server
-// that runs the background classifier, else before answering. A failure is logged; Resume picks it up.
-func (s *paymentImportService) classifyImported(ctx context.Context, fileSHA256 string, lineIDs []string) {
-	matching := NewPaymentMatchingService(s.ServiceParams, s.reclassifier, s.matcher).(*paymentMatchingService)
-	if s.reclassifier != nil {
-		s.reclassifier.StartImport(ctx, matching, fileSHA256, lineIDs)
-		return
-	}
-	if _, err := matching.classify(ctx, classifyScope{lineIDs: lineIDs, useAI: true, storeCustomerStage: true, autoApply: true}); err != nil {
-		s.Logger.Error(ctx, "failed to classify bank transactions after a statement import", "error", err, "file_sha256", fileSHA256)
-	}
-}
-
 // load reads the file and the account's saved settings, then settles mapping, account, currency and date order and
 // plans the rows. Missing columns never fail it; commit enforces them.
 func (s *paymentImportService) load(ctx context.Context, upload PaymentImportUpload) (*paymentmatching.Import, *types.BankStatementAccount, error) {

@@ -377,6 +377,21 @@ func (s *InMemoryBankTransactionStore) invoiceNumber(ctx context.Context, id str
 	return lo.FromPtr(inv.InvoiceNumber)
 }
 
+// UnclassifiedFiles lists the statement files with PENDING lines not classified yet.
+func (s *InMemoryBankTransactionStore) UnclassifiedFiles(ctx context.Context) ([]string, error) {
+	lines, err := s.List(ctx, types.NewNoLimitBankTransactionFilter())
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, l := range lines {
+		if l.IsPending() && l.Classification == nil && lo.FromPtr(l.FileSHA256) != "" {
+			files = append(files, lo.FromPtr(l.FileSHA256))
+		}
+	}
+	return lo.Uniq(files), nil
+}
+
 // ListImports groups the visible lines by statement file, newest first import first, as the SQL does.
 func (s *InMemoryBankTransactionStore) ListImports(ctx context.Context, filter *types.QueryFilter) ([]*banktransaction.StatementFile, int, error) {
 	lines, err := s.List(ctx, types.NewNoLimitBankTransactionFilter())

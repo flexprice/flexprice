@@ -33,4 +33,6 @@ type Repository interface {
 	ImportProgress(ctx context.Context, fileSHA256 string) (*ImportProgress, error)
 	// ListImports lists the statement files lines came from, newest first, with the total count.
 	ListImports(ctx context.Context, filter *types.QueryFilter) ([]*StatementFile, int, error)
+	// UnclassifiedFiles lists the statement files with PENDING lines not classified yet.
+	UnclassifiedFiles(ctx context.Context) ([]string, error)
 }

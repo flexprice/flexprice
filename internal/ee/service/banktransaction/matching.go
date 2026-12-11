@@ -36,6 +36,11 @@ type PaymentMatchingService interface {
 	InvoiceCandidates(ctx context.Context, invoiceID string) (*dto.InvoicePaymentCandidatesResponse, error)
 	ListCustomerAliases(ctx context.Context, customerID string, filter *types.QueryFilter) (*dto.ListCustomerAliasesResponse, error)
 	DeleteCustomerAlias(ctx context.Context, aliasID string) error
+
+	// IdentifyStatementLines and ClassifyStatement are a statement file's classification steps, run by its Temporal
+	// workflow.
+	IdentifyStatementLines(ctx context.Context, fileSHA256 string) (int, error)
+	ClassifyStatement(ctx context.Context, fileSHA256 string, since time.Time) error
 }
 
 type paymentMatchingService struct {

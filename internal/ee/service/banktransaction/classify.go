@@ -76,25 +76,14 @@ func (s *paymentMatchingService) classify(ctx context.Context, scope classifySco
 			WithReportableDetails(map[string]any{"pending_lines": len(open), "max_lines": scope.maxLines}).
 			Mark(ierr.ErrValidation)
 	}
-	openInvoices, paidInvoices, err := s.classifierInvoices(ctx, scope.customerIDs)
+	run, err := s.newClassifyRun(ctx, open, scope.customerIDs)
 	if err != nil {
 		return nil, err
 	}
-	resolver, err := s.newCustomerResolver(ctx, open, append(openInvoices, paidInvoices...), len(scope.customerIDs) > 0)
-	if err != nil {
-		return nil, err
-	}
-	// A suppressed customer's invoices are never offered: the classifier would name the customer.
-	ofReadable := func(inv *invoice.Invoice, _ int) bool { return resolver.readable(inv.CustomerID) }
-	openInvoices, paidInvoices = lo.Filter(openInvoices, ofReadable), lo.Filter(paidInvoices, ofReadable)
 
 	wantedLines := lo.SliceToMap(scope.lineIDs, func(id string) (string, bool) { return id, true })
 	wantedCustomers := lo.SliceToMap(scope.customerIDs, func(id string) (string, bool) { return id, true })
 	inScope := func(line *bankline.BankTransaction) bool { return len(wantedLines) == 0 || wantedLines[line.ID] }
-	run := &classifyRun{
-		open: openInvoices, paid: paidInvoices, lines: lo.SliceToMap(open, func(l *bankline.BankTransaction) (string, *bankline.BankTransaction) { return l.ID, l }),
-		resolver: resolver, duplicates: s.duplicates(open), claimed: map[string]string{}, answers: map[string]aiAnswer{}, now: clock.Now(),
-	}
 	if scope.useAI {
 		if err := s.identifyWithAI(ctx, run, lo.Filter(open, func(l *bankline.BankTransaction, _ int) bool { return inScope(l) }), scope.storeCustomerStage); err != nil {
 			return nil, err
@@ -133,6 +122,31 @@ func (s *paymentMatchingService) classify(ctx context.Context, scope classifySco
 		s.autoApply(ctx, classified)
 	}
 	return resp, nil
+}
+
+// newClassifyRun reads what a run over the PENDING lines shares: the invoices (only those customers' when listed) and
+// who each line may be.
+func (s *paymentMatchingService) newClassifyRun(ctx context.Context, open []*bankline.BankTransaction, customerIDs []string) (*classifyRun, error) {
+	openInvoices, paidInvoices, err := s.classifierInvoices(ctx, customerIDs)
+	if err != nil {
+		return nil, err
+	}
+	resolver, err := s.newCustomerResolver(ctx, open, append(openInvoices, paidInvoices...), len(customerIDs) > 0)
+	if err != nil {
+		return nil, err
+	}
+	// A suppressed customer's invoices are never offered: the classifier would name the customer.
+	ofReadable := func(inv *invoice.Invoice, _ int) bool { return resolver.readable(inv.CustomerID) }
+	return &classifyRun{
+		open:       lo.Filter(openInvoices, ofReadable),
+		paid:       lo.Filter(paidInvoices, ofReadable),
+		lines:      lo.SliceToMap(open, func(l *bankline.BankTransaction) (string, *bankline.BankTransaction) { return l.ID, l }),
+		resolver:   resolver,
+		duplicates: s.duplicates(open),
+		claimed:    map[string]string{},
+		answers:    map[string]aiAnswer{},
+		now:        clock.Now(),
+	}, nil
 }
 
 // classifyRun is what one classification run reads once and shares across its lines.
