@@ -23,5 +23,6 @@ type Repository interface {
 	DeleteTenantLevelSettingByKey(ctx context.Context, key types.SettingKey) error
 
 	// Config operations
+	ListEnvironmentsWithSetting(ctx context.Context, key types.SettingKey) ([]types.TenantEnvironment, error)
 	ListAllTenantEnvSettingsByKey(ctx context.Context, key types.SettingKey) ([]*types.TenantEnvConfig, error)
 }

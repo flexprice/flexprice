@@ -1637,14 +1637,22 @@ func (s *creditGrantService) ShouldGateApplicationOnPayment(
 	}
 
 	// A renewal invoice raised ahead of the period confirms it in place of the cycle invoice.
-	renewalInvoice, err := findRenewalInvoice(ctx, s.InvoiceRepo, sub.ID, cga.PeriodStart)
+	renewalFilter := renewalInvoiceFilter(sub.ID)
+	renewalFilter.PeriodStartLTE = &cga.PeriodStart
+	renewalFilter.PeriodEndGT = &cga.PeriodStart
+	renewalFilter.Sort = []*types.SortCondition{{Field: "period_start", Direction: types.SortDirectionDesc}}
+	renewals, err := s.InvoiceRepo.List(ctx, renewalFilter)
 	if err != nil {
 		return false, err
 	}
-	if renewalInvoice != nil && renewalInvoice.InvoiceStatus != types.InvoiceStatusVoided {
-		paid := renewalInvoice.InvoiceStatus == types.InvoiceStatusSkipped ||
-			renewalInvoice.PaymentStatus == types.PaymentStatusSucceeded ||
-			renewalInvoice.PaymentStatus == types.PaymentStatusOverpaid
+	for _, inv := range renewals {
+		if inv.InvoiceStatus == types.InvoiceStatusVoided || renewalInvoiceNeedsCompute(inv) {
+			continue
+		}
+		paid := inv.InvoiceStatus == types.InvoiceStatusSkipped ||
+			inv.PaymentStatus == types.PaymentStatusSucceeded ||
+			inv.PaymentStatus == types.PaymentStatusOverpaid ||
+			(inv.PaymentStatus == types.PaymentStatusPartiallyRefunded && inv.AmountRemaining.IsZero())
 		return !paid, nil
 	}
 
