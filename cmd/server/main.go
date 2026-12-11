@@ -101,9 +101,6 @@ func init() {
 }
 
 func main() {
-	// A legacy .xls statement is parsed by this binary re-started as a sandboxed child; it exits here.
-	banktransaction.RunXLSChildIfRequested()
-
 	// Initialize Fx application
 	var opts []fx.Option
 
@@ -341,7 +338,6 @@ func main() {
 			service.NewEntitlementGrantService,
 			service.NewPaymentService,
 			service.NewPaymentProcessorService,
-			banktransaction.NewLegacyXLSReader,
 			banktransaction.NewPaymentMatchingService,
 			banktransaction.NewPaymentReclassifier,
 			banktransaction.NewBankTransactionReclassifier,

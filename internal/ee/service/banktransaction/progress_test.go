@@ -82,7 +82,7 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 	params := s.serviceParams
 	matcher := NewPaymentPayerMatcher(gate, &cfg)
 	reclassifier := NewPaymentReclassifier()
-	imports := NewPaymentImportService(params, reclassifier, matcher, s.xls)
+	imports := NewPaymentImportService(params, reclassifier, matcher)
 	matching := NewPaymentMatchingService(params, reclassifier, matcher)
 
 	// The worker is released and joined even when an assertion stops the test early.
@@ -203,7 +203,7 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 		s.Require().NoError(err)
 		staleParams := params
 		staleParams.BankTransactionRepo = staleVersionLines{s.GetStores().BankTransactionRepo}
-		_, err = NewPaymentImportService(staleParams, reclassifier, matcher, s.xls).Resume(ctx, sha)
+		_, err = NewPaymentImportService(staleParams, reclassifier, matcher).Resume(ctx, sha)
 		s.Require().NoError(err)
 		s.Require().NoError(reclassifier.Wait(ctx))
 
@@ -228,10 +228,10 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 		s.Equal(1, progress.AI.Retryable, "the failed line; NOT_CONFIGURED is never retried")
 
 		offMatcher := NewPaymentPayerMatcher(gate, &config.Configuration{})
-		offProgress, err := NewPaymentImportService(params, reclassifier, offMatcher, s.xls).Progress(ctx, sha)
+		offProgress, err := NewPaymentImportService(params, reclassifier, offMatcher).Progress(ctx, sha)
 		s.Require().NoError(err)
 		s.Zero(offProgress.AI.Retryable, "nothing is retryable while the AI is not configured")
-		off, err := NewPaymentImportService(params, reclassifier, offMatcher, s.xls).Resume(ctx, sha)
+		off, err := NewPaymentImportService(params, reclassifier, offMatcher).Resume(ctx, sha)
 		s.Require().NoError(err)
 		s.Zero(off.AIRetried, "nothing is retried while the AI is not configured")
 
@@ -304,7 +304,7 @@ func (s *PaymentMatchingSuite) TestAnImportLeasedByAnotherServerIsClassifiedOnce
 	ctx := s.GetContext()
 	params := s.serviceParams
 	reclassifier := NewPaymentReclassifier()
-	imports := NewPaymentImportService(params, reclassifier, nil, s.xls)
+	imports := NewPaymentImportService(params, reclassifier, nil)
 	csv := []byte("Date,Narration,Payer,Credit,Currency\n2026-11-20,NEFT CR MOCK-ND-45,EMBER FOODS,9065.00,USD\n")
 	sum := sha256.Sum256(csv)
 	sha := hex.EncodeToString(sum[:])

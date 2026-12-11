@@ -1680,7 +1680,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "file",
-                        "description": "Statement (CSV, XLS or XLSX), up to 10 MB and 50,000 rows",
+                        "description": "Statement (CSV or XLSX, or an HTML or XML spreadsheet saved as .xls), up to 10 MB and 50,000 rows",
                         "name": "file",
                         "in": "formData",
                         "required": true
@@ -1699,7 +1699,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Worksheet to read (XLS, XLSX, XML spreadsheet)",
+                        "description": "Worksheet to read (XLSX, XML spreadsheet)",
                         "name": "sheet",
                         "in": "formData"
                     },
@@ -1763,7 +1763,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Reads a statement (CSV, XLSX, legacy XLS, or an HTML table or XML spreadsheet saved as .xls) and says what importing it would do: the format is read from the content, the header row is found after any title block, columns are mapped, and the bank account and currency are read from the statement or remembered from the account's last import. Columns it cannot map are listed in missing_columns and every row stays unparseable until they are mapped. Nothing is stored: to change a choice, send the file again with it. new_lines is how many rows a commit would write; already_imported_file is set when this same file (by content) was imported before. Only an unreadable or oversized file, or an invalid choice, is a 400.",
+                "description": "Reads a statement (CSV, XLSX, or an HTML table or XML spreadsheet saved as .xls; a legacy binary .xls is a 400 asking for .xlsx or CSV, so the console converts it in the browser first) and says what importing it would do: the format is read from the content, the header row is found after any title block, columns are mapped, and the bank account and currency are read from the statement or remembered from the account's last import. Columns it cannot map are listed in missing_columns and every row stays unparseable until they are mapped. Nothing is stored: to change a choice, send the file again with it. new_lines is how many rows a commit would write; already_imported_file is set when this same file (by content) was imported before. Only an unreadable or oversized file, or an invalid choice, is a 400.",
                 "consumes": [
                     "multipart/form-data"
                 ],
@@ -1778,7 +1778,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "file",
-                        "description": "Statement (CSV, XLS or XLSX), up to 10 MB and 50,000 rows",
+                        "description": "Statement (CSV or XLSX, or an HTML or XML spreadsheet saved as .xls), up to 10 MB and 50,000 rows",
                         "name": "file",
                         "in": "formData",
                         "required": true
@@ -1797,7 +1797,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Worksheet to read (XLS, XLSX, XML spreadsheet)",
+                        "description": "Worksheet to read (XLSX, XML spreadsheet)",
                         "name": "sheet",
                         "in": "formData"
                     },

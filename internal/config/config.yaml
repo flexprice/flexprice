@@ -638,10 +638,6 @@ openrouter:
   zdr: true
   data_collection: "deny" # "allow" only for free models in local testing: they log prompts
 
-bank_statement:
-  xls_max_concurrent: 8 # Set via FLEXPRICE_BANK_STATEMENT_XLS_MAX_CONCURRENT
-  xls_max_heap_mb: 192 # Set via FLEXPRICE_BANK_STATEMENT_XLS_MAX_HEAP_MB
-
 customer_match:
   enabled: true
   model: "openai/gpt-4.1-mini"

@@ -37,7 +37,6 @@ type PaymentMatchingSuite struct {
 	testutil.BaseServiceTestSuite
 	// serviceParams are the stores the services run on.
 	serviceParams service.ServiceParams
-	xls           *LegacyXLSReader
 	matching      PaymentMatchingService
 	imports       PaymentImportService
 }
@@ -60,9 +59,8 @@ func (s *PaymentMatchingSuite) SetupTest() {
 		HostedInvoiceTokenRepo: st.HostedInvoiceTokenRepo, BillingInstalmentRepo: st.BillingInstalmentRepo, CreditNoteRepo: st.CreditNoteRepo,
 		EventPublisher: s.GetPublisher(), WebhookPublisher: s.GetWebhookPublisher(), AlertLogsRepo: st.AlertLogsRepo, UserRepo: st.UserRepo,
 	}
-	s.xls = NewLegacyXLSReader(s.GetConfig())
 	s.matching = NewPaymentMatchingService(s.serviceParams, nil, nil)
-	s.imports = NewPaymentImportService(s.serviceParams, nil, nil, s.xls)
+	s.imports = NewPaymentImportService(s.serviceParams, nil, nil)
 	s.seedInvoices()
 }
 
@@ -374,7 +372,7 @@ func (s *PaymentMatchingSuite) TestImportLifecycle() {
 		}
 		params := s.serviceParams
 		params.BankTransactionRepo = &secondInsertFails{Repository: s.GetStores().BankTransactionRepo}
-		_, err := NewPaymentImportService(params, nil, nil, s.xls).Commit(ctx, upload("partial.csv", []byte(b.String()), dto.PaymentImportRequest{BankAccountLabel: "Partial Bank"}))
+		_, err := NewPaymentImportService(params, nil, nil).Commit(ctx, upload("partial.csv", []byte(b.String()), dto.PaymentImportRequest{BankAccountLabel: "Partial Bank"}))
 		s.Require().Error(err)
 
 		filter := types.NewNoLimitBankTransactionFilter()
@@ -1214,15 +1212,12 @@ func (s *PaymentMatchingSuite) TestImportUnderTheChosenAccount() {
 	})
 }
 
-func (s *PaymentMatchingSuite) TestImportOfALegacyXLS() {
+// A legacy binary .xls is refused with a hint to save it as .xlsx or CSV; the console converts it before upload.
+func (s *PaymentMatchingSuite) TestImportOfALegacyXLSIsRefused() {
 	ctx := s.GetContext()
-	preview, err := s.imports.Preview(ctx, upload("hdfc.xls", readStatementFixture(s.T(), "hdfc-statement.xls"), dto.PaymentImportRequest{}))
-	s.Require().NoError(err)
-	s.Equal("Statement", lo.FromPtr(preview.Sheet))
-	s.Equal([]string{"Statement"}, preview.SheetNames)
-	s.Equal("XXXX6789", preview.DetectedBankAccount.AccountNumberMasked)
-	s.Equal("inr", preview.DetectedCurrency.Value)
-	s.Equal(map[string]int{"NEW": 2, "DEBIT_IGNORED": 1}, preview.Summary)
+	_, err := s.imports.Preview(ctx, upload("hdfc.xls", readStatementFixture(s.T(), "hdfc-statement.xls"), dto.PaymentImportRequest{}))
+	s.True(ierr.IsValidation(err), "%v", err)
+	s.Equal("This is an old Excel (.xls) file. Open it in Excel, save it as .xlsx or CSV, and upload that.", cerrors.FlattenHints(err))
 }
 
 // fakePayerMatcher answers the AI customer matcher's questions from a table, counting the calls.
@@ -1603,7 +1598,7 @@ func (s *PaymentMatchingSuite) TestPaymentRowsAreMatchedBySystemAndNeverMatched(
 	params := s.serviceParams
 	matcher := NewPaymentPayerMatcher(fake, &cfg)
 	reclassifier := NewPaymentReclassifier()
-	imports, matching := NewPaymentImportService(params, reclassifier, matcher, s.xls), NewPaymentMatchingService(params, reclassifier, matcher)
+	imports, matching := NewPaymentImportService(params, reclassifier, matcher), NewPaymentMatchingService(params, reclassifier, matcher)
 
 	csv := "Date,Narration,Payer,Credit,Currency\n2026-11-25,NEFT CR MOCK-ND-45,EMBER FOODS,9065.00,USD\n"
 	done, err := imports.Commit(ctx, upload("sys.csv", []byte(csv), dto.PaymentImportRequest{BankAccountLabel: "Sys Bank"}))

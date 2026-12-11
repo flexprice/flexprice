@@ -250,7 +250,7 @@ func (s *PaymentMatchingSuite) TestAutoApplyFailureLeavesTheLineForAPerson() {
 	s.enableAutoApply(ctx, map[string]interface{}{"enabled": true})
 	params := s.serviceParams
 	params.PaymentRepo = failingPayments{s.GetStores().PaymentRepo}
-	imports := NewPaymentImportService(params, nil, nil, s.xls)
+	imports := NewPaymentImportService(params, nil, nil)
 	csv := "Date,Narration,Txn ID,Credit,Currency\n2026-11-20,NEFT CR EMBER FOODS MOCK-ND-45,TXN-F-1,9065.00,USD\n"
 	done, err := imports.Commit(ctx, upload("fail.csv", []byte(csv), dto.PaymentImportRequest{BankAccountLabel: "Fail Bank"}))
 	s.Require().NoError(err, "auto-apply never fails the import")

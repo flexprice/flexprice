@@ -2,7 +2,6 @@ package banktransaction
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/csv"
 	"encoding/hex"
@@ -28,8 +27,6 @@ import (
 type statementParser struct {
 	// invoiceReferences matches invoice numbers in a narration so they never end up in the payer's name.
 	invoiceReferences *regexp.Regexp
-	// xls reads legacy .xls statements in a child process; without it they are refused.
-	xls *LegacyXLSReader
 }
 
 // withInvoicePrefixes returns a parser that strips invoice numbers from payer names: ones starting with a prefix
@@ -46,9 +43,9 @@ func (p *statementParser) withInvoicePrefixes(prefixes, fragments []string) *sta
 		patterns = append(patterns, `\b(?:`+strings.Join(inner, "|")+`)[-_/ ]?\d[0-9]*(?:[-_/ ]\d+)*\b`)
 	}
 	if len(patterns) == 0 {
-		return &statementParser{xls: p.xls}
+		return &statementParser{}
 	}
-	return &statementParser{invoiceReferences: regexp.MustCompile(`(?i)` + strings.Join(patterns, "|")), xls: p.xls}
+	return &statementParser{invoiceReferences: regexp.MustCompile(`(?i)` + strings.Join(patterns, "|"))}
 }
 
 // quoteRuns upper-cases, dedupes and quotes letter runs of two or more letters, longest first.
@@ -150,16 +147,18 @@ type statementWorkbook struct {
 	sheets []types.StatementSheet
 }
 
-// workbook parses a statement whatever its name says: CSV, XLSX, legacy XLS, or an HTML table or XML spreadsheet
-// saved as .xls.
-func (p *statementParser) workbook(ctx context.Context, data []byte) (*statementWorkbook, error) {
+// workbook parses a statement whatever its name says: CSV, XLSX, or an HTML table or XML spreadsheet saved as .xls.
+// A legacy binary .xls (Excel 97-2003) is refused; the console converts it to .xlsx in the browser before upload.
+func (p *statementParser) workbook(data []byte) (*statementWorkbook, error) {
 	book := &statementWorkbook{format: p.format(data)}
 	var err error
 	switch book.format {
 	case statementFormatXLSX:
 		book.sheets, err = p.readXLSX(data)
 	case statementFormatXLS:
-		book.sheets, err = p.xls.read(ctx, data)
+		return nil, ierr.NewError("legacy Excel files are not supported").
+			WithHint("This is an old Excel (.xls) file. Open it in Excel, save it as .xlsx or CSV, and upload that.").
+			Mark(ierr.ErrValidation)
 	case statementFormatXMLSS:
 		book.sheets, err = p.readXMLSpreadsheet(data)
 	default:
@@ -276,8 +275,8 @@ func (p *statementParser) topRows(records [][]string) []paymentmatching.RawRow {
 }
 
 // read parses a file and cuts its detected table; tests and simple callers use it.
-func (p *statementParser) read(ctx context.Context, _ string, data []byte) (*statementTable, error) {
-	book, err := p.workbook(ctx, data)
+func (p *statementParser) read(_ string, data []byte) (*statementTable, error) {
+	book, err := p.workbook(data)
 	if err != nil {
 		return nil, err
 	}

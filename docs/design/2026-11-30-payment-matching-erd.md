@@ -19,7 +19,7 @@ where each line's money goes, and only that decision writes.
 
 Goals:
 
-- Import CSV, XLSX, legacy XLS and HTML/XML statement exports; detect columns, account, currency and date order.
+- Import CSV, XLSX and HTML/XML statement exports (a legacy .xls is converted to .xlsx in the browser); detect columns, account, currency and date order.
 - Stage every credit as a bank line; suggest a customer and a split; never move money before a person confirms.
 - Confirm writes payments, invoice balances and wallet credit in one transaction; undo reverses it while every effect
   is still internal.
@@ -202,18 +202,9 @@ flowchart LR
   plain "Name" header is the payer only when no payer header (payer, counterparty, remitter, beneficiary) matched,
   never "Account Name", "Bank Name" or "Branch Name".
 - Readers: XLSX with excelize (`xuri/excelize/v2`), CSV, HTML tables and XML Spreadsheet 2003 files (both often saved
-  as .xls by Indian banks) with our own readers. A legacy binary .xls (Excel 97-2003, OLE2) is read with
-  `pbnjay/grate` in a child process, because that parser follows the file's sector chains without loop checks and sizes
-  allocations from the file's own counts. The child is the server binary re-executed (`/proc/self/exe` on Linux) with
-  `FLEXPRICE_XLS_CHILD=1` and none of the server's environment, in its own process group; it reads the upload from a
-  private temp file and writes the worksheets as JSON, which the server decodes as it streams, stopping at the first
-  worksheet, row or column past the caps. Limits: at most `bank_statement.xls_max_concurrent` children per pod
-  (default 8); a request waits at most 5 s for a slot, then gets 429; once it has one the child gets 10 s wall clock
-  (then its group is killed) and as much CPU time; its live heap is capped at `bank_statement.xls_max_heap_mb`
-  (default 192 MB) by a watchdog, plus an address-space limit on Linux; 40 MB of output. A cancelled request kills the
-  child. Any failure is a 400 "We couldn't read this .xls file. Save it as .xlsx or .csv and upload that."; only the
-  child's crash or last stderr line, cut to 160 characters, reaches the logs. A process that did not call
-  `RunXLSChildIfRequested` first in main refuses .xls files instead of re-running itself.
+  as .xls by Indian banks) with our own readers. The server does not read a legacy binary .xls (Excel 97-2003, OLE2):
+  the console converts it to .xlsx in the browser before upload, and an OLE2 file that reaches the server is a 400
+  "This is an old Excel (.xls) file. Open it in Excel, save it as .xlsx or CSV, and upload that."
 - Parsing limits: an XLSX's parts may unpack to 64 MB together (excelize's unzip limit) and a worksheet may have 50,000
   rows and 256 columns; worksheets are read in tab order with their tab names;
   date-formatted cells become ISO dates (1900 or 1904 base); a number cell is written plainly, a three-digit fraction
@@ -443,8 +434,8 @@ of an auto-match rate; raw numbers, no percentages. Full fields and errors are i
 Code: `internal/ee/service/banktransaction` holds the services (confirm and undo, list, batch, candidates, classify,
 classifier, payer AI, reclassifier, import and progress, the statement readers). Like the other `ee/service`
 subpackages, its constructors take `service.ServiceParams` plus the package's own parts:
-`NewPaymentMatchingService(params, reclassifier, matcher)` and `NewPaymentImportService(params, reclassifier, matcher,
-xls)`. The services embed the params, read repositories from them, and build the invoice, wallet and customer services
+`NewPaymentMatchingService(params, reclassifier, matcher)` and `NewPaymentImportService(params, reclassifier,
+matcher)`. The services embed the params, read repositories from them, and build the invoice, wallet and customer services
 from them where they are used, as the rest of `ee/service` does. The service layer never imports the package: invoice
 finalize and void reach the reclassifier through `service.BankTransactionReclassifier`, wired in `cmd/server/main.go`;
 the package calls the service layer's exported `CheckInvoiceCheckoutGate`, `PostPaymentJournal`,
