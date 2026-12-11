@@ -4,6 +4,7 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -56,15 +57,9 @@ var bankNames = []struct {
 // currencySymbols maps symbols seen in amounts to currencies.
 var currencySymbols = map[string]string{"₹": "INR", "€": "EUR", "£": "GBP", "¥": "JPY", "$": "USD"}
 
-// genericFileNames are file names that say nothing about the account.
-var genericFileNames = map[string]bool{
-	"statement": true, "export": true, "download": true, "transactions": true, "file": true, "upload": true,
-	"bank": true, "report": true, "account": true, "acct": true, "data": true, "sheet": true,
-}
-
 // detectBankAccount reads the account a statement belongs to: from its title block (a labelled account number, an
 // IBAN or a masked number, with the bank from a name, IFSC or SWIFT code), else from an account column, else from
-// an account number in the file name. The whole number identifies the account; only its last four digits are shown.
+// an account number in the file name. The file name's words never name an account: with no number, Source is NONE.
 func (p *statementParser) detectBankAccount(table *statementTable, mapping types.StatementMapping, fileName string) types.DetectedBankAccount {
 	lines := lo.Map(table.preamble, func(row []string, _ int) string { return strings.Join(row, " ") })
 	bank := p.bankName(lines)
@@ -84,17 +79,6 @@ func (p *statementParser) detectBankAccount(table *statementTable, mapping types
 	base := strings.TrimSuffix(path.Base(strings.ReplaceAll(fileName, `\`, "/")), path.Ext(fileName))
 	if number := p.fileAccountNumber(base); number != "" {
 		return p.account(number, lo.CoalesceOrEmpty(bank, p.bankName([]string{base})), types.BankAccountSourceFilename)
-	}
-	words := strings.Fields(strings.Map(func(r rune) rune {
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
-			return r
-		}
-		return ' '
-	}, base))
-	if lo.SomeBy(words, func(w string) bool {
-		return !genericFileNames[strings.ToLower(w)] && strings.Trim(w, "0123456789") != ""
-	}) {
-		return types.DetectedBankAccount{Label: strings.Join(words, " "), BankName: bank, Source: types.BankAccountSourceFilename}
 	}
 	return types.DetectedBankAccount{BankName: bank, Source: types.BankAccountSourceNone}
 }
@@ -141,9 +125,25 @@ func (p *statementParser) fileAccountNumber(base string) string {
 		return "XXXX" + match[1]
 	}
 	if match := fileAccountPattern.FindStringSubmatch(base); match != nil {
+		if match[1] == "" && p.isDateStamp(match[2]) {
+			return ""
+		}
 		return p.normalizeAccountNumber(lo.CoalesceOrEmpty(match[1], match[2]))
 	}
 	return ""
+}
+
+// isDateStamp reports a digit run that starts with a date, as exports name files: "20261209", "271120262339".
+func (p *statementParser) isDateStamp(digits string) bool {
+	if len(digits) < 8 {
+		return false
+	}
+	for _, layout := range []string{"20060102", "02012006"} {
+		if t, err := time.Parse(layout, digits[:8]); err == nil && t.Year() >= 1990 && t.Year() <= 2099 {
+			return true
+		}
+	}
+	return false
 }
 
 // normalizeAccountNumber keeps an account number's digits, with any masked digits as X ("**** 5678" → "XXXX5678");

@@ -163,6 +163,14 @@ type DetectedBankAccount struct {
 	Number string `json:"-"`
 }
 
+// KnownBankAccount is a remembered bank account a person can choose for a statement.
+type KnownBankAccount struct {
+	Label               string `json:"label"`
+	AccountNumberMasked string `json:"account_number_masked,omitempty"`
+	BankName            string `json:"bank_name,omitempty"`
+	Currency            string `json:"currency,omitempty"`
+}
+
 // MaskedNumber is the masked account number, or "" when unknown.
 func (a *DetectedBankAccount) MaskedNumber() string {
 	if a == nil {

@@ -807,9 +807,19 @@ func TestStatementParser_DetectsTheBankAccount(t *testing.T) {
 			want: types.DetectedBankAccount{Label: "Account XXXX1234", AccountNumberMasked: "XXXX1234", Source: types.BankAccountSourceFilename, Number: "1234"},
 		},
 		{
-			name: "file name without a number",
+			name: "a file name's words never name an account",
 			file: "acme-ops-current.csv",
-			want: types.DetectedBankAccount{Label: "acme ops current", Source: types.BankAccountSourceFilename},
+			want: types.DetectedBankAccount{Source: types.BankAccountSourceNone},
+		},
+		{
+			name: "an export's date and time stamp is not an account number",
+			file: "Acct Statement_2562_27112026_23.39.48.xls",
+			want: types.DetectedBankAccount{Source: types.BankAccountSourceNone},
+		},
+		{
+			name: "a timestamp run is not an account number",
+			file: "open invoices 20261209153012.csv",
+			want: types.DetectedBankAccount{Source: types.BankAccountSourceNone},
 		},
 		{
 			name: "nothing to go on",

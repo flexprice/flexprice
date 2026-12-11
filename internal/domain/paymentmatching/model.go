@@ -41,18 +41,25 @@ func CustomerAliasFromEnt(a *ent.CustomerAlias) *CustomerAlias {
 // Import is one statement upload being previewed or committed. It is not stored: the file is sent again for each
 // preview and for the commit, and its bank transactions record which file they came from.
 type Import struct {
-	FileName         string
-	ContentSHA256    string
-	ImportStatus     types.PaymentImportStatus
+	FileName      string
+	ContentSHA256 string
+	ImportStatus  types.PaymentImportStatus
+	// BankAccountLabel is the account in use: the person's choice when they made one, else the one detected.
 	BankAccountLabel *string
-	Currency         *string
-	Headers          []string
-	RawRows          [][]string
-	Mapping          types.StatementMapping
-	Summary          map[string]int
-	Rows             []types.StatementRow
-	DateOrder        *types.StatementDateOrder
-	DateOrderSource  *types.StatementDateOrderSource
+	// BankAccountChosen is set when the person chose the account; detection never overrides it.
+	BankAccountChosen bool
+	// AccountKey identifies the account the lines are deduplicated under; empty until an account is known.
+	AccountKey string
+	// KnownAccounts are the environment's remembered bank accounts, for choosing one.
+	KnownAccounts   []types.KnownBankAccount
+	Currency        *string
+	Headers         []string
+	RawRows         [][]string
+	Mapping         types.StatementMapping
+	Summary         map[string]int
+	Rows            []types.StatementRow
+	DateOrder       *types.StatementDateOrder
+	DateOrderSource *types.StatementDateOrderSource
 	// SuggestedDateOrder is the order the file proves (a day above 12) when it differs from the chosen one.
 	SuggestedDateOrder *types.StatementDateOrder
 	// DateOrderWarning is set when the other date order reads credits the chosen one cannot.

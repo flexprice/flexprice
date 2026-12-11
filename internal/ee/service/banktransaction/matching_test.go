@@ -1078,7 +1078,10 @@ func (s *PaymentMatchingSuite) TestPreviewNeverFailsOnColumnsItCannotMap() {
 	ctx := s.GetContext()
 	csv := "When,What,Money\n2026-11-20,WIRE IN HOOLI INC,2000.00\n2026-11-21,WIRE IN GLOBEX CORP,1500.00\n"
 
-	preview, err := s.imports.Preview(ctx, upload("statement.csv", []byte(csv), dto.PaymentImportRequest{}))
+	_, err := s.imports.Preview(ctx, upload("statement.csv", []byte(csv), dto.PaymentImportRequest{}))
+	s.True(ierr.IsValidation(err), "a statement with no account needs the person to choose one: %v", err)
+
+	preview, err := s.imports.Preview(ctx, upload("statement.csv", []byte(csv), dto.PaymentImportRequest{BankAccountLabel: "Ops"}))
 	s.Require().NoError(err, "a table whose columns cannot be detected still previews")
 	s.Equal(types.PaymentImportStatusPreviewed, preview.Status)
 	s.Equal([]string{"When", "What", "Money"}, preview.Headers)
@@ -1094,7 +1097,7 @@ func (s *PaymentMatchingSuite) TestPreviewNeverFailsOnColumnsItCannotMap() {
 	s.True(ierr.IsValidation(err), "commit enforces the mapping: %v", err)
 
 	mapping := types.StatementMapping{"date": "When", "narration": "What", "amount": "Money"}
-	mapped, err := s.imports.Preview(ctx, upload("statement.csv", []byte(csv), dto.PaymentImportRequest{Mapping: mapping}))
+	mapped, err := s.imports.Preview(ctx, upload("statement.csv", []byte(csv), dto.PaymentImportRequest{Mapping: mapping, BankAccountLabel: "Ops"}))
 	s.Require().NoError(err)
 	s.Empty(mapped.MissingColumns)
 	s.Equal(map[string]int{"NEW": 2}, mapped.Summary)
@@ -1157,6 +1160,59 @@ func (s *PaymentMatchingSuite) TestImportReadsTheAccountAndCurrencyFromTheStatem
 	s.Require().NoError(err)
 	s.Equal("Ops current account", lo.FromPtr(relabelled.BankAccountLabel))
 	s.Equal(map[string]int{"ALREADY_IMPORTED": 2}, relabelled.Summary, "the masked number, not the label, keys the fingerprint")
+}
+
+// A statement that names no account number is imported under the account the person chooses, which keeps its
+// lines deduplicated when the file is renamed; a chosen account wins over the one the statement names.
+func (s *PaymentMatchingSuite) TestImportUnderTheChosenAccount() {
+	ctx := s.GetContext()
+	csv := "Date,Narration,Txn ID,Credit,Currency\n" +
+		"2026-11-20,NEFT CR EMBER FOODS MOCK-ND-45,CH-1,9065.00,USD\n" +
+		"2026-11-21,IMPS CR JUNIPER ENERGY PVT LTD,CH-2,7035.00,USD\n"
+
+	_, err := s.imports.Preview(ctx, upload("open invoices 2026 12 09.csv", []byte(csv), dto.PaymentImportRequest{}))
+	s.True(ierr.IsValidation(err), "the file name's words are not an account: %v", err)
+	_, err = s.imports.Commit(ctx, upload("open invoices 2026 12 09.csv", []byte(csv), dto.PaymentImportRequest{}))
+	s.True(ierr.IsValidation(err), "%v", err)
+
+	first, err := s.imports.Commit(ctx, upload("open invoices 2026 12 09.csv", []byte(csv), dto.PaymentImportRequest{BankAccountLabel: "Ops current"}))
+	s.Require().NoError(err)
+	s.Equal(2, first.Summary["created"])
+	s.True(first.BankAccountChosen)
+
+	s.Run("a renamed file under the chosen account is already imported", func() {
+		again, err := s.imports.Preview(ctx, upload("Copy of open invoices.csv", []byte(csv), dto.PaymentImportRequest{BankAccountLabel: "ops CURRENT"}))
+		s.Require().NoError(err)
+		s.Equal(map[string]int{"ALREADY_IMPORTED": 2}, again.Summary)
+		s.True(again.BankAccountChosen)
+		s.Equal("ops CURRENT", lo.FromPtr(again.BankAccountLabel), "the person's choice is the account in use")
+		s.True(again.DetectedBankAccount.KnownAccount)
+		s.Equal(types.BankAccountSourceNone, again.DetectedBankAccount.Source)
+		s.Equal([]types.KnownBankAccount{{Label: "Ops current", Currency: "usd"}}, again.KnownAccounts)
+	})
+
+	s.Run("the same transaction id with another amount is a conflict", func() {
+		changed := strings.Replace(csv, "7035.00", "7036.00", 1)
+		conflict, err := s.imports.Preview(ctx, upload("renamed.csv", []byte(changed), dto.PaymentImportRequest{BankAccountLabel: "Ops current"}))
+		s.Require().NoError(err)
+		s.Equal(map[string]int{"ALREADY_IMPORTED": 1, "CONFLICT": 1}, conflict.Summary)
+	})
+
+	s.Run("a chosen account wins over the account number the statement names", func() {
+		named := "HDFC BANK Ltd.\nAccount No :50100123456789,,IFSC : HDFC0001234\n\n" + csv
+		preview, err := s.imports.Preview(ctx, upload("hdfc.csv", []byte(named), dto.PaymentImportRequest{BankAccountLabel: "Ops current"}))
+		s.Require().NoError(err)
+		s.Equal("Ops current", lo.FromPtr(preview.BankAccountLabel))
+		s.True(preview.BankAccountChosen)
+		s.Equal("XXXX6789", preview.DetectedBankAccount.AccountNumberMasked, "what the statement said is still shown")
+		s.Equal(map[string]int{"ALREADY_IMPORTED": 2}, preview.Summary, "deduplicated under the chosen account")
+
+		detected, err := s.imports.Preview(ctx, upload("hdfc.csv", []byte(named), dto.PaymentImportRequest{}))
+		s.Require().NoError(err)
+		s.False(detected.BankAccountChosen)
+		s.Equal("HDFC Bank XXXX6789", lo.FromPtr(detected.BankAccountLabel))
+		s.Equal(map[string]int{"NEW": 2}, detected.Summary, "without a choice, the account number is another account")
+	})
 }
 
 func (s *PaymentMatchingSuite) TestImportOfALegacyXLS() {

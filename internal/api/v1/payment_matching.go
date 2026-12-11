@@ -293,7 +293,7 @@ func (h *PaymentMatchingHandler) InvoiceCandidates(c *gin.Context) {
 // @Param header_row_index formData int false "Zero-based row holding the column names"
 // @Param confirm_date_order formData bool false "Commit although date_order_warning says the other date order reads more credits; those credits are left out"
 // @Param entered_lines formData string false "Credits typed on the import screen, as a JSON array of {source_row_index?, date (YYYY-MM-DD), amount, currency?, payer?, reference?, narration?}; source_row_index replaces that UNPARSEABLE row"
-// @Param bank_account_label formData string false "Bank account, when the statement does not state it or to override it"
+// @Param bank_account_label formData string false "The bank account the person chose (a known_accounts label or a new one); wins over the account the statement names. Required when the statement names no account number: without it the request is a 400 whose details.known_accounts lists the remembered accounts"
 // @Param currency formData string false "Currency, when the statement does not state it"
 // @Success 200 {object} dto.PaymentImportResponse
 // @Failure 400 {object} ierr.ErrorResponse
@@ -315,7 +315,7 @@ func (h *PaymentMatchingHandler) PreviewImport(c *gin.Context) {
 
 // @Summary Commit a bank statement
 // @ID commitPaymentImport
-// @Description Reads the statement again with the choices sent, as a preview would, and imports its new credits as PENDING bank transactions, then classifies them. Nothing reaches payments or invoices until a line is confirmed. The mapping must name date, narration and amount columns; bank_account_label is required only when the statement states no account; date_order is required when the preview's date_order_source is GUESSED. Each line records the file in file_name and file_sha256. The account's mapping, date order and currency are remembered for its next statement. A statement with no new row writes nothing: 409 when its credits are already imported (the same file again, or rows another file brought), 400 when it has no readable credit.
+// @Description Reads the statement again with the choices sent, as a preview would, and imports its new credits as PENDING bank transactions, then classifies them. Nothing reaches payments or invoices until a line is confirmed. The mapping must name date, narration and amount columns; bank_account_label is required when the statement names no account number (otherwise a 400 asking to choose the bank account, with details.known_accounts) and wins over a detected account; date_order is required when the preview's date_order_source is GUESSED. Each line records the file in file_name and file_sha256. The account's mapping, date order and currency are remembered for its next statement. A statement with no new row writes nothing: 409 when its credits are already imported (the same file again, or rows another file brought), 400 when it has no readable credit.
 // @Tags Transactions
 // @Accept multipart/form-data
 // @Produce json
@@ -327,7 +327,7 @@ func (h *PaymentMatchingHandler) PreviewImport(c *gin.Context) {
 // @Param header_row_index formData int false "Zero-based row holding the column names"
 // @Param confirm_date_order formData bool false "Commit although date_order_warning says the other date order reads more credits; those credits are left out"
 // @Param entered_lines formData string false "Credits typed on the import screen, as a JSON array of {source_row_index?, date (YYYY-MM-DD), amount, currency?, payer?, reference?, narration?}; source_row_index replaces that UNPARSEABLE row"
-// @Param bank_account_label formData string false "Bank account, when the statement does not state it or to override it"
+// @Param bank_account_label formData string false "The bank account the person chose (a known_accounts label or a new one); wins over the account the statement names. Required when the statement names no account number: without it the request is a 400 whose details.known_accounts lists the remembered accounts"
 // @Param currency formData string false "Currency, when the statement does not state it"
 // @Success 200 {object} dto.PaymentImportResponse
 // @Failure 400 {object} ierr.ErrorResponse

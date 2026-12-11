@@ -1665,7 +1665,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Reads the statement again with the choices sent, as a preview would, and imports its new credits as PENDING bank transactions, then classifies them. Nothing reaches payments or invoices until a line is confirmed. The mapping must name date, narration and amount columns; bank_account_label is required only when the statement states no account; date_order is required when the preview's date_order_source is GUESSED. Each line records the file in file_name and file_sha256. The account's mapping, date order and currency are remembered for its next statement. A statement with no new row writes nothing: 409 when its credits are already imported (the same file again, or rows another file brought), 400 when it has no readable credit.",
+                "description": "Reads the statement again with the choices sent, as a preview would, and imports its new credits as PENDING bank transactions, then classifies them. Nothing reaches payments or invoices until a line is confirmed. The mapping must name date, narration and amount columns; bank_account_label is required when the statement names no account number (otherwise a 400 asking to choose the bank account, with details.known_accounts) and wins over a detected account; date_order is required when the preview's date_order_source is GUESSED. Each line records the file in file_name and file_sha256. The account's mapping, date order and currency are remembered for its next statement. A statement with no new row writes nothing: 409 when its credits are already imported (the same file again, or rows another file brought), 400 when it has no readable credit.",
                 "consumes": [
                     "multipart/form-data"
                 ],
@@ -1723,7 +1723,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Bank account, when the statement does not state it or to override it",
+                        "description": "The bank account the person chose (a known_accounts label or a new one); wins over the account the statement names. Required when the statement names no account number: without it the request is a 400 whose details.known_accounts lists the remembered accounts",
                         "name": "bank_account_label",
                         "in": "formData"
                     },
@@ -1821,7 +1821,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Bank account, when the statement does not state it or to override it",
+                        "description": "The bank account the person chose (a known_accounts label or a new one); wins over the account the statement names. Required when the statement names no account number: without it the request is a 400 whose details.known_accounts lists the remembered accounts",
                         "name": "bank_account_label",
                         "in": "formData"
                     },
@@ -32029,7 +32029,12 @@ const docTemplate = `{
                         }
                     ]
                 },
+                "bank_account_chosen": {
+                    "description": "BankAccountChosen is true when the account is the one the person sent; detection never replaces it.",
+                    "type": "boolean"
+                },
                 "bank_account_label": {
+                    "description": "BankAccountLabel is the account in use: the person's choice when bank_account_chosen, else the detected one.",
                     "type": "string"
                 },
                 "classification_pending": {
@@ -32086,6 +32091,13 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "type": "string"
+                    }
+                },
+                "known_accounts": {
+                    "description": "KnownAccounts are the environment's remembered bank accounts, for the account picker.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.KnownBankAccount"
                     }
                 },
                 "mapping": {
@@ -47613,6 +47625,23 @@ const docTemplate = `{
                 "JournalEntryStatusDraft",
                 "JournalEntryStatusFinalized"
             ]
+        },
+        "types.KnownBankAccount": {
+            "type": "object",
+            "properties": {
+                "account_number_masked": {
+                    "type": "string"
+                },
+                "bank_name": {
+                    "type": "string"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                }
+            }
         },
         "types.ListResponse-dto_WalletResponse": {
             "type": "object",

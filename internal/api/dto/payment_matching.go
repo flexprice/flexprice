@@ -311,7 +311,8 @@ type PaymentImportRequest struct {
 	Mapping types.StatementMapping `json:"mapping,omitempty" validate:"omitempty,max=20,dive,max=255"`
 	// DateOrder says how numeric dates read; commit requires it when the preview's date_order_source is GUESSED.
 	DateOrder types.StatementDateOrder `json:"date_order,omitempty" validate:"omitempty,oneof=DAY_FIRST MONTH_FIRST"`
-	// BankAccountLabel names the account when the statement does not, or overrides what it says.
+	// BankAccountLabel is the account the person chose (a known account's label, or a new one). It wins over what the
+	// statement says, on preview and commit; required when the statement names no account number.
 	BankAccountLabel string `json:"bank_account_label,omitempty" validate:"omitempty,max=255"`
 	// Currency is used for rows without a currency column.
 	Currency string `json:"currency,omitempty" validate:"omitempty,len=3"`
@@ -353,11 +354,16 @@ func (r *PaymentImportRequest) Validate() error {
 type PaymentImportResponse struct {
 	FileName string `json:"file_name"`
 	// ContentSHA256 identifies the file; its bank transactions carry it in file_sha256.
-	ContentSHA256    string                    `json:"content_sha256"`
-	Status           types.PaymentImportStatus `json:"status"`
-	BankAccountLabel *string                   `json:"bank_account_label,omitempty"`
-	Currency         *string                   `json:"currency,omitempty"`
-	Headers          []string                  `json:"headers"`
+	ContentSHA256 string                    `json:"content_sha256"`
+	Status        types.PaymentImportStatus `json:"status"`
+	// BankAccountLabel is the account in use: the person's choice when bank_account_chosen, else the detected one.
+	BankAccountLabel *string `json:"bank_account_label,omitempty"`
+	// BankAccountChosen is true when the account is the one the person sent; detection never replaces it.
+	BankAccountChosen bool `json:"bank_account_chosen"`
+	// KnownAccounts are the environment's remembered bank accounts, for the account picker.
+	KnownAccounts []types.KnownBankAccount `json:"known_accounts"`
+	Currency      *string                  `json:"currency,omitempty"`
+	Headers       []string                 `json:"headers"`
 	// SampleRows are the first data rows as raw cell text, aligned with headers.
 	SampleRows [][]string `json:"sample_rows"`
 	// TopRows are the first 20 non-blank rows of the sheet read, from its first row and including the header, for
@@ -541,6 +547,8 @@ func NewPaymentImportResponse(i *paymentmatching.Import) *PaymentImportResponse 
 		ContentSHA256:       i.ContentSHA256,
 		Status:              i.ImportStatus,
 		BankAccountLabel:    i.BankAccountLabel,
+		BankAccountChosen:   i.BankAccountChosen,
+		KnownAccounts:       append([]types.KnownBankAccount{}, i.KnownAccounts...),
 		Currency:            i.Currency,
 		Headers:             i.Headers,
 		SampleRows:          append([][]string{}, i.RawRows[:min(len(i.RawRows), paymentImportSampleRows)]...),

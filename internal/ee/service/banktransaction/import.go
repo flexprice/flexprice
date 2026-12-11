@@ -92,11 +92,6 @@ func (s *paymentImportService) Commit(ctx context.Context, upload PaymentImportU
 	if err := s.parser.validate(imp.Headers, imp.Mapping); err != nil {
 		return nil, err
 	}
-	if lo.FromPtr(imp.BankAccountLabel) == "" {
-		return nil, ierr.NewError("bank account is unknown").
-			WithHint("The statement does not say which bank account it is from; send bank_account_label").
-			Mark(ierr.ErrValidation)
-	}
 	if imp.NewLines == 0 {
 		return nil, s.errNothingToImport(imp)
 	}
@@ -212,20 +207,9 @@ func (s *paymentImportService) load(ctx context.Context, upload PaymentImportUpl
 	}
 	detectMapping := s.parser.detectColumns(table)
 	account := s.parser.detectBankAccount(table, detectMapping, imp.FileName)
-	saved, err := s.savedAccount(ctx, account, req.BankAccountLabel)
+	saved, err := s.chooseAccount(ctx, imp, account, req.BankAccountLabel)
 	if err != nil {
 		return nil, nil, err
-	}
-	account.KnownAccount = saved != nil
-	imp.DetectedBankAccount = &account
-
-	switch {
-	case req.BankAccountLabel != "":
-		imp.BankAccountLabel = lo.ToPtr(s.parser.accountLabel(req.BankAccountLabel))
-	case saved != nil && saved.Label != "":
-		imp.BankAccountLabel = lo.ToPtr(saved.Label)
-	case account.Label != "":
-		imp.BankAccountLabel = &account.Label
 	}
 
 	switch {
@@ -322,30 +306,75 @@ func (s *paymentImportService) bankStatementAccounts(ctx context.Context) (types
 	return s.hooks.bankStatementAccounts(ctx)
 }
 
-// savedAccount is the remembered bank account the statement belongs to: the one with its account number (unless a
-// person named the account), else the one with the chosen or detected label.
-func (s *paymentImportService) savedAccount(ctx context.Context, account types.DetectedBankAccount, label string) (*types.BankStatementAccount, error) {
+// chooseAccount settles the account the statement's lines belong to and returns its remembered settings. A label
+// the person chose wins: a remembered account with that label keeps its key; a new label names the detected account
+// number, or stands alone when the file has none. Without a choice the account number read from the file decides;
+// with neither the person must choose, and the 400 lists the remembered accounts.
+func (s *paymentImportService) chooseAccount(ctx context.Context, imp *paymentmatching.Import, account types.DetectedBankAccount, chosen string) (*types.BankStatementAccount, error) {
 	cfg, err := s.bankStatementAccounts(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if account.Number != "" && label == "" {
-		saved, ok := cfg.Accounts[account.AccountKey("")]
-		return lo.Ternary(ok, &saved, nil), nil
+	imp.KnownAccounts = s.knownAccounts(cfg)
+
+	var saved *types.BankStatementAccount
+	switch {
+	case chosen != "":
+		label := s.parser.accountLabel(chosen)
+		imp.BankAccountLabel, imp.BankAccountChosen = &label, true
+		key, remembered := s.accountByLabel(cfg, label)
+		switch {
+		case remembered != nil:
+			imp.AccountKey, saved = key, remembered
+		case account.Number != "":
+			imp.AccountKey = account.AccountKey("")
+		default:
+			imp.AccountKey = account.AccountKey(label)
+		}
+	case account.Number != "":
+		imp.AccountKey = account.AccountKey("")
+		if remembered, ok := cfg.Accounts[imp.AccountKey]; ok {
+			saved = &remembered
+		}
+		imp.BankAccountLabel = lo.ToPtr(account.Label)
+		if saved != nil && saved.Label != "" {
+			imp.BankAccountLabel = lo.ToPtr(saved.Label)
+		}
+	default:
+		return nil, ierr.NewError("bank account is unknown").
+			WithHint("Choose the bank account this statement is from").
+			WithReportableDetails(map[string]any{"known_accounts": imp.KnownAccounts}).
+			Mark(ierr.ErrValidation)
 	}
-	name := (&types.DetectedBankAccount{}).AccountKey(lo.CoalesceOrEmpty(label, account.Label))
-	if name == "" {
-		return nil, nil
-	}
+	account.KnownAccount = saved != nil
+	imp.DetectedBankAccount = &account
+	return saved, nil
+}
+
+// accountByLabel is the remembered account with this label, and its key; nil when none has it.
+func (s *paymentImportService) accountByLabel(cfg types.BankStatementAccountsConfig, label string) (string, *types.BankStatementAccount) {
+	name := (&types.DetectedBankAccount{}).AccountKey(label)
 	if saved, ok := cfg.Accounts[name]; ok {
-		return &saved, nil
+		return name, &saved
 	}
-	for _, saved := range cfg.Accounts {
-		if strings.EqualFold(saved.Label, name) {
-			return &saved, nil
+	for key, saved := range cfg.Accounts {
+		if strings.EqualFold(saved.Label, label) {
+			return key, &saved
 		}
 	}
-	return nil, nil
+	return "", nil
+}
+
+// knownAccounts lists the remembered accounts by label.
+func (s *paymentImportService) knownAccounts(cfg types.BankStatementAccountsConfig) []types.KnownBankAccount {
+	known := make([]types.KnownBankAccount, 0, len(cfg.Accounts))
+	for _, saved := range cfg.Accounts {
+		known = append(known, types.KnownBankAccount{
+			Label: saved.Label, AccountNumberMasked: saved.AccountNumberMasked, BankName: saved.BankName, Currency: saved.Currency,
+		})
+	}
+	sort.Slice(known, func(i, j int) bool { return strings.ToLower(known[i].Label) < strings.ToLower(known[j].Label) })
+	return known
 }
 
 // rememberAccount saves what this commit settled for its bank account: mapping, date order, currency. A date order
@@ -372,7 +401,7 @@ func (s *paymentImportService) rememberAccount(ctx context.Context, imp *payment
 		}
 	}
 	next.UpdatedAt = clock.Now().UTC().Truncate(time.Second)
-	return s.hooks.mergeBankStatementAccounts(ctx, map[string]*types.BankStatementAccount{imp.DetectedBankAccount.AccountKey(next.Label): &next})
+	return s.hooks.mergeBankStatementAccounts(ctx, map[string]*types.BankStatementAccount{imp.AccountKey: &next})
 }
 
 func sameAccountSettings(a, b types.BankStatementAccount) bool {
@@ -445,7 +474,7 @@ func (s *paymentImportService) dateOrderWarning(rows, other []types.StatementRow
 // columns are unmapped every row is unreadable.
 func (s *paymentImportService) plan(ctx context.Context, imp *paymentmatching.Import, hints invoiceHints, entered []dto.EnteredStatementLine) error {
 	table := &statementTable{headers: imp.Headers, rows: imp.RawRows}
-	account := imp.DetectedBankAccount.AccountKey(lo.FromPtr(imp.BankAccountLabel))
+	account := imp.AccountKey
 	rows := s.parser.withInvoicePrefixes(hints.prefixes, hints.fragments).rows(statementRowsInput{
 		table:           table,
 		mapping:         imp.Mapping,
@@ -727,7 +756,7 @@ func (s *paymentImportService) newLine(ctx context.Context, imp *paymentmatching
 	if row.ValueDate == nil {
 		return nil, ierr.NewErrorf("row %d has no value date", row.Index).WithHintf("Row %d has an unreadable date", row.Index).Mark(ierr.ErrValidation)
 	}
-	account := imp.DetectedBankAccount.AccountKey(lo.FromPtr(imp.BankAccountLabel))
+	account := imp.AccountKey
 	return &bankline.BankTransaction{
 		ID:                   types.GenerateUUIDWithPrefix(types.UUID_PREFIX_BANK_TRANSACTION),
 		Fingerprint:          row.ExternalID,
@@ -773,7 +802,7 @@ func (s *paymentImportService) createLine(ctx context.Context, imp *paymentmatch
 	if !ierr.IsAlreadyExists(err) {
 		return err
 	}
-	byExternalID, byTransaction, lookupErr := s.existingLines(ctx, imp.DetectedBankAccount.AccountKey(lo.FromPtr(imp.BankAccountLabel)), []types.StatementRow{*row})
+	byExternalID, byTransaction, lookupErr := s.existingLines(ctx, imp.AccountKey, []types.StatementRow{*row})
 	if lookupErr != nil {
 		return lookupErr
 	}

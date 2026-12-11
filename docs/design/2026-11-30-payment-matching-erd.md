@@ -83,9 +83,18 @@ spaces, trailing legal suffixes dropped), the same normalizer the contract custo
 **Setting `bank_statement_accounts`** remembers each bank account's mapping, date order and currency, keyed by the
 account key. The account key is `acct:` + 32 hex of the whole normalized account number (digits, masked digits as `X`,
 or the IBAN) when the statement states one, else the label in lower case; only `XXXX` + the last four digits is shown or
-stored, so two accounts ending in the same digits stay apart. Digits in a file name count only as a run of nine or more,
-after an account marker (`acct_1234`) or after a mask (`XXXX1234`), never a year or date. Every write (commit, or the
-settings API) merges the accounts it names under an advisory lock; the settings API forgets an account sent as `null`.
+stored, so two accounts ending in the same digits stay apart. Digits in a file name count only as a run of nine or more
+that does not start with a date (`27112026…`, `20261209153012` are export stamps), after an account marker (`acct_1234`)
+or after a mask (`XXXX1234`); the file name's words never name an account. Every write (commit, or the settings API)
+merges the accounts it names under an advisory lock; the settings API forgets an account sent as `null`.
+
+**Which account an upload is under.** A `bank_account_label` the person sends wins on preview and commit: a remembered
+account with that label (case ignored) keeps its key, so a renamed file's rows read `ALREADY_IMPORTED` or `CONFLICT`; a
+new label names the detected account number, or is an account of its own when the file has none. Without a choice the
+account number the statement names decides. With neither, preview and commit are a 400 ("Choose the bank account this
+statement is from") whose `details.known_accounts` lists the remembered accounts. The response's `bank_account_label`
+is the account in use, `bank_account_chosen` says it is the person's, and `known_accounts` (label, masked number, bank,
+currency) feeds the picker.
 
 | Index | Query it serves |
 | --- | --- |
