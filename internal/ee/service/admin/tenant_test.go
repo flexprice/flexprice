@@ -24,6 +24,7 @@ import (
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/nedpals/supabase-go"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -672,15 +673,17 @@ type stubSelfBillingService struct {
 	ctx           context.Context
 	tenantID      string
 	target        types.TenantInternalStatus
+	trialDays     int
 	resp          *tenant.Tenant
 	err           error
 	activeCreated []string
 }
 
-func (s *stubSelfBillingService) SetTenantStatus(ctx context.Context, tenantID string, target types.TenantInternalStatus) (*tenant.Tenant, error) {
+func (s *stubSelfBillingService) SetTenantStatus(ctx context.Context, tenantID string, change selfbilling.TenantStatusChange) (*tenant.Tenant, error) {
 	s.ctx = ctx
 	s.tenantID = tenantID
-	s.target = target
+	s.target = change.Status
+	s.trialDays = change.TrialDays
 	return s.resp, s.err
 }
 
@@ -712,6 +715,23 @@ func TestUpdateTenantStatus(t *testing.T) {
 		assert.Empty(t, types.GetEnvironmentID(stub.ctx))
 		assert.Equal(t, types.TenantInternalStatusActive, stub.target)
 		assert.Equal(t, types.TenantInternalStatusActive, resp.InternalStatus)
+	})
+
+	t.Run("passes the chosen trial length to self-billing", func(t *testing.T) {
+		d := newTenantTestDeps(t)
+		stub := &stubSelfBillingService{
+			resp: &tenant.Tenant{ID: "tenant_acme", InternalStatus: types.TenantInternalStatusTrialing},
+		}
+		svc := NewTenantService(d.params, stub, service.NewSettingsService(d.params))
+
+		_, err := svc.UpdateTenantStatus(context.Background(), "tenant_acme", admindto.UpdateTenantStatusRequest{
+			InternalStatus: types.TenantInternalStatusTrialing,
+			TrialDays:      lo.ToPtr(30),
+		})
+
+		require.NoError(t, err)
+		assert.Equal(t, types.TenantInternalStatusTrialing, stub.target)
+		assert.Equal(t, 30, stub.trialDays)
 	})
 
 	t.Run("rejects invalid status before calling self-billing", func(t *testing.T) {

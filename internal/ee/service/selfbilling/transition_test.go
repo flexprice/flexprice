@@ -247,7 +247,7 @@ func TestSetTenantStatus(t *testing.T) {
 		sink := newAlertSink(t, s)
 		seedTenant(t, d, "t1", trialing)
 
-		got, err := s.SetTenantStatus(context.Background(), "t1", active)
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: active})
 		require.NoError(t, err)
 		assert.Equal(t, active, got.InternalStatus)
 		assert.False(t, got.UpdatedAt.IsZero())
@@ -274,7 +274,7 @@ func TestSetTenantStatus(t *testing.T) {
 		sink := newAlertSink(t, s)
 		seedTenant(t, d, "t1", trialing)
 
-		got, err := s.SetTenantStatus(context.Background(), "t1", active)
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: active})
 		require.Error(t, err)
 		assert.Nil(t, got)
 		assert.Equal(t, []string{"sub_trial"}, fc.activatedSubs)
@@ -293,7 +293,7 @@ func TestSetTenantStatus(t *testing.T) {
 		sink := newAlertSink(t, s)
 		seedTenant(t, d, "t1", active)
 
-		got, err := s.SetTenantStatus(context.Background(), "t1", suspended)
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: suspended})
 		require.NoError(t, err)
 		assert.Equal(t, suspended, got.InternalStatus)
 		assert.Equal(t, []string{"sub_active|admin_suspended"}, fc.cancelledSubs)
@@ -311,7 +311,7 @@ func TestSetTenantStatus(t *testing.T) {
 		s, d := newTestService(fc)
 		seedTenant(t, d, "t1", trialing)
 
-		got, err := s.SetTenantStatus(context.Background(), "t1", suspended)
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: suspended})
 		require.NoError(t, err)
 		assert.Equal(t, suspended, got.InternalStatus)
 		assert.Equal(t, []string{"sub_trial|admin_suspended"}, fc.cancelledSubs)
@@ -324,7 +324,7 @@ func TestSetTenantStatus(t *testing.T) {
 		s, d := newTestService(fc)
 		seedTenant(t, d, "t1", active)
 
-		got, err := s.SetTenantStatus(context.Background(), "t1", suspended)
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: suspended})
 		require.Error(t, err)
 		assert.Nil(t, got)
 
@@ -339,7 +339,7 @@ func TestSetTenantStatus(t *testing.T) {
 		s, d := newTestService(fc)
 		seedTenant(t, d, "t1", active)
 
-		got, err := s.SetTenantStatus(context.Background(), "t1", suspended)
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: suspended})
 		require.NoError(t, err)
 		assert.Equal(t, suspended, got.InternalStatus)
 		assert.Empty(t, fc.cancelledSubs)
@@ -352,7 +352,7 @@ func TestSetTenantStatus(t *testing.T) {
 		sink := newAlertSink(t, s)
 		seedTenant(t, d, "t1", active)
 
-		got, err := s.SetTenantStatus(context.Background(), "t1", trialing)
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: trialing})
 		require.Error(t, err)
 		assert.True(t, ierr.IsValidation(err))
 		assert.Nil(t, got)
@@ -370,14 +370,68 @@ func TestSetTenantStatus(t *testing.T) {
 		fc := newFakeClient()
 		fc.subs["us:t1"] = &remoteSubscription{id: "sub_old", planID: "plan_1", status: types.SubscriptionStatusCancelled}
 		s, d := newTestService(fc)
+		sink := newAlertSink(t, s)
 		seedTenant(t, d, "t1", suspended)
 
-		got, err := s.SetTenantStatus(context.Background(), "t1", trialing)
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: trialing})
 		require.NoError(t, err)
 		assert.Equal(t, trialing, got.InternalStatus)
 		assert.Equal(t, 1, fc.trialsStarted)
+		assert.Equal(t, []int{0}, fc.trialDays)
 		assert.Empty(t, fc.cancelledSubs)
 		assert.Equal(t, types.SubscriptionStatusTrialing, fc.subs["us:t1"].status)
+
+		alerts := sink.waitFor(t, 1)
+		assert.Equal(t, alertTrialStarted, alerts[0].Event)
+		assert.Equal(t, suspended, alerts[0].FromStatus)
+		assert.Equal(t, trialing, alerts[0].ToStatus)
+		assert.Zero(t, alerts[0].TrialDays)
+	})
+
+	t.Run("suspended to trialing creates the trial with the chosen length", func(t *testing.T) {
+		fc := newFakeClient()
+		fc.subs["us:t1"] = &remoteSubscription{id: "sub_old", planID: "plan_1", status: types.SubscriptionStatusCancelled}
+		s, d := newTestService(fc)
+		sink := newAlertSink(t, s)
+		seedTenant(t, d, "t1", suspended)
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: trialing, TrialDays: 30})
+		require.NoError(t, err)
+		assert.Equal(t, trialing, got.InternalStatus)
+		assert.Equal(t, []int{30}, fc.trialDays)
+
+		alerts := sink.waitFor(t, 1)
+		assert.Equal(t, alertTrialStarted, alerts[0].Event)
+		assert.Equal(t, 30, alerts[0].TrialDays)
+	})
+
+	t.Run("suspended to trialing keeps a running trial when no length is chosen", func(t *testing.T) {
+		trialEnd := time.Now().Add(48 * time.Hour)
+		fc := newFakeClient()
+		fc.subs["us:t1"] = &remoteSubscription{id: "sub_running", planID: "plan_1", status: types.SubscriptionStatusTrialing, trialEnd: &trialEnd}
+		s, d := newTestService(fc)
+		seedTenant(t, d, "t1", suspended)
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: trialing})
+		require.NoError(t, err)
+		assert.Equal(t, trialing, got.InternalStatus)
+		assert.Zero(t, fc.trialsStarted)
+		assert.Equal(t, "sub_running", fc.subs["us:t1"].id)
+	})
+
+	t.Run("suspended to trialing replaces a running trial when a length is chosen", func(t *testing.T) {
+		trialEnd := time.Now().Add(48 * time.Hour)
+		fc := newFakeClient()
+		fc.subs["us:t1"] = &remoteSubscription{id: "sub_running", planID: "plan_1", status: types.SubscriptionStatusTrialing, trialEnd: &trialEnd}
+		s, d := newTestService(fc)
+		seedTenant(t, d, "t1", suspended)
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: trialing, TrialDays: 7})
+		require.NoError(t, err)
+		assert.Equal(t, trialing, got.InternalStatus)
+		assert.Equal(t, []string{"us:t1"}, fc.trialsEnded)
+		assert.Equal(t, []int{7}, fc.trialDays)
+		assert.Equal(t, "sub_new_us:t1", fc.subs["us:t1"].id)
 	})
 
 	t.Run("suspended to trialing ends incomplete trial before creating a fresh trial", func(t *testing.T) {
@@ -386,7 +440,7 @@ func TestSetTenantStatus(t *testing.T) {
 		s, d := newTestService(fc)
 		seedTenant(t, d, "t1", suspended)
 
-		got, err := s.SetTenantStatus(context.Background(), "t1", trialing)
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: trialing})
 		require.NoError(t, err)
 		assert.Equal(t, trialing, got.InternalStatus)
 		assert.Equal(t, []string{"us:t1"}, fc.trialsEnded)
@@ -401,7 +455,7 @@ func TestSetTenantStatus(t *testing.T) {
 		s, d := newTestService(fc)
 		seedTenant(t, d, "t1", suspended)
 
-		got, err := s.SetTenantStatus(context.Background(), "t1", trialing)
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: trialing})
 		require.NoError(t, err)
 		assert.Equal(t, trialing, got.InternalStatus)
 		assert.Equal(t, []string{"us:t1"}, fc.trialsEnded)
@@ -417,7 +471,7 @@ func TestSetTenantStatus(t *testing.T) {
 		s, d := newTestService(fc)
 		seedTenant(t, d, "t1", suspended)
 
-		got, err := s.SetTenantStatus(context.Background(), "t1", trialing)
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: trialing})
 		require.NoError(t, err)
 		assert.Equal(t, trialing, got.InternalStatus)
 		assert.Equal(t, []string{"sub_legacy|admin_suspended"}, fc.cancelledSubs)
@@ -429,7 +483,7 @@ func TestSetTenantStatus(t *testing.T) {
 		s, d := newTestService(fc)
 		seedTenant(t, d, "t1", suspended)
 
-		got, err := s.SetTenantStatus(context.Background(), "t1", trialing)
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: trialing})
 		require.NoError(t, err)
 		assert.Equal(t, trialing, got.InternalStatus)
 		assert.Contains(t, fc.customers, "us:t1")
@@ -443,7 +497,7 @@ func TestSetTenantStatus(t *testing.T) {
 		s, d := newTestService(fc)
 		seedTenant(t, d, "t1", suspended)
 
-		got, err := s.SetTenantStatus(context.Background(), "t1", trialing)
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: trialing})
 		require.Error(t, err)
 		assert.Nil(t, got)
 		assert.Equal(t, 1, fc.trialsStarted)
@@ -459,7 +513,7 @@ func TestSetTenantStatus(t *testing.T) {
 		s, d := newTestService(fc)
 		seedTenant(t, d, "t1", trialing)
 
-		got, err := s.SetTenantStatus(context.Background(), "t1", trialing)
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: trialing})
 		require.NoError(t, err)
 		assert.Equal(t, trialing, got.InternalStatus)
 		assert.Empty(t, fc.activatedSubs)
@@ -470,7 +524,7 @@ func TestSetTenantStatus(t *testing.T) {
 		s, d := newTestService(nil)
 		seedTenant(t, d, "t1", trialing)
 
-		got, err := s.SetTenantStatus(context.Background(), "t1", active)
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: active})
 		require.NoError(t, err)
 		assert.Equal(t, active, got.InternalStatus)
 		assert.Equal(t, 1, productionEnvs(t, d, "t1"))
@@ -483,7 +537,7 @@ func TestSetTenantStatus(t *testing.T) {
 		s.Config.Billing.TenantID = "t1"
 		seedTenant(t, d, "t1", trialing)
 
-		got, err := s.SetTenantStatus(context.Background(), "t1", active)
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: active})
 		require.NoError(t, err)
 		assert.Equal(t, active, got.InternalStatus)
 		assert.Empty(t, fc.activatedSubs)
@@ -492,7 +546,7 @@ func TestSetTenantStatus(t *testing.T) {
 	t.Run("invalid target status fails validation", func(t *testing.T) {
 		s, _ := newTestService(newFakeClient())
 
-		got, err := s.SetTenantStatus(context.Background(), "t1", "deleted")
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: "deleted"})
 		require.Error(t, err)
 		assert.True(t, ierr.IsValidation(err))
 		assert.Nil(t, got)
@@ -502,7 +556,7 @@ func TestSetTenantStatus(t *testing.T) {
 		fc := newFakeClient()
 		s, _ := newTestService(fc)
 
-		got, err := s.SetTenantStatus(context.Background(), "tenant_missing", active)
+		got, err := s.SetTenantStatus(context.Background(), "tenant_missing", TenantStatusChange{Status: active})
 		require.Error(t, err)
 		assert.Nil(t, got)
 		assert.Empty(t, fc.activatedSubs)

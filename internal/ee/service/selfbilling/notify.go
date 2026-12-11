@@ -39,6 +39,9 @@ type alert struct {
 	ToStatus   types.TenantInternalStatus `json:"to_status,omitempty"`
 	Reason     suspensionReason           `json:"reason,omitempty"`
 	OccurredAt time.Time                  `json:"occurred_at"`
+
+	// TrialDays is the trial length an operator chose; omitted when the plan's own length applies.
+	TrialDays int `json:"trial_days,omitempty"`
 }
 
 // notify posts the alert to the Zapier webhook in the background; delivery failures are only logged.

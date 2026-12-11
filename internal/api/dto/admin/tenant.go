@@ -11,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/user"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 )
 
 // minPasswordLength matches public signup.
@@ -184,8 +185,15 @@ func NewTenantDetailResponse(t *tenant.Tenant) *TenantDetailResponse {
 	return resp
 }
 
+// maxTrialDays caps an operator-chosen trial at one year.
+const maxTrialDays = 365
+
 type UpdateTenantStatusRequest struct {
 	InternalStatus types.TenantInternalStatus `json:"internal_status"`
+
+	// TrialDays is the length of the new Flexprice Cloud trial when moving a tenant to trialing; omitted keeps the
+	// plan's own trial length.
+	TrialDays *int `json:"trial_days,omitempty"`
 }
 
 func (r *UpdateTenantStatusRequest) Validate() error {
@@ -194,5 +202,24 @@ func (r *UpdateTenantStatusRequest) Validate() error {
 			WithHint("Provide a request body").
 			Mark(ierr.ErrValidation)
 	}
-	return r.InternalStatus.Validate()
+	if err := r.InternalStatus.Validate(); err != nil {
+		return err
+	}
+	if r.TrialDays == nil {
+		return nil
+	}
+
+	if r.InternalStatus != types.TenantInternalStatusTrialing {
+		return ierr.NewError("trial_days is only allowed with internal_status trialing").
+			WithHint("Remove trial_days, or set internal_status to trialing").
+			Mark(ierr.ErrValidation)
+	}
+
+	trialDays := lo.FromPtr(r.TrialDays)
+	if trialDays < 1 || trialDays > maxTrialDays {
+		return ierr.NewError("invalid trial_days").
+			WithHintf("trial_days must be between 1 and %d", maxTrialDays).
+			Mark(ierr.ErrValidation)
+	}
+	return nil
 }

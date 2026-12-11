@@ -47,7 +47,7 @@ type Service interface {
 	RunHourly(ctx context.Context) error
 
 	// SetTenantStatus updates a tenant's internal status and syncs its Flexprice Cloud subscription in a transaction.
-	SetTenantStatus(ctx context.Context, tenantID string, target types.TenantInternalStatus) (*tenant.Tenant, error)
+	SetTenantStatus(ctx context.Context, tenantID string, change TenantStatusChange) (*tenant.Tenant, error)
 
 	// OnActiveTenantCreated provisions an admin-created active tenant on Flexprice Cloud in the background
 	// and activates its default-plan trial immediately.

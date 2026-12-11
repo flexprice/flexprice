@@ -204,7 +204,10 @@ func (s *tenantService) UpdateTenantStatus(ctx context.Context, tenantID string,
 		return nil, err
 	}
 	ctx = types.SetEnvironmentID(types.SetTenantID(ctx, tenantID), "")
-	t, err := s.selfBilling.SetTenantStatus(ctx, tenantID, req.InternalStatus)
+	t, err := s.selfBilling.SetTenantStatus(ctx, tenantID, selfbilling.TenantStatusChange{
+		Status:    req.InternalStatus,
+		TrialDays: lo.FromPtr(req.TrialDays),
+	})
 	if err != nil {
 		return nil, err
 	}
