@@ -284,10 +284,8 @@ func (h *WebhookHandler) HandleStripeWebhook(c *gin.Context) {
 	// Get Stripe signature from headers
 	signature := c.GetHeader("Stripe-Signature")
 	if signature == "" {
-		h.logger.Error(c.Request.Context(), "missing Stripe-Signature header", "error", err)
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "Missing Stripe-Signature header",
-		})
+		h.logger.Error(c.Request.Context(), "missing Stripe-Signature header", "error", "signature_header_missing")
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Missing Stripe-Signature header"})
 		return
 	}
 
@@ -300,35 +298,22 @@ func (h *WebhookHandler) HandleStripeWebhook(c *gin.Context) {
 	// Get Stripe integration
 	stripeIntegration, err := h.integrationFactory.GetStripeIntegration(ctx)
 	if err != nil {
-		h.logger.Error(c.Request.Context(), "failed to get Stripe integration", "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": "Stripe integration not available",
-		})
+		h.rejectWebhookConnection(c, types.SecretProviderStripe, err)
 		return
 	}
 
-	// Get Stripe client and configuration
 	_, stripeConfig, err := stripeIntegration.Client.GetStripeClient(ctx)
 	if err != nil {
-		h.logger.Error(c.Request.Context(), "failed to get Stripe client and configuration",
-			"error", err,
-			"environment_id", environmentID,
-		)
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "Stripe connection not configured for this environment",
-		})
+		h.rejectWebhookConnection(c, types.SecretProviderStripe, err)
 		return
 	}
 
-	// Verify webhook secret is configured
 	if stripeConfig.WebhookSecret == "" {
-		h.logger.Error(c.Request.Context(), "webhook secret not configured for Stripe connection",
-			"error", err,
-			"environment_id", environmentID,
-		)
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "Webhook secret not configured",
-		})
+		h.logger.Error(ctx, "Stripe webhook rejected: webhook secret is not configured on the connection",
+			"error", "webhook_secret_not_configured",
+			"tenant_id", tenantID,
+			"environment_id", environmentID)
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Webhook authentication is not configured for this connection"})
 		return
 	}
 
@@ -342,10 +327,11 @@ func (h *WebhookHandler) HandleStripeWebhook(c *gin.Context) {
 	// Parse and verify the webhook event using new integration
 	event, err := stripeIntegration.PaymentSvc.ParseWebhookEvent(body, signature, stripeConfig.WebhookSecret)
 	if err != nil {
-		h.logger.Error(c.Request.Context(), "failed to parse/verify Stripe webhook event", "error", err)
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "Failed to verify webhook signature or parse event",
-		})
+		h.logger.Error(ctx, "failed to parse/verify Stripe webhook event",
+			"error", err,
+			"tenant_id", tenantID,
+			"environment_id", environmentID)
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Failed to verify webhook signature or parse event"})
 		return
 	}
 
@@ -363,21 +349,7 @@ func (h *WebhookHandler) HandleStripeWebhook(c *gin.Context) {
 
 	// Handle the webhook event using new integration
 	err = stripeIntegration.WebhookHandler.HandleWebhookEvent(ctx, event, environmentID, serviceDeps)
-	if err != nil {
-		h.logger.Error(c.Request.Context(), "failed to handle webhook event", "error", err)
-		status := http.StatusInternalServerError
-		if allValidationErrors(err) {
-			status = http.StatusBadRequest
-		}
-		c.JSON(status, gin.H{
-			"error": "Failed to process webhook event",
-		})
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"message": "Webhook processed successfully",
-	})
+	h.finishWebhook(c, types.SecretProviderStripe, err, "event_id", event.ID, "event_type", string(event.Type))
 }
 
 const hubspotTimestampToleranceMs = int64(300000)
@@ -881,19 +853,6 @@ func (h *WebhookHandler) HandleQuickBooksWebhook(c *gin.Context) {
 	h.finishWebhook(c, types.SecretProviderQuickBooks, err)
 }
 
-// allValidationErrors reports whether every joined leaf is a validation error.
-func allValidationErrors(err error) bool {
-	if joined, ok := err.(interface{ Unwrap() []error }); ok {
-		for _, e := range joined.Unwrap() {
-			if !allValidationErrors(e) {
-				return false
-			}
-		}
-		return true
-	}
-	return ierr.IsValidation(err)
-}
-
 // webhookRetryable reports whether a redelivery could succeed: false only when every joined leaf
 // is a validation, invalid-operation, already-exists or permission error. Not found counts as
 // retryable because a webhook can outrun the commit that creates the row it names.
@@ -919,9 +878,7 @@ func (h *WebhookHandler) HandleNomodWebhook(c *gin.Context) {
 		h.logger.Info(c.Request.Context(), "missing tenant_id or environment_id in webhook URL",
 			"tenant_id", tenantID,
 			"environment_id", environmentID)
-		c.JSON(http.StatusOK, gin.H{
-			"message": "Webhook received",
-		})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "tenant_id and environment_id are required"})
 		return
 	}
 
@@ -929,9 +886,7 @@ func (h *WebhookHandler) HandleNomodWebhook(c *gin.Context) {
 	body, err := io.ReadAll(c.Request.Body)
 	if err != nil {
 		h.logger.Error(c.Request.Context(), "failed to read request body", "error", err)
-		c.JSON(http.StatusOK, gin.H{
-			"message": "Webhook received",
-		})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Failed to read request body"})
 		return
 	}
 
@@ -947,20 +902,14 @@ func (h *WebhookHandler) HandleNomodWebhook(c *gin.Context) {
 	// Get Nomod integration
 	nomodIntegration, err := h.integrationFactory.GetNomodIntegration(ctx)
 	if err != nil {
-		h.logger.Error(c.Request.Context(), "failed to get Nomod integration", "error", err)
-		c.JSON(http.StatusOK, gin.H{
-			"message": "Webhook received",
-		})
+		h.rejectWebhookConnection(c, types.SecretProviderNomod, err)
 		return
 	}
 
 	// Get connection to check if webhook secret is configured
 	conn, err := nomodIntegration.Client.GetConnection(ctx)
 	if err != nil {
-		h.logger.Error(c.Request.Context(), "failed to get Nomod connection", "error", err)
-		c.JSON(http.StatusOK, gin.H{
-			"message": "Webhook received",
-		})
+		h.rejectWebhookConnection(c, types.SecretProviderNomod, err)
 		return
 	}
 
@@ -1021,7 +970,7 @@ func (h *WebhookHandler) HandleNomodWebhook(c *gin.Context) {
 	// Parse webhook payload
 	var payload nomodwebhook.NomodWebhookPayload
 	if err := json.Unmarshal(body, &payload); err != nil {
-		h.logger.Error(c.Request.Context(), "failed to parse Nomod webhook payload", "error", err)
+		h.finishWebhook(c, types.SecretProviderNomod, ierr.WithError(err).WithHint("Invalid webhook payload").Mark(ierr.ErrValidation))
 		return
 	}
 
@@ -1041,24 +990,12 @@ func (h *WebhookHandler) HandleNomodWebhook(c *gin.Context) {
 
 	// Handle the event
 	err = nomodIntegration.WebhookHandler.HandleWebhookEvent(ctx, &payload, serviceDeps)
-	if err != nil {
-		h.logger.Error(c.Request.Context(), "failed to handle Nomod webhook event",
-			"error", err,
+	if err == nil {
+		h.logger.Info(ctx, "successfully processed Nomod webhook",
 			"charge_id", payload.ID,
 			"environment_id", environmentID)
-		c.JSON(http.StatusOK, gin.H{
-			"message": "Webhook received",
-		})
-		return
 	}
-
-	h.logger.Info(c.Request.Context(), "successfully processed Nomod webhook",
-		"charge_id", payload.ID,
-		"environment_id", environmentID)
-
-	c.JSON(http.StatusOK, gin.H{
-		"message": "Webhook processed successfully",
-	})
+	h.finishWebhook(c, types.SecretProviderNomod, err, "charge_id", payload.ID)
 }
 
 func (h *WebhookHandler) HandleMoyasarWebhook(c *gin.Context) {
