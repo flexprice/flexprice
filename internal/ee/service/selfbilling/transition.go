@@ -11,6 +11,7 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
+	"github.com/samber/lo"
 )
 
 // trialExpiryGrace allows for core's trial-end cron, which converts a trial within minutes. Still
@@ -27,12 +28,12 @@ const (
 	suspensionReasonAdminSuspended        suspensionReason = "admin_suspended"
 )
 
-// TenantStatusChange is an operator's request to move a tenant to Status.
+// TenantStatusChange is an operator's request to move a tenant to Status. TrialDays and PlanID shape the fresh
+// Flexprice Cloud trial of a move to trialing; zero values mean the plan's own trial length and the default plan.
 type TenantStatusChange struct {
-	Status types.TenantInternalStatus
-
-	// TrialDays is the length of the fresh Flexprice Cloud trial when Status is trialing; 0 keeps the plan's own length.
+	Status    types.TenantInternalStatus
 	TrialDays int
+	PlanID    string
 }
 
 // SetTenantStatus updates a tenant's internal status from the admin API, syncing its Flexprice Cloud
@@ -102,10 +103,16 @@ func (s *selfBillingService) SetTenantStatus(ctx context.Context, tenantID strin
 			"from", prev,
 			"to", target,
 			"trial_days", change.TrialDays,
+			"plan_id", change.PlanID,
 			"cloud_synced", s.syncsToCloud(tenantID),
 		)
 
 		event, reason := adminStatusAlert(target)
+		trialPlanID := ""
+		if event == alertTrialStarted {
+			trialPlanID = lo.CoalesceOrEmpty(change.PlanID, s.Config.Billing.DefaultPlanID)
+		}
+
 		s.notify(ctx, alert{
 			Event:      event,
 			TenantID:   updated.ID,
@@ -115,14 +122,13 @@ func (s *selfBillingService) SetTenantStatus(ctx context.Context, tenantID strin
 			ToStatus:   target,
 			Reason:     reason,
 			TrialDays:  change.TrialDays,
+			PlanID:     trialPlanID,
 		})
 	}
 
 	return updated, nil
 }
 
-// syncsToCloud reports whether the tenant has a Flexprice Cloud customer to keep in step: self-billing is on and
-// the tenant is not the billing tenant itself.
 func (s *selfBillingService) syncsToCloud(tenantID string) bool {
 	return s.enabled() && !s.Config.Billing.IsBillingTenant(tenantID)
 }
@@ -186,9 +192,9 @@ func (s *selfBillingService) syncRemoteForStatusChange(ctx context.Context, t *t
 				return err
 			}
 		}
-		// A trial still running is kept at the plan's length; a chosen length always starts a fresh one.
 		runningTrial := sub != nil && sub.status == types.SubscriptionStatusTrialing && (sub.trialEnd == nil || sub.trialEnd.After(clock.Now()))
-		if runningTrial && change.TrialDays == 0 {
+		customTrial := change.TrialDays > 0 || change.PlanID != ""
+		if runningTrial && !customTrial {
 			return nil
 		}
 		if sub != nil && (sub.status == types.SubscriptionStatusIncomplete || sub.status == types.SubscriptionStatusTrialing) {
@@ -205,14 +211,16 @@ func (s *selfBillingService) syncRemoteForStatusChange(ctx context.Context, t *t
 				return err
 			}
 		}
-		return s.client.CreateTrial(ctx, extID, change.TrialDays)
+		return s.client.CreateTrial(ctx, trialInput{
+			extID:     extID,
+			planID:    change.PlanID,
+			trialDays: change.TrialDays,
+		})
 	}
 
 	return nil
 }
 
-// adminStatusAlert is the alert for an operator's status change. Trialing is only reached from suspended, with a
-// fresh trial.
 func adminStatusAlert(target types.TenantInternalStatus) (alertEvent, suspensionReason) {
 	switch target {
 	case types.TenantInternalStatusActive:

@@ -377,7 +377,7 @@ func TestSetTenantStatus(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, trialing, got.InternalStatus)
 		assert.Equal(t, 1, fc.trialsStarted)
-		assert.Equal(t, []int{0}, fc.trialDays)
+		assert.Equal(t, []trialInput{{extID: "us:t1"}}, fc.createdTrials)
 		assert.Empty(t, fc.cancelledSubs)
 		assert.Equal(t, types.SubscriptionStatusTrialing, fc.subs["us:t1"].status)
 
@@ -386,6 +386,38 @@ func TestSetTenantStatus(t *testing.T) {
 		assert.Equal(t, suspended, alerts[0].FromStatus)
 		assert.Equal(t, trialing, alerts[0].ToStatus)
 		assert.Zero(t, alerts[0].TrialDays)
+		assert.Equal(t, s.Config.Billing.DefaultPlanID, alerts[0].PlanID)
+	})
+
+	t.Run("suspended to trialing creates the trial on the chosen plan", func(t *testing.T) {
+		fc := newFakeClient()
+		fc.subs["us:t1"] = &remoteSubscription{id: "sub_old", planID: "plan_1", status: types.SubscriptionStatusCancelled}
+		s, d := newTestService(fc)
+		sink := newAlertSink(t, s)
+		seedTenant(t, d, "t1", suspended)
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: trialing, PlanID: "plan_custom"})
+		require.NoError(t, err)
+		assert.Equal(t, trialing, got.InternalStatus)
+		assert.Equal(t, []trialInput{{extID: "us:t1", planID: "plan_custom"}}, fc.createdTrials)
+
+		alerts := sink.waitFor(t, 1)
+		assert.Equal(t, alertTrialStarted, alerts[0].Event)
+		assert.Equal(t, "plan_custom", alerts[0].PlanID)
+	})
+
+	t.Run("suspended to trialing replaces a running trial when a plan is chosen", func(t *testing.T) {
+		trialEnd := time.Now().Add(48 * time.Hour)
+		fc := newFakeClient()
+		fc.subs["us:t1"] = &remoteSubscription{id: "sub_running", planID: "plan_1", status: types.SubscriptionStatusTrialing, trialEnd: &trialEnd}
+		s, d := newTestService(fc)
+		seedTenant(t, d, "t1", suspended)
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: trialing, PlanID: "plan_custom"})
+		require.NoError(t, err)
+		assert.Equal(t, trialing, got.InternalStatus)
+		assert.Equal(t, []trialInput{{extID: "us:t1", planID: "plan_custom"}}, fc.createdTrials)
+		assert.Equal(t, "sub_new_us:t1", fc.subs["us:t1"].id)
 	})
 
 	t.Run("suspended to trialing creates the trial with the chosen length", func(t *testing.T) {
@@ -398,7 +430,7 @@ func TestSetTenantStatus(t *testing.T) {
 		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: trialing, TrialDays: 30})
 		require.NoError(t, err)
 		assert.Equal(t, trialing, got.InternalStatus)
-		assert.Equal(t, []int{30}, fc.trialDays)
+		assert.Equal(t, []trialInput{{extID: "us:t1", trialDays: 30}}, fc.createdTrials)
 
 		alerts := sink.waitFor(t, 1)
 		assert.Equal(t, alertTrialStarted, alerts[0].Event)
@@ -430,7 +462,7 @@ func TestSetTenantStatus(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, trialing, got.InternalStatus)
 		assert.Equal(t, []string{"us:t1"}, fc.trialsEnded)
-		assert.Equal(t, []int{7}, fc.trialDays)
+		assert.Equal(t, []trialInput{{extID: "us:t1", trialDays: 7}}, fc.createdTrials)
 		assert.Equal(t, "sub_new_us:t1", fc.subs["us:t1"].id)
 	})
 

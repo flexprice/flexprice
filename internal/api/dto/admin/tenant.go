@@ -185,15 +185,14 @@ func NewTenantDetailResponse(t *tenant.Tenant) *TenantDetailResponse {
 	return resp
 }
 
-// maxTrialDays caps an operator-chosen trial at one year.
 const maxTrialDays = 365
 
+// UpdateTenantStatusRequest moves a tenant to InternalStatus. TrialDays and PlanID apply only to trialing: they set
+// the length and plan of the new Flexprice Cloud trial, defaulting to the plan's own length and the default plan.
 type UpdateTenantStatusRequest struct {
 	InternalStatus types.TenantInternalStatus `json:"internal_status"`
-
-	// TrialDays is the length of the new Flexprice Cloud trial when moving a tenant to trialing; omitted keeps the
-	// plan's own trial length.
-	TrialDays *int `json:"trial_days,omitempty"`
+	TrialDays      *int                       `json:"trial_days,omitempty"`
+	PlanID         string                     `json:"plan_id,omitempty"`
 }
 
 func (r *UpdateTenantStatusRequest) Validate() error {
@@ -205,14 +204,19 @@ func (r *UpdateTenantStatusRequest) Validate() error {
 	if err := r.InternalStatus.Validate(); err != nil {
 		return err
 	}
-	if r.TrialDays == nil {
+
+	r.PlanID = strings.TrimSpace(r.PlanID)
+	if r.TrialDays == nil && r.PlanID == "" {
 		return nil
 	}
 
 	if r.InternalStatus != types.TenantInternalStatusTrialing {
-		return ierr.NewError("trial_days is only allowed with internal_status trialing").
-			WithHint("Remove trial_days, or set internal_status to trialing").
+		return ierr.NewError("trial_days and plan_id are only allowed with internal_status trialing").
+			WithHint("Remove trial_days and plan_id, or set internal_status to trialing").
 			Mark(ierr.ErrValidation)
+	}
+	if r.TrialDays == nil {
+		return nil
 	}
 
 	trialDays := lo.FromPtr(r.TrialDays)

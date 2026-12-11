@@ -673,7 +673,7 @@ type stubSelfBillingService struct {
 	ctx           context.Context
 	tenantID      string
 	target        types.TenantInternalStatus
-	trialDays     int
+	change        selfbilling.TenantStatusChange
 	resp          *tenant.Tenant
 	err           error
 	activeCreated []string
@@ -683,7 +683,7 @@ func (s *stubSelfBillingService) SetTenantStatus(ctx context.Context, tenantID s
 	s.ctx = ctx
 	s.tenantID = tenantID
 	s.target = change.Status
-	s.trialDays = change.TrialDays
+	s.change = change
 	return s.resp, s.err
 }
 
@@ -717,7 +717,7 @@ func TestUpdateTenantStatus(t *testing.T) {
 		assert.Equal(t, types.TenantInternalStatusActive, resp.InternalStatus)
 	})
 
-	t.Run("passes the chosen trial length to self-billing", func(t *testing.T) {
+	t.Run("passes the chosen trial length and plan to self-billing", func(t *testing.T) {
 		d := newTenantTestDeps(t)
 		stub := &stubSelfBillingService{
 			resp: &tenant.Tenant{ID: "tenant_acme", InternalStatus: types.TenantInternalStatusTrialing},
@@ -727,11 +727,15 @@ func TestUpdateTenantStatus(t *testing.T) {
 		_, err := svc.UpdateTenantStatus(context.Background(), "tenant_acme", admindto.UpdateTenantStatusRequest{
 			InternalStatus: types.TenantInternalStatusTrialing,
 			TrialDays:      lo.ToPtr(30),
+			PlanID:         "plan_custom",
 		})
 
 		require.NoError(t, err)
-		assert.Equal(t, types.TenantInternalStatusTrialing, stub.target)
-		assert.Equal(t, 30, stub.trialDays)
+		assert.Equal(t, selfbilling.TenantStatusChange{
+			Status:    types.TenantInternalStatusTrialing,
+			TrialDays: 30,
+			PlanID:    "plan_custom",
+		}, stub.change)
 	})
 
 	t.Run("rejects invalid status before calling self-billing", func(t *testing.T) {

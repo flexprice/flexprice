@@ -102,7 +102,7 @@ func (c *remoteClient) StartTrial(ctx context.Context, extID string) (bool, erro
 		return false, err
 	}
 
-	if err := c.CreateTrial(ctx, extID, 0); err != nil {
+	if err := c.CreateTrial(ctx, trialInput{extID: extID}); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -110,16 +110,16 @@ func (c *remoteClient) StartTrial(ctx context.Context, extID string) (bool, erro
 
 // CreateTrial sends trial_period_days only for an override: Cloud reads an absent value as the plan's trial length
 // and 0 as no trial.
-func (c *remoteClient) CreateTrial(ctx context.Context, extID string, trialDays int) error {
+func (c *remoteClient) CreateTrial(ctx context.Context, in trialInput) error {
 	req := sdktypes.CreateSubscriptionRequest{
-		ExternalCustomerID: lo.ToPtr(extID),
-		PlanID:             c.defaultPlanID,
+		ExternalCustomerID: lo.ToPtr(in.extID),
+		PlanID:             lo.CoalesceOrEmpty(in.planID, c.defaultPlanID),
 		Currency:           trialCurrency,
 		BillingPeriod:      trialBillingPeriod,
 		PaymentBehavior:    lo.ToPtr(trialPaymentBehavior),
 	}
-	if trialDays > 0 {
-		req.TrialPeriodDays = lo.ToPtr(int64(trialDays))
+	if in.trialDays > 0 {
+		req.TrialPeriodDays = lo.ToPtr(int64(in.trialDays))
 	}
 	if _, err := c.sdk.Subscriptions.CreateSubscription(ctx, req); err != nil {
 		return cloudErr(err)

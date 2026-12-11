@@ -207,6 +207,7 @@ func (s *tenantService) UpdateTenantStatus(ctx context.Context, tenantID string,
 	t, err := s.selfBilling.SetTenantStatus(ctx, tenantID, selfbilling.TenantStatusChange{
 		Status:    req.InternalStatus,
 		TrialDays: lo.FromPtr(req.TrialDays),
+		PlanID:    req.PlanID,
 	})
 	if err != nil {
 		return nil, err
