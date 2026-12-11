@@ -35,8 +35,8 @@ Non-goals:
 
 ## 3. Bank lines and payments
 
-Cash application lists only bank statement lines: every row is a `bank_transactions` row (`kind: bank_transaction`),
-confirmed by a person (`matched_by: USER`) or by auto-apply (`matched_by: SYSTEM`). Gateway, payment-link, recorded and
+Cash application lists only bank statement lines: every row is a `bank_transactions` row, confirmed by a person or by
+auto-apply (`confirmed_by` is the system actor `bank_auto_apply`). Gateway, payment-link, recorded and
 API payments live in `payments` and are listed on the Payments tab (`GET /payments`), never here.
 
 A confirmed line writes payments with `bank_transaction_id` set; they are not rows of their own, the line shows them.
@@ -347,8 +347,8 @@ Locks are taken in one order: the line, its invoices by id, then the wallet.
 
 In the same transaction, every other PENDING line whose suggestion (split or candidates) names an invoice this
 confirmation pays is suggested again against what the invoices now owe. A line left with no invoice stays with its
-customer as `DOUBLE_PAYMENT`, with `match_evidence.displaced_by` (`bank_transaction_id`, `value_date`, `invoice_ids`,
-`invoice_numbers`) and the reason "<invoices> already paid by the bank line of <date>; check whether this is a second
+customer as `DOUBLE_PAYMENT`, with `match_evidence.displaced_by` (`bank_transaction_id`, `value_date`, `invoice_ids`)
+and the reason "<invoices> already paid by the bank line of <date>; check whether this is a second
 payment"; later re-classifications keep it while no invoice is found. A split paying an invoice more than it owes is a
 409 ("Put no more on an invoice than it owes; keep the rest as credit or write it off"), checked again under the
 invoice lock, in `confirm-batch` too.
@@ -398,8 +398,7 @@ idempotency keys, after-commit effects, displaced-suggestion refresh); the rule 
 lock, and a line that no longer qualifies there is skipped. So a later line naming an invoice an earlier one paid is
 re-suggested before it is judged, and no invoice is paid twice. The run acts as the system actor `bank_auto_apply`
 ("Bank auto-apply" in the audit log), so `confirmed_by`, and `created_by`/`updated_by` on the line and its payments,
-are that actor, never the uploader. The line records `match_evidence.auto_applied`; the transactions list shows
-`matched_by` `SYSTEM`. A line auto-apply cannot confirm stays PENDING with `match_evidence.auto_apply_error` set to a
+are that actor, never the uploader. The line records `match_evidence.auto_applied`. A line auto-apply cannot confirm stays PENDING with `match_evidence.auto_apply_error` set to a
 fixed reason (only that field changes, under the line's lock); a failure never fails the run. Undo is the same as for a
 person's confirmation.
 
@@ -421,7 +420,7 @@ unaffected.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/transactions` | bank lines only; `view`, `kind` (`bank_transaction` or left out; `payment` is a 400), `reconciliation_status`, `customer_id`, `currency`, `q` (payer, narration, customer name, invoice number suggested, applied or among the candidates, statement transaction id, line id, or amount written with a symbol, code or grouping commas), `received_from`, `received_to`, `file_sha256` (repeated or comma-separated), `classification`, `include=summary` |
+| GET | `/transactions` | bank lines only; `view`, `reconciliation_status`, `customer_id`, `currency`, `q` (payer, narration, customer name, invoice number suggested, applied or among the candidates, statement transaction id, line id, or amount written with a symbol, code or grouping commas), `received_from`, `received_to`, `file_sha256` (repeated or comma-separated), `classification`, `include=summary` |
 | GET, PUT | `/bank-transactions/{id}` | read; save customer and split |
 | POST | `/bank-transactions/{id}/confirm`, `/reopen`, `/ignore`, `/duplicate` | §9 |
 | POST | `/bank-transactions/confirm-batch` (`ids`, `received_from`, `received_to`, `currency`, `auto_apply`, `dry_run`) | bulk |
@@ -431,8 +430,7 @@ unaffected.
 | GET, DELETE | `/customer-aliases`, `/customer-aliases/{id}` | aliases |
 | GET | `/payments` | existing list, plus the `bank_transaction_id` field and filter |
 
-Each `/transactions` row carries `kind` (always `bank_transaction`), `status`, `customer`, `matched_by` and
-`bank_transaction`. The summary, under every filter but `view`, has tab counts (`all`, `needs_review`, `matched`, `excluded`), per-currency
+Each `/transactions` row carries `customer` (chosen, else suggested) and `bank_transaction`. The summary, under every filter but `view`, has tab counts (`all`, `needs_review`, `matched`, `excluded`), per-currency
 `needs_review_amount`, `unmatched_cash` (pending lines) and `matched_in_range`, and `available_currencies`; amounts are
 never summed across currencies. `auto_match`, per currency, counts the customer payments among the bank lines (lines
 not ignored, not duplicates and not `NOT_CUSTOMER_PAYMENT`) by how they were matched: `auto_applied`,
@@ -484,8 +482,7 @@ Service tests on in-memory stores, `-race` clean:
 - confirm: multi-invoice, overpayment to wallet, write-off, validation, stale invoice, checkout gate, `paid_at`,
   re-confirm conflict, lock order, confirm-batch currency;
 - undo: invoice reopened, wallet reversed, reconfirm; blocked when synced, refunded or spent;
-- the `/payments` guard; payments never classified, sent to the AI or listed as rows, `kind=payment` refused,
-  `matched_by`;
+- the `/payments` guard; payments never classified, sent to the AI or listed as rows;
 - the list and summary (tabs, counts per currency, auto-match, search, sort); classification, AI stage and fallbacks;
   progress and Resume;
 - aliases: account, name, latest wins, forgotten on undo;

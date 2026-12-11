@@ -390,7 +390,6 @@ func (s *PaymentMatchingSuite) TestConfirmRefreshesSuggestionsItDisplaced() {
 	s.Require().NotNil(displaced.MatchEvidence.DisplacedBy)
 	s.Equal(second, displaced.MatchEvidence.DisplacedBy.BankTransactionID)
 	s.Equal([]string{"inv_MOCK-OD-45-1"}, displaced.MatchEvidence.DisplacedBy.InvoiceIDs)
-	s.Equal([]string{"MOCK-OD-45-1"}, displaced.MatchEvidence.DisplacedBy.InvoiceNumbers)
 	s.Contains(displaced.MatchEvidence.Reasons[0], "MOCK-OD-45-1 already paid by the bank line of 26 Nov 2026")
 
 	_, err = s.matching.Confirm(ctx, first, dto.ConfirmBankTransactionRequest{CustomerID: lo.ToPtr("cust_juniper"), Split: split(0, 0, pays("inv_MOCK-OD-45-1", 7035))})

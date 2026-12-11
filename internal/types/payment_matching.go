@@ -48,14 +48,6 @@ const (
 	MatchRuleAI MatchRule = "AI"
 )
 
-// TransactionKind is the kind of a transactions row: always a bank statement line. Payment is refused by the list.
-type TransactionKind string
-
-const (
-	TransactionKindBankTransaction TransactionKind = "bank_transaction"
-	TransactionKindPayment         TransactionKind = "payment"
-)
-
 // PaymentView is a tab of the transactions surface.
 type PaymentView string
 
@@ -265,8 +257,6 @@ const MaxBankStatementBytes = 10 << 20
 type TransactionFilter struct {
 	*QueryFilter
 	View PaymentView `form:"view" json:"view,omitempty"`
-	// Kind is bank_transaction or empty; payment is refused (payments are listed by GET /payments).
-	Kind TransactionKind `form:"kind" json:"kind,omitempty" validate:"omitempty,oneof=bank_transaction"`
 	// ReconciliationStatus keeps bank lines in this status.
 	ReconciliationStatus BankTransactionStatus `form:"reconciliation_status" json:"reconciliation_status,omitempty" validate:"omitempty,oneof=PENDING CONFIRMED IGNORED DUPLICATE"`
 	CustomerID           string                `form:"customer_id" json:"customer_id,omitempty" validate:"omitempty,max=50"`
@@ -384,7 +374,6 @@ type DisplacedBy struct {
 	BankTransactionID string    `json:"bank_transaction_id"`
 	ValueDate         time.Time `json:"value_date"`
 	InvoiceIDs        []string  `json:"invoice_ids"`
-	InvoiceNumbers    []string  `json:"invoice_numbers,omitempty"`
 }
 
 // CustomerSignal is one source naming a customer for a bank line, with what it saw.

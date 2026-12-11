@@ -150,8 +150,10 @@ func (s *PaymentMatchingSuite) TestAutoApplyConfirmsCertainLinesOnImport() {
 	s.Run("the transactions list says the system matched it", func() {
 		list, err := s.matching.ListTransactions(ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), Include: types.TransactionListIncludeSummary})
 		s.Require().NoError(err)
-		matchedBy := lo.SliceToMap(list.Items, func(t *dto.TransactionResponse) (string, types.TransactionMatchedBy) { return t.ID, t.MatchedBy })
-		s.Equal(types.TransactionMatchedBySystem, matchedBy[ember])
+		confirmedBy := lo.SliceToMap(list.Items, func(t *dto.TransactionResponse) (string, string) {
+			return t.BankTransaction.ID, lo.FromPtr(t.BankTransaction.ConfirmedBy)
+		})
+		s.Equal(types.ActorIDBankAutoApply, confirmedBy[ember])
 
 		_, err = s.matching.Confirm(ctx, got["GRANITE SYSTEMS INC"].ID, dto.ConfirmBankTransactionRequest{})
 		s.Require().NoError(err)

@@ -24,11 +24,6 @@ func (s *paymentMatchingService) ListTransactions(ctx context.Context, filter *t
 			WithHint("view is one of all, needs_review, matched, excluded").
 			Mark(ierr.ErrValidation)
 	}
-	if filter.Kind == types.TransactionKindPayment {
-		return nil, ierr.NewError("transactions are bank statement lines only").
-			WithHint("Payments are listed by GET /payments; kind is bank_transaction or left out").
-			Mark(ierr.ErrValidation)
-	}
 	if err := validator.ValidateRequest(filter); err != nil {
 		return nil, err
 	}
@@ -93,11 +88,7 @@ func (s *paymentMatchingService) transactionResponses(ctx context.Context, lines
 		if customer == nil && line.Match != nil {
 			customer = line.Match.SuggestedCustomer
 		}
-		items = append(items, &dto.TransactionResponse{
-			Kind: types.TransactionKindBankTransaction, ID: line.ID, Amount: line.Amount, Currency: line.Currency,
-			ReceivedAt: line.ValueDate, Status: string(line.ReconciliationStatus), Customer: customer, BankTransaction: line,
-			MatchedBy: s.matchedBy(line),
-		})
+		items = append(items, &dto.TransactionResponse{Customer: customer, BankTransaction: line})
 	}
 	return items, nil
 }
@@ -314,16 +305,4 @@ func (s *paymentMatchingService) customerNames(ctx context.Context, ids []string
 		result[c.ID] = c.Name
 	}
 	return result, nil
-}
-
-// matchedBy is who confirmed a bank line: SYSTEM when auto-apply did, USER when a person did; empty while not confirmed.
-func (s *paymentMatchingService) matchedBy(line *dto.BankTransactionResponse) types.TransactionMatchedBy {
-	switch {
-	case line.ReconciliationStatus != types.BankTransactionStatusConfirmed:
-		return ""
-	case line.Match != nil && line.Match.Evidence != nil && line.Match.Evidence.AutoApplied:
-		return types.TransactionMatchedBySystem
-	default:
-		return types.TransactionMatchedByUser
-	}
 }

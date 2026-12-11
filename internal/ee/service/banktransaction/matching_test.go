@@ -128,7 +128,7 @@ func upload(name string, data []byte, req dto.PaymentImportRequest) PaymentImpor
 
 // classifications maps each bank line's payer to it, oldest first; the second Cobalt line gets a suffix.
 func (s *PaymentMatchingSuite) classifications(ctx context.Context) map[string]*dto.BankTransactionResponse {
-	filter := &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), Kind: types.TransactionKindBankTransaction}
+	filter := &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter()}
 	filter.Sort, filter.Order = lo.ToPtr("received_at"), lo.ToPtr("asc")
 	list, err := s.matching.ListTransactions(ctx, filter)
 	s.Require().NoError(err)
@@ -513,7 +513,7 @@ func (s *PaymentMatchingSuite) TestConfirmWritesPaymentsInvoicesAndCredit() {
 		list, err := s.matching.ListTransactions(ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), View: types.PaymentViewMatched})
 		s.Require().NoError(err)
 		s.Len(list.Items, 3)
-		s.True(lo.EveryBy(list.Items, func(t *dto.TransactionResponse) bool { return t.Kind == types.TransactionKindBankTransaction }))
+		s.True(lo.EveryBy(list.Items, func(t *dto.TransactionResponse) bool { return t.BankTransaction != nil }))
 	})
 
 	s.Run("every generated value fits its Postgres column", func() {
@@ -893,11 +893,10 @@ func (s *PaymentMatchingSuite) TestTransactionsListAndSummary() {
 	s.Require().NoError(err)
 	s.Len(all.Items, 12, "the 12 bank lines; neither the gateway payment nor the confirmed line's payment is a row")
 	for _, item := range all.Items {
-		s.Equal(types.TransactionKindBankTransaction, item.Kind)
 		s.NotNil(item.BankTransaction)
 	}
 	for i := 1; i < len(all.Items); i++ {
-		s.False(all.Items[i].ReceivedAt.After(all.Items[i-1].ReceivedAt), "newest money first")
+		s.False(all.Items[i].BankTransaction.ValueDate.After(all.Items[i-1].BankTransaction.ValueDate), "newest money first")
 	}
 	s.Require().NotNil(all.Summary)
 	s.Equal(12, all.Summary.Counts[types.PaymentViewAll])
@@ -908,16 +907,13 @@ func (s *PaymentMatchingSuite) TestTransactionsListAndSummary() {
 	review, err := s.matching.ListTransactions(ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), View: types.PaymentViewNeedsReview})
 	s.Require().NoError(err)
 	s.Len(review.Items, 11)
-	s.Contains(lo.Map(review.Items, func(i *dto.TransactionResponse, _ int) string { return i.ID }), got["HOOLI INC"].ID, "an unknown payer waits for a person too")
+	s.Contains(lo.Map(review.Items, func(i *dto.TransactionResponse, _ int) string { return i.BankTransaction.ID }), got["HOOLI INC"].ID, "an unknown payer waits for a person too")
 	_, err = s.matching.ListTransactions(ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), View: "unmatched"})
 	s.True(ierr.IsValidation(err), "the unmatched view is gone")
 	s.Equal([]string{"usd"}, all.Summary.AvailableCurrencies, "the gateway payment's inr is not a line's")
 	s.NotContains(all.Summary.MatchedInRange, "inr")
 	s.True(decimal.NewFromInt(9065).Equal(all.Summary.MatchedInRange["usd"]))
 	s.True(decimal.RequireFromString("110607.37").Equal(all.Summary.UnmatchedCash["usd"]), "every pending usd line: %s", all.Summary.UnmatchedCash["usd"])
-
-	_, err = s.matching.ListTransactions(ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), Kind: types.TransactionKindPayment})
-	s.True(ierr.IsValidation(err), "payments are listed by GET /payments: %v", err)
 
 	for name, tc := range map[string]struct {
 		filter types.TransactionFilter
@@ -939,7 +935,6 @@ func (s *PaymentMatchingSuite) TestTransactionsListAndSummary() {
 		"amount with cents":                 {types.TransactionFilter{Q: "12,450.37"}, 1},
 		"other cents":                       {types.TransactionFilter{Q: "12450.38"}, 0},
 		"customer":                          {types.TransactionFilter{CustomerID: "cust_summit"}, 1},
-		"kind":                              {types.TransactionFilter{Kind: types.TransactionKindBankTransaction}, 12},
 		"status":                            {types.TransactionFilter{ReconciliationStatus: types.BankTransactionStatusConfirmed}, 1},
 		"classification":                    {types.TransactionFilter{Classifications: []types.MatchClassification{types.MatchClassificationExactMatch}}, 3},
 		"classifications, comma-separated":  {types.TransactionFilter{Classifications: []types.MatchClassification{"EXACT_MATCH,PARTIAL_PAYMENT"}}, 4},
@@ -1208,7 +1203,8 @@ func (s *PaymentMatchingSuite) TestImportUnderTheChosenAccount() {
 // A legacy binary .xls is refused with a hint to save it as .xlsx or CSV; the console converts it before upload.
 func (s *PaymentMatchingSuite) TestImportOfALegacyXLSIsRefused() {
 	ctx := s.GetContext()
-	_, err := s.imports.Preview(ctx, upload("hdfc.xls", readStatementFixture(s.T(), "hdfc-statement.xls"), dto.PaymentImportRequest{}))
+	legacy := append(append([]byte{}, ole2Magic...), make([]byte, 504)...)
+	_, err := s.imports.Preview(ctx, upload("hdfc.xls", legacy, dto.PaymentImportRequest{}))
 	s.True(ierr.IsValidation(err), "%v", err)
 	s.Equal("This is an old Excel (.xls) file. Open it in Excel, save it as .xlsx or CSV, and upload that.", cerrors.FlattenHints(err))
 }
@@ -1628,10 +1624,13 @@ func (s *PaymentMatchingSuite) TestPaymentRowsAreMatchedBySystemAndNeverMatched(
 
 	list, err := matching.ListTransactions(ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter()})
 	s.Require().NoError(err)
-	matchedBy := lo.SliceToMap(list.Items, func(t *dto.TransactionResponse) (string, types.TransactionMatchedBy) { return t.ID, t.MatchedBy })
-	s.NotContains(matchedBy, "pay_recorded", "a payment is not a transactions row")
-	s.NotContains(matchedBy, "pay_link")
-	s.Equal(types.TransactionMatchedByUser, matchedBy[line], "a confirmed bank line was matched by a person")
+	confirmedBy := lo.SliceToMap(list.Items, func(t *dto.TransactionResponse) (string, string) {
+		return t.BankTransaction.ID, lo.FromPtr(t.BankTransaction.ConfirmedBy)
+	})
+	s.NotContains(confirmedBy, "pay_recorded", "a payment is not a transactions row")
+	s.NotContains(confirmedBy, "pay_link")
+	s.NotEqual(types.ActorIDBankAutoApply, confirmedBy[line], "a confirmed bank line was matched by a person")
+	s.NotEmpty(confirmedBy[line])
 }
 
 // A currency column gives each row its own currency; preview totals are per currency, never summed across them.
@@ -1722,7 +1721,7 @@ func (s *PaymentMatchingSuite) TestImportOfEnteredLines() {
 		detail, err := s.matching.GetBankTransaction(ctx, committed.Rows[2].BankTransactionID)
 		s.Require().NoError(err)
 		s.Equal(types.BankTransactionSourceStatementUpload, detail.Source)
-		list, err := s.matching.ListTransactions(ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), Kind: types.TransactionKindBankTransaction})
+		list, err := s.matching.ListTransactions(ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter()})
 		s.Require().NoError(err)
 		s.Require().NotEmpty(list.Items)
 		for _, item := range list.Items {

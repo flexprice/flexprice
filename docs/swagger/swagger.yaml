@@ -11858,29 +11858,10 @@ definitions:
     type: object
   TransactionResponse:
     properties:
-      amount:
-        type: string
       bank_transaction:
         $ref: '#/definitions/BankTransactionResponse'
-      currency:
-        type: string
       customer:
         $ref: '#/definitions/PaymentCustomer'
-      id:
-        type: string
-      kind:
-        $ref: '#/definitions/types.TransactionKind'
-      matched_by:
-        allOf:
-        - $ref: '#/definitions/types.TransactionMatchedBy'
-        description: |-
-          MatchedBy is SYSTEM on a line auto-apply confirmed, USER on a line a person confirmed, and absent on a line not
-          confirmed.
-      received_at:
-        type: string
-      status:
-        description: Status is the line's reconciliation_status.
-        type: string
     type: object
   TransactionSummaryResponse:
     properties:
@@ -19534,10 +19515,6 @@ definitions:
         items:
           type: string
         type: array
-      invoice_numbers:
-        items:
-          type: string
-        type: array
       value_date:
         type: string
     type: object
@@ -20093,28 +20070,12 @@ definitions:
     - StatementRowStatusConflict
     - StatementRowStatusDebitIgnored
     - StatementRowStatusUnparseable
-  types.TransactionKind:
-    enum:
-    - bank_transaction
-    - payment
-    type: string
-    x-enum-varnames:
-    - TransactionKindBankTransaction
-    - TransactionKindPayment
   types.TransactionListInclude:
     enum:
     - summary
     type: string
     x-enum-varnames:
     - TransactionListIncludeSummary
-  types.TransactionMatchedBy:
-    enum:
-    - SYSTEM
-    - USER
-    type: string
-    x-enum-varnames:
-    - TransactionMatchedBySystem
-    - TransactionMatchedByUser
   types.UPIDetails:
     properties:
       vpa:
@@ -32904,17 +32865,6 @@ paths:
         type: string
         x-enum-varnames:
         - TransactionListIncludeSummary
-      - description: Kind is bank_transaction or empty; payment is refused (payments
-          are listed by GET /payments).
-        enum:
-        - bank_transaction
-        - payment
-        in: query
-        name: kind
-        type: string
-        x-enum-varnames:
-        - TransactionKindBankTransaction
-        - TransactionKindPayment
       - in: query
         maximum: 1000
         minimum: 1

@@ -7,16 +7,6 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 )
 
-// TransactionMatchedBy says who tied a transaction to its invoices: SYSTEM for a payment that named its invoice when
-// it was created (Record payment, payment link, gateway, API), which never goes through matching, and for a bank line
-// auto-apply confirmed; USER for a bank line a person confirmed.
-type TransactionMatchedBy string
-
-const (
-	TransactionMatchedBySystem TransactionMatchedBy = "SYSTEM"
-	TransactionMatchedByUser   TransactionMatchedBy = "USER"
-)
-
 // BankTransactionSource is how a bank line reached flexprice. statement_upload covers uploaded statements and lines
 // typed in the upload; bank feeds (plaid) and gateway payouts (stripe, razorpay) would be later values.
 type BankTransactionSource string

@@ -17276,20 +17276,6 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
-                        "enum": [
-                            "bank_transaction",
-                            "payment"
-                        ],
-                        "type": "string",
-                        "x-enum-varnames": [
-                            "TransactionKindBankTransaction",
-                            "TransactionKindPayment"
-                        ],
-                        "description": "Kind is bank_transaction or empty; payment is refused (payments are listed by GET /payments).",
-                        "name": "kind",
-                        "in": "query"
-                    },
-                    {
                         "maximum": 1000,
                         "minimum": 1,
                         "type": "integer",
@@ -37006,38 +36992,11 @@ const docTemplate = `{
         "TransactionResponse": {
             "type": "object",
             "properties": {
-                "amount": {
-                    "type": "string"
-                },
                 "bank_transaction": {
                     "$ref": "#/definitions/BankTransactionResponse"
                 },
-                "currency": {
-                    "type": "string"
-                },
                 "customer": {
                     "$ref": "#/definitions/PaymentCustomer"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "kind": {
-                    "$ref": "#/definitions/types.TransactionKind"
-                },
-                "matched_by": {
-                    "description": "MatchedBy is SYSTEM on a line auto-apply confirmed, USER on a line a person confirmed, and absent on a line not\nconfirmed.",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/types.TransactionMatchedBy"
-                        }
-                    ]
-                },
-                "received_at": {
-                    "type": "string"
-                },
-                "status": {
-                    "description": "Status is the line's reconciliation_status.",
-                    "type": "string"
                 }
             }
         },
@@ -47382,12 +47341,6 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
-                "invoice_numbers": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
                 "value_date": {
                     "type": "string"
                 }
@@ -48116,17 +48069,6 @@ const docTemplate = `{
                 "StatementRowStatusUnparseable"
             ]
         },
-        "types.TransactionKind": {
-            "type": "string",
-            "enum": [
-                "bank_transaction",
-                "payment"
-            ],
-            "x-enum-varnames": [
-                "TransactionKindBankTransaction",
-                "TransactionKindPayment"
-            ]
-        },
         "types.TransactionListInclude": {
             "type": "string",
             "enum": [
@@ -48134,17 +48076,6 @@ const docTemplate = `{
             ],
             "x-enum-varnames": [
                 "TransactionListIncludeSummary"
-            ]
-        },
-        "types.TransactionMatchedBy": {
-            "type": "string",
-            "enum": [
-                "SYSTEM",
-                "USER"
-            ],
-            "x-enum-varnames": [
-                "TransactionMatchedBySystem",
-                "TransactionMatchedByUser"
             ]
         },
         "types.UPIDetails": {

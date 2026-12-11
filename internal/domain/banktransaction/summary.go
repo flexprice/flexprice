@@ -46,7 +46,6 @@ type ImportProgress struct {
 	FileName        string
 	CreatedAt       time.Time
 	Total           int
-	Decided         int
 	Identified      int
 	Matched         int
 	Classifications map[types.MatchClassification]int

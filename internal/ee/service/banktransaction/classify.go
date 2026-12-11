@@ -283,10 +283,10 @@ func (s *paymentMatchingService) displacedResult(run *classifyRun, line *banklin
 	for _, inv := range append(append([]*invoice.Invoice(nil), run.open...), run.paid...) {
 		numbers[inv.ID] = lo.FromPtr(inv.InvoiceNumber)
 	}
-	displaced.InvoiceNumbers = lo.Map(displaced.InvoiceIDs, func(id string, _ int) string { return lo.CoalesceOrEmpty(numbers[id], id) })
+	invoiceNumbers := lo.Map(displaced.InvoiceIDs, func(id string, _ int) string { return lo.CoalesceOrEmpty(numbers[id], id) })
 	result.classification, result.rule = types.MatchClassificationDoublePayment, types.MatchRuleNone
 	result.reasons = append([]string{fmt.Sprintf("%s already paid by the bank line of %s; check whether this is a second payment",
-		strings.Join(displaced.InvoiceNumbers, ", "), displaced.ValueDate.Format("2 Jan 2006"))}, result.reasons...)
+		strings.Join(invoiceNumbers, ", "), displaced.ValueDate.Format("2 Jan 2006"))}, result.reasons...)
 	return result, displaced
 }
 

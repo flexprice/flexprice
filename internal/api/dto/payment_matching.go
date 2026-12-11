@@ -156,18 +156,8 @@ type BankTransactionResponse struct {
 
 // TransactionResponse is one row of the transactions surface: a bank statement line.
 type TransactionResponse struct {
-	Kind       types.TransactionKind `json:"kind"`
-	ID         string                `json:"id"`
-	Amount     decimal.Decimal       `json:"amount" swaggertype:"string"`
-	Currency   string                `json:"currency"`
-	ReceivedAt time.Time             `json:"received_at"`
-	// Status is the line's reconciliation_status.
-	Status string `json:"status"`
-	// MatchedBy is SYSTEM on a line auto-apply confirmed, USER on a line a person confirmed, and absent on a line not
-	// confirmed.
-	MatchedBy       types.TransactionMatchedBy `json:"matched_by,omitempty"`
-	Customer        *PaymentCustomer           `json:"customer,omitempty"`
-	BankTransaction *BankTransactionResponse   `json:"bank_transaction,omitempty"`
+	Customer        *PaymentCustomer         `json:"customer,omitempty"`
+	BankTransaction *BankTransactionResponse `json:"bank_transaction,omitempty"`
 }
 
 // ListTransactionsResponse is a page of the transactions surface.

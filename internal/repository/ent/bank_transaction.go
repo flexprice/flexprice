@@ -572,7 +572,7 @@ func (r *bankTransactionRepository) ImportProgress(ctx context.Context, fileSHA2
 	progress := &domainBankTransaction.ImportProgress{FileSHA256: fileSHA256, Classifications: map[types.MatchClassification]int{}, AIStatuses: map[types.AIStatus]int{}}
 	var fileName *string
 	var startedAt *time.Time
-	totals, err := client.QueryContext(ctx, `SELECT count(*), count(*) FILTER (WHERE `+decided+`),`+
+	totals, err := client.QueryContext(ctx, `SELECT count(*),`+
 		` count(*) FILTER (WHERE `+decided+` OR jsonb_typeof(b.match_evidence -> 'customer_signals') = 'array'),`+
 		` count(*) FILTER (WHERE `+decided+` OR b.classified_at IS NOT NULL),`+
 		` count(*) FILTER (WHERE `+aiRetryable+`),`+
@@ -580,7 +580,7 @@ func (r *bankTransactionRepository) ImportProgress(ctx context.Context, fileSHA2
 	if err != nil {
 		return nil, ierr.WithError(err).WithHint("Failed to read the import's progress").Mark(ierr.ErrDatabase)
 	}
-	if err := scanOne(totals, &progress.Total, &progress.Decided, &progress.Identified, &progress.Matched, &progress.AIRetryable, &fileName, &startedAt); err != nil {
+	if err := scanOne(totals, &progress.Total, &progress.Identified, &progress.Matched, &progress.AIRetryable, &fileName, &startedAt); err != nil {
 		return nil, ierr.WithError(err).WithHint("Failed to read the import's progress").Mark(ierr.ErrDatabase)
 	}
 	progress.FileName, progress.CreatedAt = lo.FromPtr(fileName), lo.FromPtr(startedAt)

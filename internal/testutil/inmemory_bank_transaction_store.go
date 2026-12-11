@@ -453,7 +453,6 @@ func (s *InMemoryBankTransactionStore) ImportProgress(ctx context.Context, fileS
 			progress.CreatedAt, progress.FileName = l.CreatedAt, lo.FromPtr(l.FileName)
 		}
 		if !l.IsPending() {
-			progress.Decided++
 			progress.Identified++
 			progress.Matched++
 			continue

@@ -20762,26 +20762,6 @@
             ]
           },
           {
-            "name": "kind",
-            "in": "query",
-            "description": "Kind is bank_transaction or empty; payment is refused (payments are listed by GET /payments).",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "bank_transaction",
-                "payment"
-              ],
-              "x-enum-varnames": [
-                "TransactionKindBankTransaction",
-                "TransactionKindPayment"
-              ]
-            },
-            "x-enum-varnames": [
-              "TransactionKindBankTransaction",
-              "TransactionKindPayment"
-            ]
-          },
-          {
             "name": "limit",
             "in": "query",
             "schema": {
@@ -38270,34 +38250,11 @@
       "TransactionResponse": {
         "type": "object",
         "properties": {
-          "amount": {
-            "type": "string"
-          },
           "bank_transaction": {
             "$ref": "#/components/schemas/BankTransactionResponse"
           },
-          "currency": {
-            "type": "string"
-          },
           "customer": {
             "$ref": "#/components/schemas/PaymentCustomer"
-          },
-          "id": {
-            "type": "string"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/types.TransactionKind"
-          },
-          "matched_by": {
-            "$ref": "#/components/schemas/types.TransactionMatchedBy"
-          },
-          "received_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "status": {
-            "type": "string",
-            "description": "Status is the line's reconciliation_status."
           }
         }
       },
@@ -48743,12 +48700,6 @@
               "type": "string"
             }
           },
-          "invoice_numbers": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "value_date": {
             "type": "string",
             "format": "date-time"
@@ -49503,18 +49454,6 @@
         ],
         "x-speakeasy-name-override": "StatementRowStatus"
       },
-      "types.TransactionKind": {
-        "type": "string",
-        "enum": [
-          "bank_transaction",
-          "payment"
-        ],
-        "x-enum-varnames": [
-          "TransactionKindBankTransaction",
-          "TransactionKindPayment"
-        ],
-        "x-speakeasy-name-override": "TransactionKind"
-      },
       "types.TransactionListInclude": {
         "type": "string",
         "enum": [
@@ -49524,18 +49463,6 @@
           "TransactionListIncludeSummary"
         ],
         "x-speakeasy-name-override": "TransactionListInclude"
-      },
-      "types.TransactionMatchedBy": {
-        "type": "string",
-        "enum": [
-          "SYSTEM",
-          "USER"
-        ],
-        "x-enum-varnames": [
-          "TransactionMatchedBySystem",
-          "TransactionMatchedByUser"
-        ],
-        "x-speakeasy-name-override": "TransactionMatchedBy"
       },
       "types.UPIDetails": {
         "type": "object",

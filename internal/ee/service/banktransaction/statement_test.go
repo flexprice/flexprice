@@ -877,7 +877,7 @@ func TestStatementParser_LegacyAndDisguisedFormats(t *testing.T) {
 
 	t.Run("a legacy binary .xls is a 400 asking for .xlsx or CSV", func(t *testing.T) {
 		corrupt := append(append([]byte{}, ole2Magic...), bytes.Repeat([]byte{0xFF}, 2048)...)
-		for _, data := range [][]byte{readStatementFixture(t, "hdfc-statement.xls"), corrupt} {
+		for _, data := range [][]byte{ole2Magic, corrupt} {
 			require.Equal(t, statementFormatXLS, p.format(data))
 			_, err := p.workbook(data)
 			require.True(t, ierr.IsValidation(err), "%v", err)

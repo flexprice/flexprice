@@ -232,7 +232,7 @@ func (s *CustomerMatchService) validateRequest(req *MatchRequest, directory Cust
 			WithHint("Customer matching is not set up").
 			Mark(ierr.ErrInternal)
 	}
-	payment := req != nil && req.Subject == MatchSubjectPayment && (strings.TrimSpace(req.Narration) != "" || strings.TrimSpace(req.Memo) != "")
+	payment := req != nil && req.Subject == MatchSubjectPayment && strings.TrimSpace(req.Narration) != ""
 	if req == nil || (strings.TrimSpace(req.LegalName) == "" && strings.TrimSpace(req.BillingEmail) == "" && !payment) {
 		return ierr.NewError("legal name or billing email is required").
 			WithHint("The contract has no customer name or email to match").
