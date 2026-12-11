@@ -202,7 +202,6 @@ func main() {
 			repository.NewRefundRepository,
 			repository.NewBankTransactionRepository,
 			repository.NewCustomerAliasRepository,
-			repository.NewTransactionRepository,
 			repository.NewTaskRepository,
 			repository.NewTaxAppliedRepository,
 			repository.NewSecretRepository,

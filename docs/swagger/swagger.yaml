@@ -420,6 +420,24 @@ definitions:
     - metrics
     - shape
     type: object
+  banktransaction.AutoMatch:
+    properties:
+      auto_applied:
+        $ref: '#/definitions/banktransaction.MatchTally'
+      confirmed_by_person:
+        $ref: '#/definitions/banktransaction.MatchTally'
+      customer_payments:
+        $ref: '#/definitions/banktransaction.MatchTally'
+      pending:
+        $ref: '#/definitions/banktransaction.MatchTally'
+    type: object
+  banktransaction.MatchTally:
+    properties:
+      amount:
+        type: string
+      count:
+        type: integer
+    type: object
   billingterm.Instalment:
     properties:
       amount:
@@ -11875,22 +11893,19 @@ definitions:
         allOf:
         - $ref: '#/definitions/types.TransactionMatchedBy'
         description: |-
-          MatchedBy is SYSTEM on payment rows and auto-applied bank lines, USER on a bank line a person confirmed, and
-          absent on a bank line not confirmed.
-      payment:
-        $ref: '#/definitions/PaymentResponse'
+          MatchedBy is SYSTEM on a line auto-apply confirmed, USER on a line a person confirmed, and absent on a line not
+          confirmed.
       received_at:
         type: string
       status:
-        description: Status is the bank line's reconciliation_status or the payment's
-          payment_status.
+        description: Status is the line's reconciliation_status.
         type: string
     type: object
   TransactionSummaryResponse:
     properties:
       auto_match:
         additionalProperties:
-          $ref: '#/definitions/paymentmatching.AutoMatch'
+          $ref: '#/definitions/banktransaction.AutoMatch'
         description: |-
           AutoMatch, per currency, splits customer payments (bank lines not excluded or NOT_CUSTOMER_PAYMENT) by how they
           were matched; customer_payments is their total, the denominator of an auto-match rate.
@@ -18673,17 +18688,6 @@ definitions:
       workflow_id:
         type: string
     type: object
-  paymentmatching.AutoMatch:
-    properties:
-      auto_applied:
-        $ref: '#/definitions/paymentmatching.MatchTally'
-      confirmed_by_person:
-        $ref: '#/definitions/paymentmatching.MatchTally'
-      customer_payments:
-        $ref: '#/definitions/paymentmatching.MatchTally'
-      pending:
-        $ref: '#/definitions/paymentmatching.MatchTally'
-    type: object
   paymentmatching.ImportedFile:
     properties:
       file_name:
@@ -18691,13 +18695,6 @@ definitions:
       first_imported_at:
         type: string
       lines:
-        type: integer
-    type: object
-  paymentmatching.MatchTally:
-    properties:
-      amount:
-        type: string
-      count:
         type: integer
     type: object
   pob.Filter:
@@ -32886,22 +32883,20 @@ paths:
       - Tenants
   /transactions:
     get:
-      description: 'One row per money arrival: every bank statement line in any status
-        (kind bank_transaction; opening it shows the payments its confirmation wrote
-        per invoice or wallet), and every invoice payment no bank line wrote, such
-        as a gateway or recorded payment (kind payment). A confirmed bank line stays
-        one row; its payments are not listed separately. Newest money first. view
-        picks a tab: needs_review is every pending bank line (with or without a suggestion;
-        lines of a file still being classified join once classified), matched is confirmed
-        lines and settled payments, excluded is ignored and duplicate lines. include=summary
-        adds tab counts and per-currency totals (never summed across currencies) and
-        available_currencies. q searches payer, narration, customer name, invoice
-        numbers a line is suggested for or applied to (or a payment paid), the statement''s
-        transaction id, a payment''s gateway reference, the row id, and the amount
+      description: 'One row per bank statement line, in any status (kind is always
+        bank_transaction; opening a line shows the payments its confirmation wrote
+        per invoice or wallet). A confirmed line stays one row; its payments are not
+        listed separately, and payments are listed by GET /payments. kind=payment
+        is a 400. Newest money first. view picks a tab: needs_review is every pending
+        line (with or without a suggestion; lines of a file still being classified
+        join once classified), matched is confirmed lines, excluded is ignored and
+        duplicate lines. include=summary adds tab counts and per-currency totals (never
+        summed across currencies) and available_currencies. q searches payer, narration,
+        customer name, invoice numbers a line is suggested for, applied to or has
+        as candidates, the statement''s transaction id, the line id, and the amount
         written with a currency symbol or code and grouping commas. file_sha256 (repeated
         or comma-separated, from GET /bank-transactions/imports) keeps only those
-        statement files'' bank lines, in the list and the summary; payments have no
-        file and are left out.'
+        statement files'' lines, in the list and the summary.'
       operationId: listTransactions
       parameters:
       - collectionFormat: csv
@@ -32938,8 +32933,8 @@ paths:
         name: expand
         type: string
       - collectionFormat: csv
-        description: FileSHA256 keeps bank lines from these statement files (payments
-          have none); comma-separated or repeated.
+        description: FileSHA256 keeps lines from these statement files; comma-separated
+          or repeated.
         in: query
         items:
           type: string
@@ -32953,7 +32948,8 @@ paths:
         type: string
         x-enum-varnames:
         - TransactionListIncludeSummary
-      - description: Kind keeps one kind of row; empty lists both.
+      - description: Kind is bank_transaction or empty; payment is refused (payments
+          are listed by GET /payments).
         enum:
         - bank_transaction
         - payment

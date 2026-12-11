@@ -26,7 +26,6 @@ type Params struct {
 
 	BankTransactionRepo banktransaction.Repository
 	CustomerAliasRepo   paymentmatching.CustomerAliasRepository
-	TransactionRepo     paymentmatching.TransactionRepository
 
 	// PaymentRepo writes the payments a confirmation makes; the others are read only.
 	PaymentRepo                  payment.Repository
@@ -57,7 +56,6 @@ func NewParams(params service.ServiceParams, reclassifier *PaymentReclassifier, 
 		DB:                           params.DB,
 		BankTransactionRepo:          params.BankTransactionRepo,
 		CustomerAliasRepo:            params.CustomerAliasRepo,
-		TransactionRepo:              params.TransactionRepo,
 		PaymentRepo:                  params.PaymentRepo,
 		InvoiceRepo:                  params.InvoiceRepo,
 		CustomerRepo:                 params.CustomerRepo,

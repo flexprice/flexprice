@@ -7,9 +7,6 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
-	"github.com/flexprice/flexprice/internal/domain/invoice"
-	"github.com/flexprice/flexprice/internal/domain/payment"
-	"github.com/flexprice/flexprice/internal/domain/paymentmatching"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/validator"
@@ -26,6 +23,11 @@ func (s *paymentMatchingService) ListTransactions(ctx context.Context, filter *t
 			WithHint("view is one of all, needs_review, matched, excluded").
 			Mark(ierr.ErrValidation)
 	}
+	if filter.Kind == types.TransactionKindPayment {
+		return nil, ierr.NewError("transactions are bank statement lines only").
+			WithHint("Payments are listed by GET /payments; kind is bank_transaction or left out").
+			Mark(ierr.ErrValidation)
+	}
 	if err := validator.ValidateRequest(filter); err != nil {
 		return nil, err
 	}
@@ -34,20 +36,20 @@ func (s *paymentMatchingService) ListTransactions(ctx context.Context, filter *t
 		return nil, err
 	}
 
-	page, err := s.TransactionRepo.List(ctx, filter)
+	lines, total, err := s.BankTransactionRepo.ListPage(ctx, filter)
 	if err != nil {
 		return nil, err
 	}
-	items, err := s.transactionResponses(ctx, page.Items)
+	items, err := s.transactionResponses(ctx, lines)
 	if err != nil {
 		return nil, err
 	}
 	resp := &dto.ListTransactionsResponse{
 		Items:      items,
-		Pagination: types.NewPaginationResponse(page.Total, filter.GetLimit(), filter.GetOffset()),
+		Pagination: types.NewPaginationResponse(total, filter.GetLimit(), filter.GetOffset()),
 	}
 	if filter.Include == types.TransactionListIncludeSummary {
-		summary, err := s.TransactionRepo.Summary(ctx, filter)
+		summary, err := s.BankTransactionRepo.Summary(ctx, filter)
 		if err != nil {
 			return nil, err
 		}
@@ -74,89 +76,22 @@ func (s *paymentMatchingService) addSearchTransactionKeys(ctx context.Context, f
 	return nil
 }
 
-// transactionResponses loads the page's bank lines and payments and returns them in the page's order.
-func (s *paymentMatchingService) transactionResponses(ctx context.Context, refs []paymentmatching.TransactionRef) ([]*dto.TransactionResponse, error) {
-	items := make([]*dto.TransactionResponse, 0, len(refs))
-	if len(refs) == 0 {
-		return items, nil
-	}
-	var lineIDs, paymentIDs []string
-	for _, ref := range refs {
-		if ref.Kind == types.TransactionKindBankTransaction {
-			lineIDs = append(lineIDs, ref.ID)
-		} else {
-			paymentIDs = append(paymentIDs, ref.ID)
-		}
-	}
-
-	lineByID := map[string]*dto.BankTransactionResponse{}
-	if len(lineIDs) > 0 {
-		filter := types.NewNoLimitBankTransactionFilter()
-		filter.IDs = lineIDs
-		lines, err := s.BankTransactionRepo.List(ctx, filter)
-		if err != nil {
-			return nil, err
-		}
-		responses, err := s.bankResponses(ctx, lines)
-		if err != nil {
-			return nil, err
-		}
-		for _, r := range responses {
-			lineByID[r.ID] = r
-		}
-	}
-
-	paymentByID := map[string]*payment.Payment{}
-	invoiceCustomers := map[string]string{}
-	invoiceNumbers := map[string]*string{}
-	if len(paymentIDs) > 0 {
-		filter := types.NewNoLimitPaymentFilter()
-		filter.PaymentIDs = paymentIDs
-		payments, err := s.PaymentRepo.List(ctx, filter)
-		if err != nil {
-			return nil, err
-		}
-		paymentByID = lo.SliceToMap(payments, func(p *payment.Payment) (string, *payment.Payment) { return p.ID, p })
-		invoiceFilter := types.NewNoLimitInvoiceFilter()
-		invoiceFilter.InvoiceIDs = lo.Uniq(lo.Map(payments, func(p *payment.Payment, _ int) string { return p.DestinationID }))
-		invoiceFilter.SkipLineItems = true
-		invoices, err := s.InvoiceRepo.List(ctx, invoiceFilter)
-		if err != nil {
-			return nil, err
-		}
-		invoiceCustomers = lo.SliceToMap(invoices, func(inv *invoice.Invoice) (string, string) { return inv.ID, inv.CustomerID })
-		invoiceNumbers = lo.SliceToMap(invoices, func(inv *invoice.Invoice) (string, *string) { return inv.ID, inv.InvoiceNumber })
-	}
-	names, err := s.customerNames(ctx, lo.Uniq(lo.Values(invoiceCustomers)))
+// transactionResponses builds the grid's rows from the page's lines, in the page's order.
+func (s *paymentMatchingService) transactionResponses(ctx context.Context, lines []*bankline.BankTransaction) ([]*dto.TransactionResponse, error) {
+	responses, err := s.bankResponses(ctx, lines)
 	if err != nil {
 		return nil, err
 	}
-
-	for _, ref := range refs {
-		if line, ok := lineByID[ref.ID]; ok {
-			customer := line.Customer
-			if customer == nil && line.Match != nil {
-				customer = line.Match.SuggestedCustomer
-			}
-			items = append(items, &dto.TransactionResponse{
-				Kind: types.TransactionKindBankTransaction, ID: line.ID, Amount: line.Amount, Currency: line.Currency,
-				ReceivedAt: line.ValueDate, Status: string(line.ReconciliationStatus), Customer: customer, BankTransaction: line,
-				MatchedBy: s.matchedBy(line),
-			})
-			continue
+	items := make([]*dto.TransactionResponse, 0, len(responses))
+	for _, line := range responses {
+		customer := line.Customer
+		if customer == nil && line.Match != nil {
+			customer = line.Match.SuggestedCustomer
 		}
-		p, ok := paymentByID[ref.ID]
-		if !ok {
-			continue
-		}
-		// As develop's payment list does, the payment names the invoice it paid.
-		payment := dto.NewPaymentResponse(p)
-		payment.InvoiceNumber = invoiceNumbers[p.DestinationID]
 		items = append(items, &dto.TransactionResponse{
-			Kind: types.TransactionKindPayment, ID: p.ID, Amount: p.Amount, Currency: p.Currency,
-			ReceivedAt: lo.FromPtrOr(p.SucceededAt, p.CreatedAt), Status: string(p.PaymentStatus), MatchedBy: types.TransactionMatchedBySystem,
-			Customer: s.customerRef(lo.EmptyableToPtr(invoiceCustomers[p.DestinationID]), names),
-			Payment:  payment,
+			Kind: types.TransactionKindBankTransaction, ID: line.ID, Amount: line.Amount, Currency: line.Currency,
+			ReceivedAt: line.ValueDate, Status: string(line.ReconciliationStatus), Customer: customer, BankTransaction: line,
+			MatchedBy: s.matchedBy(line),
 		})
 	}
 	return items, nil

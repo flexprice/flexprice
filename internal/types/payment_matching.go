@@ -48,8 +48,7 @@ const (
 	MatchRuleAI MatchRule = "AI"
 )
 
-// TransactionKind tells the transactions surface's two kinds of row apart: a bank statement line, or a payment that
-// arrived without one (a gateway, checkout or recorded payment).
+// TransactionKind is the kind of a transactions row: always a bank statement line. Payment is refused by the list.
 type TransactionKind string
 
 const (
@@ -262,12 +261,12 @@ const TransactionListIncludeSummary TransactionListInclude = "summary"
 // MaxBankStatementBytes caps an uploaded bank statement file.
 const MaxBankStatementBytes = 10 << 20
 
-// TransactionFilter is GET /transactions: bank statement lines in any status, and payments no bank line wrote.
+// TransactionFilter is GET /transactions: bank statement lines in any status.
 type TransactionFilter struct {
 	*QueryFilter
 	View PaymentView `form:"view" json:"view,omitempty"`
-	// Kind keeps one kind of row; empty lists both.
-	Kind TransactionKind `form:"kind" json:"kind,omitempty" validate:"omitempty,oneof=bank_transaction payment"`
+	// Kind is bank_transaction or empty; payment is refused (payments are listed by GET /payments).
+	Kind TransactionKind `form:"kind" json:"kind,omitempty" validate:"omitempty,oneof=bank_transaction"`
 	// ReconciliationStatus keeps bank lines in this status.
 	ReconciliationStatus BankTransactionStatus `form:"reconciliation_status" json:"reconciliation_status,omitempty" validate:"omitempty,oneof=PENDING CONFIRMED IGNORED DUPLICATE"`
 	CustomerID           string                `form:"customer_id" json:"customer_id,omitempty" validate:"omitempty,max=50"`
@@ -275,7 +274,7 @@ type TransactionFilter struct {
 	Q                    string                `form:"q" json:"q,omitempty" validate:"omitempty,max=200"`
 	ReceivedFrom         *time.Time            `form:"received_from" json:"received_from,omitempty"`
 	ReceivedTo           *time.Time            `form:"received_to" json:"received_to,omitempty"`
-	// FileSHA256 keeps bank lines from these statement files (payments have none); comma-separated or repeated.
+	// FileSHA256 keeps lines from these statement files; comma-separated or repeated.
 	FileSHA256 []string `form:"file_sha256" json:"file_sha256,omitempty" validate:"omitempty,dive,max=64"`
 	// Classifications is sent comma-separated (classification=A,B) or repeated (classification=A&classification=B).
 	Classifications []MatchClassification `form:"classification" json:"classification,omitempty"`

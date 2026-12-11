@@ -17240,7 +17240,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "One row per money arrival: every bank statement line in any status (kind bank_transaction; opening it shows the payments its confirmation wrote per invoice or wallet), and every invoice payment no bank line wrote, such as a gateway or recorded payment (kind payment). A confirmed bank line stays one row; its payments are not listed separately. Newest money first. view picks a tab: needs_review is every pending bank line (with or without a suggestion; lines of a file still being classified join once classified), matched is confirmed lines and settled payments, excluded is ignored and duplicate lines. include=summary adds tab counts and per-currency totals (never summed across currencies) and available_currencies. q searches payer, narration, customer name, invoice numbers a line is suggested for or applied to (or a payment paid), the statement's transaction id, a payment's gateway reference, the row id, and the amount written with a currency symbol or code and grouping commas. file_sha256 (repeated or comma-separated, from GET /bank-transactions/imports) keeps only those statement files' bank lines, in the list and the summary; payments have no file and are left out.",
+                "description": "One row per bank statement line, in any status (kind is always bank_transaction; opening a line shows the payments its confirmation wrote per invoice or wallet). A confirmed line stays one row; its payments are not listed separately, and payments are listed by GET /payments. kind=payment is a 400. Newest money first. view picks a tab: needs_review is every pending line (with or without a suggestion; lines of a file still being classified join once classified), matched is confirmed lines, excluded is ignored and duplicate lines. include=summary adds tab counts and per-currency totals (never summed across currencies) and available_currencies. q searches payer, narration, customer name, invoice numbers a line is suggested for, applied to or has as candidates, the statement's transaction id, the line id, and the amount written with a currency symbol or code and grouping commas. file_sha256 (repeated or comma-separated, from GET /bank-transactions/imports) keeps only those statement files' lines, in the list and the summary.",
                 "produces": [
                     "application/json"
                 ],
@@ -17298,7 +17298,7 @@ const docTemplate = `{
                             "type": "string"
                         },
                         "collectionFormat": "csv",
-                        "description": "FileSHA256 keeps bank lines from these statement files (payments have none); comma-separated or repeated.",
+                        "description": "FileSHA256 keeps lines from these statement files; comma-separated or repeated.",
                         "name": "file_sha256",
                         "in": "query"
                     },
@@ -17324,7 +17324,7 @@ const docTemplate = `{
                             "TransactionKindBankTransaction",
                             "TransactionKindPayment"
                         ],
-                        "description": "Kind keeps one kind of row; empty lists both.",
+                        "description": "Kind is bank_transaction or empty; payment is refused (payments are listed by GET /payments).",
                         "name": "kind",
                         "in": "query"
                     },
@@ -21123,6 +21123,34 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/analytics.Variable"
                     }
+                }
+            }
+        },
+        "banktransaction.AutoMatch": {
+            "type": "object",
+            "properties": {
+                "auto_applied": {
+                    "$ref": "#/definitions/banktransaction.MatchTally"
+                },
+                "confirmed_by_person": {
+                    "$ref": "#/definitions/banktransaction.MatchTally"
+                },
+                "customer_payments": {
+                    "$ref": "#/definitions/banktransaction.MatchTally"
+                },
+                "pending": {
+                    "$ref": "#/definitions/banktransaction.MatchTally"
+                }
+            }
+        },
+        "banktransaction.MatchTally": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "string"
+                },
+                "count": {
+                    "type": "integer"
                 }
             }
         },
@@ -37065,21 +37093,18 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.TransactionKind"
                 },
                 "matched_by": {
-                    "description": "MatchedBy is SYSTEM on payment rows and auto-applied bank lines, USER on a bank line a person confirmed, and\nabsent on a bank line not confirmed.",
+                    "description": "MatchedBy is SYSTEM on a line auto-apply confirmed, USER on a line a person confirmed, and absent on a line not\nconfirmed.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/types.TransactionMatchedBy"
                         }
                     ]
                 },
-                "payment": {
-                    "$ref": "#/definitions/PaymentResponse"
-                },
                 "received_at": {
                     "type": "string"
                 },
                 "status": {
-                    "description": "Status is the bank line's reconciliation_status or the payment's payment_status.",
+                    "description": "Status is the line's reconciliation_status.",
                     "type": "string"
                 }
             }
@@ -37091,7 +37116,7 @@ const docTemplate = `{
                     "description": "AutoMatch, per currency, splits customer payments (bank lines not excluded or NOT_CUSTOMER_PAYMENT) by how they\nwere matched; customer_payments is their total, the denominator of an auto-match rate.",
                     "type": "object",
                     "additionalProperties": {
-                        "$ref": "#/definitions/paymentmatching.AutoMatch"
+                        "$ref": "#/definitions/banktransaction.AutoMatch"
                     }
                 },
                 "available_currencies": {
@@ -46219,23 +46244,6 @@ const docTemplate = `{
                 }
             }
         },
-        "paymentmatching.AutoMatch": {
-            "type": "object",
-            "properties": {
-                "auto_applied": {
-                    "$ref": "#/definitions/paymentmatching.MatchTally"
-                },
-                "confirmed_by_person": {
-                    "$ref": "#/definitions/paymentmatching.MatchTally"
-                },
-                "customer_payments": {
-                    "$ref": "#/definitions/paymentmatching.MatchTally"
-                },
-                "pending": {
-                    "$ref": "#/definitions/paymentmatching.MatchTally"
-                }
-            }
-        },
         "paymentmatching.ImportedFile": {
             "type": "object",
             "properties": {
@@ -46246,17 +46254,6 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "lines": {
-                    "type": "integer"
-                }
-            }
-        },
-        "paymentmatching.MatchTally": {
-            "type": "object",
-            "properties": {
-                "amount": {
-                    "type": "string"
-                },
-                "count": {
                     "type": "integer"
                 }
             }

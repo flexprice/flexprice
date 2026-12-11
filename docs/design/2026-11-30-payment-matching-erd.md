@@ -35,13 +35,12 @@ Non-goals:
 
 ## 3. Bank lines and payments
 
-| Row on the Transactions list | Where it lives | Matched by |
-| --- | --- | --- |
-| A bank statement credit | `bank_transactions` (`kind: bank_transaction`) | a person confirms it (`matched_by: USER`) |
-| A gateway, payment-link, recorded or API payment | `payments` with `bank_transaction_id IS NULL`, destination `INVOICE` (`kind: payment`) | the system, when created (`matched_by: SYSTEM`) |
+Cash application lists only bank statement lines: every row is a `bank_transactions` row (`kind: bank_transaction`),
+confirmed by a person (`matched_by: USER`) or by auto-apply (`matched_by: SYSTEM`). Gateway, payment-link, recorded and
+API payments live in `payments` and are listed on the Payments tab (`GET /payments`), never here.
 
 A confirmed line writes payments with `bank_transaction_id` set; they are not rows of their own, the line shows them.
-Payment rows never go through matching: classify, the AI, the reclassify on invoice change and Resume read only
+Payments never go through matching: classify, the AI, the reclassify on invoice change and Resume read only
 `bank_transactions`, and confirm, edit, ignore, duplicate and reopen take a bank line id (a payment id is 404).
 
 ## 4. Data model
@@ -423,7 +422,7 @@ unaffected.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/transactions` | bank lines and system-matched payments; `view`, `kind`, `reconciliation_status`, `customer_id`, `currency`, `q` (payer, narration, customer name, invoice number suggested/applied/paid, statement transaction id, gateway reference, id, or amount written with a symbol, code or grouping commas), `received_from`, `received_to`, `file_sha256` (repeated or comma-separated; payments have no file and drop out), `classification`, `include=summary` |
+| GET | `/transactions` | bank lines only; `view`, `kind` (`bank_transaction` or left out; `payment` is a 400), `reconciliation_status`, `customer_id`, `currency`, `q` (payer, narration, customer name, invoice number suggested, applied or among the candidates, statement transaction id, line id, or amount written with a symbol, code or grouping commas), `received_from`, `received_to`, `file_sha256` (repeated or comma-separated), `classification`, `include=summary` |
 | GET, PUT | `/bank-transactions/{id}` | read; save customer and split |
 | POST | `/bank-transactions/{id}/confirm`, `/reopen`, `/ignore`, `/duplicate` | §9 |
 | POST | `/bank-transactions/confirm-batch` (`ids`, `received_from`, `received_to`, `currency`, `auto_apply`, `dry_run`), `/classify` | bulk; `classify` without ids is a 400 above 1,000 pending lines |
@@ -433,8 +432,8 @@ unaffected.
 | GET, DELETE | `/customer-aliases`, `/customer-aliases/{id}` | aliases |
 | GET | `/payments` | existing list, plus the `bank_transaction_id` field and filter |
 
-Each `/transactions` row carries `kind`, `status`, `customer`, `matched_by` and either `bank_transaction` or `payment`
-(with `invoice_number`). The summary, under every filter but `view`, has tab counts (`all`, `needs_review`, `matched`, `excluded`), per-currency
+Each `/transactions` row carries `kind` (always `bank_transaction`), `status`, `customer`, `matched_by` and
+`bank_transaction`. The summary, under every filter but `view`, has tab counts (`all`, `needs_review`, `matched`, `excluded`), per-currency
 `needs_review_amount`, `unmatched_cash` (pending lines) and `matched_in_range`, and `available_currencies`; amounts are
 never summed across currencies. `auto_match`, per currency, counts the customer payments among the bank lines (lines
 not ignored, not duplicates and not `NOT_CUSTOMER_PAYMENT`) by how they were matched: `auto_applied`,
@@ -448,6 +447,12 @@ finalize and void reach the reclassifier through `service.BankTransactionReclass
 the package calls the service layer's exported `CheckInvoiceCheckoutGate`, `PostPaymentJournal`,
 `BankStatementAccounts` and `MergeBankStatementAccounts`. Payments mark an undone confirmation with
 `types.PaymentMetadataBankTransactionUndone`.
+
+One repository, `banktransaction.Repository` (`internal/repository/ent/bank_transaction.go`), runs every query on
+`bank_transactions`: the writes, the reads by id and filter, and the grid's page, summary, import progress and
+statement-file list. The grid's filters are Ent predicates shared by the page and the summary, so their counts always
+agree; raw SQL is kept only for aggregates (the summary's `FILTER` columns, progress and the statement-file grouping),
+each scoped by tenant and environment.
 
 ## 11. Config keys
 
@@ -477,15 +482,19 @@ Service tests on in-memory stores, `-race` clean:
 - confirm: multi-invoice, overpayment to wallet, write-off, validation, stale invoice, checkout gate, `paid_at`,
   re-confirm conflict, lock order, confirm-batch currency;
 - undo: invoice reopened, wallet reversed, reconfirm; blocked when synced, refunded or spent;
-- the `/payments` guard; payment rows never classified or sent to the AI, `matched_by`;
-- the union and summary; classification, AI stage and fallbacks; progress and Resume;
+- the `/payments` guard; payments never classified, sent to the AI or listed as rows, `kind=payment` refused,
+  `matched_by`;
+- the list and summary (tabs, counts per currency, auto-match, search, sort); classification, AI stage and fallbacks;
+  progress and Resume;
 - aliases: account, name, latest wins, forgotten on undo;
 - after-commit side effects and rollback;
 - auto-apply: every condition of the rule (table-driven), the 0.90 boundary and floor, off by default, two
   `EXACT_MATCH` lines for one invoice, after import, reclassify and Resume, the system actor on lines and payments, a
   failure left for a person, undo, and the `auto_match` numbers;
-- Postgres (`-tags pgintegration`): the statement-file list, the `file_sha256` filter, the summary's auto-match columns
-  and the progress's retryable count.
+- Postgres (`-tags pgintegration`): the statement-file list, the `file_sha256` and customer filters, the processing
+  file left out of needs review in the list and the summary alike, sort, the summary's per-currency amounts and
+  auto-match columns, search (customer name, invoice number, transaction key, amounts, narration, line id, LIKE
+  wildcards taken literally) and the progress's retryable count.
 
 Rollout: run the migrations and set the OpenRouter key. Without a key, matching runs on rules only. Auto-apply stays
 off until an environment turns `bank_transaction_auto_apply` on.

@@ -11,7 +11,6 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
-	"github.com/flexprice/flexprice/internal/domain/paymentmatching"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/customermatch"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -289,7 +288,7 @@ func TestImportProgressStepPercent(t *testing.T) {
 func TestImportProgressETACountsOnlyTheRunsWork(t *testing.T) {
 	s := &paymentImportService{}
 	started := time.Now().Add(-10 * time.Second)
-	counts := &paymentmatching.ImportProgress{Total: 9, Identified: 8, Matched: 8}
+	counts := &bankline.ImportProgress{Total: 9, Identified: 8, Matched: 8}
 
 	resp := s.progressResponse(counts, &importRun{startedAt: started, lines: 1})
 	require.Nil(t, resp.ETASeconds, "the run has done nothing of its own yet")

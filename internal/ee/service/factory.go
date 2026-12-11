@@ -67,10 +67,10 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/user"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
 	"github.com/flexprice/flexprice/internal/domain/workflowexecution"
+	"github.com/flexprice/flexprice/internal/ee/service/billingjournal"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
-	"github.com/flexprice/flexprice/internal/ee/service/billingjournal"
 	revrecsvc "github.com/flexprice/flexprice/internal/ee/service/revrec"
 	"github.com/flexprice/flexprice/internal/email"
 	"github.com/flexprice/flexprice/internal/httpclient"
@@ -135,7 +135,6 @@ type ServiceParams struct {
 	RefundRepo                   refund.Repository
 	BankTransactionRepo          banktransaction.Repository
 	CustomerAliasRepo            paymentmatching.CustomerAliasRepository
-	TransactionRepo              paymentmatching.TransactionRepository
 	SecretRepo                   secret.Repository
 	EnvironmentRepo              environment.Repository
 	TaskRepo                     task.Repository
@@ -278,7 +277,6 @@ func NewServiceParams(
 	refundRepo refund.Repository,
 	bankTransactionRepo banktransaction.Repository,
 	customerAliasRepo paymentmatching.CustomerAliasRepository,
-	transactionRepo paymentmatching.TransactionRepository,
 	secretRepo secret.Repository,
 	environmentRepo environment.Repository,
 	creditGrantRepo creditgrant.Repository,
@@ -381,7 +379,6 @@ func NewServiceParams(
 		RefundRepo:                   refundRepo,
 		BankTransactionRepo:          bankTransactionRepo,
 		CustomerAliasRepo:            customerAliasRepo,
-		TransactionRepo:              transactionRepo,
 		SecretRepo:                   secretRepo,
 		EnvironmentRepo:              environmentRepo,
 		CreditGrantRepo:              creditGrantRepo,

@@ -259,7 +259,7 @@ func (s *paymentImportService) ListImports(ctx context.Context, filter *types.Qu
 	if err := validator.ValidateRequest(filter); err != nil {
 		return nil, err
 	}
-	files, total, err := s.TransactionRepo.ListImports(ctx, filter)
+	files, total, err := s.BankTransactionRepo.ListImports(ctx, filter)
 	if err != nil {
 		return nil, err
 	}
@@ -274,7 +274,7 @@ func valueDateAtNoon(date time.Time) time.Time {
 
 // importedFile is the earlier import of a file with this content hash, or nil when it was never imported.
 func (s *paymentImportService) importedFile(ctx context.Context, fileSHA256 string) (*paymentmatching.ImportedFile, error) {
-	counts, err := s.TransactionRepo.ImportProgress(ctx, fileSHA256)
+	counts, err := s.BankTransactionRepo.ImportProgress(ctx, fileSHA256)
 	if err != nil || counts.Total == 0 {
 		return nil, err
 	}

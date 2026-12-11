@@ -54,7 +54,7 @@ func (s *PaymentMatchingSuite) SetupTest() {
 		Logger: s.GetLogger(), Config: s.GetConfig(), DB: s.GetDB(),
 		CustomerRepo: st.CustomerRepo, InvoiceRepo: st.InvoiceRepo, InvoiceLineItemRepo: st.InvoiceLineItemRepo,
 		PaymentRepo: st.PaymentRepo, BankTransactionRepo: st.BankTransactionRepo, RefundRepo: st.RefundRepo,
-		CustomerAliasRepo: st.CustomerAliasRepo, TransactionRepo: st.TransactionRepo,
+		CustomerAliasRepo:            st.CustomerAliasRepo,
 		EntityIntegrationMappingRepo: st.EntityIntegrationMappingRepo,
 		SubRepo:                      st.SubscriptionRepo, SettingsRepo: st.SettingsRepo, WalletRepo: st.WalletRepo, TenantRepo: st.TenantRepo,
 		EnvironmentRepo: st.EnvironmentRepo, ConnectionRepo: st.ConnectionRepo, CheckoutSessionRepo: st.CheckoutSessionRepo,
@@ -888,8 +888,8 @@ func (s *PaymentMatchingSuite) TestBatchConfirmsExactSuggestionsAndSkipsWhatMove
 	s.Equal(1, again.Skipped)
 }
 
-// The list holds every bank line and every payment that arrived without one; the summary counts money that arrived,
-// per currency.
+// The list holds every bank line, and only bank lines: a payment that arrived without one is listed under payments.
+// The summary counts the lines per currency.
 func (s *PaymentMatchingSuite) TestTransactionsListAndSummary() {
 	ctx := s.GetContext()
 	s.importStatement(ctx, "acme-sandbox-statement-nov-1.csv")
@@ -906,15 +906,17 @@ func (s *PaymentMatchingSuite) TestTransactionsListAndSummary() {
 
 	all, err := s.matching.ListTransactions(ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), Include: types.TransactionListIncludeSummary})
 	s.Require().NoError(err)
-	s.Len(all.Items, 13, "12 bank lines and the gateway payment; the confirmed line's payment is not a row of its own")
-	s.Equal(types.TransactionKindPayment, all.Items[0].Kind, "newest money first")
-	s.Equal("pay_gateway_inr", all.Items[0].ID)
-	s.Equal("cust_summit", all.Items[0].Customer.ID, "a payment's customer is its invoice's")
-	s.Require().NotNil(all.Items[0].Payment)
-	s.Equal("MOCK-FX-Z-INR_OD", lo.FromPtr(all.Items[0].Payment.InvoiceNumber), "a payment row names the invoice it paid")
+	s.Len(all.Items, 12, "the 12 bank lines; neither the gateway payment nor the confirmed line's payment is a row")
+	for _, item := range all.Items {
+		s.Equal(types.TransactionKindBankTransaction, item.Kind)
+		s.NotNil(item.BankTransaction)
+	}
+	for i := 1; i < len(all.Items); i++ {
+		s.False(all.Items[i].ReceivedAt.After(all.Items[i-1].ReceivedAt), "newest money first")
+	}
 	s.Require().NotNil(all.Summary)
-	s.Equal(13, all.Summary.Counts[types.PaymentViewAll])
-	s.Equal(2, all.Summary.Counts[types.PaymentViewMatched], "the confirmed line and the gateway payment")
+	s.Equal(12, all.Summary.Counts[types.PaymentViewAll])
+	s.Equal(1, all.Summary.Counts[types.PaymentViewMatched], "the confirmed line")
 	s.Equal(11, all.Summary.Counts[types.PaymentViewNeedsReview], "every pending line, Hooli and the processor payout included")
 	s.Len(all.Summary.Counts, 4, "all, needs_review, matched, excluded")
 
@@ -924,41 +926,40 @@ func (s *PaymentMatchingSuite) TestTransactionsListAndSummary() {
 	s.Contains(lo.Map(review.Items, func(i *dto.TransactionResponse, _ int) string { return i.ID }), got["HOOLI INC"].ID, "an unknown payer waits for a person too")
 	_, err = s.matching.ListTransactions(ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), View: "unmatched"})
 	s.True(ierr.IsValidation(err), "the unmatched view is gone")
-	s.Equal([]string{"inr", "usd"}, all.Summary.AvailableCurrencies)
-	s.True(decimal.NewFromInt(4620).Equal(all.Summary.MatchedInRange["inr"]))
+	s.Equal([]string{"usd"}, all.Summary.AvailableCurrencies, "the gateway payment's inr is not a line's")
+	s.NotContains(all.Summary.MatchedInRange, "inr")
 	s.True(decimal.NewFromInt(9065).Equal(all.Summary.MatchedInRange["usd"]))
 	s.True(decimal.RequireFromString("110607.37").Equal(all.Summary.UnmatchedCash["usd"]), "every pending usd line: %s", all.Summary.UnmatchedCash["usd"])
 
-	usd, err := s.matching.ListTransactions(ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), Currency: "USD", Include: types.TransactionListIncludeSummary})
-	s.Require().NoError(err)
-	s.Len(usd.Items, 12)
-	s.Equal([]string{"inr", "usd"}, usd.Summary.AvailableCurrencies, "the picker lists every currency the other filters leave")
+	_, err = s.matching.ListTransactions(ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), Kind: types.TransactionKindPayment})
+	s.True(ierr.IsValidation(err), "payments are listed by GET /payments: %v", err)
 
 	for name, tc := range map[string]struct {
 		filter types.TransactionFilter
 		want   int
 	}{
-		"payer":                            {types.TransactionFilter{Q: "hooli"}, 1},
-		"reference":                        {types.TransactionFilter{Q: "FED20261123B12"}, 1},
-		"customer name":                    {types.TransactionFilter{Q: "nimbus logistics"}, 1},
-		"customer name, line and payment":  {types.TransactionFilter{Q: "Summit Foods"}, 2},
-		"suggested invoice number":         {types.TransactionFilter{Q: "MOCK-HD-9-2"}, 1},
-		"invoice a payment paid":           {types.TransactionFilter{Q: "MOCK-FX-Z-INR_OD"}, 2},
-		"statement transaction id":         {types.TransactionFilter{Q: "ACH889120331"}, 1},
-		"amount with symbol and commas":    {types.TransactionFilter{Q: "$13,743.00"}, 1},
-		"amount with a currency code":      {types.TransactionFilter{Q: "USD 13743"}, 1},
-		"amount with grouping commas":      {types.TransactionFilter{Q: "13,743"}, 1},
-		"amount":                           {types.TransactionFilter{Q: "6551"}, 2},
-		"whole amount finds cents":         {types.TransactionFilter{Q: "12450"}, 1},
-		"amount with cents":                {types.TransactionFilter{Q: "12,450.37"}, 1},
-		"other cents":                      {types.TransactionFilter{Q: "12450.38"}, 0},
-		"customer":                         {types.TransactionFilter{CustomerID: "cust_summit"}, 2},
-		"kind":                             {types.TransactionFilter{Kind: types.TransactionKindPayment}, 1},
-		"status":                           {types.TransactionFilter{ReconciliationStatus: types.BankTransactionStatusConfirmed}, 1},
-		"classification":                   {types.TransactionFilter{Classifications: []types.MatchClassification{types.MatchClassificationExactMatch}}, 3},
-		"classifications, comma-separated": {types.TransactionFilter{Classifications: []types.MatchClassification{"EXACT_MATCH,PARTIAL_PAYMENT"}}, 4},
-		"classifications, repeated":        {types.TransactionFilter{Classifications: []types.MatchClassification{types.MatchClassificationExactMatch, types.MatchClassificationPartialPayment}}, 4},
-		"range":                            {types.TransactionFilter{ReceivedFrom: lo.ToPtr(time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC))}, 3},
+		"payer":                             {types.TransactionFilter{Q: "hooli"}, 1},
+		"reference":                         {types.TransactionFilter{Q: "FED20261123B12"}, 1},
+		"customer name":                     {types.TransactionFilter{Q: "nimbus logistics"}, 1},
+		"customer name, line only":          {types.TransactionFilter{Q: "Summit Foods"}, 1},
+		"suggested invoice number":          {types.TransactionFilter{Q: "MOCK-HD-9-2"}, 1},
+		"invoice a payment paid, line only": {types.TransactionFilter{Q: "MOCK-FX-Z-INR_OD"}, 1},
+		"a payment's gateway reference":     {types.TransactionFilter{Q: "pay_gateway_inr"}, 0},
+		"statement transaction id":          {types.TransactionFilter{Q: "ACH889120331"}, 1},
+		"amount with symbol and commas":     {types.TransactionFilter{Q: "$13,743.00"}, 1},
+		"amount with a currency code":       {types.TransactionFilter{Q: "USD 13743"}, 1},
+		"amount with grouping commas":       {types.TransactionFilter{Q: "13,743"}, 1},
+		"amount":                            {types.TransactionFilter{Q: "6551"}, 2},
+		"whole amount finds cents":          {types.TransactionFilter{Q: "12450"}, 1},
+		"amount with cents":                 {types.TransactionFilter{Q: "12,450.37"}, 1},
+		"other cents":                       {types.TransactionFilter{Q: "12450.38"}, 0},
+		"customer":                          {types.TransactionFilter{CustomerID: "cust_summit"}, 1},
+		"kind":                              {types.TransactionFilter{Kind: types.TransactionKindBankTransaction}, 12},
+		"status":                            {types.TransactionFilter{ReconciliationStatus: types.BankTransactionStatusConfirmed}, 1},
+		"classification":                    {types.TransactionFilter{Classifications: []types.MatchClassification{types.MatchClassificationExactMatch}}, 3},
+		"classifications, comma-separated":  {types.TransactionFilter{Classifications: []types.MatchClassification{"EXACT_MATCH,PARTIAL_PAYMENT"}}, 4},
+		"classifications, repeated":         {types.TransactionFilter{Classifications: []types.MatchClassification{types.MatchClassificationExactMatch, types.MatchClassificationPartialPayment}}, 4},
+		"range":                             {types.TransactionFilter{ReceivedFrom: lo.ToPtr(time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC))}, 2},
 	} {
 		filter := tc.filter
 		filter.QueryFilter = types.NewNoLimitQueryFilter()
@@ -971,6 +972,13 @@ func (s *PaymentMatchingSuite) TestTransactionsListAndSummary() {
 	s.True(ierr.IsValidation(err))
 
 	inr := s.importData(ctx, "inr.csv", []byte("Date,Narration,Credit,Currency\n2026-11-25,RTGS CR-GRANITE SYSTEMS INC-MOCK-ND-22,5000.00,INR\n"), dto.PaymentImportRequest{BankAccountLabel: "INR Bank"})
+
+	usd, err := s.matching.ListTransactions(ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), Currency: "USD", Include: types.TransactionListIncludeSummary})
+	s.Require().NoError(err)
+	s.Len(usd.Items, 12)
+	s.Equal(12, usd.Summary.Counts[types.PaymentViewAll])
+	s.Equal([]string{"inr", "usd"}, usd.Summary.AvailableCurrencies, "the picker lists every currency the other filters leave")
+	s.NotContains(usd.Summary.UnmatchedCash, "inr", "amounts stay under the currency filter")
 
 	imports, err := s.imports.ListImports(ctx, types.NewDefaultQueryFilter())
 	s.Require().NoError(err)
@@ -1000,16 +1008,16 @@ func (s *PaymentMatchingSuite) TestTransactionsListAndSummary() {
 	nov := imports.Items[1].ContentSHA256
 	byFile, err := s.matching.ListTransactions(ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), FileSHA256: []string{nov}, Include: types.TransactionListIncludeSummary})
 	s.Require().NoError(err)
-	s.Len(byFile.Items, 12, "the file's lines; the gateway payment has no file")
+	s.Len(byFile.Items, 12, "the file's lines; not the inr file's")
 	for _, item := range byFile.Items {
 		s.Equal(nov, lo.FromPtr(item.BankTransaction.FileSHA256), "each row names its statement file")
 		s.Equal("acme-sandbox-statement-nov-1.csv", lo.FromPtr(item.BankTransaction.FileName))
 	}
 	s.Equal(12, byFile.Summary.Counts[types.PaymentViewAll])
-	s.Equal(1, byFile.Summary.Counts[types.PaymentViewMatched], "the confirmed line; not the gateway payment")
+	s.Equal(1, byFile.Summary.Counts[types.PaymentViewMatched], "the confirmed line")
 	s.Equal([]string{"usd"}, byFile.Summary.AvailableCurrencies)
 	_, hasINR := byFile.Summary.MatchedInRange["inr"]
-	s.False(hasINR, "the gateway payment is not in the file")
+	s.False(hasINR, "the inr file is filtered out")
 	s.Require().NotNil(byFile.Summary.AutoMatch["usd"])
 	s.Equal(1, byFile.Summary.AutoMatch["usd"].ConfirmedByPerson.Count)
 	s.Nil(byFile.Summary.AutoMatch["inr"], "the inr file's line is left out")
@@ -1665,14 +1673,9 @@ func (s *PaymentMatchingSuite) TestPaymentRowsAreMatchedBySystemAndNeverMatched(
 	list, err := matching.ListTransactions(ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter()})
 	s.Require().NoError(err)
 	matchedBy := lo.SliceToMap(list.Items, func(t *dto.TransactionResponse) (string, types.TransactionMatchedBy) { return t.ID, t.MatchedBy })
-	s.Equal(types.TransactionMatchedBySystem, matchedBy["pay_recorded"])
-	s.Equal(types.TransactionMatchedBySystem, matchedBy["pay_link"])
+	s.NotContains(matchedBy, "pay_recorded", "a payment is not a transactions row")
+	s.NotContains(matchedBy, "pay_link")
 	s.Equal(types.TransactionMatchedByUser, matchedBy[line], "a confirmed bank line was matched by a person")
-	for _, t := range list.Items {
-		if t.Kind == types.TransactionKindPayment {
-			s.Nil(t.BankTransaction, "a payment row carries no match suggestion")
-		}
-	}
 }
 
 // NewParams fills every dependency the package declares from the service params, and nothing else is reachable.

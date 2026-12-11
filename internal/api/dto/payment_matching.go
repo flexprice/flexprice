@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/paymentmatching"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -63,10 +64,10 @@ type TransactionSummaryResponse struct {
 	AvailableCurrencies []string `json:"available_currencies"`
 	// AutoMatch, per currency, splits customer payments (bank lines not excluded or NOT_CUSTOMER_PAYMENT) by how they
 	// were matched; customer_payments is their total, the denominator of an auto-match rate.
-	AutoMatch map[string]*paymentmatching.AutoMatch `json:"auto_match"`
+	AutoMatch map[string]*banktransaction.AutoMatch `json:"auto_match"`
 }
 
-func NewTransactionSummaryResponse(s *paymentmatching.TransactionSummary) *TransactionSummaryResponse {
+func NewTransactionSummaryResponse(s *banktransaction.Summary) *TransactionSummaryResponse {
 	counts := map[types.PaymentView]int{}
 	for _, view := range []types.PaymentView{types.PaymentViewAll, types.PaymentViewNeedsReview, types.PaymentViewMatched, types.PaymentViewExcluded} {
 		counts[view] = s.Counts[view]
@@ -153,22 +154,20 @@ type BankTransactionResponse struct {
 	UpdatedAt         time.Time `json:"updated_at"`
 }
 
-// TransactionResponse is one row of the transactions surface: a bank statement line, or a payment that arrived
-// without one. Kind says which of BankTransaction and Payment is set.
+// TransactionResponse is one row of the transactions surface: a bank statement line.
 type TransactionResponse struct {
 	Kind       types.TransactionKind `json:"kind"`
 	ID         string                `json:"id"`
 	Amount     decimal.Decimal       `json:"amount" swaggertype:"string"`
 	Currency   string                `json:"currency"`
 	ReceivedAt time.Time             `json:"received_at"`
-	// Status is the bank line's reconciliation_status or the payment's payment_status.
+	// Status is the line's reconciliation_status.
 	Status string `json:"status"`
-	// MatchedBy is SYSTEM on payment rows and auto-applied bank lines, USER on a bank line a person confirmed, and
-	// absent on a bank line not confirmed.
+	// MatchedBy is SYSTEM on a line auto-apply confirmed, USER on a line a person confirmed, and absent on a line not
+	// confirmed.
 	MatchedBy       types.TransactionMatchedBy `json:"matched_by,omitempty"`
 	Customer        *PaymentCustomer           `json:"customer,omitempty"`
 	BankTransaction *BankTransactionResponse   `json:"bank_transaction,omitempty"`
-	Payment         *PaymentResponse           `json:"payment,omitempty"`
 }
 
 // ListTransactionsResponse is a page of the transactions surface.
@@ -530,7 +529,7 @@ type ListPaymentImportsResponse struct {
 	Pagination types.PaginationResponse     `json:"pagination"`
 }
 
-func NewListPaymentImportsResponse(files []*paymentmatching.StatementFile, total int, filter *types.QueryFilter) *ListPaymentImportsResponse {
+func NewListPaymentImportsResponse(files []*banktransaction.StatementFile, total int, filter *types.QueryFilter) *ListPaymentImportsResponse {
 	items := make([]*PaymentImportFileResponse, 0, len(files))
 	for _, f := range files {
 		items = append(items, &PaymentImportFileResponse{

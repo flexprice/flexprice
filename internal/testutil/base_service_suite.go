@@ -93,7 +93,6 @@ type Stores struct {
 	RefundRepo                   refund.Repository
 	BankTransactionRepo          banktransaction.Repository
 	CustomerAliasRepo            paymentmatching.CustomerAliasRepository
-	TransactionRepo              paymentmatching.TransactionRepository
 	AuthRepo                     auth.Repository
 	UserRepo                     user.Repository
 	TenantRepo                   tenant.Repository
@@ -258,7 +257,7 @@ func (s *BaseServiceTestSuite) setupStores() {
 	couponStore := NewInMemoryCouponStore()
 	selfBillingStore := NewInMemorySelfBillingStore()
 	paymentStore := NewInMemoryPaymentStore()
-	bankTransactionStore := NewInMemoryBankTransactionStore()
+	bankTransactionStore := NewInMemoryBankTransactionStore(invoiceStore, customerStore)
 	s.stores = Stores{
 		SubscriptionRepo:             subStore,
 		SubscriptionLineItemRepo:     lineItemStore,
@@ -277,7 +276,6 @@ func (s *BaseServiceTestSuite) setupStores() {
 		RefundRepo:                   NewInMemoryRefundStore(),
 		BankTransactionRepo:          bankTransactionStore,
 		CustomerAliasRepo:            NewInMemoryCustomerAliasStore(),
-		TransactionRepo:              NewInMemoryTransactionStore(bankTransactionStore, paymentStore, invoiceStore, customerStore),
 		AuthRepo:                     NewInMemoryAuthRepository(),
 		UserRepo:                     NewInMemoryUserStore(),
 		TenantRepo:                   NewInMemoryTenantStore(),

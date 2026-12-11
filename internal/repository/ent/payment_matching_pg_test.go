@@ -10,10 +10,12 @@ import (
 
 	"github.com/lib/pq"
 	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 
 	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/flexprice/flexprice/internal/config"
+	domainBankTransaction "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
 	entrepo "github.com/flexprice/flexprice/internal/repository/ent"
@@ -45,14 +47,14 @@ func insertBankLine(t *testing.T, f *reminderFixture, ctx context.Context, l ban
 
 // The statement-file list groups by file with its first name, the file filter keeps only those files' lines, and the
 // summary's auto-match columns and the progress's retryable count read the stored evidence.
-func TestTransactionRepositoryStatementFiles(t *testing.T) {
+func TestBankTransactionRepositoryStatementFiles(t *testing.T) {
 	f := newReminderFixture(t)
 	t.Cleanup(func() {
 		_, err := f.client.Writer(context.Background()).ExecContext(context.Background(),
 			"DELETE FROM bank_transactions WHERE tenant_id = ANY($1)", pq.Array([]string{types.GetTenantID(f.ctx), types.GetTenantID(f.other)}))
 		require.NoError(t, err)
 	})
-	repo := entrepo.NewTransactionRepository(f.client, logger.NewNoopLogger())
+	repo := entrepo.NewBankTransactionRepository(f.client, logger.NewNoopLogger())
 	fileA, fileB := "a_"+f.run, "b_"+f.run
 	early, late := f.asOf.Add(-2*time.Hour), f.asOf.Add(-time.Hour)
 	for _, l := range []bankLineSpec{
@@ -88,10 +90,31 @@ func TestTransactionRepositoryStatementFiles(t *testing.T) {
 		files []string
 		want  int
 	}{"one file": {[]string{fileA}, 3}, "two files": {[]string{fileA, fileB}, 5}} {
-		list, err := repo.List(f.ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), FileSHA256: tc.files})
+		lines, total, err := repo.ListPage(f.ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), FileSHA256: tc.files})
 		require.NoError(t, err, name)
-		require.Equal(t, tc.want, list.Total, name)
+		require.Equal(t, tc.want, total, name)
+		require.Len(t, lines, tc.want, name)
 	}
+
+	// A line of a file still being classified, with no classification yet, waits outside needs review.
+	processing := &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), View: types.PaymentViewNeedsReview, ProcessingFiles: []string{fileB}}
+	review, total, err := repo.ListPage(f.ctx, processing)
+	require.NoError(t, err)
+	require.Equal(t, 2, total, "file A's two pending lines; file B's unclassified lines are still processing")
+	require.ElementsMatch(t, []string{"btxn_a2_" + f.run, "btxn_a3_" + f.run}, lo.Map(review, func(l *domainBankTransaction.BankTransaction, _ int) string { return l.ID }))
+	processingSummary, err := repo.Summary(f.ctx, processing)
+	require.NoError(t, err)
+	require.Equal(t, 2, processingSummary.Counts[types.PaymentViewNeedsReview], "the summary agrees with the list")
+	require.Equal(t, 5, processingSummary.Counts[types.PaymentViewAll], "the view is not applied to the summary")
+
+	chosen, total, err := repo.ListPage(f.ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), CustomerID: "cust_chosen"})
+	require.NoError(t, err)
+	require.Equal(t, 1, total)
+	require.Equal(t, "btxn_a3_"+f.run, chosen[0].ID)
+
+	oldest, _, err := repo.ListPage(f.ctx, &types.TransactionFilter{QueryFilter: &types.QueryFilter{Limit: lo.ToPtr(1), Sort: lo.ToPtr("received_at"), Order: lo.ToPtr("asc")}})
+	require.NoError(t, err)
+	require.Equal(t, "btxn_a1_"+f.run, oldest[0].ID, "sorted oldest first, the id breaking ties")
 
 	summary, err := repo.Summary(f.ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), FileSHA256: []string{fileA}})
 	require.NoError(t, err)
@@ -105,6 +128,9 @@ func TestTransactionRepositoryStatementFiles(t *testing.T) {
 	require.Equal(t, 2, usd.Pending.Count)
 	require.Equal(t, 3, usd.CustomerPayments.Count)
 	require.Nil(t, summary.AutoMatch["eur"], "file B is filtered out")
+	require.Equal(t, []string{"usd"}, summary.AvailableCurrencies, "the file filter still applies; only currency is dropped")
+	require.True(t, summary.UnmatchedCash["usd"].Equal(decimal.NewFromInt(20)), "the two pending usd lines of file A")
+	require.True(t, summary.MatchedInRange["usd"].Equal(decimal.NewFromInt(10)))
 
 	progress, err := repo.ImportProgress(f.ctx, fileA)
 	require.NoError(t, err)
@@ -148,7 +174,7 @@ func TestTransactionSearch(t *testing.T) {
 			"DELETE FROM bank_transactions WHERE tenant_id = $1", types.GetTenantID(f.ctx))
 		require.NoError(t, err)
 	})
-	repo := entrepo.NewTransactionRepository(f.client, logger.NewNoopLogger())
+	repo := entrepo.NewBankTransactionRepository(f.client, logger.NewNoopLogger())
 	customerID, hiddenID := "cust_srch_"+f.run, "cust_srch_hidden_"+f.run
 	f.insertCustomer(t, f.ctx, customerSpec{id: customerID, name: "Squirrelly Tech", email: "s@example.com"})
 	f.insertCustomer(t, f.ctx, customerSpec{id: hiddenID, name: "Hidden Works", email: "h@example.com"})
@@ -173,24 +199,27 @@ func TestTransactionSearch(t *testing.T) {
 		keys []string
 		want int
 	}{
-		"customer name":            {q: "squirrelly", want: 1},
-		"suggested invoice number": {q: "test-sq-" + f.run, want: 1},
-		"transaction id":           {q: "anything", keys: []string{"txn:key_" + f.run}, want: 1},
-		"amount, Indian grouping":  {q: "₹50,00,000", want: 1},
-		"amount with a code":       {q: "INR 5000000.00", want: 1},
-		"amount, no grouping":      {q: "50,00,000", want: 1},
-		"whole rupees find paise":  {q: "50685", want: 1},
-		"whole rupees with symbol": {q: "₹50,685", want: 1},
-		"whole rupees with a code": {q: "INR 50685", want: 1},
-		"exact paise":              {q: "50685.60", want: 1},
-		"exact paise, one digit":   {q: "50685.6", want: 1},
-		"other paise":              {q: "50685.61", want: 0},
-		"next whole rupee":         {q: "50686", want: 0},
-		"suppressed customer name": {q: "Hidden Works", want: 0},
+		"customer name":              {q: "squirrelly", want: 1},
+		"suggested invoice number":   {q: "test-sq-" + f.run, want: 1},
+		"transaction id":             {q: "anything", keys: []string{"txn:key_" + f.run}, want: 1},
+		"amount, Indian grouping":    {q: "₹50,00,000", want: 1},
+		"amount with a code":         {q: "INR 5000000.00", want: 1},
+		"amount, no grouping":        {q: "50,00,000", want: 1},
+		"whole rupees find paise":    {q: "50685", want: 1},
+		"whole rupees with symbol":   {q: "₹50,685", want: 1},
+		"whole rupees with a code":   {q: "INR 50685", want: 1},
+		"exact paise":                {q: "50685.60", want: 1},
+		"exact paise, one digit":     {q: "50685.6", want: 1},
+		"other paise":                {q: "50685.61", want: 0},
+		"next whole rupee":           {q: "50686", want: 0},
+		"suppressed customer name":   {q: "Hidden Works", want: 0},
+		"narration, any case":        {q: "neft cr", want: 2},
+		"line id":                    {q: lineID, want: 1},
+		"like wildcards are literal": {q: "NEFT%", want: 0},
 	} {
-		page, err := repo.List(f.ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), Q: tc.q, SearchTransactionKeys: tc.keys})
+		_, total, err := repo.ListPage(f.ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), Q: tc.q, SearchTransactionKeys: tc.keys})
 		require.NoError(t, err, name)
-		require.Equal(t, tc.want, page.Total, name)
+		require.Equal(t, tc.want, total, name)
 	}
 }
 

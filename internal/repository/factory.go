@@ -240,10 +240,6 @@ func NewCustomerAliasRepository(p RepositoryParams) paymentmatching.CustomerAlia
 	return entRepo.NewCustomerAliasRepository(p.EntClient, p.Logger)
 }
 
-func NewTransactionRepository(p RepositoryParams) paymentmatching.TransactionRepository {
-	return entRepo.NewTransactionRepository(p.EntClient, p.Logger)
-}
-
 func NewRefundRepository(p RepositoryParams) refund.Repository {
 	return entRepo.NewRefundRepository(p.EntClient, p.Logger)
 }

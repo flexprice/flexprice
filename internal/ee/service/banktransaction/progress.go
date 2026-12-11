@@ -7,7 +7,6 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
-	"github.com/flexprice/flexprice/internal/domain/paymentmatching"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -19,7 +18,7 @@ func (s *paymentImportService) Progress(ctx context.Context, fileSHA256 string) 
 	if err != nil {
 		return nil, err
 	}
-	counts, err := s.TransactionRepo.ImportProgress(ctx, fileSHA256)
+	counts, err := s.BankTransactionRepo.ImportProgress(ctx, fileSHA256)
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +98,7 @@ func (s *paymentImportService) classifiedByOlderRules(line *bankline.BankTransac
 
 // progressResponse builds the progress screen from the stored counts and the run in flight, if any. Lines a person
 // already decided count as done in every step.
-func (s *paymentImportService) progressResponse(counts *paymentmatching.ImportProgress, run *importRun) *dto.PaymentImportProgressResponse {
+func (s *paymentImportService) progressResponse(counts *bankline.ImportProgress, run *importRun) *dto.PaymentImportProgressResponse {
 	classified, identified, matched := counts.Total, counts.Identified, counts.Matched
 
 	state := types.PaymentImportRunStateInterrupted

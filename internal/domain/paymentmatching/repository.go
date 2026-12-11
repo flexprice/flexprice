@@ -21,13 +21,3 @@ type CustomerAliasRepository interface {
 	// DeactivateLearned deactivates the aliases a bank transaction taught for a customer.
 	DeactivateLearned(ctx context.Context, bankTransactionID, customerID string) error
 }
-
-// TransactionRepository answers the transactions surface's list and header queries in SQL.
-type TransactionRepository interface {
-	List(ctx context.Context, filter *types.TransactionFilter) (*TransactionPage, error)
-	Summary(ctx context.Context, filter *types.TransactionFilter) (*TransactionSummary, error)
-	// ImportProgress counts how far the classification of one statement file's lines got.
-	ImportProgress(ctx context.Context, fileSHA256 string) (*ImportProgress, error)
-	// ListImports lists the statement files bank lines came from, newest first, with the total count.
-	ListImports(ctx context.Context, filter *types.QueryFilter) ([]*StatementFile, int, error)
-}

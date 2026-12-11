@@ -23,4 +23,14 @@ type Repository interface {
 	// ResetSuggestion clears the suggestion of a PENDING line, keeping the evidence given, only while it is still the
 	// one classified under version and no person chose a customer or split; it reports whether it cleared.
 	ResetSuggestion(ctx context.Context, line *BankTransaction, version string) (bool, error)
+
+	// ListPage returns one page of the transactions grid under the filter and view, newest money first unless sorted,
+	// with the total that match.
+	ListPage(ctx context.Context, filter *types.TransactionFilter) ([]*BankTransaction, int, error)
+	// Summary counts every tab under the filter (whatever its view) and sums amounts per currency.
+	Summary(ctx context.Context, filter *types.TransactionFilter) (*Summary, error)
+	// ImportProgress counts how far the classification of one statement file's lines got.
+	ImportProgress(ctx context.Context, fileSHA256 string) (*ImportProgress, error)
+	// ListImports lists the statement files lines came from, newest first, with the total count.
+	ListImports(ctx context.Context, filter *types.QueryFilter) ([]*StatementFile, int, error)
 }

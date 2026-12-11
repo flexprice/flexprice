@@ -6,7 +6,6 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
-	"github.com/flexprice/flexprice/internal/domain/paymentmatching"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 )
@@ -50,19 +49,20 @@ func (s *paymentMatchingService) exactSuggestions(ctx context.Context, req dto.C
 		filter := &types.TransactionFilter{
 			QueryFilter:     types.NewDefaultQueryFilter(),
 			View:            types.PaymentViewNeedsReview,
-			Kind:            types.TransactionKindBankTransaction,
 			Classifications: []types.MatchClassification{types.MatchClassificationExactMatch},
 			ReceivedFrom:    req.ReceivedFrom,
 			ReceivedTo:      req.ReceivedTo,
 			Currency:        req.Currency,
 		}
 		filter.Limit, filter.Offset = lo.ToPtr(confirmBatchPageSize), lo.ToPtr(offset)
-		page, err := s.TransactionRepo.List(ctx, filter)
+		lines, _, err := s.BankTransactionRepo.ListPage(ctx, filter)
 		if err != nil {
 			return nil, err
 		}
-		ids = append(ids, lo.Map(page.Items, func(ref paymentmatching.TransactionRef, _ int) string { return ref.ID })...)
-		if len(page.Items) < confirmBatchPageSize {
+		for _, line := range lines {
+			ids = append(ids, line.ID)
+		}
+		if len(lines) < confirmBatchPageSize {
 			return ids, nil
 		}
 	}
