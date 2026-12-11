@@ -86,7 +86,7 @@ The commonest defect is a change that works on the path you tested and is missin
 ## Hard invariants
 
 ### Layering
-Handlers call services and nothing else. Domain interfaces live in `internal/domain`, implementations in `internal/repository`. Gateway SDK types never leave `internal/integration`. New dependencies are provided in `cmd/server/main.go`.
+Handlers call services and nothing else. Domain interfaces live in `internal/domain`, implementations in `internal/repository`. Gateway SDK types never leave `internal/integration`. New dependencies are provided in `cmd/server/main.go`. Lint CL002.
 
 ### Multi-tenancy
 Every entity carries `tenant_id` and `environment_id`; every query filters on both. The admin portal may resolve a tenant from an operator-supplied email, only inside `internal/ee/service/admin`. Self-billing may read hourly event counts, invoice totals and environment types across tenants, only inside `internal/ee/service/selfbilling` through `domain/selfbilling.ClickHouseRepository` and `PostgresRepository`. System maintenance jobs (Temporal crons and startup reconciles) may list ids across tenants, and every follow-up read or write runs in a context scoped to that tenant and environment; the current jobs are the stale export run sweep (`ListStaleExportTasks`, then `FailStaleExportTask`), the export schedule timeout reconcile, checkout session expiry and wallet expiry, and a new job joins this list in the same PR. Those are the only cross-tenant reads.
@@ -108,7 +108,7 @@ Log through the injected `internal/logger` with ctx first. `Error` always carrie
 
 ## Code shape
 
-- **Names.** Clarity over brevity; length grows with distance from the declaration. Name a value for what it holds, not its type: `pricesByID`, not `priceMap`. Receivers are one or two letters and consistent across a type. Packages are named for what they provide; no `utils`, `helpers`, `common`.
+- **Names.** Clarity over brevity; length grows with distance from the declaration. Name a value for what it holds, not its type: `pricesByID`, not `priceMap` (lint CL007). Receivers are one or two letters and consistent across a type. Packages are named for what they provide; no `utils`, `helpers`, `common`.
 - **Functions.** Guard clauses and early returns; the happy path reads top to bottom unindented. Over about 80 lines or three levels of nesting, extract a function named for what it does. Avoid several same-typed parameters in a row and nil-tolerant parameters that fork behaviour.
 - **Readable, not short.** No crammed one-liners and no nested or multi-line `lo` chains written to save lines: one step per line, a blank line between logical steps, and a plain loop in place of `lo.Map`/`lo.Filter`/`lo.Reduce` when the call spans lines or nests. `lo.ToPtr`, `lo.FromPtr`, `lo.Uniq` and a one-line `lo.Map` are fine.
 - **Enums and constants.** An enum is a Go type with constants and a `Validate()` in `internal/types`, used everywhere including the ent schema (`ent/schema/AGENTS.md`). No string literals for statuses, types or providers where a type exists.
@@ -116,8 +116,8 @@ Log through the injected `internal/logger` with ctx first. `Error` always carrie
 - **Builders.** Update a domain entity through its builder. If none exists, add one that takes the existing entity and sets only what changed.
 - **Errors.** Build errors with `ierr`: `ierr.WithError(err).WithHint(...).WithReportableDetails(...).Mark(ierr.Err…)`. Repositories map ent errors to sentinels (`internal/repository/ent/AGENTS.md`); services return repository errors without re-wrapping. Never `fmt.Errorf` or bare `errors.New` across a layer, never `err.Error()` in a response body. Return errors from helpers; log at the boundary.
 - **Context.** Tenant and environment ride on ctx. Never `context.Background()` or `context.TODO()` on a request, workflow or consumer path; never store ctx in a struct. A compensating action that must outlive a cancelled request uses `context.WithoutCancel(ctx)`.
-- **Comments.** Default to none. One to four lines for a constraint, an external quirk, or an invariant the code cannot show. No restating the name, no narrating steps, no history, no ticket numbers, no section dividers. A TODO links its ticket. Document exported symbols with what they are for; skip methods that implement an interface.
-- **Lint suppressions.** `//nolint:<linter> // why` always carries the reason, and a PR that adds one needs a human reviewer to agree with it.
+- **Comments.** Default to none. One to four lines for a constraint, an external quirk, or an invariant the code cannot show. No restating the name, no narrating steps, no history, no ticket numbers, no section dividers. A TODO links its ticket. Document exported symbols with what they are for; skip methods that implement an interface. Lint CL001.
+- **Lint suppressions.** A suppression always carries its reason: `//lint:ignore CL007 <why>` for codelint (lint CL000), `//nolint:<linter> // <why>` elsewhere. A PR that adds one needs a human reviewer to agree with it.
 
 ## Tests
 
@@ -125,7 +125,7 @@ Log through the injected `internal/logger` with ctx first. `Error` always carrie
 - **Extend before you add.** When a suite or table already covers the function, add a row or an assertion there. A new test file is for a new source file, not a new scenario; reviewers will ask you to move it.
 - **One layer.** Test at the lowest layer that fails without the fix. Do not repeat the case at every call site.
 - **Shape.** Table-driven with one scenario per row and a name that says the behaviour. A test over 100 lines that is not a table is several tests. Use `testutil.BaseServiceTestSuite` and the in-memory stores; never mock business logic.
-- **Determinism.** No `time.Sleep`, no polling. Inject the clock, drain the queue, assert on the persisted result. An unconditional `t.Skip` is a quarantined test and needs `// quarantine: FLE-1234 <why>` on the line above.
+- **Determinism.** No `time.Sleep`, no polling. Inject the clock, drain the queue, assert on the persisted result. An unconditional `t.Skip` is a quarantined test and needs `// quarantine: FLE-1234 <why>` on the line above. Lint CL003 covers this and the 100-line shape rule.
 - **Bug fixes** start with the fewest tests that fail on `develop` for that reason, then the fix.
 
 ## What review will check
@@ -143,9 +143,9 @@ Severity as reviewers use it: `critical` is data loss, a cross-tenant leak, wron
 ## Verifying
 
 - While iterating: `go test ./internal/<pkg> -run <Suite or Test>`.
-- Before you push: `gofmt -l` on the files you changed, `make lint-ci`, `go test -race` on the packages you touched, `make check-agent-docs` when you edited an `AGENTS.md`, `make migrate-check` when you added a migration, `make swagger` when you changed a DTO or handler.
+- Before you push: `make check-changed` (gofmt, loglint, codelint on changed lines, the agent-docs check, and `go test -race` on the packages you touched; on a fork add `LINT_BASE=flexprice/develop`), plus `make migrate-check` when you added a migration and `make swagger` when you changed a DTO or handler.
 - Behaviour that spans services, Kafka or Temporal gets one pass on the local stack (`make run-local`, see the operations doc) or on staging. Say what you ran and what you saw.
-- CI runs the full suite, loglint and the agent-docs check on pull requests.
+- CI runs the full suite, loglint, codelint on changed lines and the agent-docs check on pull requests.
 
 ## Pull requests
 
@@ -170,9 +170,10 @@ Prose above says what a rule is for; these make it stick.
 | Gate | Checks | Scope |
 |---|---|---|
 | `make lint-ci` (loglint LL001–LL010) | ctx-first logging, `"error"` field, `Warn` only in bootstrap, no `fmt.Print*`, `clock.Now()` | whole repo, CI |
+| `make lint-changed` (codelint CL000–CL003, CL007; `tools/lint/README.md`) | reasoned suppressions, comment shape, layering imports, test hygiene, type-suffixed names | lines changed since `develop`, CI |
 | `make check-agent-docs` | every backticked path, brace group, bare filename and relative link in an `AGENTS.md` resolves | all `AGENTS.md`, CI |
 | `make migrate-check` | migration order, checksums, Ent/SQL sync, ClickHouse parity | `migrations/`, CI |
 | CodeRabbit (`.coderabbit.yaml`) | the review themes above, on changed lines only | pull requests |
 | Harness reviewer (`flexprice/harness`) | the five angles under [What review will check](#what-review-will-check) | pull requests |
 
-Readability rules in [Code shape](#code-shape) and [Tests](#tests) are review-enforced today; a changed-lines linter for them is planned.
+Function length, nesting depth and `lo` chains in [Code shape](#code-shape) are review-enforced today; golangci-lint on changed lines is the next gate.

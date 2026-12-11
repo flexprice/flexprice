@@ -60,7 +60,9 @@ Viper reads `internal/config/config.yaml`, then the environment: `FLEXPRICE_POST
 | Run one suite | `go test -race ./internal/ee/service -run TestWalletServiceSuite` |
 | Agent docs name real paths | `make check-agent-docs` |
 | Full test suite | `make test`, `make test-coverage` |
+| Everything CI gates a PR on, scoped to your branch | `make check-changed` (on a fork: `LINT_BASE=flexprice/develop`) |
 | Logging lint, whole repo | `make lint-ci` |
+| Codelint on changed lines only | `make lint-changed` ([tools/lint/README.md](../../tools/lint/README.md)) |
 | Ent code from schema | `make generate-ent` |
 | Draft a migration from a schema change, then verify | `make migrate-generate name=<change>`, edit, `make migrate-check` ([migrations/versioned/README.md](../../migrations/versioned/README.md)) |
 | Swagger 2.0 and OpenAPI 3.0 into `docs/swagger/` | `make swagger` |
