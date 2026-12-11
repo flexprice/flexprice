@@ -308,6 +308,44 @@ func TestStatementParser_AmbiguousAmountsAreUnparseable(t *testing.T) {
 	require.Equal(t, types.StatementRowStatusNew, rows[3].Status)
 }
 
+// A payer with no letters is a number, not a name: the narration names the payer instead, and an account-shaped
+// number fills an empty payer account.
+func TestStatementParser_PayerNeedsLetters(t *testing.T) {
+	p := &statementParser{}
+	tests := []struct {
+		name        string
+		narration   string
+		payer       string
+		account     string
+		wantPayer   string
+		wantGuessed bool
+		wantAccount string
+	}{
+		{name: "a bank's card and reference narration names no payer", narration: "514834******0199#450943      #261125", wantPayer: ""},
+		{name: "a digits-only payer column falls back to the narration", narration: "IMPS CR JUNIPER ENERGY PVT LTD", payer: "0000000000450943",
+			wantPayer: "JUNIPER ENERGY PVT LTD", wantGuessed: true, wantAccount: "0000000000450943"},
+		{name: "a digits-only payer with no name anywhere", narration: "514834******0199#450943", payer: "0000000000450943", wantAccount: "0000000000450943"},
+		{name: "an account with dashes, slashes and spaces", narration: "#261125", payer: "1234-5678/90 12", wantAccount: "1234-5678/90 12"},
+		{name: "the column's account is kept", narration: "#261125", payer: "0000000000450943", account: "50100012345678", wantAccount: "50100012345678"},
+		{name: "marks are not an account", narration: "#261125", payer: "#450943", wantAccount: ""},
+		{name: "masked numbers are not an account", narration: "#261125", payer: "514834******0199", wantAccount: ""},
+		{name: "a name with digits is still a name", narration: "#261125", payer: "3M India Ltd", wantPayer: "3M India Ltd"},
+		{name: "a narration segment of marks is skipped", narration: "*** ***/WIRE IN HOOLI INC", wantPayer: "HOOLI INC", wantGuessed: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			csv := "Date,Narration,Payer,Payer Account,Amount,Currency\n" +
+				"2026-11-25,\"" + tt.narration + "\"," + tt.payer + "," + tt.account + ",50685.60,INR\n"
+			rows := statementRows(t, p, "p.csv", []byte(csv), "acct")
+			require.Len(t, rows, 1)
+			require.Equal(t, types.StatementRowStatusNew, rows[0].Status, rows[0].Error)
+			require.Equal(t, tt.wantPayer, rows[0].Payer)
+			require.Equal(t, tt.wantGuessed, rows[0].PayerGuessed)
+			require.Equal(t, tt.wantAccount, rows[0].PayerAccount)
+		})
+	}
+}
+
 func TestStatementParser_DateOrder(t *testing.T) {
 	p := &statementParser{}
 	order := func(csv string) (types.StatementDateOrder, bool) {

@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/flexprice/flexprice/internal/domain/paymentmatching"
@@ -799,6 +800,13 @@ func (p *statementParser) rows(in statementRowsInput) []types.StatementRow {
 		if c := cols.cell(raw, types.StatementColumnCurrency); c != "" {
 			row.Currency = p.currencyCode(c)
 		}
+		// A payer cell with no letters is a number, not a name; one shaped like an account number fills the account.
+		if !p.isName(row.Payer) {
+			if row.PayerAccount == "" && p.isAccountNumber(row.Payer) {
+				row.PayerAccount = strings.TrimSpace(row.Payer)
+			}
+			row.Payer = ""
+		}
 		if row.Payer == "" {
 			row.Payer = p.payerFromNarration(row.Narration)
 			row.PayerGuessed = row.Payer != ""
@@ -1134,11 +1142,30 @@ func (p *statementParser) payerFromNarration(narration string) string {
 			}
 			words = append(words, word)
 		}
-		if len(words) > 0 {
-			return strings.Join(words, " ")
+		if payer := strings.Join(words, " "); p.isName(payer) {
+			return payer
 		}
 	}
 	return ""
+}
+
+// isName reports text with at least one letter; digits and marks alone ("0000450943", "***") never name a payer.
+func (p *statementParser) isName(s string) bool {
+	return strings.IndexFunc(s, unicode.IsLetter) >= 0
+}
+
+// isAccountNumber reports digits, optionally separated by spaces, dashes or slashes, that fit the payer account.
+func (p *statementParser) isAccountNumber(s string) bool {
+	s = strings.TrimSpace(s)
+	if utf8.RuneCountInString(s) > bankLinePayerAccountMax || strings.IndexFunc(s, unicode.IsDigit) < 0 {
+		return false
+	}
+	for _, r := range s {
+		if !unicode.IsDigit(r) && r != ' ' && r != '-' && r != '/' {
+			return false
+		}
+	}
+	return true
 }
 
 func (p *statementParser) normalizeText(s string) string {
