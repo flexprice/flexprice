@@ -26,7 +26,7 @@ func TestAutoBindEnvCategories(t *testing.T) {
 	t.Setenv("FLEXPRICE_KAFKA_COMPRESSION", "zstd")
 	t.Setenv("FLEXPRICE_MARKETPLACE_AWS_REGION", "us-east-1")
 	t.Setenv("FLEXPRICE_MARKETPLACE_AWS_CREDENTIAL_SOURCE", "ambient")
-	t.Setenv("FLEXPRICE_FEATURE_FLAGS_DUNNING_ENABLED", "true") // map key, bound by hand
+	t.Setenv("FLEXPRICE_FEATURE_CONFIGS_DUNNING_ENABLED", "true") // map key, bound by hand
 
 	cfg, err := NewConfig()
 	if err != nil {
@@ -58,8 +58,8 @@ func TestAutoBindEnvCategories(t *testing.T) {
 		}
 	}
 
-	if !cfg.FeatureFlags.IsEnabled(types.FeatureFlagDunning) {
-		t.Errorf("feature_flags.dunning.enabled = false, want true (env override not honored)")
+	if !cfg.FeatureConfigs.IsEnabled(types.FeatureFlagDunning) {
+		t.Errorf("feature_configs.dunning.enabled = false, want true (env override not honored)")
 	}
 
 	if !cfg.Redis.ClusterMode {
@@ -112,16 +112,16 @@ func TestAutoBindLeavesOptionalPointerNil(t *testing.T) {
 	}
 }
 
-// TestFeatureFlagsConfigValidate rejects a default for a flag the code does not know, so a typo fails startup.
-func TestFeatureFlagsConfigValidate(t *testing.T) {
+// TestFeatureConfigsValidate rejects configuration for a feature the code does not know, so a typo fails startup.
+func TestFeatureConfigsValidate(t *testing.T) {
 	cases := []struct {
 		name    string
-		flags   FeatureFlagsConfig
+		flags   FeatureConfigs
 		wantErr bool
 	}{
 		{name: "no flags", flags: nil},
-		{name: "known flags", flags: FeatureFlagsConfig{types.FeatureFlagDunning: {Enabled: true}, types.FeatureFlagRevRec: {}}},
-		{name: "unknown flag", flags: FeatureFlagsConfig{"transactions": {Enabled: true}}, wantErr: true},
+		{name: "known flags", flags: FeatureConfigs{types.FeatureFlagDunning: {Enabled: true}, types.FeatureFlagRevRec: {}}},
+		{name: "unknown flag", flags: FeatureConfigs{"transactions": {Enabled: true}}, wantErr: true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

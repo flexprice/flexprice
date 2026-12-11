@@ -348,7 +348,7 @@ func (s *SettingsServiceSuite) TestFeatureFlags_Resolution() {
 			}
 
 			cfg := *s.GetConfig()
-			cfg.FeatureFlags = config.FeatureFlagsConfig{tc.flag: {Enabled: tc.defaultOn}}
+			cfg.FeatureConfigs = config.FeatureConfigs{tc.flag: {Enabled: tc.defaultOn}}
 			var repo domainSettings.Repository = s.GetStores().SettingsRepo
 			if tc.fetchFails {
 				repo = failingSettingsRepo{Repository: repo}

@@ -247,7 +247,7 @@ func (s *settingsService) featureFlagDefault(flag types.FeatureFlag) bool {
 	if s.Config == nil {
 		return false
 	}
-	return s.Config.FeatureFlags.IsEnabled(flag)
+	return s.Config.FeatureConfigs.IsEnabled(flag)
 }
 
 // GetSetting retrieves a setting and returns it as a typed struct

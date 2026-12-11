@@ -74,7 +74,7 @@ type Configuration struct {
 	Checkout               CheckoutConfig               `mapstructure:"checkout" validate:"omitempty"`
 	HostedInvoice          HostedInvoiceConfig          `mapstructure:"hosted_invoice" validate:"omitempty"`
 	BillingEntities        BillingEntitiesConfig        `mapstructure:"billing_entities" validate:"omitempty"`
-	FeatureFlags           FeatureFlagsConfig           `mapstructure:"feature_flags" validate:"omitempty"`
+	FeatureConfigs         FeatureConfigs               `mapstructure:"feature_configs" validate:"omitempty"`
 	Redis                  RedisConfig                  `mapstructure:"redis" validate:"required"`
 	RawEventsReprocessing  RawEventsReprocessingConfig  `mapstructure:"raw_events_reprocessing" validate:"required"`
 	RawEventConsumption    RawEventConsumptionConfig    `mapstructure:"raw_event_consumption" validate:"required"`
@@ -1391,21 +1391,21 @@ type BillingEntitiesConfig struct {
 	Enabled bool `mapstructure:"enabled" default:"false"`
 }
 
-// FeatureFlagsConfig holds each feature flag's global default; an environment's setting overrides it.
-type FeatureFlagsConfig map[types.FeatureFlag]FeatureFlagConfig
+// FeatureConfigs holds each feature's global configuration; an environment's setting overrides enabled.
+type FeatureConfigs map[types.FeatureFlag]FeatureConfig
 
-// FeatureFlagConfig is one flag's global default.
-type FeatureFlagConfig struct {
+// FeatureConfig is one feature's global configuration.
+type FeatureConfig struct {
 	Enabled bool `mapstructure:"enabled"`
 }
 
-// IsEnabled reports the flag's global default; a flag missing from config is off.
-func (c FeatureFlagsConfig) IsEnabled(flag types.FeatureFlag) bool {
+// IsEnabled reports the feature's global default; a feature missing from config is off.
+func (c FeatureConfigs) IsEnabled(flag types.FeatureFlag) bool {
 	return c[flag].Enabled
 }
 
-// Validate rejects a default for a flag the code does not know.
-func (c FeatureFlagsConfig) Validate() error {
+// Validate rejects configuration for a feature the code does not know.
+func (c FeatureConfigs) Validate() error {
 	for flag := range c {
 		if err := flag.Validate(); err != nil {
 			return err
@@ -1499,7 +1499,7 @@ func NewConfig() (*Configuration, error) {
 	bindEnvs(v, reflect.TypeOf(Configuration{}))
 	// bindEnvs skips maps, so bind each known flag's default to its env var here.
 	for _, flag := range types.AllFeatureFlags() {
-		_ = v.BindEnv("feature_flags." + string(flag) + ".enabled")
+		_ = v.BindEnv("feature_configs." + string(flag) + ".enabled")
 	}
 
 	// Exception capture is on by default. Struct `default:` tags aren't applied at runtime
@@ -1550,8 +1550,8 @@ func NewConfig() (*Configuration, error) {
 	cfg.Webhook.Tenants = tenantWebhookConfig
 	cfg.Webhook.normalizeTenantKeys()
 
-	if err := cfg.FeatureFlags.Validate(); err != nil {
-		return nil, fmt.Errorf("invalid feature_flags config: %w", err)
+	if err := cfg.FeatureConfigs.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid feature_configs config: %w", err)
 	}
 
 	// Alternative: try to parse user_env_mapping directly

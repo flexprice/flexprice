@@ -1379,31 +1379,29 @@ func AllFeatureFlags() []FeatureFlag {
 	}
 }
 
+// featureFlagSettings maps each flag to the setting whose stored enabled field overrides its config default.
+var featureFlagSettings = map[FeatureFlag]SettingKey{
+	FeatureFlagDunning: SettingKeyCollectionsConfig,
+	FeatureFlagRevRec:  SettingKeyRevenueRecognitionConfig,
+}
+
+// settingFeatureFlags is featureFlagSettings inverted: the flag each setting gates.
+var settingFeatureFlags = lo.Invert(featureFlagSettings)
+
 // SettingKey is the setting whose stored enabled field overrides the flag's config default.
 func (f FeatureFlag) SettingKey() SettingKey {
-	switch f {
-	case FeatureFlagDunning:
-		return SettingKeyCollectionsConfig
-	case FeatureFlagRevRec:
-		return SettingKeyRevenueRecognitionConfig
-	default:
-		return ""
-	}
+	return featureFlagSettings[f]
 }
 
 // FeatureFlagForSetting returns the feature flag a setting gates, if any.
 func FeatureFlagForSetting(key SettingKey) (FeatureFlag, bool) {
-	for _, flag := range AllFeatureFlags() {
-		if flag.SettingKey() == key {
-			return flag, true
-		}
-	}
-	return "", false
+	flag, ok := settingFeatureFlags[key]
+	return flag, ok
 }
 
 // Validate rejects a flag the code does not know.
 func (f FeatureFlag) Validate() error {
-	if !lo.Contains(AllFeatureFlags(), f) {
+	if _, ok := featureFlagSettings[f]; !ok {
 		return ierr.NewErrorf("unknown feature flag %q", f).
 			WithHintf("Feature flag must be one of %v", AllFeatureFlags()).
 			Mark(ierr.ErrValidation)

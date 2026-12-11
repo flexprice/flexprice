@@ -101,7 +101,7 @@ func TestCollections_EveryRouteIsForbiddenWhileDisabled(t *testing.T) {
 	}
 
 	onByDefault := f.params(f.reminders)
-	onByDefault.Config.FeatureFlags = config.FeatureFlagsConfig{types.FeatureFlagDunning: {Enabled: true}}
+	onByDefault.Config.FeatureConfigs = config.FeatureConfigs{types.FeatureFlagDunning: {Enabled: true}}
 	_, err := NewCollectionsService(onByDefault).GetBoard(ctx, &dto.CollectionsBoardRequest{})
 	require.False(t, ierr.IsPermissionDenied(err), "with no setting, a global dunning default turns Collections on")
 
