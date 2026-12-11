@@ -10,7 +10,7 @@ Copy the shape of a neighbour. The conventions, with `ent/schema/wallet.go` as t
 - **Strings** always carry a `SchemaType` with a `varchar(n)` sized for the value. Identity fields such as `customer_id` are `NotEmpty()` and `Immutable()`.
 - **Money and quantities** are `field.Other("amount", decimal.Decimal{})` with `"postgres": "numeric(20,9)"`. Never float.
 - **Structured data** is `field.JSON("...", &types.SomeStruct{})` or `map[string]string{}` with `"postgres": "jsonb"`. `Optional()` when the row can lack it.
-- **Mixins** give every table its base columns: `baseMixin.BaseMixin{}` (`tenant_id`, `status`, `created_at`, `updated_at`, `created_by`, `updated_by`) and `baseMixin.EnvironmentMixin{}` (`environment_id`). `MetadataMixin` adds `metadata`. A new entity has both base mixins; a table without them cannot be tenant-filtered and is a finding.
+- **Mixins** give a table its base columns: `baseMixin.BaseMixin{}` (`tenant_id`, `status`, `created_at`, `updated_at`, `created_by`, `updated_by`) and `baseMixin.EnvironmentMixin{}` (`environment_id`). `MetadataMixin` adds `metadata`. A new entity takes both base mixins unless it has a reason to declare the fields itself (`RevenueFact` does: its audit columns are `computed_at` and `version`, so `BaseMixin`'s would be dead weight); what matters is that every tenant-scoped table has `tenant_id` and `environment_id` and its repository filters on both.
 
 ## Enums
 
@@ -57,7 +57,12 @@ make migrate-generate name=add_currency_to_invoices
 make migrate-check
 ```
 
-The draft under `migrations/versioned/postgres/` is not the answer. Edit it: `CREATE INDEX` becomes `CREATE INDEX CONCURRENTLY` in its own `transaction:false` file holding exactly one statement; every file gets a real `-- migrate:down`, even if it is a comment saying why reversal is unsafe; guard with `to_regclass(...)` and make a re-run a no-op, because deployments hold different schemas. One logical change per file. Hand-written SQL (backfills, functions) starts from `make migrate-new name=...`. The full rules, including how deploys apply migrations before the new code rolls, are in `migrations/versioned/README.md`.
+The draft under `migrations/versioned/postgres/` is not the answer. Edit it, one logical change per file, every file with a real `-- migrate:down` even if it is a comment saying why reversal is unsafe:
+
+- **Tables and columns**: the draft already carries `IF NOT EXISTS`, but `ADD COLUMN IF NOT EXISTS` still fails when the table is missing, so wrap column changes in a `to_regclass('<table>') IS NOT NULL` guard, and keep every re-run a no-op; deployments hold different schemas.
+- **Indexes** are the exception. `CREATE INDEX CONCURRENTLY` goes alone in its own `transaction:false` file, as the only statement, and without `IF NOT EXISTS`: that would silently skip an INVALID index left by an earlier failed build. If a concurrent build fails, drop the INVALID index, then retry.
+
+Hand-written SQL (backfills, functions) starts from `make migrate-new name=...`. The full rules, including how deploys apply migrations before the new code rolls and the timeouts the apply wrapper sets, are in `migrations/versioned/README.md`.
 
 Old and new code run side by side during a deploy. Adding a column or index is safe; dropping or renaming one the running version still reads is a two-step change across two releases. `NOT NULL` without a default on an existing table locks it.
 

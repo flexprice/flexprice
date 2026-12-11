@@ -14,7 +14,7 @@ Read `internal/api/v1/AGENTS.md` first. Then, in this order, touching only the l
 5. **DTO** (`internal/api/dto/<entity>.go`): request validation in `Validate()`, conversion in `To<Entity>()` / `From<Entity>()`. Decimals are strings on the wire.
 6. **Handler** (`internal/api/v1/<entity>.go`): bind, validate, call one service method, `c.Error(err)` on failure. Swagger annotations on every handler, with `@x-scope "read"` on a read-only POST and `@x-scope "delete"` on an irreversible one.
 7. **Route** in `internal/api/router.go`.
-8. `make swagger`, and commit `docs/swagger/`. SDKs and the MCP server regenerate from it on merge.
+8. `make swagger`, and commit `docs/swagger/`. A merge to `develop` regenerates only the TypeScript dev SDK; Go, Python and the MCP server regenerate from the spec when a release is published.
 
 ## Before you call it done
 

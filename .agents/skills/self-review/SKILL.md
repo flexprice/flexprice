@@ -51,4 +51,4 @@ Work the diff the way the reviewer does: read the whole function around each hun
 
 ## Output
 
-Fix what you found. For anything you decide not to fix, write the one-line reason into the PR body under Follow-ups, with a ticket when it is real work. Then run the checks under Verifying in the root `AGENTS.md` and open the PR with Problem, Change, Verification.
+Fix what you found. For anything you decide not to fix, write the one-line reason down for the PR body's Follow-ups, with a ticket when it is real work. Then run the checks under Verifying in the root `AGENTS.md`. Open the PR, with Problem, Change and Verification, only when the developer asked for one; otherwise report what you found and fixed.
