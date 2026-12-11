@@ -167,9 +167,21 @@ func (s *paymentMatchingService) identifyWithAI(ctx context.Context, run *classi
 		go func() {
 			defer func() { <-slots; wg.Done() }()
 			defer func() {
-				if recovered := recover(); recovered != nil {
-					s.Logger.Error(ctx, "panic while asking the AI about a bank transaction", "error", fmt.Sprintf("%v", recovered), "bank_transaction_id", line.ID)
-					run.setAnswer(line.ID, aiAnswer{status: types.AIStatusFailed})
+				recovered := recover()
+				if recovered == nil {
+					return
+				}
+				s.Logger.Error(ctx, "panic while asking the AI about a bank transaction", "error", fmt.Sprintf("%v", recovered), "bank_transaction_id", line.ID)
+				failed := aiAnswer{status: types.AIStatusFailed}
+				run.setAnswer(line.ID, failed)
+				if !storeCustomerStage {
+					return
+				}
+				// A stored failed stage takes the line out of the next batch, so the workflow's identify loop ends.
+				if err := s.saveCustomerStage(ctx, run, line, failed); err != nil {
+					mu.Lock()
+					firstErr = lo.Ternary(firstErr == nil, err, firstErr)
+					mu.Unlock()
 				}
 			}()
 			answer := s.askAI(ctx, directory, line)

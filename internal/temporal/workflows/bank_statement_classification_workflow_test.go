@@ -2,6 +2,7 @@ package workflows
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -38,6 +39,7 @@ func TestBankStatementClassificationWorkflow(t *testing.T) {
 		{"a file with every customer known goes straight to the rules", []int{0}, nil, nil, 1, true, ""},
 		{"a failed batch fails the run before the rules", []int{200}, temporal.NewNonRetryableApplicationError("ai down", "BankStatementClassificationError", nil), nil, 1, false, "ai down"},
 		{"a failed classification fails the run", []int{0}, nil, temporal.NewNonRetryableApplicationError("db down", "BankStatementClassificationError", nil), 1, true, "db down"},
+		{"a batch that never empties stops at the round cap, then the rules run", slices.Repeat([]int{1}, maxIdentifyRounds+1), nil, nil, maxIdentifyRounds, true, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

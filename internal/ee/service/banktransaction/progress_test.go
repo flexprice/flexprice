@@ -40,6 +40,38 @@ func (g *gatedMatcher) Match(ctx context.Context, _ *customermatch.MatchRequest,
 	return &customermatch.MatchResult{Candidates: []customermatch.Candidate{}}, nil
 }
 
+// panickingMatcher panics on every AI call.
+type panickingMatcher struct{}
+
+func (panickingMatcher) IsConfigured() bool { return true }
+
+func (panickingMatcher) Match(context.Context, *customermatch.MatchRequest, customermatch.CustomerDirectory) (*customermatch.MatchResult, error) {
+	panic("matcher bug")
+}
+
+// A line whose AI call panics gets a failed customer stage, so the next identify batch is empty and the workflow's
+// loop ends.
+func (s *PaymentMatchingSuite) TestIdentifyEndsWhenTheAIPanics() {
+	ctx := s.GetContext()
+	cfg := *s.GetConfig()
+	cfg.CustomerMatch = config.CustomerMatchConfig{Enabled: true, PaymentAIConcurrency: 2}
+	matcher := NewPaymentPayerMatcher(panickingMatcher{}, &cfg)
+	imports := NewPaymentImportService(s.serviceParams, matcher)
+	matching := NewPaymentMatchingService(s.serviceParams, matcher)
+	newFakeTemporal().on(imports, matching)
+	csv := "Date,Narration,Payer,Credit,Currency\n2026-11-21,NEFT CR 2,NOBODY WE KNOW,70.00,USD\n"
+	committed, err := imports.Commit(ctx, upload("panic.csv", []byte(csv), dto.PaymentImportRequest{BankAccountLabel: "Panic Bank"}))
+	s.Require().NoError(err)
+
+	identified, err := matching.IdentifyStatementLines(ctx, committed.ContentSHA256)
+	s.Require().NoError(err)
+	s.Equal(1, identified)
+	identified, err = matching.IdentifyStatementLines(ctx, committed.ContentSHA256)
+	s.Require().NoError(err)
+	s.Zero(identified, "the failed line is not asked about again")
+	s.Equal(types.AIStatusFailed, s.line(ctx, committed.Rows[0].BankTransactionID).MatchEvidence.AIStatus)
+}
+
 // staleVersionLines lists lines as an older rules version classified them, as a read taken before a newer run saved.
 type staleVersionLines struct{ bankline.Repository }
 

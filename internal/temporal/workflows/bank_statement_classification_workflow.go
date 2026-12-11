@@ -12,6 +12,10 @@ const (
 	WorkflowBankStatementClassification = "BankStatementClassificationWorkflow"
 	ActivityIdentifyBankStatementLines  = "IdentifyBankStatementLines"
 	ActivityClassifyBankStatement       = "ClassifyBankStatement"
+
+	// maxIdentifyRounds bounds the identify loop (500 rounds of 200 lines), so a batch that keeps returning lines can
+	// never hold the workflow open; the rules then classify what the AI did not read.
+	maxIdentifyRounds = 500
 )
 
 // BankStatementClassificationWorkflow classifies a statement file's lines: the AI reads them a batch at a time, each
@@ -34,7 +38,11 @@ func BankStatementClassificationWorkflow(ctx workflow.Context, input models.Bank
 			MaximumAttempts:    5,
 		},
 	})
-	for {
+	for round := 1; ; round++ {
+		if round > maxIdentifyRounds {
+			logger.Error("Identifying a statement file's customers did not finish; classifying by rules", "file_sha256", input.FileSHA256, "rounds", maxIdentifyRounds)
+			break
+		}
 		var batch models.IdentifyBankStatementCustomersResult
 		if err := workflow.ExecuteActivity(identifyCtx, ActivityIdentifyBankStatementLines, input).Get(ctx, &batch); err != nil {
 			logger.Error("Identifying a statement file's customers failed", "file_sha256", input.FileSHA256, "error", err)
