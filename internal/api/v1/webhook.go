@@ -174,14 +174,13 @@ func (h *WebhookHandler) finishWebhook(c *gin.Context, provider types.SecretProv
 	}
 
 	retryable := webhookRetryable(err)
-	logFields := append([]any{
+	h.logger.Error(c.Request.Context(), "webhook processing failed",
 		"error", err,
 		"provider", provider,
 		"retryable", retryable,
 		"tenant_id", c.Param("tenant_id"),
 		"environment_id", c.Param("environment_id"),
-	}, fields...)
-	h.logger.Error(c.Request.Context(), "webhook processing failed", logFields...)
+		"event", fields)
 
 	if retryable {
 		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "Webhook processing failed"})
