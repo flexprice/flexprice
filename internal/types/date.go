@@ -652,7 +652,7 @@ type GetNextUsageResetAtParams struct {
 // 2. If entitlement usage reset period is DAILY, returns start of tomorrow (00:00:00)
 // 3. If entitlement usage reset period is MONTHLY, calculates monthly periods based on subscription start and billing anchor
 //
-// For monthly reset, it finds the current monthly period containing currentTime and returns the end of that period at 00:00:00.
+// For monthly reset, it returns the first period end, floored to 00:00:00 local, that is after currentTime.
 // All calculations respect the customer's timezone and handle subscription end cliffing.
 func GetNextUsageResetAt(p *GetNextUsageResetAtParams) (time.Time, error) {
 	currentTime := p.CurrentTime
@@ -716,12 +716,12 @@ func GetNextUsageResetAt(p *GetNextUsageResetAtParams) (time.Time, error) {
 					Mark(ierr.ErrValidation)
 			}
 
-			// Check if current time falls in this monthly period [periodStart, periodEnd)
-			if isBetween(currentTime, periodStart, periodEnd) {
-				// Return the period end date at 00:00:00 in the customer's local timezone.
-				periodEndLocal := periodEnd.In(resetLoc)
-				resetTime := time.Date(periodEndLocal.Year(), periodEndLocal.Month(), periodEndLocal.Day(), 0, 0, 0, 0, resetLoc)
+			// Usage resets at 00:00:00 local on the period end's day, which is before periodEnd when the
+			// anchor has a time of day, so the reset is the first such midnight after currentTime.
+			periodEndLocal := periodEnd.In(resetLoc)
+			resetTime := time.Date(periodEndLocal.Year(), periodEndLocal.Month(), periodEndLocal.Day(), 0, 0, 0, 0, resetLoc)
 
+			if !currentTime.Before(subscriptionStart) && resetTime.After(currentTime) {
 				// Cliff to subscription end if provided
 				if subscriptionEnd != nil && resetTime.After(*subscriptionEnd) {
 					return *subscriptionEnd, nil

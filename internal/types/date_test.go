@@ -2023,6 +2023,25 @@ func TestGetNextUsageResetAt_Monthly(t *testing.T) {
 			want:              time.Date(2024, time.February, 5, 0, 0, 0, 0, time.UTC),
 			wantErr:           false,
 		},
+		{
+			name:              "monthly reset - anniversary anchor, current time after midnight but before anchor time on reset day",
+			currentTime:       time.Date(2024, time.February, 5, 6, 0, 0, 0, time.UTC),
+			subscriptionStart: time.Date(2024, time.January, 5, 10, 0, 0, 0, time.UTC),
+			billingAnchor:     time.Date(2024, time.January, 5, 10, 0, 0, 0, time.UTC),
+			subscriptionEnd:   nil,
+			want:              time.Date(2024, time.March, 5, 0, 0, 0, 0, time.UTC),
+			wantErr:           false,
+		},
+		{
+			name:              "monthly reset - IST anniversary anchor, current time after local midnight but before anchor time on reset day",
+			currentTime:       time.Date(2024, time.March, 5, 9, 0, 0, 0, ist),
+			subscriptionStart: time.Date(2024, time.January, 5, 15, 30, 0, 0, ist),
+			billingAnchor:     time.Date(2024, time.January, 5, 15, 30, 0, 0, ist),
+			subscriptionEnd:   nil,
+			timezone:          "Asia/Kolkata",
+			want:              time.Date(2024, time.April, 5, 0, 0, 0, 0, ist),
+			wantErr:           false,
+		},
 	}
 
 	for _, tt := range tests {
