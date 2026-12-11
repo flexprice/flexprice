@@ -4452,6 +4452,11 @@ definitions:
         type: array
       lookup_key:
         type: string
+      markup_percent:
+        description: |-
+          MarkupPercent raises every usage price from the plan by this percentage for this subscription.
+          Greater than 0 and at most 1000, with at most 2 decimal places. Cannot be used with phases.
+        type: string
       metadata:
         additionalProperties:
           type: string
@@ -5621,6 +5626,8 @@ definitions:
         $ref: '#/definitions/SubModifyInheritanceRequest'
       line_item_change_params:
         $ref: '#/definitions/SubModifyLineItemChangeRequest'
+      markup_params:
+        $ref: '#/definitions/SubModifyMarkupParams'
       quantity_change_params:
         $ref: '#/definitions/SubModifyQuantityChangeRequest'
       tax_params:
@@ -8107,6 +8114,11 @@ definitions:
       lookup_key:
         description: LookupKey used for looking up the price in the database
         type: string
+      markup_source_price_id:
+        description: |-
+          MarkupSourcePriceID is the plan or addon price a subscription's marked-up price was made from.
+          Empty on every other price.
+        type: string
       metadata:
         $ref: '#/definitions/price.JSONBMetadata'
       meter:
@@ -9495,6 +9507,28 @@ definitions:
     required:
     - line_items
     type: object
+  SubModifyMarkupAction:
+    enum:
+    - set
+    - remove
+    type: string
+    x-enum-varnames:
+    - SubModifyMarkupActionSet
+    - SubModifyMarkupActionRemove
+  SubModifyMarkupParams:
+    properties:
+      action:
+        allOf:
+        - $ref: '#/definitions/SubModifyMarkupAction'
+        description: Required. "set" to add or change the markup; "remove" to bill
+          the standard rates again.
+      markup_percent:
+        description: Required when action="set". Greater than 0 and at most 1000,
+          with at most 2 decimal places.
+        type: string
+    required:
+    - action
+    type: object
   SubModifyQuantityChangeRequest:
     properties:
       line_items:
@@ -10008,6 +10042,7 @@ definitions:
     - tax
     - addon
     - line_item_change
+    - markup
     type: string
     x-enum-varnames:
     - SubscriptionModifyTypeInheritance
@@ -10018,6 +10053,7 @@ definitions:
     - SubscriptionModifyTypeTax
     - SubscriptionModifyTypeAddon
     - SubscriptionModifyTypeLineItemChange
+    - SubscriptionModifyTypeMarkup
   SubscriptionPauseResponse:
     description: Response object containing subscription pause information
     properties:
@@ -10370,6 +10406,10 @@ definitions:
       lookup_key:
         description: LookupKey is the key used to lookup the subscription in our system
         type: string
+      markup_percent:
+        description: MarkupPercent is the percentage added to the plan's usage prices.
+          Nil means no markup.
+        type: string
       metadata:
         $ref: '#/definitions/types.Metadata'
       overage_factor:
@@ -10591,6 +10631,10 @@ definitions:
         type: array
       lookup_key:
         description: LookupKey is the key used to lookup the subscription in our system
+        type: string
+      markup_percent:
+        description: MarkupPercent is the percentage added to the plan's usage prices.
+          Nil means no markup.
         type: string
       metadata:
         $ref: '#/definitions/types.Metadata'
@@ -14403,9 +14447,9 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 604800000000000
-    - 7200000000000
     - 3600000000000
+    - 7200000000000
+    - 604800000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -14413,9 +14457,9 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - CollectionsPaidWindow
-    - ExportWorkflowTimeout
     - EntitlementGrantMinDuration
+    - ExportWorkflowTimeout
+    - CollectionsPaidWindow
   types.DurationUnit:
     enum:
     - second
@@ -18099,6 +18143,11 @@ definitions:
         $ref: '#/definitions/types.InvoiceCadence'
       lookup_key:
         description: LookupKey used for looking up the price in the database
+        type: string
+      markup_source_price_id:
+        description: |-
+          MarkupSourcePriceID is the plan or addon price a subscription's marked-up price was made from.
+          Empty on every other price.
         type: string
       metadata:
         $ref: '#/definitions/price.JSONBMetadata'
