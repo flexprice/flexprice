@@ -17,13 +17,21 @@ Silence a finding that is right to keep with a reasoned directive on the line ab
 at the end of the line: `//lint:ignore CL007 the Stripe payload calls this field priceMap`.
 A directive with no reason is itself a finding (`CL000`).
 
+Where a finding lands decides whether the filter keeps it. A finding about one line (a
+divider, an unlinked TODO) is reported on that line. A finding about a whole comment group
+(too long, commented-out code, repeats the name) is anchored on its first line and ends with
+`(lines N-M)`; `changedlines` keeps it when any line in that span changed, so editing one line
+of an over-long comment asks you to cut the comment. The test-length rule is anchored on the
+test name on purpose: it judges tests that are new or re-signed, and leaves a legacy test that
+grew by one assertion to review.
+
 ## codelint rules
 
 | Rule | Fires on | Why |
 |---|---|---|
-| CL001 | A comment over 4 lines, a section divider, commented-out code, a comment that only repeats the name below it, a TODO/FIXME with no `FLE-`/issue/URL link, or a ticket reference in an ordinary comment | A comment states a constraint or a quirk the code cannot show. Background, history and tickets go in the PR or the design doc. |
+| CL001 | A comment over 4 prose lines, a section divider, commented-out code, a comment that only repeats the name below it, a TODO/FIXME with no `FLE-`/issue/URL link, or a ticket reference in an ordinary comment. Tool directives (`//go:`, `//nolint`) and Swagger `@` annotations are not prose. | A comment states a constraint or a quirk the code cannot show. Background, history and tickets go in the PR or the design doc. |
 | CL002 | `internal/api/**` importing `internal/repository` or `ent`; `internal/domain/**` importing service, repository or api; a gateway SDK (`stripe-go`, `razorpay-go`, `chargebee-go`) imported outside `internal/integration` | Handlers delegate, domain depends on nothing above it, provider types stay behind the provider interface. |
-| CL003 | In `_test.go`: `time.Sleep`; `Skip()` with no reason; an unconditional skip without `// quarantine: FLE-1234 <why>` on the line above; a `Test*` body over 100 lines that is not table-driven | Tests are short, deterministic, and either run or are tracked. |
+| CL003 | In `_test.go`: `time.Sleep`; `Skip()` with no reason; an unconditional skip without `// quarantine: FLE-1234 <why>` on the line above; a `Test*` body over 100 lines that is not table-driven (no range over an anonymous-struct table, and no loop that runs each case through `Run`) | Tests are short, deterministic, and either run or are tracked. |
 | CL007 | A variable, field or parameter named after its type: `priceMap`, `metersSlice`, `amountStr` | Name the contents: `pricesByID`, `meters`, `amount`. |
 
 CL004 (count-only bulk writes on activity-tracked entities), CL005 (`.Truncate(time.Microsecond)`

@@ -58,8 +58,14 @@ func (ig ignores) add(filename string, line int, codes []string) {
 	}
 }
 
-// covers is true when the directive sits on the finding's line or the line above.
-func (ig ignores) covers(position token.Position, code string) bool {
-	lines := ig[position.Filename]
-	return lines[position.Line][code] || lines[position.Line-1][code]
+// covers is true when the directive sits on the line above the finding or on
+// any line of its span, from the anchor through endLine.
+func (ig ignores) covers(anchor token.Position, endLine int, code string) bool {
+	lines := ig[anchor.Filename]
+	for line := anchor.Line - 1; line <= endLine; line++ {
+		if lines[line][code] {
+			return true
+		}
+	}
+	return false
 }

@@ -4,7 +4,6 @@ import (
 	"go/ast"
 	"go/token"
 	"regexp"
-	"strconv"
 	"strings"
 )
 
@@ -14,7 +13,8 @@ const codeComment = "CL001"
 const maxCommentLines = 4
 
 var (
-	directivePattern  = regexp.MustCompile(`^(?:go:|lint:|nolint|want |export |sys |line |extern |\+build)`)
+	// Tool directives and Swagger `@` annotations are read by machines, not people.
+	directivePattern  = regexp.MustCompile(`^(?:go:|lint:|nolint|want |export |sys |line |extern |\+build|@[A-Za-z])`)
 	dividerPattern    = regexp.MustCompile(`^[-=*#~_/+]{3,}|[-=*#~_]{3,}\s*$`)
 	taskMarkerPattern = regexp.MustCompile(`\b(?:TODO|FIXME|XXX|HACK)\b`)
 	taskLinkPattern   = regexp.MustCompile(`FLE-\d+|#\d+|https?://`)
@@ -38,8 +38,17 @@ var fillerWords = map[string]bool{
 	"create": true, "new": true, "current": true, "value": true, "given": true, "whether": true,
 }
 
+// commentLine is one prose line of a comment group and where it starts.
+type commentLine struct {
+	text string
+	pos  token.Pos
+}
+
 // checkComments rejects comments that repeat the code, carry background
 // instead of a constraint, divide sections, or defer work without a link.
+// A finding about one line is reported on that line; a finding about the
+// whole group names its span, so the changed-lines filter keeps it when any
+// line of the group changed.
 func (c *checker) checkComments() {
 	for _, file := range c.pass.Files {
 		if isGenerated(file) {
@@ -47,63 +56,93 @@ func (c *checker) checkComments() {
 		}
 		declaredAt := declarationsByLine(c.pass.Fset, file)
 		for _, group := range file.Comments {
-			if problem := c.commentProblem(group, declaredAt); problem != "" {
-				c.report(group.End()-1, codeComment, "%s", problem)
-			}
+			c.checkCommentGroup(group, declaredAt)
 		}
 	}
 }
 
-func (c *checker) commentProblem(group *ast.CommentGroup, declaredAt map[int]string) string {
+func (c *checker) checkCommentGroup(group *ast.CommentGroup, declaredAt map[int]string) {
 	lines := commentLines(group)
 	if len(lines) == 0 {
-		return ""
+		return
 	}
-	text := strings.Join(lines, "\n")
+	text := joinLines(lines)
 	isTask := taskMarkerPattern.MatchString(text)
 
-	for _, line := range lines {
-		if dividerPattern.MatchString(line) {
-			return "drop the section divider; split the file or let the structure show the grouping"
-		}
+	if divider := firstMatch(lines, dividerPattern); divider != nil {
+		c.report(divider.pos, codeComment, "drop the section divider; split the file or let the structure show the grouping")
+		return
 	}
 	if isTask && !taskLinkPattern.MatchString(text) {
-		return "link the FLE ticket or issue that tracks this, or do it now"
+		c.report(firstMatch(lines, taskMarkerPattern).pos, codeComment, "link the FLE ticket or issue that tracks this, or do it now")
+		return
 	}
-	if !isTask && !quarantinePattern.MatchString(lines[0]) && ticketPattern.MatchString(text) {
-		return "drop the ticket reference; a comment is self-sufficient, say why here"
+	if !isTask && !quarantinePattern.MatchString(lines[0].text) && ticketPattern.MatchString(text) {
+		c.report(firstMatch(lines, ticketPattern).pos, codeComment, "drop the ticket reference; a comment is self-sufficient, say why here")
+		return
 	}
+
+	start, end := group.Pos(), group.End()-1
 	if allMatch(lines, commentedCodePattern) {
-		return "delete commented-out code; git keeps the history"
+		c.reportRange(start, end, codeComment, "delete commented-out code; git keeps the history")
+		return
 	}
-	if name, ok := declaredAt[c.pass.Fset.Position(group.End()).Line+1]; ok && restatesName(lines, name) {
-		return "drop the comment; it only repeats the name below it. Say why, or say nothing"
+	if name, ok := declaredAt[c.pass.Fset.Position(end).Line+1]; ok && restatesName(lines, name) {
+		c.reportRange(start, end, codeComment, "drop the comment; it only repeats the name below it. Say why, or say nothing")
+		return
 	}
 	if len(lines) > maxCommentLines && !licensePattern.MatchString(text) {
-		return "cut this comment to " + strconv.Itoa(maxCommentLines) + " lines or fewer: keep the constraint, drop the background"
+		c.reportRange(start, end, codeComment, "cut this comment to %d lines or fewer: keep the constraint, drop the background", maxCommentLines)
 	}
-	return ""
 }
 
 // commentLines returns the non-empty prose lines of a group with comment
 // markers stripped; tool directives such as //go:generate are not prose.
-func commentLines(group *ast.CommentGroup) []string {
-	var lines []string
+func commentLines(group *ast.CommentGroup) []commentLine {
+	var lines []commentLine
 	for _, comment := range group.List {
-		text := comment.Text
-		if strings.HasPrefix(text, "/*") {
-			text = strings.TrimSuffix(strings.TrimPrefix(text, "/*"), "*/")
-		} else {
-			text = strings.TrimPrefix(text, "//")
-		}
-		for _, line := range strings.Split(text, "\n") {
-			line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "*"))
-			if line != "" && !directivePattern.MatchString(line) {
-				lines = append(lines, line)
+		raw := comment.Text
+		offset := 0
+		for i, rawLine := range strings.Split(raw, "\n") {
+			text := rawLine
+			if i == 0 {
+				text = strings.TrimPrefix(strings.TrimPrefix(text, "//"), "/*")
 			}
+			text = strings.TrimSuffix(strings.TrimSpace(text), "*/")
+			text = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(text), "*"))
+			if text != "" && !directivePattern.MatchString(text) {
+				lines = append(lines, commentLine{text: text, pos: comment.Pos() + token.Pos(offset)})
+			}
+			offset += len(rawLine) + 1
 		}
 	}
 	return lines
+}
+
+func joinLines(lines []commentLine) string {
+	texts := make([]string, 0, len(lines))
+	for _, line := range lines {
+		texts = append(texts, line.text)
+	}
+	return strings.Join(texts, "\n")
+}
+
+func firstMatch(lines []commentLine, pattern *regexp.Regexp) *commentLine {
+	for i := range lines {
+		if pattern.MatchString(lines[i].text) {
+			return &lines[i]
+		}
+	}
+	return nil
+}
+
+func allMatch(lines []commentLine, pattern *regexp.Regexp) bool {
+	for _, line := range lines {
+		if !pattern.MatchString(line.text) {
+			return false
+		}
+	}
+	return true
 }
 
 // declarationsByLine maps the line a declaration starts on to its name.
@@ -136,8 +175,8 @@ func declarationsByLine(fset *token.FileSet, file *ast.File) map[int]string {
 
 // restatesName is true when every meaningful word of a short comment is
 // already in the identifier it documents.
-func restatesName(lines []string, name string) bool {
-	content := meaningfulWords(strings.Join(lines, " "))
+func restatesName(lines []commentLine, name string) bool {
+	content := meaningfulWords(joinLines(lines))
 	if len(content) == 0 || len(content) > 6 {
 		return false
 	}
@@ -171,13 +210,4 @@ func singular(word string) string {
 		return word[:len(word)-1]
 	}
 	return word
-}
-
-func allMatch(lines []string, pattern *regexp.Regexp) bool {
-	for _, line := range lines {
-		if !pattern.MatchString(line) {
-			return false
-		}
-	}
-	return true
 }

@@ -3,6 +3,7 @@ package codelint
 import (
 	"go/ast"
 	"go/token"
+	"go/types"
 	"regexp"
 	"strings"
 )
@@ -77,21 +78,66 @@ func (c *checker) checkSkip(call *ast.CallExpr, stack []ast.Node, quarantined ma
 	}
 }
 
+// checkTestLength is anchored on the test name on purpose: through the
+// changed-lines filter it judges tests that are new or re-signed, and leaves
+// a legacy test that grew by one assertion to review.
 func (c *checker) checkTestLength(fn *ast.FuncDecl) {
 	start := c.pass.Fset.Position(fn.Body.Lbrace).Line
 	end := c.pass.Fset.Position(fn.Body.Rbrace).Line
-	if end-start <= maxTestLines || hasRange(fn.Body) {
+	if end-start <= maxTestLines || c.isTableDriven(fn.Body) {
 		return
 	}
 	c.report(fn.Name.Pos(), codeTest, "%s runs %d lines; turn the scenarios into table rows or split it into tests named for one behaviour each", fn.Name.Name, end-start)
 }
 
-// hasRange is how a table-driven test shows itself: it ranges over its cases.
-func hasRange(body *ast.BlockStmt) bool {
+// isTableDriven looks for a range over the cases: one that iterates an
+// anonymous struct slice or map, the shape every case table here has, or one
+// that runs each case through Run. A loop over results or fixtures is neither.
+func (c *checker) isTableDriven(body *ast.BlockStmt) bool {
 	found := false
 	ast.Inspect(body, func(n ast.Node) bool {
-		if _, ok := n.(*ast.RangeStmt); ok {
+		loop, ok := n.(*ast.RangeStmt)
+		if ok && (c.rangesOverCaseTable(loop) || callsRun(loop.Body)) {
 			found = true
+		}
+		return !found
+	})
+	return found
+}
+
+func (c *checker) rangesOverCaseTable(loop *ast.RangeStmt) bool {
+	typ := c.pass.TypesInfo.TypeOf(loop.X)
+	if typ == nil {
+		return false
+	}
+	var elem types.Type
+	switch container := typ.Underlying().(type) {
+	case *types.Slice:
+		elem = container.Elem()
+	case *types.Array:
+		elem = container.Elem()
+	case *types.Map:
+		elem = container.Elem()
+	default:
+		return false
+	}
+	if pointer, ok := elem.(*types.Pointer); ok {
+		elem = pointer.Elem()
+	}
+	if _, named := elem.(*types.Named); named {
+		return false
+	}
+	_, isStruct := elem.Underlying().(*types.Struct)
+	return isStruct
+}
+
+func callsRun(body *ast.BlockStmt) bool {
+	found := false
+	ast.Inspect(body, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok {
+			if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Run" {
+				found = true
+			}
 		}
 		return !found
 	})

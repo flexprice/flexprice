@@ -17,6 +17,9 @@ import (
 
 var (
 	diagnosticPattern = regexp.MustCompile(`^([^:\s]+):(\d+):\d+: (.*)$`)
+	// codelint appends "(lines N-M)" to a finding about a span, such as a
+	// whole comment group; the finding is kept when any line of the span changed.
+	spanPattern       = regexp.MustCompile(`\(lines (\d+)-(\d+)\)$`)
 	fileHeaderPattern = regexp.MustCompile(`^\+\+\+ b/(.+)$`)
 	hunkPattern       = regexp.MustCompile(`^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@`)
 )
@@ -31,12 +34,13 @@ type changes struct {
 	untracked map[string]bool
 }
 
-func (c changes) contains(path string, line int) bool {
+// overlaps is true when any line from first through last changed.
+func (c changes) overlaps(path string, first, last int) bool {
 	if c.untracked[path] {
 		return true
 	}
 	for _, r := range c.ranges[path] {
-		if line >= r.start && line <= r.end {
+		if r.start <= last && r.end >= first {
 			return true
 		}
 	}
@@ -69,8 +73,13 @@ func main() {
 			kept++
 			continue
 		}
-		lineNo, _ := strconv.Atoi(match[2])
-		if changed.contains(relative(cwd, match[1]), lineNo) {
+		first, _ := strconv.Atoi(match[2])
+		last := first
+		if span := spanPattern.FindStringSubmatch(match[3]); span != nil {
+			first, _ = strconv.Atoi(span[1])
+			last, _ = strconv.Atoi(span[2])
+		}
+		if changed.overlaps(relative(cwd, match[1]), first, last) {
 			fmt.Println(line)
 			kept++
 		}

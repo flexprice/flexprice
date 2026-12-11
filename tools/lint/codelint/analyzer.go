@@ -5,6 +5,7 @@
 package codelint
 
 import (
+	"fmt"
 	"go/ast"
 	"go/token"
 	"go/types"
@@ -44,10 +45,23 @@ func run(pass *analysis.Pass) (interface{}, error) {
 
 // report emits a diagnostic unless a reasoned //lint:ignore covers its line.
 func (c *checker) report(pos token.Pos, code, format string, args ...interface{}) {
-	if c.ignores.covers(c.pass.Fset.Position(pos), code) {
+	c.reportRange(pos, pos, code, format, args...)
+}
+
+// reportRange is for a finding about a span, such as a whole comment group.
+// It is anchored on the first line and names the span as "(lines N-M)", which
+// changedlines reads so the finding survives when any line in the span changed.
+func (c *checker) reportRange(start, end token.Pos, code, format string, args ...interface{}) {
+	from := c.pass.Fset.Position(start)
+	to := c.pass.Fset.Position(end)
+	if c.ignores.covers(from, to.Line, code) {
 		return
 	}
-	c.pass.Reportf(pos, code+": "+format, args...)
+	message := fmt.Sprintf(format, args...)
+	if to.Line > from.Line {
+		message += fmt.Sprintf(" (lines %d-%d)", from.Line, to.Line)
+	}
+	c.pass.Reportf(start, "%s: %s", code, message)
 }
 
 func (c *checker) filename(pos token.Pos) string {

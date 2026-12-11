@@ -908,16 +908,14 @@ lint-changed: build-flexlint
 
 ## fmt-changed: gofmt check on Go files changed since LINT_BASE
 fmt-changed:
-	@files=$$(git diff --name-only --diff-filter=AM $$(git merge-base $(LINT_BASE) HEAD) -- '*.go'; git ls-files --others --exclude-standard -- '*.go'); \
+	@files=$$(git diff --name-only --diff-filter=AMR $$(git merge-base $(LINT_BASE) HEAD) -- '*.go'; git ls-files --others --exclude-standard -- '*.go'); \
 	if [ -z "$$files" ]; then echo "no Go files changed"; exit 0; fi; \
 	unformatted=$$(gofmt -l $$files) || exit 1; \
 	if [ -n "$$unformatted" ]; then echo "gofmt -w these files:"; echo "$$unformatted"; exit 1; fi
 
-## test-changed: go test for the packages whose files changed since LINT_BASE
+## test-changed: go test -race for the packages whose files changed since LINT_BASE, from the module that owns each
 test-changed:
-	@dirs=$$( { git diff --name-only $$(git merge-base $(LINT_BASE) HEAD) -- '*.go'; git ls-files --others --exclude-standard -- '*.go'; } | xargs -n1 dirname 2>/dev/null | sort -u | grep -v '^tools/' | sed 's|^|./|'); \
-	dirs=$$(for d in $$dirs; do ls $$d/*.go >/dev/null 2>&1 && echo "$$d"; done); \
-	if [ -z "$$dirs" ]; then echo "no Go packages changed"; else go test -race $$dirs; fi
+	@scripts/bash/test_changed.sh $(LINT_BASE)
 
 ## check-agent-docs: every path an AGENTS.md names must exist
 check-agent-docs:

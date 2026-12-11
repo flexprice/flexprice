@@ -1,38 +1,37 @@
 package sample
 
+// want `CL001: cut this comment to 4 lines or fewer: keep the constraint, drop the background \(lines 3-8\)`
 // one
 // two
 // three
 // four
 // five
-// want `CL001: cut this comment to 4 lines or fewer`
 func longComment() {}
 
-// ------------------------------------------------------------
-// want `CL001: drop the section divider`
+// ------------------------------------------------------------ // want `CL001: drop the section divider`
 func divider() {}
 
-// TODO handle refunds here
-// want `CL001: link the FLE ticket or issue that tracks this`
+// Refund handling.
+// TODO handle refunds here // want `CL001: link the FLE ticket or issue that tracks this`
+// Partial refunds come later.
 func todoWithoutLink() {}
 
 // TODO(FLE-1234): handle refunds here
 func todoWithLink() {}
 
-// Retries twice; the gateway drops the first call after a deploy (see FLE-999).
-// want `CL001: drop the ticket reference`
+// Retries twice.
+// The gateway drops the first call after a deploy (see FLE-999). // want `CL001: drop the ticket reference`
 func ticketReference() {}
 
 // quarantine: FLE-1234 flaky until the clock is injected
 func quarantineIsFine() {}
 
+// want `CL001: delete commented-out code; git keeps the history \(lines 29-34\)`
 // result := compute(x)
 //
 //	if result > 3 {
 //		return result
 //	}
-//
-// want `CL001: delete commented-out code`
 func commentedOut() {}
 
 // if the provider omits the currency, keep the invoice currency.
@@ -44,16 +43,16 @@ func returnProse() {}
 // net == list_rate + tier_delta - entitlement_amount
 func formulaProse() {}
 
+// want `CL001: delete commented-out code; git keeps the history \(lines 46-47\)`
 // return nil
-// want `CL001: delete commented-out code`
 func commentedReturn() {}
 
+// want `CL001: delete commented-out code; git keeps the history \(lines 50-51\)`
 // count = 0
-// want `CL001: delete commented-out code`
 func commentedAssignment() {}
 
+// want `CL001: drop the comment; it only repeats the name below it. Say why, or say nothing \(lines 54-55\)`
 // NewLedger creates a new ledger.
-// want `CL001: drop the comment; it only repeats the name below it`
 func NewLedger() {}
 
 // openLedger reads the row under the tenant lock so a refund cannot race it.
@@ -69,10 +68,42 @@ func licenseIsFine() {}
 //go:generate echo generated
 func directiveIsFine() {}
 
+// @Summary Get current user
+// @ID getUserInfo
+// @Description Use to show the logged-in user's profile in the UI.
+// @Tags Users
+// @Produce json
+// @Security ApiKeyAuth
+// @Success 200 {object} dto.UserResponse
+// @Failure 401 {object} ierr.ErrorResponse "Unauthorized"
+// @Router /users/me [get]
+func swaggerAnnotationsAreFine() {}
+
+// want `CL001: cut this comment to 4 lines or fewer: keep the constraint, drop the background \(lines 82-91\)`
+// The handler exists because the console polls it every second.
+// It used to be slower.
+// Then we added a cache.
+// Then the cache was removed.
+// Now it is fast again.
+// @Summary Get current user
+// @ID getUserInfoAgain
+// @Produce json
+// @Router /users/me/again [get]
+func swaggerWithLongProse() {}
+
+// one
+// two
+// three
+// four
+// five
+//
+//lint:ignore CL001 the lawyers wrote this header and it stays as they wrote it
+func suppressedLongComment() {}
+
 type ledger struct {
 	// balance is signed; a refund makes it negative until the wallet settles.
 	balance int
+	// want `CL001: drop the comment; it only repeats the name below it. Say why, or say nothing \(lines 106-107\)`
 	// amountStr: the amount.
-	// want `CL001: drop the comment; it only repeats the name below it`
 	amountStr string // want "CL007: `amountStr` is named after its type; name it for what it holds, such as `amount`"
 }
