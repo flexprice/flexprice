@@ -249,6 +249,10 @@ type MeterUsageRepository interface {
 	// Returns *AggregationResult (shared type with feature_usage) for compatibility with calculateBucketedMeterCost.
 	GetUsageForBucketedMeters(ctx context.Context, params *MeterUsageQueryParams) (*AggregationResult, error)
 
+	// GetBucketedUsageMultiMeter is GetUsageForBucketedMeters for every meter in params.MeterIDs in one query, keyed by meter ID.
+	// Meters without usage are absent from the map.
+	GetBucketedUsageMultiMeter(ctx context.Context, params *MeterUsageQueryParams) (map[string]*AggregationResult, error)
+
 	// GetUsageForBucketedMetersDetailed is the analytics-side variant: returns one
 	// MeterUsageDetailedResult per (source, properties) combo when UserGroupBy is
 	// set, with per-combo TotalUsage / EventCount / Points pre-rolled by SQL —

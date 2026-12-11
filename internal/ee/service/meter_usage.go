@@ -738,11 +738,26 @@ func (s *meterUsageService) GetSubscriptionMeterUsageWithSub(
 	// 10. Query standard meters WITH per-line-item date ranges.
 	//     Group by (effectiveStart, effectiveEnd, aggType) so line items that
 	//     share the same period are batched into one ClickHouse call.
+	//     Bucketed items are grouped too, so step 11 reads each group with one query.
+	//     Analytics fan-out and source collection keep their per-item queries.
+	batchBucketed := !hasUserBucketedGroupBy(req.GroupBy) && !req.CollectSources
+	bucketedGroups := make(map[usageQueryGroup][]*lineItemWithMeter)
 	standardGroups := make(map[usageQueryGroup][]*lineItemWithMeter)
 	for meterID, items := range meterToLineItems {
 		m := result.MeterMap[meterID]
 		for _, item := range items {
 			if isBucketedItem(item, m) {
+				if batchBucketed {
+					p := result.PriceMap[item.PriceID]
+					key := usageQueryGroup{
+						Start:             item.GetPeriodStart(usageStartTime),
+						End:               item.GetPeriodEnd(usageEndTime),
+						AggType:           m.Aggregation.Type,
+						BillingBucketSize: price.ResolveBucketSize(p, m),
+						BillingGroupBy:    price.BucketedGroupBy(p, m),
+					}
+					bucketedGroups[key] = append(bucketedGroups[key], &lineItemWithMeter{Item: item, MeterID: meterID})
+				}
 				continue
 			}
 			start := item.GetPeriodStart(usageStartTime)
@@ -876,6 +891,11 @@ func (s *meterUsageService) GetSubscriptionMeterUsageWithSub(
 
 	useDetailed := hasUserBucketedGroupBy(req.GroupBy)
 
+	bucketedUsageByLineItem, err := s.queryBucketedUsageByLineItem(ctx, req, bucketedGroups, externalCustomerIDs)
+	if err != nil {
+		return nil, err
+	}
+
 	for meterID, items := range meterToLineItems {
 		m := result.MeterMap[meterID]
 		if m == nil {
@@ -930,13 +950,18 @@ func (s *meterUsageService) GetSubscriptionMeterUsageWithSub(
 				continue
 			}
 
-			bucketedResult, err := s.queryBucketedMeterUsage(
-				ctx, m, p, externalCustomerIDs,
-				itemStart, itemEnd, req.BillingAnchor, req.UseFinal,
-				req.PropertyFilters, req.Sources, req.CollectSources, req.PausedPeriods,
-			)
-			if err != nil {
-				return nil, fmt.Errorf("failed to query bucketed meter usage for meter %s: %w", meterID, err)
+			var bucketedResult *events.AggregationResult
+			if batchBucketed {
+				bucketedResult = bucketedUsageByLineItem[item.ID]
+			} else {
+				bucketedResult, err = s.queryBucketedMeterUsage(
+					ctx, m, p, externalCustomerIDs,
+					itemStart, itemEnd, req.BillingAnchor, req.UseFinal,
+					req.PropertyFilters, req.Sources, req.CollectSources, req.PausedPeriods,
+				)
+				if err != nil {
+					return nil, fmt.Errorf("failed to query bucketed meter usage for meter %s: %w", meterID, err)
+				}
 			}
 
 			if skipBucketedZeros && (bucketedResult == nil || len(bucketedResult.Results) == 0) {
@@ -1200,6 +1225,61 @@ func (s *meterUsageService) queryBucketedMeterUsage(
 	}
 
 	return result, nil
+}
+
+// queryBucketedUsageByLineItem runs one bucketed query per group and returns each line item's usage by line item ID.
+// Every line item gets its own result; a meter without usage gets an empty one.
+func (s *meterUsageService) queryBucketedUsageByLineItem(
+	ctx context.Context,
+	req *GetSubscriptionMeterUsageRequest,
+	groups map[usageQueryGroup][]*lineItemWithMeter,
+	externalCustomerIDs []string,
+) (map[string]*events.AggregationResult, error) {
+	usageByLineItem := make(map[string]*events.AggregationResult)
+	for group, lineItems := range groups {
+		meterIDs := make([]string, 0, len(lineItems))
+		for _, liw := range lineItems {
+			meterIDs = append(meterIDs, liw.MeterID)
+		}
+		meterIDs = lo.Uniq(meterIDs)
+
+		params := &events.MeterUsageQueryParams{
+			TenantID:            types.GetTenantID(ctx),
+			EnvironmentID:       types.GetEnvironmentID(ctx),
+			ExternalCustomerIDs: externalCustomerIDs,
+			MeterIDs:            meterIDs,
+			StartTime:           group.Start,
+			EndTime:             group.End,
+			AggregationType:     group.AggType,
+			WindowSize:          group.BillingBucketSize,
+			BillingAnchor:       req.BillingAnchor,
+			UseFinal:            req.UseFinal,
+			PropertyFilters:     req.PropertyFilters,
+			Sources:             req.Sources,
+		}
+		if group.BillingGroupBy != "" {
+			params.GroupBy = []string{"properties." + group.BillingGroupBy}
+		}
+		if len(req.PausedPeriods) > 0 {
+			params.TimeRanges = activeTimeRanges(group.Start, group.End, req.PausedPeriods)
+		}
+
+		resultByMeter, err := s.repo.GetBucketedUsageMultiMeter(ctx, params)
+		if err != nil {
+			return nil, fmt.Errorf("failed to query bucketed meter usage for %d meters: %w", len(meterIDs), err)
+		}
+
+		for _, liw := range lineItems {
+			usage := &events.AggregationResult{Type: group.AggType, MeterID: liw.MeterID}
+			if meterResult, ok := resultByMeter[liw.MeterID]; ok {
+				usage.Value = meterResult.Value
+				usage.EventCount = meterResult.EventCount
+				usage.Results = slices.Clone(meterResult.Results)
+			}
+			usageByLineItem[liw.Item.ID] = usage
+		}
+	}
+	return usageByLineItem, nil
 }
 
 // hasUserBucketedGroupBy reports whether the request asks for fan-out on a

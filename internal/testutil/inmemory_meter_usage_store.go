@@ -560,6 +560,24 @@ func (s *InMemoryMeterUsageStore) GetUsageForBucketedMeters(_ context.Context, p
 	return result, nil
 }
 
+func (s *InMemoryMeterUsageStore) GetBucketedUsageMultiMeter(ctx context.Context, params *events.MeterUsageQueryParams) (map[string]*events.AggregationResult, error) {
+	resultByMeter := make(map[string]*events.AggregationResult)
+	for _, meterID := range params.MeterIDs {
+		meterParams := *params
+		meterParams.MeterID = meterID
+		meterParams.MeterIDs = nil
+
+		result, err := s.GetUsageForBucketedMeters(ctx, &meterParams)
+		if err != nil {
+			return nil, err
+		}
+		if len(result.Results) > 0 {
+			resultByMeter[meterID] = result
+		}
+	}
+	return resultByMeter, nil
+}
+
 // GetUsageForBucketedMetersDetailed mirrors the SQL pattern:
 //   - aggregate per (combo) → one MeterUsageDetailedResult per combo
 //     with TotalUsage / EventCount / MaxUsage already rolled up across buckets,

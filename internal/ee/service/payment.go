@@ -108,11 +108,14 @@ func (s *paymentService) CreatePayment(ctx context.Context, req *dto.CreatePayme
 
 	// Offline and credit payments need no gateway, so they skip the billing entity's connection check.
 	if p.PaymentMethodType != types.PaymentMethodTypeOffline && p.PaymentMethodType != types.PaymentMethodTypeCredits {
-		customerID := p.DestinationID
+		// An invoice is paid through the gateway of the entity that issued it, which differs
+		// from the customer's after a billing entity change.
+		beService := NewBillingEntityService(s.ServiceParams)
 		if invoice != nil {
-			customerID = invoice.CustomerID
+			ctx, err = beService.ScopeToInvoice(ctx, invoice.ID)
+		} else {
+			ctx, err = beService.ScopeToCustomer(ctx, p.DestinationID)
 		}
-		ctx, err = NewBillingEntityService(s.ServiceParams).ScopeToCustomer(ctx, customerID)
 		if err != nil {
 			return nil, err
 		}

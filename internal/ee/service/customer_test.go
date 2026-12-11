@@ -8,9 +8,15 @@ import (
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/billingentity"
+	"github.com/flexprice/flexprice/internal/domain/checkout"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	domainCustomer "github.com/flexprice/flexprice/internal/domain/customer"
+	"github.com/flexprice/flexprice/internal/domain/environment"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
+	"github.com/flexprice/flexprice/internal/domain/taxassociation"
+	"github.com/flexprice/flexprice/internal/domain/tenant"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
@@ -983,6 +989,279 @@ func TestStripeFieldsChanged(t *testing.T) {
 			tt.change(&after)
 
 			assert.Equal(t, tt.want, stripeFieldsChanged(&before, &after))
+		})
+	}
+}
+
+type CustomerBillingEntitySuite struct {
+	testutil.BaseServiceTestSuite
+	service CustomerService
+}
+
+func TestCustomerBillingEntity(t *testing.T) {
+	suite.Run(t, new(CustomerBillingEntitySuite))
+}
+
+func (s *CustomerBillingEntitySuite) SetupTest() {
+	s.BaseServiceTestSuite.SetupTest()
+	s.WithEnvironment("env_test")
+}
+
+func (s *CustomerBillingEntitySuite) setup(mode types.BillingEntityMode) {
+	s.ClearStores()
+	ctx := s.GetContext()
+	stores := s.GetStores()
+	params := ServiceParams{
+		Logger:              s.GetLogger(),
+		Config:              s.GetConfig(),
+		DB:                  s.GetDB(),
+		TenantRepo:          stores.TenantRepo,
+		EnvironmentRepo:     stores.EnvironmentRepo,
+		CustomerRepo:        stores.CustomerRepo,
+		InvoiceRepo:         stores.InvoiceRepo,
+		SubRepo:             stores.SubscriptionRepo,
+		BillingEntityRepo:   stores.BillingEntityRepo,
+		SettingsRepo:        stores.SettingsRepo,
+		TaxRateRepo:         stores.TaxRateRepo,
+		TaxAssociationRepo:  stores.TaxAssociationRepo,
+		TaxAppliedRepo:      stores.TaxAppliedRepo,
+		ConnectionRepo:      stores.ConnectionRepo,
+		CheckoutSessionRepo: stores.CheckoutSessionRepo,
+		EventPublisher:      s.GetPublisher(),
+		WebhookPublisher:    s.GetWebhookPublisher(),
+		IntegrationFactory:  s.GetIntegrationFactory(),
+	}
+	s.service = NewCustomerService(params)
+	_ = stores.TenantRepo.Create(ctx, &tenant.Tenant{ID: types.GetTenantID(ctx), Name: "Acme", Status: types.StatusPublished})
+	_ = stores.EnvironmentRepo.Create(ctx, &environment.Environment{ID: types.GetEnvironmentID(ctx), Name: "Test", Type: types.EnvironmentDevelopment})
+	s.Require().NoError(NewBillingEntityService(params).(*billingEntityService).setMode(ctx, mode))
+	for _, e := range []struct {
+		id, prefix string
+		isDefault  bool
+	}{{"be_us", "US", true}, {"be_eu", "EU", false}} {
+		s.Require().NoError(stores.BillingEntityRepo.Create(ctx, &billingentity.BillingEntity{
+			ID: e.id, Name: e.id, IsDefault: e.isDefault, InvoiceNumberPrefix: e.prefix,
+			EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+		}))
+	}
+}
+
+func (s *CustomerBillingEntitySuite) addCustomer(id, entityID string) {
+	ctx := s.GetContext()
+	s.Require().NoError(s.GetStores().CustomerRepo.Create(ctx, &domainCustomer.Customer{
+		ID: id, ExternalID: id, BillingEntityID: lo.ToPtr(entityID),
+		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+}
+
+func (s *CustomerBillingEntitySuite) addSub(id, customerID string, parentSubID, invoicingCustomerID *string) {
+	ctx := s.GetContext()
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Create(ctx, &subscription.Subscription{
+		ID: id, CustomerID: customerID, ParentSubscriptionID: parentSubID, InvoicingCustomerID: invoicingCustomerID,
+		SubscriptionStatus: types.SubscriptionStatusActive,
+		EnvironmentID:      types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+}
+
+func (s *CustomerBillingEntitySuite) addInvoice(id, customerID string, status types.InvoiceStatus, number *string) {
+	ctx := s.GetContext()
+	inv := &invoice.Invoice{
+		ID: id, CustomerID: customerID, InvoiceStatus: status, InvoiceNumber: number,
+		BillingEntityID: lo.ToPtr("be_us"), InvoiceType: types.InvoiceTypeOneOff, Currency: "usd",
+		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	if status != types.InvoiceStatusDraft {
+		inv.BillingEntity = &types.InvoiceBillingEntity{BillingEntityID: "be_us", Name: "be_us"}
+	}
+	s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, inv))
+}
+
+func (s *CustomerBillingEntitySuite) change(customerID, entityID string) (*dto.ChangeCustomerBillingEntityResponse, error) {
+	return s.service.ChangeBillingEntity(s.GetContext(), customerID, dto.ChangeCustomerBillingEntityRequest{BillingEntityID: entityID})
+}
+
+func (s *CustomerBillingEntitySuite) customerEntity(id string) string {
+	c, err := s.GetStores().CustomerRepo.Get(s.GetContext(), id)
+	s.Require().NoError(err)
+	return lo.FromPtr(c.BillingEntityID)
+}
+
+func (s *CustomerBillingEntitySuite) invoiceEntity(id string) string {
+	inv, err := s.GetStores().InvoiceRepo.Get(s.GetContext(), id)
+	s.Require().NoError(err)
+	return lo.FromPtr(inv.BillingEntityID)
+}
+
+func (s *CustomerBillingEntitySuite) TestMovesCustomerAndDraftsOnly() {
+	s.setup(types.BillingEntityModeEnabled)
+	ctx := s.GetContext()
+	s.addCustomer("c1", "be_us")
+	cust, err := s.GetStores().CustomerRepo.Get(ctx, "c1")
+	s.Require().NoError(err)
+	cust.Metadata = map[string]string{"stripe_customer_id": "cus_old", "crm": "keep"}
+	s.Require().NoError(s.GetStores().CustomerRepo.Update(ctx, cust))
+	s.addInvoice("inv_draft", "c1", types.InvoiceStatusDraft, lo.ToPtr(""))
+	s.addInvoice("inv_final", "c1", types.InvoiceStatusFinalized, lo.ToPtr("US-1"))
+	s.addInvoice("inv_void", "c1", types.InvoiceStatusVoided, lo.ToPtr("US-2"))
+
+	resp, err := s.change("c1", "be_eu")
+	s.Require().NoError(err)
+	s.True(resp.Changed)
+	s.Equal(1, resp.MovedDraftInvoiceCount)
+
+	stored, err := s.GetStores().CustomerRepo.Get(ctx, "c1")
+	s.Require().NoError(err)
+	s.Equal("be_eu", lo.FromPtr(stored.BillingEntityID))
+	s.Equal(map[string]string{"crm": "keep"}, stored.Metadata)
+	s.Equal("be_eu", s.invoiceEntity("inv_draft"))
+	s.Equal("be_us", s.invoiceEntity("inv_final"))
+	s.Equal("be_us", s.invoiceEntity("inv_void"))
+
+	final, err := s.GetStores().InvoiceRepo.Get(ctx, "inv_final")
+	s.Require().NoError(err)
+	s.Equal("be_us", final.BillingEntity.BillingEntityID)
+	s.Equal("US-1", lo.FromPtr(final.InvoiceNumber))
+}
+
+func (s *CustomerBillingEntitySuite) TestSameEntityIsNoOp() {
+	s.setup(types.BillingEntityModeEnabled)
+	s.addCustomer("c1", "be_us")
+	s.addInvoice("inv_draft", "c1", types.InvoiceStatusDraft, lo.ToPtr(""))
+	before := len(s.GetPublishedWebhooks())
+
+	resp, err := s.change("c1", "be_us")
+	s.Require().NoError(err)
+	s.False(resp.Changed)
+	s.Equal("be_us", s.invoiceEntity("inv_draft"))
+	s.Len(s.GetPublishedWebhooks(), before)
+}
+
+func (s *CustomerBillingEntitySuite) TestMovesChildrenWithParent() {
+	s.setup(types.BillingEntityModeEnabled)
+	s.addCustomer("c1", "be_us")
+	s.addCustomer("c_grouped", "be_us")
+	s.addCustomer("c_invoiced", "be_us")
+	s.addSub("sub_parent", "c1", nil, nil)
+	s.addSub("sub_grouped", "c_grouped", lo.ToPtr("sub_parent"), nil)
+	s.addSub("sub_invoiced", "c_invoiced", nil, lo.ToPtr("c1"))
+	s.addInvoice("inv_parent", "c1", types.InvoiceStatusDraft, lo.ToPtr(""))
+	s.addInvoice("inv_child", "c_grouped", types.InvoiceStatusDraft, lo.ToPtr(""))
+	s.addCustomer("c_inheriting", "be_us")
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Create(s.GetContext(), &subscription.Subscription{
+		ID: "sub_inherited", CustomerID: "c_inheriting", ParentSubscriptionID: lo.ToPtr("sub_parent"),
+		SubscriptionType: types.SubscriptionTypeInherited, SubscriptionStatus: types.SubscriptionStatusActive,
+		EnvironmentID: types.GetEnvironmentID(s.GetContext()), BaseModel: types.GetDefaultBaseModel(s.GetContext()),
+	}))
+
+	resp, err := s.change("c1", "be_eu")
+	s.Require().NoError(err)
+	s.True(resp.Changed)
+	s.ElementsMatch([]string{"c_grouped", "c_invoiced"}, resp.ChildCustomerIDs)
+	s.Equal(2, resp.MovedDraftInvoiceCount)
+	s.NotEmpty(resp.Warnings)
+
+	for _, id := range []string{"c1", "c_grouped", "c_invoiced"} {
+		s.Equal("be_eu", s.customerEntity(id), id)
+	}
+	s.Equal("be_eu", s.invoiceEntity("inv_child"))
+	s.Equal("be_us", s.customerEntity("c_inheriting"))
+}
+
+func (s *CustomerBillingEntitySuite) TestRejections() {
+	tests := []struct {
+		name    string
+		mode    types.BillingEntityMode
+		arrange func()
+	}{
+		{name: "billing_entities_not_enabled", mode: types.BillingEntityModeEnabling},
+		{
+			name: "billed_through_parent_in_old_entity", mode: types.BillingEntityModeEnabled,
+			arrange: func() {
+				s.addCustomer("c_parent", "be_us")
+				s.addSub("sub_parent", "c_parent", nil, nil)
+				s.addSub("sub_child", "c1", lo.ToPtr("sub_parent"), nil)
+			},
+		},
+		{
+			name: "child_also_billed_through_parent_staying_behind", mode: types.BillingEntityModeEnabled,
+			arrange: func() {
+				s.addCustomer("c_child", "be_us")
+				s.addCustomer("c_other", "be_us")
+				s.addSub("sub_parent", "c1", nil, nil)
+				s.addSub("sub_other", "c_other", nil, nil)
+				s.addSub("sub_child_a", "c_child", lo.ToPtr("sub_parent"), nil)
+				s.addSub("sub_child_b", "c_child", lo.ToPtr("sub_other"), nil)
+			},
+		},
+		{
+			name: "child_has_open_checkout", mode: types.BillingEntityModeEnabled,
+			arrange: func() {
+				ctx := s.GetContext()
+				s.addCustomer("c_child", "be_us")
+				s.addSub("sub_child", "c_child", nil, lo.ToPtr("c1"))
+				s.Require().NoError(s.GetStores().CheckoutSessionRepo.Create(ctx, &checkout.CheckoutSession{
+					ID: "cs_1", CustomerID: "c_child", CheckoutStatus: types.CheckoutStatusPending,
+					EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+				}))
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			s.setup(tc.mode)
+			s.addCustomer("c1", "be_us")
+			s.addInvoice("inv_draft", "c1", types.InvoiceStatusDraft, lo.ToPtr(""))
+			if tc.arrange != nil {
+				tc.arrange()
+			}
+
+			_, err := s.change("c1", "be_eu")
+			s.Require().Error(err)
+			s.True(ierr.IsValidation(err), "want validation error, got %v", err)
+			s.Equal("be_us", s.customerEntity("c1"))
+			s.Equal("be_us", s.invoiceEntity("inv_draft"))
+		})
+	}
+}
+
+func (s *CustomerBillingEntitySuite) TestStaleCustomerUpdateKeepsNewEntity() {
+	s.setup(types.BillingEntityModeEnabled)
+	ctx := s.GetContext()
+	s.addCustomer("c1", "be_us")
+	stale, err := s.GetStores().CustomerRepo.Get(ctx, "c1")
+	s.Require().NoError(err)
+
+	_, err = s.change("c1", "be_eu")
+	s.Require().NoError(err)
+
+	stale.Name = "Renamed"
+	s.Require().NoError(s.GetStores().CustomerRepo.Update(ctx, stale))
+	s.Equal("be_eu", s.customerEntity("c1"))
+}
+
+func (s *CustomerBillingEntitySuite) TestTaxRatesKeptUnlessReassigned() {
+	for _, reassign := range []bool{false, true} {
+		s.Run(lo.Ternary(reassign, "reassign", "keep"), func() {
+			s.setup(types.BillingEntityModeEnabled)
+			ctx := s.GetContext()
+			s.addCustomer("c1", "be_us")
+			s.Require().NoError(s.GetStores().TaxAssociationRepo.Create(ctx, &taxassociation.TaxAssociation{
+				ID: "ta_us", TaxRateID: "tax_us", EntityType: types.TaxRateEntityTypeCustomer, EntityID: "c1",
+				AutoApply: true, EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+			}))
+
+			_, err := s.service.ChangeBillingEntity(ctx, "c1", dto.ChangeCustomerBillingEntityRequest{
+				BillingEntityID: "be_eu", ReassignTaxRates: reassign,
+			})
+			s.Require().NoError(err)
+
+			filter := types.NewNoLimitTaxAssociationFilter()
+			filter.EntityType = types.TaxRateEntityTypeCustomer
+			filter.EntityID = "c1"
+			links, err := s.GetStores().TaxAssociationRepo.List(ctx, filter)
+			s.Require().NoError(err)
+			s.Len(links, lo.Ternary(reassign, 0, 1))
 		})
 	}
 }

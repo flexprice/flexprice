@@ -41,6 +41,8 @@ type CustomerService interface {
 	UpdateCustomer(ctx context.Context, id string, req dto.UpdateCustomerRequest) (*dto.CustomerResponse, error)
 	DeleteCustomer(ctx context.Context, id string) error
 	GetCustomerByLookupKey(ctx context.Context, lookupKey string) (*dto.CustomerResponse, error)
+	// ChangeBillingEntity moves the customer, its grouped-invoicing children and their draft invoices to another billing entity.
+	ChangeBillingEntity(ctx context.Context, id string, req dto.ChangeCustomerBillingEntityRequest) (*dto.ChangeCustomerBillingEntityResponse, error)
 
 	// Credit grant applications
 	GetUpcomingCreditGrantApplications(ctx context.Context, customerID string) (*dto.ListCreditGrantApplicationsResponse, error)

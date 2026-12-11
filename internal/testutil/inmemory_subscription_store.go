@@ -66,6 +66,14 @@ func subscriptionFilterFn(ctx context.Context, sub *subscription.Subscription, f
 		return false
 	}
 
+	if len(f.SubscriptionIDs) > 0 && !lo.Contains(f.SubscriptionIDs, sub.ID) {
+		return false
+	}
+
+	if len(f.InvoicingCustomerIDs) > 0 && !lo.Contains(f.InvoicingCustomerIDs, lo.FromPtr(sub.InvoicingCustomerID)) {
+		return false
+	}
+
 	// Filter by parent subscription IDs
 	if len(f.ParentSubscriptionIDs) > 0 {
 		if sub.ParentSubscriptionID == nil || !lo.Contains(f.ParentSubscriptionIDs, *sub.ParentSubscriptionID) {

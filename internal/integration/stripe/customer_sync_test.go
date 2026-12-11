@@ -94,16 +94,23 @@ func (r *syncTestMappingRepo) Create(_ context.Context, m *entityintegrationmapp
 	return r.createErr
 }
 
-func (r *syncTestMappingRepo) List(_ context.Context, filter *types.EntityIntegrationMappingFilter) ([]*entityintegrationmapping.EntityIntegrationMapping, error) {
+func (r *syncTestMappingRepo) List(_ context.Context, f *types.EntityIntegrationMappingFilter) ([]*entityintegrationmapping.EntityIntegrationMapping, error) {
 	r.listCalls++
 	if r.listErr != nil {
 		return nil, r.listErr
 	}
-	if filter == nil || filter.EntityID == "" {
+	if f == nil {
 		return r.mappings, nil
 	}
 	return lo.Filter(r.mappings, func(m *entityintegrationmapping.EntityIntegrationMapping, _ int) bool {
-		return m.EntityID == filter.EntityID
+		if f.EntityID != "" && m.EntityID != f.EntityID {
+			return false
+		}
+		if len(f.ProviderEntityIDs) > 0 && !lo.Contains(f.ProviderEntityIDs, m.ProviderEntityID) {
+			return false
+		}
+		conn := lo.FromPtr(m.ConnectionID)
+		return f.ConnectionID == "" || conn == "" || conn == f.ConnectionID
 	}), nil
 }
 
@@ -199,6 +206,25 @@ func TestEnsureCustomerSyncedToStripe(t *testing.T) {
 			updateErr:       errors.New("db unavailable"),
 			wantStripeID:    mappedCus,
 			wantUpdateCalls: 1,
+		},
+		{
+			name:               "this connection's mapping wins over another connection's id in metadata",
+			lockAcquiredOnCall: 1,
+			metadata:           map[string]string{"stripe_customer_id": metaCus},
+			mappings: []*entityintegrationmapping.EntityIntegrationMapping{
+				{EntityID: customerID, ProviderEntityID: mappedCus, ConnectionID: lo.ToPtr("conn_test")},
+				{EntityID: customerID, ProviderEntityID: metaCus, ConnectionID: lo.ToPtr("conn_other")},
+			},
+			wantStripeID: mappedCus,
+		},
+		{
+			name:               "an unmapped id in metadata is an operator override and is kept",
+			lockAcquiredOnCall: 1,
+			metadata:           map[string]string{"stripe_customer_id": metaCus},
+			mappings: []*entityintegrationmapping.EntityIntegrationMapping{
+				{EntityID: customerID, ProviderEntityID: mappedCus, ConnectionID: lo.ToPtr("conn_test")},
+			},
+			wantStripeID: metaCus,
 		},
 		{
 			name:               "lock held by a concurrent sync is retried until released",
