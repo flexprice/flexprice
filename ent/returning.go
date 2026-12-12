@@ -56,6 +56,7 @@ import (
 	"github.com/flexprice/flexprice/ent/meter"
 	"github.com/flexprice/flexprice/ent/meterusagecheckpoint"
 	"github.com/flexprice/flexprice/ent/meterusagecheckpointwatermark"
+	"github.com/flexprice/flexprice/ent/meterusagedailyrollup"
 	"github.com/flexprice/flexprice/ent/payment"
 	"github.com/flexprice/flexprice/ent/paymentattempt"
 	"github.com/flexprice/flexprice/ent/paymentmethod"
@@ -3077,6 +3078,68 @@ func scanReturningMeterUsageCheckpointWatermark(rows *sql.Rows) ([]*MeterUsageCh
 	var out []*MeterUsageCheckpointWatermark
 	for rows.Next() {
 		node := &MeterUsageCheckpointWatermark{}
+		values, err := node.scanValues(cols)
+		if err != nil {
+			return nil, err
+		}
+		if err := rows.Scan(values...); err != nil {
+			return nil, err
+		}
+		if err := node.assignValues(cols, values); err != nil {
+			return nil, err
+		}
+		out = append(out, node)
+	}
+	return out, rows.Err()
+}
+
+// SaveReturning is like Save but returns the updated rows. Hooks receive []*MeterUsageDailyRollup.
+func (_u *MeterUsageDailyRollupUpdate) SaveReturning(ctx context.Context) ([]*MeterUsageDailyRollup, error) {
+	_u.defaults()
+	return withHooks(ctx, _u.sqlSaveReturning, _u.mutation, _u.hooks)
+}
+
+func (_u *MeterUsageDailyRollupUpdate) sqlSaveReturning(ctx context.Context) ([]*MeterUsageDailyRollup, error) {
+	var out []*MeterUsageDailyRollup
+	c := *_u
+	c.driver = newReturning(_u.driver, "UPDATE", meterusagedailyrollup.Table, meterusagedailyrollup.Columns, func(rows *sql.Rows) (int, error) {
+		var err error
+		out, err = scanReturningMeterUsageDailyRollup(rows)
+		return len(out), err
+	})
+	if _, err := c.sqlSave(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ExecReturning is like Exec but returns the deleted rows. Hooks receive []*MeterUsageDailyRollup.
+func (_d *MeterUsageDailyRollupDelete) ExecReturning(ctx context.Context) ([]*MeterUsageDailyRollup, error) {
+	return withHooks(ctx, _d.sqlExecReturning, _d.mutation, _d.hooks)
+}
+
+func (_d *MeterUsageDailyRollupDelete) sqlExecReturning(ctx context.Context) ([]*MeterUsageDailyRollup, error) {
+	var out []*MeterUsageDailyRollup
+	c := *_d
+	c.driver = newReturning(_d.driver, "DELETE FROM", meterusagedailyrollup.Table, meterusagedailyrollup.Columns, func(rows *sql.Rows) (int, error) {
+		var err error
+		out, err = scanReturningMeterUsageDailyRollup(rows)
+		return len(out), err
+	})
+	if _, err := c.sqlExec(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func scanReturningMeterUsageDailyRollup(rows *sql.Rows) ([]*MeterUsageDailyRollup, error) {
+	cols, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+	var out []*MeterUsageDailyRollup
+	for rows.Next() {
+		node := &MeterUsageDailyRollup{}
 		values, err := node.scanValues(cols)
 		if err != nil {
 			return nil, err

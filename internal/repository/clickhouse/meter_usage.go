@@ -719,6 +719,10 @@ func (r *MeterUsageRepository) GetUsageByCustomerAndMeter(ctx context.Context, p
 	if params == nil || len(params.ExternalCustomerIDs) == 0 || len(params.MeterIDs) == 0 || params.StartTime.IsZero() || params.EndTime.IsZero() {
 		return nil, ierr.NewError("external customer ids, meter ids and a start and end time are required").Mark(ierr.ErrValidation)
 	}
+	byDay := params.WindowSize == types.WindowSizeDay
+	if params.WindowSize != "" && !byDay {
+		return nil, ierr.NewError("meter totals group by day or not at all").Mark(ierr.ErrValidation)
+	}
 	span := StartRepositorySpan(ctx, "meter_usage", "get_usage_by_customer_and_meter", map[string]interface{}{
 		"external_customer_ids": len(params.ExternalCustomerIDs),
 		"meter_ids":             len(params.MeterIDs),
@@ -733,13 +737,17 @@ func (r *MeterUsageRepository) GetUsageByCustomerAndMeter(ctx context.Context, p
 	if finalSettings != "" {
 		settings = finalSettings + ", max_memory_usage = 96636764160"
 	}
+	selectDay, groupDay := "", ""
+	if byDay {
+		selectDay, groupDay = ", toStartOfDay(timestamp, 'UTC') AS day", ", day"
+	}
 	query := fmt.Sprintf(`
-		SELECT external_customer_id, meter_id, %s
+		SELECT external_customer_id, meter_id%s, %s
 		FROM meter_usage %s
 		WHERE %s
-		GROUP BY external_customer_id, meter_id
+		GROUP BY external_customer_id, meter_id%s
 		%s
-	`, quantity, finalClause, where, settings)
+	`, selectDay, quantity, finalClause, where, groupDay, settings)
 
 	rows, err := r.store.GetConn().Query(ctx, query, args...)
 	if err != nil {
@@ -751,10 +759,16 @@ func (r *MeterUsageRepository) GetUsageByCustomerAndMeter(ctx context.Context, p
 	var totals []*events.MeterTotal
 	for rows.Next() {
 		t := &events.MeterTotal{}
-		if err := rows.Scan(&t.ExternalCustomerID, &t.MeterID, &t.Quantity); err != nil {
+		dest := []interface{}{&t.ExternalCustomerID, &t.MeterID}
+		if byDay {
+			dest = append(dest, &t.Day)
+		}
+		dest = append(dest, &t.Quantity)
+		if err := rows.Scan(dest...); err != nil {
 			SetSpanError(span, err)
 			return nil, ierr.WithError(err).WithHint("Failed to scan meter totals row").Mark(ierr.ErrDatabase)
 		}
+		t.Day = t.Day.UTC()
 		totals = append(totals, t)
 	}
 	if err := rows.Err(); err != nil {
