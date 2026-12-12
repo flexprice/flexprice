@@ -28,12 +28,12 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/service"
 	accountingperiodsvc "github.com/flexprice/flexprice/internal/ee/service/accountingperiod"
 	adminsvc "github.com/flexprice/flexprice/internal/ee/service/admin"
+	"github.com/flexprice/flexprice/internal/ee/service/billingjournal"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
 	"github.com/flexprice/flexprice/internal/ee/service/revenue"
 	revenuereportsvc "github.com/flexprice/flexprice/internal/ee/service/revenuereport"
-	"github.com/flexprice/flexprice/internal/ee/service/billingjournal"
 	revrecsvc "github.com/flexprice/flexprice/internal/ee/service/revrec"
 	"github.com/flexprice/flexprice/internal/ee/service/selfbilling"
 	"github.com/flexprice/flexprice/internal/email"
@@ -128,7 +128,7 @@ func main() {
 
 			// Cache
 			cache.InitializeInMemoryCache,
-			cache.NewRedisCache,
+			fx.Annotate(cache.NewRedisCache, fx.As(new(cache.RedisCache))),
 			cache.NewRedisLocker,
 			cacheRepo.NewHourlyUsageRepository,
 
