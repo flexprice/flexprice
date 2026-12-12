@@ -399,6 +399,7 @@ func newTestRemoteClientWith(t *testing.T, f *fakeCloud, extra config.BillingCon
 		PlanIDs:       lo.CoalesceSliceOrEmpty(extra.PlanIDs, []string{"plan_1"}),
 
 		PaymentProvider: extra.PaymentProvider,
+		Currency:        extra.Currency,
 	})
 }
 
@@ -460,6 +461,7 @@ func TestEnsureCustomer(t *testing.T) {
 func TestStartTrial(t *testing.T) {
 	tests := []struct {
 		name        string
+		currency    string
 		existing    []map[string]any
 		wantSubs    []map[string]any
 		wantCreated bool
@@ -476,6 +478,15 @@ func TestStartTrial(t *testing.T) {
 			}},
 		},
 		{
+			name:        "bills_in_the_configured_currency",
+			currency:    "SAR",
+			wantCreated: true,
+			wantSubs: []map[string]any{{
+				"plan_id":  "plan_1",
+				"currency": "sar",
+			}},
+		},
+		{
 			name:     "subscription_created_meanwhile_is_not_duplicated",
 			existing: []map[string]any{{"id": "s1", "plan_id": "plan_1", "subscription_status": "trialing"}},
 		},
@@ -488,7 +499,7 @@ func TestStartTrial(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newFakeCloud(map[string]string{"in:t1": "cust_1"})
 			f.subs["in:t1"] = tt.existing
-			c := newTestRemoteClient(t, f)
+			c := newTestRemoteClientWith(t, f, config.BillingConfig{Currency: tt.currency})
 
 			created, err := c.StartTrial(context.Background(), "in:t1")
 			require.NoError(t, err)
@@ -818,6 +829,7 @@ func TestStartTrialEndCheckout_SendsConfiguredProvider(t *testing.T) {
 	}{
 		{"default_is_stripe", "", "stripe"},
 		{"configured_provider", types.CheckoutPaymentProviderRazorpay, "razorpay"},
+		{"moyasar", types.CheckoutPaymentProviderMoyasar, "moyasar"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1048,6 +1060,7 @@ func TestStartPlanCheckout(t *testing.T) {
 	require.Len(t, f.subscriptions, 1)
 	body := f.subscriptions[0]
 	assert.Equal(t, "plan_2", body["plan_id"])
+	assert.Equal(t, "usd", body["currency"])
 	assert.Equal(t, "in:t1", body["external_customer_id"])
 	assert.EqualValues(t, 0, body["trial_period_days"])
 	assert.Nil(t, body["payment_behavior"])

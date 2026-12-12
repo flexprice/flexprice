@@ -38937,12 +38937,14 @@ const docTemplate = `{
             "enum": [
                 "razorpay",
                 "chargebee",
-                "stripe"
+                "stripe",
+                "moyasar"
             ],
             "x-enum-varnames": [
                 "CheckoutPaymentProviderRazorpay",
                 "CheckoutPaymentProviderChargebee",
-                "CheckoutPaymentProviderStripe"
+                "CheckoutPaymentProviderStripe",
+                "CheckoutPaymentProviderMoyasar"
             ]
         },
         "types.CheckoutPaymentProviderConfig": {

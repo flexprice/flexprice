@@ -108,7 +108,7 @@ func Validate(m *EntityIntegrationMapping) error {
 
 	if !ValidateProviderType(types.IntegrationProviderType(m.ProviderType)) {
 		return ierr.NewError("invalid provider_type").
-			WithHint("Provider type must be one of: stripe, razorpay, paypal, quickbooks, zoho_books, paddle, aws_marketplace, gcp_marketplace").
+			WithHint("Provider type must be one of: stripe, razorpay, paypal, quickbooks, zoho_books, paddle, aws_marketplace, gcp_marketplace, azure_marketplace, moyasar").
 			Mark(ierr.ErrValidation)
 	}
 

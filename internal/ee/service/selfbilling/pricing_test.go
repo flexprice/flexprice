@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/config"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/assert"
@@ -128,6 +129,12 @@ func TestRemoteSummary_OfferedPlanFiltersPrices(t *testing.T) {
 	assert.Equal(t, "Events", got.plan.Charges[1].MeterDisplayName)
 	assert.Empty(t, got.plan.Charges[0].LineItemID)
 	assert.Nil(t, got.subscription)
+
+	got, err = newTestRemoteClientWith(t, f, config.BillingConfig{Currency: "EUR"}).Summary(context.Background(), "in:t1")
+	require.NoError(t, err)
+	require.NotNil(t, got.plan)
+	require.Len(t, got.plan.Charges, 1)
+	assert.Equal(t, "other_currency", got.plan.Charges[0].PriceID)
 }
 
 func TestRemoteSummary_SubscriptionOverrides(t *testing.T) {

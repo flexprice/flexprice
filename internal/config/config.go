@@ -1019,6 +1019,9 @@ type BillingConfig struct {
 	// PaymentProvider is the provider of Flexprice Cloud's trial-end checkout; empty means stripe.
 	PaymentProvider types.CheckoutPaymentProvider `mapstructure:"payment_provider"`
 
+	// Currency is what tenants are billed in; the plans' prices must be in it. Empty means usd.
+	Currency string `mapstructure:"currency"`
+
 	// UsageLookbackHours is how many closed hours each usage push re-sends, so a missed run is recovered.
 	UsageLookbackHours int `mapstructure:"usage_lookback_hours" default:"6"`
 
@@ -1053,6 +1056,14 @@ func (c BillingConfig) CheckoutProvider() types.CheckoutPaymentProvider {
 		return types.CheckoutPaymentProviderStripe
 	}
 	return c.PaymentProvider
+}
+
+// BillingCurrency returns the lower-cased billing currency, defaulting to usd.
+func (c BillingConfig) BillingCurrency() string {
+	if c.Currency == "" {
+		return "usd"
+	}
+	return strings.ToLower(c.Currency)
 }
 
 // hasSecureAPIHost reports whether APIHost is an https URL; plain http is allowed only for localhost.
