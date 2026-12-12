@@ -5936,17 +5936,16 @@ func (s *subscriptionService) MarkSubscriptionIncomplete(ctx context.Context, in
 		return nil
 	}
 
-	// A renewal invoice is charged before its period starts, while the customer is still in a paid period.
-	// The overdue sweep marks the subscription once the period rolls over.
-	if reason == types.InvoiceBillingReasonSubscriptionRenewal && inv.PeriodStart != nil && clock.Now().Before(*inv.PeriodStart) {
-		return nil
-	}
-
 	sub, err := s.SubRepo.Get(ctx, lo.FromPtr(inv.SubscriptionID))
 	if err != nil {
 		return err
 	}
 	if sub.SubscriptionStatus != types.SubscriptionStatusActive || !types.PaymentBehavior(sub.PaymentBehavior).IsIncompleteType() {
+		return nil
+	}
+	// Keep the subscription eligible for rollover until it reaches the period this invoice covers.
+	if reason == types.InvoiceBillingReasonSubscriptionRenewal &&
+		(inv.PeriodStart == nil || inv.PeriodStart.After(sub.CurrentPeriodStart)) {
 		return nil
 	}
 	isOverdue := inv.DueDate != nil && !clock.Now().Before(*inv.DueDate)

@@ -11046,6 +11046,7 @@ func (s *SubscriptionServiceSuite) TestMarkSubscriptionIncomplete() {
 	ctx := s.GetContext()
 	now := time.Now().UTC()
 	past, future := now.Add(-time.Hour), now.Add(24*time.Hour)
+	dueBeforeRollover := now.Add(-time.Minute)
 
 	tests := []struct {
 		name             string
@@ -11066,6 +11067,7 @@ func (s *SubscriptionServiceSuite) TestMarkSubscriptionIncomplete() {
 		{"non-renewal invoice", types.SubscriptionStatusActive, types.PaymentBehaviorAllowIncomplete, types.CollectionMethodChargeAutomatically, types.InvoiceBillingReasonSubscriptionCreate, decimal.NewFromInt(10), past, past, types.SubscriptionStatusActive},
 		{"cancelled subscription", types.SubscriptionStatusCancelled, types.PaymentBehaviorAllowIncomplete, types.CollectionMethodChargeAutomatically, types.InvoiceBillingReasonSubscriptionCycle, decimal.NewFromInt(10), past, past, types.SubscriptionStatusCancelled},
 		{"renewal invoice charge fails before the renewal date", types.SubscriptionStatusActive, types.PaymentBehaviorAllowIncomplete, types.CollectionMethodChargeAutomatically, types.InvoiceBillingReasonSubscriptionRenewal, decimal.NewFromInt(10), future, future, types.SubscriptionStatusActive},
+		{"renewal invoice charge fails once due before rollover", types.SubscriptionStatusActive, types.PaymentBehaviorAllowIncomplete, types.CollectionMethodChargeAutomatically, types.InvoiceBillingReasonSubscriptionRenewal, decimal.NewFromInt(10), dueBeforeRollover, dueBeforeRollover, types.SubscriptionStatusActive},
 		{"renewal invoice charge fails after the renewal date", types.SubscriptionStatusActive, types.PaymentBehaviorAllowIncomplete, types.CollectionMethodChargeAutomatically, types.InvoiceBillingReasonSubscriptionRenewal, decimal.NewFromInt(10), future, past, types.SubscriptionStatusIncomplete},
 		{"renewal invoice past due", types.SubscriptionStatusActive, types.PaymentBehaviorDefaultIncomplete, types.CollectionMethodSendInvoice, types.InvoiceBillingReasonSubscriptionRenewal, decimal.NewFromInt(10), past, past, types.SubscriptionStatusIncomplete},
 	}
@@ -11084,7 +11086,7 @@ func (s *SubscriptionServiceSuite) TestMarkSubscriptionIncomplete() {
 				BillingPeriodCount: 1,
 				BillingCadence:     types.BILLING_CADENCE_RECURRING,
 				StartDate:          now,
-				CurrentPeriodStart: now,
+				CurrentPeriodStart: past,
 				CurrentPeriodEnd:   now.AddDate(0, 1, 0),
 				CollectionMethod:   string(tt.collectionMethod),
 				PaymentBehavior:    string(tt.behavior),
@@ -11150,7 +11152,11 @@ func (s *SubscriptionServiceSuite) TestProcessOverdueSubscriptionInvoices() {
 	for _, tt := range tests {
 		sub := s.createOverdueTestSubscription(ctx, tt.behavior, tt.status)
 		subIDs[tt.name] = sub.ID
-		s.createOverdueTestInvoice(ctx, sub.ID, tt.invoiceStatus, tt.billingReason, tt.amountRemaining, tt.dueDate)
+		inv := s.createOverdueTestInvoice(ctx, sub.ID, tt.invoiceStatus, tt.billingReason, tt.amountRemaining, tt.dueDate)
+		if tt.billingReason == types.InvoiceBillingReasonSubscriptionRenewal {
+			inv.PeriodStart = &sub.CurrentPeriodStart
+			s.Require().NoError(s.GetStores().InvoiceRepo.Update(ctx, inv))
+		}
 	}
 
 	s.Require().NoError(s.service.ProcessOverdueSubscriptionInvoices(ctx))
@@ -11160,6 +11166,31 @@ func (s *SubscriptionServiceSuite) TestProcessOverdueSubscriptionInvoices() {
 		s.Require().NoError(err)
 		s.Equal(tt.want, updated.SubscriptionStatus, tt.name)
 	}
+}
+
+func (s *SubscriptionServiceSuite) TestProcessOverdueRenewalWaitsForRollover() {
+	ctx := s.GetContext()
+	stores := s.GetStores()
+	sub := s.createOverdueTestSubscription(ctx, types.PaymentBehaviorDefaultIncomplete, types.SubscriptionStatusActive)
+	boundary := time.Now().UTC().Add(-time.Minute)
+	sub.CurrentPeriodStart, sub.CurrentPeriodEnd = boundary.AddDate(0, -1, 0), boundary
+	s.Require().NoError(stores.SubscriptionRepo.Update(ctx, sub))
+	inv := s.createOverdueTestInvoice(ctx, sub.ID, types.InvoiceStatusFinalized,
+		types.InvoiceBillingReasonSubscriptionRenewal, decimal.NewFromInt(10), boundary)
+	inv.PeriodStart = &boundary
+	s.Require().NoError(stores.InvoiceRepo.Update(ctx, inv))
+
+	s.Require().NoError(s.service.ProcessOverdueSubscriptionInvoices(ctx))
+	sub, err := stores.SubscriptionRepo.Get(ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Require().Equal(types.SubscriptionStatusActive, sub.SubscriptionStatus)
+
+	sub.CurrentPeriodStart, sub.CurrentPeriodEnd = boundary, boundary.AddDate(0, 1, 0)
+	s.Require().NoError(stores.SubscriptionRepo.Update(ctx, sub))
+	s.Require().NoError(s.service.ProcessOverdueSubscriptionInvoices(ctx))
+	sub, err = stores.SubscriptionRepo.Get(ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Equal(types.SubscriptionStatusIncomplete, sub.SubscriptionStatus)
 }
 
 func (s *SubscriptionServiceSuite) TestProcessOverdueSubscriptionInvoicesUsesEnvironmentGracePeriod() {
@@ -11256,8 +11287,8 @@ func (s *SubscriptionServiceSuite) createOverdueTestSubscription(ctx context.Con
 	return sub
 }
 
-func (s *SubscriptionServiceSuite) createOverdueTestInvoice(ctx context.Context, subscriptionID string, status types.InvoiceStatus, reason types.InvoiceBillingReason, amountRemaining decimal.Decimal, dueDate time.Time) {
-	s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, &invoice.Invoice{
+func (s *SubscriptionServiceSuite) createOverdueTestInvoice(ctx context.Context, subscriptionID string, status types.InvoiceStatus, reason types.InvoiceBillingReason, amountRemaining decimal.Decimal, dueDate time.Time) *invoice.Invoice {
+	inv := &invoice.Invoice{
 		ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
 		CustomerID:      s.testData.customer.ID,
 		SubscriptionID:  &subscriptionID,
@@ -11270,7 +11301,9 @@ func (s *SubscriptionServiceSuite) createOverdueTestInvoice(ctx context.Context,
 		DueDate:         lo.ToPtr(dueDate),
 		BillingReason:   string(reason),
 		BaseModel:       types.GetDefaultBaseModel(ctx),
-	}))
+	}
+	s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, inv))
+	return inv
 }
 
 func (s *SubscriptionServiceSuite) TestProcessAutoCancellationSubscriptions() {

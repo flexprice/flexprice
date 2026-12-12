@@ -1502,7 +1502,8 @@ const markOverdueGatedIncompleteQuery = `
 				AND i.status = 'published'
 				AND i.invoice_type = 'SUBSCRIPTION'
 				AND i.invoice_status = 'FINALIZED'
-				AND i.billing_reason IN ('SUBSCRIPTION_CYCLE', 'SUBSCRIPTION_RENEWAL')
+				AND (i.billing_reason = 'SUBSCRIPTION_CYCLE'
+					OR (i.billing_reason = 'SUBSCRIPTION_RENEWAL' AND i.period_start <= s.current_period_start))
 				AND i.payment_status IN ('PENDING', 'FAILED')
 				AND i.amount_remaining > 0
 				AND i.due_date <= $3
