@@ -11,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/user"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 )
 
 // minPasswordLength matches public signup.
@@ -166,6 +167,7 @@ type TenantDetailResponse struct {
 	BillingDetails *dto.TenantBillingDetails `json:"billing_details,omitempty"`
 	Metadata       types.Metadata            `json:"metadata,omitempty"`
 	UpdatedAt      string                    `json:"updated_at"`
+	CloudSynced    *bool                     `json:"cloud_synced,omitempty"`
 }
 
 func NewTenantDetailResponse(t *tenant.Tenant) *TenantDetailResponse {
@@ -184,8 +186,14 @@ func NewTenantDetailResponse(t *tenant.Tenant) *TenantDetailResponse {
 	return resp
 }
 
+const maxTrialDays = 365
+
+// UpdateTenantStatusRequest moves a tenant to InternalStatus. TrialDays and PlanID apply only to trialing: they set
+// the length and plan of the new Flexprice Cloud trial, defaulting to the plan's own length and the default plan.
 type UpdateTenantStatusRequest struct {
 	InternalStatus types.TenantInternalStatus `json:"internal_status"`
+	TrialDays      *int                       `json:"trial_days,omitempty"`
+	PlanID         string                     `json:"plan_id,omitempty"`
 }
 
 func (r *UpdateTenantStatusRequest) Validate() error {
@@ -194,5 +202,34 @@ func (r *UpdateTenantStatusRequest) Validate() error {
 			WithHint("Provide a request body").
 			Mark(ierr.ErrValidation)
 	}
-	return r.InternalStatus.Validate()
+	if err := r.InternalStatus.Validate(); err != nil {
+		return err
+	}
+
+	r.PlanID = strings.TrimSpace(r.PlanID)
+	if r.TrialDays == nil && r.PlanID == "" {
+		return nil
+	}
+
+	if r.InternalStatus != types.TenantInternalStatusTrialing {
+		return ierr.NewError("trial_days and plan_id are only allowed with internal_status trialing").
+			WithHint("Remove trial_days and plan_id, or set internal_status to trialing").
+			Mark(ierr.ErrValidation)
+	}
+	if r.TrialDays == nil {
+		if r.PlanID != "" {
+			return ierr.NewError("plan_id needs trial_days").
+				WithHint("Set trial_days with plan_id; a plan with no trial period of its own would start billing at once").
+				Mark(ierr.ErrValidation)
+		}
+		return nil
+	}
+
+	trialDays := lo.FromPtr(r.TrialDays)
+	if trialDays < 1 || trialDays > maxTrialDays {
+		return ierr.NewError("invalid trial_days").
+			WithHintf("trial_days must be between 1 and %d", maxTrialDays).
+			Mark(ierr.ErrValidation)
+	}
+	return nil
 }

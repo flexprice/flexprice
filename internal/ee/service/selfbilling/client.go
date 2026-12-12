@@ -18,8 +18,12 @@ type billingClient interface {
 	// StartTrial subscribes the customer to the self-serve plan unless it already has a subscription on any plan; created reports a new subscription.
 	StartTrial(ctx context.Context, extID string) (created bool, err error)
 
-	// CreateTrial creates a new default-plan trial subscription for the customer.
-	CreateTrial(ctx context.Context, extID string) error
+	// CreateTrial creates a new trial subscription for the customer; an empty planID means the default plan and
+	// zero trialDays the plan's own trial length.
+	CreateTrial(ctx context.Context, in trialInput) error
+
+	// CanStartTrial reports whether Flexprice Cloud has the plan with a price a trial subscription can use.
+	CanStartTrial(ctx context.Context, planID string) (bool, error)
 
 	// LatestSubscription returns the newest live (not draft or cancelled) subscription on any plan, else the newest cancelled one, else nil.
 	LatestSubscription(ctx context.Context, extID string) (*remoteSubscription, error)
@@ -67,6 +71,12 @@ type customerInput struct {
 	name        string
 	email       string
 	tenantID    string
+}
+
+type trialInput struct {
+	extID     string
+	planID    string
+	trialDays int
 }
 
 type billingDetails struct {

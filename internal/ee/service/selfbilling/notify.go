@@ -38,6 +38,8 @@ type alert struct {
 	FromStatus types.TenantInternalStatus `json:"from_status,omitempty"`
 	ToStatus   types.TenantInternalStatus `json:"to_status,omitempty"`
 	Reason     suspensionReason           `json:"reason,omitempty"`
+	TrialDays  int                        `json:"trial_days,omitempty"`
+	PlanID     string                     `json:"plan_id,omitempty"`
 	OccurredAt time.Time                  `json:"occurred_at"`
 }
 

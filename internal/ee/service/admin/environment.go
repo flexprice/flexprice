@@ -55,7 +55,7 @@ func (s *environmentService) CreateEnvironment(ctx context.Context, req admindto
 			if err := s.EnvironmentRepo.Create(ctx, env); err != nil {
 				return err
 			}
-			_, err := s.selfBilling.SetTenantStatus(ctx, tenantID, types.TenantInternalStatusActive)
+			_, err := s.selfBilling.SetTenantStatus(ctx, tenantID, selfbilling.TenantStatusChange{Status: types.TenantInternalStatusActive})
 			return err
 		}); err != nil {
 			return nil, err
