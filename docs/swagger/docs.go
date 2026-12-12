@@ -24605,7 +24605,12 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "usage_reset_period": {
-                    "$ref": "#/definitions/types.EntitlementUsageResetPeriod"
+                    "description": "Deprecated: applies to legacy usage_limit entitlements only. Leave it empty on grant-based entitlements, which renew on grant_duration_unit; a grant sharing a feature with a legacy entitlement must still match that entitlement's period.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.EntitlementUsageResetPeriod"
+                        }
+                    ]
                 }
             }
         },
@@ -27643,6 +27648,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "next_usage_reset_at": {
+                    "description": "Deprecated for grant-based features: use grant_state allowances' valid_to. Still the next reset time for legacy metered features.",
                     "type": "string"
                 },
                 "sources": {
@@ -35486,7 +35492,12 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "usage_reset_period": {
-                    "$ref": "#/definitions/types.EntitlementUsageResetPeriod"
+                    "description": "Deprecated: applies to legacy usage_limit entitlements only. Leave it empty on grant-based entitlements, which renew on grant_duration_unit; a grant sharing a feature with a legacy entitlement must still match that entitlement's period.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.EntitlementUsageResetPeriod"
+                        }
+                    ]
                 }
             }
         },

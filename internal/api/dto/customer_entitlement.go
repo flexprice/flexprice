@@ -179,13 +179,14 @@ type CustomerUsageSummaryResponse struct {
 
 // FeatureUsageSummary represents usage for a single feature
 type FeatureUsageSummary struct {
-	Feature          *FeatureResponse     `json:"feature"`
-	TotalLimit       *int64               `json:"total_limit"`
-	IsUnlimited      bool                 `json:"is_unlimited"`
-	CurrentUsage     decimal.Decimal      `json:"current_usage" swaggertype:"string"`
-	UsagePercent     decimal.Decimal      `json:"usage_percent" swaggertype:"string"`
-	IsEnabled        bool                 `json:"is_enabled"`
-	IsSoftLimit      bool                 `json:"is_soft_limit"`
+	Feature      *FeatureResponse `json:"feature"`
+	TotalLimit   *int64           `json:"total_limit"`
+	IsUnlimited  bool             `json:"is_unlimited"`
+	CurrentUsage decimal.Decimal  `json:"current_usage" swaggertype:"string"`
+	UsagePercent decimal.Decimal  `json:"usage_percent" swaggertype:"string"`
+	IsEnabled    bool             `json:"is_enabled"`
+	IsSoftLimit  bool             `json:"is_soft_limit"`
+	// Deprecated for grant-based features: use grant_state allowances' valid_to. Still the next reset time for legacy metered features.
 	NextUsageResetAt *time.Time           `json:"next_usage_reset_at"`
 	Sources          []*EntitlementSource `json:"sources"`
 	GrantState       *GrantState          `json:"grant_state,omitempty"`
