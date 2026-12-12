@@ -1,6 +1,7 @@
 package clickhouse
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -240,8 +241,7 @@ func TestLineSlices_OnePrimaryLinePerInstant(t *testing.T) {
 	})
 
 	require.Equal(t, []slice{
-		{"li_a", oct1, oct15, true},
-		{"li_a", oct15, nov1, true},
+		{"li_a", oct1, nov1, true},   // primary throughout, so one slice despite li_b starting inside it
 		{"li_b", oct15, nov1, false}, // li_a is the lower ID where both run
 		{"li_b", nov1, nov1.AddDate(0, 2, 0), true},
 		{"li_c", oct1, nov1, true}, // another meter never overlaps
@@ -251,4 +251,25 @@ func TestLineSlices_OnePrimaryLinePerInstant(t *testing.T) {
 		{"li_b", oct15, nov1.AddDate(0, 2, 0), true}, // li_a is filtered out, so li_b is whole and counts
 		{"li_c", oct1, nov1, true},
 	}, got(withoutA))
+}
+
+func TestLineSlices_NestedOverlapsAddOneSlicePerLine(t *testing.T) {
+	// Each line starts later and ends earlier than the one before, like subscriptions created one
+	// after another and cancelled together. Cut but never merged, they gave 9+7+5+3+1 slices.
+	var lines []usageanalytics.LineWindow
+	for i := 0; i < 5; i++ {
+		start := oct1.AddDate(0, 0, i)
+		end := nov1.AddDate(0, 0, -i)
+		lines = append(lines, testLine(fmt.Sprintf("li_%d", i), "m_calls", start, end, "0.01"))
+	}
+
+	slices := lineSlices(testQuery(nil), lines)
+
+	require.Len(t, slices, 5)
+	for i, sl := range slices {
+		require.Equal(t, lines[i].LineItemID, sl.line.LineItemID)
+		require.Equal(t, lines[i].Start.Unix(), sl.start)
+		require.Equal(t, lines[i].End.Unix(), sl.end)
+		require.Equal(t, i == 0, sl.primary, "only the lowest line ID counts usage")
+	}
 }

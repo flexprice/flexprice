@@ -167,7 +167,9 @@ type lineSlice struct {
 
 // lineSlices cuts each line window, per customer, wherever another window on the same meter and
 // customer starts or ends. Where windows overlap, the slice of the lowest line ID is primary; with
-// per-line counts every slice is primary.
+// per-line counts every slice is primary. Neighbouring slices of one window with the same primary
+// are merged, so a window splits only where its primary changes and overlapping lines add slices
+// linearly; every slice is bound into the query text.
 func lineSlices(q *usageanalytics.Query, lines []usageanalytics.LineWindow) []lineSlice {
 	// Lines the line filters drop price nothing, so they cannot count usage either.
 	lines = lo.Filter(lines, func(l usageanalytics.LineWindow, _ int) bool { return q.KeepsLine(l.LineItemID) })
@@ -199,6 +201,7 @@ func lineSlices(q *usageanalytics.Query, lines []usageanalytics.LineWindow) []li
 		sort.Slice(cuts, func(a, b int) bool { return cuts[a] < cuts[b] })
 
 		for i, w := range windows {
+			lastSlice := -1 // index in out of this window's previous slice
 			for k := 0; k+1 < len(cuts); k++ {
 				from, to := cuts[k], cuts[k+1]
 				if from < w.start || to > w.end {
@@ -206,7 +209,13 @@ func lineSlices(q *usageanalytics.Query, lines []usageanalytics.LineWindow) []li
 				}
 				coveredByLowerLine := lo.ContainsBy(windows[:i], func(e lineSlice) bool { return e.start <= from && e.end >= to })
 				primary := q.CountsPerLine() || !coveredByLowerLine
+
+				if lastSlice >= 0 && out[lastSlice].primary == primary {
+					out[lastSlice].end = to
+					continue
+				}
 				out = append(out, lineSlice{line: w.line, customer: w.customer, start: from, end: to, primary: primary})
+				lastSlice = len(out) - 1
 			}
 		}
 	}
