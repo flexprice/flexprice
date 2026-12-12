@@ -47,6 +47,13 @@ type InvoiceService interface {
 	interfaces.InvoiceService
 
 	// Additional methods specific to this service
+	// SendInvoiceEmail queues the email for a finalized invoice; the email dispatcher sends it.
+	SendInvoiceEmail(ctx context.Context, invoiceID string, req *dto.SendInvoiceEmailRequest) (*dto.EmailLogResponse, error)
+	// SendAutoInvoiceEmail queues the email for a finalized invoice when the environment's auto-send
+	// setting covers invoices. A second call for the same invoice is a no-op.
+	SendAutoInvoiceEmail(ctx context.Context, invoiceID string) error
+	// ListInvoiceEmails returns the emails sent for an invoice, newest first.
+	ListInvoiceEmails(ctx context.Context, invoiceID string) (*dto.ListEmailLogsResponse, error)
 	// CheckInvoicePayable returns an invalid-operation error when the customer cannot pay the invoice now.
 	CheckInvoicePayable(ctx context.Context, inv *dto.InvoiceResponse) error
 	CreateOneOffInvoice(ctx context.Context, req dto.CreateInvoiceRequest) (*dto.InvoiceResponse, error)

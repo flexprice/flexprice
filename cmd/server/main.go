@@ -577,7 +577,7 @@ func provideHandlers(
 		CustomerPortal:           v1.NewCustomerPortalHandler(customerPortalService, logger),
 		SelfBilling:              v1.NewSelfBillingHandler(selfBillingService),
 		HostedInvoice:            v1.NewHostedInvoiceHandler(hostedInvoiceService, logger),
-		EmailNotification:        v1.NewEmailNotificationHandler(emailNotificationService, logger),
+		EmailNotification:        v1.NewEmailNotificationHandler(emailNotificationService, invoiceService, logger),
 		Dashboard:                v1.NewDashboardHandler(dashboardService, logger),
 		Workflow:                 v1.NewWorkflowHandler(workflowService, logger),
 		MeterUsage:               v1.NewMeterUsageHandler(meterUsageService, logger),
