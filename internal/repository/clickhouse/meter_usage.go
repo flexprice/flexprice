@@ -823,6 +823,12 @@ func (r *MeterUsageRepository) GetDistinctMeterIDs(ctx context.Context, params *
 		}
 		meterIDs = append(meterIDs, meterID)
 	}
+	if err := rows.Err(); err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to read distinct meter_ids").
+			Mark(ierr.ErrDatabase)
+	}
 
 	SetSpanSuccess(span)
 	return meterIDs, nil
