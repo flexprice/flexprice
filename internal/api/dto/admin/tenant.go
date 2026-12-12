@@ -217,6 +217,11 @@ func (r *UpdateTenantStatusRequest) Validate() error {
 			Mark(ierr.ErrValidation)
 	}
 	if r.TrialDays == nil {
+		if r.PlanID != "" {
+			return ierr.NewError("plan_id needs trial_days").
+				WithHint("Set trial_days with plan_id; a plan with no trial period of its own would start billing at once").
+				Mark(ierr.ErrValidation)
+		}
 		return nil
 	}
 

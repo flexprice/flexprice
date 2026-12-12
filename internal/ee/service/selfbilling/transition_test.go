@@ -442,6 +442,7 @@ func TestSetTenantStatus(t *testing.T) {
 		fc := newFakeClient()
 		fc.subs["us:t1"] = &remoteSubscription{id: "sub_running", planID: "plan_1", status: types.SubscriptionStatusTrialing, trialEnd: &trialEnd}
 		s, d := newTestService(fc)
+		sink := newAlertSink(t, s)
 		seedTenant(t, d, "t1", suspended)
 
 		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: trialing})
@@ -449,6 +450,28 @@ func TestSetTenantStatus(t *testing.T) {
 		assert.Equal(t, trialing, got.InternalStatus)
 		assert.Zero(t, fc.trialsStarted)
 		assert.Equal(t, "sub_running", fc.subs["us:t1"].id)
+		assert.Empty(t, sink.waitFor(t, 0))
+	})
+
+	t.Run("suspended to trialing on an unknown plan leaves the running trial alone", func(t *testing.T) {
+		trialEnd := time.Now().Add(48 * time.Hour)
+		fc := newFakeClient()
+		fc.missingPlans = map[string]bool{"plan_typo": true}
+		fc.subs["us:t1"] = &remoteSubscription{id: "sub_running", planID: "plan_1", status: types.SubscriptionStatusTrialing, trialEnd: &trialEnd}
+		s, d := newTestService(fc)
+		seedTenant(t, d, "t1", suspended)
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: trialing, TrialDays: 14, PlanID: "plan_typo"})
+		require.Error(t, err)
+		assert.True(t, ierr.IsValidation(err))
+		assert.Nil(t, got)
+		assert.Empty(t, fc.trialsEnded)
+		assert.Empty(t, fc.cancelledSubs)
+		assert.Equal(t, "sub_running", fc.subs["us:t1"].id)
+
+		stored, err := d.tenants.GetByID(context.Background(), "t1")
+		require.NoError(t, err)
+		assert.Equal(t, suspended, stored.InternalStatus)
 	})
 
 	t.Run("suspended to trialing replaces a running trial when a length is chosen", func(t *testing.T) {
@@ -550,6 +573,32 @@ func TestSetTenantStatus(t *testing.T) {
 		assert.Equal(t, trialing, got.InternalStatus)
 		assert.Empty(t, fc.activatedSubs)
 		assert.Empty(t, fc.cancelledSubs)
+	})
+
+	t.Run("a trial length for an already trialing tenant is rejected", func(t *testing.T) {
+		fc := newFakeClient()
+		fc.subs["us:t1"] = &remoteSubscription{id: "sub_trial", planID: "plan_1", status: types.SubscriptionStatusTrialing}
+		s, d := newTestService(fc)
+		seedTenant(t, d, "t1", trialing)
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: trialing, TrialDays: 30})
+		require.Error(t, err)
+		assert.True(t, ierr.IsValidation(err))
+		assert.Nil(t, got)
+		assert.Zero(t, fc.trialsStarted)
+	})
+
+	t.Run("a trial length without Cloud sync is rejected", func(t *testing.T) {
+		s, d := newTestService(nil)
+		seedTenant(t, d, "t1", suspended)
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: trialing, TrialDays: 30})
+		require.Error(t, err)
+		assert.Nil(t, got)
+
+		stored, err := d.tenants.GetByID(context.Background(), "t1")
+		require.NoError(t, err)
+		assert.Equal(t, suspended, stored.InternalStatus)
 	})
 
 	t.Run("self-billing enabled but incomplete refuses the change", func(t *testing.T) {

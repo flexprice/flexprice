@@ -61,6 +61,7 @@ type fakeClient struct {
 	cancelErr      error
 	createTrialErr error
 	createdTrials  []trialInput // one per CreateTrial call
+	missingPlans   map[string]bool
 	onEnsure       func(extID string)
 }
 
@@ -106,6 +107,16 @@ func (f *fakeClient) StartTrial(_ context.Context, extID string) (bool, error) {
 	f.trialsStarted++
 	f.subs[extID] = &remoteSubscription{id: "sub_" + extID, planID: "plan_1", status: types.SubscriptionStatusTrialing}
 	return f.err == nil, f.err
+}
+
+func (f *fakeClient) PlanExists(_ context.Context, planID string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.err != nil {
+		return false, f.err
+	}
+	return !f.missingPlans[planID], nil
 }
 
 func (f *fakeClient) CreateTrial(_ context.Context, in trialInput) error {

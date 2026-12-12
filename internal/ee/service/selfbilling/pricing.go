@@ -89,6 +89,20 @@ func (c *remoteClient) offeredPlans(ctx context.Context) ([]*dto.SelfBillingPlan
 	return c.planOffers(ctx, ids)
 }
 
+func (c *remoteClient) PlanExists(ctx context.Context, planID string) (bool, error) {
+	resp, err := c.sdk.Plans.QueryPlan(ctx, sdktypes.PlanFilter{
+		PlanIds: []string{planID},
+		Limit:   lo.ToPtr(int64(1)),
+	})
+	if err != nil {
+		return false, cloudErr(err)
+	}
+	if resp.ListPlansResponse == nil {
+		return false, unreadablePricing()
+	}
+	return len(resp.ListPlansResponse.Items) > 0, nil
+}
+
 // planOffers searches for the plans, in the given order, instead of reading each one: a plan read embeds
 // entitlements, whose reporting unit the SDK cannot decode.
 func (c *remoteClient) planOffers(ctx context.Context, ids []string) ([]*dto.SelfBillingPlanResponse, error) {

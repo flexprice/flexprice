@@ -22,6 +22,9 @@ type billingClient interface {
 	// zero trialDays the plan's own trial length.
 	CreateTrial(ctx context.Context, in trialInput) error
 
+	// PlanExists reports whether Flexprice Cloud has the plan.
+	PlanExists(ctx context.Context, planID string) (bool, error)
+
 	// LatestSubscription returns the newest live (not draft or cancelled) subscription on any plan, else the newest cancelled one, else nil.
 	LatestSubscription(ctx context.Context, extID string) (*remoteSubscription, error)
 
