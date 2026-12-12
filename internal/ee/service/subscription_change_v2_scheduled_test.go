@@ -649,6 +649,14 @@ func (s *SubscriptionChangeV2Suite) TestExecuteScheduledV2_RenewalDifferenceUses
 }
 
 func (s *SubscriptionChangeV2Suite) TestExecuteScheduledV2_RenewalFixedCouponWithRetainedAddon() {
+	s.testExecuteScheduledV2RenewalFixedCoupon(false)
+}
+
+func (s *SubscriptionChangeV2Suite) TestExecuteScheduledV2_RenewalFixedCouponWithBilledInstalment() {
+	s.testExecuteScheduledV2RenewalFixedCoupon(true)
+}
+
+func (s *SubscriptionChangeV2Suite) testExecuteScheduledV2RenewalFixedCoupon(withInstalment bool) {
 	ctx := s.GetContext()
 	boundary := s.td.periodEnd
 	nextEnd := boundary.AddDate(0, 1, 0)
@@ -687,6 +695,16 @@ func (s *SubscriptionChangeV2Suite) TestExecuteScheduledV2_RenewalFixedCouponWit
 	s.Require().Len(lines, 1)
 	base := lines[0]
 	base.InvoiceLevelDiscount = decimal.NewFromInt(10)
+	if withInstalment {
+		base.InvoiceLevelDiscount = decimal.NewFromInt(667).Shift(-2)
+		instalment := *base
+		instalment.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE_LINE_ITEM)
+		instalment.SubscriptionLineItemID = nil
+		instalment.PriceID = nil
+		instalment.BillingInstalmentID = lo.ToPtr("already_billed_instalment")
+		instalment.InvoiceLevelDiscount = decimal.NewFromInt(666).Shift(-2)
+		s.Require().NoError(lineRepo.Create(ctx, &instalment))
+	}
 	s.Require().NoError(lineRepo.Update(ctx, base))
 	addon := *base
 	addon.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE_LINE_ITEM)
@@ -713,6 +731,6 @@ func (s *SubscriptionChangeV2Suite) TestExecuteScheduledV2_RenewalFixedCouponWit
 	differences, err := s.GetStores().InvoiceRepo.List(ctx, filter)
 	s.Require().NoError(err)
 	s.Require().Len(differences, 1)
-	// $50 plan + $20 add-on - $20 coupon, less the $20 already paid.
+	// A fixed coupon and any billed instalment remain unchanged. Only the $30 plan difference is due.
 	s.True(decimal.NewFromInt(30).Equal(differences[0].Subtotal), "difference subtotal %s", differences[0].Subtotal)
 }

@@ -1743,10 +1743,17 @@ func (s *subscriptionService) settleRenewalInvoiceForPlanChange(
 	}
 
 	replacedLineItems := make([]*invoice.InvoiceLineItem, 0, len(renewalLineItems))
+	var billedInstalments []*invoice.InvoiceLineItem
 	billedByLineID := make(map[string]*invoice.InvoiceLineItem)
 	for _, line := range renewalLineItems {
+		if line.BillingInstalmentID != nil {
+			if line.InvoiceLevelDiscount.IsPositive() {
+				billedInstalments = append(billedInstalments, line)
+			}
+			continue
+		}
 		id := lo.FromPtr(line.SubscriptionLineItemID)
-		if line.BillingInstalmentID != nil || id == "" {
+		if id == "" {
 			continue
 		}
 		if outgoingIDs[id] {
@@ -1799,7 +1806,7 @@ func (s *subscriptionService) settleRenewalInvoiceForPlanChange(
 	}
 	incoming.LineItems = lineItems
 	incoming.AmountDue, incoming.Total, incoming.Subtotal = subtotal, subtotal, subtotal
-	quoted, err := s.quoteRenewalPlanChange(ctx, incoming, renewalInvoice, renewalCouponAssociations)
+	quoted, err := s.quoteRenewalPlanChange(ctx, incoming, renewalInvoice, renewalCouponAssociations, billedInstalments)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1873,10 +1880,26 @@ func (s *subscriptionService) quoteRenewalPlanChange(
 	incoming *dto.CreateInvoiceRequest,
 	renewal *invoice.Invoice,
 	renewalCouponAssociations map[string]bool,
+	billedInstalments []*invoice.InvoiceLineItem,
 ) (*invoice.Invoice, error) {
 	quoted, err := incoming.ToInvoice(ctx)
 	if err != nil {
 		return nil, err
+	}
+	// Keep the original instalment discount on the renewal while including its
+	// coupon base in the quote, so neither fixed nor percentage discounts apply twice.
+	planLines := quoted.LineItems
+	reservedDiscount := decimal.Zero
+	for _, line := range billedInstalments {
+		amounts := line.Denomination()
+		base := amounts.Amount.Sub(amounts.LineItemDiscount)
+		discount := amounts.InvoiceLevelDiscount
+		if fx := line.FxConversion; fx != nil && types.IsMatchingCurrency(fx.ChargeCurrency, quoted.Currency) {
+			// Instalments have no line-item coupon, so the stored discount is invoice-level.
+			base, discount = fx.Source.Subtotal, fx.Source.TotalDiscount
+		}
+		quoted.LineItems = append(quoted.LineItems, &invoice.InvoiceLineItem{Amount: base, Currency: quoted.Currency})
+		reservedDiscount = reservedDiscount.Add(discount)
 	}
 	couponService := &couponApplicationService{ServiceParams: s.ServiceParams}
 	coupons, err := couponService.calculateCouponsForInvoice(ctx, dto.ApplyCouponsToInvoiceRequest{
@@ -1887,11 +1910,15 @@ func (s *subscriptionService) quoteRenewalPlanChange(
 	if err != nil {
 		return nil, err
 	}
-	quoted.TotalDiscount = coupons.TotalDiscountAmount
-	if coupons.TotalInvoiceLevelDiscount.IsPositive() {
-		if err := NewInvoiceService(s.ServiceParams).DistributeInvoiceLevelDiscount(ctx, quoted.LineItems, coupons.TotalInvoiceLevelDiscount); err != nil {
+	quoted.LineItems = planLines
+	invoiceDiscount := coupons.TotalInvoiceLevelDiscount.Sub(reservedDiscount)
+	if invoiceDiscount.IsPositive() {
+		if err := NewInvoiceService(s.ServiceParams).DistributeInvoiceLevelDiscount(ctx, planLines, invoiceDiscount); err != nil {
 			return nil, err
 		}
+	}
+	for _, line := range planLines {
+		quoted.TotalDiscount = quoted.TotalDiscount.Add(line.LineItemDiscount).Add(line.InvoiceLevelDiscount)
 	}
 	if types.IsMatchingCurrency(quoted.Currency, renewal.Currency) {
 		return quoted, nil
