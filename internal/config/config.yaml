@@ -545,6 +545,11 @@ event_processing:
   # DLQ (kafka.topic_dlq) — messages are never dropped. Create the topic
   # (or enable auto.create.topics.enable) before enabling in an environment.
   topic_dlq: "event_processing_dlq"
+  # One ClickHouse insert per flush, same consumer group.
+  batch_insert: false
+  batch_flush_size: 500
+  # Throughput ceiling: partitions / flush_millis.
+  batch_flush_millis: 50
 
 event_processing_lazy:
   enabled: true
