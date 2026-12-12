@@ -9,6 +9,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/entityintegrationmapping"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
@@ -274,9 +275,11 @@ func TestComputeCheckoutDiscount_NilCouponOrPromotionCode(t *testing.T) {
 
 type checkoutTestPaymentService struct {
 	interfaces.PaymentService
-	payment          *dto.PaymentResponse
-	updatePaymentErr error
-	updatePaymentReq dto.UpdatePaymentRequest
+	payment            *dto.PaymentResponse
+	currentPayment     *dto.PaymentResponse
+	updatePaymentErr   error
+	updatePaymentReq   dto.UpdatePaymentRequest
+	recordAttemptCalls int
 }
 
 func (f *checkoutTestPaymentService) UpdatePayment(_ context.Context, _ string, req dto.UpdatePaymentRequest) (*dto.PaymentResponse, error) {
@@ -288,16 +291,21 @@ func (f *checkoutTestPaymentService) UpdatePayment(_ context.Context, _ string, 
 }
 
 func (f *checkoutTestPaymentService) RecordAttempt(context.Context, string, dto.RecordAttemptRequest) error {
+	f.recordAttemptCalls++
 	return nil
 }
 
 func (f *checkoutTestPaymentService) GetPayment(_ context.Context, _ dto.GetPaymentRequest) (*dto.PaymentResponse, error) {
+	if f.currentPayment != nil {
+		return f.currentPayment, nil
+	}
 	return f.payment, nil
 }
 
 type checkoutTestInvoiceService struct {
 	interfaces.InvoiceService
 	applyDiscountCalls int
+	reconcileCalls     int
 }
 
 func (f *checkoutTestInvoiceService) ApplyExternalInvoiceDiscount(_ context.Context, _ string, _ dto.ApplyExternalInvoiceDiscountRequest) error {
@@ -315,7 +323,55 @@ func (f *checkoutTestInvoiceService) GetInvoice(_ context.Context, id string) (*
 }
 
 func (f *checkoutTestInvoiceService) ReconcilePaymentStatus(_ context.Context, _ string, _ types.PaymentStatus, _ *decimal.Decimal) error {
+	f.reconcileCalls++
 	return nil
+}
+
+// Stripe delivers the same checkout.session.completed concurrently; every copy reads the
+// payment as PENDING, but only the delivery whose claim lands may touch the invoice.
+func TestHandleFlexPriceCheckoutPayment_ConcurrentDeliverySettlesOnce(t *testing.T) {
+	s := &PaymentService{logger: logger.NewNoopLogger()}
+	session := &stripe.CheckoutSession{AmountTotal: 2300, Currency: "usd"}
+	payment := &dto.PaymentResponse{
+		ID: "pay_1", Amount: decimal.NewFromInt(23), DestinationID: "inv_1", PaymentStatus: types.PaymentStatusPending,
+	}
+	invoiceSvc := &checkoutTestInvoiceService{}
+	paymentSvc := &checkoutTestPaymentService{
+		payment:          payment,
+		currentPayment:   &dto.PaymentResponse{ID: "pay_1", PaymentStatus: types.PaymentStatusSucceeded},
+		updatePaymentErr: ierr.NewError("payment status changed during update").Mark(ierr.ErrVersionConflict),
+	}
+
+	err := s.HandleFlexPriceCheckoutPayment(context.Background(), session, nil, payment, nil, invoiceSvc, paymentSvc)
+
+	require.NoError(t, err, "a duplicate delivery is acknowledged so Stripe stops retrying")
+	require.NotNil(t, paymentSvc.updatePaymentReq.ExpectedStatus)
+	require.Equal(t, types.PaymentStatusPending, *paymentSvc.updatePaymentReq.ExpectedStatus,
+		"the claim must be conditioned on the status the webhook validated")
+	require.Equal(t, 0, paymentSvc.recordAttemptCalls, "the losing delivery must not add an attempt")
+	require.Equal(t, 0, invoiceSvc.reconcileCalls, "the losing delivery must not pay the invoice again")
+}
+
+// A claim lost to a void is not a duplicate: Stripe captured money Flexprice did not record,
+// so the webhook must fail rather than be acknowledged.
+func TestHandleFlexPriceCheckoutPayment_ClaimLostToVoidIsNotAcknowledged(t *testing.T) {
+	s := &PaymentService{logger: logger.NewNoopLogger()}
+	session := &stripe.CheckoutSession{AmountTotal: 2300, Currency: "usd"}
+	payment := &dto.PaymentResponse{
+		ID: "pay_1", Amount: decimal.NewFromInt(23), DestinationID: "inv_1", PaymentStatus: types.PaymentStatusPending,
+	}
+	invoiceSvc := &checkoutTestInvoiceService{}
+	paymentSvc := &checkoutTestPaymentService{
+		payment:          payment,
+		currentPayment:   &dto.PaymentResponse{ID: "pay_1", PaymentStatus: types.PaymentStatusVoided},
+		updatePaymentErr: ierr.NewError("payment status changed during update").Mark(ierr.ErrVersionConflict),
+	}
+
+	err := s.HandleFlexPriceCheckoutPayment(context.Background(), session, nil, payment, nil, invoiceSvc, paymentSvc)
+
+	require.Error(t, err)
+	require.Equal(t, 0, paymentSvc.recordAttemptCalls)
+	require.Equal(t, 0, invoiceSvc.reconcileCalls)
 }
 
 func TestHandleFlexPriceCheckoutPayment_DiscountNotAppliedWhenPaymentClaimFails(t *testing.T) {
