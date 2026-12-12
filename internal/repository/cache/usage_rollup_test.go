@@ -12,6 +12,8 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 func TestNewUsageRollupKeys(t *testing.T) {
@@ -49,28 +51,39 @@ func TestNewUsageRollupKeys(t *testing.T) {
 }
 
 func TestNewHourlyUsageRepositoryWithoutRedis(t *testing.T) {
+	const single, bulk = "meter_usage_tracking.redis_deduplication_enabled=true", "bulk_meter_usage_tracking.redis_deduplication_enabled=true"
+	enabled := config.UsageRollupConfig{Enabled: true, EnabledTenants: []string{"tenant_1"}}
 	tests := []struct {
-		name        string
-		usageRollup config.UsageRollupConfig
-		singleDup   bool
-		bulkDedup   bool
-		wantErrMsg  string
+		name                       string
+		usageRollup                config.UsageRollupConfig
+		singleEnabled, singleDedup bool
+		bulkEnabled, bulkDedup     bool
+		wantErrMsg                 string
+		wantWarnings               []string
 	}{
-		{name: "disabled returns no store, whatever dedup is"},
-		{name: "enabled without tenants returns no store", usageRollup: config.UsageRollupConfig{Enabled: true}, singleDup: true, bulkDedup: true},
-		{name: "enabled for listed tenants without Redis fails", usageRollup: config.UsageRollupConfig{Enabled: true, EnabledTenants: []string{"tenant_1"}}, singleDup: true, bulkDedup: true, wantErrMsg: "Redis is not available"},
-		{name: "enabled with single-event dedup off fails", usageRollup: config.UsageRollupConfig{Enabled: true, EnabledTenants: []string{"tenant_1"}}, bulkDedup: true, wantErrMsg: "meter_usage_tracking.redis_deduplication_enabled=true"},
-		{name: "enabled with bulk dedup off fails", usageRollup: config.UsageRollupConfig{Enabled: true, EnabledTenants: []string{"tenant_1"}}, singleDup: true, wantErrMsg: "bulk_meter_usage_tracking.redis_deduplication_enabled=true"},
+		{name: "disabled returns no store, whatever dedup is", singleEnabled: true, bulkEnabled: true},
+		{name: "enabled without tenants returns no store", usageRollup: config.UsageRollupConfig{Enabled: true}, singleEnabled: true, bulkEnabled: true},
+		{name: "enabled for listed tenants without Redis fails", usageRollup: enabled, singleEnabled: true, singleDedup: true, bulkEnabled: true, bulkDedup: true, wantErrMsg: "Redis is not available"},
+		{name: "a disabled consumer needs no dedup", usageRollup: enabled, bulkEnabled: true, bulkDedup: true, wantErrMsg: "Redis is not available"},
+		{name: "enabled consumers with dedup off are warned about, not refused", usageRollup: enabled, singleEnabled: true, bulkEnabled: true,
+			wantErrMsg: "Redis is not available", wantWarnings: []string{single, bulk}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := &config.Configuration{
 				UsageRollup:            tt.usageRollup,
-				MeterUsageTracking:     config.MeterUsageTrackingConfig{RedisDeduplicationEnabled: tt.singleDup},
-				BulkMeterUsageTracking: config.BulkMeterUsageTrackingConfig{RedisDeduplicationEnabled: tt.bulkDedup},
+				MeterUsageTracking:     config.MeterUsageTrackingConfig{Enabled: tt.singleEnabled, RedisDeduplicationEnabled: tt.singleDedup},
+				BulkMeterUsageTracking: config.BulkMeterUsageTrackingConfig{Enabled: tt.bulkEnabled, RedisDeduplicationEnabled: tt.bulkDedup},
 			}
-			store, err := NewHourlyUsageRepository(cfg, nil, logger.NewNoopLogger())
+			core, logs := observer.New(zap.WarnLevel)
+			store, err := NewHourlyUsageRepository(cfg, nil, logger.NewFromSugared(zap.New(core).Sugar()))
 			require.Nil(t, store)
+
+			var warned []string
+			for _, entry := range logs.All() {
+				warned = append(warned, entry.ContextMap()["set"].(string))
+			}
+			require.Equal(t, tt.wantWarnings, warned)
 			if tt.wantErrMsg != "" {
 				require.ErrorContains(t, err, tt.wantErrMsg)
 				return

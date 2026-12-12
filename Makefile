@@ -21,6 +21,7 @@ swagger-2-0-generate:
 	go run $(SWAG_V2_PKG) init \
 		--generalInfo cmd/server/main.go \
 		--dir . \
+		--exclude ./tools \
 		--parseDependency \
 		--parseInternal \
 		--output docs/swagger \
@@ -878,14 +879,21 @@ test-suite:
 .PHONY: sdk-all test-sdk test-sdks test-suite
 
 # -----------------------------------------------------------------------
-# Loglint — ctx-first logger enforcement
+# Lint — loglint runs on the whole repo; codelint judges only the lines
+# changed since LINT_BASE. See tools/lint/README.md.
 # -----------------------------------------------------------------------
 
-.PHONY: build-loglint lint lint-ci
+LINT_BASE ?= origin/develop
 
-## build-loglint: compile the loglint vettool binary into tools/bin/
+.PHONY: build-loglint build-flexlint lint lint-ci lint-changed fmt-changed test-changed check-agent-docs check-changed
+
+## build-loglint: compile the logging-only vettool into tools/bin/
 build-loglint:
-	cd tools/loglint && go mod download && go build -o ../bin/loglint ./main.go
+	cd tools/lint && go mod download && go build -o ../bin/loglint ./cmd/loglint
+
+## build-flexlint: compile the combined vettool and the changed-lines filter into tools/bin/
+build-flexlint:
+	cd tools/lint && go mod download && go build -o ../bin/flexlint ./cmd/flexlint && go build -o ../bin/changedlines ./cmd/changedlines
 
 ## lint: run loglint on internal/ (warnings + errors, non-blocking)
 lint: build-loglint
@@ -895,8 +903,26 @@ lint: build-loglint
 lint-ci: build-loglint
 	@out=$$(go vet -vettool=./tools/bin/loglint ./internal/... 2>&1 | grep -v "^#" | grep -v "warning:"); if [ -n "$$out" ]; then echo "$$out"; exit 1; fi
 
-.PHONY: check-agent-docs
+## lint-changed: loglint and codelint, keeping findings on lines changed since LINT_BASE
+lint-changed: build-flexlint
+	@go vet -vettool=./tools/bin/flexlint ./internal/... ./cmd/... 2>&1 | ./tools/bin/changedlines -base $(LINT_BASE)
+
+## fmt-changed: gofmt check on Go files changed since LINT_BASE
+fmt-changed:
+	@base=$$(git merge-base $(LINT_BASE) HEAD) || { echo "fmt-changed: cannot resolve LINT_BASE=$(LINT_BASE)"; exit 1; }; \
+	files=$$(git diff --name-only --diff-filter=AMR $$base -- '*.go'; git ls-files --others --exclude-standard -- '*.go'); \
+	if [ -z "$$files" ]; then echo "no Go files changed"; exit 0; fi; \
+	unformatted=$$(gofmt -l $$files) || exit 1; \
+	if [ -n "$$unformatted" ]; then echo "gofmt -w these files:"; echo "$$unformatted"; exit 1; fi
+
+## test-changed: go test -race for the packages whose files changed since LINT_BASE, from the module that owns each
+test-changed:
+	@scripts/bash/test_changed.sh $(LINT_BASE)
 
 ## check-agent-docs: every path an AGENTS.md names must exist
 check-agent-docs:
 	@scripts/bash/check_agent_docs.sh
+
+## check-changed: what CI runs on a pull request, scoped to this branch's changes
+check-changed: fmt-changed lint-ci lint-changed check-agent-docs test-changed
+	@echo "check-changed passed"

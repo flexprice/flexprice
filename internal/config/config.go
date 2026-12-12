@@ -1195,14 +1195,11 @@ func (c UsageRollupConfig) Tenants() []string {
 	return tenants
 }
 
-// ValidateUsageRollup rejects an enabled usage rollup without Redis event dedup on both meter
-// usage consumers: without it a redelivered batch would be counted twice in real time.
+// ValidateUsageRollup rejects an enabled usage rollup whose Redis hours would expire before the checkpoint job
+// reads them.
 func (c *Configuration) ValidateUsageRollup() error {
 	if !c.UsageRollup.IsEnabledForAnyTenant() {
 		return nil
-	}
-	if !c.MeterUsageTracking.RedisDeduplicationEnabled || !c.BulkMeterUsageTracking.RedisDeduplicationEnabled {
-		return fmt.Errorf("usage_rollup is enabled but Redis event dedup is off: set meter_usage_tracking.redis_deduplication_enabled=true and bulk_meter_usage_tracking.redis_deduplication_enabled=true, or disable usage_rollup")
 	}
 	// The oldest hour still read from Redis started up to LateWindow + CutoffGrace + 1h ago.
 	usageRollup := c.UsageRollup

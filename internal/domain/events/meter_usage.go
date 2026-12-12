@@ -228,7 +228,9 @@ type PropertyLookupParams struct {
 type MeterTotal struct {
 	ExternalCustomerID string
 	MeterID            string
-	Quantity           decimal.Decimal
+	// Day is the UTC day the total covers, set only when the query groups by day.
+	Day      time.Time
+	Quantity decimal.Decimal
 }
 
 // MeterUsageRepository defines read/write operations on the meter_usage ClickHouse table
@@ -266,7 +268,8 @@ type MeterUsageRepository interface {
 	GetSourcesForBucketedMeter(ctx context.Context, params *MeterUsageQueryParams) ([]string, error)
 
 	// GetUsageByCustomerAndMeter returns, per customer and meter, the usage of the params' MeterIDs under
-	// AggregationType (SUM, COUNT or MAX) for the params' ExternalCustomerIDs and window.
+	// AggregationType (SUM, COUNT or MAX) for the params' ExternalCustomerIDs and window. With WindowSize DAY
+	// it returns one total per UTC day as well.
 	GetUsageByCustomerAndMeter(ctx context.Context, params *MeterUsageQueryParams) ([]*MeterTotal, error)
 
 	// GetDistinctMeterIDs returns the set of meter_ids that have data in the meter_usage table

@@ -498,10 +498,16 @@ func (s *meterUsageService) GetSubscriptionMeterUsage(
 	return s.GetSubscriptionMeterUsageWithSub(ctx, sub, req)
 }
 
-// usageRollupMeterUsage serves a wallet read of a customer on the usage rollup path: one usage per charged meter,
-// with its plan or addon price and its quantity from the usage rollup. served is false off that path; a
-// usage rollup failure is logged and the caller reads Postgres and ClickHouse instead.
-func (s *meterUsageService) usageRollupMeterUsage(ctx context.Context, sub *subscription.Subscription) (*SubscriptionMeterUsage, bool) {
+// lineItemUsagesFromRollup serves a wallet read of a customer on the usage rollup path: the usage of each usage line
+// item, priced by its own price over its window of the current period. served is false off that path; a usage
+// rollup failure is logged and the caller reads ClickHouse instead.
+func (s *meterUsageService) lineItemUsagesFromRollup(
+	ctx context.Context,
+	sub *subscription.Subscription,
+	lineItems []*subscription.SubscriptionLineItem,
+	prices map[string]*price.Price,
+	meters map[string]*meter.Meter,
+) ([]*LineItemMeterUsage, bool) {
 	if !readsUsageRollup(ctx, s.Config) {
 		return nil, false
 	}
@@ -510,52 +516,34 @@ func (s *meterUsageService) usageRollupMeterUsage(ctx context.Context, sub *subs
 		metrics.RecordCounter(ctx, metrics.UsageRollupReads, 1, metrics.L(metrics.KeyOutcome, usageRollupReadIneligible))
 		return nil, false
 	}
-	prices, meters, err := usageRollup.UsagePrices(ctx, sub)
-	var quantities map[string]decimal.Decimal
-	if err == nil {
-		quantities, err = usageRollup.PeriodQuantities(ctx, sub, meters)
-	}
+	windows := lineItemWindows([]*subscription.Subscription{sub}, map[string][]*subscription.SubscriptionLineItem{sub.ID: lineItems})
+	quantities, err := usageRollup.PeriodQuantities(ctx, sub, windows, meters)
 	if err != nil {
 		metrics.RecordCounter(ctx, metrics.UsageRollupReads, 1, metrics.L(metrics.KeyOutcome, usageRollupReadError))
 		s.logger.Error(ctx, "usage rollup read failed, reading usage from ClickHouse", "error", err, "subscription_id", sub.ID)
 		return nil, false
 	}
 	metrics.RecordCounter(ctx, metrics.UsageRollupReads, 1, metrics.L(metrics.KeyOutcome, usageRollupReadServed))
-	return usageRollupSubscriptionMeterUsage(sub, prices, meters, quantities), true
-}
 
-// usageRollupSubscriptionMeterUsage builds the usage of each charged meter with usage, priced by its plan or
-// addon price over the current period.
-func usageRollupSubscriptionMeterUsage(
-	sub *subscription.Subscription,
-	pricesByMeter map[string]*price.Price,
-	meters map[string]*meter.Meter,
-	quantities map[string]decimal.Decimal,
-) *SubscriptionMeterUsage {
-	result := &SubscriptionMeterUsage{
-		Subscription:   sub,
-		LineItemUsages: make([]*LineItemMeterUsage, 0, len(quantities)),
-		MeterMap:       meters,
-		PriceMap:       make(map[string]*price.Price, len(pricesByMeter)),
-		FeatureMap:     make(map[string]*feature.Feature),
-		MeterToFeature: make(map[string]*feature.Feature),
-	}
-	for meterID, p := range pricesByMeter {
-		result.PriceMap[p.ID] = p
-		quantity, hasUsage := quantities[meterID]
-		if !hasUsage {
+	usages := make([]*LineItemMeterUsage, 0, len(lineItems))
+	for _, li := range lineItems {
+		p, m := prices[li.PriceID], meters[li.MeterID]
+		liWindow, ok := newLineItemWindow(li, sub.CurrentPeriodStart, sub.CurrentPeriodEnd)
+		quantity, hasUsage := quantities[liWindow]
+		if p == nil || m == nil || !ok || !hasUsage {
 			continue
 		}
-		result.LineItemUsages = append(result.LineItemUsages, &LineItemMeterUsage{
-			MeterID:     meterID,
-			Meter:       meters[meterID],
+		usages = append(usages, &LineItemMeterUsage{
+			LineItem:    li,
+			MeterID:     li.MeterID,
+			Meter:       m,
 			Price:       p,
-			PeriodStart: sub.CurrentPeriodStart,
-			PeriodEnd:   sub.CurrentPeriodEnd,
+			PeriodStart: liWindow.start,
+			PeriodEnd:   liWindow.end,
 			Usage:       quantity,
 		})
 	}
-	return result
+	return usages, true
 }
 
 // GetSubscriptionMeterUsageWithSub is the data-fed variant of
@@ -569,13 +557,6 @@ func (s *meterUsageService) GetSubscriptionMeterUsageWithSub(
 ) (*SubscriptionMeterUsage, error) {
 	if req == nil || sub == nil {
 		return nil, ierr.NewError("subscription is required").Mark(ierr.ErrValidation)
-	}
-
-	if req.Source == types.UsageSourceWallet && !req.LifetimeUsage &&
-		req.StartTime.Equal(sub.CurrentPeriodStart) && req.EndTime.Equal(sub.CurrentPeriodEnd) {
-		if result, served := s.usageRollupMeterUsage(ctx, sub); served {
-			return result, nil
-		}
 	}
 
 	// 2. Resolve external customer IDs for meter_usage queries.
@@ -611,52 +592,21 @@ func (s *meterUsageService) GetSubscriptionMeterUsageWithSub(
 	}
 	sub.LineItems = lineItems
 
-	// 5. Collect usage line items and fetch prices with meter expansion.
-	// Per-bucket prices are referenced only from CommitmentTimeBuckets, so collect
-	// them too — otherwise bucket summaries would under-report charges as zero.
-	priceIDs := make([]string, 0, len(lineItems))
-	for _, item := range lineItems {
-		if item.PriceType == types.PRICE_TYPE_USAGE && item.MeterID != "" {
-			priceIDs = append(priceIDs, item.PriceID)
-		}
-		for _, b := range item.CommitmentTimeBuckets {
-			if b.PriceID != "" {
-				priceIDs = append(priceIDs, b.PriceID)
-			}
-		}
-	}
-
-	result := &SubscriptionMeterUsage{
-		Subscription:        sub,
-		ExternalCustomerIDs: externalCustomerIDs,
-		MeterMap:            make(map[string]*meter.Meter),
-		PriceMap:            make(map[string]*price.Price),
-		FeatureMap:          make(map[string]*feature.Feature),
-		MeterToFeature:      make(map[string]*feature.Feature),
-	}
-
-	if len(priceIDs) == 0 {
-		return result, nil
-	}
-
-	priceService := NewPriceService(s.ServiceParams)
-	priceFilter := types.NewNoLimitPriceFilter()
-	priceFilter.PriceIDs = priceIDs
-	priceFilter.Expand = lo.ToPtr(string(types.ExpandMeters))
-	priceFilter.AllowExpiredPrices = true
-	pricesList, err := priceService.GetPrices(ctx, priceFilter)
+	// 5. Fetch the usage prices with their meters.
+	prices, meters, err := loadUsagePrices(ctx, s.ServiceParams, lineItems)
 	if err != nil {
 		return nil, err
 	}
-
-	meterDisplayNames := make(map[string]string)
-	for _, p := range pricesList.Items {
-		result.PriceMap[p.ID] = p.Price
-		if p.Meter != nil {
-			m := p.Meter.ToMeter()
-			result.MeterMap[p.Price.MeterID] = m
-			meterDisplayNames[p.Price.MeterID] = p.Meter.Name
-		}
+	result := &SubscriptionMeterUsage{
+		Subscription:        sub,
+		ExternalCustomerIDs: externalCustomerIDs,
+		MeterMap:            meters,
+		PriceMap:            prices,
+		FeatureMap:          make(map[string]*feature.Feature),
+		MeterToFeature:      make(map[string]*feature.Feature),
+	}
+	if len(prices) == 0 {
+		return result, nil
 	}
 
 	// 6. (Optional) Resolve meter → feature mapping for analytics
@@ -676,6 +626,17 @@ func (s *meterUsageService) GetSubscriptionMeterUsageWithSub(
 					}
 				}
 			}
+		}
+	}
+
+	// A wallet read of the current period on the usage rollup path takes its quantities from the checkpoint and
+	// Redis instead of the ClickHouse reads below.
+	if req.Source == types.UsageSourceWallet && !req.LifetimeUsage &&
+		req.StartTime.Equal(sub.CurrentPeriodStart) && req.EndTime.Equal(sub.CurrentPeriodEnd) {
+		// TODO: cache the line items and prices per subscription if loading them shows up in wallet read latency.
+		if lineItemUsages, served := s.lineItemUsagesFromRollup(ctx, sub, lineItems, result.PriceMap, result.MeterMap); served {
+			result.LineItemUsages = lineItemUsages
+			return result, nil
 		}
 	}
 
@@ -2742,10 +2703,17 @@ func (s *meterUsageService) ConvertToBillingCharges(
 		var cost decimal.Decimal
 		var quantity decimal.Decimal
 
-		if lu.BucketedResult != nil && lu.Meter != nil {
+		// A bucketed line item with no events has no result. An empty one stops billing from querying it again.
+		bucketedResult := lu.BucketedResult
+		isBucketed := lu.Meter != nil && (price.IsBucketedMax(lu.Price, lu.Meter) || price.IsBucketedSum(lu.Price, lu.Meter))
+		if bucketedResult == nil && isBucketed && lu.Usage.IsZero() && lu.EventCount == 0 {
+			bucketedResult = &events.AggregationResult{}
+		}
+
+		if bucketedResult != nil && lu.Meter != nil {
 			// Bucketed meter: use calculateBucketedMeterCost
 			hasGroupBy := price.BucketedGroupBy(lu.Price, lu.Meter) != ""
-			bucketedCost := calculateBucketedMeterCost(ctx, priceService, lu.Price, lu.BucketedResult, hasGroupBy)
+			bucketedCost := calculateBucketedMeterCost(ctx, priceService, lu.Price, bucketedResult, hasGroupBy)
 			cost = bucketedCost.Amount
 			quantity = bucketedCost.Quantity
 		} else {
@@ -2762,7 +2730,7 @@ func (s *meterUsageService) ConvertToBillingCharges(
 			FilterValues:           make(price.JSONBFilters),
 			MeterID:                lu.MeterID,
 			Price:                  lu.Price,
-			BucketedUsageResult:    lu.BucketedResult,
+			BucketedUsageResult:    bucketedResult,
 		}
 		charge.SetAmountWithCurrencyPrecision(cost, lu.Price.Currency)
 		charge.SetQuantityDecimal(quantity)
@@ -2847,6 +2815,48 @@ func (s *meterUsageService) resolveExternalCustomerIDs(ctx context.Context, sub 
 	}
 
 	return externalIDs, nil
+}
+
+// loadUsagePrices reads the prices of lineItems' usage charges and commitment time buckets, ended ones included,
+// with their meters, both by ID. Bucket prices are referenced only from the buckets, so they are read too.
+func loadUsagePrices(
+	ctx context.Context,
+	params ServiceParams,
+	lineItems []*subscription.SubscriptionLineItem,
+) (map[string]*price.Price, map[string]*meter.Meter, error) {
+	prices := make(map[string]*price.Price)
+	meters := make(map[string]*meter.Meter)
+
+	var priceIDs []string
+	for _, li := range lineItems {
+		if li.PriceType == types.PRICE_TYPE_USAGE && li.MeterID != "" {
+			priceIDs = append(priceIDs, li.PriceID)
+		}
+		for _, bucket := range li.CommitmentTimeBuckets {
+			if bucket.PriceID != "" {
+				priceIDs = append(priceIDs, bucket.PriceID)
+			}
+		}
+	}
+	if len(priceIDs) == 0 {
+		return prices, meters, nil
+	}
+
+	filter := types.NewNoLimitPriceFilter()
+	filter.PriceIDs = lo.Uniq(priceIDs)
+	filter.Expand = lo.ToPtr(string(types.ExpandMeters))
+	filter.AllowExpiredPrices = true
+	list, err := NewPriceService(params).GetPrices(ctx, filter)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, p := range list.Items {
+		prices[p.ID] = p.Price
+		if p.Meter != nil {
+			meters[p.Price.MeterID] = p.Meter.ToMeter()
+		}
+	}
+	return prices, meters, nil
 }
 
 func (s *meterUsageService) ListUsageLineItems(ctx context.Context, sub *subscription.Subscription, from time.Time, lifetime bool) ([]*subscription.SubscriptionLineItem, error) {

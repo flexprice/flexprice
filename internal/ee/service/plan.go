@@ -583,6 +583,11 @@ func (s *planService) SyncPlanPrices(ctx context.Context, planID string) (*dto.S
 	}
 	creationTotalDuration := time.Since(creationStartTime)
 
+	// New line items can carry a meter the usage rollup cannot hold.
+	if lineItemsCreated+lineItemsTerminated > 0 {
+		NewUsageRollupService(s.ServiceParams).ClearEligibility(ctx, UsageRollupPlan, planID)
+	}
+
 	response := &dto.SyncPlanPricesResponse{
 		PlanID:  planID,
 		Message: "Plan prices synchronized to subscription line items successfully",
@@ -810,6 +815,11 @@ func (s *planService) SyncPlanPricesV2(ctx context.Context, planID string) (*dto
 			"terminate_ms", pageTerminationDuration.Milliseconds(),
 			"stamp_ms", pageStampDuration.Milliseconds(),
 			"page_ms", time.Since(pageStart).Milliseconds())
+	}
+
+	// New line items can carry a meter the usage rollup cannot hold.
+	if lineItemsCreated+lineItemsTerminated > 0 {
+		NewUsageRollupService(s.ServiceParams).ClearEligibility(ctx, UsageRollupPlan, planID)
 	}
 
 	totalSyncDuration := time.Since(syncStartTime)
