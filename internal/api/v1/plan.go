@@ -303,6 +303,7 @@ func (h *PlanHandler) SyncPlanPrices(c *gin.Context) {
 // @ID queryPlan
 // @Description Use when listing or searching plans (e.g. plan picker or admin catalog). Returns a paginated list; supports filtering and sorting.
 // @Tags Plans
+// @x-scope "read"
 // @Accept json
 // @Produce json
 // @Security ApiKeyAuth

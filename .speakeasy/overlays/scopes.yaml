@@ -41,7 +41,15 @@ actions:
       x-speakeasy-mcp:
         scopes: [write]
         readOnlyHint: false
-  
+
+  # A GET that writes (createCustomerPortalSession mints a session token). Without this rule it
+  # gets no scope, and the generator then marks it read-only because it is a GET.
+  - target: $..get[?(@.x-scope == 'write')]
+    update:
+      x-speakeasy-mcp:
+        scopes: [write]
+        readOnlyHint: false
+
   # Matches operations with x-scope: delete
   - target: $..post[?(@.x-scope == 'delete')]
     update:
@@ -96,4 +104,157 @@ actions:
       x-speakeasy-mcp:
         scopes: [delete]
         readOnlyHint: false
+        destructiveHint: true
+
+  # Step 3: destructive hints for operations that are not DELETE but cannot be undone, take or
+  # move money, or send something to the customer. MCP clients use the hint to ask before
+  # calling the tool. These actions set only the hint: scopes, tools and fields are unchanged.
+  - target: "$.paths['/addons/{id}/sync/subscriptions'].post" # sync-addon-prices
+    update:
+      x-speakeasy-mcp:
+        destructiveHint: true
+
+  - target: "$.paths['/events/delete'].post" # delete-events
+    update:
+      x-speakeasy-mcp:
+        destructiveHint: true
+
+  - target: "$.paths['/invoices'].post" # create-invoice (one-off and credit invoices are finalized at creation)
+    update:
+      x-speakeasy-mcp:
+        destructiveHint: true
+
+  - target: "$.paths['/invoices/{id}'].put" # update-invoice (apply_discount voids a finalized invoice)
+    update:
+      x-speakeasy-mcp:
+        destructiveHint: true
+
+  - target: "$.paths['/invoices/{id}/comms/trigger'].post" # trigger-invoice-comms-webhook
+    update:
+      x-speakeasy-mcp:
+        destructiveHint: true
+
+  - target: "$.paths['/invoices/{id}/email'].post" # send-invoice-email
+    update:
+      x-speakeasy-mcp:
+        destructiveHint: true
+
+  - target: "$.paths['/invoices/{id}/finalize'].post" # finalize-invoice
+    update:
+      x-speakeasy-mcp:
+        destructiveHint: true
+
+  - target: "$.paths['/invoices/{id}/modify/execute'].post" # execute-invoice-modify
+    update:
+      x-speakeasy-mcp:
+        destructiveHint: true
+
+  - target: "$.paths['/invoices/{id}/payment'].put" # update-invoice-payment-status
+    update:
+      x-speakeasy-mcp:
+        destructiveHint: true
+
+  - target: "$.paths['/invoices/{id}/payment/attempt'].post" # attempt-invoice-payment
+    update:
+      x-speakeasy-mcp:
+        destructiveHint: true
+
+  - target: "$.paths['/invoices/{id}/recalculate'].post" # recalculate-invoice
+    update:
+      x-speakeasy-mcp:
+        destructiveHint: true
+
+  - target: "$.paths['/invoices/{id}/recalculate-v2'].post" # recalculate-invoice-v2
+    update:
+      x-speakeasy-mcp:
+        destructiveHint: true
+
+  - target: "$.paths['/invoices/{id}/void'].post" # void-invoice
+    update:
+      x-speakeasy-mcp:
+        destructiveHint: true
+
+  - target: "$.paths['/plans/{id}/sync/subscriptions'].post" # sync-plan-prices
+    update:
+      x-speakeasy-mcp:
+        destructiveHint: true
+
+  - target: "$.paths['/prices/{id}'].put" # update-price (a pricing-field change ends the live price)
+    update:
+      x-speakeasy-mcp:
+        destructiveHint: true
+
+  - target: "$.paths['/subscriptions/{id}'].put" # update-subscription (status and cancel dates)
+    update:
+      x-speakeasy-mcp:
+        destructiveHint: true
+
+  - target: "$.paths['/subscriptions/{id}/activate'].post" # activate-subscription
+    update:
+      x-speakeasy-mcp:
+        destructiveHint: true
+
+  - target: "$.paths['/subscriptions/{id}/cancel'].post" # cancel-subscription
+    update:
+      x-speakeasy-mcp:
+        destructiveHint: true
+
+  - target: "$.paths['/subscriptions/{id}/change/execute'].post" # execute-subscription-change
+    update:
+      x-speakeasy-mcp:
+        destructiveHint: true
+
+  - target: "$.paths['/subscriptions/{id}/change/v2/execute'].post" # execute-subscription-plan-change-v2
+    update:
+      x-speakeasy-mcp:
+        destructiveHint: true
+
+  - target: "$.paths['/subscriptions/{id}/lineitems'].post" # create-subscription-line-item (prorations invoice and collect)
+    update:
+      x-speakeasy-mcp:
+        destructiveHint: true
+
+  - target: "$.paths['/subscriptions/{id}/modify/execute'].post" # execute-subscription-modify
+    update:
+      x-speakeasy-mcp:
+        destructiveHint: true
+
+  - target: "$.paths['/subscriptions/{id}/pause'].post" # pause-subscription
+    update:
+      x-speakeasy-mcp:
+        destructiveHint: true
+
+  - target: "$.paths['/subscriptions/{id}/resume'].post" # resume-subscription
+    update:
+      x-speakeasy-mcp:
+        destructiveHint: true
+
+  - target: "$.paths['/subscriptions/addon'].post" # add-subscription-addon (deprecated)
+    update:
+      x-speakeasy-mcp:
+        destructiveHint: true
+
+  - target: "$.paths['/subscriptions/lineitems/{id}'].put" # update-subscription-line-item
+    update:
+      x-speakeasy-mcp:
+        destructiveHint: true
+
+  - target: "$.paths['/subscriptions/schedules/{schedule_id}/cancel'].post" # cancel-subscription-schedule
+    update:
+      x-speakeasy-mcp:
+        destructiveHint: true
+
+  - target: "$.paths['/wallets/{id}/terminate'].post" # terminate-wallet (debits the remaining balance)
+    update:
+      x-speakeasy-mcp:
+        destructiveHint: true
+
+  - target: "$.paths['/wallets/{id}/top-up'].post" # top-up-wallet (an invoiced top-up raises and finalizes an invoice)
+    update:
+      x-speakeasy-mcp:
+        destructiveHint: true
+
+  - target: "$.paths['/wallets/{id}/debit'].post" # debit-wallet
+    update:
+      x-speakeasy-mcp:
         destructiveHint: true

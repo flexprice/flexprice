@@ -171,6 +171,7 @@ func (h *FeatureHandler) DeleteFeature(c *gin.Context) {
 // @ID queryFeature
 // @Description Use when listing or searching features (e.g. catalog or entitlement setup). Returns a paginated list; supports filtering and sorting.
 // @Tags Features
+// @x-scope "read"
 // @Accept json
 // @Produce json
 // @Security ApiKeyAuth
