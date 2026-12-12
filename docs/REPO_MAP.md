@@ -163,6 +163,10 @@ Exact binding is **per config section** (event processing vs webhook vs integrat
 
 - **`internal/temporal/registration.go`** registers workflows/activities onto task queues derived from **`internal/types`** task queue helpers.
 - **Schedules**: `EnsureSchedules` runs on Temporal worker startup — cron-like automation prefers Temporal over naked OS cron.
+- Add recurring workflows to `AllTemporalScheduleConfigs` and `AllTemporalServerScheduleIDs`, and register them on the configured worker task queue.
+  Put cron workflows in `internal/temporal/workflows/cron`. Recurring dispatchers in other workflow packages use the `Schedule*Workflow` naming convention.
+  CI runs `make test-schedules` to check source coverage, task-queue registration, configuration validity, and startup creation/update behavior.
+  The deprecated billing-period workflow and operator-triggered revenue recognition backfill have explicit exemptions in the coverage test.
 - Activities often call back into **`internal/ee/service`** and **`internal/integration`**.
 
 ### Billing core (high cohesion, large files)
