@@ -2742,10 +2742,17 @@ func (s *meterUsageService) ConvertToBillingCharges(
 		var cost decimal.Decimal
 		var quantity decimal.Decimal
 
-		if lu.BucketedResult != nil && lu.Meter != nil {
+		// A bucketed line item with no events has no result. An empty one stops billing from querying it again.
+		bucketedResult := lu.BucketedResult
+		isBucketed := lu.Meter != nil && (price.IsBucketedMax(lu.Price, lu.Meter) || price.IsBucketedSum(lu.Price, lu.Meter))
+		if bucketedResult == nil && isBucketed && lu.Usage.IsZero() && lu.EventCount == 0 {
+			bucketedResult = &events.AggregationResult{}
+		}
+
+		if bucketedResult != nil && lu.Meter != nil {
 			// Bucketed meter: use calculateBucketedMeterCost
 			hasGroupBy := price.BucketedGroupBy(lu.Price, lu.Meter) != ""
-			bucketedCost := calculateBucketedMeterCost(ctx, priceService, lu.Price, lu.BucketedResult, hasGroupBy)
+			bucketedCost := calculateBucketedMeterCost(ctx, priceService, lu.Price, bucketedResult, hasGroupBy)
 			cost = bucketedCost.Amount
 			quantity = bucketedCost.Quantity
 		} else {
@@ -2762,7 +2769,7 @@ func (s *meterUsageService) ConvertToBillingCharges(
 			FilterValues:           make(price.JSONBFilters),
 			MeterID:                lu.MeterID,
 			Price:                  lu.Price,
-			BucketedUsageResult:    lu.BucketedResult,
+			BucketedUsageResult:    bucketedResult,
 		}
 		charge.SetAmountWithCurrencyPrecision(cost, lu.Price.Currency)
 		charge.SetQuantityDecimal(quantity)

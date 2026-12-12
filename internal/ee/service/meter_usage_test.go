@@ -1855,6 +1855,15 @@ func (s *MeterUsageServiceSuite) TestBucketedLineItems_OneQueryPerGroup() {
 			time.Date(2026, 1, 6, 9, 0, 0, 0, time.UTC), float64(i+1), "", map[string]interface{}{"region": "us-east"})
 	}
 
+	// A bucketed meter with no events in the period.
+	s.NoError(s.GetStores().MeterRepo.CreateMeter(ctx, &meter.Meter{
+		ID: "mtr_bucketed_empty", Name: "mtr_bucketed_empty", EventName: "api_call",
+		Aggregation: meter.Aggregation{Type: types.AggregationSum, BucketSize: types.WindowSizeHour},
+		BaseModel:   types.GetDefaultBaseModel(ctx),
+	}))
+	emptyPrice := s.createPriceForMeter(ctx, "pr_bucketed_empty", "mtr_bucketed_empty", decimal.NewFromInt(1))
+	s.createLineItemForMeter(ctx, "li_bucketed_empty", "mtr_bucketed_empty", emptyPrice.ID)
+
 	counter := &countingMeterUsageRepo{MeterUsageRepository: s.meterUsageRepo}
 	params := s.svc.(*meterUsageService).ServiceParams
 	params.MeterUsageRepo = counter
@@ -1902,6 +1911,19 @@ func (s *MeterUsageServiceSuite) TestBucketedLineItems_OneQueryPerGroup() {
 		s.Equal(want.Results, got.BucketedResult.Results, id)
 		s.True(want.Value.Equal(got.Usage), id)
 	}
+
+	// The empty meter's charge carries an empty result, so billing prices it at zero without querying it again.
+	charges, _, err := NewMeterUsageService(params).ConvertToBillingCharges(ctx, result)
+	s.Require().NoError(err)
+	emptyCharge, ok := lo.Find(charges, func(c *dto.SubscriptionUsageByMetersResponse) bool {
+		return c.SubscriptionLineItemID == "li_bucketed_empty"
+	})
+	s.Require().True(ok)
+	s.Require().NotNil(emptyCharge.BucketedUsageResult)
+	s.True(emptyCharge.BucketedUsageResult.Value.IsZero())
+	s.True(emptyCharge.AmountDecimal().IsZero(), "amount %s", emptyCharge.AmountDecimal())
+	s.True(emptyCharge.QuantityDecimal().IsZero(), "quantity %s", emptyCharge.QuantityDecimal())
+	s.Equal(3, counter.reads)
 }
 
 // ---------------------------------------------------------------------------
