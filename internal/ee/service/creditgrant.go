@@ -1652,7 +1652,8 @@ func (s *creditGrantService) ShouldGateApplicationOnPayment(
 		paid := inv.InvoiceStatus == types.InvoiceStatusSkipped ||
 			inv.PaymentStatus == types.PaymentStatusSucceeded ||
 			inv.PaymentStatus == types.PaymentStatusOverpaid ||
-			(inv.PaymentStatus == types.PaymentStatusPartiallyRefunded && inv.AmountRemaining.IsZero())
+			((inv.PaymentStatus == types.PaymentStatusPartiallyRefunded || inv.PaymentStatus == types.PaymentStatusRefunded) &&
+				inv.AmountRemaining.IsZero())
 		return !paid, nil
 	}
 

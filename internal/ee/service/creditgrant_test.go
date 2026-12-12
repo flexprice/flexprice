@@ -2886,6 +2886,16 @@ func (s *CreditGrantServiceTestSuite) TestShouldGateApplicationOnPayment() {
 			}},
 		},
 		{
+			name:            "a fully refunded renewal with no balance grants credits",
+			paymentBehavior: types.PaymentBehaviorAllowIncomplete,
+			reason:          types.ApplicationReasonRecurringCreditGrant,
+			cgaPeriodStart:  periodStart,
+			invoices: []inv{{
+				start: periodStart, end: periodEnd, invoiceStatus: types.InvoiceStatusFinalized,
+				paymentStatus: types.PaymentStatusRefunded, billingReason: types.InvoiceBillingReasonSubscriptionRenewal, fullySettled: true,
+			}},
+		},
+		{
 			name:            "a partially refunded renewal still owing money holds credits",
 			paymentBehavior: types.PaymentBehaviorAllowIncomplete,
 			reason:          types.ApplicationReasonRecurringCreditGrant,
