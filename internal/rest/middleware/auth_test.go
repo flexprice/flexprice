@@ -708,3 +708,19 @@ func TestAuthenticateMiddleware_ConfigAPIKeyIsSuperAdmin(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Equal(t, []string{types.RoleSuperAdmin.String()}, capturedRoles)
 }
+
+// Environment routes take their target from the path, so they rely on knowing
+// whether the credential is pinned; only a bound credential may carry the mark.
+func TestSetContextValues_MarksBoundEnvironment(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	c := newEnvironmentResolutionContext("t_tenant1", "env_dev")
+	require.NoError(t, setContextValues(c, newTestEnvironmentRepo(), "t_tenant1", "usr_1", "env_prod", "", nil, types.Actor{}, types.SourceAPI))
+	assert.Equal(t, "env_prod", types.GetBoundEnvironmentID(c.Request.Context()))
+	assert.Equal(t, "env_prod", types.GetEnvironmentID(c.Request.Context()))
+
+	c = newEnvironmentResolutionContext("t_tenant1", "env_dev")
+	require.NoError(t, setContextValues(c, newTestEnvironmentRepo(), "t_tenant1", "usr_1", "", "", nil, types.Actor{}, types.SourceAPI))
+	assert.Empty(t, types.GetBoundEnvironmentID(c.Request.Context()))
+	assert.Equal(t, "env_dev", types.GetEnvironmentID(c.Request.Context()))
+}

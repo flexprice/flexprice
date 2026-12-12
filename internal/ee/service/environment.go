@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/flexprice/flexprice/internal/clock"
 
@@ -40,6 +39,13 @@ func NewEnvironmentService(repo environment.Repository, envAccessService EnvAcce
 func (s *environmentService) CreateEnvironment(ctx context.Context, req dto.CreateEnvironmentRequest) (*dto.EnvironmentResponse, error) {
 	if err := req.Validate(); err != nil {
 		return nil, err
+	}
+
+	// A credential pinned to one environment may not bring new ones into being.
+	if types.GetBoundEnvironmentID(ctx) != "" {
+		return nil, ierr.NewError("environment-scoped credentials cannot create environments").
+			WithHint("Use a credential that is not bound to a single environment").
+			Mark(ierr.ErrPermissionDenied)
 	}
 
 	env := req.ToEnvironment(ctx)
@@ -103,22 +109,39 @@ func (s *environmentService) CheckCloneAllowed(ctx context.Context, environmentI
 	return nil
 }
 
+// authorizeEnvironment checks that the caller may act on the environment named
+// by id. The id comes from the request (path or body), not from the caller's
+// resolved environment, so it must be checked here: a credential bound to one
+// environment is refused every other, and users are held to their env mapping.
+// The bound check runs before any lookup so a refusal does not reveal whether
+// the environment exists.
+func (s *environmentService) authorizeEnvironment(ctx context.Context, id string) error {
+	if bound := types.GetBoundEnvironmentID(ctx); bound != "" && bound != id {
+		return ierr.NewErrorf("access denied to environment %s", id).
+			WithHint("This credential is bound to a different environment").
+			Mark(ierr.ErrPermissionDenied)
+	}
+
+	userID := types.GetUserID(ctx)
+	tenantID := types.GetTenantID(ctx)
+	if userID != "" && tenantID != "" {
+		if !s.envAccessService.HasEnvironmentAccess(ctx, userID, tenantID, id) {
+			return ierr.NewErrorf("access denied to environment %s", id).
+				WithHint("You don't have access to this environment").
+				Mark(ierr.ErrPermissionDenied)
+		}
+	}
+	return nil
+}
+
 func (s *environmentService) GetEnvironment(ctx context.Context, id string) (*dto.EnvironmentResponse, error) {
-	// First get the environment
-	env, err := s.repo.Get(ctx, id)
-	if err != nil {
+	if err := s.authorizeEnvironment(ctx, id); err != nil {
 		return nil, err
 	}
 
-	// Check if user has access to this environment
-	userID := types.GetUserID(ctx)
-	tenantID := types.GetTenantID(ctx)
-
-	if userID != "" && tenantID != "" {
-		hasAccess := s.envAccessService.HasEnvironmentAccess(ctx, userID, tenantID, id)
-		if !hasAccess {
-			return nil, fmt.Errorf("access denied to environment %s", id)
-		}
+	env, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return nil, err
 	}
 
 	return dto.NewEnvironmentResponse(env), nil
@@ -128,6 +151,28 @@ func (s *environmentService) GetEnvironments(ctx context.Context, filter types.F
 
 	// explicitly set status to published
 	filter.Status = types.StatusPublished
+
+	// A pinned credential sees exactly its own environment. Look it up directly:
+	// filtering a paginated List would drop it whenever it falls off the page.
+	if bound := types.GetBoundEnvironmentID(ctx); bound != "" {
+		response := &dto.ListEnvironmentsResponse{
+			Environments: []dto.EnvironmentResponse{},
+			Offset:       filter.Offset,
+			Limit:        filter.Limit,
+		}
+		if filter.Offset > 0 {
+			return response, nil
+		}
+		env, err := s.repo.Get(ctx, bound)
+		if err != nil {
+			return nil, err
+		}
+		if env.Status == types.StatusPublished {
+			response.Environments = append(response.Environments, *dto.NewEnvironmentResponse(env))
+		}
+		response.Total = len(response.Environments)
+		return response, nil
+	}
 
 	environments, err := s.repo.List(ctx, filter)
 	if err != nil {
@@ -184,22 +229,16 @@ func (s *environmentService) UpdateEnvironment(ctx context.Context, id string, r
 		return nil, err
 	}
 
-	env, err := s.repo.Get(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-
 	// Authorise the environment named in the path, not the one the caller
 	// happens to have selected: the two differ whenever the request omits
 	// X-Environment-ID, and only this check covers the target being written.
-	userID := types.GetUserID(ctx)
-	tenantID := types.GetTenantID(ctx)
-	if userID != "" && tenantID != "" {
-		if !s.envAccessService.HasEnvironmentAccess(ctx, userID, tenantID, id) {
-			return nil, ierr.NewErrorf("access denied to environment %s", id).
-				WithHint("You don't have access to this environment").
-				Mark(ierr.ErrPermissionDenied)
-		}
+	if err := s.authorizeEnvironment(ctx, id); err != nil {
+		return nil, err
+	}
+
+	env, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return nil, err
 	}
 
 	if req.Name != "" {
@@ -211,7 +250,7 @@ func (s *environmentService) UpdateEnvironment(ctx context.Context, id string, r
 			Mark(ierr.ErrValidation)
 	}
 	env.UpdatedAt = clock.Now()
-	env.UpdatedBy = userID
+	env.UpdatedBy = types.GetUserID(ctx)
 
 	if err := s.repo.Update(ctx, env); err != nil {
 		return nil, err
