@@ -3768,6 +3768,9 @@ func (s *subscriptionService) processSubscriptionPeriod(ctx context.Context, sub
 	err := s.DB.WithTx(ctx, func(ctx context.Context) error {
 		if sub.SubscriptionStatus == types.SubscriptionStatusActive {
 			if err := s.processPendingPlanChangeV2(ctx, sub); err != nil {
+				if !IsTerminalPlanChangeError(err) {
+					return err
+				}
 				s.Logger.Error(ctx, "failed to process pending v2 plan change",
 					"error", err,
 					"subscription_id", sub.ID)
@@ -5857,6 +5860,23 @@ func (s *subscriptionService) HandleSubscriptionActivatingInvoicePaid(ctx contex
 	if reason == types.InvoiceBillingReasonSubscriptionCycle && !types.PaymentBehavior(sub.PaymentBehavior).IsIncompleteType() {
 		return nil
 	}
+	if reason == types.InvoiceBillingReasonSubscriptionRenewal {
+		if !types.PaymentBehavior(sub.PaymentBehavior).IsIncompleteType() ||
+			inv.PeriodStart == nil || inv.PeriodStart.After(sub.CurrentPeriodStart) {
+			return nil
+		}
+	}
+
+	// A renewal invoice raised ahead of the next period confirms it, so its cycle invoice decides nothing.
+	if reason == types.InvoiceBillingReasonSubscriptionCycle && inv.PeriodEnd != nil {
+		renewalInvoice, err := findRenewalInvoice(ctx, s.InvoiceRepo, sub.ID, *inv.PeriodEnd)
+		if err != nil {
+			return err
+		}
+		if renewalInvoice != nil && renewalInvoice.InvoiceStatus != types.InvoiceStatusVoided && !renewalInvoiceNeedsCompute(renewalInvoice) {
+			return nil
+		}
+	}
 
 	if reason == types.InvoiceBillingReasonSubscriptionTrialEnd {
 		return s.completeTrialConversionToActive(ctx, sub)
@@ -5876,8 +5896,16 @@ func (s *subscriptionService) MarkSubscriptionIncomplete(ctx context.Context, in
 	if err != nil {
 		return err
 	}
-	if inv.SubscriptionID == nil || types.InvoiceBillingReason(inv.BillingReason) != types.InvoiceBillingReasonSubscriptionCycle ||
+	reason := types.InvoiceBillingReason(inv.BillingReason)
+	if inv.SubscriptionID == nil ||
+		(reason != types.InvoiceBillingReasonSubscriptionCycle && reason != types.InvoiceBillingReasonSubscriptionRenewal) ||
 		inv.InvoiceStatus != types.InvoiceStatusFinalized || !inv.AmountRemaining.IsPositive() {
+		return nil
+	}
+
+	// A renewal invoice is charged before its period starts, while the customer is still in a paid period.
+	// The overdue sweep marks the subscription once the period rolls over.
+	if reason == types.InvoiceBillingReasonSubscriptionRenewal && inv.PeriodStart != nil && clock.Now().Before(*inv.PeriodStart) {
 		return nil
 	}
 
@@ -9028,4 +9056,190 @@ func (s *subscriptionService) validateAddonAttachSubscriptionEntitlementGrant(ct
 			return r.Entitlement
 		}),
 	})
+}
+
+// renewalInvoicePeriod is the next billing period, which the renewal invoice bills in advance.
+func renewalInvoicePeriod(sub *subscription.Subscription) (time.Time, time.Time, error) {
+	periodStart := sub.CurrentPeriodEnd
+	periodEnd, err := types.NextBillingDate(&types.NextBillingDateParams{
+		CurrentPeriodStart:  periodStart,
+		BillingAnchor:       sub.BillingAnchor,
+		Unit:                sub.BillingPeriodCount,
+		Period:              sub.BillingPeriod,
+		SubscriptionEndDate: sub.EndDate,
+		Timezone:            sub.Timezone,
+	})
+	if err != nil {
+		return time.Time{}, time.Time{}, ierr.WithError(err).
+			WithHint("failed to calculate next billing date").
+			Mark(ierr.ErrSystem)
+	}
+	return periodStart, periodEnd, nil
+}
+
+// renewalInvoiceIneligibility names why the subscription can't be billed ahead of its renewal, or is empty when
+// it can. An ineligible subscription bills at period end through its cycle invoice.
+func renewalInvoiceIneligibility(
+	sub *subscription.Subscription,
+	lineItems []*subscription.SubscriptionLineItem,
+	periodStart time.Time,
+	periodEnd time.Time,
+	leadDays int,
+) string {
+	if sub.SubscriptionType != types.SubscriptionTypeStandalone && sub.SubscriptionType != types.SubscriptionTypeParent {
+		return "subscription does not invoice separately"
+	}
+	if sub.SubscriptionStatus != types.SubscriptionStatusActive {
+		return "subscription is not active"
+	}
+	if sub.CancelAtPeriodEnd || (sub.EndDate != nil && !sub.EndDate.After(periodStart)) {
+		return "subscription does not renew into the next period"
+	}
+
+	for _, item := range lineItems {
+		activeInPeriod := item.Status == types.StatusPublished &&
+			item.StartDate.Before(periodEnd) &&
+			(item.EndDate.IsZero() || item.EndDate.After(periodStart))
+		if activeInPeriod && item.InvoiceCadence != types.InvoiceCadenceAdvance {
+			return "subscription has arrear charges"
+		}
+	}
+
+	leadStart := periodStart.AddDate(0, 0, -leadDays)
+	if !leadStart.After(sub.CurrentPeriodStart) || !periodStart.AddDate(0, 0, leadDays).Before(periodEnd) {
+		return "lead days are not shorter than the current and the next billing period"
+	}
+	return ""
+}
+
+func (s *subscriptionService) ListRenewalInvoiceDueSubscriptions(ctx context.Context) ([]*subscription.Subscription, error) {
+	envs, err := s.SettingsRepo.ListEnvironmentsWithSetting(ctx, types.SettingKeySubscriptionConfig)
+	if err != nil {
+		return nil, err
+	}
+
+	now := clock.Now()
+	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+	var due []*subscription.Subscription
+	for _, env := range envs {
+		tenantCtx := types.SetEnvironmentID(types.SetTenantID(ctx, env.TenantID), env.EnvironmentID)
+		envConfig, err := GetSetting[types.SubscriptionConfig](settingsSvc, tenantCtx, types.SettingKeySubscriptionConfig)
+		if err != nil {
+			s.Logger.Error(tenantCtx, "failed to read subscription config for renewal invoices",
+				"tenant_id", env.TenantID,
+				"environment_id", env.EnvironmentID,
+				"error", err)
+			continue
+		}
+		if envConfig.RenewalInvoiceLeadDays <= 0 {
+			continue
+		}
+
+		queryFilter := types.NewNoLimitQueryFilter()
+		queryFilter.Status = lo.ToPtr(types.StatusPublished)
+		subs, err := s.SubRepo.ListAll(tenantCtx, &types.SubscriptionFilter{
+			QueryFilter:        queryFilter,
+			SubscriptionStatus: []types.SubscriptionStatus{types.SubscriptionStatusActive},
+			SubscriptionTypes:  []types.SubscriptionType{types.SubscriptionTypeStandalone, types.SubscriptionTypeParent},
+			TimeRangeFilter: &types.TimeRangeFilter{
+				EndTime: lo.ToPtr(now.AddDate(0, 0, envConfig.RenewalInvoiceLeadDays)),
+			},
+		})
+		if err != nil {
+			return nil, err
+		}
+
+		for _, sub := range subs {
+			// A renewal date already passed is billed by the period rollover.
+			if !sub.CurrentPeriodEnd.After(now) {
+				continue
+			}
+
+			existing, err := findRenewalInvoice(tenantCtx, s.InvoiceRepo, sub.ID, sub.CurrentPeriodEnd)
+			if err != nil {
+				return nil, err
+			}
+			if existing == nil || renewalInvoiceNeedsCompute(existing) {
+				due = append(due, sub)
+			}
+		}
+	}
+	return due, nil
+}
+
+func (s *subscriptionService) RaiseRenewalInvoice(ctx context.Context, subscriptionID string) error {
+	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+	envConfig, err := GetSetting[types.SubscriptionConfig](settingsSvc, ctx, types.SettingKeySubscriptionConfig)
+	if err != nil {
+		return err
+	}
+	if envConfig.RenewalInvoiceLeadDays <= 0 {
+		return nil
+	}
+
+	sub, lineItems, err := s.SubRepo.GetWithLineItems(ctx, subscriptionID)
+	if err != nil {
+		return err
+	}
+
+	periodStart, periodEnd, err := renewalInvoicePeriod(sub)
+	if err != nil {
+		return err
+	}
+
+	now := clock.Now()
+	if !periodStart.After(now) || periodStart.After(now.AddDate(0, 0, envConfig.RenewalInvoiceLeadDays)) {
+		return nil
+	}
+
+	existing, err := findRenewalInvoice(ctx, s.InvoiceRepo, sub.ID, periodStart)
+	if err != nil {
+		return err
+	}
+	if existing != nil && !renewalInvoiceNeedsCompute(existing) {
+		return nil
+	}
+
+	if reason := renewalInvoiceIneligibility(sub, lineItems, periodStart, periodEnd, envConfig.RenewalInvoiceLeadDays); reason != "" {
+		s.Logger.Info(ctx, "subscription skipped for renewal invoice",
+			"subscription_id", sub.ID,
+			"reason", reason)
+		return nil
+	}
+
+	paymentParams := dto.NewPaymentParametersFromSubscription(
+		sub.CollectionMethod,
+		sub.PaymentBehavior,
+		sub.GatewayPaymentMethodID,
+	).NormalizePaymentParameters()
+
+	invoiceService := NewInvoiceService(s.ServiceParams)
+	if existing != nil {
+		_, skipped, err := invoiceService.ComputeInvoice(ctx, existing.ID, nil)
+		if err != nil || skipped {
+			return err
+		}
+		return invoiceService.ProcessDraftInvoice(ctx, existing.ID, paymentParams, sub, types.InvoiceFlowRenewal)
+	}
+
+	inv, _, err := invoiceService.CreateSubscriptionInvoice(ctx, &dto.CreateSubscriptionInvoiceRequest{
+		SubscriptionID: sub.ID,
+		PeriodStart:    periodStart,
+		PeriodEnd:      periodEnd,
+		ReferencePoint: types.ReferencePointPeriodStart,
+		BillingReason:  types.InvoiceBillingReasonSubscriptionRenewal,
+	}, paymentParams, types.InvoiceFlowRenewal, false)
+	if err != nil {
+		return err
+	}
+	if inv == nil {
+		return nil
+	}
+
+	s.Logger.Info(ctx, "raised renewal invoice",
+		"subscription_id", sub.ID,
+		"invoice_id", inv.ID,
+		"period_start", periodStart,
+		"period_end", periodEnd)
+	return nil
 }

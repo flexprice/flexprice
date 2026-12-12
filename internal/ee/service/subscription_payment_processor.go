@@ -78,6 +78,14 @@ func (s *subscriptionPaymentProcessor) HandlePaymentBehavior(
 			"amount_paid", result.AmountPaid,
 		)
 
+		reason := types.InvoiceBillingReason(inv.BillingReason)
+		if reason == types.InvoiceBillingReasonSubscriptionRenewal {
+			if !result.Success {
+				return NewSubscriptionService(*s.ServiceParams).MarkSubscriptionIncomplete(ctx, inv.ID)
+			}
+			return nil
+		}
+
 		// If payment succeeded completely, mark subscription as active
 		if result.Success && sub.SubscriptionStatus != types.SubscriptionStatusCancelled {
 			s.Logger.Info(ctx, "manual flow payment successful - activating subscription",
@@ -89,7 +97,7 @@ func (s *subscriptionPaymentProcessor) HandlePaymentBehavior(
 		}
 
 		// A failed renewal charge marks the subscription incomplete.
-		if !result.Success && types.InvoiceBillingReason(inv.BillingReason) == types.InvoiceBillingReasonSubscriptionCycle {
+		if !result.Success && reason == types.InvoiceBillingReasonSubscriptionCycle {
 			return NewSubscriptionService(*s.ServiceParams).MarkSubscriptionIncomplete(ctx, inv.ID)
 		}
 
@@ -126,6 +134,9 @@ func (s *subscriptionPaymentProcessor) handleSendInvoiceMethod(
 	behavior types.PaymentBehavior,
 	flowType types.InvoiceFlowType,
 ) error {
+	if types.InvoiceBillingReason(inv.BillingReason) == types.InvoiceBillingReasonSubscriptionRenewal {
+		return nil
+	}
 	switch behavior {
 	case types.PaymentBehaviorDefaultActive:
 		// Default active behavior - always create active subscription without payment attempt
@@ -219,6 +230,14 @@ func (s *subscriptionPaymentProcessor) attemptPaymentAllowIncomplete(
 	flowType types.InvoiceFlowType,
 ) error {
 	result := s.processPayment(ctx, sub, inv, types.PaymentBehaviorAllowIncomplete, flowType)
+
+	if types.InvoiceBillingReason(inv.BillingReason) == types.InvoiceBillingReasonSubscriptionRenewal {
+		if !result.Success {
+			return NewSubscriptionService(*s.ServiceParams).MarkSubscriptionIncomplete(ctx, inv.ID)
+		}
+		// The normal payment reconciliation path activates the subscription for the applicable period.
+		return nil
+	}
 
 	// Only creation, trial-end and renewal invoices drive status; threshold and cancel invoices don't.
 	if flowType == types.InvoiceFlowCancel || !types.InvoiceBillingReason(inv.BillingReason).IsPaymentGatingAllowedInvoiceReason() {
@@ -325,6 +344,9 @@ func (s *subscriptionPaymentProcessor) attemptPaymentDefaultActive(
 	flowType types.InvoiceFlowType,
 ) error {
 	result := s.processPayment(ctx, sub, inv, types.PaymentBehaviorDefaultActive, flowType)
+	if types.InvoiceBillingReason(inv.BillingReason) == types.InvoiceBillingReasonSubscriptionRenewal {
+		return nil
+	}
 
 	// Get the latest subscription status to check if it was already activated
 	// by payment reconciliation (this can happen when payment succeeds and
