@@ -30,6 +30,7 @@ type MoyasarClient interface {
 	CreatePayment(ctx context.Context, req *CreatePaymentRequest) (*CreatePaymentResponse, error)
 	CreateInvoice(ctx context.Context, req *CreateInvoiceRequest) (*CreateInvoiceResponse, error)
 	GetPayment(ctx context.Context, paymentID string) (*MoyasarPayment, error)
+	ListPaymentsByMetadata(ctx context.Context, key, value string) ([]MoyasarPayment, error)
 	RefundPayment(ctx context.Context, paymentID string, amount int) (*RefundPaymentResponse, error)
 	VoidPayment(ctx context.Context, paymentID string) (*MoyasarPayment, error)
 	VerifyWebhookSignature(ctx context.Context, payload []byte, signature string) error
@@ -393,6 +394,57 @@ func (c *Client) GetPayment(ctx context.Context, paymentID string) (*MoyasarPaym
 		"status", payment.Status)
 
 	return &payment, nil
+}
+
+// ListPaymentsByMetadata lists every Moyasar payment whose metadata[key] equals value, across all pages.
+func (c *Client) ListPaymentsByMetadata(ctx context.Context, key, value string) ([]MoyasarPayment, error) {
+	config, err := c.GetMoyasarConfig(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	var payments []MoyasarPayment
+	for page := 1; page > 0; {
+		query := url.Values{}
+		query.Set("metadata["+key+"]", value)
+		query.Set("page", fmt.Sprintf("%d", page))
+
+		httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, BaseURL+"/payments?"+query.Encode(), nil)
+		if err != nil {
+			return nil, ierr.NewError("failed to create HTTP request").Mark(ierr.ErrInternal)
+		}
+		httpReq.SetBasicAuth(config.SecretKey, "")
+
+		resp, err := c.httpClient.Do(httpReq)
+		if err != nil {
+			c.logger.Error(ctx, "failed to list payments from Moyasar", "error", err, "metadata_key", key)
+			return nil, ierr.NewError("failed to list payments from Moyasar").
+				WithHint("Unable to connect to Moyasar API").
+				Mark(ierr.ErrInternal)
+		}
+		respBody, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil {
+			return nil, ierr.NewError("failed to read Moyasar response").Mark(ierr.ErrInternal)
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return nil, ierr.NewError("Moyasar API error").
+				WithHint(fmt.Sprintf("HTTP status %d", resp.StatusCode)).
+				Mark(ierr.ErrInternal)
+		}
+
+		var list PaymentListResponse
+		if err := json.Unmarshal(respBody, &list); err != nil {
+			return nil, ierr.NewError("failed to parse Moyasar response").Mark(ierr.ErrInternal)
+		}
+		payments = append(payments, list.Payments...)
+
+		page = 0
+		if list.Meta != nil {
+			page = list.Meta.NextPage
+		}
+	}
+	return payments, nil
 }
 
 // RefundPayment refunds a payment in Moyasar
