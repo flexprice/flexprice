@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/assert"
 	"go.opentelemetry.io/otel/attribute"
 	"go.uber.org/zap"
@@ -53,15 +54,39 @@ func TestLoggerLevelGate(t *testing.T) {
 }
 
 func TestLoggerEmittedEntryCarriesContextFields(t *testing.T) {
-	l, logs := newObserved(zapcore.InfoLevel)
-	l.Info(context.Background(), "m", "k", "v")
+	tests := []struct {
+		name              string
+		envType           types.EnvironmentType
+		wantProductionEnv interface{}
+		wantProductionSet bool
+	}{
+		{name: "unknown environment type omits prod_env"},
+		{name: "production", envType: types.EnvironmentProduction, wantProductionEnv: true, wantProductionSet: true},
+		{name: "development", envType: types.EnvironmentDevelopment, wantProductionEnv: false, wantProductionSet: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			l, logs := newObserved(zapcore.InfoLevel)
+			ctx := context.Background()
+			if tc.envType != "" {
+				ctx = types.SetEnvironmentType(ctx, tc.envType)
+			}
+			l.Info(ctx, "m", "k", "v")
 
-	entries := logs.All()
-	assert.Len(t, entries, 1)
-	fields := entries[0].ContextMap()
-	assert.Contains(t, fields, "request_id")
-	assert.Contains(t, fields, "tenant_id")
-	assert.Equal(t, "v", fields["k"])
+			entries := logs.All()
+			assert.Len(t, entries, 1)
+			fields := entries[0].ContextMap()
+			assert.Contains(t, fields, "request_id")
+			assert.Contains(t, fields, "tenant_id")
+			assert.Equal(t, "v", fields["k"])
+
+			got, found := fields["prod_env"]
+			assert.Equal(t, tc.wantProductionSet, found)
+			if tc.wantProductionSet {
+				assert.Equal(t, tc.wantProductionEnv, got)
+			}
+		})
+	}
 }
 
 func TestLoggerDisabledLevelDoesNotAllocateContextFields(t *testing.T) {

@@ -11,19 +11,20 @@ import (
 type ContextKey string
 
 const (
-	CtxRequestID     ContextKey = "ctx_request_id"
-	CtxTenantID      ContextKey = "ctx_tenant_id"
-	CtxUserID        ContextKey = "ctx_user_id"
-	CtxJWT           ContextKey = "ctx_jwt"
-	CtxEnvironmentID ContextKey = "ctx_environment_id"
-	CtxDBTransaction ContextKey = "ctx_db_transaction"
-	CtxForceWriter   ContextKey = "ctx_force_writer" // Force DB operations to use writer connection
-	CtxWriterPin     ContextKey = "ctx_writer_pin"   // Mutable read-your-writes pin, installed per unit of work
-	CtxPostCommit    ContextKey = "ctx_post_commit"  // Mutable post-commit hook list, installed per transaction
-	CtxRoles         ContextKey = "ctx_roles"        // RBAC roles array for permission checks
-	CtxActor         ContextKey = "ctx_actor"        // Who is making changes, with the entry point
-	CtxRequestMeta   ContextKey = "ctx_request_meta" // Client IP and user agent of the request
-	CtxTxStore       ContextKey = "ctx_tx_store"     // Per-transaction key/value store, installed per transaction
+	CtxRequestID       ContextKey = "ctx_request_id"
+	CtxTenantID        ContextKey = "ctx_tenant_id"
+	CtxUserID          ContextKey = "ctx_user_id"
+	CtxJWT             ContextKey = "ctx_jwt"
+	CtxEnvironmentID   ContextKey = "ctx_environment_id"
+	CtxEnvironmentType ContextKey = "ctx_environment_type" // Type of CtxEnvironmentID, set when known; labels telemetry
+	CtxDBTransaction   ContextKey = "ctx_db_transaction"
+	CtxForceWriter     ContextKey = "ctx_force_writer" // Force DB operations to use writer connection
+	CtxWriterPin       ContextKey = "ctx_writer_pin"   // Mutable read-your-writes pin, installed per unit of work
+	CtxPostCommit      ContextKey = "ctx_post_commit"  // Mutable post-commit hook list, installed per transaction
+	CtxRoles           ContextKey = "ctx_roles"        // RBAC roles array for permission checks
+	CtxActor           ContextKey = "ctx_actor"        // Who is making changes, with the entry point
+	CtxRequestMeta     ContextKey = "ctx_request_meta" // Client IP and user agent of the request
+	CtxTxStore         ContextKey = "ctx_tx_store"     // Per-transaction key/value store, installed per transaction
 
 	// Default values
 	DefaultTenantID = "00000000-0000-0000-0000-000000000000"
@@ -89,6 +90,25 @@ func GetEnvironmentID(ctx context.Context) string {
 	return ""
 }
 
+// GetEnvironmentType returns the type of the environment in the context, or ""
+// when it is unknown.
+func GetEnvironmentType(ctx context.Context) EnvironmentType {
+	if environmentType, ok := ctx.Value(CtxEnvironmentType).(EnvironmentType); ok {
+		return environmentType
+	}
+	return ""
+}
+
+// IsProductionEnvironment reports whether the environment in the context is a
+// production one. known is false when the environment type is not in the context.
+func IsProductionEnvironment(ctx context.Context) (isProduction bool, known bool) {
+	environmentType := GetEnvironmentType(ctx)
+	if environmentType == "" {
+		return false, false
+	}
+	return environmentType == EnvironmentProduction, true
+}
+
 // GetRoles returns the RBAC roles array from the context. A caller with no
 // roles holds no grant and is refused every permission check, so an absent or
 // unexpected value fails closed rather than widening access.
@@ -152,6 +172,11 @@ func SetTenantID(ctx context.Context, tenantID string) context.Context {
 // SetEnvironmentID sets the environment ID in the context
 func SetEnvironmentID(ctx context.Context, environmentID string) context.Context {
 	return context.WithValue(ctx, CtxEnvironmentID, environmentID)
+}
+
+// SetEnvironmentType sets the environment type in the context
+func SetEnvironmentType(ctx context.Context, environmentType EnvironmentType) context.Context {
+	return context.WithValue(ctx, CtxEnvironmentType, environmentType)
 }
 
 // SetUserID sets the user ID in the context
