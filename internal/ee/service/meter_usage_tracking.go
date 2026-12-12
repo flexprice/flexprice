@@ -35,6 +35,9 @@ import (
 // Default dedup lock TTL.
 const eventDeduplicationLockTTL = config.DefaultRedisDeduplicationTTL
 
+// Bounds marker writes; unmarked events reprocess.
+const markEventsProcessedTimeout = 10 * time.Second
+
 // MeterUsageTrackingService handles meter-level usage tracking.
 // Unlike FeatureUsageTrackingService, this skips subscription/feature/price resolution.
 // It matches events to meters, extracts quantity, and writes to the meter_usage table.
@@ -280,24 +283,9 @@ func (s *meterUsageTrackingService) processBulkMessage(ctx context.Context, msg 
 	ctx = context.WithValue(ctx, types.CtxTenantID, tenantID)
 	ctx = context.WithValue(ctx, types.CtxEnvironmentID, environmentID)
 
-	// Per-event Redis dedup mirrors the single-event path: acquire an event-ID
-	// keyed lock (TTL = 24h) before doing any work for that event, skip events
-	// whose lock is already held, and release every lock we acquired if the
-	// batch fails downstream so redelivery isn't dedup-skipped until TTL.
-	// Gated by BulkMeterUsageTracking.RedisDeduplicationEnabled so the bulk
-	// consumer can toggle dedup independently of the single-event stream.
 	dedupEnabled := s.Config.BulkMeterUsageTracking.RedisDeduplicationEnabled && s.ServiceParams.Locker != nil
-	var dedupLocks []cache.Lock
-	defer func() {
-		if err == nil {
-			return
-		}
-		for _, lock := range dedupLocks {
-			if releaseErr := lock.Release(ctx); releaseErr != nil {
-				s.Logger.Error(ctx, "failed to release lock on bulk meter usage tracking event", "error", releaseErr)
-			}
-		}
-	}()
+	dedupKeys := make(map[string]struct{})
+	dedupTTL := s.Config.BulkMeterUsageTracking.DeduplicationTTL()
 
 	records := make([]*events.MeterUsage, 0, len(batch.Events))
 	eventsToInsert := make([]*events.Event, 0, len(batch.Events))
@@ -323,8 +311,6 @@ func (s *meterUsageTrackingService) processBulkMessage(ctx context.Context, msg 
 		}
 		evt.EventName = strings.TrimSpace(evt.EventName)
 
-		// Ahead of the dedup lock: a held event must take no lock. The whole batch
-		// is held, and the deferred release above returns the locks it already took.
 		if s.deletionWindow != nil && s.deletionWindow.IsSuppressed(ctx, evt.ExternalCustomerID, evt.Timestamp) {
 			s.Logger.Error(ctx, "holding bulk meter usage batch: a deletion is in progress for this customer and period",
 				"error", types.ErrEventDeletionInProgress,
@@ -338,16 +324,11 @@ func (s *meterUsageTrackingService) processBulkMessage(ctx context.Context, msg 
 
 		if dedupEnabled && evt.ID != "" && !evt.ForceReprocess {
 			cacheKey := cache.GenerateKey(ctx, cache.PrefixEvent, evt.ID)
-			lock, lockErr := s.ServiceParams.Locker.AcquireLock(ctx, cacheKey, s.Config.BulkMeterUsageTracking.DeduplicationTTL())
-			if lockErr != nil {
-				// Fail open on Redis errors.
-				s.Logger.Error(ctx, "failed to acquire lock on bulk meter usage tracking event", "error", lockErr, "event_id", evt.ID)
-			} else if !lock.AcquiredSuccessfully() {
+			if _, seen := dedupKeys[cacheKey]; seen || s.eventProcessed(ctx, cacheKey) {
 				s.Logger.Info(ctx, "event already processed, skipping in bulk batch", "event_id", evt.ID)
 				continue
-			} else {
-				dedupLocks = append(dedupLocks, lock)
 			}
+			dedupKeys[cacheKey] = struct{}{}
 		}
 
 		meters, err := s.MeterRepo.GetMatchingMetersByEventName(ctx, evt.EventName)
@@ -396,6 +377,7 @@ func (s *meterUsageTrackingService) processBulkMessage(ctx context.Context, msg 
 	}
 
 	if len(records) == 0 {
+		s.markEventsProcessed(ctx, dedupTTL, lo.Keys(dedupKeys)...)
 		s.publishRejectedEventWebhooks(ctx, rejected)
 		s.Logger.Debug(ctx, "bulk meter usage batch produced zero records, skipping",
 			"batch_size", len(batch.Events),
@@ -413,6 +395,7 @@ func (s *meterUsageTrackingService) processBulkMessage(ctx context.Context, msg 
 		)
 		return fmt.Errorf("bulk insert meter usage: %w", err)
 	}
+	s.markEventsProcessed(ctx, dedupTTL, lo.Keys(dedupKeys)...)
 	s.publishRejectedEventWebhooks(ctx, rejected)
 
 	if s.analyticsPublisher != nil {
@@ -497,7 +480,7 @@ func (s *meterUsageTrackingService) processMessage(ctx context.Context, msg *mes
 func (s *meterUsageTrackingService) processEvent(ctx context.Context, event *events.Event) (err error) {
 	// Ahead of everything else: a suppressed event fires no rejected-event
 	// webhook, publishes nothing to the analytics sink, runs no post-insert side
-	// effects and acquires no dedup lock.
+	// effects and sets no dedup marker.
 	if s.deletionWindow != nil && s.deletionWindow.IsSuppressed(ctx, event.ExternalCustomerID, event.Timestamp) {
 		s.Logger.Error(ctx, "holding event: a deletion is in progress for this customer and period",
 			"error", types.ErrEventDeletionInProgress,
@@ -509,32 +492,18 @@ func (s *meterUsageTrackingService) processEvent(ctx context.Context, event *eve
 	}
 
 	// Step 0: Check if the event is already processed
+	var dedupKeys []string
+	dedupTTL := s.Config.MeterUsageTracking.DeduplicationTTL()
 	if event.ID != "" &&
 		!event.ForceReprocess &&
 		s.Config.MeterUsageTracking.RedisDeduplicationEnabled &&
 		s.ServiceParams.Locker != nil {
-		eventId := event.ID
-		cacheKey := cache.GenerateKey(ctx, cache.PrefixEvent, eventId)
-		lock, lockErr := s.ServiceParams.Locker.AcquireLock(ctx, cacheKey, s.Config.MeterUsageTracking.DeduplicationTTL())
-		if lockErr != nil {
-			s.Logger.Error(ctx, "failed to acquire lock on meter usage tracking event", "error", lockErr, "event_id", eventId)
-		} else {
-			if !lock.AcquiredSuccessfully() {
-				s.Logger.Info(ctx, "event already processed, skipping", "event_id", eventId)
-				return nil
-			}
-			// Release the dedup lock on any processing failure below so retries
-			// aren't dedup-skipped until TTL. `err` here is the named return —
-			// it captures failures from further processing, not just the AcquireLock result.
-			defer func() {
-				if err != nil {
-					releaseErr := lock.Release(ctx)
-					if releaseErr != nil {
-						s.Logger.Error(ctx, "failed to release lock on meter usage tracking event", "error", releaseErr, "event_id", eventId)
-					}
-				}
-			}()
+		cacheKey := cache.GenerateKey(ctx, cache.PrefixEvent, event.ID)
+		if s.eventProcessed(ctx, cacheKey) {
+			s.Logger.Info(ctx, "event already processed, skipping", "event_id", event.ID)
+			return nil
 		}
+		dedupKeys = append(dedupKeys, cacheKey)
 	}
 
 	// Step 1: Lookup meters by event name (cache-first)
@@ -592,6 +561,7 @@ func (s *meterUsageTrackingService) processEvent(ctx context.Context, event *eve
 		if len(meters) == 0 {
 			reason = types.RejectedEventReasonNoMeterForName
 		}
+		s.markEventsProcessed(ctx, dedupTTL, dedupKeys...)
 		s.publishRejectedEventWebhook(ctx, event, reason)
 		return nil
 	}
@@ -601,6 +571,7 @@ func (s *meterUsageTrackingService) processEvent(ctx context.Context, event *eve
 	if err := s.meterUsageRepo.BulkInsertMeterUsage(ctx, records); err != nil {
 		return fmt.Errorf("failed to bulk insert meter usage: %w", err)
 	}
+	s.markEventsProcessed(ctx, dedupTTL, dedupKeys...)
 
 	if s.analyticsPublisher != nil {
 		s.analyticsPublisher.PublishMeterUsage(ctx, records)
@@ -684,6 +655,40 @@ type rejectedEvent struct {
 func (s *meterUsageTrackingService) publishRejectedEventWebhooks(ctx context.Context, rejected []rejectedEvent) {
 	for _, r := range rejected {
 		s.publishRejectedEventWebhook(ctx, r.event, r.reason)
+	}
+}
+
+// eventProcessed reports whether the dedup marker exists. Fails open.
+func (s *meterUsageTrackingService) eventProcessed(ctx context.Context, key string) bool {
+	checker, ok := s.ServiceParams.Locker.(cache.KeyChecker)
+	if !ok {
+		return false
+	}
+
+	held, err := checker.KeyExists(ctx, key)
+	if err != nil {
+		s.Logger.Error(ctx, "failed to check meter usage dedup marker", "error", err, "key", key)
+		return false
+	}
+	return held
+}
+
+// markEventsProcessed sets dedup markers once the write has succeeded.
+func (s *meterUsageTrackingService) markEventsProcessed(ctx context.Context, ttl time.Duration, keys ...string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), markEventsProcessedTimeout)
+	defer cancel()
+
+	for i, key := range keys {
+		if ctx.Err() != nil {
+			s.Logger.Error(ctx, "dedup marker deadline hit, rest reprocess on redelivery",
+				"error", ctx.Err(),
+				"unmarked", len(keys)-i,
+			)
+			return
+		}
+		if _, err := s.ServiceParams.Locker.AcquireLock(ctx, key, ttl); err != nil {
+			s.Logger.Error(ctx, "failed to set meter usage dedup marker", "error", err, "key", key)
+		}
 	}
 }
 

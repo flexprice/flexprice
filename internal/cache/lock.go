@@ -28,6 +28,11 @@ type KeyReleaser interface {
 	ReleaseKeys(ctx context.Context, keys ...string) error
 }
 
+// KeyChecker reports whether a lock key is held.
+type KeyChecker interface {
+	KeyExists(ctx context.Context, key string) (bool, error)
+}
+
 type Lock interface {
 	AcquiredSuccessfully() bool
 	Release(ctx context.Context) error
@@ -127,6 +132,21 @@ func (l *redisLocker) AcquireLock(ctx context.Context, key string, ttl time.Dura
 		token:   token,
 		success: ok,
 	}, nil
+}
+
+// KeyExists reads the master, never a lagging replica.
+func (l *redisLocker) KeyExists(ctx context.Context, key string) (bool, error) {
+	var reader redis.Cmdable = l.client
+	if cluster, ok := l.client.(*redis.ClusterClient); ok {
+		master, err := cluster.MasterForKey(ctx, key)
+		if err != nil {
+			return false, err
+		}
+		reader = master
+	}
+
+	n, err := reader.Exists(ctx, key).Result()
+	return n > 0, err
 }
 
 func (l *redisLock) AcquiredSuccessfully() bool {
