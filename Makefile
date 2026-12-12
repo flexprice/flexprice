@@ -21,6 +21,7 @@ swagger-2-0-generate:
 	go run $(SWAG_V2_PKG) init \
 		--generalInfo cmd/server/main.go \
 		--dir . \
+		--exclude ./tools \
 		--parseDependency \
 		--parseInternal \
 		--output docs/swagger \
