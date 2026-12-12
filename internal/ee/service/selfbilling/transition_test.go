@@ -453,10 +453,10 @@ func TestSetTenantStatus(t *testing.T) {
 		assert.Empty(t, sink.waitFor(t, 0))
 	})
 
-	t.Run("suspended to trialing on an unknown plan leaves the running trial alone", func(t *testing.T) {
+	t.Run("suspended to trialing on an unusable plan leaves the running trial alone", func(t *testing.T) {
 		trialEnd := time.Now().Add(48 * time.Hour)
 		fc := newFakeClient()
-		fc.missingPlans = map[string]bool{"plan_typo": true}
+		fc.unusablePlans = map[string]bool{"plan_typo": true}
 		fc.subs["us:t1"] = &remoteSubscription{id: "sub_running", planID: "plan_1", status: types.SubscriptionStatusTrialing, trialEnd: &trialEnd}
 		s, d := newTestService(fc)
 		seedTenant(t, d, "t1", suspended)

@@ -89,9 +89,10 @@ func (c *remoteClient) offeredPlans(ctx context.Context) ([]*dto.SelfBillingPlan
 	return c.planOffers(ctx, ids)
 }
 
-func (c *remoteClient) PlanExists(ctx context.Context, planID string) (bool, error) {
+func (c *remoteClient) CanStartTrial(ctx context.Context, planID string) (bool, error) {
 	resp, err := c.sdk.Plans.QueryPlan(ctx, sdktypes.PlanFilter{
 		PlanIds: []string{planID},
+		Expand:  lo.ToPtr(string(types.ExpandPrices)),
 		Limit:   lo.ToPtr(int64(1)),
 	})
 	if err != nil {
@@ -100,7 +101,24 @@ func (c *remoteClient) PlanExists(ctx context.Context, planID string) (bool, err
 	if resp.ListPlansResponse == nil {
 		return false, unreadablePricing()
 	}
-	return len(resp.ListPlansResponse.Items) > 0, nil
+	if len(resp.ListPlansResponse.Items) == 0 {
+		return false, nil
+	}
+
+	now := clock.Now()
+	for _, p := range resp.ListPlansResponse.Items[0].Prices {
+		if !activePricing(lo.FromPtr(p.Status), p.StartDate, p.EndDate, now) {
+			continue
+		}
+		if !strings.EqualFold(lo.FromPtr(p.Currency), trialCurrency) {
+			continue
+		}
+		period := lo.FromPtr(p.BillingPeriod)
+		if period == trialBillingPeriod || period == sdktypes.BillingPeriodOnetime {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // planOffers searches for the plans, in the given order, instead of reading each one: a plan read embeds

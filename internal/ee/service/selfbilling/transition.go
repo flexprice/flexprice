@@ -213,13 +213,13 @@ func (s *selfBillingService) restartTrial(ctx context.Context, t *tenant.Tenant,
 
 	// Checked before anything is cancelled: Cloud rejecting the plan at create would leave the tenant with no trial.
 	if change.PlanID != "" {
-		exists, err := s.client.PlanExists(ctx, change.PlanID)
+		usable, err := s.client.CanStartTrial(ctx, change.PlanID)
 		if err != nil {
 			return false, err
 		}
-		if !exists {
-			return false, ierr.NewError("plan not found on Flexprice Cloud").
-				WithHint("Check plan_id, or omit it to use the default plan").
+		if !usable {
+			return false, ierr.NewError("plan cannot start a trial on Flexprice Cloud").
+				WithHint("plan_id must be a plan on Flexprice Cloud with a USD monthly price; omit it to use the default plan").
 				WithReportableDetails(map[string]any{"plan_id": change.PlanID}).
 				Mark(ierr.ErrValidation)
 		}
