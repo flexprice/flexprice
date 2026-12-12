@@ -2023,6 +2023,51 @@ func TestGetNextUsageResetAt_Monthly(t *testing.T) {
 			want:              time.Date(2024, time.February, 5, 0, 0, 0, 0, time.UTC),
 			wantErr:           false,
 		},
+		{
+			name:              "monthly reset - anniversary anchor, current time after midnight but before anchor time on reset day",
+			currentTime:       time.Date(2024, time.February, 5, 6, 0, 0, 0, time.UTC),
+			subscriptionStart: time.Date(2024, time.January, 5, 10, 0, 0, 0, time.UTC),
+			billingAnchor:     time.Date(2024, time.January, 5, 10, 0, 0, 0, time.UTC),
+			subscriptionEnd:   nil,
+			want:              time.Date(2024, time.March, 5, 0, 0, 0, 0, time.UTC),
+			wantErr:           false,
+		},
+		{
+			name:              "monthly reset - IST anniversary anchor, current time after local midnight but before anchor time on reset day",
+			currentTime:       time.Date(2024, time.March, 5, 9, 0, 0, 0, ist),
+			subscriptionStart: time.Date(2024, time.January, 5, 15, 30, 0, 0, ist),
+			billingAnchor:     time.Date(2024, time.January, 5, 15, 30, 0, 0, ist),
+			subscriptionEnd:   nil,
+			timezone:          "Asia/Kolkata",
+			want:              time.Date(2024, time.April, 5, 0, 0, 0, 0, ist),
+			wantErr:           false,
+		},
+		// The anchors below are UTC instants, as stored. The monthly meter query buckets on the stored
+		// anchor's day number at local midnight, which differs from the local day here.
+		{
+			name:              "monthly reset - LA anchor whose UTC date is the next day, before the bucket edge",
+			currentTime:       time.Date(2024, time.February, 5, 6, 0, 0, 0, pst),
+			subscriptionStart: time.Date(2024, time.January, 6, 2, 0, 0, 0, time.UTC), // Jan 5 18:00 PST
+			billingAnchor:     time.Date(2024, time.January, 6, 2, 0, 0, 0, time.UTC),
+			timezone:          "America/Los_Angeles",
+			want:              time.Date(2024, time.February, 6, 0, 0, 0, 0, pst),
+		},
+		{
+			name:              "monthly reset - LA anchor whose UTC date is the next day, first bucket edge",
+			currentTime:       time.Date(2024, time.January, 5, 20, 0, 0, 0, pst),
+			subscriptionStart: time.Date(2024, time.January, 6, 2, 0, 0, 0, time.UTC),
+			billingAnchor:     time.Date(2024, time.January, 6, 2, 0, 0, 0, time.UTC),
+			timezone:          "America/Los_Angeles",
+			want:              time.Date(2024, time.January, 6, 0, 0, 0, 0, pst),
+		},
+		{
+			name:              "monthly reset - IST anchor whose UTC date is the previous day",
+			currentTime:       time.Date(2024, time.February, 4, 23, 0, 0, 0, ist),
+			subscriptionStart: time.Date(2024, time.January, 4, 20, 0, 0, 0, time.UTC), // Jan 5 01:30 IST
+			billingAnchor:     time.Date(2024, time.January, 4, 20, 0, 0, 0, time.UTC),
+			timezone:          "Asia/Kolkata",
+			want:              time.Date(2024, time.March, 4, 0, 0, 0, 0, ist),
+		},
 	}
 
 	for _, tt := range tests {
@@ -2492,16 +2537,15 @@ func TestGetNextUsageResetAt_Monthly_Timezone(t *testing.T) {
 	}{
 		{
 			// IST anniversary: sub starts IST midnight March 1 (= Feb29 18:30Z).
-			// Current time = March 15 14:00 UTC (still in IST March period).
-			// Period end = IST midnight April 1 = Mar31 18:30Z.
-			// resetTime = April 1 00:00 IST = Mar31 18:30Z.
+			// The monthly meter query buckets on the stored anchor's day (29) at IST midnight,
+			// so the next bucket after March 15 starts March 29 00:00 IST = Mar28 18:30Z.
 			name:              "IST anniversary monthly reset",
 			currentTime:       time.Date(2024, time.March, 15, 14, 0, 0, 0, time.UTC),
 			subscriptionStart: time.Date(2024, time.February, 29, 18, 30, 0, 0, time.UTC),
 			billingAnchor:     time.Date(2024, time.February, 29, 18, 30, 0, 0, time.UTC),
 			subscriptionEnd:   nil,
 			timezone:          "Asia/Kolkata",
-			want:              time.Date(2024, time.April, 1, 0, 0, 0, 0, istLoc),
+			want:              time.Date(2024, time.March, 29, 0, 0, 0, 0, istLoc),
 		},
 		{
 			// IST calendar: sub starts IST midnight Feb 16 (= Feb15 18:30Z).
