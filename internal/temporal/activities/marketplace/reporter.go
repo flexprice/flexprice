@@ -2,6 +2,7 @@ package marketplace
 
 import (
 	"context"
+	"errors"
 	"math"
 	"time"
 
@@ -351,7 +352,21 @@ func (r *MarketplaceReporter) reportAWSRecord(ctx context.Context, rec *usagerec
 		// PeriodEnd is the timestamp so a retry sends an identical record and AWS de-duplicates it.
 		Timestamp: rec.PeriodEnd,
 	})
+	skippedEntry := types.UsageRecordSyncEntry{
+		AgreementID:  licenseArn,
+		ConnectionID: marketplaceConn.conn.ID,
+		Skipped:      true,
+	}
 	if err != nil {
+		var awsErr interface{ ErrorCode() string }
+		if errors.As(err, &awsErr) && awsmarketplace.PermanentErrorCodes[awsErr.ErrorCode()] {
+			r.logger.Error(ctx, "marketplace usage report: aws permanently rejected the usage record, marking it skipped", "marketplace", marketplaceConn.conn.ProviderType,
+				"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
+				"usage_record_id", rec.ID, "connection_id", marketplaceConn.conn.ID, "license_arn", licenseArn, "dimension", plan.dimension, "amount", rec.Amount,
+				"period_end", rec.PeriodEnd, "aws_error_code", awsErr.ErrorCode(), "error", err, "stage", "batch_meter_usage")
+			skippedEntry.SkipReason = awsErr.ErrorCode()
+			return skippedEntry, true
+		}
 		r.logger.Error(ctx, "marketplace usage report: aws batch meter usage call failed", "marketplace", marketplaceConn.conn.ProviderType,
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "connection_id", marketplaceConn.conn.ID, "license_arn", licenseArn, "dimension", plan.dimension, "amount", rec.Amount,
@@ -385,11 +400,12 @@ func (r *MarketplaceReporter) reportAWSRecord(ctx context.Context, rec *usagerec
 		// NOT "AWS already has this exact record, safe to skip" — AWS has a DIFFERENT record for the
 		// same customer+dimension+timestamp already on file, and rejected this one. Retrying with the
 		// same amount hits the same rejection every time; this needs a human to fix the mismatch.
-		r.logger.Error(ctx, "marketplace usage report: aws rejected the usage record, it conflicts with a different record already on file, needs manual investigation", "marketplace", marketplaceConn.conn.ProviderType,
+		r.logger.Error(ctx, "marketplace usage report: aws permanently rejected the usage record, marking it skipped", "marketplace", marketplaceConn.conn.ProviderType,
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "connection_id", marketplaceConn.conn.ID, "customer_id", rec.CustomerID, "license_arn", licenseArn,
-			"dimension", plan.dimension, "amount", rec.Amount, "period_end", rec.PeriodEnd, "error", "duplicate_record")
-		return types.UsageRecordSyncEntry{}, false
+			"dimension", plan.dimension, "amount", rec.Amount, "period_end", rec.PeriodEnd, "aws_error_code", res.Status, "error", "duplicate_record")
+		skippedEntry.SkipReason = res.Status
+		return skippedEntry, true
 	default:
 		r.logger.Error(ctx, "marketplace usage report: aws returned an unrecognized status, will retry next run", "marketplace", marketplaceConn.conn.ProviderType,
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
