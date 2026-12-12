@@ -176,13 +176,13 @@ func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 		Filters: []*types.FilterCondition{
 			{
 				Field:    lo.ToPtr("period_end"),
-				Operator: lo.ToPtr(types.GREATER_THAN_EQUAL),
+				Operator: lo.ToPtr(types.AFTER),
 				DataType: lo.ToPtr(types.DataTypeDate),
 				Value:    &types.Value{Date: lo.ToPtr(clock.Now().Add(-backlogSubmissionWindow))},
 			},
 			{
 				Field:    lo.ToPtr("period_end"),
-				Operator: lo.ToPtr(types.LESS_THAN),
+				Operator: lo.ToPtr(types.BEFORE),
 				DataType: lo.ToPtr(types.DataTypeDate),
 				Value:    &types.Value{Date: lo.ToPtr(cancelAt)},
 			},
@@ -383,7 +383,7 @@ func (a *FlushActivities) lastComputedPeriodEnd(ctx context.Context, subscriptio
 		SubscriptionID: subscriptionID,
 		Filters: []*types.FilterCondition{{
 			Field:    lo.ToPtr("period_end"),
-			Operator: lo.ToPtr(types.LESS_THAN),
+			Operator: lo.ToPtr(types.BEFORE),
 			DataType: lo.ToPtr(types.DataTypeDate),
 			Value:    &types.Value{Date: lo.ToPtr(cancelAt)},
 		}},
