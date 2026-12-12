@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/customer"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -117,11 +118,12 @@ func subscriptionFilterFn(ctx context.Context, sub *subscription.Subscription, f
 		}
 	}
 
-	if f.EffectiveDateForUpdate == nil && f.TimeRangeFilter != nil {
-		if f.StartTime != nil && sub.CreatedAt.Before(*f.StartTime) {
+	// Matches the ent repository: the current period lies inside the range.
+	if f.TimeRangeFilter != nil {
+		if f.StartTime != nil && sub.CurrentPeriodStart.Before(*f.StartTime) {
 			return false
 		}
-		if f.EndTime != nil && sub.CreatedAt.After(*f.EndTime) {
+		if f.EndTime != nil && sub.CurrentPeriodEnd.After(*f.EndTime) {
 			return false
 		}
 	}
@@ -740,7 +742,7 @@ func (s *InMemorySubscriptionStore) MarkOverdueGatedSubscriptionsIncomplete(ctx 
 	if err != nil {
 		return nil, err
 	}
-	dueDates := make(map[string][]time.Time)
+	dueInvoices := make(map[string][]*invoice.Invoice)
 	for _, inv := range invoices {
 		if inv.TenantID != tenantID || inv.EnvironmentID != environmentID || inv.SubscriptionID == nil || inv.DueDate == nil {
 			continue
@@ -748,7 +750,8 @@ func (s *InMemorySubscriptionStore) MarkOverdueGatedSubscriptionsIncomplete(ctx 
 		if inv.Status != types.StatusPublished ||
 			inv.InvoiceType != types.InvoiceTypeSubscription ||
 			inv.InvoiceStatus != types.InvoiceStatusFinalized ||
-			inv.BillingReason != string(types.InvoiceBillingReasonSubscriptionCycle) ||
+			(inv.BillingReason != string(types.InvoiceBillingReasonSubscriptionCycle) &&
+				inv.BillingReason != string(types.InvoiceBillingReasonSubscriptionRenewal)) ||
 			!lo.Contains([]types.PaymentStatus{types.PaymentStatusPending, types.PaymentStatusFailed}, inv.PaymentStatus) ||
 			!inv.AmountRemaining.IsPositive() {
 			continue
@@ -756,7 +759,7 @@ func (s *InMemorySubscriptionStore) MarkOverdueGatedSubscriptionsIncomplete(ctx 
 		if inv.DueDate.After(asOf) {
 			continue
 		}
-		dueDates[*inv.SubscriptionID] = append(dueDates[*inv.SubscriptionID], *inv.DueDate)
+		dueInvoices[*inv.SubscriptionID] = append(dueInvoices[*inv.SubscriptionID], inv)
 	}
 
 	subs, err := s.InMemoryStore.List(ctx, nil, nil, nil)
@@ -769,7 +772,13 @@ func (s *InMemorySubscriptionStore) MarkOverdueGatedSubscriptionsIncomplete(ctx 
 			continue
 		}
 		windowStart := asOf.AddDate(0, 0, -s.graceDays(ctx, sub, graceDays))
-		if !lo.ContainsBy(dueDates[sub.ID], func(due time.Time) bool { return due.After(windowStart) }) {
+		if !lo.ContainsBy(dueInvoices[sub.ID], func(inv *invoice.Invoice) bool {
+			if inv.BillingReason == string(types.InvoiceBillingReasonSubscriptionRenewal) &&
+				(inv.PeriodStart == nil || inv.PeriodStart.After(sub.CurrentPeriodStart)) {
+				return false
+			}
+			return inv.DueDate.After(windowStart)
+		}) {
 			continue
 		}
 		updated := *sub

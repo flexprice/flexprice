@@ -4,7 +4,12 @@ import (
 	"context"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/domain/coupon"
+	"github.com/flexprice/flexprice/internal/domain/coupon_application"
+	"github.com/flexprice/flexprice/internal/domain/coupon_association"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
+	"github.com/flexprice/flexprice/internal/domain/taxapplied"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -378,4 +383,354 @@ func (s *SubscriptionChangeV2Suite) TestProcessSubscriptionPeriod_V1SchedulePosi
 	stored, err := s.GetStores().SubscriptionScheduleRepo.Get(ctx, sched.ID)
 	s.Require().NoError(err)
 	s.Equal(types.ScheduleStatusPending, stored.Status, "still pending for the v1 hook")
+}
+
+// createAdvanceRenewalInvoice records the renewal invoice raised ahead of [periodStart, periodEnd), billing the
+// starter plan's base fee.
+func (s *SubscriptionChangeV2Suite) createAdvanceRenewalInvoice(
+	periodStart time.Time,
+	periodEnd time.Time,
+	invoiceStatus types.InvoiceStatus,
+	paymentStatus types.PaymentStatus,
+) *invoice.Invoice {
+	ctx := s.GetContext()
+	amount := s.td.starterBase.Amount
+	amountPaid := decimal.Zero
+	if paymentStatus == types.PaymentStatusSucceeded {
+		amountPaid = amount
+	}
+
+	inv := &invoice.Invoice{
+		ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
+		CustomerID:      s.td.customer.ID,
+		SubscriptionID:  &s.td.sub.ID,
+		InvoiceType:     types.InvoiceTypeSubscription,
+		InvoiceStatus:   invoiceStatus,
+		PaymentStatus:   paymentStatus,
+		Currency:        "usd",
+		Subtotal:        amount,
+		Total:           amount,
+		AmountDue:       amount,
+		AmountPaid:      amountPaid,
+		AmountRemaining: amount.Sub(amountPaid),
+		BillingReason:   string(types.InvoiceBillingReasonSubscriptionRenewal),
+		PeriodStart:     &periodStart,
+		PeriodEnd:       &periodEnd,
+		BaseModel:       types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, inv))
+
+	s.Require().NoError(s.GetStores().InvoiceLineItemRepo.Create(ctx, &invoice.InvoiceLineItem{
+		ID:                     types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE_LINE_ITEM),
+		InvoiceID:              inv.ID,
+		CustomerID:             s.td.customer.ID,
+		SubscriptionID:         &s.td.sub.ID,
+		SubscriptionLineItemID: &s.td.baseLine.ID,
+		PriceID:                &s.td.starterBase.ID,
+		PriceType:              lo.ToPtr(string(types.PRICE_TYPE_FIXED)),
+		DisplayName:            lo.ToPtr("Starter base fee"),
+		Amount:                 amount,
+		Quantity:               decimal.NewFromInt(1),
+		Currency:               "usd",
+		PeriodStart:            &periodStart,
+		PeriodEnd:              &periodEnd,
+		BaseModel:              types.GetDefaultBaseModel(ctx),
+	}))
+	return inv
+}
+
+// A scheduled change at the renewal date settles against the renewal invoice that already billed the outgoing plan:
+// an invoice for the difference when the new plan costs more, a credit note on the renewal invoice when it costs less.
+func (s *SubscriptionChangeV2Suite) TestExecuteScheduledV2_SettlesAgainstAdvanceRenewalInvoice() {
+	tests := []struct {
+		name               string
+		targetPlan         string
+		invoiceStatus      types.InvoiceStatus
+		paymentStatus      types.PaymentStatus
+		wantDifference     decimal.Decimal
+		wantCredit         decimal.Decimal
+		wantCreditNoteType types.CreditNoteType
+		nativeTax          bool
+	}{
+		{"upgrade bills the difference", "pro", types.InvoiceStatusFinalized, types.PaymentStatusSucceeded, decimal.NewFromInt(30), decimal.Zero, "", false},
+		{"upgrade on an unpaid renewal invoice bills the difference", "pro", types.InvoiceStatusFinalized, types.PaymentStatusPending, decimal.NewFromInt(30), decimal.Zero, "", false},
+		{"downgrade refunds the overcharge", "lite", types.InvoiceStatusFinalized, types.PaymentStatusSucceeded, decimal.Zero, decimal.NewFromInt(15), types.CreditNoteTypeRefund, false},
+		{"downgrade refunds the overcharge and its native tax", "lite", types.InvoiceStatusFinalized, types.PaymentStatusSucceeded, decimal.Zero, decimal.RequireFromString("16.50"), types.CreditNoteTypeRefund, true},
+		{"downgrade on an unpaid renewal invoice adjusts it", "lite", types.InvoiceStatusFinalized, types.PaymentStatusPending, decimal.Zero, decimal.NewFromInt(15), types.CreditNoteTypeAdjustment, false},
+		{"same price settles nothing", "lateral", types.InvoiceStatusFinalized, types.PaymentStatusSucceeded, decimal.Zero, decimal.Zero, "", false},
+		{"voided renewal invoice is final", "pro", types.InvoiceStatusVoided, types.PaymentStatusPending, decimal.Zero, decimal.Zero, "", false},
+		{"no renewal invoice keeps the existing flow", "pro", "", "", decimal.Zero, decimal.Zero, "", false},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+			ctx := s.GetContext()
+			boundary := s.td.periodEnd
+			nextEnd := boundary.AddDate(0, 1, 0)
+
+			// The renewal invoice bills one whole billing period, so anchor the subscription at the renewal date.
+			sub := s.currentSub()
+			sub.BillingAnchor = boundary
+			s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+
+			lite := s.createPlan("Lite", "lite")
+			s.createFixedPrice(lite.ID, "base_fee", 5)
+			lateral := s.createPlan("Lateral", "lateral")
+			s.createFixedPrice(lateral.ID, "base_fee", 20)
+			targetPlanID := map[string]string{"pro": s.td.pro.ID, "lite": lite.ID, "lateral": lateral.ID}[tt.targetPlan]
+
+			sched, config := s.createV2Schedule(targetPlanID, boundary)
+			s.rollPeriodTo(boundary, nextEnd)
+
+			var renewalInvoice *invoice.Invoice
+			if tt.invoiceStatus != "" {
+				renewalInvoice = s.createAdvanceRenewalInvoice(boundary, nextEnd, tt.invoiceStatus, tt.paymentStatus)
+			}
+			if tt.nativeTax {
+				tax := decimal.NewFromInt(2)
+				renewalInvoice.TotalTax = tax
+				renewalInvoice.Total = renewalInvoice.Subtotal.Add(tax)
+				renewalInvoice.AmountDue = renewalInvoice.Total
+				renewalInvoice.AmountPaid = renewalInvoice.Total
+				s.Require().NoError(s.GetStores().InvoiceRepo.Update(ctx, renewalInvoice))
+				s.Require().NoError(s.GetStores().TaxAppliedRepo.Create(ctx, &taxapplied.TaxApplied{
+					ID:            types.GenerateUUIDWithPrefix(types.UUID_PREFIX_TAX_APPLIED),
+					EntityID:      renewalInvoice.ID,
+					EntityType:    types.TaxRateEntityTypeInvoice,
+					Currency:      renewalInvoice.Currency,
+					TaxBehavior:   types.TaxBehaviorExclusive,
+					TaxAmount:     tax,
+					TaxableAmount: renewalInvoice.Subtotal,
+					EnvironmentID: types.GetEnvironmentID(ctx),
+					BaseModel:     types.GetDefaultBaseModel(ctx),
+				}))
+			}
+
+			s.Require().NoError(s.svc.ExecuteScheduledPlanChangeV2(ctx, sched, config, s.currentSub()))
+			s.Equal(targetPlanID, s.currentSub().PlanID)
+
+			filter := types.NewNoLimitInvoiceFilter()
+			filter.SubscriptionID = s.td.sub.ID
+			filter.InvoiceType = types.InvoiceTypeOneOff
+			differenceInvoices, err := s.GetStores().InvoiceRepo.List(ctx, filter)
+			s.Require().NoError(err)
+			if tt.wantDifference.IsZero() {
+				s.Empty(differenceInvoices)
+			} else {
+				s.Require().Len(differenceInvoices, 1)
+				difference := differenceInvoices[0]
+				s.True(tt.wantDifference.Equal(difference.Subtotal), "difference subtotal %s", difference.Subtotal)
+				s.Equal(boundary, *difference.PeriodStart)
+				s.Equal(nextEnd, *difference.PeriodEnd)
+			}
+
+			if renewalInvoice == nil {
+				return
+			}
+			creditNotes, err := s.GetStores().CreditNoteRepo.List(ctx, &types.CreditNoteFilter{
+				QueryFilter: types.NewNoLimitQueryFilter(),
+				InvoiceID:   renewalInvoice.ID,
+			})
+			s.Require().NoError(err)
+			if tt.wantCredit.IsZero() {
+				s.Empty(creditNotes)
+				return
+			}
+			s.Require().Len(creditNotes, 1)
+			s.True(tt.wantCredit.Equal(creditNotes[0].TotalAmount), "credit %s", creditNotes[0].TotalAmount)
+			s.Equal(tt.wantCreditNoteType, creditNotes[0].CreditNoteType)
+			s.Equal(types.CreditNoteReasonOrderChange, creditNotes[0].Reason)
+
+			credited, err := s.GetStores().InvoiceRepo.Get(ctx, renewalInvoice.ID)
+			s.Require().NoError(err)
+			if tt.wantCreditNoteType == types.CreditNoteTypeRefund {
+				s.True(tt.wantCredit.Equal(credited.RefundedAmount), "refunded %s", credited.RefundedAmount)
+				s.Equal(types.PaymentStatusPartiallyRefunded, credited.PaymentStatus)
+				return
+			}
+			s.True(tt.wantCredit.Equal(credited.AdjustmentAmount), "adjusted %s", credited.AdjustmentAmount)
+			s.True(decimal.NewFromInt(5).Equal(credited.AmountRemaining), "remaining %s", credited.AmountRemaining)
+		})
+	}
+}
+
+func (s *SubscriptionChangeV2Suite) TestExecuteScheduledV2_RenewalDifferenceUsesDiscountAndBilledCurrency() {
+	ctx := s.GetContext()
+	boundary := s.td.periodEnd
+	nextEnd := boundary.AddDate(0, 1, 0)
+	sub := s.currentSub()
+	sub.BillingAnchor = boundary
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+
+	discount := &coupon.Coupon{
+		ID:                types.GenerateUUIDWithPrefix(types.UUID_PREFIX_COUPON),
+		Name:              "Half off",
+		Type:              types.CouponTypePercentage,
+		Cadence:           types.CouponCadenceRepeated,
+		DurationInPeriods: lo.ToPtr(1),
+		PercentageOff:     lo.ToPtr(decimal.NewFromInt(50)),
+		EnvironmentID:     types.GetEnvironmentID(ctx),
+		BaseModel:         types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().CouponRepo.Create(ctx, discount))
+	association := &coupon_association.CouponAssociation{
+		ID:             types.GenerateUUIDWithPrefix(types.UUID_PREFIX_COUPON_ASSOCIATION),
+		CouponID:       discount.ID,
+		Coupon:         discount,
+		SubscriptionID: sub.ID,
+		StartDate:      sub.StartDate,
+		EnvironmentID:  types.GetEnvironmentID(ctx),
+		BaseModel:      types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().CouponAssociationRepo.Create(ctx, association))
+
+	billedCurrency := "eur"
+	customer := s.td.customer
+	customer.BillingCurrency = &billedCurrency
+	s.Require().NoError(s.GetStores().CustomerRepo.Update(ctx, customer))
+
+	renewal := s.createAdvanceRenewalInvoice(boundary, nextEnd, types.InvoiceStatusFinalized, types.PaymentStatusSucceeded)
+	renewal.Currency = billedCurrency
+	renewal.FxConversion = &types.FxConversion{ChargeCurrency: "usd", BillingCurrency: billedCurrency, Rate: decimal.NewFromInt(2)}
+	s.Require().NoError(s.GetStores().InvoiceRepo.Update(ctx, renewal))
+	s.Require().NoError(s.GetStores().CouponApplicationRepo.Create(ctx, &coupon_application.CouponApplication{
+		ID:                  types.GenerateUUIDWithPrefix(types.UUID_PREFIX_COUPON_APPLICATION),
+		CouponID:            discount.ID,
+		CouponAssociationID: association.ID,
+		InvoiceID:           renewal.ID,
+		SubscriptionID:      &sub.ID,
+		EnvironmentID:       types.GetEnvironmentID(ctx),
+		BaseModel:           types.GetDefaultBaseModel(ctx),
+	}))
+
+	lineRepo := s.GetStores().InvoiceLineItemRepo
+	lines, err := lineRepo.ListByInvoiceID(ctx, renewal.ID)
+	s.Require().NoError(err)
+	s.Require().Len(lines, 1)
+	line := lines[0]
+	line.Currency = billedCurrency
+	line.Amount = decimal.NewFromInt(40)
+	line.InvoiceLevelDiscount = decimal.NewFromInt(20)
+	s.Require().NoError(lineRepo.Update(ctx, line))
+	instalment := *line
+	instalment.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE_LINE_ITEM)
+	instalment.SubscriptionLineItemID = nil
+	instalment.PriceID = nil
+	instalment.BillingInstalmentID = lo.ToPtr("already_billed_instalment")
+	instalment.Amount = decimal.NewFromInt(200)
+	instalment.InvoiceLevelDiscount = decimal.Zero
+	s.Require().NoError(lineRepo.Create(ctx, &instalment))
+
+	sched, config := s.createV2Schedule(s.td.pro.ID, boundary)
+	// The billing workflow runs pending v2 changes before computing the boundary cycle invoice.
+	s.Require().NoError(s.svc.ExecuteScheduledPlanChangeV2(ctx, sched, config, s.currentSub()))
+
+	filter := types.NewNoLimitInvoiceFilter()
+	filter.SubscriptionID = sub.ID
+	filter.InvoiceType = types.InvoiceTypeOneOff
+	differences, err := s.GetStores().InvoiceRepo.List(ctx, filter)
+	s.Require().NoError(err)
+	s.Require().Len(differences, 1)
+	s.Equal(billedCurrency, differences[0].Currency)
+	s.True(decimal.NewFromInt(30).Equal(differences[0].Subtotal), "difference subtotal %s", differences[0].Subtotal)
+
+	stored, err := s.GetStores().SubscriptionScheduleRepo.Get(ctx, sched.ID)
+	s.Require().NoError(err)
+	result, err := stored.GetPlanChangeV2Result()
+	s.Require().NoError(err)
+	s.Require().Len(result.RenewalCoveredLineItemIDs, 1)
+	s.Equal(s.liveLineItems()[0].ID, result.RenewalCoveredLineItemIDs[0])
+
+	applications, err := s.GetStores().CouponApplicationRepo.List(ctx, types.NewNoLimitCouponApplicationFilter())
+	s.Require().NoError(err)
+	s.Require().Len(applications, 1)
+	s.Equal(renewal.ID, applications[0].InvoiceID)
+}
+
+func (s *SubscriptionChangeV2Suite) TestExecuteScheduledV2_RenewalFixedCouponWithRetainedAddon() {
+	s.testExecuteScheduledV2RenewalFixedCoupon(false)
+}
+
+func (s *SubscriptionChangeV2Suite) TestExecuteScheduledV2_RenewalFixedCouponWithBilledInstalment() {
+	s.testExecuteScheduledV2RenewalFixedCoupon(true)
+}
+
+func (s *SubscriptionChangeV2Suite) testExecuteScheduledV2RenewalFixedCoupon(withInstalment bool) {
+	ctx := s.GetContext()
+	boundary := s.td.periodEnd
+	nextEnd := boundary.AddDate(0, 1, 0)
+	sub := s.currentSub()
+	sub.BillingAnchor = boundary
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+
+	_, _, addonLine := s.attachAddon("retained", 20)
+	discount := &coupon.Coupon{
+		ID:            types.GenerateUUIDWithPrefix(types.UUID_PREFIX_COUPON),
+		Name:          "20 off",
+		Type:          types.CouponTypeFixed,
+		Currency:      "usd",
+		AmountOff:     lo.ToPtr(decimal.NewFromInt(20)),
+		Cadence:       types.CouponCadenceOnce,
+		RedeemBefore:  lo.ToPtr(time.Now().Add(-time.Hour)),
+		EnvironmentID: types.GetEnvironmentID(ctx),
+		BaseModel:     types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().CouponRepo.Create(ctx, discount))
+	association := &coupon_association.CouponAssociation{
+		ID:             types.GenerateUUIDWithPrefix(types.UUID_PREFIX_COUPON_ASSOCIATION),
+		CouponID:       discount.ID,
+		Coupon:         discount,
+		SubscriptionID: sub.ID,
+		StartDate:      sub.StartDate,
+		EnvironmentID:  types.GetEnvironmentID(ctx),
+		BaseModel:      types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().CouponAssociationRepo.Create(ctx, association))
+
+	renewal := s.createAdvanceRenewalInvoice(boundary, nextEnd, types.InvoiceStatusFinalized, types.PaymentStatusSucceeded)
+	lineRepo := s.GetStores().InvoiceLineItemRepo
+	lines, err := lineRepo.ListByInvoiceID(ctx, renewal.ID)
+	s.Require().NoError(err)
+	s.Require().Len(lines, 1)
+	base := lines[0]
+	base.InvoiceLevelDiscount = decimal.NewFromInt(10)
+	if withInstalment {
+		base.InvoiceLevelDiscount = decimal.NewFromInt(667).Shift(-2)
+		instalment := *base
+		instalment.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE_LINE_ITEM)
+		instalment.SubscriptionLineItemID = nil
+		instalment.PriceID = nil
+		instalment.BillingInstalmentID = lo.ToPtr("already_billed_instalment")
+		instalment.InvoiceLevelDiscount = decimal.NewFromInt(666).Shift(-2)
+		s.Require().NoError(lineRepo.Create(ctx, &instalment))
+	}
+	s.Require().NoError(lineRepo.Update(ctx, base))
+	addon := *base
+	addon.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE_LINE_ITEM)
+	addon.SubscriptionLineItemID = &addonLine.ID
+	addon.PriceID = &addonLine.PriceID
+	s.Require().NoError(lineRepo.Create(ctx, &addon))
+	s.Require().NoError(s.GetStores().CouponApplicationRepo.Create(ctx, &coupon_application.CouponApplication{
+		ID:                  types.GenerateUUIDWithPrefix(types.UUID_PREFIX_COUPON_APPLICATION),
+		CouponID:            discount.ID,
+		CouponAssociationID: association.ID,
+		InvoiceID:           renewal.ID,
+		SubscriptionID:      &sub.ID,
+		EnvironmentID:       types.GetEnvironmentID(ctx),
+		BaseModel:           types.GetDefaultBaseModel(ctx),
+	}))
+
+	sched, config := s.createV2Schedule(s.td.pro.ID, boundary)
+	s.rollPeriodTo(boundary, nextEnd)
+	s.Require().NoError(s.svc.ExecuteScheduledPlanChangeV2(ctx, sched, config, s.currentSub()))
+
+	filter := types.NewNoLimitInvoiceFilter()
+	filter.SubscriptionID = sub.ID
+	filter.InvoiceType = types.InvoiceTypeOneOff
+	differences, err := s.GetStores().InvoiceRepo.List(ctx, filter)
+	s.Require().NoError(err)
+	s.Require().Len(differences, 1)
+	// A fixed coupon and any billed instalment remain unchanged. Only the $30 plan difference is due.
+	s.True(decimal.NewFromInt(30).Equal(differences[0].Subtotal), "difference subtotal %s", differences[0].Subtotal)
 }

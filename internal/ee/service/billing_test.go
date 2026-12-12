@@ -86,6 +86,8 @@ func (s *BillingServiceSuite) setupService() {
 		MeterRepo:                s.GetStores().MeterRepo,
 		CustomerRepo:             s.GetStores().CustomerRepo,
 		InvoiceRepo:              s.GetStores().InvoiceRepo,
+		InvoiceLineItemRepo:      s.GetStores().InvoiceLineItemRepo,
+		SubScheduleRepo:          s.GetStores().SubscriptionScheduleRepo,
 		EntitlementRepo:          s.GetStores().EntitlementRepo,
 		EnvironmentRepo:          s.GetStores().EnvironmentRepo,
 		FeatureRepo:              s.GetStores().FeatureRepo,
@@ -581,6 +583,35 @@ func (s *BillingServiceSuite) TestPrepareSubscriptionInvoiceRequest() {
 				s.invoiceRepo.CreateWithLineItems(s.GetContext(), inv)
 			},
 			validateFunc: s.validateNextPeriodAdvanceOnly,
+		},
+		{
+			name:               "advance_renewal_invoice_holds_next_period_advance",
+			referencePoint:     types.ReferencePointPeriodEnd,
+			expectedAmount:     decimal.NewFromInt(15),
+			expectedLineItems:  2,
+			expectedArrearOnly: true,
+			setupFunc: func(s *BillingServiceSuite) {
+				s.createAdvanceRenewalInvoice(types.InvoiceStatusFinalized)
+			},
+		},
+		{
+			name:               "voided_advance_renewal_invoice_is_final",
+			referencePoint:     types.ReferencePointPeriodEnd,
+			expectedAmount:     decimal.NewFromInt(15),
+			expectedLineItems:  2,
+			expectedArrearOnly: true,
+			setupFunc: func(s *BillingServiceSuite) {
+				s.createAdvanceRenewalInvoice(types.InvoiceStatusVoided)
+			},
+		},
+		{
+			name:              "unfinished_renewal_draft_does_not_cover_advance_charges",
+			referencePoint:    types.ReferencePointPeriodEnd,
+			expectedAmount:    decimal.NewFromInt(25),
+			expectedLineItems: 3,
+			setupFunc: func(s *BillingServiceSuite) {
+				s.createAdvanceRenewalInvoice(types.InvoiceStatusDraft)
+			},
 		},
 	}
 
@@ -6331,4 +6362,117 @@ func TestResolveAsOf(t *testing.T) {
 	if diff := time.Since(got); diff < 0 || diff > time.Minute {
 		t.Fatalf("resolveAsOf(zero) = %s, want ~now", got)
 	}
+}
+
+// createAdvanceRenewalInvoice records the renewal invoice raised ahead of the next period.
+func (s *BillingServiceSuite) createAdvanceRenewalInvoice(status types.InvoiceStatus) {
+	sub := s.testData.subscription
+	ctx := s.GetContext()
+	renewal := &invoice.Invoice{
+		ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
+		CustomerID:      s.testData.customer.ID,
+		SubscriptionID:  lo.ToPtr(sub.ID),
+		InvoiceType:     types.InvoiceTypeSubscription,
+		InvoiceStatus:   status,
+		PaymentStatus:   types.PaymentStatusPending,
+		Currency:        "usd",
+		AmountDue:       decimal.NewFromInt(10),
+		AmountRemaining: decimal.NewFromInt(10),
+		BillingReason:   string(types.InvoiceBillingReasonSubscriptionRenewal),
+		PeriodStart:     lo.ToPtr(sub.CurrentPeriodEnd),
+		PeriodEnd:       lo.ToPtr(sub.CurrentPeriodEnd.AddDate(0, 1, 0)),
+		BaseModel:       types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.invoiceRepo.Create(ctx, renewal))
+	if status == types.InvoiceStatusDraft {
+		return
+	}
+	lines, err := s.GetStores().SubscriptionLineItemRepo.ListBySubscription(ctx, sub)
+	s.Require().NoError(err)
+	for _, line := range lines {
+		if line.InvoiceCadence != types.InvoiceCadenceAdvance {
+			continue
+		}
+		s.Require().NoError(s.GetStores().InvoiceLineItemRepo.Create(ctx, &invoice.InvoiceLineItem{
+			ID:                     types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE_LINE_ITEM),
+			InvoiceID:              renewal.ID,
+			CustomerID:             renewal.CustomerID,
+			SubscriptionID:         &sub.ID,
+			SubscriptionLineItemID: &line.ID,
+			PriceID:                &line.PriceID,
+			Amount:                 decimal.NewFromInt(10),
+			Quantity:               decimal.NewFromInt(1),
+			Currency:               renewal.Currency,
+			PeriodStart:            renewal.PeriodStart,
+			PeriodEnd:              renewal.PeriodEnd,
+			BaseModel:              types.GetDefaultBaseModel(ctx),
+		}))
+	}
+}
+
+func (s *BillingServiceSuite) TestPrepareSubscriptionInvoiceRequest_GroupedRenewalKeepsUncoveredCharges() {
+	ctx := s.GetContext()
+	parent := s.testData.subscription
+	parent.SubscriptionType = types.SubscriptionTypeParent
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, parent))
+
+	child := *parent
+	child.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION)
+	child.SubscriptionType = types.SubscriptionTypeGroupedInvoicing
+	child.ParentSubscriptionID = &parent.ID
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Create(ctx, &child))
+
+	lineRepo := s.GetStores().SubscriptionLineItemRepo
+	parentLines, err := lineRepo.ListBySubscription(ctx, parent)
+	s.Require().NoError(err)
+	var childAdvance subscription.SubscriptionLineItem
+	for _, line := range parentLines {
+		if line.PriceID != s.testData.prices.fixed.ID && line.PriceID != s.testData.prices.storageArchive.ID {
+			continue
+		}
+		childLine := *line
+		childLine.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM)
+		childLine.SubscriptionID = child.ID
+		s.Require().NoError(lineRepo.Create(ctx, &childLine))
+		if childLine.InvoiceCadence == types.InvoiceCadenceAdvance {
+			childAdvance = childLine
+		}
+	}
+	s.Require().NotEmpty(childAdvance.ID)
+
+	renewalStart := parent.CurrentPeriodEnd
+	renewalEnd := renewalStart.AddDate(0, 1, 0)
+	req, err := s.service.PrepareSubscriptionInvoiceRequest(ctx, &dto.PrepareSubscriptionInvoiceRequestParams{
+		Subscription: parent, PeriodStart: renewalStart, PeriodEnd: renewalEnd, ReferencePoint: types.ReferencePointPeriodStart,
+	})
+	s.Require().NoError(err)
+	s.Require().Len(req.LineItems, 2, "parent and child advance lines belong to the renewal")
+	renewal, err := req.ToInvoice(ctx)
+	s.Require().NoError(err)
+	renewal.BillingReason = string(types.InvoiceBillingReasonSubscriptionRenewal)
+	renewal.InvoiceStatus = types.InvoiceStatusFinalized
+	s.Require().NoError(s.invoiceRepo.CreateWithLineItems(ctx, renewal))
+
+	newPrice := *s.testData.prices.fixed
+	newPrice.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
+	s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, &newPrice))
+	addedLine := childAdvance
+	addedLine.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM)
+	addedLine.PriceID = newPrice.ID
+	addedLine.StartDate = renewalStart
+	s.Require().NoError(lineRepo.Create(ctx, &addedLine))
+
+	cycle, err := s.service.PrepareSubscriptionInvoiceRequest(ctx, &dto.PrepareSubscriptionInvoiceRequestParams{
+		Subscription: parent, PeriodStart: parent.CurrentPeriodStart, PeriodEnd: renewalStart, ReferencePoint: types.ReferencePointPeriodEnd,
+	})
+	s.Require().NoError(err)
+	var childLineIDs []string
+	for _, line := range cycle.LineItems {
+		if lo.FromPtr(line.SubscriptionID) == child.ID {
+			childLineIDs = append(childLineIDs, lo.FromPtr(line.SubscriptionLineItemID))
+		}
+	}
+	s.Len(childLineIDs, 2, "the child still has an arrear charge and the new advance charge")
+	s.Contains(childLineIDs, addedLine.ID)
+	s.NotContains(childLineIDs, childAdvance.ID)
 }

@@ -102,6 +102,8 @@ type SubscriptionConfig struct {
 	AutoCancellationEnabled bool `json:"auto_cancellation_enabled"`
 	// PauseGracePeriodDays cancels a paused subscription not resumed within these days, capped at the period end. Unset cancels at the period end.
 	PauseGracePeriodDays *int `json:"pause_grace_period_days,omitempty" validate:"omitempty,min=1"`
+	// RenewalInvoiceLeadDays raises the renewal invoice this many days before the renewal date. 0 bills it at period end.
+	RenewalInvoiceLeadDays int `json:"renewal_invoice_lead_days,omitempty" validate:"omitempty,min=1"`
 }
 
 // SettingsOverride holds the environment settings a customer or subscription overrides; unset fields inherit.
@@ -671,6 +673,7 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 	defaultSubscriptionConfig := SubscriptionConfig{
 		GracePeriodDays:         3,
 		AutoCancellationEnabled: false,
+		RenewalInvoiceLeadDays:  0,
 	}
 
 	defaultInvoicePDFConfig := InvoicePDFConfig{

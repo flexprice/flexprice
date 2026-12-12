@@ -1636,6 +1636,27 @@ func (s *creditGrantService) ShouldGateApplicationOnPayment(
 		return true, nil
 	}
 
+	// A renewal invoice raised ahead of the period confirms it in place of the cycle invoice.
+	renewalFilter := renewalInvoiceFilter(sub.ID)
+	renewalFilter.PeriodStartLTE = &cga.PeriodStart
+	renewalFilter.PeriodEndGT = &cga.PeriodStart
+	renewalFilter.Sort = []*types.SortCondition{{Field: "period_start", Direction: types.SortDirectionDesc}}
+	renewals, err := s.InvoiceRepo.List(ctx, renewalFilter)
+	if err != nil {
+		return false, err
+	}
+	for _, inv := range renewals {
+		if inv.InvoiceStatus == types.InvoiceStatusVoided || renewalInvoiceNeedsCompute(inv) {
+			continue
+		}
+		paid := inv.InvoiceStatus == types.InvoiceStatusSkipped ||
+			inv.PaymentStatus == types.PaymentStatusSucceeded ||
+			inv.PaymentStatus == types.PaymentStatusOverpaid ||
+			((inv.PaymentStatus == types.PaymentStatusPartiallyRefunded || inv.PaymentStatus == types.PaymentStatusRefunded) &&
+				inv.AmountRemaining.IsZero())
+		return !paid, nil
+	}
+
 	// Only the latest renewal invoice decides, so fetch just that one rather than the whole history.
 	filter := types.NewInvoiceFilter()
 	filter.Limit = lo.ToPtr(1)
