@@ -322,12 +322,7 @@ const (
 	// billing-terms settlement, or both.
 	InvoiceBillingReasonCommitmentTermination InvoiceBillingReason = "COMMITMENT_TERMINATION"
 
-	// InvoiceBillingReasonSubscriptionRenewal bills the next period's advance charges ahead of the renewal date,
-	// when the environment sets renewal_invoice_lead_days.
-	// Flow: ScheduleBillingActivity at period end minus lead days → RaiseRenewalInvoice
-	// Compute: advance charges for current_period_end → next period end (ReferencePointPeriodStart)
-	// Zero-dollar: marked SKIPPED.
-	// Side-effect: confirms the renewal for payment gating in place of the cycle invoice.
+	// InvoiceBillingReasonSubscriptionRenewal bills the next period's advance charges before the renewal date.
 	InvoiceBillingReasonSubscriptionRenewal InvoiceBillingReason = "SUBSCRIPTION_RENEWAL"
 )
 

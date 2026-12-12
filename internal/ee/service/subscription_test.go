@@ -12039,7 +12039,7 @@ func (s *SubscriptionServiceSuite) TestRaiseRenewalInvoice() {
 		{"eligible subscription gets its renewal invoice", 5, 3 * day, []*price.Price{fixed}, "", true},
 		{"renewal is outside the lead window", 5, 6 * day, []*price.Price{fixed}, "", false},
 		{"renewal boundary passed", 5, -day, []*price.Price{fixed}, "", false},
-		{"unfinished draft at a closed renewal boundary stays uncomputed", 5, -day, []*price.Price{fixed}, types.InvoiceStatusDraft, false},
+		{"unfinished draft at a closed renewal boundary is voided when computed", 5, -day, []*price.Price{fixed}, types.InvoiceStatusDraft, false},
 		{"no lead days raises nothing", 0, 3 * day, []*price.Price{fixed}, "", false},
 		{"arrear charge raises nothing", 5, 3 * day, []*price.Price{fixed, usage}, "", false},
 		{"unfinished draft is resumed", 5, 3 * day, []*price.Price{fixed}, types.InvoiceStatusDraft, true},
@@ -12071,6 +12071,7 @@ func (s *SubscriptionServiceSuite) TestRaiseRenewalInvoice() {
 					inv, skipped, err := invoiceService.ComputeInvoice(ctx, invoices[0].ID, nil)
 					s.Require().NoError(err)
 					s.True(skipped)
+					s.Equal(types.InvoiceStatusVoided, inv.InvoiceStatus)
 					s.Nil(inv.LastComputedAt)
 					s.Error(invoiceService.FinalizeInvoice(ctx, inv.ID, dto.FinalizeInvoiceRequest{}))
 				}
@@ -12100,23 +12101,49 @@ func (s *SubscriptionServiceSuite) TestRaiseRenewalInvoice() {
 	}
 }
 
+func (s *SubscriptionServiceSuite) TestComputedRenewalDraftKeepsItsChargesAfterRollover() {
+	ctx := s.GetContext()
+	sub := s.createRenewalTestSubscription(ctx, -24*time.Hour, s.testData.prices.fixedMonthly)
+	s.createRenewalTestInvoice(ctx, sub, types.InvoiceStatusDraft)
+	inv := s.listRenewalInvoices(ctx, sub.ID)[0]
+	computedAt := sub.CurrentPeriodEnd.Add(-time.Hour)
+	inv.LastComputedAt = &computedAt
+	s.Require().NoError(s.GetStores().InvoiceRepo.Update(ctx, inv))
+
+	invoiceService := NewInvoiceService(s.service.(*subscriptionService).ServiceParams)
+	recomputed, skipped, err := invoiceService.ComputeInvoice(ctx, inv.ID, nil)
+	s.Require().NoError(err)
+	s.False(skipped)
+	s.Equal(types.InvoiceStatusDraft, recomputed.InvoiceStatus)
+	s.Equal(computedAt, *recomputed.LastComputedAt)
+	s.True(inv.AmountDue.Equal(recomputed.AmountDue))
+	lines, err := s.GetStores().InvoiceLineItemRepo.ListByInvoiceID(ctx, inv.ID)
+	s.Require().NoError(err)
+	s.Empty(lines, "the renewal cannot pick up a charge it left to the cycle invoice")
+}
+
 func (s *SubscriptionServiceSuite) TestHandleSubscriptionActivatingInvoicePaidWithAdvanceRenewalInvoice() {
 	gated, ungated := types.PaymentBehaviorDefaultIncomplete, types.PaymentBehaviorDefaultActive
 
 	tests := []struct {
-		name          string
-		behavior      types.PaymentBehavior
-		paidReason    types.InvoiceBillingReason
-		renewalStatus types.InvoiceStatus
-		futurePeriod  bool
-		want          types.SubscriptionStatus
+		name         string
+		behavior     types.PaymentBehavior
+		paidReason   types.InvoiceBillingReason
+		otherStatus  types.InvoiceStatus
+		periodOffset int
+		otherSettled bool
+		want         types.SubscriptionStatus
 	}{
-		{"paid cycle invoice reactivates a gated subscription", gated, types.InvoiceBillingReasonSubscriptionCycle, "", false, types.SubscriptionStatusActive},
-		{"paid advance renewal invoice reactivates a gated subscription", gated, types.InvoiceBillingReasonSubscriptionRenewal, "", false, types.SubscriptionStatusActive},
-		{"paid future renewal leaves the current period incomplete", gated, types.InvoiceBillingReasonSubscriptionRenewal, "", true, types.SubscriptionStatusIncomplete},
-		{"paid cycle invoice leaves the period to its advance renewal invoice", gated, types.InvoiceBillingReasonSubscriptionCycle, types.InvoiceStatusFinalized, false, types.SubscriptionStatusIncomplete},
-		{"voided advance renewal invoice leaves the cycle invoice deciding", gated, types.InvoiceBillingReasonSubscriptionCycle, types.InvoiceStatusVoided, false, types.SubscriptionStatusActive},
-		{"paid advance renewal invoice does not gate an ungated subscription", ungated, types.InvoiceBillingReasonSubscriptionRenewal, "", false, types.SubscriptionStatusIncomplete},
+		{"paid cycle invoice reactivates a gated subscription", gated, types.InvoiceBillingReasonSubscriptionCycle, "", 0, false, types.SubscriptionStatusActive},
+		{"paid advance renewal invoice reactivates a gated subscription", gated, types.InvoiceBillingReasonSubscriptionRenewal, "", 0, false, types.SubscriptionStatusActive},
+		{"paid future renewal leaves the current period incomplete", gated, types.InvoiceBillingReasonSubscriptionRenewal, "", 1, false, types.SubscriptionStatusIncomplete},
+		{"paid older renewal leaves the current period incomplete", gated, types.InvoiceBillingReasonSubscriptionRenewal, "", -1, false, types.SubscriptionStatusIncomplete},
+		{"paid advance renewal waits for its cycle invoice", gated, types.InvoiceBillingReasonSubscriptionRenewal, types.InvoiceStatusFinalized, 0, false, types.SubscriptionStatusIncomplete},
+		{"paid advance renewal reactivates once its cycle is settled", gated, types.InvoiceBillingReasonSubscriptionRenewal, types.InvoiceStatusFinalized, 0, true, types.SubscriptionStatusActive},
+		{"paid cycle invoice waits for its advance renewal invoice", gated, types.InvoiceBillingReasonSubscriptionCycle, types.InvoiceStatusFinalized, 0, false, types.SubscriptionStatusIncomplete},
+		{"paid cycle invoice reactivates once its renewal is settled", gated, types.InvoiceBillingReasonSubscriptionCycle, types.InvoiceStatusFinalized, 0, true, types.SubscriptionStatusActive},
+		{"voided advance renewal invoice leaves the cycle invoice deciding", gated, types.InvoiceBillingReasonSubscriptionCycle, types.InvoiceStatusVoided, 0, false, types.SubscriptionStatusActive},
+		{"paid advance renewal invoice does not gate an ungated subscription", ungated, types.InvoiceBillingReasonSubscriptionRenewal, "", 0, false, types.SubscriptionStatusIncomplete},
 	}
 
 	for _, tt := range tests {
@@ -12129,9 +12156,8 @@ func (s *SubscriptionServiceSuite) TestHandleSubscriptionActivatingInvoicePaidWi
 			if tt.paidReason == types.InvoiceBillingReasonSubscriptionRenewal {
 				paidStart, paidEnd = sub.CurrentPeriodStart, sub.CurrentPeriodEnd
 			}
-			if tt.futurePeriod {
-				paidStart, paidEnd = sub.CurrentPeriodEnd, sub.CurrentPeriodEnd.AddDate(0, 1, 0)
-			}
+			paidStart = paidStart.AddDate(0, tt.periodOffset, 0)
+			paidEnd = paidEnd.AddDate(0, tt.periodOffset, 0)
 			paid := &invoice.Invoice{
 				ID:             types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
 				CustomerID:     sub.CustomerID,
@@ -12147,20 +12173,30 @@ func (s *SubscriptionServiceSuite) TestHandleSubscriptionActivatingInvoicePaidWi
 			}
 			s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, paid))
 
-			if tt.renewalStatus != "" {
+			if tt.otherStatus != "" {
+				otherReason := types.InvoiceBillingReasonSubscriptionRenewal
+				otherStart, otherEnd := sub.CurrentPeriodStart, sub.CurrentPeriodEnd
+				if tt.paidReason == types.InvoiceBillingReasonSubscriptionRenewal {
+					otherReason = types.InvoiceBillingReasonSubscriptionCycle
+					otherStart, otherEnd = sub.CurrentPeriodStart.AddDate(0, -1, 0), sub.CurrentPeriodStart
+				}
+				remaining := decimal.NewFromInt(10)
+				if tt.otherSettled {
+					remaining = decimal.Zero
+				}
 				s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, &invoice.Invoice{
 					ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
 					CustomerID:      sub.CustomerID,
 					SubscriptionID:  &sub.ID,
 					InvoiceType:     types.InvoiceTypeSubscription,
-					InvoiceStatus:   tt.renewalStatus,
+					InvoiceStatus:   tt.otherStatus,
 					PaymentStatus:   types.PaymentStatusPending,
 					Currency:        "usd",
 					AmountDue:       decimal.NewFromInt(10),
-					AmountRemaining: decimal.NewFromInt(10),
-					BillingReason:   string(types.InvoiceBillingReasonSubscriptionRenewal),
-					PeriodStart:     lo.ToPtr(sub.CurrentPeriodStart),
-					PeriodEnd:       lo.ToPtr(sub.CurrentPeriodEnd),
+					AmountRemaining: remaining,
+					BillingReason:   string(otherReason),
+					PeriodStart:     lo.ToPtr(otherStart),
+					PeriodEnd:       lo.ToPtr(otherEnd),
 					BaseModel:       types.GetDefaultBaseModel(ctx),
 				}))
 			}

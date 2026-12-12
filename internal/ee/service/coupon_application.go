@@ -145,7 +145,15 @@ type couponPreparation struct {
 // CalculateCouponsForInvoice computes the discounts without writing anything.
 // See the interface for why previews need this.
 func (s *couponApplicationService) CalculateCouponsForInvoice(ctx context.Context, req dto.ApplyCouponsToInvoiceRequest) (*CouponCalculationResult, error) {
-	prep, err := s.prepareCouponApplications(ctx, req)
+	return s.calculateCouponsForInvoice(ctx, req, nil)
+}
+
+func (s *couponApplicationService) calculateCouponsForInvoice(
+	ctx context.Context,
+	req dto.ApplyCouponsToInvoiceRequest,
+	renewalCouponAssociations map[string]bool,
+) (*CouponCalculationResult, error) {
+	prep, err := s.prepareCouponApplications(ctx, req, renewalCouponAssociations)
 	if err != nil {
 		return nil, err
 	}
@@ -161,7 +169,11 @@ func (s *couponApplicationService) CalculateCouponsForInvoice(ctx context.Contex
 // ApplyCouponsToInvoice and CalculateCouponsForInvoice. It writes nothing; the
 // only mutation is LineItemDiscount on the passed invoice's in-memory line
 // items, which both callers rely on.
-func (s *couponApplicationService) prepareCouponApplications(ctx context.Context, req dto.ApplyCouponsToInvoiceRequest) (*couponPreparation, error) {
+func (s *couponApplicationService) prepareCouponApplications(
+	ctx context.Context,
+	req dto.ApplyCouponsToInvoiceRequest,
+	renewalCouponAssociations map[string]bool,
+) (*couponPreparation, error) {
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
@@ -222,6 +234,18 @@ func (s *couponApplicationService) prepareCouponApplications(ctx context.Context
 	// Step 2: Prepare all data outside transaction (calculations, validations, entity building)
 	// This is a pure function - we do NOT mutate inv or inv.LineItems
 	couponService := NewCouponService(s.ServiceParams)
+	calculateDiscount := func(c *coupon.Coupon, associationID *string, amount decimal.Decimal) (*dto.DiscountResult, error) {
+		discountReq := dto.ApplyDiscountRequest{CouponID: c.ID, OriginalPrice: amount, Currency: inv.Currency}
+		if !renewalCouponAssociations[lo.FromPtr(associationID)] {
+			return couponService.ApplyDiscount(ctx, discountReq)
+		}
+		if err := discountReq.Validate(); err != nil {
+			return nil, err
+		}
+		// This association already redeemed the coupon for the period being repriced.
+		discount := c.ApplyDiscount(amount, inv.Currency)
+		return &dto.DiscountResult{Discount: discount.Discount, FinalPrice: discount.FinalPrice}, nil
+	}
 	totalLineItemDiscount := decimal.Zero
 	totalInvoiceLevelDiscount := decimal.Zero
 	appliedCoupons := make([]*dto.CouponApplicationResponse, 0)
@@ -253,12 +277,7 @@ func (s *couponApplicationService) prepareCouponApplications(ctx context.Context
 		// Coupon already validated to exist in map
 		coupon := couponsMap[lineItemCoupon.CouponID]
 
-		// Use correct ApplyDiscount signature
-		discountResult, err := couponService.ApplyDiscount(ctx, dto.ApplyDiscountRequest{
-			CouponID:      lineItemCoupon.CouponID,
-			OriginalPrice: targetLineItem.Amount,
-			Currency:      inv.Currency,
-		})
+		discountResult, err := calculateDiscount(coupon, lineItemCoupon.CouponAssociationID, targetLineItem.Amount)
 		if err != nil {
 			s.Logger.Info(ctx, "failed to apply line item coupon, skipping",
 				"coupon_id", lineItemCoupon.CouponID,
@@ -339,12 +358,7 @@ func (s *couponApplicationService) prepareCouponApplications(ctx context.Context
 		// Coupon already validated to exist in map
 		coupon := couponsMap[invoiceCoupon.CouponID]
 
-		// Use correct ApplyDiscount signature
-		discountResult, err := couponService.ApplyDiscount(ctx, dto.ApplyDiscountRequest{
-			CouponID:      invoiceCoupon.CouponID,
-			OriginalPrice: runningSubTotal,
-			Currency:      inv.Currency,
-		})
+		discountResult, err := calculateDiscount(coupon, invoiceCoupon.CouponAssociationID, runningSubTotal)
 		if err != nil {
 			s.Logger.Info(ctx, "failed to apply invoice coupon, skipping",
 				"coupon_id", invoiceCoupon.CouponID,
@@ -409,7 +423,7 @@ func (s *couponApplicationService) prepareCouponApplications(ctx context.Context
 // This is the unified method that handles all coupon application logic.
 // CouponService.ApplyDiscount() handles all validation and calculation.
 func (s *couponApplicationService) ApplyCouponsToInvoice(ctx context.Context, req dto.ApplyCouponsToInvoiceRequest) (*CouponCalculationResult, error) {
-	prep, err := s.prepareCouponApplications(ctx, req)
+	prep, err := s.prepareCouponApplications(ctx, req, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -79,11 +79,9 @@ func (s *subscriptionPaymentProcessor) HandlePaymentBehavior(
 		)
 
 		reason := types.InvoiceBillingReason(inv.BillingReason)
-		if reason == types.InvoiceBillingReasonSubscriptionRenewal {
-			if !result.Success {
-				return NewSubscriptionService(*s.ServiceParams).MarkSubscriptionIncomplete(ctx, inv.ID)
-			}
-			return nil
+		if reason == types.InvoiceBillingReasonSubscriptionRenewal ||
+			(reason == types.InvoiceBillingReasonSubscriptionCycle && behavior.IsIncompleteType()) {
+			return s.reconcileRenewalPayment(ctx, inv.ID, result.Success)
 		}
 
 		// If payment succeeded completely, mark subscription as active
@@ -94,11 +92,6 @@ func (s *subscriptionPaymentProcessor) HandlePaymentBehavior(
 			)
 			sub.SubscriptionStatus = types.SubscriptionStatusActive
 			return s.SubRepo.Update(ctx, sub)
-		}
-
-		// A failed renewal charge marks the subscription incomplete.
-		if !result.Success && reason == types.InvoiceBillingReasonSubscriptionCycle {
-			return NewSubscriptionService(*s.ServiceParams).MarkSubscriptionIncomplete(ctx, inv.ID)
 		}
 
 		// If payment failed or partial, keep subscription status unchanged
@@ -151,6 +144,9 @@ func (s *subscriptionPaymentProcessor) handleSendInvoiceMethod(
 	case types.PaymentBehaviorDefaultIncomplete:
 		// Nothing owed → active; renewals stay active until the overdue pass flips them at due date.
 		if !inv.AmountRemaining.IsPositive() {
+			if types.InvoiceBillingReason(inv.BillingReason) == types.InvoiceBillingReasonSubscriptionCycle {
+				return s.reconcileRenewalPayment(ctx, inv.ID, true)
+			}
 			if sub.SubscriptionStatus == types.SubscriptionStatusActive || sub.SubscriptionStatus == types.SubscriptionStatusCancelled {
 				return nil
 			}
@@ -231,12 +227,9 @@ func (s *subscriptionPaymentProcessor) attemptPaymentAllowIncomplete(
 ) error {
 	result := s.processPayment(ctx, sub, inv, types.PaymentBehaviorAllowIncomplete, flowType)
 
-	if types.InvoiceBillingReason(inv.BillingReason) == types.InvoiceBillingReasonSubscriptionRenewal {
-		if !result.Success {
-			return NewSubscriptionService(*s.ServiceParams).MarkSubscriptionIncomplete(ctx, inv.ID)
-		}
-		// The normal payment reconciliation path activates the subscription for the applicable period.
-		return nil
+	reason := types.InvoiceBillingReason(inv.BillingReason)
+	if reason == types.InvoiceBillingReasonSubscriptionRenewal || reason == types.InvoiceBillingReasonSubscriptionCycle {
+		return s.reconcileRenewalPayment(ctx, inv.ID, result.Success)
 	}
 
 	// Only creation, trial-end and renewal invoices drive status; threshold and cancel invoices don't.
@@ -293,6 +286,22 @@ func (s *subscriptionPaymentProcessor) attemptPaymentAllowIncomplete(
 	// Update the original subscription object for consistency
 	sub.SubscriptionStatus = latestSub.SubscriptionStatus
 	return nil
+}
+
+func (s *subscriptionPaymentProcessor) reconcileRenewalPayment(ctx context.Context, invoiceID string, paid bool) error {
+	ctx = types.WithForceWriter(ctx)
+	subscriptions := NewSubscriptionService(*s.ServiceParams)
+	if !paid {
+		return subscriptions.MarkSubscriptionIncomplete(ctx, invoiceID)
+	}
+	inv, err := s.InvoiceRepo.Get(ctx, invoiceID)
+	if err != nil {
+		return err
+	}
+	if inv.AmountRemaining.IsPositive() {
+		return nil
+	}
+	return subscriptions.HandleSubscriptionActivatingInvoicePaid(ctx, inv)
 }
 
 // attemptPaymentErrorIfIncomplete attempts payment and returns error on failure

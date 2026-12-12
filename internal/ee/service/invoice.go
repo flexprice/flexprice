@@ -709,8 +709,9 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 	// 2. Compute the request OUTSIDE the lock (expensive for subscription invoices).
 	var applyReq *dto.InvoiceComputeRequest
 	var periodLineItems []*subscription.SubscriptionLineItem
+	renewalClosed := renewalInvoiceComputeClosed(inv)
 
-	if inv.InvoiceType == types.InvoiceTypeSubscription && inv.SubscriptionID != nil {
+	if inv.InvoiceType == types.InvoiceTypeSubscription && inv.SubscriptionID != nil && !renewalClosed {
 		// Subscription: compute line items from billing service
 		if inv.PeriodStart == nil || inv.PeriodEnd == nil {
 			return nil, false, ierr.NewError("subscription invoice missing period dates").
@@ -778,11 +779,17 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 			return lockErr
 		}
 
-		// Once the lead window closes, the cycle invoice owns any advance charges this draft never computed.
-		if types.InvoiceBillingReason(inv.BillingReason) == types.InvoiceBillingReasonSubscriptionRenewal &&
-			renewalInvoiceNeedsCompute(inv) && inv.PeriodStart != nil && !clock.Now().Before(*inv.PeriodStart) {
+		// At the boundary, the cycle invoice owns every line the renewal did not compute.
+		if renewalInvoiceComputeClosed(inv) {
+			skipped = inv.InvoiceStatus == types.InvoiceStatusSkipped
+			if !renewalInvoiceNeedsCompute(inv) {
+				return nil
+			}
 			skipped = true
-			return nil
+			now := clock.Now()
+			inv = invoice.NewInvoiceBuilder(inv).WithInvoiceStatus(types.InvoiceStatusVoided).WithVoidedAt(&now).Build()
+			txCtx = activity.WithAction(txCtx, inv.ID, activity.InvoiceVoided)
+			return s.InvoiceRepo.Update(txCtx, inv)
 		}
 
 		gatedSession, sessionOwned, lockErr := s.isInvoiceGatedOnCheckout(txCtx, inv, req.SourceID())
@@ -6607,6 +6614,7 @@ func (s *invoiceService) shouldAllowToPayInvoice(ctx context.Context, inv *dto.I
 // findRenewalInvoice returns the subscription's renewal invoice for the period starting at periodStart, in any
 // status. A live invoice wins over the one it replaced after a void.
 func findRenewalInvoice(ctx context.Context, invoiceRepo invoice.Repository, subscriptionID string, periodStart time.Time) (*invoice.Invoice, error) {
+	ctx = types.WithForceWriter(ctx)
 	filter := renewalInvoiceFilter(subscriptionID)
 	filter.PeriodStartGTE = &periodStart
 	filter.PeriodStartLTE = &periodStart
@@ -6619,7 +6627,7 @@ func findRenewalInvoice(ctx context.Context, invoiceRepo invoice.Repository, sub
 	for _, inv := range invoices {
 		if inv.InvoiceStatus != types.InvoiceStatusVoided {
 			// At rollover, wait for computation that may have taken the invoice lock before the boundary.
-			if renewalInvoiceNeedsCompute(inv) && !clock.Now().Before(periodStart) {
+			if inv.InvoiceStatus == types.InvoiceStatusDraft && !clock.Now().Before(periodStart) {
 				return invoiceRepo.GetForUpdate(ctx, inv.ID)
 			}
 			return inv, nil
@@ -6630,6 +6638,11 @@ func findRenewalInvoice(ctx context.Context, invoiceRepo invoice.Repository, sub
 
 func renewalInvoiceNeedsCompute(inv *invoice.Invoice) bool {
 	return inv.InvoiceStatus == types.InvoiceStatusDraft && inv.LastComputedAt == nil
+}
+
+func renewalInvoiceComputeClosed(inv *invoice.Invoice) bool {
+	return types.InvoiceBillingReason(inv.BillingReason) == types.InvoiceBillingReasonSubscriptionRenewal &&
+		inv.PeriodStart != nil && !clock.Now().Before(*inv.PeriodStart)
 }
 
 func renewalInvoiceFilter(subscriptionID string) *types.InvoiceFilter {

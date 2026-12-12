@@ -1699,13 +1699,14 @@ func (s *billingService) PrepareSubscriptionInvoiceRequest(
 
 	// nothing to invoice default response 0$ invoice
 	zeroAmountInvoice, err := s.CreateInvoiceRequestForCharges(ctx, &dto.CreateInvoiceRequestForChargesParams{
-		Subscription:   sub,
-		Result:         nil,
-		PeriodStart:    periodStart,
-		PeriodEnd:      periodEnd,
-		Description:    "",
-		Metadata:       types.Metadata{},
-		ReferencePoint: params.ReferencePoint,
+		Subscription:              sub,
+		Result:                    nil,
+		PeriodStart:               periodStart,
+		PeriodEnd:                 periodEnd,
+		Description:               "",
+		Metadata:                  types.Metadata{},
+		ReferencePoint:            params.ReferencePoint,
+		RenewalCouponAssociations: params.RenewalCouponAssociations,
 	})
 	if err != nil {
 		return nil, err
@@ -1762,7 +1763,7 @@ func (s *billingService) PrepareSubscriptionInvoiceRequest(
 		}
 
 		if len(advanceLineItems) == 0 && len(instalments) == 0 {
-			return s.mergeGroupedInvoicingChildren(ctx, sub, zeroAmountInvoice, periodStart, periodEnd, referencePoint, excludeInvoiceID)
+			return s.mergeGroupedInvoicingChildren(ctx, zeroAmountInvoice, params)
 		}
 
 		calculationResult, err = s.CalculateCharges(ctx, &dto.CalculateChargesParams{
@@ -1812,7 +1813,7 @@ func (s *billingService) PrepareSubscriptionInvoiceRequest(
 		combinedLineItems := append(arrearLineItems, advanceLineItems...)
 		if len(combinedLineItems) == 0 && len(instalments) == 0 {
 			// A parent that ended this period has nothing of its own left, but still bills its children.
-			return s.mergeGroupedInvoicingChildren(ctx, sub, zeroAmountInvoice, periodStart, periodEnd, referencePoint, excludeInvoiceID)
+			return s.mergeGroupedInvoicingChildren(ctx, zeroAmountInvoice, params)
 		}
 
 		// For current period arrear charges (meter_usage path when enabled for
@@ -1989,18 +1990,19 @@ func (s *billingService) PrepareSubscriptionInvoiceRequest(
 
 	// Create invoice request for the calculated charges
 	invReq, err := s.CreateInvoiceRequestForCharges(ctx, &dto.CreateInvoiceRequestForChargesParams{
-		Subscription:   sub,
-		Result:         calculationResult,
-		PeriodStart:    periodStart,
-		PeriodEnd:      periodEnd,
-		Metadata:       metadata,
-		ReferencePoint: referencePoint,
+		Subscription:              sub,
+		Result:                    calculationResult,
+		PeriodStart:               periodStart,
+		PeriodEnd:                 periodEnd,
+		Metadata:                  metadata,
+		ReferencePoint:            referencePoint,
+		RenewalCouponAssociations: params.RenewalCouponAssociations,
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	return s.mergeGroupedInvoicingChildren(ctx, sub, invReq, periodStart, periodEnd, referencePoint, excludeInvoiceID)
+	return s.mergeGroupedInvoicingChildren(ctx, invReq, params)
 }
 
 func (s *billingService) filterRenewalCoveredCharges(
@@ -2012,6 +2014,7 @@ func (s *billingService) filterRenewalCoveredCharges(
 	if len(charges) == 0 {
 		return charges, nil
 	}
+	ctx = types.WithForceWriter(ctx)
 	ownerID := sub.ID
 	if sub.SubscriptionType == types.SubscriptionTypeGroupedInvoicing && sub.ParentSubscriptionID != nil {
 		ownerID = *sub.ParentSubscriptionID
@@ -2064,12 +2067,10 @@ func (s *billingService) filterRenewalCoveredCharges(
 // mergeGroupedInvoicingChildren adds a parent's grouped_invoicing children's charges to its invoice request.
 func (s *billingService) mergeGroupedInvoicingChildren(
 	ctx context.Context,
-	sub *subscription.Subscription,
 	invReq *dto.CreateInvoiceRequest,
-	periodStart, periodEnd time.Time,
-	referencePoint types.InvoiceReferencePoint,
-	excludeInvoiceID string,
+	params *dto.PrepareSubscriptionInvoiceRequestParams,
 ) (*dto.CreateInvoiceRequest, error) {
+	sub := params.Subscription
 	if sub.SubscriptionType == types.SubscriptionTypeParent {
 		children, err := getGroupedInvoicingChildren(ctx, s.ServiceParams, sub, false)
 		if err != nil {
@@ -2078,11 +2079,12 @@ func (s *billingService) mergeGroupedInvoicingChildren(
 
 		for _, child := range children {
 			childReq, err := s.PrepareSubscriptionInvoiceRequest(ctx, &dto.PrepareSubscriptionInvoiceRequestParams{
-				Subscription:     child,
-				PeriodStart:      periodStart,
-				PeriodEnd:        periodEnd,
-				ReferencePoint:   referencePoint,
-				ExcludeInvoiceID: excludeInvoiceID,
+				Subscription:              child,
+				PeriodStart:               params.PeriodStart,
+				PeriodEnd:                 params.PeriodEnd,
+				ReferencePoint:            params.ReferencePoint,
+				ExcludeInvoiceID:          params.ExcludeInvoiceID,
+				RenewalCouponAssociations: params.RenewalCouponAssociations,
 			})
 			if err != nil {
 				return nil, err
@@ -2638,8 +2640,8 @@ func (s *billingService) CreateInvoiceRequestForCharges(
 	// with the analytics path via selectSubscriptionCoupons; billing supplies its own validation
 	// predicate (ValidateCoupon over the eager-loaded coupon).
 	couponValidationService := NewCouponValidationService(s.ServiceParams)
-	filter := func(c *coupon.Coupon, _ *coupon_association.CouponAssociation) bool {
-		return couponValidationService.ValidateCoupon(ctx, *c, sub) == nil
+	filter := func(c *coupon.Coupon, association *coupon_association.CouponAssociation) bool {
+		return params.RenewalCouponAssociations[association.ID] || couponValidationService.ValidateCoupon(ctx, *c, sub) == nil
 	}
 	sel, err := selectSubscriptionCoupons(ctx, s.ServiceParams, []*subscription.Subscription{sub}, periodStart, periodEnd, filter)
 	if err != nil {

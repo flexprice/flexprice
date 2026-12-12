@@ -61,6 +61,10 @@ func NewCreditNoteService(params ServiceParams) CreditNoteService {
 }
 
 func (s *creditNoteService) CreateCreditNote(ctx context.Context, req *dto.CreateCreditNoteRequest) (*dto.CreditNoteResponse, error) {
+	return s.createCreditNote(ctx, req, false)
+}
+
+func (s *creditNoteService) createCreditNote(ctx context.Context, req *dto.CreateCreditNoteRequest, reverseNativeTax bool) (*dto.CreditNoteResponse, error) {
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
@@ -128,9 +132,14 @@ func (s *creditNoteService) CreateCreditNote(ctx context.Context, req *dto.Creat
 		}
 
 		// The same steps the preview endpoint runs, held in memory.
-		cn, taxResult, err := s.buildCreditNoteWithTax(tx, req, inv)
+		cn, taxResult, err := s.buildCreditNoteWithTax(tx, req, inv, reverseNativeTax)
 		if err != nil {
 			return err
+		}
+		if reverseNativeTax {
+			if err := s.validateCreditNoteLimit(tx, inv, creditNoteType, cn.TotalAmount); err != nil {
+				return err
+			}
 		}
 
 		// Set correct credit note type and status
@@ -236,7 +245,7 @@ func (s *creditNoteService) PreviewCreditNote(ctx context.Context, req *dto.Crea
 		return nil, err
 	}
 
-	cn, taxResult, err := s.buildCreditNoteWithTax(ctx, req, inv)
+	cn, taxResult, err := s.buildCreditNoteWithTax(ctx, req, inv, false)
 	if err != nil {
 		return nil, err
 	}
@@ -261,7 +270,7 @@ func (s *creditNoteService) PreviewCreditNote(ctx context.Context, req *dto.Crea
 // The total comes back gross. The money going back includes the tax the customer paid on it,
 // total_amount is immutable, so the gross has to be settled before the row is written and the
 // reversal undoes exactly this figure.
-func (s *creditNoteService) buildCreditNoteWithTax(ctx context.Context, req *dto.CreateCreditNoteRequest, inv *invoice.Invoice) (*creditnote.CreditNote, *dto.TaxCalculationResult, error) {
+func (s *creditNoteService) buildCreditNoteWithTax(ctx context.Context, req *dto.CreateCreditNoteRequest, inv *invoice.Invoice, reverseNativeTax bool) (*creditnote.CreditNote, *dto.TaxCalculationResult, error) {
 	cn := req.ToCreditNote(ctx, inv)
 
 	// A credit note returns what the customer paid, so its tax is decided by the tax the
@@ -273,6 +282,14 @@ func (s *creditNoteService) buildCreditNoteWithTax(ctx context.Context, req *dto
 		return nil, nil, err
 	}
 	if !provider.IsExternal() {
+		if reverseNativeTax && inv.TotalTax.IsPositive() {
+			taxResult, err := s.calculateNativeCreditTax(ctx, inv, cn.TotalAmount)
+			if err != nil {
+				return nil, nil, err
+			}
+			cn.TotalAmount = taxResult.AmountTotal
+			return cn, taxResult, nil
+		}
 		return cn, &dto.TaxCalculationResult{AmountTotal: cn.TotalAmount}, nil
 	}
 
@@ -309,6 +326,46 @@ func (s *creditNoteService) buildCreditNoteWithTax(ctx context.Context, req *dto
 	}
 
 	return cn, taxResult, nil
+}
+
+func (s *creditNoteService) calculateNativeCreditTax(ctx context.Context, inv *invoice.Invoice, amount decimal.Decimal) (*dto.TaxCalculationResult, error) {
+	result := &dto.TaxCalculationResult{AmountTotal: amount}
+	discountedSubtotal := inv.Subtotal.Sub(inv.TotalDiscount)
+	if !discountedSubtotal.IsPositive() {
+		return result, nil
+	}
+	filter := types.NewNoLimitTaxAppliedFilter()
+	filter.EntityType = types.TaxRateEntityTypeInvoice
+	filter.EntityID = inv.ID
+	rows, err := s.TaxAppliedRepo.List(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	ratio := decimal.Min(amount.Div(discountedSubtotal), decimal.NewFromInt(1))
+	for _, applied := range rows {
+		if applied.IsReversal() || !applied.TaxAmount.IsPositive() {
+			continue
+		}
+		tax := types.RoundToCurrencyPrecision(applied.TaxAmount.Mul(ratio), inv.Currency)
+		if applied.TaxBehavior == types.TaxBehaviorInclusive {
+			result.InclusiveTax = result.InclusiveTax.Add(tax)
+		} else {
+			result.ExclusiveTax = result.ExclusiveTax.Add(tax)
+		}
+		result.TaxAppliedRecords = append(result.TaxAppliedRecords, &dto.TaxAppliedResponse{
+			TaxApplied: taxapplied.TaxApplied{
+				TaxRateID:          applied.TaxRateID,
+				TaxAssociationID:   applied.TaxAssociationID,
+				TaxableAmount:      types.RoundToCurrencyPrecision(applied.TaxableAmount.Mul(ratio), inv.Currency),
+				TaxAmount:          tax,
+				TaxBehavior:        applied.TaxBehavior,
+				TaxTransactionType: types.TaxTransactionTypeReversal,
+			},
+		})
+	}
+	result.TotalTaxAmount = result.ExclusiveTax.Add(result.InclusiveTax)
+	result.AmountTotal = amount.Add(result.ExclusiveTax)
+	return result, nil
 }
 
 // invoiceTaxProvider reports which engine produced the tax an invoice carries. Empty when the
@@ -933,15 +990,16 @@ func (s *creditNoteService) validateCreditNoteAmounts(ctx context.Context, req *
 		return err
 	}
 
-	maxCreditableAmount := s.calculateMaxCreditableAmount(ctx, inv, creditNoteType)
-
 	// Validate line items and calculate total amount
 	totalCreditNoteAmount, err := s.validateLineItems(req, inv)
 	if err != nil {
 		return err
 	}
+	return s.validateCreditNoteLimit(ctx, inv, creditNoteType, totalCreditNoteAmount)
+}
 
-	// Check if total amount exceeds max creditable amount
+func (s *creditNoteService) validateCreditNoteLimit(ctx context.Context, inv *invoice.Invoice, creditNoteType types.CreditNoteType, totalCreditNoteAmount decimal.Decimal) error {
+	maxCreditableAmount := s.calculateMaxCreditableAmount(ctx, inv, creditNoteType)
 	if totalCreditNoteAmount.GreaterThan(maxCreditableAmount) {
 		var messageTemplate string
 		if creditNoteType == types.CreditNoteTypeRefund {

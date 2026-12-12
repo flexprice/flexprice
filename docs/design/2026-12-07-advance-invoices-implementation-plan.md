@@ -54,15 +54,15 @@ Example: a May 1 to June 1 period with 5 lead days. The renewal invoice for June
 There is no new workflow or schedule. The existing `ScheduleSubscriptionBillingWorkflow`, which runs every 2 minutes, gets one more activity after `ScheduleBillingActivity`:
 
 1. `ScheduleBillingActivity` runs unchanged. It dispatches `ProcessSubscriptionBillingWorkflow` for subscriptions past period end.
-2. `RaiseRenewalInvoicesActivity` (end of `schedule_subscription_billing_activities.go`) raises the renewal invoices that are due. If it fails, the error is logged and the workflow still returns the rollover result.
+2. `RaiseRenewalInvoicesActivity` raises the renewal invoices that are due. If it fails, the error is logged and the workflow still returns the rollover result. A Temporal version marker lets completed histories from before this activity replay.
 
 **`RaiseRenewalInvoicesActivity`:**
 
 1. Calls `SubscriptionService.ListRenewalInvoiceDueSubscriptions`:
-   - Reads every environment's `subscription_config` (`SettingsRepo.ListAllTenantEnvSettingsByKey`) and skips environments where `renewal_invoice_lead_days` is `0` or missing. `0` is the default, so nothing changes for anyone who hasn't turned it on.
-   - For each remaining environment, lists active, published subscriptions with the existing `SubRepo.ListAll` and `TimeRangeFilter.EndTime = now + lead days`, which the repo applies as `current_period_end <= now + lead days`.
+   - Discovers tenant and environment IDs with a published `subscription_config`, then reads the setting within each scope. The default lead time is zero, which keeps advance charges on the cycle invoice.
+   - For each enabled environment, lists active, published standalone and parent subscriptions with `current_period_end <= now + lead days`. The parent's renewal includes its grouped children's applicable advance charges.
    - Skips a subscription whose `current_period_end` is not after `now`. The period rollover bills a renewal date that has passed. Together this is `now < current_period_end <= now + lead days`.
-   - Drops a subscription that already has a renewal invoice for `X` (`findRenewalInvoice`).
+   - Drops a subscription that already has a renewal invoice for `X`, except when computation of the existing draft needs a retry.
 2. For each subscription returned, builds a context with its tenant, environment and user and calls `SubscriptionService.RaiseRenewalInvoice`, recording a heartbeat after each one. A failure is logged and doesn't stop the next subscription. The subscription is picked up again on the next run.
 
 `RaiseRenewalInvoice` reads the setting again, checks for an existing invoice, runs the eligibility check, and only then creates the invoice. An ineligible subscription is logged at Info and skipped. Subscriptions with arrear charges stay in the listing during the lead window, so they are checked and skipped on every run until `X`.
@@ -112,7 +112,7 @@ The invoice is built from the subscription's current line items, so every invoic
 
 In `PrepareSubscriptionInvoiceRequest`, case `ReferencePointPeriodEnd`, the cycle invoice excludes next-period advance lines covered by the renewal invoice or a scheduled plan change settlement. Grouped child lines use the parent renewal invoice. The cycle invoice bills `CurrentPeriodArrear` and any uncovered advance charges. This applies to daily draft recomputes and final computation at rollover.
 
-Coverage is based on the invoice and its computed lines. If renewal computation never finishes before rollover, the cycle invoice bills the advance charges.
+Coverage is based on the invoice and its computed lines. If renewal computation never finishes before rollover, the cycle invoice bills the advance charges. Attempting to compute the unfinished draft at or after rollover voids it. A draft computed before rollover keeps its existing charges.
 
 **Voided renewal invoice.** Per the PRD, "a void is final. No new invoice is created for that period."
 - The cycle invoice excludes the advance charges covered by the voided renewal, and the billing run doesn't raise another renewal invoice.
@@ -139,7 +139,7 @@ Both use the idempotency key `renewal_plan_change_<invoice>_<schedule>`, so a re
 
 **No void guard.** A later void refunds only `AmountPaid + TotalPrepaidCreditsApplied - RefundedAmount`, which already accounts for a refund credit note, so voiding after a settlement doesn't double-count the credit.
 
-**Departure from the PRD.** The PRD says "Scheduled changes that start at `X` ... are included when the invoice is created". Here the renewal invoice shows the current plan and the difference settles at `X`. The amount collected is the same.
+**Departure from the PRD.** The PRD says "Scheduled changes that start at `X` ... are included when the invoice is created". Here the renewal invoice shows the current plan and the difference settles at `X`. Repricing uses the renewal's billed currency and can reuse its coupon applications without recording a second redemption. A downgrade credit includes the applicable share of native tax.
 
 ---
 
@@ -151,8 +151,8 @@ Rule for every check: **use the `SUBSCRIPTION_RENEWAL` invoice for the period if
 
 | # | Check | What it does | Change |
 |---|---|---|---|
-| 1 | Grant gate, `ShouldGateApplicationOnPayment` (`creditgrant.go`) | Holds a recurring grant for a new period until the latest cycle invoice ending at or before the grant's period start is paid or skipped. | First looks for a non-voided renewal invoice with `period_start` = grant period start. If found, it decides on its own (paid when skipped, succeeded or overpaid). Otherwise the existing query runs. |
-| 2 | Paid handler, `HandleSubscriptionActivatingInvoicePaid` (`subscription.go`) | For a paid renewal-type invoice on a gated subscription, reactivates an incomplete subscription or releases held grants. Non-gated subscriptions return early. | The existing cycle early return is unchanged. A separate early return covers a renewal invoice on a non-gated subscription. A cycle invoice whose next period has a non-voided renewal invoice decides nothing and returns. If the renewal invoice is paid before `X`, the grants for `[X, Y)` aren't due yet. The grant cron applies them at `X` through check 1. |
+| 1 | Grant gate, `ShouldGateApplicationOnPayment` (`creditgrant.go`) | Holds a recurring grant for a new period until the latest cycle invoice ending at or before the grant's period start is paid or skipped. | First looks for a renewal invoice whose covered period contains the grant start. A partially refunded renewal is settled if its remaining balance is zero. |
+| 2 | Paid handler, `HandleSubscriptionActivatingInvoicePaid` (`subscription.go`) | For a paid renewal-type invoice on a gated subscription, reactivates an incomplete subscription or releases held grants. | Only a renewal for the current period can activate it. When a renewal and a cycle invoice both charge for the boundary, activation waits for both to settle. The grant cron checks a renewal paid before `X` once its grants come due. |
 | 3 | Failed charge, `MarkSubscriptionIncomplete` (`subscription.go`), called from `subscription_payment_processor.go` and the Stripe `invoice.payment_failed` webhook | A failed charge on a cycle invoice marks a gated subscription incomplete right away. | Accepts both reasons. The payment processor keeps its cycle check and adds a separate one for a renewal invoice. For a renewal invoice it does nothing while `now < period_start`, because the customer is still in a paid period. A failure reported after `X` marks it right away. The skipped-invoice release in `ComputeInvoice` is unchanged and stays cycle-only. A skipped renewal invoice needs no release, because check 1 already treats it as paid. A skipped cycle invoice whose next period has a renewal invoice reaches check 2 and returns there. |
 | 4 | Overdue sweep, `markOverdueGatedIncompleteQuery` (`repository/ent/subscription.go`) and its in-memory version | Marks a gated subscription incomplete when a finalized, unpaid cycle invoice is past its due date and inside the grace window. | Matches `billing_reason IN ('SUBSCRIPTION_CYCLE', 'SUBSCRIPTION_RENEWAL')`. Nothing else changes. A renewal invoice's due date is `X + payment terms`, never before `X`, so it can't count while the customer is still in a paid period. This is what marks a renewal charge that failed before `X` (check 3's deferral), once it is past due. With payment terms above 0, that is later than a failed cycle charge, which is marked at failure. |
 | 5 | Auto-cancellation, `ProcessAutoCancellationSubscriptions` | Cancels a subscription when any finalized, unpaid subscription invoice is past `due_date + grace days`. | No change. It has no billing reason filter, so renewal invoices are included. The due date counts from `X`, so it can't cancel before `X`. |
@@ -169,13 +169,12 @@ Rule for every check: **use the `SUBSCRIPTION_RENEWAL` invoice for the period if
 - **Cancellation after the renewal invoice exists.** Nothing voids or credits an invoice for a future period automatically. `CalculateSubscriptionCancellationProration` runs only for immediate cancellations inside the current period. So cancelling during `[X - lead days, X)` leaves the renewal invoice as is, and the tenant voids it (which refunds to the wallet) or issues a credit note. After `X`, an immediate cancellation credits unused time from what each line item was billed, which includes the renewal invoice's lines.
 - **New advance charges after the renewal invoice exists.** Advance line items added after renewal are collected on the cycle invoice if the renewal or a scheduled plan change did not cover them.
 - **Credit notes in later prorations.** `GetBilledAmountsBySubscriptionLineItem` doesn't subtract credit notes. A second plan change inside `[X, Y)` after a downgrade credit note credits the full amount the renewal invoice billed. The same gap exists today for any credit note.
-- **Swagger.** `make swagger` hasn't been run for the new billing reason and setting field.
 
 ---
 
 ## 10. Tests
 
-New tests cover code no test exercised before. Existing tables are extended where the code under test already had one. All 83 cases pass, and the full `go test -race ./internal/...` run, `go vet` and `make lint-ci` pass.
+The focused cases below exercise invoice eligibility, rollover, payment gating, and scheduled plan changes.
 
 | Test | Scenarios |
 |---|---|

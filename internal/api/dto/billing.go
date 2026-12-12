@@ -97,7 +97,8 @@ type PrepareSubscriptionInvoiceRequestParams struct {
 	PeriodEnd      time.Time                   `validate:"required"`
 	ReferencePoint types.InvoiceReferencePoint `validate:"required"`
 	// ExcludeInvoiceID excludes lines already invoiced for the same price/period (empty = no exclusion).
-	ExcludeInvoiceID string `json:"-"`
+	ExcludeInvoiceID          string          `json:"-"`
+	RenewalCouponAssociations map[string]bool `json:"-"`
 	// OpeningInvoiceAdjustmentAmount is the credit from the cancelled subscription to apply to the
 	// first invoice (reduces fixed line item amounts before coupons).
 	OpeningInvoiceAdjustmentAmount *decimal.Decimal `json:"-"`
@@ -176,14 +177,15 @@ func (p *CalculateChargesParams) Validate() error {
 
 // CreateInvoiceRequestForChargesParams holds inputs for CreateInvoiceRequestForCharges.
 type CreateInvoiceRequestForChargesParams struct {
-	Subscription  *subscription.Subscription `validate:"required"`
-	Result        *BillingCalculationResult  // nil produces a zero-amount invoice
-	PeriodStart   time.Time                  `validate:"required"`
-	PeriodEnd     time.Time                  `validate:"required"`
-	Description   string
-	Metadata      types.Metadata
-	InvoiceType   types.InvoiceType
-	BillingReason types.InvoiceBillingReason
+	Subscription              *subscription.Subscription `validate:"required"`
+	Result                    *BillingCalculationResult  // nil produces a zero-amount invoice
+	PeriodStart               time.Time                  `validate:"required"`
+	PeriodEnd                 time.Time                  `validate:"required"`
+	Description               string
+	Metadata                  types.Metadata
+	InvoiceType               types.InvoiceType
+	BillingReason             types.InvoiceBillingReason
+	RenewalCouponAssociations map[string]bool
 	// ReferencePoint of the preparing call; revenue_facts additionally
 	// dry-runs coupon discounts onto the line items.
 	ReferencePoint types.InvoiceReferencePoint
