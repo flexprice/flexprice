@@ -1220,6 +1220,59 @@ func (s *EventDeletionServiceSuite) TestRecord_StrandedMeterRefusesAndClearsMani
 	s.Equal("r2", logs[0].RequestID)
 }
 
+func (s *EventDeletionServiceSuite) TestRecord_ManifestTopology() {
+	replicated := func(replicas uint64) events.TableReplication {
+		return events.TableReplication{Replicated: true, Replicas: replicas}
+	}
+
+	tests := []struct {
+		name         string
+		topology     map[string]events.TableReplication
+		wantQuorums  []uint64
+		wantNoted    bool
+		wantManifest bool
+	}{
+		{name: "single node", wantManifest: true},
+		{
+			name:         "replicated manifest uses quorum",
+			topology:     map[string]events.TableReplication{"events": replicated(2), "meter_usage": replicated(2), "deleted_events_logs": replicated(2)},
+			wantQuorums:  []uint64{2},
+			wantManifest: true,
+		},
+		{
+			name:      "replicated data with local manifest",
+			topology:  map[string]events.TableReplication{"events": replicated(2), "meter_usage": replicated(2)},
+			wantNoted: true,
+		},
+	}
+
+	s.seedMeteredFeature("feat_m1", "m1", "ev_m1")
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.logRepo.Clear()
+			s.requestRepo.Clear()
+			s.seedRequest("r1", []string{"c1"}, []string{"feat_m1"}, "c1")
+			s.logRepo.SeedUsage(s.usage("e1", "m1", "c1"))
+			s.logRepo.Topology = tt.topology
+
+			refused, err := s.svc.Record(s.GetContext(), "r1")
+
+			s.False(refused)
+			s.Equal(tt.wantQuorums, s.logRepo.InsertQuorums())
+			s.Equal(tt.wantManifest, len(s.logRepo.Logs()) > 0)
+			if tt.wantNoted {
+				s.ErrorIs(err, types.ErrEventDeletionFailureNoted)
+				s.Equal("MANIFEST_NOT_REPLICATED", lo.FromPtr(s.firstRow("r1").LastError))
+				s.Empty(s.logRepo.Submitted())
+				return
+			}
+			s.NoError(err)
+			s.True(s.firstRow("r1").Step.Recorded())
+		})
+	}
+}
+
 func (s *EventDeletionServiceSuite) TestRecord_SkipsWhenManifestRecorded() {
 	s.recordedRequest("r1")
 	logsBefore := len(s.logRepo.Logs())
