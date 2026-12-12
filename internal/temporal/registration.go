@@ -5,6 +5,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/clickhouse"
 	"github.com/flexprice/flexprice/internal/ee/service"
+	banktransactionsvc "github.com/flexprice/flexprice/internal/ee/service/banktransaction"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	"github.com/flexprice/flexprice/internal/ee/service/revenue"
 	"github.com/flexprice/flexprice/internal/ee/service/selfbilling"
@@ -13,6 +14,7 @@ import (
 	"github.com/flexprice/flexprice/internal/integration/gcpmarketplace"
 	addonActivities "github.com/flexprice/flexprice/internal/temporal/activities/addon"
 	alertActivities "github.com/flexprice/flexprice/internal/temporal/activities/alerts"
+	bankTransactionActivities "github.com/flexprice/flexprice/internal/temporal/activities/banktransaction"
 	billingEntityActivities "github.com/flexprice/flexprice/internal/temporal/activities/billingentity"
 	chargebeeActivities "github.com/flexprice/flexprice/internal/temporal/activities/chargebee"
 	contractActivities "github.com/flexprice/flexprice/internal/temporal/activities/contract"
@@ -88,6 +90,7 @@ func RegisterWorkflowsAndActivities(
 	webhookService *webhook.WebhookService,
 	chStore *clickhouse.ClickHouseStore,
 	contractIngest contractsvc.ContractIngestService,
+	bankTransactions banktransactionsvc.PaymentMatchingService,
 ) error {
 	// Create workflow tracking activity (follows standard activity pattern)
 	workflowTrackingActivities := workflowActivities.NewWorkflowTrackingActivities(
@@ -313,6 +316,10 @@ func RegisterWorkflowsAndActivities(
 		contractIngest,
 		params.Logger,
 	)
+	bankClassificationActivities := bankTransactionActivities.NewClassificationActivities(
+		bankTransactions,
+		params.Logger,
+	)
 
 	// Customer activities
 	customerActivities := customerActivities.NewCustomerActivities(
@@ -433,6 +440,7 @@ func RegisterWorkflowsAndActivities(
 			alertActs,
 			marketplaceFlushActivities,
 			zohoCreditNoteSyncActivities,
+			bankClassificationActivities,
 		)
 		if err := registerWorker(temporalService, config); err != nil {
 			return fmt.Errorf("failed to register worker for task queue %s: %w", taskQueue, err)
@@ -489,6 +497,7 @@ func buildWorkerConfig(
 	alertActs *alertActivities.AlertActivities,
 	marketplaceFlushActivities *marketplaceActivities.FlushActivities,
 	zohoCreditNoteSyncActivities *zohoActivities.CreditNoteSyncActivities,
+	bankClassificationActivities *bankTransactionActivities.ClassificationActivities,
 ) WorkerConfig {
 	workflowsList := []interface{}{}
 	// Add tracking activity to all task queues
@@ -650,6 +659,8 @@ func buildWorkerConfig(
 			workflows.EnvironmentCloneWorkflow,
 			workflows.BillingEntityEnableWorkflow,
 			workflows.UsageAlertWorkflow,
+			workflows.BankStatementClassificationWorkflow,
+			workflows.BankTransactionRematchWorkflow,
 		)
 		activitiesList = append(activitiesList,
 			customerActivities.CreateCustomerActivity,
@@ -666,6 +677,9 @@ func buildWorkerConfig(
 			beActivities.CompleteBillingEntityEnable,
 			alertActs.SpendAndEntitlementAlertsActivity,
 			alertActs.WalletAlertsActivity,
+			bankClassificationActivities.IdentifyBankStatementLines,
+			bankClassificationActivities.ClassifyBankStatement,
+			bankClassificationActivities.RematchBankTransactions,
 		)
 	case types.TemporalTaskQueueReprocessEvents:
 		workflowsList = append(workflowsList,

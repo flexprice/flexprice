@@ -13,6 +13,8 @@ const (
 	maxQueryLength     = 100
 	maxCandidates      = 5
 	maxConfidence      = 100
+	// maxExtracted caps the invoice references, remittance lines and chosen invoices kept from a payment answer.
+	maxExtracted = 20
 )
 
 const (
@@ -32,9 +34,10 @@ const (
 	EvidenceEmailDomain   = "email_domain"
 	EvidenceAddress       = "address"
 	EvidenceContactPerson = "contact_person"
+	EvidenceExternalID    = "external_id"
 )
 
 var evidenceKinds = []string{
 	EvidenceExactName, EvidenceNameVariant, EvidenceEmailExact, EvidenceEmailDomain,
-	EvidenceAddress, EvidenceContactPerson,
+	EvidenceAddress, EvidenceContactPerson, EvidenceExternalID,
 }

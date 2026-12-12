@@ -13,6 +13,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/alertlogs"
 	domainAnalytics "github.com/flexprice/flexprice/internal/domain/analytics"
 	"github.com/flexprice/flexprice/internal/domain/auth"
+	"github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/billingentity"
 	"github.com/flexprice/flexprice/internal/domain/billingterm"
 	domainCheckout "github.com/flexprice/flexprice/internal/domain/checkout"
@@ -39,6 +40,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/domain/meterusagecheckpoint"
 	"github.com/flexprice/flexprice/internal/domain/payment"
+	"github.com/flexprice/flexprice/internal/domain/paymentmatching"
 	"github.com/flexprice/flexprice/internal/domain/plan"
 	"github.com/flexprice/flexprice/internal/domain/planpricesync"
 	"github.com/flexprice/flexprice/internal/domain/price"
@@ -89,6 +91,8 @@ type Stores struct {
 	WalletRepo                   wallet.Repository
 	PaymentRepo                  payment.Repository
 	RefundRepo                   refund.Repository
+	BankTransactionRepo          banktransaction.Repository
+	CustomerAliasRepo            paymentmatching.CustomerAliasRepository
 	AuthRepo                     auth.Repository
 	UserRepo                     user.Repository
 	TenantRepo                   tenant.Repository
@@ -252,6 +256,8 @@ func (s *BaseServiceTestSuite) setupStores() {
 	addonPriceSyncStore := NewInMemoryAddonPriceSyncStore(priceStore, subStore, lineItemStore, addonAssociationStore)
 	couponStore := NewInMemoryCouponStore()
 	selfBillingStore := NewInMemorySelfBillingStore()
+	paymentStore := NewInMemoryPaymentStore()
+	bankTransactionStore := NewInMemoryBankTransactionStore()
 	s.stores = Stores{
 		SubscriptionRepo:             subStore,
 		SubscriptionLineItemRepo:     lineItemStore,
@@ -266,8 +272,10 @@ func (s *BaseServiceTestSuite) setupStores() {
 		InvoiceRepo:                  invoiceStore,
 		InvoiceLineItemRepo:          invLineItemStore,
 		WalletRepo:                   NewInMemoryWalletStore(),
-		PaymentRepo:                  NewInMemoryPaymentStore(),
+		PaymentRepo:                  paymentStore,
 		RefundRepo:                   NewInMemoryRefundStore(),
+		BankTransactionRepo:          bankTransactionStore,
+		CustomerAliasRepo:            NewInMemoryCustomerAliasStore(),
 		AuthRepo:                     NewInMemoryAuthRepository(),
 		UserRepo:                     NewInMemoryUserStore(),
 		TenantRepo:                   NewInMemoryTenantStore(),
@@ -341,6 +349,8 @@ func (s *BaseServiceTestSuite) clearStores() {
 	s.stores.WalletRepo.(*InMemoryWalletStore).Clear()
 	s.stores.PaymentRepo.(*InMemoryPaymentStore).Clear()
 	s.stores.RefundRepo.(*InMemoryRefundStore).Clear()
+	s.stores.BankTransactionRepo.(*InMemoryBankTransactionStore).Clear()
+	s.stores.CustomerAliasRepo.(*InMemoryCustomerAliasStore).Clear()
 	s.stores.AuthRepo.(*InMemoryAuthRepository).Clear()
 	s.stores.UserRepo.(*InMemoryUserStore).Clear()
 	s.stores.TenantRepo.(*InMemoryTenantStore).Clear()

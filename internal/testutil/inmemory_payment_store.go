@@ -434,6 +434,12 @@ func paymentFilterFn(ctx context.Context, p *payment.Payment, filter interface{}
 	if f.DestinationType != nil && string(p.DestinationType) != *f.DestinationType {
 		return false
 	}
+	if f.BankTransactionID != nil && (p.BankTransactionID == nil || *p.BankTransactionID != *f.BankTransactionID) {
+		return false
+	}
+	if len(f.BankTransactionIDs) > 0 && (p.BankTransactionID == nil || !lo.Contains(f.BankTransactionIDs, *p.BankTransactionID)) {
+		return false
+	}
 
 	if f.PaymentStatus != nil && string(p.PaymentStatus) != *f.PaymentStatus {
 		return false

@@ -58,6 +58,19 @@ type partialUpdateCase struct {
 func partialUpdateCases() []partialUpdateCase {
 	return []partialUpdateCase{
 		{
+			// A person can correct or forget a remembered bank account through the settings API.
+			key: types.SettingKeyBankStatementAccounts,
+			requests: []map[string]interface{}{
+				{"accounts": map[string]interface{}{"acct:xxxx6789": map[string]interface{}{"label": "HDFC Bank XXXX6789", "date_order": "DAY_FIRST"}}},
+			},
+			nonEmpty: []string{"accounts"},
+		},
+		{
+			key:      types.SettingKeyBankTransactionAutoApply,
+			requests: []map[string]interface{}{{"enabled": true}, {"min_confidence": "0.95"}},
+			want:     map[string]string{"enabled": "true", "min_confidence": "0.95"},
+		},
+		{
 			key: types.SettingKeyInvoiceConfig,
 			requests: []map[string]interface{}{
 				{"prefix": "BILL", "suffix_length": 7},
@@ -265,6 +278,51 @@ func (s *SettingsServiceSuite) TestUpdateSettingByKey_PartialUpdateCoversEveryKe
 	}
 }
 
+// Auto-apply is off at a 0.90 threshold until turned on, and reads back what was saved.
+func (s *SettingsServiceSuite) TestUpdateSettingByKey_AutoApplyThreshold() {
+	ctx, key := s.GetContext(), types.SettingKeyBankTransactionAutoApply
+	params := ServiceParams{SettingsRepo: s.GetStores().SettingsRepo}
+	cfg, err := BankTransactionAutoApply(ctx, params)
+	s.Require().NoError(err)
+	s.False(cfg.Enabled, "off by default")
+	s.Equal("0.9", cfg.MinConfidence.String())
+
+	_, err = s.update(s.service, ctx, key, map[string]interface{}{"enabled": true, "min_confidence": "1"})
+	s.Require().NoError(err)
+	cfg, err = BankTransactionAutoApply(ctx, params)
+	s.Require().NoError(err)
+	s.True(cfg.Enabled)
+	s.Equal("1", cfg.MinConfidence.String())
+}
+
+// A bank_statement_accounts update changes only the accounts it names; null forgets one.
+func (s *SettingsServiceSuite) TestUpdateSettingByKey_BankStatementAccountsMerge() {
+	ctx, key := s.GetContext(), types.SettingKeyBankStatementAccounts
+	requests := []map[string]interface{}{
+		{"accounts": map[string]interface{}{"acct:hdfc": map[string]interface{}{"label": "HDFC Bank XXXX6789", "date_order": "DAY_FIRST"}}},
+		{"accounts": map[string]interface{}{"acct:icici": map[string]interface{}{"label": "ICICI XXXX7890", "date_order": "MONTH_FIRST"}}},
+	}
+	for _, value := range requests {
+		_, err := s.update(s.service, ctx, key, value)
+		s.Require().NoError(err)
+	}
+	cfg, err := GetSetting[types.BankStatementAccountsConfig](&settingsService{ServiceParams: ServiceParams{SettingsRepo: s.GetStores().SettingsRepo, DB: s.GetDB()}}, ctx, key)
+	s.Require().NoError(err)
+	s.Equal("HDFC Bank XXXX6789", cfg.Accounts["acct:hdfc"].Label, "the second update kept the first account")
+	s.Equal(types.StatementDateOrderDayFirst, cfg.Accounts["acct:hdfc"].DateOrder)
+	s.Equal(types.StatementDateOrderMonthFirst, cfg.Accounts["acct:icici"].DateOrder)
+
+	_, err = s.update(s.service, ctx, key, map[string]interface{}{"accounts": map[string]interface{}{"acct:hdfc": nil}})
+	s.Require().NoError(err)
+	cfg, err = GetSetting[types.BankStatementAccountsConfig](&settingsService{ServiceParams: ServiceParams{SettingsRepo: s.GetStores().SettingsRepo, DB: s.GetDB()}}, ctx, key)
+	s.Require().NoError(err)
+	s.NotContains(cfg.Accounts, "acct:hdfc", "null forgets an account")
+	s.Contains(cfg.Accounts, "acct:icici")
+
+	_, err = s.update(s.service, ctx, key, map[string]interface{}{"accounts": map[string]interface{}{"acct:x": "nope"}})
+	s.True(ierr.IsValidation(err), "%v", err)
+}
+
 func (s *SettingsServiceSuite) TestUpdateSettingByKey_SAMLPartialUpdate() {
 	// The real validator lives in the saml package, which imports this one, so a
 	// stand-in enforcing one of its rules checks that the merged value reaches it.
@@ -307,9 +365,21 @@ func (s *SettingsServiceSuite) TestUpdateSettingByKey_BillingEntityConfigRejecte
 // Validation still applies to the merged value: an invalid field sent on its
 // own is rejected.
 func (s *SettingsServiceSuite) TestUpdateSettingByKey_InvalidFieldRejected() {
-	_, err := s.update(s.service, s.GetContext(), types.SettingKeyInvoiceConfig, map[string]interface{}{"format": "MMYYYY"})
-	s.Require().Error(err)
-	s.True(ierr.IsValidation(err), "expected a validation error, got %v", err)
+	tests := []struct {
+		name  string
+		key   types.SettingKey
+		value map[string]interface{}
+	}{
+		{"invoice format", types.SettingKeyInvoiceConfig, map[string]interface{}{"format": "MMYYYY"}},
+		{"auto-apply threshold below 0.90", types.SettingKeyBankTransactionAutoApply, map[string]interface{}{"min_confidence": "0.85"}},
+		{"auto-apply threshold above 1", types.SettingKeyBankTransactionAutoApply, map[string]interface{}{"min_confidence": "1.5"}},
+		{"auto-apply threshold negative", types.SettingKeyBankTransactionAutoApply, map[string]interface{}{"min_confidence": "-0.1"}},
+	}
+	for _, tt := range tests {
+		_, err := s.update(s.service, s.GetContext(), tt.key, tt.value)
+		s.Require().Error(err, tt.name)
+		s.True(ierr.IsValidation(err), "%s: expected a validation error, got %v", tt.name, err)
+	}
 }
 
 func (s *SettingsServiceSuite) TestUpdateSettingByKey_NilValueRejected() {

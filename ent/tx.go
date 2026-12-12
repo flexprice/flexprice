@@ -28,6 +28,8 @@ type Tx struct {
 	AnalyticsView *AnalyticsViewClient
 	// Auth is the client for interacting with the Auth builders.
 	Auth *AuthClient
+	// BankTransaction is the client for interacting with the BankTransaction builders.
+	BankTransaction *BankTransactionClient
 	// BillingEntity is the client for interacting with the BillingEntity builders.
 	BillingEntity *BillingEntityClient
 	// BillingInstalment is the client for interacting with the BillingInstalment builders.
@@ -64,6 +66,8 @@ type Tx struct {
 	CreditNoteLineItem *CreditNoteLineItemClient
 	// Customer is the client for interacting with the Customer builders.
 	Customer *CustomerClient
+	// CustomerAlias is the client for interacting with the CustomerAlias builders.
+	CustomerAlias *CustomerAliasClient
 	// CustomerDeletionCategory is the client for interacting with the CustomerDeletionCategory builders.
 	CustomerDeletionCategory *CustomerDeletionCategoryClient
 	// CustomerDeletionRequest is the client for interacting with the CustomerDeletionRequest builders.
@@ -306,6 +310,7 @@ func (tx *Tx) init() {
 	tx.AlertSettings = NewAlertSettingsClient(tx.config)
 	tx.AnalyticsView = NewAnalyticsViewClient(tx.config)
 	tx.Auth = NewAuthClient(tx.config)
+	tx.BankTransaction = NewBankTransactionClient(tx.config)
 	tx.BillingEntity = NewBillingEntityClient(tx.config)
 	tx.BillingInstalment = NewBillingInstalmentClient(tx.config)
 	tx.BillingSequence = NewBillingSequenceClient(tx.config)
@@ -324,6 +329,7 @@ func (tx *Tx) init() {
 	tx.CreditNote = NewCreditNoteClient(tx.config)
 	tx.CreditNoteLineItem = NewCreditNoteLineItemClient(tx.config)
 	tx.Customer = NewCustomerClient(tx.config)
+	tx.CustomerAlias = NewCustomerAliasClient(tx.config)
 	tx.CustomerDeletionCategory = NewCustomerDeletionCategoryClient(tx.config)
 	tx.CustomerDeletionRequest = NewCustomerDeletionRequestClient(tx.config)
 	tx.EmailLog = NewEmailLogClient(tx.config)

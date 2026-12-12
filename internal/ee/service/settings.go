@@ -6,6 +6,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/postgres"
 	workflowModels "github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
@@ -416,6 +417,10 @@ func (s *settingsService) GetSettingByKeyUnchecked(ctx context.Context, key type
 		return getSettingByKey[types.EmailNotificationConfig](s, ctx, key)
 	case types.SettingKeyCollectionsConfig:
 		return getSettingByKey[types.CollectionsConfig](s, ctx, key)
+	case types.SettingKeyBankStatementAccounts:
+		return getSettingByKey[types.BankStatementAccountsConfig](s, ctx, key)
+	case types.SettingKeyBankTransactionAutoApply:
+		return getSettingByKey[types.BankTransactionAutoApplyConfig](s, ctx, key)
 	default:
 		return nil, ierr.NewErrorf("unknown setting key: %s", key).
 			WithHintf("Unknown setting key: %s", key).
@@ -502,6 +507,17 @@ func (s *settingsService) UpdateSettingByKey(ctx context.Context, key types.Sett
 			return nil, err
 		}
 		return updateSettingByKey[types.CollectionsConfig](s, ctx, key, req)
+	case types.SettingKeyBankStatementAccounts:
+		changes, err := bankStatementAccountChanges(req)
+		if err != nil {
+			return nil, err
+		}
+		if err := MergeBankStatementAccounts(ctx, s.ServiceParams, changes); err != nil {
+			return nil, err
+		}
+		return s.GetSettingByKey(ctx, key)
+	case types.SettingKeyBankTransactionAutoApply:
+		return updateSettingByKey[types.BankTransactionAutoApplyConfig](s, ctx, key, req)
 	default:
 		return nil, ierr.NewErrorf("unknown setting key: %s", key).
 			WithHintf("Unknown setting key: %s", key).
@@ -597,6 +613,72 @@ func getSettingByKey[T any](s *settingsService, ctx context.Context, key types.S
 
 // updateSettingByKey updates a setting with partial values from a request
 // Internal helper used by UpdateSettingByKey to handle type-specific logic
+// bankStatementAccountChanges reads a bank_statement_accounts update: the accounts it names, an account sent as null
+// to be forgotten.
+func bankStatementAccountChanges(req *dto.UpdateSettingRequest) (map[string]*types.BankStatementAccount, error) {
+	raw, ok := req.Value["accounts"].(map[string]interface{})
+	if !ok {
+		return nil, ierr.NewError("accounts is required").
+			WithHint("Send accounts as an object keyed by account key; an account sent as null is forgotten").
+			Mark(ierr.ErrValidation)
+	}
+	changes := map[string]*types.BankStatementAccount{}
+	for key, value := range raw {
+		if value == nil {
+			changes[key] = nil
+			continue
+		}
+		fields, ok := value.(map[string]interface{})
+		if !ok {
+			return nil, ierr.NewErrorf("account %s is not an object", key).WithHint("Send each account as an object, or null to forget it").Mark(ierr.ErrValidation)
+		}
+		account, err := utils.ToStruct[types.BankStatementAccount](fields)
+		if err != nil {
+			return nil, ierr.WithError(err).WithHintf("Account %s is not valid", key).Mark(ierr.ErrValidation)
+		}
+		changes[key] = &account
+	}
+	return changes, nil
+}
+
+// BankTransactionAutoApply reads whether, and above which confidence, bank lines are confirmed without a person.
+func BankTransactionAutoApply(ctx context.Context, params ServiceParams) (types.BankTransactionAutoApplyConfig, error) {
+	return GetSetting[types.BankTransactionAutoApplyConfig](&settingsService{ServiceParams: params}, ctx, types.SettingKeyBankTransactionAutoApply)
+}
+
+// BankStatementAccounts reads the environment's remembered bank accounts.
+func BankStatementAccounts(ctx context.Context, params ServiceParams) (types.BankStatementAccountsConfig, error) {
+	return GetSetting[types.BankStatementAccountsConfig](&settingsService{ServiceParams: params}, ctx, types.SettingKeyBankStatementAccounts)
+}
+
+// MergeBankStatementAccounts writes only the named remembered accounts (nil forgets one), re-reading the setting
+// under a lock, so writers of different accounts never drop each other's.
+func MergeBankStatementAccounts(ctx context.Context, params ServiceParams, changes map[string]*types.BankStatementAccount) error {
+	s := &settingsService{ServiceParams: params}
+	key := types.SettingKeyBankStatementAccounts
+	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		lock := postgres.LockRequest{Key: string(key) + ":" + types.GetTenantID(ctx) + ":" + types.GetEnvironmentID(ctx)}
+		if err := s.DB.LockWithWait(txCtx, lock); err != nil {
+			return ierr.WithError(err).WithHint("Failed to lock the remembered bank accounts").Mark(ierr.ErrInternal)
+		}
+		cfg, err := GetSetting[types.BankStatementAccountsConfig](s, txCtx, key)
+		if err != nil {
+			return err
+		}
+		if cfg.Accounts == nil {
+			cfg.Accounts = map[string]types.BankStatementAccount{}
+		}
+		for accountKey, account := range changes {
+			if account == nil {
+				delete(cfg.Accounts, accountKey)
+				continue
+			}
+			cfg.Accounts[accountKey] = *account
+		}
+		return UpdateSetting(s, txCtx, key, cfg)
+	})
+}
+
 func updateSettingByKey[T types.SettingConfig](s *settingsService, ctx context.Context, key types.SettingKey, req *dto.UpdateSettingRequest) (*dto.SettingResponse, error) {
 	// Get current setting as typed struct
 	current, err := GetSetting[T](s, ctx, key)

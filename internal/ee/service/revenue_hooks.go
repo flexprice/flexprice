@@ -17,23 +17,99 @@ import (
 
 // notifyInvoiceFinalized emits the finalized webhook and kicks the revenue-facts
 // FINAL flip. Finalization paths call this, never the two pieces separately.
-func notifyInvoiceFinalized(ctx context.Context, params ServiceParams, invoiceID string) {
+func notifyInvoiceFinalized(ctx context.Context, params ServiceParams, invoiceID, customerID string) {
 	publishInvoiceWebhook(ctx, params, types.WebhookEventInvoiceUpdateFinalized, invoiceID)
 	asyncRevenueFactsUpdate(ctx, params, "final flip", invoiceID,
 		func(ctx context.Context, rs interfaces.RevenueService) error {
 			return rs.FinalizeSubscriptionPeriod(ctx, invoiceID)
 		})
 	postInvoiceJournal(ctx, params, invoiceID)
+	rematchBankTransactions(ctx, params, customerID)
 }
 
 // notifyInvoiceVoided is the void-side twin of notifyInvoiceFinalized.
-func notifyInvoiceVoided(ctx context.Context, params ServiceParams, invoiceID string) {
+func notifyInvoiceVoided(ctx context.Context, params ServiceParams, invoiceID, customerID string) {
 	publishInvoiceWebhook(ctx, params, types.WebhookEventInvoiceUpdateVoided, invoiceID)
 	asyncRevenueFactsUpdate(ctx, params, "revert", invoiceID,
 		func(ctx context.Context, rs interfaces.RevenueService) error {
 			return rs.RevertInvoiceFacts(ctx, invoiceID)
 		})
 	postInvoiceJournal(ctx, params, invoiceID)
+	rematchBankTransactions(ctx, params, customerID)
+}
+
+// rematchBankTransactions asks the environment's rematch workflow to match the customer's pending bank lines again,
+// after the commit and off the request path; best effort. A finalize or void with no line the rematch could change
+// starts nothing.
+func rematchBankTransactions(ctx context.Context, params ServiceParams, customerID string) {
+	if customerID == "" || params.BankTransactionRepo == nil {
+		return
+	}
+	detached := types.WithoutDBTransaction(context.WithoutCancel(ctx))
+
+	start := func() {
+		temporalSvc := temporalservice.GetGlobalTemporalService()
+		if temporalSvc == nil {
+			return
+		}
+		needed, err := rematchNeeded(detached, params, customerID)
+		if err != nil {
+			params.Logger.Error(detached, "failed to check for bank transactions to rematch", "error", err, "customer_id", customerID)
+			return
+		}
+		if !needed {
+			return
+		}
+
+		asyncCtx, cancel := context.WithTimeout(detached, 30*time.Second)
+		go func() {
+			defer cancel()
+			defer func() {
+				if r := recover(); r != nil {
+					params.Logger.Error(asyncCtx, "panic while requesting a bank transaction rematch",
+						"error", fmt.Sprintf("%v", r),
+						"customer_id", customerID)
+				}
+			}()
+
+			if err := signalBankTransactionRematch(asyncCtx, temporalSvc, customerID); err != nil {
+				params.Logger.Error(asyncCtx, "failed to request a bank transaction rematch",
+					"error", err,
+					"customer_id", customerID)
+			}
+		}()
+	}
+
+	if !types.RegisterPostCommit(ctx, start) {
+		start()
+	}
+}
+
+// rematchNeeded reports a PENDING bank line a rematch for the customer could change: one whose customer (chosen or
+// suggested) is this customer, or that has none yet. One indexed row at most is read.
+func rematchNeeded(ctx context.Context, params ServiceParams, customerID string) (bool, error) {
+	filter := &types.BankTransactionFilter{
+		QueryFilter:            types.NewDefaultQueryFilter(),
+		ReconciliationStatuses: []types.BankTransactionStatus{types.BankTransactionStatusPending},
+		CustomerOrUnresolved:   customerID,
+	}
+	filter.Limit = lo.ToPtr(1)
+	pending, err := params.BankTransactionRepo.List(ctx, filter)
+	if err != nil {
+		return false, err
+	}
+	return len(pending) > 0, nil
+}
+
+// signalBankTransactionRematch signals the customer to the environment's rematch workflow, starting it when none is
+// open.
+func signalBankTransactionRematch(ctx context.Context, temporalSvc temporalservice.TemporalService, customerID string) error {
+	in := models.BankTransactionRematchWorkflowInput{TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx)}
+	_, err := temporalSvc.SignalWithStartWorkflow(ctx, models.BankTransactionRematchSignal, customerID, models.StartWorkflowOptions{
+		ID:        in.WorkflowID(),
+		TaskQueue: types.TemporalBankTransactionRematchWorkflow.TaskQueueName(),
+	}, types.TemporalBankTransactionRematchWorkflow, in)
+	return err
 }
 
 // postInvoiceJournal posts the invoice's journal entries after commit.
@@ -65,8 +141,8 @@ func postInvoiceJournal(ctx context.Context, params ServiceParams, invoiceID str
 	})
 }
 
-// postPaymentJournal posts the payment's journal entries after commit.
-func postPaymentJournal(ctx context.Context, params ServiceParams, paymentID string) {
+// PostPaymentJournal posts the payment's journal entries after commit.
+func PostPaymentJournal(ctx context.Context, params ServiceParams, paymentID string) {
 	asyncRevRecUpdate(ctx, params, "payment journal", paymentID, func(ctx context.Context) error {
 		p, err := params.PaymentRepo.Get(ctx, paymentID)
 		if err != nil {

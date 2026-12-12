@@ -76,6 +76,7 @@ func (r *paymentRepository) Create(ctx context.Context, p *domainPayment.Payment
 							SetNillableGatewayPaymentID(p.GatewayPaymentID).
 							SetNillableConnectionID(p.ConnectionID).
 							SetNillableGatewayTrackingID(p.GatewayTrackingID).
+							SetNillableBankTransactionID(p.BankTransactionID).
 							SetGatewayMetadata(p.GatewayMetadata).
 							SetAmount(p.Amount).
 							SetCurrency(p.Currency).
@@ -875,6 +876,12 @@ func (o PaymentQueryOptions) applyEntityQueryOptions(_ context.Context, f *types
 	}
 
 	// Apply gateway tracking ID filter if specified
+	if f.BankTransactionID != nil {
+		query = query.Where(payment.BankTransactionID(*f.BankTransactionID))
+	}
+	if len(f.BankTransactionIDs) > 0 {
+		query = query.Where(payment.BankTransactionIDIn(f.BankTransactionIDs...))
+	}
 	if f.GatewayTrackingID != nil {
 		query = query.Where(payment.GatewayTrackingID(*f.GatewayTrackingID))
 	}

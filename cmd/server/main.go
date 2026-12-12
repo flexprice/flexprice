@@ -28,6 +28,7 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/service"
 	accountingperiodsvc "github.com/flexprice/flexprice/internal/ee/service/accountingperiod"
 	adminsvc "github.com/flexprice/flexprice/internal/ee/service/admin"
+	"github.com/flexprice/flexprice/internal/ee/service/banktransaction"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
@@ -196,6 +197,8 @@ func main() {
 			repository.NewPaymentRepository,
 			repository.NewPaymentMethodRepository,
 			repository.NewRefundRepository,
+			repository.NewBankTransactionRepository,
+			repository.NewCustomerAliasRepository,
 			repository.NewTaskRepository,
 			repository.NewTaxAppliedRepository,
 			repository.NewSecretRepository,
@@ -335,6 +338,8 @@ func main() {
 			service.NewEntitlementGrantService,
 			service.NewPaymentService,
 			service.NewPaymentProcessorService,
+			banktransaction.NewPaymentMatchingService,
+			banktransaction.NewPaymentImportService,
 			service.NewTaskService,
 			service.NewSecretService,
 			service.NewOnboardingService,
@@ -451,6 +456,8 @@ func provideHandlers(
 	entitlementService service.EntitlementService,
 	paymentService service.PaymentService,
 	paymentProcessorService service.PaymentProcessorService,
+	paymentMatchingService banktransaction.PaymentMatchingService,
+	paymentImportService banktransaction.PaymentImportService,
 	taskService service.TaskService,
 	secretService service.SecretService,
 	onboardingService service.OnboardingService,
@@ -538,6 +545,7 @@ func provideHandlers(
 		Reminders:                v1.NewReminderHandler(reminderService, logger),
 		Entitlement:              v1.NewEntitlementHandler(entitlementService, logger),
 		Payment:                  v1.NewPaymentHandler(paymentService, paymentProcessorService, logger),
+		PaymentMatching:          v1.NewPaymentMatchingHandler(paymentMatchingService, paymentImportService),
 		Task:                     v1.NewTaskHandler(taskService, temporalService, logger),
 		Secret:                   v1.NewSecretHandler(secretService, logger),
 		Tax:                      v1.NewTaxHandler(taxService, logger),
@@ -730,6 +738,7 @@ func startServer(
 	params service.ServiceParams,
 	chStore *clickhouse.ClickHouseStore,
 	contractIngest contractsvc.ContractIngestService,
+	bankTransactions banktransaction.PaymentMatchingService,
 ) {
 	mode := cfg.Deployment.Mode
 	if mode == "" {
@@ -746,7 +755,7 @@ func startServer(
 		// Register all handlers and start router once
 		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, cfg, true)
 		startRouter(lc, router, log)
-		startTemporalWorker(lc, log, temporalClient, temporalService, params, webhookService, chStore, contractIngest)
+		startTemporalWorker(lc, log, temporalClient, temporalService, params, webhookService, chStore, contractIngest, bankTransactions)
 
 		// Registered last so fx's reverse-order stop drains HTTP before deps close.
 		startAPIServer(lc, r, cfg, log)
@@ -764,7 +773,7 @@ func startServer(
 		// consumed and delivered via Svix/native in the same process.
 		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, cfg, false)
 		startRouter(lc, router, log)
-		startTemporalWorker(lc, log, temporalClient, temporalService, params, webhookService, chStore, contractIngest)
+		startTemporalWorker(lc, log, temporalClient, temporalService, params, webhookService, chStore, contractIngest, bankTransactions)
 	case types.ModeConsumer:
 		if consumer == nil {
 			log.Fatal(context.Background(), "Kafka consumer required for consumer mode")
@@ -789,6 +798,7 @@ func startTemporalWorker(
 	webhookService *webhook.WebhookService,
 	chStore *clickhouse.ClickHouseStore,
 	contractIngest contractsvc.ContractIngestService,
+	bankTransactions banktransaction.PaymentMatchingService,
 ) {
 	lc.Append(fx.Hook{
 		OnStart: func(ctx context.Context) (err error) {
@@ -816,7 +826,7 @@ func startTemporalWorker(
 			}()
 
 			// Register workflows and activities first (this creates the workers)
-			if err := temporal.RegisterWorkflowsAndActivities(temporalService, params, webhookService, chStore, contractIngest); err != nil {
+			if err := temporal.RegisterWorkflowsAndActivities(temporalService, params, webhookService, chStore, contractIngest, bankTransactions); err != nil {
 				return fmt.Errorf("failed to register workflows and activities: %w", err)
 			}
 
@@ -989,12 +999,12 @@ func serviceParamsProviders() fx.Option {
 	return fx.Provide(
 		fx.Annotate(revenue.New, fx.ParamTags(`name:"base"`)),
 		fx.Annotate(selfbilling.New, fx.ParamTags(`name:"base"`)),
-		fx.Annotate(enrichServiceParams, fx.ParamTags(`name:"base"`, ``, ``, ``)),
+		fx.Annotate(enrichServiceParams, fx.ParamTags(`name:"base"`, ``, ``)),
 	)
 }
 
 // enrichServiceParams returns the ServiceParams the rest of the app consumes: the base params plus
-// the revenue-facts service the invoice hooks call and the self-billing hook.
+// the revenue-facts service the invoice hooks call, the self-billing hook and the RBAC service.
 func enrichServiceParams(base service.ServiceParams, revenueFacts interfaces.RevenueService, selfBilling selfbilling.Service, rbacService *rbac.RBACService) service.ServiceParams {
 	base.RevenueFacts = revenueFacts
 	base.SelfBilling = selfBilling

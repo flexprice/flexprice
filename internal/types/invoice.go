@@ -512,6 +512,9 @@ type InvoiceFilter struct {
 	// Use this to retrieve specific invoices when you know their exact identifiers
 	InvoiceIDs []string `json:"invoice_ids,omitempty" form:"invoice_ids"`
 
+	// InvoiceNumberContains keeps invoices whose number contains it, ignoring case. Internal only.
+	InvoiceNumberContains string `json:"-" form:"-"`
+
 	// customer_id filters invoices for a specific customer using FlexPrice's internal customer ID
 	// This is the ID returned by FlexPrice when creating or retrieving customers
 	CustomerID string `json:"customer_id,omitempty" form:"customer_id"`
@@ -534,8 +537,8 @@ type InvoiceFilter struct {
 	// Use this to separate recurring charges from one-time fees or credit adjustments
 	InvoiceType InvoiceType `json:"invoice_type,omitempty" form:"invoice_type"`
 
-	// currency filters invoices by their currency (ISO 4217 code, e.g. "usd", "eur").
-	// Matches on the invoices.currency column exactly.
+	// currency filters invoices by their currency (ISO 4217 code, e.g. "usd", "eur"), in any case; invoices store
+	// it lowercase.
 	Currency string `json:"currency,omitempty" form:"currency"`
 
 	// invoice_status filters by the current state of invoices in their lifecycle

@@ -129,6 +129,15 @@ func (c *temporalClient) SignalWorkflow(ctx context.Context, workflowID, runID, 
 	return c.client.SignalWorkflow(ctx, workflowID, runID, signalName, arg)
 }
 
+// SignalWithStartWorkflow implements TemporalClient
+func (c *temporalClient) SignalWithStartWorkflow(ctx context.Context, signalName string, signalArg interface{}, options models.StartWorkflowOptions, workflow interface{}, args ...interface{}) (models.WorkflowRun, error) {
+	run, err := c.client.SignalWithStartWorkflow(ctx, options.ID, signalName, signalArg, options.ToSDKOptions(), workflow, args...)
+	if err != nil {
+		return nil, err
+	}
+	return models.NewWorkflowRun(run), nil
+}
+
 // QueryWorkflow implements TemporalClient
 func (c *temporalClient) QueryWorkflow(ctx context.Context, workflowID, runID, queryType string, args ...interface{}) (interface{}, error) {
 	response, err := c.client.QueryWorkflow(ctx, workflowID, runID, queryType, args...)

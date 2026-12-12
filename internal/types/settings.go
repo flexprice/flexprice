@@ -45,6 +45,8 @@ const (
 	SettingKeyBillingEntityConfig         SettingKey = "billing_entity_config"
 	SettingKeyEmailNotificationConfig     SettingKey = "email_notification_config"
 	SettingKeyCollectionsConfig           SettingKey = "collections_config"
+	SettingKeyBankStatementAccounts       SettingKey = "bank_statement_accounts"
+	SettingKeyBankTransactionAutoApply    SettingKey = "bank_transaction_auto_apply"
 )
 
 func (s *SettingKey) Validate() error {
@@ -76,6 +78,8 @@ func (s *SettingKey) Validate() error {
 		SettingKeyBillingEntityConfig,
 		SettingKeyEmailNotificationConfig,
 		SettingKeyCollectionsConfig,
+		SettingKeyBankStatementAccounts,
+		SettingKeyBankTransactionAutoApply,
 	}
 
 	if !lo.Contains(allowedKeys, *s) {
@@ -1030,6 +1034,16 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 			DefaultValue: map[string]interface{}{"enabled": false},
 			Description:  "Enable Collections (the board and payment reminders); needs emails to be enabled",
 		},
+		SettingKeyBankStatementAccounts: {
+			Key:          SettingKeyBankStatementAccounts,
+			DefaultValue: map[string]interface{}{"accounts": map[string]interface{}{}},
+			Description:  "How each bank account's statements read: column mapping, date order and currency, saved on import",
+		},
+		SettingKeyBankTransactionAutoApply: {
+			Key:          SettingKeyBankTransactionAutoApply,
+			DefaultValue: map[string]interface{}{"enabled": false, "min_confidence": "0.90"},
+			Description:  "Confirm bank lines without a person when the match is certain: an exact amount and a rule confidence of at least min_confidence",
+		},
 	}, nil
 }
 
@@ -1234,6 +1248,17 @@ func ValidateSettingValue(key SettingKey, value map[string]interface{}) error {
 
 	case SettingKeyCollectionsConfig:
 		cfg, err := utils.ToStruct[CollectionsConfig](value)
+		if err != nil {
+			return err
+		}
+		return cfg.Validate()
+
+	case SettingKeyBankStatementAccounts:
+		_, err := utils.ToStruct[BankStatementAccountsConfig](value)
+		return err
+
+	case SettingKeyBankTransactionAutoApply:
+		cfg, err := utils.ToStruct[BankTransactionAutoApplyConfig](value)
 		if err != nil {
 			return err
 		}

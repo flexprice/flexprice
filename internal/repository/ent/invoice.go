@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
@@ -637,6 +638,11 @@ func (r *invoiceRepository) Update(ctx context.Context, inv *domainInvoice.Invoi
 		SetSubtotal(inv.Subtotal).
 		SetTotalDiscount(inv.TotalDiscount).
 		AddVersion(1) // Increment version atomically
+
+	// paid_at follows the payment status: an invoice no longer paid (a payment undone or failed) loses it.
+	if inv.PaidAt == nil && inv.PaymentStatus != types.PaymentStatusSucceeded && inv.PaymentStatus != types.PaymentStatusOverpaid {
+		query.ClearPaidAt()
+	}
 
 	// Never cleared: the denomination is written once at creation and is what every amount on
 	// the row was derived from. An update from a struct that did not load it would
@@ -1301,10 +1307,13 @@ func (o InvoiceQueryOptions) applyEntityQueryOptions(ctx context.Context, f *typ
 		query = query.Where(invoice.InvoiceType(f.InvoiceType))
 	}
 	if f.Currency != "" {
-		query = query.Where(invoice.Currency(f.Currency))
+		query = query.Where(invoice.Currency(strings.ToLower(f.Currency)))
 	}
 	if len(f.InvoiceIDs) > 0 {
 		query = query.Where(invoice.IDIn(f.InvoiceIDs...))
+	}
+	if f.InvoiceNumberContains != "" {
+		query = query.Where(invoice.InvoiceNumberContainsFold(f.InvoiceNumberContains))
 	}
 	if len(f.InvoiceStatus) > 0 {
 		query = query.Where(invoice.InvoiceStatusIn(f.InvoiceStatus...))

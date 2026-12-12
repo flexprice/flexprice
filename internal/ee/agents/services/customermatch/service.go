@@ -60,7 +60,8 @@ func (s *CustomerMatchService) Match(ctx context.Context, req *MatchRequest, dir
 	defer cancel()
 
 	run := &matchRun{
-		messages: []openrouter.Message{s.textMessage(openrouter.RoleSystem, systemPrompt), s.textMessage(openrouter.RoleUser, s.userPrompt(req))},
+		request:  req,
+		messages: []openrouter.Message{s.textMessage(openrouter.RoleSystem, s.systemPrompt(req)), s.textMessage(openrouter.RoleUser, s.userPrompt(req))},
 		seen:     map[string]bool{},
 		result:   &MatchResult{Candidates: []Candidate{}, Usage: &openrouter.Usage{}},
 	}
@@ -92,6 +93,7 @@ func (s *CustomerMatchService) Match(ctx context.Context, req *MatchRequest, dir
 }
 
 type matchRun struct {
+	request  *MatchRequest
 	messages []openrouter.Message
 	seen     map[string]bool
 	result   *MatchResult
@@ -102,7 +104,7 @@ func (s *CustomerMatchService) step(ctx context.Context, run *matchRun, director
 	resp, err := s.client.Complete(ctx, &openrouter.Request{
 		Model:      s.modelName(),
 		Messages:   run.messages,
-		Tools:      s.tools(),
+		Tools:      s.tools(run.request),
 		ToolChoice: &choice,
 	})
 	if err != nil {
@@ -184,7 +186,34 @@ func (s *CustomerMatchService) applySubmission(run *matchRun, arguments string) 
 			run.result.BestCustomerID = best
 		}
 	}
+	if run.request.Subject == MatchSubjectPayment {
+		run.result.Extracted = s.cleanExtraction(sub.Extracted)
+	}
 	return nil
+}
+
+// cleanExtraction trims and caps what the model read from a payment; the caller decides what to trust.
+func (s *CustomerMatchService) cleanExtraction(e *PaymentExtraction) *PaymentExtraction {
+	if e == nil {
+		return nil
+	}
+	clean := &PaymentExtraction{InvoiceReferences: []string{}, RemittanceLines: []RemittanceLine{}}
+	if e.PayerName != nil && strings.TrimSpace(*e.PayerName) != "" {
+		clean.PayerName = lo.ToPtr(strings.TrimSpace(*e.PayerName))
+	}
+	for _, ref := range e.InvoiceReferences {
+		if ref = strings.TrimSpace(ref); ref != "" && len(clean.InvoiceReferences) < maxExtracted {
+			clean.InvoiceReferences = append(clean.InvoiceReferences, ref)
+		}
+	}
+	for _, line := range e.RemittanceLines {
+		line.InvoiceNumber, line.Amount = strings.TrimSpace(line.InvoiceNumber), strings.TrimSpace(line.Amount)
+		if line.InvoiceNumber != "" && len(clean.RemittanceLines) < maxExtracted {
+			clean.RemittanceLines = append(clean.RemittanceLines, line)
+		}
+	}
+	clean.InvoiceReferences = lo.Uniq(clean.InvoiceReferences)
+	return clean
 }
 
 func (s *CustomerMatchService) finish(ctx context.Context, run *matchRun) *MatchResult {
@@ -203,7 +232,8 @@ func (s *CustomerMatchService) validateRequest(req *MatchRequest, directory Cust
 			WithHint("Customer matching is not set up").
 			Mark(ierr.ErrInternal)
 	}
-	if req == nil || (strings.TrimSpace(req.LegalName) == "" && strings.TrimSpace(req.BillingEmail) == "") {
+	payment := req != nil && req.Subject == MatchSubjectPayment && strings.TrimSpace(req.Narration) != ""
+	if req == nil || (strings.TrimSpace(req.LegalName) == "" && strings.TrimSpace(req.BillingEmail) == "" && !payment) {
 		return ierr.NewError("legal name or billing email is required").
 			WithHint("The contract has no customer name or email to match").
 			Mark(ierr.ErrValidation)
@@ -218,7 +248,17 @@ func (s *CustomerMatchService) validateRequest(req *MatchRequest, directory Cust
 
 func (s *CustomerMatchService) userPrompt(req *MatchRequest) string {
 	b, _ := json.MarshalIndent(req, "", "  ")
+	if req.Subject == MatchSubjectPayment {
+		return "Payer details from the bank statement:\n" + string(b)
+	}
 	return "Customer details extracted from the contract:\n" + string(b)
+}
+
+func (s *CustomerMatchService) systemPrompt(req *MatchRequest) string {
+	if req.Subject == MatchSubjectPayment {
+		return paymentSystemPrompt
+	}
+	return systemPrompt
 }
 
 func (s *CustomerMatchService) textMessage(role, text string) openrouter.Message {

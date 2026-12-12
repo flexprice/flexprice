@@ -50,6 +50,20 @@ func SetSpanSuccess(span *tracing.Span) {
 	span.SetStatusOK()
 }
 
+// endRepositorySpan marks the span failed when err is set, else successful, and finishes it. Deferred with a named
+// error result, it covers every return of a method.
+func endRepositorySpan(span *tracing.Span, err error) {
+	if span == nil {
+		return
+	}
+	if err != nil {
+		SetSpanError(span, err)
+	} else {
+		SetSpanSuccess(span)
+	}
+	FinishSpan(span)
+}
+
 // afterCommit runs fn once the surrounding transaction commits, or now when there is none.
 func afterCommit(ctx context.Context, fn func()) {
 	if !types.RegisterPostCommit(ctx, fn) {

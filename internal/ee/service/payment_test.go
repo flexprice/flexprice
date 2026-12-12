@@ -12,6 +12,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/payment"
+	"github.com/flexprice/flexprice/internal/domain/wallet"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/metrics/metricstest"
 	"github.com/flexprice/flexprice/internal/testutil"
@@ -485,6 +486,53 @@ func (s *PaymentServiceSuite) TestGetPayment_SkipGatewaySync() {
 	s.Equal(types.PaymentStatusPending, got.PaymentStatus)
 	s.Equal("plink_stored", lo.FromPtr(got.GatewayTrackingID))
 	s.Equal(s.testData.invoice.InvoiceNumber, got.InvoiceNumber)
+}
+
+// Every payment on the list and detail names its customer: the invoice's, the wallet's, or the one it pays.
+func (s *PaymentServiceSuite) TestPaymentResponsesNameTheCustomer() {
+	ctx := s.GetContext()
+	other := &customer.Customer{ID: "cust_wallet_owner", ExternalID: "ext_wallet_owner", Name: "Wallet Owner", BaseModel: types.GetDefaultBaseModel(ctx)}
+	s.Require().NoError(s.GetStores().CustomerRepo.Create(ctx, other))
+	w := &wallet.Wallet{ID: "wallet_pay_customer", CustomerID: other.ID, Currency: "usd", WalletStatus: types.WalletStatusActive, BaseModel: types.GetDefaultBaseModel(ctx)}
+	s.Require().NoError(s.GetStores().WalletRepo.CreateWallet(ctx, w))
+
+	tests := []struct {
+		id              string
+		destinationType types.PaymentDestinationType
+		destinationID   string
+		wantID          string
+		wantName        string
+	}{
+		{"pay_to_invoice", types.PaymentDestinationTypeInvoice, s.testData.invoice.ID, s.testData.customer.ID, "Test Customer"},
+		{"pay_to_wallet", types.PaymentDestinationTypeWallet, w.ID, other.ID, "Wallet Owner"},
+		{"pay_to_customer", types.PaymentDestinationTypeCustomer, other.ID, other.ID, "Wallet Owner"},
+		{"pay_to_missing_invoice", types.PaymentDestinationTypeInvoice, "inv_missing", "", ""},
+	}
+	for _, tt := range tests {
+		s.Require().NoError(s.GetStores().PaymentRepo.Create(ctx, &payment.Payment{
+			ID: tt.id, IdempotencyKey: tt.id, DestinationType: tt.destinationType, DestinationID: tt.destinationID,
+			PaymentMethodType: types.PaymentMethodTypeOffline, PaymentStatus: types.PaymentStatusSucceeded,
+			Amount: decimal.NewFromInt(10), Currency: "usd", BaseModel: types.GetDefaultBaseModel(ctx),
+		}))
+	}
+
+	list, err := s.service.ListPayments(ctx, &types.PaymentFilter{QueryFilter: types.NewNoLimitQueryFilter()})
+	s.Require().NoError(err)
+	byID := lo.SliceToMap(list.Items, func(p *dto.PaymentResponse) (string, *dto.PaymentResponse) { return p.ID, p })
+	for _, tt := range tests {
+		s.Run(tt.id, func() {
+			listed := byID[tt.id]
+			s.Require().NotNil(listed)
+			s.Equal(tt.wantID, lo.FromPtr(listed.CustomerID))
+			s.Equal(tt.wantName, lo.FromPtr(listed.CustomerName))
+
+			got, err := s.service.GetPayment(ctx, dto.GetPaymentRequest{ID: tt.id, SkipGatewaySync: true})
+			s.Require().NoError(err)
+			s.Equal(tt.wantID, lo.FromPtr(got.CustomerID))
+			s.Equal(tt.wantName, lo.FromPtr(got.CustomerName))
+		})
+	}
+	s.Equal(s.testData.invoice.InvoiceNumber, byID["pay_to_invoice"].InvoiceNumber)
 }
 
 // TestCreatePayment_CustomerDestination_ValidatesCustomer covers the VAPT fix:

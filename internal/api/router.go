@@ -50,6 +50,7 @@ type Handlers struct {
 	Entitlement              *v1.EntitlementHandler
 	CreditGrant              *v1.CreditGrantHandler
 	Payment                  *v1.PaymentHandler
+	PaymentMatching          *v1.PaymentMatchingHandler
 	Task                     *v1.TaskHandler
 	Secret                   *v1.SecretHandler
 	Costsheet                *v1.CostsheetHandler
@@ -549,6 +550,7 @@ func NewRouter(
 			invoices.POST("", write(types.EntityInvoice, types.ActionWrite), handlers.Invoice.CreateOneOffInvoice)
 			invoices.GET("", observe(types.EntityInvoice), handlers.Invoice.ListInvoices)
 			invoices.GET("/:id", observe(types.EntityInvoice), handlers.Invoice.GetInvoice)
+			invoices.GET("/:id/payment-candidates", observe(types.EntityPayment), handlers.PaymentMatching.InvoiceCandidates)
 			invoices.PUT("/:id", write(types.EntityInvoice, types.ActionWrite), handlers.Invoice.UpdateInvoice)
 			invoices.POST("/:id/modify/execute", write(types.EntityInvoice, types.ActionWrite), handlers.InvoiceModification.Execute)
 			invoices.POST("/:id/finalize", write(types.EntityInvoice, types.ActionWrite), handlers.Invoice.FinalizeInvoice)
@@ -628,6 +630,29 @@ func NewRouter(
 			creditGrant.GET("/:id", observe(types.EntityCreditGrant), handlers.CreditGrant.GetCreditGrant)
 			creditGrant.PUT("/:id", write(types.EntityCreditGrant, types.ActionWrite), handlers.CreditGrant.UpdateCreditGrant)
 			creditGrant.DELETE("/:id", write(types.EntityCreditGrant, types.ActionWrite), handlers.CreditGrant.DeleteCreditGrant)
+		}
+
+		customerAliases := v1Private.Group("/customer-aliases")
+		{
+			customerAliases.GET("", observe(types.EntityPayment), handlers.PaymentMatching.ListCustomerAliases)
+			customerAliases.DELETE("/:id", write(types.EntityPayment, types.ActionWrite), handlers.PaymentMatching.DeleteCustomerAlias)
+		}
+
+		v1Private.GET("/transactions", observe(types.EntityPayment), handlers.PaymentMatching.ListTransactions)
+		bankTransactions := v1Private.Group("/bank-transactions")
+		{
+			bankTransactions.POST("/imports/preview", middleware.BodyLimitMiddleware(middleware.MaxPaymentImportBodyBytes), write(types.EntityPayment, types.ActionWrite), handlers.PaymentMatching.PreviewImport)
+			bankTransactions.POST("/imports/commit", middleware.BodyLimitMiddleware(middleware.MaxPaymentImportBodyBytes), write(types.EntityPayment, types.ActionWrite), handlers.PaymentMatching.CommitImport)
+			bankTransactions.GET("/imports", observe(types.EntityPayment), handlers.PaymentMatching.ListImports)
+			bankTransactions.GET("/imports/:content_sha256/progress", observe(types.EntityPayment), handlers.PaymentMatching.GetImportProgress)
+			bankTransactions.POST("/imports/:content_sha256/classify", write(types.EntityPayment, types.ActionWrite), handlers.PaymentMatching.ResumeImportClassification)
+			bankTransactions.POST("/confirm-batch", write(types.EntityPayment, types.ActionWrite), handlers.PaymentMatching.ConfirmBatch)
+			bankTransactions.GET("/:id", observe(types.EntityPayment), handlers.PaymentMatching.GetBankTransaction)
+			bankTransactions.PUT("/:id", write(types.EntityPayment, types.ActionWrite), handlers.PaymentMatching.UpdateBankTransaction)
+			bankTransactions.POST("/:id/confirm", write(types.EntityPayment, types.ActionWrite), handlers.PaymentMatching.ConfirmBankTransaction)
+			bankTransactions.POST("/:id/reopen", write(types.EntityPayment, types.ActionWrite), handlers.PaymentMatching.ReopenBankTransaction)
+			bankTransactions.POST("/:id/ignore", write(types.EntityPayment, types.ActionWrite), handlers.PaymentMatching.IgnoreBankTransaction)
+			bankTransactions.POST("/:id/duplicate", write(types.EntityPayment, types.ActionWrite), handlers.PaymentMatching.MarkBankTransactionDuplicate)
 		}
 
 		payments := v1Private.Group("/payments")

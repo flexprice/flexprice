@@ -208,6 +208,8 @@ const (
 	// PaymentDestinationTypeCustomer is used when the payment's purpose is to tokenize
 	// a payment method for a customer (auth charge that is voided after the token is saved).
 	PaymentDestinationTypeCustomer PaymentDestinationType = "CUSTOMER"
+	// PaymentDestinationTypeWallet is money kept as wallet credit; destination_id is the wallet.
+	PaymentDestinationTypeWallet PaymentDestinationType = "WALLET"
 )
 
 func (s PaymentDestinationType) String() string {
@@ -218,6 +220,7 @@ func (s PaymentDestinationType) Validate() error {
 	allowed := []PaymentDestinationType{
 		PaymentDestinationTypeInvoice,
 		PaymentDestinationTypeCustomer,
+		PaymentDestinationTypeWallet,
 	}
 	if !lo.Contains(allowed, s) {
 		return ierr.NewError("invalid payment destination type").
@@ -245,12 +248,16 @@ type PaymentFilter struct {
 	Currency          *string  `form:"currency"`
 	GatewayPaymentID  *string  `form:"gateway_payment_id"`
 	GatewayTrackingID *string  `form:"gateway_tracking_id"` // For filtering by gateway tracking ID
+	// BankTransactionID keeps the payments a confirmed bank statement line wrote.
+	BankTransactionID *string `form:"bank_transaction_id"`
 
 	// UpdatedAtGTE bounds updated_at, which every lifecycle change bumps.
 	UpdatedAtGTE *time.Time `form:"updated_at_gte"`
 
 	// PaymentStatuses matches any of these statuses; internal only.
 	PaymentStatuses []PaymentStatus `form:"-" json:"-"`
+	// BankTransactionIDs keeps the payments any of these bank lines wrote; internal only.
+	BankTransactionIDs []string `form:"-" json:"-"`
 }
 
 // NewNoLimitPaymentFilter creates a new payment filter with no limit
@@ -544,3 +551,7 @@ type PaymentAttemptDetails struct {
 	PaymentMethod *InstrumentDetails   `json:"payment_method,omitempty"`
 	Error         *PaymentAttemptError `json:"error,omitempty"`
 }
+
+// PaymentMetadataBankTransactionUndone marks a payment voided by undoing its bank line's confirmation, so the line's
+// current payments can be told apart from those of an earlier confirmation. Only undo sets it.
+const PaymentMetadataBankTransactionUndone = "bank_transaction_undone"

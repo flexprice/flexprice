@@ -107,6 +107,19 @@ func (s *invoiceService) isInvoiceGatedOnCheckout(ctx context.Context, inv *invo
 	return gatedSession, gatedSession.ID == callerSessionID, nil
 }
 
+// CheckInvoiceCheckoutGate refuses an operation on an invoice an open checkout session is collecting; callers outside
+// the service package (bank lines) use it before paying an invoice.
+func CheckInvoiceCheckoutGate(ctx context.Context, params ServiceParams, inv *invoice.Invoice, operation string) error {
+	gated, _, err := NewInvoiceService(params).(*invoiceService).isInvoiceGatedOnCheckout(ctx, inv, "")
+	if err != nil {
+		return err
+	}
+	if gated != nil {
+		return errInvoiceCheckoutGated(inv.ID, operation)
+	}
+	return nil
+}
+
 func errInvoiceCheckoutGated(invoiceID, operation string) error {
 	return ierr.NewError("invoice is gated by an active checkout session").
 		WithHintf("Cancel the checkout session before you %s this invoice", operation).

@@ -17,6 +17,8 @@ const (
 	SystemEntityTypePayment         SystemEntityType = "payment"
 	SystemEntityTypeCreditNote      SystemEntityType = "credit_note"
 	SystemEntityTypeRefund          SystemEntityType = "refund"
+	SystemEntityTypeBankTransaction SystemEntityType = "bank_transaction"
+	SystemEntityTypeCustomerAlias   SystemEntityType = "customer_alias"
 	SystemEntityTypeWallet          SystemEntityType = "wallet"
 	SystemEntityTypeEntitlement     SystemEntityType = "entitlement"
 	SystemEntityTypeCheckoutSession SystemEntityType = "checkout_session"

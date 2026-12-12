@@ -20,7 +20,15 @@ type toolOutput struct {
 	Error     string           `json:"error,omitempty"`
 }
 
-func (s *CustomerMatchService) tools() []openrouter.Tool {
+func (s *CustomerMatchService) tools(req *MatchRequest) []openrouter.Tool {
+	tools := s.lookupTools()
+	if req.Subject == MatchSubjectPayment {
+		return append(tools, s.paymentSubmitTool())
+	}
+	return append(tools, s.contractSubmitTool())
+}
+
+func (s *CustomerMatchService) lookupTools() []openrouter.Tool {
 	return []openrouter.Tool{
 		s.tool(toolSearchByName,
 			"Find customers whose name contains the query, case-insensitive. Call it again with variants of the name.",
@@ -38,28 +46,54 @@ func (s *CustomerMatchService) tools() []openrouter.Tool {
 			s.object(map[string]any{
 				"customer_id": s.str("A customer id returned by a search"),
 			})),
-		s.tool(toolSubmitMatch,
-			"Submit the final answer. Call exactly once.",
-			s.object(map[string]any{
-				"best_customer_id": map[string]any{
-					"type":        []string{"string", "null"},
-					"description": "The matching customer id, or null when there is no single confident match",
-				},
-				"candidates": map[string]any{
-					"type":        "array",
-					"description": "Plausible customers, best first; empty when nothing fits",
-					"items": s.object(map[string]any{
-						"customer_id": s.str("A customer id returned by a tool"),
-						"confidence":  map[string]any{"type": "integer", "description": "0-100"},
-						"evidence": map[string]any{
-							"type":  "array",
-							"items": map[string]any{"type": "string", "enum": evidenceKinds},
-						},
-						"reason": s.str("One short sentence explaining the score"),
-					}),
-				},
-			})),
 	}
+}
+
+func (s *CustomerMatchService) matchFields() map[string]any {
+	return map[string]any{
+		"best_customer_id": map[string]any{
+			"type":        []string{"string", "null"},
+			"description": "The matching customer id, or null when there is no single confident match",
+		},
+		"candidates": map[string]any{
+			"type":        "array",
+			"description": "Plausible customers, best first; empty when nothing fits",
+			"items": s.object(map[string]any{
+				"customer_id": s.str("A customer id returned by a tool"),
+				"confidence":  map[string]any{"type": "integer", "description": "0-100"},
+				"evidence": map[string]any{
+					"type":  "array",
+					"items": map[string]any{"type": "string", "enum": evidenceKinds},
+				},
+				"reason": s.str("One short sentence explaining the score"),
+			}),
+		},
+	}
+}
+
+func (s *CustomerMatchService) contractSubmitTool() openrouter.Tool {
+	return s.tool(toolSubmitMatch, "Submit the final answer. Call exactly once.", s.object(s.matchFields()))
+}
+
+// paymentSubmitTool adds what was read from the payment.
+func (s *CustomerMatchService) paymentSubmitTool() openrouter.Tool {
+	fields := s.matchFields()
+	fields["extracted"] = s.object(map[string]any{
+		"payer_name": map[string]any{"type": []string{"string", "null"}, "description": "The payer's name as written, null if none"},
+		"invoice_references": map[string]any{
+			"type": "array", "items": map[string]any{"type": "string"},
+			"description": "Invoice numbers written in the narration or memo, as written",
+		},
+		"remittance_lines": map[string]any{
+			"type":        "array",
+			"description": "Invoice and amount pairs the payer stated; empty when none are stated",
+			"items": s.object(map[string]any{
+				"invoice_number": s.str("An invoice number as written"),
+				"amount":         s.str("The amount stated for it, digits and a decimal point only"),
+			}),
+		},
+	})
+	return s.tool(toolSubmitMatch, "Submit the final answer. Call exactly once.", s.object(fields))
 }
 
 func (s *CustomerMatchService) tool(name, description string, params map[string]any) openrouter.Tool {

@@ -261,7 +261,7 @@ func (p *paymentProcessor) ProcessPayment(ctx context.Context, id string) (*paym
 
 	// If payment succeeded, handle post-processing
 	if paymentObj.PaymentStatus == types.PaymentStatusSucceeded {
-		postPaymentJournal(ctx, p.ServiceParams, paymentObj.ID)
+		PostPaymentJournal(ctx, p.ServiceParams, paymentObj.ID)
 		if err := p.handlePostProcessing(ctx, paymentObj); err != nil {
 			p.Logger.Error(ctx, "failed to handle post-processing", "error", err, "payment_id", paymentObj.ID)
 			// Note: We don't return this error as the payment itself was successful
@@ -1071,7 +1071,7 @@ func (p *paymentProcessor) handleInvoicePostProcessing(ctx context.Context, paym
 	// This path finalizes without performFinalizeInvoiceActions, so it emits
 	// the finalized webhook + facts flip itself.
 	if finalizedNow {
-		notifyInvoiceFinalized(ctx, p.ServiceParams, invoice.ID)
+		notifyInvoiceFinalized(ctx, p.ServiceParams, invoice.ID, invoice.CustomerID)
 	}
 
 	// Check if this invoice is for a purchased credit (has wallet_transaction_id in metadata)
