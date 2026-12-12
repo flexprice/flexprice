@@ -50,9 +50,8 @@ func NewHandler(
 // ServiceDependencies contains all service dependencies needed by webhook handlers
 type ServiceDependencies = interfaces.ServiceDependencies
 
-// HandleWebhookEvent processes a Moyasar webhook event.
-// Never returns an error to the caller — Moyasar must always receive 200 OK.
-// All errors are logged internally.
+// HandleWebhookEvent processes a Moyasar webhook event. A returned error makes the HTTP layer
+// answer 500 so Moyasar redelivers; failures after a write are logged and swallowed instead.
 func (h *Handler) HandleWebhookEvent(ctx context.Context, event *MoyasarWebhookEvent, environmentID string, services *ServiceDependencies) error {
 	h.logger.Info(ctx, "processing Moyasar webhook event",
 		"event_type", event.Type,
