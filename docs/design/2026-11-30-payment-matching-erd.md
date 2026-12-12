@@ -328,7 +328,6 @@ while queued), `ai` counts, classification `counts` of the lines still pending, 
   `ai.retryable` counts exactly the lines Resume would ask again (no person's choice, a retryable AI status), and is 0
   while the AI is not configured.
 - `eta_seconds` is extrapolated from the running run's own lines, never from lines an earlier run finished.
-- Shutdown waits for in-flight runs (fx `OnStop`).
 
 ## 9. Confirm, undo, ignore, duplicate
 
@@ -441,8 +440,9 @@ Code: `internal/ee/service/banktransaction` holds the services (confirm and undo
 classifier, payer AI, import and progress, the statement readers); the workflows and their activities are in
 `internal/temporal` (`bank_statement_classification_workflow.go`, `bank_transaction_rematch_workflow.go`,
 `activities/banktransaction`). Like the other `ee/service` subpackages, its constructors take `service.ServiceParams`
-plus the package's own parts: `NewPaymentMatchingService(params, matcher)` and `NewPaymentImportService(params,
-matcher)`. The services embed the params, read repositories from them, and build the invoice, wallet and customer services
+plus their dependencies: `NewPaymentMatchingService(params, customerMatch)` builds the payer AI matcher (its answer
+cache and per-environment budget) inside the one matching service per process, and `NewPaymentImportService(params,
+matching)` and the Temporal activities use that same instance. The services embed the params, read repositories from them, and build the invoice, wallet and customer services
 from them where they are used, as the rest of `ee/service` does. The service layer never imports the package: invoice
 finalize and void signal the rematch workflow by its ID from `revenue_hooks.go`; the package calls the service layer's exported `CheckInvoiceCheckoutGate`, `PostPaymentJournal`,
 `BankTransactionAutoApply`, `BankStatementAccounts` and `MergeBankStatementAccounts` with its params. Payments mark an undone confirmation with

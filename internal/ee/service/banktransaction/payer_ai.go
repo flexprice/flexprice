@@ -33,12 +33,12 @@ const (
 	payerMatchCacheMax = 10_000
 )
 
-// PaymentPayerMatcher asks the AI customer matcher (the contract matcher's agent, with a payment prompt) about a
+// payerMatcher asks the AI customer matcher (the contract matcher's agent, with a payment prompt) about a
 // bank line: which customer the payer is and what the narration says. It only suggests: callers check the customer
 // against the other signals and cap what it finds at a likely match. Answers are cached per environment and question,
 // calls and spend are bounded per environment, and without a configured model it answers nothing, so classification
 // works the same without it.
-type PaymentPayerMatcher struct {
+type payerMatcher struct {
 	matcher       customermatch.CustomerMatchServiceInterface
 	enabled       bool
 	minConfidence int
@@ -65,8 +65,8 @@ type payerMatchBudget struct {
 	costUSD float64
 }
 
-func NewPaymentPayerMatcher(matcher customermatch.CustomerMatchServiceInterface, cfg *config.Configuration) *PaymentPayerMatcher {
-	m := &PaymentPayerMatcher{
+func newPayerMatcher(matcher customermatch.CustomerMatchServiceInterface, cfg *config.Configuration) *payerMatcher {
+	m := &payerMatcher{
 		matcher:       matcher,
 		minConfidence: payerMatchMinConfidence,
 		callsPerHour:  defaultPayerCallsPerHour,
@@ -98,7 +98,7 @@ func NewPaymentPayerMatcher(matcher customermatch.CustomerMatchServiceInterface,
 }
 
 // available reports a matcher that can be asked at all.
-func (m *PaymentPayerMatcher) available() bool {
+func (m *payerMatcher) available() bool {
 	return m != nil && m.enabled && m.matcher != nil && m.matcher.IsConfigured()
 }
 
@@ -115,7 +115,7 @@ type paymentAssist struct {
 // says. A failed call is retried; the status says why there is no answer (not configured, over budget, failed or
 // timed out), and an empty status means there was nothing to ask. A suggested customer is checked against the
 // directory.
-func (m *PaymentPayerMatcher) Assist(ctx context.Context, directory customermatch.CustomerDirectory, req paymentAssist) (*types.AIMatchEvidence, types.AIStatus) {
+func (m *payerMatcher) Assist(ctx context.Context, directory customermatch.CustomerDirectory, req paymentAssist) (*types.AIMatchEvidence, types.AIStatus) {
 	if !m.available() {
 		return nil, types.AIStatusNotConfigured
 	}
@@ -160,7 +160,7 @@ func (m *PaymentPayerMatcher) Assist(ctx context.Context, directory customermatc
 // match calls the AI, retrying a retryable failure with a doubling wait. Every attempt takes a call from the environment's
 // allowance first: none left before the first is SKIPPED_BUDGET, before a retry it stops there. A call the caller
 // cancelled, or whose deadline passed (also while waiting to retry), is not retried and says so.
-func (m *PaymentPayerMatcher) match(ctx context.Context, env string, directory customermatch.CustomerDirectory, req paymentAssist) (*customermatch.MatchResult, types.AIStatus) {
+func (m *payerMatcher) match(ctx context.Context, env string, directory customermatch.CustomerDirectory, req paymentAssist) (*customermatch.MatchResult, types.AIStatus) {
 	request := &customermatch.MatchRequest{
 		LegalName:       req.payerName,
 		Narration:       req.narration,
@@ -194,17 +194,17 @@ func (m *PaymentPayerMatcher) match(ctx context.Context, env string, directory c
 
 // retryable reports a failure another attempt may fix: a timeout (408), a rate limit (429), a server or transport
 // error. Any other 4xx, rejected credentials and exhausted credits fail at once.
-func (m *PaymentPayerMatcher) retryable(err error) bool {
+func (m *payerMatcher) retryable(err error) bool {
 	return !ierr.IsValidation(err) && !ierr.IsServiceUnavailable(err) && !ierr.IsInvalidOperation(err)
 }
 
 // contextStatus is why a call whose context ended has no answer: it timed out, or it was cancelled.
-func (m *PaymentPayerMatcher) contextStatus(ctx context.Context) types.AIStatus {
+func (m *payerMatcher) contextStatus(ctx context.Context) types.AIStatus {
 	return lo.Ternary(errors.Is(ctx.Err(), context.DeadlineExceeded), types.AIStatusTimedOut, types.AIStatusFailed)
 }
 
 // stillInDirectory is a cached answer without its customer when that customer is no longer in the directory.
-func (m *PaymentPayerMatcher) stillInDirectory(ctx context.Context, directory customermatch.CustomerDirectory, match *types.AIMatchEvidence) *types.AIMatchEvidence {
+func (m *payerMatcher) stillInDirectory(ctx context.Context, directory customermatch.CustomerDirectory, match *types.AIMatchEvidence) *types.AIMatchEvidence {
 	if match == nil || match.CustomerID == "" {
 		return match
 	}
@@ -218,7 +218,7 @@ func (m *PaymentPayerMatcher) stillInDirectory(ctx context.Context, directory cu
 }
 
 // withCustomer sets the best candidate the AI named, when confident enough and in the directory.
-func (m *PaymentPayerMatcher) withCustomer(ctx context.Context, directory customermatch.CustomerDirectory, res *customermatch.MatchResult, evidence *types.AIMatchEvidence) {
+func (m *payerMatcher) withCustomer(ctx context.Context, directory customermatch.CustomerDirectory, res *customermatch.MatchResult, evidence *types.AIMatchEvidence) {
 	for _, c := range res.Candidates {
 		if c.CustomerID != res.BestCustomerID || c.Confidence < m.minConfidence {
 			continue
@@ -233,13 +233,13 @@ func (m *PaymentPayerMatcher) withCustomer(ctx context.Context, directory custom
 
 // assistKey identifies a question: the payer, narration, amount and known customer. Two lines from one payer
 // differ in what their narration says, so the payer alone is never the key.
-func (m *PaymentPayerMatcher) assistKey(name string, req paymentAssist) string {
+func (m *payerMatcher) assistKey(name string, req paymentAssist) string {
 	raw, _ := json.Marshal([]any{name, req.narration, req.amount, req.currency, req.knownCustomerID})
 	sum := sha256.Sum256(raw)
 	return "assist:" + hex.EncodeToString(sum[:])
 }
 
-func (m *PaymentPayerMatcher) cached(key string) (*types.AIMatchEvidence, bool) {
+func (m *payerMatcher) cached(key string) (*types.AIMatchEvidence, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	entry, ok := m.cache[key]
@@ -250,7 +250,7 @@ func (m *PaymentPayerMatcher) cached(key string) (*types.AIMatchEvidence, bool) 
 }
 
 // store caches an answer. A full cache first drops its expired answers, then the one closest to expiring.
-func (m *PaymentPayerMatcher) store(key string, match *types.AIMatchEvidence) {
+func (m *payerMatcher) store(key string, match *types.AIMatchEvidence) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := clock.Now()
@@ -274,7 +274,7 @@ func (m *PaymentPayerMatcher) store(key string, match *types.AIMatchEvidence) {
 }
 
 // reserve takes one call from the environment's hourly allowance, unless that or today's spend is used up.
-func (m *PaymentPayerMatcher) reserve(env string) bool {
+func (m *payerMatcher) reserve(env string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := clock.Now()
@@ -293,13 +293,13 @@ func (m *PaymentPayerMatcher) reserve(env string) bool {
 	return true
 }
 
-func (m *PaymentPayerMatcher) spend(env string, costUSD float64) {
+func (m *payerMatcher) spend(env string, costUSD float64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.envBudget(env, clock.Now()).costUSD += costUSD
 }
 
-func (m *PaymentPayerMatcher) envBudget(env string, now time.Time) *payerMatchBudget {
+func (m *payerMatcher) envBudget(env string, now time.Time) *payerMatchBudget {
 	day := now.UTC().Format("2006-01-02")
 	b, ok := m.budget[env]
 	if !ok || b.day != day {
@@ -314,7 +314,7 @@ func (m *PaymentPayerMatcher) envBudget(env string, now time.Time) *payerMatchBu
 }
 
 // parallelism is how many lines one run asks the AI about at once.
-func (m *PaymentPayerMatcher) parallelism() int {
+func (m *payerMatcher) parallelism() int {
 	if m == nil || m.concurrency < 1 {
 		return 1
 	}

@@ -79,7 +79,7 @@ func (s *paymentImportService) Resume(ctx context.Context, fileSHA256 string) (*
 
 // aiRetryable reports a classified line no person chose for whose AI call is retryable, while the AI is configured.
 func (s *paymentImportService) aiRetryable(line *bankline.BankTransaction) bool {
-	if line.ClassifiedAt == nil || line.HasPersonChoice() || !s.matcher.available() {
+	if line.ClassifiedAt == nil || line.HasPersonChoice() || !s.matching.matcher.available() {
 		return false
 	}
 	return line.Evidence().AIStatus.Retryable()
@@ -118,7 +118,7 @@ func (s *paymentImportService) progressResponse(counts *bankline.ImportProgress,
 			OK:        counts.AIStatuses[types.AIStatusOK],
 			Failed:    counts.AIStatuses[types.AIStatusFailed] + counts.AIStatuses[types.AIStatusTimedOut],
 			Skipped:   counts.AIStatuses[types.AIStatusSkippedBudget] + counts.AIStatuses[types.AIStatusNotConfigured],
-			Retryable: lo.Ternary(s.matcher.available(), counts.AIRetryable, 0),
+			Retryable: lo.Ternary(s.matching.matcher.available(), counts.AIRetryable, 0),
 		},
 		Steps: []dto.PaymentImportProgressStep{
 			s.step(types.PaymentImportStepReadingFile, counts.Total, counts.Total, false),

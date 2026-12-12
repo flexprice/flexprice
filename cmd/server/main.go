@@ -339,7 +339,6 @@ func main() {
 			service.NewPaymentService,
 			service.NewPaymentProcessorService,
 			banktransaction.NewPaymentMatchingService,
-			banktransaction.NewPaymentPayerMatcher,
 			banktransaction.NewPaymentImportService,
 			service.NewTaskService,
 			service.NewSecretService,

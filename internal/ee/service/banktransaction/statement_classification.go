@@ -117,8 +117,7 @@ func (s *paymentMatchingService) identified(line *bankline.BankTransaction) bool
 func (s *paymentImportService) classifyImported(ctx context.Context, fileSHA256 string, lineIDs []string) {
 	temporal := s.temporal()
 	if temporal == nil {
-		matching := NewPaymentMatchingService(s.ServiceParams, s.matcher).(*paymentMatchingService)
-		if err := matching.classify(ctx, classifyScope{lineIDs: lineIDs, useAI: true, storeCustomerStage: true, autoApply: true}); err != nil {
+		if err := s.matching.classify(ctx, classifyScope{lineIDs: lineIDs, useAI: true, storeCustomerStage: true, autoApply: true}); err != nil {
 			s.Logger.Error(ctx, "failed to classify bank transactions after a statement import", "error", err, "file_sha256", fileSHA256)
 		}
 		return

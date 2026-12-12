@@ -55,9 +55,10 @@ func (s *PaymentMatchingSuite) TestIdentifyEndsWhenTheAIPanics() {
 	ctx := s.GetContext()
 	cfg := *s.GetConfig()
 	cfg.CustomerMatch = config.CustomerMatchConfig{Enabled: true, PaymentAIConcurrency: 2}
-	matcher := NewPaymentPayerMatcher(panickingMatcher{}, &cfg)
-	imports := NewPaymentImportService(s.serviceParams, matcher)
-	matching := NewPaymentMatchingService(s.serviceParams, matcher)
+	params := s.serviceParams
+	params.Config = &cfg
+	matching := NewPaymentMatchingService(params, panickingMatcher{})
+	imports := NewPaymentImportService(params, matching)
 	newFakeTemporal().on(imports, matching)
 	csv := "Date,Narration,Payer,Credit,Currency\n2026-11-21,NEFT CR 2,NOBODY WE KNOW,70.00,USD\n"
 	committed, err := imports.Commit(ctx, upload("panic.csv", []byte(csv), dto.PaymentImportRequest{BankAccountLabel: "Panic Bank"}))
@@ -115,9 +116,9 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 	cfg := *s.GetConfig()
 	cfg.CustomerMatch = config.CustomerMatchConfig{Enabled: true, PaymentAIConcurrency: 2}
 	params := s.serviceParams
-	matcher := NewPaymentPayerMatcher(gate, &cfg)
-	imports := NewPaymentImportService(params, matcher)
-	matching := NewPaymentMatchingService(params, matcher)
+	params.Config = &cfg
+	matching := NewPaymentMatchingService(params, gate)
+	imports := NewPaymentImportService(params, matching)
 	temporal.on(imports, matching)
 	var once sync.Once
 	release := func() { once.Do(func() { close(gate.release) }) }
@@ -243,7 +244,7 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 		s.Require().NoError(err)
 		staleParams := params
 		staleParams.BankTransactionRepo = staleVersionLines{s.GetStores().BankTransactionRepo}
-		stale := NewPaymentImportService(staleParams, matcher)
+		stale := NewPaymentImportService(staleParams, matching)
 		temporal.on(stale)
 		_, err = stale.Resume(ctx, sha)
 		s.Require().NoError(err)
@@ -269,8 +270,9 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 		s.Require().NoError(err)
 		s.Equal(1, progress.AI.Retryable, "the failed line; NOT_CONFIGURED is never retried")
 
-		offMatcher := NewPaymentPayerMatcher(gate, &config.Configuration{})
-		offImports := NewPaymentImportService(params, offMatcher)
+		offParams := params
+		offParams.Config = &config.Configuration{}
+		offImports := NewPaymentImportService(offParams, NewPaymentMatchingService(offParams, gate))
 		temporal.on(offImports)
 		offProgress, err := offImports.Progress(ctx, sha)
 		s.Require().NoError(err)
@@ -307,7 +309,7 @@ func (s *PaymentMatchingSuite) TestImportClassifiesInTheBackgroundWithProgress()
 }
 
 func TestImportProgressStepPercent(t *testing.T) {
-	s := &paymentImportService{}
+	s := &paymentImportService{matching: &paymentMatchingService{}}
 	for name, tc := range map[string]struct {
 		done, total int
 		working     bool
@@ -329,7 +331,7 @@ func TestImportProgressStepPercent(t *testing.T) {
 
 // The ETA comes from the running run's own lines: lines an earlier run finished never make it look nearly done.
 func TestImportProgressETACountsOnlyTheRunsWork(t *testing.T) {
-	s := &paymentImportService{}
+	s := &paymentImportService{matching: &paymentMatchingService{}}
 	started := time.Now().Add(-10 * time.Second)
 	counts := &bankline.ImportProgress{Total: 9, Identified: 8, Matched: 8}
 
@@ -347,7 +349,7 @@ func TestImportProgressETACountsOnlyTheRunsWork(t *testing.T) {
 func (s *PaymentMatchingSuite) TestADuplicateImportStartJoinsTheRunningWorkflow() {
 	ctx := s.GetContext()
 	temporal := newFakeTemporal().use(s)
-	imports := NewPaymentImportService(s.serviceParams, nil)
+	imports := NewPaymentImportService(s.serviceParams, NewPaymentMatchingService(s.serviceParams, nil))
 	temporal.on(imports)
 	csv := []byte("Date,Narration,Payer,Credit,Currency\n2026-11-20,NEFT CR MOCK-ND-45,EMBER FOODS,9065.00,USD\n")
 	sum := sha256.Sum256(csv)

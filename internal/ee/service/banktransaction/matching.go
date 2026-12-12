@@ -10,6 +10,7 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	"github.com/flexprice/flexprice/internal/ee/agents/services/customermatch"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -19,7 +20,7 @@ import (
 // PaymentMatchingService runs the transactions surface: bank statement lines staged in bank_transactions, matched to
 // a customer and that customer's invoices, edited and confirmed by a person; and the payments no bank line wrote.
 type PaymentMatchingService interface {
-	// ListTransactions pages bank lines in any status and payments no bank line wrote, newest money first.
+	// ListTransactions pages bank lines in any status, newest money first.
 	ListTransactions(ctx context.Context, filter *types.TransactionFilter) (*dto.ListTransactionsResponse, error)
 	GetBankTransaction(ctx context.Context, id string) (*dto.BankTransactionResponse, error)
 	// UpdateBankTransaction sets the person's customer and split on a PENDING line.
@@ -47,13 +48,15 @@ type PaymentMatchingService interface {
 
 type paymentMatchingService struct {
 	service.ServiceParams
-	matcher    *PaymentPayerMatcher
+	matcher    *payerMatcher
 	classifier *paymentClassifier
 	statementRuns
 }
 
-func NewPaymentMatchingService(params service.ServiceParams, matcher *PaymentPayerMatcher) PaymentMatchingService {
-	return &paymentMatchingService{ServiceParams: params, matcher: matcher, classifier: &paymentClassifier{}}
+// NewPaymentMatchingService builds the process's one matching service: its AI matcher holds the answer cache and the
+// per-environment budget, so the import service and the Temporal activities share this instance.
+func NewPaymentMatchingService(params service.ServiceParams, customerMatch customermatch.CustomerMatchServiceInterface) PaymentMatchingService {
+	return &paymentMatchingService{ServiceParams: params, matcher: newPayerMatcher(customerMatch, params.Config), classifier: &paymentClassifier{}}
 }
 
 const (

@@ -52,13 +52,15 @@ type PaymentImportUpload struct {
 
 type paymentImportService struct {
 	service.ServiceParams
-	matcher *PaymentPayerMatcher
-	parser  *statementParser
+	matching *paymentMatchingService
+	parser   *statementParser
 	statementRuns
 }
 
-func NewPaymentImportService(params service.ServiceParams, matcher *PaymentPayerMatcher) PaymentImportService {
-	return &paymentImportService{ServiceParams: params, matcher: matcher, parser: &statementParser{}}
+// NewPaymentImportService classifies through the process's matching service, so imports share its AI cache and budget.
+func NewPaymentImportService(params service.ServiceParams, matching PaymentMatchingService) PaymentImportService {
+	m, _ := matching.(*paymentMatchingService)
+	return &paymentImportService{ServiceParams: params, matching: m, parser: &statementParser{}}
 }
 
 // invoiceNumberRuns finds each letter run of an invoice number and whether digits follow it.
