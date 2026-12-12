@@ -1496,6 +1496,42 @@ func (s *WalletServiceSuite) TestGetWalletBalanceV2_UnpaidInvoicesBranchingByAll
 	}
 }
 
+// A payment on one invoice settles that invoice's usage only: paying a fixed-fee invoice, or paying more than an
+// invoice's usage, must not count as wallet balance.
+func (s *WalletServiceSuite) TestGetWalletBalanceV2_PaymentsOnInvoicesNeverRaiseTheBalance() {
+	ctx := s.GetContext()
+	cust := &customer.Customer{ID: "cust_wallet_paid_invoices", ExternalID: "ext_cust_wallet_paid_invoices", Name: "Paid Invoices Customer", BaseModel: types.GetDefaultBaseModel(ctx)}
+	s.NoError(s.GetStores().CustomerRepo.Create(ctx, cust))
+	line := func(id string, priceType types.PriceType, amount int64) *invoice.InvoiceLineItem {
+		return &invoice.InvoiceLineItem{ID: id, CustomerID: cust.ID, Currency: "inr", Amount: decimal.NewFromInt(amount),
+			PriceType: lo.ToPtr(string(priceType)), BaseModel: types.GetDefaultBaseModel(ctx)}
+	}
+	invoiceWith := func(id string, paid, remaining int64, lines ...*invoice.InvoiceLineItem) {
+		s.NoError(s.GetStores().InvoiceRepo.CreateWithLineItems(ctx, &invoice.Invoice{
+			ID: id, CustomerID: cust.ID, Currency: "inr", InvoiceType: types.InvoiceTypeOneOff,
+			InvoiceStatus: types.InvoiceStatusFinalized, PaymentStatus: types.PaymentStatusPending,
+			AmountPaid: decimal.NewFromInt(paid), AmountRemaining: decimal.NewFromInt(remaining), AmountDue: decimal.NewFromInt(paid + remaining),
+			LineItems: lines, BaseModel: types.GetDefaultBaseModel(ctx),
+		}))
+	}
+	// A fixed-fee invoice part paid (₹70,000 of ₹219,141), a usage invoice paid beyond its usage, and an unpaid one.
+	invoiceWith("inv_paid_fixed", 70000, 149141, line("li_paid_fixed", types.PRICE_TYPE_FIXED, 219141))
+	invoiceWith("inv_paid_over_usage", 50, 10, line("li_over_usage", types.PRICE_TYPE_USAGE, 20), line("li_over_fixed", types.PRICE_TYPE_FIXED, 40))
+	invoiceWith("inv_unpaid_usage", 0, 40, line("li_unpaid_usage", types.PRICE_TYPE_USAGE, 40))
+
+	w := &wallet.Wallet{
+		ID: "wallet_paid_invoices", CustomerID: cust.ID, Currency: "inr", WalletType: types.WalletTypePrePaid,
+		Balance: decimal.Zero, CreditBalance: decimal.Zero, ConversionRate: decimal.NewFromInt(1), TopupConversionRate: decimal.NewFromInt(1),
+		WalletStatus: types.WalletStatusActive, BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	s.NoError(s.GetStores().WalletRepo.CreateWallet(ctx, w))
+
+	resp, err := s.service.GetWalletBalanceV2(ctx, w.ID)
+	s.NoError(err)
+	s.True(decimal.NewFromInt(40).Equal(*resp.CurrentPeriodUsage), "only the unpaid invoice's usage is pending, got %s", resp.CurrentPeriodUsage)
+	s.True(decimal.NewFromInt(-40).Equal(*resp.RealTimeBalance), "an empty wallet minus 40 of usage, got %s", resp.RealTimeBalance)
+}
+
 func (s *WalletServiceSuite) TestGetWalletBalanceV2_CurrencyMismatchDoesNotAffectBalance() {
 	ctx := s.GetContext()
 
