@@ -251,15 +251,14 @@ func (s *billingService) CalculateFixedCharges(
 				return nil, err
 			}
 
-			var skip bool
-			amount, skip, err = prorateFixedCharge(sub, item, anchor,
-				priceService.CalculateCost(ctx, price, item.Quantity), serviceablePeriod, subPeriodStart)
+			fraction, skip, err := prorationFraction(sub, item, anchor, serviceablePeriod, subPeriodStart)
 			if err != nil {
 				return nil, err
 			}
 			if skip {
 				continue
 			}
+			amount = priceService.CalculateCost(ctx, price, item.Quantity).Mul(fraction)
 			// TODO: prorated pauses are not taken off longer-cadence arrear charges. e.g. a $90 quarterly arrear line on a
 			// monthly subscription paused 10 days in January is billed $90 in March, since the pause is only known for its own month.
 
@@ -295,14 +294,14 @@ func (s *billingService) CalculateFixedCharges(
 				}
 
 				serviceablePeriod := types.Period{Start: effectiveStart, End: effectiveEnd}
-				wAmount, skip, err := prorateFixedCharge(sub, item, sub.BillingAnchor,
-					priceService.CalculateCost(ctx, price, item.Quantity), serviceablePeriod, w.Start)
+				fraction, skip, err := prorationFraction(sub, item, sub.BillingAnchor, serviceablePeriod, w.Start)
 				if err != nil {
 					return nil, err
 				}
 				if skip {
 					continue
 				}
+				wAmount := priceService.CalculateCost(ctx, price, item.Quantity).Mul(fraction)
 				if item.InvoiceCadence == types.InvoiceCadenceArrear {
 					wAmount = wAmount.Mul(billedFractionOutsidePauses(serviceablePeriod, params.ProratedPausedPeriods))
 				}
@@ -592,15 +591,13 @@ func longerItemPeriod(sub *subscription.Subscription, item *subscription.Subscri
 	return types.Period{Start: types.LatestOf(full.Start, item.StartDate), End: full.End}, nil
 }
 
-// prorateFixedCharge prices a fixed charge for its serviceable period, measured on the item's grid
-// from anchor. Under none, an item starting after periodStart is free until its next period (skip).
-// e.g. $31 monthly, serviceable [Jan 20, Feb 1) on a Feb 1 grid: $12 (12/31); under none skipped if
-// periodStart is Jan 1, $31 if periodStart is Jan 20.
-func prorateFixedCharge(
+// prorationFraction is the share of the item's period that serviceablePeriod covers, measured on the item's grid
+// from anchor. Under none it is 1, and an item starting after periodStart is free until its next period (skip).
+// e.g. monthly, serviceable [Jan 20, Feb 1) on a Feb 1 grid: 12/31; under none skipped if periodStart is Jan 1, 1 if Jan 20.
+func prorationFraction(
 	sub *subscription.Subscription,
 	item *subscription.SubscriptionLineItem,
 	anchor time.Time,
-	amount decimal.Decimal,
 	serviceablePeriod types.Period,
 	periodStart time.Time,
 ) (decimal.Decimal, bool, error) {
@@ -612,15 +609,73 @@ func prorateFixedCharge(
 		return decimal.Zero, false, err
 	}
 
-	if !fraction.LessThan(decimal.NewFromInt(1)) {
-		return amount, false, nil
+	one := decimal.NewFromInt(1)
+	if !fraction.LessThan(one) {
+		return one, false, nil
 	}
 
 	if sub.ProrationBehavior == types.ProrationBehaviorNone {
-		return amount, serviceablePeriod.Start.Sub(periodStart).Round(time.Second) > 0, nil
+		return one, serviceablePeriod.Start.Sub(periodStart).Round(time.Second) > 0, nil
 	}
 
-	return amount.Mul(fraction), false, nil
+	return fraction, false, nil
+}
+
+// prorateUsageFlatFees scales a tiered usage price's flat fees by prorationFraction of window, the priced usage
+// bounded by the item's dates. Under none an item starting mid-period pays no flat fee in that period. Windows
+// crossing a period edge and bucketed meters keep the full fees.
+func prorateUsageFlatFees(
+	sub *subscription.Subscription,
+	item *subscription.SubscriptionLineItem,
+	p *price.Price,
+	m *meter.Meter,
+	window types.Period,
+) (*price.Price, error) {
+	if p == nil || item == nil || p.Type != types.PRICE_TYPE_USAGE || p.BillingModel != types.BILLING_MODEL_TIERED ||
+		!p.HasTierFlatAmount() || price.IsBucketed(p, m) {
+		return p, nil
+	}
+	if item.BillingPeriod == types.BILLING_PERIOD_ONETIME ||
+		types.IsLongerCadence(item.BillingPeriod, item.BillingPeriodCount, sub.BillingPeriod, sub.BillingPeriodCount) {
+		return p, nil
+	}
+
+	// The invoice period containing the window start: the subscription's, or the item's own period inside it.
+	period, err := periodAt(sub, window.Start)
+	if err != nil {
+		return nil, err
+	}
+	if types.IsLongerCadence(sub.BillingPeriod, sub.BillingPeriodCount, item.BillingPeriod, item.BillingPeriodCount) {
+		grid, err := types.NewBillingPeriodGrid(sub.BillingAnchor, item.BillingPeriod, max(item.BillingPeriodCount, 1), sub.Timezone)
+		if err != nil {
+			return nil, err
+		}
+		itemPeriod := types.FullBillingPeriod(window.Start, grid)
+		period = types.Period{Start: types.LatestOf(period.Start, itemPeriod.Start), End: types.EarliestOf(period.End, itemPeriod.End)}
+	}
+
+	// A report window across a period edge owes a flat fee in each period it touches.
+	if window.End.After(period.End) {
+		return p, nil
+	}
+
+	// Under none the item's own start decides, so a report window starting mid-period still shows an active item's fee.
+	if sub.ProrationBehavior == types.ProrationBehaviorNone {
+		if item.StartDate.Sub(period.Start).Round(time.Second) > 0 {
+			return p.WithTierFlatAmountsScaled(decimal.Zero), nil
+		}
+		return p, nil
+	}
+
+	fraction, _, err := prorationFraction(sub, item, sub.BillingAnchor, window, period.Start)
+	if err != nil {
+		return nil, err
+	}
+	if !fraction.LessThan(decimal.NewFromInt(1)) {
+		return p, nil
+	}
+
+	return p.WithTierFlatAmountsScaled(fraction), nil
 }
 
 // subPeriodStartAt is the start of the sub's billing period containing t, never before the sub start.

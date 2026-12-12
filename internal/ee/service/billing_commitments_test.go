@@ -2318,6 +2318,27 @@ func (s *BillingServiceSuite) TestCommitmentUsageBreakdown_OpenEndedAppliesToThe
 	}
 }
 
+// A window from the period start to now projects to the period end, so the line's tier flat fee counts in full even
+// though the usage read prorates it to now.
+func (s *BillingServiceSuite) TestCommitmentUsageBreakdown_ProjectedPeriodCountsFullFlatFee() {
+	s.setupTestData()
+	ctx := s.GetContext()
+	sub := s.testData.subscription
+	sub.ProrationBehavior = types.ProrationBehaviorCreateProrations
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+	p := s.testData.prices.apiCalls
+	p.Tiers[0].FlatAmount = lo.ToPtr(dec("100"))
+	s.Require().NoError(s.GetStores().PriceRepo.Update(ctx, p, false))
+	s.createCommitment(
+		types.COMMITMENT_TYPE_AMOUNT, "500", p.ID, sub.CurrentPeriodStart, sub.CurrentPeriodStart.AddDate(1, 0, 0),
+	)
+
+	usage := s.rawUsageWindow(sub, sub.CurrentPeriodStart, time.Now().UTC())
+	s.Require().Len(usage.Commitments, 1)
+	// 500 calls at $0.02 plus the full $100 flat fee.
+	s.True(usage.Commitments[0].Used.Amount.Equal(dec("110")), "used %s", usage.Commitments[0].Used.Amount)
+}
+
 // The public usage API reads meter_usage; its response carries the breakdown, while internal callers
 // (req.Source set) and lifetime windows skip it.
 func (s *BillingServiceSuite) TestCommitmentUsageBreakdown_MeterUsagePath() {

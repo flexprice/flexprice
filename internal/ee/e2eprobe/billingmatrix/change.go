@@ -307,7 +307,7 @@ func arrearChangeScenario(cb changeBase, prorate bool) scenario {
 	name := fmt.Sprintf("change/line-item-change/%s/arrear-qty-up/%s", cb.name, behaviorName(prorate))
 	sc := scenario{family: FamilyChange, name: name}
 	if !prorate {
-		sc.knownIssue = "mid-period arrear line_item_change on a none sub bills the old version in full and the new one at $0 (prorateFixedCharge uses the sub's behavior)"
+		sc.knownIssue = "mid-period arrear line_item_change on a none sub bills the old version in full and the new one at $0 (prorationFraction uses the sub's behavior)"
 	}
 	sc.run = func(ctx context.Context, e *env) error {
 		b, err := e.build(ctx, cb.spec(prorate, nil))
