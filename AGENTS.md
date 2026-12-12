@@ -171,9 +171,10 @@ Prose above says what a rule is for; these make it stick.
 |---|---|---|
 | `make lint-ci` (loglint LL001–LL010) | ctx-first logging, `"error"` field, `Warn` only in bootstrap, no `fmt.Print*`, `clock.Now()` | whole repo, CI |
 | `make lint-changed` (codelint CL000–CL003, CL007; `tools/lint/README.md`) | reasoned suppressions, comment shape, layering imports, test hygiene, type-suffixed names | lines changed since `develop`, CI |
+| `make lint-go` (golangci-lint, `.golangci.yml`) | functions over 80 lines or 3 levels deep (funlen, gocognit, nestif), Go naming and guard-clause shape (revive), `//nolint` with a reason (nolintlint), gofmt and goimports | lines changed since `develop`, CI |
 | `make check-agent-docs` | every backticked path, brace group, bare filename and relative link in an `AGENTS.md` resolves | all `AGENTS.md`, CI |
 | `make migrate-check` | migration order, checksums, Ent/SQL sync, ClickHouse parity | `migrations/`, CI |
 | CodeRabbit (`.coderabbit.yaml`) | the review themes above, on changed lines only | pull requests |
 | Harness reviewer (`flexprice/harness`) | the five angles under [What review will check](#what-review-will-check) | pull requests |
 
-Function length, nesting depth and `lo` chains in [Code shape](#code-shape) are review-enforced today; golangci-lint on changed lines is the next gate.
+The `lo` chain rule and the struct and builder conventions in [Code shape](#code-shape) are review-enforced today.

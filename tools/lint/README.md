@@ -8,6 +8,7 @@ the analyzer here is what makes it stick.
 | `tools/bin/loglint` | `loglint` | whole repo, must stay clean | `make lint-ci` |
 | `tools/bin/flexlint` | `loglint` + `codelint` | lines changed since `LINT_BASE` | `make lint-changed` |
 | `tools/bin/changedlines` | filter | keeps `file:line:col:` diagnostics on changed lines | used by `lint-changed` |
+| golangci-lint (`.golangci.yml`, not in this module) | funlen, gocognit, nestif, revive, nolintlint, gofmt, goimports | lines changed since `LINT_BASE` | `make lint-go` |
 
 `codelint` runs on changed lines only because the code it judges predates the rules.
 `LINT_BASE` defaults to `origin/develop`; on a fork, pass the upstream ref
