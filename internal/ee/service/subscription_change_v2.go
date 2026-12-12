@@ -2039,6 +2039,11 @@ func (s *subscriptionService) creditRenewalInvoice(
 		ProcessCreditNote: true,
 	}
 
+	ctx, err := NewBillingEntityService(s.ServiceParams).ScopeToInvoice(ctx, renewalInvoice.ID)
+	if err != nil {
+		return err
+	}
+
 	creditNoteService := NewCreditNoteService(s.ServiceParams).(*creditNoteService)
 	if err := creditNoteService.ValidateCreditNoteCreation(ctx, req); err != nil {
 		s.Logger.Error(ctx, "renewal invoice can't take the plan change credit, left to the tenant",

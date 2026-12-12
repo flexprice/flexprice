@@ -2,8 +2,10 @@ package service
 
 import (
 	"context"
+	"errors"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/coupon"
 	"github.com/flexprice/flexprice/internal/domain/coupon_application"
 	"github.com/flexprice/flexprice/internal/domain/coupon_association"
@@ -437,6 +439,58 @@ func (s *SubscriptionChangeV2Suite) createAdvanceRenewalInvoice(
 		BaseModel:              types.GetDefaultBaseModel(ctx),
 	}))
 	return inv
+}
+
+type renewalTaxConnectionRepo struct {
+	connection.Repository
+	stopAfterLookup error
+}
+
+func (r *renewalTaxConnectionRepo) GetByProvider(ctx context.Context, provider types.SecretProvider) (*connection.Connection, error) {
+	if _, err := r.Repository.GetByProvider(ctx, provider); err != nil {
+		return nil, err
+	}
+	return nil, r.stopAfterLookup
+}
+
+func (s *SubscriptionChangeV2Suite) TestExecuteScheduledV2_RenewalDowngradeScopesTaxToInvoiceEntity() {
+	ctx := s.GetContext()
+	params := s.serviceParams()
+	entityService := NewBillingEntityService(params).(*billingEntityService)
+	s.Require().NoError(entityService.setMode(ctx, types.BillingEntityModeEnabled))
+
+	boundary := s.td.periodEnd
+	nextEnd := boundary.AddDate(0, 1, 0)
+	s.rollPeriodTo(boundary, nextEnd)
+	lite := s.createPlan("Lite", "lite")
+	s.createFixedPrice(lite.ID, "base_fee", 5)
+	schedule, config := s.createV2Schedule(lite.ID, boundary)
+
+	renewal := s.createAdvanceRenewalInvoice(boundary, nextEnd, types.InvoiceStatusFinalized, types.PaymentStatusSucceeded)
+	renewal.BillingEntityID = lo.ToPtr("be_renewal")
+	s.Require().NoError(params.InvoiceRepo.Update(ctx, renewal))
+	s.Require().NoError(params.TaxAppliedRepo.Create(ctx, &taxapplied.TaxApplied{
+		ID:            types.GenerateUUIDWithPrefix(types.UUID_PREFIX_TAX_APPLIED),
+		EntityType:    types.TaxRateEntityTypeInvoice,
+		EntityID:      renewal.ID,
+		Currency:      renewal.Currency,
+		Provider:      types.TaxProviderStripe,
+		EnvironmentID: types.GetEnvironmentID(ctx),
+		BaseModel:     types.GetDefaultBaseModel(ctx),
+	}))
+	s.Require().NoError(params.ConnectionRepo.Create(ctx, &connection.Connection{
+		ID:              "conn_stripe_renewal",
+		ProviderType:    types.SecretProviderStripe,
+		EnvironmentID:   types.GetEnvironmentID(ctx),
+		BillingEntityID: renewal.BillingEntityID,
+		BaseModel:       types.GetDefaultBaseModel(ctx),
+	}))
+
+	// Prove the provider lookup found the renewal's owned connection before any Stripe call.
+	stopAfterLookup := errors.New("stop after owned connection lookup")
+	params.ConnectionRepo = &renewalTaxConnectionRepo{Repository: params.ConnectionRepo, stopAfterLookup: stopAfterLookup}
+	err := NewSubscriptionService(params).ExecuteScheduledPlanChangeV2(ctx, schedule, config, s.currentSub())
+	s.Require().ErrorIs(err, stopAfterLookup)
 }
 
 // A scheduled change at the renewal date settles against the renewal invoice that already billed the outgoing plan:
