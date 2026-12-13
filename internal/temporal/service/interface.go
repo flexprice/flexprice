@@ -5,7 +5,6 @@ import (
 
 	"github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
-	"go.temporal.io/api/workflowservice/v1"
 )
 
 // TemporalService is the main entry point for temporal operations
@@ -35,7 +34,7 @@ type TemporalService interface {
 
 	// Utility operations
 	GetWorkflowHistory(ctx context.Context, workflowID, runID string) (interface{}, error)
-	DescribeWorkflowExecution(ctx context.Context, workflowID, runID string) (*workflowservice.DescribeWorkflowExecutionResponse, error)
+	DescribeWorkflowExecution(ctx context.Context, workflowID, runID string) (interface{}, error)
 
 	// Unified workflow execution - handles everything internally
 	ExecuteWorkflow(ctx context.Context, workflowType types.TemporalWorkflowType, params interface{}) (models.WorkflowRun, error)

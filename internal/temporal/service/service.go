@@ -21,7 +21,6 @@ import (
 	"github.com/flexprice/flexprice/internal/tracing"
 	"github.com/flexprice/flexprice/internal/types"
 	"go.temporal.io/api/serviceerror"
-	"go.temporal.io/api/workflowservice/v1"
 	"go.temporal.io/sdk/interceptor"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -408,7 +407,7 @@ func (s *temporalService) GetWorkflowHistory(ctx context.Context, workflowID, ru
 }
 
 // DescribeWorkflowExecution implements TemporalService
-func (s *temporalService) DescribeWorkflowExecution(ctx context.Context, workflowID, runID string) (*workflowservice.DescribeWorkflowExecutionResponse, error) {
+func (s *temporalService) DescribeWorkflowExecution(ctx context.Context, workflowID, runID string) (interface{}, error) {
 	// Validate context and inputs
 	if err := s.validateTenantContext(ctx); err != nil {
 		return nil, err
