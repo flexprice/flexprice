@@ -429,42 +429,6 @@ func (f FeatureFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, err
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.FeatureMutation", m)
 }
 
-// The FlowFunc type is an adapter to allow the use of ordinary
-// function as Flow mutator.
-type FlowFunc func(context.Context, *ent.FlowMutation) (ent.Value, error)
-
-// Mutate calls f(ctx, m).
-func (f FlowFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
-	if mv, ok := m.(*ent.FlowMutation); ok {
-		return f(ctx, mv)
-	}
-	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.FlowMutation", m)
-}
-
-// The FlowRunFunc type is an adapter to allow the use of ordinary
-// function as FlowRun mutator.
-type FlowRunFunc func(context.Context, *ent.FlowRunMutation) (ent.Value, error)
-
-// Mutate calls f(ctx, m).
-func (f FlowRunFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
-	if mv, ok := m.(*ent.FlowRunMutation); ok {
-		return f(ctx, mv)
-	}
-	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.FlowRunMutation", m)
-}
-
-// The FlowVersionFunc type is an adapter to allow the use of ordinary
-// function as FlowVersion mutator.
-type FlowVersionFunc func(context.Context, *ent.FlowVersionMutation) (ent.Value, error)
-
-// Mutate calls f(ctx, m).
-func (f FlowVersionFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
-	if mv, ok := m.(*ent.FlowVersionMutation); ok {
-		return f(ctx, mv)
-	}
-	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.FlowVersionMutation", m)
-}
-
 // The GroupFunc type is an adapter to allow the use of ordinary
 // function as Group mutator.
 type GroupFunc func(context.Context, *ent.GroupMutation) (ent.Value, error)
@@ -969,6 +933,30 @@ func (f WalletTransactionFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.WalletTransactionMutation", m)
 }
 
+// The WorkflowDefinitionFunc type is an adapter to allow the use of ordinary
+// function as WorkflowDefinition mutator.
+type WorkflowDefinitionFunc func(context.Context, *ent.WorkflowDefinitionMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f WorkflowDefinitionFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.WorkflowDefinitionMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.WorkflowDefinitionMutation", m)
+}
+
+// The WorkflowDefinitionVersionFunc type is an adapter to allow the use of ordinary
+// function as WorkflowDefinitionVersion mutator.
+type WorkflowDefinitionVersionFunc func(context.Context, *ent.WorkflowDefinitionVersionMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f WorkflowDefinitionVersionFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.WorkflowDefinitionVersionMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.WorkflowDefinitionVersionMutation", m)
+}
+
 // The WorkflowExecutionFunc type is an adapter to allow the use of ordinary
 // function as WorkflowExecution mutator.
 type WorkflowExecutionFunc func(context.Context, *ent.WorkflowExecutionMutation) (ent.Value, error)
@@ -979,6 +967,18 @@ func (f WorkflowExecutionFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.
 		return f(ctx, mv)
 	}
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.WorkflowExecutionMutation", m)
+}
+
+// The WorkflowRunFunc type is an adapter to allow the use of ordinary
+// function as WorkflowRun mutator.
+type WorkflowRunFunc func(context.Context, *ent.WorkflowRunMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f WorkflowRunFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.WorkflowRunMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.WorkflowRunMutation", m)
 }
 
 // Condition is a hook condition function.

@@ -28,9 +28,9 @@ const (
 	SystemEntityTypeBillingTerm       SystemEntityType = "billing_term"
 	SystemEntityTypeBillingInstalment SystemEntityType = "billing_instalment"
 
-	SystemEntityTypeFlow        SystemEntityType = "flow"
-	SystemEntityTypeFlowVersion SystemEntityType = "flow_version"
-	SystemEntityTypeFlowRun     SystemEntityType = "flow_run"
+	SystemEntityTypeWorkflowDefinition        SystemEntityType = "workflow_definition"
+	SystemEntityTypeWorkflowDefinitionVersion SystemEntityType = "workflow_definition_version"
+	SystemEntityTypeWorkflowRun               SystemEntityType = "workflow_run"
 )
 
 type EntityCreationStatus string

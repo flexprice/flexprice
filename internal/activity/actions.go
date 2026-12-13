@@ -80,7 +80,7 @@ const (
 	FeatureArchived Action = "feature.archived"
 )
 
-// Flow
+// Workflow
 const (
-	FlowArchived Action = "flow.archived"
+	WorkflowDefinitionArchived Action = "workflow_definition.archived"
 )

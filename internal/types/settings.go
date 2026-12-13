@@ -45,7 +45,7 @@ const (
 	SettingKeyBillingEntityConfig         SettingKey = "billing_entity_config"
 	SettingKeyEmailNotificationConfig     SettingKey = "email_notification_config"
 	SettingKeyCollectionsConfig           SettingKey = "collections_config"
-	SettingKeyFlowsConfig                 SettingKey = "flows_config"
+	SettingKeyWorkflowsConfig             SettingKey = "workflows_config"
 )
 
 func (s *SettingKey) Validate() error {
@@ -77,7 +77,7 @@ func (s *SettingKey) Validate() error {
 		SettingKeyBillingEntityConfig,
 		SettingKeyEmailNotificationConfig,
 		SettingKeyCollectionsConfig,
-		SettingKeyFlowsConfig,
+		SettingKeyWorkflowsConfig,
 	}
 
 	if !lo.Contains(allowedKeys, *s) {
@@ -1032,10 +1032,10 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 			DefaultValue: map[string]interface{}{"enabled": false},
 			Description:  "Enable Collections (the board and payment reminders); needs emails to be enabled",
 		},
-		SettingKeyFlowsConfig: {
-			Key:          SettingKeyFlowsConfig,
+		SettingKeyWorkflowsConfig: {
+			Key:          SettingKeyWorkflowsConfig,
 			DefaultValue: map[string]interface{}{"enabled": false},
-			Description:  "Turns flows on for this environment",
+			Description:  "Turns workflows on for this environment",
 		},
 	}, nil
 }
@@ -1246,8 +1246,8 @@ func ValidateSettingValue(key SettingKey, value map[string]interface{}) error {
 		}
 		return cfg.Validate()
 
-	case SettingKeyFlowsConfig:
-		cfg, err := utils.ToStruct[FlowsConfig](value)
+	case SettingKeyWorkflowsConfig:
+		cfg, err := utils.ToStruct[WorkflowsConfig](value)
 		if err != nil {
 			return err
 		}
@@ -1427,12 +1427,12 @@ func (c CollectionsConfig) Validate() error {
 	return nil
 }
 
-// FlowsConfig turns flows on for an environment.
-type FlowsConfig struct {
+// WorkflowsConfig turns workflows on for an environment.
+type WorkflowsConfig struct {
 	Enabled bool `json:"enabled"`
 }
 
-func (c FlowsConfig) Validate() error {
+func (c WorkflowsConfig) Validate() error {
 	return nil
 }
 

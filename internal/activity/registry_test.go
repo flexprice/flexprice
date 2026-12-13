@@ -18,8 +18,6 @@ import (
 	"github.com/flexprice/flexprice/ent/creditnote"
 	"github.com/flexprice/flexprice/ent/customer"
 	"github.com/flexprice/flexprice/ent/feature"
-	"github.com/flexprice/flexprice/ent/flow"
-	"github.com/flexprice/flexprice/ent/flowversion"
 	"github.com/flexprice/flexprice/ent/invoice"
 	"github.com/flexprice/flexprice/ent/payment"
 	"github.com/flexprice/flexprice/ent/paymentmethod"
@@ -28,27 +26,29 @@ import (
 	"github.com/flexprice/flexprice/ent/refund"
 	"github.com/flexprice/flexprice/ent/subscription"
 	"github.com/flexprice/flexprice/ent/wallet"
+	"github.com/flexprice/flexprice/ent/workflowdefinition"
+	"github.com/flexprice/flexprice/ent/workflowdefinitionversion"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/require"
 )
 
 var entColumns = map[types.SystemEntityType][]string{
-	types.SystemEntityTypeCustomer:          customer.Columns,
-	types.SystemEntityTypeSubscription:      subscription.Columns,
-	types.SystemEntityTypeInvoice:           invoice.Columns,
-	types.SystemEntityTypeCreditNote:        creditnote.Columns,
-	types.SystemEntityTypeWallet:            wallet.Columns,
-	types.SystemEntityTypePayment:           payment.Columns,
-	types.SystemEntityTypePaymentMethod:     paymentmethod.Columns,
-	types.SystemEntityTypeRefund:            refund.Columns,
-	types.SystemEntityTypeCheckoutSession:   checkoutsession.Columns,
-	types.SystemEntityTypePlan:              plan.Columns,
-	types.SystemEntityTypePrice:             price.Columns,
-	types.SystemEntityTypeFeature:           feature.Columns,
-	types.SystemEntityTypeBillingTerm:       billingterm.Columns,
-	types.SystemEntityTypeBillingInstalment: billinginstalment.Columns,
-	types.SystemEntityTypeFlow:              flow.Columns,
-	types.SystemEntityTypeFlowVersion:       flowversion.Columns,
+	types.SystemEntityTypeCustomer:                  customer.Columns,
+	types.SystemEntityTypeSubscription:              subscription.Columns,
+	types.SystemEntityTypeInvoice:                   invoice.Columns,
+	types.SystemEntityTypeCreditNote:                creditnote.Columns,
+	types.SystemEntityTypeWallet:                    wallet.Columns,
+	types.SystemEntityTypePayment:                   payment.Columns,
+	types.SystemEntityTypePaymentMethod:             paymentmethod.Columns,
+	types.SystemEntityTypeRefund:                    refund.Columns,
+	types.SystemEntityTypeCheckoutSession:           checkoutsession.Columns,
+	types.SystemEntityTypePlan:                      plan.Columns,
+	types.SystemEntityTypePrice:                     price.Columns,
+	types.SystemEntityTypeFeature:                   feature.Columns,
+	types.SystemEntityTypeBillingTerm:               billingterm.Columns,
+	types.SystemEntityTypeBillingInstalment:         billinginstalment.Columns,
+	types.SystemEntityTypeWorkflowDefinition:        workflowdefinition.Columns,
+	types.SystemEntityTypeWorkflowDefinitionVersion: workflowdefinitionversion.Columns,
 }
 
 // bareRow returns an empty ent row for the registration, as a RETURNING write produces (no edges).
@@ -60,7 +60,7 @@ func bareRow(t *testing.T, name string) any {
 		"PaymentMethod": &ent.PaymentMethod{ID: "x"}, "Refund": &ent.Refund{ID: "x"}, "CheckoutSession": &ent.CheckoutSession{ID: "x"},
 		"Plan": &ent.Plan{ID: "x"}, "Price": &ent.Price{ID: "x"}, "Feature": &ent.Feature{ID: "x"},
 		"BillingTerm": &ent.BillingTerm{ID: "x"}, "BillingInstalment": &ent.BillingInstalment{ID: "x"},
-		"Flow": &ent.Flow{ID: "x"}, "FlowVersion": &ent.FlowVersion{ID: "x"},
+		"Workflow": &ent.WorkflowDefinition{ID: "x"}, "WorkflowDefinitionVersion": &ent.WorkflowDefinitionVersion{ID: "x"},
 	}
 	row, ok := rows[name]
 	require.True(t, ok, name)

@@ -43,9 +43,6 @@ import (
 	"github.com/flexprice/flexprice/ent/environment"
 	"github.com/flexprice/flexprice/ent/eventdeletionrequest"
 	"github.com/flexprice/flexprice/ent/feature"
-	"github.com/flexprice/flexprice/ent/flow"
-	"github.com/flexprice/flexprice/ent/flowrun"
-	"github.com/flexprice/flexprice/ent/flowversion"
 	"github.com/flexprice/flexprice/ent/fxrate"
 	"github.com/flexprice/flexprice/ent/group"
 	"github.com/flexprice/flexprice/ent/hostedinvoicetoken"
@@ -89,7 +86,10 @@ import (
 	"github.com/flexprice/flexprice/ent/user"
 	"github.com/flexprice/flexprice/ent/wallet"
 	"github.com/flexprice/flexprice/ent/wallettransaction"
+	"github.com/flexprice/flexprice/ent/workflowdefinition"
+	"github.com/flexprice/flexprice/ent/workflowdefinitionversion"
 	"github.com/flexprice/flexprice/ent/workflowexecution"
+	"github.com/flexprice/flexprice/ent/workflowrun"
 )
 
 // returningDriver turns the one UPDATE or DELETE statement on table into
@@ -2337,192 +2337,6 @@ func scanReturningFeature(rows *sql.Rows) ([]*Feature, error) {
 	var out []*Feature
 	for rows.Next() {
 		node := &Feature{}
-		values, err := node.scanValues(cols)
-		if err != nil {
-			return nil, err
-		}
-		if err := rows.Scan(values...); err != nil {
-			return nil, err
-		}
-		if err := node.assignValues(cols, values); err != nil {
-			return nil, err
-		}
-		out = append(out, node)
-	}
-	return out, rows.Err()
-}
-
-// SaveReturning is like Save but returns the updated rows. Hooks receive []*Flow.
-func (_u *FlowUpdate) SaveReturning(ctx context.Context) ([]*Flow, error) {
-	_u.defaults()
-	return withHooks(ctx, _u.sqlSaveReturning, _u.mutation, _u.hooks)
-}
-
-func (_u *FlowUpdate) sqlSaveReturning(ctx context.Context) ([]*Flow, error) {
-	var out []*Flow
-	c := *_u
-	c.driver = newReturning(_u.driver, "UPDATE", flow.Table, flow.Columns, func(rows *sql.Rows) (int, error) {
-		var err error
-		out, err = scanReturningFlow(rows)
-		return len(out), err
-	})
-	if _, err := c.sqlSave(ctx); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-// ExecReturning is like Exec but returns the deleted rows. Hooks receive []*Flow.
-func (_d *FlowDelete) ExecReturning(ctx context.Context) ([]*Flow, error) {
-	return withHooks(ctx, _d.sqlExecReturning, _d.mutation, _d.hooks)
-}
-
-func (_d *FlowDelete) sqlExecReturning(ctx context.Context) ([]*Flow, error) {
-	var out []*Flow
-	c := *_d
-	c.driver = newReturning(_d.driver, "DELETE FROM", flow.Table, flow.Columns, func(rows *sql.Rows) (int, error) {
-		var err error
-		out, err = scanReturningFlow(rows)
-		return len(out), err
-	})
-	if _, err := c.sqlExec(ctx); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func scanReturningFlow(rows *sql.Rows) ([]*Flow, error) {
-	cols, err := rows.Columns()
-	if err != nil {
-		return nil, err
-	}
-	var out []*Flow
-	for rows.Next() {
-		node := &Flow{}
-		values, err := node.scanValues(cols)
-		if err != nil {
-			return nil, err
-		}
-		if err := rows.Scan(values...); err != nil {
-			return nil, err
-		}
-		if err := node.assignValues(cols, values); err != nil {
-			return nil, err
-		}
-		out = append(out, node)
-	}
-	return out, rows.Err()
-}
-
-// SaveReturning is like Save but returns the updated rows. Hooks receive []*FlowRun.
-func (_u *FlowRunUpdate) SaveReturning(ctx context.Context) ([]*FlowRun, error) {
-	_u.defaults()
-	return withHooks(ctx, _u.sqlSaveReturning, _u.mutation, _u.hooks)
-}
-
-func (_u *FlowRunUpdate) sqlSaveReturning(ctx context.Context) ([]*FlowRun, error) {
-	var out []*FlowRun
-	c := *_u
-	c.driver = newReturning(_u.driver, "UPDATE", flowrun.Table, flowrun.Columns, func(rows *sql.Rows) (int, error) {
-		var err error
-		out, err = scanReturningFlowRun(rows)
-		return len(out), err
-	})
-	if _, err := c.sqlSave(ctx); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-// ExecReturning is like Exec but returns the deleted rows. Hooks receive []*FlowRun.
-func (_d *FlowRunDelete) ExecReturning(ctx context.Context) ([]*FlowRun, error) {
-	return withHooks(ctx, _d.sqlExecReturning, _d.mutation, _d.hooks)
-}
-
-func (_d *FlowRunDelete) sqlExecReturning(ctx context.Context) ([]*FlowRun, error) {
-	var out []*FlowRun
-	c := *_d
-	c.driver = newReturning(_d.driver, "DELETE FROM", flowrun.Table, flowrun.Columns, func(rows *sql.Rows) (int, error) {
-		var err error
-		out, err = scanReturningFlowRun(rows)
-		return len(out), err
-	})
-	if _, err := c.sqlExec(ctx); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func scanReturningFlowRun(rows *sql.Rows) ([]*FlowRun, error) {
-	cols, err := rows.Columns()
-	if err != nil {
-		return nil, err
-	}
-	var out []*FlowRun
-	for rows.Next() {
-		node := &FlowRun{}
-		values, err := node.scanValues(cols)
-		if err != nil {
-			return nil, err
-		}
-		if err := rows.Scan(values...); err != nil {
-			return nil, err
-		}
-		if err := node.assignValues(cols, values); err != nil {
-			return nil, err
-		}
-		out = append(out, node)
-	}
-	return out, rows.Err()
-}
-
-// SaveReturning is like Save but returns the updated rows. Hooks receive []*FlowVersion.
-func (_u *FlowVersionUpdate) SaveReturning(ctx context.Context) ([]*FlowVersion, error) {
-	_u.defaults()
-	return withHooks(ctx, _u.sqlSaveReturning, _u.mutation, _u.hooks)
-}
-
-func (_u *FlowVersionUpdate) sqlSaveReturning(ctx context.Context) ([]*FlowVersion, error) {
-	var out []*FlowVersion
-	c := *_u
-	c.driver = newReturning(_u.driver, "UPDATE", flowversion.Table, flowversion.Columns, func(rows *sql.Rows) (int, error) {
-		var err error
-		out, err = scanReturningFlowVersion(rows)
-		return len(out), err
-	})
-	if _, err := c.sqlSave(ctx); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-// ExecReturning is like Exec but returns the deleted rows. Hooks receive []*FlowVersion.
-func (_d *FlowVersionDelete) ExecReturning(ctx context.Context) ([]*FlowVersion, error) {
-	return withHooks(ctx, _d.sqlExecReturning, _d.mutation, _d.hooks)
-}
-
-func (_d *FlowVersionDelete) sqlExecReturning(ctx context.Context) ([]*FlowVersion, error) {
-	var out []*FlowVersion
-	c := *_d
-	c.driver = newReturning(_d.driver, "DELETE FROM", flowversion.Table, flowversion.Columns, func(rows *sql.Rows) (int, error) {
-		var err error
-		out, err = scanReturningFlowVersion(rows)
-		return len(out), err
-	})
-	if _, err := c.sqlExec(ctx); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func scanReturningFlowVersion(rows *sql.Rows) ([]*FlowVersion, error) {
-	cols, err := rows.Columns()
-	if err != nil {
-		return nil, err
-	}
-	var out []*FlowVersion
-	for rows.Next() {
-		node := &FlowVersion{}
 		values, err := node.scanValues(cols)
 		if err != nil {
 			return nil, err
@@ -5141,6 +4955,130 @@ func scanReturningWalletTransaction(rows *sql.Rows) ([]*WalletTransaction, error
 	return out, rows.Err()
 }
 
+// SaveReturning is like Save but returns the updated rows. Hooks receive []*WorkflowDefinition.
+func (_u *WorkflowDefinitionUpdate) SaveReturning(ctx context.Context) ([]*WorkflowDefinition, error) {
+	_u.defaults()
+	return withHooks(ctx, _u.sqlSaveReturning, _u.mutation, _u.hooks)
+}
+
+func (_u *WorkflowDefinitionUpdate) sqlSaveReturning(ctx context.Context) ([]*WorkflowDefinition, error) {
+	var out []*WorkflowDefinition
+	c := *_u
+	c.driver = newReturning(_u.driver, "UPDATE", workflowdefinition.Table, workflowdefinition.Columns, func(rows *sql.Rows) (int, error) {
+		var err error
+		out, err = scanReturningWorkflowDefinition(rows)
+		return len(out), err
+	})
+	if _, err := c.sqlSave(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ExecReturning is like Exec but returns the deleted rows. Hooks receive []*WorkflowDefinition.
+func (_d *WorkflowDefinitionDelete) ExecReturning(ctx context.Context) ([]*WorkflowDefinition, error) {
+	return withHooks(ctx, _d.sqlExecReturning, _d.mutation, _d.hooks)
+}
+
+func (_d *WorkflowDefinitionDelete) sqlExecReturning(ctx context.Context) ([]*WorkflowDefinition, error) {
+	var out []*WorkflowDefinition
+	c := *_d
+	c.driver = newReturning(_d.driver, "DELETE FROM", workflowdefinition.Table, workflowdefinition.Columns, func(rows *sql.Rows) (int, error) {
+		var err error
+		out, err = scanReturningWorkflowDefinition(rows)
+		return len(out), err
+	})
+	if _, err := c.sqlExec(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func scanReturningWorkflowDefinition(rows *sql.Rows) ([]*WorkflowDefinition, error) {
+	cols, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+	var out []*WorkflowDefinition
+	for rows.Next() {
+		node := &WorkflowDefinition{}
+		values, err := node.scanValues(cols)
+		if err != nil {
+			return nil, err
+		}
+		if err := rows.Scan(values...); err != nil {
+			return nil, err
+		}
+		if err := node.assignValues(cols, values); err != nil {
+			return nil, err
+		}
+		out = append(out, node)
+	}
+	return out, rows.Err()
+}
+
+// SaveReturning is like Save but returns the updated rows. Hooks receive []*WorkflowDefinitionVersion.
+func (_u *WorkflowDefinitionVersionUpdate) SaveReturning(ctx context.Context) ([]*WorkflowDefinitionVersion, error) {
+	_u.defaults()
+	return withHooks(ctx, _u.sqlSaveReturning, _u.mutation, _u.hooks)
+}
+
+func (_u *WorkflowDefinitionVersionUpdate) sqlSaveReturning(ctx context.Context) ([]*WorkflowDefinitionVersion, error) {
+	var out []*WorkflowDefinitionVersion
+	c := *_u
+	c.driver = newReturning(_u.driver, "UPDATE", workflowdefinitionversion.Table, workflowdefinitionversion.Columns, func(rows *sql.Rows) (int, error) {
+		var err error
+		out, err = scanReturningWorkflowDefinitionVersion(rows)
+		return len(out), err
+	})
+	if _, err := c.sqlSave(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ExecReturning is like Exec but returns the deleted rows. Hooks receive []*WorkflowDefinitionVersion.
+func (_d *WorkflowDefinitionVersionDelete) ExecReturning(ctx context.Context) ([]*WorkflowDefinitionVersion, error) {
+	return withHooks(ctx, _d.sqlExecReturning, _d.mutation, _d.hooks)
+}
+
+func (_d *WorkflowDefinitionVersionDelete) sqlExecReturning(ctx context.Context) ([]*WorkflowDefinitionVersion, error) {
+	var out []*WorkflowDefinitionVersion
+	c := *_d
+	c.driver = newReturning(_d.driver, "DELETE FROM", workflowdefinitionversion.Table, workflowdefinitionversion.Columns, func(rows *sql.Rows) (int, error) {
+		var err error
+		out, err = scanReturningWorkflowDefinitionVersion(rows)
+		return len(out), err
+	})
+	if _, err := c.sqlExec(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func scanReturningWorkflowDefinitionVersion(rows *sql.Rows) ([]*WorkflowDefinitionVersion, error) {
+	cols, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+	var out []*WorkflowDefinitionVersion
+	for rows.Next() {
+		node := &WorkflowDefinitionVersion{}
+		values, err := node.scanValues(cols)
+		if err != nil {
+			return nil, err
+		}
+		if err := rows.Scan(values...); err != nil {
+			return nil, err
+		}
+		if err := node.assignValues(cols, values); err != nil {
+			return nil, err
+		}
+		out = append(out, node)
+	}
+	return out, rows.Err()
+}
+
 // SaveReturning is like Save but returns the updated rows. Hooks receive []*WorkflowExecution.
 func (_u *WorkflowExecutionUpdate) SaveReturning(ctx context.Context) ([]*WorkflowExecution, error) {
 	_u.defaults()
@@ -5188,6 +5126,68 @@ func scanReturningWorkflowExecution(rows *sql.Rows) ([]*WorkflowExecution, error
 	var out []*WorkflowExecution
 	for rows.Next() {
 		node := &WorkflowExecution{}
+		values, err := node.scanValues(cols)
+		if err != nil {
+			return nil, err
+		}
+		if err := rows.Scan(values...); err != nil {
+			return nil, err
+		}
+		if err := node.assignValues(cols, values); err != nil {
+			return nil, err
+		}
+		out = append(out, node)
+	}
+	return out, rows.Err()
+}
+
+// SaveReturning is like Save but returns the updated rows. Hooks receive []*WorkflowRun.
+func (_u *WorkflowRunUpdate) SaveReturning(ctx context.Context) ([]*WorkflowRun, error) {
+	_u.defaults()
+	return withHooks(ctx, _u.sqlSaveReturning, _u.mutation, _u.hooks)
+}
+
+func (_u *WorkflowRunUpdate) sqlSaveReturning(ctx context.Context) ([]*WorkflowRun, error) {
+	var out []*WorkflowRun
+	c := *_u
+	c.driver = newReturning(_u.driver, "UPDATE", workflowrun.Table, workflowrun.Columns, func(rows *sql.Rows) (int, error) {
+		var err error
+		out, err = scanReturningWorkflowRun(rows)
+		return len(out), err
+	})
+	if _, err := c.sqlSave(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ExecReturning is like Exec but returns the deleted rows. Hooks receive []*WorkflowRun.
+func (_d *WorkflowRunDelete) ExecReturning(ctx context.Context) ([]*WorkflowRun, error) {
+	return withHooks(ctx, _d.sqlExecReturning, _d.mutation, _d.hooks)
+}
+
+func (_d *WorkflowRunDelete) sqlExecReturning(ctx context.Context) ([]*WorkflowRun, error) {
+	var out []*WorkflowRun
+	c := *_d
+	c.driver = newReturning(_d.driver, "DELETE FROM", workflowrun.Table, workflowrun.Columns, func(rows *sql.Rows) (int, error) {
+		var err error
+		out, err = scanReturningWorkflowRun(rows)
+		return len(out), err
+	})
+	if _, err := c.sqlExec(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func scanReturningWorkflowRun(rows *sql.Rows) ([]*WorkflowRun, error) {
+	cols, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+	var out []*WorkflowRun
+	for rows.Next() {
+		node := &WorkflowRun{}
 		values, err := node.scanValues(cols)
 		if err != nil {
 			return nil, err

@@ -49,9 +49,6 @@ import (
 	"github.com/flexprice/flexprice/ent/environment"
 	"github.com/flexprice/flexprice/ent/eventdeletionrequest"
 	"github.com/flexprice/flexprice/ent/feature"
-	"github.com/flexprice/flexprice/ent/flow"
-	"github.com/flexprice/flexprice/ent/flowrun"
-	"github.com/flexprice/flexprice/ent/flowversion"
 	"github.com/flexprice/flexprice/ent/fxrate"
 	"github.com/flexprice/flexprice/ent/group"
 	"github.com/flexprice/flexprice/ent/hostedinvoicetoken"
@@ -95,7 +92,10 @@ import (
 	"github.com/flexprice/flexprice/ent/user"
 	"github.com/flexprice/flexprice/ent/wallet"
 	"github.com/flexprice/flexprice/ent/wallettransaction"
+	"github.com/flexprice/flexprice/ent/workflowdefinition"
+	"github.com/flexprice/flexprice/ent/workflowdefinitionversion"
 	"github.com/flexprice/flexprice/ent/workflowexecution"
+	"github.com/flexprice/flexprice/ent/workflowrun"
 
 	stdsql "database/sql"
 )
@@ -175,12 +175,6 @@ type Client struct {
 	FXRate *FXRateClient
 	// Feature is the client for interacting with the Feature builders.
 	Feature *FeatureClient
-	// Flow is the client for interacting with the Flow builders.
-	Flow *FlowClient
-	// FlowRun is the client for interacting with the FlowRun builders.
-	FlowRun *FlowRunClient
-	// FlowVersion is the client for interacting with the FlowVersion builders.
-	FlowVersion *FlowVersionClient
 	// Group is the client for interacting with the Group builders.
 	Group *GroupClient
 	// HostedInvoiceToken is the client for interacting with the HostedInvoiceToken builders.
@@ -265,8 +259,14 @@ type Client struct {
 	Wallet *WalletClient
 	// WalletTransaction is the client for interacting with the WalletTransaction builders.
 	WalletTransaction *WalletTransactionClient
+	// WorkflowDefinition is the client for interacting with the WorkflowDefinition builders.
+	WorkflowDefinition *WorkflowDefinitionClient
+	// WorkflowDefinitionVersion is the client for interacting with the WorkflowDefinitionVersion builders.
+	WorkflowDefinitionVersion *WorkflowDefinitionVersionClient
 	// WorkflowExecution is the client for interacting with the WorkflowExecution builders.
 	WorkflowExecution *WorkflowExecutionClient
+	// WorkflowRun is the client for interacting with the WorkflowRun builders.
+	WorkflowRun *WorkflowRunClient
 }
 
 // NewClient creates a new client configured with the given options.
@@ -313,9 +313,6 @@ func (c *Client) init() {
 	c.EventDeletionRequest = NewEventDeletionRequestClient(c.config)
 	c.FXRate = NewFXRateClient(c.config)
 	c.Feature = NewFeatureClient(c.config)
-	c.Flow = NewFlowClient(c.config)
-	c.FlowRun = NewFlowRunClient(c.config)
-	c.FlowVersion = NewFlowVersionClient(c.config)
 	c.Group = NewGroupClient(c.config)
 	c.HostedInvoiceToken = NewHostedInvoiceTokenClient(c.config)
 	c.IncomingWebhookEvent = NewIncomingWebhookEventClient(c.config)
@@ -358,7 +355,10 @@ func (c *Client) init() {
 	c.User = NewUserClient(c.config)
 	c.Wallet = NewWalletClient(c.config)
 	c.WalletTransaction = NewWalletTransactionClient(c.config)
+	c.WorkflowDefinition = NewWorkflowDefinitionClient(c.config)
+	c.WorkflowDefinitionVersion = NewWorkflowDefinitionVersionClient(c.config)
 	c.WorkflowExecution = NewWorkflowExecutionClient(c.config)
+	c.WorkflowRun = NewWorkflowRunClient(c.config)
 }
 
 type (
@@ -486,9 +486,6 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		EventDeletionRequest:             NewEventDeletionRequestClient(cfg),
 		FXRate:                           NewFXRateClient(cfg),
 		Feature:                          NewFeatureClient(cfg),
-		Flow:                             NewFlowClient(cfg),
-		FlowRun:                          NewFlowRunClient(cfg),
-		FlowVersion:                      NewFlowVersionClient(cfg),
 		Group:                            NewGroupClient(cfg),
 		HostedInvoiceToken:               NewHostedInvoiceTokenClient(cfg),
 		IncomingWebhookEvent:             NewIncomingWebhookEventClient(cfg),
@@ -531,7 +528,10 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		User:                             NewUserClient(cfg),
 		Wallet:                           NewWalletClient(cfg),
 		WalletTransaction:                NewWalletTransactionClient(cfg),
+		WorkflowDefinition:               NewWorkflowDefinitionClient(cfg),
+		WorkflowDefinitionVersion:        NewWorkflowDefinitionVersionClient(cfg),
 		WorkflowExecution:                NewWorkflowExecutionClient(cfg),
+		WorkflowRun:                      NewWorkflowRunClient(cfg),
 	}, nil
 }
 
@@ -586,9 +586,6 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		EventDeletionRequest:             NewEventDeletionRequestClient(cfg),
 		FXRate:                           NewFXRateClient(cfg),
 		Feature:                          NewFeatureClient(cfg),
-		Flow:                             NewFlowClient(cfg),
-		FlowRun:                          NewFlowRunClient(cfg),
-		FlowVersion:                      NewFlowVersionClient(cfg),
 		Group:                            NewGroupClient(cfg),
 		HostedInvoiceToken:               NewHostedInvoiceTokenClient(cfg),
 		IncomingWebhookEvent:             NewIncomingWebhookEventClient(cfg),
@@ -631,7 +628,10 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		User:                             NewUserClient(cfg),
 		Wallet:                           NewWalletClient(cfg),
 		WalletTransaction:                NewWalletTransactionClient(cfg),
+		WorkflowDefinition:               NewWorkflowDefinitionClient(cfg),
+		WorkflowDefinitionVersion:        NewWorkflowDefinitionVersionClient(cfg),
 		WorkflowExecution:                NewWorkflowExecutionClient(cfg),
+		WorkflowRun:                      NewWorkflowRunClient(cfg),
 	}, nil
 }
 
@@ -669,18 +669,18 @@ func (c *Client) Use(hooks ...Hook) {
 		c.CreditGrantApplication, c.CreditNote, c.CreditNoteLineItem, c.Customer,
 		c.CustomerDeletionCategory, c.CustomerDeletionRequest, c.EmailLog,
 		c.Entitlement, c.EntitlementGrant, c.EntityIntegrationMapping, c.Environment,
-		c.EventDeletionRequest, c.FXRate, c.Feature, c.Flow, c.FlowRun, c.FlowVersion,
-		c.Group, c.HostedInvoiceToken, c.IncomingWebhookEvent, c.Invoice,
-		c.InvoiceLineItem, c.InvoiceReminder, c.InvoiceSequence, c.JournalEntry,
-		c.JournalLine, c.Meter, c.MeterUsageCheckpoint,
-		c.MeterUsageCheckpointWatermark, c.MeterUsageDailyRollup, c.Payment,
-		c.PaymentAttempt, c.PaymentMethod, c.PerformanceObligation,
-		c.PerformanceObligationAssociation, c.Plan, c.Price, c.PriceUnit, c.Product,
-		c.Refund, c.RevenueFact, c.ScheduledTask, c.Secret, c.Settings, c.Subscription,
-		c.SubscriptionLineItem, c.SubscriptionPause, c.SubscriptionPhase,
-		c.SubscriptionSchedule, c.SystemEvent, c.Task, c.TaxApplied, c.TaxAssociation,
-		c.TaxRate, c.Tenant, c.UsageRecord, c.User, c.Wallet, c.WalletTransaction,
-		c.WorkflowExecution,
+		c.EventDeletionRequest, c.FXRate, c.Feature, c.Group, c.HostedInvoiceToken,
+		c.IncomingWebhookEvent, c.Invoice, c.InvoiceLineItem, c.InvoiceReminder,
+		c.InvoiceSequence, c.JournalEntry, c.JournalLine, c.Meter,
+		c.MeterUsageCheckpoint, c.MeterUsageCheckpointWatermark,
+		c.MeterUsageDailyRollup, c.Payment, c.PaymentAttempt, c.PaymentMethod,
+		c.PerformanceObligation, c.PerformanceObligationAssociation, c.Plan, c.Price,
+		c.PriceUnit, c.Product, c.Refund, c.RevenueFact, c.ScheduledTask, c.Secret,
+		c.Settings, c.Subscription, c.SubscriptionLineItem, c.SubscriptionPause,
+		c.SubscriptionPhase, c.SubscriptionSchedule, c.SystemEvent, c.Task,
+		c.TaxApplied, c.TaxAssociation, c.TaxRate, c.Tenant, c.UsageRecord, c.User,
+		c.Wallet, c.WalletTransaction, c.WorkflowDefinition,
+		c.WorkflowDefinitionVersion, c.WorkflowExecution, c.WorkflowRun,
 	} {
 		n.Use(hooks...)
 	}
@@ -698,18 +698,18 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.CreditGrantApplication, c.CreditNote, c.CreditNoteLineItem, c.Customer,
 		c.CustomerDeletionCategory, c.CustomerDeletionRequest, c.EmailLog,
 		c.Entitlement, c.EntitlementGrant, c.EntityIntegrationMapping, c.Environment,
-		c.EventDeletionRequest, c.FXRate, c.Feature, c.Flow, c.FlowRun, c.FlowVersion,
-		c.Group, c.HostedInvoiceToken, c.IncomingWebhookEvent, c.Invoice,
-		c.InvoiceLineItem, c.InvoiceReminder, c.InvoiceSequence, c.JournalEntry,
-		c.JournalLine, c.Meter, c.MeterUsageCheckpoint,
-		c.MeterUsageCheckpointWatermark, c.MeterUsageDailyRollup, c.Payment,
-		c.PaymentAttempt, c.PaymentMethod, c.PerformanceObligation,
-		c.PerformanceObligationAssociation, c.Plan, c.Price, c.PriceUnit, c.Product,
-		c.Refund, c.RevenueFact, c.ScheduledTask, c.Secret, c.Settings, c.Subscription,
-		c.SubscriptionLineItem, c.SubscriptionPause, c.SubscriptionPhase,
-		c.SubscriptionSchedule, c.SystemEvent, c.Task, c.TaxApplied, c.TaxAssociation,
-		c.TaxRate, c.Tenant, c.UsageRecord, c.User, c.Wallet, c.WalletTransaction,
-		c.WorkflowExecution,
+		c.EventDeletionRequest, c.FXRate, c.Feature, c.Group, c.HostedInvoiceToken,
+		c.IncomingWebhookEvent, c.Invoice, c.InvoiceLineItem, c.InvoiceReminder,
+		c.InvoiceSequence, c.JournalEntry, c.JournalLine, c.Meter,
+		c.MeterUsageCheckpoint, c.MeterUsageCheckpointWatermark,
+		c.MeterUsageDailyRollup, c.Payment, c.PaymentAttempt, c.PaymentMethod,
+		c.PerformanceObligation, c.PerformanceObligationAssociation, c.Plan, c.Price,
+		c.PriceUnit, c.Product, c.Refund, c.RevenueFact, c.ScheduledTask, c.Secret,
+		c.Settings, c.Subscription, c.SubscriptionLineItem, c.SubscriptionPause,
+		c.SubscriptionPhase, c.SubscriptionSchedule, c.SystemEvent, c.Task,
+		c.TaxApplied, c.TaxAssociation, c.TaxRate, c.Tenant, c.UsageRecord, c.User,
+		c.Wallet, c.WalletTransaction, c.WorkflowDefinition,
+		c.WorkflowDefinitionVersion, c.WorkflowExecution, c.WorkflowRun,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -788,12 +788,6 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.FXRate.mutate(ctx, m)
 	case *FeatureMutation:
 		return c.Feature.mutate(ctx, m)
-	case *FlowMutation:
-		return c.Flow.mutate(ctx, m)
-	case *FlowRunMutation:
-		return c.FlowRun.mutate(ctx, m)
-	case *FlowVersionMutation:
-		return c.FlowVersion.mutate(ctx, m)
 	case *GroupMutation:
 		return c.Group.mutate(ctx, m)
 	case *HostedInvoiceTokenMutation:
@@ -878,8 +872,14 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.Wallet.mutate(ctx, m)
 	case *WalletTransactionMutation:
 		return c.WalletTransaction.mutate(ctx, m)
+	case *WorkflowDefinitionMutation:
+		return c.WorkflowDefinition.mutate(ctx, m)
+	case *WorkflowDefinitionVersionMutation:
+		return c.WorkflowDefinitionVersion.mutate(ctx, m)
 	case *WorkflowExecutionMutation:
 		return c.WorkflowExecution.mutate(ctx, m)
+	case *WorkflowRunMutation:
+		return c.WorkflowRun.mutate(ctx, m)
 	default:
 		return nil, fmt.Errorf("ent: unknown mutation type %T", m)
 	}
@@ -5825,405 +5825,6 @@ func (c *FeatureClient) mutate(ctx context.Context, m *FeatureMutation) (Value, 
 		return (&FeatureDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown Feature mutation op: %q", m.Op())
-	}
-}
-
-// FlowClient is a client for the Flow schema.
-type FlowClient struct {
-	config
-}
-
-// NewFlowClient returns a client for the Flow from the given config.
-func NewFlowClient(c config) *FlowClient {
-	return &FlowClient{config: c}
-}
-
-// Use adds a list of mutation hooks to the hooks stack.
-// A call to `Use(f, g, h)` equals to `flow.Hooks(f(g(h())))`.
-func (c *FlowClient) Use(hooks ...Hook) {
-	c.hooks.Flow = append(c.hooks.Flow, hooks...)
-}
-
-// Intercept adds a list of query interceptors to the interceptors stack.
-// A call to `Intercept(f, g, h)` equals to `flow.Intercept(f(g(h())))`.
-func (c *FlowClient) Intercept(interceptors ...Interceptor) {
-	c.inters.Flow = append(c.inters.Flow, interceptors...)
-}
-
-// Create returns a builder for creating a Flow entity.
-func (c *FlowClient) Create() *FlowCreate {
-	mutation := newFlowMutation(c.config, OpCreate)
-	return &FlowCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// CreateBulk returns a builder for creating a bulk of Flow entities.
-func (c *FlowClient) CreateBulk(builders ...*FlowCreate) *FlowCreateBulk {
-	return &FlowCreateBulk{config: c.config, builders: builders}
-}
-
-// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
-// a builder and applies setFunc on it.
-func (c *FlowClient) MapCreateBulk(slice any, setFunc func(*FlowCreate, int)) *FlowCreateBulk {
-	rv := reflect.ValueOf(slice)
-	if rv.Kind() != reflect.Slice {
-		return &FlowCreateBulk{err: fmt.Errorf("calling to FlowClient.MapCreateBulk with wrong type %T, need slice", slice)}
-	}
-	builders := make([]*FlowCreate, rv.Len())
-	for i := 0; i < rv.Len(); i++ {
-		builders[i] = c.Create()
-		setFunc(builders[i], i)
-	}
-	return &FlowCreateBulk{config: c.config, builders: builders}
-}
-
-// Update returns an update builder for Flow.
-func (c *FlowClient) Update() *FlowUpdate {
-	mutation := newFlowMutation(c.config, OpUpdate)
-	return &FlowUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOne returns an update builder for the given entity.
-func (c *FlowClient) UpdateOne(_m *Flow) *FlowUpdateOne {
-	mutation := newFlowMutation(c.config, OpUpdateOne, withFlow(_m))
-	return &FlowUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOneID returns an update builder for the given id.
-func (c *FlowClient) UpdateOneID(id string) *FlowUpdateOne {
-	mutation := newFlowMutation(c.config, OpUpdateOne, withFlowID(id))
-	return &FlowUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// Delete returns a delete builder for Flow.
-func (c *FlowClient) Delete() *FlowDelete {
-	mutation := newFlowMutation(c.config, OpDelete)
-	return &FlowDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// DeleteOne returns a builder for deleting the given entity.
-func (c *FlowClient) DeleteOne(_m *Flow) *FlowDeleteOne {
-	return c.DeleteOneID(_m.ID)
-}
-
-// DeleteOneID returns a builder for deleting the given entity by its id.
-func (c *FlowClient) DeleteOneID(id string) *FlowDeleteOne {
-	builder := c.Delete().Where(flow.ID(id))
-	builder.mutation.id = &id
-	builder.mutation.op = OpDeleteOne
-	return &FlowDeleteOne{builder}
-}
-
-// Query returns a query builder for Flow.
-func (c *FlowClient) Query() *FlowQuery {
-	return &FlowQuery{
-		config: c.config,
-		ctx:    &QueryContext{Type: TypeFlow},
-		inters: c.Interceptors(),
-	}
-}
-
-// Get returns a Flow entity by its id.
-func (c *FlowClient) Get(ctx context.Context, id string) (*Flow, error) {
-	return c.Query().Where(flow.ID(id)).Only(ctx)
-}
-
-// GetX is like Get, but panics if an error occurs.
-func (c *FlowClient) GetX(ctx context.Context, id string) *Flow {
-	obj, err := c.Get(ctx, id)
-	if err != nil {
-		panic(err)
-	}
-	return obj
-}
-
-// Hooks returns the client hooks.
-func (c *FlowClient) Hooks() []Hook {
-	return c.hooks.Flow
-}
-
-// Interceptors returns the client interceptors.
-func (c *FlowClient) Interceptors() []Interceptor {
-	return c.inters.Flow
-}
-
-func (c *FlowClient) mutate(ctx context.Context, m *FlowMutation) (Value, error) {
-	switch m.Op() {
-	case OpCreate:
-		return (&FlowCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdate:
-		return (&FlowUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdateOne:
-		return (&FlowUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpDelete, OpDeleteOne:
-		return (&FlowDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
-	default:
-		return nil, fmt.Errorf("ent: unknown Flow mutation op: %q", m.Op())
-	}
-}
-
-// FlowRunClient is a client for the FlowRun schema.
-type FlowRunClient struct {
-	config
-}
-
-// NewFlowRunClient returns a client for the FlowRun from the given config.
-func NewFlowRunClient(c config) *FlowRunClient {
-	return &FlowRunClient{config: c}
-}
-
-// Use adds a list of mutation hooks to the hooks stack.
-// A call to `Use(f, g, h)` equals to `flowrun.Hooks(f(g(h())))`.
-func (c *FlowRunClient) Use(hooks ...Hook) {
-	c.hooks.FlowRun = append(c.hooks.FlowRun, hooks...)
-}
-
-// Intercept adds a list of query interceptors to the interceptors stack.
-// A call to `Intercept(f, g, h)` equals to `flowrun.Intercept(f(g(h())))`.
-func (c *FlowRunClient) Intercept(interceptors ...Interceptor) {
-	c.inters.FlowRun = append(c.inters.FlowRun, interceptors...)
-}
-
-// Create returns a builder for creating a FlowRun entity.
-func (c *FlowRunClient) Create() *FlowRunCreate {
-	mutation := newFlowRunMutation(c.config, OpCreate)
-	return &FlowRunCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// CreateBulk returns a builder for creating a bulk of FlowRun entities.
-func (c *FlowRunClient) CreateBulk(builders ...*FlowRunCreate) *FlowRunCreateBulk {
-	return &FlowRunCreateBulk{config: c.config, builders: builders}
-}
-
-// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
-// a builder and applies setFunc on it.
-func (c *FlowRunClient) MapCreateBulk(slice any, setFunc func(*FlowRunCreate, int)) *FlowRunCreateBulk {
-	rv := reflect.ValueOf(slice)
-	if rv.Kind() != reflect.Slice {
-		return &FlowRunCreateBulk{err: fmt.Errorf("calling to FlowRunClient.MapCreateBulk with wrong type %T, need slice", slice)}
-	}
-	builders := make([]*FlowRunCreate, rv.Len())
-	for i := 0; i < rv.Len(); i++ {
-		builders[i] = c.Create()
-		setFunc(builders[i], i)
-	}
-	return &FlowRunCreateBulk{config: c.config, builders: builders}
-}
-
-// Update returns an update builder for FlowRun.
-func (c *FlowRunClient) Update() *FlowRunUpdate {
-	mutation := newFlowRunMutation(c.config, OpUpdate)
-	return &FlowRunUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOne returns an update builder for the given entity.
-func (c *FlowRunClient) UpdateOne(_m *FlowRun) *FlowRunUpdateOne {
-	mutation := newFlowRunMutation(c.config, OpUpdateOne, withFlowRun(_m))
-	return &FlowRunUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOneID returns an update builder for the given id.
-func (c *FlowRunClient) UpdateOneID(id string) *FlowRunUpdateOne {
-	mutation := newFlowRunMutation(c.config, OpUpdateOne, withFlowRunID(id))
-	return &FlowRunUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// Delete returns a delete builder for FlowRun.
-func (c *FlowRunClient) Delete() *FlowRunDelete {
-	mutation := newFlowRunMutation(c.config, OpDelete)
-	return &FlowRunDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// DeleteOne returns a builder for deleting the given entity.
-func (c *FlowRunClient) DeleteOne(_m *FlowRun) *FlowRunDeleteOne {
-	return c.DeleteOneID(_m.ID)
-}
-
-// DeleteOneID returns a builder for deleting the given entity by its id.
-func (c *FlowRunClient) DeleteOneID(id string) *FlowRunDeleteOne {
-	builder := c.Delete().Where(flowrun.ID(id))
-	builder.mutation.id = &id
-	builder.mutation.op = OpDeleteOne
-	return &FlowRunDeleteOne{builder}
-}
-
-// Query returns a query builder for FlowRun.
-func (c *FlowRunClient) Query() *FlowRunQuery {
-	return &FlowRunQuery{
-		config: c.config,
-		ctx:    &QueryContext{Type: TypeFlowRun},
-		inters: c.Interceptors(),
-	}
-}
-
-// Get returns a FlowRun entity by its id.
-func (c *FlowRunClient) Get(ctx context.Context, id string) (*FlowRun, error) {
-	return c.Query().Where(flowrun.ID(id)).Only(ctx)
-}
-
-// GetX is like Get, but panics if an error occurs.
-func (c *FlowRunClient) GetX(ctx context.Context, id string) *FlowRun {
-	obj, err := c.Get(ctx, id)
-	if err != nil {
-		panic(err)
-	}
-	return obj
-}
-
-// Hooks returns the client hooks.
-func (c *FlowRunClient) Hooks() []Hook {
-	return c.hooks.FlowRun
-}
-
-// Interceptors returns the client interceptors.
-func (c *FlowRunClient) Interceptors() []Interceptor {
-	return c.inters.FlowRun
-}
-
-func (c *FlowRunClient) mutate(ctx context.Context, m *FlowRunMutation) (Value, error) {
-	switch m.Op() {
-	case OpCreate:
-		return (&FlowRunCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdate:
-		return (&FlowRunUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdateOne:
-		return (&FlowRunUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpDelete, OpDeleteOne:
-		return (&FlowRunDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
-	default:
-		return nil, fmt.Errorf("ent: unknown FlowRun mutation op: %q", m.Op())
-	}
-}
-
-// FlowVersionClient is a client for the FlowVersion schema.
-type FlowVersionClient struct {
-	config
-}
-
-// NewFlowVersionClient returns a client for the FlowVersion from the given config.
-func NewFlowVersionClient(c config) *FlowVersionClient {
-	return &FlowVersionClient{config: c}
-}
-
-// Use adds a list of mutation hooks to the hooks stack.
-// A call to `Use(f, g, h)` equals to `flowversion.Hooks(f(g(h())))`.
-func (c *FlowVersionClient) Use(hooks ...Hook) {
-	c.hooks.FlowVersion = append(c.hooks.FlowVersion, hooks...)
-}
-
-// Intercept adds a list of query interceptors to the interceptors stack.
-// A call to `Intercept(f, g, h)` equals to `flowversion.Intercept(f(g(h())))`.
-func (c *FlowVersionClient) Intercept(interceptors ...Interceptor) {
-	c.inters.FlowVersion = append(c.inters.FlowVersion, interceptors...)
-}
-
-// Create returns a builder for creating a FlowVersion entity.
-func (c *FlowVersionClient) Create() *FlowVersionCreate {
-	mutation := newFlowVersionMutation(c.config, OpCreate)
-	return &FlowVersionCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// CreateBulk returns a builder for creating a bulk of FlowVersion entities.
-func (c *FlowVersionClient) CreateBulk(builders ...*FlowVersionCreate) *FlowVersionCreateBulk {
-	return &FlowVersionCreateBulk{config: c.config, builders: builders}
-}
-
-// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
-// a builder and applies setFunc on it.
-func (c *FlowVersionClient) MapCreateBulk(slice any, setFunc func(*FlowVersionCreate, int)) *FlowVersionCreateBulk {
-	rv := reflect.ValueOf(slice)
-	if rv.Kind() != reflect.Slice {
-		return &FlowVersionCreateBulk{err: fmt.Errorf("calling to FlowVersionClient.MapCreateBulk with wrong type %T, need slice", slice)}
-	}
-	builders := make([]*FlowVersionCreate, rv.Len())
-	for i := 0; i < rv.Len(); i++ {
-		builders[i] = c.Create()
-		setFunc(builders[i], i)
-	}
-	return &FlowVersionCreateBulk{config: c.config, builders: builders}
-}
-
-// Update returns an update builder for FlowVersion.
-func (c *FlowVersionClient) Update() *FlowVersionUpdate {
-	mutation := newFlowVersionMutation(c.config, OpUpdate)
-	return &FlowVersionUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOne returns an update builder for the given entity.
-func (c *FlowVersionClient) UpdateOne(_m *FlowVersion) *FlowVersionUpdateOne {
-	mutation := newFlowVersionMutation(c.config, OpUpdateOne, withFlowVersion(_m))
-	return &FlowVersionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOneID returns an update builder for the given id.
-func (c *FlowVersionClient) UpdateOneID(id string) *FlowVersionUpdateOne {
-	mutation := newFlowVersionMutation(c.config, OpUpdateOne, withFlowVersionID(id))
-	return &FlowVersionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// Delete returns a delete builder for FlowVersion.
-func (c *FlowVersionClient) Delete() *FlowVersionDelete {
-	mutation := newFlowVersionMutation(c.config, OpDelete)
-	return &FlowVersionDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// DeleteOne returns a builder for deleting the given entity.
-func (c *FlowVersionClient) DeleteOne(_m *FlowVersion) *FlowVersionDeleteOne {
-	return c.DeleteOneID(_m.ID)
-}
-
-// DeleteOneID returns a builder for deleting the given entity by its id.
-func (c *FlowVersionClient) DeleteOneID(id string) *FlowVersionDeleteOne {
-	builder := c.Delete().Where(flowversion.ID(id))
-	builder.mutation.id = &id
-	builder.mutation.op = OpDeleteOne
-	return &FlowVersionDeleteOne{builder}
-}
-
-// Query returns a query builder for FlowVersion.
-func (c *FlowVersionClient) Query() *FlowVersionQuery {
-	return &FlowVersionQuery{
-		config: c.config,
-		ctx:    &QueryContext{Type: TypeFlowVersion},
-		inters: c.Interceptors(),
-	}
-}
-
-// Get returns a FlowVersion entity by its id.
-func (c *FlowVersionClient) Get(ctx context.Context, id string) (*FlowVersion, error) {
-	return c.Query().Where(flowversion.ID(id)).Only(ctx)
-}
-
-// GetX is like Get, but panics if an error occurs.
-func (c *FlowVersionClient) GetX(ctx context.Context, id string) *FlowVersion {
-	obj, err := c.Get(ctx, id)
-	if err != nil {
-		panic(err)
-	}
-	return obj
-}
-
-// Hooks returns the client hooks.
-func (c *FlowVersionClient) Hooks() []Hook {
-	return c.hooks.FlowVersion
-}
-
-// Interceptors returns the client interceptors.
-func (c *FlowVersionClient) Interceptors() []Interceptor {
-	return c.inters.FlowVersion
-}
-
-func (c *FlowVersionClient) mutate(ctx context.Context, m *FlowVersionMutation) (Value, error) {
-	switch m.Op() {
-	case OpCreate:
-		return (&FlowVersionCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdate:
-		return (&FlowVersionUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdateOne:
-		return (&FlowVersionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpDelete, OpDeleteOne:
-		return (&FlowVersionDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
-	default:
-		return nil, fmt.Errorf("ent: unknown FlowVersion mutation op: %q", m.Op())
 	}
 }
 
@@ -12181,6 +11782,272 @@ func (c *WalletTransactionClient) mutate(ctx context.Context, m *WalletTransacti
 	}
 }
 
+// WorkflowDefinitionClient is a client for the WorkflowDefinition schema.
+type WorkflowDefinitionClient struct {
+	config
+}
+
+// NewWorkflowDefinitionClient returns a client for the WorkflowDefinition from the given config.
+func NewWorkflowDefinitionClient(c config) *WorkflowDefinitionClient {
+	return &WorkflowDefinitionClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `workflowdefinition.Hooks(f(g(h())))`.
+func (c *WorkflowDefinitionClient) Use(hooks ...Hook) {
+	c.hooks.WorkflowDefinition = append(c.hooks.WorkflowDefinition, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `workflowdefinition.Intercept(f(g(h())))`.
+func (c *WorkflowDefinitionClient) Intercept(interceptors ...Interceptor) {
+	c.inters.WorkflowDefinition = append(c.inters.WorkflowDefinition, interceptors...)
+}
+
+// Create returns a builder for creating a WorkflowDefinition entity.
+func (c *WorkflowDefinitionClient) Create() *WorkflowDefinitionCreate {
+	mutation := newWorkflowDefinitionMutation(c.config, OpCreate)
+	return &WorkflowDefinitionCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of WorkflowDefinition entities.
+func (c *WorkflowDefinitionClient) CreateBulk(builders ...*WorkflowDefinitionCreate) *WorkflowDefinitionCreateBulk {
+	return &WorkflowDefinitionCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *WorkflowDefinitionClient) MapCreateBulk(slice any, setFunc func(*WorkflowDefinitionCreate, int)) *WorkflowDefinitionCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &WorkflowDefinitionCreateBulk{err: fmt.Errorf("calling to WorkflowDefinitionClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*WorkflowDefinitionCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &WorkflowDefinitionCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for WorkflowDefinition.
+func (c *WorkflowDefinitionClient) Update() *WorkflowDefinitionUpdate {
+	mutation := newWorkflowDefinitionMutation(c.config, OpUpdate)
+	return &WorkflowDefinitionUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *WorkflowDefinitionClient) UpdateOne(_m *WorkflowDefinition) *WorkflowDefinitionUpdateOne {
+	mutation := newWorkflowDefinitionMutation(c.config, OpUpdateOne, withWorkflowDefinition(_m))
+	return &WorkflowDefinitionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *WorkflowDefinitionClient) UpdateOneID(id string) *WorkflowDefinitionUpdateOne {
+	mutation := newWorkflowDefinitionMutation(c.config, OpUpdateOne, withWorkflowDefinitionID(id))
+	return &WorkflowDefinitionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for WorkflowDefinition.
+func (c *WorkflowDefinitionClient) Delete() *WorkflowDefinitionDelete {
+	mutation := newWorkflowDefinitionMutation(c.config, OpDelete)
+	return &WorkflowDefinitionDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *WorkflowDefinitionClient) DeleteOne(_m *WorkflowDefinition) *WorkflowDefinitionDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *WorkflowDefinitionClient) DeleteOneID(id string) *WorkflowDefinitionDeleteOne {
+	builder := c.Delete().Where(workflowdefinition.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &WorkflowDefinitionDeleteOne{builder}
+}
+
+// Query returns a query builder for WorkflowDefinition.
+func (c *WorkflowDefinitionClient) Query() *WorkflowDefinitionQuery {
+	return &WorkflowDefinitionQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeWorkflowDefinition},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a WorkflowDefinition entity by its id.
+func (c *WorkflowDefinitionClient) Get(ctx context.Context, id string) (*WorkflowDefinition, error) {
+	return c.Query().Where(workflowdefinition.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *WorkflowDefinitionClient) GetX(ctx context.Context, id string) *WorkflowDefinition {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *WorkflowDefinitionClient) Hooks() []Hook {
+	return c.hooks.WorkflowDefinition
+}
+
+// Interceptors returns the client interceptors.
+func (c *WorkflowDefinitionClient) Interceptors() []Interceptor {
+	return c.inters.WorkflowDefinition
+}
+
+func (c *WorkflowDefinitionClient) mutate(ctx context.Context, m *WorkflowDefinitionMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&WorkflowDefinitionCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&WorkflowDefinitionUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&WorkflowDefinitionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&WorkflowDefinitionDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown WorkflowDefinition mutation op: %q", m.Op())
+	}
+}
+
+// WorkflowDefinitionVersionClient is a client for the WorkflowDefinitionVersion schema.
+type WorkflowDefinitionVersionClient struct {
+	config
+}
+
+// NewWorkflowDefinitionVersionClient returns a client for the WorkflowDefinitionVersion from the given config.
+func NewWorkflowDefinitionVersionClient(c config) *WorkflowDefinitionVersionClient {
+	return &WorkflowDefinitionVersionClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `workflowdefinitionversion.Hooks(f(g(h())))`.
+func (c *WorkflowDefinitionVersionClient) Use(hooks ...Hook) {
+	c.hooks.WorkflowDefinitionVersion = append(c.hooks.WorkflowDefinitionVersion, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `workflowdefinitionversion.Intercept(f(g(h())))`.
+func (c *WorkflowDefinitionVersionClient) Intercept(interceptors ...Interceptor) {
+	c.inters.WorkflowDefinitionVersion = append(c.inters.WorkflowDefinitionVersion, interceptors...)
+}
+
+// Create returns a builder for creating a WorkflowDefinitionVersion entity.
+func (c *WorkflowDefinitionVersionClient) Create() *WorkflowDefinitionVersionCreate {
+	mutation := newWorkflowDefinitionVersionMutation(c.config, OpCreate)
+	return &WorkflowDefinitionVersionCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of WorkflowDefinitionVersion entities.
+func (c *WorkflowDefinitionVersionClient) CreateBulk(builders ...*WorkflowDefinitionVersionCreate) *WorkflowDefinitionVersionCreateBulk {
+	return &WorkflowDefinitionVersionCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *WorkflowDefinitionVersionClient) MapCreateBulk(slice any, setFunc func(*WorkflowDefinitionVersionCreate, int)) *WorkflowDefinitionVersionCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &WorkflowDefinitionVersionCreateBulk{err: fmt.Errorf("calling to WorkflowDefinitionVersionClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*WorkflowDefinitionVersionCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &WorkflowDefinitionVersionCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for WorkflowDefinitionVersion.
+func (c *WorkflowDefinitionVersionClient) Update() *WorkflowDefinitionVersionUpdate {
+	mutation := newWorkflowDefinitionVersionMutation(c.config, OpUpdate)
+	return &WorkflowDefinitionVersionUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *WorkflowDefinitionVersionClient) UpdateOne(_m *WorkflowDefinitionVersion) *WorkflowDefinitionVersionUpdateOne {
+	mutation := newWorkflowDefinitionVersionMutation(c.config, OpUpdateOne, withWorkflowDefinitionVersion(_m))
+	return &WorkflowDefinitionVersionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *WorkflowDefinitionVersionClient) UpdateOneID(id string) *WorkflowDefinitionVersionUpdateOne {
+	mutation := newWorkflowDefinitionVersionMutation(c.config, OpUpdateOne, withWorkflowDefinitionVersionID(id))
+	return &WorkflowDefinitionVersionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for WorkflowDefinitionVersion.
+func (c *WorkflowDefinitionVersionClient) Delete() *WorkflowDefinitionVersionDelete {
+	mutation := newWorkflowDefinitionVersionMutation(c.config, OpDelete)
+	return &WorkflowDefinitionVersionDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *WorkflowDefinitionVersionClient) DeleteOne(_m *WorkflowDefinitionVersion) *WorkflowDefinitionVersionDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *WorkflowDefinitionVersionClient) DeleteOneID(id string) *WorkflowDefinitionVersionDeleteOne {
+	builder := c.Delete().Where(workflowdefinitionversion.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &WorkflowDefinitionVersionDeleteOne{builder}
+}
+
+// Query returns a query builder for WorkflowDefinitionVersion.
+func (c *WorkflowDefinitionVersionClient) Query() *WorkflowDefinitionVersionQuery {
+	return &WorkflowDefinitionVersionQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeWorkflowDefinitionVersion},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a WorkflowDefinitionVersion entity by its id.
+func (c *WorkflowDefinitionVersionClient) Get(ctx context.Context, id string) (*WorkflowDefinitionVersion, error) {
+	return c.Query().Where(workflowdefinitionversion.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *WorkflowDefinitionVersionClient) GetX(ctx context.Context, id string) *WorkflowDefinitionVersion {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *WorkflowDefinitionVersionClient) Hooks() []Hook {
+	return c.hooks.WorkflowDefinitionVersion
+}
+
+// Interceptors returns the client interceptors.
+func (c *WorkflowDefinitionVersionClient) Interceptors() []Interceptor {
+	return c.inters.WorkflowDefinitionVersion
+}
+
+func (c *WorkflowDefinitionVersionClient) mutate(ctx context.Context, m *WorkflowDefinitionVersionMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&WorkflowDefinitionVersionCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&WorkflowDefinitionVersionUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&WorkflowDefinitionVersionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&WorkflowDefinitionVersionDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown WorkflowDefinitionVersion mutation op: %q", m.Op())
+	}
+}
+
 // WorkflowExecutionClient is a client for the WorkflowExecution schema.
 type WorkflowExecutionClient struct {
 	config
@@ -12314,6 +12181,139 @@ func (c *WorkflowExecutionClient) mutate(ctx context.Context, m *WorkflowExecuti
 	}
 }
 
+// WorkflowRunClient is a client for the WorkflowRun schema.
+type WorkflowRunClient struct {
+	config
+}
+
+// NewWorkflowRunClient returns a client for the WorkflowRun from the given config.
+func NewWorkflowRunClient(c config) *WorkflowRunClient {
+	return &WorkflowRunClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `workflowrun.Hooks(f(g(h())))`.
+func (c *WorkflowRunClient) Use(hooks ...Hook) {
+	c.hooks.WorkflowRun = append(c.hooks.WorkflowRun, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `workflowrun.Intercept(f(g(h())))`.
+func (c *WorkflowRunClient) Intercept(interceptors ...Interceptor) {
+	c.inters.WorkflowRun = append(c.inters.WorkflowRun, interceptors...)
+}
+
+// Create returns a builder for creating a WorkflowRun entity.
+func (c *WorkflowRunClient) Create() *WorkflowRunCreate {
+	mutation := newWorkflowRunMutation(c.config, OpCreate)
+	return &WorkflowRunCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of WorkflowRun entities.
+func (c *WorkflowRunClient) CreateBulk(builders ...*WorkflowRunCreate) *WorkflowRunCreateBulk {
+	return &WorkflowRunCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *WorkflowRunClient) MapCreateBulk(slice any, setFunc func(*WorkflowRunCreate, int)) *WorkflowRunCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &WorkflowRunCreateBulk{err: fmt.Errorf("calling to WorkflowRunClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*WorkflowRunCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &WorkflowRunCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for WorkflowRun.
+func (c *WorkflowRunClient) Update() *WorkflowRunUpdate {
+	mutation := newWorkflowRunMutation(c.config, OpUpdate)
+	return &WorkflowRunUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *WorkflowRunClient) UpdateOne(_m *WorkflowRun) *WorkflowRunUpdateOne {
+	mutation := newWorkflowRunMutation(c.config, OpUpdateOne, withWorkflowRun(_m))
+	return &WorkflowRunUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *WorkflowRunClient) UpdateOneID(id string) *WorkflowRunUpdateOne {
+	mutation := newWorkflowRunMutation(c.config, OpUpdateOne, withWorkflowRunID(id))
+	return &WorkflowRunUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for WorkflowRun.
+func (c *WorkflowRunClient) Delete() *WorkflowRunDelete {
+	mutation := newWorkflowRunMutation(c.config, OpDelete)
+	return &WorkflowRunDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *WorkflowRunClient) DeleteOne(_m *WorkflowRun) *WorkflowRunDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *WorkflowRunClient) DeleteOneID(id string) *WorkflowRunDeleteOne {
+	builder := c.Delete().Where(workflowrun.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &WorkflowRunDeleteOne{builder}
+}
+
+// Query returns a query builder for WorkflowRun.
+func (c *WorkflowRunClient) Query() *WorkflowRunQuery {
+	return &WorkflowRunQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeWorkflowRun},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a WorkflowRun entity by its id.
+func (c *WorkflowRunClient) Get(ctx context.Context, id string) (*WorkflowRun, error) {
+	return c.Query().Where(workflowrun.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *WorkflowRunClient) GetX(ctx context.Context, id string) *WorkflowRun {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *WorkflowRunClient) Hooks() []Hook {
+	return c.hooks.WorkflowRun
+}
+
+// Interceptors returns the client interceptors.
+func (c *WorkflowRunClient) Interceptors() []Interceptor {
+	return c.inters.WorkflowRun
+}
+
+func (c *WorkflowRunClient) mutate(ctx context.Context, m *WorkflowRunMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&WorkflowRunCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&WorkflowRunUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&WorkflowRunUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&WorkflowRunDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown WorkflowRun mutation op: %q", m.Op())
+	}
+}
+
 // hooks and interceptors per client, for fast access.
 type (
 	hooks struct {
@@ -12324,16 +12324,16 @@ type (
 		CreditGrant, CreditGrantApplication, CreditNote, CreditNoteLineItem, Customer,
 		CustomerDeletionCategory, CustomerDeletionRequest, EmailLog, Entitlement,
 		EntitlementGrant, EntityIntegrationMapping, Environment, EventDeletionRequest,
-		FXRate, Feature, Flow, FlowRun, FlowVersion, Group, HostedInvoiceToken,
-		IncomingWebhookEvent, Invoice, InvoiceLineItem, InvoiceReminder,
-		InvoiceSequence, JournalEntry, JournalLine, Meter, MeterUsageCheckpoint,
-		MeterUsageCheckpointWatermark, MeterUsageDailyRollup, Payment, PaymentAttempt,
-		PaymentMethod, PerformanceObligation, PerformanceObligationAssociation, Plan,
-		Price, PriceUnit, Product, Refund, RevenueFact, ScheduledTask, Secret,
-		Settings, Subscription, SubscriptionLineItem, SubscriptionPause,
-		SubscriptionPhase, SubscriptionSchedule, SystemEvent, Task, TaxApplied,
-		TaxAssociation, TaxRate, Tenant, UsageRecord, User, Wallet, WalletTransaction,
-		WorkflowExecution []ent.Hook
+		FXRate, Feature, Group, HostedInvoiceToken, IncomingWebhookEvent, Invoice,
+		InvoiceLineItem, InvoiceReminder, InvoiceSequence, JournalEntry, JournalLine,
+		Meter, MeterUsageCheckpoint, MeterUsageCheckpointWatermark,
+		MeterUsageDailyRollup, Payment, PaymentAttempt, PaymentMethod,
+		PerformanceObligation, PerformanceObligationAssociation, Plan, Price,
+		PriceUnit, Product, Refund, RevenueFact, ScheduledTask, Secret, Settings,
+		Subscription, SubscriptionLineItem, SubscriptionPause, SubscriptionPhase,
+		SubscriptionSchedule, SystemEvent, Task, TaxApplied, TaxAssociation, TaxRate,
+		Tenant, UsageRecord, User, Wallet, WalletTransaction, WorkflowDefinition,
+		WorkflowDefinitionVersion, WorkflowExecution, WorkflowRun []ent.Hook
 	}
 	inters struct {
 		AccountingPeriod, Addon, AddonAssociation, AlertLogs, AlertSettings,
@@ -12343,16 +12343,16 @@ type (
 		CreditGrant, CreditGrantApplication, CreditNote, CreditNoteLineItem, Customer,
 		CustomerDeletionCategory, CustomerDeletionRequest, EmailLog, Entitlement,
 		EntitlementGrant, EntityIntegrationMapping, Environment, EventDeletionRequest,
-		FXRate, Feature, Flow, FlowRun, FlowVersion, Group, HostedInvoiceToken,
-		IncomingWebhookEvent, Invoice, InvoiceLineItem, InvoiceReminder,
-		InvoiceSequence, JournalEntry, JournalLine, Meter, MeterUsageCheckpoint,
-		MeterUsageCheckpointWatermark, MeterUsageDailyRollup, Payment, PaymentAttempt,
-		PaymentMethod, PerformanceObligation, PerformanceObligationAssociation, Plan,
-		Price, PriceUnit, Product, Refund, RevenueFact, ScheduledTask, Secret,
-		Settings, Subscription, SubscriptionLineItem, SubscriptionPause,
-		SubscriptionPhase, SubscriptionSchedule, SystemEvent, Task, TaxApplied,
-		TaxAssociation, TaxRate, Tenant, UsageRecord, User, Wallet, WalletTransaction,
-		WorkflowExecution []ent.Interceptor
+		FXRate, Feature, Group, HostedInvoiceToken, IncomingWebhookEvent, Invoice,
+		InvoiceLineItem, InvoiceReminder, InvoiceSequence, JournalEntry, JournalLine,
+		Meter, MeterUsageCheckpoint, MeterUsageCheckpointWatermark,
+		MeterUsageDailyRollup, Payment, PaymentAttempt, PaymentMethod,
+		PerformanceObligation, PerformanceObligationAssociation, Plan, Price,
+		PriceUnit, Product, Refund, RevenueFact, ScheduledTask, Secret, Settings,
+		Subscription, SubscriptionLineItem, SubscriptionPause, SubscriptionPhase,
+		SubscriptionSchedule, SystemEvent, Task, TaxApplied, TaxAssociation, TaxRate,
+		Tenant, UsageRecord, User, Wallet, WalletTransaction, WorkflowDefinition,
+		WorkflowDefinitionVersion, WorkflowExecution, WorkflowRun []ent.Interceptor
 	}
 )
 

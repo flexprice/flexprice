@@ -75,7 +75,7 @@ type Handlers struct {
 	Settings                 *v1.SettingsHandler
 	SetupIntent              *v1.SetupIntentHandler
 	Group                    *v1.GroupHandler
-	Flow                     *v1.FlowHandler
+	WorkflowDefinition       *v1.WorkflowDefinitionHandler
 	ScheduledTask            *v1.ScheduledTaskHandler
 	AlertLogsHandler         *v1.AlertLogsHandler
 	AlertSettingsHandler     *v1.AlertSettingsHandler
@@ -463,21 +463,21 @@ func NewRouter(
 			group.DELETE("/:id", write(types.EntityGroup, types.ActionWrite), handlers.Group.DeleteGroup)
 		}
 
-		flows := v1Private.Group("/flows")
+		definitions := v1Private.Group("/workflow-definitions")
 		{
-			flows.POST("", write(types.EntityFlow, types.ActionWrite), handlers.Flow.CreateFlow)
-			flows.GET("", observe(types.EntityFlow), handlers.Flow.ListFlows)
-			flows.GET("/lookup/:lookup_key", observe(types.EntityFlow), handlers.Flow.GetFlowByLookupKey)
-			flows.GET("/:id", observe(types.EntityFlow), handlers.Flow.GetFlow)
-			flows.PUT("/:id", write(types.EntityFlow, types.ActionWrite), handlers.Flow.UpdateFlow)
-			flows.DELETE("/:id", write(types.EntityFlow, types.ActionWrite), handlers.Flow.DeleteFlow)
-			flows.GET("/:id/versions/:version", observe(types.EntityFlow), handlers.Flow.GetFlowVersion)
+			definitions.POST("", write(types.EntityWorkflowDefinition, types.ActionWrite), handlers.WorkflowDefinition.CreateWorkflowDefinition)
+			definitions.GET("", observe(types.EntityWorkflowDefinition), handlers.WorkflowDefinition.ListWorkflowDefinitions)
+			definitions.GET("/lookup/:lookup_key", observe(types.EntityWorkflowDefinition), handlers.WorkflowDefinition.GetWorkflowDefinitionByLookupKey)
+			definitions.GET("/:id", observe(types.EntityWorkflowDefinition), handlers.WorkflowDefinition.GetWorkflowDefinition)
+			definitions.PUT("/:id", write(types.EntityWorkflowDefinition, types.ActionWrite), handlers.WorkflowDefinition.UpdateWorkflowDefinition)
+			definitions.DELETE("/:id", write(types.EntityWorkflowDefinition, types.ActionWrite), handlers.WorkflowDefinition.DeleteWorkflowDefinition)
+			definitions.GET("/:id/versions/:version", observe(types.EntityWorkflowDefinition), handlers.WorkflowDefinition.GetWorkflowDefinitionVersion)
 		}
 
-		flowActions := v1Private.Group("/flow-actions")
+		workflowActions := v1Private.Group("/workflow-actions")
 		{
-			flowActions.GET("", observe(types.EntityFlow), handlers.Flow.ListFlowActions)
-			flowActions.GET("/:name", observe(types.EntityFlow), handlers.Flow.GetFlowAction)
+			workflowActions.GET("", observe(types.EntityWorkflowDefinition), handlers.WorkflowDefinition.ListWorkflowActions)
+			workflowActions.GET("/:name", observe(types.EntityWorkflowDefinition), handlers.WorkflowDefinition.GetWorkflowAction)
 		}
 
 		subscription := v1Private.Group("/subscriptions")

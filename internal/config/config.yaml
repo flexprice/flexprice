@@ -746,8 +746,8 @@ hosted_invoice:
 billing_entities:
   enabled: false
 
-flows:
-  enabled: false  # FLEXPRICE_FLOWS_ENABLED
+workflows:
+  enabled: false  # FLEXPRICE_WORKFLOWS_ENABLED
 
 onboarding:
   default_tenant_name: "Flexprice"

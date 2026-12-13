@@ -34,7 +34,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/environment"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/domain/feature"
-	"github.com/flexprice/flexprice/internal/domain/flow"
 	fxrate "github.com/flexprice/flexprice/internal/domain/fxrate"
 	"github.com/flexprice/flexprice/internal/domain/group"
 	"github.com/flexprice/flexprice/internal/domain/hostedinvoicetoken"
@@ -65,6 +64,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/usagerecord"
 	"github.com/flexprice/flexprice/internal/domain/user"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
+	"github.com/flexprice/flexprice/internal/domain/workflowdefinition"
 	"github.com/flexprice/flexprice/internal/domain/workflowexecution"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
@@ -367,12 +367,12 @@ func NewGroupRepository(p RepositoryParams) group.Repository {
 	return entRepo.NewGroupRepository(p.EntClient, p.Logger, p.InMemoryCache)
 }
 
-func NewFlowRepository(p RepositoryParams) flow.Repository {
-	return entRepo.NewFlowRepository(p.EntClient)
+func NewWorkflowDefinitionRepository(p RepositoryParams) workflowdefinition.Repository {
+	return entRepo.NewWorkflowDefinitionRepository(p.EntClient)
 }
 
-func NewFlowVersionRepository(p RepositoryParams) flow.VersionRepository {
-	return entRepo.NewFlowVersionRepository(p.EntClient)
+func NewWorkflowDefinitionVersionRepository(p RepositoryParams) workflowdefinition.VersionRepository {
+	return entRepo.NewWorkflowDefinitionVersionRepository(p.EntClient)
 }
 
 func NewScheduledTaskRepository(p RepositoryParams) scheduledtask.Repository {
