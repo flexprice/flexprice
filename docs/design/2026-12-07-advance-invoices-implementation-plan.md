@@ -62,7 +62,7 @@ There is no new workflow or schedule. The existing `ScheduleSubscriptionBillingW
    - Discovers tenant and environment IDs with a published `subscription_config`, then reads the setting within each scope. The default lead time is zero, which keeps advance charges on the cycle invoice.
    - For each enabled environment, lists active, published standalone and parent subscriptions with `current_period_end <= now + lead days`. The parent's renewal includes its grouped children's applicable advance charges.
    - Skips a subscription whose `current_period_end` is not after `now`. The period rollover bills a renewal date that has passed. Together this is `now < current_period_end <= now + lead days`.
-   - Drops a subscription that already has a renewal invoice for `X`, except when computation of the existing draft needs a retry.
+   - Drops a subscription that already has a renewal invoice for `X`, except when computation or automatic finalization of its draft needs a retry.
 2. For each subscription returned, builds a context with its tenant, environment and user and calls `SubscriptionService.RaiseRenewalInvoice`, recording a heartbeat after each one. A failure is logged and doesn't stop the next subscription. The subscription is picked up again on the next run.
 
 `RaiseRenewalInvoice` reads the setting again, checks for an existing invoice, runs the eligibility check, and only then creates the invoice. An ineligible subscription is logged at Info and skipped. Subscriptions with arrear charges stay in the listing during the lead window, so they are checked and skipped on every run until `X`.

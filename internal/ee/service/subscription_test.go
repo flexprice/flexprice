@@ -12155,6 +12155,54 @@ func (s *SubscriptionServiceSuite) TestComputedRenewalDraftKeepsItsChargesAfterR
 	s.Empty(lines, "the renewal cannot pick up a charge it left to the cycle invoice")
 }
 
+func (s *SubscriptionServiceSuite) TestComputedRenewalDraftResumesFinalization() {
+	for _, autoFinalize := range []bool{true, false} {
+		name := "waits for manual finalization"
+		if autoFinalize {
+			name = "next tick finalizes the original draft"
+		}
+		s.Run(name, func() {
+			s.SetupTest()
+			ctx := s.GetContext()
+			s.createRenewalLeadDaysSetting(ctx, 5)
+			sub := s.createRenewalTestSubscription(ctx, 3*24*time.Hour, s.testData.prices.fixedMonthly)
+			s.createRenewalTestInvoice(ctx, sub, types.InvoiceStatusDraft)
+			draft := s.listRenewalInvoices(ctx, sub.ID)[0]
+			sp := s.service.(*subscriptionService).ServiceParams
+			invoiceService := NewInvoiceService(sp)
+			computed, skipped, err := invoiceService.ComputeInvoice(ctx, draft.ID, nil)
+			s.Require().NoError(err)
+			s.Require().False(skipped)
+			s.Require().NotNil(computed.LastComputedAt)
+			computedAt := *computed.LastComputedAt
+
+			settingsSvc := NewSettingsService(sp).(*settingsService)
+			config, err := GetSetting[types.InvoiceConfig](settingsSvc, ctx, types.SettingKeyInvoiceConfig)
+			s.Require().NoError(err)
+			config.AutoFinalize = autoFinalize
+			s.Require().NoError(UpdateSetting(settingsSvc, ctx, types.SettingKeyInvoiceConfig, config))
+
+			due, err := s.service.ListRenewalInvoiceDueSubscriptions(ctx)
+			s.Require().NoError(err)
+			wantStatus := types.InvoiceStatusDraft
+			if autoFinalize {
+				s.Require().Len(due, 1)
+				s.Equal(sub.ID, due[0].ID)
+				wantStatus = types.InvoiceStatusFinalized
+			} else {
+				s.Empty(due)
+			}
+			s.Require().NoError(s.service.RaiseRenewalInvoice(ctx, sub.ID))
+			s.Require().NoError(s.service.RaiseRenewalInvoice(ctx, sub.ID))
+			invoices := s.listRenewalInvoices(ctx, sub.ID)
+			s.Require().Len(invoices, 1)
+			s.Equal(draft.ID, invoices[0].ID)
+			s.Equal(wantStatus, invoices[0].InvoiceStatus)
+			s.Equal(computedAt, *invoices[0].LastComputedAt)
+		})
+	}
+}
+
 func (s *SubscriptionServiceSuite) TestHandleSubscriptionActivatingInvoicePaidWithAdvanceRenewalInvoice() {
 	gated, ungated := types.PaymentBehaviorDefaultIncomplete, types.PaymentBehaviorDefaultActive
 

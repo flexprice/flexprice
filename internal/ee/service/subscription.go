@@ -9166,6 +9166,11 @@ func (s *subscriptionService) ListRenewalInvoiceDueSubscriptions(ctx context.Con
 		if envConfig.RenewalInvoiceLeadDays <= 0 {
 			continue
 		}
+		invoiceConfig, err := GetSetting[types.InvoiceConfig](settingsSvc, tenantCtx, types.SettingKeyInvoiceConfig)
+		if err != nil {
+			s.Logger.Error(tenantCtx, "failed to read invoice config for renewal invoices", "error", err)
+			continue
+		}
 
 		queryFilter := types.NewNoLimitQueryFilter()
 		queryFilter.Status = lo.ToPtr(types.StatusPublished)
@@ -9191,7 +9196,8 @@ func (s *subscriptionService) ListRenewalInvoiceDueSubscriptions(ctx context.Con
 			if err != nil {
 				return nil, err
 			}
-			if existing == nil || renewalInvoiceNeedsCompute(existing) {
+			if existing == nil || renewalInvoiceNeedsCompute(existing) ||
+				(invoiceConfig.AutoFinalize && existing.InvoiceStatus == types.InvoiceStatusDraft) {
 				due = append(due, sub)
 			}
 		}
@@ -9228,7 +9234,7 @@ func (s *subscriptionService) RaiseRenewalInvoice(ctx context.Context, subscript
 	if err != nil {
 		return err
 	}
-	if existing != nil && !renewalInvoiceNeedsCompute(existing) {
+	if existing != nil && existing.InvoiceStatus != types.InvoiceStatusDraft {
 		return nil
 	}
 
@@ -9247,9 +9253,11 @@ func (s *subscriptionService) RaiseRenewalInvoice(ctx context.Context, subscript
 
 	invoiceService := NewInvoiceService(s.ServiceParams)
 	if existing != nil {
-		_, skipped, err := invoiceService.ComputeInvoice(ctx, existing.ID, nil)
-		if err != nil || skipped {
-			return err
+		if renewalInvoiceNeedsCompute(existing) {
+			_, skipped, err := invoiceService.ComputeInvoice(ctx, existing.ID, nil)
+			if err != nil || skipped {
+				return err
+			}
 		}
 		return invoiceService.ProcessDraftInvoice(ctx, existing.ID, paymentParams, sub, types.InvoiceFlowRenewal)
 	}
