@@ -94,6 +94,23 @@ func TestSubscriptionUpdate_PersistsTrialBounds(t *testing.T) {
 	}
 }
 
+func TestSubscriptionRepository_ForceWriterReadsCurrentStatus(t *testing.T) {
+	ctx, _, repo := newSubscriptionTestRepository(t)
+	sub := subscriptionTestFixture(ctx, types.GenerateUUIDWithPrefix("subs"), types.SubscriptionStatusIncomplete, nil, nil)
+	require.NoError(t, repo.Create(ctx, sub))
+
+	stale := *sub
+	stale.SubscriptionStatus = types.SubscriptionStatusActive
+	repo.SetCache(ctx, &stale)
+
+	cached, err := repo.Get(ctx, sub.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.SubscriptionStatusActive, cached.SubscriptionStatus)
+	current, err := repo.Get(types.WithForceWriter(ctx), sub.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.SubscriptionStatusIncomplete, current.SubscriptionStatus)
+}
+
 // Invalidation must wait for the commit; a delete before it lets a concurrent read re-cache the old row.
 func TestSubscriptionRepository_InvalidateCacheAfterCommit(t *testing.T) {
 	tests := []struct {
