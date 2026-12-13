@@ -20,7 +20,6 @@ const (
 
 const ReplaceAny = "any"
 
-// EnsureCustomerInput is the input of ensure_customer.
 type EnsureCustomerInput struct {
 	ExternalID string `json:"external_id" validate:"required" jsonschema:"title=External customer id"`
 	Name       string `json:"name,omitempty" jsonschema:"title=Name,description=Defaults to the external id"`
@@ -31,13 +30,11 @@ func (in *EnsureCustomerInput) Validate() error {
 	return validateStruct(in).Err()
 }
 
-// EnsureCustomerOutput is the output of ensure_customer.
 type EnsureCustomerOutput struct {
 	CustomerID string `json:"customer_id" jsonschema:"title=Customer id"`
 	Decision   string `json:"decision" jsonschema:"title=Decision,enum=created,enum=existing"`
 }
 
-// EnsureSubscriptionInput is the input of ensure_subscription.
 type EnsureSubscriptionInput struct {
 	CustomerID string              `json:"customer_id" validate:"required" jsonschema:"title=Customer" jsonschema_extras:"x-entity=customer"`
 	PlanID     string              `json:"plan_id" validate:"required" jsonschema:"title=Target plan" jsonschema_extras:"x-entity=plan"`
@@ -114,7 +111,6 @@ func (EnsureSubscriptionInput) JSONSchemaExtend(s *jsonschema.Schema) {
 	}
 }
 
-// EnsureSubscriptionOutput is the output of ensure_subscription.
 type EnsureSubscriptionOutput struct {
 	SubscriptionID   string     `json:"subscription_id" jsonschema:"title=Subscription id"`
 	PreviousPlanID   string     `json:"previous_plan_id,omitempty" jsonschema:"title=Previous plan id"`
