@@ -115,7 +115,7 @@ func TestCatalogSchemas(t *testing.T) {
 		categories = append(categories, string(a.Category))
 	}
 	assert.Equal(t, []string{"ensure_customer", "ensure_subscription"}, names)
-	assert.Equal(t, []string{"Customer", "Subscription"}, categories)
+	assert.Equal(t, []string{"customer", "subscription"}, categories)
 
 	a, err := cat.Lookup("ensure_subscription")
 	require.NoError(t, err)
