@@ -359,7 +359,7 @@ func (c *Client) VerifyWebhookSignature(ctx context.Context, payload []byte, sig
 	config, err := c.GetRazorpayConfig(ctx)
 	if err != nil {
 		c.logger.Error(ctx, "failed to get Razorpay config for signature verification", "error", err)
-		return ierr.NewError("failed to verify webhook signature").
+		return ierr.WithError(err).
 			WithHint("Unable to verify Razorpay webhook signature").
 			Mark(ierr.ErrInternal)
 	}

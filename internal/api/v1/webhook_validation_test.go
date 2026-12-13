@@ -40,6 +40,7 @@ func TestWebhookRetryable(t *testing.T) {
 		{"all terminal joined", errors.Join(validation, invalidOp), false},
 		{"mixed joined", errors.Join(validation, notFound), true},
 		{"nested mixed", errors.Join(validation, errors.Join(exists, db)), true},
+		{"database re-marked as validation", ierr.WithError(db).Mark(ierr.ErrValidation), true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

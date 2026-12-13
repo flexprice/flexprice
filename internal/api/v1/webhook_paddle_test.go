@@ -88,61 +88,54 @@ func setupPaddleWebhookHandler(t *testing.T, connRepo connection.Repository) *We
 	)
 }
 
-func paddleWebhookRequest(t *testing.T, handler *WebhookHandler) *httptest.ResponseRecorder {
-	t.Helper()
-
-	router := gin.New()
-	router.POST("/v1/webhooks/paddle/:tenant_id/:environment_id", handler.HandlePaddleWebhook)
-
-	req := httptest.NewRequest(http.MethodPost, "/v1/webhooks/paddle/tenant_test/env_test",
-		strings.NewReader(`{"event_type":"transaction.completed"}`))
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, req)
-	return w
-}
-
-func TestHandlePaddleWebhook_NoConnection_Returns404(t *testing.T) {
+func TestWebhookConnectionLookup_Status(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	w := paddleWebhookRequest(t, setupPaddleWebhookHandler(t, nil))
-
-	require.Equal(t, http.StatusNotFound, w.Code)
-}
-
-func TestWebhookConnectionLookupFailure_Returns500(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	repo := &connectionRepoGetByProviderErr{
+	failingRepo := &connectionRepoGetByProviderErr{
 		InMemoryConnectionStore: testutil.NewInMemoryConnectionStore(),
 		err: ierr.NewError("connection to database lost").
 			WithHint("Transient database failure").
 			Mark(ierr.ErrDatabase),
 	}
-	handler := setupPaddleWebhookHandler(t, repo)
-
-	tests := []struct {
-		provider string
-		handle   gin.HandlerFunc
-		headers  map[string]string
+	handlers := []struct {
+		outcome string
+		handler *WebhookHandler
+		want    int
 	}{
-		{"paddle", handler.HandlePaddleWebhook, nil},
-		{"hubspot", handler.HandleHubSpotWebhook, map[string]string{
+		{"no connection", setupPaddleWebhookHandler(t, nil), http.StatusNotFound},
+		{"lookup failure", setupPaddleWebhookHandler(t, failingRepo), http.StatusInternalServerError},
+	}
+
+	providers := []struct {
+		provider string
+		handle   func(*WebhookHandler) gin.HandlerFunc
+		headers  map[string]string
+		body     string
+	}{
+		{"paddle", func(h *WebhookHandler) gin.HandlerFunc { return h.HandlePaddleWebhook }, nil, `{}`},
+		{"hubspot", func(h *WebhookHandler) gin.HandlerFunc { return h.HandleHubSpotWebhook }, map[string]string{
 			"X-HubSpot-Signature-v3":      "sig",
 			"X-HubSpot-Request-Timestamp": "1",
-		}},
+		}, `{}`},
+		{"razorpay", func(h *WebhookHandler) gin.HandlerFunc { return h.HandleRazorpayWebhook }, map[string]string{
+			"X-Razorpay-Signature": "sig",
+		}, `{"event":"payment.captured"}`},
 	}
-	for _, tt := range tests {
-		t.Run(tt.provider, func(t *testing.T) {
-			router := gin.New()
-			router.POST("/v1/webhooks/"+tt.provider+"/:tenant_id/:environment_id", tt.handle)
-			req := httptest.NewRequest(http.MethodPost, "/v1/webhooks/"+tt.provider+"/tenant_test/env_test", strings.NewReader(`{}`))
-			for key, value := range tt.headers {
-				req.Header.Set(key, value)
-			}
-			w := httptest.NewRecorder()
-			router.ServeHTTP(w, req)
 
-			require.Equal(t, http.StatusInternalServerError, w.Code)
-		})
+	for _, h := range handlers {
+		for _, tt := range providers {
+			t.Run(tt.provider+"/"+h.outcome, func(t *testing.T) {
+				router := gin.New()
+				router.POST("/v1/webhooks/"+tt.provider+"/:tenant_id/:environment_id", tt.handle(h.handler))
+				req := httptest.NewRequest(http.MethodPost, "/v1/webhooks/"+tt.provider+"/tenant_test/env_test", strings.NewReader(tt.body))
+				for key, value := range tt.headers {
+					req.Header.Set(key, value)
+				}
+				w := httptest.NewRecorder()
+				router.ServeHTTP(w, req)
+
+				require.Equal(t, h.want, w.Code)
+			})
+		}
 	}
 }

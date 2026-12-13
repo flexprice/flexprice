@@ -588,12 +588,6 @@ func (h *WebhookHandler) HandleRazorpayWebhook(c *gin.Context) {
 		return
 	}
 
-	// The verifier reports a missing connection as an internal error, so check it first.
-	if _, err := razorpayIntegration.Client.GetConnection(ctx); err != nil {
-		h.rejectWebhookConnection(c, types.SecretProviderRazorpay, err)
-		return
-	}
-
 	err = razorpayIntegration.Client.VerifyWebhookSignature(ctx, body, signature)
 	if err != nil && !ierr.IsValidation(err) {
 		h.rejectWebhookConnection(c, types.SecretProviderRazorpay, err)
@@ -865,7 +859,8 @@ func (h *WebhookHandler) HandleQuickBooksWebhook(c *gin.Context) {
 // webhookRetryable reports whether a redelivery could succeed: false only when every joined leaf
 // is a validation, invalid-operation or permission error. Not found and already-exists count as
 // retryable: a webhook can outrun the commit that creates the row it names, and an in-flight
-// charge is reported as already-exists.
+// charge is reported as already-exists. An operational mark anywhere in the chain wins, because
+// some layers re-mark a database failure as validation.
 func webhookRetryable(err error) bool {
 	if joined, ok := err.(interface{ Unwrap() []error }); ok {
 		for _, e := range joined.Unwrap() {
@@ -875,6 +870,12 @@ func webhookRetryable(err error) bool {
 		}
 		return false
 	}
+	operational := ierr.IsDatabase(err) || ierr.IsSystem(err) || ierr.IsInternal(err) ||
+		ierr.IsHTTPClient(err) || ierr.IsServiceUnavailable(err) || ierr.IsTooManyRequests(err)
+	if operational {
+		return true
+	}
+
 	terminal := ierr.IsValidation(err) || ierr.IsInvalidOperation(err) || ierr.IsPermissionDenied(err)
 	return !terminal
 }

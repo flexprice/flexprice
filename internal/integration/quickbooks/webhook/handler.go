@@ -58,7 +58,7 @@ func (h *Handler) VerifyWebhookSignature(ctx context.Context, payload []byte, si
 			"connection_id", conn.ID)
 		return ierr.NewError("failed to get QuickBooks configuration").
 			WithHint("Unable to decrypt QuickBooks connection credentials").
-			Mark(ierr.ErrInternal)
+			Mark(ierr.ErrPermissionDenied)
 	}
 
 	// Check if webhook verifier token is configured
