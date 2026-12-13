@@ -2,13 +2,13 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/creditgrantapplication"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
-	"github.com/flexprice/flexprice/internal/domain/payment"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
@@ -432,6 +432,7 @@ func (s *SubscriptionServiceSuite) TestRenewalPaymentRespectsCurrentPeriodAndCyc
 	s.Equal(types.SubscriptionStatusActive, state())
 
 	x := sub.CurrentPeriodEnd
+	renewal.DueDate = &x
 	cga := &creditgrantapplication.CreditGrantApplication{
 		SubscriptionID:    sub.ID,
 		PeriodStart:       x,
@@ -456,6 +457,10 @@ func (s *SubscriptionServiceSuite) TestRenewalPaymentRespectsCurrentPeriodAndCyc
 	s.Require().NoError(err)
 	s.True(gated, "failed renewal also holds a weekly grant within the billing period")
 	s.Require().NoError(s.service.MarkSubscriptionIncomplete(ctx, renewal.ID))
+	s.Equal(types.SubscriptionStatusActive, state())
+	ids, err := stores.SubscriptionRepo.MarkOverdueGatedSubscriptionsIncomplete(ctx, x.AddDate(0, 0, 11), 10)
+	s.Require().NoError(err)
+	s.Contains(ids, sub.ID)
 	s.Equal(types.SubscriptionStatusIncomplete, state())
 
 	cycle := &invoice.Invoice{
@@ -521,7 +526,9 @@ func (s *SubscriptionServiceSuite) TestPayingOlderRenewalChecksCurrentAndOverdue
 			s.Require().NotNil(current)
 			current.LastComputedAt = lo.ToPtr(sub.CurrentPeriodStart.Add(-time.Hour))
 			s.Require().NoError(stores.InvoiceRepo.Update(ctx, current))
-			s.Require().NoError(s.service.MarkSubscriptionIncomplete(ctx, old.ID))
+			ids, err := stores.SubscriptionRepo.MarkOverdueGatedSubscriptionsIncomplete(ctx, clock.Now(), 0)
+			s.Require().NoError(err)
+			s.Contains(ids, sub.ID)
 
 			pay := func(inv *invoice.Invoice) types.SubscriptionStatus {
 				inv.AmountRemaining = decimal.Zero
@@ -542,55 +549,54 @@ func (s *SubscriptionServiceSuite) TestPayingOlderRenewalChecksCurrentAndOverdue
 	}
 }
 
-func (s *SubscriptionServiceSuite) TestRolloverAppliesRecordedRenewalDecline() {
+func (s *SubscriptionServiceSuite) TestFailedEarlyRenewalKeepsSubscriptionActiveThroughGrace() {
 	ctx := s.GetContext()
-	sub := s.createRenewalTestSubscription(ctx, -time.Hour, s.testData.prices.fixedMonthly)
-	sub.PaymentBehavior = string(types.PaymentBehaviorAllowIncomplete)
-	sub.CollectionMethod = string(types.CollectionMethodChargeAutomatically)
 	stores := s.GetStores()
-	s.Require().NoError(stores.SubscriptionRepo.Update(ctx, sub))
-	s.createRenewalTestInvoice(ctx, sub, types.InvoiceStatusFinalized)
-	renewal := s.listRenewalInvoices(ctx, sub.ID)[0]
-	renewal.LastComputedAt = lo.ToPtr(sub.CurrentPeriodEnd.Add(-time.Hour))
-	renewal.DueDate = lo.ToPtr(sub.CurrentPeriodEnd.AddDate(0, 0, 5))
-	s.Require().NoError(stores.InvoiceRepo.Update(ctx, renewal))
-	invoices := NewInvoiceService(s.service.(*subscriptionService).ServiceParams)
-	cycle, err := invoices.CreateDraftInvoiceForSubscription(ctx, dto.CreateSubscriptionDraftInvoiceRequest{
-		SubscriptionID: sub.ID,
-		PeriodStart:    sub.CurrentPeriodStart,
-		PeriodEnd:      sub.CurrentPeriodEnd,
-		ReferencePoint: types.ReferencePointPeriodEnd,
-	})
-	s.Require().NoError(err)
-	state := func() types.SubscriptionStatus {
-		current, err := stores.SubscriptionRepo.Get(ctx, sub.ID)
-		s.Require().NoError(err)
-		return current.SubscriptionStatus
+	for _, payDuringGrace := range []bool{false, true} {
+		s.Run(fmt.Sprintf("paid_during_grace_%t", payDuringGrace), func() {
+			sub := s.createRenewalTestSubscription(ctx, 5*24*time.Hour, s.testData.prices.fixedMonthly)
+			sub.PaymentBehavior = string(types.PaymentBehaviorAllowIncomplete)
+			sub.CollectionMethod = string(types.CollectionMethodChargeAutomatically)
+			s.Require().NoError(stores.SubscriptionRepo.Update(ctx, sub))
+			s.createRenewalTestInvoice(ctx, sub, types.InvoiceStatusFinalized)
+			renewal := s.listRenewalInvoices(ctx, sub.ID)[0]
+			due := *renewal.PeriodStart
+			renewal.LastComputedAt = lo.ToPtr(clock.Now())
+			renewal.DueDate = &due
+			renewal.PaymentStatus = types.PaymentStatusFailed
+			s.Require().NoError(stores.InvoiceRepo.Update(ctx, renewal))
+			state := func() types.SubscriptionStatus {
+				current, err := stores.SubscriptionRepo.Get(ctx, sub.ID)
+				s.Require().NoError(err)
+				return current.SubscriptionStatus
+			}
+			s.Require().NoError(s.service.MarkSubscriptionIncomplete(ctx, renewal.ID))
+			s.Equal(types.SubscriptionStatusActive, state(), "first decline before renewal")
+
+			sub.CurrentPeriodStart, sub.CurrentPeriodEnd = due, *renewal.PeriodEnd
+			s.Require().NoError(stores.SubscriptionRepo.Update(ctx, sub))
+			for _, day := range []int{0, 3, 10} {
+				s.Require().NoError(s.service.MarkSubscriptionIncomplete(ctx, renewal.ID))
+				ids, err := stores.SubscriptionRepo.MarkOverdueGatedSubscriptionsIncomplete(ctx, due.AddDate(0, 0, day), 10)
+				s.Require().NoError(err)
+				s.NotContains(ids, sub.ID)
+				s.Equal(types.SubscriptionStatusActive, state(), "day %d", day)
+			}
+			if payDuringGrace {
+				invoices := NewInvoiceService(s.service.(*subscriptionService).ServiceParams)
+				s.Require().NoError(invoices.UpdatePaymentStatus(ctx, renewal.ID, types.PaymentStatusSucceeded, nil))
+			}
+			ids, err := stores.SubscriptionRepo.MarkOverdueGatedSubscriptionsIncomplete(ctx, due.AddDate(0, 0, 10).Add(time.Second), 10)
+			s.Require().NoError(err)
+			if payDuringGrace {
+				s.NotContains(ids, sub.ID)
+				s.Equal(types.SubscriptionStatusActive, state())
+			} else {
+				s.Contains(ids, sub.ID)
+				s.Equal(types.SubscriptionStatusIncomplete, state())
+			}
+		})
 	}
-	s.Require().NoError(s.service.MarkSubscriptionIncomplete(ctx, renewal.ID))
-	s.Equal(types.SubscriptionStatusActive, state())
-
-	sub.CurrentPeriodStart, sub.CurrentPeriodEnd = *renewal.PeriodStart, *renewal.PeriodEnd
-	s.Require().NoError(stores.SubscriptionRepo.Update(ctx, sub))
-	s.Require().NoError(s.service.ApplyRenewalPaymentGateAtRollover(ctx, sub))
-	s.Equal(types.SubscriptionStatusActive, state())
-
-	s.Require().NoError(stores.PaymentRepo.Create(ctx, &payment.Payment{
-		ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PAYMENT),
-		DestinationType: types.PaymentDestinationTypeInvoice,
-		DestinationID:   renewal.ID,
-		PaymentStatus:   types.PaymentStatusFailed,
-		BaseModel:       types.GetDefaultBaseModel(ctx),
-	}))
-	s.Require().NoError(s.service.ApplyRenewalPaymentGateAtRollover(ctx, sub))
-	s.Equal(types.SubscriptionStatusIncomplete, state())
-
-	s.Require().NoError(invoices.UpdatePaymentStatus(ctx, renewal.ID, types.PaymentStatusSucceeded, nil))
-	s.Equal(types.SubscriptionStatusIncomplete, state())
-	_, skipped, err := invoices.ComputeInvoice(ctx, cycle.ID, nil)
-	s.Require().NoError(err)
-	s.True(skipped)
-	s.Equal(types.SubscriptionStatusActive, state())
 }
 
 func (s *SubscriptionChangeV2Suite) TestAdvanceRenewalAndScheduledPlanChanges() {

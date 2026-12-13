@@ -2,6 +2,7 @@ package ent
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/flexprice/flexprice/internal/clock"
@@ -522,51 +523,31 @@ func (r *settingsRepository) DeleteCacheByKey(ctx context.Context, key types.Set
 	r.cache.Delete(ctx, cacheKey)
 }
 
-func (r *settingsRepository) ListEnvironmentsWithSetting(ctx context.Context, key types.SettingKey) ([]types.TenantEnvironment, error) {
-	span := StartRepositorySpan(ctx, "settings", "list_environments_with_setting", nil)
-	defer FinishSpan(span)
-
-	if err := key.Validate(); err != nil {
-		SetSpanError(span, err)
-		return nil, err
-	}
-	var envs []types.TenantEnvironment
-	err := r.client.Reader(ctx).Settings.Query().
-		Where(settings.Key(string(key)), settings.Status(string(types.StatusPublished))).
-		GroupBy(settings.FieldTenantID, settings.FieldEnvironmentID).
-		Scan(ctx, &envs)
-	if err != nil {
-		SetSpanError(span, err)
-		return nil, ierr.WithError(err).WithHint("Failed to list environments with the setting").Mark(ierr.ErrDatabase)
-	}
-	SetSpanSuccess(span)
-	return envs, nil
-}
-
 // ListAllTenantEnvSettingsByKey returns all settings for a given key across all tenants and environments
-func (r *settingsRepository) ListAllTenantEnvSettingsByKey(ctx context.Context, key types.SettingKey) ([]*types.TenantEnvConfig, error) {
+func (r *settingsRepository) ListAllTenantEnvSettingsByKey(ctx context.Context, key types.SettingKey, projection ...domainSettings.SettingProjection) ([]*types.TenantEnvConfig, error) {
+	span := StartRepositorySpan(ctx, "settings", "list_all_tenant_env_settings_by_key", nil)
+	defer FinishSpan(span)
 	if err := key.Validate(); err != nil {
+		SetSpanError(span, err)
 		return nil, err
 	}
 
-	client := r.client.Reader(ctx)
-
-	// Query all settings for the given key
-	settings, err := client.Settings.Query().
-		Where(
-			settings.Key(string(key)),
-			settings.Status(string(types.StatusPublished)),
-		).All(ctx)
-
+	query := r.client.Reader(ctx).Settings.Query().
+		Where(settings.Key(string(key)), settings.Status(string(types.StatusPublished)))
+	if slices.Contains(projection, domainSettings.TenantEnvironmentIDsOnly) {
+		query.Select(settings.FieldTenantID, settings.FieldEnvironmentID)
+	}
+	rows, err := query.All(ctx)
 	if err != nil {
+		SetSpanError(span, err)
 		return nil, ierr.WithError(err).
 			WithHintf("Failed to list settings for key %s", string(key)).
 			Mark(ierr.ErrDatabase)
 	}
 
 	// Return basic config map for all settings
-	configs := make([]*types.TenantEnvConfig, 0, len(settings))
-	for _, setting := range settings {
+	configs := make([]*types.TenantEnvConfig, 0, len(rows))
+	for _, setting := range rows {
 		config := &types.TenantEnvConfig{
 			TenantID:      setting.TenantID,
 			EnvironmentID: setting.EnvironmentID,
@@ -575,5 +556,6 @@ func (r *settingsRepository) ListAllTenantEnvSettingsByKey(ctx context.Context, 
 		configs = append(configs, config)
 	}
 
+	SetSpanSuccess(span)
 	return configs, nil
 }

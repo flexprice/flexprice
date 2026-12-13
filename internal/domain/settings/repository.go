@@ -9,6 +9,10 @@ import (
 	"github.com/flexprice/flexprice/internal/utils"
 )
 
+type SettingProjection uint8
+
+const TenantEnvironmentIDsOnly SettingProjection = 1
+
 // Repository defines the interface for settings persistence operations
 type Repository interface {
 	// Core operations
@@ -26,9 +30,8 @@ type Repository interface {
 	DeleteTenantLevelSettingByKey(ctx context.Context, key types.SettingKey) error
 
 	// Config operations
-	// ListEnvironmentsWithSetting discovers IDs for a maintenance sweep. All follow-up work must be scoped to each returned environment.
-	ListEnvironmentsWithSetting(ctx context.Context, key types.SettingKey) ([]types.TenantEnvironment, error)
-	ListAllTenantEnvSettingsByKey(ctx context.Context, key types.SettingKey) ([]*types.TenantEnvConfig, error)
+	// Maintenance discovery uses TenantEnvironmentIDsOnly and scopes follow-up reads to each environment.
+	ListAllTenantEnvSettingsByKey(ctx context.Context, key types.SettingKey, projection ...SettingProjection) ([]*types.TenantEnvConfig, error)
 }
 
 func GetRevenueRecognitionConfig(ctx context.Context, repo Repository) (types.RevenueRecognitionConfig, error) {

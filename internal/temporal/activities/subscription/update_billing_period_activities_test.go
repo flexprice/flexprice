@@ -422,7 +422,7 @@ func (s *BillingActivitiesSuite) TestUpdateCurrentPeriodActivity_AdvancesGrouped
 	s.True(updatedInherited.CurrentPeriodEnd.Equal(oldEnd), "inherited children are not cascaded by this activity")
 }
 
-func (s *BillingActivitiesSuite) TestDeclinedRenewalGatesAfterScheduledPlanChange() {
+func (s *BillingActivitiesSuite) TestDeclinedRenewalDoesNotInterruptScheduledPlanChange() {
 	ctx := types.SetEnvironmentID(s.GetContext(), "env_renewal_plan_change")
 	x := s.testData.now.Add(-time.Hour)
 	y := x.AddDate(0, 1, 0)
@@ -508,18 +508,6 @@ func (s *BillingActivitiesSuite) TestDeclinedRenewalGatesAfterScheduledPlanChang
 	s.Equal(target.ID, updated.PlanID)
 	s.Equal(types.SubscriptionStatusActive, updated.SubscriptionStatus)
 
-	s.Require().NoError(s.activities.ApplyRenewalPaymentGateActivity(ctx, subscriptionModels.ProcessSubscriptionBillingWorkflowInput{
-		SubscriptionID: sub.ID,
-		TenantID:       types.GetTenantID(ctx),
-		EnvironmentID:  types.GetEnvironmentID(ctx),
-		UserID:         types.GetUserID(ctx),
-		PeriodStart:    x,
-		PeriodEnd:      y,
-	}))
-	updated, err = stores.SubscriptionRepo.Get(ctx, sub.ID)
-	s.Require().NoError(err)
-	s.Equal(target.ID, updated.PlanID)
-	s.Equal(types.SubscriptionStatusIncomplete, updated.SubscriptionStatus)
 }
 
 // pausedSubscription stores a subscription paused since its current period started, with its pause row.

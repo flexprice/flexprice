@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"context"
+	"slices"
 
 	"github.com/flexprice/flexprice/ent"
 	domainSettings "github.com/flexprice/flexprice/internal/domain/settings"
@@ -169,27 +170,8 @@ func (s *InMemorySettingsStore) Clear() {
 	s.items = make(map[string]*domainSettings.Setting)
 }
 
-func (s *InMemorySettingsStore) ListEnvironmentsWithSetting(ctx context.Context, key types.SettingKey) ([]types.TenantEnvironment, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	var envs []types.TenantEnvironment
-	seen := make(map[types.TenantEnvironment]bool)
-	for _, setting := range s.items {
-		if setting.Key != key || setting.Status != types.StatusPublished {
-			continue
-		}
-		env := types.TenantEnvironment{TenantID: setting.TenantID, EnvironmentID: setting.EnvironmentID}
-		if !seen[env] {
-			seen[env] = true
-			envs = append(envs, env)
-		}
-	}
-	return envs, nil
-}
-
 // ListAllTenantEnvSettingsByKey returns all settings for a given key across all tenants and environments
-func (s *InMemorySettingsStore) ListAllTenantEnvSettingsByKey(ctx context.Context, key types.SettingKey) ([]*types.TenantEnvConfig, error) {
+func (s *InMemorySettingsStore) ListAllTenantEnvSettingsByKey(ctx context.Context, key types.SettingKey, projection ...domainSettings.SettingProjection) ([]*types.TenantEnvConfig, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -200,7 +182,9 @@ func (s *InMemorySettingsStore) ListAllTenantEnvSettingsByKey(ctx context.Contex
 			config := &types.TenantEnvConfig{
 				TenantID:      setting.TenantID,
 				EnvironmentID: setting.EnvironmentID,
-				Config:        setting.Value,
+			}
+			if !slices.Contains(projection, domainSettings.TenantEnvironmentIDsOnly) {
+				config.Config = setting.Value
 			}
 			configs = append(configs, config)
 		}

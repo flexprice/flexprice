@@ -1078,9 +1078,6 @@ func (m *mockSubscriptionService) MarkSubscriptionIncomplete(ctx context.Context
 	return nil
 }
 
-func (m *mockSubscriptionService) ApplyRenewalPaymentGateAtRollover(ctx context.Context, sub *subscription.Subscription) error {
-	return nil
-}
 func (m *mockSubscriptionService) HasMarketplaceMapping(ctx context.Context, subscriptionID string) (bool, error) {
 	return false, nil
 }

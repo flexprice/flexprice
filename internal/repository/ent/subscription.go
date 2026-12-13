@@ -132,10 +132,8 @@ func (r *subscriptionRepository) Get(ctx context.Context, id string) (*domainSub
 	})
 	defer FinishSpan(span)
 
-	if !types.ShouldForceWriter(ctx) {
-		if cachedSub := r.GetCache(ctx, id); cachedSub != nil {
-			return cachedSub, nil
-		}
+	if cachedSub := r.GetCache(ctx, id); cachedSub != nil {
+		return cachedSub, nil
 	}
 
 	client := r.client.Reader(ctx)
@@ -1487,10 +1485,9 @@ func (r *subscriptionRepository) ListEnvironmentsForAutoCancellation(ctx context
 	return envs, nil
 }
 
-// markOverdueGatedIncompleteQuery is one UPDATE ... RETURNING, so the returned IDs are exactly the rows
-// changed. The subscription filter matches idx_subscriptions_gated_active; EXISTS re-checks the invoice at
-// write time, so an invoice paid mid-sweep never flips its subscription. $5 is the environment grace days,
-// overridden by the subscription's, then the customer's, settings.
+// The UPDATE rechecks the unpaid balance and returns exactly the subscriptions it changes.
+// Advance renewals qualify after grace expires. Ordinary cycles keep their existing grace window.
+// Subscription and customer grace overrides take precedence over the environment's $5 value.
 const markOverdueGatedIncompleteQuery = `
 	UPDATE subscriptions s
 	SET subscription_status = 'incomplete', updated_at = $3, updated_by = $4
@@ -1501,6 +1498,13 @@ const markOverdueGatedIncompleteQuery = `
 		AND s.payment_behavior IN ('allow_incomplete', 'default_incomplete', 'error_if_incomplete')
 		AND EXISTS (
 			SELECT 1 FROM invoices i
+			CROSS JOIN LATERAL (
+				SELECT $3::timestamptz - make_interval(days => COALESCE(
+					(s.settings->'subscription_config'->>'grace_period_days')::int,
+					(SELECT (c.settings->'subscription_config'->>'grace_period_days')::int FROM customers c
+						WHERE c.tenant_id = s.tenant_id AND c.environment_id = s.environment_id AND c.id = s.customer_id),
+					$5::int)) AS cutoff
+			) grace
 			WHERE i.tenant_id = s.tenant_id
 				AND i.environment_id = s.environment_id
 				AND i.subscription_id = s.id
@@ -1512,11 +1516,10 @@ const markOverdueGatedIncompleteQuery = `
 				AND i.payment_status IN ('PENDING', 'FAILED')
 				AND i.amount_remaining > 0
 				AND i.due_date <= $3
-				AND i.due_date > $3 - make_interval(days => COALESCE(
-					(s.settings->'subscription_config'->>'grace_period_days')::int,
-					(SELECT (c.settings->'subscription_config'->>'grace_period_days')::int FROM customers c
-						WHERE c.tenant_id = s.tenant_id AND c.environment_id = s.environment_id AND c.id = s.customer_id),
-					$5::int)))
+				AND CASE i.billing_reason
+					WHEN 'SUBSCRIPTION_RENEWAL' THEN i.due_date < grace.cutoff
+					ELSE i.due_date > grace.cutoff
+				END)
 	RETURNING s.id`
 
 func (r *subscriptionRepository) MarkOverdueGatedSubscriptionsIncomplete(ctx context.Context, asOf time.Time, graceDays int) ([]string, error) {

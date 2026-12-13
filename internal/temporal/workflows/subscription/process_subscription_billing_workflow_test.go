@@ -13,7 +13,6 @@ import (
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
-	"go.temporal.io/sdk/workflow"
 )
 
 func checkDraftStub(_ context.Context, _ subscriptionModels.CheckDraftSubscriptionActivityInput) (*subscriptionModels.CheckDraftSubscriptionActivityOutput, error) {
@@ -40,10 +39,6 @@ func processPlanChangeStub(_ context.Context, _ subscriptionModels.ProcessPendin
 	return nil, nil
 }
 
-func applyRenewalPaymentGateStub(_ context.Context, _ subscriptionModels.ProcessSubscriptionBillingWorkflowInput) error {
-	return nil
-}
-
 func triggerInvoiceWorkflowStub(_ context.Context, _ invoiceModels.TriggerInvoiceWorkflowActivityInput) (*invoiceModels.TriggerInvoiceWorkflowActivityOutput, error) {
 	return nil, nil
 }
@@ -68,7 +63,6 @@ func billingEnv(t *testing.T) *testsuite.TestWorkflowEnvironment {
 	register(updateCurrentPeriodStub, ActivityUpdateCurrentPeriod)
 	register(checkCancellationStub, ActivityCheckCancellation)
 	register(processPlanChangeStub, ActivityProcessPlanChange)
-	register(applyRenewalPaymentGateStub, ActivityApplyRenewalGate)
 	register(triggerInvoiceWorkflowStub, ActivityTriggerInvoiceWorkflow)
 
 	env.OnActivity(ActivityCheckDraftSubscription, mock.Anything, mock.Anything).
@@ -87,7 +81,6 @@ func billingEnv(t *testing.T) *testsuite.TestWorkflowEnvironment {
 		Return(&subscriptionModels.UpdateSubscriptionPeriodActivityOutput{Success: true}, nil)
 	env.OnActivity(ActivityCheckCancellation, mock.Anything, mock.Anything).
 		Return(&subscriptionModels.CheckSubscriptionCancellationActivityOutput{IsCancelled: false, Success: true}, nil)
-	env.OnActivity(ActivityApplyRenewalGate, mock.Anything, mock.Anything).Return(nil)
 	env.OnActivity(ActivityTriggerInvoiceWorkflow, mock.Anything, mock.Anything).
 		Return(&invoiceModels.TriggerInvoiceWorkflowActivityOutput{TriggeredCount: 1}, nil)
 
@@ -146,7 +139,6 @@ func TestProcessSubscriptionBillingWorkflow_PlanChangeExhaustedDoesNotFailWorkfl
 	require.True(t, env.IsWorkflowCompleted())
 	require.NoError(t, env.GetWorkflowError(), "a lost plan change is logged and skipped, not fatal")
 	require.Equal(t, 3, attempts, "the policy caps STEP 6 at three attempts")
-	env.AssertCalled(t, ActivityApplyRenewalGate, mock.Anything, billingInput())
 	env.AssertCalled(t, ActivityTriggerInvoiceWorkflow, mock.Anything, mock.Anything)
 }
 
@@ -168,21 +160,6 @@ func TestProcessSubscriptionBillingWorkflow_PlanChangeTerminalFailureIsNotRetrie
 	require.True(t, env.IsWorkflowCompleted())
 	require.NoError(t, env.GetWorkflowError())
 	require.Equal(t, 1, attempts, "a non-retryable terminal failure must stop after one attempt")
-	env.AssertCalled(t, ActivityApplyRenewalGate, mock.Anything, billingInput())
-	env.AssertCalled(t, ActivityTriggerInvoiceWorkflow, mock.Anything, mock.Anything)
-}
-
-func TestProcessSubscriptionBillingWorkflow_ReplaysWithoutRenewalGate(t *testing.T) {
-	env := billingEnv(t)
-	env.OnGetVersion("apply-renewal-payment-gate-after-plan-change", workflow.DefaultVersion, 1).
-		Return(workflow.DefaultVersion)
-	env.OnActivity(ActivityProcessPlanChange, mock.Anything, mock.Anything).
-		Return(&subscriptionModels.ProcessPendingPlanChangesActivityOutput{Success: true}, nil)
-
-	env.ExecuteWorkflow(ProcessSubscriptionBillingWorkflow, billingInput())
-
-	require.NoError(t, env.GetWorkflowError())
-	env.AssertNotCalled(t, ActivityApplyRenewalGate, mock.Anything, mock.Anything)
 	env.AssertCalled(t, ActivityTriggerInvoiceWorkflow, mock.Anything, mock.Anything)
 }
 

@@ -775,9 +775,9 @@ func (s *InMemorySubscriptionStore) MarkOverdueGatedSubscriptionsIncomplete(ctx 
 		}
 		windowStart := asOf.AddDate(0, 0, -s.graceDays(ctx, sub, graceDays))
 		if !lo.ContainsBy(dueInvoices[sub.ID], func(inv *invoice.Invoice) bool {
-			if inv.BillingReason == string(types.InvoiceBillingReasonSubscriptionRenewal) &&
-				(inv.PeriodStart == nil || inv.PeriodStart.After(sub.CurrentPeriodStart)) {
-				return false
+			if inv.BillingReason == string(types.InvoiceBillingReasonSubscriptionRenewal) {
+				return inv.PeriodStart != nil && !inv.PeriodStart.After(sub.CurrentPeriodStart) &&
+					inv.DueDate.Before(windowStart)
 			}
 			return inv.DueDate.After(windowStart)
 		}) {

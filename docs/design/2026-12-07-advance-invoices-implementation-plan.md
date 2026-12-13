@@ -34,7 +34,7 @@ Let `[W, X)` be the closing period and `[X, Y)` the next period.
 1. Roll the subscription to `[X, Y)` through the existing billing workflow, paid or unpaid.
 2. When computing or recomputing the closing cycle invoice for `[W, X)`, use the renewal for `[X, Y)` to decide who bills the advance charges. Grouped children use their parent’s renewal. A renewal with computed charges, including a draft awaiting manual finalization or a renewal that was issued and later voided, excludes those advance charges from the cycle. An empty cycle is skipped.
 3. If the window was missed, the renewal was empty, or its charges were never computed by `X`, the cycle bills the applicable advance charges. Once the cycle takes over at the boundary, an unfinished renewal cannot later bill for that period.
-4. For payment-gated subscriptions, consider the applicable renewal balance at rollover. Any separate payable cycle balance still follows the existing payment rules. When no renewal applies, use the cycle invoice.
+4. If a renewal remains unpaid after its due date plus the configured grace period, the existing overdue-invoice sweep can mark the payment-gated subscription incomplete. Any separate payable cycle balance follows the existing payment rules.
 
 ## 5. Subscription changes
 

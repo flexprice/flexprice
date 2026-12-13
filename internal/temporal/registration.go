@@ -614,7 +614,6 @@ func buildWorkerConfig(
 			billingActivities.UpdateCurrentPeriodActivity,
 			billingActivities.CheckCancellationActivity,
 			billingActivities.ProcessPendingPlanChangesActivity,
-			billingActivities.ApplyRenewalPaymentGateActivity,
 			billingActivities.TriggerInvoiceWorkflowActivity,
 			// Invoice recalculation (v2)
 			invoiceActs.RecalculateInvoiceActivity,
