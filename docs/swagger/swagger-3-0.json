@@ -22056,6 +22056,318 @@
         ]
       }
     },
+    "/workflow-runs": {
+      "get": {
+        "tags": [
+          "Workflow Runs"
+        ],
+        "summary": "List workflow runs",
+        "description": "Use when listing runs, newest first, filtered by workflow, status, concurrency value or creation time.",
+        "operationId": "listWorkflowRuns",
+        "parameters": [
+          {
+            "name": "concurrency_value",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "end_time",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "expand",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "start_time",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "style": "form",
+            "explode": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "queued",
+                  "running",
+                  "completed",
+                  "failed"
+                ]
+              }
+            }
+          },
+          {
+            "name": "workflow_definition_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListWorkflowRunsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Workflows are not enabled for this environment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Workflow Runs"
+        ],
+        "summary": "Trigger workflow run",
+        "description": "Use when starting a workflow, by workflow_definition_lookup_key or workflow_definition_id, with its input. The run executes the workflow's current version in the background: 202 returns it queued, and GET /workflow-runs/{id} or the workflow_run.completed and workflow_run.failed webhooks give the outcome. Sending the same idempotency_key and request again returns the same run with 200.",
+        "operationId": "createWorkflowRun",
+        "requestBody": {
+          "description": "Workflow run",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWorkflowRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Run already created for this idempotency_key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowRunResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Run accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowRunResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Workflows are not enabled for this environment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Workflow not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "details.reason is idempotency_key_reused (same idempotency_key, different request) or run_in_progress (a run already holds the concurrency value; details.workflow_run_id names it)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-codegen-request-body-name": "workflow_run"
+      }
+    },
+    "/workflow-runs/{id}": {
+      "get": {
+        "tags": [
+          "Workflow Runs"
+        ],
+        "summary": "Get workflow run",
+        "description": "Use when checking a run's outcome: its status, input, the version it executed, each step's result and, when it failed, the error with the failed step, code and message.",
+        "operationId": "getWorkflowRun",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Workflow run ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowRunResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Workflows are not enabled for this environment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Workflow run not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ]
+      }
+    },
     "/workflows/search": {
       "post": {
         "tags": [
@@ -22518,6 +22830,20 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/WorkflowDefinitionResponse"
+            }
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/types.PaginationResponse"
+          }
+        }
+      },
+      "ListWorkflowRunsResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowRunResponse"
             }
           },
           "pagination": {
@@ -28514,6 +28840,30 @@
           },
           "name": {
             "maxLength": 255,
+            "type": "string"
+          }
+        }
+      },
+      "CreateWorkflowRunRequest": {
+        "required": [
+          "idempotency_key"
+        ],
+        "type": "object",
+        "properties": {
+          "idempotency_key": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "input": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object"
+            }
+          },
+          "workflow_definition_id": {
+            "type": "string"
+          },
+          "workflow_definition_lookup_key": {
             "type": "string"
           }
         }
@@ -39189,6 +39539,56 @@
           }
         }
       },
+      "WorkflowRunResponse": {
+        "type": "object",
+        "properties": {
+          "completed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "concurrency_value": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "error": {
+            "$ref": "#/components/schemas/types.WorkflowRunError"
+          },
+          "id": {
+            "type": "string"
+          },
+          "idempotency_key": {
+            "type": "string"
+          },
+          "input": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object"
+            }
+          },
+          "output": {
+            "$ref": "#/components/schemas/types.WorkflowRunOutput"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "$ref": "#/components/schemas/types.WorkflowRunStatus"
+          },
+          "workflow_definition_id": {
+            "type": "string"
+          },
+          "workflow_definition_lookup_key": {
+            "type": "string"
+          },
+          "workflow_definition_version_id": {
+            "type": "string"
+          }
+        }
+      },
       "errors.ErrorCode": {
         "type": "string",
         "enum": [
@@ -41665,14 +42065,14 @@
           }
         },
         "enum": [
+          "604800000000000",
           "3600000000000",
-          "7200000000000",
-          "604800000000000"
+          "7200000000000"
         ],
         "x-enum-varnames": [
+          "CollectionsPaidWindow",
           "EntitlementGrantMinDuration",
-          "ExportWorkflowTimeout",
-          "CollectionsPaidWindow"
+          "ExportWorkflowTimeout"
         ],
         "x-speakeasy-name-override": "Duration"
       },
@@ -45760,6 +46160,8 @@
           "commitment.created",
           "commitment.updated",
           "commitment.terminated",
+          "workflow_run.completed",
+          "workflow_run.failed",
           "billing_terms.created",
           "billing_terms.updated",
           "billing_instalment.created",
@@ -45842,6 +46244,8 @@
           "WebhookEventCommitmentCreated",
           "WebhookEventCommitmentUpdated",
           "WebhookEventCommitmentTerminated",
+          "WebhookEventWorkflowRunCompleted",
+          "WebhookEventWorkflowRunFailed",
           "WebhookEventBillingTermsCreated",
           "WebhookEventBillingTermsUpdated",
           "WebhookEventBillingInstalmentCreated",
@@ -47667,6 +48071,75 @@
         },
         "x-speakeasy-name-override": "WalletDetails"
       },
+      "types.WorkflowRunError": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "step_id": {
+            "type": "string"
+          }
+        },
+        "x-speakeasy-name-override": "WorkflowRunError"
+      },
+      "types.WorkflowRunOutput": {
+        "type": "object",
+        "additionalProperties": {
+          "$ref": "#/components/schemas/types.WorkflowStepResult"
+        },
+        "x-speakeasy-name-override": "WorkflowRunOutput"
+      },
+      "types.WorkflowRunStatus": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "running",
+          "completed",
+          "failed"
+        ],
+        "x-enum-varnames": [
+          "WorkflowRunStatusQueued",
+          "WorkflowRunStatusRunning",
+          "WorkflowRunStatusCompleted",
+          "WorkflowRunStatusFailed"
+        ],
+        "x-speakeasy-name-override": "WorkflowRunStatus",
+        "x-speakeasy-unknown-values": "allow"
+      },
+      "types.WorkflowStepResult": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/types.WorkflowRunError"
+          },
+          "output": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object"
+            }
+          },
+          "status": {
+            "$ref": "#/components/schemas/types.WorkflowStepStatus"
+          }
+        },
+        "x-speakeasy-name-override": "WorkflowStepResult"
+      },
+      "types.WorkflowStepStatus": {
+        "type": "string",
+        "enum": [
+          "succeeded",
+          "failed"
+        ],
+        "x-enum-varnames": [
+          "WorkflowStepStatusSucceeded",
+          "WorkflowStepStatusFailed"
+        ],
+        "x-speakeasy-name-override": "WorkflowStepStatus"
+      },
       "webhookDto.AlertWebhookPayload": {
         "type": "object",
         "properties": {
@@ -49288,6 +49761,52 @@
           },
           "wallet": {
             "$ref": "#/components/schemas/webhookDto.Wallet"
+          }
+        },
+        "x-speakeasy-include": true
+      },
+      "webhookDto.WorkflowRunSummary": {
+        "type": "object",
+        "properties": {
+          "completed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "error": {
+            "$ref": "#/components/schemas/types.WorkflowRunError"
+          },
+          "id": {
+            "type": "string"
+          },
+          "idempotency_key": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "$ref": "#/components/schemas/types.WorkflowRunStatus"
+          },
+          "workflow_definition_id": {
+            "type": "string"
+          },
+          "workflow_definition_lookup_key": {
+            "type": "string"
+          },
+          "workflow_definition_version_id": {
+            "type": "string"
+          }
+        }
+      },
+      "webhookDto.WorkflowRunWebhookPayload": {
+        "type": "object",
+        "properties": {
+          "event_type": {
+            "$ref": "#/components/schemas/types.WebhookEventName"
+          },
+          "workflow_run": {
+            "$ref": "#/components/schemas/webhookDto.WorkflowRunSummary"
           }
         },
         "x-speakeasy-include": true
